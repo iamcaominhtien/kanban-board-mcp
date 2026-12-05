@@ -8,6 +8,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/). Version
 
 ## [Unreleased]
 
+## [5.4.0] - 2026-12-05
+
+**Activity window filter with recency depth.** Focus the board and list views on tickets that have been active recently without losing quick access to older work.
+
+### Added
+- **Activity window filter** in the board filter bar, enabled by default to the **last 2 weeks** (`Activity: Last 2w`) and persisted in `localStorage`.
+- **Week and day ranges only** inside the Activity popover: switch between **Weeks** and **Days**, pick quick presets (`1w`–`8w` or `1d`–`30d`), or adjust with the stepper.
+- **One-click off toggle** via the popover switch or the `×` clear button on the filter chip (`Activity: Off`), plus a `-N` badge showing how many older tickets are hidden.
+- **Recency depth indicator** while the filter is active: recently active tickets stay crisp with a forest-green dot and relative age (`25m`, `4h`), while tickets approaching the cutoff gently recede in opacity and dot intensity across Board, Story Lanes, and List views (hovering restores full clarity; turning the filter off removes the indicator).
+
 ## [5.3.0] - 2026-11-21
 
 **Docs comments and highlights follow their text when a page is published.** Before, each publish searched the page again for the words a thread was on: the first exact copy won, a rewritten sentence lost its thread ("Block deleted"), and a page published from Markdown (an AI's edit through MCP gives every block a new id) turned every shared highlight into "Passage changed". Now the old and new text are compared, block by block and then word by word, and each comment and highlight moves with the edit that touched its words.
