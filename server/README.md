@@ -88,6 +88,22 @@ It serves the built UI from `ui/dist` (or the folder `KANBAN_UI_DIST` names); fo
 `npm run dev` in `ui/` as well. The desktop app in development (`cd desktop && npm run dev`) starts
 `target/debug/kanban-server`; `KANBAN_SERVER_BIN` names another program.
 
+### As a web app, without the desktop build
+
+Two scripts in `scripts/` run the board in a browser, on `127.0.0.1` only, with the board named in
+`~/.kanban-board/config.json` (do not run them next to the desktop app on the same SQLite file):
+
+- `scripts/web-dev.sh`: watch and reload on **this checkout**, uncommitted code included. The UI is Vite's dev server
+  (`http://localhost:5173`, hot reload); the server (`127.0.0.1:8000`) is rebuilt and restarted when a `.rs` file changes
+  (needs `cargo install cargo-watch --locked` or `watchexec`). `WEB_DEV_ISOLATED=1` uses an empty board in a temporary
+  folder.
+- `scripts/web-live.sh`: follows **`origin/main`**. It keeps its own clone in `~/.kanban-board/web-live/`, checks for a new
+  commit every minute (`WEB_LIVE_INTERVAL`), builds only what changed (release server when `server/` changed, UI when
+  `ui/` or `CHANGELOG.md` changed; the first build takes several minutes), swaps it in and restarts the server on
+  `http://127.0.0.1:10001` (`WEB_LIVE_PORT`). Open tabs reload themselves unless you are typing. A failed build keeps the
+  old version running. `web-live.sh install` makes it a macOS LaunchAgent (starts at login); `uninstall`, `status` and
+  `once` are the other commands.
+
 ## Test
 
 ```bash
