@@ -1424,7 +1424,7 @@ CREATE TABLE "ticket" (
 	pending_party VARCHAR, 
 	pending_note VARCHAR, 
 	pending_since VARCHAR, 
-	pending_by VARCHAR, from_idea_id VARCHAR, tests_assumption_id VARCHAR, wave_pin INTEGER, review_requested_from VARCHAR, 
+	pending_by VARCHAR, from_idea_id VARCHAR, tests_assumption_id VARCHAR, wave_pin INTEGER, review_requested_from VARCHAR, block_done_if_tester_incomplete BOOLEAN DEFAULT 0 NOT NULL, 
 	PRIMARY KEY (id), 
 	CONSTRAINT fk_ticket_assignee FOREIGN KEY(assignee) REFERENCES member (id), 
 	CONSTRAINT fk_ticket_created_by FOREIGN KEY(created_by) REFERENCES member (id), 

@@ -142,6 +142,17 @@ export interface WorkLogEntry {
 export type DebugEntry = WorkLogEntry;
 
 export type TestCaseStatus = 'pending' | 'running' | 'pass' | 'fail';
+export type TestCaseRunRole = 'executor' | 'tester';
+export type TestCaseRunStatus = 'pass' | 'fail';
+
+export interface TestCaseRun {
+  id: string;
+  role: TestCaseRunRole;
+  status: TestCaseRunStatus;
+  by: string;
+  proof?: string | null;
+  at: string;
+}
 
 export interface TestCaseFileData {
   id: string;
@@ -178,6 +189,16 @@ export interface TestCase {
   criterionId?: string | null;
   /** Board AI that suggested the case, when a person accepted its draft. */
   suggestedBy?: string | null;
+  /** Chronological run history recorded by executor and tester roles (KBM-40). */
+  runs?: TestCaseRun[];
+  /** Latest run recorded by the executor role. */
+  executorResult?: TestCaseRun | null;
+  /** Latest run recorded by the independent tester role. */
+  testerResult?: TestCaseRun | null;
+  /** True when both executorResult and testerResult exist and their statuses differ. */
+  disagreement?: boolean;
+  /** Timestamp of the most recent reopen(reset_tests=true), used to dim prior-cycle runs. */
+  runsResetAt?: string | null;
 }
 
 export interface Ticket {
@@ -206,6 +227,7 @@ export interface Ticket {
   blockedBy: string[];
   blockDoneIfAcsIncomplete: boolean;
   blockDoneIfTcsIncomplete: boolean;
+  blockDoneIfTesterIncomplete?: boolean;
   links: TicketLink[]; // extended relationship links
   branches?: TicketBranch[];
   workspaceRetentionDays?: number | null;

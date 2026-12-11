@@ -102,7 +102,7 @@ pub async fn ticket(server: &Server, ticket_id: &str, project_id: &str, title: &
         "id": ticket_id, "project_id": project_id, "title": title, "description": "", "type": "task",
         "status": "backlog", "priority": "medium", "tags": "[]", "comments": "[]", "acceptance_criteria": "[]",
         "sub_tasks": "[]", "activity_log": "[]", "work_log": "[]", "test_cases": "[]", "blocks": "[]",
-        "blocked_by": "[]", "block_done_if_acs_incomplete": false, "block_done_if_tcs_incomplete": false,
+        "blocked_by": "[]", "block_done_if_acs_incomplete": false, "block_done_if_tcs_incomplete": false, "block_done_if_tester_incomplete": false,
         "links": "[]", "branches": "[]", "reopen_count": 0, "reopen_history": "[]", "pending": false,
         "created_at": NOW, "updated_at": NOW,
     });

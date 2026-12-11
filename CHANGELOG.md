@@ -8,6 +8,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/). Version
 
 ## [Unreleased]
 
+## [5.5.0] - 2026-12-11
+
+**Separate executor and tester results on test cases (KBM-40).** Builders and independent testers can now each record their own pass/fail runs with Markdown evidence on the same test case, disagreements are surfaced across the ticket and board, and an optional Done guard blocks completion until every test case has a passing tester run.
+
+### Added
+- **Per-run verification history (`runs[]`)** on each test case via `POST /tickets/{ticket_id}/test-cases/{tc_id}/runs` and MCP `ticket_items(item="test_case", action="record_run")`, storing `role` (`executor` | `tester`), `status` (`pass` | `fail`), `by`, `proof`, and `at`, with materialized `executor_result`, `tester_result`, and `disagreement` shown side by side in `get_ticket` and `TicketRead`.
+- **Optional tester Done guard (`block_done_if_tester_incomplete`)**: new ticket column (migration `f8a1b2c3d4e5`), sidebar checkbox **"All test cases passed by tester"** under *Done requires*, and `manage_ticket(action="update")` support that blocks moving to `done` until every test case has a passing `tester` run.
+- **Dual-role Test Cases UI**: compact `Exec` / `Tester` pills and `Disagree` badge on rows, top disagreement banner with one-click filter, `Disagree` & `Needs tester` filter chips, side-by-side **Executor** and **Tester** verification cards rendered with `MarkdownRenderer`, inline **+ Record run** form, collapsible **Run history**, and amber disagreement indicators on the Test Cases tab and `Testing` board cards.
+- **Reopen reset support**: `reopen(..., reset_tests=true)` clears active `executor_result`, `tester_result`, and `disagreement` (recording `runs_reset_at`) while preserving `runs[]` history so re-testing by a tester is required again before `Done`.
+- **MCP summary counts**: `ticket_card` now includes `tester_passed` and `disagreements` counts on `test_cases` when non-zero.
+
 ## [5.4.0] - 2026-12-05
 
 **Activity window filter with recency depth.** Focus the board and list views on tickets that have been active recently without losing quick access to older work.

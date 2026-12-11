@@ -103,6 +103,7 @@ fn set_field(ticket: &mut ticket::Model, field: &str, value: &Value) -> Result<(
         "assignee" => ticket.assignee = text(value),
         "block_done_if_acs_incomplete" => ticket.block_done_if_acs_incomplete = flag(value)?,
         "block_done_if_tcs_incomplete" => ticket.block_done_if_tcs_incomplete = flag(value)?,
+        "block_done_if_tester_incomplete" => ticket.block_done_if_tester_incomplete = flag(value)?,
         "repo_path" => ticket.repo_path = text(value),
         "wave_pin" => ticket.wave_pin = value.as_i64().and_then(|pin| i32::try_from(pin).ok()),
         "review_requested_from" => ticket.review_requested_from = text(value),
@@ -219,6 +220,8 @@ pub async fn update_ticket(
         };
         let effective_block_acs = effective("block_done_if_acs_incomplete", ticket.block_done_if_acs_incomplete);
         let effective_block_tcs = effective("block_done_if_tcs_incomplete", ticket.block_done_if_tcs_incomplete);
+        let effective_block_tester =
+            effective("block_done_if_tester_incomplete", ticket.block_done_if_tester_incomplete);
         let mut violations: Vec<String> = Vec::new();
         if effective_block_acs {
             let acs = loads(&ticket.acceptance_criteria)?;
@@ -230,6 +233,16 @@ pub async fn update_ticket(
             let tcs = loads(&ticket.test_cases)?;
             if tcs.is_empty() || tcs.iter().any(|tc| tc.get("status").and_then(Value::as_str) != Some("pass")) {
                 violations.push("Test Cases are missing or not all passed".to_string());
+            }
+        }
+        if effective_block_tester {
+            let tcs = loads(&ticket.test_cases)?;
+            let all_tester_passed = !tcs.is_empty()
+                && tcs.iter().all(|tc| {
+                    tc.get("tester_result").and_then(|r| r.get("status")).and_then(Value::as_str) == Some("pass")
+                });
+            if !all_tester_passed {
+                violations.push("Test Cases are missing or not all passed by a tester".to_string());
             }
         }
         if ticket.status != "done" {

@@ -270,6 +270,108 @@ pub async fn update_test_case(
     Ok(Some(commit(session, &stored, ticket).await?))
 }
 
+/// A recorded execution or independent verification run on a test case.
+#[derive(Debug, Clone)]
+pub struct NewTestCaseRun<'a> {
+    /// Who ran it in the workflow: `"executor"` (builder self-test) or `"tester"` (independent check).
+    pub role: &'a str,
+    /// Outcome of this run: `"pass"` or `"fail"`.
+    pub status: &'a str,
+    /// Optional Markdown evidence for this run.
+    pub proof: Option<&'a str>,
+    /// Who ran it; defaults to the current actor when omitted or blank.
+    pub by: Option<&'a str>,
+}
+
+/// Record an independent run result (`executor` or `tester`) on a test case.
+///
+/// Appends a run entry to `runs`, updates `executor_result` or `tester_result`, recomputes `disagreement`,
+/// and updates the top-level `status` (tester verdict takes precedence when present, else executor).
+/// Returns the updated ticket, or None if the ticket does not exist.
+pub async fn record_test_case_run(
+    session: &Session,
+    ticket_id: &str,
+    tc_id: &str,
+    run: NewTestCaseRun<'_>,
+) -> Result<Option<ticket::Model>, Error> {
+    if !matches!(run.role, "executor" | "tester") {
+        return value_error("Run role must be 'executor' or 'tester'");
+    }
+    if !matches!(run.status, "pass" | "fail") {
+        return value_error("Run status must be 'pass' or 'fail'");
+    }
+    let Some(stored) = for_edit(session, ticket_id).await? else {
+        return Ok(None);
+    };
+    let mut ticket = stored.clone();
+    let mut tcs = loads(&ticket.test_cases)?;
+    let now_iso = time::now_iso();
+    let actor =
+        run.by.map(pytext::strip).filter(|s| !s.is_empty()).map(str::to_string).unwrap_or_else(act::current_actor);
+    let proof = run.proof.map(str::to_string);
+
+    let mut found = false;
+    for tc in &mut tcs {
+        if field(tc, "id").as_str() == Some(tc_id) || field(tc, "code").as_str() == Some(tc_id) {
+            found = true;
+            let entry = json!({
+                "id": time::uuid4(),
+                "role": run.role,
+                "status": run.status,
+                "by": actor,
+                "proof": proof,
+                "at": now_iso,
+            });
+            let mut runs = tc.get("runs").and_then(Value::as_array).cloned().unwrap_or_default();
+            runs.push(entry.clone());
+            put(tc, "runs", Value::Array(runs));
+
+            let result_key = if run.role == "tester" { "tester_result" } else { "executor_result" };
+            put(tc, result_key, entry);
+
+            let exec_status =
+                tc.get("executor_result").and_then(|r| r.get("status")).and_then(Value::as_str).map(str::to_string);
+            let tester_status =
+                tc.get("tester_result").and_then(|r| r.get("status")).and_then(Value::as_str).map(str::to_string);
+            let disagreement =
+                matches!((exec_status.as_deref(), tester_status.as_deref()), (Some(e), Some(t)) if e != t);
+            put(tc, "disagreement", json!(disagreement));
+
+            // Tester verdict takes precedence when present; otherwise fall back to executor verdict.
+            let effective_status = tester_status.as_deref().or(exec_status.as_deref()).unwrap_or(run.status);
+            put(tc, "status", json!(effective_status));
+            if run.role == "tester" || tester_status.is_none() {
+                put(tc, "status_at", json!(now_iso));
+                put(tc, "status_by", json!(actor));
+            }
+            put(tc, "updated_at", json!(now_iso));
+
+            let label = format!("{} {}", or_empty(field(tc, "code")), or_empty(field(tc, "title")));
+            let label = pytext::strip(&label);
+            let place = format!("test case {}", or_empty(field(tc, "code")));
+            let place = pytext::strip(&place);
+            if let Some(proof_text) = proof.as_deref() {
+                record_doc_refs(&mut ticket, None, Some(proof_text), place)?;
+            }
+            act::record(
+                &mut ticket.activity_log,
+                "test_case_run",
+                Value::Null,
+                json!(format!("{}: {}", run.role, run.status)),
+                Some(label),
+                Some(actor.as_str()),
+            );
+            break;
+        }
+    }
+    if !found {
+        return value_error(format!("Test case '{tc_id}' not found on {ticket_id}"));
+    }
+    ticket.test_cases = dumps(&tcs);
+    ticket.updated_at = now_iso;
+    Ok(Some(commit(session, &stored, ticket).await?))
+}
+
 /// Remove a test case.
 ///
 /// Returns the updated ticket (also when no test case has this id), or None if the ticket does not exist.

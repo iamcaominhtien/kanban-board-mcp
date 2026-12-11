@@ -9,19 +9,33 @@ use serde_json::{Map, Value};
 use super::{bad_request, changed, uncaught};
 use crate::schemas::TicketRead;
 use crate::tickets::schemas::literal;
-use crate::tickets::{NewTestCase, TestCaseChanges, add_test_case, delete_test_case, update_test_case};
+use crate::tickets::{
+    NewTestCase, NewTestCaseRun, TestCaseChanges, add_test_case, delete_test_case, record_test_case_run,
+    update_test_case,
+};
 
 /// The routes of this part.
 pub(super) fn routes() -> Routes {
     Routes::new()
         .post("/tickets/{ticket_id}/test-cases", post_test_case)
         .patch("/tickets/{ticket_id}/test-cases/{tc_id}", patch_test_case)
+        .post("/tickets/{ticket_id}/test-cases/{tc_id}/runs", post_test_case_run)
         .delete("/tickets/{ticket_id}/test-cases/{tc_id}", del_test_case)
 }
 
 literal! {
     /// `Literal["pending", "running", "pass", "fail"]`.
     TestCaseStatus { Pending => "pending", Running => "running", Pass => "pass", Fail => "fail" }
+}
+
+literal! {
+    /// `Literal["executor", "tester"]`.
+    TestRunRole { Executor => "executor", Tester => "tester" }
+}
+
+literal! {
+    /// `Literal["pass", "fail"]`.
+    TestRunStatus { Pass => "pass", Fail => "fail" }
 }
 
 fn default_status() -> TestCaseStatus {
@@ -144,6 +158,33 @@ async fn patch_test_case(
         criterion_id: body.criterion_id.as_deref(),
     };
     let ticket = update_test_case(&session, &ticket_id, &tc_id, changes).await.map_err(bad_request)?;
+    changed(ticket).await
+}
+
+/// Request body to record an executor or tester run on a test case.
+#[derive(Debug, Deserialize)]
+struct TestCaseRunBody {
+    role: TestRunRole,
+    status: TestRunStatus,
+    #[serde(default)]
+    proof: Option<String>,
+    #[serde(default)]
+    by: Option<String>,
+}
+
+/// Record an independent run result (`executor` or `tester`) on a test case.
+async fn post_test_case_run(
+    Path((ticket_id, tc_id)): Path<(String, String)>,
+    Body(body): Body<TestCaseRunBody>,
+) -> ApiResult<Json<TicketRead>> {
+    let session = kb_db::session();
+    let run = NewTestCaseRun {
+        role: body.role.as_str(),
+        status: body.status.as_str(),
+        proof: body.proof.as_deref(),
+        by: body.by.as_deref(),
+    };
+    let ticket = record_test_case_run(&session, &ticket_id, &tc_id, run).await.map_err(bad_request)?;
     changed(ticket).await
 }
 

@@ -20,7 +20,7 @@ fn fresh(ticket_id: &str, title: &str) -> Value {
         "activity_log": [{"field": "created", "from": null, "to": null, "at": "<time>", "actor": "user", "ref": title}],
         "work_log": [], "test_cases": [], "wont_do_reason": null, "created_by": "<uuid:2>", "assignee": null,
         "blocks": [], "blocked_by": [], "block_done_if_acs_incomplete": false,
-        "block_done_if_tcs_incomplete": false, "links": [], "branches": [], "workspace_retention_days": null,
+        "block_done_if_tcs_incomplete": false, "block_done_if_tester_incomplete": false, "links": [], "branches": [], "workspace_retention_days": null,
         "repo_path": null, "reopen_count": 0, "last_reopened_at": null, "last_reopened_by": null,
         "last_reopen_reason": null, "reopen_history": [], "pending": false, "pending_reason_type": null,
         "pending_ticket_id": null, "pending_member_id": null, "pending_party": null, "pending_note": null,

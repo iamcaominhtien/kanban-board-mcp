@@ -8626,6 +8626,14 @@ pub const META: &[TableMeta] = &[
                 foreign_key: None,
             },
             ColumnMeta {
+                name: "block_done_if_tester_incomplete",
+                kind: "bool",
+                nullable: false,
+                primary_key: false,
+                long_text: false,
+                foreign_key: None,
+            },
+            ColumnMeta {
                 name: "links",
                 kind: "str",
                 nullable: false,

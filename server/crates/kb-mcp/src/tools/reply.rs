@@ -5,7 +5,7 @@
 use serde_json::{Map, Value, json};
 
 /// The fields of the ticket card, in order: each is left out when it is null, empty or false.
-const CARD_FIELDS: [&str; 22] = [
+const CARD_FIELDS: [&str; 23] = [
     "id",
     "title",
     "type",
@@ -25,6 +25,7 @@ const CARD_FIELDS: [&str; 22] = [
     "repo_path",
     "block_done_if_acs_incomplete",
     "block_done_if_tcs_incomplete",
+    "block_done_if_tester_incomplete",
     "reopen_count",
     "last_reopen_reason",
     "completed_at",
@@ -98,9 +99,21 @@ pub fn ticket_card(ticket: &Value) -> Value {
         let status = |case: &Value| case.get("status").and_then(Value::as_str).unwrap_or_default().to_string();
         let passed = cases.iter().filter(|c| status(c) == "pass").count();
         let failed = cases.iter().filter(|c| status(c) == "fail").count();
+        let tester_passed = cases
+            .iter()
+            .filter(|c| c.get("tester_result").and_then(|r| r.get("status")).and_then(Value::as_str) == Some("pass"))
+            .count();
+        let disagreements =
+            cases.iter().filter(|c| c.get("disagreement").and_then(Value::as_bool) == Some(true)).count();
         let mut counts = json!({"passed": passed, "total": cases.len()});
         if failed > 0 {
             counts["failed"] = json!(failed);
+        }
+        if tester_passed > 0 {
+            counts["tester_passed"] = json!(tester_passed);
+        }
+        if disagreements > 0 {
+            counts["disagreements"] = json!(disagreements);
         }
         card.insert("test_cases".into(), counts);
     }

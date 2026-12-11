@@ -53,7 +53,7 @@ pub use pictures::picture;
 pub use projects::{create_project, list_projects, update_project};
 pub use relations::{block_ticket, link_tickets, unblock_ticket, unlink_tickets};
 pub use sketches::{create_sketch_from_files, export_sketch, list_project_sketches, save_sketch_files};
-pub use test_cases::{add_test_case, delete_test_case, update_test_case};
+pub use test_cases::{add_test_case, delete_test_case, record_test_case_run, update_test_case};
 pub use tickets::{
     DEFAULT_ACTIVITY_ENTRIES, create_child_ticket, create_ticket, delete_ticket, get_ticket, get_ticket_workspace_path,
     list_tickets, reopen_ticket, resume_ticket, set_ticket_pending, update_ticket, update_ticket_status,

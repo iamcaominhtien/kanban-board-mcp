@@ -10,6 +10,8 @@ import type {
   RelationType,
   Status,
   TestCase,
+  TestCaseRunRole,
+  TestCaseRunStatus,
   Ticket,
   TicketBranch,
   TicketLink,
@@ -94,6 +96,7 @@ export async function updateTicket(
     assignee?: string | null;
     blockDoneIfAcsIncomplete?: boolean;
     blockDoneIfTcsIncomplete?: boolean;
+    blockDoneIfTesterIncomplete?: boolean;
     repoPath?: string | null;
     /** A sub-ticket's execution wave pinned by hand; null computes it from Blocked by again (TDP-1). */
     wavePin?: number | null;
@@ -401,6 +404,21 @@ export async function addTestCase(ticketId: string, title: string, extra?: Parti
  */
 export async function updateTestCase(ticketId: string, testCaseId: string, data: Partial<TestCase>): Promise<Ticket> {
   const res = await client.patch<Ticket>(`/tickets/${ticketId}/test-cases/${testCaseId}`, data);
+  return res.data;
+}
+
+/**
+ * Record an independent executor or tester run result on a test case.
+ * @param ticketId - Ticket owning the test case.
+ * @param testCaseId - Test case id or code.
+ * @param data - Run role, pass/fail status, optional Markdown proof and runner name.
+ */
+export async function recordTestCaseRun(
+  ticketId: string,
+  testCaseId: string,
+  data: { role: TestCaseRunRole; status: TestCaseRunStatus; proof?: string | null; by?: string | null },
+): Promise<Ticket> {
+  const res = await client.post<Ticket>(`/tickets/${ticketId}/test-cases/${testCaseId}/runs`, data);
   return res.data;
 }
 
@@ -975,6 +993,21 @@ export function useUpdateTestCase() {
       testCaseId: string;
       data: Parameters<typeof updateTestCase>[2];
     }) => updateTestCase(ticketId, testCaseId, data),
+  );
+}
+
+/** Mutation: record an executor or tester run on a test case. */
+export function useRecordTestCaseRun() {
+  return useTicketSubMutation(
+    ({
+      ticketId,
+      testCaseId,
+      data,
+    }: {
+      ticketId: string;
+      testCaseId: string;
+      data: Parameters<typeof recordTestCaseRun>[2];
+    }) => recordTestCaseRun(ticketId, testCaseId, data),
   );
 }
 

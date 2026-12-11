@@ -69,6 +69,45 @@ fn allowed_differences() -> Vec<(&'static str, &'static str, &'static Regex, &'s
     ]
 }
 
+/// Post-Python Rust migrations add columns that the 4.x Python expected dumps do not have.
+/// Assert that each post-Python column is present on `actual`, then strip it before comparing against the 4.x baseline.
+fn strip_post_python_columns(dump: &mut Value) {
+    let col_name = "block_done_if_tester_incomplete";
+    if let Some(cols) = dump["schema"]["columns"].as_array_mut() {
+        let pos = cols.iter().position(|r| {
+            r.get(0).and_then(Value::as_str) == Some("ticket") && r.get(2).and_then(Value::as_str) == Some(col_name)
+        });
+        assert!(pos.is_some(), "post-Python column {col_name} missing from schema/columns");
+        cols.remove(pos.unwrap());
+    }
+    if let Some(ticket_schema) = dump["schema"].get_mut("ticket") {
+        let text = ticket_schema.to_string();
+        let cleaned = text.replace(", block_done_if_tester_incomplete BOOLEAN DEFAULT 0 NOT NULL", "");
+        *ticket_schema = serde_json::from_str(&cleaned).unwrap();
+    }
+    if let Some(entry) = dump["data"].get_mut("ticket") {
+        if let Some(pos) = entry["columns"].as_array().and_then(|c| c.iter().position(|n| n == col_name)) {
+            entry["columns"].as_array_mut().unwrap().remove(pos);
+            for row in entry["rows"].as_array_mut().unwrap() {
+                row.as_array_mut().unwrap().remove(pos);
+            }
+        }
+    }
+    if let Some(entry) = dump["data"].get_mut("alembic_version") {
+        let quoted_head = format!("'{}'", schema::head_revision());
+        let quoted_py = format!("'{}'", differential::PYTHON_HEAD);
+        if let Some(rows) = entry["rows"].as_array_mut() {
+            for row in rows {
+                if let Some(arr) = row.as_array_mut() {
+                    if arr.first().and_then(Value::as_str) == Some(quoted_head.as_str()) {
+                        arr[0] = Value::String(quoted_py.clone());
+                    }
+                }
+            }
+        }
+    }
+}
+
 fn normalize(dump: &mut Value) {
     for (table, column, pattern, mark) in allowed_differences() {
         let Some(entry) = dump["data"].get_mut(table) else { continue };
@@ -108,7 +147,8 @@ fn the_runner_plans_the_revisions_in_alembics_order() {
     assert!(plans.len() > 100);
     for (start, order) in plans {
         let current: Vec<String> = start.split(',').filter(|s| !s.is_empty()).map(str::to_string).collect();
-        let planned: Vec<&str> = migrations::plan(&current).unwrap().into_iter().map(|r| r.id).collect();
+        let planned: Vec<&str> =
+            migrations::plan_to(&current, differential::PYTHON_HEAD).unwrap().into_iter().map(|r| r.id).collect();
         let order: Vec<&str> = order.as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
         assert_eq!(planned, order, "from {start:?}");
     }
@@ -153,10 +193,11 @@ async fn every_revision_upgrades_to_what_the_python_server_made_of_it() {
             failures.push(format!("{name}: the upgrade failed: {err}"));
             continue;
         }
-        assert_eq!(database::get_db_path(), file);
+        assert_eq!(database::get_db_path().canonicalize().unwrap(), file.canonicalize().unwrap());
         let conn = database::conn();
         assert_eq!(schema::current_revisions(&conn).await.unwrap(), [schema::head_revision()], "{name}");
         let mut actual = differential::dump(&conn, "sqlite").await;
+        strip_post_python_columns(&mut actual);
         let mut expected =
             if from_python { expected_from_python(&packed) } else { differential::expected("sqlite", name) };
         normalize(&mut actual);

@@ -424,6 +424,7 @@
       "blocked_by": [],
       "block_done_if_acs_incomplete": false,
       "block_done_if_tcs_incomplete": false,
+        "block_done_if_tester_incomplete": false,
       "links": [],
       "branches": [],
       "workspace_retention_days": null,

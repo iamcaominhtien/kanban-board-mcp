@@ -26,6 +26,7 @@ import {
   useRemoveTicketLink,
   useAddTestCase,
   useUpdateTestCase,
+  useRecordTestCaseRun,
   useDeleteTestCase,
   useTicketBranches,
   useDefaultBase,
@@ -352,6 +353,7 @@ function TicketModalInner({
   const [startDate, setStartDate] = useState<string | null>(ticket?.startDate ?? null);
   const [blockAcs, setBlockAcs] = useState(ticket?.blockDoneIfAcsIncomplete ?? false);
   const [blockTcs, setBlockTcs] = useState(ticket?.blockDoneIfTcsIncomplete ?? false);
+  const [blockTester, setBlockTester] = useState(ticket?.blockDoneIfTesterIncomplete ?? false);
   const [estimate, setEstimate] = useState<number | null>(ticket?.estimate ?? null);
   const [assignee, setAssignee] = useState<string | null>(ticket?.assignee ?? null);
   const [wontDoReason, setWontDoReason] = useState<string | null>(ticket?.wontDoReason ?? null);
@@ -408,6 +410,7 @@ function TicketModalInner({
   const deleteWorkLogMutation = useDeleteWorkLog();
   const addTestCaseMutation = useAddTestCase();
   const updateTestCaseMutation = useUpdateTestCase();
+  const recordTestCaseRunMutation = useRecordTestCaseRun();
   const deleteTestCaseMutation = useDeleteTestCase();
   const linkBlockMutation = useLinkBlock();
   const unlinkBlockMutation = useUnlinkBlock();
@@ -503,6 +506,7 @@ function TicketModalInner({
     setWontDoReason(ticket.wontDoReason ?? null);
     setBlockAcs(ticket.blockDoneIfAcsIncomplete);
     setBlockTcs(ticket.blockDoneIfTcsIncomplete);
+    setBlockTester(ticket.blockDoneIfTesterIncomplete ?? false);
   }
 
   // Keep in sync if ticket changes
@@ -869,12 +873,23 @@ function TicketModalInner({
   const failCount = allRelevantTestCases.filter((tc) => tc.status === 'fail').length;
   const runningCount = allRelevantTestCases.filter((tc) => tc.status === 'running').length;
   const pendingCount = allRelevantTestCases.filter((tc) => tc.status === 'pending').length;
-  const tcDotColor = failCount > 0 ? '#C4432A' : runningCount > 0 ? '#2F6FB0' : passCount > 0 ? '#2E6F40' : undefined;
+  const disagreeCount = allRelevantTestCases.filter((tc) => tc.disagreement).length;
+  const tcDotColor =
+    disagreeCount > 0
+      ? '#D9822B'
+      : failCount > 0
+        ? '#C4432A'
+        : runningCount > 0
+          ? '#2F6FB0'
+          : passCount > 0
+            ? '#2E6F40'
+            : undefined;
   const tcParts: string[] = [];
   if (passCount > 0) tcParts.push(`${passCount} pass`);
   if (failCount > 0) tcParts.push(`${failCount} fail`);
   if (runningCount > 0) tcParts.push(`${runningCount} running`);
   if (pendingCount > 0) tcParts.push(`${pendingCount} pending`);
+  if (disagreeCount > 0) tcParts.push(`${disagreeCount} disagree`);
   const tcTooltip = tcParts.length > 0 ? `Test — ${tcParts.join(' · ')}` : 'Test Cases';
 
   const wlList = ticket?.workLog ?? [];
@@ -3349,6 +3364,20 @@ function TicketModalInner({
                             />
                             All test cases passed
                           </label>
+                          <label
+                            className={styles.guardOption}
+                            title="Block moving to Done until every test case has a passing independent tester result"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={blockTester}
+                              onChange={(e) => {
+                                setBlockTester(e.target.checked);
+                                autoSaveField('blockDoneIfTesterIncomplete', e.target.checked);
+                              }}
+                            />
+                            All test cases passed by tester
+                          </label>
                         </div>
                       </div>
 
@@ -3381,6 +3410,10 @@ function TicketModalInner({
                       ticketId={ticket.id}
                       testCases={ticket.testCases ?? []}
                       criteria={ticket.acceptanceCriteria ?? []}
+                      requireTesterPass={blockTester}
+                      onRecordRun={(testCaseId, data) =>
+                        recordTestCaseRunMutation.mutateAsync({ ticketId: ticket.id, testCaseId, data }).then(() => {})
+                      }
                       childTestCaseSources={childTickets.map((st) => ({
                         ticketId: st.id,
                         ticketTitle: st.title,

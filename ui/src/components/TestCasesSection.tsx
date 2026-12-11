@@ -1,10 +1,19 @@
 import type { ReactNode } from 'react';
 import { Fragment, useState, useRef, useEffect } from 'react';
-import type { Member, TestCase, TestCaseStatus, TestCaseFileData } from '../types';
+import type {
+  Member,
+  TestCase,
+  TestCaseRun,
+  TestCaseRunRole,
+  TestCaseRunStatus,
+  TestCaseStatus,
+  TestCaseFileData,
+} from '../types';
 import { MemberAvatar } from './MemberAvatar';
 import { uploadAttachment, uploadUrl, uploadAnyFile } from '../api/tickets';
 import { extractError } from '../api/extractError';
 import { MarkdownEditor } from './MarkdownEditor';
+import { MarkdownRenderer } from './MarkdownRenderer';
 import { useAiBoardState } from './ai/aiUi';
 import { useMembers } from '../api/members';
 import { useDocsRefs } from './docs/DocsRefsContext';
@@ -26,6 +35,11 @@ interface TestCasesSectionProps {
   testCases: TestCase[];
   onChange: (updated: TestCase[]) => void;
   onAdd?: (title: string, description?: string) => Promise<void>;
+  onRecordRun?: (
+    testCaseId: string,
+    data: { role: TestCaseRunRole; status: TestCaseRunStatus; proof?: string | null; by?: string | null },
+  ) => Promise<void>;
+  requireTesterPass?: boolean;
   readOnly?: boolean;
   disabled?: boolean;
   childTestCaseSources?: ChildTestCaseSource[];
@@ -225,11 +239,62 @@ function FieldFiles({
   );
 }
 
+function RoleResultCard({
+  roleLabel,
+  emptyText,
+  result,
+}: {
+  roleLabel: string;
+  emptyText: string;
+  result?: TestCaseRun | null;
+}) {
+  const cardClass =
+    result?.status === 'pass'
+      ? `${styles.resultCard} ${styles.resultCardPass}`
+      : result?.status === 'fail'
+        ? `${styles.resultCard} ${styles.resultCardFail}`
+        : styles.resultCard;
+  const pillClass =
+    result?.status === 'pass'
+      ? `${styles.rolePill} ${styles.rolePillPass}`
+      : result?.status === 'fail'
+        ? `${styles.rolePill} ${styles.rolePillFail}`
+        : `${styles.rolePill} ${styles.rolePillPending}`;
+  return (
+    <div className={cardClass} data-testid={`tc-result-${roleLabel.toLowerCase()}`}>
+      <div className={styles.resultCardHeader}>
+        <span className={styles.resultRoleLabel}>{roleLabel}</span>
+        <span className={pillClass}>
+          {result?.status === 'pass' ? '✓ Pass' : result?.status === 'fail' ? '✗ Fail' : 'Not run'}
+        </span>
+      </div>
+      {result ? (
+        <>
+          <div className={styles.resultMeta}>
+            by {result.by || 'user'} · {formatTimeAgo(result.at)}
+          </div>
+          {result.proof?.trim() ? (
+            <div className={styles.resultProof}>
+              <MarkdownRenderer>{result.proof}</MarkdownRenderer>
+            </div>
+          ) : (
+            <span className={styles.resultEmpty}>No evidence attached</span>
+          )}
+        </>
+      ) : (
+        <span className={styles.resultEmpty}>{emptyText}</span>
+      )}
+    </div>
+  );
+}
+
 function TestCaseRowItem({
   tc,
   index,
   onUpdate,
   onDelete,
+  onRecordRun,
+  requireTesterPass = false,
   readOnly,
   disabled,
   ac,
@@ -241,6 +306,13 @@ function TestCaseRowItem({
   index: number;
   onUpdate: (updated: TestCase) => void;
   onDelete: () => void;
+  onRecordRun?: (data: {
+    role: TestCaseRunRole;
+    status: TestCaseRunStatus;
+    proof?: string | null;
+    by?: string | null;
+  }) => Promise<void>;
+  requireTesterPass?: boolean;
   readOnly: boolean;
   disabled?: boolean;
   /** Number of the acceptance criterion the case tests (coverage). */
@@ -255,6 +327,14 @@ function TestCaseRowItem({
   const [expanded, setExpanded] = useState(false);
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(tc.title);
+  const [showRunForm, setShowRunForm] = useState(false);
+  const [runRole, setRunRole] = useState<TestCaseRunRole>('executor');
+  const [runStatus, setRunStatus] = useState<TestCaseRunStatus>('pass');
+  const [runProof, setRunProof] = useState('');
+  const [runBy, setRunBy] = useState('');
+  const [runSubmitting, setRunSubmitting] = useState(false);
+  const [runError, setRunError] = useState<string | null>(null);
+  const [showHistory, setShowHistory] = useState(false);
   // AI in the notes of a case (/ai, Ctrl+J, the selection bar)
   const { projectId: aiProjectId } = useAiBoardState();
   const aiNote = askTicketId
@@ -289,8 +369,33 @@ function TestCaseRowItem({
     }
   }
 
+  const runs = tc.runs ?? [];
+  const hasRuns = runs.length > 0 || Boolean(tc.executorResult) || Boolean(tc.testerResult);
+  const showRolePills = hasRuns || requireTesterPass;
+
+  async function handleRunSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!onRecordRun) return;
+    setRunSubmitting(true);
+    setRunError(null);
+    try {
+      await onRecordRun({
+        role: runRole,
+        status: runStatus,
+        proof: runProof.trim() || null,
+        by: runBy.trim() || null,
+      });
+      setRunProof('');
+      setShowRunForm(false);
+    } catch (err) {
+      setRunError(extractError(err));
+    } finally {
+      setRunSubmitting(false);
+    }
+  }
+
   return (
-    <div className={styles.rowItem}>
+    <div className={`${styles.rowItem} ${tc.disagreement ? styles.rowItemDisagree : ''}`}>
       <div className={`${styles.tcRow} ${expanded ? styles.tcRowExpanded : ''}`}>
         {/* Status Icon */}
         <button
@@ -396,6 +501,57 @@ function TestCaseRowItem({
             </span>
           )}
         </div>
+
+        {/* Dual executor / tester role pills & disagreement badge */}
+        {showRolePills && (
+          <div className={styles.rolePills}>
+            <span
+              className={`${styles.rolePill} ${
+                tc.executorResult?.status === 'pass'
+                  ? styles.rolePillPass
+                  : tc.executorResult?.status === 'fail'
+                    ? styles.rolePillFail
+                    : styles.rolePillPending
+              }`}
+              title={
+                tc.executorResult
+                  ? `Executor: ${tc.executorResult.status} by ${tc.executorResult.by}`
+                  : 'Executor: not run'
+              }
+            >
+              Exec {tc.executorResult?.status === 'pass' ? '✓' : tc.executorResult?.status === 'fail' ? '✗' : '—'}
+            </span>
+            <span
+              className={`${styles.rolePill} ${
+                tc.testerResult?.status === 'pass'
+                  ? styles.rolePillPass
+                  : tc.testerResult?.status === 'fail'
+                    ? styles.rolePillFail
+                    : requireTesterPass
+                      ? styles.rolePillNeeded
+                      : styles.rolePillPending
+              }`}
+              title={
+                tc.testerResult
+                  ? `Tester: ${tc.testerResult.status} by ${tc.testerResult.by}`
+                  : requireTesterPass
+                    ? 'Tester: required before Done'
+                    : 'Tester: not run'
+              }
+            >
+              Tester {tc.testerResult?.status === 'pass' ? '✓' : tc.testerResult?.status === 'fail' ? '✗' : '—'}
+            </span>
+          </div>
+        )}
+        {tc.disagreement && (
+          <span
+            className={styles.disagreeBadge}
+            data-testid="tc-disagreement"
+            title={`Executor: ${tc.executorResult?.status ?? 'none'} · Tester: ${tc.testerResult?.status ?? 'none'}`}
+          >
+            Disagree
+          </span>
+        )}
 
         {/* Time / Status meta */}
         {/* A pending case shows no time at rest, as drawn (Test Cases 1); when it was added stays in the tooltip */}
@@ -509,20 +665,198 @@ function TestCaseRowItem({
             />
           </div>
 
-          {/* Result and proof */}
-          <div className={styles.fieldGroup}>
-            <span className={styles.fieldLabel}>Result and proof</span>
-            <MarkdownEditor
-              value={tc.proof || ''}
-              onChange={(val) => onUpdate({ ...tc, proof: val, updatedAt: new Date().toISOString() })}
-              placeholderText="What happened, with evidence: a screenshot, the command and its output, a link. If it cannot be shown, write “Not provable: why”."
-              ai={aiNote}
-              readOnly={readOnly || disabled}
-              compact={true}
-              onUploadFile={uploadAnyFile}
-              onUploadImage={uploadAnyFile}
-            />
+          {/* Verification results: side-by-side Executor vs Tester (KBM-40) */}
+          <div className={styles.verificationSection}>
+            <div className={styles.verificationHeader}>
+              <span className={styles.fieldLabel}>Verification results</span>
+              {!readOnly && onRecordRun && (
+                <button
+                  type="button"
+                  className={styles.recordRunBtn}
+                  onClick={() => setShowRunForm((prev) => !prev)}
+                  disabled={disabled}
+                >
+                  {showRunForm ? (
+                    'Close form'
+                  ) : (
+                    <>
+                      <svg
+                        width="10"
+                        height="10"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2.4"
+                        strokeLinecap="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M12 5V19" />
+                        <path d="M5 12H19" />
+                      </svg>
+                      Record run
+                    </>
+                  )}
+                </button>
+              )}
+            </div>
+
+            {tc.disagreement && (
+              <div className={styles.disagreeStrip} role="status">
+                Results disagree — Executor marked {tc.executorResult?.status}, Tester marked {tc.testerResult?.status}.
+              </div>
+            )}
+
+            <div className={styles.resultsGrid}>
+              <RoleResultCard
+                roleLabel="Executor"
+                emptyText="No executor self-test recorded yet."
+                result={tc.executorResult}
+              />
+              <RoleResultCard
+                roleLabel="Tester"
+                emptyText={
+                  requireTesterPass
+                    ? 'Independent tester pass required before Done.'
+                    : 'No independent tester run recorded yet.'
+                }
+                result={tc.testerResult}
+              />
+            </div>
+
+            {showRunForm && !readOnly && onRecordRun && (
+              <form className={styles.recordRunForm} onSubmit={handleRunSubmit} data-testid="record-run-form">
+                <div className={styles.recordRunControls}>
+                  <div className={styles.segmentedGroup} role="group" aria-label="Run role">
+                    <button
+                      type="button"
+                      className={`${styles.segmentedBtn} ${runRole === 'executor' ? styles.segmentedBtnActive : ''}`}
+                      aria-pressed={runRole === 'executor'}
+                      onClick={() => setRunRole('executor')}
+                    >
+                      Executor
+                    </button>
+                    <button
+                      type="button"
+                      className={`${styles.segmentedBtn} ${runRole === 'tester' ? styles.segmentedBtnActive : ''}`}
+                      aria-pressed={runRole === 'tester'}
+                      onClick={() => setRunRole('tester')}
+                    >
+                      Tester
+                    </button>
+                  </div>
+                  <div className={styles.segmentedGroup} role="group" aria-label="Run outcome">
+                    <button
+                      type="button"
+                      className={`${styles.segmentedBtn} ${runStatus === 'pass' ? styles.segmentedBtnActive : ''}`}
+                      aria-pressed={runStatus === 'pass'}
+                      onClick={() => setRunStatus('pass')}
+                    >
+                      Pass
+                    </button>
+                    <button
+                      type="button"
+                      className={`${styles.segmentedBtn} ${runStatus === 'fail' ? styles.segmentedBtnFailActive : ''}`}
+                      aria-pressed={runStatus === 'fail'}
+                      onClick={() => setRunStatus('fail')}
+                    >
+                      Fail
+                    </button>
+                  </div>
+                  <input
+                    type="text"
+                    className={styles.runnerInput}
+                    placeholder="Runner name (optional)"
+                    value={runBy}
+                    onChange={(e) => setRunBy(e.target.value)}
+                    disabled={runSubmitting}
+                  />
+                </div>
+                <MarkdownEditor
+                  value={runProof}
+                  onChange={setRunProof}
+                  placeholderText="Evidence for this run: command output, screenshot, or notes..."
+                  compact={true}
+                  readOnly={runSubmitting}
+                  onUploadFile={uploadAnyFile}
+                  onUploadImage={uploadAnyFile}
+                />
+                {runError && (
+                  <span style={{ fontSize: 11.5, color: '#A93226' }} role="alert">
+                    {runError}
+                  </span>
+                )}
+                <div className={styles.inlineAddActions}>
+                  <button type="submit" className={styles.btnSubmit} disabled={runSubmitting}>
+                    {runSubmitting ? 'Saving…' : 'Save run'}
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.btnCancel}
+                    onClick={() => {
+                      setShowRunForm(false);
+                      setRunError(null);
+                    }}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {runs.length > 0 && (
+              <>
+                <button type="button" className={styles.historyToggle} onClick={() => setShowHistory((prev) => !prev)}>
+                  {showHistory ? `Hide run history (${runs.length})` : `Run history (${runs.length})`}
+                </button>
+                {showHistory && (
+                  <div className={styles.historyList} data-testid="tc-run-history">
+                    {runs.map((r) => {
+                      const isStale = Boolean(tc.runsResetAt && r.at <= tc.runsResetAt);
+                      return (
+                        <div key={r.id} className={`${styles.historyItem} ${isStale ? styles.historyItemStale : ''}`}>
+                          <div className={styles.historyItemHead}>
+                            <span
+                              className={`${styles.rolePill} ${
+                                r.status === 'pass' ? styles.rolePillPass : styles.rolePillFail
+                              }`}
+                            >
+                              {r.role === 'tester' ? 'Tester' : 'Executor'} {r.status === 'pass' ? '✓' : '✗'}
+                            </span>
+                            <span className={styles.resultMeta}>
+                              by {r.by || 'user'} · {formatTimeAgo(r.at)}
+                            </span>
+                            {isStale && <span className={styles.staleTag}>before reopen</span>}
+                          </div>
+                          {r.proof?.trim() && (
+                            <div className={styles.resultProof}>
+                              <MarkdownRenderer>{r.proof}</MarkdownRenderer>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </>
+            )}
           </div>
+
+          {/* Legacy Result and proof (shown when no structured runs recorded yet) */}
+          {!hasRuns && (
+            <div className={styles.fieldGroup}>
+              <span className={styles.fieldLabel}>Result and proof</span>
+              <MarkdownEditor
+                value={tc.proof || ''}
+                onChange={(val) => onUpdate({ ...tc, proof: val, updatedAt: new Date().toISOString() })}
+                placeholderText="What happened, with evidence: a screenshot, the command and its output, a link. If it cannot be shown, write “Not provable: why”."
+                ai={aiNote}
+                readOnly={readOnly || disabled}
+                compact={true}
+                onUploadFile={uploadAnyFile}
+                onUploadImage={uploadAnyFile}
+              />
+            </div>
+          )}
 
           {/* Test Data */}
           <div className={styles.fieldGroup}>
@@ -589,6 +923,8 @@ export function TestCasesSection({
   testCases,
   onChange,
   onAdd,
+  onRecordRun,
+  requireTesterPass = false,
   readOnly = false,
   disabled = false,
   childTestCaseSources = [],
@@ -600,7 +936,7 @@ export function TestCasesSection({
   const projectMembers = useMembers(projectId).data ?? [];
   const mentionMembers = usePeopleAndAiSuggest(projectMembers);
   const acIndex: Record<string, number> = Object.fromEntries((criteria ?? []).map((c, i) => [c.id, i + 1]));
-  const [statusFilter, setStatusFilter] = useState<'all' | TestCaseStatus>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | TestCaseStatus | 'disagree' | 'needs_tester'>('all');
   const [rollupSource, setRollupSource] = useState<string>('all');
   const [rollupDropdownOpen, setRollupDropdownOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -646,6 +982,11 @@ export function TestCasesSection({
   const failCount = sourceTestCases.filter((tc) => tc.status === 'fail').length;
   const runningCount = sourceTestCases.filter((tc) => tc.status === 'running').length;
   const pendingCount = sourceTestCases.filter((tc) => tc.status === 'pending').length;
+  const disagreeCount = sourceTestCases.filter((tc) => tc.disagreement).length;
+  const hasAnyRuns = sourceTestCases.some(
+    (tc) => (tc.runs?.length ?? 0) > 0 || Boolean(tc.executorResult) || Boolean(tc.testerResult),
+  );
+  const needsTesterCount = sourceTestCases.filter((tc) => tc.testerResult?.status !== 'pass').length;
 
   const currentRollupLabel =
     rollupSource === 'all'
@@ -656,6 +997,8 @@ export function TestCasesSection({
 
   function filterList(list: TestCase[]) {
     if (statusFilter === 'all') return list;
+    if (statusFilter === 'disagree') return list.filter((tc) => Boolean(tc.disagreement));
+    if (statusFilter === 'needs_tester') return list.filter((tc) => tc.testerResult?.status !== 'pass');
     return list.filter((tc) => tc.status === statusFilter);
   }
 
@@ -832,6 +1175,24 @@ export function TestCasesSection({
 
       {aiPanel}
 
+      {/* Disagreement Banner */}
+      {disagreeCount > 0 && (
+        <div className={styles.disagreeBanner} role="alert" data-testid="tc-disagreement-banner">
+          <span>
+            {disagreeCount === 1
+              ? '1 test case has conflicting executor and tester results.'
+              : `${disagreeCount} test cases have conflicting executor and tester results.`}
+          </span>
+          <button
+            type="button"
+            className={styles.disagreeBannerBtn}
+            onClick={() => setStatusFilter(statusFilter === 'disagree' ? 'all' : 'disagree')}
+          >
+            {statusFilter === 'disagree' ? 'Show all' : 'Show disagreements'}
+          </button>
+        </div>
+      )}
+
       {/* Filter Chips */}
       <div className={styles.filterRow}>
         <button
@@ -875,6 +1236,26 @@ export function TestCasesSection({
           <span className={styles.filterDot} style={{ background: '#9AA8A0' }} />
           Pending ({pendingCount})
         </button>
+        {(disagreeCount > 0 || statusFilter === 'disagree') && (
+          <button
+            type="button"
+            className={`${styles.filterChip} ${statusFilter === 'disagree' ? styles.filterChipActive : ''}`}
+            onClick={() => setStatusFilter('disagree')}
+          >
+            <span className={styles.filterDot} style={{ background: '#D9822B' }} />
+            Disagree ({disagreeCount})
+          </button>
+        )}
+        {(((requireTesterPass || hasAnyRuns) && needsTesterCount > 0) || statusFilter === 'needs_tester') && (
+          <button
+            type="button"
+            className={`${styles.filterChip} ${statusFilter === 'needs_tester' ? styles.filterChipActive : ''}`}
+            onClick={() => setStatusFilter('needs_tester')}
+          >
+            <span className={styles.filterDot} style={{ background: '#8A6D3B' }} />
+            Needs tester ({needsTesterCount})
+          </button>
+        )}
       </div>
 
       {/* Inline Add Test Case Form */}
@@ -936,6 +1317,8 @@ export function TestCasesSection({
                   index={idx}
                   onUpdate={handleUpdate}
                   onDelete={() => handleDelete(tc.id)}
+                  onRecordRun={onRecordRun ? (data) => onRecordRun(tc.id, data) : undefined}
+                  requireTesterPass={requireTesterPass}
                   readOnly={readOnly}
                   disabled={disabled}
                   ac={tc.criterionId ? acIndex[tc.criterionId] : undefined}

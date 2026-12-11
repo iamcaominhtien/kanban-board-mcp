@@ -16,9 +16,19 @@ pub fn contract_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../contract/migrations").canonicalize().unwrap()
 }
 
-/// The chain's revisions, oldest first.
+/// The last revision exported from the Python server's Alembic chain (4.x baseline); Rust-only migrations follow it.
+pub const PYTHON_HEAD: &str = "e4b6d8f0a2c3";
+
+/// The Python baseline chain's revisions (up to `PYTHON_HEAD`), oldest first.
 pub fn revisions() -> Vec<&'static str> {
-    kb_db::schema::CHAIN.iter().map(|r| r.id).collect()
+    let mut out = Vec::new();
+    for rev in kb_db::schema::CHAIN.iter() {
+        out.push(rev.id);
+        if rev.id == PYTHON_HEAD {
+            break;
+        }
+    }
+    out
 }
 
 /// A gzip file, unpacked.
@@ -282,11 +292,11 @@ pub async fn server_differential(url: &str, folder: &str, dialect: &str) {
             .unwrap_or_else(|e| panic!("{revision}: {e}"));
         assert_eq!(schema::current_revisions(&conn).await.unwrap(), [*revision]);
 
-        if let Err(err) = database::init_db().await {
+        if let Err(err) = migrations::upgrade_to(&conn, PYTHON_HEAD).await {
             failures.push(format!("{revision}: the upgrade failed: {err}"));
             continue;
         }
-        assert_eq!(schema::current_revisions(&conn).await.unwrap(), [schema::head_revision()], "{revision}");
+        assert_eq!(schema::current_revisions(&conn).await.unwrap(), [PYTHON_HEAD], "{revision}");
         let mut actual = dump(&conn, dialect).await;
         let mut wanted = expected(folder, revision);
         sort(&mut actual);

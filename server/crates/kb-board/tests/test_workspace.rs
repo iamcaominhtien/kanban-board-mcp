@@ -631,7 +631,7 @@ async fn retention_route_answers_the_same_json() {
                "tags": ["a", "é"], "parent_id": null, "comments": [{"id": "c1", "text": "kept"}],
                "acceptance_criteria": [], "sub_tasks": [], "work_log": [], "test_cases": [], "wont_do_reason": null,
                "created_by": null, "assignee": null, "blocks": [], "blocked_by": [],
-               "block_done_if_acs_incomplete": false, "block_done_if_tcs_incomplete": false, "links": [],
+               "block_done_if_acs_incomplete": false, "block_done_if_tcs_incomplete": false, "block_done_if_tester_incomplete": false, "links": [],
                "branches": [], "workspace_retention_days": 5, "repo_path": null, "reopen_count": 0,
                "last_reopened_at": null, "last_reopened_by": null, "last_reopen_reason": null,
                "reopen_history": [], "pending": false, "pending_reason_type": null, "pending_ticket_id": null,

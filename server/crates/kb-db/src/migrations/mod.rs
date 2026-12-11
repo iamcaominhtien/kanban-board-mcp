@@ -104,6 +104,7 @@ mod m_f5a6b7c8d9e0_ai_provider_config;
 mod m_f6a8b0c2d345_ai_autopilot;
 mod m_f7a8b9c0d1e2_add_project_worktree_settings;
 mod m_f7b9d1e3a5c7_ai_run_depth;
+mod m_f8a1b2c3d4e5_add_tester_done_guard;
 mod m_fd73ce3d5800_merge_canvas_and_the_ai_team;
 
 use std::collections::HashSet;
@@ -326,6 +327,7 @@ async fn apply<C: ConnectionTrait>(conn: &C, id: &str) -> ops::StepResult {
         "b8d0f2a4c6e9" => m_b8d0f2a4c6e9_notifications_v2_kinds::upgrade(conn).await,
         "d2f4a6c8e0b1" => m_d2f4a6c8e0b1_docs_rich_format::upgrade(conn).await,
         "e4b6d8f0a2c3" => m_e4b6d8f0a2c3_docs_rich_tables::upgrade(conn).await,
+        "f8a1b2c3d4e5" => m_f8a1b2c3d4e5_add_tester_done_guard::upgrade(conn).await,
         other => Err(DatabaseError::Other(format!("Migration {other} is not part of this app."))),
     }
 }
@@ -438,7 +440,8 @@ mod tests {
                 "f7b9d1e3a5c7",
                 "b8d0f2a4c6e9",
                 "d2f4a6c8e0b1",
-                "e4b6d8f0a2c3"
+                "e4b6d8f0a2c3",
+                "f8a1b2c3d4e5"
             ]
         );
     }

@@ -1,7 +1,7 @@
 //! Ticket test cases.
 
 use kb_board::proofs;
-use kb_board::tickets::{self as svc_tickets, NewTestCase, TestCaseChanges};
+use kb_board::tickets::{self as svc_tickets, NewTestCase, NewTestCaseRun, TestCaseChanges};
 
 use crate::common::{ToolError, ToolResult, attach_folder, edit_ticket, notify_on_success};
 
@@ -84,6 +84,28 @@ pub async fn update_test_case(
                 ..TestCaseChanges::default()
             };
             svc_tickets::update_test_case(&s, ticket_id, &tid.unwrap_or_default(), changes)
+                .await
+                .map_err(ToolError::from)
+        })
+        .await
+    })
+    .await
+}
+
+/// Record an independent run result (`executor` or `tester`) on a test case. Returns the updated ticket.
+pub async fn record_test_case_run(
+    ticket_id: &str,
+    test_case_id: &str,
+    role: &str,
+    status: &str,
+    proof: Option<&str>,
+    by: Option<&str>,
+) -> ToolResult {
+    notify_on_success(async {
+        let (proof, _) = localized(proof, None).await?;
+        edit_ticket(ticket_id, Some(("test_case", test_case_id)), |s, tid| async move {
+            let run = NewTestCaseRun { role, status, proof: proof.as_deref(), by };
+            svc_tickets::record_test_case_run(&s, ticket_id, &tid.unwrap_or_default(), run)
                 .await
                 .map_err(ToolError::from)
         })
