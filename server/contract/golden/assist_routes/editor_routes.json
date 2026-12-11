@@ -641,6 +641,7 @@
       "assignee": null,
       "block_done_if_acs_incomplete": false,
       "block_done_if_tcs_incomplete": false,
+        "block_done_if_tester_incomplete": false,
       "blocked_by": [],
       "blocks": [],
       "branches": [],

@@ -145,6 +145,8 @@ struct TicketUpdateFields {
     block_done_if_acs_incomplete: Option<Option<bool>>,
     #[serde(default, deserialize_with = "sent")]
     block_done_if_tcs_incomplete: Option<Option<bool>>,
+    #[serde(default, deserialize_with = "sent")]
+    block_done_if_tester_incomplete: Option<Option<bool>>,
     /// empty/null clears the ticket override
     #[serde(default, deserialize_with = "sent")]
     repo_path: Option<Option<String>>,
@@ -200,6 +202,7 @@ impl<'de> Deserialize<'de> for TicketUpdate {
         put("assignee", f.assignee.map(|v| json!(v)));
         put("block_done_if_acs_incomplete", f.block_done_if_acs_incomplete.map(|v| json!(v)));
         put("block_done_if_tcs_incomplete", f.block_done_if_tcs_incomplete.map(|v| json!(v)));
+        put("block_done_if_tester_incomplete", f.block_done_if_tester_incomplete.map(|v| json!(v)));
         put("repo_path", f.repo_path.map(|v| json!(v)));
         put("wave_pin", f.wave_pin.map(|v| json!(v)));
         put("review_requested_from", f.review_requested_from.map(|v| json!(v)));

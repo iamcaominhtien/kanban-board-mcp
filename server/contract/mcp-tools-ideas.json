@@ -203,7 +203,7 @@
   },
   {
    "name": "get_ticket",
-   "description": "Get one ticket in full: Markdown description, acceptance criteria, test cases, comments, work log (debug notes),\n    branches, relations (blocks / blocked_by / links).\n    `workspace` {path, exists, files}: its scratch folder now; `worktree` {path, branch, uncommitted, outputs}: the AI\n    team's checkout. Look here before you say where a file is.\n    `docs`: the Docs pages tied to the ticket (its spec, design notes): [{page_id, title, path, sections, why}]; read\n    the ones that matter with docs_read(action='get', page_id) before you work.\n    `files`: uploads the ticket mentions, with absolute `path` to read.\n    `held_by`: who has it now. A comment with `handoff` is a handoff note: read the newest first.\n    Sub-item ids (comment, test case, branch, ...) used by the other tools come from here.\n    `activity_log`: the latest changes (who, what, when); `activity_total`: how many there are in all (activity_limit\n    and activity_since widen or narrow).\n    view='comments': just the thread (oldest first), narrowed by comment_ids.",
+   "description": "Get one ticket in full: Markdown description, acceptance criteria, test cases (with executor_result, tester_result, disagreement, runs), comments, work log (debug notes),\n    branches, relations (blocks / blocked_by / links).\n    `workspace` {path, exists, files}: its scratch folder now; `worktree` {path, branch, uncommitted, outputs}: the AI\n    team's checkout. Look here before you say where a file is.\n    `docs`: the Docs pages tied to the ticket (its spec, design notes): [{page_id, title, path, sections, why}]; read\n    the ones that matter with docs_read(action='get', page_id) before you work.\n    `files`: uploads the ticket mentions, with absolute `path` to read.\n    `held_by`: who has it now. A comment with `handoff` is a handoff note: read the newest first.\n    Sub-item ids (comment, test case, branch, ...) used by the other tools come from here.\n    `activity_log`: the latest changes (who, what, when); `activity_total`: how many there are in all (activity_limit\n    and activity_since widen or narrow).\n    view='comments': just the thread (oldest first), narrowed by comment_ids.",
    "inputSchema": {
     "properties": {
      "ticket_id": {
@@ -709,7 +709,7 @@
   },
   {
    "name": "manage_ticket",
-   "description": "Create, change, relate or delete a ticket (a ticket's checklists, comments, work log and branches have their own\n    tools). A changed ticket answers in brief (no description or lists; left out: empty,\n    false or 0). `action`:\n    - create: project_id, title [, description, acceptance_criteria, type, priority, status, parent_id, estimate, due_date, start_date, tags, assignee]. The ID comes from the project prefix ('IAM-5'). With parent_id it is a sub-ticket. `criteria`: their ids.\n    - update: ticket_id plus any fields to change; omitted fields are untouched, so a plain status move is just (ticket_id, status). To empty a nullable field name it in clear_fields. 'wont_do' needs wont_do_reason; not for sub-tickets, except a Story's. A Story's status moves with its plan, never by hand. Also takes repo_path, block_done_if_acs_incomplete, block_done_if_tcs_incomplete.\n    - delete: ticket_id. PERMANENT (sub-tickets detached, links and workspace folder removed); to keep history set status 'wont_do'.\n    - reopen: ticket_id [, reason, reset_ac, reset_tests, unassign, reopen_parent]. Moves a 'done' / 'wont_do' ticket back to 'todo'.\n    - pend: ticket_id, reason_type ('ticket' + target_id, 'person' + member_id, or 'party' + party) [, note, add_blocked_by]. Parks the ticket as Pending without changing its status; not for done / wont_do.\n    - resume: ticket_id [, reason, add_comment]. Clears Pending.\n    - workspace: ticket_id. Gets (creating it if missing) the ticket's scratch folder: {enabled, path, exists}. Use your file tools there (logs, repro scripts, drafts); not when `enabled` is false.\n    - block / unblock: ticket_id, target_id. ticket_id waits until target_id is done (lock on the board); same project, no cycles. Returns {blocker, blocked}, as cards.\n    - link: ticket_id, target_id, relation_type. A non-blocking relation (use block for dependencies). Returns {id, target_id, relation_type}; keep `id` for unlink.\n    - unlink: ticket_id, link_id. Removes the relation and its inverse. Returns {\"removed\": link_id}.\n    - link_doc / unlink_doc: ticket_id, page_id. Links a Docs page to the ticket by hand. Read get_ticket.docs first: a page the ticket's text names, or that names the ticket, is already linked (link_doc then answers 'already linked' and adds nothing); link by hand only a page the text does not mention.",
+   "description": "Create, change, relate or delete a ticket (a ticket's checklists, comments, work log and branches have their own\n    tools). A changed ticket answers in brief (no description or lists; left out: empty,\n    false or 0). `action`:\n    - create: project_id, title [, description, acceptance_criteria, type, priority, status, parent_id, estimate, due_date, start_date, tags, assignee]. The ID comes from the project prefix ('IAM-5'). With parent_id it is a sub-ticket. `criteria`: their ids.\n    - update: ticket_id plus any fields to change; omitted fields are untouched, so a plain status move is just (ticket_id, status). To empty a nullable field name it in clear_fields. 'wont_do' needs wont_do_reason; not for sub-tickets, except a Story's. A Story's status moves with its plan, never by hand. Also takes repo_path, block_done_if_acs_incomplete, block_done_if_tcs_incomplete, block_done_if_tester_incomplete.\n    - delete: ticket_id. PERMANENT (sub-tickets detached, links and workspace folder removed); to keep history set status 'wont_do'.\n    - reopen: ticket_id [, reason, reset_ac, reset_tests, unassign, reopen_parent]. Moves a 'done' / 'wont_do' ticket back to 'todo'.\n    - pend: ticket_id, reason_type ('ticket' + target_id, 'person' + member_id, or 'party' + party) [, note, add_blocked_by]. Parks the ticket as Pending without changing its status; not for done / wont_do.\n    - resume: ticket_id [, reason, add_comment]. Clears Pending.\n    - workspace: ticket_id. Gets (creating it if missing) the ticket's scratch folder: {enabled, path, exists}. Use your file tools there (logs, repro scripts, drafts); not when `enabled` is false.\n    - block / unblock: ticket_id, target_id. ticket_id waits until target_id is done (lock on the board); same project, no cycles. Returns {blocker, blocked}, as cards.\n    - link: ticket_id, target_id, relation_type. A non-blocking relation (use block for dependencies). Returns {id, target_id, relation_type}; keep `id` for unlink.\n    - unlink: ticket_id, link_id. Removes the relation and its inverse. Returns {\"removed\": link_id}.\n    - link_doc / unlink_doc: ticket_id, page_id. Links a Docs page to the ticket by hand. Read get_ticket.docs first: a page the ticket's text names, or that names the ticket, is already linked (link_doc then answers 'already linked' and adds nothing); link by hand only a page the text does not mention.",
    "inputSchema": {
     "properties": {
      "action": {
@@ -975,6 +975,18 @@
       "default": null,
       "description": "update: true refuses status 'done' until there is a test case and all pass."
      },
+     "block_done_if_tester_incomplete": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "update: true blocks 'done' until every test case has a passing tester run."
+     },
      "wave_pin": {
       "anyOf": [
        {
@@ -1235,7 +1247,7 @@
   },
   {
    "name": "ticket_items",
-   "description": "Work on the lists inside a ticket. Pick `item`, then `action`; each combination takes only the parameters shown.\n    Returns `ticket` (status, blockers, counts; left out: empty, false or 0) and the item as it is now: `comment`, `work_log`,\n    `criterion`, `sub_task` or `test_case` (`deleted` when gone). With `items`: a row per item, `ticket` once.\n    - comment: add (text, author): progress reports, findings, questions for the humans | update (item_id, text) | delete (item_id; hidden everywhere) | restore (item_id; brings a deleted one back).\n    - work_log, the ticket's debug journal (Debug Space tab): what you investigated, tried and found, for humans and later sessions. add (author, role, note [, log_kind, pinned, linked_branch, linked_test_case]) | update (item_id [, note, log_kind, pinned, linked_branch, linked_test_case]; to record a fix add a new 'resolved' entry rather than editing an old one) | delete (item_id, permanent).\n    - criterion, acceptance criteria (the ticket's definition of done): add (text) | toggle (item_id; flips done/not done, see `criterion.done` in the result) | delete (item_id).\n    - sub_task, small checklist steps inside the ticket (not tickets; for real child tickets use manage_ticket with parent_id): add (text) | toggle (item_id) | delete (item_id).\n    - attachment: add (path [, text, author, post]): a file posted in a comment (`text`: what it shows); `attached.markdown` reuses it in a proof. Several files for one hand-in: `post=false` on each, then link them all in ONE closing report.\n    - test_case: add (title [, status, description, expected_result, notes, proof, assignee]) gets a code 'TC-<n>' | update (item_id [, same fields + title]; typically status and proof after running it) | delete (item_id). With the ticket's 'Done requires: all test cases passed' guard on, it cannot move to 'done' until every test case is 'pass'.",
+   "description": "Work on the lists inside a ticket. Pick `item`, then `action`; each combination takes only the parameters shown.\n    Returns `ticket` (status, blockers, counts; left out: empty, false or 0) and the item as it is now: `comment`, `work_log`,\n    `criterion`, `sub_task` or `test_case` (`deleted` when gone). With `items`: a row per item, `ticket` once.\n    - comment: add (text, author): progress reports, findings, questions for the humans | update (item_id, text) | delete (item_id; hidden everywhere) | restore (item_id; brings a deleted one back).\n    - work_log, the ticket's debug journal (Debug Space tab): what you investigated, tried and found, for humans and later sessions. add (author, role, note [, log_kind, pinned, linked_branch, linked_test_case]) | update (item_id [, note, log_kind, pinned, linked_branch, linked_test_case]; to record a fix add a new 'resolved' entry rather than editing an old one) | delete (item_id, permanent).\n    - criterion, acceptance criteria (the ticket's definition of done): add (text) | toggle (item_id; flips done/not done, see `criterion.done` in the result) | delete (item_id).\n    - sub_task, small checklist steps inside the ticket (not tickets; for real child tickets use manage_ticket with parent_id): add (text) | toggle (item_id) | delete (item_id).\n    - attachment: add (path [, text, author, post]): a file posted in a comment (`text`: what it shows); `attached.markdown` reuses it in a proof. Several files for one hand-in: `post=false` on each, then link them all in ONE closing report.\n    - test_case: add (title [, status, description, expected_result, notes, proof, assignee]) gets a code 'TC-<n>' | update (item_id [, same fields + title]; typically status and proof after running it) | record_run (item_id, role 'executor'|'tester', status 'pass'|'fail' [, proof, author]) | delete (item_id).",
    "inputSchema": {
     "properties": {
      "ticket_id": {
@@ -1262,7 +1274,8 @@
          "update",
          "delete",
          "toggle",
-         "restore"
+         "restore",
+         "record_run"
         ],
         "type": "string"
        },
@@ -1271,7 +1284,7 @@
        }
       ],
       "default": null,
-      "description": "add, update, delete, toggle (criterion, sub_task) or restore (comment). Left out: add, or update when item_id is given."
+      "description": "add, update, delete, toggle, restore, or record_run (test_case). Omitted: add, or update with item_id."
      },
      "item_id": {
       "anyOf": [
@@ -1307,7 +1320,7 @@
        }
       ],
       "default": null,
-      "description": "comment, work_log (add): who wrote it; use your agent name (e.g. 'Claude')."
+      "description": "comment, work_log (add), test_case (record_run): who wrote/ran it (e.g. 'Claude')."
      },
      "role": {
       "anyOf": [
@@ -1319,7 +1332,7 @@
        }
       ],
       "default": null,
-      "description": "work_log add: your role (QA: Tester; reviewer, security, writer: Other). comment add: the role that speaks (Reviewer, QA, Designer...), shown on the comment."
+      "description": "work_log: your role (QA: Tester). comment: speaking role. test_case record_run: 'executor' or 'tester'."
      },
      "note": {
       "anyOf": [

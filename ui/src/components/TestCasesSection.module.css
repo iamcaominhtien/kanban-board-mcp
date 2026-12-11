@@ -591,3 +591,339 @@
   background: #eef0f2;
   color: #55606a;
 }
+
+/* Dual executor / tester verification styles (KBM-40) */
+.rowItemDisagree {
+  box-shadow: inset 3px 0 0 #d9822b;
+}
+
+.disagreeBanner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid #f2c97d;
+  background: #fef6e7;
+  color: #8a5110;
+  font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.disagreeBannerBtn {
+  padding: 4px 9px;
+  border-radius: 6px;
+  border: 1px solid #e7b863;
+  background: #ffffff;
+  color: #8a5110;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.disagreeBannerBtn:hover {
+  background: #fffaf0;
+}
+
+.rolePills {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.rolePill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  border: 1px solid transparent;
+}
+
+.rolePillPass {
+  background: #f1f8f3;
+  color: #2e6f40;
+  border-color: #cfe3d5;
+}
+
+.rolePillFail {
+  background: #fdf2f0;
+  color: #c4432a;
+  border-color: #f3c6be;
+}
+
+.rolePillPending {
+  background: #f7f9f8;
+  color: #7d8b82;
+  border: 1px dashed #d5ddd8;
+}
+
+.rolePillNeeded {
+  background: #fffaf0;
+  color: #9a5b13;
+  border: 1px dashed #e7b863;
+}
+
+.disagreeBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+  font-size: 10.5px;
+  font-weight: 700;
+  background: #fef6e7;
+  color: #9a5b13;
+  border: 1px solid #f2c97d;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.verificationSection {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.verificationHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.recordRunBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 6px;
+  border: 1px solid #cfe3d5;
+  background: #f1f8f3;
+  color: #2e6f40;
+  font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.recordRunBtn:hover:not(:disabled) {
+  background: #e4f2e8;
+}
+
+.recordRunBtn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.disagreeStrip {
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: #fef6e7;
+  border: 1px solid #f2c97d;
+  color: #8a5110;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.resultsGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 720px) {
+  .resultsGrid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.resultCard {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid #e3e8e5;
+  background: #ffffff;
+}
+
+.resultCardPass {
+  border-color: #cfe3d5;
+  background: #fbfdfb;
+}
+
+.resultCardFail {
+  border-color: #f3c6be;
+  background: #fffbfa;
+}
+
+.resultCardHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.resultRoleLabel {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--color-text-pri);
+}
+
+.resultMeta {
+  font-size: 11px;
+  color: var(--color-text-sec);
+}
+
+.resultProof {
+  font-size: 12.5px;
+  color: var(--color-text-pri);
+  line-height: 1.5;
+  word-break: break-word;
+}
+
+.resultProof p {
+  margin: 0 0 6px;
+}
+
+.resultProof p:last-child {
+  margin-bottom: 0;
+}
+
+.resultProof img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 4px;
+}
+
+.resultEmpty {
+  font-size: 12px;
+  color: #8f9e95;
+  font-style: italic;
+}
+
+.recordRunForm {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid #d5e5da;
+  background: #f8fbf9;
+}
+
+.recordRunControls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.segmentedGroup {
+  display: inline-flex;
+  border-radius: 6px;
+  border: 1px solid #d7e0da;
+  overflow: hidden;
+  background: #ffffff;
+}
+
+.segmentedBtn {
+  padding: 4px 10px;
+  border: none;
+  background: transparent;
+  color: var(--color-text-sec);
+  font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.segmentedBtnActive {
+  background: var(--color-forest);
+  color: #ffffff;
+}
+
+.segmentedBtnFailActive {
+  background: #c4432a;
+  color: #ffffff;
+}
+
+.runnerInput {
+  flex: 1;
+  min-width: 140px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid #d7e0da;
+  background: #ffffff;
+  font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+  font-size: 12px;
+  color: var(--color-text-pri);
+}
+
+.historyToggle {
+  align-self: flex-start;
+  padding: 2px 0;
+  border: none;
+  background: none;
+  color: var(--color-text-sec);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.historyToggle:hover {
+  color: var(--color-text-pri);
+}
+
+.historyList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: #f7f9f8;
+  border: 1px solid #e6ece8;
+}
+
+.historyItem {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11.5px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid #eaeff0;
+}
+
+.historyItem:last-child {
+  padding-bottom: 0;
+  border-bottom: none;
+}
+
+.historyItemStale {
+  opacity: 0.6;
+}
+
+.historyItemHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.staleTag {
+  font-size: 10px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #eceff1;
+  color: #6b7870;
+}

@@ -385,6 +385,7 @@ pub const DEFAULTS: &[(&str, &str, Default)] = &[
     ("ticket", "blocked_by", Default::Str("[]")),
     ("ticket", "block_done_if_acs_incomplete", Default::Bool(false)),
     ("ticket", "block_done_if_tcs_incomplete", Default::Bool(false)),
+    ("ticket", "block_done_if_tester_incomplete", Default::Bool(false)),
     ("ticket", "links", Default::Str("[]")),
     ("ticket", "branches", Default::Str("[]")),
     ("ticket", "reopen_count", Default::Int(0)),

@@ -53,6 +53,7 @@ pub struct Model {
     pub blocked_by: String,
     pub block_done_if_acs_incomplete: bool,
     pub block_done_if_tcs_incomplete: bool,
+    pub block_done_if_tester_incomplete: bool,
     /// JSON: list of {id, target_id, relation_type}
     pub links: String,
     pub branches: String,
@@ -120,6 +121,7 @@ pub fn new() -> ActiveModel {
         blocked_by: Set("[]".to_string()),
         block_done_if_acs_incomplete: Set(false),
         block_done_if_tcs_incomplete: Set(false),
+        block_done_if_tester_incomplete: Set(false),
         links: Set("[]".to_string()),
         branches: Set("[]".to_string()),
         workspace_retention_days: Set(None),

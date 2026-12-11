@@ -21,6 +21,16 @@ const WORK_LOG_ADD_PARAMS: &str = r#"{"properties": {
     "linked_test_case": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null}
   }, "required": ["ticket_id", "author", "role", "note"]}"#;
 
+/// Parameters of `record_test_case_run`: narrows `role` to executor/tester and `status` to pass/fail.
+const TEST_CASE_RUN_PARAMS: &str = r#"{"properties": {
+    "ticket_id": {"type": "string"},
+    "test_case_id": {"type": "string"},
+    "role": {"enum": ["executor", "tester"], "type": "string"},
+    "status": {"enum": ["pass", "fail"], "type": "string"},
+    "proof": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null},
+    "by": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null}
+  }, "required": ["ticket_id", "test_case_id", "role", "status"]}"#;
+
 /// `_TEST_CASE_FIELDS`.
 const TEST_CASE_FIELDS: [&str; 6] = ["status", "description", "expected_result", "notes", "proof", "assignee"];
 
@@ -295,6 +305,29 @@ pub const ITEM_OPS: &[((&str, &str), Op)] = &[
             &["title", "status", "description", "expected_result", "notes", "proof", "assignee"],
         )
         .rename(&[("item_id", "test_case_id")]),
+    ),
+    (
+        ("test_case", "record_run"),
+        Op::new(
+            |a| {
+                Box::pin(async move {
+                    let (proof, by) = (arg_str(&a, "proof"), arg_str(&a, "by"));
+                    ops::record_test_case_run(
+                        &arg_text(&a, "ticket_id"),
+                        &arg_text(&a, "test_case_id"),
+                        &arg_text(&a, "role"),
+                        &arg_text(&a, "status"),
+                        proof.as_deref(),
+                        by.as_deref(),
+                    )
+                    .await
+                })
+            },
+            &["ticket_id", "item_id", "role", "status"],
+            &["proof", "author"],
+        )
+        .rename(&[("item_id", "test_case_id"), ("author", "by")])
+        .params(TEST_CASE_RUN_PARAMS),
     ),
     (
         ("test_case", "delete"),

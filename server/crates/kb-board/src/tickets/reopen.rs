@@ -107,8 +107,15 @@ pub async fn reopen_ticket(
         let mut tcs = loads(&ticket.test_cases)?;
         if !tcs.is_empty() {
             for tc in tcs.iter_mut().filter(|tc| tc.is_object()) {
-                tests_reset_count += i64::from(field(tc, "status").as_str() != Some("pending"));
+                let had_results = !field(tc, "executor_result").is_null() || !field(tc, "tester_result").is_null();
+                tests_reset_count += i64::from(field(tc, "status").as_str() != Some("pending") || had_results);
                 put(tc, "status", json!("pending"));
+                if had_results || !field(tc, "runs").is_null() {
+                    put(tc, "executor_result", Value::Null);
+                    put(tc, "tester_result", Value::Null);
+                    put(tc, "disagreement", json!(false));
+                    put(tc, "runs_reset_at", json!(now_iso));
+                }
             }
             ticket.test_cases = dumps(&tcs);
             side_effects.push("tests_reset");

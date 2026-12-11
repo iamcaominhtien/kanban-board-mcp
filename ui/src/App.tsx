@@ -739,6 +739,7 @@ export default function App() {
       | 'blockedBy'
       | 'blockDoneIfAcsIncomplete'
       | 'blockDoneIfTcsIncomplete'
+      | 'blockDoneIfTesterIncomplete'
       | 'links'
     >,
   ) {

@@ -154,6 +154,7 @@ pub const TICKET_OPS: &[(&str, Op)] = &[
                         "wont_do_reason",
                         "block_done_if_acs_incomplete",
                         "block_done_if_tcs_incomplete",
+                        "block_done_if_tester_incomplete",
                         "wave_pin",
                         "review_requested_from",
                     ]) {
@@ -181,6 +182,7 @@ pub const TICKET_OPS: &[(&str, Op)] = &[
                 "wont_do_reason",
                 "block_done_if_acs_incomplete",
                 "block_done_if_tcs_incomplete",
+                "block_done_if_tester_incomplete",
                 "wave_pin",
                 "review_requested_from",
                 "clear_fields",

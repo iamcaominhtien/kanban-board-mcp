@@ -8,12 +8,18 @@ const given = (tc: TestCase) => tc.status === 'pass' || tc.status === 'fail';
 
 /** True when something is written as the proof (a reason it cannot be shown counts too). */
 export function hasProof(tc: TestCase): boolean {
-  return (tc.proof ?? '').trim().length > 0;
+  return (
+    (tc.proof ?? '').trim().length > 0 ||
+    (tc.testerResult?.proof ?? '').trim().length > 0 ||
+    (tc.executorResult?.proof ?? '').trim().length > 0
+  );
 }
 
 /** True when the proof says the result cannot be shown. */
 export function isUnprovable(tc: TestCase): boolean {
-  return UNPROVABLE.test(tc.proof ?? '');
+  const effectiveProof =
+    (tc.testerResult?.proof ?? '').trim() || (tc.executorResult?.proof ?? '').trim() || (tc.proof ?? '').trim();
+  return UNPROVABLE.test(effectiveProof);
 }
 
 /** Test cases marked pass or fail with nothing written as proof. */

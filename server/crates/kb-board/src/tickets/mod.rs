@@ -62,7 +62,10 @@ pub use reopen::{
 };
 pub use schemas::{TicketCreateBody, TicketUpdate};
 pub use sub_tasks::{add_sub_task, delete_sub_task, toggle_sub_task};
-pub use test_cases::{NewTestCase, TestCaseChanges, add_test_case, delete_test_case, update_test_case};
+pub use test_cases::{
+    NewTestCase, NewTestCaseRun, TestCaseChanges, add_test_case, delete_test_case, record_test_case_run,
+    update_test_case,
+};
 pub use update::update_ticket;
 pub use validate::{
     MAX_AC_TEXT, MAX_COMMENT, MAX_ESTIMATE, MAX_SUB_TASK_TEXT, MAX_TAG_LEN, MAX_TAGS, MAX_TITLE, mention_ids,
@@ -232,6 +235,7 @@ pub(crate) fn blank_ticket(id: &str) -> ticket::Model {
         blocked_by: "[]".into(),
         block_done_if_acs_incomplete: false,
         block_done_if_tcs_incomplete: false,
+        block_done_if_tester_incomplete: false,
         links: "[]".into(),
         branches: "[]".into(),
         workspace_retention_days: None,

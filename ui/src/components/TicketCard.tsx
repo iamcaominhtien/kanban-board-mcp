@@ -163,13 +163,15 @@ export function TicketCard({
     if (cases.length === 0) return null;
     const n = (st: string) => cases.filter((c) => c.status === st).length;
     const [pass, fail, running, pending] = [n('pass'), n('fail'), n('running'), n('pending')];
+    const disagree = cases.filter((c) => c.disagreement).length;
     const parts = [
       pass ? `${pass} pass` : '',
       fail ? `${fail} fail` : '',
       running ? `${running} running` : '',
       pending ? `${pending} pending` : '',
+      disagree ? `${disagree} disagree` : '',
     ].filter(Boolean);
-    const dot = fail ? '#C4432A' : running ? '#2F6FB0' : pass ? '#2E6F40' : '#9AA8A0';
+    const dot = disagree ? '#D9822B' : fail ? '#C4432A' : running ? '#2F6FB0' : pass ? '#2E6F40' : '#9AA8A0';
     return { text: `Test — ${parts.join(' · ')}`, dot };
   })();
 

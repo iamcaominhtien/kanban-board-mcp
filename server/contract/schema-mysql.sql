@@ -1664,6 +1664,7 @@ CREATE TABLE ticket (
 	blocked_by LONGTEXT NOT NULL, 
 	block_done_if_acs_incomplete BOOL NOT NULL, 
 	block_done_if_tcs_incomplete BOOL NOT NULL, 
+	block_done_if_tester_incomplete BOOL NOT NULL DEFAULT 0, 
 	links LONGTEXT NOT NULL, 
 	branches LONGTEXT NOT NULL, 
 	workspace_retention_days INTEGER, 
