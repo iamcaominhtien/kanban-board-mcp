@@ -16,13 +16,13 @@
 # The server uses the board you already have (~/.kanban-board/config.json), so it is the same data as the desktop app:
 # do not run the two at the same time on one SQLite file. The server listens on 127.0.0.1 only.
 #
-# Settings (environment): WEB_LIVE_HOME (default ~/.kanban-board/web-live), WEB_LIVE_PORT (8765), WEB_LIVE_BRANCH (main),
+# Settings (environment): WEB_LIVE_HOME (default ~/.kanban-board/web-live), WEB_LIVE_PORT (10001), WEB_LIVE_BRANCH (main),
 # WEB_LIVE_INTERVAL (60 seconds), WEB_LIVE_REMOTE (the origin URL of this checkout).
 set -euo pipefail
 
 REPO="${WEB_LIVE_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 HOME_DIR="${WEB_LIVE_HOME:-$HOME/.kanban-board/web-live}"
-PORT="${WEB_LIVE_PORT:-8765}"
+PORT="${WEB_LIVE_PORT:-10001}"
 BRANCH="${WEB_LIVE_BRANCH:-main}"
 INTERVAL="${WEB_LIVE_INTERVAL:-60}"
 SRC="$HOME_DIR/src"
@@ -71,13 +71,15 @@ build_ui() {
       npm ci --no-audit --no-fund
       cp package-lock.json node_modules/.web-live-lock
     fi
-    npm run build
-  )
+    exec npm run build
+  ) &
+  wait $!   # in the background and waited for, so a stop signal is handled at once, not after the build
 }
 
 build_server() {
   log "Building the server (release; the first build takes several minutes)"
-  (cd "$SRC/server" && cargo build --release --locked -p kanban-server)
+  (cd "$SRC/server" && exec cargo build --release --locked -p kanban-server) &
+  wait $!
 }
 
 # Copies the built UI to the folder the server reads and adds the reload script to its index.html.
@@ -191,8 +193,15 @@ sync_once() {
   log "Now serving ${new:0:8}"
 }
 
+# Sends TERM to a process and everything it started.
+kill_tree() {
+  local pid="$1" child
+  for child in $(pgrep -P "$pid" 2>/dev/null || true); do kill_tree "$child"; done
+  kill "$pid" 2>/dev/null || true
+}
+
 cmd_run() {
-  trap 'log "Stopping"; stop_server; exit 0' INT TERM
+  trap 'log "Stopping"; for j in $(jobs -p); do kill_tree "$j"; done; stop_server; exit 0' INT TERM
   log "web-live starting (branch $BRANCH, every ${INTERVAL}s, port $PORT)"
   while true; do
     sync_once || log "sync round failed"

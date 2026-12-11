@@ -100,7 +100,7 @@ Two scripts in `scripts/` run the board in a browser, on `127.0.0.1` only, with 
 - `scripts/web-live.sh`: follows **`origin/main`**. It keeps its own clone in `~/.kanban-board/web-live/`, checks for a new
   commit every minute (`WEB_LIVE_INTERVAL`), builds only what changed (release server when `server/` changed, UI when
   `ui/` or `CHANGELOG.md` changed; the first build takes several minutes), swaps it in and restarts the server on
-  `http://127.0.0.1:8765` (`WEB_LIVE_PORT`). Open tabs reload themselves unless you are typing. A failed build keeps the
+  `http://127.0.0.1:10001` (`WEB_LIVE_PORT`). Open tabs reload themselves unless you are typing. A failed build keeps the
   old version running. `web-live.sh install` makes it a macOS LaunchAgent (starts at login); `uninstall`, `status` and
   `once` are the other commands.
 
