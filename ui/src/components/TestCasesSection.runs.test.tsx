@@ -162,7 +162,7 @@ describe('TestCasesSection executor/tester runs (KBM-40)', () => {
     expect(screen.getByTestId('tc-run-history').textContent).toContain('QA Agent');
 
     // Open inline Record run form, select Tester + Pass, enter runner name, submit
-    fireEvent.click(screen.getByText('+ Record run'));
+    fireEvent.click(screen.getByText('Record run'));
     const form = screen.getByTestId('record-run-form');
     const testerBtn = Array.from(form.querySelectorAll('button')).find((b) => b.textContent === 'Tester')!;
     fireEvent.click(testerBtn);

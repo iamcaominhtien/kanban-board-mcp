@@ -676,7 +676,26 @@ function TestCaseRowItem({
                   onClick={() => setShowRunForm((prev) => !prev)}
                   disabled={disabled}
                 >
-                  {showRunForm ? 'Close form' : '+ Record run'}
+                  {showRunForm ? (
+                    'Close form'
+                  ) : (
+                    <>
+                      <svg
+                        width="10"
+                        height="10"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2.4"
+                        strokeLinecap="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M12 5V19" />
+                        <path d="M5 12H19" />
+                      </svg>
+                      Record run
+                    </>
+                  )}
                 </button>
               )}
             </div>
