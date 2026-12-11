@@ -1,6 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import type { IssueType, Member, Priority } from '../types';
 import { useAppCommand } from '../utils/appCommands';
+import {
+  ACTIVITY_DAY_PRESETS,
+  ACTIVITY_WEEK_PRESETS,
+  MAX_ACTIVITY_AMOUNT,
+  clampActivityAmount,
+  formatActivityFilterLong,
+  formatActivityFilterShort,
+  type ActivityFilterState,
+  type ActivityUnit,
+} from '../utils/activityFilter';
 import styles from './FilterBar.module.css';
 import { LineIcon } from './ui/LineIcon';
 import { TicketTypeIcon } from './icons';
@@ -16,6 +26,11 @@ interface FilterBarProps {
   members?: Member[];
   activeAssignee?: string | 'all';
   onAssigneeChange?: (id: string | 'all') => void;
+  /** Filter tickets by recent activity window (weeks or days; default 2 weeks, can be toggled off). */
+  activityFilter?: ActivityFilterState;
+  onActivityFilterChange?: (next: ActivityFilterState) => void;
+  /** Number of tickets excluded solely because they fall outside the active activity window. */
+  hiddenByActivityCount?: number;
   reopenedCount?: number;
   filterReopened?: boolean;
   onFilterReopenedChange?: (v: boolean) => void;
@@ -67,6 +82,9 @@ export function FilterBar({
   members = [],
   activeAssignee = 'all',
   onAssigneeChange,
+  activityFilter,
+  onActivityFilterChange,
+  hiddenByActivityCount = 0,
   reopenedCount = 0,
   filterReopened = false,
   onFilterReopenedChange,
@@ -84,10 +102,32 @@ export function FilterBar({
   groupByStory,
   onGroupByStoryChange,
 }: FilterBarProps) {
-  const [openDropdown, setOpenDropdown] = useState<'type' | 'priority' | 'assignee' | null>(null);
+  const [openDropdown, setOpenDropdown] = useState<'type' | 'priority' | 'assignee' | 'activity' | null>(null);
   const selectedMember = members.find((m) => m.id === activeAssignee);
   const containerRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+
+  function handleActivityUnitSwitch(nextUnit: ActivityUnit) {
+    if (!activityFilter || !onActivityFilterChange) return;
+    if (activityFilter.unit === nextUnit) {
+      if (!activityFilter.enabled) onActivityFilterChange({ ...activityFilter, enabled: true });
+      return;
+    }
+    const converted =
+      nextUnit === 'day'
+        ? clampActivityAmount('day', activityFilter.amount * 7)
+        : clampActivityAmount('week', Math.max(1, Math.round(activityFilter.amount / 7)));
+    onActivityFilterChange({ enabled: true, unit: nextUnit, amount: converted });
+  }
+
+  function handleActivityAmountChange(nextAmount: number) {
+    if (!activityFilter || !onActivityFilterChange) return;
+    onActivityFilterChange({
+      ...activityFilter,
+      enabled: true,
+      amount: clampActivityAmount(activityFilter.unit, nextAmount),
+    });
+  }
   // Desktop menu: Edit › Find in Board
   useAppCommand('find-board', () => {
     searchInputRef.current?.focus();
@@ -505,6 +545,208 @@ export function FilterBar({
             </div>
           )}
         </div>
+
+        {/* Activity Window Filter (Weeks / Days only, default 2 weeks, toggleable off) */}
+        {activityFilter && onActivityFilterChange && (
+          <div className={styles.dropdownContainer}>
+            <button
+              type="button"
+              data-testid="activity-filter-btn"
+              className={`${styles.activityBtn} ${activityFilter.enabled ? styles.activityBtnEnabled : ''} ${openDropdown === 'activity' ? styles.activityBtnOpen : ''}`}
+              onClick={() => setOpenDropdown(openDropdown === 'activity' ? null : 'activity')}
+              aria-expanded={openDropdown === 'activity'}
+              title={
+                activityFilter.enabled
+                  ? `Showing tickets active in the ${formatActivityFilterLong(activityFilter).toLowerCase()}${hiddenByActivityCount > 0 ? ` (${hiddenByActivityCount} older hidden)` : ''}`
+                  : 'Activity filter is off — click to filter by recent weeks or days'
+              }
+            >
+              <span
+                className={`${styles.activityDot} ${activityFilter.enabled ? styles.activityDotOn : ''}`}
+                aria-hidden="true"
+              />
+              <span className={styles.labelMuted}>Activity:</span>
+              <span>{formatActivityFilterShort(activityFilter)}</span>
+              {activityFilter.enabled && hiddenByActivityCount > 0 && (
+                <span className={styles.activityHiddenPill} title={`${hiddenByActivityCount} older hidden`}>
+                  -{hiddenByActivityCount}
+                </span>
+              )}
+              {activityFilter.enabled ? (
+                <span
+                  role="button"
+                  tabIndex={0}
+                  aria-label="Turn off activity filter"
+                  title="Turn off activity filter"
+                  data-testid="activity-filter-clear"
+                  className={styles.activityClearBtn}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onActivityFilterChange({ ...activityFilter, enabled: false });
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      onActivityFilterChange({ ...activityFilter, enabled: false });
+                    }
+                  }}
+                >
+                  <LineIcon name="close" size={11} />
+                </span>
+              ) : (
+                <svg
+                  className={`${styles.chevronIcon} ${openDropdown === 'activity' ? styles.chevronRotated : ''}`}
+                  width="9"
+                  height="9"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.4"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M6 9L12 15L18 9" />
+                </svg>
+              )}
+            </button>
+
+            {openDropdown === 'activity' && (
+              <div className={styles.activityMenu} data-testid="activity-filter-menu">
+                <div className={styles.activityMenuHeader}>
+                  <div className={styles.activityMenuTitleWrap}>
+                    <span className={styles.activityMenuTitle}>Activity window</span>
+                    <span className={styles.activityMenuSub}>{formatActivityFilterLong(activityFilter)}</span>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={activityFilter.enabled}
+                    aria-label="Toggle activity filter"
+                    data-testid="activity-filter-switch"
+                    className={`${styles.activitySwitch} ${activityFilter.enabled ? styles.activitySwitchOn : ''}`}
+                    onClick={() => onActivityFilterChange({ ...activityFilter, enabled: !activityFilter.enabled })}
+                  >
+                    <span className={styles.activitySwitchThumb} />
+                  </button>
+                </div>
+
+                <div className={`${styles.activityBody} ${!activityFilter.enabled ? styles.activityBodyDisabled : ''}`}>
+                  {/* Strictly Weeks or Days */}
+                  <div className={styles.unitSegment} role="tablist" aria-label="Activity range unit">
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={activityFilter.unit === 'week'}
+                      data-testid="activity-unit-week"
+                      className={`${styles.unitBtn} ${activityFilter.unit === 'week' ? styles.unitBtnActive : ''}`}
+                      onClick={() => handleActivityUnitSwitch('week')}
+                    >
+                      Weeks
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={activityFilter.unit === 'day'}
+                      data-testid="activity-unit-day"
+                      className={`${styles.unitBtn} ${activityFilter.unit === 'day' ? styles.unitBtnActive : ''}`}
+                      onClick={() => handleActivityUnitSwitch('day')}
+                    >
+                      Days
+                    </button>
+                  </div>
+
+                  {/* Quick presets */}
+                  <div className={styles.presetRow}>
+                    {(activityFilter.unit === 'week' ? ACTIVITY_WEEK_PRESETS : ACTIVITY_DAY_PRESETS).map((preset) => {
+                      const isActive = activityFilter.enabled && activityFilter.amount === preset;
+                      const suffix = activityFilter.unit === 'week' ? 'w' : 'd';
+                      return (
+                        <button
+                          key={preset}
+                          type="button"
+                          data-testid={`activity-preset-${preset}${suffix}`}
+                          className={`${styles.presetChip} ${isActive ? styles.presetChipActive : ''}`}
+                          onClick={() => handleActivityAmountChange(preset)}
+                        >
+                          {preset}
+                          {suffix}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Custom stepper */}
+                  <div className={styles.stepperRow}>
+                    <span className={styles.stepperLabel}>Last</span>
+                    <div className={styles.stepperControls}>
+                      <button
+                        type="button"
+                        aria-label="Decrease range"
+                        data-testid="activity-stepper-dec"
+                        className={styles.stepperBtn}
+                        disabled={activityFilter.amount <= 1}
+                        onClick={() => handleActivityAmountChange(activityFilter.amount - 1)}
+                      >
+                        −
+                      </button>
+                      <input
+                        type="number"
+                        aria-label="Activity range amount"
+                        data-testid="activity-stepper-input"
+                        className={styles.stepperInput}
+                        min={1}
+                        max={MAX_ACTIVITY_AMOUNT[activityFilter.unit]}
+                        value={activityFilter.amount}
+                        onChange={(e) => {
+                          const parsed = Number.parseInt(e.target.value, 10);
+                          if (!Number.isNaN(parsed)) {
+                            handleActivityAmountChange(parsed);
+                          }
+                        }}
+                      />
+                      <button
+                        type="button"
+                        aria-label="Increase range"
+                        data-testid="activity-stepper-inc"
+                        className={styles.stepperBtn}
+                        disabled={activityFilter.amount >= MAX_ACTIVITY_AMOUNT[activityFilter.unit]}
+                        onClick={() => handleActivityAmountChange(activityFilter.amount + 1)}
+                      >
+                        +
+                      </button>
+                      <span className={styles.stepperUnit}>
+                        {activityFilter.unit === 'week'
+                          ? activityFilter.amount === 1
+                            ? 'week'
+                            : 'weeks'
+                          : activityFilter.amount === 1
+                            ? 'day'
+                            : 'days'}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Recency color legend */}
+                <div className={styles.recencyLegend}>
+                  <div className={styles.recencyLegendHeader}>
+                    <span>Recency</span>
+                    {activityFilter.enabled && hiddenByActivityCount > 0 && (
+                      <span className={styles.recencyHiddenNote}>{hiddenByActivityCount} older hidden</span>
+                    )}
+                  </div>
+                  <div className={styles.recencyGradientBar} aria-hidden="true" />
+                  <div className={styles.recencyLegendLabels}>
+                    <span>Recent</span>
+                    <span>Fading out</span>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
 
         <span className={styles.divider} />
 

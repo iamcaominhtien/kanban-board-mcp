@@ -1,5 +1,6 @@
 import { useDroppable } from '@dnd-kit/core';
 import type { Column as ColumnType, Member, Ticket } from '../types';
+import type { TicketActivityRecency } from '../utils/activityFilter';
 import { DraggableTicketCard } from './DraggableTicketCard';
 import styles from './Board.module.css';
 import { useAiBoardState } from './ai/aiUi';
@@ -30,6 +31,8 @@ interface ColumnProps {
   countDelta?: number;
   /** Height of the card being dragged: the target slot takes it (Drag & Drop 2, target ghost). */
   dropSlotHeight?: number | null;
+  /** Computes recency metadata for a ticket when the activity filter is enabled. */
+  getActivityRecency?: (ticket: Ticket) => TicketActivityRecency | null;
 }
 
 /**
@@ -58,6 +61,7 @@ export function Column({
   selectedGroup,
   countDelta,
   dropSlotHeight,
+  getActivityRecency,
 }: ColumnProps) {
   const { setNodeRef, isOver } = useDroppable({ id: column.id });
   const { runsByTicket } = useAiBoardState();
@@ -230,6 +234,7 @@ export function Column({
                 onPending={onPending}
                 onResume={onResume}
                 onDelete={onDelete}
+                activityRecency={getActivityRecency?.(ticket)}
               />
             </div>
           ) : (
@@ -246,6 +251,7 @@ export function Column({
               onPending={onPending}
               onResume={onResume}
               onDelete={onDelete}
+              activityRecency={getActivityRecency?.(ticket)}
             />
           );
         })}

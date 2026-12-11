@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { useDraggable } from '@dnd-kit/core';
 import { CSS } from '@dnd-kit/utilities';
 import type { Member, Ticket } from '../types';
+import type { TicketActivityRecency } from '../utils/activityFilter';
 import { TicketCard } from './TicketCard';
 import cardStyles from './TicketCard.module.css';
 
@@ -19,6 +20,8 @@ interface DraggableTicketCardProps {
   onCardOpen?: (ticket: Ticket) => void;
   /** Part of the selected parent group: the green ring (Sub-task Grouping 1). */
   groupSelected?: boolean;
+  /** Recency metadata when the board's activity filter is enabled. */
+  activityRecency?: TicketActivityRecency | null;
 }
 
 /**
@@ -36,6 +39,7 @@ export function DraggableTicketCard({
   onDelete,
   onCardOpen,
   groupSelected,
+  activityRecency,
 }: DraggableTicketCardProps) {
   const { attributes, listeners, setNodeRef, transform, isDragging, active } = useDraggable({
     id: ticket.id,
@@ -106,6 +110,7 @@ export function DraggableTicketCard({
         onResume={onResume}
         onDelete={onDelete}
         onOpen={() => (onCardOpen ?? onCardClick)?.(ticket)}
+        activityRecency={activityRecency}
       />
     </div>
   );

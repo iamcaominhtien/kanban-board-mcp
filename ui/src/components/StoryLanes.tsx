@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useDroppable } from '@dnd-kit/core';
 import type { Column as ColumnType, Member, Status, Ticket } from '../types';
+import type { TicketActivityRecency } from '../utils/activityFilter';
 import { DraggableTicketCard } from './DraggableTicketCard';
 import styles from './StoryLanes.module.css';
 
@@ -63,11 +64,12 @@ interface StoryLanesProps {
   onPending?: (ticket: Ticket) => void;
   onResume?: (ticket: Ticket) => void;
   onDelete?: (ticket: Ticket) => void;
+  getActivityRecency?: (ticket: Ticket) => TicketActivityRecency | null;
 }
 
 type CellProps = Pick<
   StoryLanesProps,
-  'allTickets' | 'onCardClick' | 'memberMap' | 'onReopen' | 'onPending' | 'onResume' | 'onDelete'
+  'allTickets' | 'onCardClick' | 'memberMap' | 'onReopen' | 'onPending' | 'onResume' | 'onDelete' | 'getActivityRecency'
 >;
 
 const Chevron = ({ open }: { open: boolean }) => (
@@ -101,6 +103,7 @@ export function StoryLanes({
   onPending,
   onResume,
   onDelete,
+  getActivityRecency,
 }: StoryLanesProps) {
   const [folded, setFolded] = useState<Set<string>>(new Set());
   const toggle = (key: string) =>
@@ -132,7 +135,16 @@ export function StoryLanes({
         new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
     );
   const loose = cards.filter((t) => storyOf(t) === null);
-  const cellProps: CellProps = { allTickets, onCardClick, memberMap, onReopen, onPending, onResume, onDelete };
+  const cellProps: CellProps = {
+    allTickets,
+    onCardClick,
+    memberMap,
+    onReopen,
+    onPending,
+    onResume,
+    onDelete,
+    getActivityRecency,
+  };
 
   return (
     <div className={styles.lanes} data-testid="story-lanes">
@@ -281,6 +293,7 @@ function LaneCell({
   onPending,
   onResume,
   onDelete,
+  getActivityRecency,
 }: { id: string; tickets: Ticket[] } & CellProps) {
   const { setNodeRef, isOver } = useDroppable({ id });
   return (
@@ -300,6 +313,7 @@ function LaneCell({
           onPending={onPending}
           onResume={onResume}
           onDelete={onDelete}
+          activityRecency={getActivityRecency?.(t)}
         />
       ))}
     </div>

@@ -43,6 +43,13 @@ import { LoadError } from './components/LoadError';
 import { FirstRun } from './components/FirstRun';
 import { useLoadingPill } from './hooks/useLoadingPill';
 import { Splash } from './components/Splash';
+import {
+  getTicketActivityRecency,
+  matchesActivityFilter,
+  readActivityFilter,
+  writeActivityFilter,
+  type ActivityFilterState,
+} from './utils/activityFilter';
 import { UpdateNotice } from './components/UpdateNotice';
 import { DesktopMenuHost, type MenuView } from './components/desktop/DesktopMenuHost';
 import { aiKeys, useAiBoard, useAiSettings, useAiTeams, aiApi, type AiBoardData } from './api/ai';
@@ -279,6 +286,11 @@ export default function App() {
   const [filterPending, setFilterPending] = useState(false);
   const [filterFromIdea, setFilterFromIdea] = useState(false);
   const [hidePending, setHidePending] = useState(false);
+  const [activityFilter, setActivityFilter] = useState<ActivityFilterState>(readActivityFilter);
+  const handleActivityFilterChange = useCallback((next: ActivityFilterState) => {
+    setActivityFilter(next);
+    writeActivityFilter(next);
+  }, []);
 
   const [reopenTargetTicket, setReopenTargetTicket] = useState<Ticket | null>(null);
   const [pendingTargetTicket, setPendingTargetTicket] = useState<Ticket | null>(null);
@@ -345,7 +357,7 @@ export default function App() {
   );
 
   // Search is applied server-side via `q`; only chip filters remain here
-  const filteredTickets = localTickets
+  const baseFilteredTickets = localTickets
     .filter((t) => t.status !== 'wont_do')
     .filter((t) => {
       const matchesType = activeType === 'all' || t.type === activeType;
@@ -367,6 +379,13 @@ export default function App() {
         matchesHidePending
       );
     });
+
+  const activityNowMs = Date.now();
+  const filteredTickets = activityFilter.enabled
+    ? baseFilteredTickets.filter((t) => matchesActivityFilter(t, activityFilter, activityNowMs))
+    : baseFilteredTickets;
+  const hiddenByActivityCount = activityFilter.enabled ? baseFilteredTickets.length - filteredTickets.length : 0;
+  const getActivityRecency = useCallback((t: Ticket) => getTicketActivityRecency(t, activityFilter), [activityFilter]);
 
   useEffect(() => {
     if (!reopenDelta) return;
@@ -833,7 +852,8 @@ export default function App() {
     activeAssignee === 'all' &&
     !filterReopened &&
     !filterPending &&
-    !filterFromIdea;
+    !filterFromIdea &&
+    !activityFilter.enabled;
   const laneCountsQuery = useLaneCounts(currentProjectId ?? '', ticketsPhase && noBoardFilter);
   const loadingLaneCounts = ticketsPhase && noBoardFilter ? laneCountsQuery.data : undefined;
   const lanesOverride = projectsError ? (
@@ -1152,6 +1172,10 @@ export default function App() {
                           members={members}
                           activeAssignee={activeAssignee}
                           onAssigneeChange={setActiveAssignee}
+                          activityFilter={activityFilter}
+                          onActivityFilterChange={handleActivityFilterChange}
+                          hiddenByActivityCount={hiddenByActivityCount}
+                          getActivityRecency={getActivityRecency}
                           countDeltas={countDeltas}
                           loadState={boardLoadState}
                           loadingCounts={loadingLaneCounts}

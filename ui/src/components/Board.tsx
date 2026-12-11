@@ -10,6 +10,7 @@ import {
 import type { DragEndEvent, DragStartEvent, DropAnimation } from '@dnd-kit/core';
 import { CSS } from '@dnd-kit/utilities';
 import type { Column as ColumnType, IssueType, Member, Priority, Status, Ticket } from '../types';
+import type { ActivityFilterState, TicketActivityRecency } from '../utils/activityFilter';
 import { Column } from './Column';
 import { FilterBar } from './FilterBar';
 import { ListView } from './ListView';
@@ -71,6 +72,10 @@ interface BoardProps {
   members?: Member[];
   activeAssignee?: string | 'all';
   onAssigneeChange?: (id: string | 'all') => void;
+  activityFilter?: ActivityFilterState;
+  onActivityFilterChange?: (next: ActivityFilterState) => void;
+  hiddenByActivityCount?: number;
+  getActivityRecency?: (ticket: Ticket) => TicketActivityRecency | null;
   /** Lane count changes shown beside the count pill for a few seconds (a reopen: +1 / −1 was N). */
   countDeltas?: Partial<Record<Status, number>>;
   /** 'projects': project list still loading (placeholders); 'tickets': real shell, skeleton cards. */
@@ -154,6 +159,10 @@ export function Board({
   members = [],
   activeAssignee = 'all',
   onAssigneeChange,
+  activityFilter,
+  onActivityFilterChange,
+  hiddenByActivityCount,
+  getActivityRecency,
   loadState,
   loadingCounts,
   countDeltas,
@@ -538,6 +547,9 @@ export function Board({
               members={members}
               activeAssignee={activeAssignee}
               onAssigneeChange={onAssigneeChange ?? (() => {})}
+              activityFilter={activityFilter}
+              onActivityFilterChange={onActivityFilterChange}
+              hiddenByActivityCount={hiddenByActivityCount}
               filterReopened={filterReopened}
               onFilterReopenedChange={onFilterReopenedChange}
               filterPending={filterPending}
@@ -625,7 +637,12 @@ export function Board({
             ))}
           </div>
         ) : viewMode === 'list' ? (
-          <ListView tickets={tickets} members={members} onCardClick={onCardClick} />
+          <ListView
+            tickets={tickets}
+            members={members}
+            onCardClick={onCardClick}
+            getActivityRecency={getActivityRecency}
+          />
         ) : viewMode === 'timeline' ? (
           <TimelineView tickets={tickets} projectId={projectId ?? ''} onCardClick={onCardClick} members={members} />
         ) : groupByStory ? (
@@ -639,6 +656,7 @@ export function Board({
             onPending={onPending}
             onResume={onResume}
             onDelete={onDelete}
+            getActivityRecency={getActivityRecency}
           />
         ) : (
           <div
@@ -676,6 +694,7 @@ export function Board({
                   dragKind={dragKind}
                   dropSlotHeight={activeHeight}
                   countDelta={countDeltas?.[col.id as Status]}
+                  getActivityRecency={getActivityRecency}
                 />
               );
             })}
@@ -691,7 +710,12 @@ export function Board({
                 {dragKind === 'reopen' ? 'Reopen' : 'Still pending'}
               </span>
             )}
-            <TicketCard ticket={activeTicket} memberMap={memberMap} isDragging={true} />
+            <TicketCard
+              ticket={activeTicket}
+              memberMap={memberMap}
+              isDragging={true}
+              activityRecency={getActivityRecency?.(activeTicket)}
+            />
           </div>
         ) : null}
       </DragOverlay>

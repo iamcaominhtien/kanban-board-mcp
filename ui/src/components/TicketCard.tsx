@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { IdeaBulb } from './ideas/ideaLinks';
 import type { IssueType, Member, Ticket } from '../types';
+import type { ActivityRecencyTier, TicketActivityRecency } from '../utils/activityFilter';
 import { MemberAvatar } from './MemberAvatar';
 import { CardAiFooter } from './ai/RunPanel';
 import { CardInsightChip } from './assist/BoardHealth';
@@ -12,6 +13,22 @@ import { createPortal } from 'react-dom';
 import { HoverTip } from './HoverTip';
 import { useOptionalToast } from './Toast';
 import { STATUS_NAMES } from '../hooks/useMarkerActions';
+
+const ACTIVITY_CARD_CLASS: Record<ActivityRecencyTier, string> = {
+  fresh: styles.cardActivityFresh,
+  recent: styles.cardActivityRecent,
+  moderate: styles.cardActivityModerate,
+  aging: styles.cardActivityAging,
+  fading: styles.cardActivityFading,
+};
+
+const ACTIVITY_BADGE_CLASS: Record<ActivityRecencyTier, string> = {
+  fresh: styles.activityBadgeFresh,
+  recent: styles.activityBadgeRecent,
+  moderate: styles.activityBadgeModerate,
+  aging: styles.activityBadgeAging,
+  fading: styles.activityBadgeFading,
+};
 
 const TYPE_LABELS: Record<IssueType, string> = {
   bug: 'Bug',
@@ -46,6 +63,8 @@ interface TicketCardProps {
   onDelete?: (ticket: Ticket) => void;
   /** "Open ticket" in the card menu (defaults to onClick; a draggable card handles clicks on its wrapper instead). */
   onOpen?: () => void;
+  /** Recency metadata when the board's activity window filter is active. */
+  activityRecency?: TicketActivityRecency | null;
 }
 
 /**
@@ -64,6 +83,7 @@ export function TicketCard({
   onResume,
   onDelete,
   onOpen,
+  activityRecency,
 }: TicketCardProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuPos, setMenuPos] = useState<{ top: number; left: number } | null>(null);
@@ -123,6 +143,7 @@ export function TicketCard({
     isReopened ? styles.cardReopened : '',
     isDone ? styles.cardDone : '',
     hasSubtasks ? styles.cardParent : '',
+    activityRecency ? ACTIVITY_CARD_CLASS[activityRecency.tier] : '',
     menuOpen ? styles.cardMenuOpen : '',
     className ?? '',
   ]
@@ -234,7 +255,12 @@ export function TicketCard({
   }
 
   return (
-    <div className={cardClasses} onClick={onClick} data-ticket-id={ticket.id}>
+    <div
+      className={cardClasses}
+      onClick={onClick}
+      data-ticket-id={ticket.id}
+      data-activity-tier={activityRecency?.tier}
+    >
       {/* Striped rail for pending cards matching TicketPending.dc.html C1 */}
       {isPending && <div className={styles.pendingRail} />}
 
@@ -751,6 +777,17 @@ export function TicketCard({
           {!isDone && <PriorityMark priority={ticket.priority} width={15} height={14} />}
 
           <div className={styles.footerSpacer} />
+
+          {activityRecency && (
+            <span
+              className={`${styles.activityBadge} ${ACTIVITY_BADGE_CLASS[activityRecency.tier]}`}
+              title={activityRecency.detailLabel}
+              data-testid="card-activity-badge"
+            >
+              <span className={styles.activityBadgeDot} aria-hidden="true" />
+              {activityRecency.shortLabel}
+            </span>
+          )}
 
           {ticket.estimate && <span className={styles.estimate}>{ticket.estimate} pt</span>}
 

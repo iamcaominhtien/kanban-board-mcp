@@ -1,9 +1,18 @@
 import { useState, useMemo, useEffect, useRef } from 'react';
 import { IdeaBulb } from './ideas/ideaLinks';
 import type { Member, Priority, Status, Ticket } from '../types';
+import type { ActivityRecencyTier, TicketActivityRecency } from '../utils/activityFilter';
 import styles from './ListView.module.css';
 import { MemberAvatar } from './MemberAvatar';
 import { LineIcon, type LineIconName } from './ui/LineIcon';
+
+const ACTIVITY_CHIP_CLASS: Record<ActivityRecencyTier, string> = {
+  fresh: styles.activityChipFresh,
+  recent: styles.activityChipRecent,
+  moderate: styles.activityChipModerate,
+  aging: styles.activityChipAging,
+  fading: styles.activityChipFading,
+};
 
 type GroupBy = 'status' | 'priority' | 'tag';
 type SortBy = 'createdAt' | 'priority' | 'dueDate' | 'updatedAt' | 'mostReopened' | 'pendingFirst' | 'longestPending';
@@ -37,6 +46,7 @@ interface ListViewProps {
   tickets: Ticket[];
   members?: Member[];
   onCardClick: (ticket: Ticket) => void;
+  getActivityRecency?: (ticket: Ticket) => TicketActivityRecency | null;
 }
 
 const STATUS_ORDER: Status[] = ['backlog', 'todo', 'in-progress', 'review', 'testing', 'done'];
@@ -242,9 +252,10 @@ interface GroupRowProps {
   collapsed: boolean;
   onToggle: () => void;
   onCardClick: (ticket: Ticket) => void;
+  getActivityRecency?: (ticket: Ticket) => TicketActivityRecency | null;
 }
 
-function GroupSection({ group, members, collapsed, onToggle, onCardClick }: GroupRowProps) {
+function GroupSection({ group, members, collapsed, onToggle, onCardClick, getActivityRecency }: GroupRowProps) {
   const assigneeOf = (t: Ticket) => (t.assignee ? members.find((m) => m.id === t.assignee) : undefined);
   return (
     <div className={styles.group}>
@@ -286,12 +297,20 @@ function GroupSection({ group, members, collapsed, onToggle, onCardClick }: Grou
             const isClosed = isDone || ticket.status === 'wont_do';
             const reopened = (ticket.reopenCount ?? 0) > 0 && !isClosed;
             const pending = !!ticket.pending;
+            const recency = getActivityRecency?.(ticket) ?? null;
+            const recencyRowClass =
+              recency?.tier === 'fading'
+                ? styles.rowActivityFading
+                : recency?.tier === 'aging'
+                  ? styles.rowActivityAging
+                  : '';
             return (
               <button
                 key={ticket.id}
                 type="button"
-                className={`${styles.row} ${reopened ? styles.rowReopened : ''} ${pending ? styles.rowPending : ''}`}
+                className={`${styles.row} ${reopened ? styles.rowReopened : ''} ${pending ? styles.rowPending : ''} ${recencyRowClass}`}
                 onClick={() => onCardClick(ticket)}
+                data-activity-tier={recency?.tier}
               >
                 <span className={`${styles.rowId} ${isDone ? styles.rowIdDone : ''}`}>
                   {ticket.fromIdeaId && <IdeaBulb ticketId={ticket.id} ideaId={ticket.fromIdeaId} />} {ticket.id}
@@ -319,6 +338,16 @@ function GroupSection({ group, members, collapsed, onToggle, onCardClick }: Grou
                 )}
 
                 <span style={{ flexGrow: 1 }} />
+
+                {recency && (
+                  <span
+                    className={`${styles.activityChip} ${ACTIVITY_CHIP_CLASS[recency.tier]}`}
+                    title={recency.detailLabel}
+                  >
+                    <span className={styles.activityChipDot} aria-hidden="true" />
+                    {recency.shortLabel}
+                  </span>
+                )}
 
                 {/* Assignee: the 20 px tinted avatar before the priority chip (board LV-1) */}
                 <span className={styles.rowAssignee}>
@@ -368,7 +397,7 @@ function GroupSection({ group, members, collapsed, onToggle, onCardClick }: Grou
  * Sortable table of tickets.
  * @param props.onCardClick - Called with the ticket whose row is clicked.
  */
-export function ListView({ tickets, members = [], onCardClick }: ListViewProps) {
+export function ListView({ tickets, members = [], onCardClick, getActivityRecency }: ListViewProps) {
   const [groupBy, setGroupBy] = useState<GroupBy>('status');
   const [sortBy, setSortBy] = useState<SortBy>('dueDate');
   const [activeStatuses, setActiveStatuses] = useState<Set<Status>>(new Set());
@@ -630,6 +659,7 @@ export function ListView({ tickets, members = [], onCardClick }: ListViewProps) 
               collapsed={collapsedKeys.has(group.key)}
               onToggle={() => toggleGroup(group.key)}
               onCardClick={onCardClick}
+              getActivityRecency={getActivityRecency}
             />
           ))
         )}
