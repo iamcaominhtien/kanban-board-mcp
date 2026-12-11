@@ -31,7 +31,7 @@ jobs:
       - name: Check release conditions
         id: check
         run: |
-          VERSION=$(node -e "console.log(require('./desktop/package-lock.json').version)")
+          VERSION=$(node -e "console.log(require('./desktop/package.json').version)")
           echo "Detected version: $VERSION"
 
           SHOULD_RELEASE=true
