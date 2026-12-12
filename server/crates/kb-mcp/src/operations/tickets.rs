@@ -212,6 +212,8 @@ pub struct GetTicket<'a> {
     pub activity_limit: Option<i64>,
     pub activity_since: Option<&'a str>,
     pub comment_ids: Option<Vec<String>>,
+    /// Keys of the ticket to return besides id, title and status; `None` returns every key that has a value.
+    pub fields: Option<Vec<String>>,
 }
 
 /// Get one ticket in full: Markdown description, acceptance criteria, test cases, comments, work log (debug notes),
@@ -228,6 +230,9 @@ pub struct GetTicket<'a> {
 /// view='comments': just the thread (oldest first), narrowed by comment_ids.
 pub async fn get_ticket(args: GetTicket<'_>) -> ToolResult {
     if args.view == "comments" {
+        if args.fields.is_some() {
+            return Err(ToolError::value("fields applies to view='full' only; view='comments' returns the thread."));
+        }
         if args.activity_limit.is_some() || args.activity_since.is_some() {
             return Err(ToolError::value(
                 "activity_limit / activity_since apply to view='full' only; view='comments' returns just the \
@@ -316,7 +321,7 @@ pub async fn get_ticket(args: GetTicket<'_>) -> ToolResult {
     if args.activity_limit.is_some_and(|limit| limit < 0) {
         // everything (after `since`, if given), full texts
         data.insert("activity_log".into(), Value::Array(log));
-        return Ok(Value::Object(data));
+        return pick_fields(data, args.fields.as_deref(), true);
     }
     let mut limit = args.activity_limit;
     if limit.is_none() && since.is_none() {
@@ -331,7 +336,55 @@ pub async fn get_ticket(args: GetTicket<'_>) -> ToolResult {
         };
     }
     data.insert("activity_log".into(), Value::Array(clip_activity(log)));
+    let asked_activity = args.activity_limit.is_some() || args.activity_since.is_some();
+    pick_fields(data, args.fields.as_deref(), asked_activity)
+}
+
+/// Shapes the ticket `get_ticket` returns. With `fields`: id, title and status plus those keys (the activity log only
+/// when it is named or the call asked for entries, `activity_asked`); a name the ticket has no key for is refused.
+/// Without: every key that has a value (null, empty text, list and object keys are left out; false and 0 stay).
+fn pick_fields(mut data: Map<String, Value>, fields: Option<&[String]>, activity_asked: bool) -> ToolResult {
+    let Some(fields) = fields else {
+        // an activity log the call asked for stays even when empty (`activity_limit=0` shows as `[]`)
+        data.retain(|name, value| {
+            (name == "activity_log" && activity_asked)
+                || !(value.is_null() || matches!(value, Value::String(t) if t.is_empty()) || is_empty_list(value))
+        });
+        return Ok(Value::Object(data));
+    };
+    // keys the ticket only has when there is something to show: asking for one that is absent is not a mistake
+    const SOMETIMES: [&str; 7] =
+        ["docs", "files", "workspace", "workspace_path", "worktree", "comments_held_back", "how_to_work"];
+    let unknown: Vec<&str> = fields
+        .iter()
+        .map(String::as_str)
+        .filter(|name| !data.contains_key(*name) && !SOMETIMES.contains(name))
+        .collect();
+    if !unknown.is_empty() {
+        let mut valid: Vec<&str> = data.keys().map(String::as_str).collect();
+        valid.sort_unstable();
+        return Err(ToolError::Value(format!(
+            "fields: no such key on a ticket: {}. Valid: {}.",
+            unknown.join(", "),
+            valid.join(", ")
+        )));
+    }
+    let keep = |name: &str| {
+        ["id", "title", "status"].contains(&name)
+            || fields.iter().any(|f| f == name)
+            || (name == "activity_log" && activity_asked)
+    };
+    data.retain(|name, _| keep(name));
     Ok(Value::Object(data))
+}
+
+/// Whether a value is an empty list or object.
+fn is_empty_list(value: &Value) -> bool {
+    match value {
+        Value::Array(items) => items.is_empty(),
+        Value::Object(map) => map.is_empty(),
+        _ => false,
+    }
 }
 
 /// The Docs pages tied to the ticket (its spec, its design notes), as an agent should read them: a page hidden from

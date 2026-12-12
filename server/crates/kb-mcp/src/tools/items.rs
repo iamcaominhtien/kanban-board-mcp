@@ -3,7 +3,7 @@
 use futures::future::BoxFuture;
 use serde_json::{Map, Value};
 
-use super::reply;
+use super::reply::{self, Detail};
 use super::routing::{Op, batch, params_of, route};
 use crate::common::{self, ToolError, ToolResult, arg_bool, arg_str, arg_text};
 use crate::operations as ops;
@@ -359,7 +359,7 @@ fn item_op(item: &str, action: &str) -> Result<Op, ToolError> {
 }
 
 /// One call: checked by the AI guard when an AI run makes it, then routed to its operation.
-async fn run_one(item: String, action: String, given: Map<String, Value>) -> ToolResult {
+async fn run_one(item: String, action: String, given: Map<String, Value>, detail: Detail) -> ToolResult {
     let op = item_op(&item, &action)?;
     let label = format!("ticket_items(item='{item}', action='{action}')");
     let call = move |g: Map<String, Value>| -> BoxFuture<'static, ToolResult> {
@@ -367,7 +367,11 @@ async fn run_one(item: String, action: String, given: Map<String, Value>) -> Too
     };
     let keys: Vec<String> = given.get("item_id").and_then(Value::as_str).map(str::to_string).into_iter().collect();
     let out = common::guarded("ticket_items", &format!("{item}.{action}"), given, Box::new(call)).await?;
-    Ok(reply::item_answer(out, &item, &action, &keys))
+    Ok(match detail {
+        Detail::Full => out,
+        Detail::Card => reply::item_answer(out, &item, &action, &keys),
+        Detail::Id => reply::id_line(&reply::item_answer(out, &item, &action, &keys), &action),
+    })
 }
 
 /// A batch's answer with the ticket card once, as `ticket`, after the last item that worked, and each item's own
@@ -394,6 +398,8 @@ pub async fn ticket_items(args: Map<String, Value>) -> ToolResult {
     let item = arg_text(&args, "item");
     let action = arg_str(&args, "action").filter(|a| !a.is_empty());
     let outer_item_id = args.get("item_id").is_some_and(kb_base::pyjson::truthy);
+    let mut args = args;
+    let detail = Detail::take(&mut args)?;
     let mut given = params_of(args);
     let many = given.shift_remove("items").filter(|many| !many.is_null());
 
@@ -415,7 +421,10 @@ pub async fn ticket_items(args: Map<String, Value>) -> ToolResult {
             move |extra| {
                 let mut merged = base.clone();
                 merged.extend(extra.clone());
-                Box::pin(run_one(item.clone(), act(&extra), merged))
+                // a row may carry its own `response`
+                let row_detail = if extra.contains_key("response") { Detail::take(&mut merged) } else { Ok(detail) };
+                let (item, action) = (item.clone(), act(&extra));
+                Box::pin(async move { run_one(item, action, merged, row_detail?).await })
             },
             &many,
             true,
@@ -424,7 +433,7 @@ pub async fn ticket_items(args: Map<String, Value>) -> ToolResult {
         .map(one_card);
     }
     let action = act(&Map::new());
-    run_one(item, action, given).await
+    run_one(item, action, given, detail).await
 }
 
 #[cfg(test)]

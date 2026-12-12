@@ -4,6 +4,92 @@
 
 use serde_json::{Map, Value, json};
 
+use crate::common::ToolError;
+
+/// How much a write call tells back (its `response` argument).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Detail {
+    /// The ticket in brief and the item the call touched (the default).
+    #[default]
+    Card,
+    /// One short line: what changed and the ids of what it made.
+    Id,
+    /// The whole ticket, as the operation returns it.
+    Full,
+}
+
+impl Detail {
+    /// Takes `response` out of a tool's arguments and returns it.
+    ///
+    /// # Errors
+    /// A value other than `card`, `id` or `full`.
+    pub fn take(args: &mut Map<String, Value>) -> Result<Self, ToolError> {
+        match args.shift_remove("response") {
+            None | Some(Value::Null) => Ok(Self::Card),
+            Some(Value::String(text)) => match text.as_str() {
+                "card" => Ok(Self::Card),
+                "id" => Ok(Self::Id),
+                "full" => Ok(Self::Full),
+                other => Err(ToolError::Value(format!(
+                    "response: '{other}' is not one of 'card', 'id', 'full'. Use 'id' for one short line, 'card' \
+                     (default) for the ticket in brief, 'full' for the whole ticket."
+                ))),
+            },
+            Some(_) => Err(ToolError::value("response: one of 'card', 'id', 'full'.")),
+        }
+    }
+}
+
+/// Condenses an answer built by [`item_answer`] or [`ticket_answer`] to one line: `ok <ticket> <what> <ids>`. An
+/// answer that is neither (`{deleted}`, a link, a workspace) becomes `ok <action> <its JSON>`, cut at 250
+/// characters.
+pub fn id_line(answer: &Value, action: &str) -> Value {
+    let text = |value: &Value, key: &str| value.get(key).and_then(Value::as_str).map(str::to_string);
+    if let Some(card) = answer.get("ticket").filter(|t| t.get("id").is_some()) {
+        let mut line = format!("ok {}", text(card, "id").unwrap_or_default());
+        for (name, value) in answer.as_object().into_iter().flatten().filter(|(k, _)| k.as_str() != "ticket") {
+            if name == "deleted" {
+                line.push_str(&format!(" deleted {}", value.as_str().unwrap_or_default()));
+            } else {
+                let id = text(value, "id").or_else(|| text(value, "url")).unwrap_or_default();
+                line.push_str(&format!(" {name} {action} {id}"));
+                if let Some(code) = text(value, "code") {
+                    line.push_str(&format!(" {code}"));
+                }
+            }
+        }
+        if let Some(status) = text(card, "status") {
+            line.push_str(&format!(" status={status}"));
+        }
+        return Value::String(line);
+    }
+    if let (Some(blocker), Some(blocked)) = (answer.get("blocker"), answer.get("blocked")) {
+        let (a, b) = (text(blocker, "id").unwrap_or_default(), text(blocked, "id").unwrap_or_default());
+        return Value::String(format!("ok {a} {action} {b}"));
+    }
+    if answer.get("title").is_some() {
+        if let Some(id) = text(answer, "id") {
+            let mut line = format!("ok {id} {action}");
+            if let Some(status) = text(answer, "status") {
+                line.push_str(&format!(" status={status}"));
+            }
+            let ids: Vec<String> = answer
+                .get("criteria")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|c| text(c, "id"))
+                .collect();
+            if !ids.is_empty() {
+                line.push_str(&format!(" criteria={}", ids.join(",")));
+            }
+            return Value::String(line);
+        }
+    }
+    let shown: String = answer.to_string().chars().take(250).collect();
+    Value::String(format!("ok {action} {shown}"))
+}
+
 /// The fields of the ticket card, in order: each is left out when it is null, empty or false.
 const CARD_FIELDS: [&str; 23] = [
     "id",
@@ -46,7 +132,7 @@ const PENDING_FIELDS: [&str; 7] = [
 const TEXT_LIMIT: usize = 300;
 
 /// Whether a value says nothing: null, false, 0, an empty text, list or object.
-fn is_blank(value: &Value) -> bool {
+pub fn is_blank(value: &Value) -> bool {
     match value {
         Value::Null => true,
         Value::Bool(flag) => !flag,
@@ -291,6 +377,33 @@ mod tests {
         long["comments"][1]["text"] = json!("a".repeat(1000));
         let added = item_answer(long, "comment", "add", &[]);
         assert_eq!(added["comment"]["text"], json!(format!("{}… (1000 characters)", "a".repeat(300))));
+    }
+
+    #[test]
+    fn an_id_answer_is_one_short_line() {
+        let added = id_line(&item_answer(ticket(), "comment", "add", &[]), "add");
+        assert_eq!(added, json!("ok TKT-1 comment add c2 status=todo"));
+        let case = id_line(&item_answer(ticket(), "test_case", "update", &["TC-1".into()]), "update");
+        assert_eq!(case, json!("ok TKT-1 test_case update t1 TC-1 status=todo"));
+        let gone = id_line(&item_answer(ticket(), "sub_task", "delete", &["s1".into()]), "delete");
+        assert_eq!(gone, json!("ok TKT-1 deleted s1 status=todo"));
+        let made = id_line(&ticket_answer(ticket(), "create"), "create");
+        assert_eq!(made, json!("ok TKT-1 create status=todo criteria=a1,a2"));
+        let both = id_line(&ticket_answer(json!({"blocker": ticket(), "blocked": ticket()}), "block"), "block");
+        assert_eq!(both, json!("ok TKT-1 block TKT-1"));
+        assert_eq!(id_line(&json!({"removed": 1}), "unlink"), json!("ok unlink {\"removed\":1}"));
+        let long = id_line(&json!({"path": "p".repeat(900)}), "workspace");
+        assert!(long.as_str().is_some_and(|line| line.chars().count() < 300));
+        assert!(added.as_str().is_some_and(|line| line.len() < 300));
+    }
+
+    #[test]
+    fn the_response_argument_is_checked() {
+        let take = |v: Value| Detail::take(&mut json!({"response": v}).as_object().unwrap().clone());
+        assert_eq!(take(json!("id")).unwrap(), Detail::Id);
+        assert_eq!(take(json!("full")).unwrap(), Detail::Full);
+        assert_eq!(Detail::take(&mut Map::new()).unwrap(), Detail::Card);
+        assert!(take(json!("brief")).unwrap_err().message().contains("'card', 'id', 'full'"));
     }
 
     #[test]

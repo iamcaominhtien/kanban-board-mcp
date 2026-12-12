@@ -3,7 +3,7 @@
 use serde_json::{Map, Value};
 
 use super::checked_read;
-use super::reply;
+use super::reply::{self, Detail};
 use super::routing::{Op, dispatch, params_of};
 use crate::common::{ToolResult, arg_bool, arg_f64, arg_int, arg_list, arg_str, arg_strings, arg_text};
 use crate::operations as ops;
@@ -54,6 +54,7 @@ pub async fn get_ticket(args: Map<String, Value>) -> ToolResult {
                 activity_limit: arg_int(&a, "activity_limit"),
                 activity_since: since.as_deref(),
                 comment_ids: arg_strings(&a, "comment_ids"),
+                fields: arg_strings(&a, "fields"),
             })
             .await
         })
@@ -348,9 +349,15 @@ pub const TICKET_OPS: &[(&str, Op)] = &[
 /// link_doc, unlink_doc (the tool's description says what each takes). A changed ticket answers as its card: the
 /// ticket in brief, without its lists (get_ticket has them).
 pub async fn manage_ticket(args: Map<String, Value>) -> ToolResult {
+    let mut args = args;
+    let detail = Detail::take(&mut args)?;
     let action = arg_text(&args, "action");
     let out = dispatch("manage_ticket", TICKET_OPS, &action, params_of(args)).await?;
-    Ok(reply::ticket_answer(out, &action))
+    Ok(match detail {
+        Detail::Full => out,
+        Detail::Card => reply::ticket_answer(out, &action),
+        Detail::Id => reply::id_line(&reply::ticket_answer(out, &action), &action),
+    })
 }
 
 #[cfg(test)]

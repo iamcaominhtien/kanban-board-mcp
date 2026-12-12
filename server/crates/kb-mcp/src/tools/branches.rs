@@ -2,7 +2,7 @@
 
 use serde_json::{Map, Value};
 
-use super::reply;
+use super::reply::{self, Detail};
 use super::routing::{Op, dispatch, params_of};
 use crate::common::{ToolResult, arg_bool, arg_int, arg_str, arg_text};
 use crate::operations as ops;
@@ -127,12 +127,18 @@ pub const BRANCH_OPS: &[(&str, Op)] = &[
 /// board record changes. Returns `{ticket, branch}`: the ticket in brief and the branch as it is now (`deleted`
 /// when it is gone). `action`: add, update, delete, checkout.
 pub async fn ticket_branches(args: Map<String, Value>) -> ToolResult {
+    let mut args = args;
+    let detail = Detail::take(&mut args)?;
     let action = arg_text(&args, "action");
     // an update's new name first: the branch is found under it once renamed
     let keys: Vec<String> =
         ["name", "branch"].iter().filter_map(|k| args.get(*k).and_then(Value::as_str)).map(str::to_string).collect();
     let out = dispatch("ticket_branches", BRANCH_OPS, &action, params_of(args)).await?;
-    Ok(reply::item_answer(out, "branch", &action, &keys))
+    Ok(match detail {
+        Detail::Full => out,
+        Detail::Card => reply::item_answer(out, "branch", &action, &keys),
+        Detail::Id => reply::id_line(&reply::item_answer(out, "branch", &action, &keys), &action),
+    })
 }
 
 #[cfg(test)]

@@ -32,7 +32,7 @@ Working a ticket (the same rules every AI on the board follows)
 
 Conventions
 - Failures come back as tool errors whose message says how to fix the call; read it and retry. A refusal starts with BLOCKED and ends with `Instead:`: do that, never retry it.
-- Tools that change a ticket return it without its activity log; get_ticket returns the 10 most recent activity entries (activity_limit / activity_since narrow or widen that; activity_limit=-1 gives all).
+- Tools that change a ticket return it without its activity log; get_ticket returns the 10 most recent activity entries (activity_limit / activity_since narrow or widen that; activity_limit=-1 gives all). Writes take response='id' (one line) or 'full'; get_ticket takes fields=[...] for just those keys.
 - Omitted optional arguments mean "unchanged". To empty a field use manage_ticket's clear_fields.
 - Text fields are Markdown. Dates are ISO 'YYYY-MM-DD'.
 - File attachments and images use standard root-relative path '/uploads/{filename}' (e.g. '[report.pdf](/uploads/report.pdf)' or '![screenshot](/uploads/screenshot.png)'). Optional image width: '![screenshot|640px](/uploads/screenshot.png)'.

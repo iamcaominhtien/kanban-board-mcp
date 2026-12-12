@@ -258,6 +258,21 @@
       ],
       "default": null,
       "description": "view='comments': only these ids."
+     },
+     "fields": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Only id, title, status and these keys (e.g. ['test_cases']); no activity log unless named or activity_limit is given."
      }
     },
     "required": [
@@ -1230,6 +1245,23 @@
       ],
       "default": null,
       "description": "link_doc / unlink_doc: Docs page id (UUID) from docs_read(action='list')."
+     },
+     "response": {
+      "anyOf": [
+       {
+        "enum": [
+         "card",
+         "id",
+         "full"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "card (default): ticket in brief + item; id: one short line; full: whole ticket."
      }
     },
     "required": [
@@ -1530,6 +1562,23 @@
       ],
       "default": null,
       "description": "Many at once (max 25): one object of parameters per call; ticket_id, item, action apply to all. In order; failures are reported per item."
+     },
+     "response": {
+      "anyOf": [
+       {
+        "enum": [
+         "card",
+         "id",
+         "full"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "card (default): ticket in brief + item; id: one short line; full: whole ticket."
      }
     },
     "required": [
@@ -1753,6 +1802,23 @@
       ],
       "default": null,
       "description": "delete: allow deleting a git branch that is not fully merged. DESTROYS unmerged commits."
+     },
+     "response": {
+      "anyOf": [
+       {
+        "enum": [
+         "card",
+         "id",
+         "full"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "card (default): ticket in brief + item; id: one short line; full: whole ticket."
      }
     },
     "required": [
