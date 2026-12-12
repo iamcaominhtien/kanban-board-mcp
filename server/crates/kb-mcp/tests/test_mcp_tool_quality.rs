@@ -196,9 +196,10 @@ async fn test_the_tool_list_stays_compact() {
     // canvas: 50,721 / 53,551. HTML embeds from a folder: upload of a folder, .zip or .html as a site, markdown_file
     // for big pages, a code block turned into an embed, and that embeds run as web pages: 51,348 / 54,178.
     // KBM-40 (test_case record_run, block_done_if_tester_incomplete, side-by-side results in get_ticket): 51,539 / 54,369.
+    // KBM-41 (`response` on the three write tools, `fields` on get_ticket): about +710 characters (52,251 measured).
     // The bounds leave some room; raise them on purpose, with what was added, never by reflex.
-    assert!(default < 51_800, "default tool list is {default} characters (about {} tokens)", default / 4);
-    assert!(full < 54_650, "full tool list is {full} characters (about {} tokens)", full / 4);
+    assert!(default < 52_500, "default tool list is {default} characters (about {} tokens)", default / 4);
+    assert!(full < 55_350, "full tool list is {full} characters (about {} tokens)", full / 4);
     if target() == Target::Python {
         assert!(default < full);
         // the measure is the Python test's: the numbers of its comment, within the bounds

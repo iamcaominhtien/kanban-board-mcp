@@ -8,6 +8,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/). Version
 
 ## [Unreleased]
 
+## [5.6.0] - 2026-12-12
+
+**Shorter MCP write results and partial `get_ticket` reads (KBM-41).** An agent can now ask a write tool for one short line, or for the whole ticket, and read just the parts of a ticket it needs, so a ticket workflow no longer re-sends tens of thousands of characters on every turn.
+
+### Added
+- **`response` argument** on MCP `manage_ticket`, `ticket_items` and `ticket_branches`: `card` (default, as before), `id` (one line under 300 characters naming the ticket, what changed and the ids of what was made) or `full` (the whole ticket). A row inside a `ticket_items` batch may carry its own `response`.
+- **`fields` argument** on MCP `get_ticket`: returns only `id`, `title`, `status` and the keys asked for (the activity log only when named or when `activity_limit` is given).
+
+### Changed
+- **`get_ticket` leaves out null and empty keys** when `fields` is not given (false and 0 stay; a requested activity log stays even when empty).
+- The tool list grows by about 700 characters for the two new parameters; the instructions mention both in one sentence.
+
 ## [5.5.0] - 2026-12-11
 
 **Separate executor and tester results on test cases (KBM-40).** Builders and independent testers can now each record their own pass/fail runs with Markdown evidence on the same test case, disagreements are surfaced across the ticket and board, and an optional Done guard blocks completion until every test case has a passing tester run.
