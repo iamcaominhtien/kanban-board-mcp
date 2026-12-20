@@ -2365,67 +2365,83 @@ export function CanvasEditor({
               </span>
             ))}
           </div>
-          {pinDraft && (
-            <div
-              className={styles.popover}
-              style={{
-                left: Math.min(Math.max(8, pinDraft.sx), Math.max(8, win.w - 316)),
-                top: Math.min(Math.max(8, pinDraft.sy + 8), Math.max(8, win.h - 170)),
-              }}
-              data-ui
-              data-testid="canvas-pin-draft"
-            >
-              <MentionBox
-                multiline
-                className={styles.input}
-                rows={3}
-                autoFocus
-                value={pinText}
-                onChange={setPinText}
-                members={mentions.suggest}
-                placeholder="Is the button label long enough for Vietnamese?"
-                ariaLabel="Comment"
-              />
-              <div className={styles.hint} style={{ margin: '4px 0 8px' }}>
-                Type @ to mention a person or a team. Click a board to pin at that spot (it moves with the board), or
-                click the plane for a pin that stays put. Esc leaves the tool. Pins are numbered in the order they were
-                made.
-              </div>
-              <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-                <button type="button" className={`${styles.btn} ${styles.btnSm}`} onClick={() => setPinDraft(null)}>
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  className={`${styles.btn} ${styles.btnSm} ${styles.btnPrimary}`}
-                  disabled={!pinText.trim()}
-                  data-testid="canvas-pin-post"
-                  onClick={() => {
-                    const d = pinDraft;
-                    void addThread(canvasId, {
-                      body: mentions.store(pinText.trim()),
-                      boardId: d.boardId,
-                      x: d.x,
-                      y: d.y,
-                      anchor: d.anchor,
-                      page: d.boardId ? undefined : pageId,
-                    })
-                      .then((t) => {
-                        setPinDraft(null);
-                        setTool('select');
-                        setPinNotes((cur) => ({ ...cur, [t.id]: t.deliveries ?? [] }));
-                        setSelThread(t.id);
-                        setSide('comments');
-                        void qc.invalidateQueries({ queryKey: canvasKeys.threads(canvasId) });
-                      })
-                      .catch((e: unknown) => fail('Could not comment', e));
+          {pinDraft &&
+            (() => {
+              const popH = 220;
+              const padBottom = 68; // keep clear of bottom floating toolbar
+              const maxTop = Math.max(8, win.h - popH - padBottom);
+              const preferredTop =
+                pinDraft.sy + 12 + popH + padBottom > win.h ? pinDraft.sy - popH - 12 : pinDraft.sy + 8;
+              const top = Math.min(Math.max(8, preferredTop), maxTop);
+              const left = Math.min(Math.max(8, pinDraft.sx), Math.max(8, win.w - 316));
+              const submitPin = () => {
+                if (!pinText.trim()) return;
+                const d = pinDraft;
+                void addThread(canvasId, {
+                  body: mentions.store(pinText.trim()),
+                  boardId: d.boardId,
+                  x: d.x,
+                  y: d.y,
+                  anchor: d.anchor,
+                  page: d.boardId ? undefined : pageId,
+                })
+                  .then((t) => {
+                    setPinDraft(null);
+                    setTool('select');
+                    setPinNotes((cur) => ({ ...cur, [t.id]: t.deliveries ?? [] }));
+                    setSelThread(t.id);
+                    setSide('comments');
+                    void qc.invalidateQueries({ queryKey: canvasKeys.threads(canvasId) });
+                  })
+                  .catch((e: unknown) => fail('Could not comment', e));
+              };
+              return (
+                <div
+                  className={styles.popover}
+                  style={{ left, top, zIndex: 80 }}
+                  data-ui
+                  data-testid="canvas-pin-draft"
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                      e.preventDefault();
+                      submitPin();
+                    } else if (e.key === 'Escape') {
+                      e.preventDefault();
+                      setPinDraft(null);
+                    }
                   }}
                 >
-                  Comment
-                </button>
-              </div>
-            </div>
-          )}
+                  <MentionBox
+                    multiline
+                    className={styles.input}
+                    rows={3}
+                    autoFocus
+                    value={pinText}
+                    onChange={setPinText}
+                    members={mentions.suggest}
+                    placeholder="Is the button label long enough for Vietnamese?"
+                    ariaLabel="Comment"
+                  />
+                  <div className={styles.hint} style={{ margin: '4px 0 8px' }}>
+                    Type @ to mention · ⌘/Ctrl+Enter to post · Esc to cancel
+                  </div>
+                  <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+                    <button type="button" className={`${styles.btn} ${styles.btnSm}`} onClick={() => setPinDraft(null)}>
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      className={`${styles.btn} ${styles.btnSm} ${styles.btnPrimary}`}
+                      disabled={!pinText.trim()}
+                      data-testid="canvas-pin-post"
+                      onClick={submitPin}
+                    >
+                      Comment
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
           {history && (
             <HistoryPanel
               canvasId={canvasId}
