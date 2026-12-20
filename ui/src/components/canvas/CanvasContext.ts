@@ -9,6 +9,8 @@ export interface OpenCanvasRequest {
   canvasId?: string;
   /** Select this board when the editor opens. */
   boardId?: string;
+  /** Open this page tab when the editor opens (e.g. restored from URL on reload). */
+  pageId?: string;
   /** Project, when the owner does not say (a comment still being written). */
   projectId?: string;
   /** Shown in the header: "in ticket KAN-142". */

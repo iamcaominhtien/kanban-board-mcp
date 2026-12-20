@@ -462,6 +462,23 @@ pub async fn add_thread(session: &Session, canvas_id: &str, new: NewThread<'_>) 
     first.ai = Set(new.ai.map(pyjson::dumps));
     let first = first.insert(session).await?;
     session.commit().await?;
+    if new.ai.is_none()
+        && crate::comment_streams::on_comment(crate::comment_streams::StreamCommentEvent {
+            id: kb_base::time::uuid4_hex(),
+            target_kind: "canvas".into(),
+            target_id: c.id.clone(),
+            thread_id: t.id.clone(),
+            comment_id: Some(first.id.clone()),
+            author: first.author.clone(),
+            body: first.body.clone(),
+            board_id: t.board_id.clone(),
+            quote: None,
+            is_reply: false,
+            created_at: first.created_at.clone(),
+        })
+    {
+        kb_base::events::publish("invalidate", &[]).await;
+    }
     let out = thread_out(session, &t).await?;
     // after the answer is built: a failed notification rolls the session back
     notify_mentions(session, &c, &t, &first, &mentioned).await;
@@ -478,18 +495,51 @@ async fn thread(session: &Session, thread_id: &str) -> Result<(canvas::Model, ca
 
 /// Reply in a thread.
 pub async fn reply(session: &Session, thread_id: &str, text: &str, ai: Option<&Value>) -> Result<Map<String, Value>> {
+    reply_as(session, thread_id, text, None, ai).await
+}
+
+/// Reply in a thread with an optional explicit `author` override (used when an AI agent replies via REST).
+pub async fn reply_as(
+    session: &Session,
+    thread_id: &str,
+    text: &str,
+    author: Option<&str>,
+    ai: Option<&Value>,
+) -> Result<Map<String, Value>> {
     let (c, t) = thread(session, thread_id).await?;
     member_role(session, &c).await?;
     let text = body(text)?;
     let mentioned = mentioned(session, &c, &text).await?;
+    let resolved_author = author
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.chars().take(80).collect::<String>())
+        .unwrap_or_else(activity::current_actor);
     let mut new = canvas_comment::new();
     new.thread_id = Set(t.id.clone());
-    new.author = Set(activity::current_actor());
+    new.author = Set(resolved_author);
     new.body = Set(text);
     new.mentions = Set(pyjson::dumps(&mentioned.iter().map(|m| m.id.clone()).collect::<Vec<_>>()));
     new.ai = Set(ai.map(pyjson::dumps));
     let new = new.insert(session).await?;
     session.commit().await?;
+    if ai.is_some() {
+        crate::comment_streams::mark_replied("canvas", &c.id, &t.id);
+    } else if crate::comment_streams::on_comment(crate::comment_streams::StreamCommentEvent {
+        id: kb_base::time::uuid4_hex(),
+        target_kind: "canvas".into(),
+        target_id: c.id.clone(),
+        thread_id: t.id.clone(),
+        comment_id: Some(new.id.clone()),
+        author: new.author.clone(),
+        body: new.body.clone(),
+        board_id: t.board_id.clone(),
+        quote: None,
+        is_reply: true,
+        created_at: new.created_at.clone(),
+    }) {
+        kb_base::events::publish("invalidate", &[]).await;
+    }
     let out = thread_out(session, &t).await?;
     notify_mentions(session, &c, &t, &new, &mentioned).await;
     Ok(out)

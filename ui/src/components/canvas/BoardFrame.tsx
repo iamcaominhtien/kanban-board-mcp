@@ -149,11 +149,12 @@ export function BoardFrame({
             onLoad={onLoaded}
             data-testid="board-iframe"
             style={{
+              display: 'block',
               width: board.w,
               height: board.h,
               border: 0,
               background: '#fff',
-              transform: `scale(${scale})`,
+              transform: scale === 1 ? undefined : `scale(${scale})`,
               transformOrigin: '0 0',
               pointerEvents: interactive ? 'auto' : 'none',
               opacity: state === 'ready' ? 1 : 0,

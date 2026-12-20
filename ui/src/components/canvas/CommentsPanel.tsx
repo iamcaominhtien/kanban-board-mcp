@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   addThread,
@@ -12,8 +12,10 @@ import {
   type CanvasDelivery,
   type CanvasThread,
 } from '../../api/canvases';
+import { useCommentStream } from '../../api/commentStreams';
 import { actorInitials, actorName, relativeTime } from '../../utils/relativeTime';
 import { toFriendly } from '../../utils/mentionText';
+import { MarkdownRenderer } from '../MarkdownRenderer';
 import { useToast } from '../Toast';
 import { CanvasIcon } from './CanvasIcon';
 import { MentionBox } from './MentionBox';
@@ -62,19 +64,25 @@ export function filterThreads(threads: CanvasThread[], on: Set<CommentFilter>, b
   });
 }
 
-/** A saved mention is `@[Name](member:id)` (what the picker made) or plain `@Name` (older comments). */
-const MENTION = /(@\[[^\][\n]{1,100}\]\(member:[\w.-]{1,64}\)|@[\w][\w.-]*(?: [A-Z][\w.-]*)?)/g;
+/** Preserve single line breaks outside fenced code blocks so plain comments keep their line breaks in Markdown. */
+function preserveLineBreaks(text: string): string {
+  let fenced = false;
+  return text
+    .split('\n')
+    .map((line) => {
+      if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
+      return fenced || !line.trim() ? line : `${line}  `;
+    })
+    .join('\n');
+}
 
-function mentioned(text: string) {
-  return text.split(MENTION).map((part, i) => {
-    if (!part.startsWith('@')) return part;
-    const linked = /^@\[([^\]]+)\]\(member:/.exec(part);
-    return (
-      <span key={i} className={styles.mention}>
-        {linked ? `@${linked[1]}` : part}
-      </span>
-    );
-  });
+function CanvasCommentBody({ body }: { body: string }) {
+  const md = useMemo(() => preserveLineBreaks(body), [body]);
+  return (
+    <div className={styles.commentText}>
+      <MarkdownRenderer>{md}</MarkdownRenderer>
+    </div>
+  );
 }
 
 /**
@@ -98,6 +106,7 @@ export function CommentsPanel(props: Props) {
     newOnBoard,
   } = props;
   const mentions = useCanvasMentions(canvasId, me);
+  const { data: stream } = useCommentStream('canvas', canvasId);
   const [mine, setMine] = useState<Record<string, CanvasDelivery[]>>({});
   const sent = { ...notes, ...mine };
   const qc = useQueryClient();
@@ -232,7 +241,7 @@ export function CommentsPanel(props: Props) {
                   )}
                   <span className={styles.commentTime}>{relativeTime(c.createdAt)}</span>
                 </div>
-                <div className={styles.commentText}>{mentioned(c.body)}</div>
+                <CanvasCommentBody body={c.body} />
                 {c.author === me && t.comments[0]?.id === c.id && (
                   <button
                     type="button"
@@ -250,6 +259,20 @@ export function CommentsPanel(props: Props) {
               </div>
             </div>
           ))}
+          {(() => {
+            const workingOn = (stream?.subscribers ?? []).filter((s) => s.activeThreadIds?.includes(t.id));
+            if (workingOn.length === 0) return null;
+            return (
+              <div className={styles.aiWaiting} data-testid="canvas-ai-waiting">
+                <span className={styles.aiWaitingDots} aria-hidden="true">
+                  <span />
+                  <span />
+                  <span />
+                </span>
+                <span>{workingOn.map((s) => s.agentName).join(', ')} received · waiting for reply…</span>
+              </div>
+            );
+          })()}
           {canComment && t.status === 'open' && (
             <MentionBox
               className={styles.input}

@@ -2,7 +2,7 @@
 
 use kb_base::activity;
 use kb_db::Session;
-use kb_db::entities::canvas;
+use kb_db::entities::{canvas, docs_page, project, ticket};
 use kb_db::sea_orm::ActiveValue::Set;
 use kb_db::sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
 use kb_doctext::docs_text::DocsError;
@@ -296,6 +296,79 @@ pub async fn list_for_project(session: &Session, project_id: &str) -> Result<Vec
             m.insert("boards".into(), json!(c.board_count));
             m.insert("updated_by".into(), json!(c.updated_by));
             m.insert("updated_at".into(), json!(c.updated_at));
+            m.insert("markdown".into(), json!(embed_line(&c.id, &c.title, None)));
+            m
+        })
+        .collect())
+}
+
+/// All live canvases (or one project's canvases), newest change first, enriched with project and owner labels.
+pub async fn browse_canvases(session: &Session, project_id: Option<&str>) -> Result<Vec<Map<String, Value>>> {
+    let mut query = canvas::Entity::find().filter(canvas::Column::DeletedAt.is_null());
+    if let Some(pid) = project_id.filter(|p| !p.is_empty()) {
+        query = query.filter(canvas::Column::ProjectId.eq(pid));
+    }
+    let rows = query.order_by_desc(canvas::Column::UpdatedAt).all(session).await?;
+    if rows.is_empty() {
+        return Ok(Vec::new());
+    }
+    let projects: HashMap<String, project::Model> =
+        project::Entity::find().all(session).await?.into_iter().map(|p| (p.id.clone(), p)).collect();
+    let doc_ids: Vec<String> =
+        rows.iter().filter(|c| matches!(c.owner_kind.as_str(), "doc" | "page")).map(|c| c.owner_id.clone()).collect();
+    let docs: HashMap<String, String> = if doc_ids.is_empty() {
+        HashMap::new()
+    } else {
+        docs_page::Entity::find()
+            .filter(docs_page::Column::Id.is_in(doc_ids))
+            .all(session)
+            .await?
+            .into_iter()
+            .map(|d| (d.id, d.title))
+            .collect()
+    };
+    let ticket_ids: Vec<String> = rows
+        .iter()
+        .filter(|c| matches!(c.owner_kind.as_str(), "ticket" | "comment"))
+        .map(|c| c.owner_id.clone())
+        .collect();
+    let tickets: HashMap<String, String> = if ticket_ids.is_empty() {
+        HashMap::new()
+    } else {
+        ticket::Entity::find()
+            .filter(ticket::Column::Id.is_in(ticket_ids))
+            .all(session)
+            .await?
+            .into_iter()
+            .map(|t| (t.id.clone(), format!("{} · {}", t.id, t.title)))
+            .collect()
+    };
+    Ok(rows
+        .into_iter()
+        .map(|c| {
+            let proj = c.project_id.as_deref().and_then(|pid| projects.get(pid));
+            let owner_label = match c.owner_kind.as_str() {
+                "doc" | "page" => docs.get(&c.owner_id).cloned().unwrap_or_else(|| c.owner_id.clone()),
+                "ticket" | "comment" => tickets.get(&c.owner_id).cloned().unwrap_or_else(|| c.owner_id.clone()),
+                _ => c.owner_id.clone(),
+            };
+            let mut m = Map::new();
+            m.insert("id".into(), json!(c.id));
+            m.insert("title".into(), json!(c.title));
+            m.insert("owner_kind".into(), json!(c.owner_kind));
+            m.insert("owner_id".into(), json!(c.owner_id));
+            m.insert("owner_label".into(), json!(owner_label));
+            m.insert("page_id".into(), json!(c.page_id));
+            m.insert("project_id".into(), json!(c.project_id));
+            m.insert("project_name".into(), json!(proj.map(|p| p.name.as_str())));
+            m.insert("project_prefix".into(), json!(proj.map(|p| p.prefix.as_str())));
+            m.insert("project_color".into(), json!(proj.map(|p| p.color.as_str())));
+            m.insert("version".into(), json!(c.version));
+            m.insert("rev".into(), json!(c.rev));
+            m.insert("board_count".into(), json!(c.board_count));
+            m.insert("updated_by".into(), json!(c.updated_by));
+            m.insert("updated_at".into(), json!(c.updated_at));
+            m.insert("created_at".into(), json!(c.created_at));
             m.insert("markdown".into(), json!(embed_line(&c.id, &c.title, None)));
             m
         })

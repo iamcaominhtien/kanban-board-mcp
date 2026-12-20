@@ -22,6 +22,7 @@ import { SummaryBlock } from './ai/SummaryBlock';
 import { TranslateBanner, useTranslatedMarkdown } from './ai/TranslateView';
 import { usePageAiView } from './ai/usePageAiView';
 import { FollowBell } from '../notifications-follow/FollowBell';
+import { StreamPill } from '../workspace/StreamPill';
 import { CommentsPanel } from './comments/CommentsPanel';
 import { MarginMarks } from './comments/MarginMarks';
 import { PhoneComments } from './comments/PhoneComments';
@@ -1091,6 +1092,7 @@ export function DocsPageView({
                   )}
                 </div>
               )}
+              {!phone && !offline && <StreamPill targetKind="doc" targetId={page.id} />}
               {!phone && !offline && (
                 <FollowBell scope="page" scopeId={page.id} projectId={projectId} className="dk-hico" />
               )}

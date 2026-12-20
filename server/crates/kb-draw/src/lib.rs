@@ -9,6 +9,7 @@ pub mod canvas_locks;
 pub mod canvas_png;
 pub mod canvases;
 pub mod chrome;
+pub mod comment_streams;
 pub mod diagram_export;
 pub mod diagram_model;
 pub mod diagrams;

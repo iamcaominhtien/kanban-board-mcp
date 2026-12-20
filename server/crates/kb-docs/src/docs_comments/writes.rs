@@ -89,6 +89,23 @@ pub async fn create_thread(
     let event = record_event(session, &page, &created, Some(&comment), "comment", &actor, &members, false).await?;
     mark_read_of(session, &created.id, &actor).await?;
     session.commit().await?;
+    if ai.is_some() {
+        kb_draw::comment_streams::mark_replied("doc", &page.id, &created.id);
+    } else if kb_draw::comment_streams::on_comment(kb_draw::comment_streams::StreamCommentEvent {
+        id: kb_base::time::uuid4_hex(),
+        target_kind: "doc".into(),
+        target_id: page.id.clone(),
+        thread_id: created.id.clone(),
+        comment_id: Some(comment.id.clone()),
+        author: comment.author.clone(),
+        body: comment.body.clone(),
+        board_id: None,
+        quote: created.anchor_quote.clone(),
+        is_reply: false,
+        created_at: comment.created_at.clone(),
+    }) {
+        kb_base::events::publish("invalidate", &[]).await;
+    }
     announce(&event);
     one(session, &created).await
 }
@@ -122,16 +139,49 @@ pub async fn add_reply(
     body: &str,
     ai: Option<&Value>,
 ) -> Result<Map<String, Value>> {
+    add_reply_as(session, thread_id, body, None, ai).await
+}
+
+/// Reply in a thread with an optional display `author` override (used when an external AI replies via MCP).
+pub async fn add_reply_as(
+    session: &Session,
+    thread_id: &str,
+    body: &str,
+    author: Option<&str>,
+    ai: Option<&Value>,
+) -> Result<Map<String, Value>> {
     let row = thread(session, thread_id).await?;
     let page = thread_page(session, &row).await?;
     let actor = activity::current_actor();
     let members = members_of(session, &page.project_id).await?;
     need_member(&role_in(&members, &actor))?;
     let text = clean_body(Some(body))?;
-    let comment = insert_comment(session, &row.id, &actor, &text, &members, ai).await?;
-    let event = record_event(session, &page, &row, Some(&comment), "reply", &actor, &members, true).await?;
+    let comment_author = author
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.chars().take(80).collect::<String>())
+        .unwrap_or_else(|| actor.clone());
+    let comment = insert_comment(session, &row.id, &comment_author, &text, &members, ai).await?;
+    let event = record_event(session, &page, &row, Some(&comment), "reply", &comment_author, &members, true).await?;
     mark_read_of(session, &row.id, &actor).await?;
     session.commit().await?;
+    if ai.is_some() {
+        kb_draw::comment_streams::mark_replied("doc", &page.id, &row.id);
+    } else if kb_draw::comment_streams::on_comment(kb_draw::comment_streams::StreamCommentEvent {
+        id: kb_base::time::uuid4_hex(),
+        target_kind: "doc".into(),
+        target_id: page.id.clone(),
+        thread_id: row.id.clone(),
+        comment_id: Some(comment.id.clone()),
+        author: comment.author.clone(),
+        body: comment.body.clone(),
+        board_id: None,
+        quote: row.anchor_quote.clone(),
+        is_reply: true,
+        created_at: comment.created_at.clone(),
+    }) {
+        kb_base::events::publish("invalidate", &[]).await;
+    }
     announce(&event);
     one(session, &row).await
 }

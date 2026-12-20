@@ -43,11 +43,12 @@ const doc = (boards: CanvasBoard[]): CanvasDoc => ({
   labels: [],
 });
 
-test('zoom stays between 10% and 400%, and boards are pictures below 40%', () => {
+test('zoom stays between 10% and 400%, and boards stay live at every zoom level', () => {
   expect(clampZoom(0.01)).toBe(0.1);
   expect(clampZoom(9)).toBe(4);
   expect(clampZoom(NaN)).toBe(1);
-  expect(isSnapshot(0.39)).toBe(true);
+  expect(isSnapshot(0.1)).toBe(false);
+  expect(isSnapshot(0.39)).toBe(false);
   expect(isSnapshot(0.4)).toBe(false);
 });
 
@@ -91,9 +92,9 @@ test('a moving board snaps to the edges and centres of the others and shows the 
   expect(snapMove({ x: 1300, y: 500, w: 600, h: 400 }, [other], 8, 0.25).dx).toBe(-20);
 });
 
-test('resizing holds the 320 to 1920 width and keeps the opposite edge still', () => {
+test('resizing holds the 320 minimum width without an upper cap and keeps the opposite edge still', () => {
   const r = { x: 100, y: 100, w: 1280, h: 800 };
-  expect(resizeRect(r, 'e', 5000, 0).w).toBe(1920);
+  expect(resizeRect(r, 'e', 5000, 0).w).toBe(6280);
   expect(resizeRect(r, 'e', -5000, 0).w).toBe(320);
   const w = resizeRect(r, 'w', 200, 0);
   expect(w).toMatchObject({ x: 300, w: 1080 });

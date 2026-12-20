@@ -16,6 +16,9 @@ import { FilterBar } from './FilterBar';
 import { ListView } from './ListView';
 import { TimelineView } from './TimelineView';
 import { DocsSpace } from './docs/DocsSpace';
+import { CanvasesDirectory } from './workspace/CanvasesDirectory';
+import { openInNewWindow } from './workspace/workspaceWindow';
+import { useCanvas } from './canvas/CanvasContext';
 import { DocsPoppedOut } from './docs/DocsPoppedOut';
 import { PopOutIcon } from './docs/DocsWindowIcons';
 import { useDocsWindowHost } from './docs/useDocsWindow';
@@ -55,8 +58,8 @@ interface BoardProps {
   onPriorityChange: (p: Priority | 'all') => void;
   projectName: string;
   projectId?: string;
-  viewMode: 'board' | 'list' | 'timeline' | 'docs' | 'schedules' | 'ai_team';
-  onViewModeChange: (v: 'board' | 'list' | 'timeline' | 'docs' | 'schedules' | 'ai_team') => void;
+  viewMode: 'board' | 'list' | 'timeline' | 'docs' | 'canvases' | 'schedules' | 'ai_team';
+  onViewModeChange: (v: 'board' | 'list' | 'timeline' | 'docs' | 'canvases' | 'schedules' | 'ai_team') => void;
   /** AI Team view: open an AI member's page (fix its connection) and a Docs page. */
   onOpenAiMember?: (memberId: string) => void;
   onOpenDocsPage?: (pageId: string) => void;
@@ -193,6 +196,7 @@ export function Board({
 }: BoardProps) {
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 8 } }));
   const toast = useToast();
+  const canvasApi = useCanvas();
   const openTicketById = (id: string) => {
     const t = allTickets.find((x) => x.id === id);
     if (t) onCardClick(t);
@@ -341,6 +345,14 @@ export function Board({
       >
         Docs
         {docsWindow.popped && <PopOutIcon size={12} />}
+      </button>
+      <button
+        type="button"
+        className={`${styles.viewBtn} ${viewMode === 'canvases' ? styles.viewBtnActive : ''}`}
+        onClick={() => onViewModeChange('canvases')}
+        data-testid="view-canvases"
+      >
+        Canvases
       </button>
       {hasAiTeam && (
         <button
@@ -597,10 +609,22 @@ export function Board({
             onImmersiveChange={setDocsImmersive}
             onFocusChange={setDocsFocus}
             onPopOut={(pageId) => {
-              if (!docsWindow.popOut(pageId)) {
+              if (!openInNewWindow({ kind: 'doc', projectId, pageId, title: projectName })) {
                 toast.error('The window was blocked', 'Allow pop-ups for the board, then try again.');
               }
             }}
+          />
+        ) : viewMode === 'canvases' && !loadState ? (
+          <CanvasesDirectory
+            initialProjectId={projectId}
+            onOpenCanvas={(item) =>
+              void canvasApi.openCanvas({
+                ownerKind: item.ownerKind,
+                ownerId: item.ownerId,
+                canvasId: item.id,
+                title: item.title,
+              })
+            }
           />
         ) : viewMode === 'ai_team' && projectId && !loadState ? (
           <AiTeamView

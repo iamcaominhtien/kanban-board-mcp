@@ -13,11 +13,9 @@ use kb_base::{pyjson, pytext};
 use kb_doctext::docs_guide;
 use kb_draw::canvases::boards::{AddBoard, PutContent, add_board, board_source, put_board_content};
 use kb_draw::canvases::content::{Files, prepare_files};
-use kb_draw::canvases::rows::{NewCanvas, Size, create_canvas, get_canvas, get_row, list_for_project};
+use kb_draw::canvases::rows::{NewCanvas, Size, browse_canvases, create_canvas, get_canvas, get_row, list_for_project};
 use kb_draw::canvases::save::{SaveArgs, save};
-use kb_draw::canvases::{
-    self, MAX_BOARD_BYTES, MAX_BOARDS, MAX_PAGES, board_dir, board_of, embed_line, file_in, new_id, read_doc,
-};
+use kb_draw::canvases::{self, board_dir, board_of, embed_line, file_in, new_id, read_doc};
 use kb_draw::{Error as DrawFailure, canvas_comments, canvas_design, sketches, visual_guides};
 use kb_files::pathlib;
 use serde_json::{Map, Value, json};
@@ -267,10 +265,16 @@ pub async fn role_guide(query: Option<&str>) -> ToolResult {
 
 /// List a project's canvases: [{id, title, owner_kind, owner_id, page_id, version, rev, boards, updated_by,
 /// updated_at, markdown}].
-pub async fn list_project_canvases(project_id: &str) -> ToolResult {
-    same_project(Some(project_id))?;
+pub async fn list_project_canvases(project_id: Option<&str>) -> ToolResult {
+    let pid = project_id.map(str::trim).filter(|s| !s.is_empty());
     let session = common::async_session();
-    let rows = list_for_project(&session, project_id).await.map_err(canvas_error)?;
+    let rows = match pid {
+        Some(project_id) => {
+            same_project(Some(project_id))?;
+            list_for_project(&session, project_id).await.map_err(canvas_error)?
+        }
+        None => browse_canvases(&session, None).await.map_err(canvas_error)?,
+    };
     Ok(Value::Array(rows.into_iter().map(Value::Object).collect()))
 }
 
@@ -471,7 +475,6 @@ fn rglob_sorted(root: &Path) -> Vec<PathBuf> {
 /// frame is the top folder).
 fn read_folder(root: &Path, top: bool) -> Result<Files, ToolError> {
     let mut files: Files = Vec::new();
-    let mut total = 0usize;
     for p in rglob_sorted(root) {
         let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         if !p.is_file() || name == "frame.json" || ai_skips(root, &p) {
@@ -479,15 +482,6 @@ fn read_folder(root: &Path, top: bool) -> Result<Files, ToolError> {
         }
         if top && name == "canvas.json" && p.parent() == Some(root) {
             continue;
-        }
-        total += std::fs::metadata(&p).map_err(io_failure)?.len() as usize;
-        if total > MAX_BOARD_BYTES {
-            let shown = root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            let shown = if shown.is_empty() { root.to_string_lossy().into_owned() } else { shown };
-            return Err(ToolError::Value(format!(
-                "{shown} is over {} MB, the most a frame can hold.",
-                MAX_BOARD_BYTES / (1024 * 1024)
-            )));
         }
         let rel = p.strip_prefix(root).unwrap_or(&p).to_string_lossy().replace('\\', "/");
         files.push((rel, std::fs::read(&p).map_err(io_failure)?));
@@ -955,18 +949,12 @@ pub async fn create_canvas_from_files(
             ));
         }
         let frames = frames_of(&root, title.filter(|t| !t.is_empty()).unwrap_or("Frame"))?;
-        if frames.len() > MAX_BOARDS {
-            return Err(ToolError::Value(format!("A canvas holds up to {MAX_BOARDS} frames.")));
-        }
         let layout = plan_layout(&root, &frames)?;
         let mut page_names: Vec<String> = Vec::new();
         for name in frames.iter().filter_map(|f| f.page.clone()).chain(layout_pages(&layout)) {
             if !page_names.contains(&name) {
                 page_names.push(name);
             }
-        }
-        if page_names.len() > MAX_PAGES {
-            return Err(ToolError::Value(format!("A canvas has up to {MAX_PAGES} page tabs.")));
         }
         let session = common::async_session();
         // check every frame before anything is created
@@ -1159,18 +1147,24 @@ pub async fn comment_on_canvas(
     board_id: Option<&str>,
     thread_id: Option<&str>,
     at: Option<&str>,
+    author: Option<&str>,
 ) -> ToolResult {
     notify_on_success(async {
         let session = common::async_session();
         let c = get_row(&session, canvas_id, false).await.map_err(canvas_error)?;
         same_project(c.project_id.as_deref())?;
-        let ai = kb_ai::guard::current().map(|run| json!({"member": run.member_name}));
+        let clean_author = author.map(str::trim).filter(|s| !s.is_empty());
+        let ai = kb_ai::guard::current()
+            .map(|run| json!({"member": run.member_name}))
+            .or_else(|| Some(json!({"source": "mcp", "agent": clean_author.unwrap_or("AI Agent")})));
         if let Some(thread_id) = thread_id.filter(|t| !t.is_empty()) {
             let thread = canvas_comments::thread_by_id(&session, thread_id).await.map_err(canvas_error)?;
             if thread["canvas_id"] != json!(canvas_id) {
                 return Err(ToolError::value("That thread belongs to another canvas."));
             }
-            let reply = canvas_comments::reply(&session, thread_id, body, ai.as_ref()).await.map_err(canvas_error)?;
+            let reply = canvas_comments::reply_as(&session, thread_id, body, clean_author, ai.as_ref())
+                .await
+                .map_err(canvas_error)?;
             return Ok(Value::Object(reply));
         }
         let board_id = board_id.filter(|b| !b.is_empty());

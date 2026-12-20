@@ -8,6 +8,8 @@ import { CanvasProvider } from './components/canvas/CanvasProvider';
 import { PreviewProvider } from './components/preview/PreviewContext';
 import App from './App.tsx';
 import { DocsWindowApp } from './components/docs/DocsWindowApp';
+import { WorkspaceWindowApp } from './components/workspace/WorkspaceWindowApp';
+import { isWorkspaceWindow } from './components/workspace/workspaceWindow';
 import { DatabaseDown } from './components/settings/database/DatabaseDown';
 import { isDocsWindow } from './components/docs/docsWindow';
 import { PublicPageApp } from './components/docs/PublicPageApp';
@@ -33,7 +35,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
                   <PublicPageApp token={publicToken} />
                 ) : (
                   <>
-                    {isDocsWindow() ? <DocsWindowApp /> : <App />}
+                    {isWorkspaceWindow() ? <WorkspaceWindowApp /> : isDocsWindow() ? <DocsWindowApp /> : <App />}
                     <DatabaseDown />
                   </>
                 )}

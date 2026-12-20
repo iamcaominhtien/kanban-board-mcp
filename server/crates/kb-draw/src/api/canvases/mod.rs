@@ -21,11 +21,11 @@ use serde_json::{Map, Value, json};
 use super::{docs_error, query_int, query_pairs, query_required};
 
 pub mod comments;
+use crate::canvases as svc;
 use crate::canvases::boards::{self, AddBoard, PutContent};
 use crate::canvases::content::{Files, put_file};
 use crate::canvases::rows::{NewCanvas, Size};
 use crate::canvases::save::SaveArgs;
-use crate::canvases::{self as svc, MAX_CANVAS_BYTES};
 
 /// The routes of this file.
 pub fn routes() -> Routes {
@@ -114,8 +114,7 @@ impl Form {
                 if let Some(file_name) = field.file_name().map(str::to_string) {
                     let mut data: Vec<u8> = Vec::new();
                     while let Ok(Some(chunk)) = field.chunk().await {
-                        let room = (MAX_CANVAS_BYTES + 1).saturating_sub(data.len());
-                        data.extend_from_slice(&chunk[..chunk.len().min(room)]);
+                        data.extend_from_slice(&chunk);
                     }
                     form.files.push((name, Some(file_name), data));
                 } else if let Ok(text) = field.text().await {
@@ -195,6 +194,13 @@ impl Form {
 /// List the canvases of one page, ticket, idea or comment's ticket.
 async fn get_canvases(headers: HeaderMap, RawQuery(query): RawQuery) -> Reply {
     let pairs = query_pairs(query.as_deref());
+    let session = kb_db::session();
+    let get_opt = |name: &str| pairs.iter().rev().find(|(k, _)| k == name).map(|(_, v)| v.as_str());
+    let browse_all = get_opt("all").is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
+    let project_id = get_opt("project_id").filter(|v| !v.is_empty());
+    if browse_all || (project_id.is_some() && get_opt("owner_kind").is_none()) {
+        return Ok(list(svc::rows::browse_canvases(&session, project_id).await.map_err(|e| docs_error(&headers, e))?));
+    }
     let (kind, id) = (query_required(&pairs, "owner_kind"), query_required(&pairs, "owner_id"));
     let (kind, id) = match (kind, id) {
         (Ok(k), Ok(i)) => (k, i),
@@ -207,7 +213,6 @@ async fn get_canvases(headers: HeaderMap, RawQuery(query): RawQuery) -> Reply {
             return Err(missing(&names, "query"));
         }
     };
-    let session = kb_db::session();
     Ok(list(svc::rows::list_canvases(&session, &kind, &id).await.map_err(|e| docs_error(&headers, e))?))
 }
 

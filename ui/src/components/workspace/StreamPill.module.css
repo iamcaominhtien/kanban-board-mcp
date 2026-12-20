@@ -1,0 +1,133 @@
+/* Inline AI Comment Stream controls — compact, zero-popup, matches Kanban Board's forest-green chrome */
+
+.wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.pill {
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 8px;
+  border: 1px solid #d0ddd4;
+  background: #ffffff;
+  color: #46574c;
+  font: 600 12px var(--font-body, 'Plus Jakarta Sans', system-ui, sans-serif);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.pillBtn {
+  cursor: pointer;
+}
+
+.pillBtn:hover {
+  background: #f4f8f5;
+  border-color: #9ec5a8;
+}
+
+.pillLive {
+  background: #eef7f0;
+  border-color: #9ec5a8;
+  color: #1f542e;
+}
+
+.dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #9bb0a3;
+  flex-shrink: 0;
+}
+
+.dotLive {
+  background: #2e8b4a;
+  box-shadow: 0 0 0 3px rgba(46, 139, 74, 0.18);
+}
+
+.dotWorking {
+  background: #d9822b;
+  box-shadow: 0 0 0 3px rgba(217, 130, 43, 0.22);
+}
+
+.kickBtn {
+  width: 18px;
+  height: 18px;
+  margin-left: 2px;
+  border-radius: 5px;
+  border: none;
+  background: transparent;
+  color: #46574c;
+  font-size: 13px;
+  line-height: 1;
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  padding: 0;
+}
+
+.kickBtn:hover {
+  background: rgba(180, 56, 34, 0.12);
+  color: #b43822;
+}
+
+.modeBar {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  height: 28px;
+  box-sizing: border-box;
+  border-radius: 8px;
+  background: #eef3ef;
+  border: 1px solid #dde7e0;
+}
+
+.modeBtn {
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: #5b6b60;
+  font: 600 11.5px var(--font-body, inherit);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.modeBtn:hover {
+  color: #1e2a22;
+}
+
+.modeBtnOn {
+  background: #ffffff;
+  color: #1e2a22;
+  box-shadow: 0 1px 2px rgba(30, 42, 34, 0.1);
+}
+
+.sendBtn {
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 8px;
+  border: 1px solid #2e6f40;
+  background: #2e6f40;
+  color: #ffffff;
+  font: 700 12px var(--font-body, inherit);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.sendBtn:hover {
+  background: #255c34;
+}
+
+.sendBtn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}

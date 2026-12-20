@@ -2,8 +2,8 @@ import type { CanvasBoard, CanvasDoc } from '../../api/canvases';
 
 export const ZOOM_MIN = 0.1;
 export const ZOOM_MAX = 4;
-/** Below this zoom a board shows a picture of its last saved state; from here it is drawn live. */
-export const LIVE_ZOOM = 0.4;
+/** Boards are drawn live at every zoom level (off-screen boards are culled by the viewport). */
+export const LIVE_ZOOM = 0;
 
 export interface Rect {
   x: number;
@@ -144,7 +144,7 @@ export function snapMove(moving: Rect, others: Rect[], threshold: number, zoom: 
 export type Handle = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
 
 /**
- * Resize a rectangle by dragging one handle, never past a minimum size. A board's width stays in 320 to 1920.
+ * Resize a rectangle by dragging one handle, never past a minimum size.
  * @param r - The rectangle at the start of the drag.
  * @param handle - Which handle moves.
  * @param dx - Plane distance moved on x.
@@ -159,7 +159,7 @@ export function resizeRect(
   dx: number,
   dy: number,
   min = { w: 320, h: 120 },
-  max = { w: 1920, h: 6000 },
+  max = { w: Number.POSITIVE_INFINITY, h: Number.POSITIVE_INFINITY },
   keepRatio = false,
 ): Rect {
   let { x, y, w, h } = r;

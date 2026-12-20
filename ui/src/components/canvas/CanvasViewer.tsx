@@ -1,18 +1,88 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useCanvas as useCanvasQuery, useCanvasThreads, type CanvasBoard } from '../../api/canvases';
+import { boardFileUrl, useCanvas as useCanvasQuery, useCanvasThreads, type CanvasBoard } from '../../api/canvases';
 import { useCanvas, type ViewCanvasRequest } from './CanvasContext';
 import { BoardFrame, boardThumbUrl } from './BoardFrame';
 import { CanvasIcon } from './CanvasIcon';
 import { CommentsPanel } from './CommentsPanel';
 import { NOTE_BG } from './CanvasStatic';
 import { orderedBoards, stepBoard, widthFor } from './planeMath';
+import { isDocumentResponsive } from './responsiveDetect';
 import { useAnchoredPins } from './pinAnchor';
+import { StreamPill } from '../workspace/StreamPill';
 import { useSize } from './useWidth';
 import styles from './Canvas.module.css';
 
 type Width = 'desktop' | 'tablet' | 'phone';
 const WIDTHS: Record<Width, number> = { desktop: 1280, tablet: 820, phone: 390 };
+
+/**
+ * Lightweight live thumbnail for the filmstrip and All-boards grid: only mounts a scaled mini iframe
+ * once scrolled into view, cropped to the thumbnail's aspect ratio so tall artboards stay fast.
+ */
+function LiveThumb({ canvasId, board, w, h }: { canvasId: string; board: CanvasBoard; w: number; h: number }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [seen, setSeen] = useState(false);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || seen) return;
+    if (typeof IntersectionObserver === 'undefined') {
+      setSeen(true);
+      return;
+    }
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setSeen(true);
+          io.disconnect();
+        }
+      },
+      { rootMargin: '120px' },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [seen]);
+
+  if (board.kind !== 'html' || !board.content) {
+    return <img src={boardThumbUrl(canvasId, board)} alt="" loading="lazy" />;
+  }
+  const url = boardFileUrl(canvasId, board.id, board.content.rev, board.content.entry);
+  const s = w / Math.max(1, board.w);
+  const frameH = Math.min(board.h, Math.ceil(h / s));
+  return (
+    <span
+      ref={ref}
+      style={{
+        display: 'block',
+        width: '100%',
+        height: '100%',
+        position: 'relative',
+        overflow: 'hidden',
+        background: '#fff',
+      }}
+    >
+      {seen && (
+        <iframe
+          src={url}
+          title={board.name}
+          tabIndex={-1}
+          loading="lazy"
+          style={{
+            display: 'block',
+            width: board.w,
+            height: frameH,
+            border: 0,
+            background: '#fff',
+            transform: `scale(${s})`,
+            transformOrigin: '0 0',
+            pointerEvents: 'none',
+          }}
+        />
+      )}
+    </span>
+  );
+}
 
 interface Props {
   request: ViewCanvasRequest;
@@ -45,6 +115,7 @@ export function CanvasViewer({ request, mode, me, onClose, onEdit }: Props) {
   const [side, setSide] = useState(!!request.comments);
   const [notes, setNotes] = useState(false);
   const [interact, setInteract] = useState(false);
+  const [zoomMode, setZoomMode] = useState<'auto' | 'fit' | 'fitWidth' | number>('auto');
   const [barVisible, setBarVisible] = useState(true);
   const [selThread, setSelThread] = useState<string | null>(request.threadId ?? null);
   const hideTimer = useRef<number | undefined>(undefined);
@@ -68,6 +139,90 @@ export function CanvasViewer({ request, mode, me, onClose, onEdit }: Props) {
     },
     [list, board],
   );
+
+  // Present: the small bar shows on mouse move and hides after 3 seconds
+  useEffect(() => {
+    if (!present) return;
+    const show = () => {
+      setBarVisible(true);
+      window.clearTimeout(hideTimer.current);
+      hideTimer.current = window.setTimeout(() => setBarVisible(false), 3000);
+    };
+    show();
+    window.addEventListener('mousemove', show);
+    return () => {
+      window.removeEventListener('mousemove', show);
+      window.clearTimeout(hideTimer.current);
+    };
+  }, [present]);
+
+  const pad = present ? 24 : 64;
+  // pins on the page: a pin that sits on an element follows it when the page is drawn at another width
+  const boardRef = useRef<HTMLDivElement>(null);
+  const [loadTick, setLoadTick] = useState(0);
+  const [responsiveMap, setResponsiveMap] = useState<Record<string, boolean>>({});
+  const boardKey = board ? `${board.id}:${board.content?.rev ?? 0}` : '';
+  const isResponsive = board?.kind === 'html' && !!responsiveMap[boardKey];
+  const bumpLoaded = useCallback(() => {
+    setLoadTick((t) => t + 1);
+    if (board?.kind === 'html' && boardKey) {
+      try {
+        const frameDoc = boardRef.current?.querySelector('iframe')?.contentDocument;
+        if (frameDoc) {
+          const resp = isDocumentResponsive(frameDoc);
+          setResponsiveMap((prev) => (prev[boardKey] === resp ? prev : { ...prev, [boardKey]: resp }));
+        }
+      } catch {
+        // ignore cross-origin access errors
+      }
+    }
+  }, [board?.kind, boardKey]);
+  const shownW = board ? (isResponsive ? WIDTHS[width] : board.w) : 0;
+  const shown = board ? { ...board, w: present ? board.w : shownW } : undefined;
+  const availW = Math.max(200, size.w - pad * 2);
+  const availH = Math.max(200, size.h - (present ? 48 : 56));
+  const fitScale = shown ? Math.max(0.05, Math.min(availW / shown.w, availH / shown.h, 1.6)) : 1;
+  const fitWidthScale = shown ? Math.max(0.1, Math.min(availW / shown.w, 1.25)) : 1;
+  const isTall = !!shown && shown.h > shown.w * 1.4;
+  const autoScale = isTall && !present ? fitWidthScale : fitScale;
+  const scale =
+    typeof zoomMode === 'number'
+      ? Math.max(0.1, Math.min(3, zoomMode))
+      : zoomMode === 'fit'
+        ? fitScale
+        : zoomMode === 'fitWidth'
+          ? fitWidthScale
+          : autoScale;
+
+  const zoomBy = useCallback(
+    (factor: number) => {
+      setZoomMode((prev) => {
+        const cur =
+          typeof prev === 'number' ? prev : prev === 'fit' ? fitScale : prev === 'fitWidth' ? fitWidthScale : autoScale;
+        return Math.max(0.1, Math.min(3, cur * factor));
+      });
+    },
+    [autoScale, fitScale, fitWidthScale],
+  );
+
+  // Reset zoom and scroll to top when switching boards
+  useEffect(() => {
+    setZoomMode('auto');
+    stageRef.current?.scrollTo({ top: 0, left: 0 });
+  }, [board?.id, stageRef]);
+
+  // Ctrl/Cmd + wheel (and trackpad pinch) zooms the viewer stage
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      zoomBy(e.deltaY < 0 ? 1.15 : 1 / 1.15);
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [stageRef, zoomBy, grid, shown?.id]);
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -93,37 +248,20 @@ export function CanvasViewer({ request, mode, me, onClose, onEdit }: Props) {
         setInteract((v) => !v);
       } else if (e.key.toLowerCase() === 'p' && !present && c) {
         api.present({ id: c.id, boardId: board?.id, pageId });
+      } else if (e.key === '+' || e.key === '=') {
+        e.preventDefault();
+        zoomBy(1.25);
+      } else if (e.key === '-') {
+        e.preventDefault();
+        zoomBy(1 / 1.25);
+      } else if (e.key === '0') {
+        e.preventDefault();
+        setZoomMode('auto');
       }
     };
     window.addEventListener('keydown', key, true);
     return () => window.removeEventListener('keydown', key, true);
-  }, [go, grid, onClose, present, api, c, board, pageId]);
-
-  // Present: the small bar shows on mouse move and hides after 3 seconds
-  useEffect(() => {
-    if (!present) return;
-    const show = () => {
-      setBarVisible(true);
-      window.clearTimeout(hideTimer.current);
-      hideTimer.current = window.setTimeout(() => setBarVisible(false), 3000);
-    };
-    show();
-    window.addEventListener('mousemove', show);
-    return () => {
-      window.removeEventListener('mousemove', show);
-      window.clearTimeout(hideTimer.current);
-    };
-  }, [present]);
-
-  const pad = present ? 24 : 60;
-  const shownW = board ? (board.kind === 'html' || board.kind === 'empty' ? WIDTHS[width] : board.w) : 0;
-  const shown = board ? { ...board, w: present ? board.w : shownW } : undefined;
-  const scale = shown ? Math.max(0.05, Math.min((size.w - pad * 2) / shown.w, (size.h - pad * 2) / shown.h, 1.6)) : 1;
-
-  // pins on the page: a pin that sits on an element follows it when the page is drawn at another width
-  const boardRef = useRef<HTMLDivElement>(null);
-  const [loadTick, setLoadTick] = useState(0);
-  const bumpLoaded = useCallback(() => setLoadTick((t) => t + 1), []);
+  }, [go, grid, onClose, present, api, c, board, pageId, zoomBy]);
   const boardThreads = useMemo(
     () => (threads.data ?? []).filter((t) => !!board && t.boardId === board.id),
     [threads.data, board],
@@ -168,7 +306,7 @@ export function CanvasViewer({ request, mode, me, onClose, onEdit }: Props) {
             }}
           >
             <span className={styles.gridThumb}>
-              <img src={boardThumbUrl(c.id, b)} alt={b.name} loading="lazy" />
+              <LiveThumb canvasId={c.id} board={b} w={240} h={160} />
             </span>
             <div style={{ marginTop: 6, fontWeight: 700, fontSize: 13 }}>
               {i + 1} · {b.name}
@@ -182,11 +320,7 @@ export function CanvasViewer({ request, mode, me, onClose, onEdit }: Props) {
     );
   } else if (shown) {
     content = (
-      <div
-        className={styles.viewerStage}
-        ref={stageRef}
-        style={present ? { background: '#0b120d', overflow: 'hidden' } : undefined}
-      >
+      <div className={styles.viewerStageWrap}>
         {list.length > 1 && (
           <>
             <button
@@ -210,60 +344,75 @@ export function CanvasViewer({ request, mode, me, onClose, onEdit }: Props) {
           </>
         )}
         <div
-          className={styles.viewerBoard}
-          data-testid="canvas-viewer-board"
-          ref={boardRef}
-          style={{ width: shown.w * scale, height: shown.h * scale }}
+          className={styles.viewerStage}
+          ref={stageRef}
+          style={present ? { background: '#0b120d', overflow: 'hidden' } : undefined}
         >
-          <BoardFrame canvasId={c.id} board={shown} scale={scale} live interactive={interact} onLoaded={bumpLoaded} />
-          {(side || (present && notes)) &&
-            !interact &&
-            boardThreads.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                className={`${styles.pin} ${selThread === t.id ? styles.pinOn : ''} ${t.status === 'resolved' ? styles.pinResolved : t.byAi ? styles.pinAi : ''}`}
-                style={{ left: `${(pinAt[t.id]?.x ?? t.x) * 100}%`, top: `${(pinAt[t.id]?.y ?? t.y) * 100}%` }}
-                onClick={() => {
-                  setSelThread(t.id);
-                  setSide(true);
-                }}
-                aria-label={`Comment ${t.number}`}
-                data-testid="canvas-viewer-pin"
-              >
-                {t.number}
-              </button>
-            ))}
-        </div>
-        {present && notes && near.length > 0 && (
-          <div
-            style={{
-              position: 'fixed',
-              left: 24,
-              top: 24,
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 10,
-              maxWidth: 220,
-            }}
-          >
-            {near.map((n) => (
+          <div className={styles.viewerStageInner} style={present ? { padding: 24 } : undefined}>
+            <div
+              className={styles.viewerBoard}
+              data-testid="canvas-viewer-board"
+              ref={boardRef}
+              style={{ width: shown.w * scale, height: shown.h * scale }}
+            >
+              <BoardFrame
+                canvasId={c.id}
+                board={shown}
+                scale={scale}
+                live
+                interactive={interact}
+                onLoaded={bumpLoaded}
+              />
+              {(side || (present && notes)) &&
+                !interact &&
+                boardThreads.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    className={`${styles.pin} ${selThread === t.id ? styles.pinOn : ''} ${t.status === 'resolved' ? styles.pinResolved : t.byAi ? styles.pinAi : ''}`}
+                    style={{ left: `${(pinAt[t.id]?.x ?? t.x) * 100}%`, top: `${(pinAt[t.id]?.y ?? t.y) * 100}%` }}
+                    onClick={() => {
+                      setSelThread(t.id);
+                      setSide(true);
+                    }}
+                    aria-label={`Comment ${t.number}`}
+                    data-testid="canvas-viewer-pin"
+                  >
+                    {t.number}
+                  </button>
+                ))}
+            </div>
+            {present && notes && near.length > 0 && (
               <div
-                key={n.id}
                 style={{
-                  background: NOTE_BG[n.color],
-                  color: '#3a2e0a',
-                  padding: '9px 10px',
-                  borderRadius: 3,
-                  font: "500 18px/1.15 'Caveat', cursive",
-                  boxShadow: '0 3px 8px rgba(0,0,0,.3)',
+                  position: 'fixed',
+                  left: 24,
+                  top: 24,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 10,
+                  maxWidth: 220,
                 }}
               >
-                {n.text}
+                {near.map((n) => (
+                  <div
+                    key={n.id}
+                    style={{
+                      background: NOTE_BG[n.color],
+                      color: '#3a2e0a',
+                      padding: '9px 10px',
+                      borderRadius: 3,
+                      font: "500 18px/1.15 'Caveat', cursive",
+                      boxShadow: '0 3px 8px rgba(0,0,0,.3)',
+                    }}
+                  >
+                    {n.text}
+                  </div>
+                ))}
               </div>
-            ))}
+            )}
           </div>
-        )}
+        </div>
       </div>
     );
   }
@@ -308,19 +457,52 @@ export function CanvasViewer({ request, mode, me, onClose, onEdit }: Props) {
             </span>
           )}
           <span className={styles.spacer} />
-          <div className={styles.segmented} role="group" aria-label="Page width">
-            {(['desktop', 'tablet', 'phone'] as Width[]).map((w) => (
-              <button
-                key={w}
-                type="button"
-                aria-pressed={width === w}
-                onClick={() => setWidth(w)}
-                title={`${WIDTHS[w]} px`}
-              >
-                <CanvasIcon name={w} size={14} /> {w[0].toUpperCase() + w.slice(1)}
+          {isResponsive ? (
+            <div className={styles.segmented} role="group" aria-label="Page width">
+              {(['desktop', 'tablet', 'phone'] as Width[]).map((w) => (
+                <button
+                  key={w}
+                  type="button"
+                  aria-pressed={width === w}
+                  onClick={() => setWidth(w)}
+                  title={`${WIDTHS[w]} px`}
+                >
+                  <CanvasIcon name={w} size={14} /> {w[0].toUpperCase() + w.slice(1)}
+                </button>
+              ))}
+            </div>
+          ) : (
+            board && (
+              <span className={styles.hint} title="Fixed-width frame">
+                {Math.round(board.w)} × {Math.round(board.h)}
+              </span>
+            )
+          )}
+          {!grid && shown && (
+            <div className={styles.segmented} role="group" aria-label="Zoom">
+              <button type="button" onClick={() => zoomBy(1 / 1.25)} title="Zoom out (-)" aria-label="Zoom out">
+                −
               </button>
-            ))}
-          </div>
+              <button
+                type="button"
+                onClick={() => setZoomMode((m) => (m === 1 ? 'auto' : 1))}
+                title="Toggle 100% / Fit (0)"
+                style={{ minWidth: 46, justifyContent: 'center' }}
+              >
+                {Math.round(scale * 100)}%
+              </button>
+              <button type="button" onClick={() => zoomBy(1.25)} title="Zoom in (+)" aria-label="Zoom in">
+                +
+              </button>
+              <button
+                type="button"
+                onClick={() => setZoomMode((m) => (m === 'fit' ? 'fitWidth' : 'fit'))}
+                title={zoomMode === 'fit' ? 'Fit width' : 'Fit whole page'}
+              >
+                {zoomMode === 'fit' ? 'Width' : 'Fit'}
+              </button>
+            </div>
+          )}
           <button
             type="button"
             className={`${styles.btn} ${styles.btnSm} ${grid ? styles.btnOn : ''}`}
@@ -340,6 +522,7 @@ export function CanvasViewer({ request, mode, me, onClose, onEdit }: Props) {
           >
             <CanvasIcon name="present" size={14} /> Try it
           </button>
+          {c && <StreamPill targetKind="canvas" targetId={c.id} />}
           <button
             type="button"
             className={`${styles.btn} ${styles.btnSm} ${side ? styles.btnOn : ''}`}
@@ -434,7 +617,7 @@ export function CanvasViewer({ request, mode, me, onClose, onEdit }: Props) {
               aria-current={b.id === board?.id ? 'true' : undefined}
             >
               <span className={`${styles.film} ${b.id === board?.id ? styles.filmOn : ''}`}>
-                <img src={boardThumbUrl(c.id, b)} alt="" loading="lazy" />
+                <LiveThumb canvasId={c.id} board={b} w={84} h={56} />
               </span>
               {/* the board's name under its picture, as in the design (H1) */}
               <span className={`${styles.filmName} ${b.id === board?.id ? styles.filmNameOn : ''}`}>{b.name}</span>

@@ -146,38 +146,21 @@ pub fn too_large_board(size: usize) -> DocsError {
     .with("limit_canvas_bytes", MAX_CANVAS_BYTES)
 }
 
-/// `_check_canvas_bytes(doc, replacing, new_bytes)`: the canvas would be over its size.
-pub fn check_canvas_bytes(doc: &Doc, replacing: Option<&str>, new_bytes: usize) -> std::result::Result<(), DocsError> {
-    let total: i64 = list(doc, "boards")
-        .iter()
-        .filter(|b| b.get("id").and_then(Value::as_str) != replacing || replacing.is_none())
-        .map(|b| b.get("content").and_then(|c| c.get("bytes")).map_or(0, as_int))
-        .sum();
-    let would_be = total as f64 + new_bytes as f64;
-    if total + new_bytes as i64 > MAX_CANVAS_BYTES as i64 {
-        return Err(DocsError::new(
-            413,
-            "canvas_too_large",
-            format!(
-                "This canvas would be {:.1} MB. A canvas can hold up to {} MB.",
-                would_be / (1024.0 * 1024.0),
-                MAX_CANVAS_BYTES / (1024 * 1024)
-            ),
-        )
-        .with("limit_canvas_bytes", MAX_CANVAS_BYTES));
-    }
+/// `_check_canvas_bytes(doc, replacing, new_bytes)`: no-op (canvas size is uncapped).
+pub fn check_canvas_bytes(
+    _doc: &Doc,
+    _replacing: Option<&str>,
+    _new_bytes: usize,
+) -> std::result::Result<(), DocsError> {
     Ok(())
 }
 
 /// Check the files of an HTML board (kept as given: nothing is stripped): `(files, content info {entry, files, bytes,
-/// skipped, title})`. Fails with 413 over the size limit, and 422 for no page, too many files or a bad path.
+/// skipped, title})`. Fails with 422 for no page or a bad path.
 pub fn prepare_files(
     files: &Files,
     entry: Option<&str>,
 ) -> std::result::Result<(Files, Map<String, Value>), DocsError> {
-    if files.len() > MAX_FILES {
-        return Err(DocsError::new(422, "too_many_files", format!("A frame holds up to {MAX_FILES} files.")));
-    }
     let mut clean: Files = Vec::new();
     let mut skipped: Vec<String> = Vec::new();
     for (raw, data) in files {
@@ -203,9 +186,6 @@ pub fn prepare_files(
         }
     }
     let total: usize = clean.iter().map(|(_, v)| v.len()).sum();
-    if total > MAX_BOARD_BYTES {
-        return Err(too_large_board(total));
-    }
     let mut pages: Vec<&str> = clean
         .iter()
         .map(|(p, _)| p.as_str())

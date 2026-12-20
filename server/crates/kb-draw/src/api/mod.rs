@@ -7,11 +7,12 @@ use serde_json::{Value, json};
 pub mod canvases;
 pub mod diagrams;
 pub mod sketches;
+pub mod streams;
 
 /// Every route of this area (the app merges them, in the order the Python app included its routers).
 pub fn routes() -> Routes {
-    // the order of `main.py`: diagrams, sketches, canvases
-    Routes::new().merge(diagrams::routes()).merge(sketches::routes()).merge(canvases::routes())
+    // the order of `main.py`: diagrams, sketches, canvases, plus comment streams
+    Routes::new().merge(diagrams::routes()).merge(sketches::routes()).merge(canvases::routes()).merge(streams::routes())
 }
 
 /// `docs_error_handler` of `api/docs.py`: every `DocsError` answers `{detail: {code, message, request_id, ...}}` and
