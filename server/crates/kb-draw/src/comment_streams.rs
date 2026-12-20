@@ -121,10 +121,12 @@ pub struct StreamStateView {
 /// Result of a long-poll wait call.
 #[derive(Debug, Clone, Serialize)]
 pub struct WaitResult {
-    /// Delivered events (empty if timed out).
+    /// Delivered events (empty if timed out or disconnected).
     pub events: Vec<StreamCommentEvent>,
     /// True when the wait timed out with no new events.
     pub timed_out: bool,
+    /// True when the subscriber was disconnected (e.g. by the user clicking ×).
+    pub disconnected: bool,
     /// Current delivery mode of the target.
     pub mode: DeliveryMode,
 }
@@ -285,15 +287,24 @@ pub fn subscribe(
     (sub_view, state)
 }
 
-/// Remove a subscriber from a target. Returns true if it existed.
+/// Remove a subscriber from a target and wake any active waiter so it exits cleanly. Returns true if it existed.
 pub fn unsubscribe(target_kind: &str, target_id: &str, sub_id: &str) -> bool {
     let k = key(target_kind, target_id);
     let mut g = hub().lock().unwrap_or_else(|e| e.into_inner());
     let Some(entry) = g.targets.get_mut(&k) else {
         return false;
     };
+    let mut woke = None;
+    for s in &entry.subscribers {
+        if s.id == sub_id {
+            woke = Some(Arc::clone(&s.notify));
+        }
+    }
     let before = entry.subscribers.len();
     entry.subscribers.retain(|s| s.id != sub_id);
+    if let Some(n) = woke {
+        n.notify_waiters();
+    }
     before != entry.subscribers.len()
 }
 
@@ -385,10 +396,19 @@ pub fn flush_pending(target_kind: &str, target_id: &str, subscriber_id: Option<&
     FlushResult { delivered, subscribers: count }
 }
 
-/// Long-poll wait for delivered comment events for `sub_id`, up to `timeout`.
-/// Returns `None` if the subscriber id is unknown.
-pub async fn wait_events(target_kind: &str, target_id: &str, sub_id: &str, timeout: Duration) -> Option<WaitResult> {
+/// Long-poll wait for delivered comment events for `sub_id`.
+///
+/// When `timeout` is `None`, waits indefinitely (refreshing heartbeat every 20 s) until events arrive or the
+/// subscriber is disconnected. Returns `None` if the subscriber id is unknown on entry.
+pub async fn wait_events(
+    target_kind: &str,
+    target_id: &str,
+    sub_id: &str,
+    timeout: Option<Duration>,
+) -> Option<WaitResult> {
     let k = key(target_kind, target_id);
+    let deadline = timeout.map(|d| Instant::now() + d);
+
     let notify = {
         let mut g = hub().lock().unwrap_or_else(|e| e.into_inner());
         let entry = g.targets.get_mut(&k)?;
@@ -398,20 +418,52 @@ pub async fn wait_events(target_kind: &str, target_id: &str, sub_id: &str, timeo
         sub.status = SubscriberStatus::Listening;
         if !sub.inbox.is_empty() {
             let events: Vec<StreamCommentEvent> = sub.inbox.drain(..).collect();
-            return Some(WaitResult { events, timed_out: false, mode: entry.mode });
+            return Some(WaitResult { events, timed_out: false, disconnected: false, mode: entry.mode });
         }
         Arc::clone(&sub.notify)
     };
 
-    let _ = tokio::time::timeout(timeout, notify.notified()).await;
+    loop {
+        let step = match deadline {
+            Some(dl) => {
+                let rem = dl.saturating_duration_since(Instant::now());
+                if rem.is_zero() {
+                    let mut g = hub().lock().unwrap_or_else(|e| e.into_inner());
+                    let entry = g.targets.get_mut(&k)?;
+                    let mode = entry.mode;
+                    if let Some(sub) = entry.subscribers.iter_mut().find(|s| s.id == sub_id) {
+                        sub.last_seen = Instant::now();
+                        let events: Vec<StreamCommentEvent> = sub.inbox.drain(..).collect();
+                        return Some(WaitResult { timed_out: events.is_empty(), disconnected: false, events, mode });
+                    }
+                    return Some(WaitResult { events: Vec::new(), timed_out: false, disconnected: true, mode });
+                }
+                rem.min(Duration::from_secs(20))
+            }
+            None => Duration::from_secs(20),
+        };
 
-    let mut g = hub().lock().unwrap_or_else(|e| e.into_inner());
-    let entry = g.targets.get_mut(&k)?;
-    let sub = entry.subscribers.iter_mut().find(|s| s.id == sub_id)?;
-    sub.last_seen = Instant::now();
-    let events: Vec<StreamCommentEvent> = sub.inbox.drain(..).collect();
-    let timed_out = events.is_empty();
-    Some(WaitResult { events, timed_out, mode: entry.mode })
+        let _ = tokio::time::timeout(step, notify.notified()).await;
+
+        let mut g = hub().lock().unwrap_or_else(|e| e.into_inner());
+        let Some(entry) = g.targets.get_mut(&k) else {
+            return Some(WaitResult {
+                events: Vec::new(),
+                timed_out: false,
+                disconnected: true,
+                mode: DeliveryMode::Batch,
+            });
+        };
+        let mode = entry.mode;
+        let Some(sub) = entry.subscribers.iter_mut().find(|s| s.id == sub_id) else {
+            return Some(WaitResult { events: Vec::new(), timed_out: false, disconnected: true, mode });
+        };
+        sub.last_seen = Instant::now();
+        if !sub.inbox.is_empty() {
+            let events: Vec<StreamCommentEvent> = sub.inbox.drain(..).collect();
+            return Some(WaitResult { events, timed_out: false, disconnected: false, mode });
+        }
+    }
 }
 
 #[cfg(test)]
@@ -450,7 +502,7 @@ mod tests {
         let sub_id = sub.id.clone();
         let target_bg = target.clone();
         let waiter =
-            tokio::spawn(async move { wait_events("canvas", &target_bg, &sub_id, Duration::from_secs(5)).await });
+            tokio::spawn(async move { wait_events("canvas", &target_bg, &sub_id, Some(Duration::from_secs(5))).await });
 
         tokio::time::sleep(Duration::from_millis(25)).await;
         let flushed = flush_pending("canvas", &target, None);
@@ -475,7 +527,7 @@ mod tests {
         let sub_id = sub.id.clone();
         let target_bg = target.clone();
         let waiter =
-            tokio::spawn(async move { wait_events("canvas", &target_bg, &sub_id, Duration::from_secs(5)).await });
+            tokio::spawn(async move { wait_events("canvas", &target_bg, &sub_id, Some(Duration::from_secs(5))).await });
 
         tokio::time::sleep(Duration::from_millis(25)).await;
         assert!(on_comment(sample_event(&target, "Instant fix")));

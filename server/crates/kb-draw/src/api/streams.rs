@@ -112,15 +112,37 @@ async fn patch_subscriber(
     Ok(Json(json!(sub)))
 }
 
+struct CancelUnsubGuard {
+    kind: &'static str,
+    id: String,
+    sub_id: String,
+    active: bool,
+}
+
+impl Drop for CancelUnsubGuard {
+    fn drop(&mut self) {
+        if self.active && svc::unsubscribe(self.kind, &self.id, &self.sub_id) {
+            tokio::spawn(async {
+                events::publish("invalidate", &[]).await;
+            });
+        }
+    }
+}
+
 async fn get_wait(
     Path((kind, id, sub_id)): Path<(String, String, String)>,
     RawQuery(query): RawQuery,
 ) -> ApiResult<Json<Value>> {
     let kind = valid_kind(&kind)?;
     let pairs = query_pairs(query.as_deref());
-    let secs = query_int(&pairs, "timeout")?.unwrap_or(25).clamp(1, 120) as u64;
-    let res = svc::wait_events(kind, &id, &sub_id, Duration::from_secs(secs))
+    let raw_secs = query_int(&pairs, "timeout")?.unwrap_or(0);
+    let timeout = if raw_secs <= 0 { None } else { Some(Duration::from_secs(raw_secs.min(3600) as u64)) };
+    // If the client drops the HTTP connection while waiting, immediately remove the subscriber so the UI
+    // never shows a stale green "Listening" pill.
+    let mut guard = CancelUnsubGuard { kind, id: id.clone(), sub_id: sub_id.clone(), active: true };
+    let res = svc::wait_events(kind, &id, &sub_id, timeout)
         .await
         .ok_or_else(|| ApiError::code(404, json!({ "detail": "Subscriber not found" })))?;
+    guard.active = false;
     Ok(Json(json!(res)))
 }

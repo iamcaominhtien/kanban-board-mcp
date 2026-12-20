@@ -90,8 +90,13 @@ export function useCommentStream(kind: StreamTargetKind, id: string | null | und
   return { ...query, refresh };
 }
 
-/** Build a ready-to-paste curl/shell command for an AI agent to subscribe & wait on this target. */
+/** Build a short, self-contained prompt to paste into any AI chat so it listens and replies automatically. */
 export function streamSubscribeSnippet(kind: StreamTargetKind, id: string): string {
   const origin = resolveOrigin() || window.location.origin;
-  return `SUB=$(curl -s -X POST "${origin}/comment-streams/${kind}/${id}/subscribe" -H "Content-Type: application/json" -d '{"agent_name":"Antigravity"}' | jq -r .subscriber.id) && curl -s "${origin}/comment-streams/${kind}/${id}/subscribers/$SUB/wait?timeout=60"`;
+  return [
+    `Listen to my comments on Kanban ${kind} \`${id}\` (${origin}):`,
+    `1. Subscribe once: \`POST ${origin}/comment-streams/${kind}/${id}/subscribe\` with \`{"agent_name":"Antigravity"}\` to get \`subscriber.id\` ($SUB).`,
+    `2. Run in background (waits indefinitely until a comment arrives): \`curl -s "${origin}/comment-streams/${kind}/${id}/subscribers/$SUB/wait?timeout=0"\``,
+    `3. When it returns \`events\`, mark working (\`PATCH .../subscribers/$SUB\` \`{"status":"working"}\`), reply to each \`thread_id\` via Kanban MCP, mark listening, and start step 2 again.`,
+  ].join('\n');
 }
