@@ -15,7 +15,7 @@ use std::sync::OnceLock;
 
 pub const HEADER: &str = "X-Kanban-Secret";
 pub const FLAG: &str = "KANBAN_API_SECRET_STDIN";
-pub const UNCHECKED_PREFIXES: [&str; 4] = ["/mcp", "/logs/client", "/ai/hooks", "/internal/ai/"];
+pub const UNCHECKED_PREFIXES: [&str; 5] = ["/mcp", "/logs/client", "/ai/hooks", "/internal/ai/", "/comment-streams"];
 pub const CHANGING: [&str; 4] = ["POST", "PUT", "PATCH", "DELETE"];
 
 static SECRET: OnceLock<String> = OnceLock::new();
@@ -118,6 +118,8 @@ mod tests {
         assert!(allows_with("s3", "POST", "/tickets", Some("s3")));
         assert!(allows_with("s3", "POST", "/mcp/", None));
         assert!(allows_with("s3", "POST", "/internal/ai/events", None));
+        assert!(allows_with("s3", "POST", "/comment-streams/canvas/cv_1/subscribe", None));
+        assert!(allows_with("s3", "DELETE", "/comment-streams/doc/p_1/subscribers/cs_1", None));
     }
 
     #[test]

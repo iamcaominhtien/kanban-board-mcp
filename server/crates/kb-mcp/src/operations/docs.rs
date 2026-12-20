@@ -756,9 +756,10 @@ pub async fn add_docs_comment(page_id: &str, body: &str, quote: Option<&str>) ->
 }
 
 /// Reply in a Docs comment thread. Returns the thread.
-pub async fn reply_docs_comment(thread_id: &str, body: &str) -> ToolResult {
+pub async fn reply_docs_comment(thread_id: &str, body: &str, author: Option<&str>) -> ToolResult {
     notify_on_success(async {
         let run = kb_ai::guard::current();
+        let clean_author = author.map(str::trim).filter(|s| !s.is_empty());
         // a run on a ticket answers from its conversation there: the reply says which ticket (a chat's or a Docs
         // answer's token has no run of its own)
         let ai = run
@@ -770,9 +771,10 @@ pub async fn reply_docs_comment(thread_id: &str, body: &str) -> ToolResult {
                     "ticket_id": run.ticket_id,
                     "run_id": run.run_id,
                 })
-            });
+            })
+            .or_else(|| Some(json!({ "source": "mcp", "agent": clean_author.unwrap_or("AI Agent") })));
         let session = common::async_session();
-        comment_call(docs_comments::add_reply(&session, thread_id, body, ai.as_ref()).await)
+        comment_call(docs_comments::add_reply_as(&session, thread_id, body, clean_author, ai.as_ref()).await)
     })
     .await
 }

@@ -139,14 +139,30 @@ pub async fn add_reply(
     body: &str,
     ai: Option<&Value>,
 ) -> Result<Map<String, Value>> {
+    add_reply_as(session, thread_id, body, None, ai).await
+}
+
+/// Reply in a thread with an optional display `author` override (used when an external AI replies via MCP).
+pub async fn add_reply_as(
+    session: &Session,
+    thread_id: &str,
+    body: &str,
+    author: Option<&str>,
+    ai: Option<&Value>,
+) -> Result<Map<String, Value>> {
     let row = thread(session, thread_id).await?;
     let page = thread_page(session, &row).await?;
     let actor = activity::current_actor();
     let members = members_of(session, &page.project_id).await?;
     need_member(&role_in(&members, &actor))?;
     let text = clean_body(Some(body))?;
-    let comment = insert_comment(session, &row.id, &actor, &text, &members, ai).await?;
-    let event = record_event(session, &page, &row, Some(&comment), "reply", &actor, &members, true).await?;
+    let comment_author = author
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.chars().take(80).collect::<String>())
+        .unwrap_or_else(|| actor.clone());
+    let comment = insert_comment(session, &row.id, &comment_author, &text, &members, ai).await?;
+    let event = record_event(session, &page, &row, Some(&comment), "reply", &comment_author, &members, true).await?;
     mark_read_of(session, &row.id, &actor).await?;
     session.commit().await?;
     if ai.is_some() {

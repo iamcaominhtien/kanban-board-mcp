@@ -185,12 +185,13 @@ pub const DOCS_WRITE_OPS: &[(&str, Op)] = &[
         "reply",
         Op::new(
             |a| {
-                Box::pin(
-                    async move { ops::reply_docs_comment(&arg_text(&a, "thread_id"), &arg_text(&a, "body")).await },
-                )
+                Box::pin(async move {
+                    let author = arg_str(&a, "author");
+                    ops::reply_docs_comment(&arg_text(&a, "thread_id"), &arg_text(&a, "body"), author.as_deref()).await
+                })
             },
             &["thread_id", "body"],
-            &[],
+            &["author"],
         ),
     ),
     (
@@ -370,20 +371,21 @@ pub const DOCS_WRITE_OPS: &[(&str, Op)] = &[
         Op::new(
             |a| {
                 Box::pin(async move {
-                    let (board_id, thread_id, at) =
-                        (arg_str(&a, "board_id"), arg_str(&a, "thread_id"), arg_str(&a, "at"));
+                    let (board_id, thread_id, at, author) =
+                        (arg_str(&a, "board_id"), arg_str(&a, "thread_id"), arg_str(&a, "at"), arg_str(&a, "author"));
                     ops::comment_on_canvas(
                         &arg_text(&a, "canvas_id"),
                         &arg_text(&a, "body"),
                         board_id.as_deref(),
                         thread_id.as_deref(),
                         at.as_deref(),
+                        author.as_deref(),
                     )
                     .await
                 })
             },
             &["canvas_id", "body"],
-            &["board_id", "thread_id", "at"],
+            &["board_id", "thread_id", "at", "author"],
         ),
     ),
     (

@@ -13,7 +13,7 @@ use kb_base::{pyjson, pytext};
 use kb_doctext::docs_guide;
 use kb_draw::canvases::boards::{AddBoard, PutContent, add_board, board_source, put_board_content};
 use kb_draw::canvases::content::{Files, prepare_files};
-use kb_draw::canvases::rows::{NewCanvas, Size, create_canvas, get_canvas, get_row, list_for_project};
+use kb_draw::canvases::rows::{NewCanvas, Size, browse_canvases, create_canvas, get_canvas, get_row, list_for_project};
 use kb_draw::canvases::save::{SaveArgs, save};
 use kb_draw::canvases::{self, board_dir, board_of, embed_line, file_in, new_id, read_doc};
 use kb_draw::{Error as DrawFailure, canvas_comments, canvas_design, sketches, visual_guides};
@@ -265,10 +265,16 @@ pub async fn role_guide(query: Option<&str>) -> ToolResult {
 
 /// List a project's canvases: [{id, title, owner_kind, owner_id, page_id, version, rev, boards, updated_by,
 /// updated_at, markdown}].
-pub async fn list_project_canvases(project_id: &str) -> ToolResult {
-    same_project(Some(project_id))?;
+pub async fn list_project_canvases(project_id: Option<&str>) -> ToolResult {
+    let pid = project_id.map(str::trim).filter(|s| !s.is_empty());
     let session = common::async_session();
-    let rows = list_for_project(&session, project_id).await.map_err(canvas_error)?;
+    let rows = match pid {
+        Some(project_id) => {
+            same_project(Some(project_id))?;
+            list_for_project(&session, project_id).await.map_err(canvas_error)?
+        }
+        None => browse_canvases(&session, None).await.map_err(canvas_error)?,
+    };
     Ok(Value::Array(rows.into_iter().map(Value::Object).collect()))
 }
 
@@ -1141,18 +1147,24 @@ pub async fn comment_on_canvas(
     board_id: Option<&str>,
     thread_id: Option<&str>,
     at: Option<&str>,
+    author: Option<&str>,
 ) -> ToolResult {
     notify_on_success(async {
         let session = common::async_session();
         let c = get_row(&session, canvas_id, false).await.map_err(canvas_error)?;
         same_project(c.project_id.as_deref())?;
-        let ai = kb_ai::guard::current().map(|run| json!({"member": run.member_name}));
+        let clean_author = author.map(str::trim).filter(|s| !s.is_empty());
+        let ai = kb_ai::guard::current()
+            .map(|run| json!({"member": run.member_name}))
+            .or_else(|| Some(json!({"source": "mcp", "agent": clean_author.unwrap_or("AI Agent")})));
         if let Some(thread_id) = thread_id.filter(|t| !t.is_empty()) {
             let thread = canvas_comments::thread_by_id(&session, thread_id).await.map_err(canvas_error)?;
             if thread["canvas_id"] != json!(canvas_id) {
                 return Err(ToolError::value("That thread belongs to another canvas."));
             }
-            let reply = canvas_comments::reply(&session, thread_id, body, ai.as_ref()).await.map_err(canvas_error)?;
+            let reply = canvas_comments::reply_as(&session, thread_id, body, clean_author, ai.as_ref())
+                .await
+                .map_err(canvas_error)?;
             return Ok(Value::Object(reply));
         }
         let board_id = board_id.filter(|b| !b.is_empty());

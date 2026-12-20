@@ -34,7 +34,8 @@ mod writes;
 
 pub use anchors_across::{Rematched, anchor_preview, delete_for_pages, delete_threads, rematch_page};
 pub use writes::{
-    Anchor, add_board_note, add_reply, create_thread, delete_comment, edit_comment, mark_read, reattach, set_status,
+    Anchor, add_board_note, add_reply, add_reply_as, create_thread, delete_comment, edit_comment, mark_read, reattach,
+    set_status,
 };
 
 /// Longest comment, in characters.

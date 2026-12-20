@@ -190,9 +190,14 @@ pub const DOCS_READ_OPS: &[(&str, Op)] = &[
     (
         "canvases",
         Op::new(
-            |a| Box::pin(async move { ops::list_project_canvases(&arg_text(&a, "project_id")).await }),
-            &["project_id"],
+            |a| {
+                Box::pin(async move {
+                    let pid = arg_str(&a, "project_id");
+                    ops::list_project_canvases(pid.as_deref()).await
+                })
+            },
             &[],
+            &["project_id"],
         ),
     ),
     (
