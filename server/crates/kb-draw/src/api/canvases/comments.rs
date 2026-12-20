@@ -136,9 +136,8 @@ async fn post_reply(
     Body(body): Body<CommentBody>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     let session = kb_db::session();
-    let author = body.author.as_deref().map(str::trim).filter(|s| !s.is_empty());
-    let ai_meta = (body.is_ai || author.is_some_and(|a| !a.eq_ignore_ascii_case("user")))
-        .then(|| serde_json::json!({ "source": "stream", "agent": author.unwrap_or("AI Agent") }));
+    let author = if body.is_ai { body.author.as_deref().map(str::trim).filter(|s| !s.is_empty()) } else { None };
+    let ai_meta = body.is_ai.then(|| serde_json::json!({ "source": "stream", "agent": author.unwrap_or("AI Agent") }));
     let mut out = comments::reply_as(&session, &thread_id, &body.body, author, ai_meta.as_ref())
         .await
         .map_err(|e| docs_error(&headers, e))?;

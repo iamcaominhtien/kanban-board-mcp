@@ -488,8 +488,8 @@ pub fn clean_board_layout(src: &Map<String, Value>, old: Option<&Map<String, Val
     out.insert("name".into(), json!(if name.is_empty() { "Frame".to_string() } else { name }));
     out.insert("x".into(), num(src.get("x"), base.get("x").unwrap_or(&json!(0)), -10_000_000, 10_000_000));
     out.insert("y".into(), num(src.get("y"), base.get("y").unwrap_or(&json!(0)), -10_000_000, 10_000_000));
-    out.insert("w".into(), num(src.get("w"), base.get("w").unwrap_or(&json!(1280)), MIN_W, i64::MAX));
-    out.insert("h".into(), num(src.get("h"), base.get("h").unwrap_or(&json!(800)), MIN_H, i64::MAX));
+    out.insert("w".into(), num(src.get("w"), base.get("w").unwrap_or(&json!(1280)), MIN_W, 50_000));
+    out.insert("h".into(), num(src.get("h"), base.get("h").unwrap_or(&json!(800)), MIN_H, 50_000));
     out.insert(
         "order".into(),
         json!(as_int(&num(src.get("order"), base.get("order").unwrap_or(&json!(0)), -1, 100000))),

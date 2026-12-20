@@ -110,10 +110,6 @@ async fn get_json(c: &Client, path: &str) -> Value {
     c.get(path).await.json()
 }
 
-fn detail(r: &Reply) -> Value {
-    r.json()["detail"].clone()
-}
-
 /// Whether the Docs area is wired in: its routes are served and a canvas page can be made (`POST /canvases/pages` goes
 /// through the `CanvasDocs` hook, which `kb-app` registers once `kb-docs` is ported).
 async fn docs_served(c: &Client, pid: &str, test: &str) -> bool {
@@ -313,6 +309,7 @@ async fn test_limits_have_clear_errors() {
     let (srv, c, pid) = start!("test_limits_have_clear_errors");
     let cv = make_in(&c, &pid, json!({"start": "none"})).await;
     let cid = s(&cv["id"]);
+    // Large HTML board (>5 MB) is allowed now that arbitrary size caps were removed
     let mut big = b"<h1>x</h1>".to_vec();
     big.extend(std::iter::repeat_n(b'a', 5 * 1024 * 1024));
     let r = form(
@@ -324,59 +321,25 @@ async fn test_limits_have_clear_errors() {
         &[],
     )
     .await;
-    assert_eq!(r.status, 413);
-    let d = detail(&r);
-    assert!(
-        d["code"] == "board_too_large"
-            && d["limit_bytes"] == 5 * 1024 * 1024
-            && s(&d["message"]).contains("Remove embedded images")
-    );
-    // 60 frames
-    for i in 0..60 {
+    assert_eq!(r.status, 201, "large board should succeed: {}", r.text());
+    // More than 60 boards per canvas are allowed
+    for i in 0..61 {
         let r = urlform(&srv, "POST", &format!("/canvases/{cid}/boards"), &[("kind", "empty")], &[]).await;
         assert_eq!(r.status, 201, "frame {i}: {}", r.text());
     }
-    let over = urlform(&srv, "POST", &format!("/canvases/{cid}/boards"), &[("kind", "empty")], &[]).await;
-    assert!(over.status == 422 && detail(&over)["code"] == "too_many_boards");
-    // 50 MB: ten frames of 5 MB fit, the eleventh does not
-    let cv = make_in(&c, &pid, json!({"start": "none"})).await;
-    let cid = s(&cv["id"]);
-    let mut five = b"<h1>y</h1>".to_vec();
-    five.extend(std::iter::repeat_n(b'b', 5 * 1024 * 1024 - 10));
-    for i in 0..10 {
-        let r = form(
-            &srv,
-            "POST",
-            &format!("/canvases/{cid}/boards"),
-            &[("kind", "html")],
-            vec![part("files", "index.html", "text/html", &five)],
-            &[],
-        )
-        .await;
-        assert_eq!(r.status, 201, "frame {i}: {}", r.text());
-    }
-    let full = form(
-        &srv,
-        "POST",
-        &format!("/canvases/{cid}/boards"),
-        &[("kind", "html")],
-        vec![part("files", "index.html", "text/html", &five)],
-        &[],
-    )
-    .await;
-    assert!(full.status == 413 && detail(&full)["code"] == "canvas_too_large");
 }
 
 #[tokio::test]
 async fn test_page_tab_limit() {
     let (_srv, c, pid) = start!("test_page_tab_limit");
     let cv = make_in(&c, &pid, json!({})).await;
-    // a canvas holds up to 10 page tabs and has one: ten more is too many
-    let pages: Vec<Value> = (0..10).map(|i| json!({"name": format!("Tab {i}")})).collect();
+    // More than 10 page tabs are allowed now that arbitrary page caps were removed
+    let pages: Vec<Value> = (0..12).map(|i| json!({"name": format!("Tab {i}")})).collect();
     let r = c
         .patch(&format!("/canvases/{}", s(&cv["id"])), json!({"base_rev": cv["rev"], "upsert": {"pages": pages}}))
         .await;
-    assert!(r.status == 422 && r.json()["detail"]["code"] == "too_many_pages");
+    assert_eq!(r.status, 200, "adding >10 page tabs should succeed: {}", r.text());
+    assert_eq!(r.json()["pages"].as_array().unwrap().len(), 13);
 }
 
 // --- a frame is an open web page: its files are kept exactly as given -------------------------------------------

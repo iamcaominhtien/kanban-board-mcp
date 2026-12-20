@@ -10,8 +10,12 @@ use kb_base::{events, time};
 use serde::{Deserialize, Serialize};
 use tokio::sync::Notify;
 
-/// Subscriber inactivity timeout before automatic pruning.
+/// Subscriber inactivity timeout before automatic pruning while idle (`Listening`).
 const SUBSCRIBER_TTL: Duration = Duration::from_secs(180);
+/// Longer TTL while a subscriber is actively `Working` on a delivered batch/edit.
+const WORKING_SUBSCRIBER_TTL: Duration = Duration::from_secs(1800);
+/// Upper bound on queued pending events per target in Batch mode.
+const MAX_PENDING_EVENTS: usize = 500;
 
 /// Delivery mode for a target's comment stream.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -232,7 +236,13 @@ struct TargetStream {
 impl TargetStream {
     fn prune(&mut self) {
         let now = Instant::now();
-        self.subscribers.retain(|s| now.duration_since(s.last_seen) < SUBSCRIBER_TTL);
+        self.subscribers.retain(|s| {
+            let ttl = match s.status {
+                SubscriberStatus::Working => WORKING_SUBSCRIBER_TTL,
+                SubscriberStatus::Listening => SUBSCRIBER_TTL,
+            };
+            now.duration_since(s.last_seen) < ttl
+        });
     }
 }
 
@@ -268,7 +278,16 @@ pub fn normalize_kind(raw: &str) -> Option<&'static str> {
 pub fn get_state(target_kind: &str, target_id: &str) -> StreamStateView {
     let k = key(target_kind, target_id);
     let mut g = hub().lock().unwrap_or_else(|e| e.into_inner());
-    let entry = g.targets.entry(k).or_default();
+    let Some(entry) = g.targets.get_mut(&k) else {
+        return StreamStateView {
+            target_kind: target_kind.to_string(),
+            target_id: target_id.to_string(),
+            mode: DeliveryMode::Batch,
+            subscribers: Vec::new(),
+            pending: Vec::new(),
+            pending_count: 0,
+        };
+    };
     entry.prune();
     StreamStateView {
         target_kind: target_kind.to_string(),
@@ -281,12 +300,22 @@ pub fn get_state(target_kind: &str, target_id: &str) -> StreamStateView {
 }
 
 /// Change a target's delivery mode (`batch` or `realtime`).
+/// Switching to `realtime` automatically delivers any queued `pending` comments to active subscribers.
 pub fn set_mode(target_kind: &str, target_id: &str, mode: DeliveryMode) -> StreamStateView {
     let k = key(target_kind, target_id);
     let mut g = hub().lock().unwrap_or_else(|e| e.into_inner());
     let entry = g.targets.entry(k).or_default();
     entry.prune();
     entry.mode = mode;
+    if mode == DeliveryMode::Realtime && !entry.pending.is_empty() && !entry.subscribers.is_empty() {
+        let batch = std::mem::take(&mut entry.pending);
+        for sub in &mut entry.subscribers {
+            for ev in &batch {
+                sub.inbox.push_back(ev.clone());
+            }
+            sub.notify.notify_one();
+        }
+    }
     StreamStateView {
         target_kind: target_kind.to_string(),
         target_id: target_id.to_string(),
@@ -441,6 +470,9 @@ pub fn on_comment(event: StreamCommentEvent) -> bool {
             }
         }
         DeliveryMode::Batch => {
+            if entry.pending.len() >= MAX_PENDING_EVENTS {
+                entry.pending.remove(0);
+            }
             entry.pending.push(event);
         }
     }
