@@ -320,6 +320,11 @@ pub fn set_subscriber_status(
 /// - In `Realtime` mode, pushes directly to every active subscriber's inbox and wakes them up.
 /// - In `Batch` mode, appends to the target's `pending` queue until the user clicks Send.
 pub fn on_comment(event: StreamCommentEvent) -> bool {
+    // Never echo an AI's own MCP reply back into the stream queue
+    let author_lc = event.author.trim().to_ascii_lowercase();
+    if author_lc == "agent" || author_lc == "ai agent" {
+        return false;
+    }
     let k = key(&event.target_kind, &event.target_id);
     let mut g = hub().lock().unwrap_or_else(|e| e.into_inner());
     let Some(entry) = g.targets.get_mut(&k) else {
@@ -327,6 +332,9 @@ pub fn on_comment(event: StreamCommentEvent) -> bool {
     };
     entry.prune();
     if entry.subscribers.is_empty() {
+        return false;
+    }
+    if entry.subscribers.iter().any(|s| s.agent_name.eq_ignore_ascii_case(&author_lc)) {
         return false;
     }
     match entry.mode {
