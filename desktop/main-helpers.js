@@ -444,7 +444,7 @@ function isDocsWindowUrl(url, appUrl) {
     target.protocol === own.protocol &&
     target.host === own.host &&
     target.pathname === own.pathname &&
-    target.searchParams.get('docsWindow') === '1'
+    (target.searchParams.get('docsWindow') === '1' || target.searchParams.get('workspaceWindow') === '1')
   );
 }
 

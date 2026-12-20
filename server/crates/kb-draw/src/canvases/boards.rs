@@ -58,11 +58,11 @@ impl Default for AddBoard {
     }
 }
 
-/// `min(MAX, max(MIN, ...))` of the size a picture asks for: the width the editor allows, the height in proportion.
+/// Keep a picture's size at least the minimum the editor allows, preserving proportion.
 fn fit_dims(dims: (i64, i64)) -> (i64, i64) {
-    let w = MAX_W.min(MIN_W.max(dims.0));
+    let w = MIN_W.max(dims.0);
     let h = (dims.1 as f64 * w as f64 / dims.0.max(1) as f64).round_ties_even() as i64;
-    (w, MAX_H.min(MIN_H.max(h)))
+    (w, MIN_H.max(h))
 }
 
 /// Add a frame to the canvas. Returns `{board, rev}`. Fails with 403, and 413 / 422 for limits and bad files.
@@ -81,11 +81,6 @@ pub async fn add_board(session: &Session, canvas_id: &str, args: AddBoard) -> Re
     let read = c.clone();
     member_role(session, &c).await?;
     let mut doc = read_doc(&c.id)?;
-    if list(&doc, "boards").len() >= MAX_BOARDS {
-        return Err(DocsError::new(422, "too_many_boards", format!("A canvas holds up to {MAX_BOARDS} frames."))
-            .with("limit_boards", MAX_BOARDS)
-            .into());
-    }
     let page_ids: Vec<&str> = list(&doc, "pages").iter().filter_map(|p| p.get("id").and_then(Value::as_str)).collect();
     let page: Value = match args.page.as_deref() {
         Some(p) if page_ids.contains(&p) => json!(p),
@@ -121,9 +116,6 @@ pub async fn add_board(session: &Session, canvas_id: &str, args: AddBoard) -> Re
             let Some(ext) = content::magic_image(data) else {
                 return Err(DocsError::new(422, "invalid_file", "Pictures can be PNG, JPEG, GIF, WebP or SVG.").into());
             };
-            if data.len() > MAX_BOARD_BYTES {
-                return Err(content::too_large_board(data.len()).into());
-            }
             let file_name = format!("image{ext}");
             title = kb_files::pathlib::stem(raw_name).to_string();
             let mut info = Map::new();
@@ -152,8 +144,6 @@ pub async fn add_board(session: &Session, canvas_id: &str, args: AddBoard) -> Re
         _ => {}
     }
     if let Some(info) = content.as_mut() {
-        let bytes = info.get("bytes").map_or(0, as_int) as usize;
-        content::check_canvas_bytes(&doc, None, bytes)?;
         info.insert("rev".into(), json!(new_rev));
     }
     let (px, py) = content::free_spot(&doc, &page, w as f64, h as f64);
@@ -318,7 +308,6 @@ pub async fn put_board_content(
             }
         }
         let (written, mut info) = content::prepare_files(files, opts.entry)?;
-        content::check_canvas_bytes(&doc, Some(board_id), info.get("bytes").map_or(0, as_int) as usize)?;
         let new_rev = i64::from(c.rev) + 1;
         info.insert("rev".into(), json!(new_rev));
         content::write_revision(&c.id, board_id, new_rev, &written)?;
@@ -408,11 +397,6 @@ pub async fn duplicate_board(session: &Session, canvas_id: &str, board_id: &str)
     member_role(session, &c).await?;
     let mut doc = read_doc(&c.id)?;
     let src = list(&doc, "boards")[board_of(&doc, board_id)?].clone();
-    if list(&doc, "boards").len() >= MAX_BOARDS {
-        return Err(DocsError::new(422, "too_many_boards", format!("A canvas holds up to {MAX_BOARDS} frames."))
-            .with("limit_boards", MAX_BOARDS)
-            .into());
-    }
     let new_rev = i64::from(c.rev) + 1;
     let mut copy = src.as_object().cloned().unwrap_or_default();
     let new_board_id = new_id("b");
@@ -435,8 +419,6 @@ pub async fn duplicate_board(session: &Session, canvas_id: &str, board_id: &str)
     // a person's copy is not the team's change
     copy.shift_remove("ai_saved_by");
     if let Some(src_content) = src.get("content").filter(|v| pyjson::truthy(v)) {
-        let bytes = src_content.get("bytes").map_or(0, as_int) as usize;
-        content::check_canvas_bytes(&doc, None, bytes)?;
         let old = board_dir(&c.id, board_id, src_content.get("rev").map_or(0, as_int))?;
         let files = content::read_tree(&old)?;
         if let Some(Value::Object(cc)) = copy.get_mut("content") {

@@ -15,9 +15,7 @@ use kb_draw::canvases::boards::{AddBoard, PutContent, add_board, board_source, p
 use kb_draw::canvases::content::{Files, prepare_files};
 use kb_draw::canvases::rows::{NewCanvas, Size, create_canvas, get_canvas, get_row, list_for_project};
 use kb_draw::canvases::save::{SaveArgs, save};
-use kb_draw::canvases::{
-    self, MAX_BOARD_BYTES, MAX_BOARDS, MAX_PAGES, board_dir, board_of, embed_line, file_in, new_id, read_doc,
-};
+use kb_draw::canvases::{self, board_dir, board_of, embed_line, file_in, new_id, read_doc};
 use kb_draw::{Error as DrawFailure, canvas_comments, canvas_design, sketches, visual_guides};
 use kb_files::pathlib;
 use serde_json::{Map, Value, json};
@@ -471,7 +469,6 @@ fn rglob_sorted(root: &Path) -> Vec<PathBuf> {
 /// frame is the top folder).
 fn read_folder(root: &Path, top: bool) -> Result<Files, ToolError> {
     let mut files: Files = Vec::new();
-    let mut total = 0usize;
     for p in rglob_sorted(root) {
         let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         if !p.is_file() || name == "frame.json" || ai_skips(root, &p) {
@@ -479,15 +476,6 @@ fn read_folder(root: &Path, top: bool) -> Result<Files, ToolError> {
         }
         if top && name == "canvas.json" && p.parent() == Some(root) {
             continue;
-        }
-        total += std::fs::metadata(&p).map_err(io_failure)?.len() as usize;
-        if total > MAX_BOARD_BYTES {
-            let shown = root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            let shown = if shown.is_empty() { root.to_string_lossy().into_owned() } else { shown };
-            return Err(ToolError::Value(format!(
-                "{shown} is over {} MB, the most a frame can hold.",
-                MAX_BOARD_BYTES / (1024 * 1024)
-            )));
         }
         let rel = p.strip_prefix(root).unwrap_or(&p).to_string_lossy().replace('\\', "/");
         files.push((rel, std::fs::read(&p).map_err(io_failure)?));
@@ -955,18 +943,12 @@ pub async fn create_canvas_from_files(
             ));
         }
         let frames = frames_of(&root, title.filter(|t| !t.is_empty()).unwrap_or("Frame"))?;
-        if frames.len() > MAX_BOARDS {
-            return Err(ToolError::Value(format!("A canvas holds up to {MAX_BOARDS} frames.")));
-        }
         let layout = plan_layout(&root, &frames)?;
         let mut page_names: Vec<String> = Vec::new();
         for name in frames.iter().filter_map(|f| f.page.clone()).chain(layout_pages(&layout)) {
             if !page_names.contains(&name) {
                 page_names.push(name);
             }
-        }
-        if page_names.len() > MAX_PAGES {
-            return Err(ToolError::Value(format!("A canvas has up to {MAX_PAGES} page tabs.")));
         }
         let session = common::async_session();
         // check every frame before anything is created

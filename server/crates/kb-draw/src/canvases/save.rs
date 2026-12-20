@@ -252,24 +252,10 @@ fn apply(doc: &Doc, key: &str, item: &mut Map<String, Value>, src: &Map<String, 
     Ok(())
 }
 
-/// `_check_doc(doc)`: the limits, and the fallbacks that keep every item on a page tab that exists.
+/// `_check_doc(doc)`: fallbacks that keep every item on a page tab that exists.
 pub fn check_doc(doc: &mut Doc) -> std::result::Result<(), DocsError> {
-    if list(doc, "pages").len() > MAX_PAGES {
-        return Err(DocsError::new(422, "too_many_pages", format!("A canvas has up to {MAX_PAGES} page tabs."))
-            .with("limit_pages", MAX_PAGES));
-    }
     if list(doc, "pages").is_empty() {
         return Err(DocsError::new(422, "invalid_canvas", "A canvas needs at least one page tab."));
-    }
-    if list(doc, "boards").len() > MAX_BOARDS {
-        return Err(DocsError::new(422, "too_many_boards", format!("A canvas holds up to {MAX_BOARDS} frames."))
-            .with("limit_boards", MAX_BOARDS));
-    }
-    if list(doc, "notes").len() > MAX_NOTES
-        || list(doc, "arrows").len() > MAX_ARROWS
-        || list(doc, "labels").len() > MAX_LABELS
-    {
-        return Err(DocsError::new(422, "too_many_items", "This canvas has too many notes, arrows or labels."));
     }
     let page_ids: Vec<Value> = list(doc, "pages").iter().map(|p| p.get("id").cloned().unwrap_or(Value::Null)).collect();
     let first = page_ids[0].clone();

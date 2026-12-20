@@ -60,6 +60,7 @@ import {
   type View,
 } from './planeMath';
 import { useCanvasEditor } from './useCanvasEditor';
+import { openInNewWindow, openInWorkspaceTab } from '../workspace/workspaceWindow';
 import { useSize } from './useWidth';
 import styles from './Canvas.module.css';
 
@@ -91,6 +92,10 @@ interface Props {
   /** `overlay` is the full window over the page; `page` is a canvas that is a Docs page (no Done, saves as it goes). */
   variant?: 'overlay' | 'page';
   me: string;
+  /** Hide the editor DOM (releasing GPU layers) while a full-screen viewer/present overlay sits on top. */
+  hidden?: boolean;
+  /** Render inline inside a parent container (e.g. a multi-tab Workspace window) without portaling. */
+  inline?: boolean;
   onClose: (result: CanvasResult | null) => void;
 }
 
@@ -133,7 +138,15 @@ interface Drag {
  * @param props.me - Who is editing.
  * @param props.onClose - Called with the canvas when Done, or null when closed without one.
  */
-export function CanvasEditor({ canvasId, request, variant = 'overlay', me, onClose }: Props) {
+export function CanvasEditor({
+  canvasId,
+  request,
+  variant = 'overlay',
+  me,
+  hidden = false,
+  inline = false,
+  onClose,
+}: Props) {
   const ed = useCanvasEditor(canvasId);
   const { doc, canvas } = ed;
   const api = useCanvas();
@@ -219,10 +232,24 @@ export function CanvasEditor({ canvasId, request, variant = 'overlay', me, onClo
     if (!doc || started.current) return;
     started.current = true;
     const target = request.boardId ? doc.boards.find((b) => b.id === request.boardId) : undefined;
-    const first = target?.page ?? doc.pages[0]?.id ?? null;
+    const requestedPage = request.pageId && doc.pages.some((p) => p.id === request.pageId) ? request.pageId : undefined;
+    const first = target?.page ?? requestedPage ?? doc.pages[0]?.id ?? null;
     setPageId(first);
     setTitle(canvas?.title ?? '');
-  }, [doc, canvas?.title, request.boardId]);
+  }, [doc, canvas?.title, request.boardId, request.pageId]);
+  // keep the active page tab in the URL when open as an overlay so reloads stay on the same tab
+  useEffect(() => {
+    if (isPage || !pageId) return;
+    try {
+      const url = new URL(window.location.href);
+      if (url.searchParams.get('canvas') === canvasId && url.searchParams.get('canvasPage') !== pageId) {
+        url.searchParams.set('canvasPage', pageId);
+        window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+      }
+    } catch {
+      // ignore
+    }
+  }, [isPage, canvasId, pageId]);
   useEffect(() => {
     if (canvas && !title) setTitle(canvas.title);
   }, [canvas, title]);
@@ -987,6 +1014,10 @@ export function CanvasEditor({ canvasId, request, variant = 'overlay', me, onClo
   // ---- rendering ----
   const z = view.zoom;
   const live = !isSnapshot(z);
+  const pad = 300 / z;
+  const viewRect = measured
+    ? { x: view.x - pad, y: view.y - pad, w: win.w / z + pad * 2, h: win.h / z + pad * 2 }
+    : null;
   const sx = (x: number) => (x - view.x) * z;
   const sy = (y: number) => (y - view.y) * z;
   // the dots keep a calm spacing on screen: when zoomed far out, every other (or every fourth) dot is dropped
@@ -995,7 +1026,7 @@ export function CanvasEditor({ canvasId, request, variant = 'overlay', me, onClo
   const bg = { backgroundSize: `${dot}px ${dot}px`, backgroundPosition: `${-view.x * z}px ${-view.y * z}px` };
 
   if (ed.status === 'loading' || !doc || !canvas) {
-    return createPortal(
+    const loadingEl = (
       <div
         className={`${styles.root} ${isPage ? styles.pageHost : styles.layer}`}
         data-canvas-layer
@@ -1011,7 +1042,11 @@ export function CanvasEditor({ canvasId, request, variant = 'overlay', me, onClo
             Close
           </button>
         )}
-      </div>,
+      </div>
+    );
+    if (inline) return loadingEl;
+    return createPortal(
+      loadingEl,
       isPage ? (document.getElementById('canvas-page-host') ?? document.body) : document.body,
     );
   }
@@ -1032,6 +1067,7 @@ export function CanvasEditor({ canvasId, request, variant = 'overlay', me, onClo
     <div
       ref={rootRef}
       className={`${styles.root} ${isPage ? styles.pageHost : styles.layer}`}
+      style={hidden ? { display: 'none' } : undefined}
       role="dialog"
       aria-modal={!isPage}
       aria-label={`Canvas ${canvas.title}`}
@@ -1101,6 +1137,42 @@ export function CanvasEditor({ canvasId, request, variant = 'overlay', me, onClo
           >
             <CanvasIcon name="present" size={14} /> Present
           </button>
+          {!inline && (
+            <>
+              <button
+                type="button"
+                className={`${styles.btn} ${styles.btnSm}`}
+                onClick={() =>
+                  void openInWorkspaceTab({
+                    kind: 'canvas',
+                    canvasId,
+                    pageId: pageId ?? undefined,
+                    title: title || canvas.title,
+                  })
+                }
+                title="Open this canvas as a tab in a Workspace window"
+                data-testid="canvas-open-tab-btn"
+              >
+                + Tab
+              </button>
+              <button
+                type="button"
+                className={`${styles.btn} ${styles.btnSm}`}
+                onClick={() =>
+                  openInNewWindow({
+                    kind: 'canvas',
+                    canvasId,
+                    pageId: pageId ?? undefined,
+                    title: title || canvas.title,
+                  })
+                }
+                title="Open this canvas in a separate window"
+                data-testid="canvas-popout-btn"
+              >
+                ↗ Window
+              </button>
+            </>
+          )}
           <span style={{ position: 'relative' }}>
             <button
               type="button"
@@ -1327,7 +1399,7 @@ export function CanvasEditor({ canvasId, request, variant = 'overlay', me, onClo
               )}
             </span>
           ))}
-          {canEdit && doc.pages.length < canvas.limits.pages && (
+          {canEdit && (
             <button
               type="button"
               className={styles.iconBtn}
@@ -1448,7 +1520,7 @@ export function CanvasEditor({ canvasId, request, variant = 'overlay', me, onClo
                     markerHeight="6"
                     orient="auto-start-reverse"
                   >
-                    <path d="M0 0L10 5L0 10Z" fill="#3a4a3e" />
+                    <path d="M0 0L10 5L0 10Z" fill="#8ea195" />
                   </marker>
                 </defs>
                 {pageArrows.map((a) => {
@@ -1464,7 +1536,7 @@ export function CanvasEditor({ canvasId, request, variant = 'overlay', me, onClo
                         y1={l.y1}
                         x2={l.x2}
                         y2={l.y2}
-                        stroke={on ? '#2f6fb0' : '#3a4a3e'}
+                        stroke={on ? '#6fb1f0' : '#8ea195'}
                         strokeWidth={2 / z}
                         markerEnd="url(#cv-arrow)"
                       />
@@ -1500,32 +1572,39 @@ export function CanvasEditor({ canvasId, request, variant = 'overlay', me, onClo
                     );
                   })()}
               </svg>
-              {pageBoards.map((b) => (
-                <div key={b.id} className={styles.board} style={{ left: b.x, top: b.y, width: b.w, height: b.h }}>
-                  <div
-                    className={styles.boardBody}
-                    style={{
-                      borderWidth: (b.aiSavedBy && !sel.includes(b.id) ? 2 : 1) / z,
-                      boxShadow: 'none',
-                      ...(b.aiSavedBy && !sel.includes(b.id) ? { borderColor: '#3f9b5a' } : {}),
-                    }}
-                    data-item={b.id}
-                    data-kind="board"
-                    data-testid="canvas-board"
-                  >
-                    <MemoFrame
-                      canvasId={canvasId}
-                      board={b}
-                      scale={1}
-                      live={live}
-                      reloadKey={reloadKey}
-                      interactive={tryId === b.id}
-                      onLoaded={bumpFrames}
-                      hideEmptyLabel
-                    />
+              {pageBoards.map((b) => {
+                const inView = !viewRect || tryId === b.id || intersects(viewRect, { x: b.x, y: b.y, w: b.w, h: b.h });
+                return (
+                  <div key={b.id} className={styles.board} style={{ left: b.x, top: b.y, width: b.w, height: b.h }}>
+                    <div
+                      className={styles.boardBody}
+                      style={{
+                        borderWidth: (b.aiSavedBy && !sel.includes(b.id) ? 2 : 1) / z,
+                        boxShadow: 'none',
+                        ...(b.aiSavedBy && !sel.includes(b.id) ? { borderColor: '#3f9b5a' } : {}),
+                      }}
+                      data-item={b.id}
+                      data-kind="board"
+                      data-testid="canvas-board"
+                    >
+                      {inView ? (
+                        <MemoFrame
+                          canvasId={canvasId}
+                          board={b}
+                          scale={1}
+                          live={live}
+                          reloadKey={reloadKey}
+                          interactive={tryId === b.id}
+                          onLoaded={bumpFrames}
+                          hideEmptyLabel
+                        />
+                      ) : (
+                        <div style={{ width: b.w, height: b.h, background: '#fff' }} />
+                      )}
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
               {canEdit &&
                 pageBoards
                   .filter((b) => b.fit)
@@ -1536,7 +1615,7 @@ export function CanvasEditor({ canvasId, request, variant = 'overlay', me, onClo
                       board={b}
                       onFit={(h) =>
                         patchBoard(b.id, (x) => {
-                          x.h = Math.min(6000, Math.max(120, h));
+                          x.h = Math.max(120, h);
                           x.fit = false;
                         })
                       }
@@ -1649,44 +1728,54 @@ export function CanvasEditor({ canvasId, request, variant = 'overlay', me, onClo
                     className={`${styles.board} ${selected ? styles.boardSel : ''}`}
                     style={{ left: sx(b.x), top: sy(b.y), width: bw, height: bh, pointerEvents: 'none' }}
                   >
-                    <div
-                      className={`${styles.boardLabel} ${selected ? styles.boardLabelSel : ''}`}
-                      style={{ top: -19, pointerEvents: 'auto', cursor: 'move' }}
-                      data-item={b.id}
-                      data-kind="board"
-                    >
-                      {renaming === b.id ? (
-                        <input
-                          autoFocus
-                          data-ui
-                          className={styles.labelEdit}
-                          defaultValue={b.name}
-                          aria-label="Board name"
-                          onBlur={(e) => {
-                            setRenaming(null);
-                            const n = e.target.value.trim();
-                            if (n && n !== b.name) patchBoard(b.id, (x) => void (x.name = n));
-                          }}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' || e.key === 'Escape') (e.target as HTMLInputElement).blur();
-                          }}
-                        />
-                      ) : (
-                        b.name
-                      )}
-                      <span>
-                        {Math.round(b.w)} x {Math.round(b.h)}
-                      </span>
-                      {b.aiSavedBy && (
-                        <span
-                          className={styles.aiChip}
-                          title={`${b.aiSavedBy} changed this board. Saving it yourself clears the mark.`}
-                          data-testid="canvas-ai-chip"
-                        >
-                          {b.aiSavedBy}
-                        </span>
-                      )}
-                    </div>
+                    {(bw >= 50 || selected || renaming === b.id) && (
+                      <div
+                        className={`${styles.boardLabel} ${selected ? styles.boardLabelSel : ''}`}
+                        style={{
+                          top: -19,
+                          pointerEvents: 'auto',
+                          cursor: 'move',
+                          ...(renaming === b.id ? { maxWidth: 'none', overflow: 'visible' } : {}),
+                        }}
+                        title={`${b.name} (${Math.round(b.w)} x ${Math.round(b.h)})`}
+                        data-item={b.id}
+                        data-kind="board"
+                      >
+                        {renaming === b.id ? (
+                          <input
+                            autoFocus
+                            data-ui
+                            className={styles.labelEdit}
+                            defaultValue={b.name}
+                            aria-label="Board name"
+                            onBlur={(e) => {
+                              setRenaming(null);
+                              const n = e.target.value.trim();
+                              if (n && n !== b.name) patchBoard(b.id, (x) => void (x.name = n));
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === 'Escape') (e.target as HTMLInputElement).blur();
+                            }}
+                          />
+                        ) : (
+                          <span className={styles.boardLabelName}>{b.name}</span>
+                        )}
+                        {bw >= 240 && (
+                          <span className={styles.boardLabelDims}>
+                            {Math.round(b.w)} x {Math.round(b.h)}
+                          </span>
+                        )}
+                        {b.aiSavedBy && (bw >= 180 || selected) && (
+                          <span
+                            className={styles.aiChip}
+                            title={`${b.aiSavedBy} changed this board. Saving it yourself clears the mark.`}
+                            data-testid="canvas-ai-chip"
+                          >
+                            {b.aiSavedBy}
+                          </span>
+                        )}
+                      </div>
+                    )}
                     {(b.kind === 'empty' || (b.kind === 'html' && !b.content)) && (
                       <div className={styles.emptyLabel} data-testid="board-empty-label">
                         Empty frame
@@ -1852,9 +1941,9 @@ export function CanvasEditor({ canvasId, request, variant = 'overlay', me, onClo
                               }}
                               onCustom={() => {
                                 setMenuFor(null);
-                                const w = Number(window.prompt('Width (320 to 1920)', String(Math.round(b.w))));
-                                const h = Number(window.prompt('Height', String(Math.round(b.h))));
-                                if (w >= 320 && w <= 1920 && h >= 120)
+                                const w = Number(window.prompt('Width (min 320)', String(Math.round(b.w))));
+                                const h = Number(window.prompt('Height (min 120)', String(Math.round(b.h))));
+                                if (w >= 320 && h >= 120)
                                   patchBoard(b.id, (x) => {
                                     x.w = w;
                                     x.h = h;

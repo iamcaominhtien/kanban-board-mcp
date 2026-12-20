@@ -188,34 +188,29 @@ function createWindow() {
   // the page opens in a new window (a link in a Docs page, a ticket, a comment) goes to the person's browser instead
   // of being dropped silently
   const appUrl = pathToFileURL(uiPath).href;
-  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (isDocsWindowUrl(url, appUrl)) {
-      return {
-        action: 'allow',
-        overrideBrowserWindowOptions: {
-          width: 1180,
-          height: 860,
-          minWidth: 720,
-          minHeight: 480,
-          title: 'Docs',
-          autoHideMenuBar: true,
-          webPreferences: {
-            preload: path.join(__dirname, 'preload.js'),
-            nodeIntegration: false,
-            contextIsolation: true,
-            sandbox: true,
-          },
-        },
-      };
-    }
-    void openExternalSafely(shell, url);
-    return { action: 'deny' };
-  });
-  mainWindow.webContents.on('did-create-window', (win) => {
+  const childWindowOptions = {
+    width: 1240,
+    height: 860,
+    minWidth: 720,
+    minHeight: 480,
+    title: 'Kanban Board',
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      nodeIntegration: false,
+      contextIsolation: true,
+      sandbox: true,
+    },
+  };
+  const wireChildWindow = (win) => {
     docsWindows.add(win);
     win.on('closed', () => docsWindows.delete(win));
-    // from a Docs window, the board's own page (a ticket it opens) shows in the main window; web links go to the browser
+    // Child Docs / Workspace windows can pop out further child windows, focus the main window for board links,
+    // or open external web links in the OS browser
     win.webContents.setWindowOpenHandler(({ url }) => {
+      if (isDocsWindowUrl(url, appUrl)) {
+        return { action: 'allow', overrideBrowserWindowOptions: childWindowOptions };
+      }
       if (isAppUrl(url, appUrl) && mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.show();
         mainWindow.focus();
@@ -224,10 +219,19 @@ function createWindow() {
       }
       return { action: 'deny' };
     });
+    win.webContents.on('did-create-window', wireChildWindow);
     win.webContents.on('will-navigate', (event, url) => {
       if (!(url.startsWith('file://') || url.startsWith('http://127.0.0.1:'))) event.preventDefault();
     });
+  };
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (isDocsWindowUrl(url, appUrl)) {
+      return { action: 'allow', overrideBrowserWindowOptions: childWindowOptions };
+    }
+    void openExternalSafely(shell, url);
+    return { action: 'deny' };
   });
+  mainWindow.webContents.on('did-create-window', wireChildWindow);
 
   mainWindow.webContents.on('will-navigate', (event, url) => {
     const allowed = url.startsWith('file://') || url.startsWith('http://127.0.0.1:');

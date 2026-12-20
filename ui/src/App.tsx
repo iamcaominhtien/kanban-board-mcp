@@ -175,7 +175,9 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const [activeType, setActiveType] = useState<IssueType | 'all'>('all');
   const [activePriority, setActivePriority] = useState<Priority | 'all'>('all');
-  const [viewMode, setViewMode] = useState<'board' | 'list' | 'timeline' | 'docs' | 'schedules' | 'ai_team'>(() => {
+  const [viewMode, setViewMode] = useState<
+    'board' | 'list' | 'timeline' | 'docs' | 'canvases' | 'schedules' | 'ai_team'
+  >(() => {
     const params = new URLSearchParams(window.location.search);
     // a link to Flow (`?aiteam=flow` or the old `?aiteam=timeline`) opens the AI Team page
     return params.has('docs') ? 'docs' : params.has('aiteam') ? 'ai_team' : 'board';
@@ -818,7 +820,7 @@ export default function App() {
   }
 
   function handleMenuNewTicket() {
-    showMenuView(activeBoard === 'idea' ? 'board' : viewMode);
+    showMenuView(activeBoard === 'idea' ? 'board' : viewMode === 'canvases' ? 'docs' : viewMode);
     handleOpenCreate();
   }
 
@@ -1024,7 +1026,7 @@ export default function App() {
               <Splash status={backendStatus} errorMessage={backendError} onRetryBackend={retryBackend} />
               <UpdateNotice />
               <DesktopMenuHost
-                view={activeBoard === 'idea' ? 'ideas' : viewMode}
+                view={activeBoard === 'idea' ? 'ideas' : viewMode === 'canvases' ? 'docs' : viewMode}
                 onSettings={handleMenuSettings}
                 onNewTicket={handleMenuNewTicket}
                 onView={showMenuView}

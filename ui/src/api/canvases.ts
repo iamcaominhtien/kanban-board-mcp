@@ -551,3 +551,39 @@ export async function setThreadStatus(threadId: string, status: 'resolved' | 'op
 export async function deleteComment(commentId: string) {
   return (await client.delete(`/canvases/comments/${commentId}`)).data;
 }
+
+/** One canvas entry returned by `GET /canvases?all=1` (enriched with project & owner metadata). */
+export interface BrowseCanvasItem {
+  id: string;
+  title: string;
+  ownerKind: CanvasOwnerKind;
+  ownerId: string;
+  ownerLabel: string;
+  pageId: string | null;
+  projectId: string | null;
+  projectName: string | null;
+  projectPrefix: string | null;
+  projectColor: string | null;
+  version: number;
+  rev: number;
+  boardCount: number;
+  updatedBy: string;
+  updatedAt: string;
+  createdAt: string;
+  markdown: string;
+}
+
+/** List all live canvases across projects (or for one project) with project and owner labels. */
+export async function browseCanvases(projectId?: string): Promise<BrowseCanvasItem[]> {
+  const params = projectId ? { project_id: projectId } : { all: '1' };
+  return (await client.get<BrowseCanvasItem[]>('/canvases', { params })).data;
+}
+
+/** Query all live canvases (optionally scoped to one project). */
+export function useBrowseCanvases(projectId?: string, enabled = true) {
+  return useQuery({
+    queryKey: ['canvases', 'browse', projectId ?? 'all'] as const,
+    queryFn: () => browseCanvases(projectId),
+    enabled,
+  });
+}

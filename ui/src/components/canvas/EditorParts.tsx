@@ -108,7 +108,7 @@ export function BoardMenu(p: MenuProps) {
               )}
               <button type="button" role="menuitem" className={styles.menuItem} onClick={p.onCustom}>
                 Custom…
-                <small>Width 320 to 1920</small>
+                <small>Width 320+</small>
               </button>
             </div>
           )}

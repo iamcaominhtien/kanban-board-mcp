@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { canvasFailure, canvasKeys, createCanvas, importFiles, type CanvasOwnerKind } from '../../api/canvases';
@@ -41,6 +41,23 @@ function savedIn(kind: CanvasOwnerKind, label?: string, id?: string): string {
   return `${what} ${label || id || ''}`.trim();
 }
 
+/** Sync the open canvas id (and optional page tab) into the URL query string so reloads stay on it. */
+function syncCanvasUrl(canvasId: string | null, pageId?: string | null) {
+  try {
+    const url = new URL(window.location.href);
+    if (canvasId) {
+      url.searchParams.set('canvas', canvasId);
+      if (pageId) url.searchParams.set('canvasPage', pageId);
+    } else {
+      url.searchParams.delete('canvas');
+      url.searchParams.delete('canvasPage');
+    }
+    window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+  } catch {
+    // ignore in restricted environments
+  }
+}
+
 /**
  * Hosts the canvas editor, the large view, Present and the "New canvas" dialog for the whole app. A phone opens a
  * canvas read only, one board at a time.
@@ -67,9 +84,24 @@ export function CanvasProvider({ children }: { children: ReactNode }) {
       const o = { request, canvasId, resolve };
       openRef.current = o;
       setOpen(o);
+      syncCanvasUrl(canvasId, request.pageId);
     },
     [],
   );
+
+  // Restore an open canvas from the URL on page reload (e.g. ?canvas=cv_...&canvasPage=p_...)
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const id = params.get('canvas');
+      const pageId = params.get('canvasPage') || undefined;
+      if (id && /^cv_[a-zA-Z0-9_-]+$/.test(id) && !openRef.current) {
+        start({ ownerKind: 'doc', ownerId: '', canvasId: id, pageId }, id, () => undefined);
+      }
+    } catch {
+      // ignore
+    }
+  }, [start]);
 
   const openCanvas = useCallback(
     (request: OpenCanvasRequest) =>
@@ -145,6 +177,7 @@ export function CanvasProvider({ children }: { children: ReactNode }) {
     const o = openRef.current;
     openRef.current = null;
     setOpen(null);
+    syncCanvasUrl(null);
     if (o) void qc.invalidateQueries({ queryKey: canvasKeys.one(o.canvasId) });
     o?.resolve(result);
   };
@@ -170,7 +203,13 @@ export function CanvasProvider({ children }: { children: ReactNode }) {
         )}
       {open && (
         <Suspense fallback={null}>
-          <CanvasEditor canvasId={open.canvasId} request={open.request} me={currentActor()} onClose={close} />
+          <CanvasEditor
+            canvasId={open.canvasId}
+            request={open.request}
+            me={currentActor()}
+            hidden={!!view}
+            onClose={close}
+          />
         </Suspense>
       )}
       {view && (

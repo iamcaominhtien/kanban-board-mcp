@@ -486,10 +486,10 @@ pub fn clean_board_layout(src: &Map<String, Value>, old: Option<&Map<String, Val
     let name = text(Some(pick_or(src, base, "name", &json!("Frame"))), MAX_TITLE);
     let name = pytext::strip(&name).to_string();
     out.insert("name".into(), json!(if name.is_empty() { "Frame".to_string() } else { name }));
-    out.insert("x".into(), num(src.get("x"), base.get("x").unwrap_or(&json!(0)), -100000, 100000));
-    out.insert("y".into(), num(src.get("y"), base.get("y").unwrap_or(&json!(0)), -100000, 100000));
-    out.insert("w".into(), num(src.get("w"), base.get("w").unwrap_or(&json!(1280)), MIN_W, MAX_W));
-    out.insert("h".into(), num(src.get("h"), base.get("h").unwrap_or(&json!(800)), MIN_H, MAX_H));
+    out.insert("x".into(), num(src.get("x"), base.get("x").unwrap_or(&json!(0)), -10_000_000, 10_000_000));
+    out.insert("y".into(), num(src.get("y"), base.get("y").unwrap_or(&json!(0)), -10_000_000, 10_000_000));
+    out.insert("w".into(), num(src.get("w"), base.get("w").unwrap_or(&json!(1280)), MIN_W, i64::MAX));
+    out.insert("h".into(), num(src.get("h"), base.get("h").unwrap_or(&json!(800)), MIN_H, i64::MAX));
     out.insert(
         "order".into(),
         json!(as_int(&num(src.get("order"), base.get("order").unwrap_or(&json!(0)), -1, 100000))),

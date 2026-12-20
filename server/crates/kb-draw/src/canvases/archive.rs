@@ -16,30 +16,20 @@ use super::rows::{Size, get_row};
 use super::*;
 use crate::{Result, diagrams, sketches, util};
 
-/// The files of a ZIP, safely: no absolute paths or `..`, a size cap on what it unpacks to.
+/// The files of a ZIP, safely: no absolute paths or `..`.
 pub fn unzip(data: &[u8]) -> Result<Files> {
     let mut z = ZipArchive::new(Cursor::new(data))
         .map_err(|_| DocsError::new(422, "invalid_file", "That ZIP file could not be read."))?;
-    // the entries that are files, as `(index, name, size)`
-    let mut infos: Vec<(usize, String, u64)> = Vec::new();
+    // the entries that are files, as `(index, name)`
+    let mut infos: Vec<(usize, String)> = Vec::new();
     for i in 0..z.len() {
         let Ok(file) = z.by_index_raw(i) else { continue };
         if !file.is_dir() && !file.name().starts_with("__MACOSX/") {
-            infos.push((i, file.name().to_string(), file.size()));
+            infos.push((i, file.name().to_string()));
         }
-    }
-    if infos.len() > MAX_FILES * 4 {
-        return Err(DocsError::new(422, "too_many_files", "That ZIP holds too many files.").into());
     }
     let mut out: Files = Vec::new();
-    let mut total = 0u64;
-    for (index, name, size) in infos {
-        total += size;
-        if total > MAX_CANVAS_BYTES as u64 {
-            return Err(
-                DocsError::new(413, "canvas_too_large", "That ZIP unpacks to more than the canvas can hold.").into()
-            );
-        }
+    for (index, name) in infos {
         let Ok(path) = safe_path(&name) else { continue };
         let broken =
             || DocsError::new(422, "invalid_file", "That ZIP could not be unpacked (it may be encrypted or damaged).");
