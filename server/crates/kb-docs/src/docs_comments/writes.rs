@@ -89,6 +89,23 @@ pub async fn create_thread(
     let event = record_event(session, &page, &created, Some(&comment), "comment", &actor, &members, false).await?;
     mark_read_of(session, &created.id, &actor).await?;
     session.commit().await?;
+    if ai.is_none()
+        && kb_draw::comment_streams::on_comment(kb_draw::comment_streams::StreamCommentEvent {
+            id: kb_base::time::uuid4_hex(),
+            target_kind: "doc".into(),
+            target_id: page.id.clone(),
+            thread_id: created.id.clone(),
+            comment_id: Some(comment.id.clone()),
+            author: comment.author.clone(),
+            body: comment.body.clone(),
+            board_id: None,
+            quote: created.anchor_quote.clone(),
+            is_reply: false,
+            created_at: comment.created_at.clone(),
+        })
+    {
+        kb_base::events::publish("invalidate", &[]).await;
+    }
     announce(&event);
     one(session, &created).await
 }
@@ -132,6 +149,23 @@ pub async fn add_reply(
     let event = record_event(session, &page, &row, Some(&comment), "reply", &actor, &members, true).await?;
     mark_read_of(session, &row.id, &actor).await?;
     session.commit().await?;
+    if ai.is_none()
+        && kb_draw::comment_streams::on_comment(kb_draw::comment_streams::StreamCommentEvent {
+            id: kb_base::time::uuid4_hex(),
+            target_kind: "doc".into(),
+            target_id: page.id.clone(),
+            thread_id: row.id.clone(),
+            comment_id: Some(comment.id.clone()),
+            author: comment.author.clone(),
+            body: comment.body.clone(),
+            board_id: None,
+            quote: row.anchor_quote.clone(),
+            is_reply: true,
+            created_at: comment.created_at.clone(),
+        })
+    {
+        kb_base::events::publish("invalidate", &[]).await;
+    }
     announce(&event);
     one(session, &row).await
 }

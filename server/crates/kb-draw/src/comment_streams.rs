@@ -1,0 +1,483 @@
+//! Live comment streams for Canvas and Docs: AI agents subscribe to a target (`canvas:<id>` or `doc:<id>`),
+//! users see which AIs are watching, and comments are delivered either in `batch` mode (default: queued until
+//! the user clicks Send) or `realtime` mode (delivered immediately as each comment is posted).
+
+use std::collections::{HashMap, VecDeque};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+use kb_base::time;
+use serde::{Deserialize, Serialize};
+use tokio::sync::Notify;
+
+/// Subscriber inactivity timeout before automatic pruning.
+const SUBSCRIBER_TTL: Duration = Duration::from_secs(180);
+
+/// Delivery mode for a target's comment stream.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum DeliveryMode {
+    /// Comments accumulate in a pending queue until the user explicitly flushes them to the AI.
+    #[default]
+    Batch,
+    /// Every new comment or reply is delivered immediately to all subscribed AIs.
+    Realtime,
+}
+
+impl DeliveryMode {
+    /// Parse `"batch"` or `"realtime"` (case-insensitive).
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "batch" => Some(Self::Batch),
+            "realtime" => Some(Self::Realtime),
+            _ => None,
+        }
+    }
+}
+
+/// Live status reported by a subscribed AI agent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum SubscriberStatus {
+    /// Waiting for comments (idle or actively long-polling).
+    #[default]
+    Listening,
+    /// Processing a delivered batch or comment.
+    Working,
+}
+
+impl SubscriberStatus {
+    /// Parse `"listening"` or `"working"` (case-insensitive).
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "listening" => Some(Self::Listening),
+            "working" => Some(Self::Working),
+            _ => None,
+        }
+    }
+}
+
+/// One comment or reply event delivered through a comment stream.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StreamCommentEvent {
+    /// Unique event id.
+    pub id: String,
+    /// `"canvas"` or `"doc"`.
+    pub target_kind: String,
+    /// Canvas id (`cv_...`) or Docs page id.
+    pub target_id: String,
+    /// Comment thread id.
+    pub thread_id: String,
+    /// Comment id (if available).
+    pub comment_id: Option<String>,
+    /// Author name.
+    pub author: String,
+    /// Comment body text.
+    pub body: String,
+    /// Optional Canvas board id.
+    pub board_id: Option<String>,
+    /// Optional Docs quote text.
+    pub quote: Option<String>,
+    /// True when this event is a reply inside an existing thread.
+    pub is_reply: bool,
+    /// ISO-8601 UTC timestamp.
+    pub created_at: String,
+}
+
+/// Public snapshot of one subscribed AI agent.
+#[derive(Debug, Clone, Serialize)]
+pub struct SubscriberView {
+    /// Subscriber id (`cs_...`).
+    pub id: String,
+    /// Display name of the AI agent (e.g. `"Antigravity"`, `"Claude"`).
+    pub agent_name: String,
+    /// Optional client session identifier.
+    pub session_id: Option<String>,
+    /// `"listening"` or `"working"`.
+    pub status: SubscriberStatus,
+    /// ISO-8601 UTC connection timestamp.
+    pub connected_at: String,
+    /// Number of events currently queued in this subscriber's inbox.
+    pub queued_count: usize,
+}
+
+/// Public state of a target's comment stream (returned to UI & MCP clients).
+#[derive(Debug, Clone, Serialize)]
+pub struct StreamStateView {
+    /// `"canvas"` or `"doc"`.
+    pub target_kind: String,
+    /// Canvas id or Docs page id.
+    pub target_id: String,
+    /// Current delivery mode (`"batch"` or `"realtime"`).
+    pub mode: DeliveryMode,
+    /// Active AI subscribers watching this target.
+    pub subscribers: Vec<SubscriberView>,
+    /// Pending comments waiting to be flushed in `batch` mode.
+    pub pending: Vec<StreamCommentEvent>,
+    /// Convenience count of `pending.len()`.
+    pub pending_count: usize,
+}
+
+/// Result of a long-poll wait call.
+#[derive(Debug, Clone, Serialize)]
+pub struct WaitResult {
+    /// Delivered events (empty if timed out).
+    pub events: Vec<StreamCommentEvent>,
+    /// True when the wait timed out with no new events.
+    pub timed_out: bool,
+    /// Current delivery mode of the target.
+    pub mode: DeliveryMode,
+}
+
+/// Result of flushing pending batch comments to subscribers.
+#[derive(Debug, Clone, Serialize)]
+pub struct FlushResult {
+    /// Number of pending comments delivered.
+    pub delivered: usize,
+    /// Number of subscribers that received the batch.
+    pub subscribers: usize,
+}
+
+struct Subscriber {
+    id: String,
+    agent_name: String,
+    session_id: Option<String>,
+    status: SubscriberStatus,
+    connected_at: String,
+    last_seen: Instant,
+    inbox: VecDeque<StreamCommentEvent>,
+    notify: Arc<Notify>,
+}
+
+impl Subscriber {
+    fn view(&self) -> SubscriberView {
+        SubscriberView {
+            id: self.id.clone(),
+            agent_name: self.agent_name.clone(),
+            session_id: self.session_id.clone(),
+            status: self.status,
+            connected_at: self.connected_at.clone(),
+            queued_count: self.inbox.len(),
+        }
+    }
+}
+
+#[derive(Default)]
+struct TargetStream {
+    mode: DeliveryMode,
+    subscribers: Vec<Subscriber>,
+    pending: Vec<StreamCommentEvent>,
+}
+
+impl TargetStream {
+    fn prune(&mut self) {
+        let now = Instant::now();
+        self.subscribers.retain(|s| now.duration_since(s.last_seen) < SUBSCRIBER_TTL);
+    }
+}
+
+#[derive(Default)]
+struct Hub {
+    targets: HashMap<String, TargetStream>,
+}
+
+fn hub() -> &'static Mutex<Hub> {
+    static HUB: OnceLock<Mutex<Hub>> = OnceLock::new();
+    HUB.get_or_init(|| Mutex::new(Hub::default()))
+}
+
+fn key(kind: &str, id: &str) -> String {
+    format!("{}:{}", kind.trim().to_ascii_lowercase(), id.trim())
+}
+
+fn new_id(prefix: &str) -> String {
+    let hex: String = time::uuid4_hex().chars().take(10).collect();
+    format!("{prefix}_{hex}")
+}
+
+/// Normalize `"canvas"` or `"doc"` (returns `None` for any other kind).
+pub fn normalize_kind(raw: &str) -> Option<&'static str> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "canvas" => Some("canvas"),
+        "doc" | "page" => Some("doc"),
+        _ => None,
+    }
+}
+
+/// Read the current stream state for a target (subscribers, delivery mode, pending batch queue).
+pub fn get_state(target_kind: &str, target_id: &str) -> StreamStateView {
+    let k = key(target_kind, target_id);
+    let mut g = hub().lock().unwrap_or_else(|e| e.into_inner());
+    let entry = g.targets.entry(k).or_default();
+    entry.prune();
+    StreamStateView {
+        target_kind: target_kind.to_string(),
+        target_id: target_id.to_string(),
+        mode: entry.mode,
+        subscribers: entry.subscribers.iter().map(Subscriber::view).collect(),
+        pending_count: entry.pending.len(),
+        pending: entry.pending.clone(),
+    }
+}
+
+/// Change a target's delivery mode (`batch` or `realtime`).
+pub fn set_mode(target_kind: &str, target_id: &str, mode: DeliveryMode) -> StreamStateView {
+    let k = key(target_kind, target_id);
+    let mut g = hub().lock().unwrap_or_else(|e| e.into_inner());
+    let entry = g.targets.entry(k).or_default();
+    entry.prune();
+    entry.mode = mode;
+    StreamStateView {
+        target_kind: target_kind.to_string(),
+        target_id: target_id.to_string(),
+        mode: entry.mode,
+        subscribers: entry.subscribers.iter().map(Subscriber::view).collect(),
+        pending_count: entry.pending.len(),
+        pending: entry.pending.clone(),
+    }
+}
+
+/// Register (or renew by `session_id` + `agent_name`) an AI subscriber on a target.
+pub fn subscribe(
+    target_kind: &str,
+    target_id: &str,
+    agent_name: &str,
+    session_id: Option<String>,
+) -> (SubscriberView, StreamStateView) {
+    let clean_name = agent_name.trim();
+    let name = if clean_name.is_empty() { "AI Agent" } else { clean_name };
+    let k = key(target_kind, target_id);
+    let mut g = hub().lock().unwrap_or_else(|e| e.into_inner());
+    let entry = g.targets.entry(k).or_default();
+    entry.prune();
+
+    let sub_view = if let Some(existing) = entry.subscribers.iter_mut().find(|s| {
+        session_id.as_deref().is_some_and(|sid| !sid.is_empty() && s.session_id.as_deref() == Some(sid))
+            && s.agent_name == name
+    }) {
+        existing.last_seen = Instant::now();
+        existing.status = SubscriberStatus::Listening;
+        existing.view()
+    } else {
+        let sub = Subscriber {
+            id: new_id("cs"),
+            agent_name: name.chars().take(80).collect(),
+            session_id: session_id.filter(|s| !s.trim().is_empty()),
+            status: SubscriberStatus::Listening,
+            connected_at: time::now_iso(),
+            last_seen: Instant::now(),
+            inbox: VecDeque::new(),
+            notify: Arc::new(Notify::new()),
+        };
+        let v = sub.view();
+        entry.subscribers.push(sub);
+        v
+    };
+
+    let state = StreamStateView {
+        target_kind: target_kind.to_string(),
+        target_id: target_id.to_string(),
+        mode: entry.mode,
+        subscribers: entry.subscribers.iter().map(Subscriber::view).collect(),
+        pending_count: entry.pending.len(),
+        pending: entry.pending.clone(),
+    };
+    (sub_view, state)
+}
+
+/// Remove a subscriber from a target. Returns true if it existed.
+pub fn unsubscribe(target_kind: &str, target_id: &str, sub_id: &str) -> bool {
+    let k = key(target_kind, target_id);
+    let mut g = hub().lock().unwrap_or_else(|e| e.into_inner());
+    let Some(entry) = g.targets.get_mut(&k) else {
+        return false;
+    };
+    let before = entry.subscribers.len();
+    entry.subscribers.retain(|s| s.id != sub_id);
+    before != entry.subscribers.len()
+}
+
+/// Update a subscriber's status (`listening` or `working`) and refresh its heartbeat.
+pub fn set_subscriber_status(
+    target_kind: &str,
+    target_id: &str,
+    sub_id: &str,
+    status: SubscriberStatus,
+) -> Option<SubscriberView> {
+    let k = key(target_kind, target_id);
+    let mut g = hub().lock().unwrap_or_else(|e| e.into_inner());
+    let entry = g.targets.get_mut(&k)?;
+    entry.prune();
+    let sub = entry.subscribers.iter_mut().find(|s| s.id == sub_id)?;
+    sub.status = status;
+    sub.last_seen = Instant::now();
+    Some(sub.view())
+}
+
+/// Record a newly posted comment or reply.
+///
+/// - When no AI is subscribed to this target, this is a no-op (returns `false`).
+/// - In `Realtime` mode, pushes directly to every active subscriber's inbox and wakes them up.
+/// - In `Batch` mode, appends to the target's `pending` queue until the user clicks Send.
+pub fn on_comment(event: StreamCommentEvent) -> bool {
+    let k = key(&event.target_kind, &event.target_id);
+    let mut g = hub().lock().unwrap_or_else(|e| e.into_inner());
+    let Some(entry) = g.targets.get_mut(&k) else {
+        return false;
+    };
+    entry.prune();
+    if entry.subscribers.is_empty() {
+        return false;
+    }
+    match entry.mode {
+        DeliveryMode::Realtime => {
+            for sub in &mut entry.subscribers {
+                sub.inbox.push_back(event.clone());
+                sub.notify.notify_one();
+            }
+        }
+        DeliveryMode::Batch => {
+            entry.pending.push(event);
+        }
+    }
+    true
+}
+
+/// Flush all pending batch comments to one subscriber (when `subscriber_id` is given) or all active subscribers.
+pub fn flush_pending(target_kind: &str, target_id: &str, subscriber_id: Option<&str>) -> FlushResult {
+    let k = key(target_kind, target_id);
+    let mut g = hub().lock().unwrap_or_else(|e| e.into_inner());
+    let Some(entry) = g.targets.get_mut(&k) else {
+        return FlushResult { delivered: 0, subscribers: 0 };
+    };
+    entry.prune();
+    if entry.pending.is_empty() || entry.subscribers.is_empty() {
+        return FlushResult { delivered: 0, subscribers: 0 };
+    }
+    let batch = std::mem::take(&mut entry.pending);
+    let delivered = batch.len();
+    let mut count = 0usize;
+    for sub in &mut entry.subscribers {
+        if let Some(only) = subscriber_id.filter(|s| !s.is_empty()) {
+            if sub.id != only {
+                continue;
+            }
+        }
+        for ev in &batch {
+            sub.inbox.push_back(ev.clone());
+        }
+        sub.notify.notify_one();
+        count += 1;
+    }
+    if count == 0 {
+        // Put the batch back if the requested subscriber_id was not found
+        entry.pending = batch;
+        return FlushResult { delivered: 0, subscribers: 0 };
+    }
+    FlushResult { delivered, subscribers: count }
+}
+
+/// Long-poll wait for delivered comment events for `sub_id`, up to `timeout`.
+/// Returns `None` if the subscriber id is unknown.
+pub async fn wait_events(target_kind: &str, target_id: &str, sub_id: &str, timeout: Duration) -> Option<WaitResult> {
+    let k = key(target_kind, target_id);
+    let notify = {
+        let mut g = hub().lock().unwrap_or_else(|e| e.into_inner());
+        let entry = g.targets.get_mut(&k)?;
+        entry.prune();
+        let sub = entry.subscribers.iter_mut().find(|s| s.id == sub_id)?;
+        sub.last_seen = Instant::now();
+        sub.status = SubscriberStatus::Listening;
+        if !sub.inbox.is_empty() {
+            let events: Vec<StreamCommentEvent> = sub.inbox.drain(..).collect();
+            return Some(WaitResult { events, timed_out: false, mode: entry.mode });
+        }
+        Arc::clone(&sub.notify)
+    };
+
+    let _ = tokio::time::timeout(timeout, notify.notified()).await;
+
+    let mut g = hub().lock().unwrap_or_else(|e| e.into_inner());
+    let entry = g.targets.get_mut(&k)?;
+    let sub = entry.subscribers.iter_mut().find(|s| s.id == sub_id)?;
+    sub.last_seen = Instant::now();
+    let events: Vec<StreamCommentEvent> = sub.inbox.drain(..).collect();
+    let timed_out = events.is_empty();
+    Some(WaitResult { events, timed_out, mode: entry.mode })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_event(target_id: &str, body: &str) -> StreamCommentEvent {
+        StreamCommentEvent {
+            id: new_id("ev"),
+            target_kind: "canvas".into(),
+            target_id: target_id.into(),
+            thread_id: "th_1".into(),
+            comment_id: Some("cm_1".into()),
+            author: "Tien".into(),
+            body: body.into(),
+            board_id: Some("b_1".into()),
+            quote: None,
+            is_reply: false,
+            created_at: time::now_iso(),
+        }
+    }
+
+    #[tokio::test]
+    async fn batch_mode_queues_until_flushed_and_wakes_waiter() {
+        let target = new_id("cv_test_batch");
+        let (sub, state) = subscribe("canvas", &target, "Antigravity", Some("s1".into()));
+        assert_eq!(state.mode, DeliveryMode::Batch);
+        assert_eq!(state.subscribers.len(), 1);
+
+        assert!(on_comment(sample_event(&target, "Fix padding")));
+        assert!(on_comment(sample_event(&target, "Make header darker")));
+
+        let mid = get_state("canvas", &target);
+        assert_eq!(mid.pending_count, 2);
+
+        let sub_id = sub.id.clone();
+        let target_bg = target.clone();
+        let waiter =
+            tokio::spawn(async move { wait_events("canvas", &target_bg, &sub_id, Duration::from_secs(5)).await });
+
+        tokio::time::sleep(Duration::from_millis(25)).await;
+        let flushed = flush_pending("canvas", &target, None);
+        assert_eq!(flushed.delivered, 2);
+        assert_eq!(flushed.subscribers, 1);
+
+        let res = waiter.await.unwrap().unwrap();
+        assert!(!res.timed_out);
+        assert_eq!(res.events.len(), 2);
+        assert_eq!(res.events[0].body, "Fix padding");
+        assert_eq!(res.events[1].body, "Make header darker");
+        assert_eq!(get_state("canvas", &target).pending_count, 0);
+    }
+
+    #[tokio::test]
+    async fn realtime_mode_delivers_immediately_without_flush() {
+        let target = new_id("cv_test_rt");
+        let (sub, _) = subscribe("canvas", &target, "Claude", None);
+        let state = set_mode("canvas", &target, DeliveryMode::Realtime);
+        assert_eq!(state.mode, DeliveryMode::Realtime);
+
+        let sub_id = sub.id.clone();
+        let target_bg = target.clone();
+        let waiter =
+            tokio::spawn(async move { wait_events("canvas", &target_bg, &sub_id, Duration::from_secs(5)).await });
+
+        tokio::time::sleep(Duration::from_millis(25)).await;
+        assert!(on_comment(sample_event(&target, "Instant fix")));
+
+        let res = waiter.await.unwrap().unwrap();
+        assert!(!res.timed_out);
+        assert_eq!(res.events.len(), 1);
+        assert_eq!(res.events[0].body, "Instant fix");
+
+        assert!(unsubscribe("canvas", &target, &sub.id));
+        assert!(get_state("canvas", &target).subscribers.is_empty());
+    }
+}

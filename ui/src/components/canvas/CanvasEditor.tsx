@@ -61,6 +61,7 @@ import {
 } from './planeMath';
 import { useCanvasEditor } from './useCanvasEditor';
 import { openInNewWindow, openInWorkspaceTab } from '../workspace/workspaceWindow';
+import { StreamPill } from '../workspace/StreamPill';
 import { useSize } from './useWidth';
 import styles from './Canvas.module.css';
 
@@ -1112,6 +1113,7 @@ export function CanvasEditor({
               Draft kept on this computer
             </span>
           )}
+          <StreamPill targetKind="canvas" targetId={canvasId} />
           <button
             type="button"
             className={`${styles.btn} ${styles.btnSm} ${side === 'comments' ? styles.btnOn : ''}`}

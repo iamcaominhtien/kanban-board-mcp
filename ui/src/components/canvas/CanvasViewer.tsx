@@ -9,6 +9,7 @@ import { NOTE_BG } from './CanvasStatic';
 import { orderedBoards, stepBoard, widthFor } from './planeMath';
 import { isDocumentResponsive } from './responsiveDetect';
 import { useAnchoredPins } from './pinAnchor';
+import { StreamPill } from '../workspace/StreamPill';
 import { useSize } from './useWidth';
 import styles from './Canvas.module.css';
 
@@ -521,6 +522,7 @@ export function CanvasViewer({ request, mode, me, onClose, onEdit }: Props) {
           >
             <CanvasIcon name="present" size={14} /> Try it
           </button>
+          {c && <StreamPill targetKind="canvas" targetId={c.id} />}
           <button
             type="button"
             className={`${styles.btn} ${styles.btnSm} ${side ? styles.btnOn : ''}`}

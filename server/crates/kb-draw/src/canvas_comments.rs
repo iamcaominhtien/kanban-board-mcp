@@ -462,6 +462,23 @@ pub async fn add_thread(session: &Session, canvas_id: &str, new: NewThread<'_>) 
     first.ai = Set(new.ai.map(pyjson::dumps));
     let first = first.insert(session).await?;
     session.commit().await?;
+    if new.ai.is_none()
+        && crate::comment_streams::on_comment(crate::comment_streams::StreamCommentEvent {
+            id: kb_base::time::uuid4_hex(),
+            target_kind: "canvas".into(),
+            target_id: c.id.clone(),
+            thread_id: t.id.clone(),
+            comment_id: Some(first.id.clone()),
+            author: first.author.clone(),
+            body: first.body.clone(),
+            board_id: t.board_id.clone(),
+            quote: None,
+            is_reply: false,
+            created_at: first.created_at.clone(),
+        })
+    {
+        kb_base::events::publish("invalidate", &[]).await;
+    }
     let out = thread_out(session, &t).await?;
     // after the answer is built: a failed notification rolls the session back
     notify_mentions(session, &c, &t, &first, &mentioned).await;
@@ -490,6 +507,23 @@ pub async fn reply(session: &Session, thread_id: &str, text: &str, ai: Option<&V
     new.ai = Set(ai.map(pyjson::dumps));
     let new = new.insert(session).await?;
     session.commit().await?;
+    if ai.is_none()
+        && crate::comment_streams::on_comment(crate::comment_streams::StreamCommentEvent {
+            id: kb_base::time::uuid4_hex(),
+            target_kind: "canvas".into(),
+            target_id: c.id.clone(),
+            thread_id: t.id.clone(),
+            comment_id: Some(new.id.clone()),
+            author: new.author.clone(),
+            body: new.body.clone(),
+            board_id: t.board_id.clone(),
+            quote: None,
+            is_reply: true,
+            created_at: new.created_at.clone(),
+        })
+    {
+        kb_base::events::publish("invalidate", &[]).await;
+    }
     let out = thread_out(session, &t).await?;
     notify_mentions(session, &c, &t, &new, &mentioned).await;
     Ok(out)
