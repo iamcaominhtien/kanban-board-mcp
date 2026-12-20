@@ -8,6 +8,26 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/). Version
 
 ## [Unreleased]
 
+## [5.7.0] - 2026-12-20
+
+**Canvas workspace overhaul, multi-window/multi-tab support, and live AI comment streams.** Large design canvases now render without arbitrary caps on a dark-forest plane, open across multiple tabs or standalone windows alongside Docs, and stream comments directly to subscribed AI agents in Batch or Realtime mode.
+
+### Added
+- **Live AI Comment Streams for Canvas & Docs (`/comment-streams/{canvas|doc}/{id}...`)**: AI agents can subscribe to any canvas or doc page and long-poll indefinitely (`wait?timeout=0`, auto-cleaned on disconnect). Inline header controls let users see which AI agents are listening or working, switch between **Batch** (queue comments and click `Send N to AI`, default) and **Realtime** (deliver immediately), and disconnect subscribers with one click.
+- **Zero-token AI waiting indicator**: the server automatically marks a subscriber `working` and tracks `active_thread_ids` when events are delivered, then clears them as soon as the AI replies or resumes waiting — displaying an animated waiting pill inside active threads with zero extra LLM calls.
+- **Multi-window & multi-tab Workspace**: open multiple canvases and docs pages as tabs inside a dedicated workspace window or pop out separate windows (Electron & web), plus **Canvases** and **Docs** directory views grouped by project, ticket, or doc (`GET /canvases?all=1`).
+- **Canvas comment Markdown & REST AI replies**: Canvas comments now render full Markdown (`MarkdownRenderer`) while keeping mentions and single line breaks, and `POST /canvases/threads/{id}/replies` accepts optional `author` and `is_ai` fields so AI agents replying over REST show their real name and AI badge.
+
+### Changed
+- **Removed arbitrary Canvas limits** across `kb-draw`, `kb-mcp`, and the UI (boards per canvas, pages, canvas size, and note/arrow/label caps).
+- **Dark Canvas plane & live rendering**: switched the Canvas Editor plane to a dark-forest theme (`#141c17`), removed the 40% zoom wireframe snapshot threshold in favor of viewport-culled live frames, and replaced wireframe thumbnails in the Viewer filmstrip, All-boards grid, and Editor **Boards** sidebar with lazy `IntersectionObserver` live thumbnails.
+- **Canvas Viewer UX**: smart fit-width scrolling for tall artboards, `− / % / + / Fit` zoom controls (`+`/`-`/`0`, `Cmd/Ctrl + wheel`), auto-detection of responsive vs. fixed-width HTML artboards (hiding `Desktop · Tablet · Phone` on fixed-width frames), and URL state persistence (`?canvas=...&canvasPage=...`).
+
+### Fixed
+- **Prevented Chrome GPU tile white-band artifacts** while scrolling tall artboards in Canvas Viewer by hiding the underlying Canvas Editor DOM while the viewer overlay is open.
+- **Clamped artboard labels** to frame width with ellipsis so adjacent artboard titles no longer overlap when zoomed out.
+- **Flipped and clamped the comment pin popover** above the bottom floating toolbar when pinning near the bottom edge, and added `⌘/Ctrl + Enter` / `Esc` shortcuts.
+
 ## [5.6.0] - 2026-12-12
 
 **Shorter MCP write results and partial `get_ticket` reads (KBM-41).** An agent can now ask a write tool for one short line, or for the whole ticket, and read just the parts of a ticket it needs, so a ticket workflow no longer re-sends tens of thousands of characters on every turn.
