@@ -6,7 +6,7 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use kb_base::time;
+use kb_base::{events, time};
 use serde::{Deserialize, Serialize};
 use tokio::sync::Notify;
 
@@ -99,6 +99,8 @@ pub struct SubscriberView {
     pub connected_at: String,
     /// Number of events currently queued in this subscriber's inbox.
     pub queued_count: usize,
+    /// Thread IDs currently delivered to this subscriber and awaiting a reply (zero-token server tracking).
+    pub active_thread_ids: Vec<String>,
 }
 
 /// Public state of a target's comment stream (returned to UI & MCP clients).
@@ -148,6 +150,7 @@ struct Subscriber {
     connected_at: String,
     last_seen: Instant,
     inbox: VecDeque<StreamCommentEvent>,
+    active_thread_ids: Vec<String>,
     notify: Arc<Notify>,
 }
 
@@ -160,7 +163,24 @@ impl Subscriber {
             status: self.status,
             connected_at: self.connected_at.clone(),
             queued_count: self.inbox.len(),
+            active_thread_ids: self.active_thread_ids.clone(),
         }
+    }
+
+    fn mark_working(&mut self, events: &[StreamCommentEvent]) {
+        self.status = SubscriberStatus::Working;
+        for ev in events {
+            if !self.active_thread_ids.contains(&ev.thread_id) {
+                self.active_thread_ids.push(ev.thread_id.clone());
+            }
+        }
+    }
+
+    fn mark_listening(&mut self) -> bool {
+        let changed = self.status != SubscriberStatus::Listening || !self.active_thread_ids.is_empty();
+        self.status = SubscriberStatus::Listening;
+        self.active_thread_ids.clear();
+        changed
     }
 }
 
@@ -258,7 +278,7 @@ pub fn subscribe(
             && s.agent_name == name
     }) {
         existing.last_seen = Instant::now();
-        existing.status = SubscriberStatus::Listening;
+        existing.mark_listening();
         existing.view()
     } else {
         let sub = Subscriber {
@@ -269,6 +289,7 @@ pub fn subscribe(
             connected_at: time::now_iso(),
             last_seen: Instant::now(),
             inbox: VecDeque::new(),
+            active_thread_ids: Vec::new(),
             notify: Arc::new(Notify::new()),
         };
         let v = sub.view();
@@ -321,6 +342,9 @@ pub fn set_subscriber_status(
     entry.prune();
     let sub = entry.subscribers.iter_mut().find(|s| s.id == sub_id)?;
     sub.status = status;
+    if status == SubscriberStatus::Listening {
+        sub.active_thread_ids.clear();
+    }
     sub.last_seen = Instant::now();
     Some(sub.view())
 }
@@ -331,11 +355,6 @@ pub fn set_subscriber_status(
 /// - In `Realtime` mode, pushes directly to every active subscriber's inbox and wakes them up.
 /// - In `Batch` mode, appends to the target's `pending` queue until the user clicks Send.
 pub fn on_comment(event: StreamCommentEvent) -> bool {
-    // Never echo an AI's own MCP reply back into the stream queue
-    let author_lc = event.author.trim().to_ascii_lowercase();
-    if author_lc == "agent" || author_lc == "ai agent" {
-        return false;
-    }
     let k = key(&event.target_kind, &event.target_id);
     let mut g = hub().lock().unwrap_or_else(|e| e.into_inner());
     let Some(entry) = g.targets.get_mut(&k) else {
@@ -345,7 +364,19 @@ pub fn on_comment(event: StreamCommentEvent) -> bool {
     if entry.subscribers.is_empty() {
         return false;
     }
-    if entry.subscribers.iter().any(|s| s.agent_name.eq_ignore_ascii_case(&author_lc)) {
+    // Never echo an AI's own MCP reply back into the stream queue — instead clear its working indicator
+    // for that thread so the UI immediately stops showing "AI is replying...".
+    let author_lc = event.author.trim().to_ascii_lowercase();
+    let is_ai_author = author_lc == "agent"
+        || author_lc == "ai agent"
+        || entry.subscribers.iter().any(|s| s.agent_name.eq_ignore_ascii_case(&author_lc));
+    if is_ai_author {
+        for sub in &mut entry.subscribers {
+            sub.active_thread_ids.retain(|tid| tid != &event.thread_id);
+            if sub.active_thread_ids.is_empty() && sub.status == SubscriberStatus::Working {
+                sub.status = SubscriberStatus::Listening;
+            }
+        }
         return false;
     }
     match entry.mode {
@@ -409,34 +440,58 @@ pub async fn wait_events(
     let k = key(target_kind, target_id);
     let deadline = timeout.map(|d| Instant::now() + d);
 
-    let notify = {
+    let (notify, immediate, became_listening) = {
         let mut g = hub().lock().unwrap_or_else(|e| e.into_inner());
         let entry = g.targets.get_mut(&k)?;
         entry.prune();
         let sub = entry.subscribers.iter_mut().find(|s| s.id == sub_id)?;
         sub.last_seen = Instant::now();
-        sub.status = SubscriberStatus::Listening;
         if !sub.inbox.is_empty() {
             let events: Vec<StreamCommentEvent> = sub.inbox.drain(..).collect();
-            return Some(WaitResult { events, timed_out: false, disconnected: false, mode: entry.mode });
+            sub.mark_working(&events);
+            (
+                Arc::clone(&sub.notify),
+                Some(WaitResult { events, timed_out: false, disconnected: false, mode: entry.mode }),
+                false,
+            )
+        } else {
+            let changed = sub.mark_listening();
+            (Arc::clone(&sub.notify), None, changed)
         }
-        Arc::clone(&sub.notify)
     };
+
+    if let Some(res) = immediate {
+        events::publish("invalidate", &[]).await;
+        return Some(res);
+    }
+    if became_listening {
+        events::publish("invalidate", &[]).await;
+    }
 
     loop {
         let step = match deadline {
             Some(dl) => {
                 let rem = dl.saturating_duration_since(Instant::now());
                 if rem.is_zero() {
-                    let mut g = hub().lock().unwrap_or_else(|e| e.into_inner());
-                    let entry = g.targets.get_mut(&k)?;
-                    let mode = entry.mode;
-                    if let Some(sub) = entry.subscribers.iter_mut().find(|s| s.id == sub_id) {
-                        sub.last_seen = Instant::now();
-                        let events: Vec<StreamCommentEvent> = sub.inbox.drain(..).collect();
-                        return Some(WaitResult { timed_out: events.is_empty(), disconnected: false, events, mode });
+                    let res = {
+                        let mut g = hub().lock().unwrap_or_else(|e| e.into_inner());
+                        let entry = g.targets.get_mut(&k)?;
+                        let mode = entry.mode;
+                        if let Some(sub) = entry.subscribers.iter_mut().find(|s| s.id == sub_id) {
+                            sub.last_seen = Instant::now();
+                            let events: Vec<StreamCommentEvent> = sub.inbox.drain(..).collect();
+                            if !events.is_empty() {
+                                sub.mark_working(&events);
+                            }
+                            WaitResult { timed_out: events.is_empty(), disconnected: false, events, mode }
+                        } else {
+                            WaitResult { events: Vec::new(), timed_out: false, disconnected: true, mode }
+                        }
+                    };
+                    if !res.events.is_empty() {
+                        events::publish("invalidate", &[]).await;
                     }
-                    return Some(WaitResult { events: Vec::new(), timed_out: false, disconnected: true, mode });
+                    return Some(res);
                 }
                 rem.min(Duration::from_secs(20))
             }
@@ -445,23 +500,32 @@ pub async fn wait_events(
 
         let _ = tokio::time::timeout(step, notify.notified()).await;
 
-        let mut g = hub().lock().unwrap_or_else(|e| e.into_inner());
-        let Some(entry) = g.targets.get_mut(&k) else {
-            return Some(WaitResult {
-                events: Vec::new(),
-                timed_out: false,
-                disconnected: true,
-                mode: DeliveryMode::Batch,
-            });
+        let delivered = {
+            let mut g = hub().lock().unwrap_or_else(|e| e.into_inner());
+            let Some(entry) = g.targets.get_mut(&k) else {
+                return Some(WaitResult {
+                    events: Vec::new(),
+                    timed_out: false,
+                    disconnected: true,
+                    mode: DeliveryMode::Batch,
+                });
+            };
+            let mode = entry.mode;
+            let Some(sub) = entry.subscribers.iter_mut().find(|s| s.id == sub_id) else {
+                return Some(WaitResult { events: Vec::new(), timed_out: false, disconnected: true, mode });
+            };
+            sub.last_seen = Instant::now();
+            if !sub.inbox.is_empty() {
+                let events: Vec<StreamCommentEvent> = sub.inbox.drain(..).collect();
+                sub.mark_working(&events);
+                Some(WaitResult { events, timed_out: false, disconnected: false, mode })
+            } else {
+                None
+            }
         };
-        let mode = entry.mode;
-        let Some(sub) = entry.subscribers.iter_mut().find(|s| s.id == sub_id) else {
-            return Some(WaitResult { events: Vec::new(), timed_out: false, disconnected: true, mode });
-        };
-        sub.last_seen = Instant::now();
-        if !sub.inbox.is_empty() {
-            let events: Vec<StreamCommentEvent> = sub.inbox.drain(..).collect();
-            return Some(WaitResult { events, timed_out: false, disconnected: false, mode });
+        if let Some(res) = delivered {
+            events::publish("invalidate", &[]).await;
+            return Some(res);
         }
     }
 }
@@ -536,6 +600,21 @@ mod tests {
         assert!(!res.timed_out);
         assert_eq!(res.events.len(), 1);
         assert_eq!(res.events[0].body, "Instant fix");
+
+        // Automatically marked working with active_thread_ids after delivery
+        let working = get_state("canvas", &target);
+        assert_eq!(working.subscribers[0].status, SubscriberStatus::Working);
+        assert_eq!(working.subscribers[0].active_thread_ids, vec!["th_1".to_string()]);
+
+        // AI reply clears working state without echoing into pending
+        let mut ai_reply = sample_event(&target, "Done!");
+        ai_reply.author = "agent".into();
+        ai_reply.is_reply = true;
+        assert!(!on_comment(ai_reply));
+
+        let done = get_state("canvas", &target);
+        assert_eq!(done.subscribers[0].status, SubscriberStatus::Listening);
+        assert!(done.subscribers[0].active_thread_ids.is_empty());
 
         assert!(unsubscribe("canvas", &target, &sub.id));
         assert!(get_state("canvas", &target).subscribers.is_empty());

@@ -27,6 +27,7 @@ export interface StreamSubscriber {
   status: StreamSubscriberStatus;
   connectedAt: string;
   queuedCount: number;
+  activeThreadIds: string[];
 }
 
 export interface CommentStreamState {
@@ -97,6 +98,6 @@ export function streamSubscribeSnippet(kind: StreamTargetKind, id: string): stri
     `Listen to my comments on Kanban ${kind} \`${id}\` (${origin}):`,
     `1. Subscribe once: \`POST ${origin}/comment-streams/${kind}/${id}/subscribe\` with \`{"agent_name":"Antigravity"}\` to get \`subscriber.id\` ($SUB).`,
     `2. Run in background (waits indefinitely until a comment arrives): \`curl -s "${origin}/comment-streams/${kind}/${id}/subscribers/$SUB/wait?timeout=0"\``,
-    `3. When it returns \`events\`, mark working (\`PATCH .../subscribers/$SUB\` \`{"status":"working"}\`), reply to each \`thread_id\` via Kanban MCP, mark listening, and start step 2 again.`,
+    `3. When it returns \`events\`, reply to each \`thread_id\` via Kanban MCP, then start step 2 again.`,
   ].join('\n');
 }
