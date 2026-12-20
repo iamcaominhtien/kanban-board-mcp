@@ -129,8 +129,46 @@ pub struct WaitResult {
     pub timed_out: bool,
     /// True when the subscriber was disconnected (e.g. by the user clicking ×).
     pub disconnected: bool,
+    /// Reason the subscriber was disconnected (e.g. `"user_disconnected"`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub disconnect_reason: Option<String>,
+    /// True when the user explicitly disconnected the AI — stop listening and do not auto-reconnect.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub do_not_reconnect: bool,
+    /// Optional human/AI-readable explanation on disconnect.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
     /// Current delivery mode of the target.
     pub mode: DeliveryMode,
+}
+
+impl WaitResult {
+    fn events(events: Vec<StreamCommentEvent>, timed_out: bool, mode: DeliveryMode) -> Self {
+        Self {
+            events,
+            timed_out,
+            disconnected: false,
+            disconnect_reason: None,
+            do_not_reconnect: false,
+            message: None,
+            mode,
+        }
+    }
+
+    fn user_disconnected(mode: DeliveryMode) -> Self {
+        Self {
+            events: Vec::new(),
+            timed_out: false,
+            disconnected: true,
+            disconnect_reason: Some("user_disconnected".into()),
+            do_not_reconnect: true,
+            message: Some(
+                "Disconnected by user in the UI. Stop listening and do NOT re-subscribe unless the user asks again."
+                    .into(),
+            ),
+            mode,
+        }
+    }
 }
 
 /// Result of flushing pending batch comments to subscribers.
@@ -465,11 +503,7 @@ pub async fn wait_events(
         if !sub.inbox.is_empty() {
             let events: Vec<StreamCommentEvent> = sub.inbox.drain(..).collect();
             sub.mark_working(&events);
-            (
-                Arc::clone(&sub.notify),
-                Some(WaitResult { events, timed_out: false, disconnected: false, mode: entry.mode }),
-                false,
-            )
+            (Arc::clone(&sub.notify), Some(WaitResult::events(events, false, entry.mode)), false)
         } else {
             let changed = sub.mark_listening();
             (Arc::clone(&sub.notify), None, changed)
@@ -499,9 +533,10 @@ pub async fn wait_events(
                             if !events.is_empty() {
                                 sub.mark_working(&events);
                             }
-                            WaitResult { timed_out: events.is_empty(), disconnected: false, events, mode }
+                            let timed_out = events.is_empty();
+                            WaitResult::events(events, timed_out, mode)
                         } else {
-                            WaitResult { events: Vec::new(), timed_out: false, disconnected: true, mode }
+                            WaitResult::user_disconnected(mode)
                         }
                     };
                     if !res.events.is_empty() {
@@ -519,22 +554,17 @@ pub async fn wait_events(
         let delivered = {
             let mut g = hub().lock().unwrap_or_else(|e| e.into_inner());
             let Some(entry) = g.targets.get_mut(&k) else {
-                return Some(WaitResult {
-                    events: Vec::new(),
-                    timed_out: false,
-                    disconnected: true,
-                    mode: DeliveryMode::Batch,
-                });
+                return Some(WaitResult::user_disconnected(DeliveryMode::Batch));
             };
             let mode = entry.mode;
             let Some(sub) = entry.subscribers.iter_mut().find(|s| s.id == sub_id) else {
-                return Some(WaitResult { events: Vec::new(), timed_out: false, disconnected: true, mode });
+                return Some(WaitResult::user_disconnected(mode));
             };
             sub.last_seen = Instant::now();
             if !sub.inbox.is_empty() {
                 let events: Vec<StreamCommentEvent> = sub.inbox.drain(..).collect();
                 sub.mark_working(&events);
-                Some(WaitResult { events, timed_out: false, disconnected: false, mode })
+                Some(WaitResult::events(events, false, mode))
             } else {
                 None
             }
@@ -634,5 +664,23 @@ mod tests {
 
         assert!(unsubscribe("canvas", &target, &sub.id));
         assert!(get_state("canvas", &target).subscribers.is_empty());
+    }
+
+    #[tokio::test]
+    async fn unsubscribe_signals_user_disconnected_and_do_not_reconnect() {
+        let target = new_id("cv_test_dc");
+        let (sub, _) = subscribe("canvas", &target, "Claude", None);
+        let sub_id = sub.id.clone();
+        let target_bg = target.clone();
+        let waiter = tokio::spawn(async move { wait_events("canvas", &target_bg, &sub_id, None).await });
+
+        tokio::time::sleep(Duration::from_millis(25)).await;
+        assert!(unsubscribe("canvas", &target, &sub.id));
+
+        let res = waiter.await.unwrap().unwrap();
+        assert!(res.disconnected);
+        assert!(res.do_not_reconnect);
+        assert_eq!(res.disconnect_reason.as_deref(), Some("user_disconnected"));
+        assert!(res.message.is_some());
     }
 }

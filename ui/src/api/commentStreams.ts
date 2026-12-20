@@ -102,6 +102,6 @@ export function streamSubscribeSnippet(kind: StreamTargetKind, id: string): stri
     `Listen to my comments on Kanban ${kind} \`${id}\` (${origin}) using your own AI name (e.g. Claude, Antigravity, Codex):`,
     `1. Subscribe once: \`POST ${origin}/comment-streams/${kind}/${id}/subscribe\` with \`{"agent_name":"<your AI name>"}\` to get \`subscriber.id\` ($SUB).`,
     `2. Run in background (waits indefinitely until a comment arrives): \`curl -s "${origin}/comment-streams/${kind}/${id}/subscribers/$SUB/wait?timeout=0"\``,
-    `3. When it returns \`events\`, ${replyHint}, then start step 2 again.`,
+    `3. When it returns \`events\`, ${replyHint}, then start step 2 again. If it returns \`disconnected: true\` (\`do_not_reconnect: true\`), the user disconnected you intentionally — stop listening and do NOT re-subscribe.`,
   ].join('\n');
 }
