@@ -123,6 +123,10 @@ async fn deliver(canvas_id: &str, thread: &Map<String, Value>) -> Value {
 #[derive(Debug, Deserialize)]
 struct CommentBody {
     body: String,
+    #[serde(default)]
+    author: Option<String>,
+    #[serde(default)]
+    is_ai: bool,
 }
 
 /// Reply in a thread.
@@ -132,7 +136,12 @@ async fn post_reply(
     Body(body): Body<CommentBody>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     let session = kb_db::session();
-    let mut out = comments::reply(&session, &thread_id, &body.body, None).await.map_err(|e| docs_error(&headers, e))?;
+    let author = body.author.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    let ai_meta = (body.is_ai || author.is_some_and(|a| !a.eq_ignore_ascii_case("user")))
+        .then(|| serde_json::json!({ "source": "stream", "agent": author.unwrap_or("AI Agent") }));
+    let mut out = comments::reply_as(&session, &thread_id, &body.body, author, ai_meta.as_ref())
+        .await
+        .map_err(|e| docs_error(&headers, e))?;
     changed().await;
     let canvas_id = out.get("canvas_id").and_then(Value::as_str).unwrap_or_default().to_string();
     let deliveries = deliver(&canvas_id, &out).await;

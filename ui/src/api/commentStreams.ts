@@ -94,10 +94,14 @@ export function useCommentStream(kind: StreamTargetKind, id: string | null | und
 /** Build a short, self-contained prompt to paste into any AI chat so it listens and replies automatically. */
 export function streamSubscribeSnippet(kind: StreamTargetKind, id: string): string {
   const origin = resolveOrigin() || window.location.origin;
+  const replyHint =
+    kind === 'canvas'
+      ? `reply to each \`thread_id\` via Kanban MCP (or REST \`POST ${origin}/canvases/threads/<thread_id>/replies\` with \`{"body":"...","author":"<your AI name>","is_ai":true}\`)`
+      : `reply to each \`thread_id\` via Kanban MCP`;
   return [
-    `Listen to my comments on Kanban ${kind} \`${id}\` (${origin}):`,
-    `1. Subscribe once: \`POST ${origin}/comment-streams/${kind}/${id}/subscribe\` with \`{"agent_name":"Antigravity"}\` to get \`subscriber.id\` ($SUB).`,
+    `Listen to my comments on Kanban ${kind} \`${id}\` (${origin}) using your own AI name (e.g. Claude, Antigravity, Codex):`,
+    `1. Subscribe once: \`POST ${origin}/comment-streams/${kind}/${id}/subscribe\` with \`{"agent_name":"<your AI name>"}\` to get \`subscriber.id\` ($SUB).`,
     `2. Run in background (waits indefinitely until a comment arrives): \`curl -s "${origin}/comment-streams/${kind}/${id}/subscribers/$SUB/wait?timeout=0"\``,
-    `3. When it returns \`events\`, reply to each \`thread_id\` via Kanban MCP, then start step 2 again.`,
+    `3. When it returns \`events\`, ${replyHint}, then start step 2 again.`,
   ].join('\n');
 }

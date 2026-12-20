@@ -349,6 +349,22 @@ pub fn set_subscriber_status(
     Some(sub.view())
 }
 
+/// Clear a thread from all subscribers' `active_thread_ids` once an AI has replied to it,
+/// flipping any subscriber with no remaining active threads back to `Listening`.
+pub fn mark_replied(target_kind: &str, target_id: &str, thread_id: &str) {
+    let k = key(target_kind, target_id);
+    let mut g = hub().lock().unwrap_or_else(|e| e.into_inner());
+    let Some(entry) = g.targets.get_mut(&k) else {
+        return;
+    };
+    for sub in &mut entry.subscribers {
+        sub.active_thread_ids.retain(|tid| tid != thread_id);
+        if sub.active_thread_ids.is_empty() && sub.status == SubscriberStatus::Working {
+            sub.status = SubscriberStatus::Listening;
+        }
+    }
+}
+
 /// Record a newly posted comment or reply.
 ///
 /// - When no AI is subscribed to this target, this is a no-op (returns `false`).
