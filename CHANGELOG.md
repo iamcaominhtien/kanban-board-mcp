@@ -8,6 +8,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/). Version
 
 ## [Unreleased]
 
+## [5.8.0] - 2026-12-21
+
+### Added
+- **Canvas Page Menu & Dock Tooltips**: Replaced top horizontal page tabs with an upward Page Menu popover on the Canvas Editor bottom dock (with instant search when >= 6 pages, board counts, rename/delete/add) and a compact page dropdown in Canvas Viewer; added full tooltips with shortcuts on dock tools.
+- **Visual Edit Mode (Default) & Live Preview Fix**: Fixed blank Live Preview for React-runtime (`_runtime/support.js`) boards; defaulted `SourceEditor` to non-IT **Visual** mode (`Visual | Split | Code`) with DOM hover/select, breadcrumb, Visual Inspector (Text, Typography, Colors + Design System token picker, Layout), and Undo/Redo.
+- **4-Mode Canvas Comment Anchors**: Extended Canvas comments to support Frame, Point Pin, DOM Element, Box rectangle, and Freehand drawn annotations across both Editor and Viewer, persisted in backward-compatible `anchor` JSON and streamed via Live Comment Streams.
+- **Responsive Viewport Presets & Device Frame**: Added Desktop/Tablet/Phone/Custom (`W x H`) presets, orientation Rotate, and optional Phone/Tablet/Desktop mockup bezel toggle for responsive HTML boards (kept hidden on fixed-width boards).
+- **Canvas Comments Parity**: Upgraded Canvas comments with image/file upload & paste, Markdown toolbar + Write/Preview, `@`/`[[`/`#` suggester, inline editing (`PATCH /canvases/comments/{id}`), long-comment collapse, and image lightbox.
+- **Focus-First Canvas Viewer**: Single-row slim header, collapsible Filmstrip on a floating center-bottom dock, subtle edge navigation arrows, shortcut help popover, and `F` Focus mode.
+- **Canvas Design System & 2-Tier Token-Efficient MCP Discovery**: Added `GET/PUT /canvases/{id}/design-system`, `.css`, `.js`, HTML auto-injection, live `postMessage` token sync, cross-canvas `source_canvas_id` inheritance, lean Tier-1 summary in `docs_read(canvas)`, on-demand Tier-2 `docs_read`/`docs_write(canvas_design_system)`, soft-lint `hints` on `canvas_update`, and `design_system_rev` on `comment_streams`.
+
 ## [5.7.1] - 2026-12-20
 
 ### Fixed
