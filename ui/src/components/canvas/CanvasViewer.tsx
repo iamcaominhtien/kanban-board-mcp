@@ -421,7 +421,7 @@ export function CanvasViewer({ request, mode, me, onClose, onEdit }: Props) {
                     boardH={shown.h}
                     viewW={shown.w * scale}
                     viewH={shown.h * scale}
-                    iframeEl={boardRef.current?.querySelector('iframe') ?? null}
+                    getIframe={() => boardRef.current?.querySelector('iframe') ?? null}
                     threads={boardThreads}
                     selectedThreadId={selThread}
                     onSelectThread={(tid) => {

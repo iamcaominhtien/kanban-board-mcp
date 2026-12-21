@@ -28,7 +28,9 @@ interface Props {
   viewW: number;
   viewH: number;
   /** Live iframe element of this board (if HTML & loaded) for DOM element picking. */
-  iframeEl: HTMLIFrameElement | null;
+  iframeEl?: HTMLIFrameElement | null;
+  /** Dynamic getter for the board's live iframe (preferred when iframe mounts asynchronously). */
+  getIframe?: () => HTMLIFrameElement | null;
   /** Threads pinned to this board. */
   threads: CanvasThread[];
   selectedThreadId: string | null;
@@ -72,6 +74,7 @@ export function BoardAnnotator({
   viewW,
   viewH,
   iframeEl,
+  getIframe,
   threads,
   selectedThreadId,
   onSelectThread,
@@ -86,9 +89,11 @@ export function BoardAnnotator({
   const [, setAnchorTick] = useState(0);
 
   const getLiveIframe = useCallback((): HTMLIFrameElement | null => {
+    const dyn = getIframe?.();
+    if (dyn && dyn.isConnected) return dyn;
     if (iframeEl && iframeEl.isConnected) return iframeEl;
     return (hostRef.current?.parentElement?.querySelector('iframe') as HTMLIFrameElement | null) ?? null;
-  }, [iframeEl]);
+  }, [getIframe, iframeEl]);
 
   // Re-resolve DOM-anchored pins once the board iframe finishes loading and after a short layout settle delay.
   useEffect(() => {

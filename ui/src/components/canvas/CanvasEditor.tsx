@@ -1915,11 +1915,7 @@ export function CanvasEditor({
                       boardH={b.h}
                       viewW={bw}
                       viewH={bh}
-                      iframeEl={
-                        (planeRef.current?.querySelector(
-                          `[data-board="${b.id}"] iframe`,
-                        ) as HTMLIFrameElement | null) ?? null
-                      }
+                      getIframe={() => frameOf(b.id)}
                       threads={threads.filter((t) => t.boardId === b.id)}
                       selectedThreadId={selThread}
                       onSelectThread={(tid) => {
