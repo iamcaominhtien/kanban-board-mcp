@@ -13,8 +13,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/). Version
 
 ## [5.9.0] - 2026-12-21
 
-### Fixed
-- **Evidence files on test cases through MCP and `kanban-kit kb` (KBM-43)**: `ticket_items(item='test_case')` now takes `notes_files`, `test_data_files` and `expected_files` on `add` and `update` (each a list of paths on this computer, which the board copies into its uploads, or already uploaded file objects), and `record_run` takes `files`, added to the case's `notes_files` with a link to each at the end of that run's proof. The files show in the Test Cases tab as chips that open. Files follow the rules of a picture in a proof (no secrets or dotfiles, 25 MB, a type the board stores); a refused file refuses the whole call and leaves the case and the uploads folder as they were. `kanban-kit kb test KEY TC-n run pass|fail --attach FILE` and `... edit --attach/--data-file/--expected-file FILE` send them.
+### Added
+- **Evidence files on test cases through MCP and `kanban-kit kb` (KBM-43)**: `ticket_items(item='test_case')` now takes `notes_files`, `test_data_files` and `expected_files` on `add` and `update` (each a list of paths on this computer, which the board copies into its uploads, or already uploaded file objects), and `record_run` takes `files`, added to the case's `notes_files` with a link to each at the end of that run's proof. The files show in the Test Cases tab as chips that open. Files follow the rules of a picture in a proof (no secrets or dotfiles, 25 MB, a type the board stores); a refused file refuses the whole call and leaves the case and the uploads folder as they were. `update` replaces the whole list (send the objects already there to keep them); `record_run` only adds. `kanban-kit kb test KEY TC-n run pass|fail --attach FILE` and `... edit --attach/--data-file/--expected-file FILE` send them (`edit` adds to the files the case has).
 
 ## [5.8.0] - 2026-12-21
 

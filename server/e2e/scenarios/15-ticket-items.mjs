@@ -130,10 +130,10 @@ export default {
       const logChip = dlg().getByRole('link', { name: /run-output\.log/ });
       await shotChip.waitFor();
       await logChip.waitFor();
-      for (const [chip, bytes] of [[shotChip, fs.statSync(shot).size], [logChip, fs.statSync(log).size]]) {
+      for (const [chip, want] of [[shotChip, shot], [logChip, log]]) {
         const href = await chip.getAttribute('href');
         const r = await p.request.fetch(new URL(href, base).toString());
-        if (!r.ok() || (await r.body()).length !== bytes) throw new Error(`${href} did not download as the file that was attached`);
+        if (!r.ok() || !(await r.body()).equals(fs.readFileSync(want))) throw new Error(`${href} did not download as the file that was attached`);
       }
       await s.shot('kbm43-test-case-files');
       await dlg().getByRole('button', { name: 'Collapse details' }).first().click();

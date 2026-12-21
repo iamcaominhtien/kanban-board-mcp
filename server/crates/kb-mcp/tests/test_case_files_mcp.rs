@@ -213,3 +213,97 @@ async fn edge_files_zero_byte_unicode_many_and_twice() {
         let _ = stored(&s.uploads_dir(), f);
     }
 }
+
+#[tokio::test]
+async fn a_call_that_fails_after_the_copies_leaves_no_copy_behind() {
+    let s = common::start().await;
+    let (mcp, c) = (s.mcp(), s.client());
+    let (_p, t) = rest_ticket(&c, "Late failures", "FLF", json!({})).await;
+    let tid = t["id"].as_str().unwrap().to_string();
+    new_case(&mcp, &tid, json!({})).await;
+    let uploads = s.uploads_dir();
+    let before = upload_count(&uploads);
+    let good = make(s.dir(), "good.png", b"good");
+    let secret = make(s.dir(), ".env", b"TOKEN=1");
+
+    // the bad file is in another list than the good one
+    let err = call_err(
+        &mcp,
+        "ticket_items",
+        json!({"ticket_id": tid, "item": "test_case", "action": "update", "item_id": "TC-1",
+               "notes_files": [good.clone()], "test_data_files": [secret]}),
+    )
+    .await;
+    assert!(!err.is_empty());
+    assert_eq!(upload_count(&uploads), before, "across lists");
+
+    // the files were fine, the case is not there
+    let err = call_err(
+        &mcp,
+        "ticket_items",
+        json!({"ticket_id": tid, "item": "test_case", "action": "record_run", "item_id": "TC-99",
+               "role": "tester", "status": "pass", "files": [good.clone()]}),
+    )
+    .await;
+    assert!(!err.is_empty());
+    assert_eq!(upload_count(&uploads), before, "unknown case on record_run");
+    let err = call_err(
+        &mcp,
+        "ticket_items",
+        json!({"ticket_id": tid, "item": "test_case", "action": "update", "item_id": "TC-99", "notes_files": [good.clone()]}),
+    )
+    .await;
+    assert!(!err.is_empty());
+    assert_eq!(upload_count(&uploads), before, "unknown case on update");
+    let err = call_err(
+        &mcp,
+        "ticket_items",
+        json!({"ticket_id": "NOPE-1", "item": "test_case", "action": "add", "title": "x", "notes_files": [good]}),
+    )
+    .await;
+    assert!(!err.is_empty());
+    assert_eq!(upload_count(&uploads), before, "unknown ticket on add");
+}
+
+#[tokio::test]
+async fn file_objects_get_the_ids_the_upload_route_gives_and_names_are_clean_in_links() {
+    let s = common::start().await;
+    let (mcp, c) = (s.mcp(), s.client());
+    let (_p, t) = rest_ticket(&c, "Object ids", "FOI", json!({})).await;
+    let tid = t["id"].as_str().unwrap().to_string();
+    new_case(&mcp, &tid, json!({})).await;
+    // two objects of the same long prefix get two ids; a name with dots is not a path climb
+    let updated = call(
+        &mcp,
+        "ticket_items",
+        json!({"ticket_id": tid, "item": "test_case", "action": "update", "item_id": "TC-1",
+               "notes_files": [{"url": "/uploads/screenshot-aaaaaaaaaaaa.png"},
+                               {"url": "/uploads/screenshot-bbbbbbbbbbbb.png"},
+                               {"url": "/uploads/a..b-cccccccccccc.png", "name": "a..b.png"}]}),
+    )
+    .await;
+    let notes = updated["test_case"]["notes_files"].as_array().unwrap();
+    assert_eq!(notes[0]["id"], "aaaaaaaaaaaa");
+    assert_eq!(notes[1]["id"], "bbbbbbbbbbbb");
+    assert_eq!(notes[2]["name"], "a..b.png");
+    let err = call_err(
+        &mcp,
+        "ticket_items",
+        json!({"ticket_id": tid, "item": "test_case", "action": "update", "item_id": "TC-1",
+               "notes_files": [{"url": "/uploads/../secret.txt"}]}),
+    )
+    .await;
+    assert!(err.contains("/uploads/"), "{err}");
+
+    // a name with a bracket does not break the link of the run's proof
+    let odd = make(s.dir(), "step]1.png", b"x");
+    let run = call(
+        &mcp,
+        "ticket_items",
+        json!({"ticket_id": tid, "item": "test_case", "action": "record_run", "item_id": "TC-1",
+               "role": "tester", "status": "pass", "files": [odd]}),
+    )
+    .await;
+    let proof = run["test_case"]["runs"][0]["proof"].as_str().unwrap().to_string();
+    assert!(proof.starts_with("![") && !proof.contains("]1"), "{proof}");
+}
