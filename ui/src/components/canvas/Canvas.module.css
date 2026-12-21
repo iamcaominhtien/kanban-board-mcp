@@ -2201,3 +2201,223 @@ input.title:focus {
   border-top: 1px solid #eef2ef;
   gap: 6px;
 }
+
+/* ---- Design System panel: editorial Forest/Mint studio UI ---- */
+.dsHero {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 13px 14px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #f3faf5 0%, #e7f4eb 100%);
+  border: 1px solid #cde3d3;
+}
+.dsHeroTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.dsEyebrow {
+  font: 600 10px var(--font-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--cv-green);
+}
+.dsVer {
+  font: 600 10.5px var(--font-mono);
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.8);
+  border: 1px solid #cce2d2;
+  color: #253d2c;
+}
+.dsHeroTitle {
+  font: 700 14px/1.25 var(--font-body);
+  color: #1e2a22;
+}
+.dsHeroSub {
+  font: 400 11.5px/1.45 var(--font-body);
+  color: #4f6356;
+}
+.dsHeroBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: none;
+  background: #253d2c;
+  color: #fff;
+  font: 600 12px var(--font-body);
+  cursor: pointer;
+  transition:
+    background 0.14s ease,
+    transform 0.12s ease;
+}
+.dsHeroBtn:hover:not(:disabled) {
+  background: var(--cv-green);
+}
+.dsHeroBtn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.dsNav {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-bottom: 1px solid var(--cv-line);
+  padding-bottom: 0;
+}
+.dsNavBtn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 8px 8px;
+  border: none;
+  background: transparent;
+  color: var(--cv-mute);
+  font: 600 12px var(--font-body);
+  white-space: nowrap;
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  transition: color 0.12s ease;
+}
+.dsNavBtn:hover {
+  color: var(--cv-ink);
+}
+.dsNavBtnOn {
+  color: var(--cv-ink);
+  border-bottom-color: var(--cv-green);
+}
+.dsNavCount {
+  font: 600 10.5px var(--font-mono);
+  padding: 0 5px;
+  height: 17px;
+  line-height: 17px;
+  border-radius: 999px;
+  background: #eef3ef;
+  color: var(--cv-mute);
+}
+.dsNavBtnOn .dsNavCount {
+  background: #e3f3e8;
+  color: var(--cv-green);
+}
+
+.dsSwatchGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.dsSwatch {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  cursor: pointer;
+}
+.dsSwatchChip {
+  position: relative;
+  height: 52px;
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1px rgba(30, 42, 34, 0.1);
+  transition:
+    transform 0.14s ease,
+    box-shadow 0.14s ease;
+  overflow: hidden;
+}
+.dsSwatch:hover .dsSwatchChip {
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 0 0 1px rgba(30, 42, 34, 0.18),
+    0 4px 12px rgba(30, 42, 34, 0.12);
+}
+.dsSwatchMeta {
+  display: flex;
+  flex-direction: column;
+  padding: 0 2px;
+  gap: 1px;
+}
+.dsSwatchName {
+  font: 600 12px/1.25 var(--font-body);
+  color: var(--cv-ink);
+  text-transform: capitalize;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dsSwatchHex {
+  font: 500 10.5px/1.3 var(--font-mono);
+  color: var(--cv-mute);
+}
+
+.dsFoundationList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.dsFoundationItem {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #f8fbf9;
+  border: 1px solid #e6ede8;
+}
+.dsFoundationBadge {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: #fff;
+  border: 1px solid #dce6df;
+  display: inline-grid;
+  place-items: center;
+  font: 700 13px var(--font-body);
+  color: var(--cv-green);
+  flex-shrink: 0;
+}
+
+.dsCompCard {
+  display: flex;
+  flex-direction: column;
+  border-radius: 12px;
+  border: 1px solid var(--cv-line);
+  background: #fff;
+  overflow: hidden;
+  transition:
+    border-color 0.14s ease,
+    box-shadow 0.14s ease;
+}
+.dsCompCard:hover {
+  border-color: #c2d6c8;
+  box-shadow: 0 4px 14px rgba(30, 42, 34, 0.06);
+}
+.dsCompStage {
+  height: 82px;
+  background-color: #f6faf7;
+  background-image: radial-gradient(#d4e0d8 1px, transparent 1px);
+  background-size: 12px 12px;
+  border-bottom: 1px solid #edf2ee;
+  overflow: hidden;
+}
+.dsCompFoot {
+  padding: 9px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.dsSubtleRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid #edf2ee;
+}
