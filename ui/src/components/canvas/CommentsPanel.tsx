@@ -95,8 +95,7 @@ function anchorBadge(t: CanvasThread): string {
 function CanvasCommentBody({ body, onImageClick }: { body: string; onImageClick: (src: string, alt: string) => void }) {
   const [expanded, setExpanded] = useState(false);
   const isLong = body.length > COLLAPSE_CHARS || body.split('\n').length > COLLAPSE_LINES;
-  const shownText = isLong && !expanded ? `${body.slice(0, 600)}…` : body;
-  const md = useMemo(() => preserveLineBreaks(shownText), [shownText]);
+  const md = useMemo(() => preserveLineBreaks(body), [body]);
   return (
     <div
       className={styles.commentText}
@@ -109,7 +108,15 @@ function CanvasCommentBody({ body, onImageClick }: { body: string; onImageClick:
         }
       }}
     >
-      <MarkdownRenderer>{md}</MarkdownRenderer>
+      <div
+        style={
+          isLong && !expanded
+            ? { maxHeight: 168, overflow: 'hidden', maskImage: 'linear-gradient(180deg, #000 72%, transparent 100%)' }
+            : undefined
+        }
+      >
+        <MarkdownRenderer>{md}</MarkdownRenderer>
+      </div>
       {isLong && (
         <button
           type="button"
@@ -345,7 +352,7 @@ export function CommentsPanel(props: Props) {
                       onClick={(e) => {
                         e.stopPropagation();
                         setEditingId(c.id);
-                        setEditDraft(c.body);
+                        setEditDraft(toFriendly(c.body));
                       }}
                     >
                       <CanvasIcon name="edit" size={12} />

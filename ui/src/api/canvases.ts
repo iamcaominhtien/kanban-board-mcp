@@ -587,6 +587,12 @@ export interface CanvasDesignSystem {
   tokens: DesignToken[];
   shared_css: string;
   components: DesignComponent[];
+  /** Canvas's own unmerged overrides (used by the editor when saving so inherited master values are never duplicated). */
+  local?: {
+    tokens: DesignToken[];
+    shared_css: string;
+    components: DesignComponent[];
+  };
 }
 
 /** Fetch the effective Design System of a canvas. */

@@ -31,18 +31,38 @@ import styles from './Canvas.module.css';
 
 type EditorMode = 'visual' | 'code' | 'split';
 
+const KB_EDITS_OPEN = '<style data-kb-edits>';
+const KB_EDITS_CLOSE = '</style>';
+
 /** Upsert a CSS declaration for `selector` inside `<style data-kb-edits>` of an HTML string. */
 function upsertVisualCss(html: string, selector: string, prop: string, value: string): string {
-  const re = /<style\b[^>]*data-kb-edits[^>]*>([\s\S]*?)<\/style>/i;
-  const existingCss = re.exec(html)?.[1] ?? '';
+  const safeSel = selector.replace(/[<>]/g, '').trim();
+  const safeProp = prop.replace(/[^a-zA-Z0-9_-]/g, '').trim();
+  const safeVal = value
+    .replace(/[<>]/g, '')
+    .replace(/!important\s*$/i, '')
+    .trim();
+  if (!safeSel || !safeProp) return html;
+
+  let existingCss = '';
+  let stripped = html;
+  let start = stripped.indexOf(KB_EDITS_OPEN);
+  while (start !== -1) {
+    const end = stripped.indexOf(KB_EDITS_CLOSE, start + KB_EDITS_OPEN.length);
+    if (end === -1) break;
+    existingCss += '\n' + stripped.slice(start + KB_EDITS_OPEN.length, end);
+    stripped = stripped.slice(0, start) + stripped.slice(end + KB_EDITS_CLOSE.length);
+    start = stripped.indexOf(KB_EDITS_OPEN);
+  }
+
   const rules = new Map<string, Map<string, string>>();
-  const blockRe = /([^{}]+)\{([^}]*)\}/g;
-  let m: RegExpExecArray | null;
-  while ((m = blockRe.exec(existingCss))) {
-    const sel = m[1].trim();
+  for (const chunk of existingCss.split('}')) {
+    const brace = chunk.indexOf('{');
+    if (brace === -1) continue;
+    const sel = chunk.slice(0, brace).trim();
     if (!sel) continue;
     const decls = rules.get(sel) ?? new Map<string, string>();
-    for (const part of m[2].split(';')) {
+    for (const part of chunk.slice(brace + 1).split(';')) {
       const idx = part.indexOf(':');
       if (idx === -1) continue;
       const k = part.slice(0, idx).trim();
@@ -51,11 +71,12 @@ function upsertVisualCss(html: string, selector: string, prop: string, value: st
     }
     rules.set(sel, decls);
   }
-  const target = rules.get(selector) ?? new Map<string, string>();
-  if (!value.trim()) target.delete(prop);
-  else target.set(prop, `${value.replace(/!important\s*$/i, '').trim()} !important`);
-  if (target.size === 0) rules.delete(selector);
-  else rules.set(selector, target);
+
+  const target = rules.get(safeSel) ?? new Map<string, string>();
+  if (!safeVal) target.delete(safeProp);
+  else target.set(safeProp, `${safeVal} !important`);
+  if (target.size === 0) rules.delete(safeSel);
+  else rules.set(safeSel, target);
 
   const cssBody = Array.from(rules.entries())
     .map(
@@ -65,13 +86,13 @@ function upsertVisualCss(html: string, selector: string, prop: string, value: st
           .join(' ')} }`,
     )
     .join('\n');
-  const styleTag = cssBody ? `<style data-kb-edits>\n${cssBody}\n</style>` : '';
-  if (re.test(html)) {
-    return html.replace(re, styleTag);
+  if (!cssBody) return stripped;
+  const styleTag = `${KB_EDITS_OPEN}\n${cssBody}\n${KB_EDITS_CLOSE}`;
+  const headClose = stripped.toLowerCase().indexOf('</head>');
+  if (headClose !== -1) {
+    return `${stripped.slice(0, headClose)}${styleTag}\n${stripped.slice(headClose)}`;
   }
-  if (!styleTag) return html;
-  if (/<\/head>/i.test(html)) return html.replace(/<\/head>/i, (h) => `${styleTag}\n${h}`);
-  return `${styleTag}\n${html}`;
+  return `${styleTag}\n${stripped}`;
 }
 
 function readElementInfo(el: Element): SelectedElementInfo {
@@ -164,7 +185,7 @@ export function SourceEditor({
   const [assets, setAssets] = useState<Record<string, string>>({});
   const [editorMode, setEditorMode] = useState<EditorMode>('visual');
   const [viewport, setViewport] = useState<ViewportState>(() => defaultViewportFor(board.w));
-  const [dirtyPaths, setDirtyPaths] = useState<Set<string>>(() => new Set());
+  const [serverFiles, setServerFiles] = useState<Record<string, string>>({});
   const [selectedEl, setSelectedEl] = useState<SelectedElementInfo | null>(null);
   const [history, setHistory] = useState<{ path: string; text: string }[][]>([]);
   const [future, setFuture] = useState<{ path: string; text: string }[][]>([]);
@@ -235,6 +256,7 @@ export function SourceEditor({
             ? src.files
             : [{ path: 'index.html', text: '<h1>New frame</h1>\n' }];
         setFiles(list);
+        setServerFiles(Object.fromEntries(src.files.map((f) => [f.path, f.text])));
         setEntry(useDraft ? saved.entry : src.entry);
         setActive(useDraft ? saved.entry : src.entry);
         revRef.current = src.rev;
@@ -351,6 +373,15 @@ export function SourceEditor({
     const rev = dsQuery.data?.rev ?? 0;
     return rev > 0 ? { cssUrl: designSystemCssUrl(canvasId, rev), jsUrl: designSystemJsUrl(canvasId, rev) } : null;
   }, [canvasId, dsQuery.data?.rev]);
+  // Compute dirty paths dynamically by comparing current files with server-loaded files (covers restored drafts,
+  // newly added files, and Undo/Redo accurately).
+  const dirtyPaths = useMemo(() => {
+    const dirty = new Set<string>();
+    for (const f of files) {
+      if (!(f.path in serverFiles) || serverFiles[f.path] !== f.text) dirty.add(f.path);
+    }
+    return dirty;
+  }, [files, serverFiles]);
   const preview = useMemo(() => {
     const text = Object.fromEntries(files.map((f) => [f.path, f.text]));
     return previewDocument(
@@ -419,21 +450,13 @@ export function SourceEditor({
   };
 
   const pushFiles = useCallback(
-    (updater: (prev: { path: string; text: string }[]) => { path: string; text: string }[], pathChanged?: string) => {
+    (updater: (prev: { path: string; text: string }[]) => { path: string; text: string }[]) => {
       touch();
       setFiles((prev) => {
         setHistory((h) => [...h.slice(-29), prev]);
         setFuture([]);
         return updater(prev);
       });
-      if (pathChanged) {
-        setDirtyPaths((s) => {
-          if (s.has(pathChanged)) return s;
-          const next = new Set(s);
-          next.add(pathChanged);
-          return next;
-        });
-      }
       void acquire();
     },
     [acquire, touch],
@@ -441,7 +464,7 @@ export function SourceEditor({
 
   const setText = (text: string) => {
     const p = activeFile?.path;
-    pushFiles((fs) => fs.map((f) => (f.path === p ? { ...f, text } : f)), p);
+    pushFiles((fs) => fs.map((f) => (f.path === p ? { ...f, text } : f)));
   };
 
   const undoVisual = () => {
@@ -537,12 +560,10 @@ export function SourceEditor({
     } catch {
       /* ignore */
     }
-    pushFiles(
-      (fs) =>
-        fs.map((f) =>
-          f.path === entryPath ? { ...f, text: upsertVisualCss(f.text, selectedEl.selector, prop, value) } : f,
-        ),
-      entryPath,
+    pushFiles((fs) =>
+      fs.map((f) =>
+        f.path === entryPath ? { ...f, text: upsertVisualCss(f.text, selectedEl.selector, prop, value) } : f,
+      ),
     );
   };
 
@@ -560,32 +581,29 @@ export function SourceEditor({
     } catch {
       /* ignore */
     }
-    pushFiles(
-      (fs) =>
-        fs.map((f) => {
-          if (f.path !== entryPath) return f;
-          if (prevText && f.text.includes(`>${prevText}<`)) {
-            return { ...f, text: f.text.replace(`>${prevText}<`, `>${nextText}<`) };
-          }
-          if (!f.text.includes('<x-dc')) {
-            try {
-              const parsed = new DOMParser().parseFromString(f.text, 'text/html');
-              const target = parsed.querySelector(selectedEl.selector);
-              if (target && target.children.length === 0) {
-                target.textContent = nextText;
-                const doctype = /^<!doctype[^>]*>\s*/i.exec(f.text)?.[0] ?? '<!doctype html>\n';
-                return { ...f, text: `${doctype}${parsed.documentElement.outerHTML}` };
-              }
-            } catch {
-              /* fall through */
+    pushFiles((fs) =>
+      fs.map((f) => {
+        if (f.path !== entryPath) return f;
+        // For static HTML, target the exact element by CSS selector first.
+        if (!f.text.includes('<x-dc')) {
+          try {
+            const parsed = new DOMParser().parseFromString(f.text, 'text/html');
+            const target = parsed.querySelector(selectedEl.selector);
+            if (target && target.children.length === 0) {
+              target.textContent = nextText;
+              const doctype = /^<!doctype[^>]*>\s*/i.exec(f.text)?.[0] ?? '<!doctype html>\n';
+              return { ...f, text: `${doctype}${parsed.documentElement.outerHTML}` };
             }
+          } catch {
+            /* fall through */
           }
-          if (prevText && f.text.includes(prevText)) {
-            return { ...f, text: f.text.replace(prevText, nextText) };
-          }
-          return f;
-        }),
-      entryPath,
+        }
+        // For React/x-dc templates, only replace an exact tag-delimited match using a function callback (safe for $&).
+        if (prevText && f.text.includes(`>${prevText}<`)) {
+          return { ...f, text: f.text.replace(`>${prevText}<`, () => `>${nextText}<`) };
+        }
+        return f;
+      }),
     );
   };
   const addFile = () => {

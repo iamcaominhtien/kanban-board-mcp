@@ -83,6 +83,19 @@ export function BoardAnnotator({
   const [hoverBox, setHoverBox] = useState<HoverBox | null>(null);
   const [dragBox, setDragBox] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
   const [stroke, setStroke] = useState<[number, number][] | null>(null);
+  const [, setAnchorTick] = useState(0);
+
+  // Re-resolve DOM-anchored pins once the board iframe finishes loading and after a short layout settle delay.
+  useEffect(() => {
+    if (!iframeEl) return;
+    const bump = () => setAnchorTick((n) => n + 1);
+    iframeEl.addEventListener('load', bump);
+    const t = window.setTimeout(bump, 700);
+    return () => {
+      iframeEl.removeEventListener('load', bump);
+      window.clearTimeout(t);
+    };
+  }, [iframeEl, boardW, boardH]);
 
   useEffect(() => {
     if (!drawMode) {
@@ -376,7 +389,7 @@ export function BoardAnnotator({
             )}
             <button
               type="button"
-              className={`${styles.pin} ${active ? styles.pinOn : ''} ${t.status === 'resolved' ? styles.pinResolved : ''}`}
+              className={`${styles.pin} ${active ? styles.pinOn : ''} ${t.status === 'resolved' ? styles.pinResolved : t.byAi ? styles.pinAi : ''}`}
               style={{ left: px, top: py, pointerEvents: drawMode ? 'none' : 'auto' }}
               data-ui
               data-testid={`annotation-pin-${t.number}`}

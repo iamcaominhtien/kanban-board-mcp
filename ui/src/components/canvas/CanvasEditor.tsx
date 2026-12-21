@@ -2550,7 +2550,9 @@ export function CanvasEditor({
                       }
                     });
                   }}
-                  onSaved={() => setReloadKey((k) => k + 1)}
+                  onSaved={(_ds, needsReload) => {
+                    if (needsReload) setReloadKey((k) => k + 1);
+                  }}
                 />
               )}
             </div>

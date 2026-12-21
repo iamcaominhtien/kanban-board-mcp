@@ -16,8 +16,8 @@ interface Props {
   canEdit: boolean;
   /** Broadcast live token CSS variable overrides to all mounted board iframes. */
   onLiveTokens?: (tokens: Record<string, string>) => void;
-  /** Called after saving Design System to server so board iframes can refresh components/CSS if needed. */
-  onSaved?: (ds: CanvasDesignSystem) => void;
+  /** Called after saving Design System to server (`needsReload` is true only when CSS/components/master link changed). */
+  onSaved?: (ds: CanvasDesignSystem, needsReload: boolean) => void;
 }
 
 const GROUPS = ['color', 'typography', 'radius', 'spacing', 'shadow', 'other'] as const;
@@ -49,12 +49,33 @@ export function DesignSystemPanel({ canvasId, projectId, canEdit, onLiveTokens, 
 
   useEffect(() => {
     if (dsQuery.data && !draft) {
-      setDraft(dsQuery.data);
+      const local = dsQuery.data.local;
+      setDraft(
+        local
+          ? {
+              rev: dsQuery.data.rev,
+              source_canvas_id: dsQuery.data.source_canvas_id,
+              tokens: local.tokens,
+              shared_css: local.shared_css,
+              components: local.components,
+              local,
+            }
+          : dsQuery.data,
+      );
     }
   }, [dsQuery.data, draft]);
 
   const current: CanvasDesignSystem = draft ??
-    dsQuery.data ?? {
+    (dsQuery.data?.local
+      ? {
+          rev: dsQuery.data.rev,
+          source_canvas_id: dsQuery.data.source_canvas_id,
+          tokens: dsQuery.data.local.tokens,
+          shared_css: dsQuery.data.local.shared_css,
+          components: dsQuery.data.local.components,
+          local: dsQuery.data.local,
+        }
+      : dsQuery.data) ?? {
       rev: 0,
       source_canvas_id: null,
       tokens: [],
@@ -62,7 +83,7 @@ export function DesignSystemPanel({ canvasId, projectId, canEdit, onLiveTokens, 
       components: [],
     };
 
-  const persistNow = async (next: CanvasDesignSystem) => {
+  const persistNow = async (next: CanvasDesignSystem, needsReload: boolean) => {
     setSaving(true);
     setStatusMsg(null);
     try {
@@ -72,9 +93,24 @@ export function DesignSystemPanel({ canvasId, projectId, canEdit, onLiveTokens, 
         shared_css: next.shared_css,
         components: next.components,
       });
-      setDraft(saved);
       qc.setQueryData(['canvas-design-system', canvasId], saved);
-      onSaved?.(saved);
+      // Only apply server response to draft if no newer local edit happened while in flight
+      if (latestPayload.current === next) {
+        const loc = saved.local;
+        setDraft(
+          loc
+            ? {
+                rev: saved.rev,
+                source_canvas_id: saved.source_canvas_id,
+                tokens: loc.tokens,
+                shared_css: loc.shared_css,
+                components: loc.components,
+                local: loc,
+              }
+            : saved,
+        );
+      }
+      onSaved?.(saved, needsReload);
       setStatusMsg(`Saved (v${saved.rev})`);
     } catch {
       setStatusMsg('Save failed');
@@ -83,17 +119,21 @@ export function DesignSystemPanel({ canvasId, projectId, canEdit, onLiveTokens, 
     }
   };
 
-  const updateDraft = (updater: (prev: CanvasDesignSystem) => CanvasDesignSystem, immediate = false) => {
+  const updateDraft = (
+    updater: (prev: CanvasDesignSystem) => CanvasDesignSystem,
+    immediate = false,
+    needsReload = false,
+  ) => {
     const next = updater(current);
     setDraft(next);
     latestPayload.current = next;
     onLiveTokens?.(toTokenMap(next.tokens));
     if (saveTimer.current) window.clearTimeout(saveTimer.current);
     if (immediate) {
-      void persistNow(next);
+      void persistNow(next, needsReload);
     } else {
       saveTimer.current = window.setTimeout(() => {
-        if (latestPayload.current) void persistNow(latestPayload.current);
+        if (latestPayload.current) void persistNow(latestPayload.current, needsReload);
       }, 380);
     }
   };
@@ -196,7 +236,7 @@ export function DesignSystemPanel({ canvasId, projectId, canEdit, onLiveTokens, 
           <select
             value={current.source_canvas_id ?? ''}
             data-testid="ds-source-canvas-select"
-            onChange={(e) => updateDraft((p) => ({ ...p, source_canvas_id: e.target.value || null }), true)}
+            onChange={(e) => updateDraft((p) => ({ ...p, source_canvas_id: e.target.value || null }), true, true)}
             style={{
               padding: '5px 8px',
               borderRadius: 7,
@@ -429,7 +469,7 @@ export function DesignSystemPanel({ canvasId, projectId, canEdit, onLiveTokens, 
                   html: '<button class="btn"><slot>Action</slot></button>',
                   css: '.btn { background: var(--color-primary, #2E6F40); color: #fff; border: none; padding: 8px 14px; border-radius: 8px; font-weight: 600; cursor: pointer; }',
                 };
-                updateDraft((p) => ({ ...p, components: [...p.components, nextComp] }), true);
+                updateDraft((p) => ({ ...p, components: [...p.components, nextComp] }), true, true);
                 setEditCompIdx(current.components.length);
               }}
             >
@@ -533,10 +573,14 @@ export function DesignSystemPanel({ canvasId, projectId, canEdit, onLiveTokens, 
                       data-testid={`ds-comp-html-${comp.tag}`}
                       onChange={(e) => {
                         const html = e.target.value;
-                        updateDraft((p) => ({
-                          ...p,
-                          components: p.components.map((c, i) => (i === idx ? { ...c, html } : c)),
-                        }));
+                        updateDraft(
+                          (p) => ({
+                            ...p,
+                            components: p.components.map((c, i) => (i === idx ? { ...c, html } : c)),
+                          }),
+                          false,
+                          true,
+                        );
                       }}
                       style={{
                         width: '100%',
@@ -558,10 +602,14 @@ export function DesignSystemPanel({ canvasId, projectId, canEdit, onLiveTokens, 
                       data-testid={`ds-comp-css-${comp.tag}`}
                       onChange={(e) => {
                         const css = e.target.value;
-                        updateDraft((p) => ({
-                          ...p,
-                          components: p.components.map((c, i) => (i === idx ? { ...c, css } : c)),
-                        }));
+                        updateDraft(
+                          (p) => ({
+                            ...p,
+                            components: p.components.map((c, i) => (i === idx ? { ...c, css } : c)),
+                          }),
+                          false,
+                          true,
+                        );
                       }}
                       style={{
                         width: '100%',
@@ -606,7 +654,7 @@ export function DesignSystemPanel({ canvasId, projectId, canEdit, onLiveTokens, 
             placeholder=".ds-card { border-radius: var(--radius-md); }"
             onChange={(e) => {
               const shared_css = e.target.value;
-              updateDraft((p) => ({ ...p, shared_css }));
+              updateDraft((p) => ({ ...p, shared_css }), false, true);
             }}
             style={{
               width: '100%',

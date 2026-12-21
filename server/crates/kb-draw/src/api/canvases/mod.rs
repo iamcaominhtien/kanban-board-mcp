@@ -620,13 +620,11 @@ async fn get_board_file(
         .map_err(|e| docs_error(&headers, e))?;
     if media.starts_with("text/html") {
         let ds_rev = svc::design_system::effective_rev(&session, &canvas_id).await;
-        if ds_rev > 0 {
-            let injected = svc::design_system::inject_into_html(&data, &canvas_id, ds_rev);
-            return Ok(with_headers(
-                (StatusCode::OK, injected).into_response(),
-                &[FRAME_HEADERS[0], FRAME_HEADERS[1], ("cache-control", "private, no-cache"), ("content-type", media)],
-            ));
-        }
+        let body = if ds_rev > 0 { svc::design_system::inject_into_html(&data, &canvas_id, ds_rev) } else { data };
+        return Ok(with_headers(
+            (StatusCode::OK, body).into_response(),
+            &[FRAME_HEADERS[0], FRAME_HEADERS[1], ("cache-control", "private, no-cache"), ("content-type", media)],
+        ));
     }
     Ok(with_headers(
         (StatusCode::OK, data).into_response(),

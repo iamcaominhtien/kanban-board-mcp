@@ -238,9 +238,11 @@ export function CanvasViewer({ request, mode, me, onClose, onEdit }: Props) {
     [autoScale, fitScale, fitWidthScale],
   );
 
-  // Reset zoom and scroll to top when switching boards
+  // Reset zoom, scroll, and any open annotation draft when switching boards
   useEffect(() => {
     setZoomMode('auto');
+    setPendingAnn(null);
+    setPendingBody('');
     if (typeof stageRef.current?.scrollTo === 'function') {
       stageRef.current.scrollTo({ top: 0, left: 0 });
     }
@@ -410,7 +412,7 @@ export function CanvasViewer({ request, mode, me, onClose, onEdit }: Props) {
                   interactive={interact}
                   onLoaded={bumpLoaded}
                 />
-                {!interact && (
+                {!interact && (!present || notes || side) && (
                   <BoardAnnotator
                     boardW={shown.w}
                     boardH={shown.h}

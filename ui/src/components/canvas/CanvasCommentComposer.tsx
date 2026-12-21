@@ -46,6 +46,9 @@ export function CanvasCommentComposer({
   const [dragging, setDragging] = useState(false);
   const taRef = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const valueRef = useRef(value);
+  valueRef.current = value;
+  const uploading = chips.some((c) => c.status === 'uploading');
 
   const insertSnippet = (before: string, after = '', fallback = 'text') => {
     const el = taRef.current;
@@ -73,7 +76,10 @@ export function CanvasCommentComposer({
         const res = await uploadAnyFile(file);
         const isImg = file.type.startsWith('image/') || /\.(png|jpe?g|gif|webp|svg)$/i.test(file.name);
         const md = isImg ? `![${file.name || 'image'}](${res.url})` : `[${file.name}](${res.url})`;
-        onChange(value ? `${value}\n${md}` : md);
+        const cur = valueRef.current;
+        const nextVal = cur ? `${cur}\n${md}` : md;
+        valueRef.current = nextVal;
+        onChange(nextVal);
         setChips((c) => c.map((x) => (x.id === id ? { ...x, status: 'done' } : x)));
         setTimeout(() => setChips((c) => c.filter((x) => x.id !== id)), 1800);
       } catch {
@@ -383,11 +389,11 @@ export function CanvasCommentComposer({
           <button
             type="button"
             className={`${styles.btn} ${styles.btnSm} ${styles.btnPrimary}`}
-            disabled={disabled || !value.trim()}
+            disabled={disabled || uploading || !value.trim()}
             onClick={onSubmit}
             data-testid={testId ? `${testId}-submit` : 'canvas-comment-submit'}
           >
-            {submitLabel}
+            {uploading ? 'Uploading…' : submitLabel}
           </button>
         </div>
       </div>

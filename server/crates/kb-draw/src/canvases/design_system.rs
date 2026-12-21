@@ -189,19 +189,30 @@ pub async fn resolve_design_system(session: &Session, canvas_id: &str) -> Result
 }
 
 /// Resolve the effective Design System given an already-loaded canvas document.
+/// Returns merged `tokens`/`shared_css`/`components` plus `local` (the canvas's own unmerged overrides) so editors
+/// save only local changes without duplicating inherited master CSS/tokens.
 pub async fn resolve_from_doc(session: &Session, canvas_id: &str, doc: &Doc) -> Result<Map<String, Value>> {
     let Some(local) = raw_from_doc(doc) else {
         return Ok(empty_ds());
     };
     let local_rev = local.get("rev").and_then(Value::as_i64).unwrap_or(0);
     let source_id = local.get("source_canvas_id").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
+    let local_obj = json!({
+        "tokens": local.get("tokens").cloned().unwrap_or_else(|| json!([])),
+        "shared_css": local.get("shared_css").cloned().unwrap_or_else(|| json!("")),
+        "components": local.get("components").cloned().unwrap_or_else(|| json!([])),
+    });
 
     let Some(mut cur_id) = source_id.map(str::to_string) else {
-        return Ok(normalize_view(local.clone(), None));
+        let mut out = normalize_view(local.clone(), None);
+        out.insert("local".into(), local_obj);
+        return Ok(out);
     };
 
+    // Collect master chain [direct_master, grand_master, ...] up to 3 hops, cycle-safe.
     let mut visited: HashSet<String> = HashSet::from([canvas_id.to_string()]);
-    let mut resolved = local.clone();
+    let mut chain: Vec<Map<String, Value>> = Vec::new();
+    let mut total_rev = local_rev;
     for _ in 0..3 {
         if !visited.insert(cur_id.clone()) {
             break;
@@ -209,14 +220,33 @@ pub async fn resolve_from_doc(session: &Session, canvas_id: &str, doc: &Doc) -> 
         let Ok(master_row) = get_row(session, &cur_id, false).await else { break };
         let Ok(master_doc) = read_doc(&master_row.id) else { break };
         let Some(master_ds) = raw_from_doc(&master_doc) else { break };
-        let master_rev = master_ds.get("rev").and_then(Value::as_i64).unwrap_or(0);
-        resolved = merge_with_master(master_ds, local, local_rev + master_rev, source_id);
-        match master_ds.get("source_canvas_id").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
-            Some(next) => cur_id = next.to_string(),
+        total_rev += master_ds.get("rev").and_then(Value::as_i64).unwrap_or(0);
+        let next = master_ds
+            .get("source_canvas_id")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        chain.push(master_ds.clone());
+        match next {
+            Some(n) => cur_id = n,
             None => break,
         }
     }
-    Ok(normalize_view(resolved, source_id))
+
+    // Fold from furthest master inwards (C -> B -> A -> local) so intermediate masters are never lost.
+    let mut resolved = if let Some(furthest) = chain.pop() {
+        let mut acc = furthest;
+        while let Some(mid) = chain.pop() {
+            acc = merge_with_master(&acc, &mid, total_rev, source_id);
+        }
+        merge_with_master(&acc, local, total_rev, source_id)
+    } else {
+        local.clone()
+    };
+    resolved = normalize_view(resolved, source_id);
+    resolved.insert("local".into(), local_obj);
+    Ok(resolved)
 }
 
 fn empty_ds() -> Map<String, Value> {
@@ -226,6 +256,7 @@ fn empty_ds() -> Map<String, Value> {
     m.insert("tokens".into(), json!([]));
     m.insert("shared_css".into(), json!(""));
     m.insert("components".into(), json!([]));
+    m.insert("local".into(), json!({ "tokens": [], "shared_css": "", "components": [] }));
     m
 }
 
@@ -304,8 +335,17 @@ pub async fn put_design_system(session: &Session, canvas_id: &str, payload: &Val
     let prev_rev = raw_from_doc(&doc).and_then(|m| m.get("rev")).and_then(Value::as_i64).unwrap_or(0);
     let cleaned = clean_design_system(payload, &c.id, prev_rev)?;
     if let Some(src) = cleaned.get("source_canvas_id").and_then(Value::as_str) {
-        // Verify the linked master canvas exists and is not deleted.
-        get_row(session, src, false).await?;
+        // Verify the linked master canvas exists, is accessible, and belongs to the same project when scoped.
+        let master = get_row(session, src, false).await?;
+        member_role(session, &master).await?;
+        if c.project_id.is_some() && master.project_id != c.project_id {
+            return Err(DocsError::new(
+                403,
+                "invalid_design_system",
+                "Linked master canvas must belong to the same project.",
+            )
+            .into());
+        }
     }
     doc.insert("designSystem".into(), Value::Object(cleaned));
     write_doc(&c.id, &doc)?;

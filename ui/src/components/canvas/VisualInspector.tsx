@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import type { DesignToken } from '../../api/canvases';
 import styles from './Canvas.module.css';
 
@@ -60,6 +61,10 @@ export function VisualInspector({
   onChangeStyle,
   onChangeText,
 }: Props) {
+  const [textDraft, setTextDraft] = useState(selected?.text ?? '');
+  useEffect(() => {
+    setTextDraft(selected?.text ?? '');
+  }, [selected?.selector, selected?.text]);
   const colorTokens = tokens.filter((t) => t.group === 'color' || /^#[0-9a-fA-F]{3,8}$/.test(t.value.trim()));
   const fontTokens = tokens.filter((t) => t.group === 'typography');
 
@@ -157,9 +162,18 @@ export function VisualInspector({
               </label>
               <textarea
                 rows={2}
-                value={selected.text}
+                value={textDraft}
                 data-testid="inspector-text-input"
-                onChange={(e) => onChangeText(e.target.value)}
+                onChange={(e) => setTextDraft(e.target.value)}
+                onBlur={() => {
+                  if (selected && textDraft !== selected.text) onChangeText(textDraft);
+                }}
+                onKeyDown={(e) => {
+                  if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && selected && textDraft !== selected.text) {
+                    e.preventDefault();
+                    onChangeText(textDraft);
+                  }
+                }}
                 style={{
                   width: '100%',
                   boxSizing: 'border-box',
