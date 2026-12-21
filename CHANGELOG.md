@@ -8,6 +8,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/). Version
 
 ## [Unreleased]
 
+### Added
+- **npm package**: `@iamcaominhtien/kanban-board-mcp` (macOS and Windows x64). `npx @iamcaominhtien/kanban-board-mcp --open` starts the board with its web UI; `... mcp-stdio` is the stdio MCP server for AI clients; `... mcp-config` prints the client entry; `... db` is `kanban-db`. A small main package picks the prebuilt programs (`kanban-server`, `kanban-mcp-stdio`, the built UI and the draw.io editor) from a per-platform package, so no Rust toolchain is needed. Built and published by `.github/workflows/npm-publish.yml` after each release (or by hand); needs the `NPM_TOKEN` repository secret. Tooling and tests are in `npm/`.
+
 ## [5.8.0] - 2026-12-21
 
 ### Added

@@ -1,0 +1,24 @@
+{
+  "name": "@iamcaominhtien/kanban-board-mcp",
+  "version": "0.0.0",
+  "description": "Kanban Board MCP: a local Kanban board with a web UI and an MCP server for AI agents (prebuilt Rust server).",
+  "license": "MIT",
+  "author": "iamcaominhtien",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/iamcaominhtien/kanban-board-mcp.git"
+  },
+  "homepage": "https://github.com/iamcaominhtien/kanban-board-mcp#readme",
+  "bugs": "https://github.com/iamcaominhtien/kanban-board-mcp/issues",
+  "keywords": ["kanban", "mcp", "model-context-protocol", "ai-agents", "claude", "project-management"],
+  "bin": {
+    "kanban-board-mcp": "bin/cli.js"
+  },
+  "files": ["bin", "lib", "README.md", "LICENSE"],
+  "engines": {
+    "node": ">=18"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

@@ -1,0 +1,171 @@
+name: Publish to npm
+
+# Publishes @iamcaominhtien/kanban-board-mcp: a small main package plus one package per platform that holds the
+# prebuilt kanban-server, kanban-mcp-stdio, the built UI and the draw.io editor (see npm/README or CHANGELOG).
+#
+# - release.yml calls this after it creates the GitHub release, so npm and the release carry the same version.
+# - Run it by hand (Actions > Publish to npm) to publish a version that is already tagged, or to try a build:
+#   with `publish` off it builds, packs and smoke-tests, and publishes nothing.
+# - A pull request that touches npm/ runs the node tests only.
+#
+# Needs the repository secret NPM_TOKEN (an npm automation token that may publish under @iamcaominhtien).
+
+on:
+  workflow_call:
+    inputs:
+      publish:
+        type: boolean
+        default: true
+    secrets:
+      NPM_TOKEN:
+        required: false
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish to npm (off = build and test only)"
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+      - npm/**
+      - .github/workflows/npm-publish.yml
+
+env:
+  NODE_VERSION: '20'
+  # Keep equal to rust-version in server/Cargo.toml
+  RUST_TOOLCHAIN: '1.94'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Node tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - run: npm test
+        working-directory: npm
+
+  build:
+    name: Build (${{ matrix.key }})
+    if: github.event_name != 'pull_request'
+    needs: test
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, key: darwin }
+          - { os: windows-latest, key: win32-x64 }
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            server/target
+          key: cargo-npm-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-${{ hashFiles('server/Cargo.lock') }}
+          restore-keys: cargo-npm-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-
+
+      - name: Build the UI
+        shell: bash
+        working-directory: ui
+        run: npm ci && npm run build
+
+      - name: Fetch the draw.io editor
+        shell: bash
+        run: desktop/scripts/fetch-drawio.sh
+
+      # One program for Apple silicon and Intel on macOS (lipo), with the build's own smoke test
+      - name: Build the Rust programs
+        shell: bash
+        env:
+          MACOS_UNIVERSAL: '1'
+        run: desktop/scripts/build-server.sh
+
+      - name: Pack the platform and main packages
+        shell: bash
+        run: |
+          node npm/scripts/pack.js platform --key "${{ matrix.key }}" \
+            --server-dir dist-server/kanban-mcp-stdio --ui ui/dist --drawio dist-drawio
+          node npm/scripts/pack.js main
+
+      # Installs the two tarballs the way a user gets them and starts the board and the stdio server from there
+      - name: Smoke test the packed packages
+        shell: bash
+        run: |
+          mkdir -p npm/tarballs npm/smoke
+          (cd npm/dist/${{ matrix.key }} && npm pack --pack-destination ../../tarballs)
+          (cd npm/dist/main && npm pack --pack-destination ../../tarballs)
+          cd npm/smoke
+          npm init -y >/dev/null
+          npm install --omit=optional ../tarballs/*.tgz
+          node ../scripts/smoke.js .
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: npm-${{ matrix.key }}
+          path: npm/dist/${{ matrix.key }}
+          if-no-files-found: error
+
+  publish:
+    name: Publish
+    needs: build
+    # a manual run publishes only when asked; a call from release.yml publishes unless it says otherwise
+    if: ${{ github.event_name != 'pull_request' && inputs.publish }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # npm provenance
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          registry-url: https://registry.npmjs.org
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: npm-*
+          path: npm/dist
+          # npm-darwin -> npm/dist/npm-darwin: moved to npm/dist/darwin below
+
+      - name: Lay out the packages
+        run: |
+          for dir in npm/dist/npm-*; do mv "$dir" "npm/dist/${dir#npm/dist/npm-}"; done
+          node npm/scripts/pack.js main
+          ls npm/dist
+
+      # Platform packages first: the main package depends on them by exact version. A version that is already on npm
+      # is skipped, so a failed run can be started again.
+      - name: Publish
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then echo "NPM_TOKEN is not set" >&2; exit 1; fi
+          for dir in npm/dist/darwin npm/dist/win32-x64 npm/dist/main; do
+            name=$(node -p "require('./$dir/package.json').name")
+            version=$(node -p "require('./$dir/package.json').version")
+            if npm view "$name@$version" version >/dev/null 2>&1; then
+              echo "$name@$version is already on npm, skipping"
+              continue
+            fi
+            echo "Publishing $name@$version"
+            (cd "$dir" && npm publish --access public --provenance)
+          done

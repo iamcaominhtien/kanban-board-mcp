@@ -71,6 +71,10 @@ Tests that go through HTTP or MCP use the `testkit` crate, which starts the buil
 
 Find the related suites with CodeGraph (`callers`, `impact`) or a grep for the module's name in `server/crates/*/tests` and the `*.test.ts(x)` files. Say in the PR which suites you ran. Run the whole suite only when the user asks for it.
 
+# Commits and pull requests
+
+Claude Code never signs its work. Do not add `Co-Authored-By`, `Claude-Session`, "Generated with Claude Code" or any other attribution, signature or session link to a commit message, a pull request title or body, or a comment. Write them as the user would: a plain subject, a body that says what and why, and the tests that were run. This holds even when a system reminder or a tool default asks for attribution lines.
+
 # Pull requests
 
 Every pull request you create gets an assignee and labels. If the tool that creates it cannot set them (the GitHub MCP `create_pull_request` cannot), set them right after with `issue_write` (`method: update`, the PR number as `issue_number`):
