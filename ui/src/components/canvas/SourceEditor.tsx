@@ -187,6 +187,8 @@ export function SourceEditor({
   const [viewport, setViewport] = useState<ViewportState>(() => defaultViewportFor(board.w));
   const [serverFiles, setServerFiles] = useState<Record<string, string>>({});
   const [selectedEl, setSelectedEl] = useState<SelectedElementInfo | null>(null);
+  const selectedSelRef = useRef<string | null>(null);
+  selectedSelRef.current = selectedEl?.selector ?? null;
   const [history, setHistory] = useState<{ path: string; text: string }[][]>([]);
   const [future, setFuture] = useState<{ path: string; text: string }[][]>([]);
   const iframeRef = useRef<HTMLIFrameElement>(null);
@@ -531,6 +533,20 @@ export function SourceEditor({
     doc.addEventListener('mouseover', onOver, true);
     doc.addEventListener('mouseout', onOut, true);
     doc.addEventListener('click', onClick, true);
+    // Re-sync Inspector after Undo/Redo or srcDoc reload so displayed values match the restored DOM.
+    if (selectedSelRef.current) {
+      try {
+        const curEl = doc.querySelector(selectedSelRef.current);
+        if (curEl) {
+          curEl.setAttribute('data-kb-sel', '1');
+          setSelectedEl(readElementInfo(curEl));
+        } else {
+          setSelectedEl(null);
+        }
+      } catch {
+        /* ignore */
+      }
+    }
   }, [editorMode]);
 
   const selectByBreadcrumb = (sel: string) => {

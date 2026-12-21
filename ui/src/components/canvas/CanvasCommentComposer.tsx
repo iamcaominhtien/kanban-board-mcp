@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { useProjects } from '../../api/projects';
 import { uploadAnyFile } from '../../api/tickets';
 import { MarkdownRenderer } from '../MarkdownRenderer';
 import { MentionBox } from './MentionBox';
@@ -46,6 +47,8 @@ export function CanvasCommentComposer({
   const [dragging, setDragging] = useState(false);
   const taRef = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const { data: projects } = useProjects();
+  const keyPrefix = projectId ? projects?.find((p) => p.id === projectId)?.prefix : undefined;
   const valueRef = useRef(value);
   valueRef.current = value;
   const uploading = chips.some((c) => c.status === 'uploading');
@@ -318,6 +321,7 @@ export function CanvasCommentComposer({
             <RefSuggester
               targetRef={taRef}
               projectId={projectId}
+              keyPrefix={keyPrefix}
               members={members}
               zIndex={3000}
               onChanged={() => {

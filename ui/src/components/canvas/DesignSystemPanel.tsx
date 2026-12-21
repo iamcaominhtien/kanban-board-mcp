@@ -538,6 +538,7 @@ export function DesignSystemPanel({ canvasId, projectId, canEdit, onLiveTokens, 
                       }}
                       style={{
                         flex: 1,
+                        minWidth: 0,
                         fontFamily: 'monospace',
                         fontSize: 11.5,
                         padding: '4px 6px',
@@ -558,6 +559,7 @@ export function DesignSystemPanel({ canvasId, projectId, canEdit, onLiveTokens, 
                       }}
                       style={{
                         flex: 1,
+                        minWidth: 0,
                         fontSize: 11.5,
                         padding: '4px 6px',
                         borderRadius: 5,

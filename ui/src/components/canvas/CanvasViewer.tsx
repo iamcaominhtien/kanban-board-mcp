@@ -869,6 +869,7 @@ export function CanvasViewer({ request, mode, me, onClose, onEdit }: Props) {
               className={`${styles.pbBtn} ${styles.pbOn}`}
               onClick={() => setFocusMode(false)}
               title="Exit focus mode (F)"
+              style={{ whiteSpace: 'nowrap' }}
             >
               Show bar
             </button>

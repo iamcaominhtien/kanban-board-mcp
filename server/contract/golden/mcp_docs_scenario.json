@@ -26,7 +26,7 @@
       "author": "agent",
       "body": "Bigger button",
       "mentions": "[]",
-      "ai": null,
+      "ai": "{\"source\": \"mcp\", \"agent\": \"AI Agent\"}",
       "created_at": "<time>",
       "edited_at": null
     },
@@ -36,7 +36,7 @@
       "author": "agent",
       "body": "Too much grey",
       "mentions": "[]",
-      "ai": null,
+      "ai": "{\"source\": \"mcp\", \"agent\": \"AI Agent\"}",
       "created_at": "<time>",
       "edited_at": null
     }
@@ -176,7 +176,7 @@
       "mentions": "[]",
       "created_at": "<time>",
       "edited_at": "<time>",
-      "ai": null
+      "ai": "{\"source\": \"mcp\", \"agent\": \"AI Agent\"}"
     },
     {
       "id": "<uuid:15>",
@@ -1366,7 +1366,6 @@
       "blocked_by": "[]",
       "block_done_if_acs_incomplete": 0,
       "block_done_if_tcs_incomplete": 0,
-      "block_done_if_tester_incomplete": 0,
       "branches": "[]",
       "workspace_retention_days": null,
       "repo_path": null,
@@ -1387,7 +1386,8 @@
       "from_idea_id": null,
       "tests_assumption_id": null,
       "wave_pin": null,
-      "review_requested_from": null
+      "review_requested_from": null,
+      "block_done_if_tester_incomplete": 0
     },
     {
       "id": "HBK-2",
@@ -1417,7 +1417,6 @@
       "blocked_by": "[]",
       "block_done_if_acs_incomplete": 0,
       "block_done_if_tcs_incomplete": 0,
-      "block_done_if_tester_incomplete": 0,
       "branches": "[]",
       "workspace_retention_days": null,
       "repo_path": null,
@@ -1438,7 +1437,8 @@
       "from_idea_id": null,
       "tests_assumption_id": null,
       "wave_pin": null,
-      "review_requested_from": null
+      "review_requested_from": null,
+      "block_done_if_tester_incomplete": 0
     },
     {
       "id": "HBK-3",
@@ -1468,7 +1468,6 @@
       "blocked_by": "[]",
       "block_done_if_acs_incomplete": 0,
       "block_done_if_tcs_incomplete": 0,
-      "block_done_if_tester_incomplete": 0,
       "branches": "[]",
       "workspace_retention_days": null,
       "repo_path": null,
@@ -1489,7 +1488,8 @@
       "from_idea_id": null,
       "tests_assumption_id": null,
       "wave_pin": null,
-      "review_requested_from": null
+      "review_requested_from": null,
+      "block_done_if_tester_incomplete": 0
     }
   ],
   "uploads": [

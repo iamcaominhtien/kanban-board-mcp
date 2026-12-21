@@ -2284,11 +2284,14 @@
         "type": "string"
        },
        {
+        "type": "object"
+       },
+       {
         "type": "null"
        }
       ],
       "default": null,
-      "description": "upload: the file in base64 (with name)."
+      "description": "upload: the file in base64. canvas_design_system: Design System object or JSON string (tokens, shared_css, components, source_canvas_id)."
      },
      "name": {
       "anyOf": [

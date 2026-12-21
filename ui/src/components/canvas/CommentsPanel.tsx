@@ -180,10 +180,14 @@ export function CommentsPanel(props: Props) {
   useEffect(() => {
     if (!lightbox) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setLightbox(null);
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setLightbox(null);
+      }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
   }, [lightbox]);
   const shown = filterThreads(threads, on, boardId, me);
   const refresh = () => void qc.invalidateQueries({ queryKey: canvasKeys.threads(canvasId) });
