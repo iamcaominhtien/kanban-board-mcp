@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { ensureProject, createTicket, openTicket, closeTicket, addMember } from '../lib/ui.mjs';
 
 export default {
@@ -101,6 +103,40 @@ export default {
       await dlg().getByRole('button', { name: 'Status: fail. Click to cycle.' }).waitFor();
       await dlg().getByRole('button', { name: 'Pass (1)' }).waitFor();
       await dlg().getByRole('button', { name: 'Fail (1)' }).waitFor();
+    });
+    // KBM-43: evidence files attached through the MCP tool show in the Test Cases tab and open
+    await s.step('files attached through MCP show on the test case and download', async () => {
+      const dir = path.join(s.server.dirs.root, 'kbm43');
+      fs.mkdirSync(dir, { recursive: true });
+      const shot = path.join(dir, 'evidence-shot.png');
+      const log = path.join(dir, 'run-output.log');
+      fs.writeFileSync(shot, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M/wHwAEBgIApD5fRAAAAABJRU5ErkJggg==', 'base64'));
+      fs.writeFileSync(log, 'cargo test: 54 passed\n');
+      const base = new URL(s.server.base).origin;
+      const tool = async (args) => {
+        const r = await p.request.fetch(`${base}/mcp/`, {
+          method: 'POST',
+          headers: { accept: 'application/json, text/event-stream', 'content-type': 'application/json' },
+          data: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'ticket_items', arguments: { ticket_id: 'ALP-1', item: 'test_case', item_id: 'TC-1', ...args } } },
+        });
+        const text = await r.text();
+        if (!r.ok() || /"isError":\s*true/.test(text)) throw new Error('MCP ticket_items: ' + r.status() + ' ' + text.slice(0, 300));
+      };
+      await tool({ action: 'update', notes_files: [shot] });
+      await tool({ action: 'record_run', role: 'tester', status: 'pass', proof: 'screen checked', files: [log] });
+      // the tab refreshes on its own (live sync); open the first case's details
+      await dlg().getByRole('button', { name: 'Expand details' }).first().click();
+      const shotChip = dlg().getByRole('link', { name: /evidence-shot\.png/ });
+      const logChip = dlg().getByRole('link', { name: /run-output\.log/ });
+      await shotChip.waitFor();
+      await logChip.waitFor();
+      for (const [chip, want] of [[shotChip, shot], [logChip, log]]) {
+        const href = await chip.getAttribute('href');
+        const r = await p.request.fetch(new URL(href, base).toString());
+        if (!r.ok() || !(await r.body()).equals(fs.readFileSync(want))) throw new Error(`${href} did not download as the file that was attached`);
+      }
+      await s.shot('kbm43-test-case-files');
+      await dlg().getByRole('button', { name: 'Collapse details' }).first().click();
     });
     await s.step('expand a test case and delete it', async () => {
       await dlg().getByRole('button', { name: 'Expand details' }).first().click();

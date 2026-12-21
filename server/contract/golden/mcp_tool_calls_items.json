@@ -903,7 +903,7 @@
     "content": [
       {
         "type": "text",
-        "text": "Error executing tool ticket_items: ticket_items(item='test_case', action='add') requires ticket_id, title; optional: status, description, expected_result, notes, proof, assignee. Missing: title."
+        "text": "Error executing tool ticket_items: ticket_items(item='test_case', action='add') requires ticket_id, title; optional: status, description, expected_result, notes, proof, assignee, notes_files, test_data_files, expected_files. Missing: title."
       }
     ],
     "isError": true
@@ -948,7 +948,7 @@
     "content": [
       {
         "type": "text",
-        "text": "Error executing tool ticket_items: ticket_items(item='test_case', action='add') does not use: note. It requires ticket_id, title; optional: status, description, expected_result, notes, proof, assignee."
+        "text": "Error executing tool ticket_items: ticket_items(item='test_case', action='add') does not use: note. It requires ticket_id, title; optional: status, description, expected_result, notes, proof, assignee, notes_files, test_data_files, expected_files."
       }
     ],
     "isError": true
@@ -1002,7 +1002,7 @@
     "content": [
       {
         "type": "text",
-        "text": "Error executing tool ticket_items: ticket_items(item='test_case', action='update') requires ticket_id, item_id; optional: title, status, description, expected_result, notes, proof, assignee. Missing: item_id."
+        "text": "Error executing tool ticket_items: ticket_items(item='test_case', action='update') requires ticket_id, item_id; optional: title, status, description, expected_result, notes, proof, assignee, notes_files, test_data_files, expected_files, append_files. Missing: item_id."
       }
     ],
     "isError": true
@@ -1092,7 +1092,7 @@
     "content": [
       {
         "type": "text",
-        "text": "Error executing tool ticket_items: ticket_items(item='test_case', action='update') does not use: text. It requires ticket_id, item_id; optional: title, status, description, expected_result, notes, proof, assignee."
+        "text": "Error executing tool ticket_items: ticket_items(item='test_case', action='update') does not use: text. It requires ticket_id, item_id; optional: title, status, description, expected_result, notes, proof, assignee, notes_files, test_data_files, expected_files, append_files."
       }
     ],
     "isError": true
@@ -1362,7 +1362,7 @@
     "content": [
       {
         "type": "text",
-        "text": "{\"done\":0,\"failed\":1,\"results\":[{\"index\":0,\"ok\":false,\"error\":\"ticket_items(item='test_case', action='update') does not use: action. It requires ticket_id, item_id; optional: title, status, description, expected_result, notes, proof, assignee.\"}]}"
+        "text": "{\"done\":0,\"failed\":1,\"results\":[{\"index\":0,\"ok\":false,\"error\":\"ticket_items(item='test_case', action='update') does not use: action. It requires ticket_id, item_id; optional: title, status, description, expected_result, notes, proof, assignee, notes_files, test_data_files, expected_files, append_files.\"}]}"
       }
     ],
     "isError": false

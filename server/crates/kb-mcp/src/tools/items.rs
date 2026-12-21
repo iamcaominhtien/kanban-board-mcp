@@ -28,11 +28,33 @@ const TEST_CASE_RUN_PARAMS: &str = r#"{"properties": {
     "role": {"enum": ["executor", "tester"], "type": "string"},
     "status": {"enum": ["pass", "fail"], "type": "string"},
     "proof": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null},
-    "by": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null}
+    "by": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null},
+    "files": {"anyOf": [{"type": "array"}, {"type": "null"}], "default": null}
   }, "required": ["ticket_id", "test_case_id", "role", "status"]}"#;
 
 /// `_TEST_CASE_FIELDS`.
-const TEST_CASE_FIELDS: [&str; 6] = ["status", "description", "expected_result", "notes", "proof", "assignee"];
+const TEST_CASE_FIELDS: [&str; 9] = [
+    "status",
+    "description",
+    "expected_result",
+    "notes",
+    "proof",
+    "assignee",
+    "notes_files",
+    "test_data_files",
+    "expected_files",
+];
+
+/// The file lists a call names for a test case (`None` for one it leaves out).
+fn case_files(a: &Map<String, Value>) -> ops::CaseFiles {
+    let list = |name: &str| a.get(name).and_then(Value::as_array).cloned();
+    ops::CaseFiles {
+        notes: list("notes_files"),
+        test_data: list("test_data_files"),
+        expected: list("expected_files"),
+        append: a.get("append_files").and_then(Value::as_bool).unwrap_or(false),
+    }
+}
 
 /// `ITEM_OPS`: what each (item, action) runs and takes, in the order of the Python table (the "Valid actions for"
 /// message lists them in it).
@@ -269,6 +291,7 @@ pub const ITEM_OPS: &[((&str, &str), Op)] = &[
                         proof.as_deref(),
                         None,
                         assignee.as_deref(),
+                        case_files(&a),
                     )
                     .await
                 })
@@ -297,12 +320,25 @@ pub const ITEM_OPS: &[((&str, &str), Op)] = &[
                         proof.as_deref(),
                         None,
                         assignee.as_deref(),
+                        case_files(&a),
                     )
                     .await
                 })
             },
             &["ticket_id", "item_id"],
-            &["title", "status", "description", "expected_result", "notes", "proof", "assignee"],
+            &[
+                "title",
+                "status",
+                "description",
+                "expected_result",
+                "notes",
+                "proof",
+                "assignee",
+                "notes_files",
+                "test_data_files",
+                "expected_files",
+                "append_files",
+            ],
         )
         .rename(&[("item_id", "test_case_id")]),
     ),
@@ -319,12 +355,13 @@ pub const ITEM_OPS: &[((&str, &str), Op)] = &[
                         &arg_text(&a, "status"),
                         proof.as_deref(),
                         by.as_deref(),
+                        a.get("files").and_then(Value::as_array).cloned(),
                     )
                     .await
                 })
             },
             &["ticket_id", "item_id", "role", "status"],
-            &["proof", "author"],
+            &["proof", "author", "files"],
         )
         .rename(&[("item_id", "test_case_id"), ("author", "by")])
         .params(TEST_CASE_RUN_PARAMS),

@@ -1280,7 +1280,7 @@
   },
   {
    "name": "ticket_items",
-   "description": "Work on the lists inside a ticket. Pick `item`, then `action`; each combination takes only the parameters shown.\n    Returns `ticket` (status, blockers, counts; left out: empty, false or 0) and the item as it is now: `comment`, `work_log`,\n    `criterion`, `sub_task` or `test_case` (`deleted` when gone). With `items`: a row per item, `ticket` once.\n    - comment: add (text, author): progress reports, findings, questions for the humans | update (item_id, text) | delete (item_id; hidden everywhere) | restore (item_id; brings a deleted one back).\n    - work_log, the ticket's debug journal (Debug Space tab): what you investigated, tried and found, for humans and later sessions. add (author, role, note [, log_kind, pinned, linked_branch, linked_test_case]) | update (item_id [, note, log_kind, pinned, linked_branch, linked_test_case]; to record a fix add a new 'resolved' entry rather than editing an old one) | delete (item_id, permanent).\n    - criterion, acceptance criteria (the ticket's definition of done): add (text) | toggle (item_id; flips done/not done, see `criterion.done` in the result) | delete (item_id).\n    - sub_task, small checklist steps inside the ticket (not tickets; for real child tickets use manage_ticket with parent_id): add (text) | toggle (item_id) | delete (item_id).\n    - attachment: add (path [, text, author, post]): a file posted in a comment (`text`: what it shows); `attached.markdown` reuses it in a proof. Several files for one hand-in: `post=false` on each, then link them all in ONE closing report.\n    - test_case: add (title [, status, description, expected_result, notes, proof, assignee]) gets a code 'TC-<n>' | update (item_id [, same fields + title]; typically status and proof after running it) | record_run (item_id, role 'executor'|'tester', status 'pass'|'fail' [, proof, author]) | delete (item_id).",
+   "description": "Work on the lists inside a ticket. Pick `item`, then `action`; each combination takes only the parameters shown.\n    Returns `ticket` (status, blockers, counts; left out: empty, false or 0) and the item as it is now: `comment`, `work_log`,\n    `criterion`, `sub_task` or `test_case` (`deleted` when gone). With `items`: a row per item, `ticket` once.\n    - comment: add (text, author): progress reports, findings, questions for the humans | update (item_id, text) | delete (item_id; hidden everywhere) | restore (item_id; brings a deleted one back).\n    - work_log, the ticket's debug journal (Debug Space tab): what you investigated, tried and found, for humans and later sessions. add (author, role, note [, log_kind, pinned, linked_branch, linked_test_case]) | update (item_id [, note, log_kind, pinned, linked_branch, linked_test_case]; to record a fix add a new 'resolved' entry rather than editing an old one) | delete (item_id, permanent).\n    - criterion, acceptance criteria (the ticket's definition of done): add (text) | toggle (item_id; flips done/not done, see `criterion.done` in the result) | delete (item_id).\n    - sub_task, small checklist steps inside the ticket (not tickets; for real child tickets use manage_ticket with parent_id): add (text) | toggle (item_id) | delete (item_id).\n    - attachment: add (path [, text, author, post]): a file posted in a comment (`text`: what it shows); `attached.markdown` reuses it in a proof. Several files for one hand-in: `post=false` on each, then link them all in ONE closing report.\n    - test_case: add (title [, status, description, expected_result, notes, proof, assignee, notes_files, test_data_files, expected_files]) gets a code 'TC-<n>' | update (item_id [, same fields + title]; typically status and proof after running it) | record_run (item_id, role 'executor'|'tester', status 'pass'|'fail' [, proof, author, files]) | delete (item_id).",
    "inputSchema": {
     "properties": {
      "ticket_id": {
@@ -1512,6 +1512,42 @@
       "default": null,
       "description": "test_case: Markdown evidence: ![what it shows](qa/x.png) (a path in the working folder; the file must exist, the board keeps a copy), the command and its output in a ``` block, links. Cannot be shown: 'Not provable: <why>'."
      },
+     "notes_files": {
+      "anyOf": [
+       {
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "test_case: evidence files under Notes: absolute paths (the board copies them) or uploaded objects {url:'/uploads/..'}; replaces the list"
+     },
+     "test_data_files": {
+      "anyOf": [
+       {
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "test_case: files under Test data, as notes_files"
+     },
+     "expected_files": {
+      "anyOf": [
+       {
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "test_case: files under Expected result, as notes_files"
+     },
      "assignee": {
       "anyOf": [
        {
@@ -1548,6 +1584,18 @@
       "default": null,
       "description": "attachment: false keeps the file and returns its markdown without a comment of its own; put the markdown in your closing report so all your files arrive in one comment (default true: one comment per file)."
      },
+     "files": {
+      "anyOf": [
+       {
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "test_case record_run: absolute paths of evidence files, added to the case's notes_files and linked in the proof"
+     },
      "items": {
       "anyOf": [
        {
@@ -1580,6 +1628,18 @@
       ],
       "default": null,
       "description": "card (default): ticket in brief + item; id: one short line; full: whole ticket."
+     },
+     "append_files": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "test_case update: add the *_files to the case's files instead of replacing them"
      }
     },
     "required": [

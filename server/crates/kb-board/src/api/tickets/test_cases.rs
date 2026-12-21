@@ -156,6 +156,7 @@ async fn patch_test_case(
         expected_files: expected_files.as_deref(),
         notes_files: notes_files.as_deref(),
         criterion_id: body.criterion_id.as_deref(),
+        append_files: false,
     };
     let ticket = update_test_case(&session, &ticket_id, &tc_id, changes).await.map_err(bad_request)?;
     changed(ticket).await
@@ -183,6 +184,7 @@ async fn post_test_case_run(
         status: body.status.as_str(),
         proof: body.proof.as_deref(),
         by: body.by.as_deref(),
+        files: None,
     };
     let ticket = record_test_case_run(&session, &ticket_id, &tc_id, run).await.map_err(bad_request)?;
     changed(ticket).await

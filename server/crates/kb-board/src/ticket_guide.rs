@@ -140,6 +140,11 @@ requested and all tests are passing."
 ## Evidence
 - **Test cases** come from the criteria (`ticket_items item='test_case'`). After each run: its status and its proof,
   the command and its real output in a ``` block, or a screenshot; "Not provable: <why>" when it cannot be shown.
+  To show a file (screenshot, log) under the case itself, pass its path in `files` of `record_run`, or in `notes_files`
+  (`test_data_files`, `expected_files`) of `add` / `update`: the board copies it and the Test Cases tab opens it.
+  `update` replaces the whole list unless `append_files=true` (then the files are added to those the case has, in one
+  write); `record_run` only adds.
+  With the kit: `kb test KEY TC-n run pass --attach FILE` (repeat the flag) and `kb test KEY TC-n edit --attach FILE`, which adds.
 - **Attachments**: `ticket_items(item='attachment', path=..., text='what it shows')` posts the file in a comment, so
   it shows in the ticket's Attachments. In a board run, `path` is a path in your working folder; outside one, the
   file's absolute path. The result's `attached.markdown` puts the same file in a proof or the description. A picture

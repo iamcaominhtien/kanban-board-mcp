@@ -11,6 +11,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/). Version
 ### Added
 - **npm package**: `@iamcaominhtien/kanban-board-mcp` (macOS and Windows x64). `npx @iamcaominhtien/kanban-board-mcp --open` starts the board with its web UI; `... mcp-stdio` is the stdio MCP server for AI clients; `... mcp-config` prints the client entry; `... db` is `kanban-db`. A small main package picks the prebuilt programs (`kanban-server`, `kanban-mcp-stdio`, the built UI and the draw.io editor) from a per-platform package, so no Rust toolchain is needed. Built and published by `.github/workflows/npm-publish.yml` after each release (or by hand); needs the `NPM_TOKEN` repository secret. Tooling and tests are in `npm/`.
 
+## [5.9.0] - 2026-12-21
+
+### Added
+- **Evidence files on test cases through MCP and `kanban-kit kb` (KBM-43)**: `ticket_items(item='test_case')` now takes `notes_files`, `test_data_files` and `expected_files` on `add` and `update` (each a list of paths on this computer, which the board copies into its uploads, or already uploaded file objects), and `record_run` takes `files`, added to the case's `notes_files` with a link to each at the end of that run's proof. The files show in the Test Cases tab as chips that open. Files follow the rules of a picture in a proof (no secrets or dotfiles, 25 MB, a type the board stores); a refused file refuses the whole call and leaves the case and the uploads folder as they were. `update` replaces the whole list unless `append_files=true`, which adds to the files the case has in one write (two callers at once lose nothing); `record_run` only adds. `kanban-kit kb test KEY TC-n run pass|fail --attach FILE` and `... edit --attach/--data-file/--expected-file FILE` send them (`edit` adds to the files the case has).
+
 ## [5.8.0] - 2026-12-21
 
 ### Added
