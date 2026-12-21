@@ -269,6 +269,9 @@ export function CanvasViewer({ request, mode, me, onClose, onEdit }: Props) {
         return;
       }
       if (e.key === 'Escape') {
+        if (document.querySelector('[data-testid="canvas-image-lightbox"]')) {
+          return;
+        }
         e.stopPropagation();
         e.preventDefault();
         if (pendingAnn) {
