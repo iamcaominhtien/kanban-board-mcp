@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { CanvasIcon } from './CanvasIcon';
 import styles from './Canvas.module.css';
 
@@ -67,12 +68,21 @@ export function ViewportControls({ value, onChange, compact }: ControlsProps) {
   const [cw, setCw] = useState(String(value.w || 1280));
   const [ch, setCh] = useState(String(value.h || 800));
   const [err, setErr] = useState<string | null>(null);
+  const [menuPos, setMenuPos] = useState<{ top: number; left: number } | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false);
+      const target = e.target as Node;
+      if (
+        wrapRef.current &&
+        !wrapRef.current.contains(target) &&
+        (!menuRef.current || !menuRef.current.contains(target))
+      ) {
+        setOpen(false);
+      }
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setOpen(false);
@@ -150,7 +160,17 @@ export function ViewportControls({ value, onChange, compact }: ControlsProps) {
             setCw(String(dims.w || 1280));
             setCh(String(dims.h || 800));
             setErr(null);
-            setOpen((v) => !v);
+            setOpen((v) => {
+              const next = !v;
+              if (next && wrapRef.current) {
+                const r = wrapRef.current.getBoundingClientRect();
+                setMenuPos({
+                  top: Math.round(r.bottom + 6),
+                  left: Math.min(Math.round(r.left), Math.max(8, window.innerWidth - 268)),
+                });
+              }
+              return next;
+            });
           }}
           title="Choose device preset or custom dimensions"
           data-testid="viewport-presets-btn"
@@ -186,112 +206,128 @@ export function ViewportControls({ value, onChange, compact }: ControlsProps) {
         Frame
       </button>
 
-      {open && (
-        <div
-          className={styles.menu}
-          role="dialog"
-          aria-label="Viewport presets"
-          data-testid="viewport-presets-menu"
-          style={{
-            position: 'absolute',
-            top: 'calc(100% + 6px)',
-            left: 0,
-            minWidth: 250,
-            maxHeight: 380,
-            overflowY: 'auto',
-            padding: 8,
-            zIndex: 90,
-          }}
-        >
-          {(['desktop', 'tablet', 'phone'] as const).map((cat) => (
-            <div key={cat} style={{ marginBottom: 6 }}>
-              <div
-                style={{
-                  fontSize: 10,
-                  fontWeight: 700,
-                  textTransform: 'uppercase',
-                  color: '#5b6b60',
-                  padding: '2px 6px',
-                }}
-              >
-                {cat}
-              </div>
-              {VIEWPORT_PRESETS.filter((p) => p.category === cat).map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  className={styles.menuItem}
-                  aria-pressed={value.presetId === p.id}
-                  style={{
-                    fontWeight: value.presetId === p.id ? 600 : 400,
-                    background: value.presetId === p.id ? '#eef6f0' : undefined,
-                  }}
-                  onClick={() => {
-                    onChange({
-                      ...value,
-                      category: p.category,
-                      presetId: p.id,
-                      w: p.w,
-                      h: p.h,
-                      rotated: false,
-                    });
-                    setOpen(false);
-                  }}
-                >
-                  {p.label}
-                </button>
-              ))}
-            </div>
-          ))}
-          <div style={{ borderTop: '1px solid #e3e8e5', paddingTop: 8, marginTop: 4 }}>
+      {open &&
+        (() => {
+          const menuNode = (
             <div
+              ref={menuRef}
+              className={styles.menu}
+              role="dialog"
+              aria-label="Viewport presets"
+              data-testid="viewport-presets-menu"
               style={{
-                fontSize: 10,
-                fontWeight: 700,
-                textTransform: 'uppercase',
-                color: '#5b6b60',
-                padding: '0 4px 4px',
+                ...(menuPos
+                  ? { position: 'fixed', top: menuPos.top, left: menuPos.left, zIndex: 9500 }
+                  : { position: 'absolute', top: 'calc(100% + 6px)', left: 0, zIndex: 90 }),
+                minWidth: 250,
+                maxHeight: 380,
+                overflowY: 'auto',
+                padding: 8,
               }}
             >
-              Custom (px)
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-              <input
-                type="number"
-                aria-label="Custom width"
-                data-testid="viewport-custom-w"
-                value={cw}
-                onChange={(e) => setCw(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && applyCustom()}
-                style={{ width: 76, padding: '4px 6px', borderRadius: 6, border: '1px solid #c7d2cb', fontSize: 12 }}
-              />
-              <span style={{ fontSize: 12, color: '#5b6b60' }}>×</span>
-              <input
-                type="number"
-                aria-label="Custom height"
-                data-testid="viewport-custom-h"
-                value={ch}
-                onChange={(e) => setCh(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && applyCustom()}
-                style={{ width: 76, padding: '4px 6px', borderRadius: 6, border: '1px solid #c7d2cb', fontSize: 12 }}
-              />
-              <button
-                type="button"
-                className={`${styles.btn} ${styles.btnSm} ${styles.btnPrimary}`}
-                onClick={applyCustom}
-                data-testid="viewport-custom-apply"
-              >
-                Apply
-              </button>
-            </div>
-            {err && (
-              <div data-testid="viewport-custom-error" style={{ color: '#b42318', fontSize: 11, marginTop: 4 }}>
-                {err}
+              {(['desktop', 'tablet', 'phone'] as const).map((cat) => (
+                <div key={cat} style={{ marginBottom: 6 }}>
+                  <div
+                    style={{
+                      fontSize: 10,
+                      fontWeight: 700,
+                      textTransform: 'uppercase',
+                      color: '#5b6b60',
+                      padding: '2px 6px',
+                    }}
+                  >
+                    {cat}
+                  </div>
+                  {VIEWPORT_PRESETS.filter((p) => p.category === cat).map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      className={styles.menuItem}
+                      aria-pressed={value.presetId === p.id}
+                      style={{
+                        fontWeight: value.presetId === p.id ? 600 : 400,
+                        background: value.presetId === p.id ? '#eef6f0' : undefined,
+                      }}
+                      onClick={() => {
+                        onChange({
+                          ...value,
+                          category: p.category,
+                          presetId: p.id,
+                          w: p.w,
+                          h: p.h,
+                          rotated: false,
+                        });
+                        setOpen(false);
+                      }}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+              ))}
+              <div style={{ borderTop: '1px solid #e3e8e5', paddingTop: 8, marginTop: 4 }}>
+                <div
+                  style={{
+                    fontSize: 10,
+                    fontWeight: 700,
+                    textTransform: 'uppercase',
+                    color: '#5b6b60',
+                    padding: '0 4px 4px',
+                  }}
+                >
+                  Custom (px)
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                  <input
+                    type="number"
+                    aria-label="Custom width"
+                    data-testid="viewport-custom-w"
+                    value={cw}
+                    onChange={(e) => setCw(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Enter' && applyCustom()}
+                    style={{
+                      width: 76,
+                      padding: '4px 6px',
+                      borderRadius: 6,
+                      border: '1px solid #c7d2cb',
+                      fontSize: 12,
+                    }}
+                  />
+                  <span style={{ fontSize: 12, color: '#5b6b60' }}>×</span>
+                  <input
+                    type="number"
+                    aria-label="Custom height"
+                    data-testid="viewport-custom-h"
+                    value={ch}
+                    onChange={(e) => setCh(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Enter' && applyCustom()}
+                    style={{
+                      width: 76,
+                      padding: '4px 6px',
+                      borderRadius: 6,
+                      border: '1px solid #c7d2cb',
+                      fontSize: 12,
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className={`${styles.btn} ${styles.btnSm} ${styles.btnPrimary}`}
+                    onClick={applyCustom}
+                    data-testid="viewport-custom-apply"
+                  >
+                    Apply
+                  </button>
+                </div>
+                {err && (
+                  <div data-testid="viewport-custom-error" style={{ color: '#b42318', fontSize: 11, marginTop: 4 }}>
+                    {err}
+                  </div>
+                )}
               </div>
-            )}
-          </div>
-        </div>
-      )}
+            </div>
+          );
+          return menuPos ? createPortal(menuNode, document.body) : menuNode;
+        })()}
     </div>
   );
 }

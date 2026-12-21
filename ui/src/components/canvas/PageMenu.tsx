@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { CanvasBoard, CanvasPage } from '../../api/canvases';
 import { CanvasIcon } from './CanvasIcon';
 import styles from './Canvas.module.css';
@@ -34,7 +35,9 @@ export function PageMenu({
   const [query, setQuery] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editVal, setEditVal] = useState('');
+  const [menuPos, setMenuPos] = useState<{ top: number; left: number } | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
 
   const current = pages.find((p) => p.id === pageId) ?? pages[0];
   const counts = useMemo(() => {
@@ -54,7 +57,12 @@ export function PageMenu({
   useEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (
+        wrapRef.current &&
+        !wrapRef.current.contains(target) &&
+        (!menuRef.current || !menuRef.current.contains(target))
+      ) {
         setOpen(false);
         setEditingId(null);
       }
@@ -81,7 +89,17 @@ export function PageMenu({
       <button
         type="button"
         onClick={() => {
-          setOpen((v) => !v);
+          setOpen((v) => {
+            const next = !v;
+            if (next && direction === 'down' && wrapRef.current) {
+              const r = wrapRef.current.getBoundingClientRect();
+              setMenuPos({
+                top: Math.round(r.bottom + 6),
+                left: Math.min(Math.round(r.left), Math.max(8, window.innerWidth - 282)),
+              });
+            }
+            return next;
+          });
           setQuery('');
           setEditingId(null);
         }}
@@ -140,232 +158,237 @@ export function PageMenu({
         <span style={{ fontSize: 10, opacity: 0.7, flexShrink: 0 }}>{isDark ? '▴' : '▾'}</span>
       </button>
 
-      {open && (
-        <div
-          role="menu"
-          aria-label="Pages"
-          data-testid={`${testIdPrefix}-page-menu`}
-          style={{
-            position: 'absolute',
-            ...(isDark ? { bottom: 'calc(100% + 10px)', left: 0 } : { top: 'calc(100% + 6px)', left: 0 }),
-            width: 270,
-            maxHeight: 380,
-            display: 'flex',
-            flexDirection: 'column',
-            borderRadius: 12,
-            background: isDark ? '#18221c' : '#fff',
-            color: isDark ? '#edf5ef' : '#1e2a22',
-            border: isDark ? '1px solid #2e3e34' : '1px solid #d5ded8',
-            boxShadow: isDark ? '0 14px 36px rgba(0,0,0,0.55)' : '0 10px 28px rgba(30,42,34,0.18)',
-            zIndex: 120,
-            overflow: 'hidden',
-          }}
-        >
-          <div
-            style={{
-              padding: '8px 10px 6px',
-              borderBottom: isDark ? '1px solid #26352c' : '1px solid #edf2ee',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              fontSize: 11,
-              fontWeight: 600,
-              color: isDark ? '#98afa0' : '#5b6b60',
-            }}
-          >
-            <span>Pages ({pages.length})</span>
-            <span>{boards.length} boards</span>
-          </div>
-
-          {pages.length >= 6 && (
-            <div style={{ padding: '6px 8px', borderBottom: isDark ? '1px solid #26352c' : '1px solid #edf2ee' }}>
-              <input
-                type="search"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Filter pages…"
-                autoFocus
-                data-testid={`${testIdPrefix}-page-search`}
-                style={{
-                  width: '100%',
-                  boxSizing: 'border-box',
-                  padding: '5px 8px',
-                  borderRadius: 7,
-                  border: isDark ? '1px solid #304237' : '1px solid #c7d2cb',
-                  background: isDark ? '#101813' : '#f7faf8',
-                  color: isDark ? '#edf5ef' : '#1e2a22',
-                  fontSize: 12,
-                  outline: 'none',
-                }}
-              />
-            </div>
-          )}
-
-          <div style={{ overflowY: 'auto', padding: 6, flex: 1 }}>
-            {filtered.length === 0 && (
-              <div style={{ padding: '12px 8px', fontSize: 12, opacity: 0.65, textAlign: 'center' }}>
-                No matching pages
-              </div>
-            )}
-            {filtered.map((p) => {
-              const active = p.id === current?.id;
-              const n = counts.get(p.id) ?? 0;
-              return (
-                <div
-                  key={p.id}
-                  data-testid="canvas-tab"
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 6,
-                    padding: '5px 8px',
-                    borderRadius: 8,
-                    background: active ? (isDark ? 'rgba(63,163,99,0.22)' : '#e7f4eb') : 'transparent',
-                    marginBottom: 2,
-                  }}
-                >
-                  {editingId === p.id ? (
-                    <input
-                      value={editVal}
-                      autoFocus
-                      onChange={(e) => setEditVal(e.target.value)}
-                      onBlur={() => {
-                        const trimmed = editVal.trim();
-                        if (trimmed && trimmed !== p.name) onRename?.(p.id, trimmed);
-                        setEditingId(null);
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
-                        if (e.key === 'Escape') setEditingId(null);
-                      }}
-                      style={{
-                        flex: 1,
-                        padding: '3px 6px',
-                        borderRadius: 5,
-                        border: '1px solid #2e6f40',
-                        background: isDark ? '#0e1511' : '#fff',
-                        color: isDark ? '#fff' : '#1e2a22',
-                        fontSize: 12,
-                      }}
-                    />
-                  ) : (
-                    <button
-                      type="button"
-                      role="menuitemradio"
-                      aria-checked={active}
-                      onClick={() => {
-                        onSelect(p.id);
-                        setOpen(false);
-                      }}
-                      onDoubleClick={() => {
-                        if (!canEdit || !onRename) return;
-                        setEditingId(p.id);
-                        setEditVal(p.name);
-                      }}
-                      style={{
-                        flex: 1,
-                        minWidth: 0,
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 8,
-                        border: 'none',
-                        background: 'transparent',
-                        color: 'inherit',
-                        cursor: 'pointer',
-                        padding: 0,
-                        textAlign: 'left',
-                        fontSize: 12.5,
-                        fontWeight: active ? 600 : 400,
-                      }}
-                    >
-                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {p.name}
-                      </span>
-                      <span style={{ fontSize: 11, opacity: 0.65, flexShrink: 0 }}>{n}</span>
-                    </button>
-                  )}
-
-                  {canEdit && onRename && editingId !== p.id && (
-                    <button
-                      type="button"
-                      aria-label={`Rename ${p.name}`}
-                      title="Rename page"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setEditingId(p.id);
-                        setEditVal(p.name);
-                      }}
-                      style={{
-                        border: 'none',
-                        background: 'transparent',
-                        color: 'inherit',
-                        opacity: 0.65,
-                        cursor: 'pointer',
-                        padding: 2,
-                      }}
-                    >
-                      <CanvasIcon name="edit" size={12} />
-                    </button>
-                  )}
-
-                  {canEdit && onDelete && (
-                    <button
-                      type="button"
-                      aria-label={`Delete ${p.name}`}
-                      title={pages.length <= 1 ? 'Cannot delete the only page' : 'Delete page'}
-                      disabled={pages.length <= 1}
-                      data-testid={`canvas-page-delete-${p.id}`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (pages.length <= 1) return;
-                        onDelete(p.id);
-                      }}
-                      style={{
-                        border: 'none',
-                        background: 'transparent',
-                        color: 'inherit',
-                        opacity: pages.length <= 1 ? 0.25 : 0.65,
-                        cursor: pages.length <= 1 ? 'not-allowed' : 'pointer',
-                        padding: 2,
-                      }}
-                    >
-                      <CanvasIcon name="trash" size={12} />
-                    </button>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-
-          {canEdit && onAdd && (
+      {open &&
+        (() => {
+          const menuNode = (
             <div
+              ref={menuRef}
+              role="menu"
+              aria-label="Pages"
+              data-testid={`${testIdPrefix}-page-menu`}
               style={{
-                padding: 6,
-                borderTop: isDark ? '1px solid #26352c' : '1px solid #edf2ee',
+                ...(direction === 'down' && menuPos
+                  ? { position: 'fixed', top: menuPos.top, left: menuPos.left, zIndex: 9500 }
+                  : { position: 'absolute', bottom: 'calc(100% + 10px)', left: 0, zIndex: 120 }),
+                width: 270,
+                maxHeight: 380,
+                display: 'flex',
+                flexDirection: 'column',
+                borderRadius: 12,
+                background: isDark ? '#18221c' : '#fff',
+                color: isDark ? '#edf5ef' : '#1e2a22',
+                border: isDark ? '1px solid #2e3e34' : '1px solid #d5ded8',
+                boxShadow: isDark ? '0 14px 36px rgba(0,0,0,0.55)' : '0 10px 28px rgba(30,42,34,0.18)',
+                overflow: 'hidden',
               }}
             >
-              <button
-                type="button"
-                className={styles.menuItem}
-                data-testid="canvas-page-add"
+              <div
                 style={{
-                  width: '100%',
-                  justifyContent: 'center',
-                  color: isDark ? '#7de0a1' : '#2e6f40',
+                  padding: '8px 10px 6px',
+                  borderBottom: isDark ? '1px solid #26352c' : '1px solid #edf2ee',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  fontSize: 11,
                   fontWeight: 600,
-                }}
-                onClick={() => {
-                  onAdd();
-                  setOpen(false);
+                  color: isDark ? '#98afa0' : '#5b6b60',
                 }}
               >
-                + New page
-              </button>
+                <span>Pages ({pages.length})</span>
+                <span>{boards.length} boards</span>
+              </div>
+
+              {pages.length >= 6 && (
+                <div style={{ padding: '6px 8px', borderBottom: isDark ? '1px solid #26352c' : '1px solid #edf2ee' }}>
+                  <input
+                    type="search"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    placeholder="Filter pages…"
+                    autoFocus
+                    data-testid={`${testIdPrefix}-page-search`}
+                    style={{
+                      width: '100%',
+                      boxSizing: 'border-box',
+                      padding: '5px 8px',
+                      borderRadius: 7,
+                      border: isDark ? '1px solid #304237' : '1px solid #c7d2cb',
+                      background: isDark ? '#101813' : '#f7faf8',
+                      color: isDark ? '#edf5ef' : '#1e2a22',
+                      fontSize: 12,
+                      outline: 'none',
+                    }}
+                  />
+                </div>
+              )}
+
+              <div style={{ overflowY: 'auto', padding: 6, flex: 1 }}>
+                {filtered.length === 0 && (
+                  <div style={{ padding: '12px 8px', fontSize: 12, opacity: 0.65, textAlign: 'center' }}>
+                    No matching pages
+                  </div>
+                )}
+                {filtered.map((p) => {
+                  const active = p.id === current?.id;
+                  const n = counts.get(p.id) ?? 0;
+                  return (
+                    <div
+                      key={p.id}
+                      data-testid="canvas-tab"
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 6,
+                        padding: '5px 8px',
+                        borderRadius: 8,
+                        background: active ? (isDark ? 'rgba(63,163,99,0.22)' : '#e7f4eb') : 'transparent',
+                        marginBottom: 2,
+                      }}
+                    >
+                      {editingId === p.id ? (
+                        <input
+                          value={editVal}
+                          autoFocus
+                          onChange={(e) => setEditVal(e.target.value)}
+                          onBlur={() => {
+                            const trimmed = editVal.trim();
+                            if (trimmed && trimmed !== p.name) onRename?.(p.id, trimmed);
+                            setEditingId(null);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+                            if (e.key === 'Escape') setEditingId(null);
+                          }}
+                          style={{
+                            flex: 1,
+                            padding: '3px 6px',
+                            borderRadius: 5,
+                            border: '1px solid #2e6f40',
+                            background: isDark ? '#0e1511' : '#fff',
+                            color: isDark ? '#fff' : '#1e2a22',
+                            fontSize: 12,
+                          }}
+                        />
+                      ) : (
+                        <button
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={active}
+                          onClick={() => {
+                            onSelect(p.id);
+                            setOpen(false);
+                          }}
+                          onDoubleClick={() => {
+                            if (!canEdit || !onRename) return;
+                            setEditingId(p.id);
+                            setEditVal(p.name);
+                          }}
+                          style={{
+                            flex: 1,
+                            minWidth: 0,
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: 8,
+                            border: 'none',
+                            background: 'transparent',
+                            color: 'inherit',
+                            cursor: 'pointer',
+                            padding: 0,
+                            textAlign: 'left',
+                            fontSize: 12.5,
+                            fontWeight: active ? 600 : 400,
+                          }}
+                        >
+                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {p.name}
+                          </span>
+                          <span style={{ fontSize: 11, opacity: 0.65, flexShrink: 0 }}>{n}</span>
+                        </button>
+                      )}
+
+                      {canEdit && onRename && editingId !== p.id && (
+                        <button
+                          type="button"
+                          aria-label={`Rename ${p.name}`}
+                          title="Rename page"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setEditingId(p.id);
+                            setEditVal(p.name);
+                          }}
+                          style={{
+                            border: 'none',
+                            background: 'transparent',
+                            color: 'inherit',
+                            opacity: 0.65,
+                            cursor: 'pointer',
+                            padding: 2,
+                          }}
+                        >
+                          <CanvasIcon name="edit" size={12} />
+                        </button>
+                      )}
+
+                      {canEdit && onDelete && (
+                        <button
+                          type="button"
+                          aria-label={`Delete ${p.name}`}
+                          title={pages.length <= 1 ? 'Cannot delete the only page' : 'Delete page'}
+                          disabled={pages.length <= 1}
+                          data-testid={`canvas-page-delete-${p.id}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (pages.length <= 1) return;
+                            onDelete(p.id);
+                          }}
+                          style={{
+                            border: 'none',
+                            background: 'transparent',
+                            color: 'inherit',
+                            opacity: pages.length <= 1 ? 0.25 : 0.65,
+                            cursor: pages.length <= 1 ? 'not-allowed' : 'pointer',
+                            padding: 2,
+                          }}
+                        >
+                          <CanvasIcon name="trash" size={12} />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              {canEdit && onAdd && (
+                <div
+                  style={{
+                    padding: 6,
+                    borderTop: isDark ? '1px solid #26352c' : '1px solid #edf2ee',
+                  }}
+                >
+                  <button
+                    type="button"
+                    className={styles.menuItem}
+                    data-testid="canvas-page-add"
+                    style={{
+                      width: '100%',
+                      justifyContent: 'center',
+                      color: isDark ? '#7de0a1' : '#2e6f40',
+                      fontWeight: 600,
+                    }}
+                    onClick={() => {
+                      onAdd();
+                      setOpen(false);
+                    }}
+                  >
+                    + New page
+                  </button>
+                </div>
+              )}
             </div>
-          )}
-        </div>
-      )}
+          );
+          return direction === 'down' && menuPos ? createPortal(menuNode, document.body) : menuNode;
+        })()}
     </div>
   );
 }

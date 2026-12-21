@@ -507,7 +507,7 @@ export function CanvasViewer({ request, mode, me, onClose, onEdit }: Props) {
         <div
           className={styles.viewerBar}
           data-testid="viewer-header"
-          style={{ flexWrap: 'nowrap', height: 44, minHeight: 44, padding: '0 10px', gap: 6, overflowX: 'auto' }}
+          style={{ flexWrap: 'nowrap', height: 44, minHeight: 44, padding: '0 10px', gap: 6, overflow: 'visible' }}
         >
           <span className={styles.chip} style={{ flexShrink: 0 }}>
             <CanvasIcon name="canvas" size={12} />
