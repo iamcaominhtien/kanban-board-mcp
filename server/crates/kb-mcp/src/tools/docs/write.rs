@@ -407,6 +407,19 @@ pub const DOCS_WRITE_OPS: &[(&str, Op)] = &[
             &["note"],
         ),
     ),
+    (
+        "canvas_design_system",
+        Op::new(
+            |a| {
+                Box::pin(async move {
+                    let data = a.get("data").cloned().unwrap_or(Value::Null);
+                    ops::write_canvas_design_system(&arg_text(&a, "canvas_id"), &data).await
+                })
+            },
+            &["canvas_id", "data"],
+            &[],
+        ),
+    ),
 ];
 
 /// Actions made of other actions (each part checked by the AI guard as a call of its own): edit reads the page and
@@ -450,7 +463,7 @@ pub async fn docs_write(args: Map<String, Value>) -> ToolResult {
         "assign" => return composite::assign(given).await,
         _ => {}
     }
-    for key in ["section", "find", "block_id", "attrs", "mode", "data", "name", "ticket_id", "member_id", "kind"] {
+    for key in ["section", "find", "block_id", "attrs", "mode", "name", "ticket_id", "member_id", "kind"] {
         if given.get(key).is_some_and(|v| !v.is_null()) {
             return Err(ToolError::Value(format!("docs_write(action='{action}') does not use: {key}.")));
         }

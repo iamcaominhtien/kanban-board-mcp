@@ -102,6 +102,8 @@ pub async fn create_thread(
         board_id: None,
         quote: created.anchor_quote.clone(),
         is_reply: false,
+        anchor: None,
+        design_system_rev: None,
         created_at: comment.created_at.clone(),
     }) {
         kb_base::events::publish("invalidate", &[]).await;
@@ -178,6 +180,8 @@ pub async fn add_reply_as(
         board_id: None,
         quote: row.anchor_quote.clone(),
         is_reply: true,
+        anchor: None,
+        design_system_rev: None,
         created_at: comment.created_at.clone(),
     }) {
         kb_base::events::publish("invalidate", &[]).await;

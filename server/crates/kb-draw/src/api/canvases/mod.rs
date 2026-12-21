@@ -51,6 +51,10 @@ pub fn routes() -> Routes {
         .post("/canvases/{canvas_id}/boards/{board_id}/heartbeat", post_heartbeat)
         .add("DELETE", "/canvases/{canvas_id}/boards/{board_id}/lock", delete(del_lock))
         .get("/canvases/{canvas_id}/boards/{board_id}/r/{rev}/{path:path}", get_board_file)
+        .get("/canvases/{canvas_id}/design-system", get_design_system)
+        .add("PUT", "/canvases/{canvas_id}/design-system", put(put_design_system).layer(unlimited()))
+        .get("/canvases/{canvas_id}/design-system.css", get_design_system_css)
+        .get("/canvases/{canvas_id}/design-system.js", get_design_system_js)
         .get("/canvases/{canvas_id}/boards/{board_id}/snapshot.png", get_snapshot)
         .get("/canvases/{canvas_id}/overview.png", get_overview)
         .get("/canvases/{canvas_id}/download", get_download)
@@ -604,7 +608,8 @@ fn with_headers(mut response: Response, extra: &[(&str, &str)]) -> Response {
     response
 }
 
-/// A file of a frame at one revision, as it is (an open web page).
+/// A file of a frame at one revision, as it is (an open web page), with Design System tags injected into HTML files
+/// when the canvas has an active Design System.
 async fn get_board_file(
     headers: HeaderMap,
     Path((canvas_id, board_id, rev, path)): Path<(String, String, i64, String)>,
@@ -613,9 +618,69 @@ async fn get_board_file(
     let (data, media) = boards::read_board_file(&session, &canvas_id, &board_id, rev, &path)
         .await
         .map_err(|e| docs_error(&headers, e))?;
+    if media.starts_with("text/html") {
+        let ds_rev = svc::design_system::effective_rev(&session, &canvas_id).await;
+        let body = if ds_rev > 0 { svc::design_system::inject_into_html(&data, &canvas_id, ds_rev) } else { data };
+        return Ok(with_headers(
+            (StatusCode::OK, body).into_response(),
+            &[FRAME_HEADERS[0], FRAME_HEADERS[1], ("cache-control", "private, no-cache"), ("content-type", media)],
+        ));
+    }
     Ok(with_headers(
         (StatusCode::OK, data).into_response(),
         &[FRAME_HEADERS[0], FRAME_HEADERS[1], FRAME_HEADERS[2], ("content-type", media)],
+    ))
+}
+
+/// Read the effective Design System of a canvas (resolving `source_canvas_id` if linked).
+async fn get_design_system(headers: HeaderMap, Path(canvas_id): Path<String>) -> Reply {
+    let session = kb_db::session();
+    let ds =
+        svc::design_system::resolve_design_system(&session, &canvas_id).await.map_err(|e| docs_error(&headers, e))?;
+    Ok(json(ds))
+}
+
+/// Update a canvas's Design System (tokens, shared_css, components, source_canvas_id).
+async fn put_design_system(headers: HeaderMap, Path(canvas_id): Path<String>, Json(body): Json<Value>) -> Reply {
+    let session = kb_db::session();
+    let ds = svc::design_system::put_design_system(&session, &canvas_id, &body)
+        .await
+        .map_err(|e| docs_error(&headers, e))?;
+    changed().await;
+    Ok(json(ds))
+}
+
+/// Serve the canvas Design System as a CSS stylesheet (`:root` variables + `shared_css`).
+async fn get_design_system_css(headers: HeaderMap, Path(canvas_id): Path<String>) -> ApiResult<Response> {
+    let session = kb_db::session();
+    let ds =
+        svc::design_system::resolve_design_system(&session, &canvas_id).await.map_err(|e| docs_error(&headers, e))?;
+    let css = svc::design_system::render_css(&ds);
+    Ok(with_headers(
+        (StatusCode::OK, css).into_response(),
+        &[
+            FRAME_HEADERS[0],
+            FRAME_HEADERS[1],
+            ("cache-control", "private, no-cache"),
+            ("content-type", "text/css; charset=utf-8"),
+        ],
+    ))
+}
+
+/// Serve the canvas Design System reusable custom elements and live token update listener.
+async fn get_design_system_js(headers: HeaderMap, Path(canvas_id): Path<String>) -> ApiResult<Response> {
+    let session = kb_db::session();
+    let ds =
+        svc::design_system::resolve_design_system(&session, &canvas_id).await.map_err(|e| docs_error(&headers, e))?;
+    let js = svc::design_system::render_js(&ds);
+    Ok(with_headers(
+        (StatusCode::OK, js).into_response(),
+        &[
+            FRAME_HEADERS[0],
+            FRAME_HEADERS[1],
+            ("cache-control", "private, no-cache"),
+            ("content-type", "text/javascript; charset=utf-8"),
+        ],
     ))
 }
 

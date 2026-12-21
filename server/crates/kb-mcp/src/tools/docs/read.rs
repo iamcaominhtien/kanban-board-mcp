@@ -213,6 +213,19 @@ pub const DOCS_READ_OPS: &[(&str, Op)] = &[
             &["board_id", "path"],
         ),
     ),
+    (
+        "canvas_design_system",
+        Op::new(
+            |a| {
+                Box::pin(async move {
+                    let section = arg_str(&a, "section");
+                    ops::read_canvas_design_system(&arg_text(&a, "canvas_id"), section.as_deref()).await
+                })
+            },
+            &["canvas_id"],
+            &["section"],
+        ),
+    ),
     ("design_guide", Op::new(|_| Box::pin(async move { ops::design_guide().await }), &[], &[])),
     ("diagram_guide", Op::new(|_| Box::pin(async move { ops::diagram_guide().await }), &[], &[])),
     (

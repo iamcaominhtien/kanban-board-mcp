@@ -24,9 +24,8 @@ import { useDiagrams } from '../diagrams/DiagramsContext';
 import { useSketch } from '../sketch/SketchContext';
 import { BoardFrame } from './BoardFrame';
 import { FitProbe } from './FitProbe';
-import { anchorAt, useAnchoredPins } from './pinAnchor';
+import { anchorAt } from './pinAnchor';
 import { CanvasIcon } from './CanvasIcon';
-import { MentionBox } from './MentionBox';
 import { useCanvasMentions } from './useCanvasMentions';
 import { useCanvas, type CanvasResult, type OpenCanvasRequest } from './CanvasContext';
 import { NOTE_BG } from './CanvasStatic';
@@ -62,6 +61,11 @@ import {
 import { useCanvasEditor } from './useCanvasEditor';
 import { openInNewWindow, openInWorkspaceTab } from '../workspace/workspaceWindow';
 import { StreamPill } from '../workspace/StreamPill';
+import { BoardAnnotator, type CommentDrawMode } from './BoardAnnotator';
+import { CanvasCommentComposer } from './CanvasCommentComposer';
+import { DesignSystemPanel } from './DesignSystemPanel';
+import { buildDesignSystemFrames } from './designSystemBoards';
+import { PageMenu } from './PageMenu';
 import { useSize } from './useWidth';
 import styles from './Canvas.module.css';
 
@@ -162,9 +166,10 @@ export function CanvasEditor({
   const [pageId, setPageId] = useState<string | null>(null);
   const [view, setView] = useState<View>({ zoom: 1, x: 0, y: 0 });
   const [tool, setTool] = useState<Tool>('select');
+  const [commentMode, setCommentMode] = useState<CommentDrawMode>('pin');
   const [sel, setSel] = useState<string[]>(request.boardId ? [request.boardId] : []);
   const [hover, setHover] = useState<string | null>(null);
-  const [side, setSideState] = useState<'boards' | 'comments' | null>(null);
+  const [side, setSideState] = useState<'boards' | 'comments' | 'design' | null>(null);
   const [showMap, setShowMap] = useState(true);
   const [focus, setFocus] = useState(false);
   const [space, setSpace] = useState(false);
@@ -177,14 +182,13 @@ export function CanvasEditor({
   const [exportMenu, setExportMenu] = useState(false);
   const [editNote, setEditNote] = useState<string | null>(null);
   const [editLabel, setEditLabel] = useState<string | null>(null);
-  const [editTab, setEditTab] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   // the board whose page takes clicks and keys (to try a prototype); the others stay pictures the plane can move
   const [tryId, setTryId] = useState<string | null>(null);
   const [source, setSource] = useState<string | null>(null);
   const [history, setHistory] = useState(false);
-  // One side panel at a time (CA-2): Boards / Comments share the side, and History replaces it
-  const setSide = useCallback((next: 'boards' | 'comments' | null) => {
+  // One side panel at a time (CA-2): Boards / Comments / Design System share the side, and History replaces it
+  const setSide = useCallback((next: 'boards' | 'comments' | 'design' | null) => {
     setSideState(next);
     if (next) setHistory(false);
   }, []);
@@ -277,15 +281,8 @@ export function CanvasEditor({
     }
   };
   const boardSizes = (doc?.boards ?? []).map((b) => `${b.id}:${b.w}x${b.h}`).join(',');
-  const pinAt = useAnchoredPins({
-    threads,
-    frameFor: frameOf,
-    sizeOf: (id) => {
-      const b = boardById(id);
-      return b ? { w: b.w, h: b.h } : null;
-    },
-    tick: `${frameTick}|${boardSizes}`,
-  });
+  void boardSizes;
+  void frameTick;
 
   const rectOf = useCallback(
     (id: string): Rect | null => {
@@ -1320,6 +1317,16 @@ export function CanvasEditor({
               </div>
             )}
           </span>
+          <button
+            type="button"
+            className={`${styles.btn} ${styles.btnSm} ${side === 'design' ? styles.btnOn : ''}`}
+            aria-pressed={side === 'design'}
+            onClick={() => setSide(side === 'design' ? null : 'design')}
+            title="Design System (Tokens, Shared CSS & Reusable Components)"
+            data-testid="canvas-design-system-btn"
+          >
+            Design System
+          </button>
           {canEdit && !isPage && (
             <button type="button" className={`${styles.btn} ${styles.btnSm}`} onClick={() => void saveCopyOfCanvas()}>
               Save a copy
@@ -1361,95 +1368,6 @@ export function CanvasEditor({
               )}
             </>
           )}
-        </div>
-      )}
-      {!focus && (
-        <div className={styles.tabs} role="tablist" aria-label="Pages">
-          {doc.pages.map((p) => (
-            <span key={p.id} style={{ display: 'inline-flex' }}>
-              {editTab === p.id ? (
-                <input
-                  className={styles.tabInput}
-                  defaultValue={p.name}
-                  autoFocus
-                  onBlur={(e) => {
-                    const name = e.target.value.trim();
-                    setEditTab(null);
-                    if (name && name !== p.name)
-                      ed.mutate((d) => {
-                        const x = d.pages.find((q) => q.id === p.id);
-                        if (x) x.name = name;
-                      });
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
-                    if (e.key === 'Escape') setEditTab(null);
-                  }}
-                />
-              ) : (
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={p.id === pageId}
-                  className={`${styles.tab} ${p.id === pageId ? styles.tabOn : ''}`}
-                  onClick={() => setPageId(p.id)}
-                  onDoubleClick={() => canEdit && setEditTab(p.id)}
-                  data-testid="canvas-tab"
-                >
-                  {p.name}
-                </button>
-              )}
-            </span>
-          ))}
-          {canEdit && (
-            <button
-              type="button"
-              className={styles.iconBtn}
-              aria-label="Add a page tab"
-              onClick={() => {
-                const id = newId('p');
-                ed.mutate((d) => {
-                  d.pages.push({ id, name: `Page ${d.pages.length + 1}`, rev: undefined as unknown as number });
-                });
-                setPageId(id);
-              }}
-              data-testid="canvas-add-tab"
-            >
-              <CanvasIcon name="plus" size={14} />
-            </button>
-          )}
-          {canEdit && doc.pages.length > 1 && pageId && (
-            <button
-              type="button"
-              className={styles.iconBtn}
-              aria-label="Delete this page tab"
-              title="Delete this page tab and what is on it"
-              onClick={() => {
-                if (
-                  !window.confirm(
-                    `Delete the page tab “${doc.pages.find((p) => p.id === pageId)?.name}” and everything on it?`,
-                  )
-                )
-                  return;
-                const id = pageId;
-                const other = doc.pages.find((p) => p.id !== id)?.id ?? null;
-                ed.mutate((d) => {
-                  d.pages = d.pages.filter((p) => p.id !== id);
-                  d.boards = d.boards.filter((b) => b.page !== id);
-                  d.notes = d.notes.filter((b) => b.page !== id);
-                  d.labels = d.labels.filter((b) => b.page !== id);
-                  d.arrows = d.arrows.filter((b) => b.page !== id);
-                });
-                setPageId(other);
-              }}
-            >
-              <CanvasIcon name="trash" size={14} />
-            </button>
-          )}
-          <span className={styles.spacer} />
-          <span className={styles.hint}>
-            {pageBoards.length} board{pageBoards.length === 1 ? '' : 's'}
-          </span>
         </div>
       )}
       <div className={styles.body}>
@@ -1993,29 +1911,31 @@ export function CanvasEditor({
                         </span>
                       </div>
                     )}
-                    {threads
-                      .filter((t) => t.boardId === b.id)
-                      .map((t) => (
-                        <button
-                          key={t.id}
-                          type="button"
-                          className={`${styles.pin} ${selThread === t.id ? styles.pinOn : ''} ${t.status === 'resolved' ? styles.pinResolved : t.byAi ? styles.pinAi : ''}`}
-                          style={{
-                            left: `${(pinAt[t.id]?.x ?? t.x) * 100}%`,
-                            top: `${(pinAt[t.id]?.y ?? t.y) * 100}%`,
-                            pointerEvents: 'auto',
-                          }}
-                          data-ui
-                          onClick={() => {
-                            setSelThread(t.id);
-                            setSide('comments');
-                          }}
-                          aria-label={`Comment ${t.number}`}
-                          data-testid="canvas-pin"
-                        >
-                          {t.number}
-                        </button>
-                      ))}
+                    <BoardAnnotator
+                      boardW={b.w}
+                      boardH={b.h}
+                      viewW={bw}
+                      viewH={bh}
+                      getIframe={() => frameOf(b.id)}
+                      threads={threads.filter((t) => t.boardId === b.id)}
+                      selectedThreadId={selThread}
+                      onSelectThread={(tid) => {
+                        setSelThread(tid);
+                        setSide('comments');
+                      }}
+                      drawMode={tool === 'comment' && canvas.role !== 'viewer' ? commentMode : null}
+                      onCreate={(ann) => {
+                        setPinDraft({
+                          boardId: b.id,
+                          x: ann.x,
+                          y: ann.y,
+                          sx: sx(b.x + ann.x * b.w),
+                          sy: sy(b.y + ann.y * b.h),
+                          anchor: ann.anchor,
+                        });
+                        setPinText('');
+                      }}
+                    />
                   </div>
                 );
               })}
@@ -2287,7 +2207,72 @@ export function CanvasEditor({
               </button>
             </div>
           )}
+          {tool === 'comment' && canvas.role !== 'viewer' && (
+            <div data-ui className={styles.commentModeBar} data-testid="canvas-comment-mode-bar">
+              {(
+                [
+                  ['pin', 'pin', 'Pin', 'Click any point to pin a comment'],
+                  ['element', 'target', 'Element', 'Hover & select a specific DOM element'],
+                  ['box', 'box', 'Box', 'Drag a rectangle region'],
+                  ['freehand', 'pen', 'Draw', 'Freehand draw a region'],
+                ] as const
+              ).map(([m, icon, label, hint]) => (
+                <button
+                  key={m}
+                  type="button"
+                  className={`${styles.commentModeBtn} ${commentMode === m ? styles.commentModeBtnOn : ''}`}
+                  aria-pressed={commentMode === m}
+                  title={hint}
+                  data-testid={`canvas-comment-mode-${m}`}
+                  onClick={() => setCommentMode(m)}
+                >
+                  <CanvasIcon name={icon} size={13} />
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
           <div className={styles.toolbarBottom} data-ui role="toolbar" aria-label="Tools" data-testid="canvas-tools">
+            <PageMenu
+              pages={doc.pages}
+              boards={doc.boards}
+              pageId={pageId}
+              canEdit={canEdit}
+              direction="up"
+              testIdPrefix="canvas"
+              onSelect={(pid) => setPageId(pid)}
+              onAdd={() => {
+                const id = newId('p');
+                ed.mutate((d) => {
+                  d.pages.push({ id, name: `Page ${d.pages.length + 1}`, rev: undefined as unknown as number });
+                });
+                setPageId(id);
+              }}
+              onRename={(pid, name) => {
+                ed.mutate((d) => {
+                  const x = d.pages.find((q) => q.id === pid);
+                  if (x) x.name = name;
+                });
+              }}
+              onDelete={(pid) => {
+                if (
+                  !window.confirm(
+                    `Delete the page “${doc.pages.find((p) => p.id === pid)?.name}” and everything on it?`,
+                  )
+                )
+                  return;
+                const other = doc.pages.find((p) => p.id !== pid)?.id ?? null;
+                ed.mutate((d) => {
+                  d.pages = d.pages.filter((p) => p.id !== pid);
+                  d.boards = d.boards.filter((b) => b.page !== pid);
+                  d.notes = d.notes.filter((b) => b.page !== pid);
+                  d.labels = d.labels.filter((b) => b.page !== pid);
+                  d.arrows = d.arrows.filter((b) => b.page !== pid);
+                });
+                if (pageId === pid) setPageId(other);
+              }}
+            />
+            <span className={styles.toolSep} />
             {TOOLS.filter((t) => canEdit || t.id === 'select' || t.id === 'hand' || t.id === 'comment').map((t, i) => (
               <span key={t.id} style={{ display: 'contents' }}>
                 {(i === 2 || t.id === 'comment') && <span className={styles.toolSep} />}
@@ -2296,6 +2281,7 @@ export function CanvasEditor({
                     type="button"
                     className={`${styles.tool} ${tool === t.id || (t.id === 'board' && addMenu) ? styles.toolOn : ''}`}
                     title={`${t.label} (${t.key}) — ${t.hint}`}
+                    data-tooltip={`${t.label} (${t.key}) — ${t.hint}`}
                     aria-label={t.label}
                     aria-pressed={tool === t.id}
                     onClick={() => {
@@ -2398,47 +2384,23 @@ export function CanvasEditor({
               return (
                 <div
                   className={styles.popover}
-                  style={{ left, top, zIndex: 80 }}
+                  style={{ left, top, zIndex: 80, width: 340, padding: 8 }}
                   data-ui
                   data-testid="canvas-pin-draft"
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-                      e.preventDefault();
-                      submitPin();
-                    } else if (e.key === 'Escape') {
-                      e.preventDefault();
-                      setPinDraft(null);
-                    }
-                  }}
                 >
-                  <MentionBox
-                    multiline
-                    className={styles.input}
-                    rows={3}
+                  <CanvasCommentComposer
+                    compact
                     autoFocus
                     value={pinText}
                     onChange={setPinText}
+                    projectId={canvas.projectId}
                     members={mentions.suggest}
-                    placeholder="Is the button label long enough for Vietnamese?"
-                    ariaLabel="Comment"
+                    placeholder="Write a comment… (paste images, Markdown, @mention)"
+                    submitLabel="Comment"
+                    testId="canvas-pin-input"
+                    onCancel={() => setPinDraft(null)}
+                    onSubmit={submitPin}
                   />
-                  <div className={styles.hint} style={{ margin: '4px 0 8px' }}>
-                    Type @ to mention · ⌘/Ctrl+Enter to post · Esc to cancel
-                  </div>
-                  <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-                    <button type="button" className={`${styles.btn} ${styles.btnSm}`} onClick={() => setPinDraft(null)}>
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      className={`${styles.btn} ${styles.btnSm} ${styles.btnPrimary}`}
-                      disabled={!pinText.trim()}
-                      data-testid="canvas-pin-post"
-                      onClick={submitPin}
-                    >
-                      Comment
-                    </button>
-                  </div>
                 </div>
               );
             })()}
@@ -2473,6 +2435,17 @@ export function CanvasEditor({
                 data-testid="canvas-tab-comments"
               >
                 Comments {openOnPage > 0 && <span className={styles.count}>{openOnPage}</span>}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={side === 'design'}
+                className={`${styles.sideTab} ${side === 'design' ? styles.sideTabOn : ''}`}
+                onClick={() => setSide('design')}
+                title="Design System"
+                data-testid="canvas-tab-design-system"
+              >
+                Design
               </button>
               <span className={styles.spacer} />
               <button
@@ -2511,6 +2484,7 @@ export function CanvasEditor({
                 <CommentsPanel
                   canvasId={canvasId}
                   title={canvas.title}
+                  projectId={canvas.projectId}
                   threads={threads}
                   boards={doc.boards}
                   notes={pinNotes}
@@ -2530,6 +2504,79 @@ export function CanvasEditor({
                   }}
                   canComment={canvas.role !== 'viewer'}
                   me={me}
+                />
+              )}
+              {side === 'design' && (
+                <DesignSystemPanel
+                  canvasId={canvasId}
+                  projectId={canvas.projectId}
+                  canEdit={canEdit}
+                  hasSpecPage={doc.pages.some(
+                    (p) => p.name.trim().toLowerCase() === 'design system' && doc.boards.some((b) => b.page === p.id),
+                  )}
+                  onOpenSpecPage={async () => {
+                    const existing = doc.pages.find((p) => p.name.trim().toLowerCase() === 'design system');
+                    if (existing && doc.boards.some((b) => b.page === existing.id)) {
+                      setPageId(existing.id);
+                      return;
+                    }
+                    const targetPageId = existing?.id ?? newId('p');
+                    if (!existing) {
+                      ed.mutate((d) => {
+                        d.pages.unshift({
+                          id: targetPageId,
+                          name: 'Design System',
+                          rev: undefined as unknown as number,
+                        });
+                      });
+                    }
+                    const specs = buildDesignSystemFrames(canvasId);
+                    const createdIds: { id: string; w: number; h: number; x: number; y: number }[] = [];
+                    for (const spec of specs) {
+                      const file = new File([spec.html], 'index.html', { type: 'text/html' });
+                      const res = await addBoard(
+                        canvasId,
+                        { kind: 'html', name: spec.name, page: targetPageId, size: 'desktop', x: spec.x, y: spec.y },
+                        [{ file, path: 'index.html' }],
+                      );
+                      createdIds.push({ id: res.board.id, w: spec.w, h: spec.h, x: spec.x, y: spec.y });
+                    }
+                    await qc.invalidateQueries({ queryKey: canvasKeys.one(canvasId) });
+                    ed.mutate((d) => {
+                      if (!d.pages.some((p) => p.id === targetPageId)) {
+                        d.pages.unshift({
+                          id: targetPageId,
+                          name: 'Design System',
+                          rev: undefined as unknown as number,
+                        });
+                      }
+                      for (const c of createdIds) {
+                        const b = d.boards.find((x) => x.id === c.id);
+                        if (b) {
+                          b.w = c.w;
+                          b.h = c.h;
+                          b.x = c.x;
+                          b.y = c.y;
+                          b.page = targetPageId;
+                        }
+                      }
+                    });
+                    setPageId(targetPageId);
+                    setReloadKey((k) => k + 1);
+                    toast.success('Design System Page', 'Created Colors, Typography & Components showcase frames.');
+                  }}
+                  onLiveTokens={(tokens) => {
+                    planeRef.current?.querySelectorAll('iframe').forEach((f) => {
+                      try {
+                        f.contentWindow?.postMessage({ type: 'kb-ds-tokens', tokens }, '*');
+                      } catch {
+                        /* ignore */
+                      }
+                    });
+                  }}
+                  onSaved={(_ds, needsReload) => {
+                    if (needsReload) setReloadKey((k) => k + 1);
+                  }}
                 />
               )}
             </div>

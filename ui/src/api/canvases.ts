@@ -142,16 +142,22 @@ export interface CanvasComment {
   createdAt: string;
   editedAt: string | null;
 }
+export type AnchorKind = 'point' | 'element' | 'box' | 'freehand';
+
 /**
- * The element a pin on a frame was put on: a CSS selector and/or its visible text, where inside it (0..1) and the frame's
- * width at the time. The pin follows the element when the page is drawn at another width.
+ * The element or drawn region a pin on a frame was put on: optional `kind`, a CSS selector and/or its visible text,
+ * where inside it (0..1), optional normalized `rect` (0..1) for element/box, optional simplified `points` (0..1) for
+ * freehand, and the frame's width at the time.
  */
 export interface PinAnchor {
+  kind?: AnchorKind;
   sel?: string;
   text?: string;
   ox: number;
   oy: number;
   w?: number;
+  rect?: { x: number; y: number; w: number; h: number };
+  points?: [number, number][];
 }
 export interface CanvasThread {
   id: string;
@@ -547,9 +553,78 @@ export async function setThreadStatus(threadId: string, status: 'resolved' | 'op
     await client.post<CanvasThread>(`/canvases/threads/${threadId}/${status === 'resolved' ? 'resolve' : 'reopen'}`)
   ).data;
 }
+/** Edit your own comment in place. */
+export async function editComment(commentId: string, body: string) {
+  return (await client.patch<CanvasThread>(`/canvases/comments/${commentId}`, { body })).data;
+}
 /** Delete your own comment (the opening one removes the thread). */
 export async function deleteComment(commentId: string) {
   return (await client.delete(`/canvases/comments/${commentId}`)).data;
+}
+
+// design system
+export interface DesignToken {
+  name: string;
+  value: string;
+  group: string;
+  label?: string;
+  description?: string;
+}
+
+export interface DesignComponent {
+  tag: string;
+  name: string;
+  description?: string;
+  props: string[];
+  slots: string[];
+  html: string;
+  css: string;
+}
+
+export interface CanvasDesignSystem {
+  rev: number;
+  source_canvas_id: string | null;
+  tokens: DesignToken[];
+  shared_css: string;
+  components: DesignComponent[];
+  /** Canvas's own unmerged overrides (used by the editor when saving so inherited master values are never duplicated). */
+  local?: {
+    tokens: DesignToken[];
+    shared_css: string;
+    components: DesignComponent[];
+  };
+}
+
+/** Fetch the effective Design System of a canvas. */
+export async function fetchDesignSystem(canvasId: string): Promise<CanvasDesignSystem> {
+  return (await client.get<CanvasDesignSystem>(`/canvases/${canvasId}/design-system`)).data;
+}
+
+/** Save updated Design System tokens, shared CSS, components, or master canvas link. */
+export async function saveDesignSystem(
+  canvasId: string,
+  payload: Omit<CanvasDesignSystem, 'rev'>,
+): Promise<CanvasDesignSystem> {
+  return (await client.put<CanvasDesignSystem>(`/canvases/${canvasId}/design-system`, payload)).data;
+}
+
+/** Query the Design System of a canvas. */
+export function useDesignSystem(canvasId: string | null | undefined) {
+  return useQuery({
+    queryKey: ['canvas-design-system', canvasId] as const,
+    queryFn: () => fetchDesignSystem(canvasId!),
+    enabled: !!canvasId,
+  });
+}
+
+/** Build the cache-busted CSS URL for a canvas Design System. */
+export function designSystemCssUrl(canvasId: string, rev: number): string {
+  return `${resolveOrigin()}/canvases/${canvasId}/design-system.css?v=${rev}`;
+}
+
+/** Build the cache-busted JS URL for a canvas Design System. */
+export function designSystemJsUrl(canvasId: string, rev: number): string {
+  return `${resolveOrigin()}/canvases/${canvasId}/design-system.js?v=${rev}`;
 }
 
 /** One canvas entry returned by `GET /canvases?all=1` (enriched with project & owner metadata). */

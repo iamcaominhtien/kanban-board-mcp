@@ -84,6 +84,12 @@ pub struct StreamCommentEvent {
     pub quote: Option<String>,
     /// True when this event is a reply inside an existing thread.
     pub is_reply: bool,
+    /// Optional Canvas comment anchor metadata (`kind`, `sel`, `text`, `rect`, `points`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub anchor: Option<serde_json::Value>,
+    /// Optional Canvas Design System revision so listening AI knows when tokens/components exist or changed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub design_system_rev: Option<i64>,
     /// ISO-8601 UTC timestamp.
     pub created_at: String,
 }
@@ -624,6 +630,8 @@ mod tests {
             board_id: Some("b_1".into()),
             quote: None,
             is_reply: false,
+            anchor: None,
+            design_system_rev: None,
             created_at: time::now_iso(),
         }
     }

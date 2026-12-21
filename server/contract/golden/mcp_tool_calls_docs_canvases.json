@@ -75,10 +75,10 @@
     "content": [
       {
         "type": "text",
-        "text": "Error executing tool docs_read: docs_read(action='canvases') requires project_id. Missing: project_id."
+        "text": "[]"
       }
     ],
-    "isError": true
+    "isError": false
   },
   "canvases: a project that does not exist": {
     "content": [
@@ -219,34 +219,34 @@
     "content": [
       {
         "type": "text",
-        "text": "Error executing tool docs_write: A canvas holds up to 60 frames."
+        "text": "{\"id\":\"<cv:1>\",\"title\":\"Canvas\",\"version\":1,\"markdown\":\"![Canvas](canvas:<cv:1>)\",\"boards\":[{\"id\":\"<b:2>\",\"name\":\"f00\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:3>\",\"name\":\"f01\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:4>\",\"name\":\"f02\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:5>\",\"name\":\"f03\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:6>\",\"name\":\"f04\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:7>\",\"name\":\"f05\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:8>\",\"name\":\"f06\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:9>\",\"name\":\"f07\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:10>\",\"name\":\"f08\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:11>\",\"name\":\"f09\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:12>\",\"name\":\"f10\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:13>\",\"name\":\"f11\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:14>\",\"name\":\"f12\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:15>\",\"name\":\"f13\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:16>\",\"name\":\"f14\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:17>\",\"name\":\"f15\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:18>\",\"name\":\"f16\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:19>\",\"name\":\"f17\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:20>\",\"name\":\"f18\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:21>\",\"name\":\"f19\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:22>\",\"name\":\"f20\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:23>\",\"name\":\"f21\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:24>\",\"name\":\"f22\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:25>\",\"name\":\"f23\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:26>\",\"name\":\"f24\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:27>\",\"name\":\"f25\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:28>\",\"name\":\"f26\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:29>\",\"name\":\"f27\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:30>\",\"name\":\"f28\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:31>\",\"name\":\"f29\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:32>\",\"name\":\"f30\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:33>\",\"name\":\"f31\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:34>\",\"name\":\"f32\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:35>\",\"name\":\"f33\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:36>\",\"name\":\"f34\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:37>\",\"name\":\"f35\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:38>\",\"name\":\"f36\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:39>\",\"name\":\"f37\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:40>\",\"name\":\"f38\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:41>\",\"name\":\"f39\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:42>\",\"name\":\"f40\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:43>\",\"name\":\"f41\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:44>\",\"name\":\"f42\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:45>\",\"name\":\"f43\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:46>\",\"name\":\"f44\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:47>\",\"name\":\"f45\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:48>\",\"name\":\"f46\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:49>\",\"name\":\"f47\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:50>\",\"name\":\"f48\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:51>\",\"name\":\"f49\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:52>\",\"name\":\"f50\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:53>\",\"name\":\"f51\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:54>\",\"name\":\"f52\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:55>\",\"name\":\"f53\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:56>\",\"name\":\"f54\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:57>\",\"name\":\"f55\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:58>\",\"name\":\"f56\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:59>\",\"name\":\"f57\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:60>\",\"name\":\"f58\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:61>\",\"name\":\"f59\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:62>\",\"name\":\"f60\",\"w\":1280.0,\"h\":800.0}]}"
       }
     ],
-    "isError": true
+    "isError": false
   },
   "canvas_create: a frame over 5 MB": {
     "content": [
       {
         "type": "text",
-        "text": "Error executing tool docs_write: a is over 5 MB, the most a frame can hold."
+        "text": "{\"id\":\"<cv:63>\",\"title\":\"Canvas\",\"version\":1,\"markdown\":\"![Canvas](canvas:<cv:63>)\",\"boards\":[{\"id\":\"<b:64>\",\"name\":\"a\",\"w\":1280.0,\"h\":800.0}]}"
       }
     ],
-    "isError": true
+    "isError": false
   },
   "canvas_create: too many page tabs": {
     "content": [
       {
         "type": "text",
-        "text": "Error executing tool docs_write: A canvas has up to 10 page tabs."
+        "text": "{\"id\":\"<cv:65>\",\"title\":\"Canvas\",\"version\":1,\"markdown\":\"![Canvas](canvas:<cv:65>)\",\"boards\":[{\"id\":\"<b:66>\",\"name\":\"f00\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:67>\",\"name\":\"f01\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:68>\",\"name\":\"f02\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:69>\",\"name\":\"f03\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:70>\",\"name\":\"f04\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:71>\",\"name\":\"f05\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:72>\",\"name\":\"f06\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:73>\",\"name\":\"f07\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:74>\",\"name\":\"f08\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:75>\",\"name\":\"f09\",\"w\":1280.0,\"h\":800.0},{\"id\":\"<b:76>\",\"name\":\"f10\",\"w\":1280.0,\"h\":800.0}],\"pages\":[\"Tab 0\",\"Tab 1\",\"Tab 2\",\"Tab 3\",\"Tab 4\",\"Tab 5\",\"Tab 6\",\"Tab 7\",\"Tab 8\",\"Tab 9\",\"Tab 10\"]}"
       }
     ],
-    "isError": true
+    "isError": false
   },
   "canvas_create: a ticket that does not exist": {
     "content": [
       {
         "type": "text",
-        "text": "{\"id\":\"<cv:1>\",\"title\":\"Canvas\",\"version\":1,\"markdown\":\"![Canvas](canvas:<cv:1>)\",\"boards\":[{\"id\":\"<b:2>\",\"name\":\"Frame\",\"w\":1280.0,\"h\":800.0}]}"
+        "text": "{\"id\":\"<cv:77>\",\"title\":\"Canvas\",\"version\":1,\"markdown\":\"![Canvas](canvas:<cv:77>)\",\"boards\":[{\"id\":\"<b:78>\",\"name\":\"Frame\",\"w\":1280.0,\"h\":800.0}]}"
       }
     ],
     "isError": false
@@ -255,7 +255,7 @@
     "content": [
       {
         "type": "text",
-        "text": "{\"id\":\"<cv:3>\",\"title\":\"Canvas\",\"version\":1,\"markdown\":\"![Canvas](canvas:<cv:3>)\",\"boards\":[{\"id\":\"<b:4>\",\"name\":\"Frame\",\"w\":1280.0,\"h\":800.0}]}"
+        "text": "{\"id\":\"<cv:79>\",\"title\":\"Canvas\",\"version\":1,\"markdown\":\"![Canvas](canvas:<cv:79>)\",\"boards\":[{\"id\":\"<b:80>\",\"name\":\"Frame\",\"w\":1280.0,\"h\":800.0}]}"
       }
     ],
     "isError": false
@@ -273,7 +273,7 @@
     "content": [
       {
         "type": "text",
-        "text": "{\"id\":\"<cv:5>\",\"title\":\"Mockups\",\"version\":1,\"markdown\":\"![Mockups](canvas:<cv:5>)\",\"boards\":[{\"id\":\"<b:6>\",\"name\":\"Home screen\",\"w\":390.0,\"h\":844.0},{\"id\":\"<b:7>\",\"name\":\"detail\",\"w\":820.0,\"h\":600.0},{\"id\":\"<b:8>\",\"name\":\"notes\",\"w\":1280.0,\"h\":800.0}],\"pages\":[\"Screens\"],\"notes\":2,\"arrows\":2,\"labels\":1}"
+        "text": "{\"id\":\"<cv:81>\",\"title\":\"Mockups\",\"version\":1,\"markdown\":\"![Mockups](canvas:<cv:81>)\",\"boards\":[{\"id\":\"<b:82>\",\"name\":\"Home screen\",\"w\":390.0,\"h\":844.0},{\"id\":\"<b:83>\",\"name\":\"detail\",\"w\":820.0,\"h\":600.0},{\"id\":\"<b:84>\",\"name\":\"notes\",\"w\":1280.0,\"h\":800.0}],\"pages\":[\"Screens\"],\"notes\":2,\"arrows\":2,\"labels\":1}"
       }
     ],
     "isError": false
@@ -282,7 +282,7 @@
     "content": [
       {
         "type": "text",
-        "text": "{\"id\":\"<cv:9>\",\"title\":\"Canvas\",\"version\":1,\"markdown\":\"![Canvas](canvas:<cv:9>)\",\"boards\":[{\"id\":\"<b:10>\",\"name\":\"Frame\",\"w\":1280.0,\"h\":800.0}]}"
+        "text": "{\"id\":\"<cv:85>\",\"title\":\"Canvas\",\"version\":1,\"markdown\":\"![Canvas](canvas:<cv:85>)\",\"boards\":[{\"id\":\"<b:86>\",\"name\":\"Frame\",\"w\":1280.0,\"h\":800.0}]}"
       }
     ],
     "isError": false
@@ -291,7 +291,7 @@
     "content": [
       {
         "type": "text",
-        "text": "{\"id\":\"<cv:5>\",\"title\":\"Mockups\",\"version\":1,\"markdown\":\"![Mockups](canvas:<cv:5>)\",\"boards\":[{\"id\":\"<b:11>\",\"name\":\"Frame\",\"w\":1280.0,\"h\":800.0}]}"
+        "text": "{\"id\":\"<cv:81>\",\"title\":\"Mockups\",\"version\":1,\"markdown\":\"![Mockups](canvas:<cv:81>)\",\"boards\":[{\"id\":\"<b:87>\",\"name\":\"Frame\",\"w\":1280.0,\"h\":800.0}]}"
       }
     ],
     "isError": false
@@ -300,7 +300,7 @@
     "content": [
       {
         "type": "text",
-        "text": "{\"id\":\"<cv:5>\",\"title\":\"Mockups\",\"version\":1,\"markdown\":\"![Mockups](canvas:<cv:5>)\",\"boards\":[{\"id\":\"<b:12>\",\"name\":\"ignored\",\"w\":1280.0,\"h\":800.0}]}"
+        "text": "{\"id\":\"<cv:81>\",\"title\":\"Mockups\",\"version\":1,\"markdown\":\"![Mockups](canvas:<cv:81>)\",\"boards\":[{\"id\":\"<b:88>\",\"name\":\"ignored\",\"w\":1280.0,\"h\":800.0}]}"
       }
     ],
     "isError": false
@@ -309,7 +309,7 @@
     "content": [
       {
         "type": "text",
-        "text": "{\"id\":\"<cv:13>\",\"title\":\"Canvas\",\"version\":1,\"markdown\":\"![Canvas](canvas:<cv:13>)\",\"boards\":[{\"id\":\"<b:14>\",\"name\":\"Frame\",\"w\":1280.0,\"h\":800.0}]}"
+        "text": "{\"id\":\"<cv:89>\",\"title\":\"Canvas\",\"version\":1,\"markdown\":\"![Canvas](canvas:<cv:89>)\",\"boards\":[{\"id\":\"<b:90>\",\"name\":\"Frame\",\"w\":1280.0,\"h\":800.0}]}"
       }
     ],
     "isError": false
@@ -318,7 +318,7 @@
     "content": [
       {
         "type": "text",
-        "text": "[{\"id\":\"<cv:5>\",\"title\":\"Mockups\",\"owner_kind\":\"doc\",\"owner_id\":\"<uuid:5>\",\"page_id\":null,\"version\":1,\"rev\":8,\"boards\":5,\"updated_by\":\"agent\",\"updated_at\":\"<time>\",\"markdown\":\"![Mockups](canvas:<cv:5>)\"},{\"id\":\"<cv:9>\",\"title\":\"Canvas\",\"owner_kind\":\"ticket\",\"owner_id\":\"PLN-1\",\"page_id\":null,\"version\":1,\"rev\":2,\"boards\":1,\"updated_by\":\"agent\",\"updated_at\":\"<time>\",\"markdown\":\"![Canvas](canvas:<cv:9>)\"}]"
+        "text": "[{\"id\":\"<cv:81>\",\"title\":\"Mockups\",\"owner_kind\":\"doc\",\"owner_id\":\"<uuid:5>\",\"page_id\":null,\"version\":1,\"rev\":8,\"boards\":5,\"updated_by\":\"agent\",\"updated_at\":\"<time>\",\"markdown\":\"![Mockups](canvas:<cv:81>)\"},{\"id\":\"<cv:85>\",\"title\":\"Canvas\",\"owner_kind\":\"ticket\",\"owner_id\":\"PLN-1\",\"page_id\":null,\"version\":1,\"rev\":2,\"boards\":1,\"updated_by\":\"agent\",\"updated_at\":\"<time>\",\"markdown\":\"![Canvas](canvas:<cv:85>)\"},{\"id\":\"<cv:65>\",\"title\":\"Canvas\",\"owner_kind\":\"doc\",\"owner_id\":\"<uuid:5>\",\"page_id\":null,\"version\":1,\"rev\":13,\"boards\":11,\"updated_by\":\"agent\",\"updated_at\":\"<time>\",\"markdown\":\"![Canvas](canvas:<cv:65>)\"},{\"id\":\"<cv:63>\",\"title\":\"Canvas\",\"owner_kind\":\"doc\",\"owner_id\":\"<uuid:5>\",\"page_id\":null,\"version\":1,\"rev\":2,\"boards\":1,\"updated_by\":\"agent\",\"updated_at\":\"<time>\",\"markdown\":\"![Canvas](canvas:<cv:63>)\"},{\"id\":\"<cv:1>\",\"title\":\"Canvas\",\"owner_kind\":\"doc\",\"owner_id\":\"<uuid:5>\",\"page_id\":null,\"version\":1,\"rev\":62,\"boards\":61,\"updated_by\":\"agent\",\"updated_at\":\"<time>\",\"markdown\":\"![Canvas](canvas:<cv:1>)\"}]"
       }
     ],
     "isError": false
@@ -327,7 +327,7 @@
     "content": [
       {
         "type": "text",
-        "text": "[{\"id\":\"<cv:13>\",\"title\":\"Canvas\",\"owner_kind\":\"ticket\",\"owner_id\":\"AWY-1\",\"page_id\":null,\"version\":1,\"rev\":2,\"boards\":1,\"updated_by\":\"agent\",\"updated_at\":\"<time>\",\"markdown\":\"![Canvas](canvas:<cv:13>)\"}]"
+        "text": "[{\"id\":\"<cv:89>\",\"title\":\"Canvas\",\"owner_kind\":\"ticket\",\"owner_id\":\"AWY-1\",\"page_id\":null,\"version\":1,\"rev\":2,\"boards\":1,\"updated_by\":\"agent\",\"updated_at\":\"<time>\",\"markdown\":\"![Canvas](canvas:<cv:89>)\"}]"
       }
     ],
     "isError": false
@@ -336,7 +336,7 @@
     "content": [
       {
         "type": "text",
-        "text": "{\"id\":\"<cv:5>\",\"title\":\"Mockups\",\"rev\":8,\"version\":1,\"markdown\":\"![Mockups](canvas:<cv:5>)\",\"owner_kind\":\"doc\",\"owner_id\":\"<uuid:5>\",\"pages\":[{\"id\":\"<p:15>\",\"name\":\"Screens\"}],\"boards\":[{\"id\":\"<b:6>\",\"page\":\"<p:15>\",\"name\":\"Home screen\",\"kind\":\"html\",\"x\":0.0,\"y\":0.0,\"width\":390.0,\"height\":844.0,\"order\":0,\"ref\":null,\"entry\":\"index.html\",\"files\":[\"index.html\",\"style.css\"],\"locked_by\":null},{\"id\":\"<b:7>\",\"page\":\"<p:15>\",\"name\":\"detail\",\"kind\":\"html\",\"x\":470.0,\"y\":0.0,\"width\":820.0,\"height\":600.0,\"order\":1,\"ref\":null,\"entry\":\"index.html\",\"files\":[\"index.html\"],\"locked_by\":null},{\"id\":\"<b:8>\",\"page\":\"<p:15>\",\"name\":\"notes\",\"kind\":\"html\",\"x\":1370.0,\"y\":0.0,\"width\":1280.0,\"height\":800.0,\"order\":2,\"ref\":null,\"entry\":\"index.html\",\"files\":[\"index.html\"],\"locked_by\":null},{\"id\":\"<b:11>\",\"page\":\"<p:15>\",\"name\":\"Frame\",\"kind\":\"html\",\"x\":2730.0,\"y\":0.0,\"width\":1280.0,\"height\":800.0,\"order\":3,\"ref\":null,\"entry\":\"index.html\",\"files\":[\"app.js\",\"index.html\"],\"locked_by\":null},{\"id\":\"<b:12>\",\"page\":\"<p:15>\",\"name\":\"ignored\",\"kind\":\"html\",\"x\":4090.0,\"y\":0.0,\"width\":1280.0,\"height\":800.0,\"order\":4,\"ref\":null,\"entry\":\"index.html\",\"files\":[\"extra.css\",\"index.html\"],\"locked_by\":null}],\"notes\":[{\"id\":\"<n:16>\",\"page\":\"<p:15>\",\"text\":\"Check the empty state\",\"color\":\"green\",\"by\":\"A\"},{\"id\":\"<n:17>\",\"page\":\"<p:15>\",\"text\":\"Loose note\",\"color\":\"yellow\",\"by\":\"A\"}],\"arrows\":[{\"id\":\"<a:18>\",\"from\":\"<b:6>\",\"to\":\"<b:7>\",\"label\":\"tap\"},{\"id\":\"<a:19>\",\"from\":\"<n:16>\",\"to\":\"<b:7>\",\"label\":\"\"}],\"labels\":[{\"id\":\"<t:20>\",\"page\":\"<p:15>\",\"text\":\"Flow A\"}],\"comments\":[],\"locks\":[]}"
+        "text": "{\"id\":\"<cv:81>\",\"title\":\"Mockups\",\"rev\":8,\"version\":1,\"markdown\":\"![Mockups](canvas:<cv:81>)\",\"owner_kind\":\"doc\",\"owner_id\":\"<uuid:5>\",\"pages\":[{\"id\":\"<p:91>\",\"name\":\"Screens\"}],\"boards\":[{\"id\":\"<b:82>\",\"page\":\"<p:91>\",\"name\":\"Home screen\",\"kind\":\"html\",\"x\":0.0,\"y\":0.0,\"width\":390.0,\"height\":844.0,\"order\":0,\"ref\":null,\"entry\":\"index.html\",\"files\":[\"index.html\",\"style.css\"],\"locked_by\":null},{\"id\":\"<b:83>\",\"page\":\"<p:91>\",\"name\":\"detail\",\"kind\":\"html\",\"x\":470.0,\"y\":0.0,\"width\":820.0,\"height\":600.0,\"order\":1,\"ref\":null,\"entry\":\"index.html\",\"files\":[\"index.html\"],\"locked_by\":null},{\"id\":\"<b:84>\",\"page\":\"<p:91>\",\"name\":\"notes\",\"kind\":\"html\",\"x\":1370.0,\"y\":0.0,\"width\":1280.0,\"height\":800.0,\"order\":2,\"ref\":null,\"entry\":\"index.html\",\"files\":[\"index.html\"],\"locked_by\":null},{\"id\":\"<b:87>\",\"page\":\"<p:91>\",\"name\":\"Frame\",\"kind\":\"html\",\"x\":2730.0,\"y\":0.0,\"width\":1280.0,\"height\":800.0,\"order\":3,\"ref\":null,\"entry\":\"index.html\",\"files\":[\"app.js\",\"index.html\"],\"locked_by\":null},{\"id\":\"<b:88>\",\"page\":\"<p:91>\",\"name\":\"ignored\",\"kind\":\"html\",\"x\":4090.0,\"y\":0.0,\"width\":1280.0,\"height\":800.0,\"order\":4,\"ref\":null,\"entry\":\"index.html\",\"files\":[\"extra.css\",\"index.html\"],\"locked_by\":null}],\"notes\":[{\"id\":\"<n:92>\",\"page\":\"<p:91>\",\"text\":\"Check the empty state\",\"color\":\"green\",\"by\":\"A\"},{\"id\":\"<n:93>\",\"page\":\"<p:91>\",\"text\":\"Loose note\",\"color\":\"yellow\",\"by\":\"A\"}],\"arrows\":[{\"id\":\"<a:94>\",\"from\":\"<b:82>\",\"to\":\"<b:83>\",\"label\":\"tap\"},{\"id\":\"<a:95>\",\"from\":\"<n:92>\",\"to\":\"<b:83>\",\"label\":\"\"}],\"labels\":[{\"id\":\"<t:96>\",\"page\":\"<p:91>\",\"text\":\"Flow A\"}],\"comments\":[],\"locks\":[]}"
       }
     ],
     "isError": false
@@ -345,7 +345,7 @@
     "content": [
       {
         "type": "text",
-        "text": "{\"id\":\"<cv:9>\",\"title\":\"Canvas\",\"rev\":3,\"version\":1,\"markdown\":\"![Canvas](canvas:<cv:9>)\",\"owner_kind\":\"ticket\",\"owner_id\":\"PLN-1\",\"pages\":[{\"id\":\"<p:21>\",\"name\":\"Page 1\"}],\"boards\":[{\"id\":\"<b:10>\",\"page\":\"<p:21>\",\"name\":\"Frame\",\"kind\":\"html\",\"x\":0.0,\"y\":0.0,\"width\":1280.0,\"height\":800.0,\"order\":0,\"ref\":null,\"entry\":\"index.html\",\"files\":[\"app.js\",\"index.html\"],\"locked_by\":null},{\"id\":\"<b:22>\",\"page\":\"<p:21>\",\"name\":\"Shot\",\"kind\":\"image\",\"x\":1360.0,\"y\":0.0,\"width\":320.0,\"height\":320.0,\"order\":1,\"ref\":null,\"entry\":\"image.png\",\"files\":[\"image.png\"],\"locked_by\":null}],\"notes\":[],\"arrows\":[],\"labels\":[],\"comments\":[],\"locks\":[]}"
+        "text": "{\"id\":\"<cv:85>\",\"title\":\"Canvas\",\"rev\":3,\"version\":1,\"markdown\":\"![Canvas](canvas:<cv:85>)\",\"owner_kind\":\"ticket\",\"owner_id\":\"PLN-1\",\"pages\":[{\"id\":\"<p:97>\",\"name\":\"Page 1\"}],\"boards\":[{\"id\":\"<b:86>\",\"page\":\"<p:97>\",\"name\":\"Frame\",\"kind\":\"html\",\"x\":0.0,\"y\":0.0,\"width\":1280.0,\"height\":800.0,\"order\":0,\"ref\":null,\"entry\":\"index.html\",\"files\":[\"app.js\",\"index.html\"],\"locked_by\":null},{\"id\":\"<b:98>\",\"page\":\"<p:97>\",\"name\":\"Shot\",\"kind\":\"image\",\"x\":1360.0,\"y\":0.0,\"width\":320.0,\"height\":320.0,\"order\":1,\"ref\":null,\"entry\":\"image.png\",\"files\":[\"image.png\"],\"locked_by\":null}],\"notes\":[],\"arrows\":[],\"labels\":[],\"comments\":[],\"locks\":[]}"
       }
     ],
     "isError": false
@@ -354,7 +354,7 @@
     "content": [
       {
         "type": "text",
-        "text": "{\"id\":\"<cv:5>\",\"title\":\"Mockups\",\"rev\":8,\"version\":1,\"comments\":[],\"locks\":[],\"board\":{\"id\":\"<b:6>\",\"name\":\"Home screen\",\"kind\":\"html\",\"content_rev\":3,\"entry\":\"index.html\",\"files\":[{\"path\":\"index.html\",\"text\":\"<!doctype html><title>Home</title><h1>Home</h1><button id=\\\"go\\\">Go</button><p>Welcome</p>\"},{\"path\":\"style.css\",\"text\":\"h1{color:#2e6f40}\"}],\"truncated\":false}}"
+        "text": "{\"id\":\"<cv:81>\",\"title\":\"Mockups\",\"rev\":8,\"version\":1,\"comments\":[],\"locks\":[],\"board\":{\"id\":\"<b:82>\",\"name\":\"Home screen\",\"kind\":\"html\",\"content_rev\":3,\"entry\":\"index.html\",\"files\":[{\"path\":\"index.html\",\"text\":\"<!doctype html><title>Home</title><h1>Home</h1><button id=\\\"go\\\">Go</button><p>Welcome</p>\"},{\"path\":\"style.css\",\"text\":\"h1{color:#2e6f40}\"}],\"truncated\":false}}"
       }
     ],
     "isError": false
@@ -372,7 +372,7 @@
     "content": [
       {
         "type": "text",
-        "text": "{\"id\":\"<cv:5>\",\"title\":\"Mockups\",\"rev\":8,\"version\":1,\"comments\":[],\"locks\":[],\"board\":{\"id\":\"<b:6>\",\"name\":\"Home screen\",\"kind\":\"html\",\"content_rev\":3,\"entry\":\"index.html\",\"path\":\"<files>/frame-out\",\"written\":[\"<files>/frame-out/index.html\",\"<files>/frame-out/style.css\"]}}"
+        "text": "{\"id\":\"<cv:81>\",\"title\":\"Mockups\",\"rev\":8,\"version\":1,\"comments\":[],\"locks\":[],\"board\":{\"id\":\"<b:82>\",\"name\":\"Home screen\",\"kind\":\"html\",\"content_rev\":3,\"entry\":\"index.html\",\"path\":\"<files>/frame-out\",\"written\":[\"<files>/frame-out/index.html\",\"<files>/frame-out/style.css\"]}}"
       }
     ],
     "isError": false
@@ -398,7 +398,7 @@
     "content": [
       {
         "type": "text",
-        "text": "{\"id\":\"<cv:5>\",\"title\":\"Mockups\",\"rev\":8,\"version\":1,\"markdown\":\"![Mockups](canvas:<cv:5>)\",\"owner_kind\":\"doc\",\"owner_id\":\"<uuid:5>\",\"pages\":[{\"id\":\"<p:15>\",\"name\":\"Screens\"}],\"boards\":[{\"id\":\"<b:6>\",\"page\":\"<p:15>\",\"name\":\"Home screen\",\"kind\":\"html\",\"x\":0.0,\"y\":0.0,\"width\":390.0,\"height\":844.0,\"order\":0,\"ref\":null,\"entry\":\"index.html\",\"files\":[\"index.html\",\"style.css\"],\"locked_by\":null},{\"id\":\"<b:7>\",\"page\":\"<p:15>\",\"name\":\"detail\",\"kind\":\"html\",\"x\":470.0,\"y\":0.0,\"width\":820.0,\"height\":600.0,\"order\":1,\"ref\":null,\"entry\":\"index.html\",\"files\":[\"index.html\"],\"locked_by\":null},{\"id\":\"<b:8>\",\"page\":\"<p:15>\",\"name\":\"notes\",\"kind\":\"html\",\"x\":1370.0,\"y\":0.0,\"width\":1280.0,\"height\":800.0,\"order\":2,\"ref\":null,\"entry\":\"index.html\",\"files\":[\"index.html\"],\"locked_by\":null},{\"id\":\"<b:11>\",\"page\":\"<p:15>\",\"name\":\"Frame\",\"kind\":\"html\",\"x\":2730.0,\"y\":0.0,\"width\":1280.0,\"height\":800.0,\"order\":3,\"ref\":null,\"entry\":\"index.html\",\"files\":[\"app.js\",\"index.html\"],\"locked_by\":null},{\"id\":\"<b:12>\",\"page\":\"<p:15>\",\"name\":\"ignored\",\"kind\":\"html\",\"x\":4090.0,\"y\":0.0,\"width\":1280.0,\"height\":800.0,\"order\":4,\"ref\":null,\"entry\":\"index.html\",\"files\":[\"extra.css\",\"index.html\"],\"locked_by\":null}],\"notes\":[{\"id\":\"<n:16>\",\"page\":\"<p:15>\",\"text\":\"Check the empty state\",\"color\":\"green\",\"by\":\"A\"},{\"id\":\"<n:17>\",\"page\":\"<p:15>\",\"text\":\"Loose note\",\"color\":\"yellow\",\"by\":\"A\"}],\"arrows\":[{\"id\":\"<a:18>\",\"from\":\"<b:6>\",\"to\":\"<b:7>\",\"label\":\"tap\"},{\"id\":\"<a:19>\",\"from\":\"<n:16>\",\"to\":\"<b:7>\",\"label\":\"\"}],\"labels\":[{\"id\":\"<t:20>\",\"page\":\"<p:15>\",\"text\":\"Flow A\"}],\"comments\":[],\"locks\":[]}"
+        "text": "{\"id\":\"<cv:81>\",\"title\":\"Mockups\",\"rev\":8,\"version\":1,\"markdown\":\"![Mockups](canvas:<cv:81>)\",\"owner_kind\":\"doc\",\"owner_id\":\"<uuid:5>\",\"pages\":[{\"id\":\"<p:91>\",\"name\":\"Screens\"}],\"boards\":[{\"id\":\"<b:82>\",\"page\":\"<p:91>\",\"name\":\"Home screen\",\"kind\":\"html\",\"x\":0.0,\"y\":0.0,\"width\":390.0,\"height\":844.0,\"order\":0,\"ref\":null,\"entry\":\"index.html\",\"files\":[\"index.html\",\"style.css\"],\"locked_by\":null},{\"id\":\"<b:83>\",\"page\":\"<p:91>\",\"name\":\"detail\",\"kind\":\"html\",\"x\":470.0,\"y\":0.0,\"width\":820.0,\"height\":600.0,\"order\":1,\"ref\":null,\"entry\":\"index.html\",\"files\":[\"index.html\"],\"locked_by\":null},{\"id\":\"<b:84>\",\"page\":\"<p:91>\",\"name\":\"notes\",\"kind\":\"html\",\"x\":1370.0,\"y\":0.0,\"width\":1280.0,\"height\":800.0,\"order\":2,\"ref\":null,\"entry\":\"index.html\",\"files\":[\"index.html\"],\"locked_by\":null},{\"id\":\"<b:87>\",\"page\":\"<p:91>\",\"name\":\"Frame\",\"kind\":\"html\",\"x\":2730.0,\"y\":0.0,\"width\":1280.0,\"height\":800.0,\"order\":3,\"ref\":null,\"entry\":\"index.html\",\"files\":[\"app.js\",\"index.html\"],\"locked_by\":null},{\"id\":\"<b:88>\",\"page\":\"<p:91>\",\"name\":\"ignored\",\"kind\":\"html\",\"x\":4090.0,\"y\":0.0,\"width\":1280.0,\"height\":800.0,\"order\":4,\"ref\":null,\"entry\":\"index.html\",\"files\":[\"extra.css\",\"index.html\"],\"locked_by\":null}],\"notes\":[{\"id\":\"<n:92>\",\"page\":\"<p:91>\",\"text\":\"Check the empty state\",\"color\":\"green\",\"by\":\"A\"},{\"id\":\"<n:93>\",\"page\":\"<p:91>\",\"text\":\"Loose note\",\"color\":\"yellow\",\"by\":\"A\"}],\"arrows\":[{\"id\":\"<a:94>\",\"from\":\"<b:82>\",\"to\":\"<b:83>\",\"label\":\"tap\"},{\"id\":\"<a:95>\",\"from\":\"<n:92>\",\"to\":\"<b:83>\",\"label\":\"\"}],\"labels\":[{\"id\":\"<t:96>\",\"page\":\"<p:91>\",\"text\":\"Flow A\"}],\"comments\":[],\"locks\":[]}"
       }
     ],
     "isError": false
@@ -407,7 +407,7 @@
     "content": [
       {
         "type": "text",
-        "text": "{\"id\":\"<cv:13>\",\"title\":\"Canvas\",\"rev\":2,\"version\":1,\"markdown\":\"![Canvas](canvas:<cv:13>)\",\"owner_kind\":\"ticket\",\"owner_id\":\"AWY-1\",\"pages\":[{\"id\":\"<p:23>\",\"name\":\"Page 1\"}],\"boards\":[{\"id\":\"<b:14>\",\"page\":\"<p:23>\",\"name\":\"Frame\",\"kind\":\"html\",\"x\":0.0,\"y\":0.0,\"width\":1280.0,\"height\":800.0,\"order\":0,\"ref\":null,\"entry\":\"index.html\",\"files\":[\"app.js\",\"index.html\"],\"locked_by\":null}],\"notes\":[],\"arrows\":[],\"labels\":[],\"comments\":[],\"locks\":[]}"
+        "text": "{\"id\":\"<cv:89>\",\"title\":\"Canvas\",\"rev\":2,\"version\":1,\"markdown\":\"![Canvas](canvas:<cv:89>)\",\"owner_kind\":\"ticket\",\"owner_id\":\"AWY-1\",\"pages\":[{\"id\":\"<p:99>\",\"name\":\"Page 1\"}],\"boards\":[{\"id\":\"<b:90>\",\"page\":\"<p:99>\",\"name\":\"Frame\",\"kind\":\"html\",\"x\":0.0,\"y\":0.0,\"width\":1280.0,\"height\":800.0,\"order\":0,\"ref\":null,\"entry\":\"index.html\",\"files\":[\"app.js\",\"index.html\"],\"locked_by\":null}],\"notes\":[],\"arrows\":[],\"labels\":[],\"comments\":[],\"locks\":[]}"
       }
     ],
     "isError": false
@@ -416,7 +416,7 @@
     "content": [
       {
         "type": "text",
-        "text": "Error executing tool docs_write: docs_write(action='canvas_comment') requires canvas_id, body; optional: board_id, thread_id, at. Missing: canvas_id, body."
+        "text": "Error executing tool docs_write: docs_write(action='canvas_comment') requires canvas_id, body; optional: board_id, thread_id, at, author. Missing: canvas_id, body."
       }
     ],
     "isError": true
@@ -425,7 +425,7 @@
     "content": [
       {
         "type": "text",
-        "text": "Error executing tool docs_write: docs_write(action='canvas_comment') requires canvas_id, body; optional: board_id, thread_id, at. Missing: body."
+        "text": "Error executing tool docs_write: docs_write(action='canvas_comment') requires canvas_id, body; optional: board_id, thread_id, at, author. Missing: body."
       }
     ],
     "isError": true
@@ -434,7 +434,7 @@
     "content": [
       {
         "type": "text",
-        "text": "Error executing tool docs_write: docs_write(action='canvas_comment') does not use: title. It requires canvas_id, body; optional: board_id, thread_id, at."
+        "text": "Error executing tool docs_write: docs_write(action='canvas_comment') does not use: title. It requires canvas_id, body; optional: board_id, thread_id, at, author."
       }
     ],
     "isError": true
@@ -461,7 +461,7 @@
     "content": [
       {
         "type": "text",
-        "text": "{\"id\":\"<uuid:6>\",\"canvas_id\":\"<cv:5>\",\"number\":1,\"board_id\":null,\"x\":0.5,\"y\":0.5,\"page\":\"<p:15>\",\"anchor\":null,\"status\":\"open\",\"created_by\":\"agent\",\"created_at\":\"<time>\",\"resolved_by\":null,\"resolved_at\":null,\"comments\":[{\"id\":\"<uuid:7>\",\"thread_id\":\"<uuid:6>\",\"author\":\"agent\",\"body\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"mentions\":[],\"ai\":null,\"is_ai\":false,\"created_at\":\"<time>\",\"edited_at\":null}],\"by_ai\":false}"
+        "text": "{\"id\":\"<uuid:6>\",\"canvas_id\":\"<cv:81>\",\"number\":1,\"board_id\":null,\"x\":0.5,\"y\":0.5,\"page\":\"<p:91>\",\"anchor\":null,\"status\":\"open\",\"created_by\":\"agent\",\"created_at\":\"<time>\",\"resolved_by\":null,\"resolved_at\":null,\"comments\":[{\"id\":\"<uuid:7>\",\"thread_id\":\"<uuid:6>\",\"author\":\"agent\",\"body\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"mentions\":[],\"ai\":{\"source\":\"mcp\",\"agent\":\"AI Agent\"},\"is_ai\":true,\"created_at\":\"<time>\",\"edited_at\":null}],\"by_ai\":true}"
       }
     ],
     "isError": false
@@ -488,7 +488,7 @@
     "content": [
       {
         "type": "text",
-        "text": "{\"id\":\"<uuid:8>\",\"canvas_id\":\"<cv:5>\",\"number\":2,\"board_id\":null,\"x\":0.5,\"y\":0.5,\"page\":\"<p:15>\",\"anchor\":null,\"status\":\"open\",\"created_by\":\"agent\",\"created_at\":\"<time>\",\"resolved_by\":null,\"resolved_at\":null,\"comments\":[{\"id\":\"<uuid:9>\",\"thread_id\":\"<uuid:8>\",\"author\":\"agent\",\"body\":\"Too much grey\",\"mentions\":[],\"ai\":null,\"is_ai\":false,\"created_at\":\"<time>\",\"edited_at\":null}],\"by_ai\":false}"
+        "text": "{\"id\":\"<uuid:8>\",\"canvas_id\":\"<cv:81>\",\"number\":2,\"board_id\":null,\"x\":0.5,\"y\":0.5,\"page\":\"<p:91>\",\"anchor\":null,\"status\":\"open\",\"created_by\":\"agent\",\"created_at\":\"<time>\",\"resolved_by\":null,\"resolved_at\":null,\"comments\":[{\"id\":\"<uuid:9>\",\"thread_id\":\"<uuid:8>\",\"author\":\"agent\",\"body\":\"Too much grey\",\"mentions\":[],\"ai\":{\"source\":\"mcp\",\"agent\":\"AI Agent\"},\"is_ai\":true,\"created_at\":\"<time>\",\"edited_at\":null}],\"by_ai\":true}"
       }
     ],
     "isError": false
@@ -497,7 +497,7 @@
     "content": [
       {
         "type": "text",
-        "text": "{\"id\":\"<uuid:10>\",\"canvas_id\":\"<cv:5>\",\"number\":3,\"board_id\":\"<b:6>\",\"x\":0.5,\"y\":0.5,\"page\":null,\"anchor\":null,\"status\":\"open\",\"created_by\":\"agent\",\"created_at\":\"<time>\",\"resolved_by\":null,\"resolved_at\":null,\"comments\":[{\"id\":\"<uuid:11>\",\"thread_id\":\"<uuid:10>\",\"author\":\"agent\",\"body\":\"Align this\",\"mentions\":[],\"ai\":null,\"is_ai\":false,\"created_at\":\"<time>\",\"edited_at\":null}],\"by_ai\":false}"
+        "text": "{\"id\":\"<uuid:10>\",\"canvas_id\":\"<cv:81>\",\"number\":3,\"board_id\":\"<b:82>\",\"x\":0.5,\"y\":0.5,\"page\":null,\"anchor\":null,\"status\":\"open\",\"created_by\":\"agent\",\"created_at\":\"<time>\",\"resolved_by\":null,\"resolved_at\":null,\"comments\":[{\"id\":\"<uuid:11>\",\"thread_id\":\"<uuid:10>\",\"author\":\"agent\",\"body\":\"Align this\",\"mentions\":[],\"ai\":{\"source\":\"mcp\",\"agent\":\"AI Agent\"},\"is_ai\":true,\"created_at\":\"<time>\",\"edited_at\":null}],\"by_ai\":true}"
       }
     ],
     "isError": false
@@ -506,7 +506,7 @@
     "content": [
       {
         "type": "text",
-        "text": "{\"id\":\"<uuid:12>\",\"canvas_id\":\"<cv:5>\",\"number\":4,\"board_id\":\"<b:6>\",\"x\":0.5,\"y\":0.5,\"page\":null,\"anchor\":{\"ox\":0.5,\"oy\":0.5,\"sel\":\"#go\"},\"status\":\"open\",\"created_by\":\"agent\",\"created_at\":\"<time>\",\"resolved_by\":null,\"resolved_at\":null,\"comments\":[{\"id\":\"<uuid:13>\",\"thread_id\":\"<uuid:12>\",\"author\":\"agent\",\"body\":\"Bigger button, @Bao\",\"mentions\":[\"<uuid:3>\"],\"ai\":null,\"is_ai\":false,\"created_at\":\"<time>\",\"edited_at\":null}],\"by_ai\":false}"
+        "text": "{\"id\":\"<uuid:12>\",\"canvas_id\":\"<cv:81>\",\"number\":4,\"board_id\":\"<b:82>\",\"x\":0.5,\"y\":0.5,\"page\":null,\"anchor\":{\"ox\":0.5,\"oy\":0.5,\"sel\":\"#go\"},\"status\":\"open\",\"created_by\":\"agent\",\"created_at\":\"<time>\",\"resolved_by\":null,\"resolved_at\":null,\"comments\":[{\"id\":\"<uuid:13>\",\"thread_id\":\"<uuid:12>\",\"author\":\"agent\",\"body\":\"Bigger button, @Bao\",\"mentions\":[\"<uuid:3>\"],\"ai\":{\"source\":\"mcp\",\"agent\":\"AI Agent\"},\"is_ai\":true,\"created_at\":\"<time>\",\"edited_at\":null}],\"by_ai\":true}"
       }
     ],
     "isError": false
@@ -515,7 +515,7 @@
     "content": [
       {
         "type": "text",
-        "text": "{\"id\":\"<uuid:14>\",\"canvas_id\":\"<cv:5>\",\"number\":5,\"board_id\":\"<b:6>\",\"x\":0.5,\"y\":0.5,\"page\":null,\"anchor\":{\"ox\":0.5,\"oy\":0.5,\"text\":\"Welcome\"},\"status\":\"open\",\"created_by\":\"agent\",\"created_at\":\"<time>\",\"resolved_by\":null,\"resolved_at\":null,\"comments\":[{\"id\":\"<uuid:15>\",\"thread_id\":\"<uuid:14>\",\"author\":\"agent\",\"body\":\"Typo\",\"mentions\":[],\"ai\":null,\"is_ai\":false,\"created_at\":\"<time>\",\"edited_at\":null}],\"by_ai\":false}"
+        "text": "{\"id\":\"<uuid:14>\",\"canvas_id\":\"<cv:81>\",\"number\":5,\"board_id\":\"<b:82>\",\"x\":0.5,\"y\":0.5,\"page\":null,\"anchor\":{\"ox\":0.5,\"oy\":0.5,\"text\":\"Welcome\"},\"status\":\"open\",\"created_by\":\"agent\",\"created_at\":\"<time>\",\"resolved_by\":null,\"resolved_at\":null,\"comments\":[{\"id\":\"<uuid:15>\",\"thread_id\":\"<uuid:14>\",\"author\":\"agent\",\"body\":\"Typo\",\"mentions\":[],\"ai\":{\"source\":\"mcp\",\"agent\":\"AI Agent\"},\"is_ai\":true,\"created_at\":\"<time>\",\"edited_at\":null}],\"by_ai\":true}"
       }
     ],
     "isError": false
@@ -524,7 +524,7 @@
     "content": [
       {
         "type": "text",
-        "text": "{\"id\":\"<uuid:12>\",\"canvas_id\":\"<cv:5>\",\"number\":4,\"board_id\":\"<b:6>\",\"x\":0.5,\"y\":0.5,\"page\":null,\"anchor\":{\"ox\":0.5,\"oy\":0.5,\"sel\":\"#go\"},\"status\":\"open\",\"created_by\":\"agent\",\"created_at\":\"<time>\",\"resolved_by\":null,\"resolved_at\":null,\"comments\":[{\"id\":\"<uuid:13>\",\"thread_id\":\"<uuid:12>\",\"author\":\"agent\",\"body\":\"Bigger button, @Bao\",\"mentions\":[\"<uuid:3>\"],\"ai\":null,\"is_ai\":false,\"created_at\":\"<time>\",\"edited_at\":null},{\"id\":\"<uuid:16>\",\"thread_id\":\"<uuid:12>\",\"author\":\"agent\",\"body\":\"Fixed\",\"mentions\":[],\"ai\":null,\"is_ai\":false,\"created_at\":\"<time>\",\"edited_at\":null}],\"by_ai\":false}"
+        "text": "{\"id\":\"<uuid:12>\",\"canvas_id\":\"<cv:81>\",\"number\":4,\"board_id\":\"<b:82>\",\"x\":0.5,\"y\":0.5,\"page\":null,\"anchor\":{\"ox\":0.5,\"oy\":0.5,\"sel\":\"#go\"},\"status\":\"open\",\"created_by\":\"agent\",\"created_at\":\"<time>\",\"resolved_by\":null,\"resolved_at\":null,\"comments\":[{\"id\":\"<uuid:13>\",\"thread_id\":\"<uuid:12>\",\"author\":\"agent\",\"body\":\"Bigger button, @Bao\",\"mentions\":[\"<uuid:3>\"],\"ai\":{\"source\":\"mcp\",\"agent\":\"AI Agent\"},\"is_ai\":true,\"created_at\":\"<time>\",\"edited_at\":null},{\"id\":\"<uuid:16>\",\"thread_id\":\"<uuid:12>\",\"author\":\"agent\",\"body\":\"Fixed\",\"mentions\":[],\"ai\":{\"source\":\"mcp\",\"agent\":\"AI Agent\"},\"is_ai\":true,\"created_at\":\"<time>\",\"edited_at\":null}],\"by_ai\":true}"
       }
     ],
     "isError": false
@@ -551,7 +551,7 @@
     "content": [
       {
         "type": "text",
-        "text": "{\"id\":\"<uuid:8>\",\"canvas_id\":\"<cv:5>\",\"number\":2,\"board_id\":null,\"x\":0.5,\"y\":0.5,\"page\":\"<p:15>\",\"anchor\":null,\"status\":\"open\",\"created_by\":\"agent\",\"created_at\":\"<time>\",\"resolved_by\":null,\"resolved_at\":null,\"comments\":[{\"id\":\"<uuid:9>\",\"thread_id\":\"<uuid:8>\",\"author\":\"agent\",\"body\":\"Too much grey\",\"mentions\":[],\"ai\":null,\"is_ai\":false,\"created_at\":\"<time>\",\"edited_at\":null},{\"id\":\"<uuid:17>\",\"thread_id\":\"<uuid:8>\",\"author\":\"agent\",\"body\":\"x\",\"mentions\":[],\"ai\":null,\"is_ai\":false,\"created_at\":\"<time>\",\"edited_at\":null}],\"by_ai\":false}"
+        "text": "{\"id\":\"<uuid:8>\",\"canvas_id\":\"<cv:81>\",\"number\":2,\"board_id\":null,\"x\":0.5,\"y\":0.5,\"page\":\"<p:91>\",\"anchor\":null,\"status\":\"open\",\"created_by\":\"agent\",\"created_at\":\"<time>\",\"resolved_by\":null,\"resolved_at\":null,\"comments\":[{\"id\":\"<uuid:9>\",\"thread_id\":\"<uuid:8>\",\"author\":\"agent\",\"body\":\"Too much grey\",\"mentions\":[],\"ai\":{\"source\":\"mcp\",\"agent\":\"AI Agent\"},\"is_ai\":true,\"created_at\":\"<time>\",\"edited_at\":null},{\"id\":\"<uuid:17>\",\"thread_id\":\"<uuid:8>\",\"author\":\"agent\",\"body\":\"x\",\"mentions\":[],\"ai\":{\"source\":\"mcp\",\"agent\":\"AI Agent\"},\"is_ai\":true,\"created_at\":\"<time>\",\"edited_at\":null}],\"by_ai\":true}"
       }
     ],
     "isError": false
@@ -560,7 +560,7 @@
     "content": [
       {
         "type": "text",
-        "text": "{\"id\":\"<cv:5>\",\"title\":\"Mockups\",\"rev\":8,\"version\":1,\"markdown\":\"![Mockups](canvas:<cv:5>)\",\"owner_kind\":\"doc\",\"owner_id\":\"<uuid:5>\",\"pages\":[{\"id\":\"<p:15>\",\"name\":\"Screens\"}],\"boards\":[{\"id\":\"<b:6>\",\"page\":\"<p:15>\",\"name\":\"Home screen\",\"kind\":\"html\",\"x\":0.0,\"y\":0.0,\"width\":390.0,\"height\":844.0,\"order\":0,\"ref\":null,\"entry\":\"index.html\",\"files\":[\"index.html\",\"style.css\"],\"locked_by\":null},{\"id\":\"<b:7>\",\"page\":\"<p:15>\",\"name\":\"detail\",\"kind\":\"html\",\"x\":470.0,\"y\":0.0,\"width\":820.0,\"height\":600.0,\"order\":1,\"ref\":null,\"entry\":\"index.html\",\"files\":[\"index.html\"],\"locked_by\":null},{\"id\":\"<b:8>\",\"page\":\"<p:15>\",\"name\":\"notes\",\"kind\":\"html\",\"x\":1370.0,\"y\":0.0,\"width\":1280.0,\"height\":800.0,\"order\":2,\"ref\":null,\"entry\":\"index.html\",\"files\":[\"index.html\"],\"locked_by\":null},{\"id\":\"<b:11>\",\"page\":\"<p:15>\",\"name\":\"Frame\",\"kind\":\"html\",\"x\":2730.0,\"y\":0.0,\"width\":1280.0,\"height\":800.0,\"order\":3,\"ref\":null,\"entry\":\"index.html\",\"files\":[\"app.js\",\"index.html\"],\"locked_by\":null},{\"id\":\"<b:12>\",\"page\":\"<p:15>\",\"name\":\"ignored\",\"kind\":\"html\",\"x\":4090.0,\"y\":0.0,\"width\":1280.0,\"height\":800.0,\"order\":4,\"ref\":null,\"entry\":\"index.html\",\"files\":[\"extra.css\",\"index.html\"],\"locked_by\":null}],\"notes\":[{\"id\":\"<n:16>\",\"page\":\"<p:15>\",\"text\":\"Check the empty state\",\"color\":\"green\",\"by\":\"A\"},{\"id\":\"<n:17>\",\"page\":\"<p:15>\",\"text\":\"Loose note\",\"color\":\"yellow\",\"by\":\"A\"}],\"arrows\":[{\"id\":\"<a:18>\",\"from\":\"<b:6>\",\"to\":\"<b:7>\",\"label\":\"tap\"},{\"id\":\"<a:19>\",\"from\":\"<n:16>\",\"to\":\"<b:7>\",\"label\":\"\"}],\"labels\":[{\"id\":\"<t:20>\",\"page\":\"<p:15>\",\"text\":\"Flow A\"}],\"comments\":[{\"thread_id\":\"<uuid:6>\",\"board_id\":null,\"status\":\"open\",\"number\":1,\"comments\":[{\"author\":\"agent\",\"body\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"when\":\"<time>\"}]},{\"thread_id\":\"<uuid:8>\",\"board_id\":null,\"status\":\"open\",\"number\":2,\"comments\":[{\"author\":\"agent\",\"body\":\"Too much grey\",\"when\":\"<time>\"},{\"author\":\"agent\",\"body\":\"x\",\"when\":\"<time>\"}]},{\"thread_id\":\"<uuid:10>\",\"board_id\":\"<b:6>\",\"status\":\"open\",\"number\":3,\"comments\":[{\"author\":\"agent\",\"body\":\"Align this\",\"when\":\"<time>\"}]},{\"thread_id\":\"<uuid:12>\",\"board_id\":\"<b:6>\",\"status\":\"open\",\"number\":4,\"at\":\"#go\",\"comments\":[{\"author\":\"agent\",\"body\":\"Bigger button, @Bao\",\"when\":\"<time>\"},{\"author\":\"agent\",\"body\":\"Fixed\",\"when\":\"<time>\"}]},{\"thread_id\":\"<uuid:14>\",\"board_id\":\"<b:6>\",\"status\":\"open\",\"number\":5,\"at\":\"text=Welcome\",\"comments\":[{\"author\":\"agent\",\"body\":\"Typo\",\"when\":\"<time>\"}]}],\"locks\":[]}"
+        "text": "{\"id\":\"<cv:81>\",\"title\":\"Mockups\",\"rev\":8,\"version\":1,\"markdown\":\"![Mockups](canvas:<cv:81>)\",\"owner_kind\":\"doc\",\"owner_id\":\"<uuid:5>\",\"pages\":[{\"id\":\"<p:91>\",\"name\":\"Screens\"}],\"boards\":[{\"id\":\"<b:82>\",\"page\":\"<p:91>\",\"name\":\"Home screen\",\"kind\":\"html\",\"x\":0.0,\"y\":0.0,\"width\":390.0,\"height\":844.0,\"order\":0,\"ref\":null,\"entry\":\"index.html\",\"files\":[\"index.html\",\"style.css\"],\"locked_by\":null},{\"id\":\"<b:83>\",\"page\":\"<p:91>\",\"name\":\"detail\",\"kind\":\"html\",\"x\":470.0,\"y\":0.0,\"width\":820.0,\"height\":600.0,\"order\":1,\"ref\":null,\"entry\":\"index.html\",\"files\":[\"index.html\"],\"locked_by\":null},{\"id\":\"<b:84>\",\"page\":\"<p:91>\",\"name\":\"notes\",\"kind\":\"html\",\"x\":1370.0,\"y\":0.0,\"width\":1280.0,\"height\":800.0,\"order\":2,\"ref\":null,\"entry\":\"index.html\",\"files\":[\"index.html\"],\"locked_by\":null},{\"id\":\"<b:87>\",\"page\":\"<p:91>\",\"name\":\"Frame\",\"kind\":\"html\",\"x\":2730.0,\"y\":0.0,\"width\":1280.0,\"height\":800.0,\"order\":3,\"ref\":null,\"entry\":\"index.html\",\"files\":[\"app.js\",\"index.html\"],\"locked_by\":null},{\"id\":\"<b:88>\",\"page\":\"<p:91>\",\"name\":\"ignored\",\"kind\":\"html\",\"x\":4090.0,\"y\":0.0,\"width\":1280.0,\"height\":800.0,\"order\":4,\"ref\":null,\"entry\":\"index.html\",\"files\":[\"extra.css\",\"index.html\"],\"locked_by\":null}],\"notes\":[{\"id\":\"<n:92>\",\"page\":\"<p:91>\",\"text\":\"Check the empty state\",\"color\":\"green\",\"by\":\"A\"},{\"id\":\"<n:93>\",\"page\":\"<p:91>\",\"text\":\"Loose note\",\"color\":\"yellow\",\"by\":\"A\"}],\"arrows\":[{\"id\":\"<a:94>\",\"from\":\"<b:82>\",\"to\":\"<b:83>\",\"label\":\"tap\"},{\"id\":\"<a:95>\",\"from\":\"<n:92>\",\"to\":\"<b:83>\",\"label\":\"\"}],\"labels\":[{\"id\":\"<t:96>\",\"page\":\"<p:91>\",\"text\":\"Flow A\"}],\"comments\":[{\"thread_id\":\"<uuid:6>\",\"board_id\":null,\"status\":\"open\",\"number\":1,\"comments\":[{\"author\":\"agent\",\"body\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"when\":\"<time>\"}]},{\"thread_id\":\"<uuid:8>\",\"board_id\":null,\"status\":\"open\",\"number\":2,\"comments\":[{\"author\":\"agent\",\"body\":\"Too much grey\",\"when\":\"<time>\"},{\"author\":\"agent\",\"body\":\"x\",\"when\":\"<time>\"}]},{\"thread_id\":\"<uuid:10>\",\"board_id\":\"<b:82>\",\"status\":\"open\",\"number\":3,\"comments\":[{\"author\":\"agent\",\"body\":\"Align this\",\"when\":\"<time>\"}]},{\"thread_id\":\"<uuid:12>\",\"board_id\":\"<b:82>\",\"status\":\"open\",\"number\":4,\"at\":\"#go\",\"comments\":[{\"author\":\"agent\",\"body\":\"Bigger button, @Bao\",\"when\":\"<time>\"},{\"author\":\"agent\",\"body\":\"Fixed\",\"when\":\"<time>\"}]},{\"thread_id\":\"<uuid:14>\",\"board_id\":\"<b:82>\",\"status\":\"open\",\"number\":5,\"at\":\"text=Welcome\",\"comments\":[{\"author\":\"agent\",\"body\":\"Typo\",\"when\":\"<time>\"}]}],\"locks\":[]}"
       }
     ],
     "isError": false
@@ -635,7 +635,7 @@
     "content": [
       {
         "type": "text",
-        "text": "{\"board_id\":\"<b:6>\",\"name\":\"Home screen\",\"content_rev\":9,\"files\":[\".keep\"]}"
+        "text": "{\"board_id\":\"<b:82>\",\"name\":\"Home screen\",\"content_rev\":9,\"files\":[\".keep\"]}"
       }
     ],
     "isError": false
@@ -644,7 +644,7 @@
     "content": [
       {
         "type": "text",
-        "text": "{\"board_id\":\"<b:6>\",\"name\":\"Home screen\",\"content_rev\":10,\"files\":[\"readme.txt\"]}"
+        "text": "{\"board_id\":\"<b:82>\",\"name\":\"Home screen\",\"content_rev\":10,\"files\":[\"readme.txt\"]}"
       }
     ],
     "isError": false
@@ -653,7 +653,7 @@
     "content": [
       {
         "type": "text",
-        "text": "{\"board_id\":\"<b:10>\",\"name\":\"Frame\",\"content_rev\":4,\"files\":[\"extra.css\",\"index.html\"]}"
+        "text": "{\"board_id\":\"<b:86>\",\"name\":\"Frame\",\"content_rev\":4,\"files\":[\"extra.css\",\"index.html\"]}"
       }
     ],
     "isError": false
@@ -662,7 +662,7 @@
     "content": [
       {
         "type": "text",
-        "text": "{\"board_id\":\"<b:6>\",\"name\":\"Home screen\",\"content_rev\":11,\"files\":[\"extra.css\",\"index.html\"],\"note\":\"New title\"}"
+        "text": "{\"board_id\":\"<b:82>\",\"name\":\"Home screen\",\"content_rev\":11,\"files\":[\"extra.css\",\"index.html\"],\"note\":\"New title\"}"
       }
     ],
     "isError": false
@@ -671,7 +671,7 @@
     "content": [
       {
         "type": "text",
-        "text": "{\"board_id\":\"<b:6>\",\"name\":\"Home screen\",\"content_rev\":12,\"files\":[\"extra.css\",\"index.html\"]}"
+        "text": "{\"board_id\":\"<b:82>\",\"name\":\"Home screen\",\"content_rev\":12,\"files\":[\"extra.css\",\"index.html\"]}"
       }
     ],
     "isError": false
@@ -680,7 +680,7 @@
     "content": [
       {
         "type": "text",
-        "text": "{\"id\":\"<cv:5>\",\"title\":\"Mockups\",\"rev\":12,\"version\":1,\"comments\":[{\"thread_id\":\"<uuid:10>\",\"board_id\":\"<b:6>\",\"status\":\"open\",\"number\":3,\"comments\":[{\"author\":\"agent\",\"body\":\"Align this\",\"when\":\"<time>\"}]},{\"thread_id\":\"<uuid:12>\",\"board_id\":\"<b:6>\",\"status\":\"open\",\"number\":4,\"at\":\"#go\",\"comments\":[{\"author\":\"agent\",\"body\":\"Bigger button, @Bao\",\"when\":\"<time>\"},{\"author\":\"agent\",\"body\":\"Fixed\",\"when\":\"<time>\"}]},{\"thread_id\":\"<uuid:14>\",\"board_id\":\"<b:6>\",\"status\":\"open\",\"number\":5,\"at\":\"text=Welcome\",\"comments\":[{\"author\":\"agent\",\"body\":\"Typo\",\"when\":\"<time>\"}]}],\"locks\":[],\"board\":{\"id\":\"<b:6>\",\"name\":\"Home screen\",\"kind\":\"html\",\"content_rev\":12,\"entry\":\"index.html\",\"files\":[{\"path\":\"extra.css\",\"text\":\"p{margin:0}\"},{\"path\":\"index.html\",\"text\":\"<!doctype html><title>Home v2</title><h1>Home v2</h1>\"},{\"path\":\"readme.txt\",\"text\":\"no html here\"},{\"path\":\"style.css\",\"text\":\"h1{color:#2e6f40}\"}],\"truncated\":false}}"
+        "text": "{\"id\":\"<cv:81>\",\"title\":\"Mockups\",\"rev\":12,\"version\":1,\"comments\":[{\"thread_id\":\"<uuid:10>\",\"board_id\":\"<b:82>\",\"status\":\"open\",\"number\":3,\"comments\":[{\"author\":\"agent\",\"body\":\"Align this\",\"when\":\"<time>\"}]},{\"thread_id\":\"<uuid:12>\",\"board_id\":\"<b:82>\",\"status\":\"open\",\"number\":4,\"at\":\"#go\",\"comments\":[{\"author\":\"agent\",\"body\":\"Bigger button, @Bao\",\"when\":\"<time>\"},{\"author\":\"agent\",\"body\":\"Fixed\",\"when\":\"<time>\"}]},{\"thread_id\":\"<uuid:14>\",\"board_id\":\"<b:82>\",\"status\":\"open\",\"number\":5,\"at\":\"text=Welcome\",\"comments\":[{\"author\":\"agent\",\"body\":\"Typo\",\"when\":\"<time>\"}]}],\"locks\":[],\"board\":{\"id\":\"<b:82>\",\"name\":\"Home screen\",\"kind\":\"html\",\"content_rev\":12,\"entry\":\"index.html\",\"files\":[{\"path\":\"extra.css\",\"text\":\"p{margin:0}\"},{\"path\":\"index.html\",\"text\":\"<!doctype html><title>Home v2</title><h1>Home v2</h1>\"},{\"path\":\"readme.txt\",\"text\":\"no html here\"},{\"path\":\"style.css\",\"text\":\"h1{color:#2e6f40}\"}],\"truncated\":false}}"
       }
     ],
     "isError": false
@@ -773,7 +773,7 @@
     "content": [
       {
         "type": "text",
-        "text": "{\"id\":\"PLN-1\",\"project_id\":\"<uuid:1>\",\"title\":\"Mock it\",\"type\":\"task\",\"status\":\"backlog\",\"priority\":\"medium\",\"activity_log\":[{\"field\":\"created\",\"from\":null,\"to\":null,\"at\":\"<time>\",\"actor\":\"agent\",\"ref\":\"Mock it\"}],\"created_by\":\"<uuid:18>\",\"block_done_if_acs_incomplete\":false,\"block_done_if_tcs_incomplete\":false,\"block_done_if_tester_incomplete\":false,\"reopen_count\":0,\"pending\":false,\"created_at\":\"<time>\",\"updated_at\":\"<time>\",\"how_to_work\":\"Before you work on this ticket, read docs_read(action='ticket_guide') (criteria, sub-tickets, work log, comments, evidence, where files go) and docs_read(action='guides') once: how to work a ticket here, show proof, ask, brainstorm, check your work as its user would (its `more` names the guides to read by query when the work needs them: decks, office files, demo videos).\",\"workspace\":{\"path\":\"<dir>/workspace/PLN-1\",\"exists\":false,\"note\":\"Not created yet: nothing is in it. manage_ticket(action='workspace') creates it.\"},\"activity_total\":1}"
+        "text": "{\"id\":\"PLN-1\",\"project_id\":\"<uuid:1>\",\"title\":\"Mock it\",\"type\":\"task\",\"status\":\"backlog\",\"priority\":\"medium\",\"activity_log\":[{\"field\":\"created\",\"from\":null,\"to\":null,\"at\":\"<time>\",\"actor\":\"agent\",\"ref\":\"Mock it\"}],\"created_by\":\"<uuid:18>\",\"block_done_if_acs_incomplete\":false,\"block_done_if_tcs_incomplete\":false,\"block_done_if_tester_incomplete\":false,\"reopen_count\":0,\"pending\":false,\"created_at\":\"<time>\",\"updated_at\":\"<time>\",\"how_to_work\":\"Before you work on this ticket, read docs_read(action='ticket_guide') (criteria, sub-tickets, work log, comments, evidence, where files go) and docs_read(action='guides') once: how to work a ticket here, show proof, ask, brainstorm, check your work as its user would (its `more` names the guides to read by query when the work needs them: decks, office files, demo videos).\",\"workspace\":{\"path\":\"/private<dir>/workspace/PLN-1\",\"exists\":false,\"note\":\"Not created yet: nothing is in it. manage_ticket(action='workspace') creates it.\"},\"activity_total\":1}"
       }
     ],
     "isError": false

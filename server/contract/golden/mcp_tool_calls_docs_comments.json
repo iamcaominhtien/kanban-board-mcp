@@ -210,7 +210,7 @@
     "content": [
       {
         "type": "text",
-        "text": "Error executing tool docs_write: docs_write(action='reply') requires thread_id, body. Missing: thread_id, body."
+        "text": "Error executing tool docs_write: docs_write(action='reply') requires thread_id, body; optional: author. Missing: thread_id, body."
       }
     ],
     "isError": true
@@ -219,7 +219,7 @@
     "content": [
       {
         "type": "text",
-        "text": "Error executing tool docs_write: docs_write(action='reply') requires thread_id, body. Missing: body."
+        "text": "Error executing tool docs_write: docs_write(action='reply') requires thread_id, body; optional: author. Missing: body."
       }
     ],
     "isError": true
@@ -246,7 +246,7 @@
     "content": [
       {
         "type": "text",
-        "text": "Error executing tool docs_write: docs_write(action='reply') does not use: quote. It requires thread_id, body."
+        "text": "Error executing tool docs_write: docs_write(action='reply') does not use: quote. It requires thread_id, body; optional: author."
       }
     ],
     "isError": true
@@ -737,7 +737,10 @@
               "mentions": [],
               "created_at": "<time>",
               "edited_at": null,
-              "ai": null,
+              "ai": {
+                "source": "mcp",
+                "agent": "AI Agent"
+              },
               "can_edit": false,
               "can_delete": true
             },
@@ -900,7 +903,10 @@
               "mentions": [],
               "created_at": "<time>",
               "edited_at": null,
-              "ai": null,
+              "ai": {
+                "source": "mcp",
+                "agent": "AI Agent"
+              },
               "can_edit": false,
               "can_delete": true
             },
@@ -996,7 +1002,10 @@
               "mentions": [],
               "created_at": "<time>",
               "edited_at": null,
-              "ai": null,
+              "ai": {
+                "source": "mcp",
+                "agent": "AI Agent"
+              },
               "can_edit": false,
               "can_delete": true
             }

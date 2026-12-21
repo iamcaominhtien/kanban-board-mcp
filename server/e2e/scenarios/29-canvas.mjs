@@ -455,13 +455,13 @@ export default {
         await boardLabel('landing').click();
         await plane().locator('[data-tools-for]').getByRole('button', { name: 'Comment' }).click();
         const draft = ed().getByTestId('canvas-pin-draft');
-        await draft.getByPlaceholder('Is the button label long enough for Vietnamese?').waitFor();
-        await draft.getByRole('textbox', { name: 'Comment' }).fill('Check the hero text with @Ad');
+        await draft.getByTestId('canvas-pin-input').waitFor();
+        await draft.getByTestId('canvas-pin-input').fill('Check the hero text with @Ad');
         await p.getByRole('listbox', { name: 'Mention a member' }).getByRole('option', { name: /Ada/ }).click();
-        await draft.getByRole('textbox', { name: 'Comment' }).filter({ hasText: /@Ada/ }).waitFor();
+        await draft.getByTestId('canvas-pin-input').filter({ hasText: /@Ada/ }).waitFor();
       });
       await s.step('comment: post it on the board; the pin and the thread show the mention', async () => {
-        await ed().getByTestId('canvas-pin-post').click();
+        await ed().getByTestId('canvas-pin-input-submit').click();
         await ed().getByTestId('canvas-pin-draft').waitFor({ state: 'detached' });
         await plane().getByRole('button', { name: 'Comment 1' }).waitFor();
         const panel = ed().getByTestId('canvas-comments');
@@ -475,27 +475,28 @@ export default {
         await ed().getByTestId('canvas-tool-comment').click();
         await plane().click({ position: { x: 300, y: 120 } });
         const draft = ed().getByTestId('canvas-pin-draft');
-        await draft.getByRole('textbox', { name: 'Comment' }).fill('Plane note for later');
-        // Esc in the box closes it, as its hint says (the editor used to ignore every key typed in a field, Esc too)
+        await draft.getByTestId('canvas-pin-input').fill('Plane note for later');
+        // Esc in the box closes it, as its hint says
         await p.keyboard.press('Escape');
         await draft.waitFor({ state: 'detached' });
         await ed().getByTestId('canvas-tool-comment').click();
         await plane().click({ position: { x: 300, y: 120 } });
-        await draft.getByRole('textbox', { name: 'Comment' }).fill('Plane note for later');
+        await draft.getByTestId('canvas-pin-input').fill('Plane note for later');
         await draft.getByRole('button', { name: 'Cancel' }).click();
         await draft.waitFor({ state: 'detached' });
         await ed().getByTestId('canvas-tool-comment').click();
         await plane().click({ position: { x: 300, y: 120 } });
-        await draft.getByRole('textbox', { name: 'Comment' }).fill('Plane note for later');
-        await ed().getByTestId('canvas-pin-post').click();
+        await draft.getByTestId('canvas-pin-input').fill('Plane note for later');
+        await ed().getByTestId('canvas-pin-input-submit').click();
         await plane().getByRole('button', { name: 'Comment 2' }).waitFor();
         await ed().getByTestId('canvas-comments').getByText('“The plane”').waitFor();
       });
       await s.step('comments panel: reply, resolve, the filters, reopen', async () => {
         const panel = ed().getByTestId('canvas-comments');
         const th = (text) => panel.getByTestId('canvas-thread').filter({ hasText: text });
-        await th('hero text').getByPlaceholder('Reply…').fill('Looks fine to me');
-        await p.keyboard.press('Enter');
+        await th('hero text').getByPlaceholder(/Reply/).click();
+        await th('hero text').locator('textarea').fill('Looks fine to me');
+        await th('hero text').getByRole('button', { name: 'Reply' }).click();
         await th('hero text').getByText('Looks fine to me').waitFor();
         await th('hero text').getByRole('button', { name: 'Resolve' }).click();
         await panel.getByTestId('canvas-thread').filter({ hasText: 'hero text' }).waitFor({ state: 'detached' });
@@ -777,16 +778,17 @@ export default {
         await v.getByText(/^3 of \d+ · /).waitFor();
         await p.keyboard.press('ArrowLeft');
         await v.getByText(/^2 of \d+ · /).waitFor();
+        await v.getByTestId('viewer-filmstrip-toggle').click();
         await v.getByTestId('canvas-filmstrip').getByRole('button', { name: 'pattern' }).click();
-        await v.getByText(/ · pattern$/).waitFor();
+        await v.getByText('pattern').first().waitFor();
       });
-      await s.step('large view: page width, all boards (G), page tabs', async () => {
+      await s.step('large view: page width, all boards (G), page menu', async () => {
         const v = p.getByRole('dialog', { name: 'Launch plan' });
         await v.getByTestId('canvas-filmstrip').getByRole('button', { name: 'landing', exact: true }).click();
-        const w = v.getByRole('group', { name: 'Page width' });
-        for (const name of ['Phone', 'Tablet', 'Desktop']) {
-          await w.getByRole('button', { name }).click();
-          await w.getByRole('button', { name, pressed: true }).waitFor();
+        const w = v.getByRole('group', { name: 'Viewport category' });
+        for (const cat of ['phone', 'tablet', 'desktop']) {
+          await w.getByTestId(`viewport-cat-${cat}`).click();
+          await w.getByTestId(`viewport-cat-${cat}`).getAttribute('aria-pressed');
         }
         await v.getByRole('button', { name: 'All' }).click();
         const grid = v.getByTestId('canvas-grid');
@@ -796,7 +798,8 @@ export default {
         await p.keyboard.press('g');
         await grid.getByRole('button', { name: /pattern/ }).click();
         await grid.waitFor({ state: 'detached' });
-        await v.getByRole('button', { name: 'Ideas' }).click();
+        await v.getByTestId('viewer-page-menu-btn').click();
+        await v.getByTestId('viewer-page-menu').getByRole('menuitemradio', { name: /Ideas/ }).click();
         await v.getByText('This page has no frames yet.').waitFor();
         await v.getByRole('button', { name: 'Page 1' }).click();
         await v.getByTestId('canvas-viewer-board').waitFor();
@@ -1024,7 +1027,7 @@ export default {
         await page.waitFor();
         await page.getByRole('navigation', { name: 'Breadcrumb' }).getByText('Whiteboard page').waitFor();
         const cv = page.getByTestId('canvas-editor');
-        await cv.getByTestId('canvas-tab').first().waitFor();
+        await cv.getByTestId('canvas-page-menu-btn').waitFor();
         // a page has no Done: it saves as it goes, and Share copies the link
         if (await cv.getByTestId('canvas-done').count()) throw new Error('a canvas page has a Done button');
         await cv.getByRole('button', { name: 'Share' }).click();

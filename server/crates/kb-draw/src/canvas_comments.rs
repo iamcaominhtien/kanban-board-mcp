@@ -349,10 +349,33 @@ fn py_float(v: Option<&Value>) -> Option<f64> {
     }
 }
 
-/// The element a pin sits on, as stored: `sel` (CSS selector) and/or `text` (visible text), where inside it (`ox`,
-/// `oy`, 0..1) and the frame width it was made at (`w`). Nothing usable gives `None`.
+/// Allowed anchor kinds for Canvas comment threads.
+const ANCHOR_KINDS: [&str; 4] = ["point", "element", "box", "freehand"];
+/// Maximum simplified points stored for a freehand stroke.
+const MAX_FREEHAND_POINTS: usize = 200;
+
+/// Downsample a freehand polyline uniformly to at most `max_pts`, always keeping the first and last points.
+fn downsample_points(pts: Vec<[f64; 2]>, max_pts: usize) -> Vec<[f64; 2]> {
+    if pts.len() <= max_pts || max_pts < 2 {
+        return pts;
+    }
+    let last = pts.len() - 1;
+    let mut out = Vec::with_capacity(max_pts);
+    for i in 0..max_pts {
+        let idx = (i * last) / (max_pts - 1);
+        out.push(pts[idx]);
+    }
+    out
+}
+
+/// The element or drawn region a pin sits on, as stored: optional `kind` (`point` | `element` | `box` | `freehand`),
+/// `sel` (CSS selector) and/or `text` (visible text), where inside it (`ox`, `oy`, 0..1), optional normalized `rect`
+/// (`{x, y, w, h}` in 0..1), optional simplified `points` (`[[x, y], ...]` in 0..1, <= 200 points), and the frame
+/// width it was made at (`w`). Nothing usable gives `None`.
 pub fn clean_anchor(raw: Option<&Value>) -> Option<Map<String, Value>> {
     let raw = raw?.as_object()?;
+    let kind =
+        raw.get("kind").and_then(Value::as_str).map(str::trim).filter(|k| ANCHOR_KINDS.contains(k)).map(str::to_string);
     let sel = match raw.get("sel") {
         Some(Value::String(s)) if !pytext::strip(s).is_empty() => {
             Some(pytext::strip(s).chars().take(500).collect::<String>())
@@ -364,17 +387,54 @@ pub fn clean_anchor(raw: Option<&Value>) -> Option<Map<String, Value>> {
         _ => None,
     }
     .filter(|t| !t.is_empty());
-    if sel.is_none() && text.is_none() {
+    let rect = raw.get("rect").and_then(Value::as_object).and_then(|r| {
+        let x = py_float(r.get("x"))?.clamp(0.0, 1.0);
+        let y = py_float(r.get("y"))?.clamp(0.0, 1.0);
+        let w = py_float(r.get("w"))?.clamp(0.0, 1.0);
+        let h = py_float(r.get("h"))?.clamp(0.0, 1.0);
+        if w <= 0.0 || h <= 0.0 {
+            return None;
+        }
+        Some(json!({ "x": x, "y": y, "w": w, "h": h }))
+    });
+    let points = raw.get("points").and_then(Value::as_array).and_then(|arr| {
+        let mut pts: Vec<[f64; 2]> = Vec::with_capacity(arr.len().min(MAX_FREEHAND_POINTS));
+        for item in arr {
+            let pair = item.as_array()?;
+            if pair.len() < 2 {
+                continue;
+            }
+            let x = py_float(pair.first())?.clamp(0.0, 1.0);
+            let y = py_float(pair.get(1))?.clamp(0.0, 1.0);
+            pts.push([x, y]);
+        }
+        if pts.len() < 2 {
+            return None;
+        }
+        let sampled = downsample_points(pts, MAX_FREEHAND_POINTS);
+        Some(Value::Array(sampled.into_iter().map(|[x, y]| json!([x, y])).collect()))
+    });
+
+    if sel.is_none() && text.is_none() && rect.is_none() && points.is_none() {
         return None;
     }
     let mut out = Map::new();
     out.insert("ox".into(), json!(unit(raw.get("ox"))));
     out.insert("oy".into(), json!(unit(raw.get("oy"))));
+    if let Some(kind) = kind {
+        out.insert("kind".into(), json!(kind));
+    }
     if let Some(sel) = sel {
         out.insert("sel".into(), json!(sel));
     }
     if let Some(text) = text {
         out.insert("text".into(), json!(text));
+    }
+    if let Some(rect) = rect {
+        out.insert("rect".into(), rect);
+    }
+    if let Some(points) = points {
+        out.insert("points".into(), points);
     }
     if let Some(w) = py_float(raw.get("w")) {
         if (1.0..=8000.0).contains(&w) {
@@ -441,7 +501,26 @@ pub async fn add_thread(session: &Session, canvas_id: &str, new: NewThread<'_>) 
     let number = existing.iter().map(|t| t.number).max().unwrap_or(0).max(0) + 1;
     let actor = activity::current_actor();
     let text = body(new.body)?;
-    let anchor = if board_id.is_some() { clean_anchor(new.anchor) } else { None };
+    let cleaned_anchor = clean_anchor(new.anchor);
+    let anchor = if board_id.is_some()
+        || cleaned_anchor
+            .as_ref()
+            .and_then(|a| a.get("kind").and_then(Value::as_str))
+            .is_some_and(|k| matches!(k, "box" | "freehand"))
+    {
+        cleaned_anchor
+    } else {
+        None
+    };
+    let anchor_value = anchor.clone().map(Value::Object);
+    let ds_rev = match crate::canvases::design_system::resolve_from_doc(session, &c.id, &doc)
+        .await
+        .ok()
+        .and_then(|m| m.get("rev").and_then(Value::as_i64))
+    {
+        Some(r) if r > 0 => Some(r),
+        _ => None,
+    };
     let mut row = canvas_thread::new();
     row.canvas_id = Set(c.id.clone());
     row.number = Set(number);
@@ -474,6 +553,8 @@ pub async fn add_thread(session: &Session, canvas_id: &str, new: NewThread<'_>) 
             board_id: t.board_id.clone(),
             quote: None,
             is_reply: false,
+            anchor: anchor_value,
+            design_system_rev: ds_rev,
             created_at: first.created_at.clone(),
         })
     {
@@ -525,20 +606,29 @@ pub async fn reply_as(
     session.commit().await?;
     if ai.is_some() {
         crate::comment_streams::mark_replied("canvas", &c.id, &t.id);
-    } else if crate::comment_streams::on_comment(crate::comment_streams::StreamCommentEvent {
-        id: kb_base::time::uuid4_hex(),
-        target_kind: "canvas".into(),
-        target_id: c.id.clone(),
-        thread_id: t.id.clone(),
-        comment_id: Some(new.id.clone()),
-        author: new.author.clone(),
-        body: new.body.clone(),
-        board_id: t.board_id.clone(),
-        quote: None,
-        is_reply: true,
-        created_at: new.created_at.clone(),
-    }) {
-        kb_base::events::publish("invalidate", &[]).await;
+    } else {
+        let anchor_value = t.anchor.as_deref().filter(|a| !a.is_empty()).and_then(|a| serde_json::from_str(a).ok());
+        let ds_rev = match crate::canvases::design_system::effective_rev(session, &c.id).await {
+            r if r > 0 => Some(r),
+            _ => None,
+        };
+        if crate::comment_streams::on_comment(crate::comment_streams::StreamCommentEvent {
+            id: kb_base::time::uuid4_hex(),
+            target_kind: "canvas".into(),
+            target_id: c.id.clone(),
+            thread_id: t.id.clone(),
+            comment_id: Some(new.id.clone()),
+            author: new.author.clone(),
+            body: new.body.clone(),
+            board_id: t.board_id.clone(),
+            quote: None,
+            is_reply: true,
+            anchor: anchor_value,
+            design_system_rev: ds_rev,
+            created_at: new.created_at.clone(),
+        }) {
+            kb_base::events::publish("invalidate", &[]).await;
+        }
     }
     let out = thread_out(session, &t).await?;
     notify_mentions(session, &c, &t, &new, &mentioned).await;
