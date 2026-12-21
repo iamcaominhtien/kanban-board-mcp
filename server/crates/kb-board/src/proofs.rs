@@ -245,6 +245,28 @@ pub async fn ingest_file(raw: &str, folder: &[String]) -> Result<String, ProofEr
     Ok(format!("/uploads/{stored}"))
 }
 
+/// Copies a file into the uploads folder as `ingest_file` does and describes it the way `POST /uploads/files` does,
+/// so it can sit in a test case's file list (`notes_files`, `test_data_files`, `expected_files`).
+///
+/// Returns `{id, name, url, size, type}`: `name` is the file's own name, `url` is `/uploads/<stored name>`, `type` its
+/// MIME type.
+///
+/// # Errors
+/// The same refusals as `ingest_file`.
+pub async fn ingest_attachment(raw: &str, folder: &[String]) -> Result<Value, ProofError> {
+    let url = ingest_file(raw, folder).await?;
+    let stored = url.trim_start_matches("/uploads/").to_string();
+    let path = uploads::get_uploads_dir(true).join(&stored);
+    let size = tokio::fs::metadata(&path).await.map_or(0, |m| m.len());
+    let original = pathlib::name(&path_text(&pypath::expanduser(pytext::strip(raw)))).to_string();
+    let name: String = original.chars().take(200).collect();
+    let stem: Vec<char> = pathlib::stem(&stored).chars().collect();
+    let id: String = stem[stem.len().saturating_sub(12)..].iter().collect();
+    let mime =
+        uploads::mime_by_extension(&pathlib::suffix(&stored).to_lowercase()).unwrap_or("application/octet-stream");
+    Ok(serde_json::json!({"id": id, "name": name, "url": url, "size": size, "type": mime}))
+}
+
 /// The caller is an agent outside a board run (it names files by their absolute path).
 fn outside(folder: &[String]) -> bool {
     folder.len() == 1 && folder[0] == OUTSIDE_RUN

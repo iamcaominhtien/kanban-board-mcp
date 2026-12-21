@@ -183,6 +183,7 @@ async fn post_test_case_run(
         status: body.status.as_str(),
         proof: body.proof.as_deref(),
         by: body.by.as_deref(),
+        files: None,
     };
     let ticket = record_test_case_run(&session, &ticket_id, &tc_id, run).await.map_err(bad_request)?;
     changed(ticket).await

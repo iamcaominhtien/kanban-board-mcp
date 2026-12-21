@@ -281,6 +281,8 @@ pub struct NewTestCaseRun<'a> {
     pub proof: Option<&'a str>,
     /// Who ran it; defaults to the current actor when omitted or blank.
     pub by: Option<&'a str>,
+    /// Evidence files (REST file objects) to add to the case's `notes_files`, after the ones it has.
+    pub files: Option<&'a [Value]>,
 }
 
 /// Record an independent run result (`executor` or `tester`) on a test case.
@@ -345,6 +347,11 @@ pub async fn record_test_case_run(
                 put(tc, "status_by", json!(actor));
             }
             put(tc, "updated_at", json!(now_iso));
+            if let Some(files) = run.files.filter(|files| !files.is_empty()) {
+                let mut all = tc.get("notes_files").and_then(Value::as_array).cloned().unwrap_or_default();
+                all.extend(files.iter().cloned());
+                put(tc, "notes_files", Value::Array(all));
+            }
 
             let label = format!("{} {}", or_empty(field(tc, "code")), or_empty(field(tc, "title")));
             let label = pytext::strip(&label);
