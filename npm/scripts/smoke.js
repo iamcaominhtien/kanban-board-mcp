@@ -7,7 +7,7 @@
  *
  *   node npm/scripts/smoke.js <folder with node_modules>
  */
-const { spawn } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -24,6 +24,15 @@ const env = {
   KANBAN_UPLOADS_DIR: path.join(data, 'uploads'),
 };
 for (const dir of ['config', 'logs', 'workspace', 'uploads']) fs.mkdirSync(path.join(data, dir), { recursive: true });
+
+/** Stops a program and what it started: on Windows `kill` ends only the launcher, not the server under it. */
+function stop(child) {
+  if (process.platform === 'win32' && child.pid) {
+    spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
+  } else {
+    child.kill();
+  }
+}
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -53,7 +62,7 @@ async function checkServe() {
     if (!page.ok || !(await page.text()).includes('<div id="root"')) throw new Error('The UI page is not served');
     console.log(`  serve ok (port ${port}): /health and the UI answer`);
   } finally {
-    child.kill();
+    stop(child);
   }
 }
 
@@ -83,7 +92,7 @@ async function checkStdio() {
     if (!JSON.parse(reply).result) throw new Error(`initialize failed: ${reply}`);
     console.log('  mcp-stdio ok: initialize answered');
   } finally {
-    child.kill();
+    stop(child);
   }
 }
 
@@ -95,6 +104,12 @@ async function checkStdio() {
     console.error(`SMOKE FAILED: ${err.message}`);
     process.exitCode = 1;
   } finally {
-    fs.rmSync(data, { recursive: true, force: true });
+    // the temporary data is not worth a failed run: a file the OS still holds is left for the runner to clean
+    try {
+      await sleep(500);
+      fs.rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
+    } catch {
+      // ignore
+    }
   }
 })();
