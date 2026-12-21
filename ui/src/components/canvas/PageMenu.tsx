@@ -340,20 +340,14 @@ export function PageMenu({
                 >
                   <button
                     type="button"
-                    className={styles.menuItem}
+                    className={isDark ? styles.pageAddDark : styles.pageAddLight}
                     data-testid="canvas-page-add"
-                    style={{
-                      width: '100%',
-                      justifyContent: 'center',
-                      color: isDark ? '#7de0a1' : '#2e6f40',
-                      fontWeight: 600,
-                    }}
                     onClick={() => {
                       onAdd();
                       setOpen(false);
                     }}
                   >
-                    + New page
+                    <CanvasIcon name="plus" size={13} /> New page
                   </button>
                 </div>
               )}
