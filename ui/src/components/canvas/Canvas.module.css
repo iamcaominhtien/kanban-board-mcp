@@ -2270,16 +2270,18 @@ input.title:focus {
 .dsNav {
   display: flex;
   align-items: center;
-  gap: 4px;
+  width: 100%;
   border-bottom: 1px solid var(--cv-line);
   padding-bottom: 0;
 }
 .dsNavBtn {
   position: relative;
+  flex: 1;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 5px;
-  padding: 7px 8px 8px;
+  padding: 7px 6px 8px;
   border: none;
   background: transparent;
   color: var(--cv-mute);
