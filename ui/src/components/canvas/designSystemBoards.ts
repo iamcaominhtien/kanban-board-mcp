@@ -276,7 +276,7 @@ ${BASE_HEAD}
     }).join('');
   }
 
-  fetch('/api/canvases/' + encodeURIComponent(CID) + '/design-system')
+  fetch('../../../../design-system')
     .then(function (r) { return r.ok ? r.json() : null; })
     .then(function (ds) { if (ds) { state = ds; render(); } })
     .catch(function () {});
@@ -446,7 +446,7 @@ ${BASE_HEAD}
         + '</div>';
     }).join('');
   }
-  fetch('/api/canvases/' + encodeURIComponent(CID) + '/design-system')
+  fetch('../../../../design-system')
     .then(function (r) { return r.ok ? r.json() : null; })
     .then(function (ds) { if (ds) render(ds); })
     .catch(function () {});
@@ -565,7 +565,7 @@ ${BASE_HEAD}
         + '</div></div>';
     }).join('');
   }
-  fetch('/api/canvases/' + encodeURIComponent(CID) + '/design-system')
+  fetch('../../../../design-system')
     .then(function (r) { return r.ok ? r.json() : null; })
     .then(function (ds) { if (ds) render(ds); })
     .catch(function () {});
