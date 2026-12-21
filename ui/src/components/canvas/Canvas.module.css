@@ -973,6 +973,7 @@ input.title:focus {
   display: inline-flex;
   gap: 6px;
   align-items: center;
+  white-space: nowrap;
 }
 .sideTabOn {
   color: var(--cv-ink);
@@ -1494,6 +1495,7 @@ input.title:focus {
   display: inline-flex;
   gap: 6px;
   align-items: center;
+  white-space: nowrap;
 }
 .segmented button[aria-pressed='true'] {
   background: #fff;
@@ -2001,10 +2003,10 @@ input.title:focus {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 12px;
+  padding: 2px;
   font: 500 12.5px var(--font-body);
   color: var(--cv-ink);
-  background: #f6faf7;
+  background: transparent;
 }
 .studioInspector {
   width: 304px;

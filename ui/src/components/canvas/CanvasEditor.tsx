@@ -2442,9 +2442,10 @@ export function CanvasEditor({
                 aria-selected={side === 'design'}
                 className={`${styles.sideTab} ${side === 'design' ? styles.sideTabOn : ''}`}
                 onClick={() => setSide('design')}
+                title="Design System"
                 data-testid="canvas-tab-design-system"
               >
-                Design System
+                Design
               </button>
               <span className={styles.spacer} />
               <button

@@ -247,17 +247,6 @@ export function DesignSystemPanel({
 
   return (
     <div className={styles.studioPanel} data-testid="canvas-design-system-panel">
-      <div className={styles.studioHead}>
-        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-          <CanvasIcon name="palette" size={14} />
-          <b style={{ fontSize: 13 }}>Design System</b>
-          <span className={styles.kbd}>{current.rev > 0 ? `v${current.rev}` : 'Not set'}</span>
-        </div>
-        <span style={{ fontSize: 11, color: saving ? 'var(--cv-green)' : 'var(--cv-mute)' }}>
-          {saving ? 'Saving…' : (statusMsg ?? '')}
-        </span>
-      </div>
-
       {/* Visual Spec Frames CTA */}
       {onOpenSpecPage && (canEdit || hasSpecPage) && (
         <button
@@ -282,8 +271,13 @@ export function DesignSystemPanel({
 
       {/* Link Master Canvas */}
       {canEdit && (
-        <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11, color: 'var(--cv-mute)' }}>
-          <span className={styles.studioSectionTitle}>Master Canvas (optional)</span>
+        <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 11, color: 'var(--cv-mute)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+            <span className={styles.studioSectionTitle}>Master Canvas</span>
+            <span style={{ fontSize: 11, color: saving ? 'var(--cv-green)' : 'var(--cv-mute)' }}>
+              {saving ? 'Saving…' : (statusMsg ?? (current.rev > 0 ? `v${current.rev}` : ''))}
+            </span>
+          </div>
           <select
             value={current.source_canvas_id ?? ''}
             data-testid="ds-source-canvas-select"
@@ -301,30 +295,50 @@ export function DesignSystemPanel({
       )}
 
       {/* Sub tabs */}
-      <div className={styles.segmented} style={{ width: '100%' }}>
+      <div className={styles.segmented} style={{ width: '100%', display: 'flex' }}>
         <button
           type="button"
           aria-pressed={subTab === 'tokens'}
           onClick={() => setSubTab('tokens')}
-          style={{ flex: 1, justifyContent: 'center' }}
+          style={{
+            flex: 1,
+            justifyContent: 'center',
+            whiteSpace: 'nowrap',
+            padding: '5px 6px',
+            fontSize: 11.5,
+            gap: 4,
+          }}
           data-testid="ds-subtab-tokens"
         >
-          Tokens ({current.tokens.length})
+          Tokens <span style={{ opacity: 0.6, fontWeight: 500 }}>{current.tokens.length}</span>
         </button>
         <button
           type="button"
           aria-pressed={subTab === 'components'}
           onClick={() => setSubTab('components')}
-          style={{ flex: 1, justifyContent: 'center' }}
+          style={{
+            flex: 1.25,
+            justifyContent: 'center',
+            whiteSpace: 'nowrap',
+            padding: '5px 6px',
+            fontSize: 11.5,
+            gap: 4,
+          }}
           data-testid="ds-subtab-components"
         >
-          Components ({current.components.length})
+          Components <span style={{ opacity: 0.6, fontWeight: 500 }}>{current.components.length}</span>
         </button>
         <button
           type="button"
           aria-pressed={subTab === 'css'}
           onClick={() => setSubTab('css')}
-          style={{ flex: 1, justifyContent: 'center' }}
+          style={{
+            flex: 0.7,
+            justifyContent: 'center',
+            whiteSpace: 'nowrap',
+            padding: '5px 6px',
+            fontSize: 11.5,
+          }}
           data-testid="ds-subtab-css"
         >
           CSS
@@ -429,28 +443,38 @@ export function DesignSystemPanel({
                 return (
                   <div className={styles.studioSection}>
                     <div className={styles.studioSectionTitle}>Typography &amp; Foundations</div>
-                    {otherItems.map((t, i) => (
-                      <div
-                        key={`${t.name}-${i}`}
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: 8,
-                          fontSize: 11.5,
-                        }}
-                      >
-                        <span style={{ color: 'var(--cv-ink)', fontWeight: 500 }}>
-                          {t.label || t.name.replace(/^--/, '')}
-                        </span>
-                        <code
-                          className={styles.kbd}
-                          style={{ maxWidth: 130, overflow: 'hidden', textOverflow: 'ellipsis' }}
+                    {otherItems.map((t, i) => {
+                      const shortVal =
+                        t.group === 'typography' ? t.value.split(',')[0].replace(/['"]/g, '').trim() : t.value;
+                      return (
+                        <div
+                          key={`${t.name}-${i}`}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: 8,
+                            fontSize: 12,
+                          }}
                         >
-                          {t.value}
-                        </code>
-                      </div>
-                    ))}
+                          <span style={{ color: 'var(--cv-ink)', fontWeight: 500, whiteSpace: 'nowrap' }}>
+                            {t.label || t.name.replace(/^--/, '')}
+                          </span>
+                          <code
+                            className={styles.kbd}
+                            title={t.value}
+                            style={{
+                              maxWidth: 150,
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            {shortVal}
+                          </code>
+                        </div>
+                      );
+                    })}
                   </div>
                 );
               })()}
