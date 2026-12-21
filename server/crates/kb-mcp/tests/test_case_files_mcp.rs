@@ -345,3 +345,45 @@ async fn a_file_object_must_name_a_stored_file_and_its_metadata_is_the_files_own
     assert_eq!((f["size"].as_u64(), f["type"].as_str()), (Some(5), Some("image/png")), "{f}");
     assert_eq!(f["name"], "xy<b>.png");
 }
+
+#[tokio::test]
+async fn append_files_adds_to_the_lists_and_parallel_appends_lose_nothing() {
+    let s = common::start().await;
+    let (mcp, c) = (s.mcp(), s.client());
+    let (_p, t) = rest_ticket(&c, "Append", "FAP", json!({})).await;
+    let tid = t["id"].as_str().unwrap().to_string();
+    let first = make(s.dir(), "first.txt", b"1");
+    new_case(&mcp, &tid, json!({"notes_files": [first]})).await;
+
+    let extra = make(s.dir(), "extra.txt", b"x");
+    let added = call(
+        &mcp,
+        "ticket_items",
+        json!({"ticket_id": tid, "item": "test_case", "action": "update", "item_id": "TC-1",
+               "notes_files": [extra], "append_files": true}),
+    )
+    .await;
+    let names: Vec<&str> =
+        added["test_case"]["notes_files"].as_array().unwrap().iter().map(|f| f["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["first.txt", "extra.txt"]);
+
+    // eight edits at once, each adding its own file: all eight stay
+    let paths: Vec<String> = (0..8).map(|n| make(s.dir(), &format!("par{n}.txt"), b"p")).collect();
+    let calls = paths.iter().map(|p| {
+        call(
+            &mcp,
+            "ticket_items",
+            json!({"ticket_id": tid, "item": "test_case", "action": "update", "item_id": "TC-1",
+                   "test_data_files": [p], "append_files": true}),
+        )
+    });
+    futures::future::join_all(calls).await;
+    let after = call(
+        &mcp,
+        "ticket_items",
+        json!({"ticket_id": tid, "item": "test_case", "action": "update", "item_id": "TC-1", "title": "same"}),
+    )
+    .await;
+    assert_eq!(after["test_case"]["test_data_files"].as_array().map(Vec::len), Some(8), "{after}");
+    assert_eq!(after["test_case"]["notes_files"].as_array().map(Vec::len), Some(2));
+}

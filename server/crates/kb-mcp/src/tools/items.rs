@@ -48,7 +48,12 @@ const TEST_CASE_FIELDS: [&str; 9] = [
 /// The file lists a call names for a test case (`None` for one it leaves out).
 fn case_files(a: &Map<String, Value>) -> ops::CaseFiles {
     let list = |name: &str| a.get(name).and_then(Value::as_array).cloned();
-    ops::CaseFiles { notes: list("notes_files"), test_data: list("test_data_files"), expected: list("expected_files") }
+    ops::CaseFiles {
+        notes: list("notes_files"),
+        test_data: list("test_data_files"),
+        expected: list("expected_files"),
+        append: a.get("append_files").and_then(Value::as_bool).unwrap_or(false),
+    }
 }
 
 /// `ITEM_OPS`: what each (item, action) runs and takes, in the order of the Python table (the "Valid actions for"
@@ -332,6 +337,7 @@ pub const ITEM_OPS: &[((&str, &str), Op)] = &[
                 "notes_files",
                 "test_data_files",
                 "expected_files",
+                "append_files",
             ],
         )
         .rename(&[("item_id", "test_case_id")]),

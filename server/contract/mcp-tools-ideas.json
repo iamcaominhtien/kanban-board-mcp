@@ -1628,6 +1628,18 @@
       ],
       "default": null,
       "description": "card (default): ticket in brief + item; id: one short line; full: whole ticket."
+     },
+     "append_files": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "test_case update: add the *_files to the case's files instead of replacing them"
      }
     },
     "required": [

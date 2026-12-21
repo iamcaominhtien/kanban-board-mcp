@@ -177,6 +177,15 @@ pub struct TestCaseChanges<'a> {
     pub expected_files: Option<&'a [Value]>,
     /// Replacement files beside the Notes.
     pub notes_files: Option<&'a [Value]>,
+    /// The three file lists above are added after the files the case has, instead of replacing them.
+    pub append_files: bool,
+}
+
+/// The new value of a file list: `files` alone, or the files the case has followed by `files`.
+fn joined(tc: &Value, key: &str, files: &[Value], append: bool) -> Vec<Value> {
+    let mut all = if append { tc.get(key).and_then(Value::as_array).cloned().unwrap_or_default() } else { Vec::new() };
+    all.extend(files.iter().cloned());
+    all
 }
 
 /// `value or ''` in an f-string.
@@ -250,13 +259,13 @@ pub async fn update_test_case(
                 put(tc, "assignee", json!(assignee));
             }
             if let Some(files) = changes.test_data_files {
-                put(tc, "test_data_files", Value::Array(files.to_vec()));
+                put(tc, "test_data_files", Value::Array(joined(tc, "test_data_files", files, changes.append_files)));
             }
             if let Some(files) = changes.expected_files {
-                put(tc, "expected_files", Value::Array(files.to_vec()));
+                put(tc, "expected_files", Value::Array(joined(tc, "expected_files", files, changes.append_files)));
             }
             if let Some(files) = changes.notes_files {
-                put(tc, "notes_files", Value::Array(files.to_vec()));
+                put(tc, "notes_files", Value::Array(joined(tc, "notes_files", files, changes.append_files)));
             }
             if let Some(criterion_id) = changes.criterion_id {
                 put(tc, "criterion_id", json!(Some(criterion_id).filter(|c| !c.is_empty())));

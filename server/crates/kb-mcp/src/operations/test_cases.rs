@@ -30,6 +30,8 @@ pub struct CaseFiles {
     pub test_data: Option<Vec<Value>>,
     /// Files beside the Expected result.
     pub expected: Option<Vec<Value>>,
+    /// Add to the files the case has instead of replacing the lists (`update` only).
+    pub append: bool,
 }
 
 /// Turns what a caller sent for a file list into the file objects the board stores.
@@ -128,6 +130,7 @@ async fn resolved(files: &CaseFiles, copied: &mut Vec<String>) -> Result<CaseFil
         notes: one_list("notes_files", &files.notes, copied).await?,
         test_data: one_list("test_data_files", &files.test_data, copied).await?,
         expected: one_list("expected_files", &files.expected, copied).await?,
+        append: files.append,
     })
 }
 
@@ -213,6 +216,7 @@ pub async fn update_test_case(
                     notes_files: files.notes.as_deref(),
                     test_data_files: files.test_data.as_deref(),
                     expected_files: files.expected.as_deref(),
+                    append_files: files.append,
                     ..TestCaseChanges::default()
                 };
                 svc_tickets::update_test_case(&s, ticket_id, &tid.unwrap_or_default(), changes)
