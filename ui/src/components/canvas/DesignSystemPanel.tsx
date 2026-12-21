@@ -74,6 +74,7 @@ export function DesignSystemPanel({
   const [draft, setDraft] = useState<CanvasDesignSystem | null>(null);
   const [saving, setSaving] = useState(false);
   const [openingSpec, setOpeningSpec] = useState(false);
+  const [showRawTokens, setShowRawTokens] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [editCompIdx, setEditCompIdx] = useState<number | null>(null);
   const saveTimer = useRef<number | null>(null);
@@ -259,37 +260,24 @@ export function DesignSystemPanel({
 
       {/* Visual Spec Frames CTA */}
       {onOpenSpecPage && (canEdit || hasSpecPage) && (
-        <div
-          className={styles.studioCard}
-          style={{
-            background: '#fff',
-            borderColor: '#cde2d3',
-            gap: 8,
+        <button
+          type="button"
+          className={`${styles.btn} ${styles.btnSm} ${styles.btnPrimary}`}
+          data-testid="ds-open-spec-page-btn"
+          disabled={openingSpec}
+          style={{ width: '100%', padding: '8px 12px' }}
+          onClick={async () => {
+            setOpeningSpec(true);
+            try {
+              await onOpenSpecPage();
+            } finally {
+              setOpeningSpec(false);
+            }
           }}
         >
-          <div style={{ fontSize: 12, lineHeight: 1.45, color: 'var(--cv-mute)' }}>
-            View <b style={{ color: 'var(--cv-ink)' }}>Colors, Typography &amp; Components</b> as full canvas frames so
-            you can review and comment directly for AI.
-          </div>
-          <button
-            type="button"
-            className={`${styles.btn} ${styles.btnSm} ${styles.btnPrimary}`}
-            data-testid="ds-open-spec-page-btn"
-            disabled={openingSpec}
-            style={{ width: '100%' }}
-            onClick={async () => {
-              setOpeningSpec(true);
-              try {
-                await onOpenSpecPage();
-              } finally {
-                setOpeningSpec(false);
-              }
-            }}
-          >
-            <CanvasIcon name="layers" size={13} />
-            {openingSpec ? 'Creating frames…' : hasSpecPage ? 'Open Design System Page' : 'Create Design System Frames'}
-          </button>
-        </div>
+          <CanvasIcon name="layers" size={14} />
+          {openingSpec ? 'Creating frames…' : hasSpecPage ? 'Open Design System Page' : 'Create Design System Frames'}
+        </button>
       )}
 
       {/* Link Master Canvas */}
@@ -344,14 +332,140 @@ export function DesignSystemPanel({
       </div>
 
       {subTab === 'tokens' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          {current.tokens.length === 0 ? (
+            <div className={styles.studioEmpty}>
+              No design tokens yet. Add tokens or click <b>Extract from boards</b> to share colors &amp; typography
+              across every board on this canvas.
+            </div>
+          ) : (
+            <>
+              {/* Visual Color Swatches Grid */}
+              {(() => {
+                const colorItems = current.tokens
+                  .map((t, idx) => ({ t, idx }))
+                  .filter(({ t }) => t.group === 'color' || isHexColor(t.value));
+                if (colorItems.length === 0) return null;
+                return (
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
+                    {colorItems.map(({ t, idx }) => {
+                      const label = t.label || t.name.replace(/^--color-|^--/, '').replace(/-/g, ' ');
+                      return (
+                        <label
+                          key={`${t.name}-${idx}`}
+                          title={`Click to change ${t.name} (${t.value})`}
+                          style={{
+                            display: 'flex',
+                            flexDirection: 'column',
+                            borderRadius: 10,
+                            border: '1px solid var(--cv-line)',
+                            background: '#fff',
+                            overflow: 'hidden',
+                            cursor: canEdit ? 'pointer' : 'default',
+                            position: 'relative',
+                          }}
+                        >
+                          <div
+                            style={{
+                              height: 40,
+                              background: t.value,
+                              borderBottom: '1px solid rgba(30,42,34,0.08)',
+                              position: 'relative',
+                            }}
+                          >
+                            {canEdit && (
+                              <input
+                                type="color"
+                                aria-label={`Color picker for ${t.name}`}
+                                data-testid={`ds-token-color-${t.name}`}
+                                value={isHexColor(t.value) ? t.value : '#2e6f40'}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  updateDraft((p) => ({
+                                    ...p,
+                                    tokens: p.tokens.map((x, i) => (i === idx ? { ...x, value: val } : x)),
+                                  }));
+                                }}
+                                style={{
+                                  position: 'absolute',
+                                  inset: 0,
+                                  width: '100%',
+                                  height: '100%',
+                                  opacity: 0,
+                                  cursor: 'pointer',
+                                }}
+                              />
+                            )}
+                          </div>
+                          <div style={{ padding: '6px 8px', display: 'flex', flexDirection: 'column', gap: 1 }}>
+                            <span
+                              style={{
+                                fontSize: 11.5,
+                                fontWeight: 600,
+                                color: 'var(--cv-ink)',
+                                textTransform: 'capitalize',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                whiteSpace: 'nowrap',
+                              }}
+                            >
+                              {label}
+                            </span>
+                            <span className={styles.studioMono} style={{ fontSize: 10.5, color: 'var(--cv-mute)' }}>
+                              {t.value.toUpperCase()}
+                            </span>
+                          </div>
+                        </label>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
+
+              {/* Non-color tokens summary */}
+              {(() => {
+                const otherItems = current.tokens.filter((t) => t.group !== 'color' && !isHexColor(t.value));
+                if (otherItems.length === 0) return null;
+                return (
+                  <div className={styles.studioSection}>
+                    <div className={styles.studioSectionTitle}>Typography &amp; Foundations</div>
+                    {otherItems.map((t, i) => (
+                      <div
+                        key={`${t.name}-${i}`}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 8,
+                          fontSize: 11.5,
+                        }}
+                      >
+                        <span style={{ color: 'var(--cv-ink)', fontWeight: 500 }}>
+                          {t.label || t.name.replace(/^--/, '')}
+                        </span>
+                        <code
+                          className={styles.kbd}
+                          style={{ maxWidth: 130, overflow: 'hidden', textOverflow: 'ellipsis' }}
+                        >
+                          {t.value}
+                        </code>
+                      </div>
+                    ))}
+                  </div>
+                );
+              })()}
+            </>
+          )}
+
           {canEdit && (
             <div style={{ display: 'flex', gap: 6 }}>
               <button
                 type="button"
-                className={`${styles.btn} ${styles.btnSm} ${styles.btnPrimary}`}
+                className={`${styles.btn} ${styles.btnSm}`}
+                style={{ flex: 1 }}
                 data-testid="ds-add-token-btn"
-                onClick={() =>
+                onClick={() => {
+                  setShowRawTokens(true);
                   updateDraft(
                     (p) => ({
                       ...p,
@@ -366,40 +480,99 @@ export function DesignSystemPanel({
                       ],
                     }),
                     true,
-                  )
-                }
+                  );
+                }}
               >
-                + Add token
+                <CanvasIcon name="plus" size={12} /> Add token
               </button>
               <button
                 type="button"
                 className={`${styles.btn} ${styles.btnSm}`}
+                style={{ flex: 1 }}
                 data-testid="ds-extract-btn"
                 onClick={extractFromBoards}
                 title="Scan visible boards for colors & fonts"
               >
-                Extract from boards
+                <CanvasIcon name="spark" size={12} /> Extract
               </button>
             </div>
           )}
 
-          {current.tokens.length === 0 && (
-            <div className={styles.studioEmpty}>
-              No design tokens yet. Add tokens or click <b>Extract from boards</b> to share colors & typography across
-              every board on this canvas.
-            </div>
+          {current.tokens.length > 0 && (
+            <button
+              type="button"
+              className={`${styles.btn} ${styles.btnSm}`}
+              data-testid="ds-toggle-raw-tokens"
+              onClick={() => setShowRawTokens((v) => !v)}
+              style={{ width: '100%', justifyContent: 'space-between', color: 'var(--cv-mute)' }}
+            >
+              <span>Advanced · Edit raw token names</span>
+              <CanvasIcon name={showRawTokens ? 'up' : 'down'} size={12} />
+            </button>
           )}
 
-          {current.tokens.map((t, idx) => (
-            <div key={`${t.name}-${idx}`} data-testid={`ds-token-row-${t.name}`} className={styles.studioCard}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                {(t.group === 'color' || isHexColor(t.value)) && (
+          {showRawTokens &&
+            current.tokens.map((t, idx) => (
+              <div key={`${t.name}-${idx}`} data-testid={`ds-token-row-${t.name}`} className={styles.studioCard}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  {(t.group === 'color' || isHexColor(t.value)) && (
+                    <input
+                      type="color"
+                      disabled={!canEdit}
+                      aria-label={`Color picker for ${t.name}`}
+                      data-testid={`ds-token-color-${t.name}`}
+                      value={isHexColor(t.value) ? t.value : '#2e6f40'}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        updateDraft((p) => ({
+                          ...p,
+                          tokens: p.tokens.map((x, i) => (i === idx ? { ...x, value: val } : x)),
+                        }));
+                      }}
+                      style={{
+                        width: 26,
+                        height: 26,
+                        border: 'none',
+                        padding: 0,
+                        cursor: 'pointer',
+                        background: 'none',
+                      }}
+                    />
+                  )}
                   <input
-                    type="color"
+                    type="text"
                     disabled={!canEdit}
-                    aria-label={`Color picker for ${t.name}`}
-                    data-testid={`ds-token-color-${t.name}`}
-                    value={isHexColor(t.value) ? t.value : '#2e6f40'}
+                    value={t.name}
+                    aria-label="Token variable name"
+                    className={`${styles.studioInput} ${styles.studioMono}`}
+                    onChange={(e) => {
+                      const name = e.target.value;
+                      updateDraft((p) => ({
+                        ...p,
+                        tokens: p.tokens.map((x, i) => (i === idx ? { ...x, name } : x)),
+                      }));
+                    }}
+                    style={{ flex: 1, minWidth: 0, padding: '4px 7px' }}
+                  />
+                  {canEdit && (
+                    <button
+                      type="button"
+                      className={styles.iconBtn}
+                      aria-label={`Remove ${t.name}`}
+                      onClick={() => updateDraft((p) => ({ ...p, tokens: p.tokens.filter((_, i) => i !== idx) }), true)}
+                    >
+                      <CanvasIcon name="close" size={12} />
+                    </button>
+                  )}
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <input
+                    type="text"
+                    disabled={!canEdit}
+                    value={t.value}
+                    aria-label={`Value for ${t.name}`}
+                    data-testid={`ds-token-value-${t.name}`}
+                    className={styles.studioInput}
                     onChange={(e) => {
                       const val = e.target.value;
                       updateDraft((p) => ({
@@ -407,74 +580,30 @@ export function DesignSystemPanel({
                         tokens: p.tokens.map((x, i) => (i === idx ? { ...x, value: val } : x)),
                       }));
                     }}
-                    style={{ width: 26, height: 26, border: 'none', padding: 0, cursor: 'pointer', background: 'none' }}
+                    style={{ flex: 1, padding: '4px 7px' }}
                   />
-                )}
-                <input
-                  type="text"
-                  disabled={!canEdit}
-                  value={t.name}
-                  aria-label="Token variable name"
-                  className={`${styles.studioInput} ${styles.studioMono}`}
-                  onChange={(e) => {
-                    const name = e.target.value;
-                    updateDraft((p) => ({
-                      ...p,
-                      tokens: p.tokens.map((x, i) => (i === idx ? { ...x, name } : x)),
-                    }));
-                  }}
-                  style={{ flex: 1, minWidth: 0, padding: '4px 7px' }}
-                />
-                {canEdit && (
-                  <button
-                    type="button"
-                    className={styles.iconBtn}
-                    aria-label={`Remove ${t.name}`}
-                    onClick={() => updateDraft((p) => ({ ...p, tokens: p.tokens.filter((_, i) => i !== idx) }), true)}
+                  <select
+                    disabled={!canEdit}
+                    value={t.group}
+                    className={styles.studioSelect}
+                    onChange={(e) => {
+                      const group = e.target.value;
+                      updateDraft((p) => ({
+                        ...p,
+                        tokens: p.tokens.map((x, i) => (i === idx ? { ...x, group } : x)),
+                      }));
+                    }}
+                    style={{ width: 96, padding: '4px 6px' }}
                   >
-                    <CanvasIcon name="close" size={12} />
-                  </button>
-                )}
+                    {GROUPS.map((g) => (
+                      <option key={g} value={g}>
+                        {g}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <input
-                  type="text"
-                  disabled={!canEdit}
-                  value={t.value}
-                  aria-label={`Value for ${t.name}`}
-                  data-testid={`ds-token-value-${t.name}`}
-                  className={styles.studioInput}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    updateDraft((p) => ({
-                      ...p,
-                      tokens: p.tokens.map((x, i) => (i === idx ? { ...x, value: val } : x)),
-                    }));
-                  }}
-                  style={{ flex: 1, padding: '4px 7px' }}
-                />
-                <select
-                  disabled={!canEdit}
-                  value={t.group}
-                  className={styles.studioSelect}
-                  onChange={(e) => {
-                    const group = e.target.value;
-                    updateDraft((p) => ({
-                      ...p,
-                      tokens: p.tokens.map((x, i) => (i === idx ? { ...x, group } : x)),
-                    }));
-                  }}
-                  style={{ width: 96, padding: '4px 6px' }}
-                >
-                  {GROUPS.map((g) => (
-                    <option key={g} value={g}>
-                      {g}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-          ))}
+            ))}
         </div>
       )}
 
