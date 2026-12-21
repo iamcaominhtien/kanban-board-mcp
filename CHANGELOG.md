@@ -8,6 +8,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/). Version
 
 ## [Unreleased]
 
+## [5.7.1] - 2026-12-20
+
+### Fixed
+- **MCP `docs_write(action='reply' | 'canvas_comment', author=...)`**: removed `"author"` from the pre-dispatch rejection list in `kb-mcp` so external AI agents (Claude, Antigravity, Codex, `kanban-kit kb`) can pass `author` when replying to Docs and Canvas comment threads.
+
 ## [5.7.0] - 2026-12-20
 
 **Canvas workspace overhaul, multi-window/multi-tab support, and live AI comment streams.** Large design canvases now render without arbitrary caps on a dark-forest plane, open across multiple tabs or standalone windows alongside Docs, and stream comments directly to subscribed AI agents in Batch or Realtime mode.
