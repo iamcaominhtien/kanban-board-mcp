@@ -143,6 +143,7 @@ requested and all tests are passing."
   To show a file (screenshot, log) under the case itself, pass its path in `files` of `record_run`, or in `notes_files`
   (`test_data_files`, `expected_files`) of `add` / `update`: the board copies it and the Test Cases tab opens it.
   `update` replaces the whole list, so send the objects already there too to keep them; `record_run` only adds.
+  With the kit: `kb test KEY TC-n run pass --attach FILE` (repeat the flag) and `kb test KEY TC-n edit --attach FILE`, which adds.
 - **Attachments**: `ticket_items(item='attachment', path=..., text='what it shows')` posts the file in a comment, so
   it shows in the ticket's Attachments. In a board run, `path` is a path in your working folder; outside one, the
   file's absolute path. The result's `attached.markdown` puts the same file in a proof or the description. A picture

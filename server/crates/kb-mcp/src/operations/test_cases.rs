@@ -75,26 +75,39 @@ async fn discard(copied: &[String]) {
     }
 }
 
-/// An already uploaded file object, checked and completed (`id`, `name`).
+/// An already uploaded file object, checked against the uploads folder and described from the file itself.
+///
+/// The `url` must be `/uploads/<name>` of a file that exists there. `size` and `type` are those of the file (what the
+/// caller sent for them is not trusted); `id` is kept when it is text, else made as the upload route makes it; `name`
+/// is the caller's, cut to its last path part and 200 characters, without control characters.
 fn object_file(label: &str, file: &serde_json::Map<String, Value>) -> Result<Value, ToolError> {
     let url = file.get("url").and_then(Value::as_str).unwrap_or_default();
     let stored = url.strip_prefix("/uploads/").unwrap_or_default();
-    if stored.is_empty() || stored.split(['/', '\\']).any(|part| part == "..") {
-        return Err(ToolError::Value(format!(
-            "{label}: a file object needs a `url` that starts with /uploads/ (got '{url}'). \
-             Give a path to attach a file from this computer."
-        )));
+    let refused = || {
+        ToolError::Value(format!(
+            "{label}: a file object needs a `url` of a file already in the board's uploads (/uploads/<name>), got \
+             '{url}'. Give a path to attach a file from this computer."
+        ))
+    };
+    if stored.is_empty() || stored.split(['/', '\\']).any(|part| part.is_empty() || part == "..") {
+        return Err(refused());
     }
-    let mut file = file.clone();
-    if !file.get("id").is_some_and(Value::is_string) {
-        // as the upload route makes it: the last 12 characters of the stored name without its extension
-        let stem: Vec<char> = kb_files::pathlib::stem(stored).chars().collect();
-        file.insert("id".into(), json!(stem[stem.len().saturating_sub(12)..].iter().collect::<String>()));
+    let path = kb_files::uploads::get_uploads_dir(false).join(stored);
+    let Ok(meta) = std::fs::metadata(&path) else { return Err(refused()) };
+    if !meta.is_file() {
+        return Err(refused());
     }
-    if !file.get("name").is_some_and(Value::is_string) {
-        file.insert("name".into(), json!(stored));
-    }
-    Ok(Value::Object(file))
+    let stem: Vec<char> = kb_files::pathlib::stem(stored).chars().collect();
+    let id = match file.get("id").and_then(Value::as_str).filter(|id| !id.is_empty()) {
+        Some(id) => id.to_string(),
+        None => stem[stem.len().saturating_sub(12)..].iter().collect(),
+    };
+    let given = file.get("name").and_then(Value::as_str).unwrap_or(stored);
+    let name: String = kb_files::pathlib::name(given).chars().filter(|c| !c.is_control()).take(200).collect();
+    let name = if name.is_empty() { stored.to_string() } else { name };
+    let suffix = kb_files::pathlib::suffix(stored).to_lowercase();
+    let mime = kb_files::uploads::mime_by_extension(&suffix).unwrap_or("application/octet-stream");
+    Ok(json!({"id": id, "name": name, "url": url, "size": meta.len(), "type": mime}))
 }
 
 /// One file list of a call as file objects (`None` when the call leaves it out).
@@ -242,7 +255,12 @@ pub async fn record_test_case_run(
                 let links: Vec<String> = files
                     .iter()
                     .map(|f| {
-                        let name = f["name"].as_str().unwrap_or("file").replace(['[', ']'], "");
+                        let name: String = f["name"]
+                            .as_str()
+                            .unwrap_or("file")
+                            .chars()
+                            .filter(|c| !c.is_control() && *c != '[' && *c != ']')
+                            .collect();
                         let url = f["url"].as_str().unwrap_or_default();
                         let image = f["type"].as_str().is_some_and(|t| t.starts_with("image/"));
                         format!("{}[{name}]({url})", if image { "!" } else { "" })

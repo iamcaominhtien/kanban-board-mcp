@@ -1522,7 +1522,7 @@
        }
       ],
       "default": null,
-      "description": "test_case: evidence files under Notes: paths (the board copies them) or uploaded objects {url:'/uploads/..'}; replaces the list"
+      "description": "test_case: evidence files under Notes: absolute paths (the board copies them) or uploaded objects {url:'/uploads/..'}; replaces the list"
      },
      "test_data_files": {
       "anyOf": [
@@ -1594,7 +1594,7 @@
        }
       ],
       "default": null,
-      "description": "test_case record_run: evidence file paths, added to the case's notes_files and linked in the proof"
+      "description": "test_case record_run: absolute paths of evidence files, added to the case's notes_files and linked in the proof"
      },
      "items": {
       "anyOf": [

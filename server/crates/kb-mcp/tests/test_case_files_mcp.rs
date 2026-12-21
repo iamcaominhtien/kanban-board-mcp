@@ -272,6 +272,9 @@ async fn file_objects_get_the_ids_the_upload_route_gives_and_names_are_clean_in_
     let (_p, t) = rest_ticket(&c, "Object ids", "FOI", json!({})).await;
     let tid = t["id"].as_str().unwrap().to_string();
     new_case(&mcp, &tid, json!({})).await;
+    for stored in ["screenshot-aaaaaaaaaaaa.png", "screenshot-bbbbbbbbbbbb.png", "a..b-cccccccccccc.png"] {
+        std::fs::write(s.uploads_dir().join(stored), b"png").unwrap();
+    }
     // two objects of the same long prefix get two ids; a name with dots is not a path climb
     let updated = call(
         &mcp,
@@ -306,4 +309,39 @@ async fn file_objects_get_the_ids_the_upload_route_gives_and_names_are_clean_in_
     .await;
     let proof = run["test_case"]["runs"][0]["proof"].as_str().unwrap().to_string();
     assert!(proof.starts_with("![") && !proof.contains("]1"), "{proof}");
+}
+
+#[tokio::test]
+async fn a_file_object_must_name_a_stored_file_and_its_metadata_is_the_files_own() {
+    let s = common::start().await;
+    let (mcp, c) = (s.mcp(), s.client());
+    let (_p, t) = rest_ticket(&c, "Object checks", "FOC", json!({})).await;
+    let tid = t["id"].as_str().unwrap().to_string();
+    new_case(&mcp, &tid, json!({})).await;
+    let update = |files: Value| {
+        call_err(
+            &mcp,
+            "ticket_items",
+            json!({"ticket_id": tid, "item": "test_case", "action": "update", "item_id": "TC-1", "notes_files": files}),
+        )
+    };
+    // a made-up url, a folder and a path climb are refused
+    assert!(update(json!([{"url": "/uploads/does-not-exist.png"}])).await.contains("already in the board's uploads"));
+    std::fs::create_dir_all(s.uploads_dir().join("sub")).unwrap();
+    assert!(!update(json!([{"url": "/uploads/sub"}])).await.is_empty());
+    assert!(!update(json!([{"url": "/uploads/../x"}])).await.is_empty());
+
+    // a real upload with false metadata is stored with its own size and type and a clean name
+    std::fs::write(s.uploads_dir().join("real-123456789abc.png"), b"12345").unwrap();
+    let ok = call(
+        &mcp,
+        "ticket_items",
+        json!({"ticket_id": tid, "item": "test_case", "action": "update", "item_id": "TC-1",
+               "notes_files": [{"url": "/uploads/real-123456789abc.png", "name": "../../x\ny<b>.png",
+                                "size": 99999999999u64, "type": "text/html"}]}),
+    )
+    .await;
+    let f = &ok["test_case"]["notes_files"][0];
+    assert_eq!((f["size"].as_u64(), f["type"].as_str()), (Some(5), Some("image/png")), "{f}");
+    assert_eq!(f["name"], "xy<b>.png");
 }
