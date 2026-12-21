@@ -85,17 +85,22 @@ export function BoardAnnotator({
   const [stroke, setStroke] = useState<[number, number][] | null>(null);
   const [, setAnchorTick] = useState(0);
 
+  const getLiveIframe = useCallback((): HTMLIFrameElement | null => {
+    if (iframeEl && iframeEl.isConnected) return iframeEl;
+    return (hostRef.current?.parentElement?.querySelector('iframe') as HTMLIFrameElement | null) ?? null;
+  }, [iframeEl]);
+
   // Re-resolve DOM-anchored pins once the board iframe finishes loading and after a short layout settle delay.
   useEffect(() => {
-    if (!iframeEl) return;
     const bump = () => setAnchorTick((n) => n + 1);
-    iframeEl.addEventListener('load', bump);
+    const live = getLiveIframe();
+    if (live) live.addEventListener('load', bump);
     const t = window.setTimeout(bump, 700);
     return () => {
-      iframeEl.removeEventListener('load', bump);
+      if (live) live.removeEventListener('load', bump);
       window.clearTimeout(t);
     };
-  }, [iframeEl, boardW, boardH]);
+  }, [getLiveIframe, boardW, boardH]);
 
   useEffect(() => {
     if (!drawMode) {
@@ -116,7 +121,7 @@ export function BoardAnnotator({
       nx: number,
       ny: number,
     ): { el: Element; rect: { x: number; y: number; w: number; h: number }; label: string } | null => {
-      const doc = getIframeDoc(iframeEl);
+      const doc = getIframeDoc(getLiveIframe());
       if (!doc) return null;
       const px = nx * boardW;
       const py = ny * boardH;
@@ -142,7 +147,7 @@ export function BoardAnnotator({
         label: txt ? `<${tag}> "${txt}"` : `<${tag}>`,
       };
     },
-    [iframeEl, boardW, boardH],
+    [getLiveIframe, boardW, boardH],
   );
 
   const onPointerMove = (e: React.PointerEvent) => {
@@ -175,7 +180,7 @@ export function BoardAnnotator({
     const [nx, ny] = toNorm(e.clientX, e.clientY);
 
     if (drawMode === 'pin') {
-      const doc = getIframeDoc(iframeEl);
+      const doc = getIframeDoc(getLiveIframe());
       const a = doc ? anchorAt(doc, nx * boardW, ny * boardH, boardW) : null;
       onCreate({
         kind: 'point',
@@ -258,7 +263,7 @@ export function BoardAnnotator({
     }
   };
 
-  const doc = getIframeDoc(iframeEl);
+  const doc = getIframeDoc(getLiveIframe());
 
   return (
     <div
