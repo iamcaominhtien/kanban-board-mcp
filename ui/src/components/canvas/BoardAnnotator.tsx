@@ -274,7 +274,7 @@ export function BoardAnnotator({
         inset: 0,
         pointerEvents: drawMode ? 'auto' : 'none',
         cursor: drawMode ? (drawMode === 'element' ? 'pointer' : 'crosshair') : 'default',
-        zIndex: 25,
+        zIndex: 8,
       }}
     >
       {/* Existing freehand paths */}

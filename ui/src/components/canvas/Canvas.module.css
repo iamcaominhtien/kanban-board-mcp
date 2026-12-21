@@ -759,7 +759,7 @@ input.title:focus {
   background: #1b251f;
   border: 1px solid #2d3c33;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
-  z-index: 20;
+  z-index: 40;
 }
 .tool {
   position: relative;
@@ -810,7 +810,7 @@ input.title:focus {
   position: absolute;
   right: 14px;
   bottom: 14px;
-  z-index: 20;
+  z-index: 30;
   display: flex;
   align-items: center;
   gap: 2px;
@@ -846,7 +846,7 @@ input.title:focus {
   position: absolute;
   left: 14px;
   bottom: 14px;
-  z-index: 20;
+  z-index: 30;
   width: 140px;
   height: 90px;
   border-radius: 8px;
