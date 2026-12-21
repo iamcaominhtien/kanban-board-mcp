@@ -376,6 +376,11 @@ pub async fn read_canvas(canvas_id: &str, board_id: Option<&str>, path: Option<&
     );
     result.insert("comments".into(), Value::Array(comments));
     result.insert("locks".into(), Value::Array(locks));
+    if let Some(doc_obj) = doc.as_object() {
+        if let Some(ds_summary) = canvases::design_system::summary_for_ai(&session, canvas_id, doc_obj).await {
+            result.insert("design_system".into(), ds_summary);
+        }
+    }
     if let Some(board_id) = board_id.filter(|b| !b.is_empty()) {
         let src = board_source(&session, canvas_id, board_id).await.map_err(canvas_error)?;
         let doc_map = doc.as_object().cloned().unwrap_or_default();
@@ -1110,7 +1115,71 @@ pub async fn update_canvas_frame(canvas_id: &str, board_id: &str, path: &str, no
         if let Some(note) = note.filter(|n| !n.is_empty()) {
             reply.insert("note".into(), json!(note));
         }
+        if let Ok(ds) = canvases::design_system::resolve_design_system(&session, canvas_id).await {
+            if ds.get("rev").and_then(Value::as_i64).unwrap_or(0) > 0 {
+                let hints = canvases::design_system::lint_hardcoded_tokens(&ds, &files);
+                if !hints.is_empty() {
+                    reply.insert("hints".into(), json!(hints));
+                }
+            }
+        }
         Ok(Value::Object(reply))
+    })
+    .await
+}
+
+/// Read a canvas's Design System details on demand (`section`: `"all"` | `"tokens"` | `"components"` | `"catalog"`).
+pub async fn read_canvas_design_system(canvas_id: &str, section: Option<&str>) -> ToolResult {
+    let session = common::async_session();
+    let c = get_row(&session, canvas_id, false).await.map_err(canvas_error)?;
+    same_project(c.project_id.as_deref())?;
+    let doc = read_doc(&c.id).map_err(canvas_error)?;
+    let ds = canvases::design_system::resolve_from_doc(&session, &c.id, &doc).await.map_err(canvas_error)?;
+    let want = section.map(str::trim).filter(|s| !s.is_empty()).unwrap_or("all").to_ascii_lowercase();
+    let mut out = Map::new();
+    out.insert("canvas_id".into(), json!(c.id));
+    out.insert("rev".into(), ds.get("rev").cloned().unwrap_or(json!(0)));
+    out.insert("source_canvas_id".into(), ds.get("source_canvas_id").cloned().unwrap_or(Value::Null));
+    match want.as_str() {
+        "tokens" => {
+            out.insert("tokens".into(), ds.get("tokens").cloned().unwrap_or(json!([])));
+            out.insert("shared_css".into(), ds.get("shared_css").cloned().unwrap_or(json!("")));
+        }
+        "components" => {
+            out.insert("components".into(), ds.get("components").cloned().unwrap_or(json!([])));
+        }
+        "catalog" => {
+            out.insert("catalog".into(), Value::Array(canvases::design_system::catalog_for_ai(&c.id, &doc, &ds)));
+        }
+        "all" => {
+            out.insert("tokens".into(), ds.get("tokens").cloned().unwrap_or(json!([])));
+            out.insert("shared_css".into(), ds.get("shared_css").cloned().unwrap_or(json!("")));
+            out.insert("components".into(), ds.get("components").cloned().unwrap_or(json!([])));
+            out.insert("catalog".into(), Value::Array(canvases::design_system::catalog_for_ai(&c.id, &doc, &ds)));
+        }
+        other => {
+            return Err(ToolError::Value(format!(
+                "Unknown section '{other}'. Use 'all', 'tokens', 'components', or 'catalog'."
+            )));
+        }
+    }
+    Ok(Value::Object(out))
+}
+
+/// Create or update a canvas's Design System (`data`: JSON string or object with `tokens`, `shared_css`, `components`,
+/// and/or `source_canvas_id`). Returns the resolved Design System with its new `rev`.
+pub async fn write_canvas_design_system(canvas_id: &str, data: &Value) -> ToolResult {
+    notify_on_success(async {
+        let session = common::async_session();
+        let c = get_row(&session, canvas_id, false).await.map_err(canvas_error)?;
+        same_project(c.project_id.as_deref())?;
+        let parsed: Value = match data {
+            Value::String(s) => serde_json::from_str(s)
+                .map_err(|e| ToolError::Value(format!("canvas_design_system data must be valid JSON: {e}")))?,
+            other => other.clone(),
+        };
+        let ds = canvases::design_system::put_design_system(&session, &c.id, &parsed).await.map_err(canvas_error)?;
+        Ok(Value::Object(ds))
     })
     .await
 }

@@ -36,6 +36,7 @@ use crate::canvas_png;
 pub mod archive;
 pub mod boards;
 pub mod content;
+pub mod design_system;
 pub mod docs;
 pub mod rows;
 pub mod save;

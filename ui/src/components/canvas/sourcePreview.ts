@@ -28,6 +28,7 @@ export function inlineBoard(
   text: Record<string, string>,
   assets: Record<string, string>,
   baseHref?: string,
+  opts?: { dirtyPaths?: Set<string>; designSystem?: { cssUrl: string; jsUrl: string } | null },
 ): string {
   const html = text[entry] ?? '';
   const sub = (from: string, css: string): string =>
@@ -51,6 +52,9 @@ export function inlineBoard(
     (m, before: string, _q: string, u: string, after: string) => {
       const path = isLocal(u) ? resolve(entry, u) : '';
       if (!path || !(path in text)) return m;
+      // When baseHref is available and dirtyPaths is supplied, let unmodified scripts (e.g. _runtime/react.js)
+      // load natively over HTTP instead of inlining megabytes of vendor JS into srcDoc.
+      if (baseHref && opts?.dirtyPaths && !opts.dirtyPaths.has(path)) return m;
       const attrs = `${before}${after}`.replace(/\s+/g, ' ').trimEnd();
       return `<script${attrs ? (attrs.startsWith(' ') ? attrs : ` ${attrs}`) : ''}>${text[path].replace(/<\/script/gi, '<\\/script')}</script>`;
     },
@@ -59,10 +63,22 @@ export function inlineBoard(
     const asset = isLocal(u) ? assets[resolve(entry, u)] : undefined;
     return asset ? `${attr}=${q}${asset}${q}` : m;
   });
-  if (baseHref && !/<base\b/i.test(out)) {
+  let resolvedBase = baseHref;
+  if (resolvedBase && !/^[a-z][a-z0-9+.-]*:/i.test(resolvedBase) && typeof globalThis.location?.href === 'string') {
+    try {
+      resolvedBase = new URL(resolvedBase, globalThis.location.href).href;
+    } catch {
+      /* keep as given */
+    }
+  }
+  if (resolvedBase && !/<base\b/i.test(out)) {
     const dir = norm(entry).split('/').slice(0, -1).map(encodeURIComponent).join('/');
-    const tag = `<base href="${baseHref}${dir ? `${dir}/` : ''}">`;
+    const tag = `<base href="${resolvedBase}${dir ? `${dir}/` : ''}">`;
     out = /<head\b[^>]*>/i.test(out) ? out.replace(/<head\b[^>]*>/i, (h) => `${h}${tag}`) : `${tag}${out}`;
+  }
+  if (opts?.designSystem && !out.includes('data-kb-ds')) {
+    const dsTags = `<link rel="stylesheet" data-kb-ds href="${opts.designSystem.cssUrl}"><script defer data-kb-ds src="${opts.designSystem.jsUrl}"></script>`;
+    out = /<\/head>/i.test(out) ? out.replace(/<\/head>/i, (h) => `${dsTags}${h}`) : `${dsTags}${out}`;
   }
   return out;
 }
@@ -79,8 +95,9 @@ export function previewDocument(
   text: Record<string, string>,
   assets: Record<string, string>,
   baseHref?: string,
+  opts?: { dirtyPaths?: Set<string>; designSystem?: { cssUrl: string; jsUrl: string } | null },
 ) {
-  return { srcDoc: inlineBoard(entry, text, assets, baseHref) };
+  return { srcDoc: inlineBoard(entry, text, assets, baseHref, opts) };
 }
 
 /** A byte array as a data address. */

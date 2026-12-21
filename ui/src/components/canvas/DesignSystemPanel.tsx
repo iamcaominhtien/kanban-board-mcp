@@ -1,0 +1,625 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import {
+  saveDesignSystem,
+  useBrowseCanvases,
+  useDesignSystem,
+  type CanvasDesignSystem,
+  type DesignComponent,
+  type DesignToken,
+} from '../../api/canvases';
+import styles from './Canvas.module.css';
+
+interface Props {
+  canvasId: string;
+  projectId?: string | null;
+  canEdit: boolean;
+  /** Broadcast live token CSS variable overrides to all mounted board iframes. */
+  onLiveTokens?: (tokens: Record<string, string>) => void;
+  /** Called after saving Design System to server so board iframes can refresh components/CSS if needed. */
+  onSaved?: (ds: CanvasDesignSystem) => void;
+}
+
+const GROUPS = ['color', 'typography', 'radius', 'spacing', 'shadow', 'other'] as const;
+
+function isHexColor(v: string): boolean {
+  return /^#[0-9a-fA-F]{6}$/.test(v.trim());
+}
+
+function toTokenMap(tokens: DesignToken[]): Record<string, string> {
+  const map: Record<string, string> = {};
+  for (const t of tokens) {
+    if (t.name.startsWith('--')) map[t.name] = t.value;
+  }
+  return map;
+}
+
+/** Sidebar panel for managing Canvas Design System tokens, shared CSS, reusable components, and master canvas links. */
+export function DesignSystemPanel({ canvasId, projectId, canEdit, onLiveTokens, onSaved }: Props) {
+  const qc = useQueryClient();
+  const dsQuery = useDesignSystem(canvasId);
+  const canvasesQuery = useBrowseCanvases(projectId ?? undefined, true);
+  const [subTab, setSubTab] = useState<'tokens' | 'components' | 'css'>('tokens');
+  const [draft, setDraft] = useState<CanvasDesignSystem | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [editCompIdx, setEditCompIdx] = useState<number | null>(null);
+  const saveTimer = useRef<number | null>(null);
+  const latestPayload = useRef<CanvasDesignSystem | null>(null);
+
+  useEffect(() => {
+    if (dsQuery.data && !draft) {
+      setDraft(dsQuery.data);
+    }
+  }, [dsQuery.data, draft]);
+
+  const current: CanvasDesignSystem = draft ??
+    dsQuery.data ?? {
+      rev: 0,
+      source_canvas_id: null,
+      tokens: [],
+      shared_css: '',
+      components: [],
+    };
+
+  const persistNow = async (next: CanvasDesignSystem) => {
+    setSaving(true);
+    setStatusMsg(null);
+    try {
+      const saved = await saveDesignSystem(canvasId, {
+        source_canvas_id: next.source_canvas_id,
+        tokens: next.tokens,
+        shared_css: next.shared_css,
+        components: next.components,
+      });
+      setDraft(saved);
+      qc.setQueryData(['canvas-design-system', canvasId], saved);
+      onSaved?.(saved);
+      setStatusMsg(`Saved (v${saved.rev})`);
+    } catch {
+      setStatusMsg('Save failed');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const updateDraft = (updater: (prev: CanvasDesignSystem) => CanvasDesignSystem, immediate = false) => {
+    const next = updater(current);
+    setDraft(next);
+    latestPayload.current = next;
+    onLiveTokens?.(toTokenMap(next.tokens));
+    if (saveTimer.current) window.clearTimeout(saveTimer.current);
+    if (immediate) {
+      void persistNow(next);
+    } else {
+      saveTimer.current = window.setTimeout(() => {
+        if (latestPayload.current) void persistNow(latestPayload.current);
+      }, 380);
+    }
+  };
+
+  const extractFromBoards = () => {
+    const iframes = Array.from(document.querySelectorAll('iframe'));
+    const foundColors = new Map<string, string>();
+    let foundFont = '';
+    for (const f of iframes) {
+      try {
+        const doc = f.contentDocument;
+        if (!doc) continue;
+        // Scan inline :root CSS custom properties
+        for (const sheet of Array.from(doc.styleSheets)) {
+          try {
+            for (const rule of Array.from(sheet.cssRules)) {
+              if (rule instanceof CSSStyleRule && rule.selectorText === ':root') {
+                for (let i = 0; i < rule.style.length; i++) {
+                  const prop = rule.style[i];
+                  if (prop.startsWith('--')) {
+                    foundColors.set(prop, rule.style.getPropertyValue(prop).trim());
+                  }
+                }
+              }
+            }
+          } catch {
+            /* cross-origin stylesheet */
+          }
+        }
+        // Scan hex colors in HTML text
+        const html = doc.documentElement.innerHTML;
+        const hexes = html.match(/#[0-9a-fA-F]{6}\b/g) ?? [];
+        const freq = new Map<string, number>();
+        for (const h of hexes) {
+          const k = h.toUpperCase();
+          freq.set(k, (freq.get(k) ?? 0) + 1);
+        }
+        const top = Array.from(freq.entries())
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 6);
+        top.forEach(([hex], idx) => {
+          const key = `--color-extracted-${idx + 1}`;
+          if (!Array.from(foundColors.values()).some((v) => v.toUpperCase() === hex)) {
+            foundColors.set(key, hex);
+          }
+        });
+        if (!foundFont && doc.body) {
+          const ff = getComputedStyle(doc.body).fontFamily;
+          if (ff) foundFont = ff;
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+    if (foundColors.size === 0 && !foundFont) {
+      setStatusMsg('No tokens found in visible boards');
+      return;
+    }
+    updateDraft((prev) => {
+      const existing = new Set(prev.tokens.map((t) => t.name));
+      const added: DesignToken[] = [];
+      for (const [name, value] of foundColors.entries()) {
+        if (!existing.has(name)) {
+          added.push({ name, value, group: value.startsWith('#') ? 'color' : 'other', label: name.replace(/^--/, '') });
+        }
+      }
+      if (foundFont && !existing.has('--font-sans')) {
+        added.push({ name: '--font-sans', value: foundFont, group: 'typography', label: 'Body font' });
+      }
+      return { ...prev, tokens: [...prev.tokens, ...added] };
+    }, true);
+  };
+
+  const otherCanvases = useMemo(
+    () => (canvasesQuery.data ?? []).filter((c) => c.id !== canvasId),
+    [canvasesQuery.data, canvasId],
+  );
+
+  return (
+    <div
+      data-testid="canvas-design-system-panel"
+      style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: 10, fontSize: 12.5 }}
+    >
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+        <div>
+          <b style={{ fontSize: 13 }}>Design System</b>
+          <span style={{ marginLeft: 6, fontSize: 11, color: '#5b6b60' }}>
+            {current.rev > 0 ? `v${current.rev}` : 'Not set'}
+          </span>
+        </div>
+        <span style={{ fontSize: 11, color: saving ? '#2e6f40' : '#5b6b60' }}>
+          {saving ? 'Saving…' : (statusMsg ?? '')}
+        </span>
+      </div>
+
+      {/* Link Master Canvas */}
+      {canEdit && (
+        <label style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: 11, color: '#5b6b60' }}>
+          <span>Inherit from Master Canvas (optional)</span>
+          <select
+            value={current.source_canvas_id ?? ''}
+            data-testid="ds-source-canvas-select"
+            onChange={(e) => updateDraft((p) => ({ ...p, source_canvas_id: e.target.value || null }), true)}
+            style={{
+              padding: '5px 8px',
+              borderRadius: 7,
+              border: '1px solid #c7d2cb',
+              fontSize: 12,
+              background: '#fff',
+              color: '#1e2a22',
+            }}
+          >
+            <option value="">None (standalone)</option>
+            {otherCanvases.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.title} ({c.id})
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+
+      {/* Sub tabs */}
+      <div className={styles.segmented} style={{ width: '100%' }}>
+        <button
+          type="button"
+          aria-pressed={subTab === 'tokens'}
+          onClick={() => setSubTab('tokens')}
+          style={{ flex: 1, justifyContent: 'center' }}
+          data-testid="ds-subtab-tokens"
+        >
+          Tokens ({current.tokens.length})
+        </button>
+        <button
+          type="button"
+          aria-pressed={subTab === 'components'}
+          onClick={() => setSubTab('components')}
+          style={{ flex: 1, justifyContent: 'center' }}
+          data-testid="ds-subtab-components"
+        >
+          Components ({current.components.length})
+        </button>
+        <button
+          type="button"
+          aria-pressed={subTab === 'css'}
+          onClick={() => setSubTab('css')}
+          style={{ flex: 1, justifyContent: 'center' }}
+          data-testid="ds-subtab-css"
+        >
+          CSS
+        </button>
+      </div>
+
+      {subTab === 'tokens' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          {canEdit && (
+            <div style={{ display: 'flex', gap: 6 }}>
+              <button
+                type="button"
+                className={`${styles.btn} ${styles.btnSm} ${styles.btnPrimary}`}
+                data-testid="ds-add-token-btn"
+                onClick={() =>
+                  updateDraft(
+                    (p) => ({
+                      ...p,
+                      tokens: [
+                        ...p.tokens,
+                        {
+                          name: `--color-token-${p.tokens.length + 1}`,
+                          value: '#2E6F40',
+                          group: 'color',
+                          label: `Token ${p.tokens.length + 1}`,
+                        },
+                      ],
+                    }),
+                    true,
+                  )
+                }
+              >
+                + Add token
+              </button>
+              <button
+                type="button"
+                className={`${styles.btn} ${styles.btnSm}`}
+                data-testid="ds-extract-btn"
+                onClick={extractFromBoards}
+                title="Scan visible boards for colors & fonts"
+              >
+                Extract from boards
+              </button>
+            </div>
+          )}
+
+          {current.tokens.length === 0 && (
+            <div style={{ padding: 12, borderRadius: 8, background: '#f7faf8', color: '#5b6b60', fontSize: 12 }}>
+              No design tokens yet. Add tokens or click <b>Extract from boards</b> to share colors & typography across
+              every board on this canvas.
+            </div>
+          )}
+
+          {current.tokens.map((t, idx) => (
+            <div
+              key={`${t.name}-${idx}`}
+              data-testid={`ds-token-row-${t.name}`}
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 4,
+                padding: 8,
+                borderRadius: 8,
+                border: '1px solid #e3e8e5',
+                background: '#fff',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                {(t.group === 'color' || isHexColor(t.value)) && (
+                  <input
+                    type="color"
+                    disabled={!canEdit}
+                    aria-label={`Color picker for ${t.name}`}
+                    data-testid={`ds-token-color-${t.name}`}
+                    value={isHexColor(t.value) ? t.value : '#2e6f40'}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      updateDraft((p) => ({
+                        ...p,
+                        tokens: p.tokens.map((x, i) => (i === idx ? { ...x, value: val } : x)),
+                      }));
+                    }}
+                    style={{ width: 26, height: 24, border: 'none', padding: 0, cursor: 'pointer', background: 'none' }}
+                  />
+                )}
+                <input
+                  type="text"
+                  disabled={!canEdit}
+                  value={t.name}
+                  aria-label="Token variable name"
+                  onChange={(e) => {
+                    const name = e.target.value;
+                    updateDraft((p) => ({
+                      ...p,
+                      tokens: p.tokens.map((x, i) => (i === idx ? { ...x, name } : x)),
+                    }));
+                  }}
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    fontFamily: 'monospace',
+                    fontSize: 11.5,
+                    padding: '3px 6px',
+                    borderRadius: 5,
+                    border: '1px solid #dce4df',
+                  }}
+                />
+                {canEdit && (
+                  <button
+                    type="button"
+                    aria-label={`Remove ${t.name}`}
+                    onClick={() => updateDraft((p) => ({ ...p, tokens: p.tokens.filter((_, i) => i !== idx) }), true)}
+                    style={{
+                      border: 'none',
+                      background: 'transparent',
+                      color: '#8a998f',
+                      cursor: 'pointer',
+                      fontSize: 13,
+                    }}
+                  >
+                    ×
+                  </button>
+                )}
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <input
+                  type="text"
+                  disabled={!canEdit}
+                  value={t.value}
+                  aria-label={`Value for ${t.name}`}
+                  data-testid={`ds-token-value-${t.name}`}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    updateDraft((p) => ({
+                      ...p,
+                      tokens: p.tokens.map((x, i) => (i === idx ? { ...x, value: val } : x)),
+                    }));
+                  }}
+                  style={{
+                    flex: 1,
+                    fontSize: 11.5,
+                    padding: '3px 6px',
+                    borderRadius: 5,
+                    border: '1px solid #dce4df',
+                  }}
+                />
+                <select
+                  disabled={!canEdit}
+                  value={t.group}
+                  onChange={(e) => {
+                    const group = e.target.value;
+                    updateDraft((p) => ({
+                      ...p,
+                      tokens: p.tokens.map((x, i) => (i === idx ? { ...x, group } : x)),
+                    }));
+                  }}
+                  style={{ fontSize: 11, padding: '3px 4px', borderRadius: 5, border: '1px solid #dce4df' }}
+                >
+                  {GROUPS.map((g) => (
+                    <option key={g} value={g}>
+                      {g}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {subTab === 'components' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          {canEdit && (
+            <button
+              type="button"
+              className={`${styles.btn} ${styles.btnSm} ${styles.btnPrimary}`}
+              data-testid="ds-add-component-btn"
+              onClick={() => {
+                const n = current.components.length + 1;
+                const nextComp: DesignComponent = {
+                  tag: `ds-widget-${n}`,
+                  name: `Widget ${n}`,
+                  description: 'Reusable component',
+                  props: [],
+                  slots: ['default'],
+                  html: '<button class="btn"><slot>Action</slot></button>',
+                  css: '.btn { background: var(--color-primary, #2E6F40); color: #fff; border: none; padding: 8px 14px; border-radius: 8px; font-weight: 600; cursor: pointer; }',
+                };
+                updateDraft((p) => ({ ...p, components: [...p.components, nextComp] }), true);
+                setEditCompIdx(current.components.length);
+              }}
+            >
+              + Add component
+            </button>
+          )}
+
+          {current.components.length === 0 && (
+            <div style={{ padding: 12, borderRadius: 8, background: '#f7faf8', color: '#5b6b60', fontSize: 12 }}>
+              No reusable components yet. Define custom tags like <code>&lt;ds-button&gt;</code> once and reuse them on
+              every board.
+            </div>
+          )}
+
+          {current.components.map((comp, idx) => (
+            <div
+              key={`${comp.tag}-${idx}`}
+              data-testid={`ds-comp-card-${comp.tag}`}
+              style={{
+                padding: 8,
+                borderRadius: 8,
+                border: '1px solid #e3e8e5',
+                background: '#fff',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 6,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                <div>
+                  <b>{comp.name}</b> <code style={{ fontSize: 11, color: '#2e6f40' }}>&lt;{comp.tag}&gt;</code>
+                </div>
+                <div style={{ display: 'flex', gap: 4 }}>
+                  <button
+                    type="button"
+                    className={`${styles.btn} ${styles.btnSm}`}
+                    onClick={() => void navigator.clipboard?.writeText(`<${comp.tag}></${comp.tag}>`)}
+                  >
+                    Copy
+                  </button>
+                  {canEdit && (
+                    <button
+                      type="button"
+                      className={`${styles.btn} ${styles.btnSm}`}
+                      onClick={() => setEditCompIdx(editCompIdx === idx ? null : idx)}
+                    >
+                      {editCompIdx === idx ? 'Done' : 'Edit'}
+                    </button>
+                  )}
+                </div>
+              </div>
+              {comp.description && <div style={{ fontSize: 11.5, color: '#5b6b60' }}>{comp.description}</div>}
+              {editCompIdx === idx && canEdit && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 4 }}>
+                  <div style={{ display: 'flex', gap: 4 }}>
+                    <input
+                      type="text"
+                      value={comp.tag}
+                      placeholder="ds-button"
+                      onChange={(e) => {
+                        const tag = e.target.value;
+                        updateDraft((p) => ({
+                          ...p,
+                          components: p.components.map((c, i) => (i === idx ? { ...c, tag } : c)),
+                        }));
+                      }}
+                      style={{
+                        flex: 1,
+                        fontFamily: 'monospace',
+                        fontSize: 11.5,
+                        padding: '4px 6px',
+                        borderRadius: 5,
+                        border: '1px solid #c7d2cb',
+                      }}
+                    />
+                    <input
+                      type="text"
+                      value={comp.name}
+                      placeholder="Display name"
+                      onChange={(e) => {
+                        const name = e.target.value;
+                        updateDraft((p) => ({
+                          ...p,
+                          components: p.components.map((c, i) => (i === idx ? { ...c, name } : c)),
+                        }));
+                      }}
+                      style={{
+                        flex: 1,
+                        fontSize: 11.5,
+                        padding: '4px 6px',
+                        borderRadius: 5,
+                        border: '1px solid #c7d2cb',
+                      }}
+                    />
+                  </div>
+                  <label style={{ fontSize: 11, color: '#5b6b60' }}>
+                    HTML Template
+                    <textarea
+                      rows={3}
+                      value={comp.html}
+                      data-testid={`ds-comp-html-${comp.tag}`}
+                      onChange={(e) => {
+                        const html = e.target.value;
+                        updateDraft((p) => ({
+                          ...p,
+                          components: p.components.map((c, i) => (i === idx ? { ...c, html } : c)),
+                        }));
+                      }}
+                      style={{
+                        width: '100%',
+                        boxSizing: 'border-box',
+                        fontFamily: 'monospace',
+                        fontSize: 11,
+                        padding: 6,
+                        borderRadius: 5,
+                        border: '1px solid #c7d2cb',
+                        marginTop: 2,
+                      }}
+                    />
+                  </label>
+                  <label style={{ fontSize: 11, color: '#5b6b60' }}>
+                    Component CSS
+                    <textarea
+                      rows={3}
+                      value={comp.css}
+                      data-testid={`ds-comp-css-${comp.tag}`}
+                      onChange={(e) => {
+                        const css = e.target.value;
+                        updateDraft((p) => ({
+                          ...p,
+                          components: p.components.map((c, i) => (i === idx ? { ...c, css } : c)),
+                        }));
+                      }}
+                      style={{
+                        width: '100%',
+                        boxSizing: 'border-box',
+                        fontFamily: 'monospace',
+                        fontSize: 11,
+                        padding: 6,
+                        borderRadius: 5,
+                        border: '1px solid #c7d2cb',
+                        marginTop: 2,
+                      }}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    className={`${styles.btn} ${styles.btnSm}`}
+                    style={{ alignSelf: 'flex-start', color: '#b42318' }}
+                    onClick={() => {
+                      updateDraft((p) => ({ ...p, components: p.components.filter((_, i) => i !== idx) }), true);
+                      setEditCompIdx(null);
+                    }}
+                  >
+                    Delete component
+                  </button>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {subTab === 'css' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <div style={{ fontSize: 11, color: '#5b6b60' }}>
+            Shared CSS injected into every HTML board on this canvas.
+          </div>
+          <textarea
+            rows={12}
+            disabled={!canEdit}
+            value={current.shared_css}
+            data-testid="ds-shared-css-input"
+            placeholder=".ds-card { border-radius: var(--radius-md); }"
+            onChange={(e) => {
+              const shared_css = e.target.value;
+              updateDraft((p) => ({ ...p, shared_css }));
+            }}
+            style={{
+              width: '100%',
+              boxSizing: 'border-box',
+              fontFamily: 'monospace',
+              fontSize: 11.5,
+              padding: 8,
+              borderRadius: 7,
+              border: '1px solid #c7d2cb',
+            }}
+          />
+        </div>
+      )}
+    </div>
+  );
+}

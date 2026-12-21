@@ -182,6 +182,7 @@ test('Present in the large view really presents (the viewer is replaced, not clo
 test('the large view names each board under its picture in the filmstrip, the current one marked', async () => {
   render(withProvider());
   fireEvent.click(screen.getByText('open the large view'));
+  fireEvent.click(await screen.findByTestId('viewer-filmstrip-toggle'));
   const strip = await screen.findByTestId('canvas-filmstrip');
   const items = Array.from(strip.querySelectorAll('button'));
   expect(items.map((b) => b.textContent)).toEqual(['Sign in', 'Sign in: phone']);
@@ -465,6 +466,7 @@ test('the source editor opens without a lock and, when the lock cannot be taken 
       />,
     ),
   );
+  fireEvent.click(await screen.findByTestId('source-mode-code'));
   const area = await screen.findByTestId('canvas-source-text');
   expect(calls.filter((c) => c.url.endsWith('/lock'))).toHaveLength(0);
   expect(screen.queryByTestId('canvas-locked-for-you')).toBeNull();
@@ -499,6 +501,7 @@ test('the source editor takes the lock, previews the page as written and saves w
       />,
     ),
   );
+  fireEvent.click(await screen.findByTestId('source-mode-split'));
   const text = (await screen.findByTestId('canvas-source-text')) as HTMLTextAreaElement;
   await waitFor(() => expect(text.value).toContain('<h1>Sign in</h1>'));
   expect(screen.queryByTestId('canvas-locked-for-you')).toBeNull(); // just looking: nothing is locked
@@ -575,6 +578,7 @@ test('a refresh of the plane while the source is open does not drop and take the
     onSaved: () => undefined,
   };
   const view = render(wrap(<SourceEditor {...props} board={DOC.boards[0]} />));
+  fireEvent.click(await screen.findByTestId('source-mode-code'));
   fireEvent.change(await screen.findByTestId('canvas-source-text'), { target: { value: '<h1>y</h1>' } });
   await screen.findByTestId('canvas-locked-for-you');
   // somebody moved a note: the poll gives the editor a new plane, so the board object is new (same revision)
@@ -608,6 +612,7 @@ test('when the frame changed while the editor sat unlocked, the first edit loads
       />,
     ),
   );
+  fireEvent.click(await screen.findByTestId('source-mode-code'));
   const text = (await screen.findByTestId('canvas-source-text')) as HTMLTextAreaElement;
   await waitFor(() => expect(text.value).toBe('<h1>v2</h1>'));
   rev = 3; // the AI updated it meanwhile

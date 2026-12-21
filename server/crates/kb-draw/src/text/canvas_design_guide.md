@@ -187,3 +187,10 @@ returned `markdown` line on its own line in that ticket or page (`manage_ticket`
   one-sentence note on the design decision; the board changes at once.
 - Leave `canvas_comment`s for open questions, each pinned with `at` (a CSS selector, or `text=Add task`). Give your
   assumptions in one line.
+- **Canvas Design System (shared tokens & reusable components)**: when `docs_read(action="canvas")` returns a
+  `design_system` summary (`{rev, tokens_count, components}`), read details on demand via
+  `docs_read(action="canvas_design_system", canvas_id=..., section="tokens"|"components"|"catalog")` (skip re-reading if
+  `rev` has not changed). Always reuse existing `var(--token)` CSS variables and `<ds-...>` custom elements instead of
+  hardcoding hex colors or duplicating markup. When creating a new reusable component or updating Foundation tokens,
+  update the Design System at the source via `docs_write(action="canvas_design_system", canvas_id=..., data=...)` so
+  every board on the canvas updates automatically.
