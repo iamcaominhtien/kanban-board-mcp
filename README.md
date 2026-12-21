@@ -78,6 +78,15 @@ Link a ticket to a real branch, see its commits against `main`, and check it out
 
 ## Quick Start
 
+### From npm (no Rust needed)
+
+```bash
+npx @iamcaominhtien/kanban-board-mcp --open                       # the board and its web UI
+claude mcp add kanban -- npx -y @iamcaominhtien/kanban-board-mcp mcp-stdio   # the MCP server for Claude Code
+```
+
+macOS and Windows x64. The package is built from the release by `.github/workflows/npm-publish.yml`; see `npm/` for the packaging scripts and tests.
+
 ### UI (Frontend)
 ```bash
 cd ui

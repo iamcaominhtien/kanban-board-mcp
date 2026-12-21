@@ -1,0 +1,8 @@
+{
+  "name": "kanban-board-mcp-npm",
+  "private": true,
+  "description": "Tooling that builds and tests the npm packages of Kanban Board MCP (never published itself)",
+  "scripts": {
+    "test": "node --test tests/*.test.js"
+  }
+}

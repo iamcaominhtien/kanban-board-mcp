@@ -186,3 +186,16 @@ jobs:
             --title "v$VERSION" \
             --notes-file /tmp/release_notes.md
 
+  # The same version goes to npm after the release exists. A problem here never undoes the release; run
+  # "Publish to npm" by hand to try again.
+  npm-publish:
+    name: Publish to npm
+    needs: [create-release, check-conditions]
+    if: needs.check-conditions.outputs.should_release == 'true'
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/npm-publish.yml
+    secrets: inherit
+    with:
+      publish: true

@@ -28,6 +28,11 @@ ui/dist/
 # Desktop build output
 dist-desktop/
 
+# npm package build output
+npm/dist/
+npm/tarballs/
+npm/smoke/
+
 # Rust server build output (desktop/scripts/build-server.sh)
 dist-server/
 # the draw.io editor the desktop app ships (desktop/scripts/fetch-drawio.sh)
