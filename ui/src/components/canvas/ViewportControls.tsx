@@ -174,9 +174,16 @@ export function ViewportControls({ value, onChange, compact }: ControlsProps) {
           }}
           title="Choose device preset or custom dimensions"
           data-testid="viewport-presets-btn"
-          style={{ fontSize: 11, fontVariantNumeric: 'tabular-nums' }}
+          style={{
+            fontSize: 11.5,
+            fontVariantNumeric: 'tabular-nums',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 3,
+          }}
         >
-          {dims.w > 0 ? `${dims.w}×${dims.h}` : '100%'} ▾
+          {dims.w > 0 ? `${dims.w}×${dims.h}` : '100%'}
+          <CanvasIcon name="down" size={11} />
         </button>
       </div>
 
@@ -187,10 +194,11 @@ export function ViewportControls({ value, onChange, compact }: ControlsProps) {
           aria-pressed={value.rotated}
           onClick={() => onChange({ ...value, rotated: !value.rotated })}
           title="Rotate orientation (Portrait ↔ Landscape)"
+          aria-label="Rotate orientation"
           data-testid="viewport-rotate-btn"
-          style={{ padding: '4px 7px' }}
+          style={{ padding: '5px 7px' }}
         >
-          ↻
+          <CanvasIcon name="rotate" size={13} />
         </button>
       )}
 
@@ -201,9 +209,8 @@ export function ViewportControls({ value, onChange, compact }: ControlsProps) {
         onClick={() => onChange({ ...value, showFrame: !value.showFrame })}
         title="Toggle device mockup frame"
         data-testid="viewer-device-frame-toggle"
-        style={{ padding: '4px 8px', fontSize: 12 }}
       >
-        Frame
+        <CanvasIcon name="frame" size={13} /> Frame
       </button>
 
       {open &&
@@ -277,37 +284,27 @@ export function ViewportControls({ value, onChange, compact }: ControlsProps) {
                 >
                   Custom (px)
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
                   <input
                     type="number"
                     aria-label="Custom width"
                     data-testid="viewport-custom-w"
+                    className={styles.studioInput}
                     value={cw}
                     onChange={(e) => setCw(e.target.value)}
                     onKeyDown={(e) => e.key === 'Enter' && applyCustom()}
-                    style={{
-                      width: 76,
-                      padding: '4px 6px',
-                      borderRadius: 6,
-                      border: '1px solid #c7d2cb',
-                      fontSize: 12,
-                    }}
+                    style={{ width: 76, padding: '4px 6px' }}
                   />
-                  <span style={{ fontSize: 12, color: '#5b6b60' }}>×</span>
+                  <span style={{ fontSize: 12, color: 'var(--cv-mute)' }}>×</span>
                   <input
                     type="number"
                     aria-label="Custom height"
                     data-testid="viewport-custom-h"
+                    className={styles.studioInput}
                     value={ch}
                     onChange={(e) => setCh(e.target.value)}
                     onKeyDown={(e) => e.key === 'Enter' && applyCustom()}
-                    style={{
-                      width: 76,
-                      padding: '4px 6px',
-                      borderRadius: 6,
-                      border: '1px solid #c7d2cb',
-                      fontSize: 12,
-                    }}
+                    style={{ width: 76, padding: '4px 6px' }}
                   />
                   <button
                     type="button"

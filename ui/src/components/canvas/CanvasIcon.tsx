@@ -59,6 +59,25 @@ const PATHS: Record<string, string> = {
   send: '<path d="M4 12L20 4L14 20L11 13Z"/>',
   mouse: '<path d="M5 3L19 11.5L12 13L9 20Z"/>',
   swap: '<path d="M7 8H20"/><path d="M16 4L20 8L16 12"/><path d="M17 16H4"/><path d="M8 12L4 16L8 20"/>',
+  pin: '<path d="M12 21S6 14.5 6 10A6 6 0 1 1 18 10C18 14.5 12 21 12 21Z"/><circle cx="12" cy="10" r="2.2"/>',
+  target:
+    '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.5"/><path d="M12 2V5M12 19V22M2 12H5M19 12H22"/>',
+  box: '<rect x="4" y="4" width="16" height="16" rx="2" stroke-dasharray="3.5 2.5"/>',
+  pen: '<path d="M12 19L19 12L22 15L15 22L12 19Z"/><path d="M18 13L16.5 5.5L2 2L5.5 16.5L13 18L18 13Z"/><path d="M2 2L9.5 9.5"/><circle cx="11" cy="11" r="1.5"/>',
+  filmstrip:
+    '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M8 5V19M16 5V19M3 9.5H8M3 14.5H8M16 9.5H21M16 14.5H21"/>',
+  rotate: '<path d="M21 12A9 9 0 1 1 18.3 5.7"/><path d="M21 4V9H16"/>',
+  help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5A2.5 2.5 0 0 1 14.5 10C14.5 12 12 12.2 12 14"/><circle cx="12" cy="17.2" r="0.6"/>',
+  undo: '<path d="M9 14L4 9L9 4"/><path d="M20 20V13A4 4 0 0 0 16 9H4"/>',
+  redo: '<path d="M15 14L20 9L15 4"/><path d="M4 20V13A4 4 0 0 1 8 9H20"/>',
+  paperclip:
+    '<path d="M21.4 11.1L12.2 20.3A5.5 5.5 0 0 1 4.4 12.5L13.6 3.3A3.5 3.5 0 0 1 18.6 8.3L9.4 17.5A1.5 1.5 0 0 1 7.3 15.4L15.7 7"/>',
+  bold: '<path d="M6 4H14A4 4 0 0 1 14 12H6Z"/><path d="M6 12H15A4 4 0 0 1 15 20H6Z"/>',
+  italic: '<path d="M19 4H10M14 20H5M15 4L9 20"/>',
+  list: '<path d="M9 6H20M9 12H20M9 18H20"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/>',
+  minus: '<path d="M5 12H19"/>',
+  palette:
+    '<path d="M12 3A9 9 0 1 0 12 21C13.6 21 14.5 19.8 14.5 18.5C14.5 17.5 14 16.8 14 16C14 15.2 14.7 14.5 15.5 14.5H17A4 4 0 0 0 21 10.5A7.5 7.5 0 0 0 12 3Z"/><circle cx="7.5" cy="10.5" r="1"/><circle cx="10.5" cy="7.5" r="1"/><circle cx="14.5" cy="7.5" r="1"/>',
 };
 
 interface Props {

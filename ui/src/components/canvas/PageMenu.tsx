@@ -107,55 +107,27 @@ export function PageMenu({
         aria-haspopup="menu"
         data-testid={`${testIdPrefix}-page-menu-btn`}
         title={`Switch page (${current?.name ?? 'Page'} · ${curCount} ${curCount === 1 ? 'board' : 'boards'})`}
-        style={
+        className={
           isDark
-            ? {
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 6,
-                height: 32,
-                padding: '0 10px',
-                borderRadius: 8,
-                border: '1px solid rgba(255,255,255,0.12)',
-                background: open ? 'rgba(255,255,255,0.14)' : 'rgba(255,255,255,0.06)',
-                color: '#edf5ef',
-                fontSize: 12,
-                fontWeight: 500,
-                cursor: 'pointer',
-                maxWidth: 190,
-              }
-            : {
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 6,
-                height: 28,
-                padding: '0 9px',
-                borderRadius: 7,
-                border: '1px solid #d5ded8',
-                background: open ? '#eef6f0' : '#f7faf8',
-                color: '#1e2a22',
-                fontSize: 12,
-                fontWeight: 600,
-                cursor: 'pointer',
-                maxWidth: 210,
-              }
+            ? `${styles.pageBtnDark} ${open ? styles.pageBtnDarkOn : ''}`
+            : `${styles.pageBtnLight} ${open ? styles.pageBtnLightOn : ''}`
         }
       >
-        <CanvasIcon name="grid" size={13} />
+        <CanvasIcon name="layers" size={13} />
         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
           {current?.name ?? 'Pages'}
         </span>
         <span
           style={{
             fontSize: 11,
-            opacity: 0.75,
+            opacity: 0.72,
             fontVariantNumeric: 'tabular-nums',
             flexShrink: 0,
           }}
         >
           ({curCount})
         </span>
-        <span style={{ fontSize: 10, opacity: 0.7, flexShrink: 0 }}>{isDark ? '▴' : '▾'}</span>
+        <CanvasIcon name={isDark ? 'up' : 'down'} size={12} />
       </button>
 
       {open &&

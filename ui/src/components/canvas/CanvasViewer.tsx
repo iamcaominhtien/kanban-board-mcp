@@ -622,7 +622,7 @@ export function CanvasViewer({ request, mode, me, onClose, onEdit }: Props) {
             data-testid="viewer-focus-btn"
             style={{ flexShrink: 0 }}
           >
-            ⤢
+            <CanvasIcon name="focus" size={14} />
           </button>
           <button
             type="button"
@@ -748,91 +748,92 @@ export function CanvasViewer({ request, mode, me, onClose, onEdit }: Props) {
         </div>
       )}
       {!present && c && (
-        <div
-          data-testid="viewer-dock"
-          style={{
-            position: 'fixed',
-            bottom: 14,
-            left: '50%',
-            transform: 'translateX(-50%)',
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 4,
-            padding: '5px 8px',
-            borderRadius: 14,
-            background: 'rgba(20, 29, 23, 0.94)',
-            border: '1px solid #2e4035',
-            boxShadow: '0 10px 30px rgba(0,0,0,0.45)',
-            color: '#edf5ef',
-            zIndex: 90,
-            fontSize: 12,
-          }}
-        >
+        <div className={styles.viewerDock} data-testid="viewer-dock" role="toolbar" aria-label="Viewer controls">
           {list.length > 1 && (
             <>
               <button
                 type="button"
-                className={styles.pbBtn}
+                className={styles.tool}
                 onClick={() => go(-1)}
+                data-tooltip="Previous board (←)"
                 title="Previous board (←)"
                 aria-label="Previous board"
               >
-                ‹
+                <CanvasIcon name="left" size={15} />
               </button>
-              <span style={{ padding: '0 4px', fontVariantNumeric: 'tabular-nums', fontWeight: 600 }}>
+              <span className={styles.viewerDockCount}>
                 {index + 1}/{list.length}
               </span>
               <button
                 type="button"
-                className={styles.pbBtn}
+                className={styles.tool}
                 onClick={() => go(1)}
+                data-tooltip="Next board (→)"
                 title="Next board (→)"
                 aria-label="Next board"
               >
-                ›
+                <CanvasIcon name="right" size={15} />
               </button>
               <button
                 type="button"
-                className={`${styles.pbBtn} ${showFilmstrip ? styles.pbOn : ''}`}
+                className={`${styles.tool} ${showFilmstrip ? styles.toolOn : ''}`}
                 aria-pressed={showFilmstrip}
                 onClick={() => setShowFilmstrip((v) => !v)}
+                data-tooltip="Toggle filmstrip"
                 title="Toggle board filmstrip"
+                aria-label="Toggle board filmstrip"
                 data-testid="viewer-filmstrip-toggle"
               >
-                Filmstrip
+                <CanvasIcon name="filmstrip" size={15} />
               </button>
             </>
           )}
           <button
             type="button"
-            className={`${styles.pbBtn} ${grid ? styles.pbOn : ''}`}
+            className={`${styles.tool} ${grid ? styles.toolOn : ''}`}
             aria-pressed={grid}
             onClick={() => setGrid((v) => !v)}
+            data-tooltip="All boards (G)"
             title="All boards grid (G)"
+            aria-label="All boards grid"
           >
-            <CanvasIcon name="grid" size={13} /> All
+            <CanvasIcon name="grid" size={15} />
           </button>
           {!grid && shown && (
             <>
-              <span style={{ width: 1, height: 16, background: 'rgba(255,255,255,0.16)', margin: '0 2px' }} />
-              <button type="button" className={styles.pbBtn} onClick={() => zoomBy(1 / 1.25)} title="Zoom out (-)">
-                −
+              <span className={styles.toolSep} />
+              <button
+                type="button"
+                className={styles.tool}
+                onClick={() => zoomBy(1 / 1.25)}
+                data-tooltip="Zoom out (−)"
+                title="Zoom out (-)"
+                aria-label="Zoom out"
+              >
+                <CanvasIcon name="minus" size={14} />
               </button>
               <button
                 type="button"
-                className={styles.pbBtn}
+                className={styles.viewerDockText}
                 onClick={() => setZoomMode((m) => (m === 1 ? 'auto' : 1))}
                 title="Toggle 100% / Fit (0)"
-                style={{ minWidth: 42, justifyContent: 'center', fontVariantNumeric: 'tabular-nums' }}
+                style={{ minWidth: 44 }}
               >
                 {Math.round(scale * 100)}%
               </button>
-              <button type="button" className={styles.pbBtn} onClick={() => zoomBy(1.25)} title="Zoom in (+)">
-                +
+              <button
+                type="button"
+                className={styles.tool}
+                onClick={() => zoomBy(1.25)}
+                data-tooltip="Zoom in (+)"
+                title="Zoom in (+)"
+                aria-label="Zoom in"
+              >
+                <CanvasIcon name="plus" size={14} />
               </button>
               <button
                 type="button"
-                className={styles.pbBtn}
+                className={styles.viewerDockText}
                 onClick={() => setZoomMode((m) => (m === 'fit' ? 'fitWidth' : 'fit'))}
                 title={zoomMode === 'fit' ? 'Fit width' : 'Fit whole page'}
               >
@@ -842,37 +843,38 @@ export function CanvasViewer({ request, mode, me, onClose, onEdit }: Props) {
           )}
           {!grid && c.role !== 'viewer' && !interact && (
             <>
-              <span style={{ width: 1, height: 16, background: 'rgba(255,255,255,0.16)', margin: '0 2px' }} />
+              <span className={styles.toolSep} />
               {(
                 [
-                  ['pin', 'Pin', 'Pin comment at point'],
-                  ['element', 'Element', 'Comment on a specific DOM element'],
-                  ['box', 'Box', 'Draw a rectangle region to comment'],
-                  ['freehand', 'Draw', 'Freehand draw to comment'],
+                  ['pin', 'pin', 'Pin comment'],
+                  ['element', 'target', 'Comment on element'],
+                  ['box', 'box', 'Draw box comment'],
+                  ['freehand', 'pen', 'Freehand draw comment'],
                 ] as const
-              ).map(([m, label, hint]) => (
+              ).map(([m, icon, hint]) => (
                 <button
                   key={m}
                   type="button"
-                  className={`${styles.pbBtn} ${commentMode === m ? styles.pbOn : ''}`}
+                  className={`${styles.tool} ${commentMode === m ? styles.toolOn : ''}`}
                   aria-pressed={commentMode === m}
+                  data-tooltip={hint}
                   title={hint}
+                  aria-label={hint}
                   data-testid={`viewer-comment-mode-${m}`}
                   onClick={() => setCommentMode((cur) => (cur === m ? null : m))}
                 >
-                  {label}
+                  <CanvasIcon name={icon} size={15} />
                 </button>
               ))}
             </>
           )}
-          <span style={{ width: 1, height: 16, background: 'rgba(255,255,255,0.16)', margin: '0 2px' }} />
+          <span className={styles.toolSep} />
           {focusMode && (
             <button
               type="button"
-              className={`${styles.pbBtn} ${styles.pbOn}`}
+              className={`${styles.viewerDockText} ${styles.viewerDockTextOn}`}
               onClick={() => setFocusMode(false)}
               title="Exit focus mode (F)"
-              style={{ whiteSpace: 'nowrap' }}
             >
               Show bar
             </button>
@@ -880,30 +882,16 @@ export function CanvasViewer({ request, mode, me, onClose, onEdit }: Props) {
           <div style={{ position: 'relative' }}>
             <button
               type="button"
-              className={`${styles.pbBtn} ${showShortcuts ? styles.pbOn : ''}`}
+              className={`${styles.tool} ${showShortcuts ? styles.toolOn : ''}`}
               onClick={() => setShowShortcuts((v) => !v)}
+              data-tooltip="Shortcuts (?)"
               title="Keyboard shortcuts"
               aria-label="Keyboard shortcuts"
             >
-              ?
+              <CanvasIcon name="help" size={15} />
             </button>
             {showShortcuts && (
-              <div
-                style={{
-                  position: 'absolute',
-                  bottom: 'calc(100% + 10px)',
-                  right: 0,
-                  width: 240,
-                  padding: '10px 12px',
-                  borderRadius: 10,
-                  background: '#18221c',
-                  border: '1px solid #2e4035',
-                  boxShadow: '0 12px 30px rgba(0,0,0,0.5)',
-                  fontSize: 11.5,
-                  lineHeight: 1.7,
-                  color: '#dbe8df',
-                }}
-              >
+              <div className={styles.viewerDockPopover}>
                 <div>
                   <b>← / → / Space</b> — Prev / Next board
                 </div>

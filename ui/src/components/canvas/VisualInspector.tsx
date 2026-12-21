@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { DesignToken } from '../../api/canvases';
+import { CanvasIcon } from './CanvasIcon';
 import styles from './Canvas.module.css';
 
 export interface SelectedElementInfo {
@@ -69,23 +70,8 @@ export function VisualInspector({
   const fontTokens = tokens.filter((t) => t.group === 'typography');
 
   return (
-    <aside
-      data-testid="visual-inspector"
-      style={{
-        width: 300,
-        flexShrink: 0,
-        borderLeft: '1px solid #d5ded8',
-        background: '#fbfdfb',
-        display: 'flex',
-        flexDirection: 'column',
-        overflowY: 'auto',
-        padding: 12,
-        gap: 12,
-        fontSize: 12,
-        color: '#1e2a22',
-      }}
-    >
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+    <aside className={styles.studioInspector} data-testid="visual-inspector">
+      <div className={styles.studioHead}>
         <b style={{ fontSize: 13 }}>Visual Inspector</b>
         <div style={{ display: 'flex', gap: 4 }}>
           <button
@@ -96,7 +82,7 @@ export function VisualInspector({
             data-testid="visual-undo-btn"
             title="Undo visual edit"
           >
-            ↶ Undo
+            <CanvasIcon name="undo" size={12} /> Undo
           </button>
           <button
             type="button"
@@ -106,47 +92,29 @@ export function VisualInspector({
             data-testid="visual-redo-btn"
             title="Redo visual edit"
           >
-            ↷ Redo
+            <CanvasIcon name="redo" size={12} /> Redo
           </button>
         </div>
       </div>
 
       {!selected ? (
-        <div
-          style={{
-            padding: 14,
-            borderRadius: 10,
-            background: '#f2f7f3',
-            color: '#4b5d51',
-            lineHeight: 1.5,
-          }}
-        >
+        <div className={styles.studioEmpty}>
           Hover and click any element on the preview to inspect and customize its text, colors, typography, and spacing.
-          <div style={{ marginTop: 8, fontSize: 11.5, opacity: 0.85 }}>
+          <div style={{ marginTop: 8, fontSize: 11.5, color: 'var(--cv-mute)' }}>
             Need full HTML/CSS control? Switch to <b>Code</b> or <b>Split</b> in the top bar.
           </div>
         </div>
       ) : (
         <>
           {/* Breadcrumb */}
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 3, alignItems: 'center' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, alignItems: 'center' }}>
             {selected.breadcrumb.map((b, i) => (
               <span key={b.selector} style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
-                {i > 0 && <span style={{ color: '#8a998f' }}>›</span>}
+                {i > 0 && <CanvasIcon name="right" size={10} />}
                 <button
                   type="button"
                   onClick={() => onSelectBreadcrumb(b.selector)}
-                  style={{
-                    border: 'none',
-                    borderRadius: 4,
-                    padding: '1px 5px',
-                    fontSize: 11,
-                    fontFamily: 'monospace',
-                    cursor: 'pointer',
-                    background: i === selected.breadcrumb.length - 1 ? '#dff0e4' : '#eef3ef',
-                    color: i === selected.breadcrumb.length - 1 ? '#1f5a31' : '#4b5d51',
-                    fontWeight: i === selected.breadcrumb.length - 1 ? 700 : 500,
-                  }}
+                  className={`${styles.studioCrumb} ${i === selected.breadcrumb.length - 1 ? styles.studioCrumbOn : ''}`}
                 >
                   {b.label}
                 </button>
@@ -156,14 +124,13 @@ export function VisualInspector({
 
           {/* Text */}
           {selected.hasOnlyText && (
-            <section style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <label style={{ fontSize: 11, fontWeight: 700, color: '#5b6b60', textTransform: 'uppercase' }}>
-                Text
-              </label>
+            <section className={styles.studioSection}>
+              <label className={styles.studioSectionTitle}>Text</label>
               <textarea
                 rows={2}
                 value={textDraft}
                 data-testid="inspector-text-input"
+                className={styles.studioTextarea}
                 onChange={(e) => setTextDraft(e.target.value)}
                 onBlur={() => {
                   if (selected && textDraft !== selected.text) onChangeText(textDraft);
@@ -174,22 +141,13 @@ export function VisualInspector({
                     onChangeText(textDraft);
                   }
                 }}
-                style={{
-                  width: '100%',
-                  boxSizing: 'border-box',
-                  padding: '6px 8px',
-                  borderRadius: 7,
-                  border: '1px solid #c7d2cb',
-                  fontSize: 12.5,
-                  fontFamily: 'inherit',
-                }}
               />
             </section>
           )}
 
           {/* Colors */}
-          <section style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <div style={{ fontSize: 11, fontWeight: 700, color: '#5b6b60', textTransform: 'uppercase' }}>Colors</div>
+          <section className={styles.studioSection}>
+            <div className={styles.studioSectionTitle}>Colors</div>
             {(
               [
                 ['color', 'Text color', selected.styles.color],
@@ -197,35 +155,28 @@ export function VisualInspector({
                 ['border-color', 'Border', selected.styles.borderColor],
               ] as const
             ).map(([prop, label, curVal]) => (
-              <div key={prop} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <div key={prop} style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <span style={{ width: 72, fontSize: 11.5, color: '#4b5d51' }}>{label}</span>
+                  <span style={{ width: 70, fontSize: 11.5, color: 'var(--cv-mute)' }}>{label}</span>
                   <input
                     type="color"
                     aria-label={label}
                     data-testid={`inspector-${prop}-picker`}
                     value={rgbToHex(curVal)}
                     onChange={(e) => onChangeStyle(prop, e.target.value)}
-                    style={{ width: 26, height: 24, border: 'none', padding: 0, cursor: 'pointer', background: 'none' }}
+                    style={{ width: 26, height: 26, border: 'none', padding: 0, cursor: 'pointer', background: 'none' }}
                   />
                   <input
                     type="text"
                     value={curVal}
                     data-testid={`inspector-${prop}-input`}
+                    className={`${styles.studioInput} ${styles.studioMono}`}
                     onChange={(e) => onChangeStyle(prop, e.target.value)}
-                    style={{
-                      flex: 1,
-                      minWidth: 0,
-                      fontSize: 11.5,
-                      fontFamily: 'monospace',
-                      padding: '4px 6px',
-                      borderRadius: 6,
-                      border: '1px solid #c7d2cb',
-                    }}
+                    style={{ flex: 1, minWidth: 0, padding: '4px 7px' }}
                   />
                 </div>
                 {colorTokens.length > 0 && (
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, paddingLeft: 78 }}>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, paddingLeft: 76 }}>
                     {colorTokens.slice(0, 8).map((t) => (
                       <button
                         key={t.name}
@@ -236,7 +187,7 @@ export function VisualInspector({
                           width: 18,
                           height: 18,
                           borderRadius: '50%',
-                          border: '1px solid rgba(0,0,0,0.2)',
+                          border: '1px solid rgba(30,42,34,0.2)',
                           background: t.value,
                           cursor: 'pointer',
                           padding: 0,
@@ -250,27 +201,43 @@ export function VisualInspector({
           </section>
 
           {/* Typography */}
-          <section style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <div style={{ fontSize: 11, fontWeight: 700, color: '#5b6b60', textTransform: 'uppercase' }}>
-              Typography
-            </div>
+          <section className={styles.studioSection}>
+            <div className={styles.studioSectionTitle}>Typography</div>
             <div style={{ display: 'flex', gap: 6 }}>
-              <label style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 2, fontSize: 11 }}>
+              <label
+                style={{
+                  flex: 1,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 3,
+                  fontSize: 11,
+                  color: 'var(--cv-mute)',
+                }}
+              >
                 Size
                 <input
                   type="text"
                   value={selected.styles.fontSize}
                   data-testid="inspector-font-size"
+                  className={styles.studioInput}
                   onChange={(e) => onChangeStyle('font-size', e.target.value)}
-                  style={{ padding: '4px 6px', borderRadius: 6, border: '1px solid #c7d2cb', fontSize: 12 }}
                 />
               </label>
-              <label style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 2, fontSize: 11 }}>
+              <label
+                style={{
+                  flex: 1,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 3,
+                  fontSize: 11,
+                  color: 'var(--cv-mute)',
+                }}
+              >
                 Weight
                 <select
                   value={selected.styles.fontWeight}
+                  className={styles.studioSelect}
                   onChange={(e) => onChangeStyle('font-weight', e.target.value)}
-                  style={{ padding: '4px 6px', borderRadius: 6, border: '1px solid #c7d2cb', fontSize: 12 }}
                 >
                   {['400', '500', '600', '700', '800'].map((w) => (
                     <option key={w} value={w}>
@@ -280,12 +247,12 @@ export function VisualInspector({
                 </select>
               </label>
             </div>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 2, fontSize: 11 }}>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: 11, color: 'var(--cv-mute)' }}>
               Font family
               <select
                 value={selected.styles.fontFamily}
+                className={styles.studioSelect}
                 onChange={(e) => onChangeStyle('font-family', e.target.value)}
-                style={{ padding: '4px 6px', borderRadius: 6, border: '1px solid #c7d2cb', fontSize: 12 }}
               >
                 <option value={selected.styles.fontFamily}>Current ({selected.styles.fontFamily.slice(0, 24)})</option>
                 <option value="'Plus Jakarta Sans', system-ui, sans-serif">Plus Jakarta Sans</option>
@@ -300,12 +267,21 @@ export function VisualInspector({
               </select>
             </label>
             <div style={{ display: 'flex', gap: 6 }}>
-              <label style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 2, fontSize: 11 }}>
+              <label
+                style={{
+                  flex: 1,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 3,
+                  fontSize: 11,
+                  color: 'var(--cv-mute)',
+                }}
+              >
                 Align
                 <select
                   value={selected.styles.textAlign}
+                  className={styles.studioSelect}
                   onChange={(e) => onChangeStyle('text-align', e.target.value)}
-                  style={{ padding: '4px 6px', borderRadius: 6, border: '1px solid #c7d2cb', fontSize: 12 }}
                 >
                   {['left', 'center', 'right', 'justify'].map((a) => (
                     <option key={a} value={a}>
@@ -314,53 +290,98 @@ export function VisualInspector({
                   ))}
                 </select>
               </label>
-              <label style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 2, fontSize: 11 }}>
+              <label
+                style={{
+                  flex: 1,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 3,
+                  fontSize: 11,
+                  color: 'var(--cv-mute)',
+                }}
+              >
                 Line height
                 <input
                   type="text"
                   value={selected.styles.lineHeight}
+                  className={styles.studioInput}
                   onChange={(e) => onChangeStyle('line-height', e.target.value)}
-                  style={{ padding: '4px 6px', borderRadius: 6, border: '1px solid #c7d2cb', fontSize: 12 }}
                 />
               </label>
             </div>
           </section>
 
           {/* Layout & Spacing */}
-          <section style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <div style={{ fontSize: 11, fontWeight: 700, color: '#5b6b60', textTransform: 'uppercase' }}>Layout</div>
+          <section className={styles.studioSection}>
+            <div className={styles.studioSectionTitle}>Layout</div>
             <div style={{ display: 'flex', gap: 6 }}>
-              <label style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 2, fontSize: 11 }}>
+              <label
+                style={{
+                  flex: 1,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 3,
+                  fontSize: 11,
+                  color: 'var(--cv-mute)',
+                }}
+              >
                 Padding
                 <input
                   type="text"
                   value={selected.styles.padding}
+                  className={styles.studioInput}
                   onChange={(e) => onChangeStyle('padding', e.target.value)}
-                  style={{ padding: '4px 6px', borderRadius: 6, border: '1px solid #c7d2cb', fontSize: 12 }}
                 />
               </label>
-              <label style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 2, fontSize: 11 }}>
+              <label
+                style={{
+                  flex: 1,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 3,
+                  fontSize: 11,
+                  color: 'var(--cv-mute)',
+                }}
+              >
                 Margin
                 <input
                   type="text"
                   value={selected.styles.margin}
+                  className={styles.studioInput}
                   onChange={(e) => onChangeStyle('margin', e.target.value)}
-                  style={{ padding: '4px 6px', borderRadius: 6, border: '1px solid #c7d2cb', fontSize: 12 }}
                 />
               </label>
             </div>
             <div style={{ display: 'flex', gap: 6 }}>
-              <label style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 2, fontSize: 11 }}>
+              <label
+                style={{
+                  flex: 1,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 3,
+                  fontSize: 11,
+                  color: 'var(--cv-mute)',
+                }}
+              >
                 Radius
                 <input
                   type="text"
                   value={selected.styles.borderRadius}
                   data-testid="inspector-border-radius"
+                  className={styles.studioInput}
                   onChange={(e) => onChangeStyle('border-radius', e.target.value)}
-                  style={{ padding: '4px 6px', borderRadius: 6, border: '1px solid #c7d2cb', fontSize: 12 }}
                 />
               </label>
-              <label style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 2, fontSize: 11 }}>
+              <label
+                style={{
+                  flex: 1,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 3,
+                  fontSize: 11,
+                  color: 'var(--cv-mute)',
+                }}
+              >
                 Opacity ({selected.styles.opacity})
                 <input
                   type="range"
@@ -369,6 +390,7 @@ export function VisualInspector({
                   step={0.05}
                   value={Number(selected.styles.opacity) || 1}
                   onChange={(e) => onChangeStyle('opacity', e.target.value)}
+                  style={{ accentColor: 'var(--cv-green)' }}
                 />
               </label>
             </div>
@@ -377,6 +399,7 @@ export function VisualInspector({
                 type="checkbox"
                 checked={selected.styles.display !== 'none'}
                 onChange={(e) => onChangeStyle('display', e.target.checked ? '' : 'none')}
+                style={{ accentColor: 'var(--cv-green)' }}
               />
               Visible
             </label>

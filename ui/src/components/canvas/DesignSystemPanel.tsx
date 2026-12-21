@@ -8,6 +8,7 @@ import {
   type DesignComponent,
   type DesignToken,
 } from '../../api/canvases';
+import { CanvasIcon } from './CanvasIcon';
 import styles from './Canvas.module.css';
 
 interface Props {
@@ -213,38 +214,27 @@ export function DesignSystemPanel({ canvasId, projectId, canEdit, onLiveTokens, 
   );
 
   return (
-    <div
-      data-testid="canvas-design-system-panel"
-      style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: 10, fontSize: 12.5 }}
-    >
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-        <div>
+    <div className={styles.studioPanel} data-testid="canvas-design-system-panel">
+      <div className={styles.studioHead}>
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          <CanvasIcon name="palette" size={14} />
           <b style={{ fontSize: 13 }}>Design System</b>
-          <span style={{ marginLeft: 6, fontSize: 11, color: '#5b6b60' }}>
-            {current.rev > 0 ? `v${current.rev}` : 'Not set'}
-          </span>
+          <span className={styles.kbd}>{current.rev > 0 ? `v${current.rev}` : 'Not set'}</span>
         </div>
-        <span style={{ fontSize: 11, color: saving ? '#2e6f40' : '#5b6b60' }}>
+        <span style={{ fontSize: 11, color: saving ? 'var(--cv-green)' : 'var(--cv-mute)' }}>
           {saving ? 'Saving…' : (statusMsg ?? '')}
         </span>
       </div>
 
       {/* Link Master Canvas */}
       {canEdit && (
-        <label style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: 11, color: '#5b6b60' }}>
-          <span>Inherit from Master Canvas (optional)</span>
+        <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11, color: 'var(--cv-mute)' }}>
+          <span className={styles.studioSectionTitle}>Master Canvas (optional)</span>
           <select
             value={current.source_canvas_id ?? ''}
             data-testid="ds-source-canvas-select"
+            className={styles.studioSelect}
             onChange={(e) => updateDraft((p) => ({ ...p, source_canvas_id: e.target.value || null }), true, true)}
-            style={{
-              padding: '5px 8px',
-              borderRadius: 7,
-              border: '1px solid #c7d2cb',
-              fontSize: 12,
-              background: '#fff',
-              color: '#1e2a22',
-            }}
           >
             <option value="">None (standalone)</option>
             {otherCanvases.map((c) => (
@@ -328,26 +318,14 @@ export function DesignSystemPanel({ canvasId, projectId, canEdit, onLiveTokens, 
           )}
 
           {current.tokens.length === 0 && (
-            <div style={{ padding: 12, borderRadius: 8, background: '#f7faf8', color: '#5b6b60', fontSize: 12 }}>
+            <div className={styles.studioEmpty}>
               No design tokens yet. Add tokens or click <b>Extract from boards</b> to share colors & typography across
               every board on this canvas.
             </div>
           )}
 
           {current.tokens.map((t, idx) => (
-            <div
-              key={`${t.name}-${idx}`}
-              data-testid={`ds-token-row-${t.name}`}
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 4,
-                padding: 8,
-                borderRadius: 8,
-                border: '1px solid #e3e8e5',
-                background: '#fff',
-              }}
-            >
+            <div key={`${t.name}-${idx}`} data-testid={`ds-token-row-${t.name}`} className={styles.studioCard}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 {(t.group === 'color' || isHexColor(t.value)) && (
                   <input
@@ -363,7 +341,7 @@ export function DesignSystemPanel({ canvasId, projectId, canEdit, onLiveTokens, 
                         tokens: p.tokens.map((x, i) => (i === idx ? { ...x, value: val } : x)),
                       }));
                     }}
-                    style={{ width: 26, height: 24, border: 'none', padding: 0, cursor: 'pointer', background: 'none' }}
+                    style={{ width: 26, height: 26, border: 'none', padding: 0, cursor: 'pointer', background: 'none' }}
                   />
                 )}
                 <input
@@ -371,6 +349,7 @@ export function DesignSystemPanel({ canvasId, projectId, canEdit, onLiveTokens, 
                   disabled={!canEdit}
                   value={t.name}
                   aria-label="Token variable name"
+                  className={`${styles.studioInput} ${styles.studioMono}`}
                   onChange={(e) => {
                     const name = e.target.value;
                     updateDraft((p) => ({
@@ -378,30 +357,16 @@ export function DesignSystemPanel({ canvasId, projectId, canEdit, onLiveTokens, 
                       tokens: p.tokens.map((x, i) => (i === idx ? { ...x, name } : x)),
                     }));
                   }}
-                  style={{
-                    flex: 1,
-                    minWidth: 0,
-                    fontFamily: 'monospace',
-                    fontSize: 11.5,
-                    padding: '3px 6px',
-                    borderRadius: 5,
-                    border: '1px solid #dce4df',
-                  }}
+                  style={{ flex: 1, minWidth: 0, padding: '4px 7px' }}
                 />
                 {canEdit && (
                   <button
                     type="button"
+                    className={styles.iconBtn}
                     aria-label={`Remove ${t.name}`}
                     onClick={() => updateDraft((p) => ({ ...p, tokens: p.tokens.filter((_, i) => i !== idx) }), true)}
-                    style={{
-                      border: 'none',
-                      background: 'transparent',
-                      color: '#8a998f',
-                      cursor: 'pointer',
-                      fontSize: 13,
-                    }}
                   >
-                    ×
+                    <CanvasIcon name="close" size={12} />
                   </button>
                 )}
               </div>
@@ -412,6 +377,7 @@ export function DesignSystemPanel({ canvasId, projectId, canEdit, onLiveTokens, 
                   value={t.value}
                   aria-label={`Value for ${t.name}`}
                   data-testid={`ds-token-value-${t.name}`}
+                  className={styles.studioInput}
                   onChange={(e) => {
                     const val = e.target.value;
                     updateDraft((p) => ({
@@ -419,17 +385,12 @@ export function DesignSystemPanel({ canvasId, projectId, canEdit, onLiveTokens, 
                       tokens: p.tokens.map((x, i) => (i === idx ? { ...x, value: val } : x)),
                     }));
                   }}
-                  style={{
-                    flex: 1,
-                    fontSize: 11.5,
-                    padding: '3px 6px',
-                    borderRadius: 5,
-                    border: '1px solid #dce4df',
-                  }}
+                  style={{ flex: 1, padding: '4px 7px' }}
                 />
                 <select
                   disabled={!canEdit}
                   value={t.group}
+                  className={styles.studioSelect}
                   onChange={(e) => {
                     const group = e.target.value;
                     updateDraft((p) => ({
@@ -437,7 +398,7 @@ export function DesignSystemPanel({ canvasId, projectId, canEdit, onLiveTokens, 
                       tokens: p.tokens.map((x, i) => (i === idx ? { ...x, group } : x)),
                     }));
                   }}
-                  style={{ fontSize: 11, padding: '3px 4px', borderRadius: 5, border: '1px solid #dce4df' }}
+                  style={{ width: 96, padding: '4px 6px' }}
                 >
                   {GROUPS.map((g) => (
                     <option key={g} value={g}>
@@ -478,29 +439,20 @@ export function DesignSystemPanel({ canvasId, projectId, canEdit, onLiveTokens, 
           )}
 
           {current.components.length === 0 && (
-            <div style={{ padding: 12, borderRadius: 8, background: '#f7faf8', color: '#5b6b60', fontSize: 12 }}>
+            <div className={styles.studioEmpty}>
               No reusable components yet. Define custom tags like <code>&lt;ds-button&gt;</code> once and reuse them on
               every board.
             </div>
           )}
 
           {current.components.map((comp, idx) => (
-            <div
-              key={`${comp.tag}-${idx}`}
-              data-testid={`ds-comp-card-${comp.tag}`}
-              style={{
-                padding: 8,
-                borderRadius: 8,
-                border: '1px solid #e3e8e5',
-                background: '#fff',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 6,
-              }}
-            >
+            <div key={`${comp.tag}-${idx}`} data-testid={`ds-comp-card-${comp.tag}`} className={styles.studioCard}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-                <div>
-                  <b>{comp.name}</b> <code style={{ fontSize: 11, color: '#2e6f40' }}>&lt;{comp.tag}&gt;</code>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                  <b>{comp.name}</b>
+                  <code className={styles.kbd} style={{ color: 'var(--cv-green)' }}>
+                    &lt;{comp.tag}&gt;
+                  </code>
                 </div>
                 <div style={{ display: 'flex', gap: 4 }}>
                   <button
@@ -508,7 +460,7 @@ export function DesignSystemPanel({ canvasId, projectId, canEdit, onLiveTokens, 
                     className={`${styles.btn} ${styles.btnSm}`}
                     onClick={() => void navigator.clipboard?.writeText(`<${comp.tag}></${comp.tag}>`)}
                   >
-                    Copy
+                    <CanvasIcon name="copy" size={12} /> Copy
                   </button>
                   {canEdit && (
                     <button
@@ -653,19 +605,11 @@ export function DesignSystemPanel({ canvasId, projectId, canEdit, onLiveTokens, 
             disabled={!canEdit}
             value={current.shared_css}
             data-testid="ds-shared-css-input"
+            className={`${styles.studioTextarea} ${styles.studioMono}`}
             placeholder=".ds-card { border-radius: var(--radius-md); }"
             onChange={(e) => {
               const shared_css = e.target.value;
               updateDraft((p) => ({ ...p, shared_css }), false, true);
-            }}
-            style={{
-              width: '100%',
-              boxSizing: 'border-box',
-              fontFamily: 'monospace',
-              fontSize: 11.5,
-              padding: 8,
-              borderRadius: 7,
-              border: '1px solid #c7d2cb',
             }}
           />
         </div>

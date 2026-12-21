@@ -2211,53 +2211,25 @@ export function CanvasEditor({
             </div>
           )}
           {tool === 'comment' && canvas.role !== 'viewer' && (
-            <div
-              data-ui
-              data-testid="canvas-comment-mode-bar"
-              style={{
-                position: 'absolute',
-                bottom: 66,
-                left: '50%',
-                transform: 'translateX(-50%)',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 4,
-                padding: '4px 8px',
-                borderRadius: 10,
-                background: '#18221c',
-                border: '1px solid #2e4035',
-                color: '#edf5ef',
-                fontSize: 12,
-                boxShadow: '0 8px 24px rgba(0,0,0,0.45)',
-                zIndex: 60,
-              }}
-            >
+            <div data-ui className={styles.commentModeBar} data-testid="canvas-comment-mode-bar">
               {(
                 [
-                  ['pin', 'Pin', 'Click any point to pin a comment'],
-                  ['element', 'Element', 'Hover & select a specific DOM element'],
-                  ['box', 'Box', 'Drag a rectangle region'],
-                  ['freehand', 'Draw', 'Freehand draw a region'],
+                  ['pin', 'pin', 'Pin', 'Click any point to pin a comment'],
+                  ['element', 'target', 'Element', 'Hover & select a specific DOM element'],
+                  ['box', 'box', 'Box', 'Drag a rectangle region'],
+                  ['freehand', 'pen', 'Draw', 'Freehand draw a region'],
                 ] as const
-              ).map(([m, label, hint]) => (
+              ).map(([m, icon, label, hint]) => (
                 <button
                   key={m}
                   type="button"
+                  className={`${styles.commentModeBtn} ${commentMode === m ? styles.commentModeBtnOn : ''}`}
                   aria-pressed={commentMode === m}
                   title={hint}
                   data-testid={`canvas-comment-mode-${m}`}
                   onClick={() => setCommentMode(m)}
-                  style={{
-                    border: 'none',
-                    borderRadius: 7,
-                    padding: '4px 9px',
-                    fontSize: 12,
-                    fontWeight: commentMode === m ? 600 : 400,
-                    background: commentMode === m ? '#2e6f40' : 'transparent',
-                    color: '#edf5ef',
-                    cursor: 'pointer',
-                  }}
                 >
+                  <CanvasIcon name={icon} size={13} />
                   {label}
                 </button>
               ))}

@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { useProjects } from '../../api/projects';
 import { uploadAnyFile } from '../../api/tickets';
 import { MarkdownRenderer } from '../MarkdownRenderer';
+import { CanvasIcon } from './CanvasIcon';
 import { MentionBox } from './MentionBox';
 import { RefSuggester, type SuggestMember } from '../docs/RefSuggester';
 import styles from './Canvas.module.css';
@@ -110,47 +111,21 @@ export function CanvasCommentComposer({
 
   return (
     <div
+      className={`${styles.composer} ${dragging ? styles.composerDrag : ''}`}
       onDragOver={(e) => {
         e.preventDefault();
         setDragging(true);
       }}
       onDragLeave={() => setDragging(false)}
       onDrop={onDrop}
-      style={{
-        border: dragging ? '1.5px dashed #2e6f40' : '1px solid #d5ded8',
-        borderRadius: 10,
-        background: dragging ? '#f1f8f3' : '#fff',
-        overflow: 'visible',
-      }}
     >
       {/* Toolbar */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 2,
-          padding: '4px 6px',
-          borderBottom: '1px solid #edf2ee',
-          background: '#f7faf8',
-          borderTopLeftRadius: 9,
-          borderTopRightRadius: 9,
-          flexWrap: 'wrap',
-        }}
-      >
+      <div className={styles.composerBar}>
         <button
           type="button"
           onClick={() => setTab('write')}
           data-testid="composer-tab-write"
-          style={{
-            border: 'none',
-            background: tab === 'write' ? '#e3f0e7' : 'transparent',
-            color: tab === 'write' ? '#1f5a31' : '#5b6b60',
-            fontWeight: tab === 'write' ? 600 : 500,
-            fontSize: 11,
-            padding: '2px 7px',
-            borderRadius: 5,
-            cursor: 'pointer',
-          }}
+          className={`${styles.composerTab} ${tab === 'write' ? styles.composerTabOn : ''}`}
         >
           Write
         </button>
@@ -158,101 +133,57 @@ export function CanvasCommentComposer({
           type="button"
           onClick={() => setTab('preview')}
           data-testid="composer-tab-preview"
-          style={{
-            border: 'none',
-            background: tab === 'preview' ? '#e3f0e7' : 'transparent',
-            color: tab === 'preview' ? '#1f5a31' : '#5b6b60',
-            fontWeight: tab === 'preview' ? 600 : 500,
-            fontSize: 11,
-            padding: '2px 7px',
-            borderRadius: 5,
-            cursor: 'pointer',
-          }}
+          className={`${styles.composerTab} ${tab === 'preview' ? styles.composerTabOn : ''}`}
         >
           Preview
         </button>
-        <span style={{ width: 1, height: 14, background: '#dce4df', margin: '0 3px' }} />
+        <span style={{ width: 1, height: 14, background: 'var(--cv-line)', margin: '0 4px' }} />
         {tab === 'write' && (
           <>
             <button
               type="button"
               title="Bold"
+              aria-label="Bold"
+              className={styles.composerFmtBtn}
               onClick={() => insertSnippet('**', '**', 'bold')}
-              style={{
-                border: 'none',
-                background: 'transparent',
-                fontWeight: 700,
-                fontSize: 11.5,
-                padding: '2px 5px',
-                cursor: 'pointer',
-                color: '#3a4a3e',
-              }}
             >
-              B
+              <CanvasIcon name="bold" size={13} />
             </button>
             <button
               type="button"
               title="Italic"
+              aria-label="Italic"
+              className={styles.composerFmtBtn}
               onClick={() => insertSnippet('*', '*', 'italic')}
-              style={{
-                border: 'none',
-                background: 'transparent',
-                fontStyle: 'italic',
-                fontSize: 11.5,
-                padding: '2px 5px',
-                cursor: 'pointer',
-                color: '#3a4a3e',
-              }}
             >
-              I
+              <CanvasIcon name="italic" size={13} />
             </button>
             <button
               type="button"
               title="Inline code"
+              aria-label="Inline code"
+              className={styles.composerFmtBtn}
               onClick={() => insertSnippet('`', '`', 'code')}
-              style={{
-                border: 'none',
-                background: 'transparent',
-                fontFamily: 'monospace',
-                fontSize: 11,
-                padding: '2px 5px',
-                cursor: 'pointer',
-                color: '#3a4a3e',
-              }}
             >
-              {'<>'}
+              <CanvasIcon name="code" size={13} />
             </button>
             <button
               type="button"
               title="Bullet list"
+              aria-label="Bullet list"
+              className={styles.composerFmtBtn}
               onClick={() => insertSnippet('\n- ', '', 'item')}
-              style={{
-                border: 'none',
-                background: 'transparent',
-                fontSize: 11.5,
-                padding: '2px 5px',
-                cursor: 'pointer',
-                color: '#3a4a3e',
-              }}
             >
-              •
+              <CanvasIcon name="list" size={13} />
             </button>
             <button
               type="button"
               title="Attach image or file"
               data-testid="composer-upload-btn"
+              className={styles.composerUploadBtn}
               onClick={() => fileRef.current?.click()}
-              style={{
-                border: 'none',
-                background: 'transparent',
-                fontSize: 12,
-                padding: '2px 6px',
-                cursor: 'pointer',
-                color: '#2e6f40',
-                marginLeft: 'auto',
-              }}
             >
-              📎 Image/File
+              <CanvasIcon name="paperclip" size={13} /> Attach
             </button>
           </>
         )}
@@ -306,17 +237,7 @@ export function CanvasCommentComposer({
                   onCancel();
                 }
               }}
-              style={{
-                width: '100%',
-                boxSizing: 'border-box',
-                border: 'none',
-                outline: 'none',
-                resize: 'vertical',
-                fontSize: 13,
-                fontFamily: 'inherit',
-                color: '#1e2a22',
-                background: 'transparent',
-              }}
+              className={styles.composerTextarea}
             />
             <RefSuggester
               targetRef={taRef}
@@ -374,16 +295,8 @@ export function CanvasCommentComposer({
       </div>
 
       {/* Footer */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          padding: '4px 8px 6px',
-          gap: 6,
-        }}
-      >
-        <span style={{ fontSize: 10.5, color: '#7a8a7f' }}>⌘/Ctrl+Enter to send</span>
+      <div className={styles.composerFoot}>
+        <span style={{ fontSize: 11, color: 'var(--cv-mute)' }}>⌘/Ctrl+Enter</span>
         <div style={{ display: 'flex', gap: 6 }}>
           {onCancel && (
             <button type="button" className={`${styles.btn} ${styles.btnSm}`} onClick={onCancel}>
