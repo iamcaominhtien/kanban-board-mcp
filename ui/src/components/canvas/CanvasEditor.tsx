@@ -64,6 +64,7 @@ import { StreamPill } from '../workspace/StreamPill';
 import { BoardAnnotator, type CommentDrawMode } from './BoardAnnotator';
 import { CanvasCommentComposer } from './CanvasCommentComposer';
 import { DesignSystemPanel } from './DesignSystemPanel';
+import { buildDesignSystemFrames } from './designSystemBoards';
 import { PageMenu } from './PageMenu';
 import { useSize } from './useWidth';
 import styles from './Canvas.module.css';
@@ -2509,6 +2510,60 @@ export function CanvasEditor({
                   canvasId={canvasId}
                   projectId={canvas.projectId}
                   canEdit={canEdit}
+                  hasSpecPage={doc.pages.some(
+                    (p) => p.name.trim().toLowerCase() === 'design system' && doc.boards.some((b) => b.page === p.id),
+                  )}
+                  onOpenSpecPage={async () => {
+                    const existing = doc.pages.find((p) => p.name.trim().toLowerCase() === 'design system');
+                    if (existing && doc.boards.some((b) => b.page === existing.id)) {
+                      setPageId(existing.id);
+                      return;
+                    }
+                    const targetPageId = existing?.id ?? newId('p');
+                    if (!existing) {
+                      ed.mutate((d) => {
+                        d.pages.unshift({
+                          id: targetPageId,
+                          name: 'Design System',
+                          rev: undefined as unknown as number,
+                        });
+                      });
+                    }
+                    const specs = buildDesignSystemFrames(canvasId);
+                    const createdIds: { id: string; w: number; h: number; x: number; y: number }[] = [];
+                    for (const spec of specs) {
+                      const file = new File([spec.html], 'index.html', { type: 'text/html' });
+                      const res = await addBoard(
+                        canvasId,
+                        { kind: 'html', name: spec.name, page: targetPageId, size: 'desktop', x: spec.x, y: spec.y },
+                        [{ file, path: 'index.html' }],
+                      );
+                      createdIds.push({ id: res.board.id, w: spec.w, h: spec.h, x: spec.x, y: spec.y });
+                    }
+                    await qc.invalidateQueries({ queryKey: canvasKeys.one(canvasId) });
+                    ed.mutate((d) => {
+                      if (!d.pages.some((p) => p.id === targetPageId)) {
+                        d.pages.unshift({
+                          id: targetPageId,
+                          name: 'Design System',
+                          rev: undefined as unknown as number,
+                        });
+                      }
+                      for (const c of createdIds) {
+                        const b = d.boards.find((x) => x.id === c.id);
+                        if (b) {
+                          b.w = c.w;
+                          b.h = c.h;
+                          b.x = c.x;
+                          b.y = c.y;
+                          b.page = targetPageId;
+                        }
+                      }
+                    });
+                    setPageId(targetPageId);
+                    setReloadKey((k) => k + 1);
+                    toast.success('Design System Page', 'Created Colors, Typography & Components showcase frames.');
+                  }}
                   onLiveTokens={(tokens) => {
                     planeRef.current?.querySelectorAll('iframe').forEach((f) => {
                       try {

@@ -15,6 +15,10 @@ interface Props {
   canvasId: string;
   projectId?: string | null;
   canEdit: boolean;
+  /** Whether a "Design System" showcase page with frames already exists on this canvas. */
+  hasSpecPage?: boolean;
+  /** Jump to (or create) the dedicated "Design System" showcase page with Colors, Typography & Components frames. */
+  onOpenSpecPage?: () => void | Promise<void>;
   /** Broadcast live token CSS variable overrides to all mounted board iframes. */
   onLiveTokens?: (tokens: Record<string, string>) => void;
   /** Called after saving Design System to server (`needsReload` is true only when CSS/components/master link changed). */
@@ -35,14 +39,41 @@ function toTokenMap(tokens: DesignToken[]): Record<string, string> {
   return map;
 }
 
+function buildComponentPreviewDoc(comp: DesignComponent, tokens: DesignToken[]): string {
+  const vars = tokens
+    .filter((t) => t.name.startsWith('--'))
+    .map((t) => `${t.name}: ${t.value};`)
+    .join('\n');
+  const html = comp.html.replace(/<slot[^>]*>([\s\S]*?)<\/slot>/gi, (_m, inner: string) => inner.trim() || comp.name);
+  return `<!doctype html><html><head><meta charset="utf-8"><style>
+    :root { ${vars} }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; height: 100%; display: grid; place-items: center; padding: 10px;
+      background: transparent;
+      font-family: var(--font-sans, 'Plus Jakarta Sans', system-ui, sans-serif);
+    }
+    ${comp.css}
+  </style></head><body>${html}</body></html>`;
+}
+
 /** Sidebar panel for managing Canvas Design System tokens, shared CSS, reusable components, and master canvas links. */
-export function DesignSystemPanel({ canvasId, projectId, canEdit, onLiveTokens, onSaved }: Props) {
+export function DesignSystemPanel({
+  canvasId,
+  projectId,
+  canEdit,
+  hasSpecPage,
+  onOpenSpecPage,
+  onLiveTokens,
+  onSaved,
+}: Props) {
   const qc = useQueryClient();
   const dsQuery = useDesignSystem(canvasId);
   const canvasesQuery = useBrowseCanvases(projectId ?? undefined, true);
   const [subTab, setSubTab] = useState<'tokens' | 'components' | 'css'>('tokens');
   const [draft, setDraft] = useState<CanvasDesignSystem | null>(null);
   const [saving, setSaving] = useState(false);
+  const [openingSpec, setOpeningSpec] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [editCompIdx, setEditCompIdx] = useState<number | null>(null);
   const saveTimer = useRef<number | null>(null);
@@ -225,6 +256,41 @@ export function DesignSystemPanel({ canvasId, projectId, canEdit, onLiveTokens, 
           {saving ? 'Saving…' : (statusMsg ?? '')}
         </span>
       </div>
+
+      {/* Visual Spec Frames CTA */}
+      {onOpenSpecPage && (canEdit || hasSpecPage) && (
+        <div
+          className={styles.studioCard}
+          style={{
+            background: '#fff',
+            borderColor: '#cde2d3',
+            gap: 8,
+          }}
+        >
+          <div style={{ fontSize: 12, lineHeight: 1.45, color: 'var(--cv-mute)' }}>
+            View <b style={{ color: 'var(--cv-ink)' }}>Colors, Typography &amp; Components</b> as full canvas frames so
+            you can review and comment directly for AI.
+          </div>
+          <button
+            type="button"
+            className={`${styles.btn} ${styles.btnSm} ${styles.btnPrimary}`}
+            data-testid="ds-open-spec-page-btn"
+            disabled={openingSpec}
+            style={{ width: '100%' }}
+            onClick={async () => {
+              setOpeningSpec(true);
+              try {
+                await onOpenSpecPage();
+              } finally {
+                setOpeningSpec(false);
+              }
+            }}
+          >
+            <CanvasIcon name="layers" size={13} />
+            {openingSpec ? 'Creating frames…' : hasSpecPage ? 'Open Design System Page' : 'Create Design System Frames'}
+          </button>
+        </div>
+      )}
 
       {/* Link Master Canvas */}
       {canEdit && (
@@ -447,33 +513,55 @@ export function DesignSystemPanel({ canvasId, projectId, canEdit, onLiveTokens, 
 
           {current.components.map((comp, idx) => (
             <div key={`${comp.tag}-${idx}`} data-testid={`ds-comp-card-${comp.tag}`} className={styles.studioCard}>
+              <div
+                style={{
+                  height: 76,
+                  borderRadius: 8,
+                  border: '1px solid var(--cv-line)',
+                  backgroundColor: '#f6faf7',
+                  backgroundImage: 'radial-gradient(#d5e1d9 1px, transparent 1px)',
+                  backgroundSize: '12px 12px',
+                  overflow: 'hidden',
+                }}
+              >
+                <iframe
+                  title={`Preview ${comp.name}`}
+                  sandbox=""
+                  srcDoc={buildComponentPreviewDoc(comp, current.tokens)}
+                  style={{ width: '100%', height: '100%', border: 0, pointerEvents: 'none', display: 'block' }}
+                />
+              </div>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
-                  <b>{comp.name}</b>
-                  <code className={styles.kbd} style={{ color: 'var(--cv-green)' }}>
-                    &lt;{comp.tag}&gt;
-                  </code>
-                </div>
-                <div style={{ display: 'flex', gap: 4 }}>
+                <b style={{ fontSize: 12.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {comp.name}
+                </b>
+                <code className={styles.kbd} style={{ color: 'var(--cv-green)', flexShrink: 0 }}>
+                  &lt;{comp.tag}&gt;
+                </code>
+              </div>
+              {comp.description && (
+                <div style={{ fontSize: 11.5, color: 'var(--cv-mute)', lineHeight: 1.4 }}>{comp.description}</div>
+              )}
+              <div style={{ display: 'flex', gap: 6, marginTop: 2 }}>
+                <button
+                  type="button"
+                  className={`${styles.btn} ${styles.btnSm}`}
+                  style={{ flex: 1 }}
+                  onClick={() => void navigator.clipboard?.writeText(`<${comp.tag}></${comp.tag}>`)}
+                >
+                  <CanvasIcon name="copy" size={12} /> Copy tag
+                </button>
+                {canEdit && (
                   <button
                     type="button"
                     className={`${styles.btn} ${styles.btnSm}`}
-                    onClick={() => void navigator.clipboard?.writeText(`<${comp.tag}></${comp.tag}>`)}
+                    style={{ flex: 1 }}
+                    onClick={() => setEditCompIdx(editCompIdx === idx ? null : idx)}
                   >
-                    <CanvasIcon name="copy" size={12} /> Copy
+                    <CanvasIcon name="edit" size={12} /> {editCompIdx === idx ? 'Done' : 'Edit'}
                   </button>
-                  {canEdit && (
-                    <button
-                      type="button"
-                      className={`${styles.btn} ${styles.btnSm}`}
-                      onClick={() => setEditCompIdx(editCompIdx === idx ? null : idx)}
-                    >
-                      {editCompIdx === idx ? 'Done' : 'Edit'}
-                    </button>
-                  )}
-                </div>
+                )}
               </div>
-              {comp.description && <div style={{ fontSize: 11.5, color: '#5b6b60' }}>{comp.description}</div>}
               {editCompIdx === idx && canEdit && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 4 }}>
                   <div style={{ display: 'flex', gap: 4 }}>
