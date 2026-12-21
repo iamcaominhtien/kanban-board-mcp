@@ -426,28 +426,11 @@ export function BoardAnnotator({
             width: Math.max(4, hoverBox.w * viewW),
             height: Math.max(4, hoverBox.h * viewH),
             border: `2px solid ${accent}`,
-            background: 'rgba(46, 111, 64, 0.14)',
-            borderRadius: 3,
+            background: 'rgba(46, 111, 64, 0.12)',
+            borderRadius: 4,
             pointerEvents: 'none',
           }}
-        >
-          <span
-            style={{
-              position: 'absolute',
-              top: -22,
-              left: 0,
-              background: '#18221c',
-              color: '#edf5ef',
-              fontSize: 10.5,
-              padding: '2px 6px',
-              borderRadius: 4,
-              whiteSpace: 'nowrap',
-              boxShadow: '0 2px 8px rgba(0,0,0,0.35)',
-            }}
-          >
-            {hoverBox.label}
-          </span>
-        </div>
+        />
       )}
 
       {/* Live box drag preview */}
