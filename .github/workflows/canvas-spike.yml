@@ -55,11 +55,11 @@ jobs:
       - name: Browser checks 4 to 11
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
+        # Headless Firefox draws no 3D on a runner, so it gets a virtual screen; WebKit crashes on large pages with one
         run: |
           export NODE_PATH="$(npm root -g)"
-          # A virtual screen: headless Firefox has no 3D on a runner
-          xvfb-run -a node ui/src/components/canvas/edit/spike/run.mjs --browser ${{ matrix.browser }} --headed \
-            --out "$RUNNER_TEMP/spike"
+          run=(node ui/src/components/canvas/edit/spike/run.mjs --browser ${{ matrix.browser }} --out "$RUNNER_TEMP/spike")
+          if [ "${{ matrix.browser }}" = firefox ]; then xvfb-run -a "${run[@]}" --headed; else "${run[@]}"; fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
