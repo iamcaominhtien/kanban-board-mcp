@@ -137,7 +137,10 @@ pub async fn serve(listener: std::net::TcpListener, t0: Instant) -> std::io::Res
     }
     println!("READY port={port}");
     let served = axum::serve(listener, app.into_make_service_with_connect_info::<LocalAddr>())
-        .with_graceful_shutdown(lifespan::stop_signal())
+        .with_graceful_shutdown(async {
+            lifespan::stop_signal().await;
+            kb_draw::comment_streams::close_all();
+        })
         .await;
     lifespan::shutdown(running).await;
     served

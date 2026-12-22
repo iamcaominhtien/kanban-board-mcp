@@ -94,7 +94,7 @@ impl Change {
         }
         let new_page = match action {
             "create" | "duplicate" => text(result.get("id")),
-            "import" => text(result.pointer("/created/0/id")),
+            "import" => text(result.pointer("/created/0/page_id")),
             _ => None,
         };
         new_page.or_else(|| either("page_id")).or_else(|| self.page_of_comment.clone()).map(|id| ("doc", id))
@@ -179,7 +179,7 @@ mod tests {
             about.page_of_comment = Some("p9".to_string());
             assert_eq!(about.target(&json!({"id": "th"})), doc("p9"), "{action}");
         }
-        assert_eq!(target(json!({"action": "import"}), json!({"created": [{"id": "p3"}]})), doc("p3"));
+        assert_eq!(target(json!({"action": "import"}), json!({"created": [{"page_id": "p3"}]})), doc("p3"));
         let diagram = json!({"action": "diagram_create", "owner_kind": "doc", "owner_id": "p1"});
         assert_eq!(target(diagram, json!({"id": "dg"})), doc("p1"));
         assert_eq!(target(json!({"action": "sketch_save"}), json!({"id": "sk"})), None);

@@ -471,6 +471,16 @@ fn remove(target_kind: &str, target_id: &str, sub_id: &str, why: Removal) -> boo
     !removed.is_empty()
 }
 
+/// Ends every wait, for an app that is shutting down: the server would otherwise stay up until each listener gave up.
+pub fn close_all() {
+    let mut g = hub().lock().unwrap_or_else(|e| e.into_inner());
+    for entry in g.targets.values_mut() {
+        for s in entry.remove_where(|_| true) {
+            s.notify.notify_waiters();
+        }
+    }
+}
+
 /// The answer to a session the user disconnected, or `None` when this session may listen.
 pub fn is_disconnected(target_kind: &str, target_id: &str, session_id: &str) -> Option<WaitResult> {
     let g = hub().lock().unwrap_or_else(|e| e.into_inner());
@@ -512,11 +522,13 @@ pub fn queue_unanswered(target_kind: &str, target_id: &str, found: Vec<StreamCom
     };
     for event in found {
         let known = |e: &StreamCommentEvent| e.comment_id == event.comment_id;
+        // An AI that has the thread and no call open may have died with it: in batch mode it is queued again, and
+        // goes out only when the user presses Send. Realtime would send it at once, so there it stays with that AI.
+        let realtime = entry.mode == DeliveryMode::Realtime;
         let held = entry.pending.iter().any(known)
-            || entry
-                .subscribers
-                .iter()
-                .any(|s| s.inbox.iter().any(known) || s.active_thread_ids.contains(&event.thread_id));
+            || entry.subscribers.iter().any(|s| {
+                s.inbox.iter().any(known) || (s.active_thread_ids.contains(&event.thread_id) && (s.waiting || realtime))
+            });
         if held {
             continue;
         }
@@ -967,6 +979,21 @@ mod tests {
         second.abort();
         let _ = second.await;
         assert!(get_state("canvas", &target).subscribers.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_thread_held_by_an_ai_with_no_open_call_is_queued_again_for_the_next_one() {
+        let target = new_id("cv_test_dead");
+        let (sub, _) = subscribe("canvas", &target, "Claude", None);
+        set_mode("canvas", &target, DeliveryMode::Realtime);
+        on_comment(sample_event(&target, "Heard, never answered"));
+        wait_events("canvas", &target, &sub.id, Some(Duration::from_secs(1))).await.unwrap();
+        set_mode("canvas", &target, DeliveryMode::Batch);
+
+        let (next, _) = subscribe("canvas", &target, "Claude", Some("new".to_string()));
+        assert_ne!(next.id, sub.id);
+        queue_unanswered("canvas", &target, vec![sample_event(&target, "Heard, never answered")]);
+        assert_eq!(get_state("canvas", &target).pending_count, 1);
     }
 
     #[tokio::test]

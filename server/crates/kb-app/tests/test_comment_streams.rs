@@ -310,3 +310,33 @@ async fn a_listener_that_dies_is_not_shown_and_loses_nothing() {
     assert_eq!(after["pending_count"], 1);
     assert!(after.get("epoch").is_none(), "nobody pressed the button: {after}");
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_listening_ai_does_not_keep_the_app_from_stopping() {
+    if !skip_unless_available("comment streams") {
+        return;
+    }
+    let server = Server::start().await;
+    let c = server.client();
+    let project = project(&c).await;
+    let page = server
+        .mcp()
+        .call_tool("docs_write", json!({"action": "create", "project_id": project, "title": "P", "markdown": "x"}))
+        .await
+        .json();
+    let id = page["id"].as_str().expect("page id").to_string();
+    let listen = listen_path(&server, &page["watch"]);
+    let mut curl = Command::new("curl")
+        .args(["-s", "--noproxy", "*", &format!("{}{listen}", server.base_url())])
+        .stdout(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .expect("curl");
+    wait_for_listener(&c, &id).await;
+
+    let asked = Command::new("kill").args(["-TERM", &server.pid().to_string()]).status().await.expect("kill");
+    assert!(asked.success());
+    let done = tokio::time::timeout(Duration::from_secs(20), curl.wait()).await;
+    assert!(done.expect("the listen call ends").expect("curl").success());
+}
