@@ -1,0 +1,610 @@
+"""The shared parts of the redesigned Canvas: named values, stylesheet, components and the board builder.
+
+Every board and the clickable prototype are generated from here, so a value or a control is defined once.
+`build.py` runs the screen modules (`screens_*.py`), each of which exposes `boards()` returning a list of `Board`.
+
+The two looks differ only in colour. Sizes, spacing, radius and motion are the same in both, so switching
+never moves anything.
+"""
+
+import html
+
+# ---------------------------------------------------------------- named values
+
+# name: (light, dark, what it is for)
+COLOURS = {
+    "plane": ("#cfd3c8", "#101613", "The surface the frames sit on"),
+    "plane-dot": ("#a9afa0", "#26332c", "Dots of the plane"),
+    "panel": ("#ffffff", "#18211c", "Top bar, side panels, tool bar, menus, dialogs"),
+    "panel-2": ("#f3f4ef", "#222e27", "Fields, pointed-at rows, quiet areas"),
+    "panel-3": ("#e8eae2", "#2c3a32", "Pressed controls"),
+    "border": ("#d7dbd1", "#324238", "Dividers and control outlines"),
+    "border-strong": ("#7d887e", "#6f8578", "Outline of an input or an unticked box"),
+    "text": ("#1c2620", "#e8f0ea", "Main text"),
+    "text-muted": ("#525f56", "#a3b6a9", "Secondary text"),
+    "text-off": ("#8d978f", "#6b7d72", "Unavailable controls"),
+    "accent": ("#2e6f40", "#7ee2a0", "Main buttons, active tab, links"),
+    "accent-hover": ("#275f37", "#9aeab5", "Main button pointed at"),
+    "on-accent": ("#ffffff", "#0c1a11", "Text on a main button"),
+    "accent-soft": ("#dff3e4", "#213a2b", "Selected row, active tool"),
+    "select": ("#2e6f40", "#7ee2a0", "Selection outline and handles"),
+    "select-halo": ("#ffffff", "#0c1a11", "1px ring outside the outline, so it shows on any frame"),
+    "guide": ("#c2410c", "#ff9d6b", "Snapping guides and drop mark"),
+    "focus": ("#1d5fd1", "#8ab4ff", "Keyboard focus ring"),
+    "danger": ("#a93822", "#ff9a85", "Delete and errors"),
+    "danger-soft": ("#fbe9e5", "#3d1f19", "Error background"),
+    "warn-soft": ("#fff3cf", "#3a3014", "Warning background"),
+    "warn-text": ("#5c4300", "#ffe29a", "Warning text"),
+    "info-soft": ("#e5eefb", "#182a42", "Notice background"),
+    "info-text": ("#1d3f73", "#b8d3ff", "Notice text"),
+    "comment": ("#8a6410", "#f0c467", "Comment pins"),
+    "on-comment": ("#ffffff", "#231a04", "Number inside a comment pin"),
+    "scrim": ("rgba(20,28,23,.45)", "rgba(0,0,0,.6)", "Behind a dialog"),
+    "shadow": ("0 8px 24px rgba(28,38,32,.18)", "0 8px 24px rgba(0,0,0,.55)", "Floating bars, menus, dialogs"),
+}
+
+# name: (value, what it is for)
+SIZES = {
+    "bar-h": ("56px", "Top bar height"),
+    "left-w": ("232px", "Left panel width"),
+    "left-rail-w": ("56px", "Left panel folded (window 1100px or narrower)"),
+    "right-w": ("288px", "Right panel width"),
+    "control-h": ("36px", "Buttons, fields, rows, menu items"),
+    "tool-h": ("52px", "Tool bar buttons and Insert"),
+    "tool-w": ("62px", "Tool bar button width"),
+    "handle": ("9px", "Resize handle square"),
+    "pin": ("28px", "Comment pin"),
+    "space-1": ("4px", "Between icon and its small label"),
+    "space-2": ("8px", "Between controls in a group"),
+    "space-3": ("12px", "Panel padding"),
+    "space-4": ("16px", "Between groups"),
+    "space-6": ("24px", "Dialog padding"),
+    "radius-s": ("8px", "Fields, rows, menu items"),
+    "radius-m": ("12px", "Buttons, menus, cards"),
+    "radius-l": ("16px", "Tool bar, dialogs"),
+    "font": ("'Plus Jakarta Sans', system-ui, sans-serif", "All editor text"),
+    "text-xs": ("11px", "Tool names, section titles"),
+    "text-s": ("12px", "Hints, secondary lines"),
+    "text-m": ("14px", "Controls and body"),
+    "text-l": ("18px", "Dialog titles"),
+}
+
+MOTION = {
+    "t-press": ("80ms", "ease-out", "Button goes down"),
+    "t-hover": ("120ms", "ease-out", "Background changes under the pointer; menu appears"),
+    "t-drop": ("100ms", "linear", "Drop mark moves to its new place"),
+    "t-panel": ("180ms", "ease-out", "Panel, tab, dialog appear"),
+    "t-look": ("200ms", "ease-in-out", "Switching between the light and dark look"),
+    "t-toast": ("200ms", "ease-out", "Message slides in"),
+    "t-toast-stay": ("6000ms", "none", "How long a message with Undo stays; it stays while pointed at"),
+    "t-zoom": ("250ms", "ease-in-out", "Zooming into or out of a frame"),
+    "t-tip-wait": ("500ms", "none", "Pointer rest before a hint shows"),
+}
+
+LOOKS = ("light", "dark")
+LOOK_NAME = {"light": "Light look (B · Giấy sáng)", "dark": "Dark look (A · Studio đêm)"}
+FONT_URL = "https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+
+
+def variables():
+    """CSS custom properties for both looks (`.cv.light`, `.cv.dark`) and the shared values (`.cv`)."""
+    out = [".cv{" + "".join(f"--{k}:{v[0]};" for k, v in SIZES.items())
+           + "".join(f"--{k}:{v[0]};" for k, v in MOTION.items()) + "}"]
+    for i, look in enumerate(LOOKS):
+        out.append(f".cv.{look}{{" + "".join(f"--{k}:{v[i]};" for k, v in COLOURS.items()) + "}")
+    return "\n".join(out)
+
+
+STYLE = """
+.cv{font-family:var(--font);font-size:var(--text-m);color:var(--text);line-height:1.4;-webkit-font-smoothing:antialiased}
+.cv *{box-sizing:border-box}
+.cv button,.cv input,.cv textarea{font:inherit;color:inherit}
+.cv svg{flex:none}
+.win{display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--border);border-radius:var(--radius-m);overflow:hidden;position:relative}
+.bar{height:var(--bar-h);flex:none;display:flex;align-items:center;gap:var(--space-2);padding:0 var(--space-3);border-bottom:1px solid var(--border);background:var(--panel);white-space:nowrap}
+.bar .title{font-weight:800;font-size:15px;overflow:hidden;text-overflow:ellipsis;max-width:280px}
+.bar .sub{color:var(--text-muted);font-size:var(--text-s);overflow:hidden;text-overflow:ellipsis;max-width:220px}
+.bar .grow{flex:1}
+.body{flex:1;display:flex;min-height:0}
+.btn{height:var(--control-h);display:inline-flex;align-items:center;justify-content:center;gap:var(--space-2);padding:0 14px;border:1px solid var(--border);border-radius:var(--radius-m);background:var(--panel);font-weight:600;white-space:nowrap;cursor:pointer}
+.btn.icon{width:var(--control-h);padding:0}
+.btn.ghost{border-color:transparent;background:transparent}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.btn.danger{color:var(--danger)}
+.btn.hover{background:var(--panel-2)}
+.btn.primary.hover{background:var(--accent-hover);border-color:var(--accent-hover)}
+.btn.press{background:var(--panel-3);transform:translateY(1px)}
+.btn.primary.press{background:var(--accent-hover);border-color:var(--accent-hover)}
+.btn.focus,.field.focus,.row.focus,.tool.focus,.tab.focus,.mi.focus{outline:2px solid var(--focus);outline-offset:2px}
+.btn.off,.tool.off,.mi.off,.row.off{color:var(--text-off);cursor:default}
+.btn.primary.off{background:var(--panel-3);border-color:var(--panel-3);color:var(--text-off)}
+.btn.on{background:var(--accent-soft);border-color:var(--accent)}
+.left{width:var(--left-w);flex:none;border-right:1px solid var(--border);background:var(--panel);padding:var(--space-2);overflow:hidden;display:flex;flex-direction:column;gap:2px}
+.left.rail{width:var(--left-rail-w);align-items:center}
+.right{width:var(--right-w);flex:none;border-left:1px solid var(--border);background:var(--panel);display:flex;flex-direction:column;overflow:hidden}
+.right .pane{padding:var(--space-3);display:flex;flex-direction:column;gap:var(--space-2);overflow:hidden}
+.tabs{display:flex;gap:var(--space-3);padding:0 var(--space-3);border-bottom:1px solid var(--border);flex:none}
+.tab{height:40px;display:flex;align-items:center;gap:6px;font-size:var(--text-s);font-weight:700;color:var(--text-muted);border-bottom:2px solid transparent;white-space:nowrap}
+.tab.on{color:var(--text);border-bottom-color:var(--accent)}
+.tab.hover{color:var(--text)}
+.sec{font-size:var(--text-xs);font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--text-muted);padding:var(--space-3) var(--space-2) var(--space-1);display:flex;justify-content:space-between;align-items:center;flex:none}
+.row{min-height:var(--control-h);display:flex;align-items:center;gap:var(--space-2);padding:0 var(--space-2);border-radius:var(--radius-s);white-space:nowrap;font-weight:500;flex:none;position:relative}
+.row .name{overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0}
+.row .meta{color:var(--text-muted);font-size:var(--text-s)}
+.row.hover{background:var(--panel-2)}
+.row.press{background:var(--panel-3)}
+.row.on{background:var(--accent-soft);font-weight:700}
+.row.drag{background:var(--panel);box-shadow:var(--shadow);transform:translateX(12px);opacity:.92}
+.row.drop-above{box-shadow:0 -2px 0 var(--guide)}
+.row.drop-into{outline:2px solid var(--guide);outline-offset:-2px}
+.row.hiddenx .name{color:var(--text-off)}
+.label{display:flex;flex-direction:column;gap:var(--space-1);font-size:var(--text-s);color:var(--text-muted);flex:1;min-width:0}
+.field{height:var(--control-h);display:flex;align-items:center;gap:var(--space-2);padding:0 10px;border:1px solid var(--border);border-radius:var(--radius-s);background:var(--panel-2);color:var(--text);font-size:var(--text-m);white-space:nowrap;overflow:hidden}
+.field.hover{border-color:var(--border-strong)}
+.field.typing{border-color:var(--accent);background:var(--panel);box-shadow:0 0 0 1px var(--accent)}
+.field.mixed{color:var(--text-muted);font-style:italic}
+.field.bad{border-color:var(--danger)}
+.field.off{color:var(--text-off)}
+.caret{width:1.5px;height:18px;background:var(--text);margin-left:-6px}
+.hstack{display:flex;gap:var(--space-2);align-items:center}
+.vstack{display:flex;flex-direction:column;gap:var(--space-2)}
+.hint{font-size:var(--text-s);color:var(--text-muted);line-height:1.5}
+.err{font-size:var(--text-s);color:var(--danger);line-height:1.5}
+.plane{flex:1;position:relative;overflow:hidden;min-width:0;background-color:var(--plane);background-image:radial-gradient(var(--plane-dot) 1.2px,transparent 1.2px);background-size:20px 20px}
+.abs{position:absolute}
+.fname{position:absolute;font-size:var(--text-s);font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--text);display:flex;gap:6px;align-items:center}
+.frame{position:absolute;background:#ffffff;color:#1c2620;overflow:hidden;box-shadow:0 0 0 1px rgba(60,70,62,.35),0 6px 18px rgba(0,0,0,.2)}
+.sel{position:absolute;border:2px solid var(--select);box-shadow:0 0 0 1px var(--select-halo);pointer-events:none}
+.sel i{position:absolute;width:var(--handle);height:var(--handle);background:#ffffff;border:2px solid var(--select);box-shadow:0 0 0 1px var(--select-halo)}
+.sel i.nw{left:-5px;top:-5px}.sel i.n{left:calc(50% - 4px);top:-5px}.sel i.ne{right:-5px;top:-5px}
+.sel i.w{left:-5px;top:calc(50% - 4px)}.sel i.e{right:-5px;top:calc(50% - 4px)}
+.sel i.sw{left:-5px;bottom:-5px}.sel i.s{left:calc(50% - 4px);bottom:-5px}.sel i.se{right:-5px;bottom:-5px}
+.hov{position:absolute;border:1px solid var(--select);box-shadow:0 0 0 1px var(--select-halo);pointer-events:none}
+.guide-v{position:absolute;width:1px;background:var(--guide)}
+.guide-h{position:absolute;height:1px;background:var(--guide)}
+.dropmark{position:absolute;height:3px;border-radius:2px;background:var(--guide)}
+.badge{position:absolute;background:var(--text);color:var(--panel);font-size:var(--text-xs);font-weight:700;border-radius:6px;padding:2px 6px;white-space:nowrap}
+.float{position:absolute;display:flex;align-items:center;gap:2px;background:var(--panel);border:1px solid var(--border);border-radius:var(--radius-m);box-shadow:var(--shadow);padding:4px;white-space:nowrap}
+.tools{position:absolute;left:50%;transform:translateX(-50%);bottom:16px;border-radius:var(--radius-l);padding:6px}
+.tool{width:var(--tool-w);height:var(--tool-h);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;border-radius:var(--radius-m);font-size:var(--text-xs);font-weight:600}
+.tool.on{background:var(--accent-soft)}
+.tool.hover{background:var(--panel-2)}
+.tool.press{background:var(--panel-3)}
+.tool.insert{flex-direction:row;width:auto;padding:0 14px;gap:6px;margin-right:6px;background:var(--accent);color:var(--on-accent);font-size:var(--text-m);font-weight:700}
+.tool.insert.hover{background:var(--accent-hover)}
+.tool.insert.off{background:var(--panel-3);color:var(--text-off)}
+.zoom{right:12px;top:12px}
+.minimap{position:absolute;right:12px;top:64px;width:140px;height:88px;background:var(--panel);border:1px solid var(--border);border-radius:var(--radius-s);box-shadow:var(--shadow)}
+.minimap b{position:absolute;background:var(--text-off);border-radius:2px;opacity:.6}
+.minimap em{position:absolute;border:2px solid var(--accent);border-radius:3px}
+.menu{position:absolute;min-width:240px;background:var(--panel);border:1px solid var(--border);border-radius:var(--radius-m);box-shadow:var(--shadow);padding:var(--space-1);z-index:5}
+.menu.static{position:static}
+.mi{height:var(--control-h);display:flex;align-items:center;gap:var(--space-2);padding:0 10px;border-radius:var(--radius-s);white-space:nowrap;font-weight:500}
+.mi .k{margin-left:auto;padding-left:24px;color:var(--text-muted);font-size:var(--text-s)}
+.mi.hover{background:var(--panel-2)}
+.mi.on{background:var(--accent-soft)}
+.mi.danger{color:var(--danger)}
+.msep{height:1px;background:var(--border);margin:var(--space-1) 0}
+.scrim{position:absolute;inset:0;background:var(--scrim);display:flex;align-items:center;justify-content:center;z-index:8}
+.dialog{width:440px;background:var(--panel);border-radius:var(--radius-l);box-shadow:var(--shadow);padding:var(--space-6);display:flex;flex-direction:column;gap:var(--space-4);border:1px solid var(--border)}
+.dialog h3{margin:0;font-size:var(--text-l);font-weight:800}
+.dialog p{margin:0;line-height:1.55}
+.dialog .actions{display:flex;justify-content:flex-end;gap:var(--space-2);flex-wrap:wrap}
+.toast{position:absolute;left:50%;transform:translateX(-50%);bottom:92px;display:flex;align-items:center;gap:var(--space-3);background:var(--text);color:var(--panel);border-radius:var(--radius-m);box-shadow:var(--shadow);padding:6px 6px 6px 16px;white-space:nowrap;font-weight:600;z-index:6;min-height:48px}
+.toast .btn{background:var(--panel);color:var(--text);border-color:var(--panel)}
+.banner{display:flex;align-items:center;gap:var(--space-3);padding:8px var(--space-3);border-radius:var(--radius-m);font-weight:600;background:var(--info-soft);color:var(--info-text);white-space:nowrap}
+.banner.warn{background:var(--warn-soft);color:var(--warn-text)}
+.banner.danger{background:var(--danger-soft);color:var(--danger)}
+.banner .btn{height:30px;color:var(--text)}
+.pin{position:absolute;width:var(--pin);height:var(--pin);border-radius:50% 50% 50% 4px;background:var(--comment);color:var(--on-comment);border:2px solid #ffffff;display:flex;align-items:center;justify-content:center;font-size:var(--text-s);font-weight:800}
+.card{border:1px solid var(--border);border-radius:var(--radius-m);padding:var(--space-3);display:flex;flex-direction:column;gap:var(--space-2);background:var(--panel)}
+.card.on{border-color:var(--comment);box-shadow:0 0 0 1px var(--comment)}
+.avatar{width:26px;height:26px;border-radius:50%;background:var(--accent-soft);display:inline-flex;align-items:center;justify-content:center;font-size:10px;font-weight:800;flex:none}
+.swatch{width:28px;height:28px;border-radius:50%;box-shadow:0 0 0 1px var(--border);flex:none}
+.swatch.on{box-shadow:0 0 0 2px var(--panel),0 0 0 4px var(--accent)}
+.toggle{width:36px;height:20px;border-radius:10px;background:var(--border-strong);position:relative;flex:none}
+.toggle:after{content:"";position:absolute;width:16px;height:16px;border-radius:50%;background:#ffffff;top:2px;left:2px}
+.toggle.on{background:var(--accent)}
+.toggle.on:after{left:18px;background:var(--on-accent)}
+.check{width:16px;height:16px;border-radius:4px;border:1.5px solid var(--border-strong);flex:none;display:inline-flex;align-items:center;justify-content:center}
+.check.on{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.skel{background:var(--panel-3);border-radius:6px;height:12px}
+.spinner{width:16px;height:16px;border-radius:50%;border:2px solid var(--border);border-top-color:var(--accent);flex:none}
+.tip{position:absolute;background:var(--text);color:var(--panel);font-size:var(--text-s);font-weight:600;border-radius:var(--radius-s);padding:5px 9px;white-space:nowrap;z-index:7}
+.cursor{position:absolute;z-index:9;pointer-events:none}
+.empty{position:absolute;left:50%;top:44%;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;gap:var(--space-3);text-align:center;background:var(--panel);border:1px solid var(--border);border-radius:var(--radius-l);padding:var(--space-6);box-shadow:var(--shadow);width:380px}
+"""
+
+BOARD_STYLE = """
+body{margin:0}
+.board{box-sizing:border-box;padding:40px;background:#f4f4f1;color:#1c2620;font-family:'Plus Jakarta Sans',system-ui,sans-serif;display:flex;flex-direction:column;gap:40px}
+.board *{box-sizing:border-box}
+.board h1{margin:0;font-size:36px;font-weight:800;letter-spacing:-.02em}
+.board h2{margin:0;font-size:22px;font-weight:800}
+.board .lead{margin:8px 0 0;font-size:16px;line-height:1.6;max-width:1100px;color:#3f4b45}
+.item{display:flex;flex-direction:column;gap:12px}
+.note{margin:0;font-size:15px;line-height:1.6;color:#3f4b45;max-width:1200px}
+.looks{display:flex;gap:40px;align-items:flex-start}
+.looks>div{display:flex;flex-direction:column;gap:6px}
+.lookname{font-size:12px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#525f56}
+table.states{border-collapse:collapse;background:#ffffff;font-size:13px;line-height:1.5;width:100%}
+table.states th,table.states td{border:1px solid #d7dbd1;padding:6px 10px;text-align:left;vertical-align:top}
+table.states th{background:#e8eae2;font-weight:700}
+"""
+
+# ---------------------------------------------------------------- small parts
+
+_PATHS = {
+    "select": '<path d="M5 3l14 7-6 2-2 6z"/>',
+    "hand": '<path d="M8 13V6a1.5 1.5 0 013 0v5-6a1.5 1.5 0 013 0v6-4a1.5 1.5 0 013 0v8c0 4-2.5 6-6 6s-5-2-7-6c1-1.5 2.5-1 4 .5"/>',
+    "frame": '<path d="M7 3v18M17 3v18M3 7h18M3 17h18"/>',
+    "plus": '<path d="M12 5v14M5 12h14"/>',
+    "minus": '<path d="M5 12h14"/>',
+    "text": '<path d="M5 7V4h14v3M12 4v16M9 20h6"/>',
+    "note": '<path d="M5 4h14v10l-6 6H5zM13 20v-6h6"/>',
+    "arrow": '<path d="M5 19L19 5M10 5h9v9"/>',
+    "chat": '<path d="M4 5h16v11H10l-5 4v-4H4z"/>',
+    "undo": '<path d="M9 7L4 12l5 5M4 12h10a6 6 0 016 6"/>',
+    "redo": '<path d="M15 7l5 5-5 5M20 12H10a6 6 0 00-6 6"/>',
+    "play": '<path d="M7 5l12 7-12 7z"/>',
+    "sun": '<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>',
+    "moon": '<path d="M20 14.5A8 8 0 019.5 4a8 8 0 1010.5 10.5z"/>',
+    "history": '<path d="M4 12a8 8 0 108-8 8 8 0 00-6.5 3.3M4 4v4h4M12 8v4l3 2"/>',
+    "trash": '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
+    "copy": '<path d="M9 9h11v11H9zM5 15H4V4h11v1"/>',
+    "more": '<path d="M5 12h.01M12 12h.01M19 12h.01"/>',
+    "page": '<path d="M6 3h9l4 4v14H6zM15 3v4h4"/>',
+    "layers": '<path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/>',
+    "box": '<path d="M5 5h14v14H5z"/>',
+    "circle": '<circle cx="12" cy="12" r="8"/>',
+    "line": '<path d="M4 20L20 4"/>',
+    "link": '<path d="M10 14a4 4 0 006 0l3-3a4 4 0 00-6-6l-1 1M14 10a4 4 0 00-6 0l-3 3a4 4 0 006 6l1-1"/>',
+    "image": '<path d="M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15 9h.01"/>',
+    "star": '<path d="M12 4l2.5 5 5.5.8-4 3.9 1 5.5-5-2.6-5 2.6 1-5.5-4-3.9 5.5-.8z"/>',
+    "button": '<path d="M4 8h16v8H4zM9 12h6"/>',
+    "input": '<path d="M3 8h18v8H3zM7 10v4"/>',
+    "textarea": '<path d="M3 5h18v14H3zM7 9h7M7 12h10M18 16l1-1"/>',
+    "checkbox": '<path d="M5 5h14v14H5zM8 12l3 3 5-6"/>',
+    "listbox": '<path d="M4 8h16v8H4zM14 11l2 2 2-2"/>',
+    "list": '<path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/>',
+    "table": '<path d="M4 5h16v14H4zM4 10h16M4 15h16M10 5v14"/>',
+    "container": '<path d="M4 4h16v16H4zM4 10h16"/>',
+    "eye": '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="2.5"/>',
+    "eye-off": '<path d="M3 3l18 18M10 5.2A10 10 0 0112 5c6 0 10 7 10 7a17 17 0 01-3 3.6M6 6.6A17 17 0 002 12s4 7 10 7a10 10 0 004-.8"/>',
+    "lock": '<path d="M6 11h12v9H6zM8 11V8a4 4 0 018 0v3"/>',
+    "unlock": '<path d="M6 11h12v9H6zM8 11V8a4 4 0 017-2.6"/>',
+    "check": '<path d="M5 12l5 5 9-10"/>',
+    "close": '<path d="M6 6l12 12M18 6L6 18"/>',
+    "search": '<circle cx="11" cy="11" r="6"/><path d="M16 16l4 4"/>',
+    "chevron-down": '<path d="M6 9l6 6 6-6"/>',
+    "chevron-right": '<path d="M9 6l6 6-6 6"/>',
+    "chevron-left": '<path d="M15 6l-6 6 6 6"/>',
+    "warn": '<path d="M12 4l9 16H3zM12 10v4M12 17h.01"/>',
+    "info": '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
+    "sparkle": '<path d="M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z"/>',
+    "download": '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
+    "upload": '<path d="M12 16V5M7 10l5-5 5 5M5 20h14"/>',
+    "align-left": '<path d="M4 4v16M8 8h10M8 14h6"/>',
+    "align-center": '<path d="M12 4v16M6 8h12M8 14h8"/>',
+    "align-right": '<path d="M20 4v16M6 8h10M10 14h6"/>',
+    "distribute": '<path d="M4 4v16M20 4v16M9 8h6v8H9z"/>',
+    "group": '<path d="M4 4h6v6H4zM14 14h6v6h-6zM14 4h6M20 4v6M4 14v6h6"/>',
+    "component": '<path d="M12 3l4 4-4 4-4-4zM12 13l4 4-4 4-4-4zM7 8l4 4-4 4-4-4zM17 8l4 4-4 4-4-4z"/>',
+    "panel": '<path d="M4 5h16v14H4zM10 5v14"/>',
+    "keyboard": '<path d="M3 7h18v10H3zM7 11h.01M11 11h.01M15 11h.01M8 14h8"/>',
+}
+
+
+def icon(name, size=18):
+    return (f'<svg width="{size}" height="{size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" '
+            f'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{_PATHS[name]}</svg>')
+
+
+def esc(s):
+    return html.escape(str(s), quote=True)
+
+
+def _cls(*parts):
+    return " ".join(p for p in parts if p)
+
+
+def cursor(x, y, kind="arrow"):
+    """A drawn mouse pointer at (x, y) of the nearest positioned parent. kind: arrow | hand | grab | text | resize."""
+    if kind == "text":
+        body = '<path d="M9 4h6M12 4v16M9 20h6" stroke="#111" stroke-width="2" fill="none"/>'
+    elif kind == "resize":
+        body = '<path d="M5 19L19 5M5 19v-6M5 19h6M19 5h-6M19 5v6" stroke="#111" stroke-width="2" fill="none"/>'
+    elif kind in ("hand", "grab"):
+        body = f'<g fill="#fff" stroke="#111" stroke-width="1.5">{_PATHS["hand"]}</g>'
+    else:
+        body = '<path d="M5 3l14 9-6 1.2-3 5.8z" fill="#111" stroke="#fff" stroke-width="1.5"/>'
+    return f'<svg class="cursor" style="left:{x}px;top:{y}px" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">{body}</svg>'
+
+
+def btn(label="", ic=None, variant="", state="", style=""):
+    """variant: '' | primary | ghost | danger. state: '' | hover | press | focus | off | on. Empty label makes an icon button."""
+    cls = _cls("btn", variant, state, "icon" if not label else "")
+    return (f'<button type="button" class="{cls}" style="{style}">{icon(ic, 16) if ic else ""}{esc(label)}</button>')
+
+
+def field(value, state="", label=None, lead=None, trail=None, style=""):
+    """A text/number field. state: '' | hover | typing | mixed | bad | off | focus."""
+    inner = (icon(lead, 14) if lead else "") + f'<span style="flex:1;overflow:hidden;text-overflow:ellipsis">{esc(value)}</span>'
+    if state == "typing":
+        inner = (icon(lead, 14) if lead else "") + f'<span>{esc(value)}</span><span class="caret"></span><span style="flex:1"></span>'
+    if trail:
+        inner += icon(trail, 14)
+    f = f'<div class="{_cls("field", state)}" style="{style}">{inner}</div>'
+    return f'<div class="label">{esc(label)}{f}</div>' if label else f
+
+
+def select(value, state="", label=None, style=""):
+    return field(value, state, label, trail="chevron-down", style=style)
+
+
+def section(title, trail=""):
+    return f'<div class="sec"><span>{esc(title)}</span>{trail}</div>'
+
+
+def row(name, ic="box", depth=0, state="", meta="", trail="", style=""):
+    """A list row. state: '' | hover | press | on | focus | drag | drop-above | drop-into | off | hiddenx (hidden layer)."""
+    return (f'<div class="{_cls("row", state)}" style="padding-left:{8 + depth * 16}px;{style}">{icon(ic, 14) if ic else ""}'
+            f'<span class="name">{esc(name)}</span>{f"<span class=meta>{esc(meta)}</span>" if meta else ""}{trail}</div>')
+
+
+def tabs(active="Properties", items=("Properties", "Comments", "Shared styles"), badge=None, hover=None):
+    out = []
+    for n in items:
+        extra = f' <span class="meta">{badge}</span>' if badge and n == "Comments" else ""
+        out.append(f'<div class="{_cls("tab", "on" if n == active else "", "hover" if n == hover else "")}">{esc(n)}{extra}</div>')
+    return f'<div class="tabs">{"".join(out)}</div>'
+
+
+def menu(items, x=None, y=None, width=None):
+    """items: None for a divider, else (label, icon|None, shortcut, state). state: '' | hover | on | off | danger | focus."""
+    out = []
+    for it in items:
+        if it is None:
+            out.append('<div class="msep"></div>')
+            continue
+        label, ic, key, state = (tuple(it) + ("", "", ""))[:4]
+        out.append(f'<div class="{_cls("mi", state)}">{icon(ic, 15) if ic else ""}<span>{esc(label)}</span>'
+                   f'{f"<span class=k>{esc(key)}</span>" if key else ""}</div>')
+    pos = "static" if x is None else ""
+    style = "" if x is None else f"left:{x}px;top:{y}px;"
+    if width:
+        style += f"width:{width}px;"
+    return f'<div class="{_cls("menu", pos)}" style="{style}">{"".join(out)}</div>'
+
+
+def dialog(title, body, actions, over=True):
+    """body: list of plain sentences or html strings starting with '<'. actions: list of btn() strings."""
+    ps = "".join(b if b.startswith("<") else f"<p>{esc(b)}</p>" for b in body)
+    d = f'<div class="dialog" role="dialog"><h3>{esc(title)}</h3>{ps}<div class="actions">{"".join(actions)}</div></div>'
+    return f'<div class="scrim">{d}</div>' if over else d
+
+
+def toast(text, action="Undo", state="", bottom=92):
+    a = btn(action, state=state) if action else ""
+    return f'<div class="toast" style="bottom:{bottom}px">{esc(text)}{a or "<span></span>"}</div>'
+
+
+def banner(text, actions=(), kind="", ic="info", style=""):
+    """kind: '' (notice) | warn | danger. actions: button labels."""
+    return (f'<div class="{_cls("banner", kind)}" style="{style}">{icon(ic, 16)}<span>{esc(text)}</span>'
+            f'{"".join(btn(a) for a in actions)}</div>')
+
+
+def float_bar(items, x, y, style=""):
+    """A small bar floating on the plane. items: btn() strings."""
+    return f'<div class="float" style="left:{x}px;top:{y}px;{style}">{"".join(items)}</div>'
+
+
+def context_bar(x, y, states=None, labels=("Colour", "Text", "Duplicate", "Delete")):
+    """The small toolbar beside a selected element. states: {label: state}."""
+    states = states or {}
+    return float_bar([btn(l, variant="ghost", state=states.get(l, "")) for l in labels], x, y)
+
+
+TOOLS = (("Select", "select", "V"), ("Hand", "hand", "H"), ("Frame", "frame", "B"), ("Text", "text", "T"),
+         ("Note", "note", "N"), ("Arrow", "arrow", "A"), ("Comment", "chat", "C"))
+PLANE_ONLY = ("Frame", "Note", "Arrow")
+
+
+def tool_bar(active="Select", states=None, inside_frame=False, readonly=False, style=""):
+    """The bottom tool bar. Inside a frame the plane-only tools are not shown. A viewer has Select, Hand, Comment."""
+    states = states or {}
+    out = [] if readonly else [f'<div class="{_cls("tool insert", states.get("Insert", ""))}">{icon("plus")}Insert</div>']
+    for name, ic, _key in TOOLS:
+        if inside_frame and name in PLANE_ONLY:
+            continue
+        if readonly and name not in ("Select", "Hand", "Comment"):
+            continue
+        out.append(f'<div class="{_cls("tool", "on" if name == active else "", states.get(name, ""))}">{icon(ic, 20)}{name}</div>')
+    return f'<div class="float tools" style="{style}">{"".join(out)}</div>'
+
+
+def zoom_box(pct=100, states=None):
+    states = states or {}
+    return (f'<div class="float zoom">{btn(ic="minus", variant="ghost", state=states.get("out", ""))}'
+            f'<span style="width:52px;text-align:center;font-weight:700">{pct}%</span>'
+            f'{btn(ic="plus", variant="ghost", state=states.get("in", ""))}{btn("Fit", variant="ghost", state=states.get("fit", ""))}</div>')
+
+
+def minimap():
+    boxes = "".join(f'<b style="left:{x}px;top:{y}px;width:{w}px;height:{h}px"></b>'
+                    for x, y, w, h in [(12, 14, 36, 24), (56, 14, 36, 24), (100, 12, 16, 34), (12, 50, 36, 24)])
+    return f'<div class="minimap">{boxes}<em style="left:6px;top:8px;width:92px;height:72px"></em></div>'
+
+
+def top_bar(look, name="Sign in flow", where="in KAN-142", saved="Saved", states=None, readonly=False, docs=False, narrow=False, dirty=False):
+    """The editor's top bar. saved: text of the save state. states: {button label: state}."""
+    states = states or {}
+    st = lambda k: states.get(k, "")
+    other = "Dark look" if look == "light" else "Light look"
+    other_ic = "moon" if look == "light" else "sun"
+    saved_ic = '<span class="spinner"></span>' if saved.startswith("Saving") else icon("check" if saved == "Saved" else "info", 14)
+    parts = [f'<div class="title">{esc(name)}</div><div class="sub">{esc(where)}</div>',
+             f'<div class="hstack sub" style="color:var(--text-muted)">{saved_ic}{esc(saved)}</div>' if saved else "",
+             '<div class="grow"></div>']
+    if not readonly:
+        parts.append(btn("" if narrow else "Undo", "undo", state=st("Undo")) + btn("" if narrow else "Redo", "redo", state=st("Redo")))
+    parts.append(btn("" if narrow else other, other_ic, variant="ghost", state=st("Look")))
+    parts.append(btn("" if narrow else "History", "history", state=st("History")))
+    parts.append(btn("Present", "play", state=st("Present")))
+    parts.append(btn(ic="more", state=st("More")))
+    if docs:
+        parts.append(btn("Share", "link", state=st("Share")))
+    elif not readonly:
+        parts.append(btn("Done", variant="primary", state=st("Done")))
+    else:
+        parts.append(btn("Close", state=st("Close")))
+    return f'<div class="bar">{"".join(parts)}</div>'
+
+
+def left_panel(pages=(("Sign in", "on"), ("Reset password", "")), frames=(("Sign in", "on"), ("Wrong password", ""), ("Phone", "")),
+               layers=None, deleted=2, extra="", rail=False):
+    """pages/frames: (name, state). layers: (name, icon, depth, state[, trail]) or None to hide the section."""
+    if rail:
+        return ('<div class="left rail">' + "".join(btn(ic=i, variant="ghost") for i in ("page", "frame", "layers", "trash")) + "</div>")
+    out = [section("Pages", icon("plus", 14))] + [row(n, "page", 0, s) for n, s in pages]
+    out += [section("Frames", icon("search", 14))] + [row(n, "frame", 0, s) for n, s in frames]
+    if layers is not None:
+        out += [section("Layers")]
+        for l in layers:
+            name, ic, depth, state = l[:4]
+            out.append(row(name, ic, depth, state, trail=l[4] if len(l) > 4 else ""))
+    if deleted is not None:
+        out.append('<div style="flex:1"></div>' + row("Recently deleted", "trash", 0, "", meta=str(deleted) if deleted else ""))
+    return f'<div class="left">{"".join(out)}{extra}</div>'
+
+
+def right_panel(content, active="Properties", badge=None, hover=None):
+    return f'<div class="right">{tabs(active, badge=badge, hover=hover)}<div class="pane">{content}</div></div>'
+
+
+def plane(content, tools=True, zoom=100, mini=True, **tool_kw):
+    """The plane. content: absolutely positioned html (frames, selection, menus, toasts)."""
+    return (f'<div class="plane">{content}{minimap() if mini else ""}{tool_bar(**tool_kw) if tools else ""}'
+            f'{zoom_box(zoom) if zoom else ""}</div>')
+
+
+def window(look, body, bar=None, w=1280, h=720, overlay=""):
+    """A whole editor window. body: left panel + plane + right panel. overlay: dialog() or anything above the window."""
+    return f'<div class="cv {look} win" style="width:{w}px;height:{h}px">{bar if bar is not None else top_bar(look)}<div class="body">{body}</div>{overlay}</div>'
+
+
+def piece(look, content, w=None, h=None, pad=16, bg="panel"):
+    """A part of the editor shown alone (a menu, a panel, a row of control states)."""
+    size = (f"width:{w}px;" if w else "") + (f"height:{h}px;" if h else "")
+    return (f'<div class="cv {look}" style="{size}padding:{pad}px;background:var(--{bg});border-radius:12px;border:1px solid var(--border);position:relative">{content}</div>')
+
+
+def state_strip(cells):
+    """cells: (state name, html). Shows one control in each of its states, labelled."""
+    return ('<div style="display:flex;flex-wrap:wrap;gap:20px;align-items:flex-start">'
+            + "".join(f'<div style="display:flex;flex-direction:column;gap:6px;align-items:flex-start">{h}<span class="hint">{esc(n)}</span></div>'
+                      for n, h in cells) + "</div>")
+
+
+# ---------------------------------------------------------------- frame content (never changes with the look)
+
+def frame(x, y, w, h, content="", name=None, size="", scale=1.0, state_icon=None):
+    """A frame on the plane with its name above. content is laid out at w/scale x h/scale and scaled down."""
+    label = ""
+    if name:
+        label = (f'<div class="fname" style="left:{x}px;top:{y - 20}px;max-width:{w}px">{icon(state_icon, 13) if state_icon else ""}'
+                 f'<span style="overflow:hidden;text-overflow:ellipsis">{esc(name)}</span><span style="font-weight:500;opacity:.8">{esc(size)}</span></div>')
+    inner = (f'<div style="width:{w / scale}px;height:{h / scale}px;transform:scale({scale});transform-origin:0 0;position:relative">{content}</div>')
+    return f'{label}<div class="frame" style="left:{x}px;top:{y}px;width:{w}px;height:{h}px">{inner}</div>'
+
+
+def sel_box(x, y, w, h, handles=True, label=None):
+    hs = "".join(f'<i class="{p}"></i>' for p in ("nw", "n", "ne", "w", "e", "sw", "s", "se")) if handles else ""
+    tag = f'<div class="badge" style="left:{x}px;top:{y + h + 8}px">{esc(label)}</div>' if label else ""
+    return f'<div class="sel" style="left:{x}px;top:{y}px;width:{w}px;height:{h}px">{hs}</div>{tag}'
+
+
+def hover_box(x, y, w, h):
+    return f'<div class="hov" style="left:{x}px;top:{y}px;width:{w}px;height:{h}px"></div>'
+
+
+def pin(x, y, n):
+    return f'<div class="pin" style="left:{x}px;top:{y}px">{n}</div>'
+
+
+# The sign-in screen used across boards: element boxes inside a 360x440 frame, (x, y, w, h).
+SIGNIN = {"heading": (40, 52, 280, 34), "email": (40, 112, 280, 44), "password": (40, 168, 280, 44),
+          "button": (40, 240, 280, 46), "image": (110, 312, 140, 90)}
+SIGNIN_SIZE = (360, 440)
+
+
+def signin(button="#e2793d", title="Chào mừng trở lại", parts=("heading", "email", "password", "button", "image"), moved=None):
+    """Content of the sample sign-in frame. parts: which elements exist. moved: {part: (x, y)} overrides."""
+    moved = moved or {}
+
+    def box(k, css, text=""):
+        x, y, w, h = SIGNIN[k]
+        x, y = moved.get(k, (x, y))
+        return f'<div style="position:absolute;left:{x}px;top:{y}px;width:{w}px;height:{h}px;box-sizing:border-box;{css}">{text}</div>'
+
+    out = []
+    if "heading" in parts:
+        out.append(box("heading", "font-size:25px;font-weight:800;text-align:center", esc(title)))
+    for k, t in (("email", "Email"), ("password", "Mật khẩu")):
+        if k in parts:
+            out.append(box(k, "border:1px solid #c9d1cb;border-radius:8px;padding:11px 12px;font-size:14px;color:#56655b", t))
+    if "button" in parts:
+        out.append(box("button", f"border-radius:8px;background:{button};color:{'#1c1005' if button == '#e2793d' else '#ffffff'};"
+                                 "display:flex;align-items:center;justify-content:center;font-weight:700;font-size:15px", "Đăng nhập"))
+    if "image" in parts:
+        out.append(box("image", "border-radius:10px;background:linear-gradient(#dfe7e1,#c4d3c8);display:flex;align-items:center;justify-content:center;color:#56655b",
+                       icon("image", 28)))
+    return "".join(out)
+
+
+# ---------------------------------------------------------------- boards
+
+class Board:
+    """One artboard: a title, a lead paragraph and items. Each item is drawn once per look, then its state table."""
+
+    def __init__(self, key, title, lead, order=0):
+        """key: file stem, letters and digits only, unique, starting 'CanvasRedo'. order: position on the design page."""
+        self.key, self.title, self.lead, self.order = key, title, lead, order
+        self.items = []
+
+    def add(self, heading, draw, states=(), note="", looks=LOOKS, stack=False):
+        """draw(look) -> html. states: rows (control, state, what causes it, what happens next). stack: looks one above the other."""
+        self.items.append(dict(heading=heading, draw=draw, states=list(states), note=note, looks=tuple(looks), stack=stack))
+        return self
+
+    def raw(self, heading, content, note=""):
+        """An item with no looks: a diagram, a table."""
+        self.items.append(dict(heading=heading, draw=None, content=content, states=[], note=note, looks=(), stack=False))
+        return self
+
+    def body(self):
+        out = [f'<header><h1>{esc(self.title)}</h1><p class="lead">{esc(self.lead)}</p></header>']
+        for it in self.items:
+            parts = [f'<h2>{esc(it["heading"])}</h2>']
+            if it["note"]:
+                parts.append(f'<p class="note">{esc(it["note"])}</p>')
+            if it["draw"] is None:
+                parts.append(it["content"])
+            else:
+                cols = "".join(f'<div><div class="lookname">{LOOK_NAME[l]}</div>{it["draw"](l)}</div>' for l in it["looks"])
+                parts.append(f'<div class="looks" style="{"flex-direction:column" if it["stack"] else ""}">{cols}</div>')
+            if it["states"]:
+                parts.append(states_table(it["states"]))
+            out.append(f'<section class="item">{"".join(parts)}</section>')
+        return "".join(out)
+
+
+def states_table(rows):
+    head = "".join(f"<th>{h}</th>" for h in ("Control or element", "State", "What causes it", "What happens next"))
+    body = "".join("<tr>" + "".join(f"<td>{esc(c)}</td>" for c in r) + "</tr>" for r in rows)
+    return f'<table class="states"><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>'
+
+
+def stylesheet():
+    return BOARD_STYLE + variables() + STYLE

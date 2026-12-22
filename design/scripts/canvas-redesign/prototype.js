@@ -1,0 +1,628 @@
+// The clickable prototype of the redesigned Canvas (design only; nothing here is product code).
+// `prototype.py` inlines this file and the stylesheet of kit.py into design/prototype/canvas/index.html.
+/* global ICONS */
+'use strict';
+
+const $root = document.getElementById('app');
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const icon = (n, s = 18) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n]}</svg>`;
+let nextId = 100;
+const uid = () => 'n' + nextId++;
+
+const COLOURS = [['Orange', '#e2793d'], ['Green', '#2e6f40'], ['Blue', '#2f6fb0'], ['Violet', '#6d5dd3'], ['Ink', '#1c2620'], ['White', '#ffffff']];
+const KINDS = [
+  ['Heading', 'text'], ['Text', 'text'], ['Button', 'button'], ['Input', 'input'], ['Image', 'image'], ['Text area', 'textarea'],
+  ['Checkbox', 'checkbox'], ['Select', 'listbox'], ['Link', 'link'], ['List', 'list'], ['Table', 'table'], ['Container', 'container'],
+  ['Rectangle', 'box'], ['Ellipse', 'circle'], ['Line', 'line'], ['Icon', 'star'],
+];
+const DEFAULTS = {
+  Heading: { text: 'Heading', h: 36 }, Text: { text: 'A line of text', h: 22 }, Button: { text: 'Button', colour: '#2e6f40', h: 46 },
+  Input: { text: 'Type here', h: 44 }, Image: { h: 100 }, 'Text area': { text: 'Write here', h: 80 }, Checkbox: { text: 'Remember me', h: 24 },
+  Select: { text: 'Choose one', h: 44 }, Link: { text: 'A link', colour: '#2f6fb0', h: 22 }, List: { text: 'First item', h: 66 },
+  Table: { h: 90 }, Container: { h: 80 }, Rectangle: { colour: '#68ba7f', h: 60 }, Ellipse: { colour: '#68ba7f', h: 60 }, Line: { colour: '#1c2620', h: 4 }, Icon: { colour: '#e2793d', h: 40 },
+};
+const TEXTUAL = ['Heading', 'Text', 'Button', 'Input', 'Text area', 'Checkbox', 'Select', 'Link', 'List'];
+const make = (type, extra = {}) => ({ id: uid(), type, w: 280, colour: '#1c2620', radius: 8, ...DEFAULTS[type], ...extra });
+
+function signInFrame(x, y) {
+  return { id: uid(), name: 'Sign in', x, y, w: 360, h: 600, els: [
+    make('Heading', { text: 'Chào mừng trở lại' }), make('Button', { text: 'Đăng nhập', colour: '#e2793d', link: null }),
+    make('Input', { text: 'Email' }), make('Input', { text: 'Mật khẩu' })] };
+}
+function aiFrame(x, y) {
+  return { id: uid(), name: 'Weekly report', x, y, w: 360, h: 600, madeByAI: true, els: [
+    make('Heading', { text: 'Báo cáo tuần' }), make('Text', { text: '12 việc xong, 3 việc đang làm' }),
+    { id: uid(), type: 'Chart', w: 280, h: 140, colour: '#2f6fb0', moving: true },
+    make('Button', { text: 'Open sign in', colour: '#2e6f40', link: null })] };
+}
+
+const START = {
+  empty: () => ({ pages: ['Page 1'], frames: [] }),
+  build: () => ({ pages: ['Page 1'], frames: [{ id: uid(), name: 'Sign in', x: 60, y: 60, w: 360, h: 600, els: [] }] }),
+  ai: () => ({ pages: ['Sign in', 'Reset password'], frames: [aiFrame(60, 60), signInFrame(470, 60)] }),
+  review: () => ({ pages: ['Sign in'], frames: [signInFrame(60, 60), aiFrame(470, 60)] }),
+  present: () => {
+    const a = signInFrame(60, 60); const b = aiFrame(470, 60);
+    a.els[1].link = b.id; b.els[3].link = a.id;
+    return { pages: ['Sign in'], frames: [a, b] };
+  },
+};
+
+let look = 'light';
+try { look = localStorage.getItem('canvas-proto-look') || 'light'; } catch (e) { /* storage may be off */ }
+let S; let D; let past; let future;
+function reset(flow) {
+  const d = START[flow]();
+  D = { frames: d.frames, comments: [], deleted: [], versions: [] };
+  past = []; future = [];
+  S = { flow, pages: d.pages, page: 0, sel: null, more: [], inside: null, tool: 'Select', insert: false, tab: 'Properties', menu: null,
+    dialog: null, toast: null, edit: null, present: null, zoom: 0.75, pan: { x: 0, y: 0 }, notice: null, drag: null, draft: null, saved: 'Saved', converted: {} };
+  if (flow === 'present') S.zoom = 0.7;
+  render();
+}
+
+// ---- history ------------------------------------------------------------
+const snap = () => JSON.stringify(D);
+function change(fn) {
+  past.push(snap()); future = [];
+  fn();
+  S.saved = 'Saving…';
+  clearTimeout(change.t);
+  change.t = setTimeout(() => { S.saved = 'Saved'; if (!S.edit) render(); }, 700);
+}
+function undo() { if (!past.length) return; future.push(snap()); D = JSON.parse(past.pop()); fixSelection(); render(); }
+function redo() { if (!future.length) return; past.push(snap()); D = JSON.parse(future.pop()); fixSelection(); render(); }
+function fixSelection() {
+  if (S.inside && !frameById(S.inside)) S.inside = null;
+  if (S.sel && !(S.sel.el ? elById(S.sel.frame, S.sel.el) : frameById(S.sel.frame))) S.sel = null;
+  S.more = []; S.edit = null;
+}
+const frameById = (id) => D.frames.find((f) => f.id === id);
+const elById = (f, id) => frameById(f)?.els.find((e) => e.id === id);
+const selEl = () => (S.sel?.el ? elById(S.sel.frame, S.sel.el) : null);
+const selFrame = () => (S.sel ? frameById(S.sel.frame) : null);
+
+function toast(text, action, run, keep) {
+  S.toast = { text, action, run };
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => { S.toast = null; if (!S.edit) render(); }, keep || 6000);
+}
+
+// ---- drawing of frames ----------------------------------------------------
+function elHtml(f, e) {
+  const free = e.free ? `position:absolute;left:${e.free.x}px;top:${e.free.y}px;margin:0;` : '';
+  const editing = S.edit === e.id;
+  const txt = (t) => (editing ? `<span class="edit" contenteditable="true" spellcheck="false">${esc(t)}</span>` : esc(t));
+  const base = `data-el="${e.id}" data-frame="${f.id}" style="width:${e.w}px;height:${e.h}px;flex:none;box-sizing:border-box;${free}`;
+  const field = 'border:1px solid #c9d1cb;border-radius:' + e.radius + 'px;padding:11px 12px;font-size:14px;color:#56655b;';
+  switch (e.type) {
+    case 'Heading': return `<div ${base}font-size:25px;font-weight:800;text-align:center;color:${e.colour};line-height:36px;white-space:nowrap">${txt(e.text)}</div>`;
+    case 'Text': return `<div ${base}font-size:14px;text-align:center;color:${e.colour}">${txt(e.text)}</div>`;
+    case 'Link': return `<div ${base}font-size:14px;text-align:center;text-decoration:underline;color:${e.colour}">${txt(e.text)}</div>`;
+    case 'Button': return `<div ${base}border-radius:${e.radius}px;background:${e.colour};color:${e.colour === '#e2793d' || e.colour === '#ffffff' ? '#1c1005' : '#ffffff'};border:1px solid rgba(0,0,0,.12);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:15px">${txt(e.text)}</div>`;
+    case 'Input': return `<div ${base}${field}">${txt(e.text)}</div>`;
+    case 'Text area': return `<div ${base}${field}">${txt(e.text)}</div>`;
+    case 'Select': return `<div ${base}${field}display:flex;justify-content:space-between">${txt(e.text)}${icon('chevron-down', 16)}</div>`;
+    case 'Checkbox': return `<div ${base}display:flex;gap:8px;align-items:center;font-size:14px"><span style="width:16px;height:16px;border:1.5px solid #56655b;border-radius:4px"></span>${txt(e.text)}</div>`;
+    case 'List': return `<div ${base}font-size:14px;line-height:22px">• ${txt(e.text)}<br>• Second item<br>• Third item</div>`;
+    case 'Image': return `<div ${base}border-radius:${e.radius}px;background:linear-gradient(#dfe7e1,#c4d3c8);display:flex;align-items:center;justify-content:center;color:#56655b">${icon('image', 28)}</div>`;
+    case 'Table': return `<div ${base}display:grid;grid-template-columns:1fr 1fr;border:1px solid #c9d1cb;font-size:13px">${['Name', 'Due', 'Login', 'Mon', 'Reset', 'Tue'].map((c) => `<span style="border:1px solid #e2e7e3;padding:5px 8px">${c}</span>`).join('')}</div>`;
+    case 'Container': return `<div ${base}border:1.5px dashed #9aa8a0;border-radius:${e.radius}px"></div>`;
+    case 'Rectangle': return `<div ${base}background:${e.colour};border-radius:${e.radius}px"></div>`;
+    case 'Ellipse': return `<div ${base}background:${e.colour};border-radius:50%"></div>`;
+    case 'Line': return `<div ${base}background:${e.colour}"></div>`;
+    case 'Icon': return `<div ${base}display:flex;justify-content:center;color:${e.colour}">${icon('star', 36)}</div>`;
+    case 'Chart': return `<div ${base}display:flex;align-items:flex-end;gap:14px;padding:10px;border:1px solid #e2e7e3;border-radius:10px">${[55, 90, 40, 75, 100].map((v, i) => `<i class="${e.moving ? 'grow' : ''}" style="flex:1;height:${v}%;background:${e.colour};border-radius:4px;animation-delay:${i * 0.18}s"></i>`).join('')}</div>`;
+    default: return '';
+  }
+}
+const frameBody = (f) => `<div class="fbody" data-frame="${f.id}">${f.els.map((e) => elHtml(f, e)).join('')}</div>`;
+
+// ---- editor parts -------------------------------------------------------------
+const button = (act, label, ic, variant = '', off = false, title = '') => `<button type="button" class="btn ${variant} ${off ? 'off' : ''} ${label ? '' : 'icon'}" data-act="${act}" ${off ? 'disabled' : ''} title="${esc(title || label)}" aria-label="${esc(title || label)}">${ic ? icon(ic, 16) : ''}${esc(label)}</button>`;
+const sec = (t, trail = '') => `<div class="sec"><span>${esc(t)}</span>${trail}</div>`;
+const narrow = () => window.innerWidth <= 1100;
+
+function topBar() {
+  const n = narrow();
+  return `<div class="bar"><div class="title">Sign in flow</div><div class="sub">in KAN-142</div><div class="hstack sub">${S.saved === 'Saved' ? icon('check', 14) : '<span class="spinner"></span>'}${S.saved}</div><div class="grow"></div>
+  ${button('undo', n ? '' : 'Undo', 'undo', '', !past.length, 'Undo')}${button('redo', n ? '' : 'Redo', 'redo', '', !future.length, 'Redo')}
+  ${button('look', n ? '' : (look === 'light' ? 'Dark look' : 'Light look'), look === 'light' ? 'moon' : 'sun', 'ghost', false, look === 'light' ? 'Dark look' : 'Light look')}
+  ${button('tab:History', n ? '' : 'History', 'history', S.tab === 'History' ? 'on' : '', false, 'History')}${button('present', 'Present', 'play', '', !D.frames.length)}
+  ${button('done', 'Done', '', 'primary')}</div>`;
+}
+
+function leftPanel() {
+  if (narrow()) return `<div class="left rail">${button('menu:frames', '', 'frame', 'ghost', false, 'Frames')}${button('menu:deleted', '', 'trash', 'ghost', false, 'Recently deleted')}</div>`;
+  const pages = S.pages.map((p, i) => `<div class="row ${i === S.page ? 'on' : ''}" data-act="page:${i}">${icon('page', 14)}<span class="name">${esc(p)}</span></div>`).join('');
+  const frames = D.frames.map((f) => `<div class="row ${S.sel?.frame === f.id && !S.sel.el ? 'on' : ''}" data-act="pick:${f.id}">${icon('frame', 14)}<span class="name">${esc(f.name)}</span></div>`).join('') || '<div class="hint" style="padding:4px 8px">No frames yet.</div>';
+  const f = S.inside && frameById(S.inside);
+  const layers = f ? sec('Layers') + (f.els.map((e) => `<div class="row ${S.sel?.el === e.id ? 'on' : ''}" data-act="layer:${f.id}:${e.id}" style="padding-left:24px">${icon(KINDS.find((k) => k[0] === e.type)?.[1] || 'box', 14)}<span class="name">${esc(e.type)}${e.text ? ' · ' + esc(e.text) : ''}</span></div>`).join('') || '<div class="hint" style="padding:4px 8px">Nothing inside yet.</div>') : '';
+  return `<div class="left">${sec('Pages')}${pages}${sec('Frames', `<button class="btn icon ghost" style="height:24px;width:24px" data-act="newframe" title="New frame" aria-label="New frame">${icon('plus', 14)}</button>`)}${frames}${layers}<div style="flex:1"></div>
+  <div class="row" data-act="menu:deleted">${icon('trash', 14)}<span class="name">Recently deleted</span><span class="meta">${D.deleted.length || ''}</span></div></div>`;
+}
+
+function swatches(current, act) {
+  return `<div class="hstack" style="flex-wrap:wrap">${COLOURS.map(([n, c]) => `<button type="button" class="swatch ${current === c ? 'on' : ''}" style="background:${c};border:0;cursor:pointer" data-act="${act}:${c}" title="${n}" aria-label="${n}"></button>`).join('')}</div>`;
+}
+const numberField = (label, key, value) => `<label class="label">${label}<input class="field" data-field="${key}" value="${value}" inputmode="numeric"></label>`;
+
+function propertiesPane() {
+  const e = selEl(); const f = selFrame();
+  if (S.more.length) return `<b>${S.more.length + 1} things selected</b>${sec('Arrange')}<div class="hstack">${button('align', '', 'align-center', '', false, 'Align centre')}${button('dist', '', 'distribute', '', false, 'Same gaps')}</div>${sec('Colour')}<div class="field mixed">Mixed</div>${swatches('', 'colour')}`;
+  if (e) {
+    const link = e.type === 'Button' || e.type === 'Link' || e.type === 'Image';
+    return `<b>${esc(e.type)}</b>${sec('Size')}<div class="hstack">${numberField('Width', 'w', e.w)}${numberField('Height', 'h', e.h)}</div>
+    ${sec('Position')}<div class="hstack">${button('flow', 'In line', '', e.free ? '' : 'on')}${button('free', 'Move freely', '', e.free ? 'on' : '')}</div>
+    <div class="hint">${e.free ? 'It stays where you put it. The others no longer make room for it.' : 'It sits in order with the others. Drag to change the order.'}</div>
+    ${sec('Colour') + swatches(e.colour, 'colour')}
+    ${['Button', 'Input', 'Image', 'Rectangle', 'Container', 'Text area', 'Select'].includes(e.type) ? sec('Corners') + numberField('Roundness', 'radius', e.radius) : ''}
+    ${link ? sec('When clicked in Present') + `<select class="field" data-link aria-label="Go to frame"><option value="">Do nothing</option>${D.frames.filter((x) => x.id !== S.sel.frame).map((x) => `<option value="${x.id}" ${e.link === x.id ? 'selected' : ''}>Go to ${esc(x.name)}</option>`).join('')}${e.link && !frameById(e.link) ? '<option selected>Frame was deleted</option>' : ''}</select>` : ''}
+    <div class="hint" style="border-top:1px solid var(--border);padding-top:10px">Advanced ▸</div>`;
+  }
+  if (f) return `<b>Frame</b><label class="label">Name<input class="field" data-fname value="${esc(f.name)}"></label>${sec('Size')}<div class="hstack">${numberField('Width', 'fw', f.w)}${numberField('Height', 'fh', f.h)}</div>
+    <div class="vstack" style="margin-top:8px">${button('enter', 'Edit inside', 'select')}${button('versions', 'Earlier versions of this frame', 'history')}${button('delframe', 'Delete frame', 'trash', 'danger')}</div>`;
+  return '<div class="hint">Nothing is selected. Click a frame to see it here, or double click it to change what is inside.</div>';
+}
+
+function commentsPane() {
+  const draft = S.draft ? `<div class="card on"><b>New comment</b><textarea class="field" data-draft rows="3" placeholder="Write a comment" style="height:70px;white-space:normal"></textarea><div class="hstack">${button('send', 'Send', '', 'primary')}${button('nodraft', 'Cancel')}</div></div>` : '';
+  const list = D.comments.map((c, i) => `<div class="card ${c.done ? '' : 'on'}"><div class="hstack"><span class="pin" style="position:static">${i + 1}</span><b>${esc(frameById(c.frame)?.name || 'Deleted frame')}</b></div>
+    ${c.msgs.map((m) => `<div class="hstack" style="align-items:flex-start"><span class="avatar">ME</span><span>${esc(m)}</span></div>`).join('')}
+    ${c.done ? `<div class="hstack">${icon('check', 14)}<span>Resolved</span>${button('reopen:' + c.id, 'Reopen')}</div>` : `<input class="field" data-reply="${c.id}" placeholder="Reply, then press Enter">${button('resolve:' + c.id, 'Resolve', 'check')}`}</div>`).join('');
+  return draft + (list || (draft ? '' : '<div class="hint">No comments yet. Choose Comment below, then click a spot on a frame.</div>'));
+}
+
+function historyPane() {
+  const fr = S.sel ? selFrame() : null;
+  const list = D.versions.filter((v) => !fr || v.frame === fr.id);
+  return `<b>${fr ? 'Earlier versions of this frame' : 'History'}</b>` + (list.map((v) => `<div class="card"><b>${esc(v.label)}</b><span class="hint">${esc(frameById(v.frame)?.name || '')} · just now</span>${button('bring:' + v.id, 'Bring back')}</div>`).join('')
+    || '<div class="hint">Nothing earlier yet. A version appears after you press Done, or before the AI changes a frame.</div>');
+}
+
+function stylesPane() {
+  return `${sec('Colours')}${swatches(selEl()?.colour, 'colour')}${sec('Text styles')}<div class="row">${icon('text', 14)}<span class="name">Heading · 25 bold</span></div><div class="row">${icon('text', 14)}<span class="name">Body · 14</span></div>
+  ${sec('Components')}${(D.components || []).map((c, i) => `<div class="row" data-act="usecomp:${i}">${icon('component', 14)}<span class="name">${esc(c.type)} · ${esc(c.text || '')}</span><span class="meta">Insert</span></div>`).join('') || '<div class="hint">None yet.</div>'}
+  ${button('savecomp', 'Save selection as component', 'component', '', !selEl())}`;
+}
+
+function rightPanel() {
+  const tabs = ['Properties', 'Comments', 'Shared styles'].map((t) => `<button type="button" class="tab ${S.tab === t ? 'on' : ''}" style="background:none;border-width:0 0 2px;cursor:pointer" data-act="tab:${t}">${t}${t === 'Comments' && D.comments.filter((c) => !c.done).length ? ` <span class="meta">${D.comments.filter((c) => !c.done).length}</span>` : ''}</button>`).join('');
+  const pane = { Properties: propertiesPane, Comments: commentsPane, History: historyPane, 'Shared styles': stylesPane }[S.tab]();
+  return `<div class="right"><div class="tabs">${tabs}</div><div class="pane" style="overflow:auto">${pane}</div></div>`;
+}
+
+function toolBar() {
+  const tools = [['Select', 'select', 'V'], ['Hand', 'hand', 'H'], ['Frame', 'frame', 'B'], ['Text', 'text', 'T'], ['Comment', 'chat', 'C']].filter((t) => !(S.inside && t[0] === 'Frame'));
+  return `<div class="float tools"><button type="button" class="tool insert" style="border:0;cursor:pointer" data-act="insert" title="Insert (/)">${icon('plus')}Insert</button>${tools.map(([n, ic, k]) => `<button type="button" class="tool ${S.tool === n ? 'on' : ''}" style="background-color:${S.tool === n ? 'var(--accent-soft)' : 'transparent'};border:0;cursor:pointer" data-act="tool:${n}" title="${n} (${k})">${icon(ic, 20)}${n}</button>`).join('')}</div>`;
+}
+
+function insertPanel() {
+  if (!S.insert) return '';
+  return `<div class="menu" style="left:50%;transform:translateX(-50%);bottom:92px;width:420px" role="dialog" aria-label="Insert"><div class="sec"><span>Insert</span></div><div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px">${KINDS.map(([n, ic]) => `<button type="button" class="mi" style="border:0;background:transparent;cursor:pointer" data-act="add:${n}">${icon(ic, 16)}<span>${n}</span></button>`).join('')}</div></div>`;
+}
+
+function popMenu() {
+  const m = S.menu; if (!m) return '';
+  const item = (act, label, ic, key = '', off = false) => `<button type="button" class="mi ${off ? 'off' : ''} ${label === 'Delete' ? 'danger' : ''}" style="width:100%;border:0;background:transparent;cursor:pointer;text-align:left" data-act="${act}" ${off ? 'disabled' : ''}>${icon(ic, 15)}<span>${label}</span><span class="k">${key}</span></button>`;
+  let body = '';
+  if (m.kind === 'deleted') body = `<div class="sec"><span>Recently deleted</span></div>${D.deleted.map((d, i) => `<div class="mi"><span>${esc(d.name)}</span><span class="k">${button('restore:' + i, 'Restore')}</span></div>`).join('') || '<div class="mi off">Nothing here.</div>'}`;
+  else if (m.kind === 'frames') body = D.frames.map((f) => item('pick:' + f.id, esc(f.name), 'frame')).join('');
+  else if (m.kind === 'colour') body = `<div style="padding:8px">${swatches(selEl()?.colour, 'colour')}</div>`;
+  else if (m.kind === 'el') body = item('dup', 'Duplicate', 'copy', 'Ctrl D') + item('copy', 'Copy', 'copy', 'Ctrl C') + item('paste', 'Paste', 'copy', 'Ctrl V', !S.clip) + item('savecomp', 'Save as component', 'component') + '<div class="msep"></div>' + item('delete', 'Delete', 'trash', 'Del');
+  else if (m.kind === 'frame') body = item('enter', 'Edit inside', 'select', 'Enter') + item('versions', 'Earlier versions of this frame', 'history') + '<div class="msep"></div>' + item('delframe', 'Delete', 'trash', 'Del');
+  else body = item('newframe', 'New frame', 'frame', 'B') + item('paste', 'Paste', 'copy', 'Ctrl V', true);
+  const style = m.x == null ? 'left:64px;bottom:24px' : `left:${Math.min(m.x, window.innerWidth - 280)}px;top:${Math.min(m.y, window.innerHeight - 280)}px`;
+  return `<div class="menu" style="position:fixed;${style}">${body}</div>`;
+}
+
+function dialog() {
+  const d = S.dialog; if (!d) return '';
+  return `<div class="scrim" style="position:fixed"><div class="dialog" role="dialog" aria-label="${esc(d.title)}"><h3>${esc(d.title)}</h3><p>${esc(d.text)}</p><div class="actions">${button('dlg:no', d.no || 'Cancel')}${button('dlg:yes', d.yes, '', 'primary')}</div></div></div>`;
+}
+
+function planeHtml() {
+  const z = S.zoom;
+  let frames = D.frames;
+  if (S.inside) frames = [frameById(S.inside)];
+  const html = frames.map((f) => `<div class="fwrap" data-wrap="${f.id}" style="position:absolute;left:${S.inside ? 0 : f.x * z + S.pan.x}px;top:${S.inside ? 0 : f.y * z + S.pan.y}px">
+    <div class="fname" style="left:0;top:-22px" data-title="${f.id}">${esc(f.name)}<span style="font-weight:500">${f.w} × ${f.h}</span></div>
+    <div class="frame ${S.inside === f.id ? 'live' : ''}" data-fr="${f.id}" style="position:relative;width:${f.w * z}px;height:${f.h * z}px"><div style="width:${f.w}px;height:${f.h}px;transform:scale(${z});transform-origin:0 0;position:relative">${frameBody(f)}
+    ${S.inside === f.id && !f.els.length ? '<div class="framehint"><b>This frame is empty</b><br>Press Insert below to add something, or start from a layout.<br><button type="button" data-act="layout">Sign-in layout</button></div>' : ''}</div></div></div>`).join('');
+  const empty = !D.frames.length ? `<div class="empty"><b style="font-size:18px">Add your first frame</b><div class="hint">A frame is one screen of your design.</div><div class="hstack">${button('newframe', 'Blank frame', 'frame', 'primary')}${button('newsignin', 'Sign-in layout', 'input')}</div></div>` : '';
+  const notice = S.notice && frameById(S.notice) ? `<div class="banner" style="position:absolute;left:12px;top:12px;z-index:4">${icon('sparkle', 16)}<span>AI changed this frame</span>${button('seeversions', 'See earlier versions')}${button('nonotice', '', 'close', 'ghost', false, 'Close')}</div>` : '';
+  const t = S.toast ? `<div class="toast">${esc(S.toast.text)}${S.toast.action ? button('toast', S.toast.action) : '<span style="width:4px"></span>'}</div>` : '';
+  const crumb = S.inside ? `<div class="float" style="left:12px;top:${S.notice ? 68 : 12}px">${button('leave', 'All frames', 'chevron-left', 'ghost')}</div>` : '';
+  const zoomUi = `<div class="float zoom">${button('zoomout', '', 'minus', 'ghost', false, 'Zoom out')}<span style="width:52px;text-align:center;font-weight:700">${Math.round(z * 100)}%</span>${button('zoomin', '', 'plus', 'ghost', false, 'Zoom in')}${button('fit', 'Fit', '', 'ghost')}</div>`;
+  return `<div class="plane ${S.tool === 'Hand' ? 'handtool' : ''} ${S.tool === 'Comment' ? 'commenttool' : ''}" id="plane"><div id="stage" style="position:absolute;${S.inside ? 'left:0;top:0' : 'left:0;top:0'}">${html}</div>${empty}<div id="overlay"></div>${crumb}${notice}${t}${zoomUi}${toolBar()}${insertPanel()}</div>`;
+}
+
+function presentHtml() {
+  const f = D.frames[S.present];
+  const open = D.comments.filter((c) => c.frame === f.id && !c.done);
+  const h = window.innerHeight - 120;
+  const z = Math.min(1.2, h / f.h);
+  return `<div class="presentwrap"><div class="bar"><div class="title">${esc(f.name)}</div><div class="sub">${S.present + 1} of ${D.frames.length}</div><div class="grow"></div>${button('pcomments', `Comments ${open.length || ''}`, 'chat', S.pc ? 'on' : '')}${button('close', 'Close', 'close')}</div>
+  <div class="pbody">${button('prev', '', 'chevron-left', '', S.present === 0, 'Previous frame')}<div class="frame" style="position:relative;width:${f.w * z}px;height:${f.h * z}px"><div style="width:${f.w}px;height:${f.h}px;transform:scale(${z});transform-origin:0 0;position:relative">${frameBody(f)}</div></div>${button('next', '', 'chevron-right', '', S.present === D.frames.length - 1, 'Next frame')}
+  ${S.pc ? `<div class="card" style="width:260px">${open.map((c) => c.msgs.map((m) => `<div>${esc(m)}</div>`).join('')).join('') || '<div class="hint">No open comments on this frame.</div>'}</div>` : ''}</div>${S.toast ? `<div class="toast" style="bottom:24px">${esc(S.toast.text)}<span></span></div>` : ''}</div>`;
+}
+
+const PROTO_FLOWS = [['empty', '1 · Empty canvas'], ['build', '2 · Build by hand'], ['ai', '3 · AI-made frame'], ['review', '4 · Comment'], ['present', '5 · Present']];
+
+function render() {
+  if (S.inside) { const f = frameById(S.inside); S.zoom = S.userZoom || Math.min(1, Math.max(0.4, (window.innerHeight - 56 - 190) / f.h)); }
+  const guide = `<div class="guidebar"><b>Try a flow:</b>${PROTO_FLOWS.map(([k, n]) => `<button type="button" data-act="flow:${k}" class="${S.flow === k ? 'on' : ''}">${n}</button>`).join('')}${S.flow === 'ai' ? '<button type="button" data-act="aiupdate" class="pretend">Pretend the AI updates this frame</button>' : ''}</div>`;
+  $root.className = `cv ${look}`;
+  $root.innerHTML = guide + (S.present != null ? presentHtml() : `<div class="win" style="flex:1;border-radius:0">${topBar()}<div class="body">${leftPanel()}${planeHtml()}${rightPanel()}</div></div>${popMenu()}${dialog()}`);
+  layout();
+  const ed = $root.querySelector('.edit');
+  if (ed) {
+    ed.focus();
+    const r = document.createRange(); r.selectNodeContents(ed);
+    const s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+    ed.addEventListener('blur', commitText);
+  }
+  $root.querySelector('[data-draft]')?.focus();
+}
+
+const rectIn = (node, base) => { const a = node.getBoundingClientRect(); const b = base.getBoundingClientRect(); return { x: a.left - b.left, y: a.top - b.top, w: a.width, h: a.height }; };
+
+// Positions the stage and draws what depends on measured boxes: selection, small toolbar, pins.
+function layout() {
+  const plane = document.getElementById('plane'); if (!plane) return;
+  const stage = document.getElementById('stage');
+  if (S.inside) {
+    const f = frameById(S.inside);
+    stage.style.left = Math.max(16, (plane.clientWidth - f.w * S.zoom) / 2) + 'px';
+    stage.style.top = '48px';
+  }
+  const over = document.getElementById('overlay');
+  let out = '';
+  D.comments.forEach((c, i) => {
+    const fr = plane.querySelector(`[data-fr="${c.frame}"]`);
+    if (!fr || c.done) return;
+    const r = rectIn(fr, plane);
+    out += `<div class="pin" data-act="tab:Comments" style="left:${r.x + c.x * r.w}px;top:${r.y + c.y * r.h - 28}px;cursor:pointer">${i + 1}</div>`;
+  });
+  const boxes = [];
+  if (S.sel?.el) [S.sel.el, ...S.more].forEach((id) => { const n = plane.querySelector(`#stage [data-el="${id}"]`); if (n) boxes.push(rectIn(n, plane)); });
+  else if (S.sel) { const n = plane.querySelector(`[data-fr="${S.sel.frame}"]`); if (n) boxes.push(rectIn(n, plane)); }
+  boxes.forEach((r, i) => {
+    const handles = S.sel.el && !S.more.length && !S.edit && i === 0;
+    out += `<div class="sel" style="left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px">${handles ? ['e', 's', 'se'].map((p) => `<i class="${p}" data-resize="${p}" style="pointer-events:auto"></i>`).join('') : ''}</div>`;
+  });
+  if (boxes.length && !S.drag && !S.edit && (S.sel.el || !S.inside)) {
+    const r = boxes[0];
+    const acts = S.sel.el
+      ? [['menu:colour', 'Colour'], ...(TEXTUAL.includes(selEl().type) ? [['text', 'Text']] : []), ['dup', 'Duplicate'], ['delete', 'Delete']]
+      : [['enter', 'Edit inside'], ['versions', 'Earlier versions'], ['delframe', 'Delete']];
+    const w = acts.length * 96;
+    const x = Math.max(8, Math.min(r.x + r.w / 2 - w / 2, plane.clientWidth - w - 8));
+    let y = r.y + r.h + 10;
+    if (y > plane.clientHeight - 140) y = Math.max(8, r.y - 54);
+    out += `<div class="float" style="left:${x}px;top:${y}px">${acts.map(([a, l]) => button(a, l, '', 'ghost')).join('')}</div>`;
+  }
+  over.innerHTML = out;
+}
+
+// ---- actions ----------------------------------------------------------------------
+function addElement(type, extra) {
+  const f = frameById(S.inside || S.sel?.frame) || D.frames[0];
+  if (!f) { toast('Add a frame first.'); return; }
+  const e = make(type, extra);
+  change(() => {
+    const at = S.sel?.el ? f.els.findIndex((x) => x.id === S.sel.el) + 1 : f.els.length;
+    frameById(f.id).els.splice(at, 0, e);
+  });
+  S.inside = f.id; S.sel = { frame: f.id, el: e.id }; S.insert = false; S.tab = 'Properties';
+}
+function newFrame(signin) {
+  const n = D.frames.length;
+  const f = signin ? signInFrame(60 + n * 410, 60) : { id: uid(), name: `Frame ${n + 1}`, x: 60 + n * 410, y: 60, w: 360, h: 600, els: [] };
+  if (n >= 60) { toast('A canvas holds 60 frames. Delete one to add another.'); return; }
+  change(() => D.frames.push(f));
+  S.sel = { frame: f.id }; S.inside = f.id; S.userZoom = null; S.menu = null;
+}
+function deleteSelection() {
+  if (S.sel?.el) {
+    const ids = [S.sel.el, ...S.more];
+    change(() => { const f = frameById(S.sel.frame); f.els = f.els.filter((e) => !ids.includes(e.id)); });
+    S.sel = null; S.more = [];
+    toast('Deleted', 'Undo', undo);
+  } else if (S.sel) {
+    const f = selFrame();
+    change(() => { D.frames = D.frames.filter((x) => x.id !== f.id); D.deleted.unshift(f); });
+    S.sel = null; S.inside = null; S.zoom = 0.75; S.userZoom = null;
+    toast(`“${f.name}” deleted`, 'Undo', undo);
+  }
+}
+const QUESTION = 'If you edit this frame by hand, it stays as it looks now: its movement and buttons stop working for everyone. You can bring the old one back from the frame’s menu, without the changes you make now.';
+function guard(e, run) {
+  if (e?.type === 'Chart' && e.moving) {
+    S.dialog = { title: 'Edit this frame by hand?', text: QUESTION, yes: 'Edit', run: () => {
+      change(() => {
+        const f = frameById(S.sel.frame);
+        D.versions.unshift({ id: uid(), frame: f.id, label: 'Before you edited by hand', data: JSON.stringify(f) });
+        f.els.find((x) => x.id === e.id).moving = false;
+      });
+      run();
+    } };
+    render();
+    return;
+  }
+  run(); render();
+}
+function commitText() {
+  const ed = $root.querySelector('.edit');
+  if (!ed || !S.edit) return;
+  const id = S.edit; const value = ed.textContent.trim();
+  S.edit = null;
+  const e = elById(S.sel.frame, id);
+  if (e && value && value !== e.text) change(() => { elById(S.sel.frame, id).text = value; });
+  setTimeout(render, 0);
+}
+function setLook() {
+  look = look === 'light' ? 'dark' : 'light';
+  try { localStorage.setItem('canvas-proto-look', look); } catch (e) { /* storage may be off */ }
+}
+
+function act(a) {
+  const [name, ...rest] = a.split(':'); const arg = rest.join(':');
+  const keepMenu = name === 'menu';
+  const e = selEl();
+  switch (name) {
+    case 'flow': S.userZoom = null; reset(arg); return;
+    case 'undo': undo(); return;
+    case 'redo': redo(); return;
+    case 'look': setLook(); break;
+    case 'tab': S.tab = arg; break;
+    case 'page': if (+arg !== S.page) toast('The prototype shows frames on the first page only.'); break;
+    case 'menu': S.menu = S.menu?.kind === arg ? null : { kind: arg }; if (arg === 'colour') S.menu = { kind: 'colour', x: window.innerWidth / 2, y: window.innerHeight / 2 }; break;
+    case 'pick': S.sel = { frame: arg }; S.more = []; S.inside = null; S.zoom = 0.75; S.tab = 'Properties'; break;
+    case 'layer': { const [f, id] = arg.split(':'); S.sel = { frame: f, el: id }; S.more = []; break; }
+    case 'newframe': newFrame(false); break;
+    case 'newsignin': newFrame(true); break;
+    case 'layout': change(() => { frameById(S.inside).els = signInFrame(0, 0).els; }); break;
+    case 'enter': S.inside = S.sel.frame; S.userZoom = null; break;
+    case 'leave': S.inside = null; S.zoom = 0.75; S.userZoom = null; S.sel = S.sel ? { frame: S.sel.frame } : null; break;
+    case 'insert': S.insert = !S.insert; if (S.insert && !S.inside && D.frames.length) { S.inside = S.sel?.frame || D.frames[0].id; S.sel = { frame: S.inside }; } break;
+    case 'add': addElement(arg); break;
+    case 'tool': S.tool = arg; S.insert = false; if (arg === 'Frame') { newFrame(false); S.tool = 'Select'; } if (arg === 'Text') { if (S.inside) addElement('Text'); S.tool = 'Select'; } break;
+    case 'colour': if (e) guard(e, () => change(() => { [S.sel.el, ...S.more].forEach((id) => { elById(S.sel.frame, id).colour = arg; }); })); S.menu = null; if (S.dialog) return; break;
+    case 'text': S.edit = S.sel.el; break;
+    case 'dup': if (e) { const c = { ...e, id: uid() }; change(() => { const f = frameById(S.sel.frame); f.els.splice(f.els.findIndex((x) => x.id === e.id) + 1, 0, c); }); S.sel = { frame: S.sel.frame, el: c.id }; } break;
+    case 'copy': S.clip = e && { ...e }; break;
+    case 'paste': if (S.clip) addElement(S.clip.type, { ...S.clip, id: uid() }); break;
+    case 'delete': guard(e, deleteSelection); return;
+    case 'delframe': S.sel = { frame: S.sel.frame }; deleteSelection(); break;
+    case 'flow_in_line': break;
+    case 'free': guard(e, () => { if (!e.free) { const n = document.querySelector(`#stage [data-el="${e.id}"]`); const body = n.closest('.fbody'); change(() => { elById(S.sel.frame, e.id).free = { x: n.offsetLeft - body.offsetLeft, y: n.offsetTop - body.offsetTop }; }); } }); return;
+    case 'align': change(() => [S.sel.el, ...S.more].forEach((id) => { const x = elById(S.sel.frame, id); if (x.free) x.free.x = (360 - x.w) / 2; })); toast('Centred'); break;
+    case 'dist': toast('Already the same gaps'); break;
+    case 'savecomp': if (e) { change(() => { D.components = [...(D.components || []), { ...e }]; }); S.tab = 'Shared styles'; toast('Saved as a component'); } break;
+    case 'usecomp': addElement(D.components[+arg].type, { ...D.components[+arg], id: uid() }); break;
+    case 'restore': { const f = D.deleted[+arg]; change(() => { D.frames.push(f); D.deleted.splice(+arg, 1); }); S.sel = { frame: f.id }; break; }
+    case 'versions': case 'seeversions': if (name === 'seeversions') S.sel = { frame: S.notice }; S.tab = 'History'; S.notice = null; break;
+    case 'nonotice': S.notice = null; break;
+    case 'bring': { const v = D.versions.find((x) => x.id === arg); change(() => { const i = D.frames.findIndex((f) => f.id === v.frame); const back = JSON.parse(v.data); if (i < 0) D.frames.push(back); else D.frames[i] = back; }); S.sel = { frame: v.frame }; toast('Brought back', 'Undo', undo); break; }
+    case 'aiupdate': {
+      const f = D.frames.find((x) => x.madeByAI); if (!f) break;
+      change(() => { D.versions.unshift({ id: uid(), frame: f.id, label: past.length > 0 ? 'Before the AI changed it' : 'As the AI made it', data: JSON.stringify(f) }); const h = f.els.find((x) => x.type === 'Heading'); if (h) h.text = 'Báo cáo tuần này (AI)'; });
+      S.notice = f.id; break;
+    }
+    case 'send': { const t = $root.querySelector('[data-draft]').value.trim(); if (!t) return; change(() => D.comments.push({ id: uid(), ...S.draft, msgs: [t], done: false })); S.draft = null; break; }
+    case 'nodraft': S.draft = null; break;
+    case 'resolve': change(() => { D.comments.find((c) => c.id === arg).done = true; }); break;
+    case 'reopen': change(() => { D.comments.find((c) => c.id === arg).done = false; }); break;
+    case 'present': S.present = Math.max(0, D.frames.findIndex((f) => f.id === S.sel?.frame)); S.pc = false; S.menu = null; break;
+    case 'close': S.present = null; S.toast = null; break;
+    case 'prev': S.present = Math.max(0, S.present - 1); break;
+    case 'next': S.present = Math.min(D.frames.length - 1, S.present + 1); break;
+    case 'pcomments': S.pc = !S.pc; break;
+    case 'done': S.inside = null; S.sel = null; S.zoom = 0.75; D.frames.forEach((f) => D.versions.unshift({ id: uid(), frame: f.id, label: 'When you pressed Done', data: JSON.stringify(f) })); toast('Saved. In the app the editor closes here.'); break;
+    case 'zoomin': S.userZoom = S.zoom = Math.min(2, S.zoom + 0.1); break;
+    case 'zoomout': S.userZoom = S.zoom = Math.max(0.1, S.zoom - 0.1); break;
+    case 'fit': S.userZoom = null; S.zoom = 0.75; S.pan = { x: 0, y: 0 }; break;
+    case 'toast': { const run = S.toast?.run; S.toast = null; if (run) { run(); return; } break; }
+    case 'dlg': { const d = S.dialog; S.dialog = null; if (arg === 'yes') d.run(); break; }
+    default: break;
+  }
+  if (!keepMenu && name !== 'colour') S.menu = null;
+  if (name === 'free') return;
+  if (name === 'flow') return;
+  render();
+}
+
+// ---- pointer and keys ----------------------------------------------------------------
+let down = null; let lastClick = { key: '', at: 0 };
+
+document.addEventListener('pointerdown', (ev) => {
+  const t = ev.target;
+  if (t.closest('.edit')) return;
+  if (t.dataset.resize) { down = { kind: 'resize', dir: t.dataset.resize, x: ev.clientX, y: ev.clientY, w: selEl().w, h: selEl().h, saved: snap() }; ev.preventDefault(); return; }
+  if (t.closest('[data-act]') || t.closest('input,select,textarea,.menu,.dialog')) return;
+  if (S.edit) { commitText(); return; }
+  const el = t.closest('[data-el]'); const fr = t.closest('[data-fr]') || t.closest('[data-title]');
+  const frameId = fr?.dataset.fr || fr?.dataset.title;
+  if (S.present != null) {
+    const e = el && elById(el.dataset.frame, el.dataset.el);
+    if (e?.link) {
+      const i = D.frames.findIndex((f) => f.id === e.link);
+      if (i >= 0) S.present = i; else toast('This goes to a frame that was deleted.');
+      render();
+    }
+    return;
+  }
+  if (!t.closest('#plane') || t.closest('.float,.toast,.banner,.empty')) return;
+  S.menu = null; S.insert = false;
+  if (ev.button === 2) return;
+  if (S.tool === 'Comment' && frameId) {
+    const r = document.querySelector(`[data-fr="${frameId}"]`).getBoundingClientRect();
+    S.draft = { frame: frameId, x: (ev.clientX - r.left) / r.width, y: (ev.clientY - r.top) / r.height };
+    S.tab = 'Comments'; S.tool = 'Select'; ev.preventDefault(); render(); return;
+  }
+  down = { x: ev.clientX, y: ev.clientY, el: el?.dataset.el, frame: frameId, shift: ev.shiftKey, pan: { ...S.pan } };
+  if (S.tool === 'Hand' || !frameId) down.kind = 'pan';
+  else if (el && S.inside === frameId) { down.kind = 'el'; const n = el; down.ox = n.offsetLeft; down.oy = n.offsetTop; }
+  else if (!S.inside) { down.kind = 'frame'; const f = frameById(frameId); down.fx = f.x; down.fy = f.y; }
+  else down.kind = 'blank';
+  ev.preventDefault();
+});
+
+document.addEventListener('pointermove', (ev) => {
+  if (!down) return;
+  const dx = ev.clientX - down.x; const dy = ev.clientY - down.y;
+  if (!down.moved && Math.hypot(dx, dy) < 4) return;
+  down.moved = true;
+  const z = S.zoom;
+  if (down.kind === 'resize') {
+    const e = selEl();
+    if (down.dir.includes('e')) e.w = Math.max(16, Math.min(360, Math.round(down.w + (dx / z) * 2)));
+    if (down.dir.includes('s')) e.h = Math.max(4, Math.round(down.h + dy / z));
+    const n = document.querySelector(`#stage [data-el="${e.id}"]`); n.style.width = e.w + 'px'; n.style.height = e.h + 'px';
+    S.drag = true; layout();
+    document.getElementById('overlay').insertAdjacentHTML('beforeend', `<div class="badge" style="left:${ev.clientX - document.getElementById('plane').getBoundingClientRect().left + 12}px;top:${ev.clientY - document.getElementById('plane').getBoundingClientRect().top + 12}px">${e.w} × ${e.h}</div>`);
+  } else if (down.kind === 'pan' && !S.inside) {
+    S.pan = { x: down.pan.x + dx, y: down.pan.y + dy }; render();
+  } else if (down.kind === 'frame') {
+    const f = frameById(down.frame); f.x = down.fx + dx / z; f.y = down.fy + dy / z;
+    const w = document.querySelector(`[data-wrap="${f.id}"]`); w.style.left = f.x * z + S.pan.x + 'px'; w.style.top = f.y * z + S.pan.y + 'px';
+    S.drag = true; layout();
+  } else if (down.kind === 'el') {
+    const e = elById(down.frame, down.el);
+    const n = document.querySelector(`#stage [data-el="${e.id}"]`);
+    S.sel = { frame: down.frame, el: e.id }; S.drag = true; S.more = [];
+    if (e.type === 'Chart' && e.moving) return;
+    if (e.free) {
+      let x = down.ox + dx / z; const y = down.oy + dy / z;
+      const centre = (360 - e.w) / 2; const snapped = Math.abs(x - centre) < 6; if (snapped) x = centre;
+      down.to = { x: Math.round(x), y: Math.round(y) };
+      n.style.left = down.to.x + 'px'; n.style.top = down.to.y + 'px'; layout();
+      if (snapped) { const p = document.getElementById('plane'); const r = rectIn(n, p); document.getElementById('overlay').insertAdjacentHTML('beforeend', `<div class="guide-v" style="left:${r.x + r.w / 2}px;top:0;height:${p.clientHeight}px"></div>`); }
+    } else {
+      n.style.transform = `translate(${dx / z}px,${dy / z}px)`; n.style.opacity = '.8'; n.style.zIndex = 3;
+      const others = [...document.querySelectorAll(`#stage [data-el]`)].filter((x) => x !== n && !elById(down.frame, x.dataset.el).free);
+      let before = others.find((o) => ev.clientY < o.getBoundingClientRect().top + o.getBoundingClientRect().height / 2);
+      down.before = before ? before.dataset.el : null;
+      layout();
+      const p = document.getElementById('plane'); const last = others[others.length - 1];
+      if (before || last) { const r = rectIn(before || last, p); document.getElementById('overlay').insertAdjacentHTML('beforeend', `<div class="dropmark" style="left:${r.x}px;top:${before ? r.y - 9 : r.y + r.h + 6}px;width:${r.w}px"></div>`); }
+    }
+  }
+});
+
+document.addEventListener('pointerup', (ev) => {
+  const d = down; down = null;
+  if (!d) return;
+  S.drag = null;
+  if (d.kind === 'resize') { const now = snap(); if (now !== d.saved) { past.push(d.saved); future = []; } render(); return; }
+  if (d.moved) {
+    if (d.kind === 'frame') { const f = frameById(d.frame); const to = { x: f.x, y: f.y }; f.x = d.fx; f.y = d.fy; change(() => Object.assign(frameById(d.frame), to)); S.sel = { frame: d.frame }; }
+    else if (d.kind === 'el') {
+      const e = elById(d.frame, d.el);
+      if (e.type === 'Chart' && e.moving) { guard(e, () => {}); return; }
+      if (e.free && d.to) change(() => { elById(d.frame, d.el).free = d.to; });
+      else if (!e.free) {
+        const f = frameById(d.frame); const ids = f.els.map((x) => x.id).filter((i) => i !== e.id);
+        ids.splice(d.before ? ids.indexOf(d.before) : ids.length, 0, e.id);
+        if (ids.join() !== f.els.map((x) => x.id).join()) change(() => { const fr = frameById(d.frame); fr.els = ids.map((i) => fr.els.find((x) => x.id === i)); });
+      }
+    }
+    render(); return;
+  }
+  // a click without movement
+  const key = `${d.frame || ''}/${d.el || ''}`; const now = Date.now();
+  const double = lastClick.key === key && now - lastClick.at < 450;
+  lastClick = { key, at: now };
+  if (!d.frame) { S.sel = null; S.more = []; if (S.inside) { S.inside = null; S.zoom = 0.75; S.userZoom = null; } }
+  else if (S.inside !== d.frame) {
+    if (double) { S.inside = d.frame; S.userZoom = null; S.sel = { frame: d.frame }; } else { S.inside = null; S.sel = { frame: d.frame }; S.more = []; }
+  } else if (d.el) {
+    if (double && TEXTUAL.includes(elById(d.frame, d.el).type)) S.edit = d.el;
+    else if (d.shift && S.sel?.el && S.sel.el !== d.el) S.more = [...new Set([...S.more, d.el])];
+    else { S.sel = { frame: d.frame, el: d.el }; S.more = []; }
+    S.tab = S.tab === 'History' ? 'Properties' : S.tab;
+    if (S.tab !== 'Comments') S.tab = 'Properties';
+  } else { S.sel = { frame: d.frame }; S.more = []; }
+  render();
+});
+
+document.addEventListener('click', (ev) => {
+  const a = ev.target.closest('[data-act]');
+  if (!a || a.disabled) return;
+  if (a.dataset.act === 'flow') return;
+  act(a.dataset.act);
+});
+document.addEventListener('contextmenu', (ev) => {
+  if (!ev.target.closest('#plane') || S.present != null) return;
+  ev.preventDefault();
+  const el = ev.target.closest('[data-el]'); const fr = ev.target.closest('[data-fr]');
+  if (el && S.inside) { S.sel = { frame: el.dataset.frame, el: el.dataset.el }; S.menu = { kind: 'el', x: ev.clientX, y: ev.clientY }; }
+  else if (fr) { S.sel = { frame: fr.dataset.fr }; S.menu = { kind: 'frame', x: ev.clientX, y: ev.clientY }; }
+  else S.menu = { kind: 'plane', x: ev.clientX, y: ev.clientY };
+  render();
+});
+
+document.addEventListener('change', (ev) => {
+  const t = ev.target;
+  if (t.dataset.field) {
+    const v = Number(t.value); const k = t.dataset.field;
+    if (!Number.isFinite(v) || v < 0 || t.value.trim() === '') { toast('Type a number, for example 280.'); render(); return; }
+    if (k === 'fw' || k === 'fh') change(() => { selFrame()[k[1]] = Math.max(320, Math.min(1920, v)); });
+    else change(() => { selEl()[k] = v; });
+    render();
+  } else if (t.dataset.fname !== undefined) { change(() => { selFrame().name = t.value || 'Frame'; }); render(); }
+  else if (t.dataset.link !== undefined) { change(() => { selEl().link = t.value || null; }); render(); }
+});
+
+document.addEventListener('keydown', (ev) => {
+  const typing = ev.target.closest('input,textarea,select,.edit');
+  if (ev.key === 'Enter' && ev.target.dataset.reply && ev.target.value.trim()) {
+    const id = ev.target.dataset.reply; const v = ev.target.value.trim();
+    change(() => D.comments.find((c) => c.id === id).msgs.push(v)); render(); return;
+  }
+  if (ev.key === 'Enter' && ev.target.classList?.contains('edit') && !ev.isComposing) { ev.preventDefault(); commitText(); return; }
+  if (ev.key === 'Escape') {
+    ev.preventDefault();
+    if (down?.moved) { const d = down; down = null; S.drag = null; if (d.kind === 'frame') Object.assign(frameById(d.frame), { x: d.fx, y: d.fy }); if (d.kind === 'resize') D = JSON.parse(d.saved); }
+    else if (S.menu || S.dialog || S.insert) { S.menu = null; S.dialog = null; S.insert = false; }
+    else if (S.draft) S.draft = null;
+    else if (S.present != null) S.present = null;
+    else if (S.edit) { S.edit = null; }
+    else if (S.tool !== 'Select') S.tool = 'Select';
+    else if (S.sel?.el) { S.sel = { frame: S.sel.frame }; S.more = []; }
+    else if (S.inside) { S.inside = null; S.zoom = 0.75; S.userZoom = null; }
+    else if (S.tab !== 'Properties') S.tab = 'Properties';
+    else if (S.sel) S.sel = null;
+    render(); return;
+  }
+  if (typing) return;
+  const k = ev.key.toLowerCase();
+  if ((ev.ctrlKey || ev.metaKey) && k === 'z') { ev.preventDefault(); if (ev.shiftKey) redo(); else undo(); return; }
+  if ((ev.ctrlKey || ev.metaKey) && k === 'y') { ev.preventDefault(); redo(); return; }
+  if ((ev.ctrlKey || ev.metaKey) && k === 'd') { ev.preventDefault(); act('dup'); return; }
+  if ((ev.ctrlKey || ev.metaKey) && k === 'c') { act('copy'); return; }
+  if ((ev.ctrlKey || ev.metaKey) && k === 'v') { act('paste'); return; }
+  if (S.present != null) { if (ev.key === 'ArrowRight') act('next'); if (ev.key === 'ArrowLeft') act('prev'); return; }
+  if (ev.shiftKey && k === 'd') { act('look'); return; }
+  if ((ev.key === 'Delete' || ev.key === 'Backspace') && S.sel) { ev.preventDefault(); if (S.sel.el) guard(selEl(), deleteSelection); else { deleteSelection(); render(); } return; }
+  const tools = { v: 'Select', h: 'Hand', b: 'Frame', t: 'Text', c: 'Comment' };
+  if (tools[k]) { act('tool:' + tools[k]); return; }
+  if (k === '/') { ev.preventDefault(); act('insert'); return; }
+  if (k === 'p' && D.frames.length) { act('present'); return; }
+  if (ev.key === 'Enter' && S.sel && !S.sel.el) { act('enter'); return; }
+  if (ev.key.startsWith('Arrow') && selEl()?.free) {
+    ev.preventDefault();
+    const step = ev.shiftKey ? 10 : 1; const dx = ev.key === 'ArrowLeft' ? -step : ev.key === 'ArrowRight' ? step : 0; const dy = ev.key === 'ArrowUp' ? -step : ev.key === 'ArrowDown' ? step : 0;
+    change(() => { const e = selEl(); e.free = { x: e.free.x + dx, y: e.free.y + dy }; }); render();
+  }
+});
+
+// "In line" button: put a freely placed element back in order.
+document.addEventListener('click', (ev) => {
+  if (ev.target.closest('[data-act="flow"]') && selEl()?.free) { change(() => { delete elById(S.sel.frame, S.sel.el).free; }); render(); }
+});
+window.addEventListener('resize', () => render());
+
+const wanted = new URLSearchParams(location.search).get('flow');
+reset(START[wanted] ? wanted : 'empty');

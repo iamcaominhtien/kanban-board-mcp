@@ -1,0 +1,40 @@
+{
+  "name": "canvas-redesign", "voice": "vi-VN-HoaiMyNeural", "tempo": 1.08, "bpm": 76,
+  "ready": "text:Add your first frame",
+  "intro": {"title": "Canvas mới", "subtitle": "Bản bấm thử của thiết kế, chưa phải sản phẩm", "chips": ["Dựng màn hình bằng tay", "Sửa frame do AI làm", "Bình luận", "Trình chiếu"], "say": "Đây là thiết kế mới của Canvas, chạy trên một bản bấm thử. Mình đi qua năm việc thường làm."},
+  "scenes": [
+    {"kind": "app", "cap": "1. Canvas trống: chỉ có một việc rõ ràng để làm", "say": "Việc thứ nhất. Canvas trống nói rõ cần làm gì: thêm một frame, tức là một màn hình.", "steps": [
+      {"do": "spot", "target": "css:.empty"}, {"do": "until", "frac": 0.75}, {"do": "spot"}, {"do": "click", "target": "exact:Blank frame"}]},
+    {"kind": "app", "cap": "2. Dựng màn hình: bấm Insert, chọn thứ cần thêm", "say": "Việc thứ hai, tự dựng một màn hình. Bấm Insert rồi chọn tiêu đề, nút bấm và hai ô nhập.", "steps": [
+      {"do": "click", "target": "css:[data-act=\"insert\"]"}, {"do": "click", "target": "css:[data-act=\"add:Heading\"]", "settle": 0.5},
+      {"do": "click", "target": "css:[data-act=\"insert\"]", "settle": 0.4}, {"do": "click", "target": "css:[data-act=\"add:Button\"]", "settle": 0.5},
+      {"do": "click", "target": "css:[data-act=\"insert\"]", "settle": 0.4}, {"do": "click", "target": "css:[data-act=\"add:Input\"]", "settle": 0.5},
+      {"do": "click", "target": "css:[data-act=\"insert\"]", "settle": 0.4}, {"do": "click", "target": "css:[data-act=\"add:Input\"]", "settle": 0.5}]},
+    {"kind": "app", "cap": "Kéo nút xuống dưới hai ô nhập", "say": "Nút đang nằm trên, mình kéo nó xuống dưới hai ô nhập. Vạch cam cho biết nó sẽ rơi vào đâu.", "steps": [
+      {"do": "drag", "target": "css:#stage .fbody > div:nth-child(2)", "dx": 0, "dy": 330, "ms": 1800}]},
+    {"kind": "app", "cap": "Đổi màu nút, rồi Undo", "say": "Chọn nút rồi đổi màu ở bảng bên phải. Không ưng thì bấm Undo, màu cũ trở lại.", "steps": [
+      {"do": "click", "target": "css:.right [aria-label=\"Violet\"]"}, {"do": "wait", "seconds": 1.2}, {"do": "click", "target": "css:[data-act=\"undo\"]"}]},
+    {"kind": "app", "cap": "Sửa chữ ngay trên màn hình", "say": "Muốn đổi chữ thì chọn tiêu đề, bấm Text và gõ thẳng lên đó, gõ tiếng Việt bình thường.", "steps": [
+      {"do": "click", "target": "css:#stage .fbody > div:nth-child(1)", "settle": 0.6}, {"do": "click", "target": "css:#overlay [data-act=\"text\"]", "settle": 0.5},
+      {"do": "type", "text": "Chào mừng trở lại"}, {"do": "key", "key": "Enter"}]},
+    {"kind": "app", "cap": "Hai giao diện: giấy sáng và studio đêm", "say": "Nút này đổi giữa giao diện sáng và tối lúc nào cũng được, cho đỡ mỏi mắt. Màn hình bạn vẽ không đổi màu.", "steps": [
+      {"do": "click", "target": "css:[data-act=\"look\"]", "settle": 1.6}, {"do": "cam", "target": "css:.bar [data-act=\"look\"]", "scale": 1.6}, {"do": "wait", "seconds": 0.8}, {"do": "cam"}]},
+    {"kind": "app", "cap": "3. Sửa một frame do AI làm", "say": "Việc thứ ba, sửa một frame AI đã làm. Frame này có biểu đồ đang chuyển động.", "steps": [
+      {"do": "click", "target": "css:[data-act=\"flow:ai\"]"}, {"do": "click", "target": "css:.left .row:has-text(\"Weekly report\")", "settle": 0.5}, {"do": "key", "key": "Enter"}, {"do": "wait", "seconds": 0.8}]},
+    {"kind": "app", "cap": "Trước khi mất thứ gì, Canvas nói bằng một câu dễ hiểu", "say": "Đổi màu biểu đồ thì nó sẽ đứng yên, nên Canvas hỏi trước, nói rõ sẽ mất gì và lấy lại bằng cách nào. Mình đồng ý.", "steps": [
+      {"do": "click", "target": "css:#stage .fbody > div:nth-child(3)", "settle": 0.6}, {"do": "click", "target": "css:.right [aria-label=\"Orange\"]", "settle": 0.8},
+      {"do": "spot", "target": "css:.dialog"}, {"do": "until", "frac": 0.85}, {"do": "spot"}, {"do": "click", "target": "css:[data-act=\"dlg:yes\"]"}]},
+    {"kind": "app", "cap": "AI sửa sau bạn: có thông báo, và lấy lại được bản cũ", "say": "Nếu sau đó AI sửa frame này, bạn thấy thông báo. Mở các bản cũ, bấm Bring back, biểu đồ lại chuyển động.", "steps": [
+      {"do": "click", "target": "css:.pretend"}, {"do": "click", "target": "css:[data-act=\"seeversions\"]"},
+      {"do": "click", "target": "css:.card:has-text(\"Before you edited\") button"}, {"do": "wait", "seconds": 1.0}]},
+    {"kind": "app", "cap": "4. Bình luận và duyệt", "say": "Việc thứ tư, góp ý. Chọn Comment, bấm vào chỗ cần nói, viết rồi gửi. Xong thì bấm Resolve.", "steps": [
+      {"do": "click", "target": "css:[data-act=\"flow:review\"]"}, {"do": "click", "target": "css:[data-act=\"tool:Comment\"]", "settle": 0.4},
+      {"do": "click", "target": "css:[data-fr]", "settle": 0.6}, {"do": "type", "target": "css:[data-draft]", "text": "Tiêu đề nên to hơn một chút"},
+      {"do": "click", "target": "css:[data-act=\"send\"]"}, {"do": "wait", "seconds": 0.8}, {"do": "click", "target": "css:.right [data-act^=\"resolve\"]"}]},
+    {"kind": "app", "cap": "5. Trình chiếu: nút đã nối thì bấm là sang màn kia", "say": "Việc thứ năm, trình chiếu. Bấm Present, rồi bấm nút Đăng nhập đã được nối, Canvas chuyển sang màn tiếp theo. Bấm Escape để quay lại.", "steps": [
+      {"do": "click", "target": "css:[data-act=\"flow:present\"]"}, {"do": "click", "target": "css:[data-act=\"present\"]"},
+      {"do": "click", "target": "css:.presentwrap [data-el]:has-text(\"Đăng nhập\")", "settle": 1.6}, {"do": "until", "frac": 0.9}, {"do": "key", "key": "Escape"}]},
+    {"kind": "outro", "cap": "Chờ bạn duyệt", "say": "Bạn bấm thử, rồi cho biết chỗ nào cần sửa, hoặc duyệt thiết kế.", "steps": []}
+  ],
+  "outro": {"title": "Canvas mới", "tagline": "Chờ bạn duyệt thiết kế", "say": "Bạn bấm thử, rồi cho biết chỗ nào cần sửa, hoặc duyệt thiết kế.", "caption": "Chờ bạn duyệt thiết kế", "steps": []}
+}
