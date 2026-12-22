@@ -98,9 +98,11 @@ export function StreamPill({ targetKind, targetId }: Props) {
     );
   }
 
+  // a long name is cut so the header stays on one line; the tooltip has it in full
+  const short = (name: string) => (name.length > 28 ? `${name.slice(0, 27).trimEnd()}…` : name);
   const label =
     subs.length === 1
-      ? `${subs[0].agentName} · ${subs[0].status === 'working' ? 'Working' : 'Listening'}`
+      ? `${short(subs[0].agentName)} · ${subs[0].status === 'working' ? 'Working' : 'Listening'}`
       : `${subs.length} AIs · ${working ? 'Working' : 'Listening'}`;
 
   return (
