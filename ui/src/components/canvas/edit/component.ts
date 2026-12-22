@@ -17,6 +17,9 @@ export interface Selection {
 
 const escape = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
+/** Where a `<slot>` cannot stand: the words inside stay the same in every copy. */
+const NO_SLOTS = new Set(['style', 'script', 'svg', 'option', 'textarea', 'title', 'template']);
+
 /**
  * @param el - The selected element.
  * @param tag - A custom element name (`ds-…`).
@@ -36,7 +39,7 @@ export function toComponent(el: Element, tag: string, css: string): Selection {
         slot.textContent = child.textContent;
         words.push(`<span slot="${name}">${escape(child.textContent)}</span>`);
         node.replaceChild(slot, child);
-      } else walk(child);
+      } else if (child.nodeType === 1 && !NO_SLOTS.has((child as Element).localName)) walk(child);
     }
   };
   walk(copy);

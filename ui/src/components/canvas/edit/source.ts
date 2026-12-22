@@ -20,13 +20,16 @@ export interface Edit {
   insert: string;
 }
 
+/** Where each element that stays was and is now numbered, after the page's structure changed. */
+export type Renumbering = [number, number][];
+
 /** The same change as the edit copy applies it to its own page, with ids as they were before the change. */
 export type Live =
   | { kind: 'attribute'; id: number; name: string; value: string | null }
   | { kind: 'text'; id: number; child: number | null; text: string }
-  | { kind: 'insert'; parent: number; before: number | null; html: string }
-  | { kind: 'move'; id: number; parent: number; before: number | null }
-  | { kind: 'remove'; id: number };
+  | { kind: 'insert'; parent: number; before: number | null; html: string; ids: Renumbering }
+  | { kind: 'move'; id: number; parent: number; before: number | null; ids: Renumbering }
+  | { kind: 'remove'; id: number; ids: Renumbering };
 
 /** One undoable step. */
 export interface Change {
@@ -58,12 +61,13 @@ export function readPage(source: string): Page {
   const tree = parse(source, { sourceCodeLocationInfo: true });
   const elements: Element[] = [];
   const ids = new Map<Element, number>();
+  const starts = new Set<number>();
   const walk = (n: Node) => {
     // A copy the parser makes while mending bad nesting shares its original's place in the text: only one gets an id
     if (element(n) && n.sourceCodeLocation?.startTag) {
       const at = n.sourceCodeLocation.startTag.startOffset;
-      const last = elements[elements.length - 1];
-      if (!last || last.sourceCodeLocation!.startTag!.startOffset !== at) {
+      if (!starts.has(at)) {
+        starts.add(at);
         ids.set(n, elements.length);
         elements.push(n);
       }
@@ -129,7 +133,8 @@ function shape(n: Node): Shape {
     else if (textNode(c)) kids.push(c.value);
   }
   return {
-    tag: element(n) ? n.tagName : '#root',
+    // An svg <rect> is not an HTML <rect>: moving one out of its drawing is a change
+    tag: element(n) ? `${n.namespaceURI === parse5Html.NS.HTML ? '' : n.namespaceURI}${n.tagName}` : '#root',
     attrs: element(n) ? JSON.stringify(n.attrs.map((a) => [a.name, a.value])) : '',
     kids,
   };
@@ -180,6 +185,24 @@ function model(page: Page) {
 function sameElsewhere(expected: Shape, source: string): void {
   if (key(expected) !== key(shape(readPage(source).tree)))
     throw new EditError('this change would also change another part of the page');
+}
+
+// ---- Numbering after a change of structure ----
+
+const startOf = (el: Element) => el.sourceCodeLocation!.startTag!.startOffset;
+
+/**
+ * Old and new id of every element that stays, found by where its text went, never by counting the live page (which
+ * also holds what the parser and scripts made).
+ * @param goes - Where the character at an old place is now, or `null` when it was taken out.
+ */
+function renumbering(before: Page, after: Page, goes: (at: number) => number | null): Renumbering {
+  const byStart = new Map(after.elements.map((el, id) => [startOf(el), id]));
+  return before.elements.flatMap((el, id): Renumbering => {
+    const at = goes(startOf(el));
+    const now = at === null ? undefined : byStart.get(at);
+    return now === undefined ? [] : [[id, now]];
+  });
 }
 
 // ---- Ranges ----
@@ -240,7 +263,9 @@ const escapeText = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;')
  * stay; without it the element must hold text only.
  * @throws {EditError} When the element holds other elements and no `child` is given.
  */
-export function setText(source: string, id: number, text: string, child: number | null = null): Change {
+export function setText(source: string, id: number, typed: string, child: number | null = null): Change {
+  // A browser reads every line break as \n, whatever was pasted
+  const text = typed.replace(/\r\n?/g, '\n');
   const page = readPage(source);
   const el = get(page, id);
   if (RAW.has(el.tagName) || VOID.has(el.tagName)) throw new EditError(`<${el.tagName}> has no words to edit`);
@@ -268,6 +293,12 @@ export function setText(source: string, id: number, text: string, child: number 
     edits: [{ at, remove, insert: (keepBreak ? '\n' : '') + escapeText(text) }],
     live: [{ kind: 'text', id, child, text }],
   };
+  // Escaped words put in place of other words cannot change the tree, so a large page need not be read again.
+  // Tables and the page's outer elements move loose words elsewhere, so those are checked.
+  if (node && text.trim() && !TEXT_MOVES.has(el.tagName) && !keepBreak && !/^\n/.test(text)) {
+    rememberText(page, node, text, change.edits[0]);
+    return change;
+  }
   const m = model(page);
   const s = m.byId[id];
   const slots = s.kids.map((k, i) => (typeof k === 'string' ? i : -1)).filter((i) => i >= 0);
@@ -275,6 +306,46 @@ export function setText(source: string, id: number, text: string, child: number 
   else s.kids.push(text);
   sameElsewhere(m.root, applyEdits(source, change.edits));
   return change;
+}
+
+const TEXT_MOVES = new Set(
+  'html head body frameset table thead tbody tfoot tr colgroup pre textarea listing'.split(' '),
+);
+
+/** Move every place of the page read that lies behind one edit inside a tag or a run of text. */
+function shiftPlaces(page: Page, edit: Edit): void {
+  const cut = edit.at + edit.remove.length;
+  const delta = edit.insert.length - edit.remove.length;
+  const moved = new Set<object>();
+  // The parser shares some of these objects, so each is moved once
+  const shift = (loc: { startOffset: number; endOffset: number } | null | undefined) => {
+    if (!loc || moved.has(loc)) return;
+    moved.add(loc);
+    if (loc.startOffset >= cut && loc.startOffset > edit.at) loc.startOffset += delta;
+    // What ends exactly where something is put in (the attribute before it) stays
+    if (loc.endOffset > edit.at && loc.endOffset >= cut) loc.endOffset += delta;
+  };
+  const walk = (n: Node) => {
+    const loc = (n as Element).sourceCodeLocation;
+    if (loc) {
+      shift(loc);
+      shift(loc.startTag);
+      shift(loc.endTag);
+      Object.values(loc.attrs ?? {}).forEach(shift);
+      Object.values((loc.startTag as typeof loc | undefined)?.attrs ?? {}).forEach(shift);
+    }
+    if ('content' in n) walk(n.content);
+    childrenOf(n).forEach(walk);
+  };
+  walk(page.tree);
+}
+
+/** The page read becomes the page after one run of its words was replaced. */
+function rememberText(page: Page, node: TextNode, text: string, edit: Edit): void {
+  shiftPlaces(page, edit);
+  node.value = text;
+  node.sourceCodeLocation!.endOffset = edit.at + edit.insert.length;
+  page.source = applyEdits(page.source, [edit]);
 }
 
 /** Where the attribute `name` sits, or where to add it. */
@@ -292,7 +363,9 @@ function attributeEdit(
     if (made === null) {
       // Take the one space before it along
       const at = /\s/.test(page.source[found.startOffset - 1] ?? '') ? found.startOffset - 1 : found.startOffset;
-      return { at, remove: page.source.slice(at, found.endOffset), insert: '' };
+      // What follows must not run into what comes before (`<p style="…"class=a>`)
+      const glued = !/^[\s/>]/.test(page.source.slice(found.endOffset));
+      return { at, remove: page.source.slice(at, found.endOffset), insert: glued ? ' ' : '' };
     }
     return made === raw ? null : { at: found.startOffset, remove: raw, insert: made };
   }
@@ -302,6 +375,61 @@ function attributeEdit(
   const attrs = Object.values(loc.attrs ?? {});
   const at = attrs.reduce((max, a) => Math.max(max, a.endOffset), tagEnd(page.source, start));
   return { at, remove: '', insert: ` ${made}` };
+}
+
+/**
+ * Turn the page just read into the page after one attribute edit, by moving every place behind it. An attribute cannot
+ * change the tree, and reading a large page again takes longer than a commit may (check 9).
+ */
+function rememberAttribute(page: Page, el: Element, name: string, value: string | null, edit: Edit): void {
+  shiftPlaces(page, edit);
+
+  const loc = el.sourceCodeLocation!;
+  const attrs = (loc.attrs ??= {});
+  const space = edit.insert.length - edit.insert.trimStart().length;
+  if (value === null) {
+    delete attrs[name];
+    el.attrs = el.attrs.filter((a) => a.name !== name);
+  } else {
+    attrs[name] = {
+      ...loc.startTag!,
+      startOffset: edit.at + space,
+      endOffset: edit.at + edit.insert.length,
+    };
+    const had = el.attrs.find((a) => a.name === name);
+    if (had) had.value = value;
+    else el.attrs.push({ name, value });
+  }
+  const startTag = loc.startTag as typeof loc;
+  if (startTag.attrs && startTag.attrs !== attrs) startTag.attrs = attrs;
+  page.source = applyEdits(page.source, [edit]);
+}
+
+/** Read the new start tag alone and refuse the change unless only `style` is different in it. */
+function checkStartTag(page: Page, el: Element, style: string | null, edit: Edit): void {
+  const loc = el.sourceCodeLocation!.startTag!;
+  const delta = edit.insert.length - edit.remove.length;
+  const was = page.source.slice(loc.startOffset, loc.endOffset);
+  const tag = applyEdits(page.source, [edit]).slice(loc.startOffset, loc.endOffset + delta);
+  const name = page.source.slice(loc.startOffset, tagEnd(page.source, loc.startOffset));
+  // Both read the same way, under a name the parser has no rules for
+  const read = (t: string) => {
+    const probe = parseFragment(`<x-probe${t.slice(name.length)}`).childNodes[0] as Element | undefined;
+    return probe?.tagName === 'x-probe' ? probe.attrs : null;
+  };
+  const others = (attrs: Element['attrs']) =>
+    JSON.stringify(attrs.filter((a) => a.name !== 'style').map((a) => [a.name, a.value]));
+  const before = read(was);
+  const after = read(tag);
+  const same =
+    tag.startsWith(name) &&
+    /^[\s/>]/.test(tag.slice(name.length)) &&
+    tag.endsWith('>') &&
+    before &&
+    after &&
+    others(before) === others(after) &&
+    (after.find((a) => a.name === 'style')?.value ?? null) === style;
+  if (!same) throw new EditError('this element is written in a way that cannot be changed safely');
 }
 
 /**
@@ -322,6 +450,8 @@ export function setStyle(source: string, id: number, prop: string, value: string
   // What the browser will read from the new attribute, without reading the whole page again
   const made = parseFragment(`<p ${edit.insert.trim()}></p>`).childNodes[0] as Element | undefined;
   const now = made?.attrs.find((a) => a.name === 'style')?.value ?? null;
+  checkStartTag(page, el, now, edit);
+  rememberAttribute(page, el, 'style', now, edit);
   return { edits: [edit], live: [{ kind: 'attribute', id, name: 'style', value: now }] };
 }
 
@@ -333,18 +463,29 @@ export function insert(source: string, parent: number, index: number, markup: st
   const page = readPage(source);
   const p = get(page, parent);
   const { at, before } = insertionPoint(page, p, index);
-  const change: Change = {
-    edits: [{ at, remove: '', insert: markup }],
-    live: [{ kind: 'insert', parent, before, html: markup }],
-  };
+  const edit = { at, remove: '', insert: markup };
   const m = model(page);
   const made = shape(parseFragment<DefaultTreeAdapterMap>(p, markup, {}));
   if (p.namespaceURI !== parse5Html.NS.HTML && made.kids.length === 0) throw new EditError('nothing to put in');
   const s = m.byId[parent];
   const spot = before === null ? s.kids.length : s.kids.indexOf(m.byId[before]);
   s.kids.splice(spot, 0, ...made.kids);
-  sameElsewhere(m.root, applyEdits(source, change.edits));
-  return change;
+  const next = applyEdits(source, [edit]);
+  sameElsewhere(m.root, next);
+  const after = readPage(next);
+  const ids = renumbering(page, after, (o) => (o >= at ? o + markup.length : o));
+  // The new markup as the edit copy gets it, with the ids its elements have in the page now
+  let numbered = '';
+  let from = at;
+  after.elements.forEach((el, id) => {
+    const start = startOf(el);
+    if (start < at || start >= at + markup.length) return;
+    const here = tagEnd(next, start);
+    numbered += `${next.slice(from, here)} data-kb-id="${id}"`;
+    from = here;
+  });
+  numbered += next.slice(from, at + markup.length);
+  return { edits: [edit], live: [{ kind: 'insert', parent, before, html: numbered, ids }] };
 }
 
 const FIXED = new Set(['html', 'head', 'body']);
@@ -365,13 +506,16 @@ export function remove(source: string, id: number): Change {
   const page = readPage(source);
   const el = get(page, id);
   const c = chunk(page, el);
-  const change: Change = { edits: [{ at: c.start, remove: c.raw, insert: '' }], live: [{ kind: 'remove', id }] };
+  const edit = { at: c.start, remove: c.raw, insert: '' };
   const m = model(page);
   const s = m.byId[id];
   const p = m.parents.get(s)!;
   p.kids.splice(p.kids.indexOf(s), 1);
-  sameElsewhere(m.root, applyEdits(source, change.edits));
-  return change;
+  const next = applyEdits(source, [edit]);
+  sameElsewhere(m.root, next);
+  const end = c.start + c.raw.length;
+  const ids = renumbering(page, readPage(next), (o) => (o < c.start ? o : o < end ? null : o - c.raw.length));
+  return { edits: [edit], live: [{ kind: 'remove', id, ids }] };
 }
 
 /** Move an element so that it becomes child number `index` of `parent`, counted without the element itself. */
@@ -386,21 +530,25 @@ export function move(source: string, id: number, parent: number, index: number):
   const spot = insertionPoint(page, p, index, el);
   if (spot.at > c.start && spot.at < c.start + c.raw.length) throw new EditError('an element cannot go inside itself');
   const at = spot.at >= c.start + c.raw.length ? spot.at - c.raw.length : spot.at;
-  const change: Change = {
-    edits: [
-      { at: c.start, remove: c.raw, insert: '' },
-      { at, remove: '', insert: c.closed },
-    ],
-    live: [{ kind: 'move', id, parent, before: spot.before }],
-  };
+  const edits = [
+    { at: c.start, remove: c.raw, insert: '' },
+    { at, remove: '', insert: c.closed },
+  ];
   const m = model(page);
   const s = m.byId[id];
   const from = m.parents.get(s)!;
   from.kids.splice(from.kids.indexOf(s), 1);
   const to = m.byId[parent];
   to.kids.splice(spot.before === null ? to.kids.length : to.kids.indexOf(m.byId[spot.before]), 0, s);
-  sameElsewhere(m.root, applyEdits(source, change.edits));
-  return change;
+  const next = applyEdits(source, edits);
+  sameElsewhere(m.root, next);
+  const end = c.start + c.raw.length;
+  const ids = renumbering(page, readPage(next), (o) => {
+    if (o >= c.start && o < end) return at + (o - c.start);
+    const without = o >= end ? o - c.raw.length : o;
+    return without >= at ? without + c.closed.length : without;
+  });
+  return { edits, live: [{ kind: 'move', id, parent, before: spot.before, ids }] };
 }
 
 /** A page with its undo and redo steps. */

@@ -48,6 +48,14 @@ p:hover { outline: none !important; }
     );
   });
 
+  it('keeps a value with a ; inside url(), and leaves what it cannot read in the block', () => {
+    const page =
+      '<style data-kb-edits>\nb { background-image: url(data:image/png;base64,AAAA) !important; color: red !important; }\n@media (max-width: 1px) { b { color: blue !important; } }\n</style><b>x</b>';
+    expect(applyEdits(page, moveKbEdits(page).edits)).toBe(
+      '<style data-kb-edits-kept>\n  @media (max-width: 1px) { b { color: blue !important; } }\n</style><b style="background-image: url(data:image/png;base64,AAAA) !important; color: red !important">x</b>',
+    );
+  });
+
   it('drops an emptied block, and does nothing without one', () => {
     const plain = '<style data-kb-edits>\np { width: 1px !important; }\n</style><p>x</p>';
     expect(applyEdits(plain, moveKbEdits(plain).edits)).toBe('<p style="width: 1px !important">x</p>');
@@ -100,6 +108,16 @@ describe('rules', () => {
     expect(mustAsk(running.querySelector('i')!, doc)).toBe(true);
   });
 
+  it('asks about bars without words, in a box or a drawing, and about a redrawn path', () => {
+    const page = '<body><div id="c"></div><svg><path d="M0"></path></svg></body>';
+    const was = written(page);
+    const run = written(page);
+    run.querySelector('#c')!.innerHTML = '<div style="height: 9px"></div>';
+    run.querySelector('path')!.setAttribute('d', 'M1');
+    for (const sel of ['#c', '#c > div', 'path']) expect(mustAsk(run.querySelector(sel)!, was), sel).toBe(true);
+    expect(mustAsk(run.querySelector('svg')!, was)).toBe(false);
+  });
+
   it('does not ask about the copy the parser makes while mending bad nesting', () => {
     const bad = '<body><p><b>one <i>two</b> three</i></p></body>';
     const page = written(bad);
@@ -127,6 +145,8 @@ describe('freeze', () => {
     expect(edit).toContain('type="text/kb-off"');
     expect(edit).toContain('value="typed"');
     expect(freeze(document, { mode: 'convert' })).not.toContain('<script');
+    document.body.innerHTML = '<noscript>Turn it on</noscript>';
+    expect(freeze(document, { mode: 'edit' })).toContain('<noscript></noscript>');
   });
 });
 

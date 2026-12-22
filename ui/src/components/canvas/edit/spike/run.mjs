@@ -26,7 +26,7 @@ const opt = (name) => {
 };
 const browserName = opt('browser');
 if (!BROWSERS.includes(browserName)) {
-  console.error(`usage: run.mjs --browser ${BROWSERS.join('|')} [--out <folder>]`);
+  console.error(`usage: run.mjs --browser ${BROWSERS.join('|')} [--out <folder>] [--headed]`);
   process.exit(2);
 }
 const OUT = path.resolve(opt('out') ?? fs.mkdtempSync(path.join(os.tmpdir(), 'canvas-spike-')));
@@ -320,6 +320,16 @@ const failures = (list) => (list.length ? `; wrong: ${list.join('; ')}` : '');
 
 const kinds = {};
 
+const WORDLESS = {
+  'a chart without words': `<!doctype html><div id="c" style="display:flex;height:40px"></div><script>
+    for (const h of [10, 30]) document.querySelector('#c').insertAdjacentHTML('beforeend', '<div class="bar" style="width:9px;height:' + h + 'px;background:red"></div>');
+  </script>`,
+  'a written drawing a script fills': `<!doctype html><svg width="90" height="40"></svg><script>
+    const r = document.createElementNS('http://www.w3.org/2000/svg', 'rect'); r.setAttribute('width', 9); r.setAttribute('height', 30);
+    document.querySelector('svg').appendChild(r);
+  </script>`,
+};
+
 async function check4() {
   const table = [];
   const wrong = [];
@@ -367,6 +377,19 @@ async function check4() {
     } catch (e) {
       wrong.push(`${name}: ${e.message.split('\n')[0]}`);
     }
+  }
+  // Charts without a word in them, in a box a script fills and in a written drawing
+  for (const [what, page] of Object.entries(WORDLESS)) {
+    const url = serve('chart.html', await lab.evaluate((s) => window.kb.annotate(s), page));
+    const on = await open(url);
+    await on.evaluate(harness);
+    const seen = await on.evaluate((source) => {
+      const written = window.kb.written(source);
+      const bar = document.querySelector('.bar, rect');
+      return { kind: window.kb.kindOf(false, document, written), asks: window.kb.mustAsk(bar, written) };
+    }, page);
+    await on.close();
+    if (seen.kind !== 'script-rendered' || !seen.asks) wrong.push(`${what}: ${seen.kind}, asks ${seen.asks}`);
   }
   fs.writeFileSync(path.join(OUT, 'labels.json'), JSON.stringify(table, null, 2));
   report(4, !wrong.length, `${table.length} of ${Object.keys(EXPECTED).length} fixtures labelled${failures(wrong)}`);
@@ -579,6 +602,8 @@ body{margin:0;padding:10px;font:14px system-ui}section{margin:10px 0;gap:10px}di
 <div id="free"><p>Before</p><div id="loose">Loose</div><p>After</p></div>
 </body></html>`;
 
+const RESIZE = `<!doctype html><style>body{margin:0}#b{position:absolute;left:200px;top:150px;width:200px;height:120px;background:#dce6df}</style><div id="b"></div>`;
+
 const order = (page, id) =>
   page.evaluate((id) => Array.from(window.frameDoc().getElementById(id).children, (c) => c.textContent).join(''), id);
 
@@ -639,7 +664,37 @@ async function check8() {
     worst = Math.max(worst, off);
     if (off > 1 || position !== 'absolute') wrong.push(`detach ${selector}: moved ${off.toFixed(2)} px, ${position}`);
   }
-  report(8, !wrong.length, `reorder ${seen.join(', ')}; detach worst ${worst.toFixed(2)} px${failures(wrong)}`);
+  // Resize by each corner: the opposite corner stays where it was, also after reloading, and twice in a row
+  let resized = 0;
+  for (const [handle, dx, dy, fixed] of [
+    ['se', 30, 20, ['left', 'top']],
+    ['nw', -30, -20, ['right', 'bottom']],
+    ['ne', 30, -20, ['left', 'bottom']],
+    ['sw', -30, 20, ['right', 'top']],
+  ]) {
+    const page = await editor('resize.html', RESIZE);
+    const edge = (b, side) => ({ left: b.x, top: b.y, right: b.x + b.width, bottom: b.y + b.height })[side];
+    const before = await screenBox(page, '#b');
+    for (let time = 0; time < 2; time++) {
+      await page.evaluate(() => window.ed.select(window.frameDoc().querySelector('#b')));
+      const at = middle(await page.locator(`[data-handle="${handle}"]`).boundingBox());
+      await drag(page, at, { x: at.x + dx, y: at.y + dy });
+    }
+    const source = await page.evaluate(() => window.ed.history.source);
+    await page.close();
+    const reloaded = await editor('resize.html', source);
+    const after = await screenBox(reloaded, '#b');
+    await reloaded.close();
+    const off = Math.max(...fixed.map((side) => Math.abs(edge(after, side) - edge(before, side))));
+    const grew = Math.abs(after.width - before.width - 60) <= 1 && Math.abs(after.height - before.height - 40) <= 1;
+    resized = Math.max(resized, off);
+    if (off > 1 || !grew) wrong.push(`resize ${handle}: the other corner moved ${off.toFixed(2)} px, grew ${grew}`);
+  }
+  report(
+    8,
+    !wrong.length,
+    `reorder ${seen.join(', ')}; detach worst ${worst.toFixed(2)} px; resize by four corners, far corner moved at most ${resized.toFixed(2)} px${failures(wrong)}`,
+  );
 }
 
 const p95 = (list) => [...list].sort((a, b) => a - b)[Math.ceil(list.length * 0.95) - 1];
@@ -677,13 +732,31 @@ async function check9() {
     await drag(page, { x: target.x + 90, y: target.y + 60 }, { x: target.x, y: target.y }, 30);
   }
   const times = await page.evaluate(() => window.ed.times);
+  const each = await page.evaluate(() => {
+    const d = window.frameDoc();
+    const el = Array.from(d.body.querySelectorAll('div[data-kb-id]')).find(
+      (e) => e.parentElement.localName === 'div' && e.parentElement.hasAttribute('data-kb-id'),
+    );
+    return window.ed.timeOperations(el);
+  });
   await page.close();
   const move = times.drag.length ? p95(times.drag) : NaN;
   const commit = times.commit.length ? Math.max(...times.commit) : NaN;
+  const slow = Object.values(each).filter((ms) => !(ms < 100));
   report(
     9,
-    elements > 3000 && times.drag.length >= 100 && times.commit.length >= 5 && move < 16 && commit < 100,
-    `${name} (${elements} elements, ${os.cpus().length} CPUs): drag work p95 ${move.toFixed(1)} ms over ${times.drag.length} moves, slowest of ${times.commit.length} commits ${commit.toFixed(0)} ms`,
+    elements > 3000 &&
+      times.drag.length >= 100 &&
+      times.commit.length >= 5 &&
+      move < 16 &&
+      commit < 100 &&
+      Object.keys(each).length === 5 &&
+      !slow.length,
+    `${name} (${elements} elements, ${os.cpus().length} CPUs): drag work p95 ${move.toFixed(1)} ms over ${times.drag.length} moves, slowest of ${times.commit.length} drag commits ${commit.toFixed(0)} ms; one of each: ${Object.entries(
+      each,
+    )
+      .map(([name, ms]) => `${name} ${ms.toFixed(0)} ms`)
+      .join(', ')}`,
   );
 }
 
@@ -716,9 +789,27 @@ async function check10() {
   );
 }
 
+/** How many clearly different colours an area of a picture holds. */
+function colours(png, area) {
+  const p = pixels(png);
+  const seen = new Set();
+  for (let y = area.y; y < area.y + area.height; y += 3) {
+    for (let x = area.x; x < area.x + area.width; x += 3) {
+      const i = (y * p.width + x) * p.channels;
+      seen.add(`${p.data[i] >> 5},${p.data[i + 1] >> 5},${p.data[i + 2] >> 5}`);
+    }
+  }
+  return seen.size;
+}
+
 async function check11() {
   const wrong = [];
   const seen = [];
+  // Without 3D the drawing is blank before and after, which would prove nothing
+  const probe = await open(`${base}/harness.html`);
+  if (!(await probe.evaluate(() => !!document.createElement('canvas').getContext('webgl'))))
+    wrong.push('this browser cannot draw 3D here, so webgl.html was not really checked');
+  await probe.close();
   for (const name of Object.keys(EXPECTED).filter((n) => kinds[n] === 'script-rendered')) {
     try {
       const source = read(name);
@@ -744,11 +835,30 @@ async function check11() {
       await page.close();
       const diff = differs(before, after);
       const inDrawing = drawing ? differs(before, after, drawing) : 0;
-      // Restoring is the undo of the one step that replaced the page
-      const step = { at: 0, remove: source, insert: converted };
-      const applied = step.insert;
-      const restored = applied.slice(0, step.at) + step.remove + applied.slice(step.at + step.insert.length);
-      const bytes = Buffer.from(restored).equals(Buffer.from(source));
+      // As the editor will: replace the page, change a part a script had made, then undo both
+      const lab = await tools();
+      const made = await lab.evaluate(
+        ({ source, converted }) => {
+          const history = new window.kb.History(source);
+          history.push({ edits: [{ at: 0, remove: source, insert: converted }], live: [] });
+          const page = window.kb.written(converted);
+          const part = page.querySelector('.bar, #root h1, canvas, img');
+          history.push(window.kb.setStyle(converted, Number(part.dataset.kbId), 'outline', '3px solid rgb(1, 2, 3)'));
+          const edited = history.source;
+          while (history.undo());
+          return { edited, restored: history.source };
+        },
+        { source, converted },
+      );
+      await lab.close();
+      const changed = await open(serve(name, made.edited));
+      const outlined = await changed.evaluate(
+        () => Array.from(document.querySelectorAll('*')).filter((e) => e.style.outlineStyle === 'solid').length,
+      );
+      await changed.close();
+      if (outlined !== 1) wrong.push(`${name}: the changed part does not show after reloading`);
+      const bytes = Buffer.from(made.restored).equals(Buffer.from(source));
+      if (drawing && colours(before, drawing) < 4) wrong.push(`${name}: the drawing is blank`);
       seen.push(`${name} ${pct(diff)}${drawing ? ` (the drawing alone ${pct(inDrawing)})` : ''}`);
       if (diff >= 0.01 || inDrawing >= 0.01) wrong.push(`${name} looks different`);
       if (look.scripts) wrong.push(`${name} still has ${look.scripts} script(s)`);
@@ -804,7 +914,11 @@ harness = await bundle();
 await new Promise((done) => server.listen(0, '127.0.0.1', done));
 base = `http://127.0.0.1:${server.address().port}`;
 try {
-  browser = await playwright()[browserName].launch();
+  // Firefox draws no 3D on a machine without a graphics card unless told to; --headed (under xvfb) helps it too
+  browser = await playwright()[browserName].launch({
+    headless: !args.includes('--headed'),
+    ...(browserName === 'firefox' ? { firefoxUserPrefs: { 'webgl.force-enabled': true } } : {}),
+  });
 } catch (e) {
   console.error(`${browserName} could not be started: ${e.message.split('\n')[0]}`);
   process.exit(2);

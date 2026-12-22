@@ -32,20 +32,20 @@ Playwright is the installed copy, found the way `server/e2e/run.mjs` finds it; n
 | Check | What it asks | Chromium |
 |---|---|---|
 | 1 | An operation changes only its own range | pass |
-| 2 | A live edit gives the page that reloading gives (9 static fixtures, all five operations, jsdom) | pass |
+| 2 | A live edit gives the page that reloading gives (9 static fixtures, all five operations; 30 changes in a row on 5 of them; jsdom) | pass |
 | 3 | 50 changes, 50 undos, 50 redos return the same bytes (5 fixtures) | pass |
 | 4 | Every fixture gets a label; each non-static one says why | pass |
 | 5 | No page script or handler runs while selecting, dragging, typing | pass |
 | 6 | Static and runtime-styled frames look the same in edit mode (limit 0.5%) | pass, 0.000% |
 | 7 | Selection boxes within 1 px at 50%, 100%, 200% | pass, worst 0.78 px |
-| 8 | Reorder in row, column, wrapped row, grid; detach within 1 px | pass, detach 0.00 px |
-| 9 | Dragging under 16 ms (95th percentile), commit under 100 ms | pass, 0.6 ms and about 60 to 90 ms |
+| 8 | Reorder in row, column, wrapped row, grid; detach within 1 px | pass, detach 0.00 px; resizing by any corner keeps the far corner (0.00 px) |
+| 9 | Dragging under 16 ms (95th percentile), commit under 100 ms | pass, dragging 0.5 ms; commits 5 to 65 ms |
 | 10 | Old `data-kb-edits` rules moved onto elements look the same | pass, 0.000% |
 | 11 | Converted script-rendered frames look as before (limit 1%) and restore | pass, 0.000%, the 3D drawing included |
 
 Firefox and WebKit: see the pull request's "Canvas editing spike" jobs.
 
-Check 9 ran on `AiTeam.dc.html` (3,872 elements, 4 CPUs). "Dragging" counts the script, style and layout work of one pointer move, not the browser's painting. A commit is mostly one parse of the page, so it grows with the page.
+Check 9 ran on `AiTeam.dc.html` (3,872 elements, 4 CPUs). "Dragging" counts the script, style and layout work of one pointer move, not the browser's painting. The page is read once when the frame is entered (not counted). Changing a style or words then needs no second reading (about 5 ms); adding, moving or removing something reads the page again (about 50 to 65 ms here), so those grow with the page.
 
 ## Labels
 
@@ -67,11 +67,13 @@ All match the ticket's table. One caveat on the copies: the `.dc.html` files and
 
 The editor asks (open question 1) when the thing clicked **is not written in the page as it is seen**. For the clicked element, compared with the same element in the page's text:
 
-1. it is not in the text at all and has words of its own or is a drawing (`canvas`, `svg`, `img`, `video`), or a script made a copy of a written element;
-2. a script changed its words or its own `style`, or painted on it (a `canvas`);
+1. it is not in the text at all (anything a script made, with or without words), or a script made a copy of a written element;
+2. a script changed its words or any of its attributes, or painted on it (a `canvas`);
 3. it was written empty and a script filled it (`<div id="chart">`).
 
 Otherwise the change goes into the page's text and the effects stay. No pictures are compared: it needs the running page and its text. Run on every clickable element of every fixture: it never asks on static and runtime-styled frames and asks on each script-rendered one. On `mixed.html` it does not ask for the heading and does for the chart and its bars; after the heading was changed in place, the reloaded page still drew its chart and answered clicks.
+
+The frame is labelled script-rendered when this finds something made, rewritten, painted or redrawn that can be seen; a class or style set on a written box does not count. A chart made of bars or shapes without words is covered.
 
 It cannot see a script that reads a written element **later** and overwrites it (on a timer or a click). The edit is then saved and the script paints over it. A4/A5 should keep Undo at hand; there is no cheap way to detect this ahead of time.
 
@@ -82,7 +84,7 @@ It cannot see a script that reads a written element **later** and overwrites it 
 - aimed at the element inside the frame, its box came out at half the size and in the wrong place (it does not count the frame's scale);
 - aimed at a stand-in box in the editor's own page, it worked.
 
-So it needs the same stand-in and coordinate mapping that custom handles need, and what is left for it to do (eight handles and a drag) is about 100 lines in `spike/harness.ts`. Chosen: custom handles. Snapping guides (A5) are the one thing it would have given for free.
+These numbers come from a trial by hand; no script for it is kept. So it needs the same stand-in and coordinate mapping that custom handles need, and what is left for it to do (eight handles and a drag) is about 100 lines in `spike/harness.ts`, which keeps the far side still but does not yet hold proportions. Chosen: custom handles. Snapping guides (A5) are the one thing it would have given for free.
 
 ## Can a selection become a component?
 
@@ -98,11 +100,14 @@ Yes. Each run of text becomes a named slot; the structure and styles are shared.
 <ds-note><span slot="t1">Friday</span><span slot="t2">Ship it</span></ds-note>
 ```
 
-What can differ per copy: the words, and whatever the component is written to take from outside (a CSS variable, an attribute read by `:host([...])`). What cannot: its structure and inner styles. The page's own rules do not reach inside a component, so A8 has to carry the rules the selection needs into the component; `toComponent` takes them as an argument and does not work them out.
+What can differ per copy: the words, and whatever the component is written to take from outside (a CSS variable, an attribute read by `:host([...])`). What cannot: its structure and inner styles. The page's own rules do not reach inside a component, so A8 has to carry the rules the selection needs into the component; `toComponent` takes them as an argument and does not work them out. Words inside a `<style>`, drawing, list option or text box cannot become slots and stay the same in every copy.
 
 ## For the next pieces
 
 - **Edit copy:** the running page written down once (`freeze.ts`): scripts made inert, event attributes removed, component content as declarative shadow DOM, canvases as pictures. Shown in `<iframe sandbox="allow-same-origin">`.
+- **Undo** restores the page text exactly; the edit copy has no backwards step, so after an undo it is made again from the text (and a frame that is not static runs once more).
+- **Ids** are a position in the text. After adding, moving or removing, each change says which old id is which new one; never count the live page.
+- **A page without a written `<body>`** (a bare fragment) has no top level to add to; A6 has to write one.
 - **Typing** comes from an input in the editor's page, not `contenteditable` in the frame: the frame stays deaf in every browser, and an input method (Vietnamese) finishes a word before it is taken. Tried with simulated input only, not with a real input method.
 - **Old edits:** a declaration that a `:hover` rule also sets stays in the block. Moved inline as `!important` it would silently switch the hover off.
 - **`!important`:** `importantOverride` names the rule that would still win over a new value; A7 has to show it.

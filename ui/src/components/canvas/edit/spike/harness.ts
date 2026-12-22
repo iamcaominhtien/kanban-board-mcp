@@ -8,7 +8,7 @@ import { detachStyle, dropIndex, overlayBox } from '../geometry';
 import { moveKbEdits } from '../kbEdits';
 import { applyLive, byId } from '../live';
 import { clickable, kindOf, mustAsk, WHY, written } from '../rules';
-import { annotate, History, move, setStyle, setText, type Change } from '../source';
+import { annotate, History, insert, move, readPage, remove, setStyle, setText, type Change } from '../source';
 import { followTyping } from '../textInput';
 
 const HANDLES = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'] as const;
@@ -25,6 +25,8 @@ interface Options {
 function mount({ frame, overlay, zoom, source }: Options) {
   const doc = frame.contentDocument!;
   const history = new History(source);
+  // As the editor will: the page is read when the frame is entered, not at the first change
+  readPage(source);
   const times = { drag: [] as number[], commit: [] as number[] };
   let selected: HTMLElement | null = null;
 
@@ -110,6 +112,13 @@ function mount({ frame, overlay, zoom, source }: Options) {
     const el = selected;
     if (!el) return;
     const was = el.getAttribute('style');
+    // A second drag starts from where the first one left the element
+    const [tx = 0, ty = 0] = el.style.translate.split(' ').map((v) => parseFloat(v) || 0);
+    // Pulling the left or top side moves it, so that the other side stays
+    const shift = (b: { x: number; y: number }) => ({
+      x: tx + (!handle || handle.includes('w') ? b.x : 0),
+      y: ty + (!handle || handle.includes('n') ? b.y : 0),
+    });
     const size = { width: el.offsetWidth, height: el.offsetHeight };
     let moved = false;
     let by = { x: 0, y: 0 };
@@ -123,7 +132,11 @@ function mount({ frame, overlay, zoom, source }: Options) {
       if (handle) {
         if (/[ew]/.test(handle)) el.style.width = `${size.width + (handle.includes('w') ? -by.x : by.x)}px`;
         if (/[ns]/.test(handle)) el.style.height = `${size.height + (handle.includes('n') ? -by.y : by.y)}px`;
-      } else el.style.translate = `${by.x}px ${by.y}px`;
+      }
+      if (!handle || /[nw]/.test(handle)) {
+        const to = shift(by);
+        el.style.translate = `${to.x}px ${to.y}px`;
+      }
       draw();
       times.drag.push(performance.now() - start);
     };
@@ -131,25 +144,30 @@ function mount({ frame, overlay, zoom, source }: Options) {
       overlay.removeEventListener('pointermove', onMove);
       overlay.removeEventListener('pointerup', onUp);
       if (!moved) return;
-      const preview = { width: el.style.width, height: el.style.height };
+      const preview = { width: el.style.width, height: el.style.height, translate: el.style.translate };
       if (was === null) el.removeAttribute('style');
       else el.setAttribute('style', was);
       const id = idOf(el);
+      const to = shift(by);
+      const translate = `${Math.round(to.x)}px ${Math.round(to.y)}px`;
       if (handle) {
         for (const prop of ['width', 'height'] as const) {
           if (preview[prop] && el.style[prop] !== preview[prop]) commit((s) => setStyle(s, id, prop, preview[prop]));
         }
+        if (/[nw]/.test(handle)) commit((s) => setStyle(s, id, 'translate', translate));
       } else if (reorders(el)) {
         const parent = el.parentElement!;
-        const others = Array.from(parent.children).filter((c) => c !== el);
+        // Only what is written in the page counts: a script may have put other things beside it
+        const others = Array.from(parent.children).filter((c) => c !== el && c.hasAttribute('data-kb-id'));
         const index = dropIndex(
           others.map((c) => c.getBoundingClientRect()),
           point(e),
         );
-        commit((s) => move(s, id, idOf(parent), index));
+        const change = commit((s) => move(s, id, idOf(parent), index));
         // Elements are numbered again after a move: find the one that moved
-        select(parent.children[index] as HTMLElement);
-      } else commit((s) => setStyle(s, id, 'translate', `${Math.round(by.x)}px ${Math.round(by.y)}px`));
+        const moved = change.live[0];
+        if (moved.kind === 'move') select(byId(doc, new Map(moved.ids).get(id)!));
+      } else commit((s) => setStyle(s, id, 'translate', translate));
     };
     overlay.addEventListener('pointermove', onMove);
     overlay.addEventListener('pointerup', onUp);
@@ -187,6 +205,24 @@ function mount({ frame, overlay, zoom, source }: Options) {
     select,
     commit,
     selected: () => selected,
+    /** Each kind of operation once on `el`, timed from the call to the screen being up to date. */
+    timeOperations(el: HTMLElement) {
+      const parent = () => Number(el.parentElement!.getAttribute('data-kb-id'));
+      const spent: Record<string, number> = {};
+      const time = (name: string, make: (s: string) => Change) => {
+        commit(make);
+        spent[name] = times.commit[times.commit.length - 1];
+      };
+      const container = el.parentElement!;
+      time('setStyle', (s) => setStyle(s, idOf(el), 'color', 'red'));
+      time('insert', (s) => insert(s, parent(), 0, '<div>new</div>'));
+      const added = container.firstElementChild as HTMLElement;
+      time('setText', (s) => setText(s, idOf(added), 'changed'));
+      time('move', (s) => move(s, idOf(added), Number(container.getAttribute('data-kb-id')), 1));
+      const moved = container.children[1] as HTMLElement;
+      time('remove', (s) => remove(s, idOf(moved)));
+      return spent;
+    },
     /** Take the selection out of the flow without moving it. */
     detach() {
       const el = selected!;
@@ -197,6 +233,7 @@ function mount({ frame, overlay, zoom, source }: Options) {
 }
 
 const kb = {
+  History,
   annotate,
   byId,
   clickable,

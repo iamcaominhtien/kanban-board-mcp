@@ -194,6 +194,148 @@ describe('2. a live edit gives the page that reloading the patched text gives', 
   });
 });
 
+/** Where every element of a page sits, and what its attributes are. */
+const places = (source: string) =>
+  readPage(source).elements.map((el) => {
+    const loc = el.sourceCodeLocation!;
+    const at = (l?: { startOffset: number; endOffset: number } | null) => (l ? [l.startOffset, l.endOffset] : null);
+    const attrs = Object.entries(loc.attrs ?? {}).map(([k, v]) => [k, ...at(v)!]);
+    return JSON.stringify([el.tagName, el.attrs, at(loc.startTag), at(loc.endTag), attrs.sort()]);
+  });
+
+describe('a page kept after a style change is the page read again', () => {
+  it.each(['multi-file/index.html', 'malformed.html', 'TicketCard.dc.html', 'kb-edits.html', 'states.html'])(
+    '%s',
+    (name) => {
+      let source = fixture(name);
+      const next = random(99);
+      for (let i = 0; i < 30; i++) {
+        const id = next(readPage(source).elements.length);
+        // A new declaration, a longer and a shorter value, and the removal of the whole attribute
+        for (const [prop, value] of [
+          ['width', '1px'],
+          ['width', '1234px'],
+          ['width', '2px'],
+          ['width', null],
+        ] as const) {
+          source = after(source, setStyle(source, id, prop, value));
+          const kept = places(source);
+          readPage(' '); // forget it
+          expect(kept).toEqual(places(source));
+        }
+      }
+    },
+    60_000,
+  );
+});
+
+/** The page with its ids, adjacent text joined: what the edit copy must still be after many changes. */
+function numbered(node: Node): string {
+  if (node.nodeType === 3) return node.textContent ?? '';
+  const el = node as Element;
+  const kids: string[] = [];
+  let text = '';
+  for (const child of Array.from((el as HTMLTemplateElement).content?.childNodes ?? el.childNodes)) {
+    if (child.nodeType === 3) text += child.textContent;
+    else if (child.nodeType === 1) {
+      if (text.trim()) kids.push(JSON.stringify(text.trim()));
+      text = '';
+      kids.push(numbered(child));
+    }
+  }
+  if (text.trim()) kids.push(JSON.stringify(text.trim()));
+  return `<${el.localName}#${el.getAttribute('data-kb-id')}>${kids.join('')}</>`;
+}
+
+/** Make changes one after another on one live page and on the text, and compare ids and words after each. */
+function follow(source: string, changes: ((s: string) => Change)[]) {
+  const live = parsed(annotate(source));
+  let current = source;
+  changes.forEach((make, step) => {
+    const change = make(current);
+    current = after(current, change);
+    applyLive(live, change.live);
+    expect(numbered(live.documentElement), `step ${step}`).toBe(numbered(parsed(annotate(current)).documentElement));
+  });
+  return { current, live };
+}
+
+describe('2. the edit copy stays in step over many changes', () => {
+  it.each(['multi-file/index.html', 'malformed.html', 'responsive.html', 'kb-edits.html', 'TicketCard.dc.html'])(
+    '%s',
+    (name) => {
+      const next = random(5);
+      follow(
+        fixture(name),
+        Array.from({ length: 30 }, (_v, i) => (s: string) => randomChange(s, next, [2, 3, 0, 4, 1][i % 5])),
+      );
+    },
+    60_000,
+  );
+
+  it('keeps the ids right with crossed tags, an added table and a script-removed element', () => {
+    const crossed = '<body><p>Second <b>bold <i>both</b> italic</i> done</p><h1>One</h1><h2>Two</h2></body>';
+    follow(crossed, [
+      (s) => move(s, tag(s, 'h2'), tag(s, 'body'), 1),
+      (s) => setText(s, tag(s, 'h1'), 'changed'),
+      (s) => insert(s, tag(s, 'body'), 0, '<table><tr><td>c</td></tr></table>'),
+      (s) => remove(s, tag(s, 'h1')),
+    ]);
+    const source = '<body><div>loading</div><h1>Title</h1><p>keep</p></body>';
+    const live = parsed(annotate(source));
+    live.querySelector('div')!.remove();
+    const added = insert(source, tag(source, 'body'), 3, '<span>new</span>');
+    applyLive(live, added.live);
+    const second = after(source, added);
+    applyLive(live, remove(second, tag(second, 'h1')).live);
+    expect(live.body.textContent).toBe('keepnew');
+  });
+
+  it('counts runs of text as the reloaded page does', () => {
+    const source = '<p>One <b>two</b> three <i>four</i> five</p>';
+    const { current } = follow(source, [(s) => remove(s, tag(s, 'b')), (s) => setText(s, tag(s, 'p'), ' 3 ', 1)]);
+    expect(current).toBe('<p>One  three <i>four</i> 3 </p>');
+    follow('<p>a<b></b>c</p>', [(s) => setText(s, tag(s, 'p'), '', 0), (s) => setText(s, tag(s, 'p'), 'C', 0)]);
+  });
+
+  it('takes pasted Windows line breaks', () => {
+    expect(after('<p>x</p>', setText('<p>x</p>', 0, 'a\r\nb'))).toBe('<p>a\nb</p>');
+  });
+
+  it('does not move a drawing out of its svg', () => {
+    const source = '<body><svg><rect></rect></svg><div></div></body>';
+    expect(() => move(source, tag(source, 'rect'), tag(source, 'div'), 0)).toThrow(EditError);
+  });
+});
+
+describe('a style change never loses another one or breaks the tag', () => {
+  const one = (source: string, prop: string, value: string | null) => after(source, setStyle(source, 0, prop, value));
+
+  it('reads an apostrophe inside quotes written as entities', () => {
+    const source = `<p style="background: url(&quot;it's.png&quot;); color: red; font-family: 'Inter'; margin: 0">x</p>`;
+    expect(one(source, 'background', 'none')).toBe(
+      `<p style="background: none; color: red; font-family: 'Inter'; margin: 0">x</p>`,
+    );
+  });
+
+  it('keeps the tag a tag', () => {
+    expect(one('<p style="color:red"class=a>x</p>', 'color', null)).toBe('<p class=a>x</p>');
+    expect(one('<p style=font-family:"Inter">x</p>', 'color', 'blue')).toBe(
+      '<p style="font-family:&quot;Inter&quot;; color: blue">x</p>',
+    );
+  });
+
+  it('writes after a shorthand that would override it', () => {
+    expect(one('<p style="left: 1px; inset: 0">x</p>', 'left', '4px')).toBe(
+      '<p style="left: 1px; inset: 0; left: 4px">x</p>',
+    );
+  });
+
+  it.each(['rgb(1,2,3', '"Inter', 'blue /*', 'blue \\', 'red)', 'a; b: c'])('refuses the open value %s', (value) => {
+    expect(() => setStyle('<p>x</p>', 0, 'color', value)).toThrow(EditError);
+  });
+});
+
 describe('3. fifty changes, fifty undos and fifty redos', () => {
   it.each(['multi-file/index.html', 'malformed.html', 'responsive.html', 'kb-edits.html', 'TicketCard.dc.html'])(
     '%s returns the same bytes',

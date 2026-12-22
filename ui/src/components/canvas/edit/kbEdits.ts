@@ -2,27 +2,67 @@
  * Move the rules of today's visual editor (a `<style data-kb-edits>` block, which it writes before `</head>`) onto the elements
  * they match, as one undoable step.
  */
-import { applyEdits, readPage, setStyle, type Change } from './source';
+import { applyEdits, readPage, remove, setStyle, type Change } from './source';
 import { written } from './rules';
+import { splitDeclarations } from './styleAttribute';
 
 const OPEN = /<style data-kb-edits>([\s\S]*?)<\/style>/g;
 
 interface Rule {
   selector: string;
   declarations: [string, string][];
+  /** The rule as written, kept when it is not moved. */
+  raw: string;
 }
 
-/** The rules in the form the visual editor writes them: `selector { prop: value !important; }`. */
-function rules(css: string): Rule[] {
-  return Array.from(css.matchAll(/([^{}]+)\{([^{}]*)\}/g), (m) => ({
-    selector: m[1].trim(),
-    declarations: m[2].split(';').flatMap((d): [string, string][] => {
-      const at = d.indexOf(':');
-      const [prop, value] = [d.slice(0, at).trim(), d.slice(at + 1).trim()];
-      return at > 0 && prop && value ? [[prop, value]] : [];
-    }),
-  }));
+/** The declarations of a rule's body, or `null` when it is not a plain list of them. */
+function declarationsOf(body: string): [string, string][] | null {
+  const { ranges, closed } = splitDeclarations(body);
+  const out: [string, string][] = [];
+  if (!closed || body.includes('{')) return null;
+  for (const [start, end] of ranges) {
+    const d = body.slice(start, end);
+    const at = d.indexOf(':');
+    const [prop, value] = [d.slice(0, at).trim(), d.slice(at + 1).trim()];
+    if (at > 0 && prop && value) out.push([prop, value]);
+    else if (d.trim()) return null;
+  }
+  return out;
 }
+
+/** The block cut into its rules. What is not a plain rule (`@media`) has no declarations and is never moved. */
+function rules(css: string): Rule[] {
+  const out: Rule[] = [];
+  let start = 0;
+  let brace = -1;
+  let depth = 0;
+  const push = (end: number) => {
+    const raw = css.slice(start, end).trim();
+    start = end;
+    if (!raw) return;
+    const plain = brace >= 0 && !raw.startsWith('@');
+    const declarations = plain ? declarationsOf(css.slice(brace + 1, end - 1)) : null;
+    const selector = declarations ? raw.slice(0, raw.indexOf('{')).trim() : '';
+    out.push({ selector, declarations: declarations ?? [], raw });
+    brace = -1;
+  };
+  for (const m of css.matchAll(
+    /\/\*[\s\S]*?(?:\*\/|$)|"(?:\\[\s\S]|[^"\\])*"?|'(?:\\[\s\S]|[^'\\])*'?|[{};]|[^"'/{};]+|\//g,
+  )) {
+    if (m[0] === '{') {
+      if (depth++ === 0) brace = m.index;
+    } else if (m[0] === '}') {
+      if (--depth <= 0) {
+        depth = 0;
+        push(m.index + 1);
+      }
+    } else if (m[0] === ';' && depth === 0) push(m.index + 1);
+  }
+  push(css.length);
+  return out;
+}
+
+const asWritten = (r: Rule) => r.raw || `${r.selector} { ${r.declarations.map(([p, v]) => `${p}: ${v};`).join(' ')} }`;
 
 /** A rough specificity, enough for the selectors the visual editor writes (ids, attributes, tags, nth-of-type). */
 function weight(selector: string): number {
@@ -76,7 +116,7 @@ export function moveKbEdits(source: string): Change {
   const stays = new Map<number, Rule>();
   for (const { r, i } of ordered) {
     let targets: Element[] = [];
-    if (r.selector.search(STATE) < 0 && !r.selector.includes('::')) {
+    if (r.selector && r.selector.search(STATE) < 0 && !r.selector.includes('::')) {
       try {
         targets = Array.from(doc.querySelectorAll(r.selector));
       } catch {
@@ -89,7 +129,7 @@ export function moveKbEdits(source: string): Change {
       continue;
     }
     const held = r.declarations.filter(([p]) => ids.some((id) => states.get(Number(id))?.some((q) => overlaps(p, q))));
-    if (held.length) stays.set(i, { selector: r.selector, declarations: held });
+    if (held.length) stays.set(i, { selector: r.selector, declarations: held, raw: '' });
     for (const id of ids.map(Number)) {
       const decls = styles.get(id) ?? new Map<string, string>();
       for (const [prop, value] of r.declarations) {
@@ -112,18 +152,19 @@ export function moveKbEdits(source: string): Change {
   // Styles first: they leave the numbering alone, which removing the block would not
   for (const [id, decls] of styles) for (const [prop, value] of decls) add(setStyle(current, id, prop, value));
   // A rule that stays keeps its place in the page, under another attribute name so it is not moved twice
-  const body = kept
-    .map((r) => `  ${r.selector} { ${r.declarations.map(([p, v]) => `${p}: ${v};`).join(' ')} }`)
-    .join('\n');
+  const body = kept.map((r) => `  ${asWritten(r)}`).join('\n');
   let left = kept.length ? `<style data-kb-edits-kept>\n${body}\n</style>` : '';
   for (;;) {
     const block = new RegExp(OPEN.source).exec(current);
     if (!block) break;
     // In the edit copy the emptied block goes too; a kept block already looks right where it is
-    const id = readPage(current).elements.findIndex(
-      (el) => el.sourceCodeLocation!.startTag!.startOffset === block.index,
-    );
-    add({ edits: [{ at: block.index, remove: block[0], insert: left }], live: left ? [] : [{ kind: 'remove', id }] });
+    if (left) add({ edits: [{ at: block.index, remove: block[0], insert: left }], live: [] });
+    else {
+      const id = readPage(current).elements.findIndex(
+        (el) => el.sourceCodeLocation!.startTag!.startOffset === block.index,
+      );
+      add(remove(current, id));
+    }
     left = '';
   }
   return step;

@@ -19,7 +19,6 @@ const ownText = (el: Element) =>
       .join(' '),
   );
 
-const DRAWING = 'canvas, svg, img, video';
 const NOT_SEEN = 'head, head *, script, style, template, noscript';
 
 /** The page as written, with the same ids the edit copy carries. */
@@ -31,21 +30,37 @@ function drawn(el: Element): boolean {
   return el.localName === 'canvas' && !!(el as { __kbDrawn?: boolean }).__kbDrawn;
 }
 
-/** Whether the element, as the running page shows it, differs from what is written for it. */
-function changedByScript(el: Element, source: Document, doc: Document): boolean {
-  if (el.matches(NOT_SEEN)) return false;
+/** Elements the parser puts around written content by itself. */
+const IMPLIED = 'tbody, colgroup';
+
+const attributes = (el: Element) =>
+  JSON.stringify(
+    Array.from(el.attributes)
+      .filter((a) => !a.name.startsWith('data-kb-'))
+      // An empty style is what a passing change leaves behind
+      .filter((a) => a.name !== 'style' || a.value.trim())
+      .map((a) => [a.name, a.value])
+      .sort(),
+  );
+
+/**
+ * How the element, as the running page shows it, differs from what is written for it: it was `made` by a script, its
+ * `words` or drawing were, or only its attributes (`look`) changed. `null` when it is as written.
+ */
+function difference(el: Element, source: Document): 'made' | 'words' | 'look' | null {
+  if (el.matches(NOT_SEEN)) return null;
+  const doc = el.ownerDocument;
   const id = el.getAttribute('data-kb-id');
-  if (id === null) return !!ownText(el) || el.matches(DRAWING);
+  if (id === null) return el.matches(IMPLIED) && el.querySelector(':scope [data-kb-id]') ? null : 'made';
   const same = `[data-kb-id="${id}"]`;
   const copies = Array.from(doc.querySelectorAll(same));
   const writtenCopies = source.querySelectorAll(same);
   // More copies than the page text gives (the parser makes its own for bad nesting): a script copied it
-  if (copies.length > writtenCopies.length) return true;
+  if (copies.length > writtenCopies.length) return 'made';
   const was = writtenCopies[copies.indexOf(el)];
-  if (!was) return true;
-  return (
-    drawn(el) || ownText(el) !== ownText(was) || (el.getAttribute('style') ?? '') !== (was.getAttribute('style') ?? '')
-  );
+  if (!was) return 'made';
+  if (drawn(el) || ownText(el) !== ownText(was)) return 'words';
+  return attributes(el) === attributes(was) ? null : 'look';
 }
 
 /**
@@ -54,13 +69,12 @@ function changedByScript(el: Element, source: Document, doc: Document): boolean 
  * @param source - `written()` of the page's text.
  */
 export function mustAsk(el: Element, source: Document): boolean {
-  const doc = el.ownerDocument;
-  if (changedByScript(el, source, doc)) return true;
-  // A box written empty (or with other content) that a script filled: the click lands on the box
+  if (difference(el, source)) return true;
+  // A box written empty that a script filled: the click lands on the box
   const id = el.getAttribute('data-kb-id');
   const was = id === null ? null : source.querySelector(`[data-kb-id="${id}"]`);
   const writtenNothing = was && was.children.length === 0 && !ownText(was);
-  return !!writtenNothing && Array.from(el.querySelectorAll('*')).some((c) => changedByScript(c, source, doc));
+  return !!writtenNothing && Array.from(el.querySelectorAll('*')).some((c) => difference(c, source));
 }
 
 /** The elements of a page a person could click on. */
@@ -77,9 +91,11 @@ export function clickable(doc: Document): Element[] {
  * not count). Only meaningful when the frame looks different with its scripts off.
  */
 export function makesContent(doc: Document, source: Document): boolean {
-  return clickable(doc).some(
-    (el) => changedByScript(el, source, doc) && (!!ownText(el) || el.matches(DRAWING) || !!el.closest('svg')),
-  );
+  return clickable(doc).some((el) => {
+    const how = difference(el, source);
+    // A drawing changed by its attributes (a <path> redrawn) counts; a class set on a box does not
+    return how === 'made' || how === 'words' || (how === 'look' && !!el.closest('svg'));
+  });
 }
 
 /**

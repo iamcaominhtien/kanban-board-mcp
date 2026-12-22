@@ -78,7 +78,9 @@ function settle(live: Element, copy: Element, opts: FreezeOptions): void {
     if (/^on/i.test(a.name) || (/^(href|src|action|formaction)$/i.test(a.name) && /^\s*javascript:/i.test(a.value)))
       copy.removeAttribute(a.name);
   }
-  if (tag === 'style') {
+  // With scripts off a browser shows what is inside, which the running page never did
+  if (tag === 'noscript') copy.textContent = '';
+  else if (tag === 'style') {
     const css = liveCss(live as HTMLStyleElement);
     if (css !== null) copy.textContent = css;
   } else if (tag === 'input') {
