@@ -2,7 +2,7 @@
 //! users see which AIs are watching, and comments are delivered either in `batch` mode (default: queued until
 //! the user clicks Send) or `realtime` mode (delivered immediately as each comment is posted).
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -111,6 +111,11 @@ pub struct SubscriberView {
     pub queued_count: usize,
     /// Thread IDs currently delivered to this subscriber and awaiting a reply (zero-token server tracking).
     pub active_thread_ids: Vec<String>,
+    /// True while the AI has a wait call open: a comment sent now reaches it at once.
+    pub waiting: bool,
+    /// True when [`subscribe`] made this subscriber (false when it renewed one).
+    #[serde(skip)]
+    pub is_new: bool,
 }
 
 /// Public state of a target's comment stream (returned to UI & MCP clients).
@@ -128,6 +133,17 @@ pub struct StreamStateView {
     pub pending: Vec<StreamCommentEvent>,
     /// Convenience count of `pending.len()`.
     pub pending_count: usize,
+    /// How often the user disconnected an AI from this target since the board started.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub epoch: u64,
+    /// True when no page or canvas has this id (set by the route, which can ask the database).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub missing: bool,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde's `skip_serializing_if` passes a reference
+fn is_zero(n: &u64) -> bool {
+    *n == 0
 }
 
 /// Result of a long-poll wait call.
@@ -161,6 +177,19 @@ impl WaitResult {
             disconnect_reason: None,
             do_not_reconnect: false,
             message: None,
+            mode,
+        }
+    }
+
+    /// The wait ended without the user asking for it: `reason` is `"replaced"` or `"gone"`.
+    fn ended(mode: DeliveryMode, reason: &str, message: &str) -> Self {
+        Self {
+            events: Vec::new(),
+            timed_out: false,
+            disconnected: true,
+            disconnect_reason: Some(reason.into()),
+            do_not_reconnect: false,
+            message: Some(message.into()),
             mode,
         }
     }
@@ -199,6 +228,11 @@ struct Subscriber {
     last_seen: Instant,
     inbox: VecDeque<StreamCommentEvent>,
     active_thread_ids: Vec<String>,
+    /// Per active thread, the `created_at` of the newest comment delivered: a later AI comment answers it.
+    delivered_at: HashMap<String, String>,
+    /// Number of the newest wait call; an older one steps aside.
+    waiter: u64,
+    waiting: bool,
     notify: Arc<Notify>,
 }
 
@@ -212,6 +246,8 @@ impl Subscriber {
             connected_at: self.connected_at.clone(),
             queued_count: self.inbox.len(),
             active_thread_ids: self.active_thread_ids.clone(),
+            waiting: self.waiting,
+            is_new: false,
         }
     }
 
@@ -221,13 +257,14 @@ impl Subscriber {
             if !self.active_thread_ids.contains(&ev.thread_id) {
                 self.active_thread_ids.push(ev.thread_id.clone());
             }
+            self.delivered_at.insert(ev.thread_id.clone(), ev.created_at.clone());
         }
     }
 
+    /// Waiting again does not answer anything: threads stay "waiting for reply" until a reply is seen.
     fn mark_listening(&mut self) -> bool {
-        let changed = self.status != SubscriberStatus::Listening || !self.active_thread_ids.is_empty();
+        let changed = self.status != SubscriberStatus::Listening;
         self.status = SubscriberStatus::Listening;
-        self.active_thread_ids.clear();
         changed
     }
 }
@@ -237,18 +274,53 @@ struct TargetStream {
     mode: DeliveryMode,
     subscribers: Vec<Subscriber>,
     pending: Vec<StreamCommentEvent>,
+    /// Session ids of the subscribers the user disconnected.
+    kicked: HashSet<String>,
+    /// Subscriber ids the user disconnected, so a waiter can tell a × from an AI that went away.
+    kicked_subscribers: HashSet<String>,
+    epoch: u64,
 }
 
 impl TargetStream {
     fn prune(&mut self) {
         let now = Instant::now();
-        self.subscribers.retain(|s| {
+        self.remove_where(|s| {
             let ttl = match s.status {
                 SubscriberStatus::Working => WORKING_SUBSCRIBER_TTL,
                 SubscriberStatus::Listening => SUBSCRIBER_TTL,
             };
-            now.duration_since(s.last_seen) < ttl
+            now.duration_since(s.last_seen) >= ttl
         });
+    }
+
+    /// Removes the matching subscribers. When nobody is left, what they had not yet received goes back to
+    /// `pending`, so a comment is not lost with an AI that went away.
+    fn remove_where(&mut self, gone: impl Fn(&Subscriber) -> bool) -> Vec<Subscriber> {
+        let (removed, kept): (Vec<_>, Vec<_>) =
+            std::mem::take(&mut self.subscribers).into_iter().partition(|s| gone(s));
+        self.subscribers = kept;
+        if self.subscribers.is_empty() {
+            for ev in removed.iter().flat_map(|s| &s.inbox) {
+                if !self.pending.iter().any(|p| p.id == ev.id) {
+                    self.pending.push(ev.clone());
+                }
+            }
+            self.pending.sort_by(|a, b| a.created_at.cmp(&b.created_at));
+        }
+        removed
+    }
+
+    fn view(&self, target_kind: &str, target_id: &str) -> StreamStateView {
+        StreamStateView {
+            target_kind: target_kind.to_string(),
+            target_id: target_id.to_string(),
+            mode: self.mode,
+            subscribers: self.subscribers.iter().map(Subscriber::view).collect(),
+            pending_count: self.pending.len(),
+            pending: self.pending.clone(),
+            epoch: self.epoch,
+            missing: false,
+        }
     }
 }
 
@@ -285,24 +357,10 @@ pub fn get_state(target_kind: &str, target_id: &str) -> StreamStateView {
     let k = key(target_kind, target_id);
     let mut g = hub().lock().unwrap_or_else(|e| e.into_inner());
     let Some(entry) = g.targets.get_mut(&k) else {
-        return StreamStateView {
-            target_kind: target_kind.to_string(),
-            target_id: target_id.to_string(),
-            mode: DeliveryMode::Batch,
-            subscribers: Vec::new(),
-            pending: Vec::new(),
-            pending_count: 0,
-        };
+        return TargetStream::default().view(target_kind, target_id);
     };
     entry.prune();
-    StreamStateView {
-        target_kind: target_kind.to_string(),
-        target_id: target_id.to_string(),
-        mode: entry.mode,
-        subscribers: entry.subscribers.iter().map(Subscriber::view).collect(),
-        pending_count: entry.pending.len(),
-        pending: entry.pending.clone(),
-    }
+    entry.view(target_kind, target_id)
 }
 
 /// Change a target's delivery mode (`batch` or `realtime`).
@@ -322,14 +380,7 @@ pub fn set_mode(target_kind: &str, target_id: &str, mode: DeliveryMode) -> Strea
             sub.notify.notify_one();
         }
     }
-    StreamStateView {
-        target_kind: target_kind.to_string(),
-        target_id: target_id.to_string(),
-        mode: entry.mode,
-        subscribers: entry.subscribers.iter().map(Subscriber::view).collect(),
-        pending_count: entry.pending.len(),
-        pending: entry.pending.clone(),
-    }
+    entry.view(target_kind, target_id)
 }
 
 /// Register (or renew by `session_id` + `agent_name`) an AI subscriber on a target.
@@ -363,43 +414,121 @@ pub fn subscribe(
             last_seen: Instant::now(),
             inbox: VecDeque::new(),
             active_thread_ids: Vec::new(),
+            delivered_at: HashMap::new(),
+            waiter: 0,
+            waiting: false,
             notify: Arc::new(Notify::new()),
         };
-        let v = sub.view();
+        let mut sub = sub;
+        // realtime has no Send button: what waited for an AI goes to the one that connects
+        if entry.mode == DeliveryMode::Realtime {
+            sub.inbox.extend(entry.pending.drain(..));
+        }
+        let mut v = sub.view();
+        v.is_new = true;
         entry.subscribers.push(sub);
         v
     };
 
-    let state = StreamStateView {
-        target_kind: target_kind.to_string(),
-        target_id: target_id.to_string(),
-        mode: entry.mode,
-        subscribers: entry.subscribers.iter().map(Subscriber::view).collect(),
-        pending_count: entry.pending.len(),
-        pending: entry.pending.clone(),
-    };
+    let state = entry.view(target_kind, target_id);
     (sub_view, state)
 }
 
 /// Remove a subscriber from a target and wake any active waiter so it exits cleanly. Returns true if it existed.
+///
+/// This is the AI going away (its connection closed). For the user's × use [`disconnect`].
 pub fn unsubscribe(target_kind: &str, target_id: &str, sub_id: &str) -> bool {
+    remove(target_kind, target_id, sub_id, Removal::Gone)
+}
+
+/// The user disconnects a subscriber: like [`unsubscribe`], and its session is refused from then on
+/// ([`is_disconnected`]).
+pub fn disconnect(target_kind: &str, target_id: &str, sub_id: &str) -> bool {
+    remove(target_kind, target_id, sub_id, Removal::ByUser)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Removal {
+    Gone,
+    ByUser,
+}
+
+fn remove(target_kind: &str, target_id: &str, sub_id: &str, why: Removal) -> bool {
     let k = key(target_kind, target_id);
     let mut g = hub().lock().unwrap_or_else(|e| e.into_inner());
     let Some(entry) = g.targets.get_mut(&k) else {
         return false;
     };
-    let mut woke = None;
-    for s in &entry.subscribers {
-        if s.id == sub_id {
-            woke = Some(Arc::clone(&s.notify));
+    let removed = entry.remove_where(|s| s.id == sub_id);
+    for s in &removed {
+        s.notify.notify_waiters();
+        if why == Removal::ByUser {
+            entry.epoch += 1;
+            entry.kicked_subscribers.insert(s.id.clone());
+            entry.kicked.extend(s.session_id.clone());
         }
     }
-    let before = entry.subscribers.len();
-    entry.subscribers.retain(|s| s.id != sub_id);
-    if let Some(n) = woke {
-        n.notify_waiters();
+    !removed.is_empty()
+}
+
+/// The answer to a session the user disconnected, or `None` when this session may listen.
+pub fn is_disconnected(target_kind: &str, target_id: &str, session_id: &str) -> Option<WaitResult> {
+    let g = hub().lock().unwrap_or_else(|e| e.into_inner());
+    let entry = g.targets.get(&key(target_kind, target_id))?;
+    entry.kicked.contains(session_id).then(|| WaitResult::user_disconnected(entry.mode))
+}
+
+/// The threads subscribers were sent and have not answered, each with the `created_at` of the newest comment sent.
+pub fn awaiting(target_kind: &str, target_id: &str) -> Vec<(String, String)> {
+    let g = hub().lock().unwrap_or_else(|e| e.into_inner());
+    let Some(entry) = g.targets.get(&key(target_kind, target_id)) else {
+        return Vec::new();
+    };
+    let mut out: Vec<(String, String)> = entry
+        .subscribers
+        .iter()
+        .flat_map(|s| s.active_thread_ids.iter().filter_map(|t| Some((t.clone(), s.delivered_at.get(t)?.clone()))))
+        .collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// Clears `thread_id` as [`mark_replied`] does, but only if nothing newer than `since` was delivered meanwhile.
+pub fn mark_answered(target_kind: &str, target_id: &str, thread_id: &str, since: &str) {
+    let newer = awaiting(target_kind, target_id).iter().any(|(t, at)| t == thread_id && at.as_str() > since);
+    if !newer {
+        mark_replied(target_kind, target_id, thread_id);
     }
-    before != entry.subscribers.len()
+}
+
+/// Queues comments that were written while no AI was listening, for the subscriber that just connected. A comment
+/// already queued, or a thread an AI is working on, is left out. In realtime mode they are delivered at once.
+pub fn queue_unanswered(target_kind: &str, target_id: &str, found: Vec<StreamCommentEvent>) {
+    let k = key(target_kind, target_id);
+    let mut g = hub().lock().unwrap_or_else(|e| e.into_inner());
+    let Some(entry) = g.targets.get_mut(&k) else {
+        return;
+    };
+    for event in found {
+        let known = |e: &StreamCommentEvent| e.comment_id == event.comment_id;
+        let held = entry.pending.iter().any(known)
+            || entry
+                .subscribers
+                .iter()
+                .any(|s| s.inbox.iter().any(known) || s.active_thread_ids.contains(&event.thread_id));
+        if held {
+            continue;
+        }
+        if entry.mode == DeliveryMode::Realtime {
+            for sub in &mut entry.subscribers {
+                sub.inbox.push_back(event.clone());
+                sub.notify.notify_one();
+            }
+        } else if entry.pending.len() < MAX_PENDING_EVENTS {
+            entry.pending.push(event);
+        }
+    }
 }
 
 /// Update a subscriber's status (`listening` or `working`) and refresh its heartbeat.
@@ -431,7 +560,12 @@ pub fn mark_replied(target_kind: &str, target_id: &str, thread_id: &str) {
         return;
     };
     for sub in &mut entry.subscribers {
+        let before = sub.active_thread_ids.len();
         sub.active_thread_ids.retain(|tid| tid != thread_id);
+        if sub.active_thread_ids.len() < before {
+            // it has just answered: the shorter idle TTL counts from now
+            sub.last_seen = Instant::now();
+        }
         if sub.active_thread_ids.is_empty() && sub.status == SubscriberStatus::Working {
             sub.status = SubscriberStatus::Listening;
         }
@@ -519,10 +653,82 @@ pub fn flush_pending(target_kind: &str, target_id: &str, subscriber_id: Option<&
     FlushResult { delivered, subscribers: count }
 }
 
+/// One open wait call. Dropped unfinished (the client closed the connection), it removes its subscriber so the UI
+/// never shows a stale "Listening", unless a newer wait has taken over.
+struct OpenWait {
+    k: String,
+    sub_id: String,
+    number: u64,
+    done: bool,
+}
+
+impl OpenWait {
+    fn is_current(&self, sub: &Subscriber) -> bool {
+        sub.waiter == self.number
+    }
+
+    /// The answer this wait has now, if any.
+    fn poll(&mut self, last: bool) -> Option<WaitResult> {
+        let mut g = hub().lock().unwrap_or_else(|e| e.into_inner());
+        let Some(entry) = g.targets.get_mut(&self.k) else {
+            self.done = true;
+            return Some(WaitResult::ended(DeliveryMode::Batch, "gone", "The listener is gone. Listen again."));
+        };
+        let mode = entry.mode;
+        let by_user = entry.kicked_subscribers.contains(&self.sub_id);
+        let Some(sub) = entry.subscribers.iter_mut().find(|s| s.id == self.sub_id) else {
+            self.done = true;
+            return Some(if by_user {
+                WaitResult::user_disconnected(mode)
+            } else {
+                WaitResult::ended(mode, "gone", "The listener is gone. Listen again.")
+            });
+        };
+        if !self.is_current(sub) {
+            self.done = true;
+            return Some(WaitResult::ended(
+                mode,
+                "replaced",
+                "A newer listen call took over. Nothing to do for this one.",
+            ));
+        }
+        sub.last_seen = Instant::now();
+        let events: Vec<StreamCommentEvent> = sub.inbox.drain(..).collect();
+        if events.is_empty() && !last {
+            return None;
+        }
+        if !events.is_empty() {
+            sub.mark_working(&events);
+        }
+        sub.waiting = false;
+        self.done = true;
+        let timed_out = events.is_empty();
+        Some(WaitResult::events(events, timed_out, mode))
+    }
+}
+
+impl Drop for OpenWait {
+    fn drop(&mut self) {
+        if self.done {
+            return;
+        }
+        let removed = {
+            let mut g = hub().lock().unwrap_or_else(|e| e.into_inner());
+            g.targets
+                .get_mut(&self.k)
+                .is_some_and(|entry| !entry.remove_where(|s| s.id == self.sub_id && s.waiter == self.number).is_empty())
+        };
+        if let (true, Ok(runtime)) = (removed, tokio::runtime::Handle::try_current()) {
+            runtime.spawn(async { events::publish("invalidate", &[]).await });
+        }
+    }
+}
+
 /// Long-poll wait for delivered comment events for `sub_id`.
 ///
-/// When `timeout` is `None`, waits indefinitely (refreshing heartbeat every 20 s) until events arrive or the
-/// subscriber is disconnected. Returns `None` if the subscriber id is unknown on entry.
+/// When `timeout` is `None`, waits (refreshing the heartbeat every 20 s) until events arrive or the subscriber is
+/// disconnected. A newer wait for the same subscriber ends this one. Returns `None` if the subscriber id is unknown
+/// on entry.
 pub async fn wait_events(
     target_kind: &str,
     target_id: &str,
@@ -532,85 +738,42 @@ pub async fn wait_events(
     let k = key(target_kind, target_id);
     let deadline = timeout.map(|d| Instant::now() + d);
 
-    let (notify, immediate, became_listening) = {
+    let (notify, mut wait) = {
         let mut g = hub().lock().unwrap_or_else(|e| e.into_inner());
         let entry = g.targets.get_mut(&k)?;
         entry.prune();
         let sub = entry.subscribers.iter_mut().find(|s| s.id == sub_id)?;
         sub.last_seen = Instant::now();
-        if !sub.inbox.is_empty() {
-            let events: Vec<StreamCommentEvent> = sub.inbox.drain(..).collect();
-            sub.mark_working(&events);
-            (Arc::clone(&sub.notify), Some(WaitResult::events(events, false, entry.mode)), false)
-        } else {
-            let changed = sub.mark_listening();
-            (Arc::clone(&sub.notify), None, changed)
+        sub.waiter += 1;
+        sub.waiting = true;
+        if sub.inbox.is_empty() {
+            sub.mark_listening();
         }
+        sub.notify.notify_waiters();
+        let wait = OpenWait { k: k.clone(), sub_id: sub_id.to_string(), number: sub.waiter, done: false };
+        (Arc::clone(&sub.notify), wait)
     };
 
-    if let Some(res) = immediate {
-        events::publish("invalidate", &[]).await;
-        return Some(res);
-    }
-    if became_listening {
-        events::publish("invalidate", &[]).await;
-    }
-
+    let mut announced = false;
     loop {
-        let step = match deadline {
-            Some(dl) => {
-                let rem = dl.saturating_duration_since(Instant::now());
-                if rem.is_zero() {
-                    let res = {
-                        let mut g = hub().lock().unwrap_or_else(|e| e.into_inner());
-                        let entry = g.targets.get_mut(&k)?;
-                        let mode = entry.mode;
-                        if let Some(sub) = entry.subscribers.iter_mut().find(|s| s.id == sub_id) {
-                            sub.last_seen = Instant::now();
-                            let events: Vec<StreamCommentEvent> = sub.inbox.drain(..).collect();
-                            if !events.is_empty() {
-                                sub.mark_working(&events);
-                            }
-                            let timed_out = events.is_empty();
-                            WaitResult::events(events, timed_out, mode)
-                        } else {
-                            WaitResult::user_disconnected(mode)
-                        }
-                    };
-                    if !res.events.is_empty() {
-                        events::publish("invalidate", &[]).await;
-                    }
-                    return Some(res);
-                }
-                rem.min(Duration::from_secs(20))
-            }
-            None => Duration::from_secs(20),
-        };
+        // registered before looking, so a wake-up between the look and the sleep is not lost
+        let woken = notify.notified();
+        tokio::pin!(woken);
+        woken.as_mut().enable();
 
-        let _ = tokio::time::timeout(step, notify.notified()).await;
-
-        let delivered = {
-            let mut g = hub().lock().unwrap_or_else(|e| e.into_inner());
-            let Some(entry) = g.targets.get_mut(&k) else {
-                return Some(WaitResult::user_disconnected(DeliveryMode::Batch));
-            };
-            let mode = entry.mode;
-            let Some(sub) = entry.subscribers.iter_mut().find(|s| s.id == sub_id) else {
-                return Some(WaitResult::user_disconnected(mode));
-            };
-            sub.last_seen = Instant::now();
-            if !sub.inbox.is_empty() {
-                let events: Vec<StreamCommentEvent> = sub.inbox.drain(..).collect();
-                sub.mark_working(&events);
-                Some(WaitResult::events(events, false, mode))
-            } else {
-                None
+        let remaining = deadline.map(|dl| dl.saturating_duration_since(Instant::now()));
+        if let Some(res) = wait.poll(remaining.is_some_and(|r| r.is_zero())) {
+            if !res.timed_out {
+                events::publish("invalidate", &[]).await;
             }
-        };
-        if let Some(res) = delivered {
-            events::publish("invalidate", &[]).await;
             return Some(res);
         }
+        if !announced {
+            announced = true;
+            events::publish("invalidate", &[]).await;
+        }
+        let step = remaining.map_or(Duration::from_secs(20), |r| r.min(Duration::from_secs(20)));
+        let _ = tokio::time::timeout(step, woken).await;
     }
 }
 
@@ -715,12 +878,87 @@ mod tests {
         let waiter = tokio::spawn(async move { wait_events("canvas", &target_bg, &sub_id, None).await });
 
         tokio::time::sleep(Duration::from_millis(25)).await;
-        assert!(unsubscribe("canvas", &target, &sub.id));
+        assert!(disconnect("canvas", &target, &sub.id));
 
         let res = waiter.await.unwrap().unwrap();
         assert!(res.disconnected);
         assert!(res.do_not_reconnect);
         assert_eq!(res.disconnect_reason.as_deref(), Some("user_disconnected"));
         assert!(res.message.is_some());
+    }
+
+    #[tokio::test]
+    async fn a_subscriber_that_leaves_by_itself_is_not_reported_as_disconnected_by_the_user() {
+        let target = new_id("cv_test_gone");
+        let (sub, _) = subscribe("canvas", &target, "Claude", None);
+        let sub_id = sub.id.clone();
+        let target_bg = target.clone();
+        let waiter = tokio::spawn(async move { wait_events("canvas", &target_bg, &sub_id, None).await });
+
+        tokio::time::sleep(Duration::from_millis(25)).await;
+        assert!(unsubscribe("canvas", &target, &sub.id));
+
+        let res = waiter.await.unwrap().unwrap();
+        assert_eq!(res.disconnect_reason.as_deref(), Some("gone"));
+        assert_eq!(get_state("canvas", &target).epoch, 0);
+    }
+
+    #[test]
+    fn comments_an_ai_never_received_go_back_to_pending() {
+        let target = new_id("cv_test_requeue");
+        let (sub, _) = subscribe("canvas", &target, "Claude", None);
+        set_mode("canvas", &target, DeliveryMode::Realtime);
+        assert!(on_comment(sample_event(&target, "Not read yet")));
+        assert!(unsubscribe("canvas", &target, &sub.id));
+        assert_eq!(get_state("canvas", &target).pending_count, 1);
+
+        // realtime: the next AI gets it without a Send click
+        let (next, state) = subscribe("canvas", &target, "Claude", None);
+        assert_eq!(state.pending_count, 0);
+        assert_eq!(next.queued_count, 1);
+    }
+
+    #[test]
+    fn a_session_the_user_disconnected_stays_out() {
+        let target = new_id("cv_test_kick");
+        let (sub, _) = subscribe("canvas", &target, "Claude", Some("s1".into()));
+        assert!(disconnect("canvas", &target, &sub.id));
+        assert!(is_disconnected("canvas", &target, "s1").is_some_and(|r| r.do_not_reconnect));
+        assert!(is_disconnected("canvas", &target, "s2").is_none());
+        // another session connecting does not lift the refusal
+        assert!(subscribe("canvas", &target, "Claude", Some("s2".into())).0.is_new);
+        assert!(is_disconnected("canvas", &target, "s1").is_some());
+    }
+
+    #[tokio::test]
+    async fn a_newer_wait_replaces_the_older_without_disconnecting() {
+        let target = new_id("cv_test_two_waits");
+        let (sub, _) = subscribe("canvas", &target, "Claude", Some("s1".into()));
+        let (first_target, first_id) = (target.clone(), sub.id.clone());
+        let first = tokio::spawn(async move { wait_events("canvas", &first_target, &first_id, None).await });
+        tokio::time::sleep(Duration::from_millis(25)).await;
+        let (second_target, second_id) = (target.clone(), sub.id.clone());
+        let second = tokio::spawn(async move { wait_events("canvas", &second_target, &second_id, None).await });
+
+        let replaced = first.await.unwrap().unwrap();
+        assert_eq!(replaced.disconnect_reason.as_deref(), Some("replaced"));
+        assert!(!replaced.do_not_reconnect);
+        assert!(get_state("canvas", &target).subscribers[0].waiting);
+
+        // closing the connection of the live wait removes the subscriber
+        second.abort();
+        let _ = second.await;
+        assert!(get_state("canvas", &target).subscribers.is_empty());
+    }
+
+    #[tokio::test]
+    async fn waiting_again_keeps_the_thread_waiting_for_a_reply() {
+        let target = new_id("cv_test_keep");
+        let (sub, _) = subscribe("canvas", &target, "Claude", None);
+        set_mode("canvas", &target, DeliveryMode::Realtime);
+        assert!(on_comment(sample_event(&target, "Fix it")));
+        wait_events("canvas", &target, &sub.id, Some(Duration::from_secs(1))).await.unwrap();
+        wait_events("canvas", &target, &sub.id, Some(Duration::from_millis(30))).await.unwrap();
+        assert_eq!(get_state("canvas", &target).subscribers[0].active_thread_ids, vec!["th_1".to_string()]);
     }
 }

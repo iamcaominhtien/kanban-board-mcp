@@ -12,6 +12,7 @@ import { docsErrorDetail, useDiscardDraft, useMarkDocsSeen, usePublishPage, useS
 import { extractError } from '../../api/extractError';
 import { resolveOrigin } from '../../api/resolveOrigin';
 import type { DocsPage, DocsTreeNode, RichDoc } from '../../types/docs';
+import { StreamPill } from '../workspace/StreamPill';
 import { reportSavedEmbeds } from './embeds/cleanedHtml';
 import { docToMarkdown, markdownToDoc } from '../../richdoc';
 import { clearLocalDraft, editableDoc, readLocalDraft, writeLocalDraft } from './richPage';
@@ -894,6 +895,7 @@ export function DocsEditScreen({
             </span>
             <div style={{ flex: 1 }} />
             {saveStatus}
+            {!phone && online && <StreamPill targetKind="doc" targetId={page.id} />}
             <button
               type="button"
               className="st-btn"

@@ -7,6 +7,12 @@ vi.mock('../../../api/docsComments', () => ({
   useThreadAiActions: () => ({ summarise: { isPending: false } }),
   sentWords: () => '',
 }));
+const stream = vi.hoisted(() => ({ waitingOn: [] as string[] }));
+vi.mock('../../../api/commentStreams', () => ({
+  useCommentStream: () => ({
+    data: { subscribers: [{ agentName: 'Claude', activeThreadIds: stream.waitingOn }] },
+  }),
+}));
 vi.mock('./CommentText', () => ({ CommentText: ({ text }: { text: string }) => <p>{text}</p> }));
 vi.mock('./CommentBox', () => ({ CommentBox: () => null }));
 
@@ -52,7 +58,37 @@ const thread = {
   canResolve: false,
 } as unknown as DocsCommentThread;
 
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  stream.waitingOn = [];
+});
+
+const card = (shown: DocsCommentThread) => (
+  <ThreadCard
+    thread={shown}
+    projectId="p1"
+    data={{ members, me: 'user', threads: [], role: 'editor' } as unknown as DocsCommentsResult}
+    actions={{} as never}
+    active={false}
+    version={1}
+    reattaching={false}
+    onActivate={() => undefined}
+    onReattach={() => undefined}
+    suggestMembers={[]}
+  />
+);
+
+describe('a Docs thread a connected AI has received', () => {
+  it('says it is waiting for the reply until the thread is answered or resolved', () => {
+    const view = render(card(thread));
+    expect(screen.queryByTestId('doc-ai-waiting')).toBeNull();
+    stream.waitingOn = ['t1'];
+    view.rerender(card({ ...thread }));
+    expect(screen.getByTestId('doc-ai-waiting').textContent).toBe('Claude received · waiting for reply…');
+    view.rerender(card({ ...thread, status: 'resolved' }));
+    expect(screen.queryByTestId('doc-ai-waiting')).toBeNull();
+  });
+});
 
 describe('a Docs thread between two AIs', () => {
   it('folds the replies between AIs into one line, says who each is to, and shows them on a click', () => {

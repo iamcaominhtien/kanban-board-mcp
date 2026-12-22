@@ -132,6 +132,9 @@ pub async fn serve(listener: std::net::TcpListener, t0: Instant) -> std::io::Res
     let app = app();
     startup_mark(t0, "server-startup-done");
     kb_files::drawio_bundle::set_origin("127.0.0.1", port);
+    if let Err(err) = kb_base::config::set_live_url(&format!("http://127.0.0.1:{port}")) {
+        tracing::warn!(target: "kanban.http", "Could not record the board's address: {err}");
+    }
     println!("READY port={port}");
     let served = axum::serve(listener, app.into_make_service_with_connect_info::<LocalAddr>())
         .with_graceful_shutdown(lifespan::stop_signal())

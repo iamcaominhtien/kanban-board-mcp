@@ -1,0 +1,215 @@
+//! An AI listening for comments on a Docs page, through the real server and the real stdio MCP program: the `watch`
+//! field of `docs_write`, the one-call `/listen` route, comments written while nobody listened, and replies made from
+//! the stdio process (which the server only sees in the database).
+
+use std::process::Stdio;
+use std::time::Duration;
+
+use serde_json::{Value, json};
+use testkit::{Client, Server, skip_unless_available};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
+use tokio::process::{Child, ChildStdin, ChildStdout, Command};
+
+/// `docs_write` through the stdio MCP server, run the way an AI client runs it.
+struct Stdio1 {
+    _child: Child,
+    input: ChildStdin,
+    output: Lines<BufReader<ChildStdout>>,
+    next: u64,
+}
+
+impl Stdio1 {
+    async fn start(server: &Server) -> Self {
+        let program = std::env::var("KANBAN_SERVER_BIN").unwrap_or_else(|_| {
+            format!("{}/../../target/debug/kanban-server{}", env!("CARGO_MANIFEST_DIR"), std::env::consts::EXE_SUFFIX)
+        });
+        let mut command = Command::new(program);
+        for (name, _) in std::env::vars_os() {
+            if name.to_string_lossy().starts_with("KANBAN_") {
+                command.env_remove(name);
+            }
+        }
+        command
+            .arg("mcp-stdio")
+            .env("KANBAN_CONFIG_DIR", server.config_dir())
+            .env("KANBAN_DB_PATH", server.db_path())
+            .env("KANBAN_LOG_DIR", server.log_dir())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .kill_on_drop(true);
+        let mut child = command.spawn().expect("start the stdio server");
+        let input = child.stdin.take().expect("stdin");
+        let output = BufReader::new(child.stdout.take().expect("stdout")).lines();
+        let mut stdio = Self { _child: child, input, output, next: 0 };
+        stdio
+            .request(
+                "initialize",
+                json!({"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}}),
+            )
+            .await;
+        stdio
+    }
+
+    async fn request(&mut self, method: &str, params: Value) -> Value {
+        self.next += 1;
+        let line = json!({"jsonrpc": "2.0", "id": self.next, "method": method, "params": params}).to_string();
+        self.input.write_all(format!("{line}\n").as_bytes()).await.expect("write");
+        self.input.flush().await.expect("flush");
+        loop {
+            let line = tokio::time::timeout(Duration::from_secs(30), self.output.next_line())
+                .await
+                .expect("an answer in time")
+                .expect("read")
+                .expect("the stdio server is running");
+            let message: Value = serde_json::from_str(&line).expect("JSON");
+            if message["id"] == json!(self.next) {
+                return message["result"].clone();
+            }
+        }
+    }
+
+    async fn docs_write(&mut self, arguments: Value) -> Value {
+        let result = self.request("tools/call", json!({"name": "docs_write", "arguments": arguments})).await;
+        assert_ne!(result["isError"], json!(true), "{result}");
+        serde_json::from_str(result["content"][0]["text"].as_str().expect("text")).expect("JSON")
+    }
+}
+
+async fn project(c: &Client) -> String {
+    let made = c.post("/projects", json!({"name": "Docs", "prefix": "DOC", "color": "#123456"})).await;
+    made.assert_status(201);
+    made.json()["id"].as_str().expect("id").to_string()
+}
+
+async fn comment(c: &Client, page: &str, body: &str) -> String {
+    let made = c.post(&format!("/docs/pages/{page}/comments"), json!({"kind": "page", "body": body})).await;
+    made.assert_status(201);
+    made.json()["id"].as_str().expect("thread id").to_string()
+}
+
+async fn state(c: &Client, page: &str) -> Value {
+    let got = c.get(&format!("/comment-streams/doc/{page}")).await;
+    got.assert_status(200);
+    got.json()
+}
+
+/// The path of the `watch` command, which runs `curl` on the board's own address.
+fn listen_path(server: &Server, watch: &Value) -> String {
+    let command = watch["command"].as_str().expect("a command");
+    let path = command.split(server.base_url()).nth(1).unwrap_or_else(|| panic!("not this board: {command}"));
+    path.trim_end_matches('"').to_string()
+}
+
+async fn wait_for_listener(c: &Client, page: &str) {
+    for _ in 0..200 {
+        let now = state(c, page).await;
+        if now["subscribers"].as_array().is_some_and(|s| s.iter().any(|s| s["waiting"] == json!(true))) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    panic!("nobody started listening");
+}
+
+#[tokio::test]
+async fn an_ai_that_edits_a_page_hears_its_comments_and_a_stdio_reply_ends_the_wait() {
+    if !skip_unless_available("comment streams") {
+        return;
+    }
+    let server = Server::start().await;
+    let c = server.client();
+    let project = project(&c).await;
+    let mut ai = Stdio1::start(&server).await;
+
+    let page =
+        ai.docs_write(json!({"action": "create", "project_id": project, "title": "Plan", "markdown": "x"})).await;
+    let id = page["id"].as_str().expect("page id").to_string();
+    assert_eq!(page["watch"]["kind"], "doc", "{page}");
+    assert_eq!(page["watch"]["id"], id);
+    let listen = listen_path(&server, &page["watch"]);
+
+    // written before anyone listens: kept, and not sent until the user presses Send
+    let thread = comment(&c, &id, "Sửa đoạn mở đầu giúp tôi").await;
+    let first = c.get(&format!("{listen}&timeout=1")).await;
+    first.assert_status(200);
+    assert_eq!(first.json()["events"], json!([]), "{}", first.text());
+    assert_eq!(state(&c, &id).await["pending_count"], 1);
+
+    c.post(&format!("/comment-streams/doc/{id}/flush"), json!({})).await.assert_status(200);
+    let heard = c.get(&format!("{listen}&timeout=20")).await.json();
+    assert_eq!(heard["events"][0]["thread_id"], thread, "{heard}");
+    assert_eq!(heard["events"][0]["body"], "Sửa đoạn mở đầu giúp tôi");
+    assert_eq!(state(&c, &id).await["subscribers"][0]["status"], "working");
+
+    let replied = ai.docs_write(json!({"action": "reply", "thread_id": thread, "body": "Đã sửa"})).await;
+    // nobody is waiting at this moment, so the answer asks to listen again
+    assert_eq!(listen_path(&server, &replied["watch"]), listen, "{replied}");
+    let after = state(&c, &id).await;
+    assert_eq!(after["subscribers"][0]["status"], "listening", "{after}");
+    assert_eq!(after["pending_count"], 0);
+
+    // a comment's answer does not say which page it is on, yet every comment action asks to listen there
+    let mine = replied["comments"][1]["id"].clone();
+    // only an inline thread can be resolved
+    let inline = ai.docs_write(json!({"action": "comment", "page_id": id, "body": "Chỗ này", "quote": "x"})).await;
+    assert_eq!(inline["watch"]["id"], id, "{inline}");
+    let inline = inline["id"].clone();
+    for arguments in [
+        json!({"action": "edit_comment", "comment_id": mine, "body": "Đã sửa xong"}),
+        json!({"action": "delete_comment", "comment_id": mine}),
+        json!({"action": "resolve", "thread_id": inline}),
+        json!({"action": "reopen", "thread_id": inline}),
+        json!({"action": "reply", "items": [{"thread_id": thread, "body": "a"}, {"thread_id": thread, "body": "b"}]}),
+    ] {
+        let answer = ai.docs_write(arguments.clone()).await;
+        assert_eq!(answer["watch"]["id"], id, "{arguments} -> {answer}");
+    }
+}
+
+#[tokio::test]
+async fn nothing_is_asked_while_an_ai_waits_and_a_disconnected_one_stays_out() {
+    if !skip_unless_available("comment streams") {
+        return;
+    }
+    let server = Server::start().await;
+    let c = server.client();
+    let project = project(&c).await;
+    let mcp = server.mcp();
+    let write = |arguments: Value| {
+        let mcp = &mcp;
+        async move { mcp.call_tool("docs_write", arguments).await.json() }
+    };
+
+    let page = write(json!({"action": "create", "project_id": project, "title": "Plan", "markdown": "x"})).await;
+    let id = page["id"].as_str().expect("page id").to_string();
+    let listen = listen_path(&server, &page["watch"]);
+    let waiting = {
+        let (c, listen) = (server.client(), listen.clone());
+        tokio::spawn(async move { c.get(&listen).await.json() })
+    };
+    wait_for_listener(&c, &id).await;
+
+    let settings = write(json!({"action": "settings", "page_id": id, "settings": {"icon": "📌"}})).await;
+    assert!(settings.get("watch").is_none(), "{settings}");
+
+    // the user presses × while it waits
+    let sub = state(&c, &id).await["subscribers"][0]["id"].as_str().expect("subscriber").to_string();
+    c.delete(&format!("/comment-streams/doc/{id}/subscribers/{sub}")).await.assert_status(200);
+    let told = waiting.await.expect("listener");
+    assert_eq!(told["disconnect_reason"], "user_disconnected", "{told}");
+    let again = c.get(&listen).await.json();
+    assert_eq!(again["do_not_reconnect"], true, "{again}");
+
+    // a later change asks again, under a new session the server accepts
+    let edited = write(json!({"action": "settings", "page_id": id, "settings": {"icon": "📎"}})).await;
+    let fresh = listen_path(&server, &edited["watch"]);
+    assert_ne!(fresh, listen);
+    let accepted = c.get(&format!("{fresh}&timeout=1")).await.json();
+    assert_ne!(accepted["disconnected"], true, "{accepted}");
+
+    let gone = write(json!({"action": "delete", "page_id": id})).await;
+    assert!(gone.get("watch").is_none(), "{gone}");
+    c.get("/comment-streams/doc/no-such-page/listen?session=abc").await.assert_status(404);
+    c.get(&format!("/comment-streams/doc/{id}/listen?agent=AI")).await.assert_status(422);
+}
