@@ -231,8 +231,10 @@ struct Subscriber {
     last_seen: Instant,
     inbox: VecDeque<StreamCommentEvent>,
     active_thread_ids: Vec<String>,
-    /// Per active thread, the `created_at` of the newest comment delivered: a later AI comment answers it.
+    /// Per thread, when its comments were last delivered: an AI comment written after that answers them.
     delivered_at: HashMap<String, String>,
+    /// What was delivered and no reply has been seen for: it goes back to the queue if this AI is lost.
+    held: Vec<StreamCommentEvent>,
     /// Number of the newest wait call; an older one steps aside.
     waiter: u64,
     waiting: bool,
@@ -261,12 +263,26 @@ impl Subscriber {
 
     fn mark_working(&mut self, events: &[StreamCommentEvent]) {
         self.status = SubscriberStatus::Working;
+        let at = time::now_iso();
         for ev in events {
             if !self.active_thread_ids.contains(&ev.thread_id) {
                 self.active_thread_ids.push(ev.thread_id.clone());
             }
-            self.delivered_at.insert(ev.thread_id.clone(), ev.created_at.clone());
+            self.delivered_at.insert(ev.thread_id.clone(), at.clone());
+            self.held.retain(|h| h.comment_id != ev.comment_id);
+            self.held.push(ev.clone());
         }
+    }
+
+    /// A reply to `thread_id` was seen. Returns true when the thread was waiting for one.
+    fn answered(&mut self, thread_id: &str) -> bool {
+        self.held.retain(|h| h.thread_id != thread_id);
+        let before = self.active_thread_ids.len();
+        self.active_thread_ids.retain(|tid| tid != thread_id);
+        if self.active_thread_ids.is_empty() && self.status == SubscriberStatus::Working {
+            self.status = SubscriberStatus::Listening;
+        }
+        self.active_thread_ids.len() < before
     }
 
     /// Waiting again does not answer anything: threads stay "waiting for reply" until a reply is seen.
@@ -290,6 +306,8 @@ struct TargetStream {
     /// Ids of the comments written while an AI was working on their thread: its reply to what it had does not
     /// answer them.
     follow_ups: HashSet<String>,
+    /// For comments taken back from a lost AI, by id: only an AI comment written after this time answers one.
+    answerable_after: HashMap<String, String>,
     /// The app is shutting down.
     closed: bool,
 }
@@ -300,7 +318,8 @@ impl TargetStream {
         self.remove_where(|s| {
             let ttl = match s.status {
                 SubscriberStatus::Working => WORKING_SUBSCRIBER_TTL,
-                SubscriberStatus::Listening if s.is_between_calls() => RELISTEN_GRACE,
+                // not while a sent comment waits for it: that Send would be taken back
+                SubscriberStatus::Listening if s.is_between_calls() && s.inbox.is_empty() => RELISTEN_GRACE,
                 SubscriberStatus::Listening => SUBSCRIBER_TTL,
             };
             now.duration_since(s.last_seen) >= ttl
@@ -314,20 +333,28 @@ impl TargetStream {
             std::mem::take(&mut self.subscribers).into_iter().partition(|s| gone(s));
         self.subscribers = kept;
         let elsewhere = |ev: &StreamCommentEvent| {
-            self.subscribers.iter().any(|s| {
-                s.inbox.iter().any(|e| e.id == ev.id)
-                    || s.delivered_at.get(&ev.thread_id).is_some_and(|at| at >= &ev.created_at)
-            })
+            let same = |other: &StreamCommentEvent| other.comment_id == ev.comment_id;
+            self.subscribers.iter().any(|s| s.inbox.iter().any(same) || s.held.iter().any(same))
         };
-        let unread: Vec<_> = removed.iter().flat_map(|s| &s.inbox).filter(|ev| !elsewhere(ev)).cloned().collect();
-        self.requeue(unread);
+        let mut lost = Vec::new();
+        for s in &removed {
+            for ev in s.held.iter().filter(|ev| !elsewhere(ev)) {
+                if let (Some(id), Some(at)) = (&ev.comment_id, s.delivered_at.get(&ev.thread_id)) {
+                    self.answerable_after.insert(id.clone(), at.clone());
+                }
+                lost.push(ev.clone());
+            }
+            lost.extend(s.inbox.iter().filter(|ev| !elsewhere(ev)).cloned());
+        }
+        self.requeue(lost);
         removed
     }
 
-    /// Puts events back in the queue, once each, oldest first.
     fn requeue(&mut self, events: Vec<StreamCommentEvent>) {
         for ev in events {
-            if !self.pending.iter().any(|p| p.id == ev.id) {
+            let queued =
+                |p: &StreamCommentEvent| p.id == ev.id || (p.comment_id.is_some() && p.comment_id == ev.comment_id);
+            if !self.pending.iter().any(queued) {
                 self.pending.push(ev);
             }
         }
@@ -433,16 +460,30 @@ pub fn subscribe(
         existing.mark_listening();
         existing.view()
     } else {
-        // the same AI under a new session: its old entry would show as a second AI
-        entry.remove_where(|s| s.agent_name == name && s.is_between_calls());
+        let name: String = name.chars().take(80).collect();
+        // the same AI under a new session: its old entry would show as a second AI. What was sent to it, read or
+        // not, goes with it: unread comments stay sent, and read ones are not handed out again unasked.
+        let same_ai = |s: &Subscriber| s.agent_name == name && !s.waiting && s.waiter > 0;
+        let mut replaced = Vec::new();
+        for old in entry.subscribers.iter_mut().filter(|s| same_ai(s)) {
+            replaced.push((
+                std::mem::take(&mut old.inbox),
+                std::mem::take(&mut old.held),
+                std::mem::take(&mut old.active_thread_ids),
+                std::mem::take(&mut old.delivered_at),
+            ));
+        }
+        entry.remove_where(same_ai);
         // An AI with no call open may be gone for good, with comments it never read: they go back to the queue,
         // for the Send button (realtime hands them to the AI connecting now).
-        let unread: Vec<_> =
+        let mut unread: Vec<_> =
             entry.subscribers.iter_mut().filter(|s| !s.waiting).flat_map(|s| s.inbox.drain(..)).collect();
+        // not the ones the AI connecting now takes over
+        unread.retain(|ev| !replaced.iter().any(|(inbox, ..)| inbox.iter().any(|e| e.comment_id == ev.comment_id)));
         entry.requeue(unread);
         let sub = Subscriber {
             id: new_id("cs"),
-            agent_name: name.chars().take(80).collect(),
+            agent_name: name,
             session_id: session_id.filter(|s| !s.trim().is_empty()),
             status: SubscriberStatus::Listening,
             connected_at: time::now_iso(),
@@ -450,15 +491,36 @@ pub fn subscribe(
             inbox: VecDeque::new(),
             active_thread_ids: Vec::new(),
             delivered_at: HashMap::new(),
+            held: Vec::new(),
             waiter: 0,
             waiting: false,
             notify: Arc::new(Notify::new()),
         };
         let mut sub = sub;
+        for (inbox, held, threads, delivered_at) in replaced {
+            sub.inbox.extend(inbox);
+            sub.held.extend(held);
+            for thread_id in threads {
+                if !sub.active_thread_ids.contains(&thread_id) {
+                    sub.active_thread_ids.push(thread_id);
+                }
+            }
+            sub.delivered_at.extend(delivered_at);
+        }
         // realtime has no Send button: what waited for an AI goes to the one that connects
         if entry.mode == DeliveryMode::Realtime {
             sub.inbox.extend(entry.pending.drain(..));
         }
+        // What the old session read and did not answer may be unknown to this one (a new chat): the Send button
+        // offers it again. Not handed over unasked, in realtime either.
+        let unanswered: Vec<_> =
+            sub.held.iter().filter(|h| !sub.inbox.iter().any(|e| e.comment_id == h.comment_id)).cloned().collect();
+        for ev in &unanswered {
+            if let (Some(id), Some(at)) = (&ev.comment_id, sub.delivered_at.get(&ev.thread_id)) {
+                entry.answerable_after.insert(id.clone(), at.clone());
+            }
+        }
+        entry.requeue(unanswered);
         let mut v = sub.view();
         v.is_new = true;
         entry.subscribers.push(sub);
@@ -588,6 +650,8 @@ pub struct Unread {
     /// Whether an AI's reply in its thread answers it. Not for one written while an AI was working on the thread,
     /// or one the user already sent: that AI has not seen it.
     pub reply_answers: bool,
+    /// The AI comment must be newer than this; `None` means newer than the comment itself.
+    pub since: Option<String>,
 }
 
 /// The comments waiting for Send and those sent but not yet read.
@@ -599,9 +663,10 @@ pub fn unread(target_kind: &str, target_id: &str) -> Vec<Unread> {
     let queued = entry.pending.iter().map(|event| Unread {
         event: event.clone(),
         reply_answers: event.comment_id.as_ref().is_none_or(|id| !entry.follow_ups.contains(id)),
+        since: event.comment_id.as_ref().and_then(|id| entry.answerable_after.get(id).cloned()),
     });
     let sent = entry.subscribers.iter().flat_map(|s| &s.inbox);
-    queued.chain(sent.map(|event| Unread { event: event.clone(), reply_answers: false })).collect()
+    queued.chain(sent.map(|event| Unread { event: event.clone(), reply_answers: false, since: None })).collect()
 }
 
 /// Changes unread comments to match what they are now: `None` for a comment id drops it (deleted, resolved or
@@ -657,15 +722,10 @@ pub fn mark_replied(target_kind: &str, target_id: &str, thread_id: &str) -> bool
     };
     let mut changed = false;
     for sub in &mut entry.subscribers {
-        let before = sub.active_thread_ids.len();
-        sub.active_thread_ids.retain(|tid| tid != thread_id);
-        if sub.active_thread_ids.len() < before {
+        if sub.answered(thread_id) {
             // it has just answered: the shorter idle TTL counts from now
             sub.last_seen = Instant::now();
             changed = true;
-        }
-        if sub.active_thread_ids.is_empty() && sub.status == SubscriberStatus::Working {
-            sub.status = SubscriberStatus::Listening;
         }
     }
     changed
@@ -692,14 +752,15 @@ pub fn on_comment(event: StreamCommentEvent) -> bool {
         || entry.subscribers.iter().any(|s| s.agent_name.eq_ignore_ascii_case(&author_lc));
     if is_ai_author {
         for sub in &mut entry.subscribers {
-            sub.active_thread_ids.retain(|tid| tid != &event.thread_id);
-            if sub.active_thread_ids.is_empty() && sub.status == SubscriberStatus::Working {
-                sub.status = SubscriberStatus::Listening;
-            }
+            sub.answered(&event.thread_id);
         }
         return false;
     }
-    if entry.subscribers.iter().any(|s| s.active_thread_ids.contains(&event.thread_id)) {
+    // also after a first "on it": until it listens again, the AI may still be working from what it had
+    let busy_with = |s: &Subscriber| {
+        s.active_thread_ids.contains(&event.thread_id) || (!s.waiting && s.delivered_at.contains_key(&event.thread_id))
+    };
+    if entry.subscribers.iter().any(busy_with) {
         entry.follow_ups.extend(event.comment_id.clone());
     }
     match entry.mode {
@@ -802,6 +863,10 @@ impl OpenWait {
             return None;
         }
         if !events.is_empty() {
+            for id in events.iter().filter_map(|ev| ev.comment_id.as_ref()) {
+                entry.follow_ups.remove(id);
+                entry.answerable_after.remove(id);
+            }
             sub.mark_working(&events);
         }
         sub.waiting = false;
@@ -1093,7 +1158,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn what_a_gone_ai_never_read_goes_to_the_next_one() {
+    async fn what_a_gone_ai_never_read_is_not_lost() {
         let target = new_id("cv_test_stale");
         let (sub, _) = subscribe("canvas", &target, "Claude", Some("s1".into()));
         on_comment(sample_event(&target, "First"));
@@ -1103,9 +1168,15 @@ mod tests {
         on_comment(later_event(&target, "cm_2", 1));
         assert_eq!(flush_pending("canvas", &target, None).delivered, 1);
 
-        subscribe("canvas", &target, "Claude", Some("s2".into()));
+        // another AI takes nothing over unasked; the same one, listening again, has it: it was sent to it
+        subscribe("canvas", &target, "Antigravity", Some("s2".into()));
         assert_eq!(get_state("canvas", &target).pending_count, 1);
-        assert_eq!(get_state("canvas", &target).subscribers[0].queued_count, 0);
+        flush_pending("canvas", &target, None);
+        subscribe("canvas", &target, "Claude", Some("s3".into()));
+        let state = get_state("canvas", &target);
+        // only what it had read and not answered is offered again; the unread one goes straight to it
+        assert_eq!(state.pending.iter().map(|e| e.body.as_str()).collect::<Vec<_>>(), ["First"]);
+        assert_eq!(state.subscribers.iter().find(|s| s.agent_name == "Claude").map(|s| s.queued_count), Some(1));
     }
 
     #[tokio::test]
@@ -1173,6 +1244,67 @@ mod tests {
         assert!(disconnect("canvas", &target, &sub.id));
         assert!(on_comment(later_event(&target, "cm_2", 1)));
         assert_eq!(get_state("canvas", &target).pending_count, 1);
+    }
+
+    #[tokio::test]
+    async fn an_ai_that_listens_again_without_replying_stays_one_ai() {
+        let target = new_id("cv_test_noreply");
+        let (first, _) = subscribe("canvas", &target, "Claude", Some("s1".into()));
+        on_comment(sample_event(&target, "Fix it"));
+        flush_pending("canvas", &target, None);
+        wait_events("canvas", &target, &first.id, Some(Duration::from_secs(1))).await.unwrap();
+
+        let (_, state) = subscribe("canvas", &target, "Claude", Some("s2".into()));
+        assert_eq!(state.subscribers.len(), 1);
+        assert_eq!(state.subscribers[0].active_thread_ids, ["th_1"]);
+        // offered again, not handed over unasked
+        assert_eq!((state.pending_count, state.subscribers[0].queued_count), (1, 0));
+        assert!(mark_replied("canvas", &target, "th_1"));
+        assert!(get_state("canvas", &target).subscribers[0].active_thread_ids.is_empty());
+    }
+
+    #[tokio::test]
+    async fn what_a_lost_ai_had_read_goes_back_to_the_queue() {
+        let target = new_id("cv_test_lost");
+        let (sub, _) = subscribe("canvas", &target, "Claude", Some("s1".into()));
+        on_comment(sample_event(&target, "Fix it"));
+        flush_pending("canvas", &target, None);
+        wait_events("canvas", &target, &sub.id, Some(Duration::from_secs(1))).await.unwrap();
+        assert_eq!(get_state("canvas", &target).pending_count, 0);
+
+        assert!(disconnect("canvas", &target, &sub.id));
+        let queued = unread("canvas", &target);
+        assert_eq!(queued.len(), 1);
+        assert!(queued[0].since.is_some(), "only a reply written after the delivery answers it");
+    }
+
+    #[tokio::test]
+    async fn a_sent_comment_stays_sent_when_the_ai_listens_under_a_new_session() {
+        let target = new_id("cv_test_sent");
+        let (first, _) = subscribe("canvas", &target, "Claude", Some("s1".into()));
+        wait_events("canvas", &target, &first.id, Some(Duration::from_millis(10))).await.unwrap();
+        on_comment(sample_event(&target, "Fix it"));
+        flush_pending("canvas", &target, None);
+
+        let (second, state) = subscribe("canvas", &target, "Claude", Some("s2".into()));
+        assert_eq!(state.pending_count, 0);
+        let got = wait_events("canvas", &target, &second.id, Some(Duration::from_secs(1))).await.unwrap();
+        assert_eq!(got.events.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_comment_after_a_first_reply_is_not_answered_by_the_next_one() {
+        let target = new_id("cv_test_onit");
+        let (sub, _) = subscribe("canvas", &target, "Claude", None);
+        on_comment(sample_event(&target, "Fix it"));
+        flush_pending("canvas", &target, None);
+        wait_events("canvas", &target, &sub.id, Some(Duration::from_secs(1))).await.unwrap();
+        assert!(mark_replied("canvas", &target, "th_1"));
+
+        on_comment(later_event(&target, "cm_2", 1));
+        let queued = unread("canvas", &target);
+        assert_eq!(queued.len(), 1);
+        assert!(!queued[0].reply_answers);
     }
 
     #[tokio::test]

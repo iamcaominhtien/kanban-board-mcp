@@ -32,6 +32,8 @@ export function StreamPill({ targetKind, targetId }: Props) {
   const mode: StreamDeliveryMode = data?.mode ?? 'batch';
   const pendingCount = data?.pendingCount ?? 0;
   const working = subs.some((s) => s.status === 'working');
+  // sent to an AI that has no call open: it reads them when it listens again
+  const unread = Math.max(0, ...subs.filter((s) => !s.waiting).map((s) => s.queuedCount ?? 0));
 
   const changeMode = async (next: StreamDeliveryMode) => {
     if (next === mode || busy) return;
@@ -126,6 +128,11 @@ export function StreamPill({ targetKind, targetId }: Props) {
         >
           Send {pendingCount} to AI
         </button>
+      )}
+      {unread > 0 && (
+        <span className={styles.pill} title="The AI gets these when it listens again" data-testid="stream-unread">
+          {unread} not read yet
+        </span>
       )}
       <div className={styles.modeBar} role="group" aria-label="Stream delivery mode">
         <button

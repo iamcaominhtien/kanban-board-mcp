@@ -286,7 +286,8 @@ async fn catch_up(kind: &str, id: &str) {
             let body = thread.as_ref().filter(|t| !t.closed_by_person).and_then(|t| {
                 let said = t.comments.iter().find(|c| &c.id == comment_id)?;
                 // an AI that resolves a thread has not seen what was added while it worked
-                let answered = waiting.reply_answers && (!t.open || answered_after(&said.created_at));
+                let since = waiting.since.as_deref().unwrap_or(&said.created_at);
+                let answered = waiting.reply_answers && (!t.open || answered_after(since));
                 (!answered).then(|| said.body.clone())
             });
             now.insert(comment_id.clone(), body);

@@ -372,3 +372,41 @@ async fn nothing_written_around_an_answer_from_stdio_is_lost() {
     let heard = c.get(&format!("{listen}&timeout=20")).await.json();
     assert_eq!(heard["events"][0]["body"], "in Vietnamese please", "{heard}");
 }
+
+#[tokio::test]
+async fn each_follow_up_waits_for_a_reply_written_after_it_was_handed_over() {
+    if !skip_unless_available("comment streams") {
+        return;
+    }
+    let server = Server::start().await;
+    let c = server.client();
+    let project = project(&c).await;
+    let mut ai = Stdio1::start(&server).await;
+    let page = ai.docs_write(json!({"action": "create", "project_id": project, "title": "P", "markdown": "x"})).await;
+    let id = page["id"].as_str().expect("page id").to_string();
+    let listen = listen_path(&server, &page["watch"]);
+    let flush = format!("/comment-streams/doc/{id}/flush");
+    let hear = || async {
+        let got = c.get(&format!("{listen}&timeout=20")).await.json();
+        got["events"][0]["body"].as_str().unwrap_or_default().to_string()
+    };
+
+    c.get(&format!("{listen}&timeout=1")).await.assert_status(200);
+    let thread = comment(&c, &id, "first").await;
+    let reply = format!("/docs/comments/threads/{thread}/replies");
+    c.post(&flush, json!({})).await.assert_status(200);
+    assert_eq!(hear().await, "first");
+
+    c.post(&reply, json!({"body": "second"})).await.assert_status(201);
+    ai.docs_write(json!({"action": "reply", "thread_id": thread, "body": "did the first"})).await;
+    c.post(&flush, json!({})).await.assert_status(200);
+    assert_eq!(hear().await, "second");
+    // the earlier answer is newer than "second" was when it was written, and does not answer it
+    assert_eq!(state(&c, &id).await["subscribers"][0]["status"], "working");
+
+    c.post(&reply, json!({"body": "third"})).await.assert_status(201);
+    ai.docs_write(json!({"action": "reply", "thread_id": thread, "body": "did the second"})).await;
+    assert_eq!(state(&c, &id).await["pending_count"], 1);
+    c.post(&flush, json!({})).await.assert_status(200);
+    assert_eq!(hear().await, "third");
+}
