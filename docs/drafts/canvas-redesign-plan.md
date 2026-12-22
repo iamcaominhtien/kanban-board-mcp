@@ -14,6 +14,7 @@ Cập nhật: 2026-12-22. **Đang brainstorm. Chưa vẽ design, chưa sửa cod
 
 - Design làm một lần trọn bộ, không lắt nhắt.
 - Không phải chọn giữa kéo tự do và sắp theo bố cục: làm cả hai.
+- Khi làm thật, trước khi chốt hướng phải có một bước khảo sát trên internet và cho advisor phản biện. Không quyết theo cảm tính. Áp dụng cho cả việc làm lại Canvas lẫn quy trình trong bộ skill.
 
 **Phạm vi editor** (bạn nhận bằng câu "ngoài cái trên ra")
 
@@ -45,18 +46,19 @@ AI tra trong kệ và chỉ mở 1–3 mẫu mỗi việc.
 
 | Bước | Làm gì | Ra được gì |
 |---|---|---|
-| 1. Tìm hiểu | Sản phẩm, người dùng, việc họ cần làm, sản phẩm cùng loại | Đề bài |
-| 2. Cấu trúc | Luồng người dùng, danh sách màn hình, chia page | Sơ đồ luồng |
-| 3. Wireframe | Bố cục màu xám, chưa màu chưa font | Khung các màn |
-| 4. Hướng thị giác | Moodboard và style tile (bảng mẫu màu, chữ, vài component), làm song song với wireframe | Một phong cách được chọn |
-| 5. Màn hình thật | Vẽ màn chính trước, design system lớn dần cùng các màn | Frame và design system |
-| 6. Chuyển động, prototype | Animation, 3D, nối màn | Bản bấm thử được |
-| 7. Kiểm thử | Một agent khác chấm qua ảnh, bạn dùng thử | Danh sách sửa |
-| 8. Bàn giao | Spec, ticket | Dev làm theo được |
+| 1. Tìm hiểu | Sản phẩm, người dùng, việc họ cần làm | Đề bài |
+| 2. Nghiên cứu và phản biện (bạn yêu cầu) | Khảo sát trên internet: sản phẩm cùng loại, mẫu, cách làm; advisor phản biện | Hướng đi được chốt, có lý do và nguồn |
+| 3. Cấu trúc | Luồng người dùng, danh sách màn hình, chia page | Sơ đồ luồng |
+| 4. Wireframe | Bố cục màu xám, chưa màu chưa font | Khung các màn |
+| 5. Hướng thị giác | Moodboard và style tile (bảng mẫu màu, chữ, vài component), dựa trên kết quả nghiên cứu, làm song song với wireframe | Một phong cách được chọn |
+| 6. Màn hình thật | Vẽ màn chính trước, design system lớn dần cùng các màn | Frame và design system |
+| 7. Chuyển động, prototype | Animation, 3D, nối màn | Bản bấm thử được |
+| 8. Kiểm thử | Một agent khác chấm qua ảnh, bạn dùng thử | Danh sách sửa |
+| 9. Bàn giao | Spec, ticket | Dev làm theo được |
 
-Quy trình lặp, không đi thẳng một chiều: kiểm thử xong có thể quay lại bước 2 hoặc 4.
+Quy trình lặp, không đi thẳng một chiều: kiểm thử xong có thể quay lại bước 2 đến bước 5.
 
-**Chốt với người dùng:** sau wireframe, sau chọn phong cách, sau màn chính đầu tiên.
+**Chốt với người dùng:** sau nghiên cứu (chốt hướng), sau wireframe, sau chọn phong cách, sau màn chính đầu tiên.
 
 **Đo kết quả:** 5 đề cố định, đặt bản cũ và mới cạnh nhau, bạn chấm.
 
