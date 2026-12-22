@@ -21,6 +21,8 @@ html,body{margin:0;height:100%;overflow:hidden}
 .guidebar button.pretend{margin-left:auto;border-style:dashed;border-color:#ffd56b;color:#ffd56b}
 .fbody{position:relative;width:100%;height:100%;display:flex;flex-direction:column;align-items:center;gap:16px;padding:48px 24px;box-sizing:border-box}
 .fwrap .fname{position:absolute}
+.left{overflow-y:auto}
+.left>*{flex-shrink:0}
 .plane{touch-action:none;user-select:none}
 .plane.handtool{cursor:grab}
 .plane.commenttool{cursor:crosshair}
