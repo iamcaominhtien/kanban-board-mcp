@@ -78,7 +78,7 @@ export function StreamPill({ targetKind, targetId }: Props) {
 
   const copySnippet = () => {
     const cmd = streamSubscribeSnippet(targetKind, targetId);
-    void navigator.clipboard?.writeText(cmd).then(() => toast.success('Copied AI stream subscribe command'));
+    void navigator.clipboard?.writeText(cmd).then(() => toast.success('Copied. Paste it into your AI chat.'));
   };
 
   if (subs.length === 0) {
