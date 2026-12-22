@@ -32,6 +32,16 @@ Cập nhật: 2026-12-22. **Đang brainstorm. Chưa vẽ design, chưa sửa cod
 - Phải dạy cách một designer làm việc: dựng design system, mẫu thiết kế, chia page. Cần nghiên cứu khi làm.
 - Ý tưởng của bạn: gom hàng trăm đến hàng nghìn mẫu front-end trên mạng, sắp xếp khoa học, để AI có gu hơn.
 
+**Cách nghiệm thu và cách chia**
+
+- Hai story, làm lần lượt: **làm lại Canvas trước, bộ skill design sau**.
+- Canvas đạt khi: bạn duyệt design; và từ frame trắng, không code, không AI, bạn tự dựng được một màn đăng nhập (chữ, ô nhập, nút, ảnh), kéo, đổi cỡ, undo được mọi bước.
+- Story Canvas có ticket design riêng. Ticket đó phải giao **video demo design mới** để bạn review.
+- Bộ skill đạt khi: 5 đề cố định, bạn chấm mà không biết bản nào mới, bản mới thắng ít nhất 4.
+- Story bộ skill cũng phải giao **video demo** với ít nhất 5 bộ design canvas khác nhau, độ phức tạp khác nhau.
+- Mẫu đẹp, xấu: Claude tự tìm khi nghiên cứu rồi bạn duyệt. Coi như AI làm qua lệnh `kb` của kit.
+- Ticket: GitHub issues của repo này (công khai), chỉ tạo sau khi bạn duyệt bản chia việc.
+
 ## 2. Đề xuất của Claude, bạn chưa duyệt
 
 **Kệ mẫu, chia ba tầng**
@@ -87,6 +97,5 @@ Phần lớn là blog của công ty làm công cụ hoặc agency, chỉ nên c
 
 ## 5. Còn mở
 
-- Dừng hỏi bạn ở ba chốt như mục 2, hay ít hơn?
-- 3–5 web hoặc app bạn thấy đẹp, 1–2 canvas bạn thấy xấu.
-- AI làm các canvas đó qua đâu: lệnh `kb` của kit, MCP, hay AI team trên board?
+- Dừng hỏi bạn trong bộ skill ở những chốt như mục 2, hay ít hơn?
+- Hướng kỹ thuật của editor: đang chờ nghiên cứu và advisor phản biện.
