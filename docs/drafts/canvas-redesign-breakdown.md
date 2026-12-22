@@ -19,6 +19,7 @@ Source: [canvas-redesign-plan.md](canvas-redesign-plan.md) (what was asked and a
 ## For shipping
 
 - **Order:** A1 to A10, one at a time (most pieces change `ui/src/components/canvas/CanvasEditor.tsx`).
+- **Story branch base:** `.claude/settings.json` on branch `claude/affectionate-mendel-0c3mzs` sets auto-compaction at 60% of a 400,000-token window. Until that commit is on `main`, create the story branch from this branch (or cherry-pick the commit), so every child session gets it.
 - **Spike gate (after A1):** if check 1, 2, 3, 5, 7 or 8 fails on static frames, the run stops and reports, and A3 onward are re-planned. If check 6 fails for runtime-styled frames, the run stops and asks: offer them only the static copy (which changes A5 and A8), or re-plan.
 - **Browser gate (before A3):** the user runs, on their machine, `cd ui && npm ci`, `npx playwright install firefox webkit`, then `node src/components/canvas/edit/spike/run.mjs --browser firefox` and `--browser webkit`. A failure is reported and decided before A3. A2 does not wait, so a late failure of check 5 can affect an approved design.
 - **Design gates (in A2):** the run stops twice, first for the user to pick a style, then for the user to approve the design after watching the video. No code piece (A3 onward) starts before the approval.
