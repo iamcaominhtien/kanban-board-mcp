@@ -18,14 +18,14 @@ Source: [canvas-redesign-plan.md](canvas-redesign-plan.md) (what was asked and a
 
 ## Product rule: the user's view
 
-- The person using Canvas is not expected to know how a frame is built. No screen, button or message uses "React", "script", "HTML", "source", "static copy", "CSS", "token", "revision", "lock", "class", "CDN" or an error code. Exceptions: the code view, an "Advanced" area for technical controls, and file type names in import and export.
+- The person using Canvas is not expected to know how a frame is built. No screen, button or message uses "React", "script", "HTML", "source", "static copy", "CSS", "token", "revision", "lock" (except the Lock action on a layer), "class", "CDN" or an error code. Exceptions: the code view, an "Advanced" area for technical controls, and file type names in import and export.
 - They never choose a kind of frame or a technique. They click a thing and change it.
 - When something will be lost, one plain sentence says what the person will see, before it happens, and the way back.
-- Every piece from A4 on checks that each label and message it shows follows this rule.
+- Every piece from A3 on checks that each label and message it shows follows this rule.
 
 ## For shipping
 
-- **Order:** A1 to A10, one at a time (most pieces change `ui/src/components/canvas/CanvasEditor.tsx`).
+- **Order:** A1, A2, A3, A3b, then A4 to A10, one at a time (most pieces change `ui/src/components/canvas/CanvasEditor.tsx`).
 - **Story branch base:** `.claude/settings.json` on branch `claude/affectionate-mendel-0c3mzs` sets auto-compaction at 60% of the session's auto-compact window. Until that commit is on `main`, create the story branch from this branch (or cherry-pick the commit), so every child session gets it.
 - **Spike gate (after A1):** if check 1, 2, 3, 5, 7, 8 or 11 fails, the run stops and reports, and A3 onward are re-planned. If check 6 fails for runtime-styled frames, the run stops and asks in terms of what the person loses, for example: "More frames would stop moving when edited by hand. Accept, or look for another way?"
 - **Browser gate (before A3):** a GitHub Actions job runs the spike in Firefox and WebKit on the pull request; the user is told only the result and runs nothing. A failure is reported and decided before A3. A2 does not wait, so a late failure of check 5 can affect an approved design.
@@ -115,7 +115,7 @@ sequenceDiagram
 ### A1. Spike: edit real HTML frames directly
 
 - **Why:** the redesign assumes HTML can stay the only storage and still be edited by hand. This proves or disproves it before anything is designed around it.
-- **Where:** new folder `ui/src/components/canvas/edit/` (operations and tests), `edit/spike/` (fixtures and `run.mjs`), `ui/.prettierignore` (add `src/components/canvas/edit/spike/fixtures`, or CI's `prettier --check` fails and reformatting would break the byte-exact tests), new `docs/specs/canvas-editing.md` (results). Read first: `SourceEditor.tsx` (current visual editing), `sourcePreview.ts`, `pinAnchor.ts`, `BoardFrame.tsx`, `server/crates/kb-draw/src/canvases/design_system.rs` (`render_js`: components are custom elements with a shadow root).
+- **Where:** new folder `ui/src/components/canvas/edit/` (operations and tests), `edit/spike/` (fixtures and `run.mjs`), `.github/workflows/canvas-spike.yml` (new), `ui/.prettierignore` (add `src/components/canvas/edit/spike/fixtures`, or CI's `prettier --check` fails and reformatting would break the byte-exact tests), new `docs/specs/canvas-editing.md` (results). Read first: `SourceEditor.tsx` (current visual editing), `sourcePreview.ts`, `pinAnchor.ts`, `BoardFrame.tsx`, `server/crates/kb-draw/src/canvases/design_system.rs` (`render_js`: components are custom elements with a shadow root; `inject_into_html` adds their tags).
 - **Approach to test:** parse the source with `parse5` (add it to `ui/package.json`; MIT); give elements ids only in the edit copy; write each change back by replacing the source range of that node, never by re-serialising the document. Build the edit copy by running the page once, freezing the styles and component content its scripts produced, then keeping scripts from running. Hit-test from an overlay in the parent page.
 - **Fixtures** (in `edit/spike/fixtures/`, with the expected label):
 
@@ -127,15 +127,15 @@ sequenceDiagram
   | `tailwind-cdn.html`; `ds-components.html` (canvas design-system components) | runtime-styled |
   | `react-cdn.html`; `webgl.html` (a 3D drawing); `mixed.html` (plain heading plus a chart drawn by script); `react-components.html` (script-built content with design-system components) | script-rendered |
 
-  Rule: static if screenshots with scripts on and off match; otherwise script-rendered if a script makes visible text or a drawing (canvas, WebGL), else runtime-styled. For a copied file the measured label wins over the table (record the difference); a written fixture must measure as the table says.
+  Rule: static if screenshots with scripts on and off match; otherwise script-rendered if a script makes visible text or a drawing (canvas, WebGL), else runtime-styled. Text that comes from a design-system component does not count. For a copied file the measured label wins over the table (record the difference); a written fixture must measure as the table says.
 - **Steps**
-  1. Add the fixtures. See: all load.
+  1. Add the fixtures. They load React and Tailwind from copies stored with the fixtures, not from the network; `webgl.html` draws a still picture; component fixtures get their design-system tags the way the server adds them. `run.mjs` loads Playwright as `server/e2e/run.mjs` does (`require` of the installed copy). See: all load.
   2. Write operations `setText`, `setStyle`, `insert`, `move`, `remove` over the source. See: unit tests pass.
   3. Label each fixture by the rule above. See: a table in the results.
   4. Try select, drag and resize over an overlay; compare the `moveable` library (MIT, last commit 2024) with custom handles; choose. See: choice and reason in the results.
   5. Answer: can a selection become a component, and what can differ per copy (for example its text)? See: the answer with an example.
   6. Write `run.mjs --browser chromium|firefox|webkit`, which prints pass or fail for each check below that needs a browser. Run the checks and record them.
-  7. Convert the script-rendered fixtures to the page as drawn (A5 step 5) and restore them. Test whether clicking something already written in the page can be edited with the effects kept. Write the rule the editor uses to decide when to ask. See: the rule and pictures before and after.
+  7. Convert the script-rendered fixtures to the page as drawn (A5 step 5) and restore them. Test whether clicking something already written in the page can be edited with the effects kept. Write the rule the editor uses to decide when to ask; run it as the editor would (no screenshot comparison) on every fixture. See: the rule gives the expected answer on each, and pictures before and after.
   8. Add a GitHub Actions workflow that runs `run.mjs` in Firefox and WebKit. See: the job passes or names the failing check.
 - **Examples:** input `<h1 class="t">Sign in</h1>`, `setStyle(h1, color, #2e6f40)`; output `<h1 class="t" style="color: #2e6f40">Sign in</h1>`, every other byte unchanged.
 - **Edge cases:** malformed HTML keeps its bytes outside the edited node; a page over 3,000 elements; text containing `<b>` or `<a>`; Vietnamese typed with an input method; a `!important` rule that would win over the new value is reported.
@@ -163,7 +163,7 @@ sequenceDiagram
 - **Steps**
   1. Research comparable editors and record sources; have the advisor challenge the direction; show 2 or 3 style tiles (a sheet of colours, type and a few controls). **Stop: the user picks one.**
   2. User flows and page map for: empty canvas, build a screen by hand, edit an AI-made frame, comment and review, present.
-  3. Wireframes, then every screen in the chosen style: shell; left panel (pages, frames, layers, recently deleted); right panel (properties, comments, design, history); insert tools and every element type of A6; context menu; empty, loading, error, locked, read-only states and the question of A5 step 5; full window, inside a Docs page, and a 1100 px window.
+  3. Wireframes, then every screen in the chosen style: shell; left panel (pages, frames, layers, recently deleted); right panel (properties, comments, design, history); insert tools and every element type of A6; context menu; empty, loading, error, locked, read-only states; the question of A5 step 5; "Earlier versions of this frame"; the "AI changed this frame" notice; the two-tab message; the "Undo anyway" or "Keep their change" question; full window, inside a Docs page, and a 1100 px window.
   4. A clickable prototype of the five flows, as a local HTML page.
   5. A walkthrough video of the prototype with Vietnamese narration, made with the `demo-video` skill pointed at the prototype served on localhost. The skill's rule that every scene must work in the shipped board does not apply here. Send the MP4 to the user in the chat session, not to a public issue.
   6. Change what the user asks. **Stop: the user approves.**
@@ -186,10 +186,8 @@ sequenceDiagram
   1. Move A1's operations into a product module (`insert`, `move`, `setStyle`, `setText`, `wrap`, `remove`), each with its inverse.
   2. One history for plane and frame edits. Another person's change updates the items it touched and keeps the rest. If a kept step belongs to a frame that changed elsewhere, undo asks first: "Undo anyway" or "Keep their change".
   3. Deleted frames and pages go to a `deleted` list in `canvas.json` (the item, who, when, its notes, labels and arrows); ZIP export and MCP reads leave it out; frames deleted before this ships are not listed. Server routes list and restore them. Show "Undo" after a delete and a plain "Recently deleted" entry in the page menu (A4 moves it to the left panel).
-  4. Save and lock as in the diagram above. Do not reload the frame being edited.
+  4. Save and lock as in the diagram above: build this saving logic in `edit/` and prove it with tests; `SourceEditor` keeps saving when asked, and A5 connects the logic to the canvas. Do not reload the frame being edited.
   5. Content saves trigger the same 10-minute version that plane saves do in a Docs canvas; Done makes a version; restoring a version first saves and leaves the open frame (today it returns 423 while you hold your own lock); it also saves the current state as a version first.
-  6. "Earlier versions of this frame" in the frame's menu: list them with their time, preview, and bring back one frame only, leaving the rest of the canvas as it is (History restores the whole canvas). Server routes list and restore them.
-  7. An AI change to a frame a person last edited applies at once, the frame says "AI changed this frame" with a way to see and bring back the earlier one, and the AI's read says a person edited it.
 - **Examples:** delete a frame, wait 5 seconds, press Ctrl+Z: it is back with content, arrows and comments. Reload instead: it is in "Recently deleted".
 - **Edge cases:** an AI update while the user holds the lock is refused with a message the AI can read; the same person in two tabs (today both get the lock: the second save must not overwrite silently; it says "You also changed this in another tab" with "Keep this one" or "Use the other"); somebody else holds a frame when a version is restored ("Someone is editing a frame. Try again when they finish."); closing the tab mid-edit restores the draft; restoring a frame when the canvas already has 60.
 - **How a user will try it:** someone working while an AI edits the same canvas. Journeys: delete and undo; delete, reload, restore; rename the canvas then undo a move. Stuck or lost work: empty history, lost draft, silent overwrite, frame left locked. Kinds: API, UI, data, journey, neighbours, exploratory ("explore undo across two tabs to find lost or doubled items", 20 minutes); CLI n/a, no command changes. Only a person can judge: whether saving feels invisible. Frame editing is exercised through unit and API tests and the existing source editor; the on-canvas part is A5's.
@@ -202,9 +200,25 @@ sequenceDiagram
   5. Ten edits to one frame within a second make one new revision.
   6. A hand edit in a Docs canvas makes a version within 10 minutes; Done makes one; restoring while editing works.
   7. Present right after an edit shows the edit.
-  8. After a page reload, bringing back an earlier version of one AI-made frame on a canvas outside Docs restores its original bytes and leaves every other frame unchanged.
-  9. An AI update after a hand edit shows the notice, and the hand-edited version can be brought back.
 - **Links:** waits for A1 and A2.
+
+### A3b. Earlier versions of one frame, and AI changes
+
+- **Why:** History brings back the whole canvas, so a person cannot get back one frame; and an AI update replaces a person's hand edit without saying so.
+- **Where:** `server/crates/kb-draw/src/canvases/{content,boards,versions}.rs`, `server/crates/kb-draw/src/api/canvases/mod.rs`, `server/crates/kb-mcp/src/operations/canvases.rs` and its tests, `ui/src/components/canvas/{CanvasEditor.tsx,EditorParts.tsx}` (the frame menu is the board menu in `EditorParts.tsx`; the AI chip is in `CanvasEditor.tsx`), `ui/src/api/canvases.ts`, the golden files.
+- **Steps**
+  1. With each content save, record beside the revision folder (not inside it) its time, who saved it, the main page and why. For older revisions use the folder's file time and the main page from stored versions or the current frame.
+  2. "Earlier versions of this frame" in the frame menu: list, preview, bring back one frame only. Label the important entries "Before you edited by hand" and "Changed by AI"; group the others by editing session. Bringing one back saves a new revision, and is refused while someone else is editing the frame.
+  3. An AI change to a frame a person last saved applies at once; the frame says "AI changed this frame" with a way to see and bring back the earlier one, and the AI's read says a person edited it. This notice replaces the existing AI chip (`aiSavedBy`). Creating a frame by AI also records the AI as the last to save it.
+- **Examples:** bring back "Before you edited by hand": the movement is back, and the other frames did not change.
+- **Edge cases:** a frame whose main page is not `index.html`; a folder left by a failed save is not listed; the frame was deleted.
+- **How a user will try it:** someone who edited a frame by hand and wants the old one. Journeys: bring back one frame after a reload; see what the AI changed. Stuck: cannot tell which entry is the old one, other frames change too. Kinds: API, UI, data, journey, neighbours, exploratory ("explore many saves and AI updates to find entries that are wrong or missing", 20 minutes); CLI n/a. Only a person can judge: whether the list is understandable.
+- **Do not touch:** History of the whole canvas.
+- **Criteria** (check: `cargo test -p kb-draw -p kb-mcp`, vitest, e2e `--only 29`, each with a new case)
+  1. After a page reload, bringing back an earlier version of one AI-made frame on a canvas outside Docs restores its original bytes and leaves every other frame unchanged.
+  2. An AI update after a hand edit shows the notice, and the hand-edited version can be brought back.
+  3. An AI that creates a frame and then updates it causes no notice.
+- **Links:** waits for A3.
 
 ### A4. New shell
 
@@ -223,8 +237,8 @@ sequenceDiagram
   1. A list in the pull request shows where every header action of today went; a test clicks each.
   2. Escape never closes the editor while a panel, menu or dialog is open.
   3. Screenshots at 1440 and 1100 px are sent to the user beside the design; the user says they match.
-  4. A test reads every visible label and message outside the code view and "Advanced": none uses a word the product rule bans.
-- **Links:** waits for A2 and A3.
+  4. A test reads every visible label and message outside the code view and "Advanced", as whole words, skipping text the user typed (frame names, comments): none uses a word the product rule bans.
+- **Links:** waits for A2 and A3b.
 
 ### A5. Edit directly on the canvas
 
@@ -235,7 +249,7 @@ sequenceDiagram
   2. Double click edits text in place.
   3. Drag moves: a flow child reorders, "Move freely" takes it out of the flow; handles resize; snapping guides show.
   4. On first edit of a frame with `<style data-kb-edits>`, move those rules onto the elements as one undoable step.
-  5. For a script-rendered frame, the first change of any kind (text, move, resize; A6 to A8 add insert, paste, layers, properties, components) asks the question of open question 1. On "Edit", save the page as drawn after its scripts ran (scripts removed, canvas and WebGL drawings turned into images, the injected `data-kb-ds` tags removed so the server adds them again) as a new version of the same frame, as one undoable step, then apply the change.
+  5. When A1's rule says so, the first change of any kind on a script-rendered frame (text, move, resize; A6 to A8 add insert, paste, layers, properties, components) asks the question of open question 1. On "Edit", save the page as drawn after its scripts ran (scripts removed, canvas and WebGL drawings turned into images, the injected `data-kb-ds` tags removed so the server adds them again) as a new version of the same frame, as one undoable step, then apply the change.
 - **Examples:** drag the second card above the first: the two blocks are swapped in the source and nothing else changes.
 - **Edge cases:** nested flex, grid, transformed parents, scrolled frames, an element covered by another, a frame whose converted page would be over 5 MB (one plain sentence that says to ask AI to change it instead).
 - **How a user will try it:** someone fixing an AI-made screen; a viewer. Journeys: change a heading; reorder cards; detach a badge into a corner. Stuck: cannot select the wanted element, a drag jumps, a change does not show, the frame scrolls instead of dragging, no way out, flash and lost selection on save, a viewer seeing handles. Kinds: UI, data, journey, neighbours, exploratory ("explore drag on grid and nested flex to find broken layouts", 30 minutes); API, CLI n/a. Only a person can judge: whether dragging feels like a design tool.
@@ -244,7 +258,7 @@ sequenceDiagram
   1. Select, edit text, move, resize, reorder and detach work on a static and a runtime-styled frame and undo to the original bytes.
   2. Converting old `data-kb-edits` leaves the frame looking the same, and undo restores the block.
   3. On an AI-made script-rendered frame with a comment pinned on it, on a canvas outside Docs: "Cancel" changes nothing; after "Edit" the frame looks as before (under 1% of pixels differ), the pin stays on its element, the heading can be edited, and both undo and "Earlier versions of this frame" after a page reload bring back the original bytes.
-- **Links:** waits for A3 and A4.
+- **Links:** waits for A3b and A4.
 
 ### A6. Insert elements
 
