@@ -10,10 +10,11 @@ test('platformKey maps the supported machines', () => {
   assert.strictEqual(platformKey('darwin', 'arm64'), 'darwin');
   assert.strictEqual(platformKey('darwin', 'x64'), 'darwin');
   assert.strictEqual(platformKey('win32', 'x64'), 'win32-x64');
+  assert.strictEqual(platformKey('linux', 'x64'), 'linux-x64');
 });
 
 test('platformKey is null where there is no build', () => {
-  assert.strictEqual(platformKey('linux', 'x64'), null);
+  assert.strictEqual(platformKey('linux', 'arm64'), null);
   assert.strictEqual(platformKey('win32', 'arm64'), null);
 });
 
@@ -22,7 +23,7 @@ test('platformPackageName is scoped', () => {
 });
 
 test('locate explains an unsupported machine', () => {
-  assert.throws(() => locate({ platform: 'linux', arch: 'x64', env: {} }), /no prebuilt Kanban Board for linux-x64/);
+  assert.throws(() => locate({ platform: 'linux', arch: 'arm64', env: {} }), /no prebuilt Kanban Board for linux-arm64/);
 });
 
 test('locate explains a missing platform package', () => {

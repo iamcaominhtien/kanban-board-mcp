@@ -78,6 +78,7 @@ function packPlatform({ key, serverDir, ui, drawio, version, out }) {
     repository: { type: 'git', url: 'git+https://github.com/iamcaominhtien/kanban-board-mcp.git' },
     os: spec.os,
     cpu: spec.cpu,
+    ...(spec.libc && { libc: spec.libc }),
     files: ['bin', 'ui', 'drawio', 'LICENSE'],
     publishConfig: { access: 'public' },
   });

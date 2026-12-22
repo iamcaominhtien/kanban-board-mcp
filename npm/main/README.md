@@ -3,7 +3,7 @@
 A personal Kanban board with a web UI and an MCP server for AI agents. This package ships the prebuilt Rust server
 and the built UI, so you do not need Rust or a build step. Everything stays on your computer (SQLite by default).
 
-Supported: macOS (Apple silicon and Intel) and Windows x64. Needs Node.js 18 or newer.
+Supported: macOS (Apple silicon and Intel), Windows x64 and Linux x64 (glibc 2.35 or newer, such as Ubuntu 22.04). Needs Node.js 18 or newer.
 
 ## Open the board
 

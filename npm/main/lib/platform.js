@@ -11,10 +11,11 @@ const path = require('node:path');
 const SCOPE = '@iamcaominhtien1905';
 const PREFIX = 'kanban-board-mcp';
 
-/** The platforms that have a package: key, npm `os` and `cpu` lists. */
+/** The platforms that have a package: key, npm `os` and `cpu` lists (and `libc` on Linux). */
 const PLATFORMS = {
   darwin: { os: ['darwin'], cpu: ['arm64', 'x64'], label: 'macOS (Apple silicon and Intel)' },
   'win32-x64': { os: ['win32'], cpu: ['x64'], label: 'Windows (x64)' },
+  'linux-x64': { os: ['linux'], cpu: ['x64'], libc: ['glibc'], label: 'Linux (x64, glibc)' },
 };
 
 /** Environment variable that points to an unpacked platform package (tests, or a local build). */
