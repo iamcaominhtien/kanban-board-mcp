@@ -2,13 +2,13 @@
 /**
  * Finds the prebuilt programs of this machine.
  *
- * The main package holds no binary. Each platform has its own package (`@iamcaominhtien/kanban-board-mcp-<key>`)
+ * The main package holds no binary. Each platform has its own package (`@iamcaominhtien1905/kanban-board-mcp-<key>`)
  * with `os` and `cpu` fields, listed under `optionalDependencies`, so npm installs only the one that fits.
  */
 const fs = require('node:fs');
 const path = require('node:path');
 
-const SCOPE = '@iamcaominhtien';
+const SCOPE = '@iamcaominhtien1905';
 const PREFIX = 'kanban-board-mcp';
 
 /** The platforms that have a package: key, npm `os` and `cpu` lists. */

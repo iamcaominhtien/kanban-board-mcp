@@ -1,5 +1,5 @@
 {
-  "name": "@iamcaominhtien/kanban-board-mcp",
+  "name": "@iamcaominhtien1905/kanban-board-mcp",
   "version": "0.0.0",
   "description": "Kanban Board MCP: a local Kanban board with a web UI and an MCP server for AI agents (prebuilt Rust server).",
   "license": "MIT",

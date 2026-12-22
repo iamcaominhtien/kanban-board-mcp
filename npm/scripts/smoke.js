@@ -13,7 +13,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const install = path.resolve(process.argv[2] || '.');
-const cli = path.join(install, 'node_modules', '@iamcaominhtien', 'kanban-board-mcp', 'bin', 'cli.js');
+const cli = path.join(install, 'node_modules', '@iamcaominhtien1905', 'kanban-board-mcp', 'bin', 'cli.js');
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'kanban-npm-smoke-'));
 const env = {
   ...process.env,
