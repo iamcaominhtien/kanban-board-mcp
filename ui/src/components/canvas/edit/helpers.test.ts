@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { toComponent } from './component';
 import { freeze } from './freeze';
-import { dropIndex, overlayBox } from './geometry';
+import { dropIndex, overlayBox, screenOrder } from './geometry';
 import { importantOverride } from './important';
 import { moveKbEdits } from './kbEdits';
 import { kindOf, mustAsk, written } from './rules';
@@ -18,6 +18,8 @@ describe('importantOverride', () => {
     const p = document.querySelector('p')!;
     expect(importantOverride(p, 'color')).toBe('.t');
     expect(importantOverride(p, 'margin-top')).toBeNull();
+    document.head.innerHTML = '<style>p { margin-left: 0 !important }</style>';
+    expect(importantOverride(p, 'margin')).toBe('p');
   });
 });
 
@@ -50,10 +52,16 @@ p:hover { outline: none !important; }
 
   it('keeps a value with a ; inside url(), and leaves what it cannot read in the block', () => {
     const page =
-      '<style data-kb-edits>\nb { background-image: url(data:image/png;base64,AAAA) !important; color: red !important; }\n@media (max-width: 1px) { b { color: blue !important; } }\n</style><b>x</b>';
+      '<style data-kb-edits>\nb { background-image: url(data:image/png;base64,AAAA) !important; color: red !important; }\n@media (max-width: 1px) { b { display: none !important; } }\n</style><b>x</b>';
     expect(applyEdits(page, moveKbEdits(page).edits)).toBe(
-      '<style data-kb-edits-kept>\n  @media (max-width: 1px) { b { color: blue !important; } }\n</style><b style="background-image: url(data:image/png;base64,AAAA) !important; color: red !important">x</b>',
+      '<style data-kb-edits-kept>\n  @media (max-width: 1px) { b { display: none !important; } }\n</style><b style="background-image: url(data:image/png;base64,AAAA) !important; color: red !important">x</b>',
     );
+  });
+
+  it('keeps a value an @media rule changes, so that rule still wins', () => {
+    const page =
+      '<style data-kb-edits>\nb { width: 40px !important; }\n@media (min-width: 1px) { b { width: 20px !important; } }\n</style><b>x</b>';
+    expect(applyEdits(page, moveKbEdits(page).edits)).not.toContain('<b style');
   });
 
   it('drops an emptied block, and does nothing without one', () => {
@@ -71,6 +79,14 @@ describe('geometry', () => {
       width: 16,
       height: 4,
     });
+  });
+
+  it('says when moving in the page would not move on screen', () => {
+    document.body.innerHTML =
+      '<div style="display:flex;flex-direction:row-reverse"><i></i></div><div style="display:flex"><i style="order:2"></i></div>';
+    const [reversed, ordered] = Array.from(document.body.children);
+    expect(screenOrder(reversed)).toBe('reversed');
+    expect(screenOrder(ordered)).toBeNull();
   });
 
   const box = (x: number, y: number) => ({ x, y, width: 100, height: 50 });

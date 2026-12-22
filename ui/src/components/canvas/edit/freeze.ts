@@ -14,6 +14,10 @@ export interface FreezeOptions {
 
 const INERT = 'text/kb-off';
 
+/** What moves by itself stands still while it is edited; a delay long past puts an animation that ends at its end. */
+const STILL =
+  '*, *::before, *::after { animation-delay: -1000s !important; animation-play-state: paused !important; transition: none !important; }';
+
 const rulesText = (sheet: CSSStyleSheet) => Array.from(sheet.cssRules, (r) => r.cssText).join('\n');
 
 /** A style element whose rules were added through the object model has text that says less than its rules. */
@@ -78,6 +82,10 @@ function settle(live: Element, copy: Element, opts: FreezeOptions): void {
     if (/^on/i.test(a.name) || (/^(href|src|action|formaction)$/i.test(a.name) && /^\s*javascript:/i.test(a.value)))
       copy.removeAttribute(a.name);
   }
+  if (opts.mode === 'edit') {
+    if (/^animate/i.test(tag)) copy.setAttribute('begin', 'indefinite');
+    if (tag === 'marquee') copy.setAttribute('scrollamount', '0');
+  }
   // With scripts off a browser shows what is inside, which the running page never did
   if (tag === 'noscript') copy.textContent = '';
   else if (tag === 'style') {
@@ -103,6 +111,7 @@ function settle(live: Element, copy: Element, opts: FreezeOptions): void {
     const liveInside = Array.from(shadow.children);
     Array.from(holder.children).forEach((c, i) => settle(liveInside[i], c, opts));
     for (const sheet of sourceList(shadow)) holder.appendChild(styleElement(live.ownerDocument, rulesText(sheet)));
+    if (opts.mode === 'edit') holder.appendChild(styleElement(live.ownerDocument, STILL));
     template.content.append(...Array.from(holder.childNodes));
     copy.prepend(template);
   }
@@ -134,6 +143,7 @@ export function freeze(doc: Document, opts: FreezeOptions): string {
   settle(root, copy, opts);
   const head = copy.querySelector('head') ?? copy;
   for (const sheet of sourceList(doc)) head.appendChild(styleElement(doc, rulesText(sheet)));
+  if (opts.mode === 'edit') head.appendChild(styleElement(doc, STILL));
   if (opts.mode === 'convert') {
     copy.querySelectorAll('[data-kb-id]').forEach((el) => el.removeAttribute('data-kb-id'));
   }

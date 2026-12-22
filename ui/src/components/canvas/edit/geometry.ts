@@ -70,3 +70,22 @@ export function detachStyle(el: HTMLElement): Record<string, string> {
   else el.setAttribute('style', old);
   return style;
 }
+
+/**
+ * How a flex or grid box shows its children compared with the order they are written in. `null` when something else
+ * places them (`order`, a grid area, `wrap-reverse`), so that moving them in the page would not move them on screen.
+ */
+export function screenOrder(parent: Element): 'written' | 'reversed' | null {
+  const view = parent.ownerDocument.defaultView!;
+  const box = view.getComputedStyle(parent);
+  if (box.flexWrap === 'wrap-reverse') return null;
+  const placed = Array.from(parent.children).some((child) => {
+    const c = view.getComputedStyle(child);
+    return (
+      (c.order || '0') !== '0' ||
+      [c.gridRowStart, c.gridColumnStart].some((v) => !!v && v !== 'auto' && !v.startsWith('span'))
+    );
+  });
+  if (placed) return null;
+  return box.display.includes('flex') && box.flexDirection.endsWith('-reverse') ? 'reversed' : 'written';
+}

@@ -7,21 +7,34 @@
 export function importantOverride(el: Element, prop: string): string | null {
   const doc = el.ownerDocument;
   const win = doc.defaultView;
-  const search = (rules: CSSRuleList): string | null => {
+  const forced = (style: CSSStyleDeclaration) =>
+    style.getPropertyPriority(prop) === 'important' ||
+    // A shorthand (`margin`) is forced over when any part of it is
+    Array.from(style).some((p) => p.startsWith(`${prop}-`) && style.getPropertyPriority(p) === 'important');
+  const search = (rules: CSSRuleList, outer: string | null): string | null => {
     for (const rule of Array.from(rules)) {
       const media = (rule as CSSMediaRule).media;
       if (media && win?.matchMedia && !win.matchMedia(media.mediaText).matches) continue;
+      const condition = (rule as CSSSupportsRule).conditionText;
+      if (!media && condition && win?.CSS?.supports && rule.cssText.startsWith('@supports')) {
+        if (!win.CSS.supports(condition)) continue;
+      }
       const { selectorText, style } = rule as CSSStyleRule;
-      if (selectorText && style?.getPropertyPriority(prop) === 'important') {
+      // A nested rule is written relative to the rule around it
+      let selector: string | null = selectorText ?? null;
+      if (selector && outer) {
+        selector = selector.includes('&') ? selector.replace(/&/g, `:is(${outer})`) : `:is(${outer}) ${selector}`;
+      }
+      if (selector && style && forced(style)) {
         try {
-          if (el.matches(selectorText)) return selectorText;
+          if (el.matches(selector)) return selector;
         } catch {
           // a selector this browser cannot test
         }
       }
       const inner = (rule as CSSGroupingRule).cssRules;
       if (inner?.length) {
-        const found = search(inner);
+        const found = search(inner, selector ?? outer);
         if (found) return found;
       }
     }
@@ -34,7 +47,7 @@ export function importantOverride(el: Element, prop: string): string | null {
     } catch {
       continue; // another site's stylesheet cannot be read
     }
-    const found = search(rules);
+    const found = search(rules, null);
     if (found) return found;
   }
   return null;

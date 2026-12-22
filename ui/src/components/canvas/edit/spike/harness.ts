@@ -4,11 +4,11 @@
  */
 import { toComponent } from '../component';
 import { freeze } from '../freeze';
-import { detachStyle, dropIndex, overlayBox } from '../geometry';
+import { detachStyle, dropIndex, overlayBox, screenOrder } from '../geometry';
 import { moveKbEdits } from '../kbEdits';
 import { applyLive, byId } from '../live';
 import { clickable, kindOf, mustAsk, WHY, written } from '../rules';
-import { annotate, History, insert, move, readPage, remove, setStyle, setText, type Change } from '../source';
+import { annotate, History, insert, move, readPage, remove, setStyle, setText, together, type Change } from '../source';
 import { followTyping } from '../textInput';
 
 const HANDLES = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'] as const;
@@ -44,7 +44,8 @@ function mount({ frame, overlay, zoom, source }: Options) {
     h.style.cursor = `${name}-resize`;
     return h;
   });
-  const input = document.createElement('input');
+  // More than one line: a single-line input would join the lines of what it is given
+  const input = document.createElement('textarea');
   input.id = 'typing';
   input.style.cssText = 'position:absolute;display:none;font:inherit';
   overlay.appendChild(input);
@@ -97,7 +98,8 @@ function mount({ frame, overlay, zoom, source }: Options) {
       /flex|grid/.test(view.getComputedStyle(parent).display) &&
       !/absolute|fixed/.test(view.getComputedStyle(el).position) &&
       parent.hasAttribute('data-kb-id') &&
-      parent.children.length > 1
+      parent.children.length > 1 &&
+      screenOrder(parent) !== null
     );
   }
 
@@ -112,6 +114,8 @@ function mount({ frame, overlay, zoom, source }: Options) {
     const el = selected;
     if (!el) return;
     const was = el.getAttribute('style');
+    // A link or a bold word takes no shift and no size until it is a box of its own
+    const inline = doc.defaultView!.getComputedStyle(el).display === 'inline' && !reorders(el);
     // A second drag starts from where the first one left the element
     const [tx = 0, ty = 0] = el.style.translate.split(' ').map((v) => parseFloat(v) || 0);
     // Pulling the left or top side moves it, so that the other side stays
@@ -119,7 +123,11 @@ function mount({ frame, overlay, zoom, source }: Options) {
       x: tx + (!handle || handle.includes('w') ? b.x : 0),
       y: ty + (!handle || handle.includes('n') ? b.y : 0),
     });
-    const size = { width: el.offsetWidth, height: el.offsetHeight };
+    const css = doc.defaultView!.getComputedStyle(el);
+    // What `width` means for this element: with or without its padding and border
+    const size = inline
+      ? { width: el.offsetWidth, height: el.offsetHeight }
+      : { width: parseFloat(css.width), height: parseFloat(css.height) };
     let moved = false;
     let by = { x: 0, y: 0 };
     overlay.setPointerCapture(down.pointerId);
@@ -129,6 +137,7 @@ function mount({ frame, overlay, zoom, source }: Options) {
       by = { x: to.x - from.x, y: to.y - from.y };
       moved ||= Math.abs(by.x) + Math.abs(by.y) > 2;
       if (!moved) return;
+      if (inline) el.style.display = 'inline-block';
       if (handle) {
         if (/[ew]/.test(handle)) el.style.width = `${size.width + (handle.includes('w') ? -by.x : by.x)}px`;
         if (/[ns]/.test(handle)) el.style.height = `${size.height + (handle.includes('n') ? -by.y : by.y)}px`;
@@ -150,24 +159,27 @@ function mount({ frame, overlay, zoom, source }: Options) {
       const id = idOf(el);
       const to = shift(by);
       const translate = `${Math.round(to.x)}px ${Math.round(to.y)}px`;
+      const box = inline ? [(s: string) => setStyle(s, id, 'display', 'inline-block')] : [];
       if (handle) {
-        for (const prop of ['width', 'height'] as const) {
-          if (preview[prop] && el.style[prop] !== preview[prop]) commit((s) => setStyle(s, id, prop, preview[prop]));
-        }
-        if (/[nw]/.test(handle)) commit((s) => setStyle(s, id, 'translate', translate));
+        const sizes = (['width', 'height'] as const)
+          .filter((prop) => preview[prop] && el.style[prop] !== preview[prop])
+          .map((prop) => (s: string) => setStyle(s, id, prop, preview[prop]));
+        if (/[nw]/.test(handle)) sizes.push((s) => setStyle(s, id, 'translate', translate));
+        commit((s) => together(s, [...box, ...sizes]));
       } else if (reorders(el)) {
         const parent = el.parentElement!;
         // Only what is written in the page counts: a script may have put other things beside it
         const others = Array.from(parent.children).filter((c) => c !== el && c.hasAttribute('data-kb-id'));
-        const index = dropIndex(
+        const shown = dropIndex(
           others.map((c) => c.getBoundingClientRect()),
           point(e),
         );
+        const index = screenOrder(parent) === 'reversed' ? others.length - shown : shown;
         const change = commit((s) => move(s, id, idOf(parent), index));
         // Elements are numbered again after a move: find the one that moved
         const moved = change.live[0];
         if (moved.kind === 'move') select(byId(doc, new Map(moved.ids).get(id)!));
-      } else commit((s) => setStyle(s, id, 'translate', translate));
+      } else commit((s) => together(s, [...box, (s) => setStyle(s, id, 'translate', translate)]));
     };
     overlay.addEventListener('pointermove', onMove);
     overlay.addEventListener('pointerup', onUp);
@@ -181,19 +193,26 @@ function mount({ frame, overlay, zoom, source }: Options) {
     Object.assign(input.style, { display: 'block', left: `${b.x}px`, top: `${b.y + b.height + 4}px` });
     input.value = el.textContent ?? '';
     input.focus();
-    let text = input.value;
+    const original = input.value;
+    let text = original;
     stopTyping = followTyping(input, (t) => {
       text = t;
       el.textContent = t;
       draw();
     });
     const done = (e: Event) => {
-      if (e instanceof KeyboardEvent && e.key !== 'Enter') return;
+      const key = e instanceof KeyboardEvent ? e : null;
+      // Enter finishes (Shift+Enter is a new line), Escape puts the words back; neither while a word is composing
+      if (key && (key.isComposing || !(key.key === 'Escape' || (key.key === 'Enter' && !key.shiftKey)))) return;
+      key?.preventDefault();
       stopTyping();
       input.removeEventListener('keydown', done);
       input.removeEventListener('blur', done);
       input.style.display = 'none';
-      commit((s) => setText(s, idOf(el), text));
+      if (key?.key === 'Escape' || text === original) {
+        el.textContent = original;
+        draw();
+      } else commit((s) => setText(s, idOf(el), text));
     };
     input.addEventListener('keydown', done);
     input.addEventListener('blur', done);
@@ -227,7 +246,17 @@ function mount({ frame, overlay, zoom, source }: Options) {
     detach() {
       const el = selected!;
       const style = detachStyle(el);
-      for (const [prop, value] of Object.entries(style)) commit((s) => setStyle(s, idOf(el), prop, value));
+      const id = idOf(el);
+      commit((s) =>
+        together(
+          s,
+          Object.entries(style).map(
+            ([prop, value]) =>
+              (s: string) =>
+                setStyle(s, id, prop, value),
+          ),
+        ),
+      );
     },
   };
 }

@@ -151,7 +151,9 @@ export function editStyleValue(raw: string | null, prop: string, value: string |
     let head = inner.trimEnd();
     while (head.endsWith(';') && !/&(#\d+|#x[0-9a-f]+|[a-z][a-z0-9]*);$/i.test(head))
       head = head.slice(0, -1).trimEnd();
-    inner = `${head}${head ? '; ' : ''}${name}: ${escaped}${important ? ' !important' : ''}`;
+    // Under an `!important` shorthand a plain value would never show
+    const mark = important || all.some((d) => d.important && covers(d.name, name)) ? ' !important' : '';
+    inner = `${head}${head ? '; ' : ''}${name}: ${escaped}${mark}`;
   }
   return `${attr}${equals}${quote}${inner}${quote}`;
 }

@@ -39,13 +39,15 @@ Playwright is the installed copy, found the way `server/e2e/run.mjs` finds it; n
 | 6 | Static and runtime-styled frames look the same in edit mode (limit 0.5%) | pass, 0.000% |
 | 7 | Selection boxes within 1 px at 50%, 100%, 200% | pass, worst 0.78 px |
 | 8 | Reorder in row, column, wrapped row, grid; detach within 1 px | pass, detach 0.00 px; resizing by any corner keeps the far corner (0.00 px) |
-| 9 | Dragging under 16 ms (95th percentile), commit under 100 ms | pass, dragging 0.5 ms; commits 5 to 65 ms |
+| 9 | Dragging under 16 ms (95th percentile), commit under 100 ms | pass, dragging 0.4 ms; commits 6 to 48 ms |
 | 10 | Old `data-kb-edits` rules moved onto elements look the same | pass, 0.000% |
 | 11 | Converted script-rendered frames look as before (limit 1%) and restore | pass, 0.000%, the 3D drawing included |
 
 Firefox and WebKit: see the pull request's "Canvas editing spike" jobs.
 
-Check 9 ran on `AiTeam.dc.html` (3,872 elements, 4 CPUs). "Dragging" counts the script, style and layout work of one pointer move, not the browser's painting. The page is read once when the frame is entered (not counted). Changing a style or words then needs no second reading (about 5 ms); adding, moving or removing something reads the page again (about 50 to 65 ms here), so those grow with the page.
+Check 9 ran on `AiTeam.dc.html` (3,872 elements, 4 x Intel Xeon 2.30 GHz). "Dragging" counts the script, style and layout work of one pointer move, not the browser's painting. The page is read once when the frame is entered (not counted). Changing a style or words then needs no second reading (about 7 ms); adding, moving or removing something reads the page again (30 to 50 ms here), so those grow with the page.
+
+The run blocks every address outside this machine, so fonts the copies ask Google for are not loaded; pictures use the machine's own fonts. On a machine without Playwright: `npm install -g playwright@1.63.0 && npx playwright install --with-deps chromium`.
 
 ## Labels
 
@@ -104,11 +106,13 @@ What can differ per copy: the words, and whatever the component is written to ta
 
 ## For the next pieces
 
-- **Edit copy:** the running page written down once (`freeze.ts`): scripts made inert, event attributes removed, component content as declarative shadow DOM, canvases as pictures. Shown in `<iframe sandbox="allow-same-origin">`.
+- **Edit copy:** the running page written down once (`freeze.ts`): scripts made inert, event attributes removed, animations held still, component content as declarative shadow DOM, canvases as pictures. Shown in `<iframe sandbox="allow-same-origin">`.
 - **Undo** restores the page text exactly; the edit copy has no backwards step, so after an undo it is made again from the text (and a frame that is not static runs once more).
 - **Ids** are a position in the text. After adding, moving or removing, each change says which old id is which new one; never count the live page.
 - **A page without a written `<body>`** (a bare fragment) has no top level to add to; A6 has to write one.
-- **Typing** comes from an input in the editor's page, not `contenteditable` in the frame: the frame stays deaf in every browser, and an input method (Vietnamese) finishes a word before it is taken. Tried with simulated input only, not with a real input method.
+- **Dragging** reorders a flex or grid child only where screen order follows the page (also reversed rows). With `order`, a grid area or `wrap-reverse` it shifts the item instead. A link or bold word becomes a box of its own before it can be moved or sized.
+- **Converted frames** keep their design-system components because the server adds that script again; opened as a bare file with scripts off, those components are unstyled.
+- **Typing** comes from a multi-line input in the editor's page, not `contenteditable` in the frame: the frame stays deaf in every browser, and an input method (Vietnamese) finishes a word before it is taken. Tried with simulated input only, not with a real input method.
 - **Old edits:** a declaration that a `:hover` rule also sets stays in the block. Moved inline as `!important` it would silently switch the hover off.
 - **`!important`:** `importantOverride` names the rule that would still win over a new value; A7 has to show it.
 - **Mixed text** (`<b>`, `<a>`): `setText` changes one run of text; it refuses to replace an element that holds others.

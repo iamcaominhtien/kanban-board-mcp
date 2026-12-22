@@ -58,7 +58,8 @@ let lastRead: Page | null = null;
 export function readPage(source: string): Page {
   // A change asks for the same page several times, and a large one takes tens of milliseconds to parse
   if (lastRead?.source === source) return lastRead;
-  const tree = parse(source, { sourceCodeLocationInfo: true });
+  // Browsers drop a byte order mark while decoding; the parser would take it for a word. A space keeps every place.
+  const tree = parse(source.replace(/^\uFEFF/, ' '), { sourceCodeLocationInfo: true });
   const elements: Element[] = [];
   const ids = new Map<Element, number>();
   const starts = new Set<number>();
@@ -81,7 +82,7 @@ export function readPage(source: string): Page {
 
 function get(page: Page, id: number): Element {
   const el = page.elements[id];
-  if (!el) throw new EditError(`there is no element ${id}`);
+  if (!el) throw new EditError('that part of the page is not written in it');
   return el;
 }
 
@@ -140,23 +141,33 @@ function shape(n: Node): Shape {
   };
 }
 
-/** Adjacent text joined and blank text dropped, as a reload would see no difference. */
-function key(s: Shape): string {
-  const out: string[] = [];
+/** A node's children as a reload would see them: adjacent text joined and blank text dropped. */
+function settled(s: Shape): (Shape | string)[] {
+  const out: (Shape | string)[] = [];
   let text = '';
   const flush = () => {
-    if (text.trim()) out.push(JSON.stringify(text.trim()));
+    const words = text.trim();
+    if (words) out.push(words);
     text = '';
   };
   for (const k of s.kids) {
     if (typeof k === 'string') text += k;
     else {
       flush();
-      out.push(key(k));
+      out.push(k);
     }
   }
   flush();
-  return `${s.tag}${s.attrs}(${out.join(',')})`;
+  return out;
+}
+
+function alike(a: Shape, b: Shape): boolean {
+  if (a.tag !== b.tag || a.attrs !== b.attrs) return false;
+  const [x, y] = [settled(a), settled(b)];
+  return (
+    x.length === y.length &&
+    x.every((k, i) => (typeof k === 'string' ? k === y[i] : typeof y[i] !== 'string' && alike(k, y[i] as Shape)))
+  );
 }
 
 /** The shapes of a page's elements by id, with their parents, ready to be changed the way the text was. */
@@ -183,7 +194,7 @@ function model(page: Page) {
 }
 
 function sameElsewhere(expected: Shape, source: string): void {
-  if (key(expected) !== key(shape(readPage(source).tree)))
+  if (!alike(expected, shape(readPage(source).tree)))
     throw new EditError('this change would also change another part of the page');
 }
 
@@ -215,10 +226,22 @@ function endOf(n: Node): number {
   return childrenOf(n).reduce((max, c) => Math.max(max, endOf(c)), loc?.startTag?.endOffset ?? 0);
 }
 
+/**
+ * Where an element's text ends, stopping before `</body>` or `</html>`: an element left open there holds, for the
+ * parser, the words around those tags too.
+ */
+function closeOf(source: string, el: Element): number {
+  const start = el.sourceCodeLocation!.startTag!.startOffset;
+  const end = endOf(el);
+  if (el.sourceCodeLocation!.endTag || FIXED.has(el.tagName)) return end;
+  const tag = /<\/(body|html)[\s>]/i.exec(source.slice(start, end));
+  return tag ? start + tag.index : end;
+}
+
 /** The whole of an element in the text, refused when something that is not inside it sits in the same range. */
 function range(page: Page, el: Element): { start: number; end: number } {
   const start = el.sourceCodeLocation!.startTag!.startOffset;
-  const end = endOf(el);
+  const end = closeOf(page.source, el);
   const inside = new Set<Node>();
   const collect = (n: Node) => {
     inside.add(n);
@@ -251,7 +274,7 @@ function insertionPoint(page: Page, parent: Element, index: number, skip?: Eleme
     return { at: next.sourceCodeLocation!.startTag!.startOffset, before };
   }
   const endTag = parent.sourceCodeLocation!.endTag;
-  return { at: endTag ? endTag.startOffset : endOf(parent), before: null };
+  return { at: endTag ? endTag.startOffset : closeOf(page.source, parent), before: null };
 }
 
 // ---- Operations ----
@@ -549,6 +572,19 @@ export function move(source: string, id: number, parent: number, index: number):
     return without >= at ? without + c.closed.length : without;
   });
   return { edits, live: [{ kind: 'move', id, parent, before: spot.before, ids }] };
+}
+
+/** Several changes, each made on the page the one before left, as one step. */
+export function together(source: string, makers: ((source: string) => Change)[]): Change {
+  const step: Change = { edits: [], live: [] };
+  let current = source;
+  for (const make of makers) {
+    const change = make(current);
+    current = applyEdits(current, change.edits);
+    step.edits.push(...change.edits);
+    step.live.push(...change.live);
+  }
+  return step;
 }
 
 /** A page with its undo and redo steps. */

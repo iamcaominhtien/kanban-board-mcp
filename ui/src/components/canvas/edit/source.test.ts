@@ -13,6 +13,7 @@ import {
   remove,
   setStyle,
   setText,
+  together,
   type Change,
 } from './source';
 
@@ -305,6 +306,37 @@ describe('2. the edit copy stays in step over many changes', () => {
   it('does not move a drawing out of its svg', () => {
     const source = '<body><svg><rect></rect></svg><div></div></body>';
     expect(() => move(source, tag(source, 'rect'), tag(source, 'div'), 0)).toThrow(EditError);
+  });
+});
+
+describe('pages a tester broke', () => {
+  it('edits a page that starts with a byte order mark', () => {
+    const source = '\uFEFF<!doctype html><html><head></head><body><p>a</p></body></html>';
+    const out = after(source, insert(source, tag(source, 'body'), 1, '<p>b</p>'));
+    expect(out).toBe(source.replace('</body>', '<p>b</p></body>'));
+  });
+
+  it('leaves </body> where it is when the last element was never closed', () => {
+    const source = '<body>\n<h1>T</h1>\n<p>bye\n</body>\n</html>';
+    expect(after(source, remove(source, tag(source, 'p')))).toBe('<body>\n<h1>T</h1>\n</body>\n</html>');
+    expect(after(source, move(source, tag(source, 'p'), tag(source, 'body'), 0))).toBe(
+      '<body>\n<p>bye\n</p><h1>T</h1>\n</body>\n</html>',
+    );
+  });
+
+  it('writes a value that shows under an important shorthand', () => {
+    const source = '<p style="margin: 0 !important">x</p>';
+    expect(after(source, setStyle(source, 0, 'margin-left', '4px'))).toBe(
+      '<p style="margin: 0 !important; margin-left: 4px !important">x</p>',
+    );
+  });
+
+  it('makes several changes one step', () => {
+    const history = new History('<p>x</p>');
+    history.push(together(history.source, [(s) => setStyle(s, 0, 'left', '1px'), (s) => setStyle(s, 0, 'top', '2px')]));
+    expect(history.source).toBe('<p style="left: 1px; top: 2px">x</p>');
+    history.undo();
+    expect(history.source).toBe('<p>x</p>');
   });
 });
 

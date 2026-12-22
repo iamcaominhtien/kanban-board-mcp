@@ -690,6 +690,7 @@ async function check8() {
     resized = Math.max(resized, off);
     if (off > 1 || !grew) wrong.push(`resize ${handle}: the other corner moved ${off.toFixed(2)} px, grew ${grew}`);
   }
+  wrong.push(...(await handSteps()));
   report(
     8,
     !wrong.length,
@@ -698,6 +699,45 @@ async function check8() {
 }
 
 const p95 = (list) => [...list].sort((a, b) => a - b)[Math.ceil(list.length * 0.95) - 1];
+
+const TYPED = `<!doctype html><style>body{margin:20px}pre{width:300px}a{font:20px system-ui}
+#r{display:flex;flex-direction:row-reverse;gap:8px;width:300px}#r div{width:60px;height:30px;background:#dce6df}
+#p{width:200px;height:80px;padding:20px;border:4px solid #999;position:absolute;left:20px;top:260px}</style>
+<pre>npm ci
+npm test</pre><a href="#x">a link</a><section id="r"><div>A</div><div>B</div><div>C</div></section><div id="p">padded</div>`;
+
+/** Not a new check: the hand steps a tester found broken, as part of check 8. */
+async function handSteps() {
+  const wrong = [];
+  const page = await editor('typed.html', TYPED);
+  const source = () => page.evaluate(() => window.ed.history.source);
+  // Opening a text and leaving it changes nothing, and Escape drops what was typed
+  for (const key of ['Enter', 'Escape']) {
+    const pre = middle(await screenBox(page, 'pre'));
+    await page.mouse.dblclick(pre.x, pre.y);
+    if (key === 'Escape') await page.keyboard.type('zzz');
+    await page.keyboard.press(key);
+    if ((await source()) !== TYPED) wrong.push(`${key} on a multi-line text changed the page`);
+  }
+  const link = await screenBox(page, 'a');
+  await drag(page, middle(link), { x: middle(link).x + 400, y: middle(link).y });
+  const moved = await screenBox(page, 'a');
+  if (Math.abs(moved.x - link.x - 400) > 1 || Math.abs(moved.y - link.y) > 1) wrong.push('a link did not move');
+  const c = middle(await screenBox(page, '#r > :nth-child(3)'));
+  const a = await screenBox(page, '#r > :nth-child(1)');
+  await drag(page, c, { x: a.x + a.width * 0.9, y: a.y + 10 });
+  const order = await page.evaluate(() => window.frameDoc().querySelector('#r').textContent);
+  if (order !== 'CAB') wrong.push(`row-reverse: dropping C at the right end gave ${order}`);
+  const before = await screenBox(page, '#p');
+  await page.evaluate(() => window.ed.select(window.frameDoc().querySelector('#p')));
+  const se = middle(await page.locator('[data-handle="se"]').boundingBox());
+  await drag(page, se, { x: se.x + 10, y: se.y + 10 });
+  const after = await screenBox(page, '#p');
+  if (Math.abs(after.width - before.width - 10) > 1 || Math.abs(after.height - before.height - 10) > 1)
+    wrong.push(`resizing a padded box by 10 grew it by ${after.width - before.width}`);
+  await page.close();
+  return wrong;
+}
 
 async function check9() {
   const lab = await tools();
@@ -713,13 +753,19 @@ async function check9() {
   // Something in view that dragging shifts (not a flex or grid child, which dragging reorders)
   const target = await page.evaluate(() => {
     const d = window.frameDoc();
+    // A block of its own that dragging shifts, scrolled into view wherever it is in the page
     for (const el of d.body.querySelectorAll('[data-kb-id]')) {
-      const r = el.getBoundingClientRect();
-      const parent = d.defaultView.getComputedStyle(el.parentElement).display;
-      if (r.width < 40 || r.height < 16 || r.width > 600 || r.bottom > 700 || r.top < 0 || /flex|grid/.test(parent))
+      const style = d.defaultView.getComputedStyle(el);
+      if (style.display === 'inline' || /flex|grid/.test(d.defaultView.getComputedStyle(el.parentElement).display))
         continue;
-      if (d.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === el)
-        return { x: r.x + r.width / 2 + 20, y: r.y + r.height / 2 + 20 };
+      const size = el.getBoundingClientRect();
+      if (size.width < 40 || size.height < 16 || size.width > 900 || size.height > 500) continue;
+      el.scrollIntoView({ block: 'center', inline: 'nearest' });
+      const r = el.getBoundingClientRect();
+      const hit = d.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+      // The pointer lands on it, not on something inside it
+      if (hit === el)
+        return { id: el.getAttribute('data-kb-id'), x: r.x + r.width / 2 + 20, y: r.y + r.height / 2 + 20 };
     }
     return null;
   });
@@ -727,6 +773,12 @@ async function check9() {
     report(9, false, `${name}: nothing to drag`);
     return page.close();
   }
+  // The drag being timed has to move something
+  const was = await screenBox(page, `[data-kb-id="${target.id}"]`);
+  await drag(page, target, { x: target.x + 90, y: target.y + 60 }, 30);
+  const now = await screenBox(page, `[data-kb-id="${target.id}"]`);
+  const shifted = Math.abs(now.x - was.x - 90) <= 1 && Math.abs(now.y - was.y - 60) <= 1;
+  await drag(page, { x: target.x + 90, y: target.y + 60 }, target, 30);
   for (let round = 0; round < 5; round++) {
     await drag(page, { x: target.x, y: target.y }, { x: target.x + 90, y: target.y + 60 }, 30);
     await drag(page, { x: target.x + 90, y: target.y + 60 }, { x: target.x, y: target.y }, 30);
@@ -750,9 +802,10 @@ async function check9() {
       times.commit.length >= 5 &&
       move < 16 &&
       commit < 100 &&
+      shifted &&
       Object.keys(each).length === 5 &&
       !slow.length,
-    `${name} (${elements} elements, ${os.cpus().length} CPUs): drag work p95 ${move.toFixed(1)} ms over ${times.drag.length} moves, slowest of ${times.commit.length} drag commits ${commit.toFixed(0)} ms; one of each: ${Object.entries(
+    `${name} (${elements} elements, ${os.cpus().length} x ${os.cpus()[0].model.trim()}): moved=${shifted}, drag work p95 ${move.toFixed(1)} ms over ${times.drag.length} moves, slowest of ${times.commit.length} drag commits ${commit.toFixed(0)} ms; one of each: ${Object.entries(
       each,
     )
       .map(([name, ms]) => `${name} ${ms.toFixed(0)} ms`)

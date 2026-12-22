@@ -80,8 +80,12 @@ const overlaps = (a: string, b: string) => a === b || a.startsWith(`${b}-`) || b
 /** The properties a state rule sets, by element: moved inline as `!important`, a value would beat that rule. */
 function stateProps(all: Rule[], doc: Document): Map<number, string[]> {
   const out = new Map<number, string[]>();
-  for (const r of all) {
-    if (r.selector.search(STATE) < 0) continue;
+  // A rule inside `@media` or `@supports` also has to keep beating the plain rule it was written after
+  const inside = all
+    .filter((r) => r.raw.startsWith('@'))
+    .flatMap((r) => rules(r.raw.slice(r.raw.indexOf('{') + 1, r.raw.lastIndexOf('}'))));
+  for (const r of [...all.filter((r) => r.selector.search(STATE) >= 0), ...inside]) {
+    if (!r.selector) continue;
     let targets: Element[];
     try {
       targets = Array.from(doc.querySelectorAll(r.selector.replace(STATE, '') || '*'));

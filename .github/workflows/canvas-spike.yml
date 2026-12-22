@@ -50,10 +50,16 @@ jobs:
         run: |
           npm install -g "playwright@$PLAYWRIGHT_VERSION"
           npx -y "playwright@$PLAYWRIGHT_VERSION" install --with-deps ${{ matrix.browser }}
+          # A software 3D driver: the runner has no graphics card
+          sudo apt-get install -y libgl1-mesa-dri libegl1
       - name: Browser checks 4 to 11
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
         run: |
           export NODE_PATH="$(npm root -g)"
-          node ui/src/components/canvas/edit/spike/run.mjs --browser ${{ matrix.browser }} --out "$RUNNER_TEMP/spike"
+          # A virtual screen: headless Firefox has no 3D on a runner
+          xvfb-run -a node ui/src/components/canvas/edit/spike/run.mjs --browser ${{ matrix.browser }} --headed \
+            --out "$RUNNER_TEMP/spike"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
