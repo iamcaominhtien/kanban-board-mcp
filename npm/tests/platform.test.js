@@ -18,7 +18,7 @@ test('platformKey is null where there is no build', () => {
 });
 
 test('platformPackageName is scoped', () => {
-  assert.strictEqual(platformPackageName('darwin'), '@iamcaominhtien/kanban-board-mcp-darwin');
+  assert.strictEqual(platformPackageName('darwin'), '@iamcaominhtien1905/kanban-board-mcp-darwin');
 });
 
 test('locate explains an unsupported machine', () => {

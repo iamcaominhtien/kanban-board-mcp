@@ -1,6 +1,6 @@
 name: Publish to npm
 
-# Publishes @iamcaominhtien/kanban-board-mcp: a small main package plus one package per platform that holds the
+# Publishes @iamcaominhtien1905/kanban-board-mcp: a small main package plus one package per platform that holds the
 # prebuilt kanban-server, kanban-mcp-stdio, the built UI and the draw.io editor (see npm/README or CHANGELOG).
 #
 # - release.yml calls this after it creates the GitHub release, so npm and the release carry the same version.
@@ -8,7 +8,7 @@ name: Publish to npm
 #   with `publish` off it builds, packs and smoke-tests, and publishes nothing.
 # - A pull request that touches npm/ runs the node tests only.
 #
-# Needs the repository secret NPM_TOKEN (an npm automation token that may publish under @iamcaominhtien).
+# Needs the repository secret NPM_TOKEN (an npm automation token that may publish under @iamcaominhtien1905).
 
 on:
   workflow_call:

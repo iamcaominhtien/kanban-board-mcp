@@ -64,8 +64,8 @@ Link a ticket to a real branch, see its commits against `main`, and check it out
 **From npm (no Rust needed; macOS and Windows x64):**
 
 ```bash
-npx @iamcaominhtien/kanban-board-mcp --open                                  # the board and its web UI
-claude mcp add kanban -- npx -y @iamcaominhtien/kanban-board-mcp mcp-stdio   # the MCP server for Claude Code
+npx @iamcaominhtien1905/kanban-board-mcp --open                                  # the board and its web UI
+claude mcp add kanban -- npx -y @iamcaominhtien1905/kanban-board-mcp mcp-stdio   # the MCP server for Claude Code
 ```
 
 **From source:**

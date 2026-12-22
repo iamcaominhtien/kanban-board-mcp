@@ -24,7 +24,7 @@ test('packPlatform lays out programs, UI and draw.io, without source maps', () =
   const f = fixture('');
   const dest = packPlatform({ key: 'darwin', serverDir: f.bins, ui: f.ui, drawio: f.drawio, version: '1.2.3', out: f.out });
   const manifest = JSON.parse(fs.readFileSync(path.join(dest, 'package.json'), 'utf8'));
-  assert.strictEqual(manifest.name, '@iamcaominhtien/kanban-board-mcp-darwin');
+  assert.strictEqual(manifest.name, '@iamcaominhtien1905/kanban-board-mcp-darwin');
   assert.strictEqual(manifest.version, '1.2.3');
   assert.deepStrictEqual(manifest.os, ['darwin']);
   assert.deepStrictEqual(manifest.cpu, ['arm64', 'x64']);
@@ -62,8 +62,8 @@ test('packMain pins every platform package to its own version', () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(dest, 'package.json'), 'utf8'));
   assert.strictEqual(manifest.version, '9.8.7');
   assert.deepStrictEqual(manifest.optionalDependencies, {
-    '@iamcaominhtien/kanban-board-mcp-darwin': '9.8.7',
-    '@iamcaominhtien/kanban-board-mcp-win32-x64': '9.8.7',
+    '@iamcaominhtien1905/kanban-board-mcp-darwin': '9.8.7',
+    '@iamcaominhtien1905/kanban-board-mcp-win32-x64': '9.8.7',
   });
   assert.ok(fs.existsSync(path.join(dest, 'bin', 'cli.js')));
   assert.ok(fs.existsSync(path.join(dest, 'LICENSE')));

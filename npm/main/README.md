@@ -8,19 +8,19 @@ Supported: macOS (Apple silicon and Intel) and Windows x64. Needs Node.js 18 or 
 ## Open the board
 
 ```bash
-npx @iamcaominhtien/kanban-board-mcp --open
+npx @iamcaominhtien1905/kanban-board-mcp --open
 ```
 
 It prints the address (for example `http://127.0.0.1:10001`) and opens it in your browser. Install it once with
-`npm install -g @iamcaominhtien/kanban-board-mcp` to get the `kanban-board-mcp` command.
+`npm install -g @iamcaominhtien1905/kanban-board-mcp` to get the `kanban-board-mcp` command.
 
 ## Connect an AI client (MCP over stdio)
 
 ```bash
-claude mcp add kanban -- npx -y @iamcaominhtien/kanban-board-mcp mcp-stdio
+claude mcp add kanban -- npx -y @iamcaominhtien1905/kanban-board-mcp mcp-stdio
 ```
 
-For other clients, `npx @iamcaominhtien/kanban-board-mcp mcp-config` prints the JSON entry to paste into their
+For other clients, `npx @iamcaominhtien1905/kanban-board-mcp mcp-config` prints the JSON entry to paste into their
 configuration.
 
 ## Other commands
