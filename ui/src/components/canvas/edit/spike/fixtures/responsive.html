@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width">
+    <title>Responsive</title>
+    <style>
+      body { margin: 0; font-family: system-ui, sans-serif; background: #f6faf7; }
+      .hero { padding: 32px; text-align: center; }
+      .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; padding: 24px; }
+      .wrap { display: flex; flex-wrap: wrap; gap: 10px; padding: 24px; }
+      .col { display: flex; flex-direction: column; gap: 8px; padding: 24px; max-width: 320px; }
+      .tile { background: #fff; border: 1px solid #dce6df; border-radius: 10px; padding: 20px; }
+      .wrap .tile { width: 260px; }
+      @media (max-width: 700px) { .grid { grid-template-columns: 1fr; } .hero { text-align: left; } }
+    </style>
+  </head>
+  <body>
+    <section class="hero"><h1>Plan your week</h1><p>Everything on one board.</p></section>
+    <section class="grid">
+      <div class="tile">Grid 1</div><div class="tile">Grid 2</div><div class="tile">Grid 3</div>
+      <div class="tile">Grid 4</div><div class="tile">Grid 5</div><div class="tile">Grid 6</div>
+    </section>
+    <section class="wrap">
+      <div class="tile">Wrap 1</div><div class="tile">Wrap 2</div><div class="tile">Wrap 3</div>
+      <div class="tile">Wrap 4</div><div class="tile">Wrap 5</div><div class="tile">Wrap 6</div>
+    </section>
+    <section class="col"><div class="tile">Column 1</div><div class="tile">Column 2</div><div class="tile">Column 3</div></section>
+  </body>
+</html>
