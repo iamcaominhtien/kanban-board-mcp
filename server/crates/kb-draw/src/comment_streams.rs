@@ -673,7 +673,8 @@ pub fn mark_replied(target_kind: &str, target_id: &str, thread_id: &str) -> bool
 
 /// Record a newly posted comment or reply.
 ///
-/// - When no AI is subscribed to this target, this is a no-op (returns `false`).
+/// - On a target no AI has ever subscribed to, this is a no-op (returns `false`).
+/// - Where the AIs have all left, it is queued, so the count the screen shows stays true.
 /// - In `Realtime` mode, pushes directly to every active subscriber's inbox and wakes them up.
 /// - In `Batch` mode, appends to the target's `pending` queue until the user clicks Send.
 pub fn on_comment(event: StreamCommentEvent) -> bool {
@@ -683,9 +684,6 @@ pub fn on_comment(event: StreamCommentEvent) -> bool {
         return false;
     };
     entry.prune();
-    if entry.subscribers.is_empty() {
-        return false;
-    }
     // Never echo an AI's own MCP reply back into the stream queue — instead clear its working indicator
     // for that thread so the UI immediately stops showing "AI is replying...".
     let author_lc = event.author.trim().to_ascii_lowercase();
@@ -705,13 +703,13 @@ pub fn on_comment(event: StreamCommentEvent) -> bool {
         entry.follow_ups.extend(event.comment_id.clone());
     }
     match entry.mode {
-        DeliveryMode::Realtime => {
+        DeliveryMode::Realtime if !entry.subscribers.is_empty() => {
             for sub in &mut entry.subscribers {
                 sub.inbox.push_back(event.clone());
                 sub.notify.notify_one();
             }
         }
-        DeliveryMode::Batch => {
+        DeliveryMode::Batch | DeliveryMode::Realtime => {
             if entry.pending.len() >= MAX_PENDING_EVENTS {
                 entry.pending.remove(0);
             }
@@ -1164,6 +1162,17 @@ mod tests {
         assert_eq!(get_state("canvas", &target).subscribers.len(), 1);
         age(RELISTEN_GRACE);
         assert!(get_state("canvas", &target).subscribers.is_empty());
+    }
+
+    #[test]
+    fn comments_after_the_last_ai_left_are_still_counted() {
+        let target = new_id("cv_test_after");
+        assert!(!on_comment(sample_event(&target, "No AI was ever here")));
+        let (sub, _) = subscribe("canvas", &target, "Claude", None);
+        set_mode("canvas", &target, DeliveryMode::Realtime);
+        assert!(disconnect("canvas", &target, &sub.id));
+        assert!(on_comment(later_event(&target, "cm_2", 1)));
+        assert_eq!(get_state("canvas", &target).pending_count, 1);
     }
 
     #[tokio::test]
