@@ -531,6 +531,24 @@ pub fn queue_unanswered(target_kind: &str, target_id: &str, found: Vec<StreamCom
     }
 }
 
+/// Changes queued comments to match what they are now: `None` for a comment id drops it (deleted, resolved or
+/// answered), `Some` is its current text. Comments not named stay as they are.
+pub fn revise_pending(target_kind: &str, target_id: &str, now: &HashMap<String, Option<String>>) {
+    let mut g = hub().lock().unwrap_or_else(|e| e.into_inner());
+    let Some(entry) = g.targets.get_mut(&key(target_kind, target_id)) else {
+        return;
+    };
+    entry.pending.retain_mut(|event| {
+        let Some(change) = event.comment_id.as_ref().and_then(|id| now.get(id)) else {
+            return true;
+        };
+        if let Some(body) = change {
+            event.body.clone_from(body);
+        }
+        change.is_some()
+    });
+}
+
 /// Update a subscriber's status (`listening` or `working`) and refresh its heartbeat.
 pub fn set_subscriber_status(
     target_kind: &str,

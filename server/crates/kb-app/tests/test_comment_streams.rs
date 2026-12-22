@@ -213,3 +213,100 @@ async fn nothing_is_asked_while_an_ai_waits_and_a_disconnected_one_stays_out() {
     c.get("/comment-streams/doc/no-such-page/listen?session=abc").await.assert_status(404);
     c.get(&format!("/comment-streams/doc/{id}/listen?agent=AI")).await.assert_status(422);
 }
+
+#[tokio::test]
+async fn the_queue_and_the_waiting_lines_follow_what_happens_to_the_comments() {
+    if !skip_unless_available("comment streams") {
+        return;
+    }
+    let server = Server::start().await;
+    let c = server.client();
+    let project = project(&c).await;
+    let mcp = server.mcp();
+    let page = mcp
+        .call_tool("docs_write", json!({"action": "create", "project_id": project, "title": "P", "markdown": "x"}))
+        .await
+        .json();
+    let id = page["id"].as_str().expect("page id").to_string();
+    let listen = listen_path(&server, &page["watch"]);
+    c.get(&format!("{listen}&timeout=1")).await.assert_status(200);
+
+    let edited = comment(&c, &id, "first draft").await;
+    let removed = comment(&c, &id, "never mind").await;
+    let sent = comment(&c, &id, "please do").await;
+    assert_eq!(state(&c, &id).await["pending_count"], 3);
+    let first = |thread: &str| {
+        let (c, id, thread) = (server.client(), id.clone(), thread.to_string());
+        async move {
+            let all = c.get(&format!("/docs/pages/{id}/comments")).await.json();
+            let thread = all["threads"].as_array().expect("threads").iter().find(|t| t["id"] == json!(thread)).cloned();
+            thread.expect("the thread")["comments"][0]["id"].as_str().expect("comment id").to_string()
+        }
+    };
+    let changed = first(&edited).await;
+    c.patch(&format!("/docs/comments/{changed}"), json!({"body": "second draft"})).await.assert_status(200);
+    c.delete(&format!("/docs/comments/{}", first(&removed).await)).await.assert_status(200);
+    let queued = state(&c, &id).await;
+    assert_eq!(queued["pending_count"], 2, "{queued}");
+    assert_eq!(queued["pending"][0]["body"], "second draft");
+
+    // sent, then the user resolves one thread: nothing waits for it any more
+    c.post(&format!("/comment-streams/doc/{id}/flush"), json!({})).await.assert_status(200);
+    let heard = c.get(&format!("{listen}&timeout=20")).await.json();
+    assert_eq!(heard["events"].as_array().map(Vec::len), Some(2), "{heard}");
+    assert_eq!(state(&c, &id).await["subscribers"][0]["status"], "working");
+    for thread in [&edited, &sent] {
+        mcp.call_tool("docs_write", json!({"action": "reply", "thread_id": thread, "body": "ok"})).await;
+    }
+    assert_eq!(state(&c, &id).await["subscribers"][0]["status"], "listening");
+
+    // the page is deleted while the AI waits: the wait ends
+    let waiting = {
+        let (c, listen) = (server.client(), listen.clone());
+        tokio::spawn(async move { c.get(&listen).await.json() })
+    };
+    wait_for_listener(&c, &id).await;
+    mcp.call_tool("docs_write", json!({"action": "delete", "page_id": id})).await;
+    let told = tokio::time::timeout(Duration::from_secs(20), waiting).await.expect("the wait ends").expect("listener");
+    assert_eq!(told["do_not_reconnect"], true, "{told}");
+    assert_eq!(told["disconnect_reason"], "gone");
+    c.get(&format!("{listen}&timeout=1")).await.assert_status(404);
+}
+
+#[tokio::test]
+async fn a_listener_that_dies_is_not_shown_and_loses_nothing() {
+    if !skip_unless_available("comment streams") {
+        return;
+    }
+    let server = Server::start().await;
+    let c = server.client();
+    let project = project(&c).await;
+    let page = server
+        .mcp()
+        .call_tool("docs_write", json!({"action": "create", "project_id": project, "title": "P", "markdown": "x"}))
+        .await
+        .json();
+    let id = page["id"].as_str().expect("page id").to_string();
+    let listen = listen_path(&server, &page["watch"]);
+
+    let mut curl = Command::new("curl")
+        .args(["-s", "--noproxy", "*", &format!("{}{listen}", server.base_url())])
+        .stdout(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .expect("curl");
+    wait_for_listener(&c, &id).await;
+    comment(&c, &id, "still here?").await;
+    curl.kill().await.expect("kill curl");
+
+    for _ in 0..200 {
+        if state(&c, &id).await["subscribers"] == json!([]) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let after = state(&c, &id).await;
+    assert_eq!(after["subscribers"], json!([]), "{after}");
+    assert_eq!(after["pending_count"], 1);
+    assert!(after.get("epoch").is_none(), "nobody pressed the button: {after}");
+}

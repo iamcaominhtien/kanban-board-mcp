@@ -1,5 +1,6 @@
 //! REST routes for Canvas & Docs comment streams (`/comment-streams/{target_kind}/{target_id}...`).
 
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use axum::Json;
@@ -38,7 +39,7 @@ async fn changed() {
 
 async fn get_stream(Path((kind, id)): Path<(String, String)>) -> ApiResult<Json<Value>> {
     let kind = valid_kind(&kind)?;
-    clear_answered(kind, &id).await;
+    catch_up(kind, &id).await;
     let mut state = svc::get_state(kind, &id);
     state.missing = !target_exists(kind, &id).await?;
     Ok(Json(json!(state)))
@@ -91,6 +92,7 @@ struct FlushBody {
 async fn post_flush(Path((kind, id)): Path<(String, String)>, body: Option<Json<FlushBody>>) -> ApiResult<Json<Value>> {
     let kind = valid_kind(&kind)?;
     let sub_id = body.and_then(|b| b.0.subscriber_id);
+    catch_up(kind, &id).await;
     let res = svc::flush_pending(kind, &id, sub_id.as_deref());
     changed().await;
     Ok(Json(json!(res)))
@@ -162,53 +164,117 @@ fn wait_timeout(pairs: &[(String, String)]) -> ApiResult<Option<Duration>> {
 }
 
 async fn wait_on(kind: &'static str, id: String, sub_id: String, timeout: Option<Duration>) -> ApiResult<Json<Value>> {
-    let res = svc::wait_events(kind, &id, &sub_id, timeout)
-        .await
-        .ok_or_else(|| ApiError::code(404, json!({ "detail": "Subscriber not found" })))?;
+    let waiting = svc::wait_events(kind, &id, &sub_id, timeout);
+    tokio::pin!(waiting);
+    let mut deleted = false;
+    let answer = loop {
+        tokio::select! {
+            answer = &mut waiting => break answer,
+            () = tokio::time::sleep(Duration::from_secs(5)), if !deleted => {
+                deleted = !target_exists(kind, &id).await?;
+                if deleted {
+                    svc::unsubscribe(kind, &id, &sub_id);
+                }
+            }
+        }
+    };
+    let mut res = answer.ok_or_else(|| ApiError::code(404, json!({ "detail": "Subscriber not found" })))?;
+    if deleted && res.disconnected {
+        res.do_not_reconnect = true;
+        res.message = Some(format!("This {kind} was deleted. Stop listening."));
+    }
     Ok(Json(json!(res)))
 }
 
+/// Whether the page or canvas is there: a deleted one has nothing to listen to.
 async fn target_exists(kind: &str, id: &str) -> ApiResult<bool> {
     let session = kb_db::session();
     let found = if kind == "canvas" {
-        canvas::Entity::find_by_id(id).one(&session).await.map(|row| row.is_some())
+        let row = canvas::Entity::find_by_id(id).one(&session).await;
+        row.map(|row| row.is_some_and(|c| c.deleted_at.is_none()))
     } else {
-        docs_page::Entity::find_by_id(id).one(&session).await.map(|row| row.is_some())
+        let row = docs_page::Entity::find_by_id(id).one(&session).await;
+        row.map(|row| row.is_some_and(|p| p.deleted_at.is_none()))
     };
     found.map_err(|e| ApiError::internal(e.to_string()))
 }
 
-/// Stops showing "waiting for reply" on the threads an AI has since answered. An AI on stdio MCP writes from its own
-/// process, so its reply never reaches this process's hub: the database is what both see.
-async fn clear_answered(kind: &str, id: &str) {
-    let awaiting = svc::awaiting(kind, id);
-    if awaiting.is_empty() {
-        return;
+/// A comment as the stream needs to know it.
+struct Said {
+    id: String,
+    body: String,
+    ai: Option<String>,
+    created_at: String,
+}
+
+/// The comments of a thread, oldest first; `None` when the thread is gone or resolved.
+async fn open_thread(session: &kb_db::Session, kind: &str, thread_id: &str) -> Result<Option<Vec<Said>>, DbErr> {
+    if kind == "canvas" {
+        let thread = canvas_thread::Entity::find_by_id(thread_id).one(session).await?;
+        if thread.is_none_or(|t| t.status != "open") {
+            return Ok(None);
+        }
+        let rows = canvas_comment::Entity::find()
+            .filter(canvas_comment::Column::ThreadId.eq(thread_id))
+            .order_by_asc(canvas_comment::Column::CreatedAt)
+            .all(session)
+            .await?;
+        let said = |c: canvas_comment::Model| Said { id: c.id, body: c.body, ai: c.ai, created_at: c.created_at };
+        return Ok(Some(rows.into_iter().map(said).collect()));
     }
+    let thread = docs_comment_thread::Entity::find_by_id(thread_id).one(session).await?;
+    if thread.is_none_or(|t| t.status != "open") {
+        return Ok(None);
+    }
+    let rows = docs_comment::Entity::find()
+        .filter(docs_comment::Column::ThreadId.eq(thread_id))
+        .order_by_asc(docs_comment::Column::CreatedAt)
+        .all(session)
+        .await?;
+    let said = |c: docs_comment::Model| Said { id: c.id, body: c.body, ai: c.ai, created_at: c.created_at };
+    Ok(Some(rows.into_iter().map(said).collect()))
+}
+
+/// Brings the queue and the "waiting for reply" threads up to date with the database: a queued comment that was
+/// edited, deleted, resolved or answered since, and a thread that was answered or closed. An AI on stdio MCP writes
+/// from its own process, so its reply never reaches this process's hub: the database is what both see.
+async fn catch_up(kind: &str, id: &str) {
+    let queued = svc::get_state(kind, id).pending;
+    let awaiting = svc::awaiting(kind, id);
+    let threads: HashSet<&str> =
+        queued.iter().map(|e| e.thread_id.as_str()).chain(awaiting.iter().map(|(t, _)| t.as_str())).collect();
     let session = kb_db::session();
-    for (thread_id, since) in awaiting {
-        let marks = if kind == "canvas" {
-            canvas_comment::Entity::find()
-                .filter(canvas_comment::Column::ThreadId.eq(&thread_id))
-                .filter(canvas_comment::Column::CreatedAt.gt(&since))
-                .all(&session)
-                .await
-                .map(|rows| rows.into_iter().filter_map(|r| r.ai).collect::<Vec<_>>())
-        } else {
-            docs_comment::Entity::find()
-                .filter(docs_comment::Column::ThreadId.eq(&thread_id))
-                .filter(docs_comment::Column::CreatedAt.gt(&since))
-                .all(&session)
-                .await
-                .map(|rows| rows.into_iter().filter_map(|r| r.ai).collect::<Vec<_>>())
+    let mut queue_now = HashMap::new();
+    for thread_id in threads {
+        let comments = match open_thread(&session, kind, thread_id).await {
+            Ok(comments) => comments,
+            // shown as it was until the next look
+            Err(err) => {
+                tracing::warn!("Could not check thread {thread_id} of a comment stream: {err}");
+                continue;
+            }
         };
-        match marks {
-            Ok(marks) if marks.iter().any(|m| by_external_ai(m)) => svc::mark_answered(kind, id, &thread_id, &since),
-            Ok(_) => {}
-            // the pill stays "working" until the next look
-            Err(err) => tracing::warn!("Could not check thread {thread_id} for a reply: {err}"),
+        let answered_after = |since: &str| {
+            comments
+                .iter()
+                .flatten()
+                .any(|c| c.created_at.as_str() > since && c.ai.as_deref().is_some_and(by_external_ai))
+        };
+        for event in queued.iter().filter(|e| e.thread_id == thread_id) {
+            let Some(comment_id) = &event.comment_id else {
+                continue;
+            };
+            let still = comments.iter().flatten().find(|c| &c.id == comment_id);
+            let body = still.filter(|c| !answered_after(&c.created_at)).map(|c| c.body.clone());
+            queue_now.insert(comment_id.clone(), body);
+        }
+        for (_, since) in awaiting.iter().filter(|(t, _)| t == thread_id) {
+            if comments.is_none() || answered_after(since) {
+                svc::mark_answered(kind, id, thread_id, since);
+            }
         }
     }
+    svc::revise_pending(kind, id, &queue_now);
 }
 
 /// Is a comment's `ai` field the mark of a reply made over MCP? Board notes and the board's own AI have others.
