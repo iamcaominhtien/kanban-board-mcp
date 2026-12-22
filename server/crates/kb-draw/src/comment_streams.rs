@@ -14,6 +14,9 @@ use tokio::sync::Notify;
 const SUBSCRIBER_TTL: Duration = Duration::from_secs(180);
 /// Longer TTL while a subscriber is actively `Working` on a delivered batch/edit.
 const WORKING_SUBSCRIBER_TTL: Duration = Duration::from_secs(1800);
+/// How long an AI that has answered may take to listen again before it counts as gone: the screen says "Listening"
+/// meanwhile.
+const RELISTEN_GRACE: Duration = Duration::from_secs(30);
 /// Upper bound on queued pending events per target in Batch mode.
 const MAX_PENDING_EVENTS: usize = 500;
 
@@ -251,6 +254,11 @@ impl Subscriber {
         }
     }
 
+    /// Has listened before, owes no reply and has no call open: it is either about to listen again or gone.
+    fn is_between_calls(&self) -> bool {
+        !self.waiting && self.waiter > 0 && self.status == SubscriberStatus::Listening
+    }
+
     fn mark_working(&mut self, events: &[StreamCommentEvent]) {
         self.status = SubscriberStatus::Working;
         for ev in events {
@@ -292,6 +300,7 @@ impl TargetStream {
         self.remove_where(|s| {
             let ttl = match s.status {
                 SubscriberStatus::Working => WORKING_SUBSCRIBER_TTL,
+                SubscriberStatus::Listening if s.is_between_calls() => RELISTEN_GRACE,
                 SubscriberStatus::Listening => SUBSCRIBER_TTL,
             };
             now.duration_since(s.last_seen) >= ttl
@@ -424,6 +433,8 @@ pub fn subscribe(
         existing.mark_listening();
         existing.view()
     } else {
+        // the same AI under a new session: its old entry would show as a second AI
+        entry.remove_where(|s| s.agent_name == name && s.is_between_calls());
         // An AI with no call open may be gone for good, with comments it never read: they go back to the queue,
         // for the Send button (realtime hands them to the AI connecting now).
         let unread: Vec<_> =
@@ -636,24 +647,28 @@ pub fn set_subscriber_status(
 }
 
 /// Clear a thread from all subscribers' `active_thread_ids` once an AI has replied to it,
-/// flipping any subscriber with no remaining active threads back to `Listening`.
-pub fn mark_replied(target_kind: &str, target_id: &str, thread_id: &str) {
+/// flipping any subscriber with no remaining active threads back to `Listening`. Returns true when something changed,
+/// so the caller can tell the screens.
+pub fn mark_replied(target_kind: &str, target_id: &str, thread_id: &str) -> bool {
     let k = key(target_kind, target_id);
     let mut g = hub().lock().unwrap_or_else(|e| e.into_inner());
     let Some(entry) = g.targets.get_mut(&k) else {
-        return;
+        return false;
     };
+    let mut changed = false;
     for sub in &mut entry.subscribers {
         let before = sub.active_thread_ids.len();
         sub.active_thread_ids.retain(|tid| tid != thread_id);
         if sub.active_thread_ids.len() < before {
             // it has just answered: the shorter idle TTL counts from now
             sub.last_seen = Instant::now();
+            changed = true;
         }
         if sub.active_thread_ids.is_empty() && sub.status == SubscriberStatus::Working {
             sub.status = SubscriberStatus::Listening;
         }
     }
+    changed
 }
 
 /// Record a newly posted comment or reply.
@@ -1118,6 +1133,37 @@ mod tests {
         let subscribers = get_state("canvas", &target).subscribers;
         assert_eq!(subscribers.len(), 1);
         assert_eq!(subscribers[0].agent_name.len(), 80);
+    }
+
+    #[tokio::test]
+    async fn an_ai_that_answered_and_is_replaced_does_not_show_as_a_second_one() {
+        let target = new_id("cv_test_ghost");
+        let (old, _) = subscribe("canvas", &target, "Claude", Some("s1".into()));
+        on_comment(sample_event(&target, "Fix it"));
+        flush_pending("canvas", &target, None);
+        wait_events("canvas", &target, &old.id, Some(Duration::from_secs(1))).await.unwrap();
+        assert!(mark_replied("canvas", &target, "th_1"));
+        assert!(!mark_replied("canvas", &target, "th_1"));
+
+        let (new, state) = subscribe("canvas", &target, "Claude", Some("s2".into()));
+        assert_eq!(state.subscribers.len(), 1);
+        assert_eq!(state.subscribers[0].id, new.id);
+    }
+
+    #[tokio::test]
+    async fn an_ai_that_does_not_listen_again_is_gone_after_a_short_grace() {
+        let target = new_id("cv_test_grace");
+        let (sub, _) = subscribe("canvas", &target, "Claude", None);
+        wait_events("canvas", &target, &sub.id, Some(Duration::from_millis(10))).await.unwrap();
+        let age = |by: Duration| {
+            let mut g = hub().lock().unwrap_or_else(|e| e.into_inner());
+            let entry = g.targets.get_mut(&key("canvas", &target)).expect("target");
+            entry.subscribers[0].last_seen = Instant::now().checked_sub(by).expect("a clock old enough");
+        };
+        age(RELISTEN_GRACE - Duration::from_secs(1));
+        assert_eq!(get_state("canvas", &target).subscribers.len(), 1);
+        age(RELISTEN_GRACE);
+        assert!(get_state("canvas", &target).subscribers.is_empty());
     }
 
     #[tokio::test]
