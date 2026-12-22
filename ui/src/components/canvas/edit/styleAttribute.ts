@@ -8,7 +8,7 @@ export type AttributeEdit = string | null;
 
 /** One thing at a time of a piece of CSS, so that `;`, `:` and braces inside strings, comments and `()` do not count. */
 const TOKEN =
-  /\/\*[\s\S]*?(?:\*\/|$)|"(?:\\[\s\S]|[^"\\])*(?:"|$)|'(?:\\[\s\S]|[^'\\])*(?:'|$)|\\[\s\S]?|[(){};]|[^"'/\\(){};]+|\//g;
+  /\/\*[\s\S]*?(?:\*\/|$)|"(?:\\[\s\S]|[^"\\])*(?:"|$)|'(?:\\[\s\S]|[^'\\])*(?:'|$)|\\[\s\S]?|(?<=url)\(\s*[^"'()\s]*\s*\)|[(){};]|[^"'/\\(){};]+|\//g;
 
 /** Whether a string or comment token was never closed, or a backslash escapes nothing. */
 function open(token: string): boolean {

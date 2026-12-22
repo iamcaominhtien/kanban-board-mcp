@@ -40,7 +40,8 @@ function rules(css: string): Rule[] {
     const raw = css.slice(start, end).trim();
     start = end;
     if (!raw) return;
-    const plain = brace >= 0 && !raw.startsWith('@');
+    // A rule that was never closed stays as written
+    const plain = brace >= 0 && raw.endsWith('}') && !raw.startsWith('@');
     const declarations = plain ? declarationsOf(css.slice(brace + 1, end - 1)) : null;
     const selector = declarations ? raw.slice(0, raw.indexOf('{')).trim() : '';
     out.push({ selector, declarations: declarations ?? [], raw });

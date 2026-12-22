@@ -45,7 +45,7 @@ Playwright is the installed copy, found the way `server/e2e/run.mjs` finds it; n
 
 **Firefox 155 and WebKit 26.6** (the "Canvas editing spike" jobs on the pull request): checks 1 to 11 pass in both. Two things to know:
 
-- **Speed is close to the limit on large frames.** Adding, moving or removing on the 3,872-element page took 44 to 78 ms in the last run, but 101 to 127 ms in some earlier runs on slower test machines. Decide before A3 whether that is acceptable; if not, A3 has to avoid reading the whole page again.
+- **Speed is close to the limit on large frames.** Adding, moving or removing on the 3,872-element page took 44 to 78 ms in the last run, but 101 to 125 ms in some earlier runs on slower test machines. Decide before A3 whether that is acceptable; if not, A3 has to avoid reading the whole page again.
 - **Firefox needs a virtual screen to draw 3D on a test machine**; without it the 3D check refuses to pass.
 
 Check 9 ran on `AiTeam.dc.html` (3,872 elements, 4 x Intel Xeon 2.30 GHz). "Dragging" counts the script, style and layout work of one pointer move, not the browser's painting. The page is read once when the frame is entered (not counted). Changing a style or words then needs no second reading (about 7 ms); adding, moving or removing something reads the page again (30 to 50 ms here), so those grow with the page.
@@ -73,7 +73,7 @@ All match the ticket's table. One caveat on the copies: the `.dc.html` files and
 The editor asks (open question 1) when the thing clicked **is not written in the page as it is seen**. For the clicked element, compared with the same element in the page's text:
 
 1. it is not in the text at all (anything a script made, with or without words), or a script made a copy of a written element;
-2. a script changed its words or any of its attributes, or painted on it (a `canvas`);
+2. a script changed its words or its own `style` (inside a drawing, any attribute), or painted on it (a `canvas`); a class a script adds does not count, it is added again after the edit;
 3. it was written empty and a script filled it (`<div id="chart">`).
 
 Otherwise the change goes into the page's text and the effects stay. No pictures are compared: it needs the running page and its text. Run on every clickable element of every fixture: it never asks on static and runtime-styled frames and asks on each script-rendered one. On `mixed.html` it does not ask for the heading and does for the chart and its bars; after the heading was changed in place, the reloaded page still drew its chart and answered clicks.
@@ -109,7 +109,7 @@ What can differ per copy: the words, and whatever the component is written to ta
 
 ## For the next pieces
 
-- **Edit copy:** the running page written down once (`freeze.ts`): scripts made inert, event attributes removed, animations held still, component content as declarative shadow DOM, canvases as pictures. Shown in `<iframe sandbox="allow-same-origin">`.
+- **Edit copy:** the running page written down once (`freeze.ts`): scripts made inert, event attributes removed, animations held still (one that repeats for ever may stop at a moment where the element is faint or not visible), component content as declarative shadow DOM, canvases as pictures. Shown in `<iframe sandbox="allow-same-origin">`.
 - **Undo** restores the page text exactly; the edit copy has no backwards step, so after an undo it is made again from the text (and a frame that is not static runs once more).
 - **Ids** are a position in the text. After adding, moving or removing, each change says which old id is which new one; never count the live page.
 - **A page without a written `<body>`** (a bare fragment) has no top level to add to; A6 has to write one.

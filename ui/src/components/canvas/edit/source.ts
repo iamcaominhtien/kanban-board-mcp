@@ -318,7 +318,15 @@ export function setText(source: string, id: number, typed: string, child: number
   };
   // Escaped words put in place of other words cannot change the tree, so a large page need not be read again.
   // Tables and the page's outer elements move loose words elsewhere, so those are checked.
-  if (node && text.trim() && !TEXT_MOVES.has(el.tagName) && !keepBreak && !/^\n/.test(text)) {
+  // A range that holds markup means the parser gathered these words from around it (loose words in a table)
+  if (
+    node &&
+    text.trim() &&
+    !/<[a-z!/?]/i.test(remove) &&
+    !TEXT_MOVES.has(el.tagName) &&
+    !keepBreak &&
+    !/^\n/.test(text)
+  ) {
     rememberText(page, node, text, change.edits[0]);
     return change;
   }
@@ -486,6 +494,7 @@ export function insert(source: string, parent: number, index: number, markup: st
   const page = readPage(source);
   const p = get(page, parent);
   const { at, before } = insertionPoint(page, p, index);
+  if (/<!--(?![\s\S]*-->)/.test(markup)) throw new EditError('the new part has a comment that never ends');
   const edit = { at, remove: '', insert: markup };
   const m = model(page);
   const made = shape(parseFragment<DefaultTreeAdapterMap>(p, markup, {}));

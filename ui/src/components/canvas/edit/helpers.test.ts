@@ -64,6 +64,11 @@ p:hover { outline: none !important; }
     expect(applyEdits(page, moveKbEdits(page).edits)).not.toContain('<b style');
   });
 
+  it('leaves a rule that was never closed as it is', () => {
+    const page = '<style data-kb-edits>b{color:blue</style><b>x</b>';
+    expect(applyEdits(page, moveKbEdits(page).edits)).toContain('color:blue');
+  });
+
   it('drops an emptied block, and does nothing without one', () => {
     const plain = '<style data-kb-edits>\np { width: 1px !important; }\n</style><p>x</p>';
     expect(applyEdits(plain, moveKbEdits(plain).edits)).toBe('<p style="width: 1px !important">x</p>');
@@ -122,6 +127,14 @@ describe('rules', () => {
     expect(mustAsk(running.querySelector('h1')!, doc)).toBe(false);
     expect(mustAsk(running.querySelector('#c')!, doc)).toBe(true);
     expect(mustAsk(running.querySelector('i')!, doc)).toBe(true);
+  });
+
+  it('does not ask because a script gave a written element a class or an attribute', () => {
+    const page = '<body><h1 class="reveal">T</h1></body>';
+    const run = written(page);
+    run.querySelector('h1')!.setAttribute('class', 'reveal visible');
+    run.querySelector('h1')!.setAttribute('aria-current', 'page');
+    expect(mustAsk(run.querySelector('h1')!, written(page))).toBe(false);
   });
 
   it('asks about bars without words, in a box or a drawing, and about a redrawn path', () => {

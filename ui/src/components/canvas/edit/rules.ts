@@ -60,7 +60,12 @@ function difference(el: Element, source: Document): 'made' | 'words' | 'look' | 
   const was = writtenCopies[copies.indexOf(el)];
   if (!was) return 'made';
   if (drawn(el) || ownText(el) !== ownText(was)) return 'words';
-  return attributes(el) === attributes(was) ? null : 'look';
+  // Only what a hand edit writes over: an element's own style, or how a drawing is drawn. A script adding a class (a
+  // reveal on scroll, the active tab) does so again after an edit, so nothing is lost.
+  const look = el.closest('svg')
+    ? attributes(el) !== attributes(was)
+    : (el.getAttribute('style') ?? '').trim() !== (was.getAttribute('style') ?? '').trim();
+  return look ? 'look' : null;
 }
 
 /**

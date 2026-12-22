@@ -331,6 +331,33 @@ describe('pages a tester broke', () => {
     );
   });
 
+  it.each([
+    '<div><h2>Orders</h2>Latest<table>\n<!-- rows --> {{rows}}<tr><td>1</td></tr></table></div>',
+    '<div><table>Loose<tr><td>1</td></tr>tail</table></div>',
+  ])('never drops a table to change loose words: %s', (source) => {
+    const texts = readPage(source).elements[0].childNodes.filter((n) => n.nodeName === '#text').length;
+    for (let child = 0; child < texts; child++) {
+      try {
+        const out = after(source, setText(source, 0, 'new', child));
+        expect(out).toContain('<table>');
+        expect(out).toContain('<td>1</td>');
+      } catch (e) {
+        expect(e).toBeInstanceOf(EditError);
+      }
+    }
+  });
+
+  it('refuses markup with a comment that never ends', () => {
+    expect(() => insert('<div></div>', 0, 0, '<b>x</b><!--')).toThrow(EditError);
+  });
+
+  it('does not take /* inside url() for a comment', () => {
+    const source = '<p style="background: url(//x/*.png); color: red">x</p>';
+    expect(after(source, setStyle(source, 0, 'background', 'none'))).toBe(
+      '<p style="background: none; color: red">x</p>',
+    );
+  });
+
   it('makes several changes one step', () => {
     const history = new History('<p>x</p>');
     history.push(together(history.source, [(s) => setStyle(s, 0, 'left', '1px'), (s) => setStyle(s, 0, 'top', '2px')]));
