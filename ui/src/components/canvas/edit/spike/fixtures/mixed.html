@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Heading and a drawn chart</title>
+    <style>body { margin: 0; padding: 32px; font-family: system-ui, sans-serif; } h1 { font-size: 28px; } #chart { display: flex; align-items: flex-end; gap: 10px; height: 180px; max-width: 420px; } .bar { flex: 1; background: #68ba7f; border-radius: 6px 6px 0 0; font-size: 12px; text-align: center; }</style>
+  </head>
+  <body>
+    <h1>Weekly tickets</h1>
+    <p class="note">Closed per day.</p>
+    <div id="chart"></div>
+    <script>
+      for (const [day, n] of [['Mon', 4], ['Tue', 7], ['Wed', 3], ['Thu', 9], ['Fri', 6]]) {
+        const bar = document.createElement('div');
+        bar.className = 'bar';
+        bar.style.height = n * 18 + 'px';
+        bar.textContent = day;
+        bar.addEventListener('click', () => { bar.title = n + ' closed'; });
+        document.getElementById('chart').appendChild(bar);
+      }
+    </script>
+  </body>
+</html>
