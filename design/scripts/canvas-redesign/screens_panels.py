@@ -607,8 +607,8 @@ def deleted_board():
 def position(x="40", y="240", free=False):
     state = "" if free else "off"
     why = ("It stays near the left, centre or right as the screen gets narrower." if free
-           else "Its container places it. Switch on “Move freely” to type X and Y.")
-    return group("Position", two(num("X", x, state), num("Y", y, state)) + toggle("Move freely", free) + hint(why))
+           else "Its container places it. Choose “Move freely” to type X and Y.")
+    return group("Position", two(num("X", x, state), num("Y", y, state)) + seg(["In line", "Move freely"], 1 if free else 0) + hint(why))
 
 
 def sides(title, v):
@@ -743,8 +743,8 @@ def props_board_a():
 
     b.add("A button, a container", c, states=[
         ("Words", "Typing", "Type in the field", "The button's words change as you type; one undo step"),
-        ("Move freely", "Off / on", "Click the switch", "Off: its container places it and X and Y are greyed. On: X and Y place it anywhere"),
-        ("X, Y", "Unavailable", "“Move freely” is off", "Greyed; the line under them says why"),
+        ("Move freely", "In line / Move freely", "Click one of the two", "In line: its container places it and X and Y are greyed. Move freely: X and Y place it anywhere"),
+        ("X, Y", "Unavailable", "“In line” is chosen", "Greyed; the line under them says why"),
         ("Width is, Height is", "Fixed, Fill, Fit content", "Choose in the list", "Fill takes the room of the container; Fit content follows what is inside"),
         ("Arrange the contents", "Off / on", "Click the switch on a container or frame", "On: contents line up with the direction, gap, padding and alignment below"),
         ("Alignment", "One of nine", "Click a dot, or arrows", "Contents move to that side or the middle"),

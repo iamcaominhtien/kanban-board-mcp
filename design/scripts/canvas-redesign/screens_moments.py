@@ -398,7 +398,7 @@ def b_busy():
                         f'<div class="fname" style="left:{20 + (i % 12) * 58}px;top:{24 + (i // 12) * 92}px;max-width:46px"><span style="overflow:hidden;text-overflow:ellipsis">Màn {i + 1}</span></div>'
                         for i in range(60))
         names = tuple((f"Màn {i + 1}: đăng nhập trên điện thoại", "on" if i == 0 else "") for i in range(11))
-        return kit.window(l, kit.left_panel(frames=names) + kit.plane(cells, zoom=12) + kit.right_panel('<div class="hint">Nothing is selected. Click a frame or something inside it to change it.</div>'), kit.top_bar(l))
+        return kit.window(l, kit.left_panel(frames=names) + kit.plane(cells, zoom=12, mini="full") + kit.right_panel('<div class="hint">Nothing is selected. Click a frame or something inside it to change it.</div>'), kit.top_bar(l))
 
     b.add("A full canvas: 60 frames on the plane and the map", sixty, stack=True, states=[
         ("Frames", "Pictures, not live", "Zoom is under 40%", "Each frame is drawn as a picture; names are cut and shown whole on hover"),
@@ -796,7 +796,7 @@ _ESCAPE = [
     ("A drag or resize is in progress", "Cancels it"), ("A menu, dialog or keys list is open", "Closes it"),
     ("“Try it” is running, or a comment draft or selection box exists", "Ends it"), ("Text is being edited", "Leaves text editing"),
     ("A tool other than Select is active", "Returns to Select"), ("An element is selected", "Selects what holds it; from the outermost one, clears the selection"),
-    ("Inside a frame with nothing selected", "Leaves the frame"), ("A side panel is open", "Closes it"), ("Focus mode is on", "Ends it"),
+    ("Inside a frame with nothing selected", "Leaves the frame"), ("A fly-out from the folded rail is open", "Closes it"), ("Focus mode is on", "Ends it"),
     ("Frames are selected on the plane", "Clears the selection"), ("Nothing of the above, full-window editor", "Closes the editor (not inside Docs or a Workspace tab)"),
 ]
 
@@ -1149,13 +1149,13 @@ _BTN = (96, 346, 252, 41)
 def b_link():
     b = Board("CanvasRedoMomentLinks", "Moments · linking an element to a frame",
               "Inside a frame: select something, choose where a click goes in the right panel, see the link, take it away.", order=49)
-    bar_ = kit.context_bar(46, 56)
+    bar_ = kit.context_bar(46, 78)
     sel = kit.sel_box(*_BTN) + bar_
     here = kit.frame(60, 130, 324, 396, kit.signin(), "Sign in", "390 × 844", 0.9)
     there = dimmed(scr(450, 130, "Trang chủ", kit.signin(title="Trang chủ", parts=("heading", "image"))))
 
     def side(section_html):
-        return kit.right_panel(f'<div style="font-weight:800">Sign in button</div>{kit.section("Text")}{kit.field("Đăng nhập")}{section_html}')
+        return kit.right_panel(f'<div style="font-weight:800">Sign in button</div>{kit.field("Đăng nhập", "", "Words")}{section_html}')
 
     def view(l, plane, section_html, **kw):
         return inside(l, plane, right=side(section_html), selected="Sign in button", **kw)

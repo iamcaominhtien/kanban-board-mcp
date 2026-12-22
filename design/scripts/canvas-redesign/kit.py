@@ -437,9 +437,12 @@ def zoom_box(pct=100, states=None):
             f'{btn(ic="plus", variant="ghost", state=states.get("in", ""))}{btn("Fit", variant="ghost", state=states.get("fit", ""))}</div>')
 
 
-def minimap():
+def minimap(full=False):
+    """full: a canvas of 60 frames, drawn as ten across and six down."""
     boxes = "".join(f'<b style="left:{x}px;top:{y}px;width:{w}px;height:{h}px"></b>'
                     for x, y, w, h in [(12, 14, 36, 24), (56, 14, 36, 24), (100, 12, 16, 34), (12, 50, 36, 24)])
+    if full:
+        boxes = "".join(f'<b style="left:{8 + 14 * (i % 10)}px;top:{10 + 12 * (i // 10)}px;width:10px;height:9px"></b>' for i in range(60))
     return f'<div class="minimap">{boxes}<em style="left:6px;top:8px;width:92px;height:72px"></em></div>'
 
 
@@ -491,7 +494,7 @@ def right_panel(content, active="Properties", badge=None, hover=None):
 
 def plane(content, tools=True, zoom=100, mini=True, **tool_kw):
     """The plane. content: absolutely positioned html (frames, selection, menus, toasts)."""
-    return (f'<div class="plane">{content}{minimap() if mini else ""}{tool_bar(**tool_kw) if tools else ""}'
+    return (f'<div class="plane">{content}{minimap(mini == "full") if mini else ""}{tool_bar(**tool_kw) if tools else ""}'
             f'{zoom_box(zoom) if zoom else ""}</div>')
 
 

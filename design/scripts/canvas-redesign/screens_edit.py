@@ -78,7 +78,7 @@ def dimmed(x, y, s, name="Wrong password"):
 def button_panel(free=False, at_free="", px="40", py="240"):
     """The right panel of the selected button, short."""
     import screens_panels as panels  # here, not above: it imports NOTE_COLOURS from this module
-    place = panels.group("Position", panels.two(panels.num("X", px), panels.num("Y", py))
+    place = panels.group("Position", panels.two(panels.num("X", px, "" if free else "off"), panels.num("Y", py, "" if free else "off"))
                          + panels.seg(["In line", "Move freely"], 1 if free else 0, None, {1: at_free} if at_free else None))
     return kit.right_panel(panels.head("Đăng nhập", "Button", "button") + kit.field("Đăng nhập", "", "Words") + place
                            + panels.size() + panels.fill() + panels.radius("8") + kit.link_section("None"))
@@ -806,13 +806,13 @@ def menu_board():
 
     element = [("Edit text", "text", "Enter", "hover"), ("Select what holds it", "layers", "Esc"), ("Insert…", "plus", "/"), None,
                ("Cut", None, "Ctrl X"), ("Copy", "copy", "Ctrl C"), ("Paste", None, "Ctrl V", "off"), ("Duplicate", "copy", "Ctrl D"), None,
-               ("Group", "group", "Ctrl G"), ("Ungroup", None, "Ctrl Shift G", "off"), ("Save as component", "component", ""), None,
+               ("Group", "group", "Ctrl G", "off"), ("Ungroup", None, "Ctrl Shift G", "off"), ("Save as component", "component", ""), None,
                ("Align  ›", "align-left", ""), ("Move freely", None, "Shift M"), ("Bring to front", None, "]", "off"), ("Send to back", None, "[", "off"), None,
                ("Comment", "chat", "C"), ("Hide", "eye-off", "Ctrl Shift H"), ("Lock", "lock", "Ctrl Shift L"), None,
                ("Delete", "trash", "Del", "danger")]
     many = [("Edit text", "text", "Enter", "off"), ("Select what holds them", "layers", "Esc"), ("Insert…", "plus", "/"), None,
             ("Cut", None, "Ctrl X"), ("Copy", "copy", "Ctrl C"), ("Paste", None, "Ctrl V"), ("Duplicate", "copy", "Ctrl D"), None,
-            ("Group", "group", "Ctrl G"), ("Ungroup", None, "Ctrl Shift G", "off"), ("Save as component", "component", ""), None,
+            ("Group", "group", "Ctrl G"), ("Ungroup", None, "Ctrl Shift G", "off"), ("Save as component", "component", "", "off"), None,
             ("Align  ›", "align-left", "", "hover"), ("Move freely", None, "Shift M"), ("Bring to front", None, "]", "off"), ("Send to back", None, "[", "off"), None,
             ("Comment", "chat", "C", "off"), ("Hide", "eye-off", "Ctrl Shift H"), ("Lock", "lock", "Ctrl Shift L"), None,
             ("Delete 3 elements", "trash", "Del", "danger")]

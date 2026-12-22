@@ -951,8 +951,8 @@ Source: [CanvasRedoPanelProps.dc.html](../source/CanvasRedoPanelProps.dc.html). 
 | Control or element | State | What causes it | What happens next |
 |---|---|---|---|
 | Words | Typing | Type in the field | The button's words change as you type; one undo step |
-| Move freely | Off / on | Click the switch | Off: its container places it and X and Y are greyed. On: X and Y place it anywhere |
-| X, Y | Unavailable | “Move freely” is off | Greyed; the line under them says why |
+| Move freely | In line / Move freely | Click one of the two | In line: its container places it and X and Y are greyed. Move freely: X and Y place it anywhere |
+| X, Y | Unavailable | “In line” is chosen | Greyed; the line under them says why |
 | Width is, Height is | Fixed, Fill, Fit content | Choose in the list | Fill takes the room of the container; Fit content follows what is inside |
 | Arrange the contents | Off / on | Click the switch on a container or frame | On: contents line up with the direction, gap, padding and alignment below |
 | Alignment | One of nine | Click a dot, or arrows | Contents move to that side or the middle |
@@ -1866,7 +1866,7 @@ Source: [CanvasRedoMomentDialogs.dc.html](../source/CanvasRedoMomentDialogs.dc.h
 | Escape | 5. A tool other than Select is active | Press Escape once | Returns to Select |
 | Escape | 6. An element is selected | Press Escape once | Selects what holds it; from the outermost one, clears the selection |
 | Escape | 7. Inside a frame with nothing selected | Press Escape once | Leaves the frame |
-| Escape | 8. A side panel is open | Press Escape once | Closes it |
+| Escape | 8. A fly-out from the folded rail is open | Press Escape once | Closes it |
 | Escape | 9. Focus mode is on | Press Escape once | Ends it |
 | Escape | 10. Frames are selected on the plane | Press Escape once | Clears the selection |
 | Escape | 11. Nothing of the above, full-window editor | Press Escape once | Closes the editor (not inside Docs or a Workspace tab) |
