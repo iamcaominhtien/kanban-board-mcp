@@ -643,14 +643,14 @@ def b_versions():
 def b_menus():
     b = Board("CanvasRedoMomentMenus", "Moments · menus, code view and keys",
               "The ⋯ menu in the top bar, the frame menu, the code view, shortcuts and Move to Docs.", order=46)
-    more = [("Save a copy", "copy", ""), ("Download", "download", "›", "hover"), ("Code view", "page", ""), ("Keyboard shortcuts", "keyboard", "?"), None, ("Move to Docs", "upload", "")]
+    more = [("Save a copy", "copy", ""), ("Download", "download", "›", "hover"), ("Code view", "page", ""), ("Keyboard shortcuts", "keyboard", "?"), None, ("Copy link to canvas", "link", ""), ("Open in a Workspace tab", "panel", ""), ("Open in its own window", "frame", ""), ("Move to Docs", "upload", "")]
     kinds = [("Files (ZIP)", "download", "", "focus"), ("Picture (PNG)", "image", ""), ("Drawing (SVG)", "line", ""), ("Moving picture (GIF)", "play", "", "off"),
-             ("Document (PDF)", "page", ""), None, ("Copy as picture", "copy", "")]
+             ("Document (PDF)", "page", ""), ("This page as one picture (PNG)", "image", ""), None, ("Copy as picture", "copy", "")]
 
     def top(l):
         note = (f'<div style="{_box(150, 318, 290)}background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:8px 10px;box-shadow:var(--shadow)" class="hint">'
                 "A picture or document shows one moment: movement and buttons do not work in it. Files (ZIP) keeps everything.<br><br>GIF is off: nothing in this frame moves.</div>")
-        plane = two_frames() + kit.menu(more, 502, 6, 250) + kit.menu(kinds, 244, 6, 250) + note
+        plane = two_frames() + kit.menu(more, 502, 6, 260) + kit.menu(kinds, 244, 6, 250) + note
         return editor(l, plane, bar=kit.top_bar(l, states={"More": "on"}), right=props("Nothing is selected."))
 
     b.add("Top bar ⋯ menu and download kinds", top, states=[
@@ -661,6 +661,9 @@ def b_menus():
         ("Moving picture (GIF)", "Unavailable", "Nothing in the frame moves", "The sentence says why"),
         ("Code view", "Unavailable", "No frame selected", "Hint: “Select a frame first.”"),
         ("Move to Docs", "Not shown", "The canvas is already a Docs page, or view only", "—"),
+        ("Copy link to canvas", "Resting", "Click", "The link goes to the clipboard; message “Link copied. Paste it in a ticket or a Docs page.”"),
+        ("Open in a Workspace tab / its own window", "Resting", "Click", "Saves, then opens this canvas there; Escape never closes a Workspace tab"),
+        ("This page as one picture (PNG)", "Resting", "Click", "Downloads a picture of every frame on the open page, laid out as on the plane"),
     ])
 
     def frame_menu(l):

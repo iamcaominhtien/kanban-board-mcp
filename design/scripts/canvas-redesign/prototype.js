@@ -129,7 +129,7 @@ function topBar() {
   ${button('undo', n ? '' : 'Undo', 'undo', '', !past.length, 'Undo')}${button('redo', n ? '' : 'Redo', 'redo', '', !future.length, 'Redo')}
   ${button('look', n ? '' : (look === 'light' ? 'Dark look' : 'Light look'), look === 'light' ? 'moon' : 'sun', 'ghost', false, look === 'light' ? 'Dark look' : 'Light look')}
   ${button('tab:History', n ? '' : 'History', 'history', S.tab === 'History' ? 'on' : '', false, 'History')}${button('present', 'Present', 'play', '', !D.frames.length)}
-  ${button('done', 'Done', '', 'primary')}</div>`;
+  ${button('notyet', '', 'more', '', false, 'More')}${button('done', 'Done', '', 'primary')}</div>`;
 }
 
 function leftPanel() {
@@ -193,7 +193,7 @@ function rightPanel() {
 }
 
 function toolBar() {
-  const tools = [['Select', 'select', 'V'], ['Hand', 'hand', 'H'], ['Frame', 'frame', 'B'], ['Text', 'text', 'T'], ['Comment', 'chat', 'C']].filter((t) => !(S.inside && t[0] === 'Frame'));
+  const tools = [['Select', 'select', 'V'], ['Hand', 'hand', 'H'], ['Frame', 'frame', 'B'], ['Text', 'text', 'T'], ['Note', 'note', 'N'], ['Arrow', 'arrow', 'A'], ['Comment', 'chat', 'C']].filter((t) => !(S.inside && ['Frame', 'Note', 'Arrow'].includes(t[0])));
   return `<div class="float tools"><button type="button" class="tool insert" style="border:0;cursor:pointer" data-act="insert" title="Insert (/)">${icon('plus')}Insert</button>${tools.map(([n, ic, k]) => `<button type="button" class="tool ${S.tool === n ? 'on' : ''}" style="background-color:${S.tool === n ? 'var(--accent-soft)' : 'transparent'};border:0;cursor:pointer" data-act="tool:${n}" title="${n} (${k})">${icon(ic, 20)}${n}</button>`).join('')}</div>`;
 }
 
@@ -221,6 +221,8 @@ function dialog() {
   return `<div class="scrim" style="position:fixed"><div class="dialog" role="dialog" aria-label="${esc(d.title)}"><h3>${esc(d.title)}</h3><p>${esc(d.text)}</p><div class="actions">${button('dlg:no', d.no || 'Cancel')}${button('dlg:yes', d.yes, '', 'primary')}</div></div></div>`;
 }
 
+const minimap = () => `<div class="minimap" aria-hidden="true">${D.frames.slice(0, 8).map((f) => `<b style="left:${8 + (f.x / 1000) * 100}px;top:${10 + (f.y / 700) * 60}px;width:28px;height:44px"></b>`).join('')}</div>`;
+
 function planeHtml() {
   const z = S.zoom;
   let frames = D.frames;
@@ -234,7 +236,7 @@ function planeHtml() {
   const t = S.toast ? `<div class="toast">${esc(S.toast.text)}${S.toast.action ? button('toast', S.toast.action) : '<span style="width:4px"></span>'}</div>` : '';
   const crumb = S.inside ? `<div class="float" style="left:12px;top:${S.notice ? 68 : 12}px">${button('leave', 'All frames', 'chevron-left', 'ghost')}</div>` : '';
   const zoomUi = `<div class="float zoom">${button('zoomout', '', 'minus', 'ghost', false, 'Zoom out')}<span style="width:52px;text-align:center;font-weight:700">${Math.round(z * 100)}%</span>${button('zoomin', '', 'plus', 'ghost', false, 'Zoom in')}${button('fit', 'Fit', '', 'ghost')}</div>`;
-  return `<div class="plane ${S.tool === 'Hand' ? 'handtool' : ''} ${S.tool === 'Comment' ? 'commenttool' : ''}" id="plane"><div id="stage" style="position:absolute;${S.inside ? 'left:0;top:0' : 'left:0;top:0'}">${html}</div>${empty}<div id="overlay"></div>${crumb}${notice}${t}${zoomUi}${toolBar()}${insertPanel()}</div>`;
+  return `<div class="plane ${S.tool === 'Hand' ? 'handtool' : ''} ${S.tool === 'Comment' ? 'commenttool' : ''}" id="plane"><div id="stage" style="position:absolute;${S.inside ? 'left:0;top:0' : 'left:0;top:0'}">${html}</div>${empty}<div id="overlay"></div>${crumb}${notice}${t}${zoomUi}${S.inside ? '' : minimap()}${toolBar()}${insertPanel()}</div>`;
 }
 
 function presentHtml() {
@@ -373,6 +375,7 @@ function act(a) {
   switch (name) {
     case 'flow': S.userZoom = null; reset(arg); return;
     case 'undo': undo(); return;
+    case 'notyet': toast('This is drawn on the design boards; the prototype does not do it.'); break;
     case 'redo': redo(); return;
     case 'look': setLook(); break;
     case 'tab': S.tab = arg; break;
@@ -387,7 +390,7 @@ function act(a) {
     case 'leave': S.inside = null; S.zoom = 0.75; S.userZoom = null; S.sel = S.sel ? { frame: S.sel.frame } : null; break;
     case 'insert': S.insert = !S.insert; if (S.insert && !S.inside && D.frames.length) { S.inside = S.sel?.frame || D.frames[0].id; S.sel = { frame: S.inside }; } break;
     case 'add': addElement(arg); break;
-    case 'tool': S.tool = arg; S.insert = false; if (arg === 'Frame') { newFrame(false); S.tool = 'Select'; } if (arg === 'Text') { if (S.inside) addElement('Text'); S.tool = 'Select'; } break;
+    case 'tool': if (arg === 'Note' || arg === 'Arrow') { toast('This is drawn on the design boards; the prototype does not do it.'); break; } S.tool = arg; S.insert = false; if (arg === 'Frame') { newFrame(false); S.tool = 'Select'; } if (arg === 'Text') { if (S.inside) addElement('Text'); S.tool = 'Select'; } break;
     case 'colour': if (e) guard(e, () => change(() => { [S.sel.el, ...S.more].forEach((id) => { elById(S.sel.frame, id).colour = arg; }); })); S.menu = null; if (S.dialog) return; break;
     case 'text': S.edit = S.sel.el; break;
     case 'dup': if (e) { const c = { ...e, id: uid() }; change(() => { const f = frameById(S.sel.frame); f.els.splice(f.els.findIndex((x) => x.id === e.id) + 1, 0, c); }); S.sel = { frame: S.sel.frame, el: c.id }; } break;
@@ -606,7 +609,8 @@ document.addEventListener('keydown', (ev) => {
   if (S.present != null) { if (ev.key === 'ArrowRight') act('next'); if (ev.key === 'ArrowLeft') act('prev'); return; }
   if (ev.shiftKey && k === 'd') { act('look'); return; }
   if ((ev.key === 'Delete' || ev.key === 'Backspace') && S.sel) { ev.preventDefault(); if (S.sel.el) guard(selEl(), deleteSelection); else { deleteSelection(); render(); } return; }
-  const tools = { v: 'Select', h: 'Hand', b: 'Frame', t: 'Text', c: 'Comment' };
+  const tools = { v: 'Select', h: 'Hand', b: 'Frame', t: 'Text', n: 'Note', a: 'Arrow', c: 'Comment' };
+  if (ev.key === '?') { act('notyet'); return; }
   if (tools[k]) { act('tool:' + tools[k]); return; }
   if (k === '/') { ev.preventDefault(); act('insert'); return; }
   if (k === 'p' && D.frames.length) { act('present'); return; }

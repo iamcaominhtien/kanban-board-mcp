@@ -1510,6 +1510,9 @@ Source: [CanvasRedoMomentMenus.dc.html](../source/CanvasRedoMomentMenus.dc.html)
 | Moving picture (GIF) | Unavailable | Nothing in the frame moves | The sentence says why |
 | Code view | Unavailable | No frame selected | Hint: “Select a frame first.” |
 | Move to Docs | Not shown | The canvas is already a Docs page, or view only | — |
+| Copy link to canvas | Resting | Click | The link goes to the clipboard; message “Link copied. Paste it in a ticket or a Docs page.” |
+| Open in a Workspace tab / its own window | Resting | Click | Saves, then opens this canvas there; Escape never closes a Workspace tab |
+| This page as one picture (PNG) | Resting | Click | Downloads a picture of every frame on the open page, laid out as on the plane |
 
 ### Frame menu
 
