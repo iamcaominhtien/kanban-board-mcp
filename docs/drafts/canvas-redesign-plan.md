@@ -98,4 +98,4 @@ Phần lớn là blog của công ty làm công cụ hoặc agency, chỉ nên c
 ## 5. Còn mở
 
 - Dừng hỏi bạn trong bộ skill ở những chốt như mục 2, hay ít hơn?
-- Hướng kỹ thuật của editor: đang chờ nghiên cứu và advisor phản biện.
+- Bản chia việc, đã qua advisor, chờ bạn duyệt: [canvas-redesign-breakdown.md](canvas-redesign-breakdown.md).
