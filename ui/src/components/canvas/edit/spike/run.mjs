@@ -719,6 +719,15 @@ async function handSteps() {
     await page.keyboard.press(key);
     if ((await source()) !== TYPED) wrong.push(`${key} on a multi-line text changed the page`);
   }
+  // Typing into a text of several lines keeps its lines; undone here so the steps below start from the same page
+  const lines = middle(await screenBox(page, 'pre'));
+  await page.mouse.dblclick(lines.x, lines.y);
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type(' --ci');
+  await page.keyboard.press('Enter');
+  if (!(await source()).includes('<pre>npm ci\nnpm test --ci</pre>')) wrong.push('typing joined the lines of a text');
+  await page.evaluate(() => window.ed.history.undo());
+  await page.evaluate(() => (window.frameDoc().querySelector('pre').textContent = 'npm ci\nnpm test'));
   const link = await screenBox(page, 'a');
   await drag(page, middle(link), { x: middle(link).x + 400, y: middle(link).y });
   const moved = await screenBox(page, 'a');

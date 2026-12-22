@@ -2,7 +2,7 @@
 
 ## In short
 
-**Go on.** A frame can stay one HTML page and still be edited by hand: the edit lands in the page itself and everything else in it stays exactly as it was.
+**Go on**, with one thing to watch: on very large frames, adding or moving something can take slightly over a tenth of a second in Firefox and Safari's engine. A frame can stay one HTML page and still be edited by hand: the edit lands in the page itself and everything else in it stays exactly as it was.
 
 What the person would lose:
 
@@ -43,7 +43,10 @@ Playwright is the installed copy, found the way `server/e2e/run.mjs` finds it; n
 | 10 | Old `data-kb-edits` rules moved onto elements look the same | pass, 0.000% |
 | 11 | Converted script-rendered frames look as before (limit 1%) and restore | pass, 0.000%, the 3D drawing included |
 
-Firefox and WebKit: see the pull request's "Canvas editing spike" jobs.
+**Firefox 155 and WebKit 26.6** (the "Canvas editing spike" jobs on the pull request): checks 1 to 11 pass in both. Two things to know:
+
+- **Speed is close to the limit on large frames.** Adding, moving or removing on the 3,872-element page took 44 to 78 ms in the last run, but 101 to 127 ms in some earlier runs on slower test machines. Decide before A3 whether that is acceptable; if not, A3 has to avoid reading the whole page again.
+- **Firefox needs a virtual screen to draw 3D on a test machine**; without it the 3D check refuses to pass.
 
 Check 9 ran on `AiTeam.dc.html` (3,872 elements, 4 x Intel Xeon 2.30 GHz). "Dragging" counts the script, style and layout work of one pointer move, not the browser's painting. The page is read once when the frame is entered (not counted). Changing a style or words then needs no second reading (about 7 ms); adding, moving or removing something reads the page again (30 to 50 ms here), so those grow with the page.
 
