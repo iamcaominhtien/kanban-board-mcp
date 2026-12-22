@@ -41,7 +41,7 @@ def boards():
     b.add("Both panels hidden", hidden, stack=True, states=[
         ("Panel chevron “Hide panel”", "Resting / pointed at / focus", "Top corner of each panel", "Click: the panel slides out in 180ms and the plane takes its space"),
         ("“Show panel”", "Shown", "A panel is hidden", "Click: the panel returns with the tab it had; the choice is remembered on this computer"),
-        ("Escape", "A panel is open", "Nothing earlier in the Escape order applies", "Closes the right panel first, then the left"),
+        ("Escape", "A list or panel opened on demand (History, Comments, Recently deleted, a folded list)", "Nothing earlier in the Escape order applies", "Closes it and shows what was there before; the two standing panels stay"),
     ])
 
     def focus(l):

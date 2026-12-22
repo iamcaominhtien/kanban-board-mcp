@@ -4,7 +4,7 @@ import kit
 from kit import Board, btn, esc, field, icon, row, section, select
 from screens_edit import NOTE_COLOURS
 
-LONG = "Quên mật khẩu trên điện thoại màn hình rất nhỏ (bản thử lần hai)"
+LONG = "Quên mật khẩu trên điện thoại màn hình rất nhỏ, dành cho người dùng lớn tuổi (bản thử lần hai)"
 
 
 # ---------------------------------------------------------------- local parts

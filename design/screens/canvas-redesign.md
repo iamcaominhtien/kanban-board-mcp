@@ -148,7 +148,7 @@ Source: [CanvasRedoShell.dc.html](../source/CanvasRedoShell.dc.html). The canvas
 |---|---|---|---|
 | Panel chevron “Hide panel” | Resting / pointed at / focus | Top corner of each panel | Click: the panel slides out in 180ms and the plane takes its space |
 | “Show panel” | Shown | A panel is hidden | Click: the panel returns with the tab it had; the choice is remembered on this computer |
-| Escape | A panel is open | Nothing earlier in the Escape order applies | Closes the right panel first, then the left |
+| Escape | A list or panel opened on demand (History, Comments, Recently deleted, a folded list) | Nothing earlier in the Escape order applies | Closes it and shows what was there before; the two standing panels stay |
 
 ### Focus mode
 
@@ -1500,11 +1500,21 @@ Source: [CanvasRedoMomentBusy.dc.html](../source/CanvasRedoMomentBusy.dc.html). 
 | No answer | Frame left | 10 idle minutes | Changes are saved, the frame is free; coming back shows “You were away, so your changes were saved.” |
 | I am done | Pressed | Click | Saves and leaves the frame |
 
+### A full canvas: 60 frames on the plane and the map
+
+![A full canvas: 60 frames on the plane and the map](../images/canvas-redesign/CanvasRedoMomentBusy-3.png)
+
+| Control or element | State | What causes it | What happens next |
+|---|---|---|---|
+| Frames | Pictures, not live | Zoom is under 40% | Each frame is drawn as a picture; names are cut and shown whole on hover |
+| Frames list | Scrolls | More frames than fit | Find a frame by name with the search in the list header |
+| Map | Shows all 60 | Always | Click or drag it to move the plane |
+
 ### AI is changing this frame: editing paused
 
 Needs a decision: today Canvas cannot tell that an AI is working on a frame, and no later piece builds it.
 
-![AI is changing this frame: editing paused](../images/canvas-redesign/CanvasRedoMomentBusy-3.png)
+![AI is changing this frame: editing paused](../images/canvas-redesign/CanvasRedoMomentBusy-4.png)
 
 | Control or element | State | What causes it | What happens next |
 |---|---|---|---|
@@ -1514,7 +1524,7 @@ Needs a decision: today Canvas cannot tell that an AI is working on a frame, and
 
 ### The “AI changed this frame” notice
 
-![The “AI changed this frame” notice](../images/canvas-redesign/CanvasRedoMomentBusy-4.png)
+![The “AI changed this frame” notice](../images/canvas-redesign/CanvasRedoMomentBusy-5.png)
 
 | Control or element | State | What causes it | What happens next |
 |---|---|---|---|
@@ -1524,7 +1534,7 @@ Needs a decision: today Canvas cannot tell that an AI is working on a frame, and
 
 ### Message after being taken out of a frame
 
-![Message after being taken out of a frame](../images/canvas-redesign/CanvasRedoMomentBusy-5.png)
+![Message after being taken out of a frame](../images/canvas-redesign/CanvasRedoMomentBusy-6.png)
 
 | Control or element | State | What causes it | What happens next |
 |---|---|---|---|
@@ -1532,7 +1542,7 @@ Needs a decision: today Canvas cannot tell that an AI is working on a frame, and
 
 ### Seeing the earlier one
 
-![Seeing the earlier one](../images/canvas-redesign/CanvasRedoMomentBusy-6.png)
+![Seeing the earlier one](../images/canvas-redesign/CanvasRedoMomentBusy-7.png)
 
 | Control or element | State | What causes it | What happens next |
 |---|---|---|---|

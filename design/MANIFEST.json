@@ -756,12 +756,12 @@
       "h": 3868
     },
     "CanvasRedoMomentBusy.dc.html": {
-      "bytes": 148972,
-      "sha256": "a8e4e9335a6d80d70717121daf0ba27c9e0dd6935a05d661cf2ecc0877190bbb",
+      "bytes": 197837,
+      "sha256": "2f461d24df7da77cef969ce7bbf79b130adc6faca58b7b34aa9ae18d3998a60e",
       "title": "Moments · someone else, and AI",
       "page": "canvas_a2",
       "w": 2680,
-      "h": 4849
+      "h": 6594
     },
     "CanvasRedoMomentConflicts.dc.html": {
       "bytes": 146527,
@@ -852,16 +852,16 @@
       "h": 6377
     },
     "CanvasRedoPanelDeleted.dc.html": {
-      "bytes": 113913,
-      "sha256": "2bd352414d5aa9b7107ebd5e897b4cbf7192b74d81a0307cde8c206f26eaebba",
+      "bytes": 113991,
+      "sha256": "112040b29ac1ed068cbc17c9cd0d32bc0ee925afd817d6653489645495cbf148",
       "title": "Left panel · recently deleted and the folded rail",
       "page": "canvas_a2",
       "w": 2680,
       "h": 3395
     },
     "CanvasRedoPanelFrames.dc.html": {
-      "bytes": 155607,
-      "sha256": "cff1f133f646de27aa4ab0ce9f4b05bbb4972d4960885494937173bf56a9d813",
+      "bytes": 156153,
+      "sha256": "a1943dc8583d40a4b13f8f20f4201bbab29973303a23260219f67deb0ebc8aea",
       "title": "Left panel · frames",
       "page": "canvas_a2",
       "w": 2680,
@@ -884,8 +884,8 @@
       "h": 3562
     },
     "CanvasRedoPanelPages.dc.html": {
-      "bytes": 99088,
-      "sha256": "985f5aa745786ab82bf7d615f389c2b49158a2476d6a6060e21f134f30df0008",
+      "bytes": 99322,
+      "sha256": "52e871b6c064ab8374ecee1651a3b751f337fcaba87d04fd54bc0a9052f747b7",
       "title": "Left panel · pages",
       "page": "canvas_a2",
       "w": 2680,
@@ -948,8 +948,8 @@
       "h": 4427
     },
     "CanvasRedoShell.dc.html": {
-      "bytes": 118009,
-      "sha256": "ed5463a682586b024358326a499e11ada2b50e4e031712c2593060973a1e83c2",
+      "bytes": 118107,
+      "sha256": "73261397b81d551bde7d28ca12370643abe583a029dbda940e8b056494d91411",
       "title": "Shell · one window, three sizes",
       "page": "canvas_a2",
       "w": 2680,

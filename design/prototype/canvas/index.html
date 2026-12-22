@@ -187,17 +187,18 @@ const DEFAULTS = {
   Dropdown: { text: 'Choose one', h: 44 }, Link: { text: 'A link', colour: '#2f6fb0', h: 22 }, List: { text: 'First item', h: 66 },
   Table: { h: 90 }, Container: { h: 80 }, Rectangle: { colour: '#68ba7f', h: 60 }, Ellipse: { colour: '#68ba7f', h: 60 }, Line: { colour: '#1c2620', h: 4 }, Icon: { colour: '#e2793d', h: 40 },
 };
-const TEXTUAL = ['Heading', 'Text', 'Button', 'Input', 'Text area', 'Checkbox', 'Dropdown', 'Link', 'List'];
+const TEXTUAL = ['Card', 'Heading', 'Text', 'Button', 'Input', 'Text area', 'Checkbox', 'Dropdown', 'Link', 'List'];
 const make = (type, extra = {}) => ({ id: uid(), type, w: 280, colour: '#1c2620', radius: 8, ...DEFAULTS[type], ...extra });
 
 function signInFrame(x, y) {
   return { id: uid(), name: 'Sign in', x, y, w: 360, h: 600, els: [
-    make('Heading', { text: 'Chào mừng trở lại' }), make('Button', { text: 'Đăng nhập', colour: '#e2793d', link: null }),
-    make('Input', { text: 'Email' }), make('Input', { text: 'Mật khẩu' })] };
+    make('Heading', { text: 'Chào mừng trở lại' }), make('Input', { text: 'Email' }), make('Input', { text: 'Mật khẩu' }),
+    make('Button', { text: 'Đăng nhập', colour: '#e2793d', link: null })] };
 }
 function aiFrame(x, y) {
   return { id: uid(), name: 'Weekly report', x, y, w: 360, h: 600, madeByAI: true, els: [
     make('Heading', { text: 'Báo cáo tuần' }), make('Text', { text: '12 việc xong, 3 việc đang làm' }),
+    make('Card', { text: 'Đã xong: 12', h: 56, pad: 12 }), make('Card', { text: 'Đang làm: 3', h: 56, pad: 12 }),
     { id: uid(), type: 'Chart', w: 280, h: 140, colour: '#2f6fb0', moving: true },
     make('Button', { text: 'Open sign in', colour: '#2e6f40', link: null })] };
 }
@@ -209,7 +210,7 @@ const START = {
   review: () => ({ pages: ['Sign in'], frames: [signInFrame(60, 60), aiFrame(470, 60)] }),
   present: () => {
     const a = signInFrame(60, 60); const b = aiFrame(470, 60);
-    a.els[1].link = b.id; b.els[3].link = a.id;
+    a.els[3].link = b.id; b.els[5].link = a.id;
     return { pages: ['Sign in'], frames: [a, b] };
   },
 };
@@ -262,6 +263,7 @@ function elHtml(f, e) {
   const base = `data-el="${e.id}" data-frame="${f.id}" style="width:${e.w}px;height:${e.h}px;flex:none;box-sizing:border-box;${free}`;
   const field = 'border:1px solid #c9d1cb;border-radius:' + e.radius + 'px;padding:11px 12px;font-size:14px;color:#56655b;';
   switch (e.type) {
+    case 'Card': return `<div ${base}height:auto;min-height:${e.h}px;padding:${e.pad}px;border:1px solid #c9d1cb;border-radius:${e.radius}px;font-weight:700;font-size:14px">${txt(e.text)}</div>`;
     case 'Heading': return `<div ${base}font-size:25px;font-weight:800;text-align:center;color:${e.colour};line-height:36px;white-space:nowrap">${txt(e.text)}</div>`;
     case 'Text': return `<div ${base}font-size:14px;text-align:center;color:${e.colour}">${txt(e.text)}</div>`;
     case 'Link': return `<div ${base}font-size:14px;text-align:center;text-decoration:underline;color:${e.colour}">${txt(e.text)}</div>`;
@@ -301,12 +303,12 @@ function topBar() {
 function leftPanel() {
   if (S.noLeft) return '';
   if (S.bin) return `<div class="left">${sec('Recently deleted', button('binclose', '', 'close', 'ghost', false, 'Close recently deleted'))}${D.deleted.map((d, i) => `<div class="row">${icon('frame', 14)}<span class="name">${esc(d.name)}</span>${button('restore:' + i, 'Bring back')}</div>`).join('') || '<div class="hint" style="padding:4px 8px">Nothing here.</div>'}</div>`;
-  if (narrow()) return `<div class="left rail">${button('menu:frames', '', 'frame', 'ghost', false, 'Frames')}${button('bin', '', 'trash', 'ghost', false, 'Recently deleted')}</div>`;
+  if (narrow()) return `<div class="left rail">${button('menu:pages', '', 'page', 'ghost', false, 'Pages')}${button('menu:frames', '', 'frame', 'ghost', false, 'Frames')}${button('menu:layers', '', 'layers', 'ghost', false, 'Layers')}${button('bin', '', 'trash', 'ghost', false, 'Recently deleted')}</div>`;
   const pages = S.pages.map((p, i) => `<div class="row ${i === S.page ? 'on' : ''}" data-act="page:${i}">${icon('page', 14)}<span class="name">${esc(p)}</span></div>`).join('');
   const frames = D.frames.map((f) => `<div class="row ${S.sel?.frame === f.id && !S.sel.el ? 'on' : ''}" data-act="pick:${f.id}">${icon('frame', 14)}<span class="name">${esc(f.name)}</span></div>`).join('') || '<div class="hint" style="padding:4px 8px">No frames yet.</div>';
   const f = S.inside && frameById(S.inside);
   const layers = f ? sec('Layers') + (f.els.map((e) => `<div class="row ${S.sel?.el === e.id ? 'on' : ''}" data-act="layer:${f.id}:${e.id}" style="padding-left:24px">${icon(KINDS.find((k) => k[0] === e.type)?.[1] || 'box', 14)}<span class="name">${esc(e.type === 'Heading' ? 'Text' : e.type)}${e.text ? ' · ' + esc(e.text) : ''}</span></div>`).join('') || '<div class="hint" style="padding:4px 8px">Nothing inside yet.</div>') : '';
-  return `<div class="left">${sec('Pages', `<button class="btn icon ghost" style="height:24px;width:24px" data-act="hideleft" title="Hide panel" aria-label="Hide left panel">${icon('chevron-left', 14)}</button>`)}${pages}${sec('Frames', `<button class="btn icon ghost" style="height:24px;width:24px" data-act="newframe" title="New frame" aria-label="New frame">${icon('plus', 14)}</button>`)}${frames}${layers}<div style="flex:1"></div>
+  return `<div class="left">${sec('Pages', `<button class="btn icon ghost" style="height:24px;width:24px" data-act="notyet" title="Add page" aria-label="Add page">${icon('plus', 14)}</button><button class="btn icon ghost" style="height:24px;width:24px" data-act="hideleft" title="Hide panel" aria-label="Hide left panel">${icon('chevron-left', 14)}</button>`)}${pages}${sec('Frames', `<button class="btn icon ghost" style="height:24px;width:24px" data-act="newframe" title="New frame" aria-label="New frame">${icon('plus', 14)}</button>`)}<input class="field" data-fsearch placeholder="Find a frame" aria-label="Find a frame">${frames}${layers}<div style="flex:1"></div>
   <div class="row" data-act="bin">${icon('trash', 14)}<span class="name">Recently deleted</span><span class="meta">${D.deleted.length || ''}</span></div></div>`;
 }
 
@@ -315,27 +317,31 @@ function swatches(current, act) {
 }
 const numberField = (label, key, value) => `<label class="label">${label}<input class="field" data-field="${key}" value="${value}" inputmode="numeric"></label>`;
 
+const posField = (label, key, e) => `<label class="label">${label}<input class="field ${e.free ? '' : 'off'}" data-pos="${key}" ${e.free ? '' : 'disabled title="Choose Move freely to set it"'} value="${e.free ? e.free[key] : 'auto'}"></label>`;
+
 function propertiesPane() {
   const e = selEl(); const f = selFrame();
   if (S.more.length) return `<b>${S.more.length + 1} things selected</b>${sec('Arrange')}<div class="hstack">${button('align', '', 'align-center', '', false, 'Align centre')}${button('dist', '', 'distribute', '', false, 'Same gaps')}</div>${sec('Colour')}<div class="field mixed">Mixed</div>${swatches('', 'colour')}`;
   if (e) {
     const link = e.type === 'Button' || e.type === 'Link' || e.type === 'Image';
-    return `<b>${esc(e.type === 'Heading' ? 'Text' : e.type)}</b>${e.type === 'Heading' || e.type === 'Text' ? sec('Text style') + `<div class="hstack">${button('style:Heading', 'Heading', '', e.type === 'Heading' ? 'on' : '')}${button('style:Text', 'Body', '', e.type === 'Text' ? 'on' : '')}</div>` : ''}${sec('Size')}<div class="hstack">${numberField('Width', 'w', e.w)}${numberField('Height', 'h', e.h)}</div>
+    return `<b>${esc(e.type === 'Heading' ? 'Text' : e.type)}</b>${TEXTUAL.includes(e.type) ? `<label class="label">Words<input class="field" data-words value="${esc(e.text)}"></label>` : ''}${e.type === 'Heading' || e.type === 'Text' ? sec('Text style') + `<div class="hstack">${button('style:Heading', 'Heading', '', e.type === 'Heading' ? 'on' : '')}${button('style:Text', 'Body', '', e.type === 'Text' ? 'on' : '')}</div>` : ''}${sec('Size')}<div class="hstack">${numberField('Width', 'w', e.w)}${numberField('Height', 'h', e.h)}</div>
     ${sec('Position')}<div class="hstack">${button('flow', 'In line', '', e.free ? '' : 'on')}${button('free', 'Move freely', '', e.free ? 'on' : '')}</div>
+    <div class="hstack">${posField('X', 'x', e)}${posField('Y', 'y', e)}</div>
+    ${e.type === 'Card' ? sec('Spacing') + numberField('Padding', 'pad', e.pad) : ''}
     <div class="hint">${e.free ? 'It stays where you put it. The others no longer make room for it.' : 'It sits in order with the others. Drag to change the order.'}</div>
     ${sec('Colour') + swatches(e.colour, 'colour')}
     ${['Button', 'Input', 'Image', 'Rectangle', 'Container', 'Text area', 'Dropdown'].includes(e.type) ? sec('Corner radius') + numberField('Corner radius', 'radius', e.radius) : ''}
     ${link ? sec('When clicked') + `<div class="hint">Go to frame</div><select class="field" data-link aria-label="Go to frame"><option value="">Do nothing</option>${D.frames.filter((x) => x.id !== S.sel.frame).map((x) => `<option value="${x.id}" ${e.link === x.id ? 'selected' : ''}>Go to ${esc(x.name)}</option>`).join('')}${e.link && !frameById(e.link) ? '<option selected>Frame was deleted</option>' : ''}</select>` : ''}
-    <div class="hint" style="border-top:1px solid var(--border);padding-top:10px">Advanced ▸</div>`;
+    <button type="button" class="btn ghost" data-act="advanced" style="justify-content:flex-start;border-top:1px solid var(--border)">Advanced ${S.advanced ? '▾' : '▸'}</button>${S.advanced ? '<label class="label">Name in the code<input class="field off" disabled value="' + esc(e.type.toLowerCase()) + '"></label>' : ''}`;
   }
   if (f) return `<b>Frame</b><label class="label">Name<input class="field" data-fname value="${esc(f.name)}"></label>${sec('Size')}<div class="hstack">${numberField('Width', 'fw', f.w)}${numberField('Height', 'fh', f.h)}</div>
     <div class="vstack" style="margin-top:8px">${button('enter', 'Open', 'select')}${button('versions', 'Earlier versions of this frame', 'history')}${button('delframe', 'Delete frame', 'trash', 'danger')}</div>`;
-  return '<div class="hint">Nothing is selected. Click a frame to see it here, or double click it to change what is inside.</div>';
+  return '<div class="hint">Nothing is selected. Click a frame or something inside it to change it.</div>';
 }
 
 function commentsPane() {
   const draft = S.draft ? `<div class="card on"><b>New comment</b><textarea class="field" data-draft rows="3" placeholder="Write a comment" style="height:70px;white-space:normal"></textarea><div class="hstack">${button('send', 'Send', '', 'primary')}${button('nodraft', 'Cancel')}</div></div>` : '';
-  const list = D.comments.map((c, i) => `<div class="card ${c.done ? '' : 'on'}"><div class="hstack"><span class="pin" style="position:static">${i + 1}</span><b>${esc(frameById(c.frame)?.name || 'Deleted frame')}</b></div>
+  const list = D.comments.map((c, i) => `<div class="card ${c.done ? '' : 'on'}"><div class="hstack" data-act="goto:${c.id}" style="cursor:pointer" title="Show on the canvas"><span class="pin" style="position:static">${i + 1}</span><b>${esc(frameById(c.frame)?.name || 'Deleted frame')}</b></div>
     ${c.msgs.map((m) => `<div class="hstack" style="align-items:flex-start"><span class="avatar">ME</span><span>${esc(m)}</span></div>`).join('')}
     ${c.done ? `<div class="hstack">${icon('check', 14)}<span>Resolved</span>${button('reopen:' + c.id, 'Reopen')}</div>` : `<input class="field" data-reply="${c.id}" placeholder="Reply, then press Enter">${button('resolve:' + c.id, 'Resolve', 'check')}`}</div>`).join('');
   return draft + (list || (draft ? '' : '<div class="hint">No comments yet. Choose Comment below, then click a spot on a frame.</div>'));
@@ -375,7 +381,9 @@ function popMenu() {
   const m = S.menu; if (!m) return '';
   const item = (act, label, ic, key = '', off = false) => `<button type="button" class="mi ${off ? 'off' : ''} ${label === 'Delete' ? 'danger' : ''}" style="width:100%;border:0;background:transparent;cursor:pointer;text-align:left" data-act="${act}" ${off ? 'disabled' : ''}>${icon(ic, 15)}<span>${label}</span><span class="k">${key}</span></button>`;
   let body = '';
-  if (m.kind === 'frames') body = D.frames.map((f) => item('pick:' + f.id, esc(f.name), 'frame')).join('');
+  if (m.kind === 'pages') body = S.pages.map((p, i) => item('page:' + i, esc(p), 'page')).join('');
+  else if (m.kind === 'layers') { const f = frameById(S.inside); body = f ? f.els.map((e) => item(`layer:${f.id}:${e.id}`, esc(e.text || e.type), 'box')).join('') : '<div class="mi off">Open a frame to see its layers.</div>'; }
+  else if (m.kind === 'frames') body = D.frames.map((f) => item('pick:' + f.id, esc(f.name), 'frame')).join('');
   else if (m.kind === 'colour') body = `<div style="padding:8px">${swatches(selEl()?.colour, 'colour')}</div>`;
   else if (m.kind === 'el') body = item('dup', 'Duplicate', 'copy', 'Ctrl D') + item('copy', 'Copy', 'copy', 'Ctrl C') + item('paste', 'Paste', 'copy', 'Ctrl V', !S.clip) + item('savecomp', 'Save as component', 'component') + '<div class="msep"></div>' + item('delete', 'Delete', 'trash', 'Del');
   else if (m.kind === 'frame') body = item('enter', 'Open', 'select', 'Enter') + item('versions', 'Earlier versions of this frame', 'history') + '<div class="msep"></div>' + item('delframe', 'Delete frame', 'trash', 'Del');
@@ -386,7 +394,7 @@ function popMenu() {
 
 function dialog() {
   const d = S.dialog; if (!d) return '';
-  return `<div class="scrim" style="position:fixed"><div class="dialog" role="dialog" aria-label="${esc(d.title)}"><h3>${esc(d.title)}</h3><p>${esc(d.text)}</p><div class="actions">${button('dlg:no', d.no || 'Cancel')}${button('dlg:yes', d.yes, '', 'primary')}</div></div></div>`;
+  return `<div class="scrim" style="position:fixed"><div class="dialog" role="dialog" aria-label="${esc(d.label || d.title)}">${d.title ? `<h3>${esc(d.title)}</h3>` : ''}<p>${esc(d.text)}</p><div class="actions">${button('dlg:no', d.no || 'Cancel')}${button('dlg:yes', d.yes, '', 'primary')}</div></div></div>`;
 }
 
 const minimap = () => `<div class="minimap" aria-hidden="true">${D.frames.slice(0, 8).map((f) => `<b style="left:${8 + (f.x / 1000) * 100}px;top:${10 + (f.y / 700) * 60}px;width:28px;height:44px"></b>`).join('')}</div>`;
@@ -395,24 +403,25 @@ function planeHtml() {
   const z = S.zoom;
   const frames = D.frames;
   const html = frames.map((f) => `<div class="fwrap" data-wrap="${f.id}" style="position:absolute;left:${f.x * z + (S.inside ? 0 : S.pan.x)}px;top:${f.y * z + (S.inside ? 0 : S.pan.y)}px;${S.inside && S.inside !== f.id ? 'opacity:.35;pointer-events:none' : ''}">
-    <div class="fname" style="left:0;top:-22px" data-title="${f.id}">${esc(f.name)}<span style="font-weight:500">${f.w} × ${f.h}</span></div>
+    <div class="fname" style="left:0;top:-22px;max-width:${f.w * z}px" data-title="${f.id}" title="${esc(f.name)}"><span style="overflow:hidden;text-overflow:ellipsis">${esc(f.name)}</span><span style="font-weight:500">${f.w} × ${f.h}</span></div>
     <div class="frame ${S.inside === f.id ? 'live' : ''}" data-fr="${f.id}" style="position:relative;width:${f.w * z}px;height:${f.h * z}px"><div style="width:${f.w}px;height:${f.h}px;transform:scale(${z});transform-origin:0 0;position:relative">${frameBody(f)}
-    ${S.inside === f.id && !f.els.length ? '<div class="framehint"><b>This frame is empty</b><br>Press Insert below to add something, or start from a layout.<br><button type="button" data-act="layout">Sign-in layout</button></div>' : ''}</div></div></div>`).join('');
-  const empty = !D.frames.length ? `<div class="empty"><b style="font-size:18px">Add your first frame</b><div class="hint">A frame is one screen of your design.</div><div class="hstack">${button('newframe', 'Blank frame', 'frame', 'primary')}${button('newsignin', 'Sign-in layout', 'input')}</div></div>` : '';
-  const notice = S.notice && frameById(S.notice) ? `<div class="banner" style="position:absolute;left:12px;top:64px;z-index:4;flex-direction:column;align-items:flex-start;gap:8px;max-width:220px;white-space:normal;padding:12px">${icon('sparkle', 16)}<span>AI changed this frame</span>${button('seeversions', 'See earlier versions')}${button('nonotice', '', 'close', 'ghost', false, 'Close')}</div>` : '';
+    ${S.inside === f.id && !f.els.length && S.blank !== f.id ? '<div class="framehint"><b>This frame is empty</b><br>Press Insert to add your first element, or start with a layout.<br><button type="button" data-act="hidehint">Blank</button> <button type="button" data-act="layout">Sign in</button></div>' : ''}</div></div></div>`).join('');
+  const empty = !D.frames.length ? `<div class="empty"><b style="font-size:18px">This canvas is empty</b><div class="hint">A frame is one screen or page you design.</div>${S.choose ? `<div class="hstack">${button('newframe', 'Blank', 'box', 'primary')}${button('newsignin', 'Sign in', 'input')}</div>${button('nochoose', 'Cancel', '', 'ghost')}` : `${button('choose', 'Add your first frame', 'plus', 'primary')}${button('notyet', 'Start from files', 'upload')}<div class="hint">You can also drop a picture, a page or a ZIP file here.</div>`}</div>` : '';
+  const notice = S.notice && frameById(S.notice) ? `<div class="banner" style="position:absolute;left:12px;top:64px;z-index:4;flex-direction:column;align-items:flex-start;gap:8px;max-width:220px;white-space:normal;padding:12px">${icon('sparkle', 16)}<span>AI changed this frame</span>${button('seeversions', 'See the earlier one')}${button('nonotice', 'Dismiss')}</div>` : '';
   const t = S.toast ? `<div class="toast">${esc(S.toast.text)}${S.toast.action ? button('toast', S.toast.action) : '<span style="width:4px"></span>'}</div>` : '';
-  const crumb = S.inside ? `<div class="float" style="left:12px;top:${S.notice ? 68 : 12}px">${button('leave', 'All frames', 'chevron-left', 'ghost')}</div>` : '';
+  const crumb = S.inside ? `<div class="float" style="left:12px;top:12px">${button('leave', 'All frames', 'chevron-left', 'ghost')}</div>` : '';
   const zoomUi = `<div class="float zoom">${button('zoomout', '', 'minus', 'ghost', false, 'Zoom out')}<span style="width:52px;text-align:center;font-weight:700">${Math.round(z * 100)}%</span>${button('zoomin', '', 'plus', 'ghost', false, 'Zoom in')}${button('fit', 'Fit', '', 'ghost')}</div>`;
-  return `<div class="plane ${S.tool === 'Hand' ? 'handtool' : ''} ${S.tool === 'Comment' ? 'commenttool' : ''}" id="plane"><div id="stage" style="position:absolute;${S.inside ? 'left:0;top:0' : 'left:0;top:0'}">${html}</div>${empty}<div id="overlay"></div>${crumb}${notice}${t}${zoomUi}${S.noLeft || S.noRight ? `<div class="float" style="left:12px;bottom:16px">${button('showpanels', 'Show panel', 'panel', 'ghost')}</div>` : ''}${S.inside ? '' : minimap()}${toolBar()}${insertPanel()}</div>`;
+  return `<div class="plane ${S.tool === 'Hand' ? 'handtool' : ''} ${S.tool === 'Comment' ? 'commenttool' : ''}" id="plane"><div id="stage" style="position:absolute;${S.inside ? 'left:0;top:0' : 'left:0;top:0'}">${html}</div>${empty}<div id="overlay"></div>${crumb}${notice}${t}${zoomUi}${S.noLeft || S.noRight ? `<div class="float" style="left:12px;bottom:16px">${button('showpanels', 'Show panel', 'panel', 'ghost')}</div>` : ''}${S.inside || !D.frames.length ? '' : minimap()}${toolBar()}${insertPanel()}</div>`;
 }
 
 function presentHtml() {
   const f = D.frames[S.present];
+  const pw = { Desktop: 1000, Tablet: 640, Phone: f.w }[S.pw || 'Phone'];
   const open = D.comments.filter((c) => c.frame === f.id && !c.done);
   const h = window.innerHeight - 120;
-  const z = Math.min(1.2, h / f.h);
-  return `<div class="presentwrap"><div class="bar"><div class="title">${esc(f.name)}</div><div class="sub">${S.present + 1} of ${D.frames.length}</div><div class="grow"></div>${button('prev', 'Previous', 'chevron-left', '', S.present === 0, 'Previous frame')}${button('next', 'Next', 'chevron-right', '', S.present === D.frames.length - 1, 'Next frame')}${button('pcomments', `Comments ${open.length || ''}`, 'chat', S.pc ? 'on' : '')}${button('close', 'Close', 'close')}</div>
-  <div class="pbody"><div class="frame" style="position:relative;width:${f.w * z}px;height:${f.h * z}px"><div style="width:${f.w}px;height:${f.h}px;transform:scale(${z});transform-origin:0 0;position:relative">${frameBody(f)}</div></div>
+  const z = S.pz || Math.min(1.2, h / f.h);
+  return `<div class="presentwrap"><div class="bar"><div class="title">${esc(f.name)}</div><div class="sub">${S.present + 1} of ${D.frames.length}</div><div class="grow"></div>${S.trail?.length ? button('back', 'Back', 'undo') : ''}${button('prev', 'Previous', 'chevron-left', '', S.present === 0, 'Previous frame')}${button('next', 'Next', 'chevron-right', '', S.present === D.frames.length - 1, 'Next frame')}${button('pcomments', `Comments ${open.length || ''}`, 'chat', S.pc ? 'on' : '')}${button('close', 'Close', 'close')}</div>
+  <div class="hstack" style="justify-content:center;padding:8px">${['Desktop', 'Tablet', 'Phone'].map((w) => button('pwidth:' + w, w, '', (S.pw || 'Phone') === w ? 'on' : '')).join('')}${button('pall', 'All frames', 'frame')}${button('pzoom:-1', '', 'minus', '', false, 'Zoom out')}${button('pzoom:1', '', 'plus', '', false, 'Zoom in')}${button('pzoom:0', 'Fit')}</div><div class="pbody" style="overflow:auto">${S.grid ? D.frames.map((x, i) => button('pgo:' + i, x.name, 'frame', i === S.present ? 'on' : '')).join('') : ''}<div class="frame" style="position:relative;flex:none;width:${pw * z}px;height:${f.h * z}px"><div style="width:${pw}px;height:${f.h}px;transform:scale(${z});transform-origin:0 0;position:relative">${frameBody(f)}</div></div>
   ${S.pc ? `<div class="card" style="width:260px">${open.map((c) => c.msgs.map((m) => `<div>${esc(m)}</div>`).join('')).join('') || '<div class="hint">No open comments on this frame.</div>'}</div>` : ''}</div>${S.toast ? `<div class="toast" style="bottom:24px">${esc(S.toast.text)}<span></span></div>` : ''}</div>`;
 }
 
@@ -451,12 +460,12 @@ function layout() {
     const fr = plane.querySelector(`[data-fr="${c.frame}"]`);
     if (!fr || c.done) return;
     const r = rectIn(fr, plane);
-    out += `<div class="pin" data-act="tab:Comments" style="left:${r.x + c.x * r.w}px;top:${r.y + c.y * r.h - 28}px;cursor:pointer">${i + 1}</div>`;
+    out += `<div class="pin" data-act="tab:Comments" title="${esc(c.msgs[0])}" aria-label="Comment ${i + 1}: ${esc(c.msgs[0])}" style="left:${r.x + c.x * r.w}px;top:${r.y + c.y * r.h - 28}px;cursor:pointer">${i + 1}</div>`;
   });
   const boxes = [];
   if (S.sel?.el) [S.sel.el, ...S.more].forEach((id) => { const n = plane.querySelector(`#stage [data-el="${id}"]`); if (n) boxes.push(rectIn(n, plane)); });
   else if (S.sel) { const n = plane.querySelector(`[data-fr="${S.sel.frame}"]`); if (n) boxes.push(rectIn(n, plane)); }
-  boxes.forEach((r, i) => {
+  (S.edit ? [] : boxes).forEach((r, i) => {
     const handles = S.sel.el && !S.more.length && !S.edit && i === 0;
     out += `<div class="sel" style="left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px">${handles ? ['nw', 'n', 'ne', 'w', 'e', 'sw', 's', 'se'].map((p) => `<i class="${p}" data-resize="${p}" style="pointer-events:auto"></i>`).join('') : ''}</div>`;
   });
@@ -473,6 +482,8 @@ function layout() {
     if (y > plane.clientHeight - 140) y = 8;
     out += `<div class="float" style="left:${x}px;top:${y}px">${acts.map(([a, l]) => button(a, l, '', 'ghost')).join('')}</div>`;
   }
+  const shown = D.comments.findIndex((c) => c.id === S.shown);
+  if (shown >= 0) { const c = D.comments[shown]; const fr = plane.querySelector(`[data-fr="${c.frame}"]`); if (fr) { const r = rectIn(fr, plane); out += `<div class="tip" style="left:${r.x + c.x * r.w + 34}px;top:${r.y + c.y * r.h - 26}px">${esc(c.msgs[0])}</div>`; } }
   over.innerHTML = out;
 }
 
@@ -494,7 +505,7 @@ function newFrame(signin) {
   const f = signin ? signInFrame(60 + n * 410, 60) : { id: uid(), name: `Frame ${n + 1}`, x: 60 + n * 410, y: 60, w: 360, h: 600, els: [] };
   if (n >= 60) { toast('A canvas holds 60 frames. Delete one to add another.'); return; }
   change(() => D.frames.push(f));
-  S.sel = { frame: f.id }; S.inside = f.id; S.userZoom = null; S.menu = null;
+  S.sel = { frame: f.id }; S.inside = f.id; S.userZoom = null; S.menu = null; S.choose = false;
 }
 function deleteSelection() {
   if (S.sel?.el) {
@@ -512,7 +523,7 @@ function deleteSelection() {
 const QUESTION = 'If you edit this frame by hand, it stays as it looks now: its movement and buttons stop working for everyone. You can bring the old one back from the frame’s menu, without the changes you make now.';
 function guard(e, run) {
   if (e?.type === 'Chart' && e.moving) {
-    S.dialog = { title: 'Edit this frame by hand?', text: QUESTION, yes: 'Edit', run: () => {
+    S.dialog = { label: 'Edit this frame by hand', text: QUESTION, yes: 'Edit', run: () => {
       change(() => {
         const f = frameById(S.sel.frame);
         D.versions.unshift({ id: uid(), frame: f.id, label: 'Before you edited by hand', data: JSON.stringify(f) });
@@ -546,6 +557,16 @@ function act(a) {
   switch (name) {
     case 'flow': S.userZoom = null; reset(arg); return;
     case 'undo': undo(); return;
+    case 'pwidth': S.pw = arg; break;
+    case 'pzoom': S.pz = arg === '0' ? null : Math.max(0.25, Math.min(2, (S.pz || 1) + 0.25 * Number(arg))); break;
+    case 'pall': S.menu = null; S.grid = !S.grid; break;
+    case 'pgo': S.present = +arg; S.grid = false; break;
+    case 'goto': { const c = D.comments.find((x) => x.id === arg); const f = c && frameById(c.frame); if (f) { S.inside = null; S.userZoom = null; S.zoom = 0.75; const p = document.getElementById('plane'); S.pan = { x: p.clientWidth / 2 - (f.x + c.x * f.w) * S.zoom, y: p.clientHeight / 2 - (f.y + c.y * f.h) * S.zoom }; S.sel = { frame: f.id }; S.shown = c.id; } break; }
+    case 'choose': S.choose = true; break;
+    case 'nochoose': S.choose = false; break;
+    case 'hidehint': S.blank = S.inside; break;
+    case 'advanced': S.advanced = !S.advanced; break;
+    case 'back': S.present = S.trail.pop(); break;
     case 'hideright': S.noRight = true; break;
     case 'hideleft': S.noLeft = true; break;
     case 'showpanels': S.noRight = S.noLeft = false; break;
@@ -571,7 +592,7 @@ function act(a) {
     case 'colour': if (e) guard(e, () => change(() => { [S.sel.el, ...S.more].forEach((id) => { elById(S.sel.frame, id).colour = arg; }); })); S.menu = null; if (S.dialog) return; break;
     case 'text': S.edit = S.sel.el; break;
     case 'dup': if (e) { const c = { ...e, id: uid() }; change(() => { const f = frameById(S.sel.frame); f.els.splice(f.els.findIndex((x) => x.id === e.id) + 1, 0, c); }); S.sel = { frame: S.sel.frame, el: c.id }; } break;
-    case 'copy': S.clip = e && { ...e }; break;
+    case 'copy': if (e) { S.clip = { ...e }; toast('Copied'); } break;
     case 'paste': if (S.clip) addElement(S.clip.type, { ...S.clip, id: uid() }); break;
     case 'delete': guard(e, deleteSelection); return;
     case 'delframe': S.sel = { frame: S.sel.frame }; deleteSelection(); break;
@@ -581,13 +602,13 @@ function act(a) {
     case 'dist': toast('Already the same gaps'); break;
     case 'savecomp': if (e) { change(() => { D.components = [...(D.components || []), { ...e }]; }); S.tab = 'Shared styles'; toast('Saved as a component'); } break;
     case 'usecomp': addElement(D.components[+arg].type, { ...D.components[+arg], id: uid() }); break;
-    case 'restore': { const f = D.deleted[+arg]; change(() => { D.frames.push(f); D.deleted.splice(+arg, 1); }); S.sel = { frame: f.id }; S.bin = false; break; }
+    case 'restore': { const f = D.deleted[+arg]; change(() => { D.frames.push(f); D.deleted.splice(+arg, 1); }); S.sel = { frame: f.id }; S.bin = false; S.toast = null; break; }
     case 'versions': case 'seeversions': if (name === 'seeversions') S.sel = { frame: S.notice }; S.tab = 'History'; S.notice = null; break;
     case 'nonotice': S.notice = null; break;
     case 'bring': { const v = D.versions.find((x) => x.id === arg); change(() => { const i = D.frames.findIndex((f) => f.id === v.frame); const back = JSON.parse(v.data); if (i < 0) D.frames.push(back); else D.frames[i] = back; }); S.sel = { frame: v.frame }; toast('Brought back', 'Undo', undo); break; }
     case 'aiupdate': {
       const f = D.frames.find((x) => x.madeByAI); if (!f) break;
-      change(() => { D.versions.unshift({ id: uid(), frame: f.id, label: past.length > 0 ? 'Before the AI changed it' : 'As the AI made it', data: JSON.stringify(f) }); const h = f.els.find((x) => x.type === 'Heading'); if (h) h.text = 'Báo cáo tuần này (AI)'; });
+      change(() => { D.versions.unshift({ id: uid(), frame: f.id, label: 'Changed by AI', data: JSON.stringify(f) }); const h = f.els.find((x) => x.type === 'Heading'); if (h) h.text = 'Báo cáo tuần này (AI)'; });
       S.notice = f.id; break;
     }
     case 'send': { const t = $root.querySelector('[data-draft]').value.trim(); if (!t) return; change(() => D.comments.push({ id: uid(), ...S.draft, msgs: [t], done: false })); S.draft = null; break; }
@@ -595,7 +616,7 @@ function act(a) {
     case 'resolve': change(() => { D.comments.find((c) => c.id === arg).done = true; }); break;
     case 'reopen': change(() => { D.comments.find((c) => c.id === arg).done = false; }); break;
     case 'present': S.present = Math.max(0, D.frames.findIndex((f) => f.id === S.sel?.frame)); S.pc = false; S.menu = null; break;
-    case 'close': S.present = null; S.toast = null; break;
+    case 'close': S.present = null; S.toast = null; S.trail = []; S.grid = false; S.pz = null; break;
     case 'prev': S.present = Math.max(0, S.present - 1); break;
     case 'next': S.present = Math.min(D.frames.length - 1, S.present + 1); break;
     case 'pcomments': S.pc = !S.pc; break;
@@ -628,7 +649,7 @@ document.addEventListener('pointerdown', (ev) => {
     const e = el && elById(el.dataset.frame, el.dataset.el);
     if (e?.link) {
       const i = D.frames.findIndex((f) => f.id === e.link);
-      if (i >= 0) S.present = i; else toast('This goes to a frame that was deleted.');
+      if (i >= 0) { S.trail = [...(S.trail || []), S.present]; S.present = i; } else toast('This goes to a frame that was deleted.');
       render();
     }
     return;
@@ -636,6 +657,8 @@ document.addEventListener('pointerdown', (ev) => {
   if (!t.closest('#plane') || t.closest('.float,.toast,.banner,.empty')) return;
   S.menu = null; S.insert = false;
   if (ev.button === 2) return;
+  S.shown = null;
+  if (S.tool === 'Comment' && !frameId) { toast('Click on a frame to comment.'); render(); return; }
   if (S.tool === 'Comment' && frameId) {
     const r = document.querySelector(`[data-fr="${frameId}"]`).getBoundingClientRect();
     S.draft = { frame: frameId, x: (ev.clientX - r.left) / r.width, y: (ev.clientY - r.top) / r.height };
@@ -670,8 +693,9 @@ document.addEventListener('pointermove', (ev) => {
     S.drag = true; layout();
   } else if (down.kind === 'el') {
     const e = elById(down.frame, down.el);
+    if (S.sel?.el !== e.id) { S.sel = { frame: down.frame, el: e.id }; S.more = []; S.tab = 'Properties'; render(); }
     const n = document.querySelector(`#stage [data-el="${e.id}"]`);
-    S.sel = { frame: down.frame, el: e.id }; S.drag = true; S.more = [];
+    S.drag = true;
     if (e.type === 'Chart' && e.moving) return;
     if (e.free) {
       const fr = frameById(down.frame); let x = Math.max(0, Math.min(fr.w - e.w, down.ox + dx / z)); const y = Math.max(0, Math.min(fr.h - e.h, down.oy + dy / z));
@@ -681,7 +705,7 @@ document.addEventListener('pointermove', (ev) => {
       if (snapped) { const p = document.getElementById('plane'); const r = rectIn(n, p); document.getElementById('overlay').insertAdjacentHTML('beforeend', `<div class="guide-v" style="left:${r.x + r.w / 2}px;top:0;height:${p.clientHeight}px"></div>`); }
     } else {
       n.style.transform = `translate(${dx / z}px,${dy / z}px)`; n.style.opacity = '.8'; n.style.zIndex = 3;
-      const others = [...document.querySelectorAll(`#stage [data-el]`)].filter((x) => x !== n && !elById(down.frame, x.dataset.el).free);
+      const others = [...document.querySelectorAll(`#stage [data-el][data-frame="${down.frame}"]`)].filter((x) => x !== n && !elById(down.frame, x.dataset.el).free);
       let before = others.find((o) => ev.clientY < o.getBoundingClientRect().top + o.getBoundingClientRect().height / 2);
       down.before = before ? before.dataset.el : null;
       layout();
@@ -744,6 +768,7 @@ document.addEventListener('contextmenu', (ev) => {
 });
 
 document.addEventListener('input', (ev) => {
+  if (ev.target.dataset.fsearch !== undefined) { const q = ev.target.value.trim().toLowerCase(); document.querySelectorAll('.left [data-act^="pick:"]').forEach((r) => { r.style.display = r.textContent.toLowerCase().includes(q) ? '' : 'none'; }); return; }
   if (ev.target.dataset.search === undefined) return;
   const q = ev.target.value.trim().toLowerCase();
   ev.target.parentElement.querySelectorAll('[data-act^="add:"]').forEach((b) => { b.style.display = b.textContent.toLowerCase().includes(q) ? '' : 'none'; });
@@ -756,7 +781,9 @@ document.addEventListener('change', (ev) => {
     if (k === 'fw' || k === 'fh') change(() => { selFrame()[k[1]] = Math.max(320, Math.min(1920, v)); });
     else change(() => { selEl()[k] = v; });
     render();
-  } else if (t.dataset.fname !== undefined) { change(() => { selFrame().name = t.value || 'Frame'; }); render(); }
+  } else if (t.dataset.words !== undefined) { guard(selEl(), () => change(() => { selEl().text = t.value || selEl().text; })); }
+  else if (t.dataset.pos) { const v = Number(t.value); const f = selFrame(); const x = selEl(); if (!Number.isFinite(v)) { toast('Type a number, for example 40.'); render(); return; } change(() => { const el = selEl(); el.free = { ...el.free, [t.dataset.pos]: Math.max(0, Math.min(t.dataset.pos === 'x' ? f.w - x.w : f.h - x.h, v)) }; }); render(); }
+  else if (t.dataset.fname !== undefined) { change(() => { selFrame().name = t.value || 'Frame'; }); render(); }
   else if (t.dataset.link !== undefined) { change(() => { selEl().link = t.value || null; }); render(); }
 });
 
@@ -778,8 +805,9 @@ document.addEventListener('keydown', (ev) => {
     else if (S.edit) { commitText(); return; }
     else if (S.tool !== 'Select') S.tool = 'Select';
     else if (S.sel?.el) { S.sel = { frame: S.sel.frame }; S.more = []; }
+    else if (S.inside && S.sel) S.sel = null;
     else if (S.inside) { S.inside = null; S.zoom = 0.75; S.userZoom = null; }
-    else if (S.tab !== 'Properties') S.tab = 'Properties';
+    else if (S.tab !== 'Properties' || S.bin) { S.tab = 'Properties'; S.bin = false; }
     else if (S.sel) S.sel = null;
     render(); return;
   }

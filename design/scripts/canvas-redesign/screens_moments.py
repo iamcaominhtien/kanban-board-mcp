@@ -393,11 +393,24 @@ def b_busy():
         ("I am done", "Pressed", "Click", "Saves and leaves the frame"),
     ])
 
+    def sixty(l):
+        cells = "".join(f'<div class="frame" style="left:{20 + (i % 12) * 58}px;top:{40 + (i // 12) * 92}px;width:46px;height:74px"></div>'
+                        f'<div class="fname" style="left:{20 + (i % 12) * 58}px;top:{24 + (i // 12) * 92}px;max-width:46px"><span style="overflow:hidden;text-overflow:ellipsis">Màn {i + 1}</span></div>'
+                        for i in range(60))
+        names = tuple((f"Màn {i + 1}: đăng nhập trên điện thoại", "on" if i == 0 else "") for i in range(11))
+        return kit.window(l, kit.left_panel(frames=names) + kit.plane(cells, zoom=12) + kit.right_panel('<div class="hint">Nothing is selected. Click a frame or something inside it to change it.</div>'), kit.top_bar(l))
+
+    b.add("A full canvas: 60 frames on the plane and the map", sixty, stack=True, states=[
+        ("Frames", "Pictures, not live", "Zoom is under 40%", "Each frame is drawn as a picture; names are cut and shown whole on hover"),
+        ("Frames list", "Scrolls", "More frames than fit", "Find a frame by name with the search in the list header"),
+        ("Map", "Shows all 60", "Always", "Click or drag it to move the plane"),
+    ])
+
     def ai_busy(l):
         over = (f'<div style="{_box(350, 80, 270)}height:330px;background:var(--scrim)"></div>'
                 f'<div style="{_box(366, 194, 238)}background:var(--panel);border:1px solid var(--border);border-radius:12px;box-shadow:var(--shadow);padding:14px" class="vstack">'
                 f'<div class="hstack" style="font-weight:800">{icon("sparkle", 16)}AI is changing this frame</div>'
-                '<div style="line-height:1.5">Editing is paused. You can edit it again when AI finishes.</div>'
+                '<div style="line-height:1.5">Editing is paused. You can look, comment or edit other frames, and try again when AI finishes.</div>'
                 f'<div>{spinner_line("Working…")}</div></div>')
         return editor(l, two_frames() + over, right=props("AI is changing this frame. Editing is paused until it finishes."),
                       side=left(frames=(("Sign in", ""), ("Wrong password", "on"), ("Phone", ""))))
