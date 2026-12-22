@@ -18,7 +18,7 @@ describe('StreamPill', () => {
     render(<StreamPill targetKind="doc" targetId="p1" />);
 
     const pill = screen.getByTestId('stream-toggle-btn');
-    expect(pill.textContent).toContain('Trợ lý Antigravity của Ngu… · Working');
+    expect(pill.textContent).toContain('Trợ lý Antigravity của Nguy… · Working');
     expect(pill.textContent).not.toContain(name);
     expect(pill.getAttribute('title')).toContain(name);
   });
