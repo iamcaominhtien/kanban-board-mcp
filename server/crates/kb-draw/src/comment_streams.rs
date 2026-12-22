@@ -308,6 +308,9 @@ struct TargetStream {
     follow_ups: HashSet<String>,
     /// For comments taken back from a lost AI, by id: only an AI comment written after this time answers one.
     answerable_after: HashMap<String, String>,
+    /// Threads an AI has been handed comments of. It may go on working on one long after it last listened, so a later
+    /// AI reply there does not answer what was not handed over.
+    handed: HashSet<String>,
     /// The app is shutting down.
     closed: bool,
 }
@@ -507,9 +510,14 @@ pub fn subscribe(
             }
             sub.delivered_at.extend(delivered_at);
         }
-        // realtime has no Send button: what waited for an AI goes to the one that connects
+        // what waited for an AI goes to the one that connects in realtime; what an AI has already read waits for the
+        // Send button, or an AI that leaves it unanswered would be handed it again and again
         if entry.mode == DeliveryMode::Realtime {
-            sub.inbox.extend(entry.pending.drain(..));
+            let (read, unread): (Vec<_>, Vec<_>) = std::mem::take(&mut entry.pending)
+                .into_iter()
+                .partition(|ev| ev.comment_id.as_ref().is_some_and(|id| entry.answerable_after.contains_key(id)));
+            entry.pending = read;
+            sub.inbox.extend(unread);
         }
         // What the old session read and did not answer may be unknown to this one (a new chat): the Send button
         // offers it again. Not handed over unasked, in realtime either.
@@ -756,11 +764,7 @@ pub fn on_comment(event: StreamCommentEvent) -> bool {
         }
         return false;
     }
-    // also after a first "on it": until it listens again, the AI may still be working from what it had
-    let busy_with = |s: &Subscriber| {
-        s.active_thread_ids.contains(&event.thread_id) || (!s.waiting && s.delivered_at.contains_key(&event.thread_id))
-    };
-    if entry.subscribers.iter().any(busy_with) {
+    if entry.handed.contains(&event.thread_id) {
         entry.follow_ups.extend(event.comment_id.clone());
     }
     match entry.mode {
@@ -867,6 +871,7 @@ impl OpenWait {
                 entry.follow_ups.remove(id);
                 entry.answerable_after.remove(id);
             }
+            entry.handed.extend(events.iter().map(|ev| ev.thread_id.clone()));
             sub.mark_working(&events);
         }
         sub.waiting = false;
@@ -1300,6 +1305,38 @@ mod tests {
         flush_pending("canvas", &target, None);
         wait_events("canvas", &target, &sub.id, Some(Duration::from_secs(1))).await.unwrap();
         assert!(mark_replied("canvas", &target, "th_1"));
+
+        on_comment(later_event(&target, "cm_2", 1));
+        let queued = unread("canvas", &target);
+        assert_eq!(queued.len(), 1);
+        assert!(!queued[0].reply_answers);
+    }
+
+    #[tokio::test]
+    async fn realtime_does_not_hand_out_a_read_comment_again() {
+        let target = new_id("cv_test_again");
+        set_mode("canvas", &target, DeliveryMode::Realtime);
+        let (first, _) = subscribe("canvas", &target, "Claude", Some("s1".into()));
+        on_comment(sample_event(&target, "Fix it"));
+        wait_events("canvas", &target, &first.id, Some(Duration::from_secs(1))).await.unwrap();
+
+        for session in ["s2", "s3", "s4"] {
+            let (sub, state) = subscribe("canvas", &target, "Claude", Some(session.into()));
+            assert_eq!((state.pending_count, sub.queued_count), (1, 0), "{session}");
+            wait_events("canvas", &target, &sub.id, Some(Duration::from_millis(10))).await.unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn a_follow_up_survives_the_reply_even_after_the_ai_is_gone() {
+        let target = new_id("cv_test_late");
+        let (sub, _) = subscribe("canvas", &target, "Claude", None);
+        on_comment(sample_event(&target, "Fix it"));
+        flush_pending("canvas", &target, None);
+        wait_events("canvas", &target, &sub.id, Some(Duration::from_secs(1))).await.unwrap();
+        // "on it", and then quiet for longer than the grace
+        assert!(mark_replied("canvas", &target, "th_1"));
+        assert!(unsubscribe("canvas", &target, &sub.id));
 
         on_comment(later_event(&target, "cm_2", 1));
         let queued = unread("canvas", &target);

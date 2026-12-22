@@ -109,10 +109,12 @@ export function StreamPill({ targetKind, targetId }: Props) {
 
   // a long name is cut so the header stays on one line; the tooltip has it in full
   const short = (name: string) => (name.length > 28 ? `${name.slice(0, 27).trimEnd()}…` : name);
+  // "Listening" would be false beside comments nobody has a call open to read
+  const idle = unread > 0 && !subs.some((s) => s.waiting) ? 'Not listening' : 'Listening';
   const label =
     subs.length === 1
-      ? `${short(subs[0].agentName)} · ${subs[0].status === 'working' ? 'Working' : 'Listening'}`
-      : `${subs.length} AIs · ${working ? 'Working' : 'Listening'}`;
+      ? `${short(subs[0].agentName)} · ${subs[0].status === 'working' ? 'Working' : idle}`
+      : `${subs.length} AIs · ${working ? 'Working' : idle}`;
 
   return (
     <div className={styles.wrap} data-testid="comment-stream-pill">

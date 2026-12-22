@@ -68,6 +68,7 @@ describe('StreamPill', () => {
     stream.data = { mode: 'realtime', pendingCount: 0, subscribers: [ai({ waiting: false, queuedCount: 2 })] };
     const { unmount } = render(<StreamPill targetKind="doc" targetId="p1" />);
     expect(screen.getByTestId('stream-unread').textContent).toBe('2 not read yet');
+    expect(screen.getByTestId('stream-toggle-btn').textContent).toContain('Claude · Not listening');
     unmount();
 
     stream.data = { mode: 'realtime', pendingCount: 0, subscribers: [ai({ waiting: true, queuedCount: 1 })] };
