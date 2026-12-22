@@ -72,3 +72,9 @@ test('a missing platform package is reported with a fix, not a stack trace', () 
   assert.match(r.stderr, /is not installed|no prebuilt/);
   assert.doesNotMatch(r.stderr, /at Object\./);
 });
+
+test('desktop says how to open the desktop app from npm', () => {
+  const r = cli(['desktop']);
+  assert.strictEqual(r.status, 0);
+  assert.match(r.stdout, /npx @iamcaominhtien1905\/kanban-board-desktop/);
+});

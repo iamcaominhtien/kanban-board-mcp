@@ -84,6 +84,36 @@ function getBinaryExtension(platform) {
   return platform === 'win32' ? '.exe' : '';
 }
 
+/** Environment variable the npm launcher sets: the root of the platform package (bin/, ui/, drawio/). */
+const NPM_RESOURCES_ENV = 'KANBAN_DESKTOP_RESOURCES';
+
+/**
+ * Where the programs, the built UI and the draw.io editor are when the app is started from the npm package
+ * (`npx @iamcaominhtien1905/kanban-board-desktop`) instead of from an installer; `null` for every other start.
+ * The platform package keeps the UI in `ui/` itself (an installer keeps it in `ui/dist/`).
+ */
+function getNpmResources(env, platform) {
+  const root = env && env[NPM_RESOURCES_ENV];
+  if (!root) return null;
+  const ext = getBinaryExtension(platform);
+  return {
+    root,
+    server: path.join(root, 'bin', `kanban-server${ext}`),
+    stdio: path.join(root, 'bin', `kanban-mcp-stdio${ext}`),
+    uiDist: path.join(root, 'ui'),
+    uiIndex: path.join(root, 'ui', 'index.html'),
+    drawio: path.join(root, 'drawio'),
+  };
+}
+
+/** The page the window loads: the installer's, the npm package's, or the checkout's `ui/dist`. */
+function getUiIndexPath({ isPackaged, platform, resourcesPath, desktopDir, env = process.env }) {
+  if (isPackaged) return path.join(resourcesPath, 'ui', 'dist', 'index.html');
+  const npm = getNpmResources(env, platform);
+  if (npm) return npm.uiIndex;
+  return path.join(desktopDir, '..', 'ui', 'dist', 'index.html');
+}
+
 function buildBackendLaunchSpec({
   isPackaged,
   platform,
@@ -126,6 +156,22 @@ function buildBackendLaunchSpec({
         stdio,
         windowsHide: true,             // a console program: no console window next to the app on Windows
         cwd: resourcesPath,            // explicit CWD so binary doesn't inherit Electron's CWD
+      },
+      dbPath,
+    };
+  }
+
+  // Started from the npm package: the programs, the UI and draw.io of the platform package
+  const npm = getNpmResources(baseEnv, platform);
+  if (npm) {
+    return {
+      command: npm.server,
+      args: [],
+      options: {
+        env: { ...env, KANBAN_UI_DIST: npm.uiDist, KANBAN_DRAWIO_DIR: npm.drawio },
+        stdio,
+        windowsHide: true,
+        cwd: npm.root,
       },
       dbPath,
     };
@@ -209,6 +255,8 @@ function getMcpStdioBinaryPath({
     return getLegacyMcpStdioBinaryPath({ platform, resourcesPath });
   }
 
+  const npm = getNpmResources(env, platform);
+  if (npm) return npm.stdio;
   return getDevBinaryPath('kanban-mcp-stdio', { platform, desktopDir, env });
 }
 
@@ -471,6 +519,9 @@ module.exports = {
   readPreferences,
   writePreferences,
   StartupProfiler,
+  NPM_RESOURCES_ENV,
+  getNpmResources,
+  getUiIndexPath,
   buildBackendLaunchSpec,
   buildExportCommand,
   getBinaryExtension,

@@ -387,3 +387,70 @@ test('only the app page with docsWindow=1 opens as a Docs window (#268)', () => 
   assert.equal(isAppUrl(`${app}?proj=p1&ticket=KAN-1`, app), true);
   assert.equal(isAppUrl('https://example.com/', app), false);
 });
+
+// ---- started from the npm package (npx @iamcaominhtien1905/kanban-board-desktop) ----
+
+test('getNpmResources is null without the launcher variable and names the platform package files with it', () => {
+  const { getNpmResources } = require('../main-helpers');
+  assert.strictEqual(getNpmResources({}, 'linux'), null);
+  const mac = getNpmResources({ KANBAN_DESKTOP_RESOURCES: '/pkg' }, 'darwin');
+  assert.strictEqual(mac.server, path.join('/pkg', 'bin', 'kanban-server'));
+  assert.strictEqual(mac.stdio, path.join('/pkg', 'bin', 'kanban-mcp-stdio'));
+  assert.strictEqual(mac.uiIndex, path.join('/pkg', 'ui', 'index.html'));
+  assert.strictEqual(mac.drawio, path.join('/pkg', 'drawio'));
+  assert.strictEqual(getNpmResources({ KANBAN_DESKTOP_RESOURCES: 'C:\\pkg' }, 'win32').server.endsWith('kanban-server.exe'), true);
+});
+
+test('buildBackendLaunchSpec starts the platform package server with its UI and draw.io', () => {
+  const spec = buildBackendLaunchSpec({
+    isPackaged: false,
+    platform: 'linux',
+    resourcesPath: '/unused',
+    userDataPath: '/data/Kanban Board',
+    desktopDir: '/pkg/app',
+    baseEnv: { KANBAN_DESKTOP_RESOURCES: '/pkg' },
+    existsSync: () => false, // the dev build is not there: the package must not be looked for in the workspace
+  });
+  assert.strictEqual(spec.command, path.join('/pkg', 'bin', 'kanban-server'));
+  assert.strictEqual(spec.options.env.KANBAN_UI_DIST, path.join('/pkg', 'ui'));
+  assert.strictEqual(spec.options.env.KANBAN_DRAWIO_DIR, path.join('/pkg', 'drawio'));
+  assert.strictEqual(spec.options.env.KANBAN_DB_PATH, path.join('/data/Kanban Board', 'kanban.db'));
+  assert.strictEqual(spec.options.cwd, '/pkg');
+});
+
+test('a packaged app ignores the npm variable', () => {
+  const spec = buildBackendLaunchSpec({
+    isPackaged: true,
+    platform: 'linux',
+    resourcesPath: '/res',
+    userDataPath: '/data',
+    desktopDir: '/res/app',
+    baseEnv: { KANBAN_DESKTOP_RESOURCES: '/pkg' },
+  });
+  assert.strictEqual(spec.command, path.join('/res', 'kanban-mcp-stdio', 'kanban-server'));
+});
+
+test('getUiIndexPath: installer, npm package, checkout', () => {
+  const { getUiIndexPath } = require('../main-helpers');
+  const base = { platform: 'linux', resourcesPath: '/res', desktopDir: '/repo/desktop' };
+  assert.strictEqual(getUiIndexPath({ ...base, isPackaged: true, env: {} }), path.join('/res', 'ui', 'dist', 'index.html'));
+  assert.strictEqual(
+    getUiIndexPath({ ...base, isPackaged: false, env: { KANBAN_DESKTOP_RESOURCES: '/pkg' } }),
+    path.join('/pkg', 'ui', 'index.html'),
+  );
+  assert.strictEqual(getUiIndexPath({ ...base, isPackaged: false, env: {} }), path.join('/repo', 'ui', 'dist', 'index.html'));
+});
+
+test('getMcpStdioBinaryPath gives the platform package program when started from npm', () => {
+  const { getMcpStdioBinaryPath } = require('../main-helpers');
+  assert.strictEqual(
+    getMcpStdioBinaryPath({
+      isPackaged: false,
+      platform: 'darwin',
+      resourcesPath: '/unused',
+      desktopDir: '/pkg/app',
+      env: { KANBAN_DESKTOP_RESOURCES: '/pkg' },
+    }),
+    path.join('/pkg', 'bin', 'kanban-mcp-stdio'),
+  );
+});

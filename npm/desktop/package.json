@@ -1,0 +1,27 @@
+{
+  "name": "@iamcaominhtien1905/kanban-board-desktop",
+  "version": "0.0.0",
+  "description": "Kanban Board MCP desktop app, started from npm: npx @iamcaominhtien1905/kanban-board-desktop",
+  "license": "MIT",
+  "author": "iamcaominhtien",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/iamcaominhtien/kanban-board-mcp.git"
+  },
+  "homepage": "https://github.com/iamcaominhtien/kanban-board-mcp#readme",
+  "bugs": "https://github.com/iamcaominhtien/kanban-board-mcp/issues",
+  "keywords": ["kanban", "mcp", "electron", "desktop", "ai-agents"],
+  "bin": {
+    "kanban-board-desktop": "bin/cli.js"
+  },
+  "files": ["bin", "lib", "app", "README.md", "LICENSE"],
+  "dependencies": {
+    "electron": "39.8.5"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

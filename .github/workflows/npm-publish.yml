@@ -28,6 +28,7 @@ on:
   pull_request:
     paths:
       - npm/**
+      - desktop/main*.js
       - .github/workflows/npm-publish.yml
 
 env:
@@ -49,6 +50,9 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
       - run: npm test
         working-directory: npm
+      # the desktop app's launch code (the npm mode lives in main-helpers.js); these tests need no Electron
+      - run: node --test tests/main-helpers.test.js tests/package-files.test.js
+        working-directory: desktop
 
   build:
     name: Build (${{ matrix.key }})
@@ -123,6 +127,60 @@ jobs:
           name: npm-${{ matrix.key }}
           path: npm/dist/${{ matrix.key }}
           if-no-files-found: error
+
+  # The desktop app from npm: installs the packed packages the way a user gets them (Electron is downloaded by its
+  # install script) and opens the app on every system. Nothing here is published yet: the desktop package is not in the
+  # Publish step until this job has shown it works.
+  desktop-smoke:
+    name: Desktop app (${{ matrix.key }})
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, key: darwin }
+          - { os: windows-latest, key: win32-x64 }
+          - { os: ubuntu-22.04, key: linux-x64 }
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: npm-${{ matrix.key }}
+          path: npm/dist/${{ matrix.key }}
+
+      - name: Pack the packages
+        shell: bash
+        run: |
+          node npm/scripts/pack.js main
+          node npm/scripts/pack.js desktop
+          mkdir -p npm/tarballs
+          for dir in ${{ matrix.key }} main desktop; do (cd "npm/dist/$dir" && npm pack --pack-destination ../../tarballs); done
+          ls npm/tarballs
+
+      - name: Install them
+        shell: bash
+        run: |
+          mkdir -p npm/desktop-smoke
+          cd npm/desktop-smoke
+          npm init -y >/dev/null
+          # --omit=optional: the other platforms' packages are not on the registry for this version yet
+          npm install --omit=optional ../tarballs/*.tgz
+
+      - name: Open the app (Linux, under a virtual display)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a node npm/scripts/desktop-smoke.js npm/desktop-smoke
+
+      - name: Open the app
+        if: runner.os != 'Linux'
+        shell: bash
+        run: node npm/scripts/desktop-smoke.js npm/desktop-smoke
 
   publish:
     name: Publish

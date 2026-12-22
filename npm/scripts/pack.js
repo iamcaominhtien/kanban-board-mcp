@@ -6,6 +6,7 @@
  *   node npm/scripts/pack.js platform --key darwin --server-dir dist-server/kanban-mcp-stdio \
  *        --ui ui/dist --drawio dist-drawio [--version 5.8.0] [--out npm/dist]
  *   node npm/scripts/pack.js main [--version 5.8.0] [--out npm/dist]
+ *   node npm/scripts/pack.js desktop [--version 5.8.0] [--out npm/dist]
  *
  * `platform` writes `<out>/<key>/`, `main` writes `<out>/main/` with every platform pinned to the same version.
  * The version defaults to the one of `desktop/package.json`, the file the release workflow reads.
@@ -16,6 +17,7 @@ const { SCOPE, PREFIX, PLATFORMS, platformPackageName } = require('../main/lib/p
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const MAIN_SRC = path.resolve(__dirname, '..', 'main');
+const DESKTOP_SRC = path.resolve(__dirname, '..', 'desktop');
 const SEMVER = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
 
 /** The release version (`desktop/package.json`). */
@@ -105,6 +107,42 @@ function packMain({ version, out }) {
   return dest;
 }
 
+/**
+ * Builds the desktop package: the app's own files (the `build.files` of `desktop/package.json` and its icon) in
+ * `app/`, the launcher, and a dependency on the main package of the same version (which brings the platform package).
+ * @param {{version: string, out: string}} o
+ * @returns {string} the package folder
+ */
+function packDesktop({ version, out }) {
+  checkVersion(version);
+  const desktopDir = path.join(ROOT, 'desktop');
+  const desktopManifest = JSON.parse(fs.readFileSync(path.join(desktopDir, 'package.json'), 'utf8'));
+  const dest = path.join(out, 'desktop');
+  fs.rmSync(dest, { recursive: true, force: true });
+  fs.cpSync(DESKTOP_SRC, dest, { recursive: true });
+  const app = path.join(dest, 'app');
+  fs.mkdirSync(path.join(app, 'build'), { recursive: true });
+  for (const file of desktopManifest.build.files) fs.copyFileSync(path.join(desktopDir, file), path.join(app, file));
+  fs.copyFileSync(path.join(desktopDir, 'build', 'icon.png'), path.join(app, 'build', 'icon.png'));
+  writeJson(path.join(app, 'package.json'), {
+    name: 'kanban-board-desktop',
+    productName: 'Kanban Board',
+    version,
+    main: 'main.js',
+    license: 'MIT',
+  });
+  copyCommon(dest);
+  const manifest = JSON.parse(fs.readFileSync(path.join(DESKTOP_SRC, 'package.json'), 'utf8'));
+  manifest.version = version;
+  manifest.dependencies = {
+    ...manifest.dependencies,
+    [`${SCOPE}/${PREFIX}`]: version,
+  };
+  manifest.dependencies.electron = desktopManifest.devDependencies.electron.replace(/^[\^~]/, '');
+  writeJson(path.join(dest, 'package.json'), manifest);
+  return dest;
+}
+
 function parseFlags(argv) {
   const flags = {};
   for (let i = 0; i < argv.length; i += 2) {
@@ -120,6 +158,7 @@ function cli(argv) {
   const version = flags.version || defaultVersion();
   const out = path.resolve(flags.out || path.join(ROOT, 'npm', 'dist'));
   if (command === 'main') return console.log(packMain({ version, out }));
+  if (command === 'desktop') return console.log(packDesktop({ version, out }));
   if (command === 'platform') {
     for (const need of ['key', 'server-dir', 'ui', 'drawio']) {
       if (!flags[need]) throw new Error(`--${need} is required`);
@@ -135,7 +174,7 @@ function cli(argv) {
       }),
     );
   }
-  throw new Error('Usage: pack.js platform|main [--flag value ...]');
+  throw new Error('Usage: pack.js platform|main|desktop [--flag value ...]');
 }
 
 if (require.main === module) {
@@ -147,4 +186,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { packPlatform, packMain, defaultVersion };
+module.exports = { packPlatform, packMain, packDesktop, defaultVersion };

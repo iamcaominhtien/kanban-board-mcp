@@ -81,3 +81,21 @@ test('packMain pins every platform package to its own version', () => {
 test('defaultVersion is the desktop version the release reads', () => {
   assert.match(defaultVersion(), /^\d+\.\d+\.\d+/);
 });
+
+test('packDesktop ships the app files, pins electron and depends on the main package', () => {
+  const { packDesktop } = require('../scripts/pack');
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'kb-desktop-'));
+  const dest = packDesktop({ version: '9.8.7', out });
+  const manifest = JSON.parse(fs.readFileSync(path.join(dest, 'package.json'), 'utf8'));
+  assert.strictEqual(manifest.name, '@iamcaominhtien1905/kanban-board-desktop');
+  assert.strictEqual(manifest.version, '9.8.7');
+  assert.strictEqual(manifest.dependencies['@iamcaominhtien1905/kanban-board-mcp'], '9.8.7');
+  assert.match(manifest.dependencies.electron, /^\d+\.\d+\.\d+$/);
+  for (const file of ['main.js', 'main-helpers.js', 'preload.js', 'build/icon.png', 'package.json']) {
+    assert.ok(fs.existsSync(path.join(dest, 'app', file)), `app/${file}`);
+  }
+  const app = JSON.parse(fs.readFileSync(path.join(dest, 'app', 'package.json'), 'utf8'));
+  assert.strictEqual(app.main, 'main.js');
+  assert.strictEqual(app.productName, 'Kanban Board');
+  assert.ok(fs.existsSync(path.join(dest, 'bin', 'cli.js')));
+});

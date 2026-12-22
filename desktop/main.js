@@ -19,6 +19,8 @@ const {
   createPowerKeeper,
   getLegacyMcpStdioBinaryPath,
   getMcpStdioBinaryPath,
+  getNpmResources,
+  getUiIndexPath,
   isAppUrl,
   isDocsWindowUrl,
   openExternalSafely,
@@ -30,6 +32,18 @@ const {
   terminateBackendProcess,
   writePreferences,
 } = require('./main-helpers');
+
+// Started from the npm package (`npx @iamcaominhtien1905/kanban-board-desktop`), not from an installer: it has no
+// installer's name, so it takes the installed app's name and data folder (the same board, preferences and uploads),
+// and only one of them runs at a time on that folder.
+const npmResources = app.isPackaged ? null : getNpmResources(process.env, process.platform);
+if (npmResources) {
+  app.setName('Kanban Board');
+  app.setPath('userData', path.join(app.getPath('appData'), 'Kanban Board'));
+}
+// `--smoke`: open the window, wait for the backend, print one SMOKE_OK line and quit (the CI check of the npm package)
+const smokeMode = process.argv.includes('--smoke');
+const appIcon = path.join(__dirname, 'build', 'icon.png');
 
 // Profiler records timestamps for each startup milestone.
 // Logs are emitted to the console as [startup] <stage> +<N>ms
@@ -74,7 +88,7 @@ function startBackend() {
     recordUploadsDir(configPath, spec.options.env.KANBAN_UPLOADS_DIR);
 
     // Strip macOS quarantine attribute from packaged binary so it can be spawned
-    if (process.platform === 'darwin' && app.isPackaged) {
+    if (process.platform === 'darwin' && (app.isPackaged || npmResources)) {
       try {
         const { execFileSync } = require('node:child_process');
         execFileSync('/usr/bin/xattr', ['-d', 'com.apple.quarantine', spec.command], { stdio: 'ignore' });
@@ -82,7 +96,7 @@ function startBackend() {
     }
 
     // Ensure binary is executable (electron-builder may drop +x bit on some builds)
-    if (process.platform !== 'win32' && app.isPackaged) {
+    if (process.platform !== 'win32' && (app.isPackaged || npmResources)) {
       try { fs.chmodSync(spec.command, 0o755); } catch { /* non-fatal */ }
     }
 
@@ -170,6 +184,7 @@ function createWindow() {
     },
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
     show: false,
+    ...(npmResources ? { icon: appIcon } : {}),
   });
 
   // Always load from the local file — this is safe because:
@@ -178,10 +193,13 @@ function createWindow() {
   //   • Loading from file:// means the window shows immediately without waiting
   //     for the server to boot.  The renderer handles the "backend not ready"
   //     state by showing a connecting overlay until it receives the backend-ready IPC.
-  const uiPath = path.join(
-    app.isPackaged ? process.resourcesPath : path.join(__dirname, '..'),
-    'ui', 'dist', 'index.html'
-  );
+  const uiPath = getUiIndexPath({
+    isPackaged: app.isPackaged,
+    platform: process.platform,
+    resourcesPath: process.resourcesPath,
+    desktopDir: __dirname,
+    env: process.env,
+  });
   mainWindow.loadFile(uiPath);
 
   // One kind of second app window: Docs popped out of the board (index.html?docsWindow=1, issue #268). Any other link
@@ -567,6 +585,33 @@ ipcMain.handle('show-item-in-folder', async (_event, filePath) => {
 // IPC: open external URL in default browser
 ipcMain.handle('open-external', (_event, url) => openExternalSafely(shell, url));
 
+// --smoke: what the CI reads. The page of the package loaded, the backend answers /health, the database is in the
+// installed app's data folder.
+function smokeFinish(ok, details) {
+  console.log(`${ok ? 'SMOKE_OK' : 'SMOKE_FAIL'} ${JSON.stringify(details)}`);
+  app.exit(ok ? 0 : 1);
+}
+
+async function runSmoke(port, dbPath) {
+  try {
+    const health = await fetch(`http://127.0.0.1:${port}/health`);
+    if (!health.ok) throw new Error(`/health answered ${health.status}`);
+    const web = mainWindow.webContents;
+    if (web.isLoading()) await new Promise((resolve) => web.once('did-finish-load', resolve));
+    const hasRoot = await web.executeJavaScript("!!document.getElementById('root')");
+    if (!hasRoot) throw new Error(`the page ${web.getURL()} has no #root`);
+    smokeFinish(true, {
+      port,
+      page: web.getURL(),
+      userData: app.getPath('userData'),
+      databaseExists: fs.existsSync(dbPath),
+      npm: Boolean(npmResources),
+    });
+  } catch (err) {
+    smokeFinish(false, { error: err.message });
+  }
+}
+
 function launchBackend() {
   return startBackend()
     .then((port) => {
@@ -604,6 +649,7 @@ function launchBackend() {
       if (mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.webContents.send('backend-ready', port);
       }
+      if (smokeMode) void runSmoke(port, dbPath);
 
       profiler.mark('backend-ready-sent');
       console.log('[startup] summary', JSON.stringify(profiler.summary()));
@@ -611,6 +657,7 @@ function launchBackend() {
     .catch((err) => {
       console.error('[startup] backend failed:', err.message);
       profiler.mark('backend-error');
+      if (smokeMode) smokeFinish(false, { error: err.message });
       if (mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.webContents.send('backend-error', err.message);
       }
@@ -625,9 +672,21 @@ const exportArgs = parseExportArgs(process.argv);
 
 if (exportArgs) {
   app.whenReady().then(() => runExportCli(require('electron'), exportArgs));
+} else if (npmResources && !app.requestSingleInstanceLock()) {
+  // another Kanban Board (installed or from npm) already has this data folder: show it instead
+  app.quit();
 } else {
+  if (npmResources) {
+    app.on('second-instance', () => {
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.focus();
+    });
+  }
   app.whenReady().then(() => {
     profiler.mark('app-ready');
+    if (smokeMode) setTimeout(() => smokeFinish(false, { error: 'timed out after 120 s' }), 120000).unref();
+    if (npmResources && process.platform === 'darwin' && app.dock) app.dock.setIcon(appIcon);
     // Windows shows an app's notifications only under its App User Model ID (the installer's appId)
     if (process.platform === 'win32') app.setAppUserModelId('com.kanbanboard.app');
     // macOS shows the system About window (Linux uses these too); Windows gets the in-app one

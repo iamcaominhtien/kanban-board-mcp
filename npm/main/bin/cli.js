@@ -14,6 +14,7 @@ Usage:
   kanban-board-mcp [serve] [--port N] [--open]   Start the board and print its address (default)
   kanban-board-mcp mcp-stdio                      Run the MCP server on stdin/stdout (what AI clients start)
   kanban-board-mcp mcp-config                     Print the JSON to add the MCP server to a client
+  kanban-board-mcp desktop                        How to open the desktop app from npm
   kanban-board-mcp db <words>                     The kanban-db command (copy the board between databases)
   kanban-board-mcp --version | --help
 
@@ -73,6 +74,10 @@ function main(argv) {
   const [first, ...rest] = argv;
   if (first === '--version' || first === '-v') return console.log(pkg.version);
   if (first === '--help' || first === '-h' || first === 'help') return console.log(HELP);
+  if (first === 'desktop') {
+    console.log(`The desktop app is its own package (it downloads Electron):\n\n  npx ${pkg.name.replace('kanban-board-mcp', 'kanban-board-desktop')}`);
+    return;
+  }
   if (first === 'mcp-config') return console.log(JSON.stringify(MCP_CONFIG, null, 2));
 
   let programs;
