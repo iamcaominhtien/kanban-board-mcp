@@ -61,7 +61,7 @@ Link a ticket to a real branch, see its commits against `main`, and check it out
 
 ## Quick Start
 
-**From npm (no Rust needed; macOS and Windows x64):**
+**From npm (no Rust needed; macOS, Windows x64 and Linux x64):**
 
 ```bash
 npx @iamcaominhtien1905/kanban-board-mcp --open                                  # the board and its web UI

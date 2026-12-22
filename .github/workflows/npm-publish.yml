@@ -61,6 +61,8 @@ jobs:
         include:
           - { os: macos-latest, key: darwin }
           - { os: windows-latest, key: win32-x64 }
+          # the oldest hosted Ubuntu: a program built there also runs on newer glibc
+          - { os: ubuntu-22.04, key: linux-x64 }
     steps:
       - uses: actions/checkout@v4
 
@@ -159,7 +161,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "${NODE_AUTH_TOKEN:-}" ]; then echo "NPM_TOKEN is not set" >&2; exit 1; fi
-          for dir in npm/dist/darwin npm/dist/win32-x64 npm/dist/main; do
+          for dir in npm/dist/darwin npm/dist/win32-x64 npm/dist/linux-x64 npm/dist/main; do
             name=$(node -p "require('./$dir/package.json').name")
             version=$(node -p "require('./$dir/package.json').version")
             if npm view "$name@$version" version >/dev/null 2>&1; then

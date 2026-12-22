@@ -47,6 +47,14 @@ test('packPlatform for Windows wants .exe programs', () => {
   assert.ok(fs.existsSync(path.join(dest, 'bin', 'kanban-mcp-stdio.exe')));
 });
 
+test('packPlatform for Linux says it needs glibc', () => {
+  const f = fixture('');
+  const dest = packPlatform({ key: 'linux-x64', serverDir: f.bins, ui: f.ui, drawio: f.drawio, version: '1.2.3', out: f.out });
+  const manifest = JSON.parse(fs.readFileSync(path.join(dest, 'package.json'), 'utf8'));
+  assert.deepStrictEqual(manifest.os, ['linux']);
+  assert.deepStrictEqual(manifest.libc, ['glibc']);
+});
+
 test('packPlatform refuses a missing UI, an unknown key and a bad version', () => {
   const f = fixture('');
   fs.rmSync(path.join(f.ui, 'index.html'));
@@ -64,6 +72,7 @@ test('packMain pins every platform package to its own version', () => {
   assert.deepStrictEqual(manifest.optionalDependencies, {
     '@iamcaominhtien1905/kanban-board-mcp-darwin': '9.8.7',
     '@iamcaominhtien1905/kanban-board-mcp-win32-x64': '9.8.7',
+    '@iamcaominhtien1905/kanban-board-mcp-linux-x64': '9.8.7',
   });
   assert.ok(fs.existsSync(path.join(dest, 'bin', 'cli.js')));
   assert.ok(fs.existsSync(path.join(dest, 'LICENSE')));
