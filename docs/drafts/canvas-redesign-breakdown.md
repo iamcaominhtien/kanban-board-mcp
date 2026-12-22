@@ -33,6 +33,7 @@ Source: [canvas-redesign-plan.md](canvas-redesign-plan.md) (what was asked and a
 - **Roles:** each child session takes the model of the session that opens it (nothing is set when it is opened). Its helpers keep the kit's own defaults, the advisor being the one on Opus. At most two tester rounds.
 - **Minute limit per piece:** 180 (a stop limit, not an estimate).
 - **User's answers (2026-12-22):** children merge into the story branch only, never into `main` by the run; children run in cloud sessions; reject the result, even with every criterion passing, if it has many bugs, still looks ugly, is still hard to use by hand, or breaks what works today. The user chose "Create and ship" on 2026-12-22.
+- **Two looks (user, 2026-12-22):** the user picked styles A and B. The Canvas has a light look (B, "Giấy sáng") and a dark look (A, "Studio đêm"), with a switch on the Canvas to change at any time to rest the eyes. The choice is remembered on this computer; the first time it is light. It changes the editor around the frames, never the frames. A2 draws both, A4 builds the switch, every piece from A4 on shows its controls correctly in both.
 - **Money:** none beyond the plan's normal usage. No paid services.
 - **Allowed without asking:** commit, push, open pull requests, merge each child into the story branch when the merge gates hold. **Not allowed:** merge into `main`, publish a release, close an issue.
 - **Open findings:** after the second tester round, a finding outside the written cases that is not severe is reported, not fixed. New severe behaviour the plan asks for is built as the safe choice and listed. Severe behaviour that already ships is left and listed.
@@ -161,21 +162,22 @@ sequenceDiagram
 - **Why:** the user finds the current interface not efficient, not friendly and not good looking, and reviews the new one before it is built. The design is delivered once, complete.
 - **Where:** new board(s) in the design artifact <https://claude.ai/artifact/B3jiFjnoEL9erRN7QYRHj2>, saying which sections of `Canvas.dc.html` they replace; then the export in `design/`. Read first: `canvas-redesign-plan.md`, `docs/specs/canvas-editing.md`, `docs/specs/canvas.md`, the two tables and diagrams above.
 - **Steps**
-  1. Research comparable editors and record sources; have the advisor challenge the direction; show 2 or 3 style tiles (a sheet of colours, type and a few controls). **Stop: the user picks one.**
+  1. Research comparable editors and record sources; have the advisor challenge the direction; show 2 or 3 style tiles (a sheet of colours, type and a few controls). **Stop: the user picks one.** Done on 2026-12-22: A and B, with a switch between them.
   2. User flows and page map for: empty canvas, build a screen by hand, edit an AI-made frame, comment and review, present.
-  3. Wireframes, then every screen in the chosen style: shell; left panel (pages, frames, layers, recently deleted); right panel (properties, comments, design, history); insert tools and every element type of A6; context menu; empty, loading, error, locked, read-only states; the question of A5 step 5; "Earlier versions of this frame"; the "AI changed this frame" notice; the two-tab message; the "Undo anyway" or "Keep their change" question; full window, inside a Docs page, and a 1100 px window.
+  3. Wireframes, then every screen, in both the light and the dark look, with every state of every control and element (resting, pointed at, pressed, selected, several selected, keyboard focus, dragging with its drop mark, resizing, typing, unavailable, open and closed, saving and saved), covering the controls of A3 to A9: shell; left panel (pages, frames, layers, recently deleted); right panel (properties, comments, design, history); insert tools and every element type of A6; context menu; empty, loading, error, locked, read-only states; the question of A5 step 5; "Earlier versions of this frame"; the "AI changed this frame" notice; the two-tab message; the "Undo anyway" or "Keep their change" question; full window, inside a Docs page, and a 1100 px window.
   4. A clickable prototype of the five flows, as a local HTML page.
   5. A walkthrough video of the prototype with Vietnamese narration, made with the `demo-video` skill pointed at the prototype served on localhost. The skill's rule that every scene must work in the shipped board does not apply here. Send the MP4 to the user in the chat session, not to a public issue.
   6. Change what the user asks. **Stop: the user approves.**
 - **Examples:** the walkthrough shows "insert a button, drag it under the inputs, change its colour, undo".
 - **Edge cases:** long names, Vietnamese text, 60 frames, several elements selected, a frame locked by an AI edit.
 - **How a user will try it:** watches the video, clicks the prototype, comments on the artifact.
-- **Do not touch:** product code. The dark plane was the user's earlier choice; change it only if the chosen style does.
+- **Do not touch:** product code. The user chose both styles with a switch (2026-12-22), so the dark plane stays in the dark look only.
 - **Criteria**
   1. Every screen and state in step 3 is on the artifact; a checklist in the pull request names the board for each.
   2. The MP4 shows all five flows; a contact sheet of its frames is sent with it.
   3. Every label and message on the designs follows the product rule.
   4. The user says the design is approved.
+  5. For each screen a table says, for every control and element, each state it can be in, what causes it and what happens next; colours, sizes, spacing and animation times are named values with one value per look, so that whoever builds a screen does not have to guess.
 - **Links:** waits for A1.
 
 ### A3. Edit engine: operations, one undo history, safe deletes
@@ -229,6 +231,7 @@ sequenceDiagram
   2. Move comments, history, design system and export into it; every action that exists today stays reachable.
   3. Escape follows the table above; the minimap is not clipped.
   4. Replace the browser `prompt` and `confirm` boxes with the app's dialogs.
+  5. A switch between the light and the dark look, as approved in A2, remembered on this computer; the first time it is light.
 - **Examples:** press Escape with the history panel open: the panel closes, the canvas stays.
 - **Edge cases:** 1100 px window; inside a Docs page; 60 frames with long names.
 - **How a user will try it:** a returning user looking for the old actions, and a viewer who may only read and comment. Journeys: find a frame by name; open comments and reply; save a copy. Stuck: an action gone, a panel covering the selection, Escape leaving the editor, a tiny plane in Docs, unlabeled icons, edit controls shown to a viewer. Kinds: UI, journey, neighbours, exploratory ("explore every old header action to find a missing one", 20 minutes); API, CLI, data n/a. Only a person can judge: whether it matches the design and looks good.
@@ -236,8 +239,9 @@ sequenceDiagram
 - **Criteria** (check: vitest on `src/components/canvas`, e2e `--only 29` updated)
   1. A list in the pull request shows where every header action of today went; a test clicks each.
   2. Escape never closes the editor while a panel, menu or dialog is open.
-  3. Screenshots at 1440 and 1100 px are sent to the user beside the design; the user says they match.
+  3. Screenshots at 1440 and 1100 px in both looks are sent to the user beside the design; the user says they match.
   4. A test reads every visible label and message outside the code view and "Advanced", as whole words, skipping text the user typed (frame names, comments): none uses a word the product rule bans.
+  5. The switch changes every part of the editor around the frames and no frame; after closing and reopening, the chosen look is still there; a test checks text contrast of at least 4.5:1 in both looks.
 - **Links:** waits for A2 and A3b.
 
 ### A5. Edit directly on the canvas
