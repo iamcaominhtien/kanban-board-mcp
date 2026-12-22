@@ -1,6 +1,6 @@
-# Canvas redesign: breakdown (draft, not yet approved)
+# Canvas redesign: breakdown (approved 2026-12-22)
 
-Source: [canvas-redesign-plan.md](canvas-redesign-plan.md) (what was asked and agreed, in Vietnamese). Tickets will be GitHub issues, created only after the user approves this file.
+Source: [canvas-redesign-plan.md](canvas-redesign-plan.md) (what was asked and agreed, in Vietnamese). Tickets are GitHub issues; the story issue holds the approved plan.
 
 **Words used here**
 
@@ -32,7 +32,7 @@ Source: [canvas-redesign-plan.md](canvas-redesign-plan.md) (what was asked and a
 - **Design gates (in A2):** the run stops twice, first for the user to pick a style, then for the user to approve the design after watching the video. No code piece (A3 onward) starts before the approval.
 - **Roles:** builder `opus` medium for A1, A3, A5; `sonnet` medium for the rest. Tester writer `sonnet` high, tester `sonnet` medium, test runner `haiku` low, advisor `opus` medium. At most two tester rounds.
 - **Minute limit per piece:** 180 (a stop limit, not an estimate).
-- **User's answers (2026-12-22):** children merge into the story branch only, never into `main` by the run; children run in cloud sessions; reject the result, even with every criterion passing, if it has many bugs, still looks ugly, is still hard to use by hand, or breaks what works today. Issues are not approved yet.
+- **User's answers (2026-12-22):** children merge into the story branch only, never into `main` by the run; children run in cloud sessions; reject the result, even with every criterion passing, if it has many bugs, still looks ugly, is still hard to use by hand, or breaks what works today. The user chose "Create and ship" on 2026-12-22.
 - **Money:** none beyond the plan's normal usage. No paid services.
 - **Allowed without asking:** commit, push, open pull requests, merge each child into the story branch when the merge gates hold. **Not allowed:** merge into `main`, publish a release, close an issue.
 - **Open findings:** after the second tester round, a finding outside the written cases that is not severe is reported, not fixed. New severe behaviour the plan asks for is built as the safe choice and listed. Severe behaviour that already ships is left and listed.
