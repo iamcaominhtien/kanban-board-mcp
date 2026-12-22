@@ -4,7 +4,9 @@ import kit
 from kit import Board, btn, cursor, esc, frame, hover_box, icon, sel_box, tool_bar
 
 NAME = "Sign in"
-BAR = ("Edit text", "Colour", "Move freely", "Duplicate", "Delete")
+BAR = ("Colour", "Edit text", "Duplicate", "Delete")
+NO_WORDS = ("Colour", "Duplicate", "Delete")  # the toolbar of a picture, a container or several things
+FRAME_BAR = ("Open", "Try it", "Change size", "Duplicate")
 
 
 # ---------------------------------------------------------------- helpers
@@ -63,14 +65,39 @@ def small_bar(x, y, labels=BAR, states=None):
     return kit.context_bar(x, y, states, labels)
 
 
-def inside_chip(x=12, y=12, text="Inside “Sign in”"):
-    return (f'<div class="float" style="left:{x}px;top:{y}px;padding:4px 4px 4px 12px;gap:8px;font-weight:700">'
-            f'{icon("frame", 14)}{esc(text)}{btn("Leave", variant="ghost")}</div>')
+def inside_chip(x=12, y=12):
+    """The way out of a frame."""
+    return f'<div class="float" style="left:{x}px;top:{y}px">{btn("All frames", "chevron-left", "ghost")}</div>'
 
 
-def panel_hint(text, title=None):
-    head = f'<div style="font-weight:800">{esc(title)}</div>' if title else ""
-    return kit.right_panel(f'{head}<div class="hint">{esc(text)}</div>')
+def dimmed(x, y, s, name="Wrong password"):
+    """Another frame, still visible while one is open."""
+    return f'<div style="opacity:.4">{screen(x, y, s, kit.signin(title="Sai mật khẩu"), name)}</div>'
+
+
+def button_panel(free=False, at_free="", px="40", py="240"):
+    """The right panel of the selected button, short."""
+    import screens_panels as panels  # here, not above: it imports NOTE_COLOURS from this module
+    place = panels.group("Position", panels.two(panels.num("X", px), panels.num("Y", py))
+                         + panels.seg(["In line", "Move freely"], 1 if free else 0, None, {1: at_free} if at_free else None))
+    return kit.right_panel(panels.head("Đăng nhập", "Button", "button") + kit.field("Đăng nhập", "", "Words") + place
+                           + panels.size() + panels.fill() + panels.radius("8") + kit.link_section("None"))
+
+
+def nothing_panel():
+    import screens_panels as panels
+    return kit.right_panel(panels.props_nothing())
+
+
+def svg(body, size=16):
+    return (f'<svg width="{size}" height="{size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" '
+            f'stroke-linecap="round" stroke-linejoin="round">{body}</svg>')
+
+
+def cross(x, y):
+    """The cross pointer of the Frame tool, centred on (x, y)."""
+    return (f'<svg class="cursor" style="left:{x - 12}px;top:{y - 12}px" width="24" height="24" viewBox="0 0 24 24">'
+            '<path d="M12 2v20M2 12h20" stroke="#ffffff" stroke-width="4" fill="none"/><path d="M12 2v20M2 12h20" stroke="#111111" stroke-width="1.5" fill="none"/></svg>')
 
 
 def layers(selected=(), extra=()):
@@ -79,13 +106,13 @@ def layers(selected=(), extra=()):
     return [(n, i, d, "on" if n in selected else st) for n, i, d, st in base + list(extra)]
 
 
-def window(look, content, *, title="Sign in", hint="", selected=(), tools_kw=None, zoom=100, overlay="", h=720):
-    """A full window inside a frame: layers on the left, a plane, a short right panel."""
+def window(look, content, *, selected=(), tools_kw=None, zoom=100, overlay="", h=720, right=None, other=True):
+    """A full window inside a frame: layers on the left, a plane, the right panel."""
     kw = dict(inside_frame=True)
     kw.update(tools_kw or {})
     body = (kit.left_panel(frames=(("Sign in", "on"), ("Wrong password", ""), ("Phone", "")), layers=layers(selected))
-            + kit.plane(content, zoom=zoom, mini=False, **kw)
-            + panel_hint(hint or "Settings for what you selected show here.", title))
+            + kit.plane((dimmed(600, 92, 1.0) if other else "") + content, zoom=zoom, mini=False, **kw)
+            + (right or button_panel()))
     return kit.window(look, body, kit.top_bar(look), h=h, overlay=overlay)
 
 
@@ -102,16 +129,16 @@ def select_board():
              + cursor(215, 230) + tip(132, 344, "Double click to open"))
         mid = (frame(81, 66, 245, 300, kit.signin(), NAME, "", 0.68)
                + div(61, 46, 285, 340, "border:2px dashed var(--select);border-radius:8px") + badge(166, 396, "Zooming in…"))
-        c = screen(x, y, s) + inside_chip(12, 396, "Inside “Sign in”") + hov(x, y, s, "button") + cursor(230, 250)
+        c = dimmed(357, 80, s, "") + screen(x, 80, s) + inside_chip(8, 6) + hov(x, 80, s, "button") + cursor(230, 286)
         return crops(l, crop("1 · Pointed at a frame on the plane", a), crop("2 · Zooming in, 250ms", mid),
                      crop("3 · Inside: the page is live, the part under the pointer is outlined", c))
 
     b.add("Entering and leaving a frame", enter, states=[
         ("Frame on the plane", "Pointed at", "Pointer over it", "1px outline; after 500ms the hint “Double click to open”"),
-        ("Frame on the plane", "Entering", "Double click, or Enter / E on the selected frame", "Zooms in 250ms to fit the frame, never below 40%; the picture is replaced by the live page you can change"),
+        ("Frame on the plane", "Entering", "Double click, or “Open” (Enter) on the selected frame", "Zooms in 250ms to fit the frame, never below 40%; the picture is replaced by the live page you can change"),
         ("Frame", "Already at 40% or more", "Double click", "No zoom jump if the whole frame is visible; otherwise it pans and zooms so it fits"),
-        ("Frame", "Inside", "Entered", "Layers show on the left; Frame, Note and Arrow tools hide; other frames stay as they are"),
-        ("Chip “Inside …”", "Resting", "While inside", "Leave, Escape with nothing selected, or a click on the empty plane leaves; changes are kept"),
+        ("Frame", "Inside", "Entered", "Layers show on the left; Frame, Note and Arrow tools hide; other frames stay visible, dimmed"),
+        ("Chip “All frames”", "Resting", "While inside", "The chip, Escape with nothing selected, or a click on the empty plane leaves; changes are kept"),
         ("Zoom", "Taken below 40% while inside", "Ctrl + scroll or Ctrl −", "The frame is left and shows as a picture again"),
         ("Frame", "Cannot be changed by hand (picture, Sketch, Diagram)", "Double click", "A picture zooms in only; a Sketch or Diagram opens its own editor"),
     ])
@@ -120,14 +147,14 @@ def select_board():
         x, y, s = 200, 92, 1.0
         e = at(x, y, s, "button")
         content = (screen(x, y, s) + inside_chip() + hov(x, y, s, "email") + sel_box(*e)
-                   + small_bar(146, e[1] - 56) + badge(e[0], e[1] + e[3] + 8, "Button · 280 × 46") + cursor(e[0] + 210, e[1] + 24))
-        return window(l, content, title="Sign in button", selected=("Sign in button",))
+                   + small_bar(196, 16) + badge(e[0], e[1] + e[3] + 8, "Button · 280 × 46") + cursor(e[0] + 210, e[1] + 24))
+        return window(l, content, selected=("Sign in button",))
 
-    b.add("Selected, with the small toolbar", one, note="A click selects the smallest thing under the pointer. Its name and size sit under it; the toolbar sits above.", states=[
+    b.add("Selected, with the small toolbar", one, note="A click selects the smallest thing under the pointer. Its name and size sit under it; the toolbar sits above the frame, never over what is in it.", states=[
         ("Element", "Pointed at", "Pointer over it inside the frame", "1px outline, no handles; in a list row on the left the same element is outlined"),
         ("Element", "Selected", "Click, or click its row in Layers", "2px outline, 8 handles, name and size badge, toolbar; the right panel shows its settings"),
         ("Toolbar “Edit text”", "Unavailable", "The element holds no text (picture, line, container)", "The button is left out for that element"),
-        ("Toolbar", "Hidden", "A drag, a resize or text editing is in progress", "Comes back in 120ms when it ends"),
+        ("Toolbar", "Hidden", "A drag, a resize or text editing is in progress, or Shift is held", "Comes back in 120ms when it ends"),
         ("Element covered by another", "Not reachable by a click", "Something lies over it", "Ctrl + click steps down through everything under the pointer; Layers also reaches it"),
         ("Element", "Locked", "Lock was used on its layer", "A click passes to what holds it; its Layers row shows the lock"),
     ])
@@ -140,8 +167,8 @@ def select_board():
         parent = (wrap[0] - 8, wrap[1] - 8, wrap[2] + 16, bx[1] + bx[3] - wrap[1] + 16)
         bb = screen(x, y, s) + sel_box(*parent) + badge(parent[0], parent[1] + parent[3] + 8, "Sign in form · 300 × 250")
         c = screen(x, y, s) + sel_box(x, y, 288, 352, handles=False) + badge(x, y + 360, "Whole frame")
-        d = screen(x, y, s) + inside_chip(12, 396) + cursor(365, 190)
-        return crops(l, crop("Button selected", a), crop("Escape once: what holds it", bb), crop("Escape again: the whole page", c),
+        d = screen(x, 80, s) + inside_chip(8, 6) + cursor(365, 226)
+        return crops(l, crop("Button selected", a), crop("Escape once: what holds it", bb), crop("Escape again: the whole frame", c),
                      crop("Escape at the page, or a click on an empty spot: nothing selected", d),
                      crop("Escape with nothing selected: back on the plane, frame selected",
                           screen(x, y, s) + sel_box(x, y, 288, 352) + cursor(365, 190)))
@@ -154,23 +181,27 @@ def select_board():
     ])
 
     def several(l):
-        x, y, s = 165, 40, 0.8
+        x, y, s = 165, 72, 0.8
         em, pw, bn = (at(x, y, s, k) for k in ("email", "password", "button"))
+        band = (em[0] - 30, em[1] - 18, 280, bn[1] - 6 - (em[1] - 18))  # stops above the button
         a = (screen(x, y, s) + sel_box(*em, handles=False) + sel_box(*pw, handles=False)
-             + div(em[0] - 30, em[1] - 18, 280, 140, "border:1px dashed var(--select);background:color-mix(in srgb, var(--select) 14%, transparent)")
-             + cursor(em[0] + 250, em[1] + 122) + badge(em[0] + 90, em[1] + 130, "2 selected"))
+             + div(*band, "border:1px dashed var(--select);background:color-mix(in srgb, var(--select) 14%, transparent)")
+             + cursor(band[0] + band[2] - 4, band[1] + band[3] - 4) + badge(band[0] + band[2] + 8, band[1] + 40, "2 selected"))
         union = (em[0], em[1], em[2], bn[1] + bn[3] - em[1])
         bb = (screen(x, y, s) + "".join(hover_box(*r) for r in (em, pw, bn)) + sel_box(*union)
-              + small_bar(148, union[1] - 52, ("Colour", "Align", "Duplicate", "Delete")) + badge(union[0] + 70, union[1] + union[3] + 8, "3 selected"))
+              + small_bar(172, 4, NO_WORDS) + badge(union[0] + 70, union[1] + union[3] + 8, "3 selected"))
         return crops(l, crop("Rubber band: drag from an empty spot", a, 619), crop("Several selected: one box around all, one toolbar", bb, 619))
 
     b.add("Several selected and the rubber band", several, states=[
-        ("Rubber band", "Drawing", "Press on an empty spot (page or container background) and drag", "Everything it touches at the same level is outlined as you go; release selects"),
+        ("Rubber band", "Drawing", "Press on an empty spot (page or container background) and drag", "Everything it touches is selected and outlined as you go; release keeps it"),
         ("Rubber band", "Cancelled", "Escape while dragging", "The selection from before comes back"),
         ("Selection", "Added or removed", "Shift + click an element or a Layers row", "It joins or leaves the selection"),
         ("Several selected", "Resting", "Two or more", "No “Edit text”; settings that differ read “Mixed”; drag, Delete and Duplicate act on all"),
         ("Ctrl + A", "Inside a frame", "Pressed", "Selects everything beside the current selection (same holder)"),
     ])
+
+    more = Board("CanvasRedoEditReach", "Edit on the canvas · keyboard, the small toolbar, viewers",
+                 "Reaching things without a pointer, where the small toolbar goes, and what a person who can only look gets.", order=20)
 
     def keyboard(l):
         x, y, s = 165, 40, 0.8
@@ -180,61 +211,71 @@ def select_board():
         bb = screen(x, y, s) + sel(x, y, s, "password") + ring + badge(pw[0], pw[1] + pw[3] + 12, "Password · selected")
         return crops(l, crop("Tab moves the blue focus ring to the next element", a, 619), crop("Enter selects the focused element", bb, 619))
 
-    b.add("Keyboard focus on an element", keyboard, states=[
+    more.add("Keyboard focus on an element", keyboard, states=[
         ("Element", "Keyboard focus", "Tab / Shift + Tab inside a frame", "Blue 2px ring moves in page order among things beside each other; the frame scrolls to show it"),
         ("Element", "Selected by keyboard", "Enter on the focused element", "Selected; Enter again goes into a container or starts typing in text"),
         ("Focus", "Back to the toolbar", "Ctrl + F6", "Moves between plane, toolbar, left panel and right panel"),
     ])
 
     def flips(l):
-        def view(fy, key, bx, by, cap, fx=165, name=NAME):
-            s = 0.8
-            r = at(fx, fy, s, key)
-            return crop(cap, screen(fx, fy, s, name=name) + sel_box(*r) + small_bar(bx(r), by(r)), 619, 300)
+        def view(cap, fx, fy, s, key, bx, by, name=NAME):
+            return crop(cap, screen(fx, fy, s, name=name) + sel(fx, fy, s, key) + small_bar(bx, by), 619, 440)
 
-        cells = (
-            view(20, "password", lambda r: 80, lambda r: r[1] - 54, "Room above: the toolbar sits above"),
-            view(0, "heading", lambda r: 80, lambda r: r[1] + r[3] + 10, "Near the top edge: it flips below", name=None),
-            view(20, "password", lambda r: 8, lambda r: r[1] - 54, "Near the left edge: it slides right, 8px inside", fx=-10),
-            view(20, "password", lambda r: 619 - 466, lambda r: r[1] - 54, "Near the right edge: it slides left, 8px inside", fx=345),
+        return crops(
+            l,
+            view("Room above the frame: the toolbar sits above it", 165, 80, 0.8, "password", 136, 10),
+            view("No room above: just below the frame", 165, 24, 0.8, "password", 136, 386),
+            view("Neither (the frame is taller than the view): along the top edge", 130, -40, 1.0, "button", 136, 8, None),
+            view("Near the left edge: it slides right, 8px inside", -90, 80, 0.8, "password", 8, 10),
+            view("Near the right edge: it slides left, 8px inside", 420, 80, 0.8, "password", 619 - 360, 10),
         )
-        return crops(l, *cells)
 
-    b.add("Where the small toolbar goes", flips, states=[
-        ("Toolbar", "Above (usual)", "56px or more free above the selection", "8px gap, centred on the selection"),
-        ("Toolbar", "Below", "Less than 56px free above", "8px under the selection; the size badge moves under the toolbar"),
+    more.add("Where the small toolbar goes", flips, note="The toolbar never covers what is in a frame while there is room outside it.", states=[
+        ("Toolbar", "Above the frame (usual)", "Room above the frame", "8px above the frame’s name, centred on the selection"),
+        ("Toolbar", "Below the frame", "No room above the frame", "8px under the frame"),
+        ("Toolbar", "Along the top edge", "No room above or below the frame", "Stays at the top of the plane"),
         ("Toolbar", "Slid sideways", "It would pass the left or right edge of the plane", "Stays 8px inside the plane"),
-        ("Toolbar", "Pinned to an edge", "The selection is scrolled out of view", "Stays at the nearest edge of the plane until the selection returns"),
+        ("Toolbar", "Hidden", "Shift is held, or a drag, a resize or typing", "Comes back when it ends"),
     ])
 
     def rare(l):
         x, y, s = 165, 40, 0.8
-        a = (frame(x, -190, 288, 352, kit.signin(), None, "", s) + small_bar(80, 8, BAR)
-             + note_line(236, 200, "The button is above, out of view."))
         pw = at(x, y, s, "password")
         bb = (screen(x, y, s) + hov(x, y, s, "email") + cursor(pw[0] + 170, pw[1] + 16)
               + tip(pw[0] + 40, pw[1] + 48, "Password is locked. Unlock it in Layers.")
               + f'<div class="float" style="left:12px;top:150px;flex-direction:column;align-items:stretch;width:140px">{kit.row("Password", "input", 0, "", trail=icon("lock", 14))}</div>')
-        return crops(l, crop("Selection scrolled away: the toolbar waits at the edge", a, 619, 300),
-                     crop("A locked element: the click goes to what holds it", bb, 619, 420))
+        return crops(l, crop("A locked element: the click goes to what holds it", bb, 619, 420))
 
-    b.add("Toolbar at the edge, and a locked element", rare, states=[
+    more.add("A locked element", rare, states=[
         ("Locked element", "Pointed at", "Pointer over it", "No outline of its own; after 500ms the hint says it is locked and where to unlock it"),
     ])
 
     def viewer(l):
-        x, y, s = 165, 40, 0.8
-        a = screen(x, y, s) + hov(x, y, s, "button") + cursor(x + 180, y + 205) + note_line(150, 404, "You can look and comment, but not edit this canvas.")
-        bb = (screen(x, y, s) + sel(x, y, s, "button", handles=False)
-              + tool_bar("Select", readonly=True, inside_frame=True))
-        return crops(l, crop("Viewer: pointing outlines, nothing opens for typing", a, 619),
-                     crop("Viewer: selected without handles; Select, Hand, Comment only", bb, 619))
+        x, y, s = 200, 92, 1.0
+        card_ = ('<div class="card on"><div class="hstack"><span class="avatar">HM</span><b>Hoa Mai</b><span class="hint">2 h</span></div>'
+                 '<div>Nút này nên to hơn một chút.</div></div>' + kit.field("Reply…"))
+        right = f'<div class="right">{kit.tabs("Comments", ("Comments",))}<div class="pane">{card_}</div></div>'
+        content = (screen(x, y, s) + hover_box(x, y, 360, 440) + cursor(x + 180, y + 205) + tip(x + 110, y + 456, "Double click to present"))
+        body = (kit.left_panel(deleted=None) + kit.plane(content, mini=False, readonly=True) + right)
+        return kit.window(l, body, kit.top_bar(l, readonly=True, saved="View only"))
 
-    b.add("A person who can only look", viewer, states=[
-        ("Handles, small toolbar, Insert", "Not shown", "The person is a viewer", "Nothing can be dragged; right click offers Comment and Copy link only"),
-        ("Double click on text", "Ignored", "Viewer", "The line “You can look and comment, but not edit this canvas.” shows for 6000ms"),
+    more.add("A person who can only look", viewer, states=[
+        ("Insert, handles, small toolbar, Undo, Redo", "Not shown", "The person is a viewer", "Nothing can be changed; right click offers Comment and Copy link"),
+        ("Right panel", "Comments tab only", "Viewer", "Reading and replying"),
+        ("History", "Read only", "“History” in the top bar", "Versions can be looked at, not restored"),
+        ("Comment tool", "Available", "C", "A viewer can comment"),
     ])
-    return b
+
+    def viewer_present(l):
+        head = (f'<div class="bar"><div class="title">Sign in</div><div class="sub">1 of 3</div><div class="grow"></div>{btn("Close", "close")}</div>')
+        stage = f'<div class="plane" style="flex:1">{screen(466, 46, 0.95, name=None)}</div>'
+        return f'<div class="cv {l} win" style="width:1280px;height:520px">{head}<div class="body">{stage}</div></div>'
+
+    more.add("A viewer double clicks a frame: Present", viewer_present, states=[
+        ("Frame", "Double click", "Viewer", "The frame opens in Present; links work"),
+        ("Close", "Resting", "Click, or Escape", "Back to the canvas at the same place"),
+    ])
+    return [b, more]
 
 
 # ---------------------------------------------------------------- 21 · text and the first-change question
@@ -289,8 +330,7 @@ def text_board():
         x, y, s = 200, 92, 1.0
         d = (f'<div class="scrim"><div class="dialog" role="dialog" aria-label="Edit this frame by hand"><p>{esc(question)}</p>'
              f'<div class="actions">{btn("Cancel", state="focus")}{btn("Edit", variant="primary")}</div></div></div>')
-        return window(l, screen(x, y, s) + inside_chip() + sel(x, y, s, "button"), title="Sign in button",
-                      selected=("Sign in button",), overlay=d)
+        return window(l, screen(x, y, s) + inside_chip() + sel(x, y, s, "button"), selected=("Sign in button",), overlay=d)
 
     b.add("The question before the first hand change", ask, states=[
         ("Question", "Shown", "First change by hand (words, move, resize, insert, paste) on a frame that draws itself while running", "The change waits; nothing has changed yet"),
@@ -332,7 +372,7 @@ def text_board():
         msg = "This frame is too big to change by hand, so ask AI to change it instead."
         content = (screen(x, y, s) + inside_chip() + sel(x, y, s, "button", handles=False)
                    + f'<div class="toast" style="bottom:92px">{esc(msg)}{btn("OK")}</div>')
-        return window(l, content, title="Sign in button", selected=("Sign in button",))
+        return window(l, content, selected=("Sign in button",))
 
     b.add("A frame too big to change", too_big, states=[
         ("Message", "Shown", "The first change on a frame whose kept page would be over 5 MB", "Nothing changes; no question is asked first"),
@@ -394,22 +434,29 @@ def move_board():
     b.add("Dropping inside, nowhere, and in a grid", drop_kinds)
 
     def freely(l):
-        e = at(165, 40, 0.8, "image")
-        a = (screen(165, 40, 0.8) + sel(165, 40, 0.8, "image") + small_bar(90, e[1] - 54, BAR[1:], {"Move freely": "hover"})
-             + note_line(90, e[1] + e[3] + 14, "It stays exactly where you drop it, and the things around it close up.") + cursor(262, e[1] - 34))
-        content = kit.signin(parts=("heading", "email", "password", "button", "image"), moved={"image": (206, 8)})
-        r = at(165, 40, 0.8, "image", (206, 8))
-        bb = (screen(165, 40, 0.8, content) + sel_box(*r) + badge(r[0], r[1] + r[3] + 8, "Moved freely · 140 × 90")
-              + small_bar(150, r[1] + r[3] + 34, ("Colour", "Put back in line", "Delete")) + cursor(r[0] + 56, r[1] + 30, "grab"))
-        return crops(l, crop("“Move freely” says what it does before you press it", a, 619),
-                     crop("Detached: it goes where you drag it, here the top right corner", bb, 619))
+        def view(cap, content, panel):
+            return (f'<div style="display:flex;flex-direction:column;gap:6px"><div style="display:flex;height:470px;border:1px solid var(--border)">'
+                    f'<div class="plane" style="flex:none;width:964px">{content}</div>{panel}</div><div class="hint" style="font-weight:700">{esc(cap)}</div></div>')
+
+        fx, fy = 330, 80
+        e = at(fx, fy, 0.8, "button")
+        a = (screen(fx, fy, 0.8) + sel(fx, fy, 0.8, "button") + small_bar(300, 10)
+             + note_line(fx + 300, e[1], "It stays exactly where you drop it, and the things around it close up.", 220) + cursor(940, e[1] - 20))
+        content = kit.signin(moved={"button": (64, 4)})
+        r = at(fx, fy, 0.8, "button", (64, 4))
+        bb = (screen(fx, fy, 0.8, content) + sel_box(*r) + badge(r[0], r[1] + r[3] + 8, "Moved freely · 280 × 46") + small_bar(300, 10)
+              + cursor(r[0] + 180, r[1] + 16, "grab"))
+        return kit.piece(l, '<div style="display:flex;flex-direction:column;gap:16px">'
+                         + view("“Move freely” in the right panel says what it does before you press it", a, button_panel(False, "hover"))
+                         + view("Detached: it goes where you drag it; “In line” puts it back", bb, button_panel(True, px="64", py="4"))
+                         + "</div>", w=1280, pad=12)
 
     b.add("Move freely, and a detached element", freely, states=[
         ("Move freely", "Pointed at / focused", "Pointer or keyboard", "Shows the one line: “It stays exactly where you drop it, and the things around it close up.”"),
         ("Move freely", "Applied", "Click, or Shift + M", "The element stays where it is on screen, then drags anywhere in the frame; one undo step"),
         ("Detached element", "Dragged", "Drag", "Follows the pointer; guides snap it; no drop mark"),
         ("Detached element", "Narrower screen", "The frame is made narrower", "Stays near the left, right or centre, whichever it was nearest to"),
-        ("Put back in line", "Resting", "A detached element is selected", "Returns to the row or column at the nearest place"),
+        ("In line", "Resting", "A detached element is selected", "Returns to the row or column at the nearest place"),
         ("Element", "Dragged out past the frame edge", "Release outside the frame", "Kept just inside the edge so it cannot be lost"),
     ])
 
@@ -504,18 +551,27 @@ def tile(name, ic, state=""):
     looks = {"": "border:1px solid var(--border)", "hover": "border:1px solid var(--border-strong);background:var(--panel-2)",
              "focus": "border:1px solid var(--border);outline:2px solid var(--focus);outline-offset:1px",
              "press": "border:1px solid var(--border-strong);background:var(--panel-3)"}
-    return (f'<div style="width:96px;height:54px;border-radius:8px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;'
+    return (f'<div style="width:96px;height:46px;border-radius:8px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;'
             f'font-size:12px;font-weight:600;{looks[state]}">{icon(ic, 18)}{esc(name)}</div>')
 
 
-def insert_panel(x, y, query="", states=None, only=None, empty=False, where="Goes into: Whole frame, at the end"):
+SAVED = ("Sign in button", "Thẻ công việc")
+
+
+def insert_panel(x, y, query="", states=None, only=None, empty=False, where="Goes into: Whole frame, at the end", saved=SAVED):
     states = states or {}
-    out = [kit.field(query or "Search", "typing" if query else "", lead="search", style="height:34px;flex:none")]
+    out = [kit.field(query or "Search", "typing" if query else "", lead="search", style="height:32px;flex:none")]
     for group, items in ELEMENTS:
         shown = [i for i in items if only is None or i[0] in only]
         if shown and not empty:
             out.append(f'<div class="sec" style="padding:6px 0 0">{esc(group)}</div>')
             out.append('<div style="display:flex;flex-wrap:wrap;gap:6px">' + "".join(tile(n, i, states.get(n, "")) for n, i in shown) + "</div>")
+    if not empty and only is None:
+        out.append('<div class="sec" style="padding:6px 0 0">Components</div>')
+        if saved:
+            out.append('<div style="display:flex;flex-wrap:wrap;gap:6px">' + "".join(tile(n, "component", states.get(n, "")) for n in saved) + "</div>")
+        else:
+            out.append('<div class="hint">No components yet. Select something, right click and choose “Save as component”.</div>')
     if empty:
         out.append(f'<div class="hint">Nothing is called “{esc(query)}”. Try “text”, “button” or “image”.</div>')
     out.append(f'<div class="hint" style="border-top:1px solid var(--border);padding-top:6px">{esc(where)}</div>')
@@ -524,7 +580,7 @@ def insert_panel(x, y, query="", states=None, only=None, empty=False, where="Goe
 
 def insert_board():
     b = Board("CanvasRedoEditInsert", "Edit on the canvas · the Insert panel",
-              "“Insert” in the tool bar opens every element in three groups. The panel says where the element will land, and the frame shows it.", order=23)
+              "“Insert” in the tool bar opens every element in three groups and your own components. The panel says where the element will land, and the frame shows it.", order=23)
 
     def opened(l):
         x, y, s = 392, 92, 1.0
@@ -532,8 +588,8 @@ def insert_board():
         content = (screen(x, y, s) + sel(x, y, s, "button", handles=False)
                    + f'<div class="dropmark" style="left:{r[0]}px;top:{r[1] + r[3] + 10}px;width:{r[2]}px"></div>'
                    + insert_panel(12, 8, states={"Input": "hover"}, where="Goes after: Sign in button")
-                   + tip(342, r[1] + r[3] + 18, "Input goes here") + cursor(168, 414))
-        return window(l, content, title="Sign in button", selected=("Sign in button",), tools_kw={"states": {"Insert": "press"}})
+                   + tip(342, r[1] + r[3] + 18, "Input goes here") + cursor(168, 352))
+        return window(l, content, selected=("Sign in button",), tools_kw={"states": {"Insert": "press"}}, other=False)
 
     b.add("Panel open, with the landing mark", opened, states=[
         ("Insert button", "Open", "Click it, or press / (slash)", "Panel rises above the tool bar in 180ms; the search field has the focus"),
@@ -541,11 +597,13 @@ def insert_board():
         ("Element entry", "Chosen", "Click, or Enter", "Inserted at the mark, selected, panel closes; one undo step"),
         ("Element entry", "Dragged into the frame", "Drag it from the panel", "The mark follows the pointer; release inserts there; Escape cancels"),
         ("Panel", "Closed", "Escape, a click outside, or Insert again", "Nothing is inserted"),
+        ("Components", "Listed", "Components were saved on this canvas", "Choosing one inserts a copy that follows the component"),
+        ("Components", "None yet", "Nothing was saved", "One line says how to save one"),
     ])
 
     def parts(l):
         def pane(inner, caption):
-            return crop(caption, inner, 406, 552)
+            return crop(caption, inner, 406, 600)
 
         return crops(
             l,
@@ -568,9 +626,15 @@ def insert_board():
         bb = (screen(x, y, s) + f'<div class="dropmark" style="left:{bt[0]}px;top:{bt[1] - 8}px;width:{bt[2]}px"></div>'
               + f'<div style="position:absolute;left:150px;top:190px;background:var(--panel);border-radius:8px;box-shadow:var(--shadow)">{tile("Checkbox", "checkbox")}</div>'
               + cursor(212, 214, "grab") + tip(x, 404, "Goes before: Sign in button"))
-        return crops(l, crop("Entry pressed", a, 619, 552), crop("Entry dragged out of the panel: the mark follows the pointer", bb, 619, 552))
+        return crops(l, crop("Entry pressed", a, 619, 600), crop("Entry dragged out of the panel: the mark follows the pointer", bb, 619, 600))
 
     b.add("Pressing an entry, and dragging it in", press_drag)
+
+    def components(l):
+        return crops(l, crop("Components: one pointed at", insert_panel(150, 16, states={"Thẻ công việc": "hover"}) + cursor(300, 500), 619, 600),
+                     crop("No components yet", insert_panel(150, 16, saved=()), 619, 600))
+
+    b.add("The Components group", components)
 
     def landing(l):
         x, y, s = 59, 36, 0.8
@@ -692,7 +756,8 @@ def elements_board():
         ("File from the computer", "Dragged over a frame", "Drag", "Dashed edge and drop mark; dropped outside a frame it becomes a new picture frame (as today)"),
         ("Paste", "Picture on the clipboard", "Ctrl + V inside a frame", "Lands where Insert would put it; on a selected picture it replaces that picture"),
         ("Picture", "Uploading", "A file was chosen, dropped or pasted", "Placeholder with percent; you can go on working; Delete cancels the upload"),
-        ("Message “This picture is too big. Use one under 3 MB.”", "Shown", "The file would take the frame over 5 MB; the number is the room left, rounded down", "Nothing changes; stays until OK or Escape"),
+        ("Message “This picture is too big. Use one under 3 MB.”", "Shown", "The file is bigger than the room left in the frame; the number is that room, rounded down", "Nothing changes; stays until OK or Escape"),
+        ("Replace picture…", "Too big", "The new file is bigger than the room left in the frame", "The same message; the old picture stays"),
         ("Upload", "Failed", "No connection or the server refused", "“The picture was not added. Try again.” with “Try again”"),
         ("File that is not a picture", "Refused", "Dropped or pasted", "“This kind of file cannot go inside a frame.”; nothing changes"),
     ])
@@ -741,24 +806,24 @@ def menu_board():
 
     element = [("Edit text", "text", "Enter", "hover"), ("Select what holds it", "layers", "Esc"), ("Insert…", "plus", "/"), None,
                ("Cut", None, "Ctrl X"), ("Copy", "copy", "Ctrl C"), ("Paste", None, "Ctrl V", "off"), ("Duplicate", "copy", "Ctrl D"), None,
-               ("Move freely", None, "Shift M"), ("Bring to front", None, "]", "off"), ("Send to back", None, "[", "off"), None,
+               ("Group", "group", "Ctrl G"), ("Ungroup", None, "Ctrl Shift G", "off"), ("Save as component", "component", ""), None,
+               ("Align  ›", "align-left", ""), ("Move freely", None, "Shift M"), ("Bring to front", None, "]", "off"), ("Send to back", None, "[", "off"), None,
                ("Comment", "chat", "C"), ("Hide", "eye-off", "Ctrl Shift H"), ("Lock", "lock", "Ctrl Shift L"), None,
                ("Delete", "trash", "Del", "danger")]
     many = [("Edit text", "text", "Enter", "off"), ("Select what holds them", "layers", "Esc"), ("Insert…", "plus", "/"), None,
             ("Cut", None, "Ctrl X"), ("Copy", "copy", "Ctrl C"), ("Paste", None, "Ctrl V"), ("Duplicate", "copy", "Ctrl D"), None,
-            ("Align left", "align-left", "Alt A"), ("Align centre", "align-center", "Alt H"), ("Align right", "align-right", "Alt D"),
-            ("Move freely", None, "Shift M"), None,
+            ("Group", "group", "Ctrl G"), ("Ungroup", None, "Ctrl Shift G", "off"), ("Save as component", "component", ""), None,
+            ("Align  ›", "align-left", "", "hover"), ("Move freely", None, "Shift M"), ("Bring to front", None, "]", "off"), ("Send to back", None, "[", "off"), None,
             ("Comment", "chat", "C", "off"), ("Hide", "eye-off", "Ctrl Shift H"), ("Lock", "lock", "Ctrl Shift L"), None,
             ("Delete 3 elements", "trash", "Del", "danger")]
+    align = [("Align left", "align-left", "Alt A"), ("Align centre", "align-center", "Alt H"), ("Align right", "align-right", "Alt D"), None,
+             ("Align top", None, ""), ("Align middle", None, ""), ("Align bottom", None, ""), None,
+             ("Equal gaps across", "distribute", ""), ("Equal gaps down", None, "")]
     plane_ = [("Paste", None, "Ctrl V", "off"), ("Select all", None, "Ctrl A"), None,
               ("New frame", "frame", "B"), ("Add note", "note", "N"), ("Add arrow", "arrow", "A"), ("Add label", "text", "T"), ("Add comment", "chat", "C"), None,
               ("Fit everything", None, "0"), ("Zoom to 100%", None, "1", "off"), ("Show map", "check", "M"), ("Focus on the plane", None, "F"), None,
               ("Present", "play", "P"), ("Keyboard shortcuts", "keyboard", "?")]
-    frame_ = [("Open", "frame", "Enter"), ("Try it", "play", "I"), ("Rename", "text", "F2"), ("Size  ›", None, "390 × 844"), None,
-              ("Cut", None, "Ctrl X"), ("Copy", "copy", "Ctrl C"), ("Duplicate", "copy", "Ctrl D"), ("Replace content…", "upload", ""), None,
-              ("Download  ›", "download", ""), ("Copy as image", "image", ""), ("Copy link to frame", "link", ""), None,
-              ("Earlier versions of this frame", "history", ""), ("Open code view", None, "E"), None,
-              ("Delete frame", "trash", "Del", "danger")]
+    frame_ = kit.frame_menu()
 
     def menus(l):
         def col(cap, items):
@@ -771,23 +836,24 @@ def menu_board():
     b.add("Right-click menus", menus, states=[
         ("Menu", "Open", "Right click, the Menu key, or Shift + F10", "Appears in 120ms at the pointer, flipped to stay in the window; right click on something unselected selects it first"),
         ("Menu item", "Pointed at / focused", "Pointer or arrow keys", "Highlighted; Enter runs it; typing a first letter jumps to it"),
-        ("Menu item", "Unavailable", "Nothing copied (Paste); not moved freely (Bring to front, Send to back); no words (Edit text)", "Greyed and cannot be chosen; a hint says why"),
+        ("Menu item", "Unavailable", "Nothing copied (Paste); not moved freely (Bring to front, Send to back); no words (Edit text); not a group (Ungroup)", "Greyed and cannot be chosen; a hint says why"),
         ("Menu", "Closed", "Escape, a click outside, or choosing an item", "The selection stays"),
         ("Delete", "Done", "Click, or Del", "Goes at once with a message with “Undo” (6000ms); frames go to Recently deleted"),
-        ("Size ›, Download ›", "Submenu", "Point or Right arrow", "Size: Desktop, Laptop, Wide, Tablet, Phone, Fit height to content, Custom…; Download: Files, Image, SVG, GIF"),
+        ("Change size ›, Download ›, Align ›", "Submenu", "Point or Right arrow", "Opens beside the menu; Left arrow goes back"),
+        ("Align, Equal gaps", "Unavailable", "One element in a row or column; equal gaps need three", "Greyed; a hint says why"),
     ])
 
     def submenus(l):
-        sizes = [("Desktop", None, "1280 × 800"), ("Laptop", None, "1440 × 900"), ("Wide", None, "1920 × 1080"), ("Tablet", None, "820 × 1180"),
-                 ("Phone", "check", "390 × 844", "hover"), ("Fit height to content", None, ""), ("Custom…", None, "")]
-        downloads = [("Files", "download", "ZIP", "focus"), ("Image", "image", "PNG"), ("SVG", "image", "SVG"), ("GIF", "play", "GIF", "off")]
+        sizes = [(n, i, k, "hover" if n == "Phone" else "") for n, i, k in kit.SIZE_ITEMS]
+        downloads = [(n, i, k, {"Files (ZIP)": "focus", "Moving picture (GIF)": "off"}.get(n, "")) for n, i, k in kit.DOWNLOAD_ITEMS]
 
         def col(cap, inner):
             return f'<div style="display:flex;flex-direction:column;gap:6px;align-items:flex-start">{inner}<div class="hint" style="font-weight:700">{esc(cap)}</div></div>'
 
-        why = (kit.menu([("Paste", None, "Ctrl V", "off")], width=240) + '<div class="tip" style="position:static">Copy something first</div>')
-        return kit.piece(l, '<div style="display:flex;gap:40px;align-items:flex-start">' + col("Size ›", kit.menu(sizes, width=280))
-                         + col("Download › (GIF greyed: nothing moves)", kit.menu(downloads, width=240)) + col("Unavailable item, pointed at", why) + "</div>", w=1280, pad=20)
+        why = (kit.menu([("Paste", None, "Ctrl V", "off")], width=220) + '<div class="tip" style="position:static">Copy something first</div>')
+        return kit.piece(l, '<div style="display:flex;gap:24px;align-items:flex-start">' + col("Change size ›", kit.menu(sizes, width=300))
+                         + col("Download › (GIF greyed: nothing moves)", kit.menu(downloads, width=250)) + col("Align ›", kit.menu(align, width=250))
+                         + col("Unavailable item, pointed at", why) + "</div>", w=1280, pad=20)
 
     b.add("Submenus and an unavailable item", submenus)
 
@@ -796,9 +862,10 @@ def menu_board():
         ("Selecting", [("Open a frame", "Enter or double click"), ("Select what holds it, then leave", "Esc"), ("Add or remove", "Shift + click"),
                        ("Reach what is underneath", "Ctrl + click"), ("Next / previous", "Tab / Shift Tab"), ("Select all", "Ctrl A"), ("Edit words", "Enter"), ("New line in words", "Shift Enter")]),
         ("Changing", [("Undo / redo", "Ctrl Z / Ctrl Shift Z"), ("Cut, copy, paste", "Ctrl X, C, V"), ("Duplicate", "Ctrl D"), ("Delete", "Del"),
-                      ("Nudge", "Arrows, Shift for more"), ("Move freely", "Shift M"), ("Front / back", "] / ["), ("Hide / Lock", "Ctrl Shift H / L")]),
+                      ("Nudge", "Arrows, Shift for more"), ("Move freely", "Shift M"), ("Front / back", "] / ["), ("Hide / Lock", "Ctrl Shift H / L"),
+                      ("Group / ungroup", "Ctrl G / Ctrl Shift G"), ("Align left, centre, right", "Alt A / H / D"), ("Rename a frame", "F2")]),
         ("View", [("Zoom", "Ctrl + scroll, Ctrl + / −"), ("Pan", "Scroll, Space + drag"), ("Fit everything", "0"), ("100% / selection", "1 / 2"),
-                  ("Map", "M"), ("Focus", "F"), ("Present", "P"), ("Try it", "I"), ("Dark or light look", "Shift D")]),
+                  ("Map", "M"), ("Focus", "F"), ("Present", "P"), ("Try it", "I"), ("Code view", "E"), ("Next part of the editor", "Ctrl F6"), ("Dark or light look", "Shift D")]),
     ]
 
     def shortcuts(l):
@@ -809,7 +876,7 @@ def menu_board():
             cols.append(f'<div style="flex:1;min-width:0"><div class="sec" style="padding-left:0">{esc(title)}</div>{body}</div>')
         d = (f'<div class="scrim"><div class="dialog" role="dialog" style="width:1220px;padding:20px"><div class="hstack" style="justify-content:space-between"><h3>Keyboard shortcuts</h3>'
              f'{btn(ic="close", variant="ghost")}</div><div style="display:flex;gap:24px;align-items:flex-start">{"".join(cols)}</div></div></div>')
-        return f'<div class="cv {l} win" style="width:1280px;height:460px">{kit.top_bar(l)}<div class="body">{kit.plane("", tools=False, zoom=None, mini=False)}</div>{d}</div>'
+        return f'<div class="cv {l} win" style="width:1280px;height:580px">{kit.top_bar(l)}<div class="body">{kit.plane("", tools=False, zoom=None, mini=False)}</div>{d}</div>'
 
     b.add("Keyboard shortcuts list", shortcuts, states=[
         ("List", "Open", "Press ? or choose “Keyboard shortcuts” in a menu", "Dialog in 180ms; focus stays inside it"),
@@ -862,13 +929,13 @@ def plane_boards():
                 + '<div class="guide-h" style="left:20px;top:60px;width:366px"></div>' + badge(188, 140, "38") + cursor(290, 140, "grab"))
         resize = (frame(70, 60, 240, 240, kit.signin(), "Sign in", "600 × 600", 0.4) + sel_box(70, 60, 240, 240)
                   + badge(150, 310, "600 × 600") + cursor(298, 288, "resize"))
-        sel_ = (small(120, 70, "Sign in") + sel_box(120, 70, 144, 176)
-                + small_bar(62, 270, ("Open", "Try it", "Size", "Duplicate")) + cursor(192, 150))
+        sel_ = (small(120, 90, "Sign in") + sel_box(120, 90, 144, 176)
+                + small_bar(14, 8, FRAME_BAR) + cursor(192, 170))
         return crops(l, crop("Selected frame", sel_, 406, 340), crop("Dragging: snaps to other frames", drag, 406, 340),
                      crop("Resizing: width × height", resize, 406, 340))
 
     b.add("Frames on the plane", frames, states=[
-        ("Frame", "Selected", "Click it or its name", "Handles and a small toolbar: Open, Try it, Size, Duplicate"),
+        ("Frame", "Selected", "Click it or its name", "Handles and a small toolbar above it: Open, Try it, Change size, Duplicate"),
         ("Frame", "Dragged", "Drag", "Guides line it up with other frames and notes; no change inside the frame"),
         ("Frame", "Resized", "Drag a handle", "Width stays between 320 and 1920; the page inside lays itself out again"),
         ("Frame name", "Renaming", "Double click the name, or F2", "A field in place; Enter keeps, Escape cancels"),
@@ -882,9 +949,12 @@ def plane_boards():
                   + f'<div style="position:absolute;left:120px;top:30px;width:180px">{kit.field("Đăng nhập", "typing", style="height:32px")}</div>')
         trying = (small(120, 70, "Sign in") + div(116, 66, 152, 184, "border:3px solid var(--focus);border-radius:4px")
                   + f'<div class="float" style="left:96px;top:268px;padding:4px 4px 4px 12px;gap:8px;font-weight:700">{icon("play", 14)}Trying it{btn("Stop")}</div>' + cursor(190, 165))
-        full = (small(40, 60, "Sign in") + small(210, 60, "Phone")
-                + '<div class="toast" style="bottom:12px;white-space:normal;width:374px">This canvas is full. Delete a frame to add another.' + btn("OK") + "</div>")
-        return crops(l, crop("Renaming", rename, 406, 340), crop("Try it", trying, 406, 340), crop("The canvas is full", full, 406, 340))
+        def full(text):
+            return (small(40, 60, "Sign in") + small(210, 60, "Phone")
+                    + f'<div class="toast" style="bottom:12px;white-space:normal;width:374px">{esc(text)}{btn("OK")}</div>')
+
+        return (crops(l, crop("Renaming", rename, 619, 340), crop("Try it", trying, 619, 340)) + '<div style="height:12px"></div>'
+                + crops(l, crop("Sixty frames", full(kit.FRAMES_FULL), 619, 340), crop("50 MB used", full(kit.CANVAS_FULL), 619, 340)))
 
     b.add("Renaming, Try it, a full canvas", more_frames)
 
@@ -894,22 +964,25 @@ def plane_boards():
 
         content = (pic(150, 90, "Sign in") + pic(300, 90, "Wrong password") + pic(450, 90, "Phone") + hover_box(150, 90, 126, 154)
                    + cursor(215, 170) + tip(120, 256, "Double click to open"))
-        body = kit.left_panel() + kit.plane(content, zoom=35) + panel_hint("Nothing is selected. Click a frame or something inside it to change it.")
+        body = kit.left_panel() + kit.plane(content, zoom=35) + nothing_panel()
         return kit.window(l, body, kit.top_bar(l), h=520)
 
     b.add("Below 40%: frames are pictures", small_zoom, states=[
         ("Frame", "Picture", "Zoom under 40%", "An outline picture of its last state; nothing inside can be selected"),
         ("Frame", "Live again", "Zoom reaches 40% or more", "The page is drawn again within 250ms; the picture stays until it is ready"),
-        ("Picture frame", "Double click", "While under 40%", "Zooms to 40% or more and enters it"),
+        ("Picture frame", "Double click", "While under 40%", "Zooms to 40% or more and opens it"),
         ("Comment pin", "On a picture", "Under 40%", "Sits at its place on the frame"),
     ])
 
     def new_frame(l):
-        choices = kit.float_bar([btn(n, i, "ghost") for n, i in (("Empty", "frame"), ("From a file…", "upload"), ("Sketch…", "text"), ("Diagram…", "component"))], 84, 244)
+        pencil = svg('<path d="M4 20l4-1L19 8l-3-3L5 16zM14 7l3 3"/>')
+        kinds = [btn("Empty", "frame", "ghost"), btn("From a file…", "upload", "ghost"),
+                 f'<button type="button" class="btn ghost">{pencil}Sketch…</button>', btn("Diagram…", "group", "ghost")]
+        choices = kit.float_bar(kinds, 84, 244)
         hint = note_line(214, 196, "Drag to draw, or add:")
-        a = hint + choices + tool_bar("Frame") + cursor(300, 110)
+        a = hint + choices + tool_bar("Frame") + cross(300, 110)
         a_box = (div(140, 60, 240, 190, "border:2px dashed var(--select);background:color-mix(in srgb, var(--select) 10%, transparent)")
-                 + badge(230, 260, "480 × 380") + cursor(376, 244) + tool_bar("Frame"))
+                 + badge(230, 260, "480 × 380") + cross(380, 250) + tool_bar("Frame"))
         made = frame(140, 60, 240, 190, "", "Frame 4", "480 × 380") + sel_box(140, 60, 240, 190) + tool_bar("Select")
         return (crops(l, crop("Frame tool on: what else it can add", a, 619, 380), crop("Drawing the box", a_box, 619, 380))
                 + '<div style="height:12px"></div>' + crops(l, crop("Released: an empty frame, selected, ready to open", made, 619, 360)))
@@ -920,7 +993,7 @@ def plane_boards():
         ("Box", "Released", "Mouse up", "Empty frame of that size (never narrower than 320); tool returns to Select"),
         ("Plane", "Click without dragging", "Frame tool on", "A phone frame 390 × 844 is placed there"),
         ("From a file…, Sketch…, Diagram…", "Resting / unavailable", "Click", "Adds that kind of frame as today; Sketch and Diagram are greyed when not offered here"),
-        ("Frame count", "Full", "60 frames on the canvas", "“This canvas is full. Delete a frame to add another.”"),
+        ("Frame count", "Full", "60 frames on the canvas", kit.FRAMES_FULL),
     ])
 
     def hand_zoom(l):
@@ -1009,6 +1082,15 @@ def plane_boards():
 
     m.add("Words on an arrow, and an empty comment", arrow_words)
 
+    def discard(l):
+        d = kit.dialog("Discard this comment?", ["The words you wrote will be lost."], [btn("Keep writing", state="focus"), btn("Discard", variant="danger")])
+        return kit.piece(l, d, w=1280, h=240, bg="plane")
+
+    m.add("Escape on a comment with words", discard, states=[
+        ("Keep writing", "Focused when it opens", "Click, Enter or Escape", "Back to the draft, words as they were"),
+        ("Discard", "Resting", "Click", "The draft and its pin go"),
+    ])
+
     def labels(l):
         big = lambda extra="": div(70, 90, 270, 34, f"font-size:22px;font-weight:800;color:var(--text);white-space:nowrap;{extra}", "Bước 2: Quên mật khẩu")
         a = div(70, 90, 2, 26, "background:var(--text)") + cursor(80, 100, "text")
@@ -1033,7 +1115,7 @@ def plane_boards():
 
     m.add("Comment", comments, states=[
         ("Comment tool", "On", "“Comment” or C", "Click a frame, an element or the plane"),
-        ("Draft", "Open", "A spot was clicked", "Field has focus; @ suggests people; Escape closes it without a pin"),
+        ("Draft", "Open", "A spot was clicked", "Field has focus; @ suggests people; Escape closes an empty draft, and asks “Discard this comment?” if there are words"),
         ("Send", "Unavailable", "Field is empty", "Cannot be pressed; Enter sends once there are words"),
         ("Pin", "On an element", "Sent on an element", "Follows the element when it moves or is reordered"),
         ("Pin", "Clicked", "Click", "The thread opens in the Comments tab"),
@@ -1042,4 +1124,4 @@ def plane_boards():
 
 
 def boards():
-    return [select_board(), text_board(), move_board(), insert_board(), elements_board(), menu_board(), *plane_boards()]
+    return [*select_board(), text_board(), move_board(), insert_board(), elements_board(), menu_board(), *plane_boards()]

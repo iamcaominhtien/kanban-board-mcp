@@ -18,10 +18,10 @@
 | Shell; full window, inside a Docs page, 1100 px window | `CanvasRedoShell` |
 | Every control state; named values | `CanvasRedoControls`, `CanvasRedoValues` |
 | Left panel: pages, frames, layers, recently deleted | `CanvasRedoPanelPages`, `CanvasRedoPanelFrames`, `CanvasRedoPanelLayers`, `CanvasRedoPanelDeleted` |
-| Right panel: properties | `CanvasRedoPanelProps`, `CanvasRedoPanelPropsMore`, `CanvasRedoPanelStyle` |
-| Right panel: comments, design (shared styles), history | `CanvasRedoPanelComments`, `CanvasRedoPanelShared`, `CanvasRedoPanelHistory` |
+| Right panel: properties | `CanvasRedoPanelProps`, `CanvasRedoPanelPropsMore`, `CanvasRedoPanelPropsContent`, `CanvasRedoPanelPropsLists`, `CanvasRedoPanelPropsShapes`, `CanvasRedoPanelStyle` |
+| Right panel: comments, design (shared styles), history | `CanvasRedoPanelComments`, `CanvasRedoPanelCommentsMore`, `CanvasRedoPanelShared`, `CanvasRedoPanelHistory` |
 | Insert tools and every element type of gh-381 | `CanvasRedoEditInsert`, `CanvasRedoEditElements` |
-| Selecting, typing, moving, resizing, drag with its drop mark | `CanvasRedoEditSelect`, `CanvasRedoEditText`, `CanvasRedoEditMove` |
+| Selecting, typing, moving, resizing, drag with its drop mark | `CanvasRedoEditSelect`, `CanvasRedoEditReach`, `CanvasRedoEditText`, `CanvasRedoEditMove` |
 | Context menu and shortcuts | `CanvasRedoEditMenus` |
 | Frames, notes, arrows, labels and comments on the plane | `CanvasRedoEditPlane`, `CanvasRedoEditMarks` |
 | Empty, loading, error states | `CanvasRedoMomentStates` |
@@ -32,7 +32,31 @@
 | Two-tab message, “Undo anyway” or “Keep their change” | `CanvasRedoMomentConflicts` |
 | Delete, Undo and Recently deleted | `CanvasRedoMomentSafety` |
 | Menus, code view, dialogs, Escape order | `CanvasRedoMomentMenus`, `CanvasRedoMomentDialogs` |
-| Present and prototype links (gh-384) | `CanvasRedoMomentPresent`, `CanvasRedoMomentLinks` |
+| Present and prototype links (gh-384) | `CanvasRedoMomentPresent`, `CanvasRedoMomentPresentTools`, `CanvasRedoMomentLinks` |
+
+## Where each of today's actions went
+
+| Today | In the new design |
+|---|---|
+| Header: Comments / History / Present / Done / Share | Right panel tab Comments; History, Present and Done in the top bar; Share in a Docs page |
+| Header: Download (all frames, this frame, image, SVG, GIF, page picture, PDF) | Top bar ⋯ › Download, and the frame menu |
+| Header: Save a copy, copy link, Move to Docs | Top bar ⋯ |
+| Header: open in a Workspace tab, open in its own window | Top bar ⋯ |
+| Header: Design System | Right panel tab “Shared styles” |
+| Header: keys list (?) | Top bar ⋯ › Keyboard shortcuts, or ? |
+| Page tabs under the header | Left panel › Pages |
+| Side panel “Boards” | Left panel › Frames |
+| Tools Select, Hand, Frame, Note, Arrow, Label, Comment | Bottom tool bar (Label is called Text on the plane) |
+| Comment modes Pin, Element, Box, Draw | Comment tool, see the Comments board |
+| AI stream control (batch or realtime, send to AI) | Comments tab |
+| Zoom, Fit, map, snapping, multi-select | Plane, as before |
+| Frame menu: Open, Try it, rename, size, duplicate, replace, download, copy link, delete | Frame menu (right click, or ⋯ on the frame) |
+| Source editor | “Code view” (E); its visual mode is replaced by editing on the canvas (gh-380) |
+| Large view and “Open”: width switch, rotate, device outline, all frames, filmstrip, zoom, fit width, focus | Present |
+| Focus mode (F) | Shell board, focus mode |
+| Phone: read only | Access board |
+
+Removed on purpose: the separate “Open” and “Try it” buttons in the large view, because Present is always live (gh-384); the visual mode of the source editor (gh-380).
 
 Two looks, light and dark, switchable on the Canvas; the switch changes the editor around the frames, never the frames. Values: [named values](../foundations/canvas-redesign-values.md). Clickable prototype: [`prototype/canvas/index.html`](../prototype/canvas/index.html).
 
@@ -114,11 +138,30 @@ Source: [CanvasRedoShell.dc.html](../source/CanvasRedoShell.dc.html). The canvas
 |---|---|---|---|
 | Left panel | Folded to icons | The window is 1100px or narrower | Click an icon to open that list over the plane; Escape or a click outside closes it |
 | Top bar buttons | Icon only, with a hint | The window is 1100px or narrower | The hint shows the name after 500ms |
-| Right panel | Stays 288px | Always | It can be closed with the tab already open |
+| Right panel | Stays 288px | Until hidden with its chevron | “Show panel” on the plane brings it back |
+
+### Both panels hidden
+
+![Both panels hidden](../images/canvas-redesign/CanvasRedoShell-3.png)
+
+| Control or element | State | What causes it | What happens next |
+|---|---|---|---|
+| Panel chevron “Hide panel” | Resting / pointed at / focus | Top corner of each panel | Click: the panel slides out in 180ms and the plane takes its space |
+| “Show panel” | Shown | A panel is hidden | Click: the panel returns with the tab it had; the choice is remembered on this computer |
+| Escape | A panel is open | Nothing earlier in the Escape order applies | Closes the right panel first, then the left |
+
+### Focus mode
+
+![Focus mode](../images/canvas-redesign/CanvasRedoShell-4.png)
+
+| Control or element | State | What causes it | What happens next |
+|---|---|---|---|
+| Focus mode | On | Press F | Top bar and both panels hide in 180ms; tool bar and zoom stay |
+| Focus mode | Off | Press F, Escape, or “Leave focus” | Everything returns as it was |
 
 ### Inside a Docs page
 
-![Inside a Docs page](../images/canvas-redesign/CanvasRedoShell-3.png)
+![Inside a Docs page](../images/canvas-redesign/CanvasRedoShell-5.png)
 
 | Control or element | State | What causes it | What happens next |
 |---|---|---|---|
@@ -142,6 +185,9 @@ Source: [CanvasRedoControls.dc.html](../source/CanvasRedoControls.dc.html). How 
 | Any control | Unavailable | The action cannot be done now | Cannot be clicked; the hint says why |
 | Field | Typing | Click or Tab into it and type | Enter or leaving applies; Escape puts the old value back |
 | Field | Several values | Selected elements differ | Typing sets all of them |
+| Switch, tick box | Off / on | Click or Space | Applies at once and can be undone |
+| List field | Closed / open | Click, Enter or Down arrow | Arrows move, Enter picks, Escape closes without change |
+| Colour | Chosen | Click or arrows then Enter | Applies to the selection at once |
 | Field | Not accepted | The text is not a usable value | Old value stays; a plain sentence under the field says what to type |
 
 ## Edit on the canvas · selecting
@@ -155,16 +201,16 @@ Source: [CanvasRedoEditSelect.dc.html](../source/CanvasRedoEditSelect.dc.html). 
 | Control or element | State | What causes it | What happens next |
 |---|---|---|---|
 | Frame on the plane | Pointed at | Pointer over it | 1px outline; after 500ms the hint “Double click to open” |
-| Frame on the plane | Entering | Double click, or Enter / E on the selected frame | Zooms in 250ms to fit the frame, never below 40%; the picture is replaced by the live page you can change |
+| Frame on the plane | Entering | Double click, or “Open” (Enter) on the selected frame | Zooms in 250ms to fit the frame, never below 40%; the picture is replaced by the live page you can change |
 | Frame | Already at 40% or more | Double click | No zoom jump if the whole frame is visible; otherwise it pans and zooms so it fits |
-| Frame | Inside | Entered | Layers show on the left; Frame, Note and Arrow tools hide; other frames stay as they are |
-| Chip “Inside …” | Resting | While inside | Leave, Escape with nothing selected, or a click on the empty plane leaves; changes are kept |
+| Frame | Inside | Entered | Layers show on the left; Frame, Note and Arrow tools hide; other frames stay visible, dimmed |
+| Chip “All frames” | Resting | While inside | The chip, Escape with nothing selected, or a click on the empty plane leaves; changes are kept |
 | Zoom | Taken below 40% while inside | Ctrl + scroll or Ctrl − | The frame is left and shows as a picture again |
 | Frame | Cannot be changed by hand (picture, Sketch, Diagram) | Double click | A picture zooms in only; a Sketch or Diagram opens its own editor |
 
 ### Selected, with the small toolbar
 
-A click selects the smallest thing under the pointer. Its name and size sit under it; the toolbar sits above.
+A click selects the smallest thing under the pointer. Its name and size sit under it; the toolbar sits above the frame, never over what is in it.
 
 ![Selected, with the small toolbar](../images/canvas-redesign/CanvasRedoEditSelect-2.png)
 
@@ -173,7 +219,7 @@ A click selects the smallest thing under the pointer. Its name and size sit unde
 | Element | Pointed at | Pointer over it inside the frame | 1px outline, no handles; in a list row on the left the same element is outlined |
 | Element | Selected | Click, or click its row in Layers | 2px outline, 8 handles, name and size badge, toolbar; the right panel shows its settings |
 | Toolbar “Edit text” | Unavailable | The element holds no text (picture, line, container) | The button is left out for that element |
-| Toolbar | Hidden | A drag, a resize or text editing is in progress | Comes back in 120ms when it ends |
+| Toolbar | Hidden | A drag, a resize or text editing is in progress, or Shift is held | Comes back in 120ms when it ends |
 | Element covered by another | Not reachable by a click | Something lies over it | Ctrl + click steps down through everything under the pointer; Layers also reaches it |
 | Element | Locked | Lock was used on its layer | A click passes to what holds it; its Layers row shows the lock |
 
@@ -194,15 +240,19 @@ A click selects the smallest thing under the pointer. Its name and size sit unde
 
 | Control or element | State | What causes it | What happens next |
 |---|---|---|---|
-| Rubber band | Drawing | Press on an empty spot (page or container background) and drag | Everything it touches at the same level is outlined as you go; release selects |
+| Rubber band | Drawing | Press on an empty spot (page or container background) and drag | Everything it touches is selected and outlined as you go; release keeps it |
 | Rubber band | Cancelled | Escape while dragging | The selection from before comes back |
 | Selection | Added or removed | Shift + click an element or a Layers row | It joins or leaves the selection |
 | Several selected | Resting | Two or more | No “Edit text”; settings that differ read “Mixed”; drag, Delete and Duplicate act on all |
 | Ctrl + A | Inside a frame | Pressed | Selects everything beside the current selection (same holder) |
 
+## Edit on the canvas · keyboard, the small toolbar, viewers
+
+Source: [CanvasRedoEditReach.dc.html](../source/CanvasRedoEditReach.dc.html). Reaching things without a pointer, where the small toolbar goes, and what a person who can only look gets.
+
 ### Keyboard focus on an element
 
-![Keyboard focus on an element](../images/canvas-redesign/CanvasRedoEditSelect-5.png)
+![Keyboard focus on an element](../images/canvas-redesign/CanvasRedoEditReach-1.png)
 
 | Control or element | State | What causes it | What happens next |
 |---|---|---|---|
@@ -212,18 +262,21 @@ A click selects the smallest thing under the pointer. Its name and size sit unde
 
 ### Where the small toolbar goes
 
-![Where the small toolbar goes](../images/canvas-redesign/CanvasRedoEditSelect-6.png)
+The toolbar never covers what is in a frame while there is room outside it.
+
+![Where the small toolbar goes](../images/canvas-redesign/CanvasRedoEditReach-2.png)
 
 | Control or element | State | What causes it | What happens next |
 |---|---|---|---|
-| Toolbar | Above (usual) | 56px or more free above the selection | 8px gap, centred on the selection |
-| Toolbar | Below | Less than 56px free above | 8px under the selection; the size badge moves under the toolbar |
+| Toolbar | Above the frame (usual) | Room above the frame | 8px above the frame’s name, centred on the selection |
+| Toolbar | Below the frame | No room above the frame | 8px under the frame |
+| Toolbar | Along the top edge | No room above or below the frame | Stays at the top of the plane |
 | Toolbar | Slid sideways | It would pass the left or right edge of the plane | Stays 8px inside the plane |
-| Toolbar | Pinned to an edge | The selection is scrolled out of view | Stays at the nearest edge of the plane until the selection returns |
+| Toolbar | Hidden | Shift is held, or a drag, a resize or typing | Comes back when it ends |
 
-### Toolbar at the edge, and a locked element
+### A locked element
 
-![Toolbar at the edge, and a locked element](../images/canvas-redesign/CanvasRedoEditSelect-7.png)
+![A locked element](../images/canvas-redesign/CanvasRedoEditReach-3.png)
 
 | Control or element | State | What causes it | What happens next |
 |---|---|---|---|
@@ -231,12 +284,23 @@ A click selects the smallest thing under the pointer. Its name and size sit unde
 
 ### A person who can only look
 
-![A person who can only look](../images/canvas-redesign/CanvasRedoEditSelect-8.png)
+![A person who can only look](../images/canvas-redesign/CanvasRedoEditReach-4.png)
 
 | Control or element | State | What causes it | What happens next |
 |---|---|---|---|
-| Handles, small toolbar, Insert | Not shown | The person is a viewer | Nothing can be dragged; right click offers Comment and Copy link only |
-| Double click on text | Ignored | Viewer | The line “You can look and comment, but not edit this canvas.” shows for 6000ms |
+| Insert, handles, small toolbar, Undo, Redo | Not shown | The person is a viewer | Nothing can be changed; right click offers Comment and Copy link |
+| Right panel | Comments tab only | Viewer | Reading and replying |
+| History | Read only | “History” in the top bar | Versions can be looked at, not restored |
+| Comment tool | Available | C | A viewer can comment |
+
+### A viewer double clicks a frame: Present
+
+![A viewer double clicks a frame: Present](../images/canvas-redesign/CanvasRedoEditReach-5.png)
+
+| Control or element | State | What causes it | What happens next |
+|---|---|---|---|
+| Frame | Double click | Viewer | The frame opens in Present; links work |
+| Close | Resting | Click, or Escape | Back to the canvas at the same place |
 
 ## Edit on the canvas · text, and before the first hand change
 
@@ -329,7 +393,7 @@ Source: [CanvasRedoEditMove.dc.html](../source/CanvasRedoEditMove.dc.html). Drag
 | Move freely | Applied | Click, or Shift + M | The element stays where it is on screen, then drags anywhere in the frame; one undo step |
 | Detached element | Dragged | Drag | Follows the pointer; guides snap it; no drop mark |
 | Detached element | Narrower screen | The frame is made narrower | Stays near the left, right or centre, whichever it was nearest to |
-| Put back in line | Resting | A detached element is selected | Returns to the row or column at the nearest place |
+| In line | Resting | A detached element is selected | Returns to the row or column at the nearest place |
 | Element | Dragged out past the frame edge | Release outside the frame | Kept just inside the edge so it cannot be lost |
 
 ### Snapping guides
@@ -374,7 +438,7 @@ The badge shows width × height while you drag.
 
 ## Edit on the canvas · the Insert panel
 
-Source: [CanvasRedoEditInsert.dc.html](../source/CanvasRedoEditInsert.dc.html). “Insert” in the tool bar opens every element in three groups. The panel says where the element will land, and the frame shows it.
+Source: [CanvasRedoEditInsert.dc.html](../source/CanvasRedoEditInsert.dc.html). “Insert” in the tool bar opens every element in three groups and your own components. The panel says where the element will land, and the frame shows it.
 
 ### Panel open, with the landing mark
 
@@ -387,6 +451,8 @@ Source: [CanvasRedoEditInsert.dc.html](../source/CanvasRedoEditInsert.dc.html). 
 | Element entry | Chosen | Click, or Enter | Inserted at the mark, selected, panel closes; one undo step |
 | Element entry | Dragged into the frame | Drag it from the panel | The mark follows the pointer; release inserts there; Escape cancels |
 | Panel | Closed | Escape, a click outside, or Insert again | Nothing is inserted |
+| Components | Listed | Components were saved on this canvas | Choosing one inserts a copy that follows the component |
+| Components | None yet | Nothing was saved | One line says how to save one |
 
 ### Searching, pointed at and focused
 
@@ -403,9 +469,13 @@ Source: [CanvasRedoEditInsert.dc.html](../source/CanvasRedoEditInsert.dc.html). 
 
 ![Pressing an entry, and dragging it in](../images/canvas-redesign/CanvasRedoEditInsert-3.png)
 
+### The Components group
+
+![The Components group](../images/canvas-redesign/CanvasRedoEditInsert-4.png)
+
 ### Where it will land
 
-![Where it will land](../images/canvas-redesign/CanvasRedoEditInsert-4.png)
+![Where it will land](../images/canvas-redesign/CanvasRedoEditInsert-5.png)
 
 | Control or element | State | What causes it | What happens next |
 |---|---|---|---|
@@ -416,7 +486,7 @@ Source: [CanvasRedoEditInsert.dc.html](../source/CanvasRedoEditInsert.dc.html). 
 
 ### No frame open, or out of view
 
-![No frame open, or out of view](../images/canvas-redesign/CanvasRedoEditInsert-5.png)
+![No frame open, or out of view](../images/canvas-redesign/CanvasRedoEditInsert-6.png)
 
 | Control or element | State | What causes it | What happens next |
 |---|---|---|---|
@@ -451,7 +521,8 @@ Source: [CanvasRedoEditElements.dc.html](../source/CanvasRedoEditElements.dc.htm
 | File from the computer | Dragged over a frame | Drag | Dashed edge and drop mark; dropped outside a frame it becomes a new picture frame (as today) |
 | Paste | Picture on the clipboard | Ctrl + V inside a frame | Lands where Insert would put it; on a selected picture it replaces that picture |
 | Picture | Uploading | A file was chosen, dropped or pasted | Placeholder with percent; you can go on working; Delete cancels the upload |
-| Message “This picture is too big. Use one under 3 MB.” | Shown | The file would take the frame over 5 MB; the number is the room left, rounded down | Nothing changes; stays until OK or Escape |
+| Message “This picture is too big. Use one under 3 MB.” | Shown | The file is bigger than the room left in the frame; the number is that room, rounded down | Nothing changes; stays until OK or Escape |
+| Replace picture… | Too big | The new file is bigger than the room left in the frame | The same message; the old picture stays |
 | Upload | Failed | No connection or the server refused | “The picture was not added. Try again.” with “Try again” |
 | File that is not a picture | Refused | Dropped or pasted | “This kind of file cannot go inside a frame.”; nothing changes |
 
@@ -482,10 +553,11 @@ Source: [CanvasRedoEditMenus.dc.html](../source/CanvasRedoEditMenus.dc.html). Ev
 |---|---|---|---|
 | Menu | Open | Right click, the Menu key, or Shift + F10 | Appears in 120ms at the pointer, flipped to stay in the window; right click on something unselected selects it first |
 | Menu item | Pointed at / focused | Pointer or arrow keys | Highlighted; Enter runs it; typing a first letter jumps to it |
-| Menu item | Unavailable | Nothing copied (Paste); not moved freely (Bring to front, Send to back); no words (Edit text) | Greyed and cannot be chosen; a hint says why |
+| Menu item | Unavailable | Nothing copied (Paste); not moved freely (Bring to front, Send to back); no words (Edit text); not a group (Ungroup) | Greyed and cannot be chosen; a hint says why |
 | Menu | Closed | Escape, a click outside, or choosing an item | The selection stays |
 | Delete | Done | Click, or Del | Goes at once with a message with “Undo” (6000ms); frames go to Recently deleted |
-| Size ›, Download › | Submenu | Point or Right arrow | Size: Desktop, Laptop, Wide, Tablet, Phone, Fit height to content, Custom…; Download: Files, Image, SVG, GIF |
+| Change size ›, Download ›, Align › | Submenu | Point or Right arrow | Opens beside the menu; Left arrow goes back |
+| Align, Equal gaps | Unavailable | One element in a row or column; equal gaps need three | Greyed; a hint says why |
 
 ### Submenus and an unavailable item
 
@@ -512,7 +584,7 @@ Source: [CanvasRedoEditPlane.dc.html](../source/CanvasRedoEditPlane.dc.html). Wh
 
 | Control or element | State | What causes it | What happens next |
 |---|---|---|---|
-| Frame | Selected | Click it or its name | Handles and a small toolbar: Open, Try it, Size, Duplicate |
+| Frame | Selected | Click it or its name | Handles and a small toolbar above it: Open, Try it, Change size, Duplicate |
 | Frame | Dragged | Drag | Guides line it up with other frames and notes; no change inside the frame |
 | Frame | Resized | Drag a handle | Width stays between 320 and 1920; the page inside lays itself out again |
 | Frame name | Renaming | Double click the name, or F2 | A field in place; Enter keeps, Escape cancels |
@@ -531,7 +603,7 @@ Source: [CanvasRedoEditPlane.dc.html](../source/CanvasRedoEditPlane.dc.html). Wh
 |---|---|---|---|
 | Frame | Picture | Zoom under 40% | An outline picture of its last state; nothing inside can be selected |
 | Frame | Live again | Zoom reaches 40% or more | The page is drawn again within 250ms; the picture stays until it is ready |
-| Picture frame | Double click | While under 40% | Zooms to 40% or more and enters it |
+| Picture frame | Double click | While under 40% | Zooms to 40% or more and opens it |
 | Comment pin | On a picture | Under 40% | Sits at its place on the frame |
 
 ### New frame
@@ -545,7 +617,7 @@ Source: [CanvasRedoEditPlane.dc.html](../source/CanvasRedoEditPlane.dc.html). Wh
 | Box | Released | Mouse up | Empty frame of that size (never narrower than 320); tool returns to Select |
 | Plane | Click without dragging | Frame tool on | A phone frame 390 × 844 is placed there |
 | From a file…, Sketch…, Diagram… | Resting / unavailable | Click | Adds that kind of frame as today; Sketch and Diagram are greyed when not offered here |
-| Frame count | Full | 60 frames on the canvas | “This canvas is full. Delete a frame to add another.” |
+| Frame count | Full | 60 frames on the canvas | This canvas has 60 frames, the most it can hold. Delete one to add another. |
 
 ### Hand tool
 
@@ -599,9 +671,18 @@ Source: [CanvasRedoEditMarks.dc.html](../source/CanvasRedoEditMarks.dc.html). Th
 
 ![Words on an arrow, and an empty comment](../images/canvas-redesign/CanvasRedoEditMarks-3.png)
 
+### Escape on a comment with words
+
+![Escape on a comment with words](../images/canvas-redesign/CanvasRedoEditMarks-4.png)
+
+| Control or element | State | What causes it | What happens next |
+|---|---|---|---|
+| Keep writing | Focused when it opens | Click, Enter or Escape | Back to the draft, words as they were |
+| Discard | Resting | Click | The draft and its pin go |
+
 ### Label (the Text tool on the plane)
 
-![Label (the Text tool on the plane)](../images/canvas-redesign/CanvasRedoEditMarks-4.png)
+![Label (the Text tool on the plane)](../images/canvas-redesign/CanvasRedoEditMarks-5.png)
 
 | Control or element | State | What causes it | What happens next |
 |---|---|---|---|
@@ -612,12 +693,12 @@ Source: [CanvasRedoEditMarks.dc.html](../source/CanvasRedoEditMarks.dc.html). Th
 
 ### Comment
 
-![Comment](../images/canvas-redesign/CanvasRedoEditMarks-5.png)
+![Comment](../images/canvas-redesign/CanvasRedoEditMarks-6.png)
 
 | Control or element | State | What causes it | What happens next |
 |---|---|---|---|
 | Comment tool | On | “Comment” or C | Click a frame, an element or the plane |
-| Draft | Open | A spot was clicked | Field has focus; @ suggests people; Escape closes it without a pin |
+| Draft | Open | A spot was clicked | Field has focus; @ suggests people; Escape closes an empty draft, and asks “Discard this comment?” if there are words |
 | Send | Unavailable | Field is empty | Cannot be pressed; Enter sends once there are words |
 | Pin | On an element | Sent on an element | Follows the element when it moves or is reordered |
 | Pin | Clicked | Click | The thread opens in the Comments tab |
@@ -699,9 +780,8 @@ Source: [CanvasRedoPanelFrames.dc.html](../source/CanvasRedoPanelFrames.dc.html)
 | Control or element | State | What causes it | What happens next |
 |---|---|---|---|
 | Frame row | Selected | Click it | The frame is selected and the plane moves to show it; Properties shows it |
-| Frame row | Double click or Enter | Open the frame | Zooms to the frame and goes inside it |
+| Frame row | Double click or Enter | Open | Zooms to the frame and goes inside it |
 | Frame row | Several selected | Shift click for a range, Ctrl click for one | The same frames are selected on the plane |
-| Picture | Picture, Sketch, Diagram, empty | What the frame holds | A small picture of it; an empty frame is blank |
 | Comment count | Shown / not shown | The frame has open comments or not | Click the number to open Comments for that frame |
 
 ### Search
@@ -711,7 +791,7 @@ Source: [CanvasRedoPanelFrames.dc.html](../source/CanvasRedoPanelFrames.dc.html)
 | Control or element | State | What causes it | What happens next |
 |---|---|---|---|
 | Search button | Open | Click the magnifier, or Ctrl + F with the panel focused | A field appears and takes the keyboard |
-| Search field | Typing | Each letter | The list keeps matching names; accents and capitals are ignored; rows keep their Present number |
+| Search field | Typing | Each letter | The list keeps matching names; accents and capitals are ignored |
 | Search field | No match | Nothing on this page matches | “Search all pages” lists matches under their page; picking one switches page |
 | Search field | Closed | Escape or the cross | The full list returns at the same scroll place |
 | Drag to reorder | Unavailable | A search is on | Rows cannot be dragged until the search is closed |
@@ -722,16 +802,16 @@ Source: [CanvasRedoPanelFrames.dc.html](../source/CanvasRedoPanelFrames.dc.html)
 
 | Control or element | State | What causes it | What happens next |
 |---|---|---|---|
-| Frame row | Dragged | Press and move | Line shows the new place; frames on the plane do not move |
-| Present order | Set by hand | A drop, or Alt + arrows | Numbers update; Present follows this list; Undo restores the order |
+| Frame row | Dragged | Press and move | A line shows the new place; frames on the plane do not move |
+| Present order | Set by hand | A drop, or Alt + up and down arrows | Present follows this list; Undo restores the order |
 | Present order | Not yet set by hand | Nobody has dragged a row | Follows the plane, left to right then top to bottom |
 | Rename | Typing | F2, double click on the name, or the menu | Enter or leaving saves; Escape cancels |
-| More frame actions | Pointed at | In the row menu | Opens the same frame menu as on the plane (size, replace content, download) |
-| Delete | Chosen | Menu or Del | The frame moves to Recently deleted; a message with “Undo” shows for 6 seconds |
+| Row menu | Open | “…” or right click | The frame menu, word for word as on the plane |
+| Delete frame | Chosen | Menu or Del | The frame moves to Recently deleted; a message with “Undo” shows for 6 seconds |
 
 ### 60 frames with long names
 
-More than 20 frames on a page: the list shows icons instead of pictures and scrolls on its own; pages above and Recently deleted below stay put.
+The list scrolls on its own; pages above and Recently deleted below stay put.
 
 ![60 frames with long names](../images/canvas-redesign/CanvasRedoPanelFrames-4.png)
 
@@ -739,8 +819,8 @@ More than 20 frames on a page: the list shows icons instead of pictures and scro
 |---|---|---|---|
 | Frame list | Scrolling | More rows than fit | Only the list scrolls; selecting a frame on the plane scrolls its row into view |
 | Frame name | Cut | Longer than the row | A hint with the whole name after 500ms |
-| Rows | Icon instead of picture | More than 20 frames on the page | Rows are shorter, so 13 or more show at once |
-| Frame tool, Duplicate, adding by drop | Unavailable | The canvas has 60 frames | The sentence above is shown when tried |
+| Frame tool, Duplicate, adding by drop | Unavailable | The canvas has 60 frames | The sentence “This canvas has 60 frames, the most it can hold. Delete one to add another.” is shown when tried |
+| Adding anything | Refused | The canvas holds 50 MB | The sentence “This canvas holds as much as it can (50 MB). Delete something to add more.” is shown; nothing is added |
 
 ### Empty, loading, read only
 
@@ -819,21 +899,21 @@ Source: [CanvasRedoPanelDeleted.dc.html](../source/CanvasRedoPanelDeleted.dc.htm
 
 | Control or element | State | What causes it | What happens next |
 |---|---|---|---|
-| Restore | Resting | Click it | The frame or page returns to its old place with its content, notes, arrows and comments, and is selected |
-| Restore | Old place taken | Something now sits where it was | It is put in the nearest free space |
-| Restore | Frame whose page is deleted | Its page is also in this list | Its page is brought back with it |
-| Restore | Working | The request is running | All Restore buttons are off until it ends |
+| Bring back | Resting | Click it | The frame or page returns to its old place with its content, notes, arrows and comments, and is selected |
+| Bring back | Old place taken | Something now sits where it was | It is put in the nearest free space |
+| Bring back | Frame whose page is deleted | Its page is also in this list | Its page is brought back with it |
+| Bring back | Working | The request is running | All “Bring back” buttons are off until it ends |
 | Back arrow or cross | Resting | Click, or Escape | Returns to pages and frames |
 
-### Restore when the canvas is full
+### Bring back when the canvas is full
 
-![Restore when the canvas is full](../images/canvas-redesign/CanvasRedoPanelDeleted-3.png)
+![Bring back when the canvas is full](../images/canvas-redesign/CanvasRedoPanelDeleted-3.png)
 
 | Control or element | State | What causes it | What happens next |
 |---|---|---|---|
-| Restore | Unavailable: frames | 60 frames, or a page with more frames than the free places | The sentence says what to do; nothing changes |
-| Restore | Unavailable: pages | 10 pages | The same, for pages |
-| Message | Restored | A restore worked | “Show it” moves the plane to it |
+| Bring back | Unavailable: frames | 60 frames, or a page with more frames than the free places | “This canvas has 60 frames, the most it can hold. Delete one to add another.”; nothing changes |
+| Bring back | Unavailable: pages | 10 pages | The same, for pages |
+| Message | Shown | Something was brought back | “Show it” moves the plane to it |
 
 ### Folded rail and its fly-out panel
 
@@ -871,7 +951,8 @@ Source: [CanvasRedoPanelProps.dc.html](../source/CanvasRedoPanelProps.dc.html). 
 | Control or element | State | What causes it | What happens next |
 |---|---|---|---|
 | Words | Typing | Type in the field | The button's words change as you type; one undo step |
-| Move freely | Off / on | Click the switch | Off: it follows its container. On: X and Y place it anywhere |
+| Move freely | Off / on | Click the switch | Off: its container places it and X and Y are greyed. On: X and Y place it anywhere |
+| X, Y | Unavailable | “Move freely” is off | Greyed; the line under them says why |
 | Width is, Height is | Fixed, Fill, Fit content | Choose in the list | Fill takes the room of the container; Fit content follows what is inside |
 | Arrange the contents | Off / on | Click the switch on a container or frame | On: contents line up with the direction, gap, padding and alignment below |
 | Alignment | One of nine | Click a dot, or arrows | Contents move to that side or the middle |
@@ -889,8 +970,7 @@ Source: [CanvasRedoPanelPropsMore.dc.html](../source/CanvasRedoPanelPropsMore.dc
 | Control or element | State | What causes it | What happens next |
 |---|---|---|---|
 | Replace picture… | Resting | Click | A file window; the new picture takes the same place and size |
-| Replace picture… | Too big | The file is over the limit | “This picture is too big. Use one under 5 MB.” and nothing changes |
-| Show state | Ready, Pointed at, Error, Off | Choose one | The frame shows the input that way while it is selected |
+| Replace picture… | Too big | The file is over the limit | “This picture is too big. Use one under 3 MB.” (the room left in the frame); nothing changes |
 | Field | Mixed | The selected elements differ | Typing or choosing sets all of them in one undo step |
 | Align buttons | Resting | Click one | The elements line up within 1px; one undo step |
 | Space across, Space down | Available | 3 or more selected | Gaps become equal within 1px; the first and last stay |
@@ -907,7 +987,110 @@ Source: [CanvasRedoPanelPropsMore.dc.html](../source/CanvasRedoPanelPropsMore.dc
 | “Advanced” | Closed (first time) | Nobody opened it | Technical settings are hidden |
 | “Advanced” | Open | Click its heading | Shows the name in the code, kind of element, extra CSS and the code view |
 | Field | Not accepted | Text that is not a usable value | Old value stays; the sentence under it says what to type |
-| Field | Unavailable | The value is set by the container | The hint says why, for example “Set by auto layout” |
+| Field | Unavailable | The value is set by the container | The line under it says why |
+| Padding | Four numbers | In “Auto layout” only | Space inside, per side; “Spacing” holds the space around the element |
+
+## Right panel · Properties (link, icon, form elements, list, table)
+
+Source: [CanvasRedoPanelPropsContent.dc.html](../source/CanvasRedoPanelPropsContent.dc.html). The panels of the other elements. Groups that are the same as on the earlier boards behave the same.
+
+### Link
+
+![Link](../images/canvas-redesign/CanvasRedoPanelPropsContent-1.png)
+
+| Control or element | State | What causes it | What happens next |
+|---|---|---|---|
+| Words | Typing | Type in the field | The link's words change as you type |
+| Web address | Set | Type an address and press Enter | In Present a click opens it in a new tab |
+| Web address | Not accepted | The text is not an address | Old address stays; the sentence says what to type |
+| Web address | Unavailable | A frame is chosen under “When clicked” | A link goes to one place; choose “Do nothing” to type an address again |
+
+### Icon and its chooser
+
+![Icon and its chooser](../images/canvas-redesign/CanvasRedoPanelPropsContent-2.png)
+
+| Control or element | State | What causes it | What happens next |
+|---|---|---|---|
+| “Change icon” | Open | Click it, or Enter | The chooser opens beside the panel; the search field has focus |
+| Icon in the chooser | Current / focused | It is in use / arrows | Click or Enter swaps the icon, keeps size and colour, and closes |
+| Search | No match | No icon has that name | A sentence with words to try |
+| Chooser | Closed | Escape or a click outside | Nothing changes |
+
+### Text area, checkbox, dropdown
+
+![Text area, checkbox, dropdown](../images/canvas-redesign/CanvasRedoPanelPropsContent-3.png)
+
+| Control or element | State | What causes it | What happens next |
+|---|---|---|---|
+| Lines shown | Typing | Type a number from 2 to 20 | The box grows or shrinks |
+| “Ticked at start” | Off / on | Click the switch | The box is empty or ticked when the frame opens |
+| “Must be filled in”, “Must be ticked” | Off / on | Click the switch | In Present the form cannot be sent without it |
+| “Chosen at start” | List open | Click it | Lists the choices and “Nothing” |
+
+## Right panel · Properties (choices, list, table)
+
+Source: [CanvasRedoPanelPropsLists.dc.html](../source/CanvasRedoPanelPropsLists.dc.html). Editing the choices of a dropdown, and the panels of a list and a table.
+
+### Editing the choices of a dropdown (list items work the same)
+
+![Editing the choices of a dropdown (list items work the same)](../images/canvas-redesign/CanvasRedoPanelPropsLists-1.png)
+
+| Control or element | State | What causes it | What happens next |
+|---|---|---|---|
+| “Add choice”, “Add item” | Resting | Click | A row is added at the end with its words ready to type |
+| Choice | Typing | Double click it, or Enter | Enter or leaving keeps; Escape puts the old words back; empty removes the row |
+| Choice | Dragged | Drag its grip, or Alt + arrows | A line shows the new place; the frame follows on release |
+| Cross | Resting | Click | Removes the row; Undo returns it |
+| Cross | Unavailable | Only one row is left | Greyed; a dropdown or list needs one |
+
+### List and table
+
+![List and table](../images/canvas-redesign/CanvasRedoPanelPropsLists-2.png)
+
+| Control or element | State | What causes it | What happens next |
+|---|---|---|---|
+| Markers | Dots, Numbers, None | Choose one | Every item of the list shows it |
+| “Add row”, “Add column” | Resting | Click | Added after the selected cell, or at the end with no cell selected |
+| “Remove row”, “Remove column” | Unavailable | Only one is left, or no cell is selected | Greyed |
+| “First row is a heading” | On / off | Click the switch | The first row is bold and read as a heading |
+
+## Right panel · Properties (shapes, notes, arrows, labels, other frames)
+
+Source: [CanvasRedoPanelPropsShapes.dc.html](../source/CanvasRedoPanelPropsShapes.dc.html). Lines and shapes inside a frame, and the things that sit on the plane.
+
+### Line, rectangle, ellipse
+
+![Line, rectangle, ellipse](../images/canvas-redesign/CanvasRedoPanelPropsShapes-1.png)
+
+| Control or element | State | What causes it | What happens next |
+|---|---|---|---|
+| Style | Solid, Dashed, Dotted | Choose in the list | The line or border is drawn that way |
+| Direction | Across / Down | Click | The line turns; its length stays |
+| Thickness | Typing | Type a number from 1 to 32 | Applied on Enter or leaving |
+| Corner radius | Not shown | A line or an ellipse is selected | It has no corners |
+
+### Note, arrow, label
+
+![Note, arrow, label](../images/canvas-redesign/CanvasRedoPanelPropsShapes-2.png)
+
+| Control or element | State | What causes it | What happens next |
+|---|---|---|---|
+| Note words | Typing | Click in the box | The note on the plane follows each letter and grows downward |
+| Note colour | One of six | Click a circle | The note changes at once; one undo step |
+| From, To | Read only | Always | Shows what the arrow joins |
+| Label size | Small, Medium, Large | Click | The label changes at once |
+| “Delete note”, “Delete arrow”, “Delete label” | Resting | Click, or Del | Removed at once; message with “Undo” for 6 seconds |
+
+### Picture frame, Sketch frame, Diagram frame
+
+![Picture frame, Sketch frame, Diagram frame](../images/canvas-redesign/CanvasRedoPanelPropsShapes-3.png)
+
+| Control or element | State | What causes it | What happens next |
+|---|---|---|---|
+| “Replace content…” | Resting | Click | A file window; the frame keeps its place, size, name and comments |
+| “Open Sketch”, “Open Diagram” | Resting | Click | Opens that editor; on saving, the frame shows the new version |
+| “Open Sketch” | Read only | You may only view it | The right panel has the Comments tab only, so it is not shown |
+| Sketch or Diagram | Missing | It was deleted elsewhere | The frame says so; the sentence offers to delete the frame |
 
 ## Right panel · colours, shared values, overrides and links
 
@@ -928,16 +1111,17 @@ Source: [CanvasRedoPanelStyle.dc.html](../source/CanvasRedoPanelStyle.dc.html). 
 
 ### “Change all 6 like this”
 
-Default: a change touches the selected element only. In picture 2 the other five show as they are now; the dashed outlines mark what the button would change.
+A plain change touches the selected element only. “Change all 6 like this” changes the shared colour or text style itself, and the field keeps showing its shared name.
 
 ![“Change all 6 like this”](../images/canvas-redesign/CanvasRedoPanelStyle-2.png)
 
 | Control or element | State | What causes it | What happens next |
 |---|---|---|---|
-| Card | Shown | The value you changed comes from a shared style used by 2 or more elements | Offers the real count |
+| Colour field | Own colour | You pick a colour for one element | Only that element changes; the field shows the colour number |
+| Card | Shown | The element used a shared colour or text style that others use too | Offers the real count |
 | “Change all 6 like this” | Pointed at or focus | Pointer or Tab | All 6 are marked, including those on other frames, which the card names (“and 2 on other frames”) |
-| “Change all 6 like this” | Clicked | Click | The shared value changes; all 6 follow; one Undo restores all |
-| Card | Gone | You select something else | Only the one element keeps your change |
+| “Change all 6 like this” | Clicked | Click | The shared colour takes the new value; all 6 follow; the field shows “Accent” again; one Undo restores it all |
+| Card | Gone | You select something else | Only the one element keeps your colour |
 
 ### A value the frame overrides
 
@@ -955,10 +1139,12 @@ Default: a change touches the selected element only. In picture 2 the other five
 
 | Control or element | State | What causes it | What happens next |
 |---|---|---|---|
-| Go to frame | Nothing | No link set | A click in Present does nothing |
+| Go to frame | Do nothing | No link set | A click in Present does nothing |
 | Go to frame | List open | Click it | Frames of all pages, grouped by page; the frame you are in cannot be picked |
 | Go to frame | Chosen | Pick a frame | In Present a click goes there; one undo step |
-| Go to frame | Target deleted | The linked frame is in Recently deleted | The link is kept; in Present a plain message says the frame is gone |
+| Go to frame | Frame was deleted | The linked frame is in Recently deleted | In Present, clicking says so |
+| “Bring it back” | Resting | Click | The frame returns and the link works again |
+| “Remove link” | Resting | Click | Back to “Do nothing”; one Undo restores the link |
 
 ## Right panel · Comments
 
@@ -984,7 +1170,9 @@ Source: [CanvasRedoPanelComments.dc.html](../source/CanvasRedoPanelComments.dc.h
 | Control or element | State | What causes it | What happens next |
 |---|---|---|---|
 | “All comments” or Escape | Resting | Click | Back to the list at the same scroll place |
-| Edit, Delete | Shown | Your own comment; Delete only on the first one | Edit turns the text into a field; Delete removes the thread after “Delete this thread?” with “Delete” and “Cancel” |
+| Edit | Shown | A comment or reply of your own | The text turns into a field with “Save” and “Cancel” |
+| Delete | Shown | The first comment of a thread, when it is yours | Asks “Delete this thread?” with “Cancel” focused; “Delete” removes the thread |
+| Delete | Not shown | Replies, and other people's comments | A reply can only be edited |
 | Show more | Shown | Over 8 lines | The whole comment shows; a picture opens large and Escape closes it |
 | Create ticket | Resting | Click | A ticket with the comment and a link to the frame; message “Ticket created” |
 | Copy link | Resting | Click | Link to the frame copied; message “Link copied” |
@@ -996,25 +1184,60 @@ Source: [CanvasRedoPanelComments.dc.html](../source/CanvasRedoPanelComments.dc.h
 
 | Control or element | State | What causes it | What happens next |
 |---|---|---|---|
-| Reply | Unavailable | The box is empty | Cannot be sent |
-| Reply | Available | There is text or a picture | Enter sends; Shift + Enter makes a new line |
+| Send | Unavailable | The box is empty | Cannot be sent |
+| Send | Available | There is text or a picture | Enter sends; Shift + Enter makes a new line |
 | Mention list | Open | Type @ | Arrows move, Enter or Tab inserts, Escape closes only the list |
-| Cancel or Escape | Resting | With the list closed | The box closes; the text is kept until the canvas closes |
-| Reply | Sending / failed | No connection | A spinner; on failure the text stays with “Try again” |
+| Cancel or Escape | Empty draft | With the list closed | The box closes |
+| Cancel or Escape | Words written | With the list closed | Asks “Discard this comment?”; “Keep writing” returns to the words |
+| Send | Sending / failed | No connection | A spinner; on failure the text stays with “Try again” |
+
+## Right panel · comment tool, AI, pins
+
+Source: [CanvasRedoPanelCommentsMore.dc.html](../source/CanvasRedoPanelCommentsMore.dc.html). Empty states, the four ways of commenting, the AI that watches the comments, and pins on the plane.
 
 ### Empty, resolved just now, loading
 
-![Empty, resolved just now, loading](../images/canvas-redesign/CanvasRedoPanelComments-4.png)
+![Empty, resolved just now, loading](../images/canvas-redesign/CanvasRedoPanelCommentsMore-1.png)
 
 | Control or element | State | What causes it | What happens next |
 |---|---|---|---|
 | Resolve | Clicked | Resolve a thread | It leaves the open list, its pin goes, and “Undo” shows for 6 seconds |
 | “Add a comment” | Resting | No comments | Switches to the Comment tool |
-| Comments | Read only | You may only view this canvas | You can read and add comments; editing tools are not shown |
+| Right panel | Viewer | You may only view this canvas | It has the Comments tab only; you can read and add comments; no editing controls |
+
+### The Comment tool: Pin, Element, Box, Draw
+
+![The Comment tool: Pin, Element, Box, Draw](../images/canvas-redesign/CanvasRedoPanelCommentsMore-2.png)
+
+| Control or element | State | What causes it | What happens next |
+|---|---|---|---|
+| Way bar | Shown | The Comment tool is on (viewers too) | Sits above the tool bar; gone when another tool is chosen |
+| Pin | On (first time) | Chosen | A click places a pin and opens a draft |
+| Element | Pointing | Pointer over an element of a frame | It is outlined; a click pins the comment to it, and the pin follows it |
+| Box | Dragging | Press and drag on a frame | A dashed box follows; release opens a draft for that area |
+| Draw | Drawing | Press and drag freely | The line follows the pointer; release opens a draft |
+| Any way | Cancelled | Escape while dragging or drawing | Nothing is made |
+| Way | Remembered | Chosen | Stays until changed, while the canvas is open |
+| A frame shown as a picture (zoom under 40%) | Element unavailable | Element is chosen | A click places a plain pin |
+
+### AI watching the comments
+
+![AI watching the comments](../images/canvas-redesign/CanvasRedoPanelCommentsMore-3.png)
+
+| Control or element | State | What causes it | What happens next |
+|---|---|---|---|
+| “Connect an AI” | Resting | No AI is watching | Copies the line to give your AI; a message says so |
+| AI line | Listening / Working | An AI is connected / is answering | Shows its name; with two or more, the number (names in a hint) |
+| “Send together” | On (first time) | Chosen | New comments wait; “Send 3 to AI” sends them in one go |
+| “Send at once” | On | Chosen | Each new comment goes to the AI as it is written |
+| “Send 3 to AI” | Shown | Comments are waiting and “Send together” is on | Sends them; message “Sent 3 comments to AI” |
+| “Send 3 to AI” | Sending | Clicked | Greyed until done |
+| Cross | Resting | Click | Disconnects every AI watching this canvas |
+| Any of these | Failed | No connection | “Could not send comments to AI”, “Could not change how comments are sent” or “Could not disconnect the AI”; nothing changes |
 
 ### Pins on the plane
 
-![Pins on the plane](../images/canvas-redesign/CanvasRedoPanelComments-5.png)
+![Pins on the plane](../images/canvas-redesign/CanvasRedoPanelCommentsMore-4.png)
 
 | Control or element | State | What causes it | What happens next |
 |---|---|---|---|
@@ -1022,7 +1245,7 @@ Source: [CanvasRedoPanelComments.dc.html](../source/CanvasRedoPanelComments.dc.h
 | Pin | Clicked | Click or Enter | Opens the Comments tab on that thread |
 | Pin | Follows its element | The frame changes width or the element moves | Stays on the element; if it is gone, stays at the same spot of the frame |
 | Pins close together | Grouped | Under 20px apart | “+2” opens a short list to choose from |
-| New comment | Writing | Comment tool, click a spot | Enter sends; Escape discards an empty box and asks “Discard this comment?” if there is text |
+| New comment | Writing | Comment tool, click a spot | “Send” or Enter sends; Escape closes an empty draft and asks “Discard this comment?” when there are words |
 
 ## Right panel · Shared styles
 
@@ -1120,6 +1343,7 @@ Source: [CanvasRedoPanelHistory.dc.html](../source/CanvasRedoPanelHistory.dc.htm
 | Control or element | State | What causes it | What happens next |
 |---|---|---|---|
 | “Restore this version” | Clicked | Click | The dialog asks first; unsaved edits of yours are saved before anything |
+| Dialog | Open | The dialog appears | Focus starts on “Cancel” |
 | Dialog | Cancel | “Cancel” or Escape | Nothing changes |
 | Restore | Done | “Restore” | A version is saved of today's canvas, the old one returns as a new version, History shows it on top |
 | Restore | Refused | Someone else is editing a frame | The sentence is shown; nothing changes |
@@ -1146,8 +1370,8 @@ Source: [CanvasRedoMomentStates.dc.html](../source/CanvasRedoMomentStates.dc.htm
 
 | Control or element | State | What causes it | What happens next |
 |---|---|---|---|
-| Blank | Keyboard focus | The choices open | Enter adds an empty frame and enters it, with the hint “Press Insert to add something” |
-| Sign in | Pointed at | Pointer over it | Click adds a ready sign-in frame and enters it |
+| Blank | Keyboard focus | The choices open | Enter adds an empty frame and opens it, with the hint “Press Insert to add something” |
+| Sign in | Pointed at | Pointer over it | Click adds a ready sign-in frame and opens it |
 | Cancel | Resting | Click or Escape | Back to the empty card |
 
 ### While files are dragged in, and a slow load
@@ -1211,7 +1435,9 @@ Source: [CanvasRedoMomentAccess.dc.html](../source/CanvasRedoMomentAccess.dc.htm
 |---|---|---|---|
 | Edit controls | Not shown | The person may not change this canvas | No Undo, Redo, Insert, add page, delete, rename or “Recently deleted” |
 | Tool bar | Select, Hand, Comment | View only | Comment is shown only if they may comment |
-| Frame | Double click | A viewer double clicks | Opens Present on that frame |
+| Frame | Double click | A viewer double clicks | Opens that frame in Present |
+| Right panel | Comments tab only | View only | They can read, reply and add comments |
+| History | Read only | The top bar button | Versions can be looked at; there is no Restore |
 | ⋯ menu | Short | View only | Download, Code view (read only), Keyboard shortcuts |
 
 ### Phone, read only: one frame, page list, comments
@@ -1276,6 +1502,8 @@ Source: [CanvasRedoMomentBusy.dc.html](../source/CanvasRedoMomentBusy.dc.html). 
 
 ### AI is changing this frame: editing paused
 
+Needs a decision: today Canvas cannot tell that an AI is working on a frame, and no later piece builds it.
+
 ![AI is changing this frame: editing paused](../images/canvas-redesign/CanvasRedoMomentBusy-3.png)
 
 | Control or element | State | What causes it | What happens next |
@@ -1283,7 +1511,6 @@ Source: [CanvasRedoMomentBusy.dc.html](../source/CanvasRedoMomentBusy.dc.html). 
 | Frame | Dimmed with a card | An AI run is working on this frame and nobody is editing it | Card goes away when the change is saved or the run stops |
 | Other frames | Available | Always | Edit them as usual |
 | A person already editing it | AI waits | AI tries to save | AI is told the frame is being edited; the person sees nothing |
-| AI stops with a problem | Card removed | The run fails | The frame stays as it was; message “AI could not finish. Nothing in this frame changed.” |
 
 ### The “AI changed this frame” notice
 
@@ -1295,22 +1522,17 @@ Source: [CanvasRedoMomentBusy.dc.html](../source/CanvasRedoMomentBusy.dc.html). 
 | Notice | Never shown | AI changes a frame that only AI ever saved | Nothing to tell |
 | Dismiss | Pressed | Click | Notice goes; the earlier one stays in “Earlier versions of this frame” |
 
-### The smaller marks that replace the old AI chip
+### Message after being taken out of a frame
 
-![The smaller marks that replace the old AI chip](../images/canvas-redesign/CanvasRedoMomentBusy-5.png)
-
-### Messages after leaving or a stopped AI run
-
-![Messages after leaving or a stopped AI run](../images/canvas-redesign/CanvasRedoMomentBusy-6.png)
+![Message after being taken out of a frame](../images/canvas-redesign/CanvasRedoMomentBusy-5.png)
 
 | Control or element | State | What causes it | What happens next |
 |---|---|---|---|
-| AI message | Shown once | The run on this frame stops with a problem | OK closes it |
 | Away message | Shown once | Returning after being taken out of a frame | Double click the frame to go on |
 
 ### Seeing the earlier one
 
-![Seeing the earlier one](../images/canvas-redesign/CanvasRedoMomentBusy-7.png)
+![Seeing the earlier one](../images/canvas-redesign/CanvasRedoMomentBusy-6.png)
 
 | Control or element | State | What causes it | What happens next |
 |---|---|---|---|
@@ -1357,10 +1579,10 @@ Source: [CanvasRedoMomentSafety.dc.html](../source/CanvasRedoMomentSafety.dc.htm
 
 | Control or element | State | What causes it | What happens next |
 |---|---|---|---|
-| Recently deleted | Count beside it | Something was deleted | Opens the list; with nothing: “Nothing has been deleted.” |
+| Recently deleted | Count beside it | Something was deleted | The list takes the place of pages and frames in the left panel; the back arrow or Escape returns |
 | Bring back | Pressed, then row gone | Click | The frame or page returns where it was, with comments and arrows; message “Brought back” |
-| Bring back | Refused | There are already 60 frames or 10 pages | The limit sentence; the item stays in the list |
-| Frame whose page is gone | Bring back | Its page was deleted too | It lands on the current page; the message says which page |
+| Bring back | Refused | There are already 60 frames or 10 pages | For frames: “This canvas has 60 frames, the most it can hold. Delete one to add another.” The item stays in the list |
+| Frame whose page was deleted | Bring back | Its page was deleted too | Its page is brought back with it |
 
 ### Smaller delete states
 
@@ -1521,25 +1743,47 @@ Source: [CanvasRedoMomentMenus.dc.html](../source/CanvasRedoMomentMenus.dc.html)
 | Control or element | State | What causes it | What happens next |
 |---|---|---|---|
 | Frame menu | Open | Right click a frame, its ⋯, or Shift + F10 | Acts on that frame |
-| Copy link | Done | Click | Message “Link copied. Paste it in a ticket or a Docs page.” |
-| Change size | Current one marked | Open the submenu | Picks a width; comment pins move with what they point at |
-| Delete | Red | Click | Deletes at once, with Undo |
-| Rename, Duplicate, Delete, Change size | Not shown | View only | — |
+| Open | Resting | Click, Enter or double click | Goes into the frame; E opens the code view instead |
+| Cut, Copy, Duplicate | Resting | Click or the keys shown | Cut and Copy wait for Paste; Duplicate adds a copy beside it |
+| Replace content… | Resting | Click | Choose files; the old content stays in “Earlier versions of this frame” |
+| Copy link to frame | Done | Click | Message “Link copied. Paste it in a ticket or a Docs page.” |
+| Change size | Current one marked | Open the submenu | Picks a size; comment pins move with what they point at |
+| Delete frame | Red | Click or Del | Deletes at once, with Undo |
+| Editing rows | Not shown | View only | The shorter menu below |
 
-### Code view (technical words are allowed here)
+### Frame menu for someone who can only view
 
-![Code view (technical words are allowed here)](../images/canvas-redesign/CanvasRedoMomentMenus-3.png)
+![Frame menu for someone who can only view](../images/canvas-redesign/CanvasRedoMomentMenus-3.png)
 
 | Control or element | State | What causes it | What happens next |
 |---|---|---|---|
-| Code view | Open | From either menu | Text on the left of a live preview; the preview follows typing |
+| Short menu | Open | Right click a frame while view only | Nothing in it changes the frame; Code view is read only |
+
+### Code view (technical words are allowed here)
+
+![Code view (technical words are allowed here)](../images/canvas-redesign/CanvasRedoMomentMenus-4.png)
+
+| Control or element | State | What causes it | What happens next |
+|---|---|---|---|
+| Code view | Open | From either menu, or E on the selected frame | Text on the left of a live preview; the preview follows typing |
 | Save | Unavailable | Nothing changed, or someone else is editing | Saving makes a new earlier version |
 | Cancel / Escape | With changes | Press it | Closes; message “Your typing was set aside.” with Undo, which reopens with it |
 | Tab key | Indents in the text | Focus is in the code | Escape then Tab leaves the text, said in a hint under it |
 
+### The code view loses hold of the frame
+
+![The code view loses hold of the frame](../images/canvas-redesign/CanvasRedoMomentMenus-5.png)
+
+| Control or element | State | What causes it | What happens next |
+|---|---|---|---|
+| Notice | Shown, Save unavailable | Idle too long, or someone else took the frame while you were away | Your typing stays on screen and on this computer |
+| Save as a new frame | Has focus | Click or Enter | A new frame holds your version beside “Sign in”, which is left as it is |
+| Save as a new frame | Refused | The canvas has 60 frames | This canvas has 60 frames, the most it can hold. Delete one to add another. |
+| Copy my code | “Copied” | Click | All the files are on the clipboard |
+
 ### Code view while someone else is editing
 
-![Code view while someone else is editing](../images/canvas-redesign/CanvasRedoMomentMenus-4.png)
+![Code view while someone else is editing](../images/canvas-redesign/CanvasRedoMomentMenus-6.png)
 
 | Control or element | State | What causes it | What happens next |
 |---|---|---|---|
@@ -1547,7 +1791,7 @@ Source: [CanvasRedoMomentMenus.dc.html](../source/CanvasRedoMomentMenus.dc.html)
 
 ### Messages and short menus
 
-![Messages and short menus](../images/canvas-redesign/CanvasRedoMomentMenus-5.png)
+![Messages and short menus](../images/canvas-redesign/CanvasRedoMomentMenus-7.png)
 
 | Control or element | State | What causes it | What happens next |
 |---|---|---|---|
@@ -1556,7 +1800,7 @@ Source: [CanvasRedoMomentMenus.dc.html](../source/CanvasRedoMomentMenus.dc.html)
 
 ### Move to Docs
 
-![Move to Docs](../images/canvas-redesign/CanvasRedoMomentMenus-6.png)
+![Move to Docs](../images/canvas-redesign/CanvasRedoMomentMenus-8.png)
 
 | Control or element | State | What causes it | What happens next |
 |---|---|---|---|
@@ -1584,8 +1828,8 @@ Source: [CanvasRedoMomentDialogs.dc.html](../source/CanvasRedoMomentDialogs.dc.h
 | Control or element | State | What causes it | What happens next |
 |---|---|---|---|
 | Cancel | Has focus | Dialog opens | Nothing changes |
-| Go back to it | Working | Click | Saves and leaves your open frame, saves the current state as a version, then restores |
-| Go back to it | Refused | Someone is editing a frame | “Someone is editing a frame. Try again when they finish.” |
+| Restore | Working | Click | Saves and leaves your open frame, saves the current state as a version, then restores |
+| Restore | Refused | Someone is editing a frame | “Someone is editing a frame. Try again when they finish.” |
 
 ### Keyboard order inside a dialog
 
@@ -1597,7 +1841,7 @@ Source: [CanvasRedoMomentDialogs.dc.html](../source/CanvasRedoMomentDialogs.dc.h
 | 2. Tab / Shift + Tab | Cycle | Press it | Order 1, 2 then 1 again; focus never reaches the page behind |
 | Enter | Acts on the focused control | Press it | In a text field it presses the main button |
 | Escape | Same as Cancel | Press it | Closes; focus returns to the control that opened the dialog, or the next row if that is gone |
-| Screen reader | Says title and sentences | Dialog opens | Messages with Undo are read out without taking focus; F6 moves to them |
+| Screen reader | Says title and sentences | Dialog opens | Messages with Undo are read out without taking focus; Ctrl + F6 moves to them |
 
 ### Escape order
 
@@ -1631,7 +1875,9 @@ Source: [CanvasRedoMomentPresent.dc.html](../source/CanvasRedoMomentPresent.dc.h
 | Next / Previous | Unavailable at the ends | First or last frame | → ← , Space and Page Down / Up do the same; order runs through every page |
 | The frame | Live | Always | Buttons, fields and links in it work, as with “Try it”; nothing typed here is saved |
 | Keys while typing in the frame | Go to the frame | A field in the frame has focus | Arrows and Space stay there; Escape still leaves Present |
-| Escape / Close | — | Press it | Closes an open comments panel first; then returns to the editor, same page and zoom |
+| Escape | One thing at a time | Press it | A comment being written, then the comment tool, an open menu, “All frames”, “Focus”, the comments panel; then leaves |
+| Close | Resting | Click | Returns to where Present was opened from: the editor on the same page and zoom, or the ticket or Docs text |
+| Open canvas | Shown when opened from a ticket or Docs text | The person may edit | Opens the editor on this frame |
 
 ### Bar hidden
 
@@ -1677,18 +1923,96 @@ Source: [CanvasRedoMomentPresent.dc.html](../source/CanvasRedoMomentPresent.dc.h
 | Reply / Resolve | Available | The person may comment | A viewer who may not comment sees the threads only |
 | No comments | Empty | None on the canvas | “No comments yet.” |
 
+### Writing a comment from Present
+
+![Writing a comment from Present](../images/canvas-redesign/CanvasRedoMomentPresent-6.png)
+
+| Control or element | State | What causes it | What happens next |
+|---|---|---|---|
+| Comment | Switched on | Click, or C | Offers Pin on a spot, On an element, Draw a box and Draw freehand; the last used one is marked |
+| Comment tool | Active | A way was picked | The next click or drag marks the frame instead of using it |
+| Send | Unavailable while empty | Type, then Send or Enter | A pin appears and the comments panel opens on it |
+| Escape, empty box | Closes | Press it | Nothing to lose |
+| Escape, with words | Asks | Press it | “Discard this comment?” |
+| Comment | Not shown | The person may not comment | — |
+
+### Discard a comment
+
+![Discard a comment](../images/canvas-redesign/CanvasRedoMomentPresent-7.png)
+
+| Control or element | State | What causes it | What happens next |
+|---|---|---|---|
+| Keep writing | Has focus | Enter or Escape | Back to the box with the words in it |
+| Discard | Red text | Click | The box closes |
+
 ### Small states in Present
 
-![Small states in Present](../images/canvas-redesign/CanvasRedoMomentPresent-6.png)
+![Small states in Present](../images/canvas-redesign/CanvasRedoMomentPresent-8.png)
 
 | Control or element | State | What causes it | What happens next |
 |---|---|---|---|
 | Linked element | Focus ring | Tab reaches it | Enter follows the link |
 | Messages | Shown | The click has nowhere to go | OK or Escape closes |
 
+## Moments · Present, ways of looking
+
+Source: [CanvasRedoMomentPresentTools.dc.html](../source/CanvasRedoMomentPresentTools.dc.html). The viewing tools of today’s large view, kept in Present: widths and device outlines, every frame at once, small frames, zoom and focus.
+
+### Desktop, tablet, phone, rotate and device outline
+
+![Desktop, tablet, phone, rotate and device outline](../images/canvas-redesign/CanvasRedoMomentPresentTools-1.png)
+
+| Control or element | State | What causes it | What happens next |
+|---|---|---|---|
+| Desktop / Tablet / Phone | One is on | Click | The frame is drawn at that width; comment pins move with what they point at |
+| Desktop / Tablet / Phone | Unavailable | The frame does not change with width | Its own size is shown |
+| Rotate | Only on tablet and phone | Click | Swaps width and height |
+| Device outline | On / off | Click | Draws or removes the device around the frame |
+| Custom… | Not accepted | A number outside 200 to 3840 | The sentence says the range |
+
+### All frames (G)
+
+![All frames (G)](../images/canvas-redesign/CanvasRedoMomentPresentTools-2.png)
+
+| Control or element | State | What causes it | What happens next |
+|---|---|---|---|
+| All frames | Open | Click it, or G | Every frame, grouped by page; the current one is ringed |
+| A frame | Keyboard focus | Arrow keys | Enter shows it |
+| Back to the frame | Resting | Click, G or Escape | Returns to the frame you were on |
+
+### Small frames along the foot, and notes
+
+![Small frames along the foot, and notes](../images/canvas-redesign/CanvasRedoMomentPresentTools-3.png)
+
+| Control or element | State | What causes it | What happens next |
+|---|---|---|---|
+| Small frames | Switched on | Click it | A strip of the page’s frames; the current one is ringed; click one to show it |
+| Small frames | Unavailable | The page has one frame | Nothing to choose |
+| Notes | Switched on | Click it | Sticky notes tied to this frame by an arrow are shown beside it |
+
+### Zoom and fit width
+
+![Zoom and fit width](../images/canvas-redesign/CanvasRedoMomentPresentTools-4.png)
+
+| Control or element | State | What causes it | What happens next |
+|---|---|---|---|
+| + / − | Resting | Click, the + and − keys, or Ctrl and the wheel | Between 10% and 300% |
+| The number | Resting | Click it, or 0 | Switches between 100% and fitting the window |
+| Fit / Fit width | Shows the other one | Click | Whole frame in the window, or as wide as the window |
+| Next / Previous | Zoom resets | Another frame is shown | Starts fitted |
+
+### Focus
+
+![Focus](../images/canvas-redesign/CanvasRedoMomentPresentTools-5.png)
+
+| Control or element | State | What causes it | What happens next |
+|---|---|---|---|
+| Focus | On | Click it, or F | Bar and tools stay away, even when the pointer moves |
+| Show bar | Resting | Click, F or Escape | Bar and tools come back |
+
 ### “Try it” in the editor
 
-![“Try it” in the editor](../images/canvas-redesign/CanvasRedoMomentPresent-7.png)
+![“Try it” in the editor](../images/canvas-redesign/CanvasRedoMomentPresentTools-6.png)
 
 | Control or element | State | What causes it | What happens next |
 |---|---|---|---|
@@ -1698,7 +2022,7 @@ Source: [CanvasRedoMomentPresent.dc.html](../source/CanvasRedoMomentPresent.dc.h
 
 ## Moments · linking an element to a frame
 
-Source: [CanvasRedoMomentLinks.dc.html](../source/CanvasRedoMomentLinks.dc.html). In the editor: select something, choose a frame, see the link on the plane, take it away.
+Source: [CanvasRedoMomentLinks.dc.html](../source/CanvasRedoMomentLinks.dc.html). Inside a frame: select something, choose where a click goes in the right panel, see the link, take it away.
 
 ### Choosing the frame
 
@@ -1706,35 +2030,24 @@ Source: [CanvasRedoMomentLinks.dc.html](../source/CanvasRedoMomentLinks.dc.html)
 
 | Control or element | State | What causes it | What happens next |
 |---|---|---|---|
-| “Link to a frame” | Switched on | Something is selected inside a frame | The list opens, grouped by page, with a search field in focus |
-| Frame row | Pointed at or keyboard focus | Pointer or arrows | Click or Enter links it |
-| This frame | Unavailable | A link to itself does nothing | — |
-| Search | No match | Nothing fits | “No frame with that name.” |
-| Only one frame on the canvas | List replaced | Nothing to link to | “Add another frame first.” with “Add frame” |
-
-### Nothing to choose, and the quiet mark
-
-![Nothing to choose, and the quiet mark](../images/canvas-redesign/CanvasRedoMomentLinks-2.png)
-
-| Control or element | State | What causes it | What happens next |
-|---|---|---|---|
-| Search | No match | Typed text fits no frame | Clear the field to see all |
-| Add frame | Resting, focus | Nothing to link to | Adds a frame, then the list opens |
-| Link mark | Small, on the element | Not selected, zoom 40% or more | Hover shows “Goes to …” |
+| Go to frame | Do nothing | No link set | A click in Present does nothing |
+| Go to frame | List open | Click it, or Enter | Frames of all pages; the frame you are in cannot be picked |
+| A frame in the list | Pointed at or keyboard focus | Pointer or arrows | Click or Enter links it; one undo step |
 
 ### The link shown on the plane (same page)
 
-![The link shown on the plane (same page)](../images/canvas-redesign/CanvasRedoMomentLinks-3.png)
+![The link shown on the plane (same page)](../images/canvas-redesign/CanvasRedoMomentLinks-2.png)
 
 | Control or element | State | What causes it | What happens next |
 |---|---|---|---|
-| Dashed arrow | Shown | The element or its frame is selected | Points to the target frame; it is not one of the canvas arrows and cannot be moved |
-| Link mark | “Goes to Trang chủ” | Same | Click it to bring the target into view |
-| Unselected frames | A small link mark on the element | Zoom 40% or more | Hidden in pictures and downloads |
+| Dashed arrow | Shown | The element is selected | Points to the target frame; it is not one of the canvas arrows and cannot be moved |
+| Link mark | “Goes to Trang chủ”, under the frame | Same | Click it to bring the target into view |
+| Small toolbar | Above the frame | An element is selected | Never over the frame’s content |
+| Other frames | Dimmed | You are inside one frame | “All frames” goes back to them |
 
 ### A target on another page
 
-![A target on another page](../images/canvas-redesign/CanvasRedoMomentLinks-4.png)
+![A target on another page](../images/canvas-redesign/CanvasRedoMomentLinks-3.png)
 
 | Control or element | State | What causes it | What happens next |
 |---|---|---|---|
@@ -1742,20 +2055,30 @@ Source: [CanvasRedoMomentLinks.dc.html](../source/CanvasRedoMomentLinks.dc.html)
 
 ### A broken link in the editor
 
-![A broken link in the editor](../images/canvas-redesign/CanvasRedoMomentLinks-5.png)
+![A broken link in the editor](../images/canvas-redesign/CanvasRedoMomentLinks-4.png)
 
 | Control or element | State | What causes it | What happens next |
 |---|---|---|---|
 | Link mark | Red, with the reason | The target was deleted | Stays until fixed; old canvas arrows are not affected |
-| Bring the frame back | Resting | The target is in Recently deleted | Restores it and the link works again |
-| Delete a linked-to frame | Message adds a sentence | Before and after | “Deleted “Trang chủ”. 1 link to it now goes nowhere.” with Undo |
+| Bring it back | Resting | The target is in Recently deleted | Restores it and the link works again |
+| Remove link | Resting | Click | Sets “Do nothing” |
+| Delete a linked-to frame | Message adds a sentence | After the delete | “Deleted “Trang chủ”. 1 link to it now goes nowhere.” with Undo |
 
 ### Removing the link
 
-![Removing the link](../images/canvas-redesign/CanvasRedoMomentLinks-6.png)
+![Removing the link](../images/canvas-redesign/CanvasRedoMomentLinks-5.png)
 
 | Control or element | State | What causes it | What happens next |
 |---|---|---|---|
-| Remove link | Done at once | Click | Arrow and mark go; Undo or Ctrl + Z puts the link back |
+| “Do nothing” | Chosen | Pick it in Go to frame | Arrow and mark go; Undo or Ctrl + Z puts the link back |
 | Deleting the element | Link goes with it | Delete | Undo brings back both |
 | Duplicating the element or frame | Copy keeps the link | Duplicate | Points to the same target |
+
+### Only one frame, and the quiet mark
+
+![Only one frame, and the quiet mark](../images/canvas-redesign/CanvasRedoMomentLinks-6.png)
+
+| Control or element | State | What causes it | What happens next |
+|---|---|---|---|
+| Go to frame | Only “Do nothing” | The canvas has one frame | The sentence says what to add |
+| Link mark | Small, on the element | Not selected, zoom 40% or more | Hover shows “Goes to …”; hidden in pictures and downloads |

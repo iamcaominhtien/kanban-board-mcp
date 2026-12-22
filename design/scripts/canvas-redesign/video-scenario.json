@@ -6,7 +6,7 @@
     {"kind": "app", "cap": "1. Canvas trống: chỉ có một việc rõ ràng để làm", "say": "Việc thứ nhất. Canvas trống nói rõ cần làm gì: thêm một frame, tức là một màn hình.", "steps": [
       {"do": "spot", "target": "css:.empty"}, {"do": "until", "frac": 0.75}, {"do": "spot"}, {"do": "click", "target": "exact:Blank frame"}]},
     {"kind": "app", "cap": "2. Dựng màn hình: bấm Insert, chọn thứ cần thêm", "say": "Việc thứ hai, tự dựng một màn hình. Bấm Insert rồi chọn tiêu đề, nút bấm và hai ô nhập.", "steps": [
-      {"do": "click", "target": "css:[data-act=\"insert\"]"}, {"do": "click", "target": "css:[data-act=\"add:Heading\"]", "settle": 0.5},
+      {"do": "click", "target": "css:[data-act=\"insert\"]"}, {"do": "click", "target": "css:[data-act=\"add:Text\"]", "settle": 0.5}, {"do": "click", "target": "css:[data-act=\"style:Heading\"]", "settle": 0.4},
       {"do": "click", "target": "css:[data-act=\"insert\"]", "settle": 0.4}, {"do": "click", "target": "css:[data-act=\"add:Button\"]", "settle": 0.5},
       {"do": "click", "target": "css:[data-act=\"insert\"]", "settle": 0.4}, {"do": "click", "target": "css:[data-act=\"add:Input\"]", "settle": 0.5},
       {"do": "click", "target": "css:[data-act=\"insert\"]", "settle": 0.4}, {"do": "click", "target": "css:[data-act=\"add:Input\"]", "settle": 0.5}]},

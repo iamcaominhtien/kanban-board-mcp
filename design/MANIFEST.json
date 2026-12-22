@@ -660,72 +660,80 @@
       "h": 2760
     },
     "CanvasRedoControls.dc.html": {
-      "bytes": 38457,
-      "sha256": "5315af7d3df6bc862065bc7e8bd078c2b7ffb9e03982be90f7e41fbd19d08fbb",
+      "bytes": 50502,
+      "sha256": "1561a934bea9e1c88fe05d4ab029f773d5128ae676b974a6eaa631c81a4b32d3",
       "title": "Controls · every state",
       "page": "canvas_a2",
       "w": 2680,
-      "h": 1018
+      "h": 1438
     },
     "CanvasRedoEditElements.dc.html": {
-      "bytes": 85398,
-      "sha256": "15f898bb7f5a7c368f223e2527159a3fd73d6ba8ec6a05733180e5ac89ddfd82",
+      "bytes": 85568,
+      "sha256": "4769dcf66e1b7331084c1ca9bc72092df9c5ba2faa42960563149eec82665e36",
       "title": "Edit on the canvas · elements, pictures, the empty frame",
       "page": "canvas_a2",
       "w": 2680,
-      "h": 4340
+      "h": 4373
     },
     "CanvasRedoEditInsert.dc.html": {
-      "bytes": 124041,
-      "sha256": "370d1b6b8d70ff88edc1e5ffb07d21615ad575a8934c174704572e1d748a0266",
+      "bytes": 178046,
+      "sha256": "e4e389c3eda18cf64637f083fd7073f4df838e942259cb5a9a6eee0a3823e302",
       "title": "Edit on the canvas · the Insert panel",
       "page": "canvas_a2",
       "w": 2680,
-      "h": 4230
+      "h": 5168
     },
     "CanvasRedoEditMarks.dc.html": {
-      "bytes": 80181,
-      "sha256": "a3637923161997e056950a3ded74dff73636eb3c7a23d98dceab785db70d43f2",
+      "bytes": 81791,
+      "sha256": "c4b04d12a8b350cd20ff03b9621dbe5d0e0a813d79a7fb3754c83f05dd411fab",
       "title": "The plane · notes, arrows, labels and comments",
       "page": "canvas_a2",
       "w": 2680,
-      "h": 3503
+      "h": 3954
     },
     "CanvasRedoEditMenus.dc.html": {
-      "bytes": 73355,
-      "sha256": "9b476b12dbe1c362dfffced5e4f2a3d6a456c7a0ef79b0e99c73ba9954fed0d2",
+      "bytes": 85516,
+      "sha256": "e608db32ec90359520866c5b865c89c93ef19e761441140ff1197dfc41ca8cd5",
       "title": "Edit on the canvas · right-click menus and keyboard shortcuts",
       "page": "canvas_a2",
       "w": 2680,
-      "h": 2310
+      "h": 2634
     },
     "CanvasRedoEditMove.dc.html": {
-      "bytes": 102723,
-      "sha256": "a5281b0e69fd23f43e3bd9144a46b46bdc682e999af2b637ed340b841000f739",
+      "bytes": 129726,
+      "sha256": "e879c8f0a005b078c4d9bdc51739252104174f92dee1832add7a286e6c3d9e9e",
       "title": "Edit on the canvas · moving and resizing",
       "page": "canvas_a2",
       "w": 2680,
-      "h": 5005
+      "h": 5545
     },
     "CanvasRedoEditPlane.dc.html": {
-      "bytes": 134431,
-      "sha256": "3f42fdd4257b3bd99d9478132d7830b20e284e1a2cbf4469c58bcb3e19f59ff8",
+      "bytes": 145169,
+      "sha256": "06d71dd63eceecfa96c3cc4c380949d5958d622ca3deed59fde1973f79933336",
       "title": "The plane · frames, new frame, hand, zoom and map",
       "page": "canvas_a2",
       "w": 2680,
-      "h": 4629
+      "h": 5043
+    },
+    "CanvasRedoEditReach.dc.html": {
+      "bytes": 80357,
+      "sha256": "e8c350e0b257948e63b05c1ca0bdd5035812f0b049755e1acaa17f135c217e3c",
+      "title": "Edit on the canvas · keyboard, the small toolbar, viewers",
+      "page": "canvas_a2",
+      "w": 2680,
+      "h": 5065
     },
     "CanvasRedoEditSelect.dc.html": {
-      "bytes": 147937,
-      "sha256": "2e0a6901e98d07b5d3b8757fef8addca85d351aab671dd70d850fcee03e294e9",
+      "bytes": 112128,
+      "sha256": "cb666fc302837c136843d33d5d406512e3bcbabd043228eb4eef27c67bf53731",
       "title": "Edit on the canvas · selecting",
       "page": "canvas_a2",
       "w": 2680,
-      "h": 7243
+      "h": 4192
     },
     "CanvasRedoEditText.dc.html": {
-      "bytes": 104275,
-      "sha256": "dad021161bc8e911a08593d48f4b1610dc1ba466e03ca6ee05c29fde305d26bf",
+      "bytes": 137299,
+      "sha256": "6b7b43765f691784600dfc4f41b08e4807da65524faa59c9ccafefb364eaa587",
       "title": "Edit on the canvas · text, and before the first hand change",
       "page": "canvas_a2",
       "w": 2680,
@@ -733,127 +741,143 @@
     },
     "CanvasRedoFlows.dc.html": {
       "bytes": 35251,
-      "sha256": "abfc8bb07b023186acf240aef3c425304c50307f954e319fe2e5a69da651d2f5",
+      "sha256": "9e14d4f55ff5605d1a525b9902b289848f0868a57203753cd74a5fc10c2da954",
       "title": "Flows and page map",
       "page": "canvas_a2",
       "w": 2680,
       "h": 1516
     },
     "CanvasRedoMomentAccess.dc.html": {
-      "bytes": 83586,
-      "sha256": "814b98fbf59ff1d95b5859eda7ed2211be06d70a062c980add2a0c1763e4a04d",
+      "bytes": 84756,
+      "sha256": "58f1908ee3735effc4f76a5ffec052c5bcb3211284a2b91becd29499a7709da6",
       "title": "Moments · view only, phone, saving and limits",
       "page": "canvas_a2",
       "w": 2680,
-      "h": 3791
+      "h": 3868
     },
     "CanvasRedoMomentBusy.dc.html": {
-      "bytes": 146289,
-      "sha256": "143cf7aadcfa930763665b74a7aaafca2865451d96092800d80cdbe7503c366a",
+      "bytes": 148972,
+      "sha256": "a8e4e9335a6d80d70717121daf0ba27c9e0dd6935a05d661cf2ecc0877190bbb",
       "title": "Moments · someone else, and AI",
       "page": "canvas_a2",
       "w": 2680,
-      "h": 5038
+      "h": 4849
     },
     "CanvasRedoMomentConflicts.dc.html": {
-      "bytes": 141309,
-      "sha256": "bb705ebb241cfd7b1bc548725a1d2ff6930d8fb1b784ef0c5e099c6150daa2ba",
+      "bytes": 146527,
+      "sha256": "c66cfb48661dc61b51ae17a325d8531ef49f8ee100bbd04793a295aa85172cff",
       "title": "Moments · two people, two tabs",
       "page": "canvas_a2",
       "w": 2680,
       "h": 4806
     },
     "CanvasRedoMomentDialogs.dc.html": {
-      "bytes": 64093,
-      "sha256": "dc5ed4501629092d6631a9e605221e24bc49038968f15f81ac6f0387b3749592",
+      "bytes": 65098,
+      "sha256": "12990c99607445bda621194e34025045ca38804e076c0e63db41e363a9da319a",
       "title": "Moments · app dialogs, keyboard order and Escape",
       "page": "canvas_a2",
       "w": 2680,
       "h": 3226
     },
     "CanvasRedoMomentLinks.dc.html": {
-      "bytes": 140376,
-      "sha256": "ebf1a2384556b532c0f1af892cf36e3a6e052f70c088b2f1fe94e9699fe33c64",
+      "bytes": 157119,
+      "sha256": "e435110efac6fbdcf89705c668d07f014ed9a611be9c62cdc031c22b4653b140",
       "title": "Moments · linking an element to a frame",
       "page": "canvas_a2",
       "w": 2680,
-      "h": 4811
+      "h": 5329
     },
     "CanvasRedoMomentMenus.dc.html": {
-      "bytes": 128259,
-      "sha256": "6f1c2bfd6bbbb32872fb7f4899b5431825a103021f3d52826b6a8c64a4943f42",
+      "bytes": 148602,
+      "sha256": "1331d535dba5eaeb149b21d7cb8bbfcf3719ff5e6b826b09e8beabb203a0cc77",
       "title": "Moments · menus, code view and keys",
       "page": "canvas_a2",
       "w": 2680,
-      "h": 4969
+      "h": 6347
     },
     "CanvasRedoMomentPresent.dc.html": {
-      "bytes": 79756,
-      "sha256": "a997de284ae083889663f6a8647f62b4008dc81f34199042685d0250e0c39dbf",
+      "bytes": 109893,
+      "sha256": "41c7b36528b0c95561d34b89d873befb29b6d1304b1799b0418c785b9c5f8d24",
       "title": "Moments · Present",
       "page": "canvas_a2",
       "w": 2680,
-      "h": 5977
+      "h": 7571
+    },
+    "CanvasRedoMomentPresentTools.dc.html": {
+      "bytes": 128184,
+      "sha256": "d54356dce09e579e621a82ad7c726b3872d8dc0fcea10d7be0c34e50f6b7bece",
+      "title": "Moments · Present, ways of looking",
+      "page": "canvas_a2",
+      "w": 2680,
+      "h": 5950
     },
     "CanvasRedoMomentSafety.dc.html": {
-      "bytes": 108905,
-      "sha256": "d6c2891146e0ba1d6e6b1afd76bb0ba1842e4d5c0036b9c35661970c13f33b5c",
+      "bytes": 114085,
+      "sha256": "ff42c577fefb4d03011f96cbfdc1d8c1cf76e77651c43a481b16b4cb5bea1de4",
       "title": "Moments · delete and get back",
       "page": "canvas_a2",
       "w": 2680,
-      "h": 4022
+      "h": 4115
     },
     "CanvasRedoMomentStates.dc.html": {
-      "bytes": 82075,
-      "sha256": "f5e124561d1e4d9cbc67cc11e72761e4bde1f80766d970588ac4718d5b99208e",
+      "bytes": 85739,
+      "sha256": "33e5b40ae5e143f2e9a6b67a85c7798ec08882ac572a9a8ed130ab5c599a14f0",
       "title": "Moments · empty, loading and failed",
       "page": "canvas_a2",
       "w": 2680,
       "h": 4981
     },
     "CanvasRedoMomentVersions.dc.html": {
-      "bytes": 93101,
-      "sha256": "9e2bc8788da54983f66de4f0ea084b7153ddec0ba91d322422cf2843b37e6c40",
+      "bytes": 96927,
+      "sha256": "c4e60cf3476dcf12d7db526c6c99819c0a60f459da99520a4ca15537d5a78494",
       "title": "Moments · earlier versions of one frame",
       "page": "canvas_a2",
       "w": 2680,
-      "h": 4352
+      "h": 4472
     },
     "CanvasRedoPanelComments.dc.html": {
-      "bytes": 125184,
-      "sha256": "417f8a455aacaa7bd2f944b3b86bd5deb0eabd203acc12121842b2aa4e74d2e3",
+      "bytes": 104535,
+      "sha256": "e405cfb9c8fe210522eaae37075cb482bf41a5dd989f36cd37504b51a20e8af1",
       "title": "Right panel · Comments",
       "page": "canvas_a2",
       "w": 2680,
-      "h": 5892
+      "h": 3577
+    },
+    "CanvasRedoPanelCommentsMore.dc.html": {
+      "bytes": 211491,
+      "sha256": "370839d01e9fa99d83faa9595abb12829b37d476fd6ebf6849ffc3cc5c43507a",
+      "title": "Right panel · comment tool, AI, pins",
+      "page": "canvas_a2",
+      "w": 2680,
+      "h": 6377
     },
     "CanvasRedoPanelDeleted.dc.html": {
-      "bytes": 117295,
-      "sha256": "eb95decd06f68a3c0976cd2829682f5289a1f600616b116fb8f3f2e2a0174f79",
+      "bytes": 113913,
+      "sha256": "2bd352414d5aa9b7107ebd5e897b4cbf7192b74d81a0307cde8c206f26eaebba",
       "title": "Left panel · recently deleted and the folded rail",
       "page": "canvas_a2",
       "w": 2680,
       "h": 3395
     },
     "CanvasRedoPanelFrames.dc.html": {
-      "bytes": 191188,
-      "sha256": "ca93531bcb9436833954057dbff6089872c36034bea0cd149843cf267c594527",
+      "bytes": 155607,
+      "sha256": "cff1f133f646de27aa4ab0ce9f4b05bbb4972d4960885494937173bf56a9d813",
       "title": "Left panel · frames",
       "page": "canvas_a2",
       "w": 2680,
-      "h": 3769
+      "h": 4116
     },
     "CanvasRedoPanelHistory.dc.html": {
-      "bytes": 107977,
-      "sha256": "e668dc711cf9ac002ef5a244b3ad1b644104b797ba72978eb84787b6754b0ec0",
+      "bytes": 108596,
+      "sha256": "d71d150a49aa7b70b3c06ede31eb77faa445b6329ae47b99468e200261c07ffc",
       "title": "Right panel · History",
       "page": "canvas_a2",
       "w": 2680,
-      "h": 4902
+      "h": 4934
     },
     "CanvasRedoPanelLayers.dc.html": {
-      "bytes": 157653,
-      "sha256": "554783eca55a5396208f8b3aead626cf8fe5075075730b4efe60fd0e3369691e",
+      "bytes": 157661,
+      "sha256": "1f40cd38e20d0a2ab711481ef615dbe1803bda0cfe195db0040544ddaba9c544",
       "title": "Left panel · layers",
       "page": "canvas_a2",
       "w": 2680,
@@ -861,55 +885,79 @@
     },
     "CanvasRedoPanelPages.dc.html": {
       "bytes": 99088,
-      "sha256": "b6906915d5d55b1fada8657c03a7d810b83bac7e99788efcc9bcab5c4d7cab1a",
+      "sha256": "985f5aa745786ab82bf7d615f389c2b49158a2476d6a6060e21f134f30df0008",
       "title": "Left panel · pages",
       "page": "canvas_a2",
       "w": 2680,
       "h": 3715
     },
     "CanvasRedoPanelProps.dc.html": {
-      "bytes": 136881,
-      "sha256": "469e3d08506dd37897b9ccab81013200ce5be3c20a3edc1ecfeffc97538f6f1c",
+      "bytes": 148639,
+      "sha256": "58b6001944149f0f81e5378a7619afbdeb7460cc977671ca4f3e8dc4cdbdfa1c",
       "title": "Right panel · Properties (nothing, frame, text, button, container)",
       "page": "canvas_a2",
       "w": 2680,
-      "h": 3995
+      "h": 4698
+    },
+    "CanvasRedoPanelPropsContent.dc.html": {
+      "bytes": 181957,
+      "sha256": "c17bf46e93809d293626e9b0d4dbe2faa2b983708df81ff3ac70242ca3d0e861",
+      "title": "Right panel · Properties (link, icon, form elements, list, table)",
+      "page": "canvas_a2",
+      "w": 2680,
+      "h": 5906
+    },
+    "CanvasRedoPanelPropsLists.dc.html": {
+      "bytes": 130807,
+      "sha256": "4c4fe1769437512f756575dc2a10c19adfda2533b661204cd59f1617df0c726a",
+      "title": "Right panel · Properties (choices, list, table)",
+      "page": "canvas_a2",
+      "w": 2680,
+      "h": 3237
     },
     "CanvasRedoPanelPropsMore.dc.html": {
-      "bytes": 130526,
-      "sha256": "b577be9c96ce868e4d0ce609d16394f65cf0e7a73e8168ee49b448b5181c38ae",
+      "bytes": 148907,
+      "sha256": "1d06d5820642e6b42ea329970b642b27e24613b1e926404bda679d714ba866dd",
       "title": "Right panel · Properties (image, input, several)",
       "page": "canvas_a2",
       "w": 2680,
-      "h": 3200
+      "h": 3973
+    },
+    "CanvasRedoPanelPropsShapes.dc.html": {
+      "bytes": 123744,
+      "sha256": "5f92bcb0ebfaff37784b1a3924add5e0cd817e95a3cd63ccb02dfdd83594f0d6",
+      "title": "Right panel · Properties (shapes, notes, arrows, labels, other frames)",
+      "page": "canvas_a2",
+      "w": 2680,
+      "h": 3463
     },
     "CanvasRedoPanelShared.dc.html": {
-      "bytes": 101330,
-      "sha256": "9c54d5ebed3cb4f7ce948bbfdb7247d80e9814a8ba268651286f69e4d8042e89",
+      "bytes": 107034,
+      "sha256": "5f59d0cf4499fc208e566e33c2bb36027f7e161350f220fe5b54cff585667435",
       "title": "Right panel · Shared styles",
       "page": "canvas_a2",
       "w": 2680,
       "h": 4316
     },
     "CanvasRedoPanelStyle.dc.html": {
-      "bytes": 114637,
-      "sha256": "c0389c6618cf90ac44605c6b39afc010e6e8c6a2239a26531f1a5101ab6c045b",
+      "bytes": 117504,
+      "sha256": "de365a7b9d3492917a940b696340e065df06ec40a8afe56669241f8085f8cb37",
       "title": "Right panel · colours, shared values, overrides and links",
       "page": "canvas_a2",
       "w": 2680,
-      "h": 3985
+      "h": 4427
     },
     "CanvasRedoShell.dc.html": {
-      "bytes": 89032,
-      "sha256": "4fb8f40d42db5d0e6cbea3f080e36138d227e7b4a21d942a627fe9e9923e5bfc",
+      "bytes": 118009,
+      "sha256": "ed5463a682586b024358326a499e11ada2b50e4e031712c2593060973a1e83c2",
       "title": "Shell · one window, three sizes",
       "page": "canvas_a2",
       "w": 2680,
-      "h": 3863
+      "h": 7080
     },
     "CanvasRedoValues.dc.html": {
       "bytes": 29809,
-      "sha256": "d28fbc5fd54e0e41cf66bb9c0b933e8b1acc86b54554615910ccd1fd0dee935b",
+      "sha256": "615d7a7739552ccd0bd3f29fa00037bb1cdb951efabdc8632f0ccaed91c90431",
       "title": "Named values",
       "page": "canvas_a2",
       "w": 2680,
@@ -917,7 +965,7 @@
     },
     "CanvasRedoWire.dc.html": {
       "bytes": 26211,
-      "sha256": "9a95df07e40b7521f5eb5f40294073888a566edfc9571a8209b785877e46cf08",
+      "sha256": "df4a10802200a09c6bb912a3cb12aec2a0ede20c17f5203c49ff0850fa6288af",
       "title": "Wireframes",
       "page": "canvas_a2",
       "w": 2680,

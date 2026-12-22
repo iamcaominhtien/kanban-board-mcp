@@ -21,7 +21,7 @@ COLOURS = {
     "border": ("#d7dbd1", "#324238", "Dividers and control outlines"),
     "border-strong": ("#7d887e", "#6f8578", "Outline of an input or an unticked box"),
     "text": ("#1c2620", "#e8f0ea", "Main text"),
-    "text-muted": ("#525f56", "#a3b6a9", "Secondary text"),
+    "text-muted": ("#4d5a51", "#a3b6a9", "Secondary text"),
     "text-off": ("#8d978f", "#6b7d72", "Unavailable controls"),
     "accent": ("#2e6f40", "#7ee2a0", "Main buttons, active tab, links"),
     "accent-hover": ("#275f37", "#9aeab5", "Main button pointed at"),
@@ -357,18 +357,20 @@ def tabs(active="Properties", items=("Properties", "Comments", "Shared styles"),
     for n in items:
         extra = f' <span class="meta">{badge}</span>' if badge and n == "Comments" else ""
         out.append(f'<div class="{_cls("tab", "on" if n == active else "", "hover" if n == hover else "")}">{esc(n)}{extra}</div>')
+    out.append(f'<div class="tab" style="margin-left:auto" title="Hide panel">{icon("chevron-right", 14)}</div>')
     return f'<div class="tabs">{"".join(out)}</div>'
 
 
 def menu(items, x=None, y=None, width=None):
     """items: None for a divider, else (label, icon|None, shortcut, state). state: '' | hover | on | off | danger | focus."""
     out = []
+    slot = any(it and len(it) > 1 and it[1] for it in items)
     for it in items:
         if it is None:
             out.append('<div class="msep"></div>')
             continue
         label, ic, key, state = (tuple(it) + ("", "", ""))[:4]
-        out.append(f'<div class="{_cls("mi", state)}">{icon(ic, 15) if ic else ""}<span>{esc(label)}</span>'
+        out.append(f'<div class="{_cls("mi", state)}">{icon(ic, 15) if ic else ('<span style="width:15px;flex:none"></span>' if slot else "")}<span>{esc(label)}</span>'
                    f'{f"<span class=k>{esc(key)}</span>" if key else ""}</div>')
     pos = "static" if x is None else ""
     style = "" if x is None else f"left:{x}px;top:{y}px;"
@@ -400,8 +402,12 @@ def float_bar(items, x, y, style=""):
     return f'<div class="float" style="left:{x}px;top:{y}px;{style}">{"".join(items)}</div>'
 
 
-def context_bar(x, y, states=None, labels=("Colour", "Text", "Duplicate", "Delete")):
-    """The small toolbar beside a selected element. states: {label: state}."""
+def context_bar(x, y, states=None, labels=("Colour", "Edit text", "Duplicate", "Delete")):
+    """The small toolbar of a selected element. states: {label: state}.
+
+    Rule: it never covers the frame's content. It sits just above the frame, centred on the selection; with no room
+    above, just below the frame; with neither, along the top edge of the plane. Hidden while dragging, typing or Shift is held.
+    """
     states = states or {}
     return float_bar([btn(l, variant="ghost", state=states.get(l, "")) for l in labels], x, y)
 
@@ -467,7 +473,7 @@ def left_panel(pages=(("Sign in", "on"), ("Reset password", "")), frames=(("Sign
     """pages/frames: (name, state). layers: (name, icon, depth, state[, trail]) or None to hide the section."""
     if rail:
         return ('<div class="left rail">' + "".join(btn(ic=i, variant="ghost") for i in ("page", "frame", "layers", "trash")) + "</div>")
-    out = [section("Pages", icon("plus", 14))] + [row(n, "page", 0, s) for n, s in pages]
+    out = [section("Pages", f'<span class="hstack">{icon("plus", 14)}<span title="Hide panel">{icon("chevron-left", 14)}</span></span>')] + [row(n, "page", 0, s) for n, s in pages]
     out += [section("Frames", icon("search", 14))] + [row(n, "frame", 0, s) for n, s in frames]
     if layers is not None:
         out += [section("Layers")]
@@ -505,6 +511,38 @@ def state_strip(cells):
     return ('<div style="display:flex;flex-wrap:wrap;gap:20px;align-items:flex-start">'
             + "".join(f'<div style="display:flex;flex-direction:column;gap:6px;align-items:flex-start">{h}<span class="hint">{esc(n)}</span></div>'
                       for n, h in cells) + "</div>")
+
+
+# ---------------------------------------------------------------- one definition for what appears on several boards
+
+def frame_menu(states=None):
+    """The menu of one frame (right click on the plane, or its ⋯). states: {label: state}."""
+    states = states or {}
+    rows = [("Open", "frame", "Enter"), ("Try it", "play", "I"), ("Rename", "text", "F2"), ("Change size  ›", "panel", ""), None,
+            ("Cut", None, "Ctrl X"), ("Copy", "copy", "Ctrl C"), ("Duplicate", "copy", "Ctrl D"), ("Replace content…", "upload", ""), None,
+            ("Download  ›", "download", ""), ("Copy as picture", "image", ""), ("Copy link to frame", "link", ""), None,
+            ("Present from here", "play", ""), ("Earlier versions of this frame", "history", ""), ("Code view", "page", "E"), None,
+            ("Delete frame", "trash", "Del", "danger")]
+    return [r if r is None else (r[0], r[1], r[2], states.get(r[0], r[3] if len(r) > 3 else "")) for r in rows]
+
+
+SIZE_ITEMS = [("Desktop", None, "1280 × 800"), ("Laptop", None, "1440 × 900"), ("Wide", None, "1920 × 1080"), ("Tablet", None, "820 × 1180"),
+              ("Phone", "check", "390 × 844"), ("Fit the height to what is inside", None, ""), ("Custom…", None, "")]
+DOWNLOAD_ITEMS = [("Files (ZIP)", "download", ""), ("Picture (PNG)", "image", ""), ("Drawing (SVG)", "line", ""), ("Moving picture (GIF)", "play", ""),
+                  ("Document (PDF)", "page", "")]
+
+FRAMES_FULL = "This canvas has 60 frames, the most it can hold. Delete one to add another."
+CANVAS_FULL = "This canvas holds as much as it can (50 MB). Delete something to add more."
+
+
+def link_section(target="None", broken=False, state=""):
+    """The right panel's section for linking the selected element to a frame. target: the frame's name or "None"."""
+    if broken:
+        return (section("When clicked") + select("Frame was deleted", "bad", "Go to frame")
+                + '<div class="err">The frame this went to was deleted. In Present, clicking says so.</div>'
+                + '<div class="hstack">' + btn("Bring it back") + btn("Remove link") + "</div>")
+    value = "Do nothing" if target == "None" else target
+    return section("When clicked") + select(value, state, "Go to frame") + '<div class="hint">Works in Present.</div>'
 
 
 # ---------------------------------------------------------------- frame content (never changes with the look)

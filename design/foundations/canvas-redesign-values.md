@@ -14,7 +14,7 @@ Build with these names. The source is `design/scripts/canvas-redesign/kit.py`.
 | `--border` | `#d7dbd1` | `#324238` | Dividers and control outlines |
 | `--border-strong` | `#7d887e` | `#6f8578` | Outline of an input or an unticked box |
 | `--text` | `#1c2620` | `#e8f0ea` | Main text |
-| `--text-muted` | `#525f56` | `#a3b6a9` | Secondary text |
+| `--text-muted` | `#4d5a51` | `#a3b6a9` | Secondary text |
 | `--text-off` | `#8d978f` | `#6b7d72` | Unavailable controls |
 | `--accent` | `#2e6f40` | `#7ee2a0` | Main buttons, active tab, links |
 | `--accent-hover` | `#275f37` | `#9aeab5` | Main button pointed at |

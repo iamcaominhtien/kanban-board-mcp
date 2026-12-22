@@ -2,6 +2,7 @@
 
 import kit
 from kit import Board, btn, esc, field, icon, row, section, select
+from screens_edit import NOTE_COLOURS
 
 LONG = "Quên mật khẩu trên điện thoại màn hình rất nhỏ (bản thử lần hai)"
 
@@ -67,31 +68,12 @@ def plus_btn(state=""):
     return small("plus", state)
 
 
-def thumb(kind="signin", w=40, h=28):
-    """A tiny picture of a frame. It never changes with the look."""
-    bar = lambda x, y, bw, bh, c: f'<i style="position:absolute;left:{x}px;top:{y}px;width:{bw}px;height:{bh}px;background:{c};border-radius:1px"></i>'
-    if kind in ("signin", "wrong"):
-        c = "#e2793d" if kind == "signin" else "#a93822"
-        inner = bar(8, 4, 22, 3, "#1c2620") + bar(7, 10, 24, 3, "#c9d1cb") + bar(7, 15, 24, 3, "#c9d1cb") + bar(7, 20, 24, 4, c)
-    elif kind == "picture":
-        inner = bar(2, 2, 34, 22, "#c4d3c8") + bar(6, 14, 14, 10, "#8fae99")
-    elif kind == "sketch":
-        inner = bar(5, 6, 12, 8, "#8a6410") + bar(20, 13, 13, 8, "#2e6f40") + bar(15, 11, 7, 1, "#1c2620")
-    elif kind == "diagram":
-        inner = bar(4, 10, 9, 8, "#1d5fd1") + bar(24, 4, 10, 7, "#1d5fd1") + bar(24, 17, 10, 7, "#1d5fd1") + bar(13, 13, 11, 1, "#1c2620")
-    else:
-        inner = ""
-    return (f'<span style="position:relative;flex:none;width:{w}px;height:{h}px;background:#ffffff;border-radius:4px;overflow:hidden;'
-            f'box-shadow:0 0 0 1px var(--border-strong)">{inner}</span>')
-
-
-def frow(n, name, kind="signin", state="", comments=0, extra="", pic=True):
-    """A frame row: place in the Present order, picture (or icon when the list is long), name, open comments."""
-    art = thumb(kind) if pic else f'<span style="color:var(--text-muted)">{icon({"picture": "image", "sketch": "note", "diagram": "layers"}.get(kind, "frame"), 14)}</span>'
+def frow(name, state="", comments=0, extra=""):
+    """A frame row: frame icon, name, open-comment count."""
     c = (f'<span class="meta" style="display:inline-flex;align-items:center;gap:3px;color:var(--comment);font-weight:700">{icon("chat", 13)}{comments}</span>'
          if comments else "")
-    return (f'<div class="{kit._cls("row", state)}" style="min-height:{40 if pic else 36}px">'
-            f'<span class="meta" style="width:16px;text-align:right;flex:none">{n}</span>{art}<span class="name">{esc(name)}</span>{c}{extra}</div>')
+    return (f'<div class="{kit._cls("row", state)}"><span style="color:var(--text-muted);display:inline-flex">{icon("frame", 14)}</span>'
+            f'<span class="name">{esc(name)}</span>{c}{extra}</div>')
 
 
 def scrollbar(top, height):
@@ -131,10 +113,18 @@ def seg(options, on, label=None, state=None):
     return f'<div class="label">{esc(label)}{bar}</div>' if label else bar
 
 
+def paint(value):
+    """The background of a colour chip: "No fill" is struck through; dark colours sit on a white mount, so they never read as empty."""
+    if value == "transparent":
+        return "background:linear-gradient(135deg,#ffffff 44%,#c0392b 44% 56%,#ffffff 56%);"
+    ring = "border:3px solid #ffffff;box-sizing:border-box;" if value in ("#1c2620", "#1c1005") else ""
+    return f"background:{value};{ring}"
+
+
 def colour(label, value, name, state=""):
     """A colour field: a chip and the name of the shared colour or the colour number."""
     chip = ('<span style="width:18px;height:18px;border-radius:5px;flex:none;box-shadow:0 0 0 1px var(--border-strong);'
-            f'background:{value}"></span>')
+            f'{paint(value)}"></span>')
     mixed = "font-style:italic;color:var(--text-muted);" if state == "mixed" else ""
     cls = state if state in ("hover", "focus", "typing", "off") else ""
     f = (f'<div class="{kit._cls("field", cls)}">{chip}<span style="flex:1;overflow:hidden;text-overflow:ellipsis;{mixed}">{esc(name)}</span>{icon("chevron-down", 14)}</div>')
@@ -298,23 +288,22 @@ def pages_board():
 
 # ---------------------------------------------------------------- frames
 
-FRAMES = [("Sign in", "signin", 2), ("Wrong password", "wrong", 0), ("Ảnh chụp màn hình cũ", "picture", 0), ("Sketch: luồng đăng nhập", "sketch", 1),
-          ("Account diagram", "diagram", 0), ("Empty frame", "empty", 0)]
+FRAMES = [("Sign in", 2), ("Wrong password", 0), ("Ảnh chụp màn hình cũ", 0), ("Sketch: luồng đăng nhập", 1), ("Account diagram", 0), ("Empty frame", 0)]
 
 
 def frames_board():
     b = Board("CanvasRedoPanelFrames", "Left panel · frames",
               "The list of frames on the open page. Its order is the order Present steps through. Up to 60 frames in a canvas.", order=31)
 
-    def rows(states=None, pic=True, trail=None):
+    def rows(states=None, trail=None):
         states, trail = states or {}, trail or {}
-        return "".join(frow(i + 1, n, k, states.get(i, ""), c, trail.get(i, ""), pic) for i, (n, k, c) in enumerate(FRAMES))
+        return "".join(frow(n, states.get(i, ""), c, trail.get(i, "")) for i, (n, c) in enumerate(FRAMES))
 
     title = lambda s="", extra="": section("Frames", f'<span class="hstack" style="gap:2px">{small("search", s)}{extra}</span>')
 
     def states_(l):
         return sheet(l, [
-            ("Resting: pictures, open comments", leftp(title() + rows({0: "on"}), h=300)),
+            ("Resting, with open comments", leftp(title() + rows({0: "on"}), h=300)),
             ("Pointed at", leftp(title() + rows({0: "on", 1: "hover"}, trail={1: small("more")}), h=300, over=kit.cursor(150, 92))),
             ("Keyboard focus", leftp(title() + rows({0: "on", 1: "focus"}, trail={1: small("more")}), h=300)),
             ("Several selected (Shift or Ctrl click)", leftp(title() + rows({0: "on", 1: "on", 3: "on"}), h=300)),
@@ -322,17 +311,16 @@ def frames_board():
 
     b.add("Frame rows", states_, states=[
         ("Frame row", "Selected", "Click it", "The frame is selected and the plane moves to show it; Properties shows it"),
-        ("Frame row", "Double click or Enter", "Open the frame", "Zooms to the frame and goes inside it"),
+        ("Frame row", "Double click or Enter", "Open", "Zooms to the frame and goes inside it"),
         ("Frame row", "Several selected", "Shift click for a range, Ctrl click for one", "The same frames are selected on the plane"),
-        ("Picture", "Picture, Sketch, Diagram, empty", "What the frame holds", "A small picture of it; an empty frame is blank"),
         ("Comment count", "Shown / not shown", "The frame has open comments or not", "Click the number to open Comments for that frame"),
     ])
 
     def search(l):
         s = lambda v, st="typing": field(v, st, lead="search", trail="close" if v != "Find a frame" else None)
-        found = section("Frames · 2 found", small("close")) + s("pass") + frow(2, "Wrong password", "wrong") + frow(11, "Reset password", "signin", "hover", 3)
+        found = section("Frames · 2 found", small("close")) + s("pass") + frow("Wrong password") + frow("Reset password", "hover", 3)
         none = section("Frames · 0 found", small("close")) + s("hoá đơn") + hint("No frame on this page is named like that.") + sbtn("Search all pages")
-        other = section("All pages · 1 found", small("close")) + s("hoá đơn") + '<div class="sec" style="padding-top:8px">Thanh toán</div>' + frow(1, "Hoá đơn điện tử", "signin", "hover")
+        other = section("All pages · 1 found", small("close")) + s("hoá đơn") + '<div class="sec" style="padding-top:8px">Thanh toán</div>' + frow("Hoá đơn điện tử", "hover")
         return sheet(l, [
             ("Search open, empty", leftp(title("on") + s("Find a frame", "focus") + rows({0: "on"}), h=250)),
             ("Matches", leftp(found, h=250)),
@@ -342,61 +330,60 @@ def frames_board():
 
     b.add("Search", search, states=[
         ("Search button", "Open", "Click the magnifier, or Ctrl + F with the panel focused", "A field appears and takes the keyboard"),
-        ("Search field", "Typing", "Each letter", "The list keeps matching names; accents and capitals are ignored; rows keep their Present number"),
+        ("Search field", "Typing", "Each letter", "The list keeps matching names; accents and capitals are ignored"),
         ("Search field", "No match", "Nothing on this page matches", "“Search all pages” lists matches under their page; picking one switches page"),
         ("Search field", "Closed", "Escape or the cross", "The full list returns at the same scroll place"),
         ("Drag to reorder", "Unavailable", "A search is on", "Rows cannot be dragged until the search is closed"),
     ])
 
     def order(l):
-        drag = title() + frow(1, "Sign in", "signin", "", 2) + frow(2, "Wrong password", "wrong", "drop-above") + frow(3, "Ảnh chụp màn hình cũ", "picture") + frow(4, "Sketch: luồng đăng nhập", "sketch", "drag", 1)
-        done = title() + frow(1, "Sign in", "signin", "", 2) + frow(2, "Sketch: luồng đăng nhập", "sketch", "on", 1) + frow(3, "Wrong password", "wrong") + frow(4, "Ảnh chụp màn hình cũ", "picture")
-        menu = [("Rename", "text", "F2"), ("Duplicate", "copy", "Ctrl D"), ("Copy link", "link"), ("Move up", "chevron-down", "Alt ↑"), ("Move down", "chevron-down", "Alt ↓"),
-                None, ("More frame actions", "more", "", "hover"), None, ("Delete", "trash", "Del", "danger")]
+        a, c4, c2 = frow("Sign in", "", 2), "Sketch: luồng đăng nhập", "Wrong password"
+        drag = title() + a + frow(c2, "drop-above") + frow("Ảnh chụp màn hình cũ") + frow(c4, "drag", 1)
+        done = title() + a + frow(c4, "on", 1) + frow(c2) + frow("Ảnh chụp màn hình cũ")
         return sheet(l, [
-            ("Dragging sets the Present order", leftp(drag, h=420, over=kit.cursor(190, 118, "grab"))),
-            ("Dropped: numbers follow", leftp(done, h=420)),
-            ("Renaming in place", leftp(title() + frow(1, "Sign in", "signin", "", 2) + editing("Sai mật khẩu", ic="frame") + frow(3, "Ảnh chụp màn hình cũ", "picture"), h=420)),
-            ("Row menu", leftp(title() + rows({1: "on"}, trail={1: small("more", "hover")}), h=420, over=at(kit.menu(menu, width=220), 16, 96)), 240),
+            ("Dragging sets the Present order", leftp(drag, h=300, over=kit.cursor(190, 100, "grab"))),
+            ("Dropped", leftp(done, h=300)),
+            ("Renaming in place", leftp(title() + a + editing("Sai mật khẩu", ic="frame") + frow("Ảnh chụp màn hình cũ"), h=300)),
+            ("Row menu: the same frame menu as everywhere", leftp(title() + rows({1: "on"}, trail={1: small("more", "hover")}), h=800,
+                                                                  over=at(kit.menu(kit.frame_menu({"Rename": "hover"}), width=250), 30, 92)), 290),
         ], gap=16)
 
     b.add("Reorder, rename, row menu", order, states=[
-        ("Frame row", "Dragged", "Press and move", "Line shows the new place; frames on the plane do not move"),
-        ("Present order", "Set by hand", "A drop, or Alt + arrows", "Numbers update; Present follows this list; Undo restores the order"),
+        ("Frame row", "Dragged", "Press and move", "A line shows the new place; frames on the plane do not move"),
+        ("Present order", "Set by hand", "A drop, or Alt + up and down arrows", "Present follows this list; Undo restores the order"),
         ("Present order", "Not yet set by hand", "Nobody has dragged a row", "Follows the plane, left to right then top to bottom"),
         ("Rename", "Typing", "F2, double click on the name, or the menu", "Enter or leaving saves; Escape cancels"),
-        ("More frame actions", "Pointed at", "In the row menu", "Opens the same frame menu as on the plane (size, replace content, download)"),
-        ("Delete", "Chosen", "Menu or Del", "The frame moves to Recently deleted; a message with “Undo” shows for 6 seconds"),
+        ("Row menu", "Open", "“…” or right click", "The frame menu, word for word as on the plane"),
+        ("Delete frame", "Chosen", "Menu or Del", "The frame moves to Recently deleted; a message with “Undo” shows for 6 seconds"),
     ])
 
     names = ["Sign in", "Wrong password", LONG, "Trang chủ sau khi đăng nhập lần đầu tiên", "Giỏ hàng trống", "Thanh toán bằng thẻ quốc tế bị từ chối"]
 
     def many(l):
         def lst(start, count, on=None):
-            return "".join(frow(i, names[i % len(names)], "signin", "on" if i == on else "", 12 if i == start + 2 else 0, pic=False) for i in range(start, start + count))
+            return "".join(frow(names[i % len(names)], "on" if i == on else "", 12 if i == start + 2 else 0) for i in range(start, start + count))
 
-        top = section("Frames · 60 of 60", small("search")) + lst(1, 13, 3)
-        mid = section("Frames · 60 of 60", small("search")) + lst(27, 13, 33)
-        end = section("Frames · 60 of 60", small("search")) + lst(48, 13)
-        full = kit.tool_bar("Select", {"Frame": "off", "Insert": ""}, style="position:static;transform:none;display:inline-flex")
-        return (sheet(l, [
-            ("Top of the list", leftp(top, h=500, over=scrollbar(44, 90))),
-            ("Scrolled: pictures give way to icons", leftp(mid, h=500, over=scrollbar(230, 90) + long_tip(LONG, 8, 244))),
-            ("End of the list", leftp(end, h=500, over=scrollbar(402, 90))),
-            ("At 60 frames the Frame tool is off", box(f'<div style="padding:12px">{full}<div style="margin-top:10px">{note_box("This canvas has 60 frames, the most it can hold. Delete one to add another.", kind="warn")}</div></div>', w=640)),
-        ], gap=16))
+        sec = section("Frames · 60 of 60", small("search"))
+        full = kit.tool_bar("Select", {"Frame": "off"}, style="position:static;transform:none;display:inline-flex")
+        return sheet(l, [
+            ("Top of the list", leftp(sec + lst(1, 12, 3), h=500, over=scrollbar(44, 90))),
+            ("Scrolled", leftp(sec + lst(27, 12, 33), h=500, over=scrollbar(230, 90) + long_tip(LONG, 8, 244))),
+            ("End of the list: frame 60", leftp(sec + lst(49, 12, 60), h=500, over=scrollbar(402, 90))),
+            ("At 60 frames the Frame tool is off", box(f'<div style="padding:12px">{full}<div style="margin-top:10px">{note_box(kit.FRAMES_FULL, kind="warn")}</div></div>', w=640)),
+            ("The canvas is full in size", box(f'<div style="padding:12px">{note_box(kit.CANVAS_FULL, kind="warn")}</div>', w=420)),
+        ], gap=16)
 
-    b.add("60 frames with long names", many, note="More than 20 frames on a page: the list shows icons instead of pictures and scrolls on its own; pages above and Recently deleted below stay put.", states=[
+    b.add("60 frames with long names", many, note="The list scrolls on its own; pages above and Recently deleted below stay put.", states=[
         ("Frame list", "Scrolling", "More rows than fit", "Only the list scrolls; selecting a frame on the plane scrolls its row into view"),
         ("Frame name", "Cut", "Longer than the row", "A hint with the whole name after 500ms"),
-        ("Rows", "Icon instead of picture", "More than 20 frames on the page", "Rows are shorter, so 13 or more show at once"),
-        ("Frame tool, Duplicate, adding by drop", "Unavailable", "The canvas has 60 frames", "The sentence above is shown when tried"),
+        ("Frame tool, Duplicate, adding by drop", "Unavailable", "The canvas has 60 frames", "The sentence “" + kit.FRAMES_FULL + "” is shown when tried"),
+        ("Adding anything", "Refused", "The canvas holds 50 MB", "The sentence “" + kit.CANVAS_FULL + "” is shown; nothing is added"),
     ])
 
     def empty(l):
         e = title() + hint("No frames on this page yet.") + sbtn("New frame", "plus")
-        sk = title() + "".join(f'<div class="row" style="min-height:40px"><div class="skel" style="width:40px;height:28px"></div><div class="skel" style="width:{w}px"></div></div>' for w in (120, 90, 140))
-        ro = section("Frames", small("search")) + "".join(frow(i + 1, n, k, "on" if i == 0 else "", c) for i, (n, k, c) in enumerate(FRAMES[:3]))
+        sk = title() + "".join(f'<div class="row" style="min-height:40px"><div class="skel" style="width:14px;height:14px"></div><div class="skel" style="width:{w}px"></div></div>' for w in (120, 90, 140))
+        ro = section("Frames", small("search")) + "".join(frow(n, "on" if i == 0 else "", c) for i, (n, c) in enumerate(FRAMES[:3]))
         return sheet(l, [("Empty page", leftp(e, h=190)), ("Loading", leftp(sk, h=190)), ("Read only: no drag, rename or delete", leftp(ro, h=190))])
 
     b.add("Empty, loading, read only", empty, states=[
@@ -500,8 +487,8 @@ def layers_board():
     def multi(l):
         menu = lambda items: at(kit.menu(items, width=230), 20, 190)
         g = [("Copy", "copy", "Ctrl C"), ("Paste", "copy", "Ctrl V"), ("Duplicate", "copy", "Ctrl D"), None, ("Group", "group", "Ctrl G", "hover"),
-             ("Ungroup", "group", "Ctrl ⇧ G", "off"), ("Rename", "text", "F2", "off"), None, ("Delete", "trash", "Del", "danger")]
-        ug = [("Copy", "copy", "Ctrl C"), ("Duplicate", "copy", "Ctrl D"), None, ("Group", "group", "Ctrl G", "off"), ("Ungroup", "group", "Ctrl ⇧ G", "hover"),
+             ("Ungroup", "group", "Ctrl Shift G", "off"), ("Rename", "text", "F2", "off"), None, ("Delete", "trash", "Del", "danger")]
+        ug = [("Copy", "copy", "Ctrl C"), ("Duplicate", "copy", "Ctrl D"), None, ("Group", "group", "Ctrl G", "off"), ("Ungroup", "group", "Ctrl Shift G", "hover"),
               ("Rename", "text", "F2"), None, ("Delete", "trash", "Del", "danger")]
         grouped = (t + row("Screen", "frame", 0) + row("Chào mừng trở lại", "text", 1) + row("Form", "container", 1) + row("Group", "group", 2, "on")
                    + row("Email", "input", 3) + row("Mật khẩu", "input", 3) + row("Đăng nhập", "button", 2) + row("Picture", "image", 1))
@@ -529,7 +516,7 @@ def del_row(name, kind, who, when, state="", button=""):
     ic = {"Frame": "frame", "Page": "page"}[kind]
     return (f'<div class="card" style="padding:8px 10px;gap:4px;flex:none;{"background:var(--panel-2);" if state == "hover" else ""}">'
             f'<div class="hstack">{icon(ic, 14)}<strong style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{esc(name)}</strong></div>'
-            f'<div class="hstack" style="justify-content:space-between"><span class="hint">{esc(who)} · {esc(when)}</span>{button or sbtn("Restore")}</div></div>')
+            f'<div class="hstack" style="justify-content:space-between"><span class="hint">{esc(who)} · {esc(when)}</span>{button or sbtn("Bring back")}</div></div>')
 
 
 def deleted_board():
@@ -547,40 +534,40 @@ def deleted_board():
     ])
 
     def lists(l):
-        items = (del_row("Wrong password (bản cũ)", "Frame", "Minh Tiến", "5 minutes ago", "hover", sbtn("Restore", state="hover"))
+        items = (del_row("Wrong password (bản cũ)", "Frame", "Minh Tiến", "5 minutes ago", "hover", sbtn("Bring back", state="hover"))
                  + del_row("Reset password", "Page", "Lan", "yesterday") + hint("The page comes back with its 4 frames.")
                  + del_row(LONG, "Frame", "Nhóm thiết kế (AI)", "3 days ago"))
-        busy = del_row("Wrong password (bản cũ)", "Frame", "Minh Tiến", "5 minutes ago", button=sbtn('Restoring…', state="off")) + del_row("Reset password", "Page", "Lan", "yesterday", button=sbtn("Restore", state="off"))
+        busy = del_row("Wrong password (bản cũ)", "Frame", "Minh Tiến", "5 minutes ago", button=sbtn("Bringing back…", state="off")) + del_row("Reset password", "Page", "Lan", "yesterday", button=sbtn("Bring back", state="off"))
         empty = hint("Nothing has been deleted. Deleted frames and pages wait here until you bring them back.")
-        fail = note_box("Could not restore. Your connection may be down.", [sbtn("Try again")], "danger") + del_row("Reset password", "Page", "Lan", "yesterday")
+        fail = note_box("Could not bring it back. Your connection may be down.", [sbtn("Try again")], "danger") + del_row("Reset password", "Page", "Lan", "yesterday")
         return sheet(l, [
             ("List", leftp(back + items, h=380)),
-            ("Restoring", leftp(back + busy, h=380)),
+            ("Bringing back", leftp(back + busy, h=380)),
             ("Empty", leftp(back + empty, h=380)),
-            ("Could not restore", leftp(back + fail, h=380)),
+            ("Could not bring back", leftp(back + fail, h=380)),
         ], gap=16)
 
     b.add("The list", lists, states=[
-        ("Restore", "Resting", "Click it", "The frame or page returns to its old place with its content, notes, arrows and comments, and is selected"),
-        ("Restore", "Old place taken", "Something now sits where it was", "It is put in the nearest free space"),
-        ("Restore", "Frame whose page is deleted", "Its page is also in this list", "Its page is brought back with it"),
-        ("Restore", "Working", "The request is running", "All Restore buttons are off until it ends"),
+        ("Bring back", "Resting", "Click it", "The frame or page returns to its old place with its content, notes, arrows and comments, and is selected"),
+        ("Bring back", "Old place taken", "Something now sits where it was", "It is put in the nearest free space"),
+        ("Bring back", "Frame whose page is deleted", "Its page is also in this list", "Its page is brought back with it"),
+        ("Bring back", "Working", "The request is running", "All “Bring back” buttons are off until it ends"),
         ("Back arrow or cross", "Resting", "Click, or Escape", "Returns to pages and frames"),
     ])
 
     def full(l):
-        items = (note_box("This canvas already has 60 frames. Delete one, then restore this one.", kind="warn")
-                 + del_row("Wrong password (bản cũ)", "Frame", "Minh Tiến", "5 minutes ago", button=sbtn("Restore", state="off"))
-                 + del_row("Reset password", "Page", "Lan", "yesterday", button=sbtn("Restore", state="off")) + hint("This page holds 4 frames: it needs 4 free places."))
-        pages = (note_box("This canvas already has 10 pages. Delete one, then restore this one.", kind="warn")
-                 + del_row("Reset password", "Page", "Lan", "yesterday", button=sbtn("Restore", state="off")))
+        items = (note_box(kit.FRAMES_FULL, kind="warn")
+                 + del_row("Wrong password (bản cũ)", "Frame", "Minh Tiến", "5 minutes ago", button=sbtn("Bring back", state="off"))
+                 + del_row("Reset password", "Page", "Lan", "yesterday", button=sbtn("Bring back", state="off")) + hint("This page holds 4 frames: it needs 4 free places."))
+        pages = (note_box("A canvas can have up to 10 pages. Delete one to bring this one back.", kind="warn")
+                 + del_row("Reset password", "Page", "Lan", "yesterday", button=sbtn("Bring back", state="off")))
         toast = box(kit.toast("“Wrong password (bản cũ)” is back", "Show it", bottom=16), w=420, h=80, style="background:var(--plane)")
-        return sheet(l, [("Canvas already has 60 frames", leftp(back + items, h=340)), ("Canvas already has 10 pages", leftp(back + pages, h=340)), ("Restored", toast)])
+        return sheet(l, [("Canvas already has 60 frames", leftp(back + items, h=340)), ("Canvas already has 10 pages", leftp(back + pages, h=340)), ("Brought back", toast)])
 
-    b.add("Restore when the canvas is full", full, states=[
-        ("Restore", "Unavailable: frames", "60 frames, or a page with more frames than the free places", "The sentence says what to do; nothing changes"),
-        ("Restore", "Unavailable: pages", "10 pages", "The same, for pages"),
-        ("Message", "Restored", "A restore worked", "“Show it” moves the plane to it"),
+    b.add("Bring back when the canvas is full", full, states=[
+        ("Bring back", "Unavailable: frames", "60 frames, or a page with more frames than the free places", "“" + kit.FRAMES_FULL + "”; nothing changes"),
+        ("Bring back", "Unavailable: pages", "10 pages", "The same, for pages"),
+        ("Message", "Shown", "Something was brought back", "“Show it” moves the plane to it"),
     ])
 
     def rail(l):
@@ -594,7 +581,7 @@ def deleted_board():
                  f'<div class="left" style="height:324px;width:232px;border:1px solid var(--border);border-radius:var(--radius-m)">{fly}</div></div>') if fly else ""
             return box(f'<div style="display:flex;height:340px">{railcol(on, st)}{planeh}</div>{f}{over}', w=470)
 
-        fr = section("Frames", small("search")) + "".join(frow(i + 1, n, k, "on" if i == 0 else "", c) for i, (n, k, c) in enumerate(FRAMES[:5]))
+        fr = section("Frames", small("search")) + "".join(frow(n, "on" if i == 0 else "", c) for i, (n, c) in enumerate(FRAMES[:5]))
         pg = section("Pages", plus_btn()) + "".join(row(n, "page", 0, s) for n, s in PAGES)
         ly = section("Layers") + tree({5: "on"})
         dl = f'<div class="hstack" style="height:36px"><strong style="flex:1">Recently deleted</strong>{small("close")}</div>' + del_row("Wrong password (bản cũ)", "Frame", "Minh Tiến", "5 min ago")
@@ -617,18 +604,24 @@ def deleted_board():
 
 # ---------------------------------------------------------------- properties
 
-def position(x="40", y="240", free=False, mixed=False):
-    m = "mixed" if mixed else ""
-    return group("Position", two(num("X", x, m), num("Y", y, m)) + toggle("Move freely", free)
-                 + (hint("It stays near the left, centre or right as the screen gets narrower.") if free else ""))
+def position(x="40", y="240", free=False):
+    state = "" if free else "off"
+    why = ("It stays near the left, centre or right as the screen gets narrower." if free
+           else "Its container places it. Switch on “Move freely” to type X and Y.")
+    return group("Position", two(num("X", x, state), num("Y", y, state)) + toggle("Move freely", free) + hint(why))
+
+
+def sides(title, v):
+    """Four numbers: top, right, bottom, left."""
+    return (f'<div style="font-size:var(--text-s);font-weight:700">{esc(title)}</div>' + two(num("Top", v), num("Right", v)) + two(num("Bottom", v), num("Left", v)))
 
 
 def size(w="280", h="46", wm="Fill", hm="Fixed", m=""):
     return group("Size", two(num("Width", w, m), num("Height", h, m)) + two(select(wm, m, "Width is"), select(hm, m, "Height is")))
 
 
-def spacing(inner="12", outer="0", m=""):
-    return group("Spacing", two(num("Inside, sides", inner, m), num("Inside, top", inner, m)) + two(num("Outside, sides", outer, m), num("Outside, top", outer, m)))
+def spacing(outer="0"):
+    return group("Spacing", sides("Space around", outer))
 
 
 def align_pad(on=4):
@@ -642,7 +635,7 @@ def auto_layout(direction=0, gap="12", pad="16", on=True):
     if not on:
         return group("Auto layout", toggle("Arrange the contents", False) + hint("Contents stay where they are."))
     return group("Auto layout", toggle("Arrange the contents", True) + seg(["Down", "Across", "Wrap"], direction, "Direction")
-                 + two(num("Gap", gap), num("Padding", pad)) + align_pad())
+                 + num("Gap", gap) + sides("Padding", pad) + align_pad())
 
 
 def fill(value="#e2793d", name="Accent"):
@@ -669,10 +662,6 @@ def text_group(sizev="15", weight="Bold", style="Button label", col=("#1c2620", 
                  + seg([("i", "align-left"), ("i", "align-center"), ("i", "align-right")], align, "Align"))
 
 
-def link_row(value="Nothing", state=""):
-    return group("When clicked", select(value, state, "Go to frame"))
-
-
 def advanced(opened=False, state=""):
     inner = (field("kb-login-button", "", "Element name in the code") + select("button", "", "Kind of element")
              + field("letter-spacing: .02em", "", "Extra CSS") + sbtn("Open code view", "frame")) if opened else ""
@@ -681,8 +670,7 @@ def advanced(opened=False, state=""):
 
 def props_nothing():
     return (head("Nothing selected", "", "select") + hint("Click a frame or something inside it to change it.")
-            + group("This page", colour("Plane colour follows the look", "#cfd3c8", "Automatic", "off")
-                    + sbtn("Keyboard shortcuts", "keyboard")))
+            + sbtn("Keyboard shortcuts", "keyboard"))
 
 
 def props_frame(menu_open=False):
@@ -693,17 +681,17 @@ def props_frame(menu_open=False):
 
 
 def props_text():
-    return (head("Chào mừng trở lại", "Text", "text") + position("40", "52") + size("280", "34", "Fill", "Fit content") + spacing("0", "0")
-            + fill("transparent", "No fill") + border(False) + radius("0") + shadow() + text_group("25", "Extra bold", "Heading", ("#1c2620", "Text"), 1) + link_row() + advanced())
+    return (head("Chào mừng trở lại", "Text", "text") + position("40", "52") + size("280", "34", "Fill", "Fit content") + spacing("0")
+            + fill("transparent", "No fill") + border(False) + radius("0") + shadow() + text_group("25", "Extra bold", "Heading", ("#1c2620", "Text"), 1) + kit.link_section() + advanced())
 
 
 def props_button(opened=False):
-    return (head("Đăng nhập", "Button", "button") + field("Đăng nhập", "", "Words") + position() + size() + spacing() + fill() + border(False) + radius("8")
-            + shadow() + text_group() + link_row("Trang chủ") + advanced(opened))
+    return (head("Đăng nhập", "Button", "button") + field("Đăng nhập", "", "Words") + position() + size() + auto_layout(1, "8", "12") + spacing() + fill() + border(False) + radius("8")
+            + shadow() + text_group() + kit.link_section("Trang chủ") + advanced(opened))
 
 
 def props_container():
-    return (head("Form", "Container", "container") + position("40", "112") + size("280", "174", "Fill", "Fit content") + spacing("16", "0") + auto_layout()
+    return (head("Form", "Container", "container") + position("40", "112") + size("280", "174", "Fill", "Fit content") + spacing("0") + auto_layout()
             + fill("#ffffff", "Surface") + border() + radius("12") + shadow("Soft") + advanced())
 
 
@@ -711,13 +699,13 @@ def props_image():
     prev = ('<div style="height:96px;border-radius:8px;background:linear-gradient(#dfe7e1,#c4d3c8);display:flex;align-items:center;justify-content:center;color:#3f4b45">'
             + icon("image", 28) + "</div>")
     return (head("Picture", "Image", "image") + prev + sbtn("Replace picture…", "upload") + field("Logo của cửa hàng", "", "Description (read aloud)")
-            + select("Cover", "", "Fit") + position("110", "312") + size("140", "90", "Fixed", "Fixed") + spacing("0", "0") + border(False) + radius("10") + shadow() + link_row() + advanced())
+            + select("Cover", "", "Fit") + position("110", "312") + size("140", "90", "Fixed", "Fixed") + spacing("0") + border(False) + radius("10") + shadow() + kit.link_section() + advanced())
 
 
 def props_input():
     return (head("Email", "Input", "input") + field("Email", "", "Label") + field("ban@example.com", "", "Hint inside the box") + select("Email", "", "Kind of answer")
-            + toggle("Must be filled in", True) + seg(["Ready", "Pointed at", "Error", "Off"], 0, "Show state")
-            + position("40", "112") + size("280", "44") + spacing("12", "0") + fill("#ffffff", "Surface") + border() + radius("8") + text_group("14", "Regular", "Body", ("#56655b", "Muted"), 0) + advanced())
+            + toggle("Must be filled in", True)
+            + position("40", "112") + size("280", "44") + auto_layout(1, "8", "12") + spacing() + fill("#ffffff", "Surface") + border() + radius("8") + text_group("14", "Regular", "Body", ("#56655b", "Muted"), 0) + advanced())
 
 
 def props_multi():
@@ -725,8 +713,8 @@ def props_multi():
     al2 = seg(["Top", "Middle", "Bottom"], -1, "Align up and down")
     dist = two(sbtn("Space across", "distribute"), sbtn("Space down", "distribute"))
     return (head("3 elements", "Several", "group") + group("Arrange", al + al2 + '<div class="label">Make the gaps equal</div>' + dist + two(sbtn("Group", "group"), sbtn("Duplicate", "copy")))
-            + position("Mixed", "240", mixed=False).replace('class="field"', 'class="field mixed"', 1) + size("Mixed", "46", "Mixed", "Fixed", "").replace(">Mixed<", "><i>Mixed</i><")
-            + spacing("12", "0") + fill_mixed() + border(True, "") + radius("8") + text_group("Mixed", "Bold", "Mixed", ("#1c2620", "Text"), -1) + advanced())
+            + position("Mixed", "240") + size("Mixed", "46", "Mixed", "Fixed", "").replace(">Mixed<", "><i>Mixed</i><")
+            + spacing() + fill_mixed() + border(True, "") + radius("8") + text_group("Mixed", "Bold", "Mixed", ("#1c2620", "Text"), -1) + advanced())
 
 
 def fill_mixed():
@@ -755,7 +743,8 @@ def props_board_a():
 
     b.add("A button, a container", c, states=[
         ("Words", "Typing", "Type in the field", "The button's words change as you type; one undo step"),
-        ("Move freely", "Off / on", "Click the switch", "Off: it follows its container. On: X and Y place it anywhere"),
+        ("Move freely", "Off / on", "Click the switch", "Off: its container places it and X and Y are greyed. On: X and Y place it anywhere"),
+        ("X, Y", "Unavailable", "“Move freely” is off", "Greyed; the line under them says why"),
         ("Width is, Height is", "Fixed, Fill, Fit content", "Choose in the list", "Fill takes the room of the container; Fit content follows what is inside"),
         ("Arrange the contents", "Off / on", "Click the switch on a container or frame", "On: contents line up with the direction, gap, padding and alignment below"),
         ("Alignment", "One of nine", "Click a dot, or arrows", "Contents move to that side or the middle"),
@@ -774,8 +763,7 @@ def props_board_b():
 
     b.add("Image, input, several elements", a, states=[
         ("Replace picture…", "Resting", "Click", "A file window; the new picture takes the same place and size"),
-        ("Replace picture…", "Too big", "The file is over the limit", "“This picture is too big. Use one under 5 MB.” and nothing changes"),
-        ("Show state", "Ready, Pointed at, Error, Off", "Choose one", "The frame shows the input that way while it is selected"),
+        ("Replace picture…", "Too big", "The file is over the limit", "“This picture is too big. Use one under 3 MB.” (the room left in the frame); nothing changes"),
         ("Field", "Mixed", "The selected elements differ", "Typing or choosing sets all of them in one undo step"),
         ("Align buttons", "Resting", "Click one", "The elements line up within 1px; one undo step"),
         ("Space across, Space down", "Available", "3 or more selected", "Gaps become equal within 1px; the first and last stay"),
@@ -786,7 +774,7 @@ def props_board_b():
     def groups(l):
         cell = lambda inner, h=None: rightp(inner, h=h)
         closed = "".join(group(n, "", False) for n in ("Position", "Size", "Spacing", "Auto layout", "Fill", "Border", "Corner radius", "Shadow", "Text")) + advanced()
-        hov = group("Position", "", False, state="hover") + group("Size", "", False, state="focus") + size().replace("Size", "Spacing", 1)
+        hov = group("Position", "", False, state="hover") + group("Size", "", False, state="focus") + spacing()
         fields = group("Size", two(num("Width", "280", "hover"), num("Height", "46", "focus")) + two(num("Width", "32", "typing"), num("Height", "abc", "bad"))
                        + '<div class="err">Type a number, such as 46.</div>' + two(num("Width", "—", "off"), num("Height", "Mixed", "mixed")))
         return sheet(l, [
@@ -794,6 +782,8 @@ def props_board_b():
             ("Group heading: pointed at, focus", cell(hov, 530)),
             ("Field states", cell(fields, 530)),
             ("“Advanced” open", cell(advanced(True), 530)),
+            ("Position: placed by its container", cell(position(), 280)),
+            ("Position: “Move freely” on", cell(position(free=True), 280)),
         ], w=1240, gap=16)
 
     b.add("Groups and fields: closed, open, focus, errors", groups, states=[
@@ -801,7 +791,8 @@ def props_board_b():
         ("“Advanced”", "Closed (first time)", "Nobody opened it", "Technical settings are hidden"),
         ("“Advanced”", "Open", "Click its heading", "Shows the name in the code, kind of element, extra CSS and the code view"),
         ("Field", "Not accepted", "Text that is not a usable value", "Old value stays; the sentence under it says what to type"),
-        ("Field", "Unavailable", "The value is set by the container", "The hint says why, for example “Set by auto layout”"),
+        ("Field", "Unavailable", "The value is set by the container", "The line under it says why"),
+        ("Padding", "Four numbers", "In “Auto layout” only", "Space inside, per side; “Spacing” holds the space around the element"),
     ])
     return b
 
@@ -812,7 +803,7 @@ SWATCHES = [("#e2793d", "Accent"), ("#2e6f40", "Primary"), ("#1c2620", "Text"), 
 
 
 def picker(state="shared"):
-    sw = "".join(f'<span class="swatch {"on" if state == "shared" and n == "Accent" else ""}" style="background:{c}"></span>' for c, n in SWATCHES)
+    sw = "".join(f'<span class="swatch {"on" if state == "shared" and n == "Accent" else ""}" style="{paint(c)}"></span>' for c, n in SWATCHES)
     hue = "#e2793d" if state != "custom" else "#7a3db8"
     square = (f'<div style="position:relative;height:110px;border-radius:8px;background:linear-gradient(to top,#000000,rgba(0,0,0,0)),linear-gradient(to right,#ffffff,{hue})">'
               '<i style="position:absolute;left:170px;top:20px;width:12px;height:12px;border-radius:50%;border:2px solid #ffffff;box-shadow:0 0 0 1px #000000"></i></div>')
@@ -835,7 +826,7 @@ BTNS = [(30, 56), (190, 56), (350, 56), (30, 128), (190, 128), (350, 128)]
 def six(highlight, colour_="#e2793d", chosen=0):
     out = []
     for i, (x, y) in enumerate(BTNS):
-        c = colour_ if (highlight == "changed" or (highlight == "one" and i == chosen)) else "#e2793d"
+        c = colour_ if (highlight == "changed" or i == chosen) else "#e2793d"
         out.append(f'<div style="position:absolute;left:{x}px;top:{y}px;width:130px;height:38px;border-radius:8px;background:{c};color:{"#1c1005" if c == "#e2793d" else "#ffffff"};display:flex;align-items:center;'
                    f'justify-content:center;font-weight:700;font-size:13px">{["Đăng nhập", "Đăng ký", "Gửi lại", "Tiếp tục", "Lưu", "Mua ngay"][i]}</div>')
     frame = kit.frame(16, 30, 512, 210, "".join(out), "Buttons", "820 × 340")
@@ -868,21 +859,21 @@ def style_board():
     ])
 
     def all_(l):
-        card = lambda st: note_box("This colour comes from the shared colour “Accent”. 6 elements use it.",
-                                   [sbtn("Change all 6 like this", state=st)])
-        base = lambda c, n, extra: rightp(head("Đăng nhập", "Button", "button") + group("Fill", colour(None, c, n) + extra) + radius("8"), h=300)
-        pair = lambda hl, panel, over="", col="#e2793d": f'<div style="display:flex;gap:12px;position:relative">{six(hl, col)}{panel}{over}</div>'
+        card = lambda st: note_box("6 elements use the shared colour “Accent”, this one included.", [sbtn("Change all 6 like this", state=st)])
+        base = lambda c, n, extra: rightp(head("Đăng nhập", "Button", "button") + group("Fill", colour(None, c, n) + extra) + radius("8"), h=368)
+        pair = lambda hl, panel, over="": f'<div style="display:flex;gap:12px;position:relative">{six(hl, "#2e6f40")}{panel}{over}</div>'
         return sheet(l, [
-            ("1 · You change the colour: only this button changes", pair("one", base("#2e6f40", "Primary", card("")), col="#2e6f40")),
-            ("2 · Pointed at “Change all 6 like this”: the 6 are marked first", pair("all", base("#2e6f40", "Primary", card("hover")), kit.cursor(660, 216), "#e2793d")),
-            ("3 · Clicked: all 6 change", pair("changed", base("#2e6f40", "Primary", hint("6 elements changed.") + sbtn("Undo", "undo")), col="#2e6f40")),
+            ("1 · You pick a new colour: only this button changes", pair("one", base("#2e6f40", "#2E6F40", card("")))),
+            ("2 · Pointed at the button: the six that use “Accent” are marked", pair("all", base("#2e6f40", "#2E6F40", card("hover")), kit.cursor(660, 216))),
+            ("3 · Clicked: “Accent” itself is now green, so all six change", pair("changed", base("#2e6f40", "Accent", hint("“Accent” changed. 6 elements follow it.") + sbtn("Undo", "undo")))),
         ], w=900, gap=16)
 
-    b.add("“Change all 6 like this”", all_, note="Default: a change touches the selected element only. In picture 2 the other five show as they are now; the dashed outlines mark what the button would change.", states=[
-        ("Card", "Shown", "The value you changed comes from a shared style used by 2 or more elements", "Offers the real count"),
+    b.add("“Change all 6 like this”", all_, note="A plain change touches the selected element only. “Change all 6 like this” changes the shared colour or text style itself, and the field keeps showing its shared name.", states=[
+        ("Colour field", "Own colour", "You pick a colour for one element", "Only that element changes; the field shows the colour number"),
+        ("Card", "Shown", "The element used a shared colour or text style that others use too", "Offers the real count"),
         ("“Change all 6 like this”", "Pointed at or focus", "Pointer or Tab", "All 6 are marked, including those on other frames, which the card names (“and 2 on other frames”)"),
-        ("“Change all 6 like this”", "Clicked", "Click", "The shared value changes; all 6 follow; one Undo restores all"),
-        ("Card", "Gone", "You select something else", "Only the one element keeps your change"),
+        ("“Change all 6 like this”", "Clicked", "Click", "The shared colour takes the new value; all 6 follow; the field shows “Accent” again; one Undo restores it all"),
+        ("Card", "Gone", "You select something else", "Only the one element keeps your colour"),
     ])
 
     def override(l):
@@ -899,21 +890,22 @@ def style_board():
     ])
 
     def links(l):
-        opts = [("Nothing", None, "", ""), None, ("Trang chủ", "frame", "", "on"), ("Wrong password", "frame", "", "hover"), ("Sign in (this frame)", "frame", "", "off"),
+        opts = [("Do nothing", None, "", ""), None, ("Trang chủ", "frame", "", "on"), ("Wrong password", "frame", "", "hover"), ("Sign in (this frame)", "frame", "", "off"),
                 ("Reset password › Nhập email", "frame")]
-        lost = group("When clicked", select("Deleted frame", "bad", "Go to frame") + '<div class="err">That frame was deleted. Pick another, or restore it.</div>' + sbtn("Restore it", "undo"))
         return sheet(l, [
-            ("No link", rightp(link_row(), h=300)),
-            ("Choosing", rightp(link_row("Trang chủ", "focus"), h=300, over=at(kit.menu(opts, width=264), 12, 144))),
-            ("Linked", rightp(link_row("Trang chủ") + sbtn("Show that frame", "arrow"), h=300)),
-            ("Target deleted", rightp(lost, h=300)),
+            ("No link", rightp(kit.link_section(), h=440)),
+            ("Choosing", rightp(kit.link_section("Trang chủ", state="focus"), h=440, over=at(kit.menu(opts, width=264), 12, 150))),
+            ("Linked", rightp(kit.link_section("Trang chủ"), h=440)),
+            ("The target was deleted", rightp(kit.link_section(broken=True), h=440)),
         ], w=1240, gap=16)
 
     b.add("Link to a frame", links, states=[
-        ("Go to frame", "Nothing", "No link set", "A click in Present does nothing"),
+        ("Go to frame", "Do nothing", "No link set", "A click in Present does nothing"),
         ("Go to frame", "List open", "Click it", "Frames of all pages, grouped by page; the frame you are in cannot be picked"),
         ("Go to frame", "Chosen", "Pick a frame", "In Present a click goes there; one undo step"),
-        ("Go to frame", "Target deleted", "The linked frame is in Recently deleted", "The link is kept; in Present a plain message says the frame is gone"),
+        ("Go to frame", "Frame was deleted", "The linked frame is in Recently deleted", "In Present, clicking says so"),
+        ("“Bring it back”", "Resting", "Click", "The frame returns and the link works again"),
+        ("“Remove link”", "Resting", "Click", "Back to “Do nothing”; one Undo restores the link"),
     ])
     return b
 
@@ -932,8 +924,9 @@ def pin_dot(n, state="", ai=False):
     return f'<span class="pin" style="position:static;flex:none;width:24px;height:24px;background:{bg};color:{fg}">{icon("check", 12) if state == "resolved" else n}</span>'
 
 
-def msg(name, when, text, ai=False, mine=False, extra=""):
-    tools = f'<div class="hstack" style="gap:2px">{sbtn("Edit", variant="ghost")}{sbtn("Delete", variant="ghost")}</div>' if mine else ""
+def msg(name, when, text, ai=False, mine=False, extra="", first=False):
+    """mine shows Edit; Delete is offered only on the first comment of a thread, and removes the thread."""
+    tools = (f'<div class="hstack" style="gap:2px">{sbtn("Edit", variant="ghost")}{sbtn("Delete", variant="ghost") if first else ""}</div>' if mine else "")
     chip = '<span style="font-size:10px;font-weight:800;border-radius:4px;padding:0 5px;background:var(--info-soft);color:var(--info-text)">AI</span>' if ai else ""
     return (f'<div style="display:flex;gap:8px">{person(name, ai)}<div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px">'
             f'<div class="hstack" style="gap:6px"><strong style="font-size:var(--text-s)">{esc(name)}</strong>{chip}<span class="hint">{esc(when)}</span></div>'
@@ -993,16 +986,26 @@ def comments_board():
         longtext = ("Mình xem trên điện thoại cũ thì tiêu đề bị xuống hai dòng, ô mật khẩu sát mép, ảnh bị cắt mất một nửa… " * 2
                     + '<div style="margin-top:6px;height:56px;border-radius:8px;background:linear-gradient(#dfe7e1,#c4d3c8);display:flex;align-items:center;justify-content:center;color:#3f4b45">' + icon("image", 22) + "</div>")
         lo = back() + thread(3, "Sign in", msg("Lan", "2 hours ago", longtext, extra=sbtn("Show more", variant="ghost")), "on") + field("Write a reply…", "focus")
-        wait = back() + thread(3, "Sign in", msg("Minh Tiến", "just now", "<b>@Nhóm thiết kế</b> thử màu đậm hơn nhé.", mine=True)
+        wait = back() + thread(3, "Sign in", msg("Minh Tiến", "just now", "<b>@Nhóm thiết kế</b> thử màu đậm hơn nhé.", mine=True, first=True)
                                + '<div class="hint">Sent to Nhóm thiết kế</div><div class="hstack"><span class="spinner"></span><span class="hint">Nhóm thiết kế received it · waiting for a reply…</span></div>', "on") + field("Write a reply…")
-        nosend = back() + thread(3, "Sign in", msg("Minh Tiến", "just now", "<b>@Nhóm kiểm thử</b> xem giúp.", mine=True)
+        nosend = back() + thread(3, "Sign in", msg("Minh Tiến", "just now", "<b>@Nhóm kiểm thử</b> xem giúp.", mine=True, first=True)
                                  + '<div class="err">Not sent to Nhóm kiểm thử: the team is paused.</div>', "on") + field("Write a reply…")
-        return sheet(l, [("Open thread", rightp(o, "Comments", 600)), ("Long comment with a picture", rightp(lo, "Comments", 600)),
-                         ("An AI team was mentioned", rightp(wait, "Comments", 600)), ("It could not be sent", rightp(nosend, "Comments", 600))], w=1240, gap=16)
+        own = msg("Minh Tiến", "1 hour ago", "Nút “Đăng nhập” nên đậm hơn.", mine=True, first=True) + msg("Lan", "40 minutes ago", "Mình đồng ý.")
+        first = back() + thread(3, "Sign in", own, "on") + field("Write a reply…")
+        edit = back() + thread(3, "Sign in", msg("Lan", "2 hours ago", "Nút “Đăng nhập” nên đậm hơn.") + text_area("Đồng ý. Mình thử màu Primary nhé.", "typing", 56)
+                               + f'<div class="hstack" style="justify-content:flex-end">{sbtn("Cancel")}{sbtn("Save", variant="primary")}</div>', "on")
+        ask = kit.dialog("Delete this thread?", ["The comment and its replies are removed for everyone."],
+                         [btn("Cancel", state="focus"), btn("Delete", "trash", "danger")], over=False)
+        return sheet(l, [("Open thread: your reply has Edit", rightp(o, "Comments", 600)), ("Long comment with a picture", rightp(lo, "Comments", 600)),
+                         ("An AI team was mentioned", rightp(wait, "Comments", 600)), ("It could not be sent", rightp(nosend, "Comments", 600)),
+                         ("Your thread: Edit and Delete", rightp(first, "Comments", 420)), ("Editing your reply", rightp(edit, "Comments", 420)),
+                         ("Delete asks first", ask)], w=1240, gap=16)
 
     b.add("An open thread", opened, states=[
         ("“All comments” or Escape", "Resting", "Click", "Back to the list at the same scroll place"),
-        ("Edit, Delete", "Shown", "Your own comment; Delete only on the first one", "Edit turns the text into a field; Delete removes the thread after “Delete this thread?” with “Delete” and “Cancel”"),
+        ("Edit", "Shown", "A comment or reply of your own", "The text turns into a field with “Save” and “Cancel”"),
+        ("Delete", "Shown", "The first comment of a thread, when it is yours", "Asks “Delete this thread?” with “Cancel” focused; “Delete” removes the thread"),
+        ("Delete", "Not shown", "Replies, and other people's comments", "A reply can only be edited"),
         ("Show more", "Shown", "Over 8 lines", "The whole comment shows; a picture opens large and Escape closes it"),
         ("Create ticket", "Resting", "Click", "A ticket with the comment and a link to the frame; message “Ticket created”"),
         ("Copy link", "Resting", "Click", "Link to the frame copied; message “Link copied”"),
@@ -1012,23 +1015,25 @@ def comments_board():
     def writing(l):
         base = thread(3, "Sign in", msg("Lan", "2 hours ago", "Nút “Đăng nhập” nên đậm hơn."), "on")
         comp = lambda text, st, send, muted=False: text_area(text, st, muted=muted) + f'<div class="hstack" style="justify-content:flex-end">{sbtn("Cancel")}{send}</div>'
-        empty = base + comp("Write a reply…", "typing", sbtn("Reply", variant="primary", state="off"), True)
-        typing = base + comp("Đồng ý, mình thử ngay.", "typing", sbtn("Reply", variant="primary"))
-        at_ = base + comp("Hỏi thử @nh", "typing", sbtn("Reply", variant="primary"))
+        empty = base + comp("Write a reply…", "typing", sbtn("Send", variant="primary", state="off"), True)
+        typing = base + comp("Đồng ý, mình thử ngay.", "typing", sbtn("Send", variant="primary"))
+        at_ = base + comp("Hỏi thử @nh", "typing", sbtn("Send", variant="primary"))
         mlist = (f'<div class="menu static" style="min-width:0;flex:none"><div class="mi on">{person("AI", True)}<span>Nhóm thiết kế</span><span class="k">AI team</span></div>'
                  f'<div class="mi">{person("AI", True)}<span>Nhóm kiểm thử</span><span class="k">AI team</span></div>'
                  f'<div class="mi">{person("Nhật Hạ")}<span>Nhật Hạ</span></div></div>')
         links = hint("Type [[ for a Docs page, # for a ticket. Paste a picture to attach it.")
-        failed = base + comp("Đồng ý, mình thử ngay.", "", sbtn("Reply", variant="primary")) + note_box("Your reply was not sent. It is kept here.", [sbtn("Try again")], "danger")
+        failed = base + comp("Đồng ý, mình thử ngay.", "", sbtn("Send", variant="primary")) + note_box("Your reply was not sent. It is kept here.", [sbtn("Try again")], "danger")
+        discard = kit.dialog("Discard this comment?", ["What you wrote will be lost."], [btn("Keep writing", state="focus"), btn("Discard", "trash", "danger")], over=False)
         return sheet(l, [("Reply box, empty", rightp(empty + links, "Comments", 450)), ("Typing", rightp(typing, "Comments", 450)),
-                         ("Mention list", rightp(at_ + mlist, "Comments", 450)), ("Not sent", rightp(failed, "Comments", 450))], w=1240, gap=16)
+                         ("Mention list", rightp(at_ + mlist, "Comments", 450)), ("Not sent", rightp(failed, "Comments", 450)), ("Escape with words written", discard)], w=1240, gap=16)
 
     b.add("Writing a reply and mentions", writing, states=[
-        ("Reply", "Unavailable", "The box is empty", "Cannot be sent"),
-        ("Reply", "Available", "There is text or a picture", "Enter sends; Shift + Enter makes a new line"),
+        ("Send", "Unavailable", "The box is empty", "Cannot be sent"),
+        ("Send", "Available", "There is text or a picture", "Enter sends; Shift + Enter makes a new line"),
         ("Mention list", "Open", "Type @", "Arrows move, Enter or Tab inserts, Escape closes only the list"),
-        ("Cancel or Escape", "Resting", "With the list closed", "The box closes; the text is kept until the canvas closes"),
-        ("Reply", "Sending / failed", "No connection", "A spinner; on failure the text stays with “Try again”"),
+        ("Cancel or Escape", "Empty draft", "With the list closed", "The box closes"),
+        ("Cancel or Escape", "Words written", "With the list closed", "Asks “Discard this comment?”; “Keep writing” returns to the words"),
+        ("Send", "Sending / failed", "No connection", "A spinner; on failure the text stays with “Try again”"),
     ])
 
     def other(l):
@@ -1040,12 +1045,13 @@ def comments_board():
         toast = at(f'<div class="toast" style="position:static;transform:none;gap:8px">Comment resolved{btn("Undo")}</div>', 24, 270)
         return sheet(l, [("No comments at all", rightp(none, "Comments", 340)), ("Filters match nothing", rightp(nomatch, "Comments", 340)),
                          ("All resolved", rightp(allres, "Comments", 340)), ("Just resolved", rightp(resolved, "Comments", 340, 1, toast)),
-                         ("Loading", rightp(sk, "Comments", 340))], w=1240, gap=16)
+                         ("Loading", rightp(sk, "Comments", 340)),
+                         ("Viewer: the Comments tab only", rightp(chips() + thread(3, "Sign in", T1) + sbtn("Add a comment", "chat"), h=340, head=kit.tabs("Comments", items=("Comments",), badge=1)))], w=1240, gap=16)
 
     b.add("Empty, resolved just now, loading", other, states=[
         ("Resolve", "Clicked", "Resolve a thread", "It leaves the open list, its pin goes, and “Undo” shows for 6 seconds"),
         ("“Add a comment”", "Resting", "No comments", "Switches to the Comment tool"),
-        ("Comments", "Read only", "You may only view this canvas", "You can read and add comments; editing tools are not shown"),
+        ("Right panel", "Viewer", "You may only view this canvas", "It has the Comments tab only; you can read and add comments; no editing controls"),
     ])
 
     def pins(l):
@@ -1053,7 +1059,7 @@ def comments_board():
         preview = ('<div class="card" style="position:absolute;left:298px;top:150px;width:230px;box-shadow:var(--shadow)">'
                    + msg("Lan", "2 hours ago", "Nút “Đăng nhập” nên đậm hơn.") + '<div class="hint">2 replies</div></div>')
         new = ('<div class="card" style="position:absolute;left:298px;top:236px;width:240px;box-shadow:var(--shadow)">'
-               + text_area("Thêm dòng “Quên mật khẩu?”", "typing", 56) + f'<div class="hstack" style="justify-content:flex-end">{sbtn("Cancel")}{sbtn("Comment", variant="primary")}</div></div>')
+               + text_area("Thêm dòng “Quên mật khẩu?”", "typing", 56) + f'<div class="hstack" style="justify-content:flex-end">{sbtn("Cancel")}{sbtn("Send", variant="primary")}</div></div>')
 
         def pl(content, pinhtml):
             return f'<div class="plane" style="flex:none;width:552px;height:392px;border-radius:var(--radius-m)">{fr}{pinhtml}{content}</div>'
@@ -1069,12 +1075,13 @@ def comments_board():
             ("Placing a new comment", pl(new, kit.pin(248, 222, 3) + kit.pin(266, 296, "+"))),
         ], w=1150, gap=16)
 
+    comment_extras(b)
     b.add("Pins on the plane", pins, states=[
         ("Pin", "Pointed at", "Pointer over it", "A preview of the first comment and the number of replies"),
         ("Pin", "Clicked", "Click or Enter", "Opens the Comments tab on that thread"),
         ("Pin", "Follows its element", "The frame changes width or the element moves", "Stays on the element; if it is gone, stays at the same spot of the frame"),
         ("Pins close together", "Grouped", "Under 20px apart", "“+2” opens a short list to choose from"),
-        ("New comment", "Writing", "Comment tool, click a spot", "Enter sends; Escape discards an empty box and asks “Discard this comment?” if there is text"),
+        ("New comment", "Writing", "Comment tool, click a spot", "“Send” or Enter sends; Escape closes an empty draft and asks “Discard this comment?” when there are words"),
     ])
     return b
 
@@ -1088,7 +1095,7 @@ def sub(on):
 def colour_tile(c, n, state=""):
     ring = {"hover": "background:var(--panel-2);", "focus": "outline:2px solid var(--focus);", "on": "background:var(--accent-soft);"}.get(state, "")
     return (f'<div style="display:flex;align-items:center;gap:8px;padding:4px;border-radius:8px;border:1px solid var(--border);{ring}">'
-            f'<span style="width:28px;height:28px;border-radius:6px;background:{c};box-shadow:0 0 0 1px var(--border-strong);flex:none"></span>'
+            f'<span style="width:28px;height:28px;border-radius:6px;box-shadow:0 0 0 1px var(--border-strong);flex:none;{paint(c)}"></span>'
             f'<span style="display:flex;flex-direction:column;min-width:0"><strong style="font-size:var(--text-s)">{esc(n)}</strong><span class="hint" style="font-size:11px">{c.upper()}</span></span></div>')
 
 
@@ -1293,7 +1300,7 @@ def history_board():
 
     def restore(l):
         dlg = kit.dialog("Restore version 4?", ["The canvas goes back to how it was on Monday. Today's canvas is saved as a version first, so you can return to it."],
-                         [btn("Cancel"), btn("Restore", "history", "primary", "focus")], over=False)
+                         [btn("Cancel", state="focus"), btn("Restore", "history", "primary")], over=False)
         r = lambda c: rightp(c, head=hist_head(), h=360)
         row4 = vrow(4, "Monday", "Minh Tiến", "Done", "Bản gửi khách", "on")
         done = box(kit.toast("Version 4 is restored", "Undo", bottom=16), w=380, h=80, style="background:var(--plane)")
@@ -1304,6 +1311,7 @@ def history_board():
 
     b.add("Restore", restore, states=[
         ("“Restore this version”", "Clicked", "Click", "The dialog asks first; unsaved edits of yours are saved before anything"),
+        ("Dialog", "Open", "The dialog appears", "Focus starts on “Cancel”"),
         ("Dialog", "Cancel", "“Cancel” or Escape", "Nothing changes"),
         ("Restore", "Done", "“Restore”", "A version is saved of today's canvas, the old one returns as a new version, History shows it on top"),
         ("Restore", "Refused", "Someone else is editing a frame", "The sentence is shown; nothing changes"),
@@ -1312,6 +1320,334 @@ def history_board():
     return b
 
 
+# ---------------------------------------------------------------- properties of the other elements
+
+def words(label, value, state=""):
+    return field(value, state, label)
+
+
+def item_row(name, state="", removable=True):
+    """One choice or list item: a grip to drag, its words, a remove button. state: '' | typing | drag | drop-above | hover | only."""
+    grip = f'<span style="color:var(--text-muted);display:inline-flex">{icon("more", 14)}</span>'
+    body = (f'<div class="field typing" style="height:30px;flex:1;min-width:0"><span>{esc(name)}</span><span class="caret"></span></div>' if state == "typing"
+            else f'<span class="name">{esc(name)}</span>')
+    cross = small("close") if removable else f'<span style="color:var(--text-off);display:inline-flex;width:22px;justify-content:center">{icon("close", 14)}</span>'
+    return f'<div class="row {"" if state == "typing" else state}" style="padding:0 4px">{grip}{body}{cross}</div>'
+
+
+def choices(title, names, states=None, add="Add choice", removable=True, add_state=""):
+    states = states or {}
+    return group(title, "".join(item_row(n, states.get(i, ""), removable) for i, n in enumerate(names)) + sbtn(add, "plus", state=add_state))
+
+
+ICONS = ("star", "check", "plus", "search", "eye", "link", "image", "chat", "trash", "lock", "info", "warn", "play", "download", "upload", "sparkle", "page", "frame")
+
+
+def icon_chooser(state="open"):
+    query = {"open": field("Search icons", "focus", lead="search"), "found": field("ch", "typing", lead="search"), "none": field("mèo", "typing", lead="search")}[state]
+    names = {"open": ICONS, "found": ("check", "chat"), "none": ()}[state]
+    cells = "".join(f'<span style="display:flex;align-items:center;justify-content:center;height:36px;border-radius:8px;'
+                    f'{"background:var(--accent-soft);" if n == "star" else ("background:var(--panel-2);outline:2px solid var(--focus);" if n == "chat" else "")}">{icon(n, 18)}</span>' for n in names)
+    grid = f'<div style="display:grid;grid-template-columns:repeat(6,1fr);gap:4px">{cells}</div>' if names else hint("No icon with that name. Try “star” or “arrow”.")
+    return f'<div class="card" style="width:264px;box-shadow:var(--shadow)">{query}{grid}</div>'
+
+
+def props_link():
+    return (head("Quên mật khẩu?", "Link", "link") + words("Words", "Quên mật khẩu?") + words("Web address", "https://example.com/help")
+            + kit.link_section() + position("40", "224") + size("160", "20", "Fit content", "Fit content") + spacing() + text_group("14", "Regular", "Body", ("#2e6f40", "Primary"), 0) + advanced())
+
+
+def props_icon():
+    prev = f'<div class="hstack"><span style="width:44px;height:44px;border-radius:8px;background:var(--panel-2);display:flex;align-items:center;justify-content:center">{icon("star", 24)}</span>{sbtn("Change icon", "search")}</div>'
+    return (head("Star", "Icon", "star") + prev + num("Size", "24") + colour("Colour", "#2e6f40", "Primary") + words("Description (read aloud)", "Yêu thích")
+            + position("40", "300") + spacing() + kit.link_section() + advanced())
+
+
+def props_textarea():
+    return (head("Ghi chú", "Text area", "textarea") + words("Label", "Ghi chú") + words("Hint inside the box", "Viết vài dòng…") + num("Lines shown", "4")
+            + toggle("Must be filled in", False) + position("40", "240") + size("280", "96") + auto_layout(0, "0", "12") + spacing()
+            + fill("#ffffff", "Surface") + border() + radius("8") + text_group("14", "Regular", "Body", ("#56655b", "Muted"), 0) + advanced())
+
+
+def props_checkbox():
+    return (head("Nhớ tôi", "Checkbox", "checkbox") + words("Words", "Nhớ tôi") + toggle("Ticked at start", True) + toggle("Must be ticked", False)
+            + position("40", "224") + size("120", "22", "Fit content", "Fit content") + spacing() + colour("Tick colour", "#2e6f40", "Primary")
+            + text_group("14", "Regular", "Body", ("#1c2620", "Text"), 0) + advanced())
+
+
+CHOICES = ["Việt Nam", "Nhật Bản", "Đức"]
+
+
+def props_dropdown():
+    return (head("Quốc gia", "Dropdown", "listbox") + words("Label", "Quốc gia") + choices("Choices", CHOICES) + select("Việt Nam", "", "Chosen at start")
+            + position("40", "240") + size("280", "44") + auto_layout(1, "8", "12") + spacing() + fill("#ffffff", "Surface") + border() + radius("8") + advanced())
+
+
+def props_list():
+    return (head("Quyền lợi", "List", "list") + choices("Items", ["Miễn phí giao hàng", "Đổi trả 30 ngày", "Hỗ trợ 24/7"], add="Add item")
+            + group("Markers", seg(["Dots", "Numbers", "None"], 0)) + position("40", "240") + size("280", "72", "Fill", "Fit content") + spacing()
+            + text_group("14", "Regular", "Body", ("#1c2620", "Text"), 0) + advanced())
+
+
+def props_table():
+    steps = group("Rows and columns", two(num("Rows", "3", "off"), num("Columns", "3", "off"))
+                  + two(sbtn("Add row", "plus"), sbtn("Add column", "plus")) + two(sbtn("Remove row", "minus"), sbtn("Remove column", "minus"))
+                  + hint("Adds after the selected cell; removes its row or column.") + toggle("First row is a heading", True))
+    return (head("Bảng giá", "Table", "table") + steps + position("40", "240") + size("280", "120", "Fill", "Fit content") + spacing()
+            + fill("#ffffff", "Surface") + border() + radius("8") + text_group("14", "Regular", "Body", ("#1c2620", "Text"), 0) + advanced())
+
+
+def props_content():
+    b = Board("CanvasRedoPanelPropsContent", "Right panel · Properties (link, icon, form elements, list, table)",
+              "The panels of the other elements. Groups that are the same as on the earlier boards behave the same.", order=35)
+
+    def links(l):
+        addr = lambda v, st, err="": group("Web address", field(v, st) + (f'<div class="err">{err}</div>' if err else hint("Opens in Present.")))
+        return sheet(l, [
+            ("A link selected", rightp(props_link())),
+            ("Address: empty", rightp(addr("https://", "") + kit.link_section(), h=330)),
+            ("Typing", rightp(addr("https://exam", "typing") + kit.link_section(), h=330)),
+            ("Not an address", rightp(addr("help page", "bad", "Type a web address, such as https://example.com.") + kit.link_section(), h=330)),
+            ("A frame chosen instead", rightp(addr("https://", "off") + kit.link_section("Trang chủ"), h=330)),
+        ], w=1240, gap=16)
+
+    b.add("Link", links, states=[
+        ("Words", "Typing", "Type in the field", "The link's words change as you type"),
+        ("Web address", "Set", "Type an address and press Enter", "In Present a click opens it in a new tab"),
+        ("Web address", "Not accepted", "The text is not an address", "Old address stays; the sentence says what to type"),
+        ("Web address", "Unavailable", "A frame is chosen under “When clicked”", "A link goes to one place; choose “Do nothing” to type an address again"),
+    ])
+
+    def icons(l):
+        return sheet(l, [("An icon selected", rightp(props_icon())), ("“Change icon”: the chooser", icon_chooser("open")),
+                         ("Searching", icon_chooser("found")), ("Nothing found", icon_chooser("none"))], w=1240, gap=16)
+
+    b.add("Icon and its chooser", icons, states=[
+        ("“Change icon”", "Open", "Click it, or Enter", "The chooser opens beside the panel; the search field has focus"),
+        ("Icon in the chooser", "Current / focused", "It is in use / arrows", "Click or Enter swaps the icon, keeps size and colour, and closes"),
+        ("Search", "No match", "No icon has that name", "A sentence with words to try"),
+        ("Chooser", "Closed", "Escape or a click outside", "Nothing changes"),
+    ])
+
+    def forms(l):
+        return sheet(l, [("A text area selected", rightp(props_textarea())), ("A checkbox selected", rightp(props_checkbox())), ("A dropdown selected", rightp(props_dropdown()))], w=940, gap=16)
+
+    b.add("Text area, checkbox, dropdown", forms, states=[
+        ("Lines shown", "Typing", "Type a number from 2 to 20", "The box grows or shrinks"),
+        ("“Ticked at start”", "Off / on", "Click the switch", "The box is empty or ticked when the frame opens"),
+        ("“Must be filled in”, “Must be ticked”", "Off / on", "Click the switch", "In Present the form cannot be sent without it"),
+        ("“Chosen at start”", "List open", "Click it", "Lists the choices and “Nothing”"),
+    ])
+
+    def edit_choices(l):
+        cell = lambda c: rightp(c, h=310)
+        return sheet(l, [
+            ("Resting", cell(choices("Choices", CHOICES))),
+            ("Add: a new row, ready to type", cell(choices("Choices", CHOICES + ["Choice 4"], {3: "typing"}))),
+            ("Renaming", cell(choices("Choices", ["Việt Nam", "Nhật", "Đức"], {1: "typing"}))),
+            ("Dragging to reorder", cell(choices("Choices", CHOICES, {0: "drop-above", 2: "drag"}))),
+            ("One choice left: cannot remove", cell(choices("Choices", ["Việt Nam"], removable=False))),
+        ], w=1240, gap=16)
+
+    b.add("Editing the choices of a dropdown (list items work the same)", edit_choices, states=[
+        ("“Add choice”, “Add item”", "Resting", "Click", "A row is added at the end with its words ready to type"),
+        ("Choice", "Typing", "Double click it, or Enter", "Enter or leaving keeps; Escape puts the old words back; empty removes the row"),
+        ("Choice", "Dragged", "Drag its grip, or Alt + arrows", "A line shows the new place; the frame follows on release"),
+        ("Cross", "Resting", "Click", "Removes the row; Undo returns it"),
+        ("Cross", "Unavailable", "Only one row is left", "Greyed; a dropdown or list needs one"),
+    ])
+
+    def tables(l):
+        rows = lambda r, c, off: group("Rows and columns", two(num("Rows", r, "off"), num("Columns", c, "off")) + two(sbtn("Add row", "plus", state="off" if off == "add" else ""), sbtn("Add column", "plus"))
+                                       + two(sbtn("Remove row", "minus", state="off" if off == "rem" else ""), sbtn("Remove column", "minus")))
+        return sheet(l, [("A list selected", rightp(props_list())), ("A table selected", rightp(props_table())),
+                         ("One row left", rightp(rows("1", "3", "rem"), h=270)), ("No cell selected", rightp(group("Rows and columns", two(num("Rows", "3", "off"), num("Columns", "3", "off"))
+                          + two(sbtn("Add row", "plus"), sbtn("Add column", "plus")) + two(sbtn("Remove row", "minus", state="off"), sbtn("Remove column", "minus", state="off"))
+                          + hint("Click a cell to remove its row or column.")), h=320))], w=1240, gap=16)
+
+    b.add("List and table", tables, states=[
+        ("Markers", "Dots, Numbers, None", "Choose one", "Every item of the list shows it"),
+        ("“Add row”, “Add column”", "Resting", "Click", "Added after the selected cell, or at the end with no cell selected"),
+        ("“Remove row”, “Remove column”", "Unavailable", "Only one is left, or no cell is selected", "Greyed"),
+        ("“First row is a heading”", "On / off", "Click the switch", "The first row is bold and read as a heading"),
+    ])
+    return b
+
+
+# ---------------------------------------------------------------- shapes, and the things beside frames
+
+def props_line():
+    return (head("Line", "Line", "line") + group("Line", colour("Colour", "#c9d1cb", "Line") + two(num("Thickness", "1"), select("Solid", "", "Style")) + seg(["Across", "Down"], 0, "Direction") + num("Length", "280"))
+            + position("40", "224") + spacing() + advanced())
+
+
+def props_rect():
+    return (head("Rectangle", "Rectangle", "box") + position() + size("280", "96") + spacing() + fill("#2e6f40", "Primary") + border(False) + radius("8") + shadow("Soft") + kit.link_section() + advanced())
+
+
+def props_ellipse():
+    return (head("Ellipse", "Ellipse", "circle") + position() + size("96", "96", "Fixed", "Fixed") + spacing() + fill("#e2793d", "Accent") + border() + shadow() + kit.link_section() + advanced())
+
+
+def props_note(state=""):
+    sw = "".join(f'<span class="swatch{" on" if i == 0 else ""}" style="background:{c};width:24px;height:24px"></span>' for i, c in enumerate(NOTE_COLOURS))
+    return (head("Note", "On the plane", "note") + text_area("Hỏi lại: màu cam có đủ rõ không?", state, 64) + f'<div class="label">Colour<div class="hstack" style="padding:4px">{sw}</div></div>'
+            + group("Position", two(num("X", "620"), num("Y", "120"))) + group("Size", two(num("Width", "170"), num("Height", "100"))) + hint("Written by Hoa Mai.") + sbtn("Delete note", "trash"))
+
+
+def props_arrow():
+    return (head("Arrow", "On the plane", "arrow") + words("Words on the arrow", "Sai 3 lần") + field("Sign in", "off", "From") + field("Note: Sai mật khẩu…", "off", "To")
+            + hint("To change an end, delete the arrow and draw it again.") + sbtn("Delete arrow", "trash"))
+
+
+def props_label():
+    return (head("Bước 2: Quên mật khẩu", "Label", "text") + words("Words", "Bước 2: Quên mật khẩu") + seg(["Small", "Medium", "Large"], 1, "Size")
+            + group("Position", two(num("X", "40"), num("Y", "8"))) + sbtn("Delete label", "trash"))
+
+
+def props_media(kind):
+    name, ic, art = {"Picture": ("Ảnh chụp màn hình cũ", "image", "image"), "Sketch": ("Sketch: luồng đăng nhập", "note", "note"), "Diagram": ("Account diagram", "layers", "layers")}[kind]
+    prev = f'<div style="height:90px;border-radius:8px;background:#ffffff;box-shadow:0 0 0 1px var(--border);display:flex;align-items:center;justify-content:center;color:#3f4b45">{icon(art, 28)}</div>'
+    action = (sbtn("Replace content…", "upload") + field("Màn hình đăng nhập cũ", "", "Description (read aloud)") if kind == "Picture"
+              else sbtn(f"Open {kind}", ic) + hint(f"The frame shows the latest version of the {kind}. Change it there."))
+    return (head(name, f"{kind} frame", "frame") + words("Name", name) + prev + action + group("Position", two(num("X", "40"), num("Y", "420")))
+            + group("Size", two(num("Width", "640"), num("Height", "420")) + select("Custom…", "", "Screen size")))
+
+
+def props_shapes():
+    b = Board("CanvasRedoPanelPropsShapes", "Right panel · Properties (shapes, notes, arrows, labels, other frames)",
+              "Lines and shapes inside a frame, and the things that sit on the plane.", order=35)
+
+    def shapes(l):
+        return sheet(l, [("A line selected", rightp(props_line())), ("A rectangle selected", rightp(props_rect())), ("An ellipse selected", rightp(props_ellipse()))], w=940, gap=16)
+
+    b.add("Line, rectangle, ellipse", shapes, states=[
+        ("Style", "Solid, Dashed, Dotted", "Choose in the list", "The line or border is drawn that way"),
+        ("Direction", "Across / Down", "Click", "The line turns; its length stays"),
+        ("Thickness", "Typing", "Type a number from 1 to 32", "Applied on Enter or leaving"),
+        ("Corner radius", "Not shown", "A line or an ellipse is selected", "It has no corners"),
+    ])
+
+    def plane_things(l):
+        return sheet(l, [("A note selected", rightp(props_note())), ("An arrow selected", rightp(props_arrow(), h=420)), ("A label selected", rightp(props_label(), h=420))], w=940, gap=16)
+
+    b.add("Note, arrow, label", plane_things, states=[
+        ("Note words", "Typing", "Click in the box", "The note on the plane follows each letter and grows downward"),
+        ("Note colour", "One of six", "Click a circle", "The note changes at once; one undo step"),
+        ("From, To", "Read only", "Always", "Shows what the arrow joins"),
+        ("Label size", "Small, Medium, Large", "Click", "The label changes at once"),
+        ("“Delete note”, “Delete arrow”, “Delete label”", "Resting", "Click, or Del", "Removed at once; message with “Undo” for 6 seconds"),
+    ])
+
+    def media(l):
+        return sheet(l, [("A picture frame", rightp(props_media("Picture"))), ("A Sketch frame", rightp(props_media("Sketch"))), ("A Diagram frame", rightp(props_media("Diagram"))),
+                         ("The Sketch was removed", rightp(head("Sketch: luồng đăng nhập", "Sketch frame", "frame") + note_box("This Sketch was deleted. Delete the frame, or bring the Sketch back where it was made.", [sbtn("Delete frame", "trash")], "warn"), h=240))], w=1240, gap=16)
+
+    b.add("Picture frame, Sketch frame, Diagram frame", media, states=[
+        ("“Replace content…”", "Resting", "Click", "A file window; the frame keeps its place, size, name and comments"),
+        ("“Open Sketch”, “Open Diagram”", "Resting", "Click", "Opens that editor; on saving, the frame shows the new version"),
+        ("“Open Sketch”", "Read only", "You may only view it", "The right panel has the Comments tab only, so it is not shown"),
+        ("Sketch or Diagram", "Missing", "It was deleted elsewhere", "The frame says so; the sentence offers to delete the frame"),
+    ])
+    return b
+
+
+# ---------------------------------------------------------------- the comment tool and AI
+
+WAYS = [("Pin", "chat", "Click any spot to pin a comment"), ("Element", "select", "Point at something and click it"),
+        ("Box", "box", "Drag a box around an area"), ("Draw", "line", "Draw around an area")]
+
+
+def way_bar(on="Pin", states=None, style="position:static;display:inline-flex", pad=10):
+    states = states or {}
+    cells = "".join(btn(n, ic, "ghost", states.get(n, "on" if n == on else ""), style=f"height:30px;padding:0 {pad}px;gap:4px;font-size:var(--text-s)") for n, ic, _ in WAYS)
+    return f'<div class="float" style="{style}">{cells}</div>'
+
+
+def way_plane(on, extra, cur):
+    fr = kit.frame(20, 34, 250, 300, kit.signin(), "Sign in", "390 × 844", 0.68)
+    return (f'<div class="plane" style="flex:none;width:300px;height:420px;border-radius:var(--radius-m)">{fr}{extra}{cur}'
+            f'{way_bar(on, style="left:4px;bottom:40px;gap:0;padding:2px", pad=5)}</div>')
+
+
+def ai_bar(who="Antigravity · Listening", mode=0, pending=0, state="", busy=False, dot="var(--accent)"):
+    """The AI control at the top of the Comments tab. who=None: nobody is connected."""
+    if who is None:
+        return (f'<div class="card" style="padding:8px;flex:none">{hint("No AI is watching these comments.")}{sbtn("Connect an AI", "sparkle", state=state)}</div>')
+    send = sbtn("Sending…" if busy else f"Send {pending} to AI", "sparkle", "primary", "off" if busy else state) if pending and mode == 0 else ""
+    head_ = (f'<div class="hstack"><span style="width:8px;height:8px;border-radius:50%;background:{dot};flex:none"></span><strong style="flex:1;font-size:var(--text-s);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{esc(who)}</strong>'
+             f'{small("close", "hover" if state == "x" else "")}</div>')
+    return (f'<div class="card" style="padding:8px;gap:6px;flex:none">{head_}{seg(["Send together", "Send at once"], mode, state={1: "off"} if busy else None)}{send}</div>')
+
+
+def comment_extras(b):
+    def ways(l):
+        bars = [("Comment tool on: the bar above the tool bar", way_bar("Pin")), ("“Element” chosen", way_bar("Element")), ("“Box” chosen", way_bar("Box")),
+                ("“Draw” chosen", way_bar("Draw")), ("Pointed at", f'<div style="position:relative;padding-bottom:34px">{way_bar("Pin", {"Box": "hover"})}{tip(WAYS[2][2], 110, 46)}</div>'),
+                ("Keyboard focus", way_bar("Pin", {"Element": "focus"}))]
+        outline = lambda x, y, w, h, st="2px solid var(--select)": f'<div style="position:absolute;left:{x}px;top:{y}px;width:{w}px;height:{h}px;border:{st};box-shadow:0 0 0 1px var(--select-halo);border-radius:6px"></div>'
+        stroke = ('<svg style="position:absolute;left:30px;top:180px" width="240" height="80"><path d="M20 40 C30 5, 190 0, 215 30 C235 62, 60 78, 30 58" fill="none" stroke="#8a6410" stroke-width="3" stroke-linecap="round"/></svg>')
+        half = ('<svg style="position:absolute;left:30px;top:180px" width="240" height="80"><path d="M20 40 C30 5, 190 0, 215 30" fill="none" stroke="#8a6410" stroke-width="3" stroke-linecap="round"/></svg>')
+        planes = [
+            ("Pin: point", way_plane("Pin", "", kit.cursor(180, 200))), ("Pin: placed", way_plane("Pin", kit.pin(176, 172, "+"), "")),
+            ("Element: pointed at is outlined", way_plane("Element", outline(47, 197, 196, 35, "2px dashed var(--select)"), kit.cursor(190, 214))),
+            ("Element: clicked", way_plane("Element", outline(47, 197, 196, 35) + kit.pin(228, 170, "+"), "")),
+            ("Box: dragging", way_plane("Box", outline(56, 100, 170, 90, "2px dashed #8a6410"), kit.cursor(222, 186))),
+            ("Box: placed", way_plane("Box", outline(56, 100, 170, 90, "2px solid #8a6410") + kit.pin(212, 74, "+"), "")),
+            ("Draw: drawing", way_plane("Draw", half, kit.cursor(244, 208))),
+            ("Draw: finished", way_plane("Draw", stroke + kit.pin(236, 170, "+"), "")),
+        ]
+        return sheet(l, bars, w=1270, gap=16) + '<div style="height:12px"></div>' + sheet(l, planes, w=1270, gap=12)
+
+    b.add("The Comment tool: Pin, Element, Box, Draw", ways, states=[
+        ("Way bar", "Shown", "The Comment tool is on (viewers too)", "Sits above the tool bar; gone when another tool is chosen"),
+        ("Pin", "On (first time)", "Chosen", "A click places a pin and opens a draft"),
+        ("Element", "Pointing", "Pointer over an element of a frame", "It is outlined; a click pins the comment to it, and the pin follows it"),
+        ("Box", "Dragging", "Press and drag on a frame", "A dashed box follows; release opens a draft for that area"),
+        ("Draw", "Drawing", "Press and drag freely", "The line follows the pointer; release opens a draft"),
+        ("Any way", "Cancelled", "Escape while dragging or drawing", "Nothing is made"),
+        ("Way", "Remembered", "Chosen", "Stays until changed, while the canvas is open"),
+        ("A frame shown as a picture (zoom under 40%)", "Element unavailable", "Element is chosen", "A click places a plain pin"),
+    ])
+
+    def ai(l):
+        cell = lambda c, over="": rightp(c + thread(3, "Sign in", T1), "Comments", 340, 1, over)
+        toast = lambda t: at(f'<div class="toast" style="position:static;transform:none;white-space:normal;width:240px;padding:8px 12px;font-size:var(--text-s)">{t}</div>', 24, 260)
+        return sheet(l, [
+            ("No AI connected", cell(ai_bar(None))), ("Pointed at “Connect an AI”", cell(ai_bar(None, state="hover"))),
+            ("Just copied", cell(ai_bar(None), toast("Copied. Paste it to your AI so it can watch these comments."))),
+            ("Listening, nothing waiting", cell(ai_bar())),
+            ("Send together: 3 waiting", cell(ai_bar(pending=3))), ("Sending", cell(ai_bar(pending=3, busy=True))),
+            ("Sent", cell(ai_bar(), toast("Sent 3 comments to AI"))), ("Send at once", cell(ai_bar(mode=1))),
+            ("The AI is working", cell(ai_bar("Antigravity · Working", pending=1, dot="var(--comment)"))),
+            ("Two AIs connected", cell(ai_bar("2 AIs · Listening", pending=3))),
+            ("Pointed at the cross", cell(ai_bar(state="x"), at(tip("Disconnect the AI", 150, 92), 0, 0))),
+            ("It failed", cell(ai_bar(pending=3) + note_box("Could not send comments to AI.", [sbtn("Try again")], "danger"))),
+        ], w=1240, gap=16)
+
+    b.add("AI watching the comments", ai, states=[
+        ("“Connect an AI”", "Resting", "No AI is watching", "Copies the line to give your AI; a message says so"),
+        ("AI line", "Listening / Working", "An AI is connected / is answering", "Shows its name; with two or more, the number (names in a hint)"),
+        ("“Send together”", "On (first time)", "Chosen", "New comments wait; “Send 3 to AI” sends them in one go"),
+        ("“Send at once”", "On", "Chosen", "Each new comment goes to the AI as it is written"),
+        ("“Send 3 to AI”", "Shown", "Comments are waiting and “Send together” is on", "Sends them; message “Sent 3 comments to AI”"),
+        ("“Send 3 to AI”", "Sending", "Clicked", "Greyed until done"),
+        ("Cross", "Resting", "Click", "Disconnects every AI watching this canvas"),
+        ("Any of these", "Failed", "No connection", "“Could not send comments to AI”, “Could not change how comments are sent” or “Could not disconnect the AI”; nothing changes"),
+    ])
+
+
+def split(board, at_item, key, title, lead):
+    """Moves the items from index at_item on to a second board, so neither is taller than 8000px."""
+    rest = Board(key, title, lead, order=board.order)
+    rest.items, board.items = board.items[at_item:], board.items[:at_item]
+    return [board, rest]
+
+
 def boards():
-    return [pages_board(), frames_board(), layers_board(), deleted_board(), props_board_a(), props_board_b(), style_board(),
-            comments_board(), shared_board(), history_board()]
+    comments = split(comments_board(), 3, "CanvasRedoPanelCommentsMore", "Right panel · comment tool, AI, pins",
+                     "Empty states, the four ways of commenting, the AI that watches the comments, and pins on the plane.")
+    content = split(props_content(), 3, "CanvasRedoPanelPropsLists", "Right panel · Properties (choices, list, table)",
+                    "Editing the choices of a dropdown, and the panels of a list and a table.")
+    return [pages_board(), frames_board(), layers_board(), deleted_board(), props_board_a(), props_board_b(), *content, props_shapes(), style_board(),
+            *comments, shared_board(), history_board()]

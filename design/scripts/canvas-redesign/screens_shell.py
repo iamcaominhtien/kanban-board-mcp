@@ -5,11 +5,11 @@ from kit import Board
 
 
 def scene(left=None, right=None, plane_html=None, **plane_kw):
-    frames = (kit.frame(40, 44, 270, 330, kit.signin(), "Sign in", "390 × 844", 0.75)
-              + kit.frame(350, 44, 270, 330, kit.signin(title="Sai mật khẩu"), "Wrong password", "390 × 844", 0.75)
-              + kit.frame(40, 420, 270, 140, kit.signin(parts=("heading", "email")), "Quên mật khẩu trên điện thoại màn hình rất nhỏ", "390 × 844", 0.75))
+    frames = (kit.frame(30, 80, 243, 297, kit.signin(), "Sign in", "360 × 440", 0.675)
+              + kit.frame(300, 80, 243, 297, kit.signin(title="Sai mật khẩu"), "Wrong password", "360 × 440", 0.675)
+              + kit.frame(30, 420, 243, 130, kit.signin(parts=("heading", "email")), "Quên mật khẩu trên điện thoại màn hình rất nhỏ", "360 × 440", 0.675))
     content = plane_html if plane_html is not None else frames
-    return ((left if left is not None else kit.left_panel())
+    return ((left if left is not None else kit.left_panel(frames=(("Sign in", ""), ("Wrong password", ""), ("Quên mật khẩu trên điện thoại màn hình rất nhỏ", ""))))
             + kit.plane(content, **plane_kw)
             + (right if right is not None else kit.right_panel(
                 '<div class="hint">Nothing is selected. Click a frame or something inside it to change it.</div>')))
@@ -29,7 +29,29 @@ def boards():
     b.add("Window 1100px wide", lambda l: kit.window(l, scene(left=kit.left_panel(rail=True)), kit.top_bar(l, narrow=True), w=1100, h=660), states=[
         ("Left panel", "Folded to icons", "The window is 1100px or narrower", "Click an icon to open that list over the plane; Escape or a click outside closes it"),
         ("Top bar buttons", "Icon only, with a hint", "The window is 1100px or narrower", "The hint shows the name after 500ms"),
-        ("Right panel", "Stays 288px", "Always", "It can be closed with the tab already open"),
+        ("Right panel", "Stays 288px", "Until hidden with its chevron", "“Show panel” on the plane brings it back"),
+    ])
+
+    def hidden(l):
+        show = lambda side, text: f'<div class="float" style="{side};top:12px">{kit.btn(text, "panel", "ghost")}</div>'
+        both = kit.plane(kit.frame(380, 80, 270, 330, kit.signin(), "Sign in", "360 × 440", 0.75)
+                         + show("left:12px", "Show panel") + show("right:240px", "Show panel"))
+        return kit.window(l, both, kit.top_bar(l))
+
+    b.add("Both panels hidden", hidden, stack=True, states=[
+        ("Panel chevron “Hide panel”", "Resting / pointed at / focus", "Top corner of each panel", "Click: the panel slides out in 180ms and the plane takes its space"),
+        ("“Show panel”", "Shown", "A panel is hidden", "Click: the panel returns with the tab it had; the choice is remembered on this computer"),
+        ("Escape", "A panel is open", "Nothing earlier in the Escape order applies", "Closes the right panel first, then the left"),
+    ])
+
+    def focus(l):
+        inner = (kit.frame(505, 90, 270, 330, kit.signin(), "Sign in", "360 × 440", 0.75)
+                 + f'<div class="float" style="left:12px;top:12px">{kit.btn("Leave focus", "close", "ghost")}<span class="hint" style="padding-right:8px">F</span></div>')
+        return f'<div class="cv {l} win" style="width:1280px;height:600px"><div class="body">{kit.plane(inner, mini=False)}</div></div>'
+
+    b.add("Focus mode", focus, stack=True, states=[
+        ("Focus mode", "On", "Press F", "Top bar and both panels hide in 180ms; tool bar and zoom stay"),
+        ("Focus mode", "Off", "Press F, Escape, or “Leave focus”", "Everything returns as it was"),
     ])
     docs_nav = ('<div style="width:200px;flex:none;border-right:1px solid var(--border);padding:8px">'
                 + kit.section("Docs") + kit.row("Overview", "page") + kit.row("Design", "page") + kit.row("Login redesign", "layers", 1, "on")
@@ -45,6 +67,13 @@ def boards():
               "How a button, a tool, a tab and a field look in each state. The same rules apply everywhere in the editor.", order=11)
 
     def controls(l):
+        more = [("Switch off", '<span class="toggle"></span>'), ("Switch on", '<span class="toggle on"></span>'),
+                ("Switch focus", '<span class="toggle" style="outline:2px solid var(--focus);outline-offset:2px"></span>'),
+                ("Tick box", '<span class="check"></span>'), ("Ticked", f'<span class="check on">{kit.icon("check", 12)}</span>'),
+                ("Colour", '<span class="swatch" style="background:#2e6f40"></span>'), ("Colour chosen", '<span class="swatch on" style="background:#2e6f40"></span>'),
+                ("List closed", kit.select("Bold", style="width:120px")), ("List open", kit.menu([("Regular", None), ("Bold", "check", "", "hover")], width=140)),
+                ("Two choices", f'<div class="hstack">{kit.btn("In line", state="on")}{kit.btn("Move freely")}</div>')]
+        items = [(n, kit.menu([("Duplicate", "copy", "Ctrl D", st)], width=200)) for n, st in (("Menu item", ""), ("Item pointed at", "hover"), ("Item focus", "focus"), ("Item unavailable", "off"), ("Item that removes", "danger"))]
         buttons = [("Resting", kit.btn("Present", "play")), ("Pointed at", kit.btn("Present", "play", state="hover")),
                    ("Pressed", kit.btn("Present", "play", state="press")), ("Keyboard focus", kit.btn("Present", "play", state="focus")),
                    ("Unavailable", kit.btn("Redo", "redo", state="off")), ("Switched on", kit.btn("History", "history", state="on"))]
@@ -59,7 +88,7 @@ def boards():
                   ("Unavailable", kit.field("—", "off", style="width:130px"))]
         tab = [("Resting and selected", kit.tabs()), ("Pointed at", kit.tabs(hover="Comments")), ("With unread count", kit.tabs("Comments", badge=5))]
         body = ('<div class="vstack" style="gap:28px">' + kit.state_strip(buttons) + kit.state_strip(primary) + f"<div>{tools}</div>"
-                + kit.state_strip(fields) + kit.state_strip(tab) + "</div>")
+                + kit.state_strip(fields) + kit.state_strip(tab) + kit.state_strip(more) + kit.state_strip(items) + "</div>")
         return kit.piece(l, body, w=1280, pad=24)
 
     s.add("Buttons, tools, fields and tabs", controls, states=[
@@ -69,6 +98,9 @@ def boards():
         ("Any control", "Unavailable", "The action cannot be done now", "Cannot be clicked; the hint says why"),
         ("Field", "Typing", "Click or Tab into it and type", "Enter or leaving applies; Escape puts the old value back"),
         ("Field", "Several values", "Selected elements differ", "Typing sets all of them"),
+        ("Switch, tick box", "Off / on", "Click or Space", "Applies at once and can be undone"),
+        ("List field", "Closed / open", "Click, Enter or Down arrow", "Arrows move, Enter picks, Escape closes without change"),
+        ("Colour", "Chosen", "Click or arrows then Enter", "Applies to the selection at once"),
         ("Field", "Not accepted", "The text is not a usable value", "Old value stays; a plain sentence under the field says what to type"),
     ])
     return [b, s]
