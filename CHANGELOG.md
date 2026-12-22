@@ -16,6 +16,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/). Version
 ### Fixed
 - A comment stream showed **Working** forever after an AI on stdio MCP had replied.
 - Comments an AI had not received when it went away were lost; they are queued again.
+- A comment added while an AI was working on its thread was dropped when the AI answered; it now waits for **Send**. Every comment a person wrote since the last answer in a thread is queued, not only the newest.
+- **Send** says "Queued" rather than "Sent" when no AI has a listen call open, and is shown in Realtime too when something is queued.
 - Only the **×** button reports "disconnected by the user". A second wait, or a listener that stopped, no longer does.
 
 ## [5.9.0] - 2026-12-21

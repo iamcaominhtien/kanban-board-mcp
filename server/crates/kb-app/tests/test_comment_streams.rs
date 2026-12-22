@@ -340,3 +340,35 @@ async fn a_listening_ai_does_not_keep_the_app_from_stopping() {
     let done = tokio::time::timeout(Duration::from_secs(20), curl.wait()).await;
     assert!(done.expect("the listen call ends").expect("curl").success());
 }
+
+#[tokio::test]
+async fn nothing_written_around_an_answer_from_stdio_is_lost() {
+    if !skip_unless_available("comment streams") {
+        return;
+    }
+    let server = Server::start().await;
+    let c = server.client();
+    let project = project(&c).await;
+    let mut ai = Stdio1::start(&server).await;
+    let page = ai.docs_write(json!({"action": "create", "project_id": project, "title": "P", "markdown": "x"})).await;
+    let id = page["id"].as_str().expect("page id").to_string();
+    let listen = listen_path(&server, &page["watch"]);
+
+    // two comments in one thread before anyone listens: both are kept
+    let thread = comment(&c, &id, "rewrite the intro").await;
+    let reply = format!("/docs/comments/threads/{thread}/replies");
+    c.post(&reply, json!({"body": "and add a date"})).await.assert_status(201);
+    c.get(&format!("{listen}&timeout=1")).await.assert_status(200);
+    assert_eq!(state(&c, &id).await["pending_count"], 2);
+    c.post(&format!("/comment-streams/doc/{id}/flush"), json!({})).await.assert_status(200);
+    let heard = c.get(&format!("{listen}&timeout=20")).await.json();
+    assert_eq!(heard["events"].as_array().map(Vec::len), Some(2), "{heard}");
+
+    // one more while the AI works: its reply to the first two does not answer it, not even when it resolves
+    c.post(&reply, json!({"body": "in Vietnamese please"})).await.assert_status(201);
+    ai.docs_write(json!({"action": "reply", "thread_id": thread, "body": "done"})).await;
+    assert_eq!(state(&c, &id).await["pending_count"], 1);
+    c.post(&format!("/comment-streams/doc/{id}/flush"), json!({})).await.assert_status(200);
+    let heard = c.get(&format!("{listen}&timeout=20")).await.json();
+    assert_eq!(heard["events"][0]["body"], "in Vietnamese please", "{heard}");
+}

@@ -49,13 +49,20 @@ export function StreamPill({ targetKind, targetId }: Props) {
   const flush = async () => {
     if (busy || pendingCount === 0) return;
     setBusy(true);
+    // an AI with no call open (working, or gone without saying) reads nothing until it listens again
+    const reading = subs.some((s) => s.waiting);
     try {
       const res = await flushCommentStream(targetKind, targetId);
       stream.refresh();
-      toast.success(
-        `Sent ${res.delivered} ${res.delivered === 1 ? 'comment' : 'comments'} to AI`,
-        res.subscribers > 1 ? `Delivered to ${res.subscribers} watching AIs.` : undefined,
-      );
+      const comments = `${res.delivered} ${res.delivered === 1 ? 'comment' : 'comments'}`;
+      if (!reading) {
+        toast.success(`Queued ${comments} for the AI`, 'It gets them when it listens again.');
+      } else {
+        toast.success(
+          `Sent ${comments} to AI`,
+          res.subscribers > 1 ? `Delivered to ${res.subscribers} watching AIs.` : undefined,
+        );
+      }
     } catch {
       toast.error('Could not send comments to AI');
     } finally {
@@ -92,7 +99,7 @@ export function StreamPill({ targetKind, targetId }: Props) {
           title="No AI watching yet — click to copy subscribe command"
         >
           <span className={styles.dot} />
-          AI Stream
+          {pendingCount > 0 ? `AI Stream · ${pendingCount} waiting` : 'AI Stream'}
         </button>
       </div>
     );
@@ -107,7 +114,8 @@ export function StreamPill({ targetKind, targetId }: Props) {
 
   return (
     <div className={styles.wrap} data-testid="comment-stream-pill">
-      {mode === 'batch' && pendingCount > 0 && (
+      {/* realtime queues too: a comment an AI that stopped listening may still hold */}
+      {pendingCount > 0 && (
         <button
           type="button"
           className={styles.sendBtn}

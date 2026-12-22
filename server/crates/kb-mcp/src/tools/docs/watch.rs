@@ -144,11 +144,13 @@ fn watch(board: &str, kind: &str, id: &str, epoch: u64) -> Value {
         "kind": kind,
         "id": id,
         "session": session,
-        "command": format!("curl -s \"{board}/comment-streams/{kind}/{id}/listen?agent=AI&session={session}\""),
+        // -sS: a failure says why; --noproxy: a proxy in the shell must not be asked for this computer
+        "command": format!("curl -sS --noproxy 127.0.0.1,localhost \"{board}/comment-streams/{kind}/{id}/listen?agent=AI&session={session}\""),
         "note": format!(
-            "Run `command` now as a background command (put your own name in agent=; curl.exe in PowerShell) and carry \
-             on: it returns when the user sends comments. Answer each thread_id with {reply}, then run it again. Stop \
-             if it says do_not_reconnect."
+            "Run `command` now in the background with your longest timeout (agent= is your name, one word; curl.exe \
+             in PowerShell) and carry on: it returns when the user sends comments. Reply to every thread_id with \
+             {reply}, then run it again. If it says do_not_reconnect or closed, or ends with no answer, leave it: \
+             comments are kept."
         ),
     })
 }
