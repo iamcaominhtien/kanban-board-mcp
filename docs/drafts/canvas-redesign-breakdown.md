@@ -1,6 +1,6 @@
 # Canvas redesign: breakdown (approved 2026-12-22)
 
-Source: [canvas-redesign-plan.md](canvas-redesign-plan.md) (what was asked and agreed, in Vietnamese). Tickets are GitHub issues; the story issue holds the approved plan.
+Source: [canvas-redesign-plan.md](canvas-redesign-plan.md) (what was asked and agreed, in Vietnamese). Tickets are GitHub issues; the story issue holds the approved plan. Story: gh-374; pieces A1 to A10: gh-375 to gh-385; Story B: gh-386.
 
 **Words used here**
 
