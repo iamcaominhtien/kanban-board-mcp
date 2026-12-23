@@ -32,12 +32,12 @@ interface Props {
   title: string;
   threads: CanvasThread[];
   boards: CanvasBoard[];
-  /** The board whose threads "Only this board" keeps. */
+  /** The frame whose threads "This frame" keeps. */
   boardId: string | null;
   selectedThread: string | null;
   onSelectThread: (id: string | null) => void;
   canComment: boolean;
-  /** Who is looking, for "Only mine" and delete. */
+  /** Who is looking, for "Mine" and delete. */
   me: string;
   /** What became of the AI teams a new comment mentioned (the editor's pin box posts it), by thread. */
   notes?: Record<string, CanvasDelivery[]>;
@@ -52,8 +52,8 @@ interface Props {
 const LABEL: Record<CommentFilter, string> = {
   open: 'Open',
   resolved: 'Resolved',
-  board: 'Only this board',
-  mine: 'Only mine',
+  board: 'This frame',
+  mine: 'Mine',
   ai: 'Written by AI',
 };
 
@@ -84,7 +84,8 @@ function preserveLineBreaks(text: string): string {
 const COLLAPSE_CHARS = 1200;
 const COLLAPSE_LINES = 8;
 
-function anchorBadge(t: CanvasThread): string {
+/** How a thread was placed: on an element, a box, a drawing, a point, the whole frame or the plane. */
+export function anchorBadge(t: CanvasThread): string {
   const k = t.anchor?.kind;
   if (k === 'element') return 'Element';
   if (k === 'box') return 'Box';
@@ -93,7 +94,14 @@ function anchorBadge(t: CanvasThread): string {
   return t.boardId ? 'Frame' : 'Plane';
 }
 
-function CanvasCommentBody({ body, onImageClick }: { body: string; onImageClick: (src: string, alt: string) => void }) {
+/** The words of a comment, with its pictures; a long one is folded. */
+export function CanvasCommentBody({
+  body,
+  onImageClick,
+}: {
+  body: string;
+  onImageClick: (src: string, alt: string) => void;
+}) {
   const [expanded, setExpanded] = useState(false);
   const isLong = body.length > COLLAPSE_CHARS || body.split('\n').length > COLLAPSE_LINES;
   const md = useMemo(() => preserveLineBreaks(body), [body]);
@@ -129,7 +137,7 @@ function CanvasCommentBody({ body, onImageClick }: { body: string; onImageClick:
           style={{
             border: 'none',
             background: 'transparent',
-            color: '#2e6f40',
+            color: 'var(--lk-accent, #2e6f40)',
             fontSize: 11.5,
             fontWeight: 600,
             padding: '2px 0',

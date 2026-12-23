@@ -156,9 +156,9 @@ export function CanvasProvider({ children }: { children: ReactNode }) {
       });
       if (r.start === 'files') {
         const out = await importFiles(c.id, r.files);
-        for (const f of out.failed) toast.error(`“${f.name}” could not become a board`, f.message);
+        for (const f of out.failed) toast.error(`“${f.name}” could not become a frame`, f.message);
         if (!out.boards.length) {
-          setCreateError('None of the files could become a board. Use HTML files, pictures, or a ZIP of a built page.');
+          setCreateError('None of the files could become a frame. Use HTML files, pictures, or a ZIP of a built page.');
           setCreating(false);
           return;
         }

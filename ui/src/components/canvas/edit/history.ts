@@ -137,6 +137,24 @@ export class CanvasHistory {
     return this.done.some((s) => !noop(s));
   }
 
+  canRedo(): boolean {
+    return this.undone.some((s) => !noop(s));
+  }
+
+  /** Take back the step being made (a drag that was cancelled): the plane as it was, and nothing to redo. */
+  cancel(now: Now): CanvasDoc | null {
+    const step = this.done[this.done.length - 1];
+    if (!step) return null;
+    if (noop(step)) {
+      this.done.pop();
+      return null;
+    }
+    const undone = [...this.undone];
+    const out = this.undo(now, true, step);
+    this.undone = undone;
+    return out.kind === 'done' ? out.doc : null;
+  }
+
   /** Add a step. A step that changes nothing is not one. */
   record(step: Step): Step | null {
     if (noop(step)) return null;
@@ -182,9 +200,12 @@ export class CanvasHistory {
 
   /**
    * This person wrote a frame's content: the steps remember the frame as it is now, so that their own save does not
-   * read as somebody else's change.
+   * read as somebody else's change. A copy they have worked in is no longer something undo takes away.
    */
   saved(board: CanvasBoard): void {
+    for (const step of this.done)
+      if (step.kind === 'plane')
+        step.changes = step.changes.filter((c) => c.before !== null || c.list !== 'boards' || c.id !== board.id);
     for (const step of [...this.done, ...this.undone]) {
       if (step.kind !== 'plane') continue;
       for (const c of step.changes) {

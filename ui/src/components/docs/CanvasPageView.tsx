@@ -1,11 +1,12 @@
-import { Suspense, lazy, useState } from 'react';
+import { Fragment, Suspense, lazy, useMemo } from 'react';
 import type { DocsPage } from '../../types/docs';
 import { currentActor } from '../canvas/CanvasProvider';
+import type { Entries } from '../canvas/shell/PopMenu';
+import { GROUPS, type PageMenuAction } from './PageMenu';
+import canvasStyles from '../canvas/Canvas.module.css';
+
 // the editor is only fetched when a canvas page is opened
 const CanvasEditor = lazy(() => import('../canvas/CanvasEditor').then((m) => ({ default: m.CanvasEditor })));
-import { Icon } from './Icon';
-import { PageMenu, type PageMenuAction } from './PageMenu';
-import canvasStyles from '../canvas/Canvas.module.css';
 
 interface Props {
   page: DocsPage;
@@ -15,15 +16,26 @@ interface Props {
   onOpenPage: (pageId: string) => void;
 }
 
-const crumb = { fontSize: 12.5, color: '#5B6B60', whiteSpace: 'nowrap' } as const;
+/** What a canvas page does not have: page settings, and printing (the canvas has its own PDF). */
+const CANVAS_HIDDEN: readonly PageMenuAction[] = ['settings', 'save-template', 'book', 'print'];
 
-/** A canvas page has no page settings. */
-const CANVAS_HIDDEN = ['settings', 'save-template', 'book'] as const;
+/** The page's own actions as a submenu of the canvas's ⋯ menu. */
+export function pageEntriesOf(onAction: (a: PageMenuAction) => void): Entries {
+  const groups = GROUPS.map((g) => g.filter((it) => !CANVAS_HIDDEN.includes(it.action))).filter((g) => g.length);
+  return groups.flatMap((g, i): Entries => [
+    ...(i ? (['sep'] as const) : []),
+    ...g.map((it) => ({
+      label: it.label,
+      danger: it.danger,
+      run: () => onAction(it.action),
+      testId: `menu-${it.action}`,
+    })),
+  ]);
+}
 
 /**
- * A Docs page of kind canvas: it opens right in Docs with the same editor as an inline canvas, without Done (changes
- * save as they are made) and with Share. The page header keeps the page tree path and the page menu; page history,
- * access and backlinks are Docs'.
+ * A Docs page of kind canvas: the editor fills the page, without Done (changes save as they are made) and with Share.
+ * Its bar keeps the path of the page, and its ⋯ menu the page's own actions (rename, move, page history, delete…).
  * @param props.page - The canvas page.
  * @param props.projectId - Its project.
  * @param props.projectName - Shown first in the path.
@@ -31,91 +43,39 @@ const CANVAS_HIDDEN = ['settings', 'save-template', 'book'] as const;
  * @param props.onOpenPage - Called when a parent page in the path is clicked.
  */
 export function CanvasPageView({ page, projectId, projectName, onAction, onOpenPage }: Props) {
-  const [menu, setMenu] = useState(false);
   const canvasId = /canvas:(cv_[0-9a-f]{8})/.exec(page.markdown)?.[1];
-  return (
-    <div
-      style={{
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 12,
-        padding: '18px 24px',
-        flex: 1,
-        minWidth: 0,
-        minHeight: 0,
-      }}
-      data-testid="canvas-page"
-    >
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, justifyContent: 'space-between' }}>
-        <nav
-          aria-label="Breadcrumb"
-          style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0, flex: 1, overflow: 'hidden' }}
-        >
-          <Icon name="folder" size={13} strokeWidth={1.8} style={{ color: '#9AA8A0' }} />
-          <span style={crumb}>{projectName}</span>
-          <Icon name="chevronRight" size={10} strokeWidth={2.4} style={{ color: '#C7D2CB' }} />
-          {page.path.map((p) => (
-            <span key={p.id} style={{ display: 'contents' }}>
-              <button
-                type="button"
-                onClick={() => onOpenPage(p.id)}
-                style={{
-                  ...crumb,
-                  border: 'none',
-                  background: 'none',
-                  padding: 0,
-                  cursor: 'pointer',
-                  fontFamily: 'inherit',
-                }}
-              >
-                {p.title}
-              </button>
-              <Icon name="chevronRight" size={10} strokeWidth={2.4} style={{ color: '#C7D2CB' }} />
-            </span>
-          ))}
-          <Icon name="canvas" size={13} strokeWidth={1.8} style={{ color: '#244E78' }} />
-          <span style={{ fontSize: 12.5, fontWeight: 700, color: '#1E2A22', whiteSpace: 'nowrap' }}>{page.title}</span>
-        </nav>
-        <div data-popover style={{ position: 'relative' }}>
-          <button
-            type="button"
-            className="st-btn"
-            aria-label="Page menu"
-            aria-expanded={menu}
-            onClick={() => setMenu((v) => !v)}
-            data-testid="canvas-page-menu"
-          >
-            <Icon name="more" size={14} strokeWidth={1.8} />
+  const entries = useMemo(() => pageEntriesOf(onAction), [onAction]);
+  const where = (
+    <nav aria-label="Breadcrumb" style={{ display: 'contents' }}>
+      {projectName}
+      {page.path.map((p) => (
+        <Fragment key={p.id}>
+          {' › '}
+          <button type="button" onClick={() => onOpenPage(p.id)}>
+            {p.title}
           </button>
-          {menu && (
-            <PageMenu
-              hidden={CANVAS_HIDDEN}
-              page={page}
-              onClose={() => setMenu(false)}
-              onAction={(a) => {
-                setMenu(false);
-                onAction(a);
-              }}
-            />
-          )}
-        </div>
-      </div>
-      <div className={canvasStyles.pageEditor} data-project={projectId}>
-        {canvasId ? (
-          <Suspense fallback={<div style={{ padding: 24, color: '#5B6B60' }}>Loading the canvas…</div>}>
-            <CanvasEditor
-              key={canvasId}
-              canvasId={canvasId}
-              variant="page"
-              me={currentActor()}
-              request={{ ownerKind: 'page', ownerId: page.id, canvasId, projectId, ownerLabel: `Docs › ${page.title}` }}
-              onClose={() => undefined}
-            />
-          </Suspense>
-        ) : (
-          <div style={{ padding: 24, color: '#5B6B60' }}>This canvas page has no canvas yet.</div>
-        )}
-      </div>
+        </Fragment>
+      ))}
+    </nav>
+  );
+  return (
+    <div className={canvasStyles.pageEditor} data-project={projectId} data-testid="canvas-page">
+      {canvasId ? (
+        <Suspense fallback={<div style={{ padding: 24, color: '#5B6B60' }}>Opening the canvas…</div>}>
+          <CanvasEditor
+            key={canvasId}
+            canvasId={canvasId}
+            variant="page"
+            me={currentActor()}
+            request={{ ownerKind: 'page', ownerId: page.id, canvasId, projectId, ownerLabel: `Docs › ${page.title}` }}
+            where={where}
+            pageEntries={entries}
+            onClose={() => undefined}
+          />
+        </Suspense>
+      ) : (
+        <div style={{ padding: 24, color: '#5B6B60' }}>This canvas page has no canvas yet.</div>
+      )}
     </div>
   );
 }

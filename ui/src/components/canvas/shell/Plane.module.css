@@ -1,0 +1,335 @@
+/* What is drawn on the plane around the frames (boards EditPlane, EditPlane2 and MomentBusy). A frame's own page is never
+   touched by the look. */
+.plane {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background-color: var(--lk-plane);
+  background-image: radial-gradient(var(--lk-plane-dot) 1.2px, transparent 1.2px);
+  outline: none;
+  touch-action: none;
+  user-select: none;
+  transition: background-color 200ms;
+}
+.plane:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--lk-focus);
+}
+/* the ring is for the keyboard: after a click the browser still draws it, because the focus was given by code */
+[data-by='pointer'] .plane:focus-visible {
+  box-shadow: none;
+}
+.hand {
+  cursor: grab;
+}
+.grab {
+  cursor: grabbing;
+}
+.cross {
+  cursor: crosshair;
+}
+.world {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+}
+.over {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.frame {
+  position: absolute;
+  background: #fff;
+  box-shadow:
+    0 0 0 1px rgba(60, 70, 62, 0.35),
+    0 6px 18px rgba(0, 0, 0, 0.2);
+}
+.body {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: #fff;
+}
+.mark {
+  position: absolute;
+  pointer-events: none;
+}
+.edge {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.edgeOn {
+  border: 2px solid var(--lk-select);
+  box-shadow: 0 0 0 1px var(--lk-select-halo);
+}
+.edgeAi {
+  border: 2px solid var(--lk-accent);
+}
+.edgeTry {
+  border: 3px solid var(--lk-focus);
+}
+.title {
+  position: absolute;
+  left: 0;
+  bottom: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  height: 24px;
+  color: var(--lk-text);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: move;
+  pointer-events: auto;
+}
+.titleName {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 700;
+  text-overflow: ellipsis;
+}
+.titleSize {
+  flex: none;
+  color: var(--lk-text-muted);
+}
+.titleEdit {
+  max-width: none;
+  overflow: visible;
+}
+.ai {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--lk-ai-soft);
+  color: var(--lk-ai-text);
+  font-size: 11px;
+  font-weight: 700;
+}
+.none {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #4d5a51; /* on the white of the frame, in both looks */
+  font-size: 13px;
+  font-weight: 700;
+}
+.order {
+  position: absolute;
+  right: calc(100% + 4px);
+  top: 0;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--lk-text);
+  color: var(--lk-panel);
+  font-size: 11px;
+  font-weight: 800;
+}
+.busy {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  padding: 0 8px;
+  overflow: hidden;
+  background: var(--lk-info-soft);
+  color: var(--lk-info-text);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.handle {
+  position: absolute;
+  z-index: 5;
+  width: 9px;
+  height: 9px;
+  border: 2px solid var(--lk-select);
+  background: #fff;
+  pointer-events: auto;
+}
+/* a finger needs more than 9px */
+.handle::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+}
+.sizeBadge {
+  position: absolute;
+  left: 50%;
+  top: calc(100% + 10px);
+  transform: translateX(-50%);
+}
+.trying {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 8px);
+  z-index: 9;
+  pointer-events: auto;
+}
+.guide {
+  position: absolute;
+  background: var(--lk-guide);
+}
+.box {
+  position: absolute;
+  border: 1px solid var(--lk-guide);
+  background: color-mix(in srgb, var(--lk-guide) 10%, transparent);
+}
+.note {
+  position: absolute;
+  padding: 9px 10px;
+  overflow: hidden;
+  border-radius: 3px;
+  box-shadow: 0 3px 8px rgba(30, 42, 34, 0.2);
+  color: #3a2e0a;
+  font:
+    500 17px/1.15 'Caveat',
+    cursive;
+  word-break: break-word;
+}
+.noteOn {
+  outline: 2px solid var(--lk-select);
+  outline-offset: 2px;
+}
+.noteBy {
+  position: absolute;
+  right: 6px;
+  bottom: 4px;
+  color: #6b520c;
+  font:
+    700 9.5px Inter,
+    sans-serif;
+}
+.noteEdit {
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  resize: none;
+}
+.label {
+  position: absolute;
+  color: var(--lk-text);
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+.labelEdit {
+  padding: 0;
+  border: 0;
+  border-bottom: 2px solid var(--lk-accent);
+  outline: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+.nameEdit {
+  width: 220px;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid var(--lk-accent);
+  border-radius: 6px;
+  outline: 1px solid var(--lk-accent);
+  background: var(--lk-panel);
+  color: var(--lk-text);
+  font: inherit;
+  font-weight: 700;
+}
+.arrowWord {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  max-width: 260px;
+  padding: 1px 8px;
+  overflow: hidden;
+  border: 1px solid var(--lk-border);
+  border-radius: 999px;
+  background: var(--lk-panel);
+  color: var(--lk-text);
+  font-size: 12px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bar {
+  position: absolute;
+  z-index: 45;
+}
+.dot {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--lk-border-strong);
+  border-radius: 50%;
+  cursor: pointer;
+}
+.dot[aria-pressed='true'] {
+  outline: 2px solid var(--lk-text);
+  outline-offset: 1px;
+}
+.drop {
+  position: absolute;
+  inset: 12px;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  border: 2px dashed var(--lk-accent);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--lk-accent-soft) 82%, transparent);
+  color: var(--lk-text);
+  font-size: 18px;
+  font-weight: 800;
+  pointer-events: none;
+}
+.trouble {
+  position: absolute;
+  left: 50%;
+  top: 12px;
+  z-index: 60;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: min(560px, 100% - 24px);
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: var(--lk-warn-soft);
+  color: var(--lk-warn-text);
+  box-shadow: var(--lk-shadow);
+  line-height: 1.5;
+}
+.trouble svg {
+  flex: none;
+  margin-top: 2px;
+}
+.trouble b {
+  display: block;
+}
+.trouble p {
+  margin: 0;
+}
+.troubleActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .plane {
+    transition: none;
+  }
+}

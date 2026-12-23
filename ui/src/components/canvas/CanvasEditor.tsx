@@ -1,5 +1,5 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createPortal, flushSync } from 'react-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   fetchDeleted,
@@ -13,29 +13,26 @@ import {
   dismissAiNotice,
   duplicateBoard,
   importFiles,
+  moveToDocs,
   replaceBoard,
+  saveCanvas,
   useCanvasThreads,
   type CanvasBoard,
   type CanvasDelivery,
-  type CanvasNote,
   type CanvasThread,
   type EarlierEntry,
   type PinAnchor,
   type NoteColor,
   type Restored,
 } from '../../api/canvases';
-import { useToast } from '../Toast';
 import { useDiagrams } from '../diagrams/DiagramsContext';
 import { useSketch } from '../sketch/SketchContext';
 import { BoardFrame } from './BoardFrame';
 import { FitProbe } from './FitProbe';
 import { anchorAt } from './pinAnchor';
-import { CanvasIcon } from './CanvasIcon';
 import { useCanvasMentions } from './useCanvasMentions';
 import { useCanvas, type CanvasResult, type OpenCanvasRequest } from './CanvasContext';
 import { NOTE_BG } from './CanvasStatic';
-import { CommentsPanel } from './CommentsPanel';
-import { BoardMenu, BoardsPanel, KeysList } from './EditorParts';
 import { HistoryPanel } from './HistoryPanel';
 import { MoveToDocsDialog } from './MoveToDocsDialog';
 import { SourceEditor } from './SourceEditor';
@@ -44,8 +41,6 @@ import { printBoards } from './exportBoard';
 import { newId } from './ids';
 import { importSketchFile } from './sketchImport';
 import {
-  ZOOM_MAX,
-  ZOOM_MIN,
   arrowLine,
   boundsOf,
   fitView,
@@ -70,34 +65,62 @@ import { noticeAt } from './safety/noticeAt';
 import { AskDialog } from './safety/AskDialog';
 import { EarlierVersions } from './safety/EarlierVersions';
 import { entryTitle } from './safety/earlierWords';
-import { refusalWords } from './safety/refusalWords';
 import { CanvasMessage, type Message } from './safety/CanvasMessage';
 import { RecentlyDeleted } from './safety/RecentlyDeleted';
 import { askWords } from './safety/askWords';
 import { openInNewWindow, openInWorkspaceTab } from '../workspace/workspaceWindow';
-import { StreamPill } from '../workspace/StreamPill';
 import { BoardAnnotator, type CommentDrawMode } from './BoardAnnotator';
 import { CanvasCommentComposer } from './CanvasCommentComposer';
 import { DesignSystemPanel } from './DesignSystemPanel';
 import { buildDesignSystemFrames } from './designSystemBoards';
-import { PageMenu } from './PageMenu';
-import { useSize } from './useWidth';
+import { useSize, useWidth } from './useWidth';
+import { CommentsTab } from './shell/CommentsTab';
+import { FieldDialog } from './shell/FieldDialog';
+import { FramesList } from './shell/FramesList';
+import { HintLayer } from './shell/HintLayer';
+import { KeysDialog } from './shell/KeysDialog';
+import { DeletedRow, FlyOut, Rail, type LeftList } from './shell/LeftPanel';
+import { MAP, MiniMap } from './shell/MiniMap';
+import { NameField } from './shell/NameField';
+import { Opening } from './shell/Opening';
+import { PagesList } from './shell/PagesList';
+import { BesidePin } from './shell/BesidePin';
+import { EmptyCard, FloatBar, Trouble, VersionPreview } from './shell/PlaneBits';
+import { PopMenu, menuAt, menuAtPoint, type Entries, type MenuAt } from './shell/PopMenu';
+import { ShellIcon } from './shell/ShellIcon';
+import { DiscardDialog, ThreadView, editKey, type ThreadContext } from './shell/ThreadView';
+import { ToolBar, ZoomBox, type Tool } from './shell/ToolBar';
+import { TopBar } from './shell/TopBar';
+import { copyText } from './shell/copyText';
+import { frameEntries, moreEntries, planeEntries, type DownloadKind } from './shell/menus';
+import { changedPages } from './docMerge';
+import { composing, orderedPages, shortName, sizeOf } from './shell/names';
+import { LINK_COPIED, SayContext, oneLine } from './shell/notify';
+import { TRADE_WORDS, plainWords } from './shell/plainWords';
+import { useRemembered } from './shell/prefs';
+import { setLook, useLook } from './shell/useLook';
+import { toFriendly } from '../../utils/mentionText';
+import planeStyles from './shell/Plane.module.css';
+import shell from './shell/Shell.module.css';
 import styles from './Canvas.module.css';
 
-type Tool = 'select' | 'hand' | 'board' | 'note' | 'arrow' | 'label' | 'comment';
-const TOOLS: { id: Tool; key: string; label: string; icon: string; hint: string }[] = [
-  { id: 'select', key: 'V', label: 'Select', icon: 'select', hint: 'Move, resize, multi-select' },
-  { id: 'hand', key: 'H', label: 'Hand', icon: 'hand', hint: 'Pan the plane (or hold Space)' },
-  { id: 'board', key: 'B', label: 'Board', icon: 'board', hint: 'Add a board: file, Sketch, Diagram or empty' },
-  { id: 'note', key: 'N', label: 'Note', icon: 'note', hint: 'A sticky note; colour from 6' },
-  { id: 'arrow', key: 'A', label: 'Arrow', icon: 'arrow', hint: 'Join two boards or notes' },
-  { id: 'label', key: 'T', label: 'Label', icon: 'text', hint: 'A heading or caption on the plane' },
-  { id: 'comment', key: 'C', label: 'Comment', icon: 'comment', hint: 'Click a board or the plane to pin a comment' },
-];
 const COLORS: NoteColor[] = ['yellow', 'green', 'blue', 'pink', 'purple', 'grey'];
 const viewKey = (c: string, p: string) => `kanban-canvas-view:${c}:${p}`;
-/** Below this plane width (px) the bottom tool bar reaches the corner where the zoom controls are. */
-const NARROW_PLANE = 820;
+/** From these widths (px) the left panel stands open: the whole window, and what a Docs page leaves beside its tree. */
+const WIDE_WINDOW = 1600;
+const WIDE_PAGE = 1100;
+const RIGHT_WIDTH = 288;
+/** What a list over the plane covers of it, from its left edge. */
+const FLY_COVERS = 248;
+/** Under this width of free plane the map and the zoom sit above the tool bar. */
+const NARROW_PLANE = 780;
+/** The least a frame can be. */
+const LEAST = { w: 320, h: 120 };
+/** The widest and tallest a frame can be; the server keeps to it too. */
+const MOST = 50_000;
+const PHONE = { w: 390, h: 844 };
+const HANDLES: Handle[] = ['nw', 'n', 'ne', 'w', 'e', 'sw', 's', 'se'];
+const HELD = 'Someone is editing a frame. Try again when they finish.';
 
 function readView(c: string, p: string): View | null {
   try {
@@ -118,6 +141,10 @@ interface Props {
   hidden?: boolean;
   /** Render inline inside a parent container (e.g. a multi-tab Workspace window) without portaling. */
   inline?: boolean;
+  /** Where the canvas belongs, for the top bar (the path of a Docs page); by default "in" its owner. */
+  where?: ReactNode;
+  /** What Docs offers for the page the canvas is on; shown in the ⋯ menu. */
+  pageEntries?: Entries;
   onClose: (result: CanvasResult | null) => void;
 }
 
@@ -139,7 +166,7 @@ const MemoFrame = memo(
 );
 
 interface Drag {
-  kind: 'pan' | 'move' | 'resize' | 'marquee';
+  kind: 'pan' | 'move' | 'resize' | 'marquee' | 'draw';
   start: { x: number; y: number }; // plane
   startScreen: { x: number; y: number };
   startView: View;
@@ -151,8 +178,8 @@ interface Drag {
 }
 
 /**
- * The canvas editor: the plane with boards, notes, arrows and labels; a page-tab bar; a tool bar; zoom, fit and map;
- * the Boards and Comments panels; board locks and the source editor; history; presenting.
+ * The canvas editor: a top bar, the left panel (pages, frames, recently deleted), the plane with frames, notes, arrows
+ * and labels, the tool bar, and one right panel (comments, shared styles, history).
  * Everything is reachable from the keyboard (press ? for the list).
  * @param props.canvasId - The canvas.
  * @param props.request - Where it was opened from, and what to select.
@@ -167,81 +194,98 @@ export function CanvasEditor({
   me,
   hidden = false,
   inline = false,
+  where,
+  pageEntries,
   onClose,
 }: Props) {
   const ed = useCanvasEditor(canvasId);
   const { doc, canvas } = ed;
   const api = useCanvas();
-  const toast = useToast();
+  const look = useLook();
   const qc = useQueryClient();
   const sketchApi = useSketch();
   const diagrams = useDiagrams();
   const isPage = variant === 'page';
   const canEdit = !!canvas?.canEdit;
+  const canComment = !!canvas && canvas.role !== 'viewer';
   const { ref: planeRef, size: win } = useSize<HTMLDivElement>();
+  const { ref: bodyRef, width: bodyW } = useWidth<HTMLDivElement>(0);
 
   const [pageId, setPageId] = useState<string | null>(null);
+  const lastPage = useRef<string | null>(null);
   const [view, setView] = useState<View>({ zoom: 1, x: 0, y: 0 });
   const [tool, setTool] = useState<Tool>('select');
   const [commentMode, setCommentMode] = useState<CommentDrawMode>('pin');
   const [sel, setSel] = useState<string[]>(request.boardId ? [request.boardId] : []);
-  const [hover, setHover] = useState<string | null>(null);
-  const [side, setSideState] = useState<'boards' | 'comments' | 'design' | null>(null);
-  const [showMap, setShowMap] = useState(true);
+  // the right panel: one tab at a time, History over them; `parked` is the tab of a panel hidden with its chevron, or
+  // of one brought back with "Show panel", which is there again when the canvas is opened next
+  const [parked, setParked] = useRemembered<'none' | 'comments' | 'design' | 'kept-comments' | 'kept-design'>(
+    'right-hidden',
+    'none',
+  );
+  const [openedTab, setTab] = useState<'comments' | 'design' | null>(() =>
+    parked === 'kept-comments' ? 'comments' : parked === 'kept-design' ? 'design' : null,
+  );
+  const [history, setHistory] = useState(false);
+  const [version, setVersion] = useState<number | null>(null);
+  // the left panel: as wide as the window allows, kept open, or hidden
+  const [left, setLeft] = useRemembered<'auto' | 'open' | 'hidden'>('left', 'auto');
+  const [fly, setFly] = useState<LeftList | null>(null);
+  const [findAsked, setFindAsked] = useState(0);
+  const [map, setMap] = useRemembered<'on' | 'off'>('map', 'on');
+  const showMap = map === 'on';
+  const [deletedCount, setDeletedCount] = useState(0);
+  const [menu, setMenu] = useState<{ at: MenuAt; entries: Entries; label: string; testId: string } | null>(null);
   const [focus, setFocus] = useState(false);
   const [space, setSpace] = useState(false);
   const [panning, setPanning] = useState(false);
   const [guides, setGuides] = useState<Guide[]>([]);
   const [marquee, setMarquee] = useState<Rect | null>(null);
   const [rubber, setRubber] = useState<{ from: string; to: { x: number; y: number } } | null>(null);
-  const [menuFor, setMenuFor] = useState<string | null>(null);
-  const [addMenu, setAddMenu] = useState(false);
-  const [exportMenu, setExportMenu] = useState(false);
   const [editNote, setEditNote] = useState<string | null>(null);
   const [editLabel, setEditLabel] = useState<string | null>(null);
-  const [renaming, setRenaming] = useState<string | null>(null);
+  // the frame whose name is being typed on the plane or in the list, and the page
+  const [renaming, setRenaming] = useState<{ id: string; at: 'plane' | 'list' } | null>(null);
+  const [pageNaming, setPageNaming] = useState<string | null>(null);
+  const [asking, setAsking] = useState<{ what: 'size' | 'arrow'; id: string } | null>(null);
   // the board whose page takes clicks and keys (to try a prototype); the others stay pictures the plane can move
   const [tryId, setTryId] = useState<string | null>(null);
   const [source, setSource] = useState<string | null>(null);
-  const [history, setHistory] = useState(false);
-  // One side panel at a time (CA-2): Boards / Comments / Design System share the side, and History replaces it
-  const setSide = useCallback((next: 'boards' | 'comments' | 'design' | null) => {
-    setSideState(next);
-    if (next) setHistory(false);
-  }, []);
-  const openHistory = useCallback(() => {
-    setSideState(null);
-    setHistory(true);
-  }, []);
+  const [resizing, setResizing] = useState<string | null>(null);
   const [pinDraft, setPinDraft] = useState<{
     boardId: string | null;
     x: number;
     y: number;
-    sx: number;
-    sy: number;
+    page: string | null;
     anchor?: PinAnchor | null;
   } | null>(null);
   const [pinText, setPinText] = useState('');
-  const mentions = useCanvasMentions(canvasId, me);
+  const mentions = useCanvasMentions(canvas && canvas.role !== 'viewer' ? canvasId : null, me);
   const [pinNotes, setPinNotes] = useState<Record<string, CanvasDelivery[]>>({});
-  const [selThread, setSelThread] = useState<string | null>(null);
+  // the open thread: read in the panel, or on a card beside its pin
+  const [thread, setThread] = useState<{ id: string; place: 'panel' | 'card' } | null>(null);
+  const [onlyFrame, setOnlyFrame] = useState(0);
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  // words that are not sent yet are never thrown away without asking: what to do once the person says yes
+  const [discard, setDiscard] = useState<{ yes: () => void; no: () => void } | null>(null);
+  const pinBusy = useRef(false);
+  const [seenViewOnly, setSeenViewOnly] = useState(false);
   const [keys, setKeys] = useState(false);
   const [dropping, setDropping] = useState(false);
   const [moveDocs, setMoveDocs] = useState(false);
   const [moveBusy, setMoveBusy] = useState(false);
   const [moveError, setMoveError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
-  const [title, setTitle] = useState('');
   const [message, setMessage] = useState<Message | null>(null);
-  const [showDeleted, setShowDeleted] = useState(false);
   const [askDelete, setAskDelete] = useState<string | null>(null);
   // "Earlier versions of this frame" and "See what AI changed", each open for one frame
   const [earlierFor, setEarlierFor] = useState<string | null>(null);
   const [comparing, setComparing] = useState<string | null>(null);
   const messages = useRef(0);
   const say = useCallback((text: string, action?: Message['action']) => {
-    messages.current += 1;
-    setMessage({ key: messages.current, text, action });
+    const key = (messages.current += 1);
+    setMessage({ key, text, action });
+    return () => setMessage((m) => (m?.key === key ? null : m));
   }, []);
   const hideMessage = useCallback(() => setMessage(null), []);
   const [busy, setBusy] = useState(false);
@@ -267,10 +311,9 @@ export function CanvasEditor({
     started.current = true;
     const target = request.boardId ? doc.boards.find((b) => b.id === request.boardId) : undefined;
     const requestedPage = request.pageId && doc.pages.some((p) => p.id === request.pageId) ? request.pageId : undefined;
-    const first = target?.page ?? requestedPage ?? doc.pages[0]?.id ?? null;
+    const first = target?.page ?? requestedPage ?? orderedPages(doc.pages)[0]?.id ?? null;
     setPageId(first);
-    setTitle(canvas?.title ?? '');
-  }, [doc, canvas?.title, request.boardId, request.pageId]);
+  }, [doc, request.boardId, request.pageId]);
   // keep the active page tab in the URL when open as an overlay so reloads stay on the same tab
   useEffect(() => {
     if (isPage || !pageId) return;
@@ -285,10 +328,7 @@ export function CanvasEditor({
     }
   }, [isPage, canvasId, pageId]);
   useEffect(() => {
-    if (canvas && !title) setTitle(canvas.title);
-  }, [canvas, title]);
-  useEffect(() => {
-    if (doc && pageId && !doc.pages.some((p) => p.id === pageId)) setPageId(doc.pages[0]?.id ?? null);
+    if (doc && pageId && !doc.pages.some((p) => p.id === pageId)) setPageId(orderedPages(doc.pages)[0]?.id ?? null);
   }, [doc, pageId]);
 
   const pageBoards = useMemo(() => (doc && pageId ? doc.boards.filter((b) => b.page === pageId) : []), [doc, pageId]);
@@ -312,8 +352,6 @@ export function CanvasEditor({
       return null;
     }
   };
-  const boardSizes = (doc?.boards ?? []).map((b) => `${b.id}:${b.w}x${b.h}`).join(',');
-  void boardSizes;
   void frameTick;
 
   const rectOf = useCallback(
@@ -323,6 +361,59 @@ export function CanvasEditor({
     },
     [doc],
   );
+
+  // ---- the panels and the part of the plane they leave free ----
+  const standing = left === 'open' || (left === 'auto' && bodyW >= (isPage ? WIDE_PAGE : WIDE_WINDOW));
+  const tab = openedTab === 'design' && !canEdit ? 'comments' : openedTab; // shared styles are for who may edit
+  const rightOpen = !focus && (history || !!tab);
+  const leftWidth = focus || left === 'hidden' ? 0 : standing ? 232 : 56;
+  const flyOpen = !focus && !standing && left !== 'hidden' && !!fly;
+  const freeW = win.w - (rightOpen ? RIGHT_WIDTH : 0);
+  const narrow = freeW < NARROW_PLANE;
+  const openTab = useCallback(
+    (next: 'comments' | 'design') => {
+      setHistory(false);
+      setVersion(null);
+      setTab(next);
+      setParked('none');
+    },
+    [setParked],
+  );
+  const hiddenTab =
+    parked === 'design' && canEdit ? 'design' : parked === 'comments' || parked === 'design' ? 'comments' : null;
+  const closeRight = () => {
+    if (history) {
+      setHistory(false);
+      setVersion(null);
+    } else {
+      setTab(null);
+      setParked('none');
+    }
+  };
+  const closeFly = useCallback(() => {
+    const was = document.activeElement;
+    const inside = !was || was === document.body || !!was.closest('[data-fly]');
+    setFly((f) => {
+      if (f && inside)
+        requestAnimationFrame(() =>
+          (rootRef.current?.querySelector<HTMLElement>(`[data-list="${f}"]`) ?? planeRef.current)?.focus({
+            preventScroll: true,
+          }),
+        );
+      return null;
+    });
+  }, [planeRef]);
+  const openPages = () => {
+    if (left === 'hidden') setLeft('auto');
+    setFly('pages');
+  };
+  // when a panel takes or gives back width, what is on the plane stays where it is on the screen
+  const wasLeft = useRef(leftWidth);
+  useLayoutEffect(() => {
+    const moved = leftWidth - wasLeft.current;
+    wasLeft.current = leftWidth;
+    if (moved && lastPage.current) setView((v) => ({ ...v, x: v.x + moved / v.zoom }));
+  }, [leftWidth]);
 
   // ---- the view of a page tab is remembered for each person ----
   const fit = useCallback(
@@ -339,11 +430,26 @@ export function CanvasEditor({
               h: l.size * 1.4,
             })),
           ];
-      setView(fitView(boundsOf(rects), win, 60, ids?.length ? ZOOM_MAX : 1));
+      const box = boundsOf(rects);
+      if (!box) return setView({ zoom: 1, x: 0, y: 0 });
+      // only the part that no list, panel or bar covers
+      const l = flyOpen ? FLY_COVERS : 0;
+      const below = narrow ? (showMap ? 200 : 140) : showMap ? 128 : 84;
+      // over a chosen frame its bar stands above its name
+      const above = ids?.length ? 68 : 30;
+      const room = { w: freeW - l, h: Math.max(200, win.h - above - below) };
+      const v = fitView(box, room, 24, ids?.length ? 2 : 1);
+      setView({ ...v, x: v.x - l / v.zoom, y: v.y - above / v.zoom });
     },
-    [pageBoards, pageNotes, pageLabels, rectOf, win],
+    [pageBoards, pageNotes, pageLabels, rectOf, win, flyOpen, freeW, narrow, showMap],
   );
-  const lastPage = useRef<string | null>(null);
+  // for what was only just added: it is on the plane by the time the picture is drawn
+  const fitRef = useRef(fit);
+  fitRef.current = fit;
+  const fitSoon = useCallback(
+    (ids?: string[]) => requestAnimationFrame(() => requestAnimationFrame(() => fitRef.current(ids))),
+    [],
+  );
   const measured = win.w >= 200 && win.h >= 100;
   useEffect(() => {
     if (!pageId || !doc || !measured) return;
@@ -381,6 +487,21 @@ export function CanvasEditor({
   }, [threads]);
   const openOnPage = threads.filter((t) => t.status === 'open').length;
 
+  // how many things can be brought back: read again a moment after something was deleted or came back
+  const things = doc ? doc.pages.length * 10_000 + doc.boards.length : -1;
+  const saving = ed.save === 'saving';
+  useEffect(() => {
+    if (things < 0 || !canEdit || saving) return;
+    const t = window.setTimeout(
+      () =>
+        void fetchDeleted(canvasId)
+          .then((list) => setDeletedCount(list.length))
+          .catch(() => undefined),
+      1200,
+    );
+    return () => window.clearTimeout(t);
+  }, [things, saving, canEdit, canvasId]);
+
   // ---- helpers for changes ----
   const patchBoard = (id: string, fn: (b: CanvasBoard) => void, opts?: { history?: boolean }) =>
     ed.mutate((d) => {
@@ -393,22 +514,41 @@ export function CanvasEditor({
     void qc.invalidateQueries({ queryKey: canvasKeys.versions(canvasId) });
     setReloadKey((k) => k + 1);
   }, [ed, qc, canvasId]);
-  const fail = (title: string, e: unknown) => toast.error(title, canvasFailure(e).message);
+  const fail = useCallback((title: string, e: unknown) => say(oneLine(title, plainWords(e))), [say]);
 
-  const doAddBoard = async (kind: CanvasBoard['kind'], opts: { ref?: string; name?: string; files?: File[] } = {}) => {
+  const doAddBoard = async (
+    kind: CanvasBoard['kind'],
+    opts: { ref?: string; name?: string; files?: File[]; at?: Rect } = {},
+  ) => {
     setBusy(true);
     try {
       const out = await addBoard(
         canvasId,
-        { kind, page: pageId ?? undefined, ref: opts.ref, name: opts.name },
+        {
+          kind,
+          page: pageId ?? undefined,
+          ref: opts.ref,
+          name: opts.name,
+          ...(opts.at ? { size: 'phone', x: Math.round(opts.at.x), y: Math.round(opts.at.y) } : {}),
+        },
         opts.files?.map((f) => ({ file: f, path: f.name })),
       );
       await reload();
+      const at = opts.at;
+      if (at && (at.w !== PHONE.w || at.h !== PHONE.h))
+        patchBoard(
+          out.board.id,
+          (b) => {
+            b.w = Math.round(at.w);
+            b.h = Math.round(at.h);
+          },
+          { history: false },
+        );
       setSel([out.board.id]);
-      requestAnimationFrame(() => fit([out.board.id]));
+      if (!at) fitSoon([out.board.id]);
       return out.board;
     } catch (e) {
-      fail('Could not add the board', e);
+      fail('Could not add the frame', e);
       return null;
     } finally {
       setBusy(false);
@@ -463,7 +603,7 @@ export function CanvasEditor({
           });
           await doAddBoard('sketch', { ref: s.id, name: s.title });
         } catch (e) {
-          toast.error('Could not import the sketch', e instanceof Error ? e.message : canvasFailure(e).message);
+          fail('Could not add the sketch', e);
         }
       } else html.push(f);
     }
@@ -474,9 +614,15 @@ export function CanvasEditor({
       await reload();
       if (out.boards.length) {
         setSel(out.boards.map((b) => b.id));
-        requestAnimationFrame(() => fit(out.boards.map((b) => b.id)));
+        fitSoon(out.boards.map((b) => b.id));
       }
-      for (const f of out.failed) toast.error(`“${f.name}” could not become a board`, f.message);
+      if (out.failed.length)
+        say(
+          oneLine(
+            `“${out.failed[0].name}” could not become a frame`,
+            TRADE_WORDS.test(out.failed[0].message) ? 'Use a page, a picture or a ZIP file.' : out.failed[0].message,
+          ),
+        );
     } catch (e) {
       fail('Could not add the files', e);
     } finally {
@@ -497,12 +643,16 @@ export function CanvasEditor({
   const onPointerDown = (e: React.PointerEvent) => {
     const t = e.target as HTMLElement;
     if (t.closest('[data-ui]')) return;
+    if (pinDraft && pinText.trim()) {
+      // once the press is over: the browser gives the focus to the plane first and would take it from the question
+      window.setTimeout(() => orAsk(() => undefined), 0);
+      return;
+    }
+    if (pinDraft && tool !== 'comment') setPinDraft(null);
     if (tryId) setTryId(null); // a click on the plane (not in the page) ends it
     if (editNote || editLabel) return;
     planeRef.current?.focus({ preventScroll: true });
-    setMenuFor(null);
-    setAddMenu(false);
-    setExportMenu(false);
+    setThread((t) => (t?.place === 'card' ? null : t));
     const s = local(e);
     const p = toPlane(view, s);
     const base = { start: p, startScreen: s, startView: view, moved: false };
@@ -528,6 +678,11 @@ export function CanvasEditor({
         };
         (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
       }
+      return;
+    }
+    if (tool === 'board' && canEdit) {
+      drag.current = { kind: 'draw', ...base };
+      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
       return;
     }
     if (tool === 'note' && canEdit) {
@@ -592,7 +747,7 @@ export function CanvasEditor({
       return;
     }
     if (tool === 'comment') {
-      if (!canvas || canvas.role === 'viewer') return;
+      if (!canComment) return;
       const b = hit?.kind === 'board' ? boardById(hit.id) : undefined;
       setPinText('');
       setPinDraft(
@@ -601,15 +756,14 @@ export function CanvasEditor({
               boardId: b.id,
               x: Math.min(1, Math.max(0, (p.x - b.x) / b.w)),
               y: Math.min(1, Math.max(0, (p.y - b.y) / b.h)),
-              sx: s.x,
-              sy: s.y,
+              page: pageId,
               anchor: anchorFor(
                 b,
                 Math.min(1, Math.max(0, (p.x - b.x) / b.w)),
                 Math.min(1, Math.max(0, (p.y - b.y) / b.h)),
               ),
             }
-          : { boardId: null, x: p.x, y: p.y, sx: s.x, sy: s.y },
+          : { boardId: null, x: p.x, y: p.y, page: pageId },
       );
       return;
     }
@@ -660,10 +814,6 @@ export function CanvasEditor({
     const d = drag.current;
     const z = view.zoom;
     if (!d) {
-      const t = e.target as HTMLElement;
-      const hit = hitOf(t);
-      const tools = (t.closest('[data-tools-for]') as HTMLElement | null)?.dataset.toolsFor;
-      setHover(hit?.kind === 'board' ? hit.id : (tools ?? null));
       if (rubber) setRubber({ ...rubber, to: toPlane(view, s) });
       return;
     }
@@ -680,7 +830,7 @@ export function CanvasEditor({
     if (!d.moved && Math.hypot(s.x - d.startScreen.x, s.y - d.startScreen.y) < 3) return;
     if (!d.moved) {
       d.moved = true;
-      if (d.kind !== 'marquee') ed.beginStep(); // one undo step for the whole drag
+      if (d.kind === 'move' || d.kind === 'resize') ed.beginStep(); // one undo step for the whole drag
     }
     if (d.kind === 'move' && d.items) {
       const dx = p.x - d.start.x;
@@ -714,8 +864,10 @@ export function CanvasEditor({
         undefined,
         e.shiftKey,
       );
+      setResizing(d.id);
       patchBoardQuiet(d.id, r);
-    } else if (d.kind === 'marquee') {
+    } else if (d.kind === 'draw') setMarquee(rectFrom(d.start, p));
+    else if (d.kind === 'marquee') {
       const box = rectFrom(d.start, p);
       setMarquee(box);
       const hit = [...pageBoards, ...pageNotes]
@@ -743,6 +895,13 @@ export function CanvasEditor({
     setPanning(false);
     setGuides([]);
     setMarquee(null);
+    setResizing(null);
+    if (d?.kind === 'draw' && e.type !== 'pointercancel') {
+      // a drag draws the frame; a click puts a phone there
+      const box = d.moved ? rectFrom(d.start, toPlane(view, local(e))) : { ...d.start, ...PHONE };
+      setTool('select');
+      void doAddBoard('empty', { at: { ...box, w: Math.max(LEAST.w, box.w), h: Math.max(LEAST.h, box.h) } });
+    }
     try {
       (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
     } catch {
@@ -772,15 +931,23 @@ export function CanvasEditor({
     el.addEventListener('wheel', fn, { passive: false });
     return () => el.removeEventListener('wheel', fn);
   }, [planeRef, ed.status]);
-  const zoomBy = (f: number) => setView((v) => zoomAt(v, f, { x: win.w / 2, y: win.h / 2 }));
+  const zoomBy = (f: number) => setView((v) => zoomAt(v, f, { x: freeW / 2, y: win.h / 2 }));
+  const wholeSize = () =>
+    setView((v) =>
+      oneBoard
+        ? { zoom: 1, x: oneBoard.x + oneBoard.w / 2 - freeW / 2, y: oneBoard.y + oneBoard.h / 2 - win.h / 2 }
+        : zoomAt(v, 1 / v.zoom, { x: freeW / 2, y: win.h / 2 }),
+    );
 
   // ---- actions on boards ----
-  const selectedBoards = sel.map(boardById).filter((b): b is CanvasBoard => !!b);
+  // a frame of another page is never acted on from here: nobody sees it
+  const selectedBoards = sel.map(boardById).filter((b): b is CanvasBoard => !!b && b.page === pageId);
   const oneBoard = selectedBoards.length === 1 ? selectedBoards[0] : null;
   const editBoard = (id: string) => {
     const b = boardById(id);
-    if (!b || !canEdit) return;
+    if (!b) return;
     if (b.kind === 'html' || b.kind === 'empty') setSource(id);
+    else if (!canEdit) return;
     else if (b.kind === 'sketch' && b.ref && canvas) {
       void sketchApi
         .openSketch({
@@ -811,14 +978,14 @@ export function CanvasEditor({
         .then((r) => (r ? doAddBoard('sketch', { ref: r.id, name: r.title }) : null));
     }
   };
-  const removeSelection = () => {
-    if (!canEdit || !sel.length) return;
-    const ids = new Set(sel);
+  const removeSelection = (only: string[] = sel.filter((id) => (boardById(id)?.page ?? pageId) === pageId)) => {
+    if (!canEdit || !only.length) return;
+    const ids = new Set(only);
     if ([...ids].some((i) => ed.locks.some((l) => l.boardId === i && l.holder !== me))) {
-      toast.error('A frame is being edited', 'Someone is editing a frame. Try again when they finish.');
+      say(HELD);
       return;
     }
-    const frames = selectedBoards;
+    const frames = only.map(boardById).filter((b): b is CanvasBoard => !!b);
     const carried = frames.some(
       (b) => commentsByBoard[b.id] || doc?.arrows.some((a) => a.from === b.id || a.to === b.id),
     );
@@ -848,15 +1015,15 @@ export function CanvasEditor({
     if (!page || !doc) return;
     setAskDelete(null);
     if (doc.boards.some((b) => b.page === pid && ed.locks.some((l) => l.boardId === b.id && l.holder !== me))) {
-      toast.error('A frame is being edited', 'Someone is editing a frame. Try again when they finish.');
+      say(HELD);
       return;
     }
     const n = doc.boards.filter((b) => b.page === pid).length;
     const step = removeItems(new Set([pid]));
-    if (pageId === pid) setPageId(doc.pages.find((p) => p.id !== pid)?.id ?? null);
+    if (pageId === pid) setPageId(orderedPages(doc.pages).find((p) => p.id !== pid)?.id ?? null);
     setSel([]);
     if (!step) return;
-    say(`Deleted the page “${page.name}”${n ? ` and its ${n} ${n === 1 ? 'frame' : 'frames'}` : ''}.`, {
+    say(`Deleted the page “${page.name}”${n ? ` and its ${n === 1 ? 'frame' : `${n} frames`}` : ''}.`, {
       label: 'Undo',
       run: () => {
         ed.undo(step);
@@ -867,9 +1034,23 @@ export function CanvasEditor({
   };
   useEffect(() => {
     if (!ed.held) return;
-    hideMessage();
-    toast.error('A frame is being edited', 'Someone is editing a frame. Try again when they finish.');
-  }, [ed.held, hideMessage, toast]);
+    say(HELD);
+  }, [ed.held, say]);
+  // the frame whose code is open can be deleted by somebody else: say so instead of only closing
+  const sourceGone = !!source && !!doc && !doc.boards.some((b) => b.id === source);
+  useEffect(() => {
+    if (!sourceGone) return;
+    setSource(null);
+    say('This frame was deleted somewhere else. What you typed is kept on this computer.', {
+      label: 'Recently deleted',
+      run: () => {
+        hideMessage();
+        setFocus(false);
+        if (left === 'hidden') setLeft('auto');
+        setFly('deleted');
+      },
+    });
+  }, [sourceGone, say, hideMessage, left, setLeft]);
   // bringing something back: the plane is read again, then the thing is selected and in view
   const onRestored = useCallback(
     async (r: Restored) => {
@@ -889,7 +1070,7 @@ export function CanvasEditor({
     setRestored(null);
     setPageId(onPage);
     setSel(restored.kind === 'board' ? [id] : []);
-    requestAnimationFrame(() => requestAnimationFrame(() => fit(restored.kind === 'board' ? [id] : undefined)));
+    fitSoon(restored.kind === 'board' ? [id] : undefined);
     say(`Brought back “${restored.name}”.`, {
       label: 'Undo',
       run: () => {
@@ -923,7 +1104,7 @@ export function CanvasEditor({
                   ed.ownSave(back.board);
                   return reload();
                 })
-                .catch((e: unknown) => toast.error('Could not undo', refusalWords(canvasFailure(e))));
+                .catch((e: unknown) => fail('Could not undo', e));
             },
           }
         : undefined,
@@ -936,17 +1117,21 @@ export function CanvasEditor({
       .then(() => reload())
       .catch((e: unknown) => fail('Could not dismiss the notice', e));
   };
-  const duplicateSelected = async () => {
-    if (!canEdit) return;
-    for (const b of selectedBoards) {
+  const duplicate = async (boards: CanvasBoard[] = selectedBoards) => {
+    if (!canEdit || !boards.length) return;
+    const made: string[] = [];
+    for (const b of boards) {
       try {
-        const out = await duplicateBoard(canvasId, b.id);
-        await reload();
-        setSel([out.board.id]);
+        made.push((await duplicateBoard(canvasId, b.id)).board.id);
       } catch (e) {
         fail('Could not duplicate', e);
       }
     }
+    if (!made.length) return;
+    await reload();
+    ed.added(made);
+    setSel(made);
+    fitSoon(made);
   };
   const nudge = (dx: number, dy: number) => {
     if (!canEdit || !sel.length) return;
@@ -959,28 +1144,28 @@ export function CanvasEditor({
           }
     });
   };
-  const downloadAs = (b: CanvasBoard, kind: 'png' | 'svg' | 'gif') => {
-    const what = { png: 'picture', svg: 'SVG', gif: 'GIF' }[kind];
-    toast.info(`Making the ${what}…`, b.name, 5000);
-    const made =
-      kind === 'png' ? boardToPng(canvasId, b, 2) : kind === 'svg' ? boardToSvg(canvasId, b) : boardToGif(canvasId, b);
-    void made
+  const making = (what: string, b: CanvasBoard, make: () => Promise<Blob>, end: string) => {
+    say(`Making the ${what}…`);
+    void make()
       .then((blob) => {
-        saveBlob(blob, `${fileStem(b.name)}.${kind}`);
-        toast.success(`${what} saved`, `${fileStem(b.name)}.${kind}`, 4000);
+        const name = `${fileStem(b.name)}.${end}`;
+        saveBlob(blob, name);
+        say(`Saved “${name}”.`);
       })
-      .catch((e: unknown) => toast.error(`Could not make the ${what}`, e instanceof Error ? e.message : ''));
+      .catch(() => say('Could not make the file. Try Files (ZIP).'));
   };
   const animatedOf = (b: CanvasBoard): 'yes' | 'no' | 'unknown' => {
     const info = liveAnimation(frameOf(b.id));
     return info === null ? 'unknown' : info.count > 0 ? 'yes' : 'no';
   };
   const copy = (text: string) =>
-    void navigator.clipboard?.writeText(text).then(() => toast.success('Link copied', text));
+    void copyText(text).then((ok) =>
+      say(ok ? LINK_COPIED : 'Could not copy. Allow this page to use the clipboard, then try again.'),
+    );
   /** Save what is on screen before it is shown or downloaded, and say so when that did not work. */
   const settle = async () => {
     if (await ed.saveNow()) return;
-    toast.error('Not everything is saved yet', 'You are seeing the canvas as it was last saved.');
+    say('Not everything is saved yet. This is the canvas as it was last saved.');
   };
   /** `name`: the file name, when the server does not give one; a link with it never leaves the canvas. */
   const download =
@@ -994,6 +1179,26 @@ export function CanvasEditor({
         a.click();
       });
     };
+  const downloadKind = (kind: DownloadKind, b: CanvasBoard | null) => {
+    if (!canvas) return;
+    if (kind === 'zip') return download(canvasDownloadUrl(canvasId, b?.id))();
+    if (kind === 'page') {
+      const origin = new URL(canvasDownloadUrl(canvasId), window.location.href).origin;
+      return download(
+        `${origin}/canvases/${canvasId}/overview.png${pageId ? `?page=${pageId}` : ''}`,
+        `${canvas.title}.png`,
+      )();
+    }
+    if (kind === 'pdf') {
+      if (!printBoards(canvasId, canvas.title, b ? [b] : ordered))
+        say('Could not open the document. Allow this page to open new tabs, then try again.');
+      return;
+    }
+    if (!b) return;
+    if (kind === 'png') making('picture', b, () => boardToPng(canvasId, b, 2), 'png');
+    else if (kind === 'svg') making('drawing', b, () => boardToSvg(canvasId, b), 'svg');
+    else making('moving picture', b, () => boardToGif(canvasId, b), 'gif');
+  };
   const changedBy = (ask: NonNullable<typeof ed.ask>) => {
     const { list, id } = ask.changed[0];
     // new content names its writer; for a move or a rename, whoever saved the canvas when it was noticed
@@ -1005,29 +1210,32 @@ export function CanvasEditor({
     }
     return ed.authorOf(id);
   };
-  const present = async () => {
+  const present = async (from?: string) => {
     if (!canvas) return;
     await settle();
-    api.present({ id: canvas.id, boardId: oneBoard?.id ?? sel[0], pageId: pageId ?? undefined });
+    api.present({
+      id: canvas.id,
+      boardId: from ?? oneBoard?.id ?? sel[0],
+      pageId: (from && boardById(from)?.page) || pageId || undefined,
+    });
   };
   const done = async () => {
     setBusy(true);
     const ok = await ed.saveNow();
     if (!ok) {
       setBusy(false);
-      toast.error(
-        'Not everything is saved yet',
-        ed.conflict ? 'Resolve the conflict first.' : 'Try again when the connection is back.',
+      say(
+        ed.conflict
+          ? 'Not everything is saved yet. Choose which changes to keep first.'
+          : 'Not everything is saved yet. Try again when the connection is back.',
       );
       return;
     }
     try {
-      const { saveCanvas } = await import('../../api/canvases');
       if (canEdit)
         await saveCanvas(canvasId, {
           baseRev: ed.revRef.current,
           checkpoint: true,
-          title: title.trim() && title.trim() !== canvas?.title ? title.trim() : undefined,
         });
       ed.discardDraft();
       const c = await ed.reload();
@@ -1040,59 +1248,417 @@ export function CanvasEditor({
       setBusy(false);
     }
   };
-  const close = async () => {
+  const leave = async () => {
     if (!isPage) await ed.saveNow();
     void qc.invalidateQueries({ queryKey: canvasKeys.one(canvasId) });
     if (canvas) onClose({ id: canvas.id, title: canvas.title, markdown: canvasMarkdown(canvas), canvas });
     else onClose(null);
   };
+  /** A reply or a change of a comment that was written and not sent, wherever it is. */
+  const unsentIn = () =>
+    threads.find(
+      (t) =>
+        drafts[t.id]?.trim() ||
+        t.comments.some((c) => {
+          const words = drafts[editKey(c.id)];
+          return words !== undefined && words !== toFriendly(c.body);
+        }),
+    );
+  /** Do `then` at once, or ask first when the new comment has words that are not sent. */
+  const orAsk = (then: () => void) => {
+    if (!pinDraft || !pinText.trim()) return then();
+    setDiscard({
+      yes: () => {
+        dropDraft();
+        then();
+      },
+      no: writeOn,
+    });
+  };
+  /** The same before the editor closes, where unsent replies and changes would be lost too. */
+  const leaveOrAsk = (then: () => void) => {
+    const t = unsentIn();
+    if (!t) return orAsk(then);
+    setDiscard({
+      yes: () => {
+        dropDraft();
+        setDrafts({});
+        then();
+      },
+      no: () => {
+        setDiscard(null);
+        if (pinDraft && pinText.trim()) return writeOn();
+        openTab('comments');
+        showThread(t.id, 'panel');
+        backToWords('canvas-thread-open');
+      },
+    });
+  };
+  /** Put the cursor back in the unsent words of `where`, once the question has given the focus back. */
+  const backToWords = (where: string) =>
+    void window.setTimeout(() => {
+      const fields = rootRef.current?.querySelectorAll<HTMLTextAreaElement>(`[data-testid="${where}"] textarea`);
+      const words = [...(fields ?? [])].filter((f) => f.value.trim()).pop(); // the reply is under the comments
+      words?.focus();
+      words?.setSelectionRange(words.value.length, words.value.length); // a field drawn anew starts at its first letter
+    }, 0);
+  const writeOn = () => {
+    setDiscard(null);
+    backToWords('canvas-pin-draft');
+  };
+  const close = () => leaveOrAsk(() => void leave());
+  // for the button of a message: it is pressed later, when other words may have been typed than when it was made
+  const later = useRef({ leaveOrAsk, goPage: (_pid: string) => {} });
   const saveCopyOfCanvas = async () => {
     try {
       const c = await ed.saveCopy();
       if (!c) return;
-      toast.success('Saved a copy', `“${c.title}” — its markdown is copied.`);
-      void navigator.clipboard?.writeText(canvasMarkdown(c));
-      await ed.loadTheirs();
+      void copyText(canvasMarkdown(c));
+      say(`Saved as “${c.title}”.`, {
+        label: 'Open the copy',
+        run: () => {
+          hideMessage();
+          const open = () =>
+            void api.openCanvas({
+              ownerKind: c.ownerKind,
+              ownerId: c.ownerId,
+              canvasId: c.id,
+              projectId: c.projectId ?? undefined,
+              ownerLabel: request.ownerLabel,
+            });
+          // one editor over the page at a time: this one makes room first
+          if (isPage || inline) open();
+          else later.current.leaveOrAsk(() => void leave().then(() => window.setTimeout(open, 0)));
+        },
+      });
+      if (ed.conflict) await ed.loadTheirs();
     } catch (e) {
       fail('Could not save a copy', e);
     }
+  };
+
+  // at once, not at the next render: the letters typed right after Ctrl F belong to the search
+  const openFind = () =>
+    flushSync(() => {
+      setFocus(false);
+      setFly(standing ? null : 'frames');
+      if (left === 'hidden') setLeft('auto');
+      setFindAsked((n) => n + 1);
+    });
+  const renameCanvas = (name: string) =>
+    void saveCanvas(canvasId, { baseRev: ed.revRef.current, title: name })
+      .then(() => reload())
+      .catch((e: unknown) => fail('Could not rename the canvas', e));
+  const nameFrame = (id: string, name: string) =>
+    name !== boardById(id)?.name && patchBoard(id, (b) => void (b.name = name.slice(0, 200)));
+  /** Show another page. Nothing of the page left behind stays selected or half written. */
+  const toPage = (pid: string, select: string[] = []) => {
+    setPageId(pid);
+    setSel(select);
+    if (pid === pageId) return;
+    setPinDraft(null);
+    setTryId(null);
+    setRubber(null);
+  };
+  const addPage = () => orAsk(makePage);
+  const makePage = () => {
+    const id = newId('p');
+    ed.mutate((d) => {
+      const taken = new Set(d.pages.map((p) => p.name));
+      let n = d.pages.length + 1;
+      while (taken.has(`Page ${n}`)) n += 1;
+      const last = Math.max(-1, ...orderedPages(d.pages).map((p, i) => p.order ?? i));
+      d.pages.push({ id, name: `Page ${n}`, order: last + 1, rev: undefined as unknown as number });
+    });
+    toPage(id);
+    setPageNaming(id);
+  };
+  const askDeletePage = (pid: string) => {
+    const holds =
+      doc?.boards.some((b) => b.page === pid) ||
+      doc?.notes.some((n) => n.page === pid) ||
+      doc?.labels.some((l) => l.page === pid) ||
+      threads.some((t) => t.page === pid);
+    if (holds) setAskDelete(pid);
+    else deletePage(pid);
+  };
+  const goPage = (pid: string) => orAsk(() => toPage(pid));
+  later.current = { leaveOrAsk, goPage };
+  const commentOn = (b: CanvasBoard) => {
+    if (pinDraft?.boardId === b.id && pinText.trim()) return writeOn(); // it is being written already
+    orAsk(() => {
+      showPageOf(b);
+      setSel([b.id]);
+      setThread(null);
+      setPinText('');
+      setPinDraft({ boardId: b.id, x: 0.5, y: 0.5, page: b.page, anchor: anchorFor(b, 0.5, 0.5) });
+    });
+  };
+  /** A frame found on another page is acted on where it can be seen. */
+  const showPageOf = (b: CanvasBoard) => {
+    if (b.page === pageId) return;
+    toPage(b.page, [b.id]);
+    fitSoon([b.id]);
+  };
+  const renameOnPlane = (b: CanvasBoard) => {
+    showPageOf(b);
+    const [x, y] = [(b.x - view.x) * view.zoom, (b.y - view.y) * view.zoom];
+    // the field stands above the frame: it must be in sight while it is typed in
+    if (b.page === pageId && (x < 0 || x > freeW - 80 || y < 24 || y > win.h - 80)) fit([b.id]);
+    setRenaming({ id: b.id, at: 'plane' });
+  };
+  const dropDraft = () => {
+    setPinDraft(null);
+    setPinText('');
+    setDiscard(null);
+  };
+  const closeDraft = () => orAsk(dropDraft);
+  /** Open a thread beside its pin; the list stays in the panel, and the plane moves only when the pin is out of sight. */
+  const openThread = (id: string | null) => {
+    const t = threads.find((x) => x.id === id);
+    const page = t && (t.boardId ? boardById(t.boardId)?.page : t.page);
+    if (page && page !== pageId) orAsk(() => showThread(id, 'card'));
+    else showThread(id, 'card');
+  };
+  const showThread = (id: string | null, place: 'panel' | 'card') => {
+    setThread(id ? { id, place } : null);
+    const t = threads.find((x) => x.id === id);
+    if (!t) return;
+    const b = t.boardId ? boardById(t.boardId) : undefined;
+    const page = b?.page ?? (t.boardId ? null : t.page);
+    if (page && page !== pageId) toPage(page, b ? [b.id] : []);
+    else if (b) setSel([b.id]);
+    if (t.boardId && !b) return;
+    const at = b ? { x: b.x + t.x * b.w, y: b.y + t.y * b.h } : { x: t.x, y: t.y };
+    const move = () =>
+      setView((v) => {
+        const px = (at.x - v.x) * v.zoom;
+        const py = (at.y - v.y) * v.zoom;
+        const l = flyOpen ? FLY_COVERS : 0;
+        if (px > l + 24 && px < freeW - 24 && py > 40 && py < win.h - 120) return v;
+        return { ...v, x: at.x - (l + (freeW - l) / 2) / v.zoom, y: at.y - win.h / 2 / v.zoom };
+      });
+    // another page puts its own remembered view back first
+    if (page && page !== pageId) requestAnimationFrame(() => requestAnimationFrame(move));
+    else move();
+  };
+  /** Opens a menu; a second press on the button that opened it closes it. */
+  const showMenu = (m: NonNullable<typeof menu>) =>
+    setMenu((cur) =>
+      cur && m.at.left !== m.at.right && cur.at.left === m.at.left && cur.at.top === m.at.top ? null : m,
+    );
+  const frameMenu = (at: MenuAt, b: CanvasBoard) => {
+    if (!canvas) return;
+    if (!sel.includes(b.id)) setSel([b.id]);
+    const lock = lockOf(b.id);
+    const heldBy = lock && lock.holder !== me ? lock.holder : null;
+    showMenu({
+      at,
+      label: `Frame ${b.name}`,
+      testId: 'canvas-board-menu',
+      entries: frameEntries(b, {
+        canEdit,
+        canComment,
+        heldBy,
+        moves: animatedOf(b),
+        live: !isSnapshot(view.zoom),
+        open: () => api.openViewer({ id: canvasId, boardId: b.id, pageId: b.page }),
+        edit: () => editBoard(b.id),
+        tryIt: () => {
+          showPageOf(b);
+          setTryId(b.id);
+        },
+        comment: () => commentOn(b),
+        rename: () => renameOnPlane(b),
+        size: (w, h) =>
+          patchBoard(b.id, (x) => {
+            x.w = w;
+            x.h = h;
+          }),
+        fitHeight: () => patchBoard(b.id, (x) => void (x.fit = true)),
+        customSize: () => setAsking({ what: 'size', id: b.id }),
+        duplicate: () => void duplicate([b]),
+        replace: () => {
+          replaceFor.current = b.id;
+          replaceInput.current?.click();
+        },
+        download: (kind) => downloadKind(kind, b),
+        picture: () => {
+          say('Making the picture…');
+          void boardToPng(canvasId, b, 2)
+            .then((blob) => navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]))
+            .then(() => say(`“${b.name}” is copied as a picture.`))
+            .catch(() => say('Could not copy the picture. Try Download, Picture (PNG).'));
+        },
+        link: () => copy(canvasMarkdown(canvas, b.id)),
+        present: () => void present(b.id),
+        earlier: () => setEarlierFor(b.id),
+        code: () => setSource(b.id),
+        remove: () => removeSelection([b.id]),
+      }),
+    });
+  };
+  const addFrom = (what: 'empty' | 'file' | 'sketch' | 'diagram') => {
+    if (what === 'file') return fileInput.current?.click();
+    setTool('select');
+    if (what === 'empty') void doAddBoard('empty');
+    else if (what === 'sketch') void addSketch();
+    else addDiagram();
+  };
+  const planeMenu = (at: MenuAt) =>
+    showMenu({
+      at,
+      label: 'Canvas',
+      testId: 'canvas-plane-menu',
+      entries: planeEntries({
+        canEdit,
+        canComment,
+        map: showMap,
+        zoomed: Math.round(view.zoom * 100) !== 100,
+        tool: pickTool,
+        add: addFrom,
+        canSketch: sketchApi.available,
+        canDiagram: !!diagrams && !!canvas?.projectId,
+        fit: () => fit(),
+        whole: wholeSize,
+        toggleMap: () => setMap(showMap ? 'off' : 'on'),
+        focus: () => setFocus(true),
+        present: () => void present(),
+        keys: () => setKeys(true),
+      }),
+    });
+  const moreMenu = (at: MenuAt) => {
+    if (!canvas) return;
+    const b = oneBoard;
+    const here = { kind: 'canvas' as const, canvasId, pageId: pageId ?? undefined, title: canvas.title };
+    showMenu({
+      at,
+      label: 'More',
+      testId: 'canvas-more-menu',
+      entries: moreEntries({
+        canEdit,
+        frame: b,
+        moves: b ? animatedOf(b) : 'unknown',
+        isPage,
+        inline,
+        canMove: canEdit && !!canvas.projectId && !canvas.pageId && !isPage,
+        pageEntries,
+        copy: () => void saveCopyOfCanvas(),
+        download: (kind) => downloadKind(kind, b),
+        code: () => b && setSource(b.id),
+        styles: () => openTab('design'),
+        keys: () => setKeys(true),
+        link: () => copy(canvasMarkdown(canvas)),
+        tab: () => void settle().then(() => openInWorkspaceTab(here)),
+        window: () => void settle().then(() => openInNewWindow(here)),
+        move: () => setMoveDocs(true),
+      }),
+    });
+  };
+  const pickTool = (t: Tool) => {
+    setTool(t);
+    setRubber(null);
+    if (t !== 'select') setTryId(null);
+  };
+  const cancelDrag = () => {
+    const d = drag.current;
+    if (!d) return false;
+    drag.current = null;
+    if (d.moved && (d.kind === 'move' || d.kind === 'resize')) ed.cancelStep();
+    if (d.kind === 'pan') setView(d.startView);
+    setPanning(false);
+    setGuides([]);
+    setMarquee(null);
+    setResizing(null);
+    return true;
+  };
+  /** Escape takes away one thing at a time, the nearest first, and closes the editor only when nothing is left. */
+  const escape = () => {
+    if (cancelDrag()) return;
+    if (menu) setMenu(null);
+    else if (tryId) setTryId(null);
+    else if (pinDraft) closeDraft();
+    else if (rubber) setRubber(null);
+    else if (tool !== 'select') setTool('select');
+    else if (thread?.place === 'card') setThread(null);
+    else if (version !== null) setVersion(null);
+    else if (fly) closeFly();
+    else if (rightOpen && history) closeRight();
+    else if (rightOpen && thread) setThread(null);
+    else if (rightOpen) closeRight();
+    else if (focus) setFocus(false);
+    else if (sel.length) setSel([]);
+    else if (!isPage && !inline) close();
+  };
+
+  /** Undo or redo one step, and say so when what it changed is on another page. */
+  const undoStep = (forward: boolean) => {
+    hideMessage();
+    const was = doc;
+    if (!(forward ? ed.redo() : ed.undo()) || !was) return;
+    const now = ed.current();
+    const on = now && changedPages(was, now);
+    const other = on && !on.includes(pageId ?? '') ? now.pages.find((p) => on.includes(p.id)) : undefined;
+    if (other)
+      say(`${forward ? 'Done again' : 'Undone'} on “${other.name}”.`, {
+        label: 'Show it',
+        run: () => {
+          hideMessage();
+          later.current.goPage(other.id);
+        },
+      });
   };
 
   // ---- keyboard ----
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
-      // Esc in the comment box of a new pin closes it, as its hint says (fields keep every other key)
-      if (e.key === 'Escape' && pinDraft && t.closest('[data-testid="canvas-pin-draft"]')) {
-        setPinDraft(null);
-        return;
-      }
-      if (t.closest('input, textarea, select, [contenteditable=true]')) return;
+      if (composing(e) || e.defaultPrevented) return;
+      const typing = !!t.closest('input, textarea, select, [contenteditable=true]');
+      // a field that has its own use for Escape keeps it; one that has not lets it through
+      if (typing && e.key !== 'Escape') return;
       // another canvas layer (the source editor, a dialog) is on top: its keys are its own
       if (Array.from(document.querySelectorAll('[data-canvas-layer]')).some((el) => el !== rootRef.current)) return;
       if (document.querySelector('[data-sketch-layer], [data-diagram-layer]')) return;
+      // in a Docs page the rest of the app is beside the editor: keys pressed there are not the editor's
+      if (isPage && t !== document.body && !rootRef.current?.contains(t)) return;
+      if (menu && e.key !== 'Escape') return; // the keys of an open menu are its own
       const key = e.key.toLowerCase();
       const mod = e.ctrlKey || e.metaKey;
+      if (version !== null && mod && ['z', 'y', 'd'].includes(key)) return e.preventDefault(); // it is only looked at
       if (key === ' ') {
+        if (t.closest('button, a, [role="button"]')) return; // Space presses what has the focus
         e.preventDefault();
         setSpace(true);
         return;
       }
       if (mod && key === 'z') {
         e.preventDefault();
-        hideMessage();
-        if (e.shiftKey) ed.redo();
-        else ed.undo();
+        undoStep(e.shiftKey);
         return;
       }
       if (mod && key === 'y') {
         e.preventDefault();
-        ed.redo();
+        undoStep(true);
+        return;
+      }
+      if (e.shiftKey && !mod && !e.altKey && key === 'd') {
+        setLook(look === 'dark' ? 'light' : 'dark');
+        return;
+      }
+      if (mod && key === 'a') {
+        // the browser would mark every word of the editor
+        if (t !== document.body || !isPage) e.preventDefault();
+        return;
+      }
+      if (mod && key === 'f') {
+        e.preventDefault();
+        openFind();
         return;
       }
       if (mod && key === 'd') {
         e.preventDefault();
-        void duplicateSelected();
+        void duplicate();
         return;
       }
       if (mod && (key === '=' || key === '+')) {
@@ -1112,49 +1678,58 @@ export function CanvasEditor({
       }
       if (mod) return;
       if (key === 'escape') {
-        if (keys) setKeys(false);
-        else if (tryId) setTryId(null);
-        else if (pinDraft) setPinDraft(null);
-        else if (rubber) setRubber(null);
-        else if (tool !== 'select') setTool('select');
-        else if (menuFor || addMenu || exportMenu) {
-          setMenuFor(null);
-          setAddMenu(false);
-          setExportMenu(false);
-        } else if (focus) setFocus(false);
-        else if (sel.length) setSel([]);
-        else if (!isPage) void close();
+        e.preventDefault();
+        escape();
+        return;
+      }
+      if (version !== null && !['?', 'f', 'm', '0', '1'].includes(key)) return; // an old version is only looked at
+      if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+        e.preventDefault();
+        const el = oneBoard && planeRef.current?.querySelector(`[data-item="${oneBoard.id}"]`);
+        const r = (el || planeRef.current)?.getBoundingClientRect();
+        if (r) {
+          const at = menuAtPoint(Math.max(r.left, 0) + 40, Math.max(r.top, 0) + 40);
+          if (oneBoard) frameMenu(at, oneBoard);
+          else planeMenu(at);
+        }
         return;
       }
       if (key === '?') return setKeys(true);
-      if (key === 'v') return setTool('select');
-      if (key === 'h') return setTool('hand');
-      if (key === 'b' && canEdit) return setAddMenu((v) => !v);
-      if (key === 'n' && canEdit) return setTool('note');
-      if (key === 'a' && canEdit) return setTool('arrow');
-      if (key === 't' && canEdit) return setTool('label');
-      if (key === 'c' && canvas?.role !== 'viewer') return setTool('comment');
-      if (key === 'm') return setShowMap((v) => !v);
+      if (key === 'f2' && oneBoard && canEdit) {
+        e.preventDefault();
+        return renameOnPlane(oneBoard);
+      }
+      if (key === 'v') return pickTool('select');
+      if (key === 'h') return pickTool('hand');
+      if (key === 'b' && canEdit) return pickTool('board');
+      if (key === 'n' && canEdit) return pickTool('note');
+      if (key === 'a' && canEdit) return pickTool('arrow');
+      if (key === 't' && canEdit) return pickTool('label');
+      if (key === 'c' && canComment) return pickTool('comment');
+      if (key === 'm') return setMap(showMap ? 'off' : 'on');
       if (key === 'f') return setFocus((v) => !v);
-      if (key === 'p') return present();
+      if (key === 'p') return void present();
       if (key === 'i' && oneBoard?.kind === 'html') return setTryId((v) => (v === oneBoard.id ? null : oneBoard.id));
       if (key === 'e' && oneBoard) return editBoard(oneBoard.id);
-      if (key === 'enter' && oneBoard) return editBoard(oneBoard.id);
+      if (key === 'enter' && oneBoard) {
+        if (t.closest('button, a, [role="button"]')) return; // Enter presses what has the focus
+        return canEdit ? editBoard(oneBoard.id) : void present(oneBoard.id);
+      }
       if (key === '0') return fit();
-      if (key === '1' && oneBoard)
-        return setView({
-          zoom: 1,
-          x: oneBoard.x + oneBoard.w / 2 - win.w / 2,
-          y: oneBoard.y + oneBoard.h / 2 - win.h / 2,
-        });
+      if (key === '1') return wholeSize();
       if (key === '2' && sel.length) return fit(sel);
+      // Tab steps through the frames while the plane has the focus; elsewhere it moves on as usual
       if (key === 'tab') {
+        if (t !== planeRef.current && t !== document.body) return;
+        const end = e.shiftKey ? ordered[0] : ordered[ordered.length - 1];
+        const next =
+          oneBoard && end?.id === oneBoard.id ? null : stepBoard(ordered, oneBoard?.id ?? null, e.shiftKey ? -1 : 1);
+        // past the last frame Tab goes on to the tools, past the first one back to the bar above
+        planeRef.current?.focus({ preventScroll: true });
+        if (!next) return;
         e.preventDefault();
-        const next = stepBoard(ordered, oneBoard?.id ?? null, e.shiftKey ? -1 : 1);
-        if (next) {
-          setSel([next.id]);
-          fit([next.id]);
-        }
+        setSel([next.id]);
+        fit([next.id]);
         return;
       }
       if (key === 'delete' || key === 'backspace') {
@@ -1162,6 +1737,7 @@ export function CanvasEditor({
         removeSelection();
         return;
       }
+      if (!key.startsWith('arrow') || t.closest('[role="menu"], [data-fly], [data-right]')) return;
       const step = e.shiftKey ? 50 : 10;
       if (key === 'arrowleft') return (e.preventDefault(), nudge(-step, 0));
       if (key === 'arrowright') return (e.preventDefault(), nudge(step, 0));
@@ -1193,1757 +1769,1462 @@ export function CanvasEditor({
   let dot = 20 * z;
   while (dot < 10) dot *= 2;
   const bg = { backgroundSize: `${dot}px ${dot}px`, backgroundPosition: `${-view.x * z}px ${-view.y * z}px` };
+  const rootClass = `${styles.root} ${shell.shell} ${isPage ? styles.pageHost : styles.layer}`;
 
-  if (ed.status === 'loading' || !doc || !canvas) {
-    const loadingEl = (
+  if (ed.status !== 'ready' || !doc || !canvas) {
+    const opening = (
       <div
-        className={`${styles.root} ${isPage ? styles.pageHost : styles.layer}`}
-        data-canvas-layer
+        className={rootClass}
+        data-look={look}
+        data-canvas-layer={isPage ? undefined : ''}
         data-testid="canvas-editor-loading"
       >
-        <div style={{ margin: 'auto', color: '#5b6b60' }}>
-          {ed.status === 'missing'
-            ? 'Canvas not found. It was deleted, or you do not have access.'
-            : 'Loading the canvas…'}
-        </div>
-        {ed.status === 'missing' && (
-          <button type="button" className={styles.btn} onClick={() => onClose(null)} style={{ margin: '0 auto 40px' }}>
-            Close
-          </button>
-        )}
+        <Opening
+          state={ed.status === 'missing' ? 'missing' : ed.status === 'failed' ? 'failed' : 'loading'}
+          canClose={!isPage}
+          onRetry={ed.openAgain}
+          onClose={() => onClose(null)}
+        />
       </div>
     );
-    if (inline) return loadingEl;
-    return createPortal(
-      loadingEl,
-      isPage ? (document.getElementById('canvas-page-host') ?? document.body) : document.body,
-    );
+    return inline || isPage ? opening : createPortal(opening, document.body);
   }
 
-  const minimapBox = boundsOf([
-    ...pageBoards.map((b) => ({ x: b.x, y: b.y, w: b.w, h: b.h })),
-    ...pageNotes.map((n) => ({ x: n.x, y: n.y, w: n.w, h: n.h })),
-  ]);
-  const mk = minimapBox ? Math.min(124 / (minimapBox.w + 400), 74 / (minimapBox.h + 400)) : 1;
-  const mm = (x: number, y: number) => ({
-    left: 8 + (x - (minimapBox?.x ?? 0) + 200) * mk,
-    top: 8 + (y - (minimapBox?.y ?? 0) + 200) * mk,
-  });
   const empty = !pageBoards.length && !pageNotes.length && !pageLabels.length;
-  const noteFor = (n: CanvasNote) => ({ left: n.x, top: n.y, width: n.w, height: n.h, background: NOTE_BG[n.color] });
+  const pages = orderedPages(doc.pages);
+  const pageName = pages.find((p) => p.id === pageId)?.name ?? '';
+  const looking = version !== null;
+  const framesShown = standing || (flyOpen && fly === 'frames');
+  const openCard = thread?.place === 'card' ? threads.find((t) => t.id === thread.id) : undefined;
+  const openInPanel = thread?.place === 'panel' ? (threads.find((t) => t.id === thread.id) ?? null) : null;
+  const barFor = oneBoard && sel.length === 1 && !drag.current?.moved && tryId !== oneBoard.id ? oneBoard : null;
+  const oneNote = canEdit && sel.length === 1 ? pageNotes.find((n) => n.id === sel[0]) : undefined;
+  const oneLabel = canEdit && sel.length === 1 ? pageLabels.find((l) => l.id === sel[0]) : undefined;
+  const shownMap = showMap && !focus && !empty;
+  const reorder = (list: 'pages' | 'boards', ids: string[]) =>
+    ed.mutate((d) => {
+      ids.forEach((id, i) => {
+        const x = (d[list] as { id: string; order?: number }[]).find((q) => q.id === id);
+        if (x) x.order = i;
+      });
+    });
+  const ctx: ThreadContext = {
+    canvasId,
+    title: canvas.title,
+    projectId: canvas.projectId,
+    me,
+    canComment,
+    nameOf: (id) => (id ? (boardById(id)?.name ?? 'A deleted frame') : 'The canvas'),
+    say,
+    hideMessage,
+    notes: pinNotes,
+    setNotes: (id, notes) => setPinNotes((cur) => ({ ...cur, [id]: notes })),
+    drafts,
+    setDraft: (id, words) =>
+      setDrafts((cur) => {
+        const { [id]: _was, ...rest } = cur;
+        return words === null ? rest : { ...rest, [id]: words };
+      }),
+  };
+  /** Where a comment being written points, on the screen. */
+  const draftSpot = (d: NonNullable<typeof pinDraft>) => {
+    const b = d.boardId ? boardById(d.boardId) : undefined;
+    return b ? { x: sx(b.x + d.x * b.w), y: sy(b.y + d.y * b.h) } : { x: sx(d.x), y: sy(d.y) };
+  };
+  const sendPin = () => {
+    const d = pinDraft;
+    if (!d || !pinText.trim() || pinBusy.current) return;
+    pinBusy.current = true;
+    void addThread(canvasId, {
+      body: mentions.store(pinText.trim()),
+      boardId: d.boardId,
+      x: d.x,
+      y: d.y,
+      anchor: d.anchor,
+      page: d.boardId ? undefined : d.page,
+    })
+      .then((t) => {
+        dropDraft();
+        setTool('select');
+        setPinNotes((cur) => ({ ...cur, [t.id]: t.deliveries ?? [] }));
+        void qc.invalidateQueries({ queryKey: canvasKeys.threads(canvasId) });
+        setThread({ id: t.id, place: 'card' });
+      })
+      .catch((e: unknown) => fail('Could not send. Your words are still here', e))
+      .finally(() => (pinBusy.current = false));
+  };
+  const showStyleFrames = async () => {
+    const isStyles = (name: string) => ['design system', 'shared styles'].includes(name.trim().toLowerCase());
+    const existing = doc.pages.find((p) => isStyles(p.name));
+    if (existing && doc.boards.some((b) => b.page === existing.id)) return goPage(existing.id);
+    const target = existing?.id ?? newId('p');
+    const addTo = (d: typeof doc) => {
+      if (d.pages.some((p) => p.id === target)) return;
+      const last = Math.max(-1, ...orderedPages(d.pages).map((p, i) => p.order ?? i));
+      d.pages.push({ id: target, name: 'Shared styles', order: last + 1, rev: undefined as unknown as number });
+    };
+    ed.mutate(addTo);
+    try {
+      const made: { id: string; w: number; h: number; x: number; y: number }[] = [];
+      for (const spec of buildDesignSystemFrames(canvasId)) {
+        const file = new File([spec.html], 'index.html', { type: 'text/html' });
+        const res = await addBoard(
+          canvasId,
+          { kind: 'html', name: spec.name, page: target, size: 'desktop', x: spec.x, y: spec.y },
+          [{ file, path: 'index.html' }],
+        );
+        made.push({ id: res.board.id, w: spec.w, h: spec.h, x: spec.x, y: spec.y });
+      }
+      await qc.invalidateQueries({ queryKey: canvasKeys.one(canvasId) });
+      ed.mutate((d) => {
+        addTo(d);
+        for (const c of made) {
+          const b = d.boards.find((x) => x.id === c.id);
+          if (b) Object.assign(b, { w: c.w, h: c.h, x: c.x, y: c.y, page: target });
+        }
+      });
+      setReloadKey((k) => k + 1);
+      goPage(target);
+      say(`Added the page “Shared styles” with ${made.length} frames.`);
+    } catch (e) {
+      fail('Could not add the frames', e);
+    }
+  };
 
-  const content = (
-    <div
-      ref={rootRef}
-      className={`${styles.root} ${isPage ? styles.pageHost : styles.layer}`}
-      style={hidden ? { display: 'none' } : undefined}
-      role="dialog"
-      aria-modal={!isPage}
-      aria-label={`Canvas ${canvas.title}`}
-      data-testid="canvas-editor"
-      data-canvas-editor
-      data-canvas-layer={isPage ? undefined : ''}
+  // ---- the left panel ----
+  const pagesList = (end?: ReactNode, tall = false) => (
+    <PagesList
+      pages={pages}
+      boards={doc.boards}
+      pageId={pageId}
+      canEdit={canEdit}
+      renaming={pageNaming}
+      setRenaming={setPageNaming}
+      onSelect={goPage}
+      onAdd={addPage}
+      onRename={(id, name) =>
+        ed.mutate((d) => {
+          const x = d.pages.find((q) => q.id === id);
+          if (x) x.name = name;
+        })
+      }
+      onReorder={(ids) => reorder('pages', ids)}
+      onDelete={askDeletePage}
+      onMenu={(at, entries, label, testId) => showMenu({ at, entries, label, testId })}
+      end={end}
+      tall={tall}
+    />
+  );
+  const framesList = (
+    <FramesList
+      canvasId={canvasId}
+      frames={ordered}
+      all={doc.boards}
+      pages={pages}
+      selected={sel}
+      comments={commentsByBoard}
+      canEdit={canEdit}
+      findAsked={findAsked}
+      renaming={renaming?.at === 'list' ? renaming.id : null}
+      setRenaming={(id) => setRenaming(id ? { id, at: 'list' } : null)}
+      onPick={(ids, clicked) => {
+        if (clicked.page === pageId) setSel(ids);
+        else return orAsk(() => (toPage(clicked.page, ids), fitSoon([clicked.id])));
+        fitSoon([clicked.id]);
+      }}
+      onOpen={(b) => (canEdit ? editBoard(b.id) : void present(b.id))}
+      onRename={nameFrame}
+      onReorder={(ids) => reorder('boards', ids)}
+      onComments={(b) => {
+        setSel([b.id]);
+        setThread(null);
+        openTab('comments');
+        setOnlyFrame((n) => n + 1);
+      }}
+      onMenu={frameMenu}
+      onNew={() => void doAddBoard('empty')}
+    />
+  );
+  const deletedList = (
+    <RecentlyDeleted
+      canvasId={canvasId}
+      me={me}
+      canEdit={canEdit}
+      settle={ed.saveNow}
+      onRestored={onRestored}
+      onCount={setDeletedCount}
+      counted={deletedCount}
+      onClose={closeFly}
+      over={!standing}
+    />
+  );
+  const keepOpen = (
+    <button
+      type="button"
+      className={shell.mini}
+      aria-label="Keep the panel open"
+      data-hint="Keep open"
+      onClick={() => {
+        setLeft('open');
+        setFly(null);
+      }}
+      data-testid="canvas-left-pin"
     >
-      {!focus && (
-        <div className={styles.header}>
-          <span className={styles.chip}>
-            <CanvasIcon name="canvas" size={12} /> CANVAS
-          </span>
-          {canEdit ? (
-            <input
-              className={styles.title}
-              value={title}
-              aria-label="Canvas name"
-              onChange={(e) => setTitle(e.target.value)}
-              onBlur={() => {
-                const t = title.trim();
-                if (t && t !== canvas.title)
-                  void import('../../api/canvases')
-                    .then((m) => m.saveCanvas(canvasId, { baseRev: ed.revRef.current, title: t }))
-                    .then(() => reload());
+      <ShellIcon name="panel" size={14} />
+    </button>
+  );
+  const hideLeft = (
+    <button
+      type="button"
+      className={shell.mini}
+      aria-label="Hide panel"
+      data-hint="Hide panel"
+      onClick={() => {
+        // one opened by hand in a small window folds to its icons again; the standing one of a wide window hides
+        setLeft(left === 'open' && bodyW < (isPage ? WIDE_PAGE : WIDE_WINDOW) ? 'auto' : 'hidden');
+        setFly(null);
+      }}
+      data-testid="canvas-left-hide"
+    >
+      <ShellIcon name="left" size={14} />
+    </button>
+  );
+  const leftPanel = focus ? null : left === 'hidden' ? null : standing ? (
+    <aside className={shell.left} aria-label="Pages and frames" data-ui data-testid="canvas-left">
+      {fly === 'deleted' ? (
+        deletedList
+      ) : (
+        <>
+          {pagesList(hideLeft)}
+          {framesList}
+        </>
+      )}
+      {canEdit && (
+        <DeletedRow
+          count={deletedCount}
+          on={fly === 'deleted'}
+          onOpen={() => setFly(fly === 'deleted' ? null : 'deleted')}
+        />
+      )}
+    </aside>
+  ) : (
+    <>
+      <Rail
+        open={fly}
+        canEdit={canEdit}
+        pageName={pageName}
+        deletedCount={deletedCount}
+        onOpen={(l) => {
+          setFindAsked(0);
+          if (fly === l) closeFly();
+          else setFly(l);
+        }}
+      />
+      {fly && (
+        <FlyOut
+          key={fly}
+          label={fly === 'pages' ? 'Pages' : fly === 'frames' ? 'Frames' : 'Recently deleted'}
+          testId={fly === 'pages' ? 'canvas-page-menu' : `canvas-${fly}-list`}
+          onClose={() => setFly(null)}
+        >
+          {fly === 'pages' ? pagesList(keepOpen, true) : fly === 'frames' ? framesList : deletedList}
+        </FlyOut>
+      )}
+    </>
+  );
+
+  // ---- the plane ----
+  const world = (
+    <div
+      className={planeStyles.world}
+      style={{ transform: `translate(${-view.x * z}px, ${-view.y * z}px) scale(${z})` }}
+    >
+      <svg
+        width="1"
+        height="1"
+        style={{ position: 'absolute', left: 0, top: 0, overflow: 'visible', pointerEvents: 'none' }}
+        aria-hidden="true"
+      >
+        <defs>
+          {['cv-arrow', 'cv-arrow-on'].map((id) => (
+            <marker
+              key={id}
+              id={id}
+              viewBox="0 0 10 10"
+              refX="8"
+              refY="5"
+              markerWidth="6"
+              markerHeight="6"
+              orient="auto-start-reverse"
+            >
+              <path
+                d="M0 0L10 5L0 10Z"
+                style={{ fill: id === 'cv-arrow' ? 'var(--lk-text-muted)' : 'var(--lk-select)' }}
+              />
+            </marker>
+          ))}
+        </defs>
+        {pageArrows.map((a) => {
+          const from = rectOf(a.from);
+          const to = rectOf(a.to);
+          if (!from || !to) return null;
+          const l = arrowLine(from, to);
+          const on = sel.includes(a.id);
+          return (
+            <g key={a.id}>
+              <line
+                {...l}
+                style={{ stroke: on ? 'var(--lk-select)' : 'var(--lk-text-muted)' }}
+                strokeWidth={(on ? 3 : 2) / z}
+                markerEnd={`url(#cv-arrow${on ? '-on' : ''})`}
+              />
+              <line
+                {...l}
+                stroke="transparent"
+                strokeWidth={14 / z}
+                style={{ pointerEvents: 'stroke', cursor: 'pointer' }}
+                data-item={a.id}
+                data-kind="arrow"
+              />
+            </g>
+          );
+        })}
+        {rubber &&
+          (() => {
+            const from = rectOf(rubber.from);
+            if (!from) return null;
+            return (
+              <line
+                {...arrowLine(from, { x: rubber.to.x, y: rubber.to.y, w: 0, h: 0 })}
+                style={{ stroke: 'var(--lk-select)' }}
+                strokeWidth={2 / z}
+                strokeDasharray={`${6 / z} ${4 / z}`}
+              />
+            );
+          })()}
+      </svg>
+      {pageBoards.map((b) => {
+        const inView = !viewRect || tryId === b.id || intersects(viewRect, { x: b.x, y: b.y, w: b.w, h: b.h });
+        return (
+          <div
+            key={b.id}
+            className={planeStyles.frame}
+            style={{
+              left: b.x,
+              top: b.y,
+              width: b.w,
+              height: b.h,
+              // the hairline and the shadow keep their size on screen
+              boxShadow: `0 0 0 ${1 / z}px rgba(60, 70, 62, 0.45), 0 ${6 / z}px ${18 / z}px rgba(0, 0, 0, 0.2)`,
+            }}
+          >
+            <div className={planeStyles.body} data-item={b.id} data-kind="board" data-testid="canvas-board">
+              {inView && (
+                <MemoFrame
+                  canvasId={canvasId}
+                  board={b}
+                  scale={1}
+                  live={live}
+                  reloadKey={reloadKey}
+                  interactive={tryId === b.id}
+                  onLoaded={bumpFrames}
+                  hideEmptyLabel
+                />
+              )}
+            </div>
+          </div>
+        );
+      })}
+      {canEdit &&
+        pageBoards
+          .filter((b) => b.fit)
+          .map((b) => (
+            <FitProbe
+              key={`${b.id}-${b.content?.rev}`}
+              canvasId={canvasId}
+              board={b}
+              onFit={(h) =>
+                patchBoard(
+                  b.id,
+                  (x) => {
+                    x.h = Math.max(LEAST.h, h);
+                    x.fit = false;
+                  },
+                  { history: false },
+                )
+              }
+            />
+          ))}
+      {pageNotes.map((n) => (
+        <div
+          key={n.id}
+          className={`${planeStyles.note} ${sel.includes(n.id) ? planeStyles.noteOn : ''}`}
+          style={{ left: n.x, top: n.y, width: n.w, height: n.h, background: NOTE_BG[n.color] }}
+          data-item={n.id}
+          data-kind="note"
+          data-testid="canvas-note"
+        >
+          {editNote === n.id ? (
+            <textarea
+              className={planeStyles.noteEdit}
+              defaultValue={n.text}
+              autoFocus
+              data-ui
+              aria-label="Note text"
+              onBlur={(e) => {
+                const text = e.target.value;
+                setEditNote(null);
+                if (!text.trim()) ed.mutate((d) => void (d.notes = d.notes.filter((q) => q.id !== n.id)));
+                else if (text !== n.text)
+                  ed.mutate((d) => {
+                    const x = d.notes.find((q) => q.id === n.id);
+                    if (x) x.text = text;
+                  });
               }}
-              data-testid="canvas-title"
+              onKeyDown={(e) => {
+                if (e.key !== 'Escape' || composing(e)) return;
+                e.stopPropagation();
+                e.currentTarget.blur();
+              }}
             />
           ) : (
-            <b className={styles.title}>{canvas.title}</b>
+            n.text
           )}
-          <span className={styles.hint} style={{ whiteSpace: 'nowrap' }}>
-            {request.ownerLabel
-              ? `in ${request.ownerLabel}`
-              : canvas.ownerKind === 'page'
-                ? 'in Docs'
-                : `in ${canvas.ownerKind} ${canvas.ownerId.slice(0, 12)}`}
+          <span className={planeStyles.noteBy}>{n.by || 'U'}</span>
+        </div>
+      ))}
+      {pageLabels.map((l) => (
+        <div
+          key={l.id}
+          className={`${planeStyles.label} ${sel.includes(l.id) ? planeStyles.noteOn : ''}`}
+          style={{ left: l.x, top: l.y, fontSize: l.size }}
+          data-item={l.id}
+          data-kind="label"
+          data-testid="canvas-label"
+        >
+          {editLabel === l.id ? (
+            <input
+              className={planeStyles.labelEdit}
+              defaultValue={l.text}
+              autoFocus
+              data-ui
+              aria-label="Text"
+              onFocus={(e) => e.target.select()}
+              style={{ fontSize: 'inherit', width: Math.max(80, l.text.length * l.size * 0.65) }}
+              onBlur={(e) => {
+                const text = e.target.value;
+                setEditLabel(null);
+                if (!text.trim()) ed.mutate((d) => void (d.labels = d.labels.filter((q) => q.id !== l.id)));
+                else if (text !== l.text)
+                  ed.mutate((d) => {
+                    const x = d.labels.find((q) => q.id === l.id);
+                    if (x) x.text = text;
+                  });
+              }}
+              onKeyDown={(e) => {
+                if ((e.key !== 'Enter' && e.key !== 'Escape') || composing(e)) return;
+                e.stopPropagation();
+                e.currentTarget.blur();
+              }}
+            />
+          ) : (
+            l.text
+          )}
+        </div>
+      ))}
+    </div>
+  );
+  const frameMarks = (b: CanvasBoard) => {
+    const selected = sel.includes(b.id);
+    const lock = lockOf(b.id);
+    const lockedByOther = !!lock && lock.holder !== me;
+    const bw = b.w * z;
+    const bh = b.h * z;
+    const naming = renaming?.at === 'plane' && renaming.id === b.id;
+    const edge =
+      tryId === b.id ? planeStyles.edgeTry : selected ? planeStyles.edgeOn : b.aiSavedBy ? planeStyles.edgeAi : '';
+    return (
+      <div key={b.id} className={planeStyles.mark} style={{ left: sx(b.x), top: sy(b.y), width: bw, height: bh }}>
+        {(b.kind === 'empty' || (b.kind === 'html' && !b.content)) && (
+          <div className={planeStyles.none} data-testid="board-empty-label">
+            {bw >= 90 && bh >= 30 ? 'Empty frame' : ''}
+          </div>
+        )}
+        {lockedByOther && (
+          <div className={planeStyles.busy} data-testid="canvas-lock-ribbon">
+            <ShellIcon name="pencil" size={12} /> {`${lock?.holder} is editing`}
+          </div>
+        )}
+        {edge && <div className={`${planeStyles.edge} ${edge}`} />}
+        {(bw >= 50 || selected || naming) && (
+          <div
+            className={`${planeStyles.title} ${naming ? planeStyles.titleEdit : ''}`}
+            data-hint={b.name}
+            data-hint-cut
+            data-item={b.id}
+            data-kind="board"
+            data-frame-name
+          >
+            {naming ? (
+              <NameField
+                value={b.name}
+                label="Frame name"
+                className={planeStyles.nameEdit}
+                testId="canvas-frame-name"
+                onDone={(name) => {
+                  setRenaming(null);
+                  if (name) nameFrame(b.id, name);
+                  planeRef.current?.focus({ preventScroll: true });
+                }}
+              />
+            ) : (
+              <span className={planeStyles.titleName} data-cut>
+                {b.name}
+              </span>
+            )}
+            {bw >= 150 && !naming && <span className={planeStyles.titleSize}>{sizeOf(b)}</span>}
+            {b.aiSavedBy && (bw >= 180 || selected) && !naming && (
+              <span
+                className={planeStyles.ai}
+                data-hint={`${b.aiSavedBy} changed this frame`}
+                data-testid="canvas-ai-chip"
+              >
+                {b.aiSavedBy}
+              </span>
+            )}
+          </div>
+        )}
+        {/* on a frame a few letters wide the number would stand on the frame beside it */}
+        {framesShown && bw >= 60 && (
+          <span className={planeStyles.order} data-testid="canvas-order-badge">
+            {ordered.findIndex((o) => o.id === b.id) + 1}
           </span>
-          <span className={styles.spacer} />
-          {ed.save === 'saving' && <span className={styles.hint}>Saving…</span>}
-          {ed.draftKept && ed.save !== 'saving' && (
-            <span className={styles.hint} data-testid="canvas-draft-kept">
-              Draft kept on this computer
-            </span>
+        )}
+        {selected &&
+          canEdit &&
+          tryId !== b.id &&
+          HANDLES.map((h) => (
+            <span
+              key={h}
+              className={planeStyles.handle}
+              data-handle={h}
+              data-board={b.id}
+              style={{
+                left: (h.includes('w') ? 0 : h.includes('e') ? bw : bw / 2) - 4.5,
+                top: (h.includes('n') ? 0 : h.includes('s') ? bh : bh / 2) - 4.5,
+                cursor: `${h}-resize`,
+              }}
+            />
+          ))}
+        {resizing === b.id && (
+          <span className={`${shell.badge} ${planeStyles.sizeBadge}`} data-testid="canvas-size-badge">
+            {sizeOf(b)}
+          </span>
+        )}
+        {tryId === b.id && (
+          <div
+            className={`${shell.float} ${planeStyles.trying}`}
+            // a frame taller than the window still shows how to stop
+            style={{ left: Math.max(0, 8 - sx(b.x)), top: Math.min(bh + 8, win.h - 130 - sy(b.y)) }}
+            data-ui
+          >
+            <span className={shell.aboveWord}>Trying it</span>
+            <button
+              type="button"
+              className={`${shell.btn} ${shell.small}`}
+              onClick={() => setTryId(null)}
+              data-testid="canvas-try-stop"
+            >
+              Stop
+            </button>
+          </div>
+        )}
+        <BoardAnnotator
+          boardW={b.w}
+          boardH={b.h}
+          viewW={bw}
+          viewH={bh}
+          getIframe={() => frameOf(b.id)}
+          threads={threads.filter((t) => t.boardId === b.id && (t.status === 'open' || thread?.id === t.id))}
+          selectedThreadId={thread?.id ?? null}
+          onSelectThread={(id) => pickPin(id)}
+          drawMode={tool === 'comment' && canComment ? commentMode : null}
+          onCreate={(ann) => {
+            if (pinDraft && pinText.trim()) return orAsk(() => undefined);
+            setThread(null);
+            setPinDraft({
+              boardId: b.id,
+              x: ann.x,
+              y: ann.y,
+              page: b.page,
+              anchor: ann.anchor,
+            });
+            setPinText('');
+          }}
+        />
+      </div>
+    );
+  };
+  const pickPin = (id: string | null) => {
+    if (pinDraft && pinText.trim()) return orAsk(() => id && showThread(id, 'card'));
+    setPinDraft(null);
+    if (!id) return setThread(null);
+    openThread(id);
+  };
+  /** Whether enough of a frame shows beside the panels for a bar or a notice over it to be read as its own. */
+  const inSight = (b: Rect) => {
+    const w = Math.min(sx(b.x + b.w), freeW) - Math.max(sx(b.x), 0);
+    const h = Math.min(sy(b.y + b.h), win.h) - Math.max(sy(b.y), 0);
+    return w >= Math.min(60, b.w * z) && h >= Math.min(40, b.h * z);
+  };
+  const noticeRoom = (left: number) => {
+    const overMap = shownMap && left < MAP.w + 32;
+    return { w: freeW, h: win.h - (overMap ? (narrow ? 110 : 46) : 0) };
+  };
+  const overPlane = (
+    <div className={planeStyles.over}>
+      {guides.map((g, i) => (
+        <div
+          key={i}
+          className={planeStyles.guide}
+          style={
+            g.axis === 'x'
+              ? { left: sx(g.at), top: 0, bottom: 0, width: 1 }
+              : { top: sy(g.at), left: 0, right: 0, height: 1 }
+          }
+        />
+      ))}
+      {marquee && (
+        <div
+          className={planeStyles.box}
+          style={{ left: sx(marquee.x), top: sy(marquee.y), width: marquee.w * z, height: marquee.h * z }}
+        />
+      )}
+      {pageArrows.map((a) => {
+        const from = rectOf(a.from);
+        const to = rectOf(a.to);
+        if (!a.label || !from || !to) return null;
+        const l = arrowLine(from, to);
+        return (
+          <span
+            key={a.id}
+            className={planeStyles.arrowWord}
+            style={{ left: sx((l.x1 + l.x2) / 2), top: sy((l.y1 + l.y2) / 2), pointerEvents: 'auto' }}
+            data-item={a.id}
+            data-kind="arrow"
+          >
+            {a.label}
+          </span>
+        );
+      })}
+      {pageBoards.map(frameMarks)}
+      {canEdit &&
+        !looking &&
+        pageBoards.map((b) => {
+          if (!b.aiChanged) return null;
+          const at = { left: sx(b.x), top: sy(b.y), width: b.w * z, height: b.h * z };
+          if (!inSight(b)) return null;
+          return (
+            <AiNotice
+              key={b.id}
+              style={noticeAt(at, noticeRoom(at.left))}
+              onSee={() => setComparing(b.id)}
+              onDismiss={() => dismissNotice(b.id)}
+            />
+          );
+        })}
+      {threads
+        .filter((t) => !t.boardId && (t.page === pageId || !t.page) && (t.status === 'open' || thread?.id === t.id))
+        .map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            className={`${styles.pin} ${thread?.id === t.id ? styles.pinOn : ''} ${t.status === 'resolved' ? styles.pinResolved : ''}`}
+            style={{ left: sx(t.x), top: sy(t.y), pointerEvents: 'auto' }}
+            data-ui
+            data-pin={t.id}
+            onClick={() => pickPin(t.id)}
+            aria-label={`Comment ${t.number}`}
+          >
+            {t.number}
+          </button>
+        ))}
+      {barFor && !looking && inSight(barFor) && (
+        <FloatBar
+          at={{ left: sx(barFor.x), top: sy(barFor.y) - 22 }}
+          under={sy(barFor.y)}
+          room={freeW}
+          label={`Frame ${barFor.name}`}
+          testId="canvas-frame-bar"
+        >
+          <button
+            type="button"
+            className={shell.btn}
+            onClick={() => api.openViewer({ id: canvasId, boardId: barFor.id, pageId: pageId ?? undefined })}
+            data-testid="canvas-board-open"
+          >
+            Large view
+          </button>
+          {canComment && (
+            <button
+              type="button"
+              className={shell.btn}
+              onClick={() => commentOn(barFor)}
+              data-testid="canvas-board-comment"
+            >
+              Comment
+            </button>
           )}
-          <StreamPill targetKind="canvas" targetId={canvasId} />
-          <button
-            type="button"
-            className={`${styles.btn} ${styles.btnSm} ${side === 'comments' ? styles.btnOn : ''}`}
-            onClick={() => setSide(side === 'comments' ? null : 'comments')}
-            data-testid="canvas-comments-btn"
-          >
-            <CanvasIcon name="comment" size={14} /> Comments{' '}
-            {openOnPage > 0 && <span className={styles.count}>{openOnPage}</span>}
-          </button>
-          <button
-            type="button"
-            className={`${styles.btn} ${styles.btnSm}`}
-            onClick={openHistory}
-            data-testid="canvas-history-btn"
-          >
-            <CanvasIcon name="history" size={14} /> History
-          </button>
-          <button
-            type="button"
-            className={`${styles.btn} ${styles.btnSm}`}
-            onClick={present}
-            data-testid="canvas-present-btn"
-          >
-            <CanvasIcon name="present" size={14} /> Present
-          </button>
-          {!inline && (
+          {canEdit && (
             <>
-              <button
-                type="button"
-                className={`${styles.btn} ${styles.btnSm}`}
-                onClick={() =>
-                  void openInWorkspaceTab({
-                    kind: 'canvas',
-                    canvasId,
-                    pageId: pageId ?? undefined,
-                    title: title || canvas.title,
-                  })
-                }
-                title="Open this canvas as a tab in a Workspace window"
-                data-testid="canvas-open-tab-btn"
-              >
-                + Tab
+              <button type="button" className={shell.btn} onClick={() => void duplicate([barFor])}>
+                Duplicate
               </button>
-              <button
-                type="button"
-                className={`${styles.btn} ${styles.btnSm}`}
-                onClick={() =>
-                  openInNewWindow({
-                    kind: 'canvas',
-                    canvasId,
-                    pageId: pageId ?? undefined,
-                    title: title || canvas.title,
-                  })
-                }
-                title="Open this canvas in a separate window"
-                data-testid="canvas-popout-btn"
-              >
-                ↗ Window
+              <button type="button" className={shell.btn} onClick={() => removeSelection([barFor.id])}>
+                Delete
               </button>
             </>
           )}
-          <span style={{ position: 'relative' }}>
-            <button
-              type="button"
-              className={`${styles.btn} ${styles.btnSm}`}
-              onClick={() => setExportMenu((v) => !v)}
-              aria-haspopup="menu"
-              aria-expanded={exportMenu}
-              data-testid="canvas-download-btn"
-            >
-              <CanvasIcon name="download" size={14} />
-            </button>
-            {exportMenu && (
-              <div className={styles.menu} role="menu" data-ui style={{ right: 0, top: 34, width: 260 }}>
-                <div className={styles.menuHead}>Download</div>
-                <a
-                  className={styles.menuItem}
-                  role="menuitem"
-                  href={canvasDownloadUrl(canvasId)}
-                  download
-                  style={{ textDecoration: 'none' }}
-                  onClick={(e) => {
-                    setExportMenu(false);
-                    download(canvasDownloadUrl(canvasId))(e);
-                  }}
-                >
-                  <CanvasIcon name="file" size={14} /> All boards <small>ZIP with HTML and images</small>
-                </a>
-                {oneBoard && (
-                  <a
-                    className={styles.menuItem}
-                    role="menuitem"
-                    href={canvasDownloadUrl(canvasId, oneBoard.id)}
-                    download
-                    style={{ textDecoration: 'none' }}
-                    onClick={(e) => {
-                      setExportMenu(false);
-                      download(canvasDownloadUrl(canvasId, oneBoard.id))(e);
-                    }}
-                  >
-                    <CanvasIcon name="frame" size={14} /> This board <small>files</small>
-                  </a>
-                )}
-                {oneBoard && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className={styles.menuItem}
-                    onClick={() => {
-                      setExportMenu(false);
-                      downloadAs(oneBoard, 'png');
-                    }}
-                  >
-                    <CanvasIcon name="image" size={14} /> Board as image <small>PNG, 2x</small>
-                  </button>
-                )}
-                {oneBoard?.kind === 'html' && (
-                  <>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className={styles.menuItem}
-                      onClick={() => {
-                        setExportMenu(false);
-                        downloadAs(oneBoard, 'svg');
-                      }}
-                    >
-                      <CanvasIcon name="image" size={14} /> Board as SVG <small>page inside</small>
-                    </button>
-                    {animatedOf(oneBoard) !== 'no' && (
-                      <button
-                        type="button"
-                        role="menuitem"
-                        className={styles.menuItem}
-                        onClick={() => {
-                          setExportMenu(false);
-                          downloadAs(oneBoard, 'gif');
-                        }}
-                      >
-                        <CanvasIcon name="image" size={14} /> Board as GIF <small>animation</small>
-                      </button>
-                    )}
-                  </>
-                )}
-                <a
-                  className={styles.menuItem}
-                  role="menuitem"
-                  href={`${new URL(canvasDownloadUrl(canvasId)).origin}/canvases/${canvasId}/overview.png${pageId ? `?page=${pageId}` : ''}`}
-                  download={`${canvas.title}.png`}
-                  style={{ textDecoration: 'none' }}
-                  onClick={(e) => {
-                    setExportMenu(false);
-                    download(e.currentTarget.href, `${canvas.title}.png`)(e);
-                  }}
-                >
-                  <CanvasIcon name="grid" size={14} /> Overview as image <small>PNG of this page tab</small>
-                </a>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className={styles.menuItem}
-                  onClick={() => {
-                    setExportMenu(false);
-                    if (!printBoards(canvasId, canvas.title, ordered))
-                      toast.error('Allow pop-ups to print', 'The print page opens in a new tab.');
-                  }}
-                >
-                  <CanvasIcon name="file" size={14} /> PDF <small>One board per page</small>
-                </button>
-                <div className={styles.menuSep} />
-                <div className={styles.menuHead}>Copy link</div>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className={styles.menuItem}
-                  onClick={() => {
-                    setExportMenu(false);
-                    copy(canvasMarkdown(canvas));
-                  }}
-                >
-                  <CanvasIcon name="link" size={14} /> To this canvas
-                </button>
-                {oneBoard && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className={styles.menuItem}
-                    onClick={() => {
-                      setExportMenu(false);
-                      copy(canvasMarkdown(canvas, oneBoard.id));
-                    }}
-                  >
-                    <CanvasIcon name="link" size={14} /> To this board <small>Opens at the board</small>
-                  </button>
-                )}
-                {canEdit && canvas.projectId && !canvas.pageId && (
-                  <>
-                    <div className={styles.menuSep} />
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className={styles.menuItem}
-                      onClick={() => {
-                        setExportMenu(false);
-                        setMoveDocs(true);
-                      }}
-                      data-testid="canvas-move-docs-btn"
-                    >
-                      <CanvasIcon name="file" size={14} /> Move to Docs…
-                    </button>
-                  </>
-                )}
-              </div>
-            )}
-          </span>
           <button
             type="button"
-            className={`${styles.btn} ${styles.btnSm} ${side === 'design' ? styles.btnOn : ''}`}
-            aria-pressed={side === 'design'}
-            onClick={() => setSide(side === 'design' ? null : 'design')}
-            title="Design System (Tokens, Shared CSS & Reusable Components)"
-            data-testid="canvas-design-system-btn"
+            className={`${shell.btn} ${shell.icon}`}
+            aria-label="More for this frame"
+            aria-haspopup="menu"
+            data-hint="More"
+            data-hint-side="top"
+            onClick={(e) => frameMenu(menuAt(e.currentTarget), barFor)}
+            data-testid="canvas-board-menu-btn"
           >
-            Design System
+            <ShellIcon name="more" />
           </button>
-          {canEdit && !isPage && (
-            <button type="button" className={`${styles.btn} ${styles.btnSm}`} onClick={() => void saveCopyOfCanvas()}>
-              Save a copy
-            </button>
-          )}
-          {isPage ? (
-            <button
-              type="button"
-              className={`${styles.btn} ${styles.btnSm}`}
-              onClick={() => copy(canvasMarkdown(canvas))}
-            >
-              Share
-            </button>
-          ) : (
-            // kept together and at the right when the bar wraps
-            <span className={styles.headerEnd}>
-              <button
-                type="button"
-                className={`${styles.iconBtn}`}
-                aria-label="Keys"
-                title="Keys (?)"
-                onClick={() => setKeys(true)}
-              >
-                <CanvasIcon name="keyboard" size={16} />
-              </button>
-              {canEdit ? (
-                <button
-                  type="button"
-                  className={`${styles.btn} ${styles.btnSm} ${styles.btnPrimary}`}
-                  disabled={busy}
-                  onClick={() => void done()}
-                  data-testid="canvas-done"
-                >
-                  Done
-                </button>
-              ) : (
-                <button type="button" className={`${styles.btn} ${styles.btnSm}`} onClick={() => void close()}>
-                  Close
-                </button>
-              )}
-            </span>
-          )}
-        </div>
+        </FloatBar>
       )}
-      <div className={styles.body}>
-        <div className={styles.stageWrap}>
-          <div
-            ref={planeRef}
-            className={`${styles.plane} ${tool === 'hand' || space ? (panning ? styles.planeGrab : styles.planeHand) : tool !== 'select' ? styles.planeCross : ''}`}
-            style={bg}
-            tabIndex={0}
-            data-testid="canvas-plane"
-            data-zoom={z.toFixed(3)}
-            onPointerDown={onPointerDown}
-            onPointerMove={onPointerMove}
-            onPointerUp={onPointerUp}
-            onPointerCancel={onPointerUp}
-            onPointerLeave={() => !drag.current && setHover(null)}
-            onDoubleClick={(e) => {
-              // the plane captures the pointer on pointer-down, so the double click comes to the plane itself: the item is
-              // the one under the pointer
-              let hit = hitOf(e.target as HTMLElement);
-              for (const el of hit ? [] : document.elementsFromPoint(e.clientX, e.clientY)) {
-                hit = hitOf(el as HTMLElement);
-                if (hit) break;
-              }
-              if (!hit || !canEdit) return;
-              if (hit.kind === 'note') setEditNote(hit.id);
-              else if (hit.kind === 'label') setEditLabel(hit.id);
-              else if (hit.kind === 'board') editBoard(hit.id);
-              else if (hit.kind === 'arrow') {
-                const a = doc.arrows.find((x) => x.id === hit.id);
-                const label = window.prompt('Arrow label', a?.label ?? '');
-                if (label != null)
+      {oneNote && !editNote && (
+        <FloatBar
+          at={{ left: sx(oneNote.x), top: sy(oneNote.y) }}
+          under={sy(oneNote.y + oneNote.h)}
+          room={freeW}
+          label="Note colour"
+        >
+          <span style={{ display: 'inline-flex', gap: 8, padding: 4 }}>
+            {COLORS.map((c) => (
+              <button
+                key={c}
+                type="button"
+                className={planeStyles.dot}
+                aria-label={`Note colour ${c}`}
+                aria-pressed={oneNote.color === c}
+                style={{ background: NOTE_BG[c] }}
+                onClick={() => {
+                  noteColor.current = c;
                   ed.mutate((d) => {
-                    const x = d.arrows.find((q) => q.id === hit.id);
-                    if (x) x.label = label.slice(0, 120);
+                    const n = d.notes.find((q) => q.id === oneNote.id);
+                    if (n) n.color = c;
                   });
-              }
-            }}
-            onDragOver={(e) => {
-              if (canEdit && Array.from(e.dataTransfer.types).includes('Files')) {
-                e.preventDefault();
-                setDropping(true);
-              }
-            }}
-            onDragLeave={() => setDropping(false)}
-            onDrop={(e) => {
-              if (!canEdit) return;
-              e.preventDefault();
-              setDropping(false);
-              void importDropped(Array.from(e.dataTransfer.files));
-            }}
-          >
-            <div
-              className={styles.world}
-              style={{ transform: `translate(${-view.x * z}px, ${-view.y * z}px) scale(${z})` }}
-            >
-              <svg
-                width="1"
-                height="1"
-                style={{ position: 'absolute', left: 0, top: 0, overflow: 'visible', pointerEvents: 'none' }}
-                aria-hidden="true"
-              >
-                <defs>
-                  <marker
-                    id="cv-arrow"
-                    viewBox="0 0 10 10"
-                    refX="8"
-                    refY="5"
-                    markerWidth="6"
-                    markerHeight="6"
-                    orient="auto-start-reverse"
-                  >
-                    <path d="M0 0L10 5L0 10Z" fill="#8ea195" />
-                  </marker>
-                </defs>
-                {pageArrows.map((a) => {
-                  const from = rectOf(a.from);
-                  const to = rectOf(a.to);
-                  if (!from || !to) return null;
-                  const l = arrowLine(from, to);
-                  const on = sel.includes(a.id);
-                  return (
-                    <g key={a.id}>
-                      <line
-                        x1={l.x1}
-                        y1={l.y1}
-                        x2={l.x2}
-                        y2={l.y2}
-                        stroke={on ? '#6fb1f0' : '#8ea195'}
-                        strokeWidth={2 / z}
-                        markerEnd="url(#cv-arrow)"
-                      />
-                      <line
-                        x1={l.x1}
-                        y1={l.y1}
-                        x2={l.x2}
-                        y2={l.y2}
-                        stroke="transparent"
-                        strokeWidth={14 / z}
-                        style={{ pointerEvents: 'stroke', cursor: 'pointer' }}
-                        data-item={a.id}
-                        data-kind="arrow"
-                      />
-                    </g>
-                  );
-                })}
-                {rubber &&
-                  (() => {
-                    const from = rectOf(rubber.from);
-                    if (!from) return null;
-                    const l = arrowLine(from, { x: rubber.to.x, y: rubber.to.y, w: 0, h: 0 });
-                    return (
-                      <line
-                        x1={l.x1}
-                        y1={l.y1}
-                        x2={l.x2}
-                        y2={l.y2}
-                        stroke="#2f6fb0"
-                        strokeWidth={2 / z}
-                        strokeDasharray={`${6 / z} ${4 / z}`}
-                      />
-                    );
-                  })()}
-              </svg>
-              {pageBoards.map((b) => {
-                const inView = !viewRect || tryId === b.id || intersects(viewRect, { x: b.x, y: b.y, w: b.w, h: b.h });
-                return (
-                  <div key={b.id} className={styles.board} style={{ left: b.x, top: b.y, width: b.w, height: b.h }}>
-                    <div
-                      className={styles.boardBody}
-                      style={{
-                        borderWidth: (b.aiSavedBy && !sel.includes(b.id) ? 2 : 1) / z,
-                        boxShadow: 'none',
-                        ...(b.aiSavedBy && !sel.includes(b.id) ? { borderColor: '#3f9b5a' } : {}),
-                      }}
-                      data-item={b.id}
-                      data-kind="board"
-                      data-testid="canvas-board"
-                    >
-                      {inView ? (
-                        <MemoFrame
-                          canvasId={canvasId}
-                          board={b}
-                          scale={1}
-                          live={live}
-                          reloadKey={reloadKey}
-                          interactive={tryId === b.id}
-                          onLoaded={bumpFrames}
-                          hideEmptyLabel
-                        />
-                      ) : (
-                        <div style={{ width: b.w, height: b.h, background: '#fff' }} />
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-              {canEdit &&
-                pageBoards
-                  .filter((b) => b.fit)
-                  .map((b) => (
-                    <FitProbe
-                      key={`${b.id}-${b.content?.rev}`}
-                      canvasId={canvasId}
-                      board={b}
-                      onFit={(h) =>
-                        patchBoard(
-                          b.id,
-                          (x) => {
-                            x.h = Math.max(120, h);
-                            x.fit = false;
-                          },
-                          { history: false },
-                        )
-                      }
-                    />
-                  ))}
-              {pageNotes.map((n) => (
-                <div
-                  key={n.id}
-                  className={`${styles.note} ${sel.includes(n.id) ? styles.noteSel : ''}`}
-                  style={noteFor(n)}
-                  data-item={n.id}
-                  data-kind="note"
-                  data-testid="canvas-note"
-                >
-                  {editNote === n.id ? (
-                    <textarea
-                      className={styles.noteEdit}
-                      defaultValue={n.text}
-                      autoFocus
-                      data-ui
-                      aria-label="Note text"
-                      onBlur={(e) => {
-                        const text = e.target.value;
-                        setEditNote(null);
-                        if (!text.trim()) ed.mutate((d) => void (d.notes = d.notes.filter((q) => q.id !== n.id)));
-                        else if (text !== n.text)
-                          ed.mutate((d) => {
-                            const x = d.notes.find((q) => q.id === n.id);
-                            if (x) x.text = text;
-                          });
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Escape') (e.target as HTMLTextAreaElement).blur();
-                      }}
-                    />
-                  ) : (
-                    n.text
-                  )}
-                  <span className={styles.noteBy}>{n.by || 'U'}</span>
-                </div>
-              ))}
-              {pageLabels.map((l) => (
-                <div
-                  key={l.id}
-                  className={styles.label}
-                  style={{
-                    left: l.x,
-                    top: l.y,
-                    fontSize: l.size,
-                    outline: sel.includes(l.id) ? '2px solid #2f6fb0' : undefined,
-                    outlineOffset: 2,
-                  }}
-                  data-item={l.id}
-                  data-kind="label"
-                  data-testid="canvas-label"
-                >
-                  {editLabel === l.id ? (
-                    <input
-                      className={styles.labelEdit}
-                      defaultValue={l.text}
-                      autoFocus
-                      data-ui
-                      aria-label="Label text"
-                      style={{ fontSize: 'inherit', width: Math.max(80, l.text.length * l.size * 0.65) }}
-                      onBlur={(e) => {
-                        const text = e.target.value;
-                        setEditLabel(null);
-                        if (!text.trim()) ed.mutate((d) => void (d.labels = d.labels.filter((q) => q.id !== l.id)));
-                        else if (text !== l.text)
-                          ed.mutate((d) => {
-                            const x = d.labels.find((q) => q.id === l.id);
-                            if (x) x.text = text;
-                          });
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === 'Escape') (e.target as HTMLInputElement).blur();
-                      }}
-                    />
-                  ) : (
-                    l.text
-                  )}
-                </div>
-              ))}
-            </div>
-            {/* chrome in screen space: names, ribbons, handles, tools and pins keep their size at any zoom */}
-            <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', overflow: 'hidden' }}>
-              {guides.map((g, i) =>
-                g.axis === 'x' ? (
-                  <div key={i} className={styles.guide} style={{ left: sx(g.at), top: 0, bottom: 0, width: 1 }} />
-                ) : (
-                  <div key={i} className={styles.guide} style={{ top: sy(g.at), left: 0, right: 0, height: 1 }} />
-                ),
-              )}
-              {marquee && (
-                <div
-                  className={styles.marquee}
-                  style={{ left: sx(marquee.x), top: sy(marquee.y), width: marquee.w * z, height: marquee.h * z }}
-                />
-              )}
-              {pageBoards.map((b) => {
-                const selected = sel.includes(b.id);
-                const lock = lockOf(b.id);
-                const lockedByOther = !!lock && lock.holder !== me;
-                const showTools = (hover === b.id || (selected && sel.length === 1)) && !drag.current;
-                const bw = b.w * z;
-                const bh = b.h * z;
-                return (
-                  <div
-                    key={b.id}
-                    className={`${styles.board} ${selected ? styles.boardSel : ''}`}
-                    style={{ left: sx(b.x), top: sy(b.y), width: bw, height: bh, pointerEvents: 'none' }}
-                  >
-                    {(bw >= 50 || selected || renaming === b.id) && (
-                      <div
-                        className={`${styles.boardLabel} ${selected ? styles.boardLabelSel : ''}`}
-                        style={{
-                          top: -19,
-                          pointerEvents: 'auto',
-                          cursor: 'move',
-                          ...(renaming === b.id ? { maxWidth: 'none', overflow: 'visible' } : {}),
-                        }}
-                        title={`${b.name} (${Math.round(b.w)} x ${Math.round(b.h)})`}
-                        data-item={b.id}
-                        data-kind="board"
-                      >
-                        {renaming === b.id ? (
-                          <input
-                            autoFocus
-                            data-ui
-                            className={styles.labelEdit}
-                            defaultValue={b.name}
-                            aria-label="Board name"
-                            onBlur={(e) => {
-                              setRenaming(null);
-                              const n = e.target.value.trim();
-                              if (n && n !== b.name) patchBoard(b.id, (x) => void (x.name = n));
-                            }}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter' || e.key === 'Escape') (e.target as HTMLInputElement).blur();
-                            }}
-                          />
-                        ) : (
-                          <span className={styles.boardLabelName}>{b.name}</span>
-                        )}
-                        {bw >= 240 && (
-                          <span className={styles.boardLabelDims}>
-                            {Math.round(b.w)} x {Math.round(b.h)}
-                          </span>
-                        )}
-                        {b.aiSavedBy && (bw >= 180 || selected) && (
-                          <span
-                            className={styles.aiChip}
-                            title={`${b.aiSavedBy} changed this board. Saving it yourself clears the mark.`}
-                            data-testid="canvas-ai-chip"
-                          >
-                            {b.aiSavedBy}
-                          </span>
-                        )}
-                      </div>
-                    )}
-                    {(b.kind === 'empty' || (b.kind === 'html' && !b.content)) && (
-                      <div className={styles.emptyLabel} data-testid="board-empty-label">
-                        Empty frame
-                      </div>
-                    )}
-                    {side === 'boards' && (
-                      <span className={styles.orderBadge} data-testid="canvas-order-badge">
-                        {ordered.findIndex((o) => o.id === b.id) + 1}
-                      </span>
-                    )}
-                    {lockedByOther && (
-                      <div
-                        className={`${styles.ribbon} ${styles.ribbonLock}`}
-                        style={{ height: 20 }}
-                        data-testid="canvas-lock-ribbon"
-                      >
-                        <CanvasIcon name="lock" size={11} />
-                        {`${lock?.holder} is editing`}
-                      </div>
-                    )}
-                    {selected && canEdit && (
-                      <>
-                        {(['nw', 'n', 'ne', 'w', 'e', 'sw', 's', 'se'] as Handle[]).map((h) => (
-                          <span
-                            key={h}
-                            className={styles.handle}
-                            data-handle={h}
-                            data-board={b.id}
-                            style={{
-                              pointerEvents: 'auto',
-                              left: h.includes('w') ? -4 : h.includes('e') ? bw - 4 : bw / 2 - 4,
-                              top: h.includes('n') ? -4 : h.includes('s') ? bh - 4 : bh / 2 - 4,
-                              cursor: `${h}-resize`,
-                            }}
-                          />
-                        ))}
-                      </>
-                    )}
-                    {tryId === b.id && live && (
-                      <button
-                        type="button"
-                        className={styles.tryChip}
-                        style={{ pointerEvents: 'auto' }}
-                        data-ui
-                        onClick={() => setTryId(null)}
-                        data-testid="canvas-try-stop"
-                      >
-                        Trying it: clicks go to the page. Stop
-                      </button>
-                    )}
-                    {showTools && (
-                      <div
-                        className={styles.boardTools}
-                        style={{ top: -48, pointerEvents: 'auto', display: 'block' }}
-                        data-tools-for={b.id}
-                        data-ui
-                      >
-                        <span
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 1,
-                            padding: 2,
-                            borderRadius: 9,
-                            background: '#fff',
-                            border: '1px solid #d5ded8',
-                            boxShadow: '0 6px 16px rgba(30,42,34,.16)',
-                            position: 'relative',
-                          }}
-                        >
-                          <button
-                            type="button"
-                            className={styles.tbBtn}
-                            onClick={() => api.openViewer({ id: canvasId, boardId: b.id, pageId: pageId ?? undefined })}
-                            data-testid="canvas-board-open"
-                          >
-                            <CanvasIcon name="eye" size={14} /> Open
-                          </button>
-                          {b.kind === 'html' && (
-                            <button
-                              type="button"
-                              className={`${styles.tbBtn} ${tryId === b.id ? styles.tbBtnOn : ''}`}
-                              aria-pressed={tryId === b.id}
-                              disabled={!live}
-                              title={
-                                live
-                                  ? 'Click and type in the page to try the prototype (I). Esc or Stop to leave.'
-                                  : 'Zoom in to 40% or more to try the page'
-                              }
-                              onClick={() => setTryId(tryId === b.id ? null : b.id)}
-                              data-testid="canvas-board-try"
-                            >
-                              <CanvasIcon name="present" size={14} /> Try it
-                            </button>
-                          )}
-                          {canEdit &&
-                            (b.kind === 'html' ||
-                              b.kind === 'empty' ||
-                              b.kind === 'sketch' ||
-                              b.kind === 'diagram') && (
-                              <button
-                                type="button"
-                                className={styles.tbBtn}
-                                disabled={lockedByOther}
-                                title={lockedByOther ? `${lock?.holder} is editing` : 'Edit (takes the lock for html)'}
-                                onClick={() => editBoard(b.id)}
-                                data-testid="canvas-board-edit"
-                              >
-                                <CanvasIcon name="edit" size={14} /> Edit
-                              </button>
-                            )}
-                          {canvas.role !== 'viewer' && (
-                            <button
-                              type="button"
-                              className={styles.tbBtn}
-                              onClick={() => {
-                                setPinText('');
-                                setPinDraft({
-                                  boardId: b.id,
-                                  x: 0.5,
-                                  y: 0.5,
-                                  sx: sx(b.x) + bw / 2,
-                                  sy: sy(b.y) + bh / 2,
-                                  anchor: anchorFor(b, 0.5, 0.5),
-                                });
-                              }}
-                            >
-                              <CanvasIcon name="comment" size={14} /> Comment
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            className={styles.tbBtn}
-                            aria-label="Board menu"
-                            aria-haspopup="menu"
-                            onClick={() => setMenuFor(menuFor === b.id ? null : b.id)}
-                            data-testid="canvas-board-menu-btn"
-                          >
-                            <CanvasIcon name="more" size={14} />
-                          </button>
-                          {menuFor === b.id && (
-                            <BoardMenu
-                              board={b}
-                              canEdit={canEdit}
-                              onEdit={() => {
-                                setMenuFor(null);
-                                editBoard(b.id);
-                              }}
-                              onRename={() => {
-                                setMenuFor(null);
-                                setRenaming(b.id);
-                              }}
-                              onSize={(w, h) => {
-                                setMenuFor(null);
-                                patchBoard(b.id, (x) => {
-                                  x.w = w;
-                                  x.h = h;
-                                });
-                              }}
-                              onFitHeight={() => {
-                                setMenuFor(null);
-                                patchBoard(b.id, (x) => void (x.fit = true));
-                              }}
-                              onCustom={() => {
-                                setMenuFor(null);
-                                const w = Number(window.prompt('Width (min 320)', String(Math.round(b.w))));
-                                const h = Number(window.prompt('Height (min 120)', String(Math.round(b.h))));
-                                if (w >= 320 && h >= 120)
-                                  patchBoard(b.id, (x) => {
-                                    x.w = w;
-                                    x.h = h;
-                                  });
-                              }}
-                              onDuplicate={() => {
-                                setMenuFor(null);
-                                setSel([b.id]);
-                                void duplicateSelected();
-                              }}
-                              onReplace={() => {
-                                setMenuFor(null);
-                                replaceFor.current = b.id;
-                                replaceInput.current?.click();
-                              }}
-                              onDownload={() => {
-                                setMenuFor(null);
-                                download(canvasDownloadUrl(canvasId, b.id))();
-                              }}
-                              onDownloadAs={(kind) => {
-                                setMenuFor(null);
-                                downloadAs(b, kind);
-                              }}
-                              animated={animatedOf(b)}
-                              onImage={() => {
-                                setMenuFor(null);
-                                void boardToPng(canvasId, b, 2)
-                                  .then((blob) => navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]))
-                                  .then(() => toast.success('Copied', `${b.name} is on the clipboard as a picture.`))
-                                  .catch((e: unknown) =>
-                                    toast.error('Could not copy the picture', e instanceof Error ? e.message : ''),
-                                  );
-                              }}
-                              onCopyLink={() => {
-                                setMenuFor(null);
-                                copy(canvasMarkdown(canvas, b.id));
-                              }}
-                              onEarlier={() => {
-                                setMenuFor(null);
-                                setSel([b.id]);
-                                setEarlierFor(b.id);
-                              }}
-                              onDelete={() => {
-                                setMenuFor(null);
-                                setSel([b.id]);
-                                removeSelection();
-                              }}
-                            />
-                          )}
-                        </span>
-                      </div>
-                    )}
-                    <BoardAnnotator
-                      boardW={b.w}
-                      boardH={b.h}
-                      viewW={bw}
-                      viewH={bh}
-                      getIframe={() => frameOf(b.id)}
-                      threads={threads.filter((t) => t.boardId === b.id)}
-                      selectedThreadId={selThread}
-                      onSelectThread={(tid) => {
-                        setSelThread(tid);
-                        setSide('comments');
-                      }}
-                      drawMode={tool === 'comment' && canvas.role !== 'viewer' ? commentMode : null}
-                      onCreate={(ann) => {
-                        setPinDraft({
-                          boardId: b.id,
-                          x: ann.x,
-                          y: ann.y,
-                          sx: sx(b.x + ann.x * b.w),
-                          sy: sy(b.y + ann.y * b.h),
-                          anchor: ann.anchor,
-                        });
-                        setPinText('');
-                      }}
-                    />
-                  </div>
-                );
-              })}
-              {canEdit &&
-                pageBoards.map((b) => {
-                  if (!b.aiChanged) return null;
-                  const left = sx(b.x);
-                  const top = sy(b.y);
-                  const bottom = top + b.h * z;
-                  if (left > win.w || left + b.w * z < 0 || top > win.h || bottom < 0) return null;
-                  const at = noticeAt({ left, top, width: b.w * z, height: b.h * z }, win);
-                  return (
-                    <AiNotice
-                      key={b.id}
-                      style={at}
-                      onSee={() => setComparing(b.id)}
-                      onDismiss={() => dismissNotice(b.id)}
-                    />
-                  );
-                })}
-              {threads
-                .filter((t) => !t.boardId && (t.page === pageId || !t.page))
-                .map((t) => (
-                  <button
-                    key={t.id}
-                    type="button"
-                    className={`${styles.pin} ${selThread === t.id ? styles.pinOn : ''} ${t.status === 'resolved' ? styles.pinResolved : ''}`}
-                    style={{ left: sx(t.x), top: sy(t.y), pointerEvents: 'auto' }}
-                    data-ui
-                    onClick={() => {
-                      setSelThread(t.id);
-                      setSide('comments');
-                    }}
-                    aria-label={`Comment ${t.number}`}
-                  >
-                    {t.number}
-                  </button>
-                ))}
-              {sel.length === 1 &&
-                canEdit &&
-                (() => {
-                  const n = pageNotes.find((x) => x.id === sel[0]);
-                  const l = pageLabels.find((x) => x.id === sel[0]);
-                  if (n)
-                    return (
-                      <div
-                        className={styles.menu}
-                        style={{
-                          left: sx(n.x),
-                          top: sy(n.y) - 44,
-                          minWidth: 0,
-                          display: 'flex',
-                          gap: 6,
-                          pointerEvents: 'auto',
-                          padding: 6,
-                        }}
-                        data-ui
-                      >
-                        {COLORS.map((c) => (
-                          <button
-                            key={c}
-                            type="button"
-                            aria-label={`Note colour ${c}`}
-                            onClick={() => {
-                              noteColor.current = c;
-                              ed.mutate((d) => void (d.notes.find((q) => q.id === n.id)!.color = c));
-                            }}
-                            style={{
-                              width: 20,
-                              height: 20,
-                              borderRadius: '50%',
-                              border: n.color === c ? '2px solid #1e2a22' : '1px solid #c7d2cb',
-                              background: NOTE_BG[c],
-                              cursor: 'pointer',
-                              padding: 0,
-                            }}
-                          />
-                        ))}
-                      </div>
-                    );
-                  if (l)
-                    return (
-                      <div
-                        className={styles.menu}
-                        style={{
-                          left: sx(l.x),
-                          top: sy(l.y) - 44,
-                          minWidth: 0,
-                          display: 'flex',
-                          gap: 4,
-                          pointerEvents: 'auto',
-                          padding: 4,
-                        }}
-                        data-ui
-                      >
-                        {[14, 20, 32, 48].map((s) => (
-                          <button
-                            key={s}
-                            type="button"
-                            className={styles.tbBtn}
-                            aria-pressed={l.size === s}
-                            onClick={() => ed.mutate((d) => void (d.labels.find((q) => q.id === l.id)!.size = s))}
-                          >
-                            {s}
-                          </button>
-                        ))}
-                      </div>
-                    );
-                  return null;
-                })()}
-            </div>
-            {dropping && (
-              <div className={styles.dropVeil} data-testid="canvas-drop-veil">
-                <div>
-                  Drop files to make boards
-                  <div style={{ fontWeight: 400, fontSize: 13 }}>
-                    HTML files, images, .sketch and .drawio files, or a ZIP of a built page. Each file becomes a board,
-                    placed to the right of the last one.
-                  </div>
-                </div>
-              </div>
-            )}
-            {empty && !busy && (
-              <div className={styles.empty} data-ui data-testid="canvas-empty">
-                <div className={styles.emptyTitle}>Add your first board</div>
-                <div className={styles.hint}>Boards hold a page you made, a picture, a Sketch or a Diagram.</div>
-                {canEdit ? (
-                  <div className={styles.emptyActions}>
-                    <button type="button" className={styles.btn} onClick={() => fileInput.current?.click()}>
-                      <CanvasIcon name="upload" size={14} /> From files
-                    </button>
-                    <button type="button" className={styles.btn} onClick={() => void doAddBoard('empty')}>
-                      <CanvasIcon name="frame" size={14} /> Empty board
-                    </button>
-                  </div>
-                ) : (
-                  <div className={styles.hint} style={{ marginTop: 8 }}>
-                    You can look, but not edit this canvas.
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-          {ed.conflict && (
-            <div className={`${styles.banner} ${styles.bannerWarn}`} role="alert" data-testid="canvas-conflict">
-              <CanvasIcon name="warning" size={18} />
-              <div>
-                <span className={styles.bannerTitle}>{ed.conflict.author} saved a newer version</span>
-                Your changes to the layout are kept. Save yours as a copy of the canvas, or load theirs.
-                <div className={styles.hint}>
-                  Layout moves are merged by item, so this only shows when the same board or note was changed by both.
-                </div>
-                <div className={styles.bannerActions}>
-                  <button
-                    type="button"
-                    className={`${styles.btn} ${styles.btnSm} ${styles.btnPrimary}`}
-                    onClick={() => void saveCopyOfCanvas()}
-                  >
-                    Save as copy
-                  </button>
-                  <button
-                    type="button"
-                    className={`${styles.btn} ${styles.btnSm}`}
-                    onClick={() => void ed.loadTheirs()}
-                    data-testid="canvas-load-theirs"
-                  >
-                    Load theirs
-                  </button>
-                  <button type="button" className={`${styles.btn} ${styles.btnSm}`} onClick={() => void ed.keepMine()}>
-                    Replace theirs
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-          {!ed.conflict && (ed.save === 'error' || ed.save === 'offline') && (
-            <div className={`${styles.banner} ${styles.bannerErr}`} role="alert" data-testid="canvas-save-failed">
-              <CanvasIcon name="warning" size={18} />
-              <div>
-                <span className={styles.bannerTitle}>Could not save</span>
-                Your canvas is kept as a draft on this computer. It saves again when the connection is back.
-                {ed.failure && <div className={styles.hint}>{ed.failure}</div>}
-                <div className={styles.bannerActions}>
-                  <button
-                    type="button"
-                    className={`${styles.btn} ${styles.btnSm} ${styles.btnPrimary}`}
-                    onClick={ed.retry}
-                  >
-                    Try again
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-          {!canEdit && (
-            <div
-              className={styles.hint}
-              style={{
-                position: 'absolute',
-                left: 14,
-                top: 12,
-                zIndex: 20,
-                background: '#fff',
-                padding: '4px 10px',
-                borderRadius: 8,
-                border: '1px solid #e3e8e5',
-              }}
-              data-testid="canvas-view-only"
-            >
-              View only
-            </div>
-          )}
-          {!focus && showMap && minimapBox && (
-            <div
-              className={styles.minimap}
-              data-ui
-              data-testid="canvas-minimap"
-              onClick={(e) => {
-                const r = e.currentTarget.getBoundingClientRect();
-                const px = (e.clientX - r.left - 8) / mk + (minimapBox?.x ?? 0) - 200;
-                const py = (e.clientY - r.top - 8) / mk + (minimapBox?.y ?? 0) - 200;
-                setView((v) => ({ ...v, x: px - win.w / 2 / v.zoom, y: py - win.h / 2 / v.zoom }));
-              }}
-            >
-              {pageBoards.map((b) => (
-                <span
-                  key={b.id}
-                  className={styles.minimapItem}
-                  style={{ ...mm(b.x, b.y), width: Math.max(3, b.w * mk), height: Math.max(3, b.h * mk) }}
-                />
-              ))}
-              {pageNotes.map((n) => (
-                <span
-                  key={n.id}
-                  className={styles.minimapItem}
-                  style={{
-                    ...mm(n.x, n.y),
-                    width: Math.max(2, n.w * mk),
-                    height: Math.max(2, n.h * mk),
-                    background: '#e8b93a',
-                  }}
-                />
-              ))}
-              <span
-                className={styles.minimapBox}
-                style={{ ...mm(view.x, view.y), width: (win.w / z) * mk, height: (win.h / z) * mk }}
+                }}
               />
-            </div>
-          )}
-          {!focus && (
-            // on a narrow plane the tool bar reaches the corner, so the zoom controls sit above it
-            <div className={styles.zoomBox} data-ui style={win.w < NARROW_PLANE ? { bottom: 70 } : undefined}>
-              <button
-                type="button"
-                className={styles.zoomBtn}
-                aria-label="Zoom out"
-                onClick={() => zoomBy(0.8)}
-                disabled={z <= ZOOM_MIN}
-              >
-                <CanvasIcon name="zoomOut" size={15} />
-              </button>
-              <span className={styles.zoomVal} data-testid="canvas-zoom">
-                {Math.round(z * 100)}%
-              </span>
-              <button
-                type="button"
-                className={styles.zoomBtn}
-                aria-label="Zoom in"
-                onClick={() => zoomBy(1.25)}
-                disabled={z >= ZOOM_MAX}
-              >
-                <CanvasIcon name="zoomIn" size={15} />
-              </button>
-              <span style={{ width: 1, height: 18, background: '#e3e8e5' }} />
-              <button type="button" className={styles.zoomBtn} onClick={() => fit()} data-testid="canvas-fit">
-                Fit
-              </button>
-              <button
-                type="button"
-                className={styles.zoomBtn}
-                aria-label="Map"
-                aria-pressed={showMap}
-                onClick={() => setShowMap((v) => !v)}
-                title="Map (M)"
-              >
-                <CanvasIcon name="map" size={15} />
-              </button>
-            </div>
-          )}
-          {tool === 'comment' && canvas.role !== 'viewer' && (
-            <div data-ui className={styles.commentModeBar} data-testid="canvas-comment-mode-bar">
-              {(
-                [
-                  ['pin', 'pin', 'Pin', 'Click any point to pin a comment'],
-                  ['element', 'target', 'Element', 'Hover & select a specific DOM element'],
-                  ['box', 'box', 'Box', 'Drag a rectangle region'],
-                  ['freehand', 'pen', 'Draw', 'Freehand draw a region'],
-                ] as const
-              ).map(([m, icon, label, hint]) => (
-                <button
-                  key={m}
-                  type="button"
-                  className={`${styles.commentModeBtn} ${commentMode === m ? styles.commentModeBtnOn : ''}`}
-                  aria-pressed={commentMode === m}
-                  title={hint}
-                  data-testid={`canvas-comment-mode-${m}`}
-                  onClick={() => setCommentMode(m)}
-                >
-                  <CanvasIcon name={icon} size={13} />
-                  {label}
-                </button>
-              ))}
-            </div>
-          )}
-          <div className={styles.toolbarBottom} data-ui role="toolbar" aria-label="Tools" data-testid="canvas-tools">
-            <PageMenu
-              onShowDeleted={() => setShowDeleted(true)}
-              countDeleted={async () => {
-                // save first, so a delete just made is counted
-                await ed.saveNow();
-                return (await fetchDeleted(canvasId)).length;
-              }}
-              pages={doc.pages}
-              boards={doc.boards}
-              pageId={pageId}
-              canEdit={canEdit}
-              direction="up"
-              testIdPrefix="canvas"
-              onSelect={(pid) => setPageId(pid)}
-              onAdd={() => {
-                const id = newId('p');
-                ed.mutate((d) => {
-                  d.pages.push({ id, name: `Page ${d.pages.length + 1}`, rev: undefined as unknown as number });
-                });
-                setPageId(id);
-              }}
-              onRename={(pid, name) => {
-                ed.mutate((d) => {
-                  const x = d.pages.find((q) => q.id === pid);
-                  if (x) x.name = name;
-                });
-              }}
-              onDelete={setAskDelete}
-            />
-            <span className={styles.toolSep} />
-            {TOOLS.filter((t) => canEdit || t.id === 'select' || t.id === 'hand' || t.id === 'comment').map((t, i) => (
-              <span key={t.id} style={{ display: 'contents' }}>
-                {(i === 2 || t.id === 'comment') && <span className={styles.toolSep} />}
-                <span style={{ position: 'relative', display: 'inline-flex' }}>
-                  <button
-                    type="button"
-                    className={`${styles.tool} ${tool === t.id || (t.id === 'board' && addMenu) ? styles.toolOn : ''}`}
-                    title={`${t.label} (${t.key}) — ${t.hint}`}
-                    data-tooltip={`${t.label} (${t.key}) — ${t.hint}`}
-                    aria-label={t.label}
-                    aria-pressed={tool === t.id}
-                    onClick={() => {
-                      if (t.id === 'board') setAddMenu((v) => !v);
-                      else {
-                        setTool(t.id);
-                        setRubber(null);
-                      }
-                    }}
-                    data-testid={`canvas-tool-${t.id}`}
-                  >
-                    <CanvasIcon name={t.icon} size={17} />
-                  </button>
-                  {t.id === 'board' && addMenu && (
-                    <div className={styles.menu} role="menu" style={{ bottom: 40, left: -60 }} data-ui>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        className={styles.menuItem}
-                        onClick={() => {
-                          setAddMenu(false);
-                          fileInput.current?.click();
-                        }}
-                        data-testid="canvas-add-file"
-                      >
-                        <CanvasIcon name="upload" size={14} /> HTML or picture file…
-                      </button>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        className={styles.menuItem}
-                        onClick={() => {
-                          setAddMenu(false);
-                          void addSketch();
-                        }}
-                        disabled={!sketchApi.available}
-                      >
-                        <CanvasIcon name="sketch" size={14} /> Sketch…
-                      </button>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        className={styles.menuItem}
-                        onClick={() => {
-                          setAddMenu(false);
-                          addDiagram();
-                        }}
-                        disabled={!diagrams || !canvas.projectId}
-                      >
-                        <CanvasIcon name="diagram" size={14} /> Diagram…
-                      </button>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        className={styles.menuItem}
-                        onClick={() => {
-                          setAddMenu(false);
-                          void doAddBoard('empty');
-                        }}
-                        data-testid="canvas-add-empty"
-                      >
-                        <CanvasIcon name="frame" size={14} /> Empty board
-                      </button>
-                    </div>
-                  )}
-                </span>
-              </span>
             ))}
-          </div>
-          {pinDraft &&
-            (() => {
-              const popH = 220;
-              const padBottom = 68; // keep clear of bottom floating toolbar
-              const maxTop = Math.max(8, win.h - popH - padBottom);
-              const preferredTop =
-                pinDraft.sy + 12 + popH + padBottom > win.h ? pinDraft.sy - popH - 12 : pinDraft.sy + 8;
-              const top = Math.min(Math.max(8, preferredTop), maxTop);
-              const left = Math.min(Math.max(8, pinDraft.sx), Math.max(8, win.w - 316));
-              const submitPin = () => {
-                if (!pinText.trim()) return;
-                const d = pinDraft;
-                void addThread(canvasId, {
-                  body: mentions.store(pinText.trim()),
-                  boardId: d.boardId,
-                  x: d.x,
-                  y: d.y,
-                  anchor: d.anchor,
-                  page: d.boardId ? undefined : pageId,
+          </span>
+        </FloatBar>
+      )}
+      {oneLabel && !editLabel && (
+        <FloatBar
+          at={{ left: sx(oneLabel.x), top: sy(oneLabel.y) }}
+          under={sy(oneLabel.y + oneLabel.size * 1.4)}
+          room={freeW}
+          label="Text size"
+        >
+          {[14, 20, 32, 48].map((s) => (
+            <button
+              key={s}
+              type="button"
+              className={`${shell.btn} ${shell.small} ${oneLabel.size === s ? shell.on : ''}`}
+              aria-label={`Text size ${s}`}
+              aria-pressed={oneLabel.size === s}
+              onClick={() =>
+                ed.mutate((d) => {
+                  const l = d.labels.find((q) => q.id === oneLabel.id);
+                  if (l) l.size = s;
                 })
-                  .then((t) => {
-                    setPinDraft(null);
-                    setTool('select');
-                    setPinNotes((cur) => ({ ...cur, [t.id]: t.deliveries ?? [] }));
-                    setSelThread(t.id);
-                    setSide('comments');
-                    void qc.invalidateQueries({ queryKey: canvasKeys.threads(canvasId) });
-                  })
-                  .catch((e: unknown) => fail('Could not comment', e));
-              };
-              return (
-                <div
-                  className={styles.popover}
-                  style={{ left, top, zIndex: 80, width: 340, padding: 8 }}
-                  data-ui
-                  data-testid="canvas-pin-draft"
-                >
-                  <CanvasCommentComposer
-                    compact
-                    autoFocus
-                    value={pinText}
-                    onChange={setPinText}
-                    projectId={canvas.projectId}
-                    members={mentions.suggest}
-                    placeholder="Write a comment… (paste images, Markdown, @mention)"
-                    submitLabel="Comment"
-                    testId="canvas-pin-input"
-                    onCancel={() => setPinDraft(null)}
-                    onSubmit={submitPin}
-                  />
-                </div>
-              );
-            })()}
-          {history && (
-            <HistoryPanel
-              canvasId={canvasId}
-              canEdit={canEdit}
-              onClose={() => setHistory(false)}
-              onRestored={() => void reload()}
-              settle={ed.saveNow}
-              frameName={(id) => boardById(id)?.name ?? 'a frame'}
-            />
-          )}
-          {showDeleted && (
-            <RecentlyDeleted
-              canvasId={canvasId}
-              me={me}
-              canEdit={canEdit}
-              settle={ed.saveNow}
-              onRestored={onRestored}
-              onClose={() => {
-                setShowDeleted(false);
-                planeRef.current?.focus();
-              }}
-            />
-          )}
+              }
+            >
+              {s}
+            </button>
+          ))}
+        </FloatBar>
+      )}
+    </div>
+  );
+  /** The thing under the pointer: the plane holds the pointer after a press, so its events do not name it. */
+  const under = (e: React.MouseEvent) => {
+    const first = (e.target as HTMLElement).closest<HTMLElement>('[data-item]');
+    if (first) return first;
+    for (const el of document.elementsFromPoint?.(e.clientX, e.clientY) ?? []) {
+      const item = el.closest<HTMLElement>('[data-item]');
+      if (item) return item;
+    }
+    return null;
+  };
+  const planeClass = `${planeStyles.plane} ${
+    tool === 'hand' || space
+      ? panning
+        ? planeStyles.grab
+        : planeStyles.hand
+      : tool !== 'select'
+        ? planeStyles.cross
+        : ''
+  }`;
+  const plane = (
+    <div
+      ref={planeRef}
+      className={planeClass}
+      style={bg}
+      tabIndex={0}
+      role="application"
+      aria-label={`The plane of the page ${pageName}`}
+      data-testid="canvas-plane"
+      data-zoom={z.toFixed(3)}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerCancel={onPointerUp}
+      onDoubleClick={(e) => {
+        if ((e.target as HTMLElement).closest('[data-ui]')) return;
+        const el = under(e);
+        const id = el?.dataset.item;
+        if (!el || !id || tool !== 'select') return;
+        const kind = el.dataset.kind;
+        if (kind === 'board') {
+          if (!canEdit) void present(id);
+          else if (el.dataset.frameName !== undefined) setRenaming({ id, at: 'plane' });
+          else editBoard(id);
+        } else if (!canEdit) return;
+        else if (kind === 'note') setEditNote(id);
+        else if (kind === 'label') setEditLabel(id);
+        else if (kind === 'arrow') setAsking({ what: 'arrow', id });
+      }}
+      onContextMenu={(e) => {
+        if ((e.target as HTMLElement).closest('[data-ui]')) return;
+        e.preventDefault();
+        if (looking) return;
+        const el = under(e);
+        const b = el?.dataset.kind === 'board' ? boardById(el.dataset.item as string) : undefined;
+        const at = menuAtPoint(e.clientX, e.clientY);
+        if (b) frameMenu(at, b);
+        else planeMenu(at);
+      }}
+      onDragOver={(e) => {
+        if (canEdit && Array.from(e.dataTransfer.types).includes('Files')) {
+          e.preventDefault();
+          setDropping(true);
+        }
+      }}
+      onDragLeave={() => setDropping(false)}
+      onDrop={(e) => {
+        if (!canEdit) return;
+        e.preventDefault();
+        setDropping(false);
+        void importDropped(Array.from(e.dataTransfer.files));
+      }}
+    >
+      {world}
+      {overPlane}
+      {dropping && (
+        <div className={planeStyles.drop} data-testid="canvas-drop-veil">
+          Drop to add frames
         </div>
-        {!focus && (
-          <div className={styles.side} hidden={!side}>
-            <div className={styles.sideTabs} role="tablist">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={side === 'boards'}
-                className={`${styles.sideTab} ${side === 'boards' ? styles.sideTabOn : ''}`}
-                onClick={() => setSide('boards')}
-                data-testid="canvas-tab-boards"
-              >
-                Boards
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={side === 'comments'}
-                className={`${styles.sideTab} ${side === 'comments' ? styles.sideTabOn : ''}`}
-                onClick={() => setSide('comments')}
-                data-testid="canvas-tab-comments"
-              >
-                Comments {openOnPage > 0 && <span className={styles.count}>{openOnPage}</span>}
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={side === 'design'}
-                className={`${styles.sideTab} ${side === 'design' ? styles.sideTabOn : ''}`}
-                onClick={() => setSide('design')}
-                title="Design System"
-                data-testid="canvas-tab-design-system"
-              >
-                Design
-              </button>
-              <span className={styles.spacer} />
-              <button
-                type="button"
-                className={styles.iconBtn}
-                aria-label="Close panel"
-                onClick={() => setSide(null)}
-                style={{ alignSelf: 'center' }}
-              >
-                <CanvasIcon name="close" size={14} />
-              </button>
-            </div>
-            <div className={styles.sideBody}>
-              {side === 'boards' && (
-                <BoardsPanel
-                  canvasId={canvasId}
-                  boards={ordered}
-                  selected={sel}
-                  comments={commentsByBoard}
-                  canEdit={canEdit}
-                  onSelect={(id) => {
-                    setSel([id]);
-                    fit([id]);
-                  }}
-                  onReorder={(ids) =>
-                    ed.mutate((d) => {
-                      ids.forEach((id, i) => {
-                        const b = d.boards.find((x) => x.id === id);
-                        if (b) b.order = i;
-                      });
-                    })
-                  }
-                />
-              )}
-              {side === 'comments' && (
-                <CommentsPanel
-                  canvasId={canvasId}
-                  title={canvas.title}
-                  projectId={canvas.projectId}
-                  threads={threads}
-                  boards={doc.boards}
-                  notes={pinNotes}
-                  boardId={oneBoard?.id ?? null}
-                  selectedThread={selThread}
-                  onSelectThread={(id) => {
-                    setSelThread(id);
-                    const t = threads.find((x) => x.id === id);
-                    if (t?.boardId) {
-                      const b = boardById(t.boardId);
-                      if (b) {
-                        if (b.page !== pageId) setPageId(b.page);
-                        setSel([b.id]);
-                        fit([b.id]);
-                      }
-                    }
-                  }}
-                  canComment={canvas.role !== 'viewer'}
-                  me={me}
-                />
-              )}
-              {side === 'design' && (
-                <DesignSystemPanel
-                  canvasId={canvasId}
-                  projectId={canvas.projectId}
-                  canEdit={canEdit}
-                  hasSpecPage={doc.pages.some(
-                    (p) => p.name.trim().toLowerCase() === 'design system' && doc.boards.some((b) => b.page === p.id),
-                  )}
-                  onOpenSpecPage={async () => {
-                    const existing = doc.pages.find((p) => p.name.trim().toLowerCase() === 'design system');
-                    if (existing && doc.boards.some((b) => b.page === existing.id)) {
-                      setPageId(existing.id);
-                      return;
-                    }
-                    const targetPageId = existing?.id ?? newId('p');
-                    if (!existing) {
-                      ed.mutate((d) => {
-                        d.pages.unshift({
-                          id: targetPageId,
-                          name: 'Design System',
-                          rev: undefined as unknown as number,
-                        });
-                      });
-                    }
-                    const specs = buildDesignSystemFrames(canvasId);
-                    const createdIds: { id: string; w: number; h: number; x: number; y: number }[] = [];
-                    for (const spec of specs) {
-                      const file = new File([spec.html], 'index.html', { type: 'text/html' });
-                      const res = await addBoard(
-                        canvasId,
-                        { kind: 'html', name: spec.name, page: targetPageId, size: 'desktop', x: spec.x, y: spec.y },
-                        [{ file, path: 'index.html' }],
-                      );
-                      createdIds.push({ id: res.board.id, w: spec.w, h: spec.h, x: spec.x, y: spec.y });
-                    }
-                    await qc.invalidateQueries({ queryKey: canvasKeys.one(canvasId) });
-                    ed.mutate((d) => {
-                      if (!d.pages.some((p) => p.id === targetPageId)) {
-                        d.pages.unshift({
-                          id: targetPageId,
-                          name: 'Design System',
-                          rev: undefined as unknown as number,
-                        });
-                      }
-                      for (const c of createdIds) {
-                        const b = d.boards.find((x) => x.id === c.id);
-                        if (b) {
-                          b.w = c.w;
-                          b.h = c.h;
-                          b.x = c.x;
-                          b.y = c.y;
-                          b.page = targetPageId;
-                        }
-                      }
-                    });
-                    setPageId(targetPageId);
-                    setReloadKey((k) => k + 1);
-                    toast.success('Design System Page', 'Created Colors, Typography & Components showcase frames.');
-                  }}
-                  onLiveTokens={(tokens) => {
-                    planeRef.current?.querySelectorAll('iframe').forEach((f) => {
-                      try {
-                        f.contentWindow?.postMessage({ type: 'kb-ds-tokens', tokens }, '*');
-                      } catch {
-                        /* ignore */
-                      }
-                    });
-                  }}
-                  onSaved={(_ds, needsReload) => {
-                    if (needsReload) setReloadKey((k) => k + 1);
-                  }}
-                />
-              )}
-            </div>
-          </div>
-        )}
-      </div>
-      <input
-        ref={fileInput}
-        type="file"
-        hidden
-        multiple
-        accept=".html,.htm,.zip,.png,.jpg,.jpeg,.gif,.webp,.svg,.drawio,.sketch,.json"
-        data-testid="canvas-file-input"
-        onChange={(e) => {
-          const f = Array.from(e.target.files ?? []);
-          e.target.value = '';
-          void importDropped(f);
-        }}
-      />
-      <input
-        ref={replaceInput}
-        type="file"
-        hidden
-        multiple
-        accept=".html,.htm,.zip,.css,.png,.jpg,.jpeg,.gif,.webp,.svg"
-        onChange={(e) => {
-          const f = Array.from(e.target.files ?? []);
-          e.target.value = '';
-          const id = replaceFor.current;
-          if (!id || !f.length) return;
-          void replaceBoard(canvasId, id, f, boardById(id)?.content?.rev ?? 0)
-            .then((out) => {
-              ed.ownSave(out.board);
-              return reload();
-            })
-            .catch((err: unknown) => fail('Could not replace the content', err));
-        }}
-      />
-      {source && boardById(source) && (
-        <SourceEditor
-          canvasId={canvasId}
-          canvasTitle={canvas.title}
-          board={boardById(source)!}
-          me={me}
-          lockIdleSeconds={canvas.limits.lockIdleSeconds}
-          onClose={() => setSource(null)}
-          onWritten={ed.ownSave}
-          onSaved={(board) => {
-            ed.ownSave(board);
-            setSource(null);
-            void reload();
-            toast.success('Saved to canvas');
-          }}
-          onNewBoard={() => void reload()}
-        />
       )}
-      {keys && <KeysList onClose={() => setKeys(false)} />}
-      {earlierFor && (
-        <EarlierVersions
-          canvasId={canvasId}
-          board={boardById(earlierFor)}
-          me={me}
-          onBringBack={(entry, base) => bringFrameBack(earlierFor, entry, base)}
-          onClose={() => setEarlierFor(null)}
-        />
-      )}
-      {comparing && boardById(comparing) && (
-        <AiChanges
-          canvasId={canvasId}
-          board={boardById(comparing)!}
-          me={me}
-          onBringBack={(entry, base) => bringFrameBack(comparing, entry, base)}
-          onKeep={() => {
-            setComparing(null);
-            dismissNotice(comparing);
-          }}
-          onAll={() => {
-            setComparing(null);
-            dismissNotice(comparing);
-            setEarlierFor(comparing);
-          }}
-          onUnavailable={() => {
-            // nothing was seen yet, so the notice stays
-            setComparing(null);
-            setEarlierFor(comparing);
-          }}
-        />
-      )}
-      {message && <CanvasMessage message={message} onGone={hideMessage} />}
-      {askDelete &&
-        (() => {
-          const page = doc.pages.find((p) => p.id === askDelete);
-          if (!page) return null;
-          const n = doc.boards.filter((b) => b.page === askDelete).length;
-          return (
-            <AskDialog
-              testId="canvas-delete-page"
-              title={`Delete the page “${page.name}”?`}
-              onDismiss={() => setAskDelete(null)}
-              choices={[
-                { label: 'Cancel', focus: true, run: () => setAskDelete(null) },
-                { label: 'Delete page', tone: 'danger', run: () => deletePage(askDelete) },
-              ]}
-            >
-              <p>
-                {n === 0
-                  ? 'Its notes and labels leave the canvas with it.'
-                  : `Its ${n} ${n === 1 ? 'frame, its' : 'frames, their'} notes and comments leave the canvas with it.`}
-              </p>
-              <p>You can bring the whole page back from Recently deleted.</p>
-            </AskDialog>
-          );
-        })()}
-      {ed.ask &&
-        (() => {
-          const words = askWords(ed.ask, doc, changedBy(ed.ask), me);
-          return (
-            <AskDialog
-              testId="canvas-undo-ask"
-              wide
-              title={words.title}
-              onDismiss={ed.dismissAsk}
-              choices={[
-                { label: 'Keep their change', tone: 'primary', focus: true, run: () => ed.answer(false) },
-                { label: words.anyway, run: () => ed.answer(true) },
-              ]}
-            >
-              <p>{words.body}</p>
-            </AskDialog>
-          );
-        })()}
-      {moveDocs && canvas.projectId && (
-        <MoveToDocsDialog
-          projectId={canvas.projectId}
-          defaultName={canvas.title}
-          busy={moveBusy}
-          error={moveError}
-          onCancel={() => setMoveDocs(false)}
-          onMove={(r) => {
-            setMoveBusy(true);
-            setMoveError(null);
-            void import('../../api/canvases')
-              .then((m) => m.moveToDocs(canvasId, { title: r.name, parentId: r.parentId }))
-              .then(() => {
-                setMoveDocs(false);
-                toast.success('Moved to Docs', 'The text it came from keeps showing it.');
-                return reload();
-              })
-              .catch((e: unknown) => setMoveError(canvasFailure(e).message))
-              .finally(() => setMoveBusy(false));
-          }}
+      {empty && !busy && !looking && (
+        <EmptyCard
+          canEdit={canEdit}
+          whole={!doc.boards.length}
+          focus={!pageNaming}
+          onAdd={() => void doAddBoard('empty')}
+          onFiles={() => fileInput.current?.click()}
         />
       )}
     </div>
   );
-  return isPage ? content : createPortal(content, document.body);
+
+  // ---- the right panel ----
+  const rightPanel = rightOpen && (
+    <aside
+      className={shell.right}
+      aria-label={history ? 'History' : tab === 'design' ? 'Shared styles' : 'Comments'}
+      data-ui
+      data-right
+      data-testid="canvas-right"
+    >
+      {history ? (
+        <>
+          <div className={shell.rightHead}>
+            <ShellIcon name="history" size={16} />
+            History
+            <span className={shell.grow} />
+            <button
+              type="button"
+              className={shell.mini}
+              aria-label="Close history"
+              data-hint="Close"
+              onClick={closeRight}
+              data-testid="canvas-history-close"
+            >
+              <ShellIcon name="close" size={14} />
+            </button>
+          </div>
+          <div className={shell.pane}>
+            <HistoryPanel
+              canvasId={canvasId}
+              canEdit={canEdit}
+              version={version}
+              onVersion={setVersion}
+              onRestored={() => {
+                setVersion(null);
+                void reload();
+              }}
+              settle={ed.saveNow}
+              frameName={(id) => boardById(id)?.name ?? 'a frame'}
+              say={say}
+              hideMessage={hideMessage}
+            />
+          </div>
+        </>
+      ) : (
+        <>
+          <div className={shell.tabs} role="tablist" aria-label="Panel">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'comments'}
+              className={`${shell.tab} ${tab === 'comments' ? shell.tabOn : ''}`}
+              onClick={() => openTab('comments')}
+              data-testid="canvas-tab-comments"
+            >
+              Comments
+              {!!openOnPage && <span>{openOnPage}</span>}
+            </button>
+            {canEdit && (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === 'design'}
+                className={`${shell.tab} ${tab === 'design' ? shell.tabOn : ''}`}
+                onClick={() => openTab('design')}
+                data-testid="canvas-tab-design-system"
+              >
+                Shared styles
+              </button>
+            )}
+            <span className={shell.grow} />
+            <button
+              type="button"
+              className={shell.mini}
+              aria-label="Hide panel"
+              data-hint="Hide panel"
+              onClick={() => {
+                setParked(tab ?? 'comments');
+                setTab(null);
+              }}
+              data-testid="canvas-right-hide"
+            >
+              <ShellIcon name="right" size={14} />
+            </button>
+          </div>
+          <div className={shell.pane} role="tabpanel">
+            {tab === 'design' ? (
+              <DesignSystemPanel
+                canvasId={canvasId}
+                projectId={canvas.projectId}
+                canEdit={canEdit}
+                hasSpecPage={doc.pages.some(
+                  (p) =>
+                    ['design system', 'shared styles'].includes(p.name.trim().toLowerCase()) &&
+                    doc.boards.some((b) => b.page === p.id),
+                )}
+                onOpenSpecPage={showStyleFrames}
+                onLiveTokens={(tokens) => {
+                  planeRef.current?.querySelectorAll('iframe').forEach((f) => {
+                    try {
+                      f.contentWindow?.postMessage({ type: 'kb-ds-tokens', tokens }, '*');
+                    } catch {
+                      /* ignore */
+                    }
+                  });
+                }}
+                onSaved={(_ds, needsReload) => {
+                  if (needsReload) setReloadKey((k) => k + 1);
+                }}
+                onMenu={(at, entries, label, testId) => showMenu({ at, entries, label, testId })}
+              />
+            ) : (
+              <CommentsTab
+                threads={threads}
+                boardId={oneBoard?.id ?? null}
+                onlyFrame={onlyFrame}
+                openThread={openInPanel}
+                selected={thread?.id ?? null}
+                onOpen={openThread}
+                onAddComment={() => pickTool('comment')}
+                loading={threadsQ.isLoading}
+                ctx={ctx}
+              />
+            )}
+          </div>
+        </>
+      )}
+    </aside>
+  );
+
+  const sized = asking?.what === 'size' ? boardById(asking.id) : undefined;
+  const arrow = asking?.what === 'arrow' ? doc.arrows.find((a) => a.id === asking.id) : undefined;
+  const saved =
+    ed.save === 'saving'
+      ? 'Saving…'
+      : ed.draftKept || ed.conflict || ed.save !== 'idle'
+        ? 'Kept on this computer'
+        : 'Saved';
+
+  const content = (
+    <SayContext.Provider value={say}>
+      <div
+        ref={rootRef}
+        className={rootClass}
+        style={hidden ? { display: 'none' } : undefined}
+        role="dialog"
+        aria-modal={!isPage && !inline}
+        aria-label={`Canvas ${canvas.title}`}
+        data-look={look}
+        onPointerDownCapture={() => (rootRef.current!.dataset.by = 'pointer')}
+        onKeyDownCapture={(e) => e.key === 'Tab' && (rootRef.current!.dataset.by = 'keys')}
+        data-testid="canvas-editor"
+        data-canvas-editor
+        data-canvas-layer={isPage ? undefined : ''}
+      >
+        {!focus && (
+          <TopBar
+            title={canvas.title}
+            onTitle={renameCanvas}
+            where={
+              where ??
+              (request.ownerLabel
+                ? `in ${request.ownerLabel}`
+                : canvas.ownerKind === 'page'
+                  ? 'in Docs'
+                  : `in ${canvas.ownerKind} ${canvas.ownerId.slice(0, 12)}`)
+            }
+            pageName={!standing && pages.length > 1 ? pageName : null}
+            onPages={openPages}
+            moreOpen={menu?.testId === 'canvas-more-menu'}
+            saved={saved}
+            canEdit={canEdit}
+            isPage={isPage}
+            inline={inline}
+            canUndo={!looking && ed.canUndo()}
+            canRedo={!looking && ed.canRedo()}
+            onUndo={() => undoStep(false)}
+            onRedo={() => undoStep(true)}
+            history={history}
+            onHistory={() => {
+              if (history) return closeRight();
+              void ed.saveNow();
+              setHistory(true);
+            }}
+            comments={rightOpen && !history && tab === 'comments'}
+            openComments={openOnPage}
+            onComments={() => {
+              if (rightOpen && !history && tab === 'comments') closeRight();
+              else openTab('comments');
+            }}
+            onPresent={() => void present()}
+            onMore={moreMenu}
+            onShare={() => copy(canvasMarkdown(canvas))}
+            onDone={() => leaveOrAsk(() => void done())}
+            onClose={close}
+            busy={busy}
+          />
+        )}
+        <div className={shell.body} ref={bodyRef}>
+          {leftPanel}
+          <div className={shell.stage}>
+            {plane}
+            {looking && (
+              <VersionPreview
+                canvasId={canvasId}
+                version={version}
+                pageId={pageId}
+                room={freeW}
+                onBack={() => setVersion(null)}
+              />
+            )}
+            <div
+              className={`${shell.chrome} ${rightOpen ? shell.chromeSide : ''} ${ed.conflict || ed.save === 'error' || ed.save === 'offline' ? shell.chromeOver : ''}`}
+            >
+              {focus ? (
+                <div className={`${shell.float} ${shell.showLeft}`} data-ui>
+                  <button
+                    type="button"
+                    className={shell.btn}
+                    onClick={() => setFocus(false)}
+                    data-testid="canvas-leave-focus"
+                  >
+                    <ShellIcon name="close" size={14} /> Leave focus <span className={shell.hintKey}>F</span>
+                  </button>
+                </div>
+              ) : (
+                <>
+                  {left === 'hidden' && !looking && (
+                    <div className={`${shell.float} ${shell.showLeft}`} data-ui>
+                      <button
+                        type="button"
+                        className={shell.btn}
+                        aria-label="Show panel: pages and frames"
+                        onClick={() => setLeft('auto')}
+                        data-testid="canvas-left-show"
+                      >
+                        <ShellIcon name="panel" size={14} /> Show panel
+                      </button>
+                    </div>
+                  )}
+                  {hiddenTab && !rightOpen && !looking && (
+                    <div className={`${shell.float} ${shell.showRight}`} data-ui>
+                      <button
+                        type="button"
+                        className={shell.btn}
+                        aria-label={`Show panel: ${hiddenTab === 'design' ? 'Shared styles' : 'Comments'}`}
+                        onClick={() => {
+                          openTab(hiddenTab);
+                          setParked(`kept-${hiddenTab}`);
+                        }}
+                        data-testid="canvas-right-show"
+                      >
+                        <ShellIcon name="panel" size={14} /> Show panel
+                      </button>
+                    </div>
+                  )}
+                </>
+              )}
+              {!looking && ed.conflict && (
+                <Trouble
+                  title={`${ed.conflict.author} saved a newer version`}
+                  testId="canvas-conflict"
+                  actions={[
+                    { label: 'Save as copy', main: true, run: () => void saveCopyOfCanvas() },
+                    { label: 'Load theirs', run: () => void ed.loadTheirs(), testId: 'canvas-load-theirs' },
+                    { label: 'Replace theirs', run: () => void ed.keepMine() },
+                  ]}
+                >
+                  <p>
+                    You both changed the same frame or note. Your changes are kept on this computer: save yours as a
+                    copy of the canvas, or load theirs.
+                  </p>
+                </Trouble>
+              )}
+              {!looking && !ed.conflict && (ed.save === 'error' || ed.save === 'offline') && (
+                <Trouble
+                  title="Could not save"
+                  testId="canvas-save-failed"
+                  actions={[{ label: 'Try again', main: true, run: ed.retry }]}
+                >
+                  <p>Your changes are kept on this computer. They are saved when the connection is back.</p>
+                  {ed.save === 'error' && ed.failure && !TRADE_WORDS.test(ed.failure) && <p>{ed.failure}</p>}
+                </Trouble>
+              )}
+              {!canEdit && !looking && !focus && left !== 'hidden' && !seenViewOnly && (
+                <div className={shell.banner} role="status" data-ui data-testid="canvas-view-only-line">
+                  <ShellIcon name="info" />
+                  {canComment
+                    ? 'You can look and comment. You cannot change this canvas.'
+                    : 'You can look. You cannot change this canvas.'}
+                  <button
+                    type="button"
+                    className={shell.mini}
+                    style={{ color: 'inherit' }}
+                    aria-label="Hide this line"
+                    onClick={() => setSeenViewOnly(true)}
+                  >
+                    <ShellIcon name="close" size={14} />
+                  </button>
+                </div>
+              )}
+              {shownMap && !looking && (
+                <MiniMap
+                  frames={pageBoards}
+                  notes={pageNotes}
+                  view={view}
+                  size={{ w: freeW, h: win.h }}
+                  onCentre={(x, y) => setView((v) => ({ ...v, x: x - freeW / 2 / v.zoom, y: y - win.h / 2 / v.zoom }))}
+                />
+              )}
+              {!looking && (
+                <>
+                  <ZoomBox zoom={z} onBy={zoomBy} onWhole={wholeSize} onFit={() => fit()} />
+                  <ToolBar
+                    tool={tool}
+                    onTool={pickTool}
+                    canEdit={canEdit}
+                    canComment={canComment}
+                    way={commentMode}
+                    writing={!!pinDraft}
+                    onWay={setCommentMode}
+                    canSketch={sketchApi.available}
+                    canDiagram={!!diagrams && !!canvas.projectId}
+                    onAdd={addFrom}
+                  />
+                </>
+              )}
+            </div>
+            {pinDraft && !looking && (
+              <BesidePin
+                plane={planeRef}
+                pin={draftSpot(pinDraft)}
+                room={{ w: freeW, h: win.h - 72 }}
+                width={340}
+                label="New comment"
+                testId="canvas-pin-draft"
+              >
+                <CanvasCommentComposer
+                  compact
+                  autoFocus
+                  value={pinText}
+                  onChange={setPinText}
+                  projectId={canvas.projectId}
+                  members={mentions.suggest}
+                  placeholder="Write a comment…"
+                  submitLabel="Comment"
+                  testId="canvas-pin-input"
+                  onCancel={closeDraft}
+                  onSubmit={sendPin}
+                />
+              </BesidePin>
+            )}
+            {openCard && !looking && (
+              <BesidePin
+                key={openCard.id}
+                plane={planeRef}
+                pin={openCard.id}
+                room={{ w: freeW, h: win.h - 72 }}
+                label={`Comment ${openCard.number}`}
+              >
+                <ThreadView t={openCard} place="card" ctx={ctx} onClose={() => setThread(null)} />
+              </BesidePin>
+            )}
+            {rightPanel}
+          </div>
+        </div>
+        <HintLayer root={rootRef} />
+        {menu && (
+          <PopMenu
+            key={`${menu.testId} ${menu.at.left} ${menu.at.top}`}
+            at={menu.at}
+            entries={menu.entries}
+            label={menu.label}
+            testId={menu.testId}
+            onClose={() => setMenu(null)}
+          />
+        )}
+        <input
+          ref={fileInput}
+          type="file"
+          hidden
+          multiple
+          accept=".html,.htm,.zip,.png,.jpg,.jpeg,.gif,.webp,.svg,.drawio,.sketch,.json"
+          data-testid="canvas-file-input"
+          onChange={(e) => {
+            const f = Array.from(e.target.files ?? []);
+            e.target.value = '';
+            if (f.length) setTool('select');
+            void importDropped(f);
+          }}
+        />
+        <input
+          ref={replaceInput}
+          type="file"
+          hidden
+          multiple
+          accept=".html,.htm,.zip,.css,.png,.jpg,.jpeg,.gif,.webp,.svg"
+          onChange={(e) => {
+            const f = Array.from(e.target.files ?? []);
+            e.target.value = '';
+            const id = replaceFor.current;
+            if (!id || !f.length) return;
+            void replaceBoard(canvasId, id, f, boardById(id)?.content?.rev ?? 0)
+              .then((out) => {
+                ed.ownSave(out.board);
+                return reload();
+              })
+              .catch((err: unknown) => fail('Could not replace what is in the frame', err));
+          }}
+        />
+        {source && boardById(source) && (
+          <SourceEditor
+            canvasId={canvasId}
+            canvasTitle={canvas.title}
+            board={boardById(source)!}
+            me={me}
+            lockIdleSeconds={canvas.limits.lockIdleSeconds}
+            readOnly={!canEdit}
+            onClose={() => setSource(null)}
+            onWritten={ed.ownSave}
+            onSaved={(board) => {
+              ed.ownSave(board);
+              setSource(null);
+              void reload();
+              say(`Saved “${board.name}”.`);
+            }}
+            onNewBoard={() => void reload()}
+          />
+        )}
+        {keys && <KeysDialog canEdit={canEdit} canComment={canComment} onClose={() => setKeys(false)} />}
+        {earlierFor && (
+          <EarlierVersions
+            canvasId={canvasId}
+            board={boardById(earlierFor)}
+            me={me}
+            onBringBack={(entry, base) => bringFrameBack(earlierFor, entry, base)}
+            onClose={() => setEarlierFor(null)}
+          />
+        )}
+        {comparing && boardById(comparing) && (
+          <AiChanges
+            canvasId={canvasId}
+            board={boardById(comparing)!}
+            me={me}
+            onBringBack={(entry, base) => bringFrameBack(comparing, entry, base)}
+            onKeep={() => {
+              setComparing(null);
+              dismissNotice(comparing);
+            }}
+            onAll={() => {
+              setComparing(null);
+              dismissNotice(comparing);
+              setEarlierFor(comparing);
+            }}
+            onUnavailable={() => {
+              // nothing was seen yet, so the notice stays
+              setComparing(null);
+              setEarlierFor(comparing);
+            }}
+          />
+        )}
+        {message && <CanvasMessage message={message} onGone={hideMessage} />}
+        {discard && (
+          <DiscardDialog
+            onKeep={discard.no}
+            onDiscard={() => {
+              setDiscard(null);
+              discard.yes();
+            }}
+          />
+        )}
+        {sized && (
+          <FieldDialog
+            title={`Size of “${shortName(sized.name)}”`}
+            testId="canvas-size-dialog"
+            submit="Change size"
+            fields={[
+              { label: 'Width', value: String(Math.round(sized.w)), maxLength: 5 },
+              { label: 'Height', value: String(Math.round(sized.h)), maxLength: 5 },
+            ]}
+            problem={([w, h]) =>
+              !/^\d+$/.test(w.trim()) || !/^\d+$/.test(h.trim())
+                ? 'Type whole numbers.'
+                : Number(w) < LEAST.w || Number(h) < LEAST.h
+                  ? `The width is at least ${LEAST.w} and the height at least ${LEAST.h}.`
+                  : Number(w) > MOST || Number(h) > MOST
+                    ? 'The width and the height are at most 50,000.'
+                    : null
+            }
+            onDone={([w, h]) => {
+              patchBoard(sized.id, (x) => {
+                x.w = Number(w);
+                x.h = Number(h);
+              });
+              setAsking(null);
+            }}
+            onClose={() => setAsking(null)}
+          />
+        )}
+        {arrow && (
+          <FieldDialog
+            title="Words on the arrow"
+            testId="canvas-arrow-dialog"
+            submit="Save"
+            fields={[{ label: 'Words', value: arrow.label ?? '', maxLength: 120 }]}
+            onDone={([label]) => {
+              ed.mutate((d) => {
+                const x = d.arrows.find((q) => q.id === arrow.id);
+                if (x) x.label = label.trim();
+              });
+              setAsking(null);
+            }}
+            onClose={() => setAsking(null)}
+          />
+        )}
+        {askDelete &&
+          (() => {
+            const page = doc.pages.find((p) => p.id === askDelete);
+            if (!page) return null;
+            const n = doc.boards.filter((b) => b.page === askDelete).length;
+            return (
+              <AskDialog
+                testId="canvas-delete-page"
+                title={`Delete the page “${shortName(page.name)}”?`}
+                onDismiss={() => setAskDelete(null)}
+                choices={[
+                  { label: 'Cancel', focus: true, run: () => setAskDelete(null) },
+                  { label: 'Delete page', tone: 'danger', run: () => deletePage(askDelete) },
+                ]}
+              >
+                <p>
+                  {n === 0
+                    ? 'Its notes and labels leave the canvas with it.'
+                    : `Its ${n} ${n === 1 ? 'frame, its' : 'frames, their'} notes and comments leave the canvas with it.`}
+                </p>
+                <p>You can bring the whole page back from Recently deleted.</p>
+              </AskDialog>
+            );
+          })()}
+        {ed.ask &&
+          (() => {
+            const words = askWords(ed.ask, doc, changedBy(ed.ask), me);
+            return (
+              <AskDialog
+                testId="canvas-undo-ask"
+                wide
+                title={words.title}
+                onDismiss={ed.dismissAsk}
+                choices={[
+                  { label: 'Keep their change', tone: 'primary', focus: true, run: () => ed.answer(false) },
+                  { label: words.anyway, run: () => ed.answer(true) },
+                ]}
+              >
+                <p>{words.body}</p>
+              </AskDialog>
+            );
+          })()}
+        {moveDocs && canvas.projectId && (
+          <MoveToDocsDialog
+            projectId={canvas.projectId}
+            defaultName={canvas.title}
+            busy={moveBusy}
+            error={moveError}
+            onCancel={() => setMoveDocs(false)}
+            onMove={(r) => {
+              setMoveBusy(true);
+              setMoveError(null);
+              void moveToDocs(canvasId, { title: r.name, parentId: r.parentId })
+                .then(() => {
+                  setMoveDocs(false);
+                  say('Moved to Docs. The text it came from keeps showing it.');
+                  return reload();
+                })
+                .catch((e: unknown) => setMoveError(canvasFailure(e).message))
+                .finally(() => setMoveBusy(false));
+            }}
+          />
+        )}
+      </div>
+    </SayContext.Provider>
+  );
+  return isPage || inline ? content : createPortal(content, document.body);
 }

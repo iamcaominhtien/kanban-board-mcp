@@ -78,3 +78,15 @@ export function rebaseRevs(old: CanvasDoc, base: CanvasDoc): CanvasDoc {
   }
   return out;
 }
+
+/** The pages that have something different on them in two forms of a canvas. */
+export function changedPages(a: CanvasDoc, b: CanvasDoc): string[] {
+  const ids = new Set([...differingIds(a, b), ...differingIds(b, a)]);
+  const on = new Set<string>();
+  for (const doc of [a, b]) {
+    for (const p of doc.pages) if (ids.has(p.id)) on.add(p.id);
+    for (const list of ['boards', 'notes', 'arrows', 'labels'] as const)
+      for (const i of doc[list]) if (ids.has(i.id)) on.add(i.page);
+  }
+  return [...on];
+}

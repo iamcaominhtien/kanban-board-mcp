@@ -138,7 +138,7 @@ export function useCanvasBlocks(o: Options) {
                 onClick={() => applyShow('canvas')}
                 data-testid="canvas-show-canvas"
               >
-                Whole canvas<small>All boards of the current page tab</small>
+                Whole canvas<small>All frames of the current page</small>
               </button>
               <div>
                 <button
@@ -148,7 +148,7 @@ export function useCanvasBlocks(o: Options) {
                   onClick={() => applyShow('board', settings.canvas.doc.boards[0]?.id)}
                   disabled={!settings.canvas.doc.boards.length}
                 >
-                  One board<small>Pick the board that matters</small>
+                  One frame<small>Pick the frame that matters</small>
                 </button>
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
                   {settings.canvas.doc.boards.map((b) => (

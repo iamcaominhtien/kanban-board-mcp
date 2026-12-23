@@ -31,6 +31,7 @@ import {
   effectiveViewportDims,
   type ViewportState,
 } from './ViewportControls';
+import { orderedPages } from './shell/names';
 import styles from './Canvas.module.css';
 
 /**
@@ -151,7 +152,7 @@ export function CanvasViewer({ request, mode, me, onClose, onEdit }: Props) {
 
   // opened at a board (a notification): its page tab, not the first one
   const startPage = request.boardId ? c?.doc.boards.find((b) => b.id === request.boardId)?.page : undefined;
-  const pageId = page ?? startPage ?? c?.doc.pages[0]?.id;
+  const pageId = page ?? startPage ?? (c && orderedPages(c.doc.pages)[0]?.id);
   const list = useMemo(() => (c && pageId ? orderedBoards(c.doc, pageId) : []), [c, pageId]);
   const board: CanvasBoard | undefined = list.find((b) => b.id === current) ?? list[0];
   const index = board ? list.findIndex((b) => b.id === board.id) : -1;
@@ -373,7 +374,7 @@ export function CanvasViewer({ request, mode, me, onClose, onEdit }: Props) {
               type="button"
               className={styles.navBtn}
               style={{ left: 14 }}
-              aria-label="Previous board"
+              aria-label="Previous frame"
               onClick={() => go(-1)}
             >
               <CanvasIcon name="left" size={20} />
@@ -382,7 +383,7 @@ export function CanvasViewer({ request, mode, me, onClose, onEdit }: Props) {
               type="button"
               className={styles.navBtn}
               style={{ right: 14 }}
-              aria-label="Next board"
+              aria-label="Next frame"
               onClick={() => go(1)}
             >
               <CanvasIcon name="right" size={20} />
@@ -504,11 +505,7 @@ export function CanvasViewer({ request, mode, me, onClose, onEdit }: Props) {
       style={present ? { display: 'flex', flexDirection: 'column', alignItems: 'stretch' } : undefined}
     >
       {!present && !focusMode && (
-        <div
-          className={styles.viewerBar}
-          data-testid="viewer-header"
-          style={{ flexWrap: 'nowrap', height: 44, minHeight: 44, padding: '0 10px', gap: 6, overflow: 'visible' }}
-        >
+        <div className={`${styles.viewerBar} ${styles.viewerHead}`} data-testid="viewer-header">
           <span className={styles.chip} style={{ flexShrink: 0 }}>
             <CanvasIcon name="canvas" size={12} />
           </span>
@@ -527,7 +524,7 @@ export function CanvasViewer({ request, mode, me, onClose, onEdit }: Props) {
           </b>
           {c && c.doc.pages.length > 0 && (
             <PageMenu
-              pages={c.doc.pages}
+              pages={orderedPages(c.doc.pages)}
               boards={c.doc.boards}
               pageId={pageId ?? null}
               direction="down"
@@ -757,9 +754,9 @@ export function CanvasViewer({ request, mode, me, onClose, onEdit }: Props) {
                 type="button"
                 className={styles.tool}
                 onClick={() => go(-1)}
-                data-tooltip="Previous board (←)"
-                title="Previous board (←)"
-                aria-label="Previous board"
+                data-tooltip="Previous frame (←)"
+                title="Previous frame (←)"
+                aria-label="Previous frame"
               >
                 <CanvasIcon name="left" size={15} />
               </button>
@@ -770,9 +767,9 @@ export function CanvasViewer({ request, mode, me, onClose, onEdit }: Props) {
                 type="button"
                 className={styles.tool}
                 onClick={() => go(1)}
-                data-tooltip="Next board (→)"
-                title="Next board (→)"
-                aria-label="Next board"
+                data-tooltip="Next frame (→)"
+                title="Next frame (→)"
+                aria-label="Next frame"
               >
                 <CanvasIcon name="right" size={15} />
               </button>
@@ -782,8 +779,8 @@ export function CanvasViewer({ request, mode, me, onClose, onEdit }: Props) {
                 aria-pressed={showFilmstrip}
                 onClick={() => setShowFilmstrip((v) => !v)}
                 data-tooltip="Toggle filmstrip"
-                title="Toggle board filmstrip"
-                aria-label="Toggle board filmstrip"
+                title="Show or hide the strip of frames"
+                aria-label="Show or hide the strip of frames"
                 data-testid="viewer-filmstrip-toggle"
               >
                 <CanvasIcon name="filmstrip" size={15} />
@@ -795,9 +792,9 @@ export function CanvasViewer({ request, mode, me, onClose, onEdit }: Props) {
             className={`${styles.tool} ${grid ? styles.toolOn : ''}`}
             aria-pressed={grid}
             onClick={() => setGrid((v) => !v)}
-            data-tooltip="All boards (G)"
-            title="All boards grid (G)"
-            aria-label="All boards grid"
+            data-tooltip="All frames (G)"
+            title="All frames in a grid (G)"
+            aria-label="All frames in a grid"
           >
             <CanvasIcon name="grid" size={15} />
           </button>
@@ -895,10 +892,10 @@ export function CanvasViewer({ request, mode, me, onClose, onEdit }: Props) {
             {showShortcuts && (
               <div className={styles.viewerDockPopover}>
                 <div>
-                  <b>← / → / Space</b> — Prev / Next board
+                  <b>← / → / Space</b> — Previous / next frame
                 </div>
                 <div>
-                  <b>G</b> — All boards grid
+                  <b>G</b> — All frames in a grid
                 </div>
                 <div>
                   <b>F</b> — Focus mode (hide header)
@@ -969,7 +966,7 @@ export function CanvasViewer({ request, mode, me, onClose, onEdit }: Props) {
             className={`${styles.pbBtn} ${grid ? styles.pbOn : ''}`}
             aria-pressed={grid}
             onClick={() => setGrid((v) => !v)}
-            title="All boards (G)"
+            title="All frames (G)"
           >
             <CanvasIcon name="grid" size={14} />
           </button>

@@ -314,7 +314,24 @@ test('a view only person gets no tools to change anything', async () => {
   await screen.findByTestId('canvas-view-only');
   expect(screen.queryByTestId('canvas-done')).toBeNull();
   expect(screen.queryByTestId('canvas-tool-note')).toBeNull();
-  expect(screen.getByTestId('canvas-tool-comment')).toBeTruthy(); // they can comment where they can comment on the page
+  // the server takes no comment of a viewer, so none is offered
+  expect(screen.queryByTestId('canvas-tool-comment')).toBeNull();
+  cleanup();
+  // someone who may comment but not change this canvas (a member, on a canvas closed to changes)
+  handlers['GET /canvases/cv_12345678'] = () => reply({ ...CANVAS, canEdit: false });
+  render(
+    wrap(
+      <CanvasEditor
+        canvasId="cv_12345678"
+        request={{ ownerKind: 'ticket', ownerId: 'KAN-1' }}
+        me="user"
+        onClose={() => undefined}
+      />,
+    ),
+  );
+  await screen.findByTestId('canvas-view-only');
+  expect(screen.queryByTestId('canvas-tool-note')).toBeNull();
+  expect(screen.getByTestId('canvas-tool-comment')).toBeTruthy();
 });
 
 test('"someone saved in the meantime": the same item changed by both shows the card, and Load theirs takes the server plane', async () => {
@@ -381,12 +398,12 @@ test('when saving fails the canvas is kept as a draft on this computer', async (
   });
   const card = await screen.findByTestId('canvas-save-failed');
   expect(card.textContent).toContain('Could not save');
-  expect(card.textContent).toContain('kept as a draft on this computer');
+  expect(card.textContent).toContain('Your changes are kept on this computer');
   expect(localStorage.getItem('kanban-canvas-draft:cv_12345678')).toContain('b_aaaaaaaa');
   expect(screen.getByTestId('canvas-draft-kept')).toBeTruthy();
 });
 
-test('a board somebody else is editing has a blue ribbon and its Edit is off', async () => {
+test('a board somebody else is editing has a ribbon with the name, and what would change it is off', async () => {
   handlers['GET /canvases/cv_12345678'] = () =>
     reply({
       ...CANVAS,
@@ -414,8 +431,10 @@ test('a board somebody else is editing has a blue ribbon and its Edit is off', a
   );
   const ribbon = await screen.findByTestId('canvas-lock-ribbon');
   expect(ribbon.textContent).toContain('An Nguyen is editing');
-  const edit = await screen.findByTestId('canvas-board-edit');
-  expect((edit as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(await screen.findByTestId('canvas-board-menu-btn'));
+  const replace = screen.getByTestId('canvas-menu-replace');
+  expect(replace.getAttribute('aria-disabled')).toBe('true');
+  expect(replace.dataset.hint).toBe('An Nguyen is editing it.');
 });
 
 test('Try it in the editor lets the selected page take clicks, and Stop gives it back to the plane', async () => {
@@ -433,8 +452,9 @@ test('Try it in the editor lets the selected page take clicks, and Stop gives it
       />,
     ),
   );
-  const tryIt = (await screen.findByTestId('canvas-board-try')) as HTMLButtonElement;
-  expect(tryIt.disabled).toBe(false);
+  fireEvent.click(await screen.findByTestId('canvas-board-menu-btn'));
+  const tryIt = screen.getByTestId('canvas-board-try');
+  expect(tryIt.getAttribute('aria-disabled')).toBeNull();
   const frames = () => Array.from(document.querySelectorAll<HTMLIFrameElement>('iframe[data-testid=board-iframe]'));
   await waitFor(() => expect(frames().length).toBeGreaterThan(0));
   expect(frames().every((f) => f.style.pointerEvents === 'none')).toBe(true);

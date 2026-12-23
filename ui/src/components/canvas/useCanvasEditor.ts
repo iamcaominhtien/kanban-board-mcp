@@ -91,7 +91,8 @@ function noteAuthors(authors: Map<string, string>, base: CanvasDoc, c: Canvas) {
 export function useCanvasEditor(canvasId: string) {
   const [canvas, setCanvas] = useState<Canvas | null>(null);
   const [doc, setDocState] = useState<CanvasDoc | null>(null);
-  const [status, setStatus] = useState<'loading' | 'ready' | 'missing'>('loading');
+  const [status, setStatus] = useState<'loading' | 'ready' | 'missing' | 'failed'>('loading');
+  const [attempt, setAttempt] = useState(0);
   const [save, setSave] = useState<SaveState>('idle');
   const [conflict, setConflict] = useState<Conflict | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -161,12 +162,16 @@ export function useCanvasEditor(canvasId: string) {
         }
         setStatus('ready');
       })
-      .catch(() => !off && setStatus('missing'));
+      .catch((e: unknown) => {
+        if (off) return;
+        const gone = [403, 404].includes(canvasFailure(e).status);
+        setStatus(gone ? 'missing' : 'failed');
+      });
     return () => {
       off = true;
       window.clearTimeout(timer.current);
     };
-  }, [canvasId, adopt, apply]);
+  }, [canvasId, adopt, apply, attempt]);
 
   const flush = useCallback(
     async (force = false) => {
@@ -342,8 +347,25 @@ export function useCanvasEditor(canvasId: string) {
     },
     [apply],
   );
+  /** The server made these copies: undo takes them away again. Call it once they are on the plane. */
+  const added = useCallback((ids: string[]) => {
+    const boards = docRef.current?.boards.filter((b) => ids.includes(b.id)) ?? [];
+    history.current.record({
+      kind: 'plane',
+      changes: boards.map((b) => ({ list: 'boards', id: b.id, before: null, after: b as unknown as Item })),
+    });
+  }, []);
   /** Start the one step of a drag; `mutate(…, { history: 'merge' })` fills it. */
   const beginStep = useCallback(() => void history.current.open(), []);
+
+  /** Take back the drag that is going on. */
+  const cancelStep = useCallback(() => {
+    const cur = docRef.current;
+    const was = cur && history.current.cancel({ doc: cur });
+    if (!was) return;
+    apply(baseRef.current ? rebaseRevs(was, baseRef.current) : was);
+    setTick((t) => t + 1);
+  }, [apply]);
 
   const travel = useCallback(
     (dir: 'undo' | 'redo', force = false, only?: Step) => {
@@ -466,8 +488,12 @@ export function useCanvasEditor(canvasId: string) {
     conflict,
     locks,
     draftKept,
+    /** The plane as it is now, also right after an undo, before the next drawing. */
+    current: () => docRef.current,
     mutate,
+    added,
     beginStep,
+    cancelStep,
     undo,
     redo,
     ask,
@@ -491,7 +517,10 @@ export function useCanvasEditor(canvasId: string) {
     conflictItems,
     setLocks,
     revRef,
+    /** Try again after `failed`. */
+    openAgain: () => setAttempt((n) => n + 1),
     canUndo: () => history.current.canUndo(),
+    canRedo: () => history.current.canRedo(),
     discardDraft: () => {
       clearDraft(canvasId);
       setDraftKept(false);
