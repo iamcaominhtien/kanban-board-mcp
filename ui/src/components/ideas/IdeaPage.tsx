@@ -1,6 +1,6 @@
 import { PageClashDialog, PageDraftOffer } from './PageClash';
 import { usePageSave, type PageStatus } from './usePageSave';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode, useLayoutEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useScopeState } from '../../api/assist';
 import { useDocsTree } from '../../api/docs';
@@ -937,6 +937,8 @@ function PageTab({
   const askScope = useScopeState(aiOn && !idea.projectId ? { kind: 'idea', id: idea.id } : null);
   const aiProjectId = aiOn ? (idea.projectId ?? askScope.data?.scope.projectId) : undefined;
   const page = usePageSave(idea, () => editor.current?.flush());
+  // leaving within the editor's report delay: its last keys are taken first (this runs before the editor is gone)
+  useLayoutEffect(() => () => void editor.current?.flush(), []);
 
   useEffect(() => {
     // a save refused because the idea closed or the role changed must not hide behind "Read only"
@@ -976,9 +978,10 @@ function PageTab({
           clash={page.clash}
           mine={page.value}
           readOnly={readOnly}
+          taking={page.taking}
           lastTyped={page.lastTyped}
           onKeepMine={page.keepMine}
-          onTakeTheirs={page.takeTheirs}
+          onTakeTheirs={readOnly ? page.showTheirs : page.takeTheirs}
         />
       )}
       <DocsEditor

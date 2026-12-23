@@ -297,7 +297,7 @@ export function usePageSave(idea: Idea, flush?: () => void) {
     }
     if (session.busy || session.value !== session.saved || session.aside !== null || idea.bodyRev < session.rev) return;
     session.rev = idea.bodyRev;
-    if (idea.body !== session.saved) set({ value: idea.body, saved: idea.body, status: 'saved' });
+    if (idea.body !== session.saved) set({ value: idea.body, saved: idea.body, status: 'saved', unsure: [] });
   }, [idea.body, idea.bodyRev, session, set, busy, clash, aside, dirty]);
 
   useEffect(() => {
@@ -319,6 +319,13 @@ export function usePageSave(idea: Idea, flush?: () => void) {
       window.removeEventListener('online', again);
     };
   }, [status, retry, push]);
+
+  // closing or reloading the window: take the last keys from the editor, so they are in the stored draft
+  useEffect(() => {
+    const leave = () => flushRef.current?.();
+    window.addEventListener('pagehide', leave);
+    return () => window.removeEventListener('pagehide', leave);
+  }, []);
 
   // leaving the page sends what is waiting for the pause
   useEffect(
@@ -348,6 +355,10 @@ export function usePageSave(idea: Idea, flush?: () => void) {
     (text: string) => {
       if (text === session.value) return;
       set({ value: text });
+      // the two texts are now the same: nothing is left to choose
+      if (session.clash && text === session.clash.body) {
+        set({ saved: text, rev: session.clash.rev, clash: null, status: 'saved' });
+      }
       if (text === session.saved && session.aside === null) dropDraft(key);
       else keepDraft(key, { text, base: session.saved });
       wait();
@@ -386,8 +397,18 @@ export function usePageSave(idea: Idea, flush?: () => void) {
       set({ taking: false });
     }
     dropDraft(key, mine);
-    set({ clash: null, value: theirs.body, saved: theirs.body, rev: theirs.rev, status: 'saved' });
+    set({ clash: null, value: theirs.body, saved: theirs.body, rev: theirs.rev, status: 'saved', unsure: [] });
   }, [id, key, mutateAsync, session, set]);
+
+  /** Shows the server's text on a page that can no longer be changed; ours stays as a left-over text to copy. */
+  const showTheirs = useCallback(async () => {
+    const theirs = session.clash;
+    if (!theirs) return;
+    flushRef.current?.();
+    const left = { text: session.value, base: session.saved, slot: ownSlot(key) };
+    keepDraft(key, left);
+    set({ clash: null, value: theirs.body, saved: theirs.body, rev: theirs.rev, status: 'saved', offer: left });
+  }, [key, session, set]);
 
   /** Puts the left-over text back; a page that moved on since asks which to keep. */
   const takeOffer = useCallback(() => {
@@ -432,6 +453,7 @@ export function usePageSave(idea: Idea, flush?: () => void) {
     retryNow: push,
     keepMine,
     takeTheirs,
+    showTheirs,
     takeOffer,
     discardOffer,
   };

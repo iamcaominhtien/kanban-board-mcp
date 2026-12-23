@@ -327,6 +327,43 @@ describe('two windows and unfinished saves', () => {
     expect(page.result.current.status).toBe('saved');
   });
 
+  it('shows theirs on a page that can no longer be changed, without writing, and keeps mine to copy', async () => {
+    send.mockRejectedValueOnce(clash('theirs', 4));
+    const page = open();
+    act(() => page.result.current.change('mine'));
+    await pause();
+
+    await act(() => page.result.current.showTheirs());
+
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(page.result.current.value).toBe('theirs');
+    expect(page.result.current.clash).toBeNull();
+    expect(page.result.current.offer).toMatchObject({ text: 'mine' });
+  });
+
+  it('drops the question once the two texts are the same', async () => {
+    send.mockRejectedValueOnce(clash('theirs', 4));
+    const page = open();
+    act(() => page.result.current.change('mine'));
+    await pause();
+
+    act(() => page.result.current.change('theirs'));
+
+    expect(page.result.current.clash).toBeNull();
+    expect(page.result.current.status).toBe('saved');
+    expect(localStorage.length).toBe(0);
+  });
+
+  it('takes the last keys from the editor when the window is closed', () => {
+    const flush = vi.fn();
+    renderHook(() => usePageSave(idea('base', 0), flush));
+    flush.mockClear();
+
+    window.dispatchEvent(new Event('pagehide'));
+
+    expect(flush).toHaveBeenCalled();
+  });
+
   it('says typing has to wait while their text is being taken', async () => {
     send.mockRejectedValueOnce(clash('theirs', 4));
     const page = open();

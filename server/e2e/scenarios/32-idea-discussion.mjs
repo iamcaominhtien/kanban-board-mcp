@@ -135,14 +135,12 @@ export default {
     await s.step('a save that cannot reach the server is shown, and goes through by itself', async () => {
       const editor = p.getByTestId('idea-editor').locator('.ProseMirror');
       const path = '/api/idea-tickets/IDEA-1';
-      const url = `**${path}/page`;
-      await p.route(url, (route) => route.abort());
+      await p.context().setOffline(true);
       await editor.click();
       await p.keyboard.press('End');
       await p.keyboard.type(' offline words');
       await p.getByTestId('page-save-failed').waitFor();
-      await p.unroute(url);
-      await p.evaluate(() => window.dispatchEvent(new Event('online')));
+      await p.context().setOffline(false);
       await p.getByTestId('page-save-failed').waitFor({ state: 'detached' });
       if (!(await get(path)).body.includes('offline words')) throw new Error('the text never arrived');
     }, { expectConsole: true });

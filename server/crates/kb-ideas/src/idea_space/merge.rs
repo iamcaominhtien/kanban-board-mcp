@@ -105,6 +105,15 @@ pub async fn merge(session: &Session, source_id: &str, target_id: &str, author: 
 ///
 /// Fails with `IdeaRuleError`: `nothing_to_undo` or `undo_expired`.
 pub async fn undo_merge(session: &Session, target_id: &str, author: Option<&str>) -> Result<Idea, Error> {
+    // both rows, in id order like `merge`, so a merge and an undo on one pair cannot wait for each other
+    let seen = get_or_raise(session, target_id).await?;
+    let merged = json_or(&seen.row.merge_undo, json!({}));
+    let mut ids = vec![target_id.to_string()];
+    ids.extend(get(&merged, "source").as_str().map(str::to_string));
+    ids.sort_unstable();
+    for id in &ids {
+        session.read_for_edit::<idea_ticket::Entity, _>(id.as_str()).await?;
+    }
     let mut target = get_for_edit(session, target_id).await?;
     let undo = json_or(&target.row.merge_undo, json!({}));
     if !pyjson::truthy(&undo) {

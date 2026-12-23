@@ -18,6 +18,7 @@ const show = (lastTyped: () => number, readOnly = false) =>
       clash={{ rev: 1, body: 'theirs', by: 'Mia' }}
       mine="mine"
       readOnly={readOnly}
+      taking={false}
       lastTyped={lastTyped}
       onKeepMine={() => {}}
       onTakeTheirs={() => Promise.resolve()}
@@ -60,7 +61,8 @@ describe('PageClashDialog', () => {
     show(() => 0, true);
 
     expect(button('Keep mine')).toBeNull();
-    expect(button('Take theirs')).not.toBeNull();
+    expect(button('Take theirs')).toBeNull();
+    expect(button('Show the page as it is now')).not.toBeNull();
     expect(button('Copy my text')).not.toBeNull();
   });
 });

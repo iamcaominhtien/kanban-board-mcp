@@ -82,14 +82,17 @@ export function PageClashDialog({
   clash,
   mine,
   readOnly,
+  taking,
   lastTyped,
   onKeepMine,
   onTakeTheirs,
 }: {
   clash: PageClash;
   mine: string;
-  /** The page can no longer be changed, so "Keep mine" is not offered. */
+  /** The page can no longer be changed: "Keep mine" is not offered, and theirs is only shown. */
   readOnly: boolean;
+  /** "Take theirs" is under way. */
+  taking: boolean;
   lastTyped: () => number;
   onKeepMine: () => void;
   onTakeTheirs: () => Promise<void>;
@@ -98,7 +101,6 @@ export function PageClashDialog({
   const [asked, setAsked] = useState<'auto' | 'later' | 'now'>('auto');
   const paused = useTypingPaused(lastTyped);
   const open = asked === 'now' || (asked === 'auto' && paused);
-  const [busy, setBusy] = useState(false);
   const toast = useToast();
   const copy = useCopy();
   const who = changedBy(clash.by);
@@ -125,7 +127,11 @@ export function PageClashDialog({
       width={720}
       ariaLabel="Choose which page text to keep"
       title={<span style={{ overflowWrap: 'anywhere' }}>{who.title}</span>}
-      subtitle="Lines that differ are highlighted. The version you do not keep stays in the Activity of this idea."
+      subtitle={
+        readOnly
+          ? 'Lines that differ are highlighted. This page can no longer be changed; your text stays here to copy.'
+          : 'Lines that differ are highlighted. The version you do not keep stays in the Activity of this idea.'
+      }
       onClose={() => setAsked('later')}
       trapFocus
       testId="page-clash"
@@ -139,19 +145,15 @@ export function PageClashDialog({
           <button
             type="button"
             className="is-btn"
-            disabled={busy}
+            disabled={taking}
             onClick={() => {
-              setBusy(true);
-              onTakeTheirs().catch((e) => {
-                setBusy(false);
-                toast.error('Could not take their text', ideaRuleError(e).message);
-              });
+              onTakeTheirs().catch((e) => toast.error('Could not take their text', ideaRuleError(e).message));
             }}
           >
-            Take theirs
+            {readOnly ? 'Show the page as it is now' : 'Take theirs'}
           </button>
           {!readOnly && (
-            <button type="button" className="is-btn is-btn-primary" disabled={busy} onClick={onKeepMine}>
+            <button type="button" className="is-btn is-btn-primary" disabled={taking} onClick={onKeepMine}>
               Keep mine
             </button>
           )}
