@@ -906,7 +906,7 @@ def dock(states=None, width="390 × 844", zoom=89, max_w=900, bottom=12):
     inner = (b("Desktop", "desktop") + b("Tablet", "tablet") + b("Phone", "phone") + size + b("Rotate", "rotate") + b("Device outline", "outline") + sep
              + b("Zoom out", "minus") + f'<span style="width:44px;text-align:center;font-weight:700;font-size:12px">{zoom}%</span>' + b("Zoom in", "plus")
              + b("Fit screen", "fit-screen") + b("Fit width", "fit-width") + sep
-             + b("All frames", "frame") + b("Small frames", "thumbs") + b("Comment", "chat") + b("Notes", "note") + b("Focus", "focus"))
+             + b("All frames", "grid") + b("Small frames", "thumbs") + b("Comment", "pin") + b("Notes", "note") + b("Focus", "zen"))
     return (f'<div style="position:absolute;left:0;right:0;bottom:{bottom}px;display:flex;justify-content:center;z-index:5">'
             f'<div class="float" style="position:static;display:flex;align-items:center;gap:2px">{inner}</div></div>')
 

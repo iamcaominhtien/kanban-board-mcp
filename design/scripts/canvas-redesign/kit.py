@@ -254,6 +254,7 @@ select.field{appearance:none;-webkit-appearance:none;padding-right:30px;backgrou
 .dkey.k1{top:calc(126px*var(--z));height:calc(32px*var(--z))}.dkey.k2{top:calc(188px*var(--z));height:calc(62px*var(--z))}.dkey.k3{top:calc(264px*var(--z));height:calc(62px*var(--z))}
 .dkey.k4{left:100%;margin-left:max(2px,calc(3px*var(--z)));top:calc(208px*var(--z));height:calc(100px*var(--z))}
 .device.turned .dkey,.device.turned .dstatus{display:none}
+.device.turned .dhome{display:none}
 .device.turned .disland{left:calc(11px*var(--z));top:50%;width:calc(36px*var(--z));height:calc(124px*var(--z));margin:calc(-62px*var(--z)) 0 0}
 .device.tiny .dstatus{visibility:hidden}
 .dlens{position:absolute;left:50%;top:calc(8px*var(--z));width:max(4px,calc(8px*var(--z)));height:max(4px,calc(8px*var(--z)));margin-left:calc(-4px*var(--z));border-radius:50%;background:#1f2a33;box-shadow:inset 0 0 0 1px #33414b}
@@ -355,6 +356,12 @@ _PATHS = {
     "fit-width": '<path d="M3 5v14M21 5v14M7 12h10M10 9l-3 3 3 3M14 9l3 3-3 3"/>',
     "thumbs": '<path d="M3 5h18v8H3zM3 17h5v3H3zM9.5 17h5v3h-5zM16 17h5v3h-5z"/>',
     "focus": '<path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M9 12h6"/>',
+    "map": '<path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14"/>',
+    "grid": '<path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/>',
+    "ticket": '<path d="M3 8a2 2 0 012-2h14a2 2 0 012 2v2a2 2 0 000 4v2a2 2 0 01-2 2H5a2 2 0 01-2-2v-2a2 2 0 000-4zM14 7v10"/>',
+    "bin": '<path d="M4 4h16v5H4zM6 9v11h12V9M9 15l3-3 3 3M12 12v6"/>',
+    "zen": '<path d="M15 4h5v5M20 4l-6 6M9 20H4v-5M4 20l6-6"/>',
+    "framelist": '<path d="M4 4h5v5H4zM12 6.5h8M4 15h5v5H4zM12 17.5h8"/>',
     "keyboard": '<path d="M3 7h18v10H3zM7 11h.01M11 11h.01M15 11h.01M8 14h8"/>',
 }
 

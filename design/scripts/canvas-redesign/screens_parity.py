@@ -20,7 +20,10 @@ def rows(*items):
 
 
 def seg(*names, on=0):
-    return '<div class="hstack">' + "".join(btn(n, state="on" if i == on else "", variant="" if i == on else "ghost") for i, n in enumerate(names)) + "</div>"
+    one = lambda i, n: (f'<span style="flex:1;padding:5px 12px;text-align:center;border-radius:9px;font-size:13px;font-weight:600;white-space:nowrap;'
+                        f'{"background:var(--panel);box-shadow:0 0 0 1px var(--border),0 1px 3px rgba(0,0,0,.18)" if i == on else ""}">{esc(n)}</span>')
+    return ('<div style="display:flex;gap:2px;padding:2px;border:1px solid var(--border);border-radius:12px;background:var(--panel-2)">'
+            + "".join(one(i, n) for i, n in enumerate(names)) + "</div>")
 
 
 def b_present():
@@ -28,9 +31,9 @@ def b_present():
               "Everything the large view and Present could do in the current app, in the one Present.", order=52)
     stream = ('<div class="hstack"><b>Antigravity · Listening</b></div>' + seg("Send together", "Send at once") + btn("Send 2 to AI", "sparkle", variant="primary"))
     head = f'<div class="hstack">{btn("Sign in", "chevron-down")}{btn("", "chevron-left")}<b>1 of 6</b>{btn("", "chevron-right")}</div>'
-    threads = seg("Open", "Resolved") + rows(("Copy link to comment", "link", ""), ("Create ticket", "plus", ""), ("Delete comment", "trash", ""))
+    threads = seg("Open", "Resolved") + rows(("Copy link to comment", "link", ""), ("Create ticket", "ticket", ""), ("Delete comment", "trash", ""))
     edges = f'<div class="hstack" style="justify-content:space-between">{btn("", "chevron-left")}<span class="hint">on the stage, faint until pointed at</span>{btn("", "chevron-right")}</div>'
-    keys = rows(("Previous, next", "keyboard", "← → Space PgUp PgDn"), ("All frames", "frame", "G"), ("Focus: top bar away, tools stay", "focus", "F"), ("Back to the automatic fit", "fit-screen", "0"), ("This list", "keyboard", "?"))
+    keys = rows(("Previous, next", "keyboard", "← → Space PgUp PgDn"), ("All frames", "grid", "G"), ("Focus: top bar away, tools stay", "zen", "F"), ("Back to the automatic fit", "fit-screen", "0"), ("This list", "keyboard", "?"))
     b.add("AI, pages, comments, arrows, keys", lambda l: grid(l, [card("Send to AI from Present", stream), card("Page and frame", head), card("A thread", threads),
                                                               card("Edge arrows", edges), card("Keys", keys)]), states=[
         ("Send N to AI", OFF, "Nothing is waiting, or “Send at once” is on", "Switching to “Send at once” sends what waits"),
@@ -50,15 +53,15 @@ def b_editor():
                 ("Move to Docs", "page", ""), ("Open in a new tab or window", "plus", ""), ("Code view", "component", "E"), ("Keyboard shortcuts", "keyboard", "?"))
     frame = rows(("Rename", "pencil", "F2"), ("Try it", "play", "I"), ("Fit height", "fit-screen", ""), ("Replace with a file", "upload", ""),
                  ("Download", "download", ""), ("Copy as picture", "image", ""), ("Copy link", "link", ""))
-    add = rows(("Add from a picture or page", "upload", ""), ("Add a sketch", "pencil", ""), ("Add a diagram", "component", ""), ("Drop a file on the plane", "plus", ""))
+    add = rows(("Add from a picture or page", "upload", ""), ("Add a sketch", "pencil", ""), ("Add a diagram", "component", ""))
     crumbs = (f'<div class="hstack hint">Sign in {icon("chevron-right", 11)} <b>Button</b></div>' + kit.field("Plus Jakarta Sans", "", "Font") + kit.field("auto", "", "Size")
               + seg("Regular", "Medium", "Bold") + f'<div class="hstack">{btn("", "align-left")}{btn("", "align-center")}{btn("", "align-right")}</div>' + kit.field("14", "", "Gap"))
     code = seg("Split", "Code") + '<div class="field" style="height:72px;font-family:ui-monospace,monospace">&lt;div class="button"&gt;Đăng nhập</div>' + btn("Back to the canvas", "close")
     styles = ('<div class="hstack">' + kit.field("8", "", "Spacing") + kit.field("12", "", "Corners") + "</div>" + kit.field("0 8px 24px", "", "Shadow") + btn("New component", "plus")
               + btn("Collect from frames", "layers") + btn("Use another canvas’s styles", "link") + btn("Show styles as frames", "frame") + '<span class="hint">Advanced › shared code for every frame</span>')
     comments = seg("All", "This frame", "Mine", "By AI") + seg("Open", "Resolved") + rows(("Show more on a long comment", "more", ""), ("Picture opens large", "image", ""), ("Paste or drop a picture", "upload", ""), ("[[ page, # ticket, @ name", "link", "")) + btn("Connect an AI", "sparkle")
-    plane = rows(("Drag on empty plane: selection box", "select", ""), ("Space or Hand: move the plane", "hand", "H"), ("Corner handle: resize a frame", "frame", ""),
-                 ("Arrows move a frame, Tab picks the next", "keyboard", ""), ("Map on or off, click to jump", "layers", "M"), ("Note, arrow, text, comment on the plane", "note", ""), ("Page name: double click to rename or delete", "page", ""))
+    plane = rows(("Drag on empty plane: selection box", "select", ""), ("Space or Hand: move the plane", "hand", "H"), ("Eight resize handles, with snap lines", "frame", ""),
+                 ("Arrows move a frame, Tab picks the next", "keyboard", ""), ("Map on or off, click to jump", "map", "M"), ("Note, arrow, text, comment on the plane", "note", ""), ("Page name: double click to rename or delete", "page", ""))
     b.add("Menus", lambda l: grid(l, [card("Top bar ⋯", more), card("Frame menu", frame), card("Plane menu", add)]), states=[
         ("A download", "Preparing", "Click", "A message says the file is being made"),
     ])

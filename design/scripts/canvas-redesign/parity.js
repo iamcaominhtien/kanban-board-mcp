@@ -233,12 +233,6 @@ messageHtml = function (c, m, i) {
 };
 
 // ---- the plane: code view, try it, map switch, marks, box selection, resizing a frame ---
-ICONS.map = '<path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14"/>';
-ICONS.grid = '<path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/>';
- ICONS.bin = '<path d="M4 4h16v5H4zM6 9v11h12V9M9 15l3-3 3 3M12 12v6"/>';
-ICONS.zen = '<path d="M15 4h5v5M20 4l-6 6M9 20H4v-5M4 20l6-6"/>';
-ICONS.framelist = '<path d="M4 4h5v5H4zM12 6.5h8M4 15h5v5H4zM12 17.5h8"/>';
-ICONS.ticket = '<path d="M3 8a2 2 0 012-2h14a2 2 0 012 2v2a2 2 0 000 4v2a2 2 0 01-2 2H5a2 2 0 01-2-2v-2a2 2 0 000-4zM14 7v10"/>';
 const basePlane = planeHtml;
 planeHtml = function () {
   if (S.code) {
