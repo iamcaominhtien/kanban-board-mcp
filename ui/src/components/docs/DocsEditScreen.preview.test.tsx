@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DocsLayout } from '../../hooks/useDocsLayout';
@@ -131,5 +131,22 @@ describe('DocsEditScreen', () => {
   it('makes the formatting bar a sideways strip on a tablet', () => {
     show('tablet');
     expect(screen.getByTestId('editor-toolbar').dataset.variant).toBe('strip');
+  });
+
+  it('discards only after a draft save on its way has ended, so the save cannot bring the draft back', async () => {
+    let finishSave: (v: unknown) => void = () => undefined;
+    const put = vi.spyOn(client, 'put').mockImplementation(() => new Promise((r) => (finishSave = r)));
+    const del = vi.spyOn(client, 'delete').mockResolvedValue({ data: PAGE });
+    show('desktop');
+    fireEvent.change(screen.getByLabelText('Page title'), { target: { value: 'The Silk Road' } });
+    await waitFor(() => expect(put).toHaveBeenCalled(), { timeout: 5000 });
+
+    fireEvent.click(screen.getByTestId('discard'));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /Discard/ }));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(del).not.toHaveBeenCalled();
+
+    finishSave({ data: PAGE });
+    await waitFor(() => expect(del).toHaveBeenCalledWith('/docs/pages/p1/draft'));
   });
 });

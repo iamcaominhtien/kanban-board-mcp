@@ -289,8 +289,12 @@ export default {
       await p.waitForFunction(() => !document.querySelector('[aria-label="Page content"] p.dk-dropcap'));
       await p.keyboard.press('Escape');
       // F 30: the link panel shows the selected text and offers pages for what is typed; Cancel leaves no link
+      // the line is right aligned, so a click in the middle of the paragraph lands before its text: go to its end first
       await content().locator('p', { hasText: 'Colour line' }).click();
+      await p.keyboard.press('End');
       await p.keyboard.press('Shift+Home');
+      // the panel reads the editor's selection when it opens: wait until the editor has it
+      await p.getByTestId('editor-status').getByText(/Selected: 2 words/).waitFor();
       await p.keyboard.press('Control+k');
       const panel = p.getByTestId('link-panel');
       await panel.getByRole('textbox', { name: 'Link text' }).and(p.locator('[value="Colour line"]')).waitFor();
@@ -773,9 +777,10 @@ export default {
         await p.keyboard.press('Escape');
         // the folder picker takes a directory (webkitdirectory): each file goes with its path inside the folder
         await embed.getByTestId('html-embed-folder-input').setInputFiles(site);
-        const frame = embed.locator('iframe[src^="/docs/sites/"]');
+        const frame = embed.locator('iframe[src*="/docs/sites/"]');
         await frame.waitFor();
-        if (!/^\/docs\/sites\/[0-9a-f]{12}\/index\.html$/.test((await frame.getAttribute('src')) ?? '')) throw new Error('the frame does not open the site entry');
+        const src = new URL((await frame.getAttribute('src')) ?? '', s.server.base);
+        if (src.origin !== new URL(s.server.base).origin || !/^\/docs\/sites\/[0-9a-f]{12}\/index\.html$/.test(src.pathname)) throw new Error('the frame does not open the site entry: ' + src);
         if ((await frame.getAttribute('sandbox')) !== null) throw new Error('a site frame is sandboxed');
         if ((await embed.getByRole('textbox', { name: 'Embed title' }).inputValue()) !== 'globe-demo') throw new Error('the embed did not take the folder name');
         // the page loads its stylesheet and script from the site, as in a browser tab

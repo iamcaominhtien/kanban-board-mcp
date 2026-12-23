@@ -472,6 +472,7 @@ export default {
     await s.step('a selection in the page: Explain shows a card by the selection', async () => {
       fake({ by: { 'docs-explain': { text: 'It means the list comes in pages of twenty.' } } });
       await selectPara();
+      await p.getByTestId('selection-more').click();
       await p.getByTestId('selection-explain').click();
       const card = p.getByTestId('explain-card');
       await card.getByTestId('explain-text').getByText('It means the list comes in pages of twenty.').waitFor({ timeout: 40000 });
@@ -482,24 +483,21 @@ export default {
     await s.step('a selection in the page: Summarise puts a summary block above the page', async () => {
       fake({ by: { 'docs-summarise': { text: 'Pages of twenty, next cursor.', title: 'API' } } });
       await selectPara();
+      await p.getByTestId('selection-more').click();
       await p.getByTestId('selection-summarise').click();
       const box = p.getByRole('region', { name: 'Summary by AI' });
       await box.getByTestId('summary-text').getByText('Pages of twenty, next cursor.').waitFor({ timeout: 40000 });
       await box.getByTestId('summary-hide').click();
       await box.waitFor({ state: 'detached' });
     });
-    await s.step('a selection in the page: Ask… opens the Board AI on this page and sends the passage', async () => {
-      fake({ text: 'The passage says the list has pages.' });
+    await s.step('a selection in a published page: More offers "Ask the team", which takes the place of "Ask…"', async () => {
       await selectPara();
-      await p.getByTestId('selection-ask').click();
-      await dock().getByText('Ask this page').waitFor();
-      await dock().getByText(/About this passage of the page/).waitFor();
-      await dock().getByText('The passage says the list has pages.').waitFor({ timeout: 40000 });
-      const chats = await get(`/projects/${ids.project}/ai/assist/chats`);
-      const mine = chats.chats.find((c) => c.scope === 'doc');
-      s.note('page chat', mine && { scope: mine.scope, doc: mine.doc_id === ids.page });
-      if (!mine || mine.doc_id !== ids.page) throw new Error('no chat about the page: ' + JSON.stringify(chats.chats.map((c) => [c.scope, c.doc_id])));
-      await dock().getByRole('button', { name: 'Close Board AI' }).click();
+      await p.getByTestId('selection-more').click();
+      await p.getByTestId('selection-explain').waitFor();
+      await p.getByTestId('selection-summarise').waitFor();
+      await p.getByTestId('ask-team').waitFor();
+      if (await p.getByTestId('selection-ask').count()) throw new Error('"Ask…" is offered beside "Ask the team"');
+      await p.keyboard.press('Control+End');
     });
     const askDocs = async (question) => {
       await p.getByTestId('tree-ask-docs').click();
@@ -659,9 +657,9 @@ export default {
       fake({ by: { 'editor-write': { text: 'The page size is set per request.' } } });
       await home(s);
       await openDocs(s);
-      await treeItem('API').click();
-      await p.getByTestId('page-title').getByText('API', { exact: true }).waitFor();
-      await p.getByRole('button', { name: /^(Edit|Continue editing)$/ }).first().click();
+      // on a published page "Ask the team" takes the AI bar's place, so this is a new, unpublished page
+      await newDocPage(s, 'Scratch');
+      await setMarkdown(s, 'The page size is configurable.\n');
       const content = p.getByRole('textbox', { name: 'Page content' });
       const para = content.getByRole('paragraph').filter({ hasText: 'The page size is configurable.' });
       await para.waitFor();
@@ -705,6 +703,7 @@ export default {
       await openDocs(s);
       await p.getByRole('button', { name: 'New page' }).first().click();
       const d = p.getByRole('dialog', { name: 'New page' });
+      await d.getByTestId('chip-ai').click();
       await d.getByTestId('write-ai-prompt').click();
       await d.getByRole('textbox', { name: 'What the page is about' }).fill('How paging works in the API');
       await d.getByRole('textbox', { name: 'Title' }).fill('Paging');

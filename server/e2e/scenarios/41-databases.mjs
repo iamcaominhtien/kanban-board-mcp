@@ -234,14 +234,16 @@ async function body(s, env) {
     await title.getByText(new RegExp(`^PostgreSQL 1\\d(\\.\\d+)? · ${pg.host}$`)).waitFor();
     await p.getByText(`${pg.host}:${pg.port}/${pgDb}`).first().waitFor();
     const facts = p.getByTestId('db-facts');
-    await facts.getByText(/^Connected · \d+ ms · 82 tables · 3 tickets in 1 project · up to date · no password saved$/).waitFor();
+    // CI's URL carries a password, a local trust server's does not
+    const secret = pg.password ? 'password (encrypted|in your system keychain)' : 'no password saved';
+    await facts.getByText(new RegExp(`^Connected · \\d+ ms · 82 tables · 3 tickets in 1 project · up to date · ${secret}$`)).waitFor();
     await p.getByTestId('db-chip').getByText('Connected').waitFor();
     for (const name of ['Edit connection…', 'Test connection', 'Move to another database…', 'Use the SQLite file again']) await p.getByRole('button', { name }).waitFor();
     await p.getByText(/The database lives on the server\. Back it up with your own tools/).waitFor();
     // the server-database card has no "Why only these?" and no wording about SQLite being the file
     if (await p.getByRole('button', { name: 'Why only these?' }).count()) throw new Error('"Why only these?" is shown for a server database');
     const db = await dbInfo();
-    if (db.settings.host !== pg.host || String(db.settings.port) !== String(pg.port) || db.settings.user !== pg.user || db.password_saved) throw new Error(`settings: ${JSON.stringify(db.settings)}`);
+    if (db.settings.host !== pg.host || String(db.settings.port) !== String(pg.port) || db.settings.user !== pg.user || db.password_saved !== Boolean(pg.password)) throw new Error(`settings: ${JSON.stringify(db.settings)}`);
     if (db.sqlite_file.exists !== true) throw new Error('the SQLite file is not offered as a way back');
   });
 
