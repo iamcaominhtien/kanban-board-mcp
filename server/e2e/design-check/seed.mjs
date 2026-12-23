@@ -120,8 +120,8 @@ export async function seed(server, { picture }) {
   await api('PATCH', url('cost', `/assumption-records/${byPrice.id}`), { status: 'testing' });
   const evidence = (body, actor) => api('POST', url('cost', '/evidence'), { assumption_ids: [byPrice.id], ...body }, actor);
   await evidence({ kind: 'comment', ref: 'c-1', title: 'I picked the cheaper one for drafts' }, HM);
-  await evidence({ kind: 'link', ref: 'https://example.com/pricing', title: 'Pricing page' }, TV);
-  await evidence({ kind: 'note', ref: '2 of 3 people asked about price', title: '2 of 3 people asked about price' });
+  await evidence({ kind: 'comment', ref: 'c-2', title: 'Price first, then quality' }, TV);
+  await evidence({ kind: 'sketch', ref: sketch.id, title: 'Run card' });
   await api('POST', url('cost', '/comments'), { body: 'Can we show it before the run starts too?' }, HM);
   await api('POST', url('cost', '/comments'), { body: 'The price table changes often. Who keeps it?' }, TV);
   await api('POST', url('cost', '/comments'), { body: 'I want this for reviews.' }, ME);

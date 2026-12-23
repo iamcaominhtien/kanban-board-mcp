@@ -26,7 +26,7 @@ folders and database (`../lib/servers.mjs`), and `fake-claude` for the AI screen
 
 ## States and their boards
 
-Pictures are 1368x880 (some screens taller), with the sidebar at rest. Board pictures are in `design/images/<folder>/`.
+Pictures are 1368x880, with the sidebar at rest; a long screen shows its top (`page-embeds` is scrolled to the drawings). Board pictures are in `design/images/<folder>/`.
 
 | State | Board | State | Board |
 |---|---|---|---|

@@ -65,7 +65,7 @@ async function openPromotedTicket(p) {
 
 /**
  * name: the state (also the PNG name). board: the design picture it is compared with, under design/images/.
- * go: how to get there. height: a taller window for a long screen. writes: the state changes the seeded data, so it
+ * go: how to get there. writes: the state changes the seeded data, so it
  * runs after every read-only state.
  */
 export const STATES = [
@@ -77,17 +77,17 @@ export const STATES = [
   { name: 'archived', board: 'idea-space-views/04', go: async (p) => { await p.getByRole('button', { name: /^Archived/ }).first().click(); await see(p.getByText('Custom card colours', { exact: true })); } },
   { name: 'search-empty', board: 'idea-space-views/04', go: async (p) => { await p.getByRole('textbox', { name: 'Search ideas' }).fill('zzzz'); await see(p.getByText('No idea matches')); } },
 
-  { name: 'page', board: 'idea-page/02', height: 1000, go: async (p) => { await openIdea(p, COST); await see(p.getByText('Estimate, then real cost')); } },
-  { name: 'page-embeds', board: 'idea-page/10', height: 1400, go: async (p) => { await openIdea(p, COST); await see(p.getByRole('img', { name: /Estimate, then real cost/ })); await see(p.getByRole('img', { name: /Run card/ })); } },
+  { name: 'page', board: 'idea-page/02', go: async (p) => { await openIdea(p, COST); await see(p.getByText('Estimate, then real cost')); } },
+  { name: 'page-embeds', board: 'idea-page/10', go: async (p) => { await openIdea(p, COST); await see(p.getByRole('img', { name: /Estimate, then real cost/ })); await see(p.getByRole('img', { name: /Run card/ })); await p.getByRole('img', { name: /Estimate, then real cost/ }).first().evaluate((e) => e.scrollIntoView({ block: 'center' })); } },
   { name: 'page-no-assumptions', board: 'idea-page/08', go: async (p) => { await openIdea(p, 'Reorder columns by drag'); await see(p.getByTestId('readiness-card')); } },
   { name: 'page-stale', board: 'idea-page/08', go: async (p) => { await openIdea(p, 'Weekly digest of stale tickets'); await see(p.getByTestId('readiness-card')); } },
   { name: 'page-disproved', board: 'idea-page/08', go: async (p) => { await openIdea(p, 'Per-ticket time budget for AI members'); await see(p.getByTestId('readiness-card')); } },
   { name: 'page-shipped', board: 'idea-page/08', go: async (p) => { await openFromFilter(p, 'Shipped', 'Export board as CSV'); await see(p.getByText(/Shipped as KAN-/)); } },
   { name: 'page-no-project', board: 'idea-page/08', go: async (p) => { await switchScope(p, 'No project'); await openIdea(p, 'Shared sign-in across all three apps'); await see(p.getByTestId('readiness-card')); } },
-  { name: 'assumptions', board: 'idea-page/04', height: 1000, go: async (p) => { await ideaTab(p, 'assumptions'); await see(p.getByTestId('assumptions-tab')); } },
-  { name: 'assumption-open', board: 'idea-page/04', height: 1000, go: async (p) => { await ideaTab(p, 'assumptions'); await p.getByText('People choose a model by price', { exact: true }).first().click(); await see(p.getByText('Tests this assumption')); } },
-  { name: 'evidence', board: 'idea-page/04', height: 1000, go: async (p) => { await ideaTab(p, 'evidence'); await see(p.getByTestId('evidence-tab')); } },
-  { name: 'comments', board: 'idea-page/04', height: 1000, go: async (p) => { await ideaTab(p, 'comments'); await see(p.getByText('I want this for reviews.')); } },
+  { name: 'assumptions', board: 'idea-page/04', go: async (p) => { await ideaTab(p, 'assumptions'); await see(p.getByTestId('assumptions-tab')); } },
+  { name: 'assumption-open', board: 'idea-page/04', go: async (p) => { await ideaTab(p, 'assumptions'); await p.getByText('People choose a model by price', { exact: true }).first().click(); await see(p.getByText('Tests this assumption')); } },
+  { name: 'evidence', board: 'idea-page/04', go: async (p) => { await ideaTab(p, 'evidence'); await see(p.getByTestId('evidence-tab')); } },
+  { name: 'comments', board: 'idea-page/04', go: async (p) => { await ideaTab(p, 'comments'); await see(p.getByText('I want this for reviews.')); } },
 
   { name: 'quick-add', board: 'idea-capture-triage/02', go: async (p) => quickAdd(p, '') },
   { name: 'quick-similar', board: 'idea-capture-triage/02', go: async (p) => { await quickAdd(p, 'Show cost on every AI card'); await see(p.getByRole('dialog').getByText(/similar/i)); } },
@@ -100,19 +100,19 @@ export const STATES = [
   { name: 'triage-empty', board: 'idea-capture-triage/08', go: async (p) => { await switchScope(p, 'Marketing Site'); await p.getByTestId('inbox-button').click(); await see(p.getByTestId('inbox-empty')); } },
   { name: 'triage-back-from-parked', board: 'idea-capture-triage/04', go: async (p) => { await openTriage(p); await p.getByRole('complementary', { name: 'Inbox' }).getByRole('button', { name: /Voice notes on tickets/ }).click(); await see(p.getByRole('region', { name: 'Idea in focus' }).getByRole('heading', { name: 'Voice notes on tickets' })); } },
 
-  { name: 'promote', board: 'idea-promote-migration/02', height: 1000, go: async (p) => promoteDialog(p, 'Keyboard-only triage mode') },
-  { name: 'promote-not-ready', board: 'idea-promote-migration/14', height: 1000, go: async (p) => { await promoteDialog(p, COST); await see(p.getByTestId('not-ready')); } },
+  { name: 'promote', board: 'idea-promote-migration/02', go: async (p) => promoteDialog(p, 'Keyboard-only triage mode') },
+  { name: 'promote-not-ready', board: 'idea-promote-migration/14', go: async (p) => { await promoteDialog(p, COST); await see(p.getByTestId('not-ready')); } },
   { name: 'promoted', board: 'idea-promote-migration/04', go: async (p) => { await openIdea(p, 'Import tickets from Linear'); await see(p.getByTestId('promoted-card')); } },
-  { name: 'ticket', board: 'idea-promote-migration/08', height: 1000, go: async (p) => { await openPromotedTicket(p); await see(p.getByRole('dialog').getByTestId('started-as-idea')); } },
+  { name: 'ticket', board: 'idea-promote-migration/08', go: async (p) => { await openPromotedTicket(p); await see(p.getByRole('dialog').getByTestId('started-as-idea')); } },
   { name: 'board', board: 'idea-promote-migration/06', go: async (p) => { await openPromotedTicket(p); await p.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click(); await p.getByRole('dialog').waitFor({ state: 'detached' }); await see(p.getByText('Import tickets from Linear')); } },
 
-  { name: 'log', board: 'idea-research-log-workspace-activity/04', height: 1100, go: async (p) => { await ideaTab(p, 'log'); await see(p.getByTestId('pinned-entry')); } },
-  { name: 'workspace', board: 'idea-research-log-workspace-activity/06', height: 1100, go: async (p) => { await ideaTab(p, 'workspace'); await see(p.getByTestId('workspace-tab')); } },
-  { name: 'activity', board: 'idea-research-log-workspace-activity/08', height: 1100, go: async (p) => { await ideaTab(p, 'activity'); await see(p.getByTestId('activity-tab')); } },
+  { name: 'log', board: 'idea-research-log-workspace-activity/04', go: async (p) => { await ideaTab(p, 'log'); await see(p.getByTestId('pinned-entry')); } },
+  { name: 'workspace', board: 'idea-research-log-workspace-activity/06', go: async (p) => { await ideaTab(p, 'workspace'); await see(p.getByTestId('workspace-tab')); } },
+  { name: 'activity', board: 'idea-research-log-workspace-activity/08', go: async (p) => { await ideaTab(p, 'activity'); await see(p.getByTestId('activity-tab')); } },
 
   { name: 'ask', board: 'idea-ai-help/04', go: async (p) => { await p.getByTestId('ask-button').click(); await see(p.getByTestId('ask-panel')); } },
-  { name: 'shape', board: 'idea-page/06', height: 1000, go: async (p) => { await openIdea(p, COST); await p.getByTestId('shape-button').click(); await see(p.getByTestId('shape-panel')); } },
-  { name: 'settings', board: 'idea-ai-help/06', height: 1200, go: async (p) => { await p.getByRole('button', { name: 'Settings' }).first().click(); await p.getByRole('button', { name: 'Idea Space' }).last().click(); await see(p.getByTestId('idea-settings')); } },
+  { name: 'shape', board: 'idea-page/06', go: async (p) => { await openIdea(p, COST); await p.getByTestId('shape-button').click(); await see(p.getByTestId('shape-panel')); } },
+  { name: 'settings', board: 'idea-ai-help/06', go: async (p) => { await p.getByRole('button', { name: 'Settings' }).first().click(); await p.getByRole('button', { name: 'Idea Space' }).last().click(); await see(p.getByTestId('idea-settings')); } },
 
   // These ask the stand-in AI, which writes advice, an answer and a digest into the data.
   { name: 'ask-answer', board: 'idea-ai-help/04', writes: true, go: async (p) => { await p.getByTestId('ask-button').click(); await p.getByTestId('ask-panel').getByText('What should we test next?').click(); await see(p.getByText('Start with the price question.')); } },

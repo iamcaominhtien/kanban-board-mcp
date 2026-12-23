@@ -49,7 +49,11 @@ if (!fs.existsSync(rustBinary())) usage(`server binary missing: ${rustBinary()} 
 
 // Read-only states first: the ones that ask the AI leave advice and a digest behind.
 const chosen = STATES.filter((s) => !opts.only || opts.only.includes(s.name)).sort((a, b) => Number(!!a.writes) - Number(!!b.writes));
-fs.mkdirSync(opts.out, { recursive: true });
+try {
+  fs.mkdirSync(opts.out, { recursive: true });
+} catch (e) {
+  usage(`--out must be a folder that can be written: ${e.message}`);
+}
 // An old picture of a state asked for now must not be mistaken for this run's.
 for (const s of chosen) fs.rmSync(path.join(opts.out, `${s.name}.png`), { force: true });
 
@@ -64,7 +68,7 @@ try {
   const data = await seed(server, { picture: await runCardPicture(browser) });
 
   for (const state of chosen) {
-    const context = await browser.newContext({ viewport: { ...VIEWPORT, ...(state.height ? { height: state.height } : {}) }, timezoneId: 'UTC', locale: 'en-US' });
+    const context = await browser.newContext({ viewport: VIEWPORT, timezoneId: 'UTC', locale: 'en-US' });
     const page = await context.newPage();
     page.setDefaultTimeout(8000);
     const errors = [];
@@ -73,7 +77,7 @@ try {
       await openIdeaSpace(page, server, data);
       await state.go(page);
       // the sidebar opens on hover: leave the pointer in the bottom right corner so it is at rest in every picture
-      await page.mouse.move(VIEWPORT.width - 1, (state.height || VIEWPORT.height) - 1);
+      await page.mouse.move(VIEWPORT.width - 1, VIEWPORT.height - 1);
       await settle(page);
       if (errors.length) throw new Error('page error: ' + errors[0]);
       await page.screenshot({ path: path.join(opts.out, `${state.name}.png`) });
