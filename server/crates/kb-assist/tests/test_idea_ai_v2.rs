@@ -15,7 +15,7 @@ mod common;
 use kb_assist::assistant::ideas;
 use kb_db::database;
 use kb_db::entities::idea_ticket;
-use kb_db::sea_orm::{ActiveModelTrait, Set};
+use kb_db::sea_orm::{ActiveModelTrait, EntityTrait, Set};
 use serde_json::{Map, Value, json};
 
 const BY: &str = "An Nguyen";
@@ -106,6 +106,33 @@ async fn test_triage_advice() {
     let done = ideas::set_advice_state(&s, adv["id"].as_str().expect("id"), "accepted").await.expect("state");
     assert_eq!((done.id.as_str(), done.state.as_str()), (adv["id"].as_str().expect("id"), "accepted"));
     assert!(ideas::advice_for(&s, std::slice::from_ref(&b), false).await.expect("advice").is_empty());
+}
+
+#[tokio::test]
+async fn advice_for_an_idea_that_moved_while_the_ai_was_reading_it_is_not_kept() {
+    let _guard = common::init().await;
+    let (_pid, a, b) = ideas_in_project(json!({})).await;
+    let (other, _) = common::project().await;
+    let keep = json!({"action": "keep", "reason": "Clear.", "confidence": "high"}).to_string();
+    common::fake(&[("FAKE_CLAUDE_ASSISTANT_JSON", &keep), ("FAKE_CLAUDE_ASSISTANT_WAIT", "2")]);
+    let s = database::session();
+    let move_it = async {
+        tokio::time::sleep(std::time::Duration::from_millis(700)).await;
+        let s = database::session();
+        let row = idea_ticket::Entity::find_by_id(&a).one(&s).await.expect("read").expect("the idea");
+        let mut row = kb_db::edit(row);
+        row.project_id = Set(Some(other.clone()));
+        row.update(&s).await.expect("move");
+        s.commit().await.expect("commit");
+    };
+    let (asked, ()) = tokio::join!(ideas::advise(&s, &a, BY), move_it);
+    match asked.expect_err("the idea moved") {
+        ideas::Error::Idea(e) => assert_eq!(e.code, "moved"),
+        other => panic!("{other}"),
+    }
+    assert!(ideas::advice_for(&s, std::slice::from_ref(&a), true).await.expect("advice").is_empty());
+    // one that stayed gets its advice
+    assert!(ideas::advise(&s, &b, BY).await.expect("advise").is_some());
 }
 
 #[tokio::test]

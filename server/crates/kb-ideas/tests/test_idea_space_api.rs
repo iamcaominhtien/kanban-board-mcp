@@ -39,7 +39,7 @@ async fn advise(s: &Server, idea_id: &str) {
 }
 
 async fn advice_of(s: &Server, idea_id: &str) -> i64 {
-    count(s, "SELECT COUNT(*) FROM idea_advice WHERE idea_id = ?", &[json!(idea_id)]).await
+    count(s, "SELECT COUNT(*) FROM idea_advice WHERE idea_id = ? AND state = 'open'", &[json!(idea_id)]).await
 }
 
 #[tokio::test]

@@ -996,7 +996,12 @@ export default {
       await sheet().getByTestId('sketch-embed').waitFor();
       await p.keyboard.type('And on it goes');
       await p.waitForFunction(async (i) => /sketch:sk_[\s\S]*And on it goes/.test((await (await fetch(`/api/idea-tickets/${i}`)).json()).body), page);
-      await sheet().getByTestId('sketch-embed').waitFor();
+      const drawing = sheet().getByTestId('sketch-embed');
+      await drawing.waitFor();
+      // how to edit it shows without the pointer on it
+      await p.mouse.move(2, 2);
+      const opacity = () => drawing.getByRole('toolbar').evaluate((e) => getComputedStyle(e).opacity);
+      expect((await opacity()) === '1' && (await drawing.getByRole('button', { name: 'Edit sketch' }).isVisible()), 'Edit sketch is always there');
     });
     await s.step('idea page: no assumptions yet: "Add an assumption" goes to the field; "Go to it" opens the one to test first', async () => {
       await p.getByRole('button', { name: 'Add an assumption' }).click();
@@ -1022,6 +1027,7 @@ export default {
       await card_.getByRole('button', { name: 'No, disproved' }).click();
       await card_.waitFor({ state: 'detached' });
       expect((await idea(page)).assumptions[0].state === 'disproved', 'disproved');
+      await p.waitForFunction(() => document.activeElement?.getAttribute('role') === 'tab');
       await toastClose();
     });
     await s.step('idea page: another project in Details asks first; Cancel leaves the idea, "Move idea" moves it', async () => {

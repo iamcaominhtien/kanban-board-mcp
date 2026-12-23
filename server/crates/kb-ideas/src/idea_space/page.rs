@@ -3,10 +3,11 @@
 
 use kb_base::{pyjson, pytext};
 use kb_db::Session;
-use kb_db::entities::{idea_advice, idea_ticket, project};
-use kb_db::sea_orm::{ColumnTrait, EntityTrait, ModelTrait, QueryFilter};
+use kb_db::entities::{idea_ticket, project};
+use kb_db::sea_orm::EntityTrait;
 use serde_json::{Map, Value, json};
 
+use super::stages::close_advice;
 use super::{get_for_edit, now, record_set_aside, save, write_body};
 use crate::error::{Error, value_error};
 use crate::idea_tickets::{DEFAULT_AUTHOR, add_trail};
@@ -15,7 +16,7 @@ use crate::model::{Idea, WORKSPACE_RETENTIONS};
 /// Give an idea a project, move it to another one, or remove it from its project (None).
 ///
 /// The page, assumptions, evidence and history stay with the idea. Links to tickets keep working. The AI advice made
-/// for the project it leaves is deleted; an idea that had no project keeps its advice.
+/// for the project it leaves is closed as ignored; an idea that had no project keeps its advice.
 pub async fn assign_project(
     session: &Session,
     idea_id: &str,
@@ -37,23 +38,11 @@ pub async fn assign_project(
     let old = idea.row.project_id.clone();
     idea.row.project_id = project_id.map(str::to_string);
     record_project(session, &mut idea.row, old.as_deref(), new_project.as_ref(), &now, author).await?;
+    let idea = save(session, &mut idea).await?;
     if old.is_some() {
-        clear_advice(session, idea_id).await?;
+        close_advice(session, idea_id, None).await?;
     }
-    save(session, &mut idea).await
-}
-
-/// Delete the open AI advice of an idea. Does not commit.
-async fn clear_advice(session: &Session, idea_id: &str) -> Result<(), Error> {
-    let open = idea_advice::Entity::find()
-        .filter(idea_advice::Column::IdeaId.eq(idea_id))
-        .filter(idea_advice::Column::State.eq("open"))
-        .all(session)
-        .await?;
-    for advice in open {
-        advice.delete(session).await?;
-    }
-    Ok(())
+    Ok(idea)
 }
 
 /// The activity entry of a change of project, naming both projects: their ids mean nothing to a reader.

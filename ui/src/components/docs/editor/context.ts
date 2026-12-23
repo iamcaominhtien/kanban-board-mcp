@@ -1,6 +1,7 @@
 import { createContext, useContext } from 'react';
 import type { DocsRefRequest, DocsRefResult } from '../../../types/docs';
 import { client } from '../../../api/client';
+import { isDocsOff, readTickets } from '../../../api/docs';
 
 export interface TicketLite {
   id: string;
@@ -14,6 +15,8 @@ export interface EditorEnv {
   resolver: RefResolver;
   onOpenPage?: (pageId: string, anchor?: string | null) => void;
   onOpenTicket?: (ticketId: string) => void;
+  /** The text alone on the page it sits in: a drawing's Edit button names its tool. */
+  bare?: boolean;
 }
 
 /** Editor environment: reference resolver and open callbacks. */
@@ -86,8 +89,11 @@ export class RefResolver {
         try {
           const res = await client.post<DocsRefResult[]>(`/projects/${id}/docs/resolve`, { refs: some });
           some.forEach((r, i) => this.cache.set(refKey(r), res.data[i] ?? null));
-        } catch {
+        } catch (e) {
           some.forEach((r) => this.cache.set(refKey(r), null));
+          if (!this.ticketProject || !isDocsOff(e)) return;
+          const keys = some.flatMap((r) => (r.kind === 'ticket' ? [r.key] : []));
+          for (const t of await readTickets(keys)) this.cache.set(refKey({ kind: 'ticket', key: t.key! }), t);
         }
       }),
     );

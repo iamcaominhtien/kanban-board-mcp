@@ -5,6 +5,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../../api/tickets', () => ({ useTickets: () => ({ data: [] }) }));
 
+vi.mock('../../diagrams/DiagramEmbed', () => ({
+  DiagramEmbed: ({ editLabel = 'Edit' }: { editLabel?: string }) => <i>{editLabel}</i>,
+}));
+
 import { ToastProvider } from '../../Toast';
 import { DocsEditor } from './DocsEditor';
 
@@ -42,6 +46,14 @@ describe('DocsEditor bare (the page of an idea)', () => {
     await waitFor(() => expect(document.querySelector('img[src*="slow.png"]')).toBeTruthy());
     await waitFor(() => expect(document.querySelector('.ProseMirror-selectednode')).toBeNull());
     expect(screen.queryByRole('toolbar')).toBeNull();
+  });
+
+  it('names the tool on the Edit button of a diagram, and only there', async () => {
+    await open(true, '![Flow](diagram:dg_0123abcd)');
+    await screen.findByText('Edit diagram');
+    cleanup();
+    await open(false, '![Flow](diagram:dg_0123abcd)');
+    await screen.findByText('Edit');
   });
 
   it('keeps the toolbar everywhere else', async () => {

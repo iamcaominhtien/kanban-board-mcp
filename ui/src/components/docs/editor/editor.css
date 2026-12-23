@@ -631,3 +631,38 @@
 .dk-bare .ProseMirror[contenteditable='false'] .dk-placeholder {
   display: none;
 }
+/* its Edit button and one more are always there (Edit is how a drawing is found to be editable); the rest come with the
+   pointer or the keyboard */
+.dk-bare .dk-editor :is([data-testid='diagram-embed'], [data-testid='sketch-embed']) > [role='toolbar'] {
+  gap: 5px;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+.dk-bare .dk-editor :is([data-testid='diagram-embed'], [data-testid='sketch-embed']) > [role='toolbar'] button {
+  height: 24px;
+  border-radius: 12px;
+  background: rgba(30, 42, 34, 0.82);
+  color: #fff;
+}
+.dk-bare .dk-editor :is([data-testid='diagram-embed'], [data-testid='sketch-embed']) > [role='toolbar'] button:hover {
+  background: #1e2a22;
+  color: #fff;
+}
+/* room above the boxes for the buttons, which would cover them in a small diagram */
+.dk-bare .dk-editor .dk-dg-block [data-testid='diagram-embed'] > span:first-child {
+  padding: 42px 16px 14px;
+}
+@media (hover: hover) {
+  .dk-bare
+    .dk-editor
+    :is([data-testid='diagram-embed'], [data-testid='sketch-embed']):not(:hover, :focus-within)
+    > [role='toolbar']
+    :is([aria-label='View full size'], [aria-label='Copy link'], [data-testid='sketch-ask-ai']) {
+    display: none;
+  }
+}

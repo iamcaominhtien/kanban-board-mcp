@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Project } from '../../types';
 import type { Idea, IdeaAssumption } from '../../types/idea';
@@ -41,8 +41,8 @@ vi.mock('../../api/ideaAi', async (original) => ({
 vi.mock('./IdeaChat', () => ({ AskAiButton: () => null, AskAiShortcut: () => null, IdeaChat: () => null }));
 vi.mock('./IdeaAiPanel', () => ({
   AiRailCard: () => null,
-  ShapeButton: () => null,
-  ShapePanel: () => null,
+  ShapeButton: ({ onClick }: { onClick: () => void }) => <button onClick={onClick}>Shape</button>,
+  ShapePanel: () => <textarea aria-label="draft" />,
   useSuggestOnKeep: () => vi.fn(),
 }));
 vi.mock('../docs/editor/DocsEditor', () => ({
@@ -108,14 +108,21 @@ function show(over: Partial<Idea>, readiness: Partial<Idea['readiness']> = {}) {
     },
   };
   const calls = { onPromote: vi.fn(), onOpenTicket: vi.fn() };
-  render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const page = () => (
+    <QueryClientProvider client={client}>
       <ToastProvider>
         <IdeaPage ideaId="IDEA-1" projects={PROJECTS} onBack={vi.fn()} onOpenIdea={vi.fn()} {...calls} />
       </ToastProvider>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
-  return calls;
+  const { rerender } = render(page());
+  /** The server's answer to a change: the same idea with other values. */
+  const change = (to: Partial<Idea>) => {
+    h.idea = { ...(h.idea as Idea), ...to };
+    rerender(page());
+  };
+  return { ...calls, change };
 }
 const button = (name: string | RegExp) => screen.getByRole('button', { name });
 const noButton = (name: string | RegExp) => expect(screen.queryByRole('button', { name })).toBeNull();
@@ -159,6 +166,20 @@ describe('the idea page: the state cards', () => {
     expect(h.resolve.mock.calls[0][0]).toEqual({ id: 'IDEA-1', assumptionId: 'a1', outcome: 'disproved' });
     card.getByRole('button', { name: 'Yes, validated' });
     card.getByRole('button', { name: 'Not sure yet' });
+  });
+
+  it('hands the keyboard on when an answered card goes away', async () => {
+    const both = [assumption({ testTicketId: 'KAN-5' }), assumption({ id: 'a2', testTicketId: 'KAN-6' })];
+    const [one, two] = ['a1', 'a2'].map((assumptionId, i) => ({ assumptionId, ticketId: `KAN-${5 + i}` }));
+    const { change } = show({ assumptions: both, closedTests: [one, two] });
+    const yes = () => screen.getAllByRole('button', { name: 'Yes, validated' })[0];
+    yes().focus();
+    fireEvent.click(yes());
+    change({ closedTests: [two] });
+    await waitFor(() => expect(document.activeElement).toBe(yes()));
+    fireEvent.click(yes());
+    change({ closedTests: [] });
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('tab-page')));
   });
 
   it('does not ask a viewer, who cannot answer', () => {
@@ -320,6 +341,17 @@ describe('changing the project', () => {
     fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(h.setProject).not.toHaveBeenCalled();
+  });
+
+  it('keeps the AI drafts when the idea gets its first project, and drops them when it leaves one', () => {
+    const { change } = show({ projectId: null });
+    fireEvent.click(button('Shape'));
+    const draft = () => screen.getByLabelText<HTMLTextAreaElement>('draft').value;
+    fireEvent.change(screen.getByLabelText('draft'), { target: { value: 'not added yet' } });
+    change({ projectId: 'p1' });
+    expect(draft()).toBe('not added yet');
+    change({ projectId: 'p2' });
+    expect(draft()).toBe('');
   });
 
   it('keeps the dialog open with the reason when the server refuses', async () => {

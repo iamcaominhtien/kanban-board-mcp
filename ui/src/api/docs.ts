@@ -222,6 +222,27 @@ export function useResolveRefs(projectId: string, refs: DocsRefRequest[], fromTi
   });
 }
 
+/** True when a call failed because the project has Docs turned off. */
+export function isDocsOff(e: unknown): boolean {
+  const detail = (e as { response?: { data?: { detail?: { code?: string } } } } | null)?.response?.data?.detail;
+  return detail?.code === 'docs_disabled';
+}
+
+/**
+ * Reads tickets one by one, for a project whose Docs are off and so cannot resolve references. Keys of no ticket, or
+ * of one the person may not read, are left out.
+ */
+export async function readTickets(keys: string[]): Promise<DocsRefResult[]> {
+  const found = await Promise.allSettled(
+    keys.map(async (key) => (await client.get<{ id: string; title: string; status: string }>(`/tickets/${key}`)).data),
+  );
+  return found.flatMap((r) =>
+    r.status === 'fulfilled'
+      ? [{ kind: 'ticket', status: 'ok', key: r.value.id, title: r.value.title, ticketStatus: r.value.status } as const]
+      : [],
+  );
+}
+
 /**
  * Query: the tickets behind some keys that may be of several projects, in the order given; keys of no ticket are left
  * out.
@@ -233,8 +254,16 @@ export function useResolveTickets(groups: { projectId: string; keys: string[] }[
       const refs = keys.map((key) => ({ kind: 'ticket' as const, key }));
       return {
         queryKey: docsKeys.resolve(projectId, refs, false),
-        queryFn: async () =>
-          (await client.post<DocsRefResult[]>(`/projects/${projectId}/docs/resolve`, { refs, fromTicket: false })).data,
+        queryFn: async () => {
+          try {
+            return (
+              await client.post<DocsRefResult[]>(`/projects/${projectId}/docs/resolve`, { refs, fromTicket: false })
+            ).data;
+          } catch (e) {
+            if (isDocsOff(e)) return readTickets(keys);
+            throw e;
+          }
+        },
       };
     }),
     combine: (results) =>

@@ -15,7 +15,7 @@ import {
 } from '../../api/ideas';
 import { keptKey, useIdeaAiStatus, type KeptTurn } from '../../api/ideaAi';
 import type { Project } from '../../types';
-import type { Idea, IdeaStage } from '../../types/idea';
+import type { Idea, IdeaAssumption, IdeaStage } from '../../types/idea';
 import { STAGE_LABELS } from '../../types/idea';
 import { relativeTime } from '../../utils/relativeTime';
 import { DocsEditor, type DocsEditorHandle } from '../docs/editor/DocsEditor';
@@ -52,6 +52,18 @@ import { LineIcon } from '../ui/LineIcon';
 
 type Tab = 'page' | 'assumptions' | 'evidence' | 'comments' | 'log' | 'workspace' | 'activity';
 type SaveState = PageStatus | 'refused' | 'readonly';
+
+/**
+ * Returns how many times the idea left a project while its page is open. A first project is not a change of project:
+ * nothing was made for another one.
+ */
+function useProjectsLeft(projectId: string | null | undefined): number {
+  const [seen, setSeen] = useState({ projectId, left: 0 });
+  if (seen.projectId === projectId) return seen.left;
+  const next = { projectId, left: seen.left + (seen.projectId ? 1 : 0) };
+  setSeen(next);
+  return next.left;
+}
 
 /** The three tools of the header (icon buttons; hover shows a short summary). Each opens in place of the tabs' body. */
 const TOOLS: { id: Tab; label: string; icon: IdeaIconName; summary: (idea: Idea) => string }[] = [
@@ -111,6 +123,7 @@ export function IdeaPage({
   const outcome = useRecordOutcome();
   const del = useDeleteIdea();
   const [tab, setTab] = useState<Tab>('page');
+  const projectsLeft = useProjectsLeft(idea?.projectId);
   // where the Assumptions tab opens when something on the page points at one
   const [focus, setFocus] = useState<AssumptionFocus | null>(null);
   // the project dialog, with the project picked in the Details card (null: "No project")
@@ -603,7 +616,7 @@ export function IdeaPage({
                       onClick={() => onOpenTicket(a.testTicketId!)}
                       title={a.text}
                     >
-                      <span className="is-dot" style={{ background: '#E8B93A' }} />
+                      <span className="is-dot" style={{ background: testDot(a, idea) }} />
                       {a.testTicketId}
                     </button>
                     <span className="is-muted">test</span>
@@ -666,8 +679,8 @@ export function IdeaPage({
       {askOpen && <IdeaChat idea={idea} onClose={() => setAskOpen(false)} />}
       {shapeOpen && !viewer && (
         <ShapePanel
-          // another project: the drafts made for the old one go
-          key={`${idea.id} ${idea.projectId}`}
+          // the idea left a project: the drafts made for it go
+          key={`${idea.id} ${projectsLeft}`}
           idea={idea}
           onClose={() => setShapeOpen(false)}
           onOpenIdea={onOpenIdea}
@@ -995,6 +1008,11 @@ function Banners({
   );
 }
 
+/** The dot of a test ticket under Linked: green once it is closed and the answer is asked for. */
+function testDot(a: IdeaAssumption, idea: Idea): string {
+  return idea.closedTests?.some((c) => c.assumptionId === a.id) ? '#2E6F40' : '#E8B93A';
+}
+
 const ANSWERS = [
   ['validated', 'Yes, validated', 'check'],
   ['disproved', 'No, disproved', 'close'],
@@ -1006,8 +1024,20 @@ function TestResult({ idea, assumptionId, ticketId }: { idea: Idea; assumptionId
   const toast = useToast();
   const resolve = useResolveAssumption();
   const text = idea.assumptions.find((a) => a.id === assumptionId)?.text;
+  // the answered card goes away with the button that was pressed: the keyboard goes on at the next card or the tabs
+  const answered = useRef(false);
+  useEffect(
+    () => () => {
+      if (!answered.current || (document.activeElement && document.activeElement !== document.body)) return;
+      document
+        .querySelector<HTMLElement>('[data-testid="test-result"] button, .is-page [role="tab"][aria-selected="true"]')
+        ?.focus();
+    },
+    [],
+  );
   if (!text) return null;
-  const answer = (outcome: (typeof ANSWERS)[number][0]) =>
+  const answer = (outcome: (typeof ANSWERS)[number][0]) => {
+    answered.current = true;
     resolve.mutate(
       { id: idea.id, assumptionId, outcome },
       {
@@ -1016,9 +1046,13 @@ function TestResult({ idea, assumptionId, ticketId }: { idea: Idea; assumptionId
             outcome === 'unsure' ? 'Not sure yet: noted' : `Marked as ${outcome}`,
             'You can change it under Assumptions.',
           ),
-        onError: (e) => toast.error('Could not save the answer', ideaRuleError(e).message),
+        onError: (e) => {
+          answered.current = false;
+          toast.error('Could not save the answer', ideaRuleError(e).message);
+        },
       },
     );
+  };
   return (
     <section className="is-test-result" aria-label={`${ticketId} was closed`} data-testid="test-result">
       <div className="is-linked-row">

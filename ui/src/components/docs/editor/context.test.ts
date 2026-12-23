@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const post = vi.hoisted(() => vi.fn());
-vi.mock('../../../api/client', () => ({ client: { post } }));
+const { post, get } = vi.hoisted(() => ({ post: vi.fn(), get: vi.fn() }));
+vi.mock('../../../api/client', () => ({ client: { post, get } }));
 
 import { RefResolver } from './context';
 
@@ -29,5 +29,28 @@ describe('RefResolver', () => {
     await vi.waitFor(() => expect(r.get(ticket('KAN-1'))).toEqual({ url: '/projects/p1/docs/resolve' }));
     expect(r.get(ticket('MOB-1'))).toEqual({ url: '/projects/p2/docs/resolve' });
     expect(r.get(ticket('OLD-1'))).toBeNull();
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it('reads the tickets themselves when their project has Docs turned off', async () => {
+    post.mockRejectedValue({ response: { status: 403, data: { detail: { code: 'docs_disabled' } } } });
+    get.mockImplementation((url: string) =>
+      url === '/tickets/KAN-1'
+        ? Promise.resolve({ data: { id: 'KAN-1', title: 'Tokens', status: 'done' } })
+        : Promise.reject(new Error('404')),
+    );
+    const r = new RefResolver('p1', () => 'p1');
+    r.get(ticket('KAN-1'));
+    r.get(ticket('UTF-8'));
+    await vi.waitFor(() =>
+      expect(r.get(ticket('KAN-1'))).toEqual({
+        kind: 'ticket',
+        status: 'ok',
+        key: 'KAN-1',
+        title: 'Tokens',
+        ticketStatus: 'done',
+      }),
+    );
+    expect(r.get(ticket('UTF-8'))).toBeNull();
   });
 });

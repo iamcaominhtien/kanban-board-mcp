@@ -245,6 +245,7 @@ export function DiagramBlockView({ node, selected, editor, getPos, updateAttribu
   const { id, label } = node.attrs as { id: string; label: string };
   const widthPct = typeof node.attrs.widthPct === 'number' ? node.attrs.widthPct : null;
   const editable = editor.isEditable;
+  const env = useEditorEnv();
   const [versions, setVersions] = useState<DOMRect | null | false>(false);
   const [more, setMore] = useState(false);
   const [shared, setShared] = useState<SharedAction[]>([]);
@@ -367,6 +368,7 @@ export function DiagramBlockView({ node, selected, editor, getPos, updateAttribu
           id={id}
           label={label}
           readOnly={!editable}
+          editLabel={env?.bare ? 'Edit diagram' : undefined}
           onReplace={(newId, newLabel) => updateAttributes({ id: newId, label: newLabel })}
           onChanged={(d) => d.label !== label && updateAttributes({ label: d.label })}
         />

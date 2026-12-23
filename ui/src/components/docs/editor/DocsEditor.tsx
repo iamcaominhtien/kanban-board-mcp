@@ -957,8 +957,8 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
   const hashState = useSyncExternalStore(hashHost.subscribe, hashHost.getSnapshot);
 
   const env = useMemo<EditorEnv>(
-    () => ({ projectId, currentPageId, resolver, onOpenPage, onOpenTicket }),
-    [projectId, currentPageId, resolver, onOpenPage, onOpenTicket],
+    () => ({ projectId, currentPageId, resolver, onOpenPage, onOpenTicket, bare }),
+    [projectId, currentPageId, resolver, onOpenPage, onOpenTicket, bare],
   );
 
   // inline comment highlights follow the threads and the active one
