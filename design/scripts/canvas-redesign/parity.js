@@ -1,6 +1,6 @@
 // What today's Canvas can do and prototype.js did not: added on top of it, one block per group.
 // prototype.py inlines this file after prototype.js, in the same script.
-/* global past:writable, ICONS, aiBlock:writable, S, D, act:writable, guard:writable, render, change, toast, button, icon, esc, sec, frameById, elById, selEl, selFrame, frameBody, planeEl,
+/* global down, startDraft, applyView:writable, leftPanel:writable, past:writable, ICONS, aiBlock:writable, S, D, act:writable, guard:writable, render, change, toast, button, icon, esc, sec, frameById, elById, selEl, selFrame, frameBody, planeEl,
    presentHtml:writable, topBar:writable, propertiesPane:writable, stylesPane:writable, commentsPane:writable, popMenu:writable, planeHtml:writable,
    dialog:writable, messageHtml:writable, aiBlock, sendToAi, openThread, applyView, fit, rectIn, make, uid, byHand, signInFrame */
 
@@ -71,6 +71,7 @@ act = function (a) {
     case 'try': S.try = S.try ? null : (S.sel?.frame || S.inside || D.frames[0]?.id); S.menu = null; return done();
     case 'map': S.nomap = !S.nomap; return done();
     case 'framesopen': S.fq = ''; return done();
+    case 'draw': S.drawing = S.drawing ? null : S.sel.el; return done();
     case 'framedownload': toast(`Preparing “${selFrame().name}.png” (this frame). The app saves it to your computer.`); return done();
     case 'rename': S.sel = { frame: S.sel.frame }; S.showRight = true; S.noRight = false; S.tab = 'Properties'; S.menu = null; render(); document.querySelector('[data-fname]')?.select(); return;
     case 'fitheight': { const f = selFrame(); change(() => { f.h = Math.max(200, f.els.reduce((n, e) => n + (e.h || 40) + (f.gap || 14), 68)); }); S.menu = null; return done(); }
@@ -115,10 +116,15 @@ presentHtml = function () {
   html = before(html, '<div class="pdock">', edges);
   html = html.replace(/<span class="pzoom" role="status" aria-label="Zoom">(\d+%)<\/span>/, '<button type="button" class="pzoom" role="status" aria-label="Zoom" data-act="pzoomfit" title="100% or fit (0)">$1</button>');
   html = html.replace(/(data-act="pall"[^>]*>)<svg[\s\S]*?<\/svg>/, `$1${icon('grid', 17)}`).replace(/class="edgebtn (left|right)"/g, (m, side) => `${m} title="${side === 'left' ? 'Previous frame (←)' : 'Next frame (→)'}"`);
+  html = html.replace(/(data-act="pmark"[^>]*>)<svg[\s\S]*?<\/svg>/, `$1${icon('pin', 17)}`).replace(/(data-act="pfocus" aria-label="Focus"[^>]*>)<svg[\s\S]*?<\/svg>/, `$1${icon('zen', 17)}`);
   return html.replace(/(<\/div><\/div><\/div>)$/, `<span class="dsep"></span><button type="button" class="dbtn" data-act="keys" aria-label="Keyboard shortcuts">${icon('keyboard', 17)}<span class="toolhint">Shortcuts (?)</span></button>$1`);
 };
 
 // ---- the editor's top bar, panels and menus -----------------------------------------
+const baseLeft = leftPanel;
+leftPanel = function () { // eslint-disable-line no-func-assign
+  return baseLeft().replace(/(data-act="menu:frames"[^>]*>)<svg[\s\S]*?<\/svg>/, `$1${icon('framelist', 16)}`).replace(/(data-act="(?:menu:)?bin"[^>]*>)<svg[\s\S]*?<\/svg>/g, `$1${icon('bin', 14)}`);
+};
 const baseTop = topBar;
 topBar = function () {
   let html = baseTop().replace(/data-act="notyet"(\s+title="More")/, 'data-act="more"$1');
@@ -127,7 +133,7 @@ topBar = function () {
 };
 
 const baseRow = frameRow;
-frameRow = function (f, tag) { return baseRow(f, tag) + (tag ? '' : `<span class="fmove">${ibtn(`framemove:${f.id},-1`, 'chevron-left', 'Move up')}${ibtn(`framemove:${f.id},1`, 'chevron-right', 'Move down')}</span>`); };
+frameRow = function (f, tag) { return baseRow(f, tag).replace('class="row frow', 'draggable="true" class="row frow') + (tag ? '' : `<span class="fmove">${ibtn(`framemove:${f.id},-1`, 'chevron-left', 'Move up')}${ibtn(`framemove:${f.id},1`, 'chevron-right', 'Move down')}</span>`); };
 const basePageRow = pageRow;
 pageRow = function (p, i, tag) { return `<span class="prow">${basePageRow(p, i, tag)}${ibtn('pagerename:' + i, 'pencil', 'Rename or delete page ' + p)}</span>`; };
 const baseMenu = popMenu;
@@ -162,6 +168,7 @@ propertiesPane = function () {
     const gap = `${sec('Spacing in the frame')}<label class="label">Gap<input class="field" inputmode="numeric" data-gap value="${f.gap || 14}"></label>`;
     html = before(html, '<button type="button" class="btn ghost" data-act="advanced"', text + gap);
   }
+  if (e && e.type === 'Image') html = before(html, '<button type="button" class="btn ghost" data-act="advanced"', button('draw', S.drawing === e.id ? 'Stop drawing' : 'Draw on this picture', 'pencil'));
   if (e && !S.more.length) {
     const num = (label, key, ph) => `<label class="label">${label}<input class="field" inputmode="numeric" data-fmt="${key}" value="${e[key] ?? ''}" placeholder="${ph}"></label>`;
     const pick = (label, key) => `<label class="label">${label}<input class="field" type="color" data-fmt="${key}" value="${e[key] || '#1c2620'}"></label>`;
@@ -228,6 +235,9 @@ messageHtml = function (c, m, i) {
 // ---- the plane: code view, try it, map switch, marks, box selection, resizing a frame ---
 ICONS.map = '<path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14"/>';
 ICONS.grid = '<path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/>';
+ ICONS.bin = '<path d="M4 4h16v5H4zM6 9v11h12V9M9 15l3-3 3 3M12 12v6"/>';
+ICONS.zen = '<path d="M15 4h5v5M20 4l-6 6M9 20H4v-5M4 20l6-6"/>';
+ICONS.framelist = '<path d="M4 4h5v5H4zM12 6.5h8M4 15h5v5H4zM12 17.5h8"/>';
 ICONS.ticket = '<path d="M3 8a2 2 0 012-2h14a2 2 0 012 2v2a2 2 0 000 4v2a2 2 0 01-2 2H5a2 2 0 01-2-2v-2a2 2 0 000-4zM14 7v10"/>';
 const basePlane = planeHtml;
 planeHtml = function () {
@@ -238,6 +248,8 @@ planeHtml = function () {
     return `<div class="plane codeview"><div class="codebar"><b>${esc(f?.name || '')}</b><div class="switch">${seg('split', 'Split')}${seg('code', 'Code')}</div><span style="flex:1"></span>${button('codesave', 'Save', 'check', 'primary')}${button('code', 'Back to the canvas', 'close')}</div><div class="codebody"><textarea class="field" spellcheck="false" aria-label="Code">${esc(src)}</textarea>${S.code === 'split' && f ? `<div class="codeprev"><div class="frame" style="position:relative;width:${f.w}px;height:${f.h}px;zoom:.72">${frameBody(f)}</div></div>` : ''}</div></div>`;
   }
   let html = basePlane();
+  // only while a comment sits on the plane, and after the frames so it is never taken for one
+  if (S.draft?.frame === 'plane' || D.comments.some((c) => c.frame === 'plane')) html = before(html, '</div><div id="overlay">', `<div data-fr="plane" style="position:absolute;left:${S.pan.x}px;top:${S.pan.y}px;width:${1000 * S.zoom}px;height:${1000 * S.zoom}px;pointer-events:none"></div>`);
   html = html.replace(/(<button[^>]*data-act="fit"[\s\S]*?<\/button>)/, `$1${ibtn('map', 'map', 'Map (M)', !S.nomap)}`);
   if (S.nomap) html = html.replace('class="minimap', 'hidden class="minimap');
   const marks = (D.marks || []).map((m) => `<span class="markbar" style="left:${m.x * S.zoom + S.pan.x}px;top:${m.y * S.zoom + S.pan.y - 24}px">${m.kind === 'note' ? ['', 'pink', 'blue'].map((t, i) => `<button type="button" class="tone t${i}" data-act="tone:${m.id},${t}" aria-label="Note colour ${i + 1}"></button>`).join('') : ''}<button type="button" data-act="delmark:${m.id}" aria-label="Delete ${m.kind}">×</button></span>`).join('') + (D.marks || []).map((m) => `<div class="mark ${m.kind} ${m.tone || ''}" data-mk="${m.id}" style="left:${m.x * S.zoom + S.pan.x}px;top:${m.y * S.zoom + S.pan.y}px" ${m.kind === 'arrow' ? '' : `contenteditable="true" data-mark-id="${m.id}" data-empty="${m.kind === 'comment' ? 'Write a comment…' : m.kind === 'note' ? 'Note' : 'Text'}"`}>${m.kind === 'arrow' ? icon('arrow', 56) : esc(m.text || '')}</div>`).join('');
@@ -246,12 +258,28 @@ planeHtml = function () {
   return html;
 };
 
+const guide = (axis, at) => { const g = document.createElement('div'); g.className = `snapline ${axis}`; g.style[axis === 'v' ? 'left' : 'top'] = (at * S.zoom + (axis === 'v' ? S.pan.x : S.pan.y)) + 'px'; planeEl().appendChild(g); };
+function snapTo(f, size) {
+  document.querySelectorAll('.snapline').forEach((n) => n.remove());
+  const near = 6 / S.zoom; const others = D.frames.filter((o) => o !== f && !(S.picked || []).includes(o.id));
+  const axis = (start, len, key, dim, from, to, name) => {
+    for (const o of others) for (const line of [o[key], o[key] + o[dim], o[key] + o[dim] / 2]) {
+      if (size) {
+        if (size[from] && Math.abs(f[key] - line) < near) { f[dim] += f[key] - line; f[key] = line; return guide(name, line); }
+        if (size[to] && Math.abs(f[key] + f[dim] - line) < near) { f[dim] = line - f[key]; return guide(name, line); }
+      } else for (const off of [0, f[dim] / 2, f[dim]]) if (Math.abs(f[key] + off - line) < near) { f[key] = Math.round(line - off); return guide(name, line); }
+    }
+  };
+  axis(f.x, f.w, 'x', 'w', 'left', 'right', 'v'); axis(f.y, f.h, 'y', 'h', 'top', 'bottom', 'h');
+}
+document.addEventListener('pointermove', () => { if (down?.kind === 'frame' && down.moved) { const f = frameById(down.frame); if (f) { snapTo(f); applyView(); } } });
+document.addEventListener('pointerup', () => document.querySelectorAll('.snapline').forEach((n) => n.remove()));
 let drag = null;
 document.addEventListener('pointerdown', (ev) => {
   const p = planeEl(); if (!p || S.present != null || S.code || ev.button !== 0) return;
   const local = () => { const r = p.getBoundingClientRect(); return { x: ev.clientX - r.left, y: ev.clientY - r.top }; };
   const grip = ev.target.closest('.fgrip');
-  if (grip) { ev.stopImmediatePropagation(); ev.preventDefault(); const f = selFrame(); drag = { kind: 'size', f, x: ev.clientX, y: ev.clientY, w: f.w, h: f.h }; return; }
+  if (grip) { ev.stopImmediatePropagation(); ev.preventDefault(); const f = selFrame(); past.push(JSON.stringify(D)); drag = { kind: 'size', f, d: grip.dataset.grip, x: ev.clientX, y: ev.clientY, w: f.w, h: f.h, fx: f.x, fy: f.y }; return; }
   const on = ev.target.closest('[data-fr]');
   if (ev.shiftKey && on && !S.inside) { ev.stopImmediatePropagation(); ev.preventDefault(); const id = on.dataset.fr; const set = new Set([...(S.picked || []), ...(S.sel && !S.sel.el ? [S.sel.frame] : [])]); if (set.has(id)) set.delete(id); else set.add(id); S.picked = [...set]; S.sel = set.size ? { frame: [...set][0] } : null; render(); return; }
   if (on && !(S.picked || []).includes(on.dataset.fr)) S.picked = [];
@@ -262,13 +290,21 @@ document.addEventListener('pointerdown', (ev) => {
   if (document.activeElement?.closest?.('.mark')) document.activeElement.blur();
   const at = local(); const world = { x: (at.x - S.pan.x) / S.zoom, y: (at.y - S.pan.y) / S.zoom };
   if (['Note', 'Arrow', 'Text'].includes(S.tool)) { ev.stopImmediatePropagation(); ev.preventDefault(); const id = uid(); const kind = S.tool.toLowerCase(); change(() => { D.marks = [...(D.marks || []), { id, kind, ...world }]; }); S.tool = 'Select'; render(); if (kind !== 'arrow') document.addEventListener('pointerup', () => setTimeout(() => document.querySelector(`[data-mark-id="${id}"]`)?.focus(), 30), { once: true }); return; }
-  if (S.tool === 'Comment') { ev.stopImmediatePropagation(); ev.preventDefault(); const id = uid(); change(() => { D.marks = [...(D.marks || []), { id, kind: 'comment', ...world }]; }); S.tool = 'Select'; render(); const focus = () => document.querySelector(`[data-mark-id="${id}"]`)?.focus(); document.addEventListener('pointerup', () => setTimeout(focus, 30), { once: true }); return; }
+  if (S.tool === 'Comment') { ev.stopImmediatePropagation(); ev.preventDefault(); startDraft('plane', { x: world.x / 1000, y: world.y / 1000 }); render(); return; }
   if (S.tool === 'Select' && !S.space && !S.inside && D.frames.length) { ev.stopImmediatePropagation(); ev.preventDefault(); const m = document.createElement('div'); m.className = 'marquee'; p.appendChild(m); drag = { kind: 'box', p, m, a: at, b: at }; }
 }, true);
 document.addEventListener('pointermove', (ev) => {
   if (!drag) return;
   if (drag.kind === 'many') { drag.at.forEach((o) => { o.f.x = Math.round(o.x + (ev.clientX - drag.x) / S.zoom); o.f.y = Math.round(o.y + (ev.clientY - drag.y) / S.zoom); }); applyView(); return; }
-  if (drag.kind === 'size') { drag.f.w = Math.max(200, Math.round(drag.w + (ev.clientX - drag.x) / S.zoom)); drag.f.h = Math.max(200, Math.round(drag.h + (ev.clientY - drag.y) / S.zoom)); applyView(); return; }
+  if (drag.kind === 'size') {
+    const { f, d } = drag; const dx = Math.round((ev.clientX - drag.x) / S.zoom); const dy = Math.round((ev.clientY - drag.y) / S.zoom);
+    if (d.includes('e')) f.w = Math.max(200, drag.w + dx);
+    if (d.includes('w')) { f.w = Math.max(200, drag.w - dx); f.x = drag.fx + drag.w - f.w; }
+    if (d.includes('s')) f.h = Math.max(200, drag.h + dy);
+    if (d.includes('n')) { f.h = Math.max(200, drag.h - dy); f.y = drag.fy + drag.h - f.h; }
+    snapTo(f, { left: d.includes('w'), right: d.includes('e'), top: d.includes('n'), bottom: d.includes('s') });
+    applyView(); return;
+  }
   const r = drag.p.getBoundingClientRect(); drag.b = { x: ev.clientX - r.left, y: ev.clientY - r.top };
   Object.assign(drag.m.style, { left: Math.min(drag.a.x, drag.b.x) + 'px', top: Math.min(drag.a.y, drag.b.y) + 'px', width: Math.abs(drag.b.x - drag.a.x) + 'px', height: Math.abs(drag.b.y - drag.a.y) + 'px' });
 });
@@ -365,6 +401,28 @@ document.addEventListener('click', (ev) => {
   if (e?.link && !frameById(e.link)) { toast('The frame this pointed to was deleted'); render(); }
 });
 
+let dragRow = null;
+document.addEventListener('dragstart', (ev) => { const r = ev.target.closest?.('.frow'); if (!r) return; dragRow = r.dataset.act.split(':')[1]; ev.dataTransfer.setData('text/plain', dragRow); });
+document.addEventListener('drop', (ev) => {
+  const r = ev.target.closest?.('.frow'); if (!r || !dragRow) return;
+  const to = r.dataset.act.split(':')[1]; const from = D.frames.findIndex((f) => f.id === dragRow); const at = D.frames.findIndex((f) => f.id === to); dragRow = null;
+  if (from >= 0 && at >= 0 && from !== at) { change(() => { const [f] = D.frames.splice(from, 1); D.frames.splice(at, 0, f); }); render(); }
+});
+
+// ---- draw on a picture --------------------------------------------------------------
+let stroke = null;
+const fracOf = (n, ev) => { const r = n.getBoundingClientRect(); return [(ev.clientX - r.left) / r.width, (ev.clientY - r.top) / r.height].map((v) => Math.round(Math.max(0, Math.min(1, v)) * 1000) / 1000); };
+document.addEventListener('pointerdown', (ev) => {
+  const n = S.drawing && ev.target.closest?.(`#stage [data-el="${S.drawing}"]`); if (!n) return;
+  ev.stopImmediatePropagation(); ev.preventDefault(); stroke = { n, pts: [fracOf(n, ev)] };
+}, true);
+document.addEventListener('pointermove', (ev) => { if (stroke) stroke.pts.push(fracOf(stroke.n, ev)); });
+document.addEventListener('pointerup', () => {
+  if (!stroke) return;
+  const s_ = stroke; stroke = null;
+  change(() => { const e = D.frames.flatMap((f) => f.els).find((y) => y.id === S.drawing); e.strokes = [...(e.strokes || []), s_.pts]; }); render();
+});
+
 // ---- keys ------------------------------------------------------------------------------
 // typing in a mark on the plane is typing: no shortcut takes its letters or spaces
 document.addEventListener('keydown', (ev) => {
@@ -414,6 +472,12 @@ const shown = render;
 render = function () { shown(); emptyNarrow(); }; // eslint-disable-line no-func-assign
 
 // the frame that is selected gets a handle at its corner; the elements drawn on it take the size picked
+const baseApply = applyView;
+applyView = function () { // eslint-disable-line no-func-assign
+  const patch = document.querySelector('#stage [data-fr="plane"]');
+  if (patch) Object.assign(patch.style, { left: S.pan.x + 'px', top: S.pan.y + 'px', width: 1000 * S.zoom + 'px', height: 1000 * S.zoom + 'px' });
+  baseApply();
+};
 const baseRender = render;
 render = function () { // eslint-disable-line no-func-assign
   const writing = document.activeElement?.dataset?.markId;
@@ -425,9 +489,10 @@ render = function () { // eslint-disable-line no-func-assign
     document.querySelectorAll(`[data-el="${e.id}"]`).forEach((n) => { if (e.weight) n.style.fontWeight = e.weight; if (e.align) n.style.textAlign = e.align; if (e.font) n.style.fontFamily = e.font; if (e.ink) n.style.color = e.ink; if (e.edge) n.style.border = `1.5px solid ${e.edge}`; if (e.lh) n.style.lineHeight = e.lh + 'px'; if (e.mg) n.style.margin = e.mg + 'px'; if (e.clear) n.style.opacity = 1 - e.clear / 100; if (e.hide === 'yes') n.style.opacity = 0.15; });
   }));
   const fr = S.sel && !S.sel.el && !S.inside && document.querySelector(`#stage [data-fr="${S.sel.frame}"]`);
-  if (fr) fr.insertAdjacentHTML('beforeend', '<i class="fgrip" title="Drag to resize the frame" aria-label="Resize frame"></i>');
+  if (fr) fr.insertAdjacentHTML('beforeend', ['nw', 'n', 'ne', 'w', 'e', 'sw', 's', 'se'].map((d) => `<i class="fgrip ${d}" data-grip="${d}" title="Drag to resize the frame" aria-label="Resize frame ${d}"></i>`).join(''));
   if (S.try) document.querySelector(`#stage [data-wrap="${S.try}"]`)?.classList.add('running');
   narrow();
+  D?.frames.forEach((f) => f.els.forEach((e) => { if (!e.strokes) return; document.querySelectorAll(`[data-el="${e.id}"]`).forEach((n) => { n.style.position = n.style.position || 'relative'; n.insertAdjacentHTML('beforeend', `<svg class="pdraw" viewBox="0 0 1 1" preserveAspectRatio="none">${e.strokes.map((p) => `<polyline points="${p.map((q) => q.join(',')).join(' ')}"/>`).join('')}</svg>`); }); }));
   if (S.present != null && !S.pmark) document.querySelectorAll('.presentwrap [data-el] span[style*="height:48px"]').forEach((n) => { n.contentEditable = 'true'; n.classList.add('pfill'); n.setAttribute('aria-label', 'Type here'); });
   (S.picked || []).forEach((id) => document.querySelector(`#stage [data-fr="${id}"]`)?.classList.add('picked'));
   const title = document.querySelector('.bar .title');

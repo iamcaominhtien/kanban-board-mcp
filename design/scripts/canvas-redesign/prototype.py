@@ -262,7 +262,12 @@ select.field.ppage{width:auto;flex:none;max-width:200px;height:34px}
 .trying{left:50%;transform:translateX(-50%);top:12px;z-index:6;gap:8px;padding:4px 4px 4px 12px}
 .fwrap.running .frame{outline:2px solid var(--accent);outline-offset:3px}
 .marquee{position:absolute;border:1.5px solid var(--select);background:color-mix(in srgb,var(--select) 10%,transparent);pointer-events:none;z-index:4}
-.fgrip{position:absolute;right:1px;bottom:1px;width:18px;height:18px;z-index:5;background:#fff;border:2px solid var(--select);border-radius:3px;cursor:nwse-resize}
+.fgrip{position:absolute;width:12px;height:12px;z-index:5;background:#fff;border:2px solid var(--select);border-radius:3px}
+.fgrip.nw{left:0;top:0;cursor:nwse-resize}.fgrip.n{left:calc(50% - 6px);top:0;cursor:ns-resize}.fgrip.ne{right:0;top:0;cursor:nesw-resize}
+.fgrip.w{left:0;top:calc(50% - 6px);cursor:ew-resize}.fgrip.e{right:0;top:calc(50% - 6px);cursor:ew-resize}
+.fgrip.sw{left:0;bottom:0;cursor:nesw-resize}.fgrip.s{left:calc(50% - 6px);bottom:0;cursor:ns-resize}.fgrip.se{right:0;bottom:0;cursor:nwse-resize}
+.snapline{position:absolute;z-index:4;background:var(--guide);pointer-events:none}
+.snapline.v{top:0;bottom:0;width:1px}.snapline.h{left:0;right:0;height:1px}
 .mark{position:absolute;z-index:2;font-size:13px}
 .mark.note{background:#fff1a8;color:#4a3b00;border-radius:6px;padding:10px 14px;box-shadow:0 4px 12px rgba(0,0,0,.15);min-width:96px}
 .mark.text{color:var(--text);font-weight:700}

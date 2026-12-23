@@ -348,7 +348,7 @@ const aiState = (c) => (c.ai === 'working' ? `<div class="aiwork" role="status">
 function commentBox() {
   const c = threadOf();
   if (c) {
-    return `<div class="cpop thread" role="group" aria-label="Comment ${numberOf(c)}"><div class="thead"><span class="pin" style="position:static">${numberOf(c)}</span><b>${esc(frameById(c.frame)?.name || 'Deleted frame')}</b><span class="hint">${wayName(c.kind)}</span><span style="flex:1"></span>${c.done ? '' : button('resolve:' + c.id, '', 'check', 'ghost', false, 'Resolve')}${button('copylink:' + c.id, '', 'link', 'ghost', false, 'Copy link to comment')}${button('delthread:' + c.id, '', 'trash', 'ghost', false, 'Delete comment')}${button('closethread', '', 'close', 'ghost', false, 'Close thread')}</div>
+    return `<div class="cpop thread" role="group" aria-label="Comment ${numberOf(c)}"><div class="thead"><span class="pin" style="position:static">${numberOf(c)}</span><b>${esc(c.frame === 'plane' ? 'On the canvas' : frameById(c.frame)?.name || 'Deleted frame')}</b><span class="hint">${wayName(c.kind)}</span><span style="flex:1"></span>${c.done ? '' : button('resolve:' + c.id, '', 'check', 'ghost', false, 'Resolve')}${button('copylink:' + c.id, '', 'link', 'ghost', false, 'Copy link to comment')}${button('delthread:' + c.id, '', 'trash', 'ghost', false, 'Delete comment')}${button('closethread', '', 'close', 'ghost', false, 'Close thread')}</div>
       <div class="tbody">${c.msgs.map((m, i) => messageHtml(c, m, i)).join('')}${aiState(c)}</div>
       ${c.done ? `<div class="hstack">${icon('check', 14)}<span>Resolved</span><span style="flex:1"></span>${button('reopen:' + c.id, 'Reopen')}</div>` : `${composer(c.id, S.replies[c.id] || '')}<div class="hstack">${c.ticket ? `<span class="ticket">${esc(c.ticket)}</span>` : button('ticket:' + c.id, 'Create ticket', 'plus')}</div>`}</div>`;
   }
@@ -366,7 +366,7 @@ function commentsPane() {
   const resolved = S.show === 'resolved';
   const list = D.comments.filter((c) => c.done === resolved).reverse();
   const seg = (k, n) => `<button type="button" class="${S.show === k ? 'on' : ''}" data-act="show:${k}" aria-pressed="${S.show === k}">${n}</button>`;
-  const card = (c) => `<div class="card thcard ${S.thread === c.id ? 'on' : ''}" data-act="goto:${c.id}" tabindex="0" role="button" aria-label="Comment ${numberOf(c)}: ${esc(c.msgs[0].text)}"><div class="hstack"><span class="pin" style="position:static">${numberOf(c)}</span><b>${esc(frameById(c.frame)?.name || 'Deleted frame')}</b><span style="flex:1"></span><span class="hint">${wayName(c.kind)}</span></div>
+  const card = (c) => `<div class="card thcard ${S.thread === c.id ? 'on' : ''}" data-act="goto:${c.id}" tabindex="0" role="button" aria-label="Comment ${numberOf(c)}: ${esc(c.msgs[0].text)}"><div class="hstack"><span class="pin" style="position:static">${numberOf(c)}</span><b>${esc(c.frame === 'plane' ? 'On the canvas' : frameById(c.frame)?.name || 'Deleted frame')}</b><span style="flex:1"></span><span class="hint">${wayName(c.kind)}</span></div>
     <div class="msg">${avatar(c.msgs[0].by)}<div class="words clip">${markdown(c.msgs[0].text)}</div></div>${c.msgs.length > 1 ? `<div class="hint">${c.msgs.length - 1} ${c.msgs.length === 2 ? 'reply' : 'replies'}</div>` : ''}${aiState(c)}${c.done ? button('reopen:' + c.id, 'Reopen') : ''}</div>`;
   const empty = resolved ? '<div class="hint">Nothing resolved yet.</div>' : `<div class="hint">No open comments.</div>${button('tool:Comment', 'Add a comment', 'chat')}`;
   return `${aiBlock()}<div class="seg">${seg('open', 'Open')}${seg('resolved', 'Resolved')}</div>${list.map(card).join('') || empty}`;
@@ -476,7 +476,7 @@ const KIND_SIZE = { desktop: 'desktop-1280', tablet: 'tablet-air', phone: 'phone
 function viewSize(f) {
   const v = S.vp || {};
   if (v.id === 'custom') return { kind: 'custom', name: 'Custom', w: v.w, h: v.h };
-  const preset = SIZES.find((x) => x[0] === v.id);
+  const preset = SIZES.find((x) => x[0] === (v.id || (f.w <= 480 ? 'phone-15' : f.w <= 920 ? 'tablet-air' : 'desktop-1280')));
   if (!preset) return { kind: 'frame', name: 'Frame size', w: f.w, h: f.h };
   const [, kind, name] = preset; let [, , , w, h] = preset;
   if (!w) { w = window.innerWidth - 80 - (S.pc && window.innerWidth >= 600 ? 324 : 0); h = window.innerHeight - 230; }
@@ -484,7 +484,7 @@ function viewSize(f) {
 }
 function sizeMenu(f) {
   const v = S.vp || {};
-  const row = (id, name, size) => `<button type="button" class="mi ${(v.id || 'frame') === id ? 'on' : ''}" data-act="psize:${id}"><span>${name}</span><span class="k">${size}</span></button>`;
+  const row = (id, name, size) => `<button type="button" class="mi ${(v.id || (f.w <= 480 ? 'phone-15' : f.w <= 920 ? 'tablet-air' : 'desktop-1280')) === id ? 'on' : ''}" data-act="psize:${id}"><span>${name}</span><span class="k">${size}</span></button>`;
   return `<div class="menu psizes" role="menu" aria-label="Screen size">${row('frame', 'Frame size', `${f.w} × ${f.h}`)}<div class="msep"></div>${SIZES.map(([id, , name, w, h]) => row(id, name, w ? `${w} × ${h}` : '')).join('')}<div class="msep"></div>
     ${S.vpCustom || S.vpError ? `<div class="pcustom"><b>Custom size</b><div class="hstack"><label>Width <input class="field" data-cw inputmode="numeric" value="${v.w || 1280}"></label><label>Height <input class="field" data-ch inputmode="numeric" value="${v.h || 800}"></label></div>${S.vpError ? '<div class="err">Use a width and height between 200 and 3840.</div>' : ''}${button('pcustom', 'Apply', '', 'primary')}</div>` : `<button type="button" class="mi" data-act="pcustomopen"><span>Custom…</span><span class="k"></span></button>`}</div>`;
 }
@@ -908,7 +908,7 @@ function act(a) {
     case 'pfit': S.pfit = arg; S.pz = null; break;
     case 'pall': S.menu = null; S.grid = !S.grid; break;
     case 'pgo': S.present = +arg; S.grid = false; break;
-    case 'goto': { const c = D.comments.find((x) => x.id === arg); if (c && frameById(c.frame)) { if (S.inside) leaveFrame(); openThread(arg); } break; }
+    case 'goto': { const c = D.comments.find((x) => x.id === arg); if (c && (c.frame === 'plane' || frameById(c.frame))) { if (S.inside) leaveFrame(); openThread(arg); } break; }
     case 'choose': S.choose = true; break;
     case 'nochoose': S.choose = false; break;
     case 'hidehint': S.blank = S.inside; break;
