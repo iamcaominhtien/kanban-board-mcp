@@ -2,6 +2,7 @@
 
 import kit
 from kit import Board, btn, esc, icon
+from screens_edit import ai_frame, composer, paged
 
 # ---------------------------------------------------------------- helpers
 
@@ -26,7 +27,7 @@ def toast(text, actions=("Undo",), x=110, bottom=92, w=540):
             f'<span style="flex:1">{esc(text)}</span>{a}</div>')
 
 
-def scr(x, y, name, content=None, w=270, h=330, size="390 × 844"):
+def scr(x, y, name, content=None, w=270, h=330, size="360 × 440"):
     """A sample frame on the plane."""
     return kit.frame(x, y, w, h, kit.signin() if content is None else content, name, size, 0.75)
 
@@ -39,13 +40,15 @@ def left(deleted=2, **kw):
     return kit.left_panel(deleted=deleted, **kw)
 
 
-def props(text="Nothing is selected. Click a frame or something inside it to change it."):
+def props(text):
+    """The right panel holding one line, for a selected frame."""
     return kit.right_panel(f'<div class="hint">{esc(text)}</div>')
 
 
 def editor(look, plane, bar=None, side=None, right=None, overlay="", h=600, **kw):
     kw.setdefault("mini", False)
-    body = (side if side is not None else left()) + kit.plane(plane, **kw) + (right if right is not None else props())
+    kw.setdefault("zoom", 75)  # scr() draws a 360 × 440 frame at 270 × 330
+    body = (side if side is not None else left()) + kit.plane(plane, **kw) + (right or "")
     return kit.window(look, body, bar if bar is not None else kit.top_bar(look), h=h, overlay=overlay)
 
 
@@ -128,11 +131,11 @@ _LAYERS = (("Whole frame", "frame", 0), ("Heading", "text", 1), ("Email", "input
            ("Sign in button", "button", 1), ("Picture", "image", 1))
 
 
-def inside(look, plane, right=None, selected="", overlay="", h=720):
+def inside(look, plane, right=None, selected="", overlay="", h=720, zoom=90):
     """A window inside one frame: Layers on the left, the “All frames” chip, no plane-only tools."""
     layers = [(n, i, d, "on" if n == selected else "") for n, i, d in _LAYERS]
     chip = f'<div class="float" style="left:12px;top:12px">{btn("All frames", "chevron-left", variant="ghost")}</div>'
-    body = (kit.left_panel(layers=layers, deleted=None) + kit.plane(plane + chip, mini=False, inside_frame=True)
+    body = (kit.left_panel(layers=layers, deleted=None) + kit.plane(plane + chip, mini=False, inside_frame=True, zoom=zoom)
             + (right if right is not None else frame_props("Sign in", buttons=False)))
     return kit.window(look, body, kit.top_bar(look), h=h, overlay=overlay)
 
@@ -152,8 +155,8 @@ def deleted_card(name, ic, who, state=""):
             f'text-overflow:ellipsis;white-space:nowrap">{esc(name)}</b></div><div class="hint">{esc(who)}</div>{btn("Bring back", state=state)}</div>')
 
 
-def reply_box(value="Reply…", state=""):
-    return f'<div class="hstack">{kit.field(value, state, style="flex:1")}{btn("Send", variant="primary", state="off" if value == "Reply…" else "")}</div>'
+def reply_box():
+    return composer(send="Reply", cancel=False, focus=False, placeholder="Reply…")
 
 
 # ---------------------------------------------------------------- 1. first run, loading, failures
@@ -166,15 +169,14 @@ def b_states():
         inner = (title("This canvas is empty") + para("A frame is one screen or page you design.", "color:var(--text-muted)")
                  + btn("Add your first frame", "plus", "primary", "focus")
                  + btn("Start from files", "upload") + '<div class="hint">You can also drop a picture, a page or a ZIP file here.</div>')
-        return editor(l, centre(inner), side=left(deleted=None, frames=()), zoom=100,
-                      right=props("Add a frame to start."))
+        return editor(l, centre(inner), side=left(deleted=None, frames=()), zoom=100)
 
     def pick(l):
         inner = (title("Add a frame") + cols([
             cell("Keyboard focus", f'<div style="border:1px solid var(--border);border-radius:12px;padding:14px;outline:2px solid var(--focus);outline-offset:2px;font-weight:700;height:110px;display:flex;align-items:center;justify-content:center">Blank</div>', 150),
             cell("Pointed at", '<div style="border:1px solid var(--border-strong);background:var(--panel-2);border-radius:12px;padding:14px;font-weight:700;height:110px;display:flex;align-items:center;justify-content:center">Sign in</div>', 150)])
             + btn("Cancel", variant="ghost"))
-        return editor(l, centre(inner, 380), side=left(deleted=None, frames=()), right=props("Add a frame to start."))
+        return editor(l, centre(inner, 380), side=left(deleted=None, frames=()), zoom=100)
 
     b.add("Empty canvas (first run)", empty, states=[
         ("“Add your first frame”", "Has keyboard focus when the canvas opens", "A canvas with no frames opens", "Opens the two choices, Blank and Sign in"),
@@ -202,7 +204,7 @@ def b_states():
         plane = (holder(40, 80, 270, 330, skel(150, 18) + skel(190, 34) + skel(190, 34)) + holder(350, 80, 270, 330, skel(150, 18) + skel(190, 34))
                  + f'<div style="{_box(280, 420)}background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:10px 16px;box-shadow:var(--shadow)">{spinner_line("Opening the canvas…")}</div>')
         bar = f'<div class="bar">{skel(150, 16)}{skel(90)}<div class="grow"></div>{btn("Present", "play", state="off")}{btn("Close")}</div>'
-        return editor(l, plane, bar=bar, side=side, right=kit.right_panel(skel(220) + skel(180) + skel(200)), tools=False, zoom=0)
+        return editor(l, plane, bar=bar, side=side, tools=False, zoom=0)
 
     b.add("Loading the canvas", loading, states=[
         ("Panels and plane", "Grey shapes", "The canvas has not arrived yet", "Replaced by the real content; nothing moves when it does"),
@@ -257,8 +259,8 @@ def b_states():
 # ---------------------------------------------------------------- 2. view only, phone, saving, limits
 
 def b_access():
-    b = Board("CanvasRedoMomentAccess", "Moments · view only, phone, saving and limits",
-              "Looking without editing, what the save state says, and the four limits in plain sentences.", order=41)
+    b = Board("CanvasRedoMomentAccess", "Moments · view only, phone, saving and the size limit",
+              "Looking without editing, what the save state says, and the one limit: 5 MB for a frame.", order=41)
 
     def viewer(l):
         side = (f'<div class="left">{kit.section("Pages")}{kit.row("Sign in", "page", 0, "on")}{kit.row("Reset password", "page")}'
@@ -292,7 +294,7 @@ def b_access():
                  + f'<div style="{_box(0, 340, 388, "bottom:0;")}background:var(--panel);border-radius:16px 16px 0 0;padding:12px">{kit.section("Pages")}'
                  + kit.row("Sign in", "page", 0, "on", "3 frames") + kit.row("Reset password", "page", 0, "", "3 frames") + "</div>")
         sheet = (frame + kit.pin(270, 300, 1)
-                 + f'<div style="{_box(0, 380, 388, "bottom:0;")}background:var(--panel);border-radius:16px 16px 0 0;border-top:1px solid var(--border);padding:12px" class="vstack">'
+                 + f'<div style="{_box(0, 270, 388, "bottom:0;")}background:var(--panel);border-radius:16px 16px 0 0;border-top:1px solid var(--border);padding:12px" class="vstack">'
                  + '<div class="hstack"><b style="flex:1">Comments</b>' + btn(ic="close", variant="ghost") + "</div>"
                  + '<div class="card on"><div class="hstack"><span class="avatar">HM</span><b>Hoa Mai</b></div><div>Nút này nên to hơn một chút.</div></div>'
                  + reply_box() + "</div>")
@@ -337,27 +339,19 @@ def b_access():
                     f'<div class="actions">{"".join(buttons)}</div></div>')
 
         cells = [
-            cell("60 frames: “Add frame” and “Duplicate” are off, and say why", card("No room for another frame",
-                 kit.FRAMES_FULL, [btn("OK", variant="primary")]), 400),
-            cell("One frame over 5 MB", card("This frame is too big",
+            cell("A frame over 5 MB: adding", card("This frame is too big",
                  "A frame can hold up to 5 MB and this one would be 6.2 MB. Nothing was added. Use smaller pictures, or split it into two frames.", [btn("OK", variant="primary")]), 400),
-            cell("Canvas over 50 MB", card("This canvas is full",
-                 kit.CANVAS_FULL, [btn("Undo my last change"), btn("OK", variant="primary")], '<div class="hint">Your last change was not saved.</div>'), 400),
-            cell("10 pages: “Add page” is off", card("No room for another page",
-                 "This canvas has 10 pages, the most it can hold. Delete a page, or add your frames to one you have.", [btn("OK", variant="primary")]), 400),
-            cell("Bringing back a frame when there are 60", card("Cannot bring “Phone” back yet",
-                 kit.FRAMES_FULL, [btn("OK", variant="primary")], '<div class="hint">“Phone” stays in Recently deleted.</div>'), 400),
+            cell("A frame over 5 MB: replacing its content", card("The new content is too big",
+                 "A frame can hold up to 5 MB and this would be 7.4 MB. The frame is as it was.", [btn("OK", variant="primary")]), 400),
             cell("Some files were not added", card("2 files were left out",
                  "Their type cannot be used in a frame, so a picture or a feature that needs them may be missing. Your own files are not changed.", [btn("OK", variant="primary")],
                  '<div class="hint">notes.psd · setup.exe</div>'), 400),
         ]
         return kit.piece(l, cols(cells), w=1280)
 
-    b.add("Limits, in plain sentences", limits, states=[
-        ("Add frame, Duplicate", "Unavailable", "60 frames", "Hint and click show the first sentence"),
-        ("Add frame from files, picture", "Refused", "The frame would pass 5 MB", "Nothing changes; the sentence gives the size"),
-        ("Any change", "Not saved", "The canvas would pass 50 MB", "Change stays on screen and on this computer until undone or room is made"),
-        ("Add page", "Unavailable", "10 pages", "Hint and click show the sentence"),
+    b.add("The one size limit: 5 MB for a frame", limits, states=[
+        ("Add frame from files, picture, Replace content", "Refused", "The frame would pass 5 MB", "Nothing changes; the sentence gives the size"),
+        ("New frame, Duplicate, Add page", "Always available", "Any number of frames and pages; any canvas size", "They are added"),
     ])
     return b
 
@@ -372,7 +366,7 @@ def b_busy():
         chip = f'<div style="{_box(358, 372)}background:var(--info-soft);color:var(--info-text);border-radius:8px;padding:5px 10px;font-weight:700;display:flex;gap:6px;align-items:center"><span class="avatar">HM</span>Hoa Mai is editing</div>'
         plane = two_frames() + kit.sel_box(350, 80, 270, 330, handles=False) + chip + toast("Hoa Mai is editing “Wrong password”. You can look, move it and comment.", ())
         return editor(l, plane, side=left(frames=(("Sign in", ""), ("Wrong password", "on"), ("Phone", ""))),
-                      right=props("Hoa Mai is editing this frame. You can change it when they finish."))
+                      right=props("Hoa Mai is editing this frame. You can change it when they finish."))  # selected
 
     b.add("Someone else is editing a frame", other, states=[
         ("Frame chip", "“Hoa Mai is editing”", "Another person has the frame open for changes", "Goes away when they leave it, or after 10 idle minutes"),
@@ -385,7 +379,7 @@ def b_busy():
         d = dlg("Are you still editing?", ["In one minute this frame opens up to other people. Your changes are saved first, and you can go back into the frame at any time."],
                 [btn("I am done"), btn("Keep editing", variant="primary", state="focus")])
         plane = scr(60, 90, "Sign in") + dimmed(scr(400, 90, "Wrong password", kit.signin(title="Sai mật khẩu")))
-        return inside(l, plane, overlay=scrim(d), h=640)
+        return inside(l, plane, overlay=scrim(d), h=640, zoom=75)
 
     b.add("You have been away (ships today)", idle, states=[
         ("Question", "Shown", "9 minutes with no action inside a frame", "Keep editing restarts the 10 minutes"),
@@ -393,17 +387,21 @@ def b_busy():
         ("I am done", "Pressed", "Click", "Saves and leaves the frame"),
     ])
 
-    def sixty(l):
-        cells = "".join(f'<div class="frame" style="left:{20 + (i % 12) * 58}px;top:{40 + (i // 12) * 92}px;width:46px;height:74px"></div>'
-                        f'<div class="fname" style="left:{20 + (i % 12) * 58}px;top:{24 + (i // 12) * 92}px;max-width:46px"><span style="overflow:hidden;text-overflow:ellipsis">Màn {i + 1}</span></div>'
-                        for i in range(60))
-        names = tuple((f"Màn {i + 1}: đăng nhập trên điện thoại", "on" if i == 0 else "") for i in range(11))
-        return kit.window(l, kit.left_panel(frames=names) + kit.plane(cells, zoom=12, mini="full") + kit.right_panel('<div class="hint">Nothing is selected. Click a frame or something inside it to change it.</div>'), kit.top_bar(l))
+    def big(l):
+        cells = "".join(f'<div class="frame" style="left:{20 + (i % 16) * 58}px;top:{40 + (i // 16) * 92}px;width:46px;height:56px">'
+                        f'<div style="width:360px;height:440px;transform:scale(.128);transform-origin:0 0;position:relative">{kit.signin()}</div></div>'
+                        f'<div class="fname" style="left:{20 + (i % 16) * 58}px;top:{24 + (i // 16) * 92}px;max-width:46px"><span style="overflow:hidden;text-overflow:ellipsis">Màn {i + 1}</span></div>'
+                        for i in range(80))
+        dots = "".join(f'<b style="left:{8 + 8 * (i % 16)}px;top:{10 + 13 * (i // 16)}px;width:6px;height:9px"></b>' for i in range(80))
+        names = tuple((f"Màn {i + 1}: đăng nhập trên điện thoại", "") for i in range(11))
+        pages = (("Sign in", "on"), ("Reset password", ""), ("Cài đặt tài khoản", ""), ("Onboarding", ""), ("14 pages in all", ""))
+        plane = cells + f'<div class="minimap">{dots}<em style="left:6px;top:8px;width:92px;height:72px"></em></div>'
+        return kit.window(l, kit.left_panel(pages=pages, frames=names) + kit.plane(plane, zoom=13, mini=False), kit.top_bar(l))
 
-    b.add("A full canvas: 60 frames on the plane and the map", sixty, stack=True, states=[
-        ("Frames", "Pictures, not live", "Zoom is under 40%", "Each frame is drawn as a picture; names are cut and shown whole on hover"),
+    b.add("A big canvas: 80 frames on the plane and the map, 14 pages", big, stack=True, states=[
+        ("Frames", "Live at every zoom", "Zoomed far out", "Each frame is still the real page; names are cut and shown whole on hover"),
         ("Frames list", "Scrolls", "More frames than fit", "Find a frame by name with the search in the list header"),
-        ("Map", "Shows all 60", "Always", "Click or drag it to move the plane"),
+        ("Map", "Shows all 80", "Always", "Click or drag it to move the plane"),
     ])
 
     def ai_busy(l):
@@ -412,7 +410,7 @@ def b_busy():
                 f'<div class="hstack" style="font-weight:800">{icon("sparkle", 16)}AI is changing this frame</div>'
                 '<div style="line-height:1.5">Editing is paused. You can look, comment or edit other frames, and try again when AI finishes.</div>'
                 f'<div>{spinner_line("Working…")}</div></div>')
-        return editor(l, two_frames() + over, right=props("AI is changing this frame. Editing is paused until it finishes."),
+        return editor(l, two_frames() + kit.sel_box(350, 80, 270, 330, handles=False) + over, right=props("AI is changing this frame. Editing is paused until it finishes."),
                       side=left(frames=(("Sign in", ""), ("Wrong password", "on"), ("Phone", ""))))
 
     b.add("AI is changing this frame: editing paused", ai_busy,
@@ -424,10 +422,12 @@ def b_busy():
 
     def ai_notice(l):
         note = bar_msg("AI changed this frame", [btn("See the earlier one", state="focus"), btn("Dismiss")], "", "sparkle", 40, 420, 312)
-        return editor(l, scr(40, 80, "Sign in", kit.signin(button="#2e6f40", title="Đăng nhập tài khoản")) + scr(350, 80, "Wrong password", kit.signin(title="Sai mật khẩu")) + note,
-                      tools=False, zoom=100)
+        return editor(l, ai_frame(40, 80, 270, 330, "Sign in", "Antigravity", kit.signin(button="#2e6f40", title="Đăng nhập tài khoản"), 0.75)
+                      + scr(350, 80, "Wrong password", kit.signin(title="Sai mật khẩu")) + note,
+                      tools=False)
 
     b.add("The “AI changed this frame” notice", ai_notice, states=[
+        ("Green outline and AI name", "On the frame", "An AI saved it last", "Stays until a person saves the frame"),
         ("Notice", "Shown under the frame", "AI saved a frame that a person was the last to save", "Stays until Dismiss, or the person opens the earlier one; one per frame"),
         ("Notice", "Never shown", "AI changes a frame that only AI ever saved", "Nothing to tell"),
         ("Dismiss", "Pressed", "Click", "Notice goes; the earlier one stays in “Earlier versions of this frame”"),
@@ -497,7 +497,6 @@ def b_safety():
     b.add("Recently deleted (after a reload, too)", recently, states=[
         ("Recently deleted", "Count beside it", "Something was deleted", "The list takes the place of pages and frames in the left panel; the back arrow or Escape returns"),
         ("Bring back", "Pressed, then row gone", "Click", "The frame or page returns where it was, with comments and arrows; message “Brought back”"),
-        ("Bring back", "Refused", "There are already 60 frames or 10 pages", "For frames: “" + kit.FRAMES_FULL + "” The item stays in the list"),
         ("Frame whose page was deleted", "Bring back", "Its page was deleted too", "Its page is brought back with it"),
     ])
 
@@ -689,7 +688,7 @@ def b_menus():
         note = (f'<div style="{_box(150, 318, 290)}background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:8px 10px;box-shadow:var(--shadow)" class="hint">'
                 "A picture or document shows one moment: movement and buttons do not work in it. Files (ZIP) keeps everything.<br><br>GIF is off: nothing in this frame moves.</div>")
         plane = two_frames() + kit.menu(more, 502, 6, 260) + kit.menu(kinds, 244, 6, 250) + note
-        return editor(l, plane, bar=kit.top_bar(l, states={"More": "on"}), right=props("Nothing is selected."))
+        return editor(l, plane, bar=kit.top_bar(l, states={"More": "on"}))
 
     b.add("Top bar ⋯ menu and download kinds", top, states=[
         ("⋯", "Switched on", "Click or Enter", "Menu opens with focus on the first item; arrows move; Escape closes"),
@@ -712,6 +711,7 @@ def b_menus():
     b.add("Frame menu", frame_menu, states=[
         ("Frame menu", "Open", "Right click a frame, its ⋯, or Shift + F10", "Acts on that frame"),
         ("Open", "Resting", "Click, Enter or double click", "Goes into the frame; E opens the code view instead"),
+        ("Comment", "Resting", "Click", "A comment box opens on the middle of the frame"),
         ("Cut, Copy, Duplicate", "Resting", "Click or the keys shown", "Cut and Copy wait for Paste; Duplicate adds a copy beside it"),
         ("Replace content…", "Resting", "Click", "Choose files; the old content stays in “Earlier versions of this frame”"),
         ("Copy link to frame", "Done", "Click", "Message “Link copied. Paste it in a ticket or a Docs page.”"),
@@ -720,7 +720,7 @@ def b_menus():
         ("Editing rows", "Not shown", "View only", "The shorter menu below"),
     ])
 
-    viewer_rows = [r for r in kit.frame_menu() if r and r[0] in ("Copy as picture", "Copy link to frame", "Download  ›", "Present from here", "Code view")]
+    viewer_rows = [r for r in kit.frame_menu() if r and r[0] in ("Comment", "Copy as picture", "Copy link to frame", "Download  ›", "Present from here", "Code view")]
     gallery(b, "Frame menu for someone who can only view", [("View only", kit.menu(viewer_rows, width=300))],
             [("Short menu", "Open", "Right click a frame while view only", "Nothing in it changes the frame; Code view is read only")])
 
@@ -757,7 +757,6 @@ def b_menus():
     b.add("The code view loses hold of the frame", lambda l: cols([lost(l, "Hoa Mai"), lost(l, "", True)]), states=[
         ("Notice", "Shown, Save unavailable", "Idle too long, or someone else took the frame while you were away", "Your typing stays on screen and on this computer"),
         ("Save as a new frame", "Has focus", "Click or Enter", "A new frame holds your version beside “Sign in”, which is left as it is"),
-        ("Save as a new frame", "Refused", "The canvas has 60 frames", kit.FRAMES_FULL),
         ("Copy my code", "“Copied”", "Click", "All the files are on the clipboard"),
     ])
     b.add("Code view while someone else is editing", lambda l: code(l, True), states=[
@@ -793,6 +792,7 @@ def b_menus():
 # ---------------------------------------------------------------- 7. dialogs, focus, Escape
 
 _ESCAPE = [
+    ("An input method is composing a word, in any text field", "Ends the word only; nothing closes"),
     ("A drag or resize is in progress", "Cancels it"), ("A menu, dialog or keys list is open", "Closes it"),
     ("“Try it” is running, or a comment draft or selection box exists", "Ends it"), ("Text is being edited", "Leaves text editing"),
     ("A tool other than Select is active", "Returns to Select"), ("An element is selected", "Selects what holds it; from the outermost one, clears the selection"),
@@ -820,6 +820,7 @@ def b_dialogs():
     b.add("Rename (frame, page or canvas)", rename, states=[
         ("Name field", "Selected text, focus", "Dialog opens", "Typing replaces it"),
         ("Rename", "Unavailable", "The name is empty", "A sentence under the field says what to type"),
+        ("Enter, Escape", "Composing", "Telex, VNI or another input method is building a word", "They belong to the input method; the dialog stays"),
         ("Rename", "Working, then closed", "Enter or click", "The new name shows; Ctrl + Z puts the old one back"),
     ])
 
@@ -844,7 +845,7 @@ def b_dialogs():
     b.add("Keyboard order inside a dialog", order, states=[
         ("1. Safe choice", "Focus on open", "Any dialog that can lose something", "In a rename dialog the field gets focus first instead"),
         ("2. Tab / Shift + Tab", "Cycle", "Press it", "Order 1, 2 then 1 again; focus never reaches the page behind"),
-        ("Enter", "Acts on the focused control", "Press it", "In a text field it presses the main button"),
+        ("Enter", "Acts on the focused control", "Press it", "In a one-line field it presses the main button; in a comment box it is a new line and Ctrl/⌘ + Enter sends"),
         ("Escape", "Same as Cancel", "Press it", "Closes; focus returns to the control that opened the dialog, or the next row if that is gone"),
         ("Screen reader", "Says title and sentences", "Dialog opens", "Messages with Undo are read out without taking focus; Ctrl + F6 moves to them"),
     ])
@@ -860,6 +861,16 @@ def b_dialogs():
         return kit.piece(l, f'<div class="vstack" style="gap:6px">{head}{rows}</div>', w=1280, pad=20)
 
     b.add("Escape order", ladder, states=[("Escape", f"{i}. {c}", "Press Escape once", d) for i, (c, d) in enumerate(_ESCAPE, 1)])
+
+    def fields(l):
+        names = ("Frame, page and canvas names", "Layer names", "Words typed in a frame", "Notes, labels and arrow words", "Comments and replies",
+                 "Search boxes", "Number, size and colour fields", "Code view")
+        return kit.piece(l, cols([f'<div style="width:292px;border:1px solid var(--border);border-radius:8px;padding:10px;font-weight:700">{esc(n)}</div>' for n in names], 12), w=1280, pad=20)
+
+    b.add("Every text field while an input method is composing", fields, states=[
+        ("Enter, Escape in every field above", "Composing", "Telex, VNI or another input method is building a word", "They belong to the input method; nothing is sent, applied or closed"),
+        ("Enter, Escape", "Word finished", "Press again", "Do what the field says"),
+    ])
     return b
 
 
@@ -872,7 +883,7 @@ def _sep():
     return '<span style="width:1px;height:24px;background:var(--border);flex:none;margin:0 4px"></span>'
 
 
-def dock(states=None, width="390 × 844", zoom=100, fit="Fit width", max_w=900, bottom=12):
+def dock(states=None, width="390 × 844", zoom=89, fit="Fit width", max_w=900, bottom=12):
     """The viewing tools under the frame. states: {label: state}."""
     st = (states or {}).get
     b = lambda label, ic=None: btn(label, ic, variant="ghost", state=st(label, ""))
@@ -972,11 +983,30 @@ def b_present():
                 + '<div class="card"><div class="hstack"><span class="avatar">TN</span><b>Tuấn</b><span class="hint">1 d</span></div><div>Thêm “Quên mật khẩu?”.</div></div>'
                 + '<div class="hstack">' + btn("Previous", "chevron-left") + btn("Next", "chevron-right") + "</div></div></div>")
 
+    def tall(l):
+        def block(y, h, text):
+            return f'<div style="position:absolute;left:80px;top:{y}px;width:1120px;height:{h}px;border-radius:12px;background:#eef0ec;font-size:34px;font-weight:800;padding:32px">{text}</div>'
+
+        content = block(60, 360, "Trang chủ") + block(460, 420, "Sản phẩm nổi bật") + block(920, 420, "Đánh giá của khách") + block(1380, 420, "Liên hệ")
+        page = kit.frame(32, 0, 1216, 1900, content, scale=0.95)
+        bar_ = f'<div style="position:absolute;right:6px;top:8px;width:8px;height:190px;border-radius:4px;background:var(--border-strong)"></div>'
+        stage = f'<div class="plane" style="background-image:none">{page}{bar_}{dock(width="1280 × 2000", zoom=95, fit="Fit")}</div>'
+        bar = (f'<div class="bar"><div class="title">Trang chủ</div><div class="sub">2 of 6</div><div class="grow"></div>{btn("Previous", "chevron-left")}{btn("Next", "chevron-right")}'
+               f'{btn("Comments", "chat")}{btn("Close", "close")}</div>')
+        return f'<div class="cv {l} win" style="width:1280px;height:700px">{bar}<div class="body">{stage}</div></div>'
+
+    b.add("A tall frame opens fitted to width", tall, states=[
+        ("Frame", "Fitted to width, from the top", "Its height is more than 1.4 times its width", "Scroll or the wheel moves down the page; never enlarged past 125%"),
+        ("Frame", "Whole frame in the window", "Any other shape", "Nothing to scroll"),
+        ("Fit", "Resting", "Click it", "The whole tall frame in the window"),
+    ])
+
     def comments(l):
         fx, top = _present_at(700, True)
         return _present(l, kit.signin(), side=thread_panel(reply_box()), comments=True, extra=kit.pin(fx + 292, top + 232, 1) + kit.pin(fx + 250, top + 320, 2))
 
     b.add("Comments from Present", comments, states=[
+        ("Reply box", "Write / Preview", "Under a thread", "Several lines of Markdown, Attach; Ctrl/⌘ + Enter sends, Enter is a new line"),
         ("Comments", "Switched on", "Click, or C", "Panel opens beside the frame; pins appear"),
         ("Previous / Next under the comments", "Moves across frames", "Click", "Shows the next open comment and its frame, in frame order"),
         ("Pin", "Clicked", "Click it", "Its thread is highlighted in the panel"),
@@ -987,15 +1017,15 @@ def b_present():
     def draft(l):
         fx, top = _present_at(700)
         modes = kit.menu([("Pin on a spot", "chat", "", ""), ("On an element", "select", "", "on"), ("Draw a box", "box", "", ""), ("Draw freehand", "line", "", "")], 790, 370, 220)
-        composer = (f'<div class="card" style="{_box(40, 150, 360)}box-shadow:var(--shadow)"><b>New comment on “Sign in”</b>{kit.field("Nút này nên có màu đậm hơn", "typing")}'
-                    f'<div class="hstack" style="justify-content:flex-end">{btn("Cancel")}{btn("Send", variant="primary")}</div></div>')
+        new_box = (f'<div class="card" style="{_box(40, 150, 360)}box-shadow:var(--shadow)"><b>New comment on “Sign in”</b>{composer("Nút này nên có màu đậm hơn")}</div>')
         ring = f'<div class="sel" style="left:{fx + 35}px;top:{top + 213}px;width:250px;height:41px"></div>'
-        return _present(l, kit.signin(), extra=ring + composer + modes, tools=dock({"Comment": "on"}))
+        return _present(l, kit.signin(), extra=ring + new_box + modes, tools=dock({"Comment": "on"}))
 
     b.add("Writing a comment from Present", draft, states=[
         ("Comment", "Switched on", "Click, or C", "Offers Pin on a spot, On an element, Draw a box and Draw freehand; the last used one is marked"),
         ("Comment tool", "Active", "A way was picked", "The next click or drag marks the frame instead of using it"),
-        ("Send", "Unavailable while empty", "Type, then Send or Enter", "A pin appears and the comments panel opens on it"),
+        ("Send", "Unavailable while empty", "Type, then Send or Ctrl/⌘ + Enter", "A pin appears and the comments panel opens on it; Enter alone is a new line"),
+        ("Enter, Escape", "Composing", "An input method is building a word", "They belong to the input method; nothing is sent or closed"),
         ("Escape, empty box", "Closes", "Press it", "Nothing to lose"),
         ("Escape, with words", "Asks", "Press it", "“Discard this comment?”"),
         ("Comment", "Not shown", "The person may not comment", "—"),
@@ -1098,13 +1128,14 @@ def b_present_tools():
                     f'<span style="width:48px;text-align:center;font-weight:700">{zoom}%</span>{btn(ic="plus", variant="ghost", state=st)}{btn(fit, variant="ghost")}</div></div>')
             return cell(head, f'<div class="cv {l} win" style="width:620px;height:460px"><div class="plane" style="background-image:none">{frame_}{foot}</div></div>', 620)
 
-        return cols([win("Zoomed in: scroll to see the rest", 150, "Fit", 540, 1.5, "hover"), win("Fit width: a tall frame fills the width", 167, "Fit", 600, 600 / 360, "")])
+        return cols([win("Zoomed in: scroll to see the rest", 150, "Fit", 540, 1.5, "hover"), win("Fit width: a tall frame, never past 125%", 125, "Fit", 450, 1.25, "")])
 
     b.add("Zoom and fit width", zoomed, states=[
         ("+ / −", "Resting", "Click, the + and − keys, or Ctrl and the wheel", "Between 10% and 300%"),
         ("The number", "Resting", "Click it, or 0", "Switches between 100% and fitting the window"),
         ("Fit / Fit width", "Shows the other one", "Click", "Whole frame in the window, or as wide as the window"),
-        ("Next / Previous", "Zoom resets", "Another frame is shown", "Starts fitted"),
+        ("Next / Previous", "Zoom resets", "Another frame is shown", "Starts fitted; a frame taller than 1.4 times its width starts fitted to width, at the top"),
+        ("Wheel over the frame", "Scrolls the page", "In Present; Ctrl/⌘ + wheel zooms", "The page moves under the pointer"),
     ])
 
     def focus(l):
@@ -1123,6 +1154,7 @@ def b_present_tools():
 
     b.add("“Try it” in the editor", tryit, states=[
         ("Try it", "Running", "Button beside a selected frame, or I", "The frame reacts to clicks and typing; nothing is saved"),
+        ("Wheel over the frame", "Scrolls the page", "While Try it runs; otherwise the wheel moves or zooms the plane", "Ctrl/⌘ + wheel still zooms the plane"),
         ("Stop", "Ends it", "Stop, Escape or a click on the plane", "The frame returns to how it looks when opened"),
         ("In Present", "No “Try it” button", "Frames there are always live", "One button fewer"),
     ])
@@ -1211,9 +1243,11 @@ def b_link():
         ("Nothing to link to yet", f'<div class="vstack">{kit.menu([("Do nothing", None, "", "on")], width=300)}<div class="hint">Add another frame to link to it.</div></div>'),
         ("Linked element, nothing selected", f'<div style="position:relative;background:#ffffff;border-radius:8px;padding:16px;height:80px"><div style="background:#e2793d;color:#1c1005;border-radius:8px;height:46px;display:flex;align-items:center;justify-content:center;font-weight:700">Đăng nhập</div><span style="position:absolute;right:8px;top:6px;width:24px;height:24px;border-radius:50%;background:var(--accent);color:var(--on-accent);display:flex;align-items:center;justify-content:center">{icon("link", 14)}</span></div>'),
     ], [("Go to frame", "Only “Do nothing”", "The canvas has one frame", "The sentence says what to add"),
-        ("Link mark", "Small, on the element", "Not selected, zoom 40% or more", "Hover shows “Goes to …”; hidden in pictures and downloads")])
+        ("Link mark", "Small, on the element", "Not selected", "Hover shows “Goes to …”; left out of downloaded pictures")])
     return b
 
 
 def boards():
-    return [b_states(), b_access(), b_busy(), *b_safety(), b_versions(), b_menus(), b_dialogs(), b_present(), b_present_tools(), b_link()]
+    safety, conflicts = b_safety()
+    return [*paged(b_states(), 4), b_access(), *paged(b_busy(), 4), safety, *paged(conflicts, 4), b_versions(), *paged(b_menus(), 5), b_dialogs(),
+            *paged(b_present(), 3, 6), *paged(b_present_tools(), 3), *paged(b_link(), 4)]

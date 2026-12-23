@@ -39,10 +39,10 @@ Build with these names. The source is `design/scripts/canvas-redesign/kit.py`.
 
 | Name | Value | Used for |
 |---|---|---|
-| `--bar-h` | `56px` | Top bar height |
-| `--left-w` | `232px` | Left panel width |
-| `--left-rail-w` | `56px` | Left panel folded (window 1100px or narrower) |
-| `--right-w` | `288px` | Right panel width |
+| `--bar-h` | `52px` | Top bar height |
+| `--left-w` | `232px` | Left panel opened out (window 1600px or wider, or pinned) |
+| `--left-rail-w` | `56px` | Left panel as it opens in a window under 1600px |
+| `--right-w` | `288px` | Right panel, only while something is selected or asked for |
 | `--control-h` | `36px` | Buttons, fields, rows, menu items |
 | `--tool-h` | `52px` | Tool bar buttons and Insert |
 | `--tool-w` | `62px` | Tool bar button width |

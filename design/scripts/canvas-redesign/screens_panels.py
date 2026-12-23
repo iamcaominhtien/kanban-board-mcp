@@ -2,7 +2,7 @@
 
 import kit
 from kit import Board, btn, esc, field, icon, row, section, select
-from screens_edit import NOTE_COLOURS
+from screens_edit import NOTE_COLOURS, composer, paged, svg
 
 LONG = "Quên mật khẩu trên điện thoại màn hình rất nhỏ, dành cho người dùng lớn tuổi (bản thử lần hai)"
 
@@ -68,12 +68,16 @@ def plus_btn(state=""):
     return small("plus", state)
 
 
-def frow(name, state="", comments=0, extra=""):
-    """A frame row: frame icon, name, open-comment count."""
+def frow(name, state="", comments=0, extra="", n=None):
+    """A frame row: order number, live thumbnail, name, kind icon and size, open-comment count."""
+    kind, size_ = KINDS.get(name, ("Page", "390 × 844"))
+    n = n or (FRAME_ORDER.index(name) + 1 if name in FRAME_ORDER else 1)
     c = (f'<span class="meta" style="display:inline-flex;align-items:center;gap:3px;color:var(--comment);font-weight:700">{icon("chat", 13)}{comments}</span>'
          if comments else "")
-    return (f'<div class="{kit._cls("row", state)}"><span style="color:var(--text-muted);display:inline-flex">{icon("frame", 14)}</span>'
-            f'<span class="name">{esc(name)}</span>{c}{extra}</div>')
+    return (f'<div class="{kit._cls("row", state)}" style="min-height:44px;gap:6px;padding:0 4px">'
+            f'<span style="width:16px;flex:none;text-align:right;font-size:11px;font-weight:800;color:var(--text-muted)">{n}</span>{thumb(kind, name)}'
+            f'<span style="flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.3"><span class="name" style="flex:none">{esc(name)}</span>'
+            f'<span title="{kind}" style="display:flex;gap:4px;align-items:center;font-size:11px;font-weight:500;color:var(--text-muted)">{KIND_ICON[kind]()}{size_}</span></span>{c}{extra}</div>')
 
 
 def scrollbar(top, height):
@@ -172,16 +176,18 @@ def text_area(text, state="", h=72, muted=False):
 # ---------------------------------------------------------------- pages
 
 PAGES = [("Sign in", "on"), ("Reset password", ""), ("Cài đặt tài khoản", "")]
-TEN = ["Sign in", "Reset password", "Cài đặt tài khoản", "Onboarding", "Trang chủ", "Giỏ hàng", "Thanh toán", "Đơn hàng", "Profile", "Ý tưởng cũ"]
+MANY = ["Sign in", "Reset password", "Cài đặt tài khoản", "Onboarding", "Trang chủ", "Giỏ hàng", "Thanh toán", "Đơn hàng", "Profile", "Ý tưởng cũ",
+        "Tìm kiếm", "Thông báo", "Hỗ trợ", "Trang lỗi"]
+COUNTS = [6, 4, 3, 12, 9, 7, 5, 8, 2, 1, 6, 4, 3, 10]  # frames on each page: 80 in all
 
 
 def pages_board():
     b = Board("CanvasRedoPanelPages", "Left panel · pages",
-              "Pages sit at the top of the left panel instead of the bottom bar. A canvas has 1 to 10 pages.", order=30)
+              "Pages sit at the top of the left panel instead of the bottom bar. Each row says how many frames the page holds; from 6 pages there is a search box.", order=30)
 
     def resting(l):
         def p(states, trail="", over="", plus=""):
-            rows = section("Pages", plus_btn(plus)) + "".join(row(n, "page", 0, states.get(i, ""), trail=trail if i == 1 else "") for i, (n, _) in enumerate(PAGES))
+            rows = section("Pages", plus_btn(plus)) + "".join(row(n, "page", 0, states.get(i, ""), str(COUNTS[i]), trail=trail if i == 1 else "") for i, (n, _) in enumerate(PAGES))
             return leftp(rows, h=196, over=over)
 
         return sheet(l, [
@@ -189,13 +195,14 @@ def pages_board():
             ("Pointed at a page", p({0: "on", 1: "hover"}, small("more"), at(kit.cursor(150, 82), 0, 0))),
             ("Keyboard focus", p({0: "on", 1: "focus"}, small("more"))),
             ("Pointed at “+”", p({0: "on"}, plus="hover", over=tip("Add page", 150, 40))),
-            ("Renaming in place", leftp(section("Pages", plus_btn()) + row("Sign in", "page") + editing("Quên mật khẩu") + row("Cài đặt tài khoản", "page", 0, "on"), h=196)),
+            ("Renaming in place", leftp(section("Pages", plus_btn()) + row("Sign in", "page", meta="6") + editing("Quên mật khẩu") + row("Cài đặt tài khoản", "page", 0, "on", "3"), h=196)),
         ], gap=16)
 
     b.add("Pages list: resting, pointed at, focus, rename", resting, states=[
         ("Page row", "Selected", "Click it, or Enter on it", "The plane shows that page at the place and zoom you left it"),
         ("Page row", "Pointed at or keyboard focus", "Pointer over it, or arrows from the list", "A “…” button appears; right click or Shift + F10 opens the same menu"),
-        ("Page row", "Renaming", "Double click, F2, or “Rename” in its menu", "Enter or leaving keeps the new name; Escape puts the old one back; an empty name keeps the old one"),
+        ("Page row", "Renaming", "Double click, F2, or “Rename” in its menu", "Enter or leaving keeps the new name; Escape puts the old one back; an empty name keeps the old one; while an input method is composing, Enter and Escape belong to it"),
+        ("Frame count on a row", "Shown", "Always", "The number of frames on that page"),
         ("“+”", "Resting", "Click", "A page “Page 4” is added at the end, opened, with its name ready to type"),
     ])
 
@@ -254,21 +261,25 @@ def pages_board():
         ("Delete page", "Refused", "A frame on it is being edited by someone else", "Nothing is deleted; the sentence above is shown"),
     ])
 
-    def limit(l):
-        rows = section("Pages · 10 of 10", plus_btn("") .replace("color:var(--text-muted)", "color:var(--text-off)")) + "".join(
-            row(n, "page", 0, "on" if i == 0 else "") for i, n in enumerate(TEN))
-        nine = section("Pages · 9 of 10", plus_btn()) + "".join(row(n, "page", 0, "on" if i == 0 else "") for i, n in enumerate(TEN[:9]))
-        long = section("Pages", plus_btn()) + row(LONG, "page", 0, "on") + row(LONG, "page", 0, "hover", trail=small("more")) + row("Sign in", "page")
+    def lots(l):
+        find = lambda v, st: field(v, st, lead="search", style="height:32px")
+        rows = lambda idx, on=0: "".join(row(MANY[i], "page", 0, "on" if i == on else "", str(COUNTS[i])) for i in idx)
+        long = section("Pages", plus_btn()) + row(LONG, "page", 0, "on", "6") + row(LONG, "page", 0, "hover", "4", small("more")) + row("Sign in", "page", meta="3")
         return sheet(l, [
-            ("9 pages: one more can be added", leftp(nine, h=452)),
-            ("10 pages: “+” unavailable", leftp(rows, h=452, over=tip("A canvas can have up to 10 pages", 6, 40))),
-            ("Long names are cut; full name in a hint", leftp(long, h=452, over=long_tip(LONG, 8, 130))),
-        ])
+            ("5 pages: no search box yet", leftp(section("Pages · 5", plus_btn()) + rows(range(5)), h=600)),
+            ("14 pages: search box, and “+” still works", leftp(section("Pages · 14", plus_btn()) + find("Filter pages…", "") + rows(range(14)), h=600)),
+            ("Filtering", leftp(section("Pages · 14", plus_btn()) + find("trang", "typing") + rows((4, 13), on=4), h=600)),
+            ("Nothing matches", leftp(section("Pages · 14", plus_btn()) + find("hoá", "typing") + hint("No matching pages."), h=600)),
+            ("Long names are cut; full name in a hint", leftp(long, h=600, over=long_tip(LONG, 8, 130))),
+        ], gap=12)
 
-    b.add("The 10-page limit and long names", limit, states=[
-        ("“+”", "Unavailable", "The canvas has 10 pages", "Cannot be clicked; the hint says “A canvas can have up to 10 pages”"),
-        ("Page count", "Shown", "8 or more pages", "The title reads “Pages · 9 of 10”"),
+    b.add("Many pages, search and long names", lots, states=[
+        ("“+”", "Available", "However many pages the canvas has", "A page is added"),
+        ("Search box", "Shown", "6 or more pages", "Typing keeps the matching names; accents and capitals are ignored"),
+        ("Search box", "Has words", "Escape", "Empties it; while an input method is composing, Escape belongs to it"),
+        ("Page count", "Shown", "6 or more pages", "The title reads “Pages · 14”"),
         ("Page name", "Cut with “…”", "Longer than the row", "Resting on it for 500ms shows the whole name"),
+        ("List", "Scrolls", "More pages than fit", "Only the list scrolls"),
         ("List", "Loading", "The canvas is opening", "Three grey bars stand in for rows; nothing can be clicked"),
     ])
 
@@ -290,10 +301,37 @@ def pages_board():
 
 FRAMES = [("Sign in", 2), ("Wrong password", 0), ("Ảnh chụp màn hình cũ", 0), ("Sketch: luồng đăng nhập", 1), ("Account diagram", 0), ("Empty frame", 0)]
 
+# name: (kind, size) of the sample frames; a frame not named here is a page at 390 × 844
+KINDS = {"Ảnh chụp màn hình cũ": ("Picture", "640 × 420"), "Sketch: luồng đăng nhập": ("Sketch", "800 × 600"),
+         "Account diagram": ("Diagram", "960 × 540"), "Empty frame": ("Page", "390 × 844")}
+
+KIND_ICON = {"Page": lambda: icon("page", 12), "Picture": lambda: icon("image", 12),
+             "Sketch": lambda: svg('<path d="M4 20l4-1L19 8l-3-3L5 16zM14 7l3 3"/>', 12),
+             "Diagram": lambda: svg('<path d="M3 4h7v5H3zM14 15h7v5h-7zM6.5 9v8.5H14"/>', 12)}
+
+
+FRAME_ORDER = [n for n, _ in FRAMES]
+
+
+def thumb(kind, name):
+    """A small live picture of a frame's content."""
+    if name == "Empty frame":
+        art = ""
+    elif kind == "Page":
+        inner = kit.signin(title="Sai mật khẩu") if name == "Wrong password" else kit.signin()
+        art = f'<div style="position:absolute;left:8px;top:0;width:360px;height:440px;transform:scale(.078);transform-origin:0 0;color:#1c2620">{inner}</div>'
+    else:
+        body = {"Picture": '<rect width="44" height="34" fill="#c4d3c8"/><circle cx="12" cy="11" r="4" fill="#fff"/><path d="M0 34l15-15 9 9 7-6 13 12z" fill="#7d9b87"/>',
+                "Sketch": '<path d="M6 9q8-3 14 0t-1 8q-8 3-13 0t0-8M20 14l9 7M26 21h13v9H25z" fill="none" stroke="#3f4b45" stroke-width="1.4"/>',
+                "Diagram": '<g fill="#dfe7e1" stroke="#3f4b45"><path d="M4 5h14v9H4zM26 20h14v9H26z"/></g><path d="M11 14v10h15" fill="none" stroke="#3f4b45"/>'}[kind]
+        art = f'<svg width="44" height="34" viewBox="0 0 44 34">{body}</svg>'
+    return (f'<span style="position:relative;width:44px;height:34px;flex:none;overflow:hidden;border-radius:4px;background:#ffffff;'
+            f'box-shadow:0 0 0 1px var(--border-strong)">{art}</span>')
+
 
 def frames_board():
     b = Board("CanvasRedoPanelFrames", "Left panel · frames",
-              "The list of frames on the open page. Its order is the order Present steps through. Up to 60 frames in a canvas.", order=31)
+              "The list of frames on the open page. Its order is the order Present steps through; each row shows the order number, a live picture, the kind and the size.", order=31)
 
     def rows(states=None, trail=None):
         states, trail = states or {}, trail or {}
@@ -303,13 +341,16 @@ def frames_board():
 
     def states_(l):
         return sheet(l, [
-            ("Resting, with open comments", leftp(title() + rows({0: "on"}), h=300)),
-            ("Pointed at", leftp(title() + rows({0: "on", 1: "hover"}, trail={1: small("more")}), h=300, over=kit.cursor(150, 92))),
-            ("Keyboard focus", leftp(title() + rows({0: "on", 1: "focus"}, trail={1: small("more")}), h=300)),
-            ("Several selected (Shift or Ctrl click)", leftp(title() + rows({0: "on", 1: "on", 3: "on"}), h=300)),
+            ("Resting, with open comments", leftp(title() + rows({0: "on"}), h=360)),
+            ("Pointed at", leftp(title() + rows({0: "on", 1: "hover"}, trail={1: small("more")}), h=360, over=kit.cursor(150, 108))),
+            ("Keyboard focus", leftp(title() + rows({0: "on", 1: "focus"}, trail={1: small("more")}), h=360)),
+            ("Several selected (Shift or Ctrl click)", leftp(title() + rows({0: "on", 1: "on", 3: "on"}), h=360)),
         ], gap=16)
 
     b.add("Frame rows", states_, states=[
+        ("Picture in the row", "Live", "Always", "Shows the frame as it is now, and follows every change"),
+        ("Kind icon", "Page, picture, Sketch or Diagram", "What the frame holds", "A different icon for each; its name shows after 500ms"),
+        ("Order number", "1, 2, 3 …", "The place in the list", "The same number sits on the frame on the plane"),
         ("Frame row", "Selected", "Click it", "The frame is selected and the plane moves to show it; Properties shows it"),
         ("Frame row", "Double click or Enter", "Open", "Zooms to the frame and goes inside it"),
         ("Frame row", "Several selected", "Shift click for a range, Ctrl click for one", "The same frames are selected on the plane"),
@@ -322,10 +363,10 @@ def frames_board():
         none = section("Frames · 0 found", small("close")) + s("hoá đơn") + hint("No frame on this page is named like that.") + sbtn("Search all pages")
         other = section("All pages · 1 found", small("close")) + s("hoá đơn") + '<div class="sec" style="padding-top:8px">Thanh toán</div>' + frow("Hoá đơn điện tử", "hover")
         return sheet(l, [
-            ("Search open, empty", leftp(title("on") + s("Find a frame", "focus") + rows({0: "on"}), h=250)),
-            ("Matches", leftp(found, h=250)),
-            ("No match on this page", leftp(none, h=250)),
-            ("Found on another page", leftp(other, h=250)),
+            ("Search open, empty", leftp(title("on") + s("Find a frame", "focus") + rows({0: "on"}), h=360)),
+            ("Matches", leftp(found, h=360)),
+            ("No match on this page", leftp(none, h=360)),
+            ("Found on another page", leftp(other, h=360)),
         ], gap=16)
 
     b.add("Search", search, states=[
@@ -341,9 +382,9 @@ def frames_board():
         drag = title() + a + frow(c2, "drop-above") + frow("Ảnh chụp màn hình cũ") + frow(c4, "drag", 1)
         done = title() + a + frow(c4, "on", 1) + frow(c2) + frow("Ảnh chụp màn hình cũ")
         return sheet(l, [
-            ("Dragging sets the Present order", leftp(drag, h=300, over=kit.cursor(190, 100, "grab"))),
-            ("Dropped", leftp(done, h=300)),
-            ("Renaming in place", leftp(title() + a + editing("Sai mật khẩu", ic="frame") + frow("Ảnh chụp màn hình cũ"), h=300)),
+            ("Dragging sets the Present order", leftp(drag, h=360, over=kit.cursor(190, 120, "grab"))),
+            ("Dropped", leftp(done, h=360)),
+            ("Renaming in place", leftp(title() + a + editing("Sai mật khẩu", ic="frame") + frow("Ảnh chụp màn hình cũ"), h=360)),
             ("Row menu: the same frame menu as everywhere", leftp(title() + rows({1: "on"}, trail={1: small("more", "hover")}), h=800,
                                                                   over=at(kit.menu(kit.frame_menu({"Rename": "hover"}), width=250), 30, 92)), 290),
         ], gap=16)
@@ -352,32 +393,43 @@ def frames_board():
         ("Frame row", "Dragged", "Press and move", "A line shows the new place; frames on the plane do not move"),
         ("Present order", "Set by hand", "A drop, or Alt + up and down arrows", "Present follows this list; Undo restores the order"),
         ("Present order", "Not yet set by hand", "Nobody has dragged a row", "Follows the plane, left to right then top to bottom"),
-        ("Rename", "Typing", "F2, double click on the name, or the menu", "Enter or leaving saves; Escape cancels"),
-        ("Row menu", "Open", "“…” or right click", "The frame menu, word for word as on the plane"),
+        ("Rename", "Typing", "F2, double click on the name, or the menu", "Enter or leaving saves; Escape cancels; while an input method is composing, both belong to it"),
+        ("Row menu", "Open", "“…” or right click", "The frame menu, word for word as on the plane, “Comment” included"),
         ("Delete frame", "Chosen", "Menu or Del", "The frame moves to Recently deleted; a message with “Undo” shows for 6 seconds"),
     ])
 
     names = ["Sign in", "Wrong password", LONG, "Trang chủ sau khi đăng nhập lần đầu tiên", "Giỏ hàng trống", "Thanh toán bằng thẻ quốc tế bị từ chối"]
 
+    def on_plane(l):
+        def fr(x, y, n, title_, size_="390 × 844"):
+            return (kit.frame(x, y, 144, 176, kit.signin(title=title_), n[1], "", 0.4)
+                    + f'<span style="position:absolute;left:{x - 26}px;top:{y}px;z-index:6;width:22px;height:22px;border-radius:50%;background:var(--text);color:var(--panel);'
+                      f'display:grid;place-items:center;font-size:11px;font-weight:800">{n[0]}</span>')
+
+        content = fr(40, 60, (1, "Sign in"), "Chào mừng") + fr(240, 60, (2, "Wrong password"), "Sai mật khẩu") + fr(440, 60, (3, "New password"), "Mật khẩu mới")
+        return kit.piece(l, f'<div style="display:flex;border:1px solid var(--border);width:max-content"><div class="left" style="height:290px">{title()}{frow("Sign in", "on", 2)}{frow("Wrong password")}{frow("New password", n=3)}</div>'
+                f'<div class="plane" style="flex:none;width:620px;height:290px">{content}</div></div>', w=880, pad=12)
+
+    b.add("Order numbers on the plane", on_plane, states=[
+        ("Order badge", "Shown", "The frames list is open", "Each frame carries its number; a drag in the list renumbers them at once"),
+        ("Order badge", "Not shown", "Inside a frame, or the panel is hidden", "The frames are left clean"),
+    ])
+
     def many(l):
         def lst(start, count, on=None):
-            return "".join(frow(names[i % len(names)], "on" if i == on else "", 12 if i == start + 2 else 0) for i in range(start, start + count))
+            return "".join(frow(names[i % len(names)], "on" if i == on else "", 12 if i == start + 2 else 0, n=i) for i in range(start, start + count))
 
-        sec = section("Frames · 60 of 60", small("search"))
-        full = kit.tool_bar("Select", {"Frame": "off"}, style="position:static;transform:none;display:inline-flex")
+        sec = section("Frames · 80", small("search"))
         return sheet(l, [
-            ("Top of the list", leftp(sec + lst(1, 12, 3), h=500, over=scrollbar(44, 90))),
-            ("Scrolled", leftp(sec + lst(27, 12, 33), h=500, over=scrollbar(230, 90) + long_tip(LONG, 8, 244))),
-            ("End of the list: frame 60", leftp(sec + lst(49, 12, 60), h=500, over=scrollbar(402, 90))),
-            ("At 60 frames the Frame tool is off", box(f'<div style="padding:12px">{full}<div style="margin-top:10px">{note_box(kit.FRAMES_FULL, kind="warn")}</div></div>', w=640)),
-            ("The canvas is full in size", box(f'<div style="padding:12px">{note_box(kit.CANVAS_FULL, kind="warn")}</div>', w=420)),
+            ("Top of the list", leftp(sec + lst(1, 10, 3), h=500, over=scrollbar(44, 70))),
+            ("Scrolled", leftp(sec + lst(37, 10, 43), h=500, over=scrollbar(230, 70) + long_tip(LONG, 8, 244))),
+            ("End of the list: frame 80", leftp(sec + lst(71, 10, 80), h=500, over=scrollbar(420, 70))),
         ], gap=16)
 
-    b.add("60 frames with long names", many, note="The list scrolls on its own; pages above and Recently deleted below stay put.", states=[
+    b.add("80 frames with long names", many, note="The list scrolls on its own; pages above and Recently deleted below stay put.", states=[
         ("Frame list", "Scrolling", "More rows than fit", "Only the list scrolls; selecting a frame on the plane scrolls its row into view"),
         ("Frame name", "Cut", "Longer than the row", "A hint with the whole name after 500ms"),
-        ("Frame tool, Duplicate, adding by drop", "Unavailable", "The canvas has 60 frames", "The sentence “" + kit.FRAMES_FULL + "” is shown when tried"),
-        ("Adding anything", "Refused", "The canvas holds 50 MB", "The sentence “" + kit.CANVAS_FULL + "” is shown; nothing is added"),
+        ("Frame tool, Duplicate, adding by drop", "Available", "However many frames the canvas has", "The frame is added"),
     ])
 
     def empty(l):
@@ -555,18 +607,13 @@ def deleted_board():
         ("Back arrow or cross", "Resting", "Click, or Escape", "Returns to pages and frames"),
     ])
 
-    def full(l):
-        items = (note_box(kit.FRAMES_FULL, kind="warn")
-                 + del_row("Wrong password (bản cũ)", "Frame", "Minh Tiến", "5 minutes ago", button=sbtn("Bring back", state="off"))
-                 + del_row("Reset password", "Page", "Lan", "yesterday", button=sbtn("Bring back", state="off")) + hint("This page holds 4 frames: it needs 4 free places."))
-        pages = (note_box("A canvas can have up to 10 pages. Delete one to bring this one back.", kind="warn")
-                 + del_row("Reset password", "Page", "Lan", "yesterday", button=sbtn("Bring back", state="off")))
+    def big(l):
+        items = del_row("Wrong password (bản cũ)", "Frame", "Minh Tiến", "5 minutes ago") + del_row("Reset password", "Page", "Lan", "yesterday") + hint("The page comes back with its 4 frames.")
         toast = box(kit.toast("“Wrong password (bản cũ)” is back", "Show it", bottom=16), w=420, h=80, style="background:var(--plane)")
-        return sheet(l, [("Canvas already has 60 frames", leftp(back + items, h=340)), ("Canvas already has 10 pages", leftp(back + pages, h=340)), ("Brought back", toast)])
+        return sheet(l, [("A canvas with 80 frames and 14 pages: still works", leftp(back + items, h=340)), ("Brought back", toast)])
 
-    b.add("Bring back when the canvas is full", full, states=[
-        ("Bring back", "Unavailable: frames", "60 frames, or a page with more frames than the free places", "“" + kit.FRAMES_FULL + "”; nothing changes"),
-        ("Bring back", "Unavailable: pages", "10 pages", "The same, for pages"),
+    b.add("Bring back on a big canvas", big, states=[
+        ("Bring back", "Available", "However many frames and pages the canvas has", "The frame or page returns"),
         ("Message", "Shown", "Something was brought back", "“Show it” moves the plane to it"),
     ])
 
@@ -664,13 +711,8 @@ def text_group(sizev="15", weight="Bold", style="Button label", col=("#1c2620", 
 
 def advanced(opened=False, state=""):
     inner = (field("kb-login-button", "", "Element name in the code") + select("button", "", "Kind of element")
-             + field("letter-spacing: .02em", "", "Extra CSS") + sbtn("Open code view", "frame")) if opened else ""
+             + field("letter-spacing: .02em", "", "Extra style rules") + sbtn("Open code view", "frame")) if opened else ""
     return group("Advanced", inner, opened, state=state)
-
-
-def props_nothing():
-    return (head("Nothing selected", "", "select") + hint("Click a frame or something inside it to change it.")
-            + sbtn("Keyboard shortcuts", "keyboard"))
 
 
 def props_frame(menu_open=False):
@@ -722,18 +764,18 @@ def fill_mixed():
 
 
 def props_board_a():
-    b = Board("CanvasRedoPanelProps", "Right panel · Properties (nothing, frame, text, button, container)",
-              "What the Properties tab shows for each kind of selection. Panels are drawn at full length; in the window the tab row stays and the groups scroll. "
+    b = Board("CanvasRedoPanelProps", "Right panel · Properties (frame, text, button, container)",
+              "What the Properties tab shows for each kind of selection. With nothing selected there is no right panel. Panels are drawn at full length; in the window the tab row stays and the groups scroll. "
               "Every change shows on the frame at once and can be undone.", order=34)
 
     def a(l):
-        return sheet(l, [("Nothing selected", rightp(props_nothing())), ("A frame selected", rightp(props_frame())), ("A text selected", rightp(props_text()))], w=940, gap=16)
+        return sheet(l, [("A frame selected", rightp(props_frame())), ("A text selected", rightp(props_text()))], w=640, gap=16)
 
-    b.add("Nothing, a frame, a text", a, states=[
-        ("Properties tab", "Nothing selected", "Click empty plane, or Escape", "Shows the hint and settings of the page"),
+    b.add("A frame, a text", a, states=[
+        ("Right panel", "Not shown", "Nothing is selected and no frame is open", "The plane takes its space; it opens again when something is selected"),
         ("Properties tab", "Frame selected", "Click a frame or its row", "Name, place, size and the frame's own settings"),
         ("Screen size", "Menu open", "Click it", "Desktop, Laptop, Wide, Tablet, Phone, Custom; the frame takes that size at once"),
-        ("Width, Height of a frame", "Out of range", "A width under 320 or over 1920", "The nearest allowed value is used and shown"),
+        ("Width of a frame", "Too small", "A width under 320", "320 is used and shown"),
         ("Text selected", "Resting", "Click a text once", "Double click edits the words on the frame"),
         ("Number field", "Arrows", "Up or Down in the field; with Shift", "Changes by 1; by 10"),
     ])
@@ -789,7 +831,7 @@ def props_board_b():
     b.add("Groups and fields: closed, open, focus, errors", groups, states=[
         ("Group heading", "Open / closed", "Click, Enter or Space", "The choice is remembered for that group on this computer"),
         ("“Advanced”", "Closed (first time)", "Nobody opened it", "Technical settings are hidden"),
-        ("“Advanced”", "Open", "Click its heading", "Shows the name in the code, kind of element, extra CSS and the code view"),
+        ("“Advanced”", "Open", "Click its heading", "Shows the name in the code, kind of element, extra style rules and the code view"),
         ("Field", "Not accepted", "Text that is not a usable value", "Old value stays; the sentence under it says what to type"),
         ("Field", "Unavailable", "The value is set by the container", "The line under it says why"),
         ("Padding", "Four numbers", "In “Auto layout” only", "Space inside, per side; “Spacing” holds the space around the element"),
@@ -982,23 +1024,23 @@ def comments_board():
         msgs = (msg("Lan", "2 hours ago", "Nút “Đăng nhập” nên đậm hơn một chút.")
                 + msg("Minh Tiến", "1 hour ago (edited)", "Đồng ý. Mình thử màu Primary.", mine=True)
                 + msg("Nhóm thiết kế", "40 minutes ago", "I made a darker version on a new frame.", ai=True))
-        o = back() + thread(3, "Sign in", msgs, "on") + field("Write a reply…", "") + two(sbtn("Resolve", "check"), sbtn("Create ticket", "plus")) + sbtn("Copy link", "link")
+        o = back() + thread(3, "Sign in", msgs, "on") + composer(send="Reply", cancel=False, focus=False, placeholder="Write a reply…") + two(sbtn("Resolve", "check"), sbtn("Create ticket", "plus")) + sbtn("Copy link", "link")
         longtext = ("Mình xem trên điện thoại cũ thì tiêu đề bị xuống hai dòng, ô mật khẩu sát mép, ảnh bị cắt mất một nửa… " * 2
                     + '<div style="margin-top:6px;height:56px;border-radius:8px;background:linear-gradient(#dfe7e1,#c4d3c8);display:flex;align-items:center;justify-content:center;color:#3f4b45">' + icon("image", 22) + "</div>")
-        lo = back() + thread(3, "Sign in", msg("Lan", "2 hours ago", longtext, extra=sbtn("Show more", variant="ghost")), "on") + field("Write a reply…", "focus")
+        lo = back() + thread(3, "Sign in", msg("Lan", "2 hours ago", longtext, extra=sbtn("Show more", variant="ghost")), "on") + composer(send="Reply", cancel=False, placeholder="Write a reply…")
         wait = back() + thread(3, "Sign in", msg("Minh Tiến", "just now", "<b>@Nhóm thiết kế</b> thử màu đậm hơn nhé.", mine=True, first=True)
-                               + '<div class="hint">Sent to Nhóm thiết kế</div><div class="hstack"><span class="spinner"></span><span class="hint">Nhóm thiết kế received it · waiting for a reply…</span></div>', "on") + field("Write a reply…")
+                               + '<div class="hint">Sent to Nhóm thiết kế</div><div class="hstack"><span class="spinner"></span><span class="hint">Nhóm thiết kế received it · waiting for a reply…</span></div>', "on") + composer(send="Reply", cancel=False, focus=False, placeholder="Write a reply…")
         nosend = back() + thread(3, "Sign in", msg("Minh Tiến", "just now", "<b>@Nhóm kiểm thử</b> xem giúp.", mine=True, first=True)
-                                 + '<div class="err">Not sent to Nhóm kiểm thử: the team is paused.</div>', "on") + field("Write a reply…")
+                                 + '<div class="err">Not sent to Nhóm kiểm thử: the team is paused.</div>', "on") + composer(send="Reply", cancel=False, focus=False, placeholder="Write a reply…")
         own = msg("Minh Tiến", "1 hour ago", "Nút “Đăng nhập” nên đậm hơn.", mine=True, first=True) + msg("Lan", "40 minutes ago", "Mình đồng ý.")
-        first = back() + thread(3, "Sign in", own, "on") + field("Write a reply…")
+        first = back() + thread(3, "Sign in", own, "on") + composer(send="Reply", cancel=False, focus=False, placeholder="Write a reply…")
         edit = back() + thread(3, "Sign in", msg("Lan", "2 hours ago", "Nút “Đăng nhập” nên đậm hơn.") + text_area("Đồng ý. Mình thử màu Primary nhé.", "typing", 56)
                                + f'<div class="hstack" style="justify-content:flex-end">{sbtn("Cancel")}{sbtn("Save", variant="primary")}</div>', "on")
         ask = kit.dialog("Delete this thread?", ["The comment and its replies are removed for everyone."],
                          [btn("Cancel", state="focus"), btn("Delete", "trash", "danger")], over=False)
-        return sheet(l, [("Open thread: your reply has Edit", rightp(o, "Comments", 600)), ("Long comment with a picture", rightp(lo, "Comments", 600)),
-                         ("An AI team was mentioned", rightp(wait, "Comments", 600)), ("It could not be sent", rightp(nosend, "Comments", 600)),
-                         ("Your thread: Edit and Delete", rightp(first, "Comments", 420)), ("Editing your reply", rightp(edit, "Comments", 420)),
+        return sheet(l, [("Open thread: your reply has Edit", rightp(o, "Comments", 720)), ("Long comment with a picture", rightp(lo, "Comments", 720)),
+                         ("An AI team was mentioned", rightp(wait, "Comments", 720)), ("It could not be sent", rightp(nosend, "Comments", 720)),
+                         ("Your thread: Edit and Delete", rightp(first, "Comments", 520)), ("Editing your reply", rightp(edit, "Comments", 520)),
                          ("Delete asks first", ask)], w=1240, gap=16)
 
     b.add("An open thread", opened, states=[
@@ -1014,22 +1056,28 @@ def comments_board():
 
     def writing(l):
         base = thread(3, "Sign in", msg("Lan", "2 hours ago", "Nút “Đăng nhập” nên đậm hơn."), "on")
-        comp = lambda text, st, send, muted=False: text_area(text, st, muted=muted) + f'<div class="hstack" style="justify-content:flex-end">{sbtn("Cancel")}{send}</div>'
-        empty = base + comp("Write a reply…", "typing", sbtn("Send", variant="primary", state="off"), True)
-        typing = base + comp("Đồng ý, mình thử ngay.", "typing", sbtn("Send", variant="primary"))
-        at_ = base + comp("Hỏi thử @nh", "typing", sbtn("Send", variant="primary"))
+        comp = lambda value="", **kw: composer(value, send="Reply", placeholder="Write a reply…", **kw)
         mlist = (f'<div class="menu static" style="min-width:0;flex:none"><div class="mi on">{person("AI", True)}<span>Nhóm thiết kế</span><span class="k">AI team</span></div>'
                  f'<div class="mi">{person("AI", True)}<span>Nhóm kiểm thử</span><span class="k">AI team</span></div>'
                  f'<div class="mi">{person("Nhật Hạ")}<span>Nhật Hạ</span></div></div>')
-        links = hint("Type [[ for a Docs page, # for a ticket. Paste a picture to attach it.")
-        failed = base + comp("Đồng ý, mình thử ngay.", "", sbtn("Send", variant="primary")) + note_box("Your reply was not sent. It is kept here.", [sbtn("Try again")], "danger")
+        links = hint("Type [[ for a Docs page, # for a ticket. Paste or drop a picture to attach it.")
+        failed = base + comp("Đồng ý, mình thử ngay.", focus=False) + note_box("Your reply was not sent. It is kept here.", [sbtn("Try again")], "danger")
         discard = kit.dialog("Discard this comment?", ["What you wrote will be lost."], [btn("Keep writing", state="focus"), btn("Discard", "trash", "danger")], over=False)
-        return sheet(l, [("Reply box, empty", rightp(empty + links, "Comments", 450)), ("Typing", rightp(typing, "Comments", 450)),
-                         ("Mention list", rightp(at_ + mlist, "Comments", 450)), ("Not sent", rightp(failed, "Comments", 450)), ("Escape with words written", discard)], w=1240, gap=16)
+        cell = lambda c: rightp(c, "Comments", 520)
+        return sheet(l, [("Reply box, empty", cell(base + comp() + links)),
+                         ("Several lines of Markdown", cell(base + comp("Đồng ý, mình thử:\n- màu **Primary**\n- chữ đậm hơn"))),
+                         ("Preview", cell(base + comp(tab="preview", preview="Đồng ý, mình thử:<ul style='margin:4px 0;padding-left:18px'><li>màu <b>Primary</b></li><li>chữ đậm hơn</li></ul>"))),
+                         ("Attaching a picture and a file", cell(base + comp("Xem ảnh này.", chips=(("nút.png", "Attached"), ("ghi-chú.pdf", "Uploading…"))))),
+                         ("Mention list", cell(base + comp("Hỏi thử @nh") + mlist)), ("Not sent", cell(failed)), ("Escape with words written", discard)], w=1240, gap=16)
 
     b.add("Writing a reply and mentions", writing, states=[
-        ("Send", "Unavailable", "The box is empty", "Cannot be sent"),
-        ("Send", "Available", "There is text or a picture", "Enter sends; Shift + Enter makes a new line"),
+        ("Send", "Unavailable", "The box is empty, or a file is still uploading", "Cannot be sent"),
+        ("Ctrl/⌘ + Enter", "Sends", "There are words or a file", "The reply is sent"),
+        ("Enter", "New line", "Press it in the box", "Nothing is sent"),
+        ("Enter, Escape", "Composing", "Telex, VNI or another input method is building a word", "They belong to the input method; nothing is sent, picked or closed"),
+        ("Write / Preview", "One is on", "Click", "Preview shows the words formatted; the toolbar shows on Write only"),
+        ("Bold, Italic, Code words, Bullet list", "Resting", "Click", "Marks the selected words"),
+        ("Attach", "Uploading, attached, failed", "Choose, paste or drop a file", "A chip under the words says which"),
         ("Mention list", "Open", "Type @", "Arrows move, Enter or Tab inserts, Escape closes only the list"),
         ("Cancel or Escape", "Empty draft", "With the list closed", "The box closes"),
         ("Cancel or Escape", "Words written", "With the list closed", "Asks “Discard this comment?”; “Keep writing” returns to the words"),
@@ -1058,8 +1106,8 @@ def comments_board():
         fr = kit.frame(20, 40, 270, 330, kit.signin(), "Sign in", "390 × 844", 0.75)
         preview = ('<div class="card" style="position:absolute;left:298px;top:150px;width:230px;box-shadow:var(--shadow)">'
                    + msg("Lan", "2 hours ago", "Nút “Đăng nhập” nên đậm hơn.") + '<div class="hint">2 replies</div></div>')
-        new = ('<div class="card" style="position:absolute;left:298px;top:236px;width:240px;box-shadow:var(--shadow)">'
-               + text_area("Thêm dòng “Quên mật khẩu?”", "typing", 56) + f'<div class="hstack" style="justify-content:flex-end">{sbtn("Cancel")}{sbtn("Send", variant="primary")}</div></div>')
+        new = f'<div style="position:absolute;left:260px;top:216px">{composer("Thêm dòng “Quên mật khẩu?”", width=284)}</div>'
+        low = f'<div style="position:absolute;left:260px;bottom:104px">{composer("Ảnh bị sát mép dưới.", width=284)}</div>'
 
         def pl(content, pinhtml):
             return f'<div class="plane" style="flex:none;width:552px;height:392px;border-radius:var(--radius-m)">{fr}{pinhtml}{content}</div>'
@@ -1072,7 +1120,8 @@ def comments_board():
             ("Resting: person, AI, resolved (shown with that filter), crowded", pl("", kit.pin(248, 222, 3) + ai + res + crowd)),
             ("Pointed at: a preview", pl(preview + kit.cursor(262, 236), kit.pin(248, 222, 3) + ai)),
             ("Selected: its thread is open in the panel", pl("", sel + ai)),
-            ("Placing a new comment", pl(new, kit.pin(248, 222, 3) + kit.pin(266, 296, "+"))),
+            ("Placing a new comment", pl(new, kit.pin(248, 222, 3) + kit.pin(230, 186, "+"))),
+            ("Near the bottom edge: the box sits above the pin and the tool bar", pl(low + kit.tool_bar("Comment", style="left:50%;bottom:12px;padding:2px;zoom:.8"), kit.pin(262, 292, "+"))),
         ], w=1150, gap=16)
 
     comment_extras(b)
@@ -1081,7 +1130,8 @@ def comments_board():
         ("Pin", "Clicked", "Click or Enter", "Opens the Comments tab on that thread"),
         ("Pin", "Follows its element", "The frame changes width or the element moves", "Stays on the element; if it is gone, stays at the same spot of the frame"),
         ("Pins close together", "Grouped", "Under 20px apart", "“+2” opens a short list to choose from"),
-        ("New comment", "Writing", "Comment tool, click a spot", "“Send” or Enter sends; Escape closes an empty draft and asks “Discard this comment?” when there are words"),
+        ("New comment", "Writing", "Comment tool, click a spot", "“Send” or Ctrl/⌘ + Enter sends; Enter is a new line; Escape closes an empty draft and asks “Discard this comment?” when there are words"),
+        ("New comment", "Near the bottom edge", "The spot is low on the plane", "The box flips above the pin and stays clear of the tool bar"),
     ])
     return b
 
@@ -1131,7 +1181,7 @@ def shared_board():
         comps = sub(2) + comp("Primary button", "6 copies", "button", "stale") + comp("Email field", "2 copies", "input")
         more = (sub(0) + group("Use styles from another canvas", select("None", "", None) + hint("Colours, text styles and components come from the canvas you pick."))
                 + sbtn("Show styles as frames", "frame") + hint("Makes a page of frames that show every style, to review and comment on.")
-                + group("Advanced", field("--color-accent: #E2793D", "", "Names in the code") + field(".ds-card", "", "Shared CSS") + field("<ds-button>", "", "Component tag") + sbtn("Copy", "copy")))
+                + group("Advanced", field("--color-accent: #E2793D", "", "Names in the code") + field(".ds-card", "", "Shared style rules") + field("<ds-button>", "", "Component tag") + sbtn("Copy", "copy")))
         return sheet(l, [("Colours", rightp(colours, "Shared styles", 640)), ("Text styles", rightp(texts, "Shared styles", 640)),
                          ("Components", rightp(comps, "Shared styles", 640)), ("Lower part, “Advanced” open", rightp(more, "Shared styles", 640))], w=1240, gap=16)
 
@@ -1607,7 +1657,6 @@ def comment_extras(b):
         ("Draw", "Drawing", "Press and drag freely", "The line follows the pointer; release opens a draft"),
         ("Any way", "Cancelled", "Escape while dragging or drawing", "Nothing is made"),
         ("Way", "Remembered", "Chosen", "Stays until changed, while the canvas is open"),
-        ("A frame shown as a picture (zoom under 40%)", "Element unavailable", "Element is chosen", "A click places a plain pin"),
     ])
 
     def ai(l):
@@ -1649,5 +1698,5 @@ def boards():
                      "Empty states, the four ways of commenting, the AI that watches the comments, and pins on the plane.")
     content = split(props_content(), 3, "CanvasRedoPanelPropsLists", "Right panel · Properties (choices, list, table)",
                     "Editing the choices of a dropdown, and the panels of a list and a table.")
-    return [pages_board(), frames_board(), layers_board(), deleted_board(), props_board_a(), props_board_b(), *content, props_shapes(), style_board(),
-            *comments, shared_board(), history_board()]
+    return [pages_board(), frames_board(), layers_board(), deleted_board(), props_board_a(), props_board_b(), *paged(content[0], 2), content[1],
+            props_shapes(), style_board(), comments[0], *paged(comments[1], 3), shared_board(), *paged(history_board(), 2)]

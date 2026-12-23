@@ -7,6 +7,7 @@ The two looks differ only in colour. Sizes, spacing, radius and motion are the s
 never moves anything.
 """
 
+import re
 import html
 
 # ---------------------------------------------------------------- named values
@@ -45,10 +46,10 @@ COLOURS = {
 
 # name: (value, what it is for)
 SIZES = {
-    "bar-h": ("56px", "Top bar height"),
-    "left-w": ("232px", "Left panel width"),
-    "left-rail-w": ("56px", "Left panel folded (window 1100px or narrower)"),
-    "right-w": ("288px", "Right panel width"),
+    "bar-h": ("52px", "Top bar height"),
+    "left-w": ("232px", "Left panel opened out (window 1600px or wider, or pinned)"),
+    "left-rail-w": ("56px", "Left panel as it opens in a window under 1600px"),
+    "right-w": ("288px", "Right panel, only while something is selected or asked for"),
     "control-h": ("36px", "Buttons, fields, rows, menu items"),
     "tool-h": ("52px", "Tool bar buttons and Insert"),
     "tool-w": ("62px", "Tool bar button width"),
@@ -150,7 +151,7 @@ STYLE = """
 .vstack{display:flex;flex-direction:column;gap:var(--space-2)}
 .hint{font-size:var(--text-s);color:var(--text-muted);line-height:1.5}
 .err{font-size:var(--text-s);color:var(--danger);line-height:1.5}
-.plane{flex:1;position:relative;overflow:hidden;min-width:0;background-color:var(--plane);background-image:radial-gradient(var(--plane-dot) 1.2px,transparent 1.2px);background-size:20px 20px}
+.plane{flex:1;position:relative;overflow:hidden;min-width:0;background-color:var(--plane);background-image:radial-gradient(var(--plane-dot) 1.2px,transparent 1.2px);background-size:20px 20px;container-type:inline-size}
 .abs{position:absolute}
 .fname{position:absolute;font-size:var(--text-s);font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--text);display:flex;gap:6px;align-items:center}
 .frame{position:absolute;background:#ffffff;color:#1c2620;overflow:hidden;box-shadow:0 0 0 1px rgba(60,70,62,.35),0 6px 18px rgba(0,0,0,.2)}
@@ -173,10 +174,12 @@ STYLE = """
 .tool.insert{flex-direction:row;width:auto;padding:0 14px;gap:6px;margin-right:6px;background:var(--accent);color:var(--on-accent);font-size:var(--text-m);font-weight:700}
 .tool.insert.hover{background:var(--accent-hover)}
 .tool.insert.off{background:var(--panel-3);color:var(--text-off)}
-.zoom{right:12px;top:12px}
-.minimap{position:absolute;right:12px;top:64px;width:140px;height:88px;background:var(--panel);border:1px solid var(--border);border-radius:var(--radius-s);box-shadow:var(--shadow)}
+.zoom{right:12px;bottom:16px}
+.minimap{position:absolute;left:12px;bottom:16px;width:140px;height:88px;background:var(--panel);border:1px solid var(--border);border-radius:var(--radius-s);box-shadow:var(--shadow)}
 .minimap b{position:absolute;background:var(--text-off);border-radius:2px;opacity:.6}
 .minimap em{position:absolute;border:2px solid var(--accent);border-radius:3px}
+/* A plane too narrow for the corners beside the tool bar lifts them above it. */
+@container (max-width:1100px){.zoom,.minimap{bottom:96px}}
 .menu{position:absolute;min-width:240px;background:var(--panel);border:1px solid var(--border);border-radius:var(--radius-m);box-shadow:var(--shadow);padding:var(--space-1);z-index:5}
 .menu.static{position:static}
 .mi{height:var(--control-h);display:flex;align-items:center;gap:var(--space-2);padding:0 10px;border-radius:var(--radius-s);white-space:nowrap;font-weight:500}
@@ -446,8 +449,12 @@ def minimap(full=False):
     return f'<div class="minimap">{boxes}<em style="left:6px;top:8px;width:92px;height:72px"></em></div>'
 
 
-def top_bar(look, name="Sign in flow", where="in KAN-142", saved="Saved", states=None, readonly=False, docs=False, narrow=False, dirty=False):
-    """The editor's top bar. saved: text of the save state. states: {button label: state}."""
+def top_bar(look, name="Sign in flow", where="in KAN-142", saved="Saved", states=None, readonly=False, docs=False, narrow=False, dirty=False,
+            comments=2, ai=""):
+    """The editor's top bar. saved: text of the save state. states: {button label: state}.
+
+    comments: open comments shown on the Comments button (0 hides the number). ai: what an AI is doing here, "" when none.
+    """
     states = states or {}
     st = lambda k: states.get(k, "")
     other = "Dark look" if look == "light" else "Light look"
@@ -457,9 +464,12 @@ def top_bar(look, name="Sign in flow", where="in KAN-142", saved="Saved", states
              f'<div class="hstack sub" style="color:var(--text-muted)">{saved_ic}{esc(saved)}</div>' if saved else "",
              '<div class="grow"></div>']
     if not readonly:
-        parts.append(btn("" if narrow else "Undo", "undo", state=st("Undo")) + btn("" if narrow else "Redo", "redo", state=st("Redo")))
-    parts.append(btn("" if narrow else other, other_ic, variant="ghost", state=st("Look")))
-    parts.append(btn("" if narrow else "History", "history", state=st("History")))
+        parts.append(btn(ic="undo", variant="ghost", state=st("Undo")) + btn(ic="redo", variant="ghost", state=st("Redo")))
+    if ai:
+        parts.append(f'<div class="hstack sub" style="color:var(--text-muted)"><span class="spinner"></span>{esc(ai)}</div>')
+    parts.append(btn(ic=other_ic, variant="ghost", state=st("Look")))
+    parts.append(btn(ic="history", variant="ghost", state=st("History")))
+    parts.append(btn(str(comments) if comments else "", "chat", variant="ghost", state=st("Comments")))
     parts.append(btn("Present", "play", state=st("Present")))
     parts.append(btn(ic="more", state=st("More")))
     if docs:
@@ -521,7 +531,7 @@ def state_strip(cells):
 def frame_menu(states=None):
     """The menu of one frame (right click on the plane, or its ⋯). states: {label: state}."""
     states = states or {}
-    rows = [("Open", "frame", "Enter"), ("Try it", "play", "I"), ("Rename", "text", "F2"), ("Change size  ›", "panel", ""), None,
+    rows = [("Open", "frame", "Enter"), ("Try it", "play", "I"), ("Comment", "chat", "C"), ("Rename", "text", "F2"), ("Change size  ›", "panel", ""), None,
             ("Cut", None, "Ctrl X"), ("Copy", "copy", "Ctrl C"), ("Duplicate", "copy", "Ctrl D"), ("Replace content…", "upload", ""), None,
             ("Download  ›", "download", ""), ("Copy as picture", "image", ""), ("Copy link to frame", "link", ""), None,
             ("Present from here", "play", ""), ("Earlier versions of this frame", "history", ""), ("Code view", "page", "E"), None,
@@ -534,8 +544,6 @@ SIZE_ITEMS = [("Desktop", None, "1280 × 800"), ("Laptop", None, "1440 × 900"),
 DOWNLOAD_ITEMS = [("Files (ZIP)", "download", ""), ("Picture (PNG)", "image", ""), ("Drawing (SVG)", "line", ""), ("Moving picture (GIF)", "play", ""),
                   ("Document (PDF)", "page", "")]
 
-FRAMES_FULL = "This canvas has 60 frames, the most it can hold. Delete one to add another."
-CANVAS_FULL = "This canvas holds as much as it can (50 MB). Delete something to add more."
 
 
 def link_section(target="None", broken=False, state=""):
@@ -607,7 +615,10 @@ def signin(button="#e2793d", title="Chào mừng trở lại", parts=("heading",
 # ---------------------------------------------------------------- boards
 
 class Board:
-    """One artboard: a title, a lead paragraph and items. Each item is drawn once per look, then its state table."""
+    """One artboard: a title, a lead paragraph and items. Each item is drawn once per look, then its state table.
+
+    Anything as wide as a window is stacked, so a picture of the board shows it at a readable size.
+    """
 
     def __init__(self, key, title, lead, order=0):
         """key: file stem, letters and digits only, unique, starting 'CanvasRedo'. order: position on the design page."""
@@ -633,8 +644,10 @@ class Board:
             if it["draw"] is None:
                 parts.append(it["content"])
             else:
-                cols = "".join(f'<div><div class="lookname">{LOOK_NAME[l]}</div>{it["draw"](l)}</div>' for l in it["looks"])
-                parts.append(f'<div class="looks" style="{"flex-direction:column" if it["stack"] else ""}">{cols}</div>')
+                drawn = [(l, it["draw"](l)) for l in it["looks"]]
+                stack = it["stack"] or any(re.search(r"width:1[0-9]{3}px", h) for _, h in drawn)
+                cols = "".join(f'<div><div class="lookname">{LOOK_NAME[l]}</div>{h}</div>' for l, h in drawn)
+                parts.append(f'<div class="looks" style="{"flex-direction:column" if stack else ""}">{cols}</div>')
             if it["states"]:
                 parts.append(states_table(it["states"]))
             out.append(f'<section class="item">{"".join(parts)}</section>')

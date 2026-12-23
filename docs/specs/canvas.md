@@ -16,7 +16,7 @@ conflict behaviour.
 | **Name.** "Board" clashes with the Board view. | The screens say **frame** (and "board" nowhere a person reads). Ids, files and code keep `board` (`b_…`, `boards`), because it is text only. |
 | **Both forms in v1?** | **Both.** An inline canvas is an attachment of its owner; a canvas can also be a Docs page (`docs_page.kind = 'canvas'`, layers icon in the tree, **Docs › New page › Canvas**). **Move to Docs** turns the first into the second without changing the id, so every text that embeds it keeps showing it. |
 | **History of a page that embeds a canvas.** | **Always the latest**, as the design's cheaper option says. A text never freezes a canvas; the canvas has its own history (versions). |
-| **Limits.** | As proposed: **60 frames, 5 MB per frame, 50 MB per canvas, 10 page tabs**, lock released after **10 idle minutes**. The numbers are constants in `services/canvases.py` and `services/canvas_locks.py`; the API returns them (`limits`). |
+| **Limits.** | **5 MB per frame**, and the lock is released after **10 idle minutes**. The first version also capped frames, pages, canvas size, notes, arrows and labels; 5.7.0 removed those caps, so do not bring them back. |
 | **HTML boards.** | **A folder**: `index.html` (or the page you name) with its CSS, pictures and fonts, shown as an open web page (scripts and CDN links run). A ZIP of a built page works. |
 
 ## What is stored
@@ -142,12 +142,8 @@ still draw a static copy without scripts.
 
 | Limit | Error |
 |---|---|
-| 60 frames per canvas | `422 too_many_boards` |
-| 5 MB per frame (all its files) | `413 board_too_large` (names the size, the limits and what to do) |
-| 50 MB per canvas | `413 canvas_too_large` |
-| 10 page tabs | `422 too_many_pages` |
-| 300 files per frame, 500 notes, 500 arrows, 300 labels | `422 too_many_files`, `too_many_items` |
-| Frame width 320 to 1920 | clamped |
+| 5 MB per frame (all its files) | `413 board_too_large` (names the size, the limit and what to do) |
+| Frame width at least 320 (clamped at 50,000) | clamped |
 
 ## AI
 
@@ -194,7 +190,7 @@ attribute or the path by tag and position), a short piece of its visible text, w
 frame width at the time. Frames are same-origin, so the editor and the large view look the element up in the loaded page
 (`pinAnchor.ts`: selector first, then the smallest element holding the text) and draw the pin there; a change of width
 (the Size menu, the large view's Desktop / Tablet / Phone switch) moves the pin with its element. A pin whose element is gone,
-or a frame shown only as a picture (zoom under 40%), uses `x` and `y`. The server only checks and stores the anchor
+uses `x` and `y`. The server only checks and stores the anchor
 (`canvas_comments.clean_anchor`); an AI gives `at` (a CSS selector, or `text=Add task`), and the pin then sits on that element
 as soon as a person's browser draws the page.
 
@@ -203,8 +199,8 @@ as soon as a person's browser draws the page.
 Full window over the page (`CanvasEditor`), or inside Docs for a canvas page (no Done, saves as it goes, Share). Header (name,
 owner, draft status, **AI**, **Comments**, **History**, **Present**, Download, Save a copy, **Done**), page tabs, the plane,
 the tool bar (Select V, Hand H, Board B, Note N, Arrow A, Label T, Comment C), zoom 10% to 400% with Fit, the map, snapping
-guides, multi-select and the **Boards** / **Comments** side panel. Below 40% a frame shows a picture of its last state
-(an outline, see below); from 40% it is drawn live. Every page tab keeps its own position and zoom for each person
+guides, multi-select and the **Boards** / **Comments** side panel. Frames are drawn live at every zoom (since 5.7.0);
+only those off screen are left out. Every page tab keeps its own position and zoom for each person
 (`localStorage`). The keys are listed under **?** (all of section I). A phone opens a canvas read only in the large view,
 one frame at a time.
 
@@ -212,7 +208,7 @@ one frame at a time.
 
 * **Frames, not boards**, in the words of the screens (decision 1).
 * **Snapshots and overview pictures are outlines, not screenshots.** There is no browser on the server, so the picture shown
-  below 40% zoom and written for an export (`overview.png`, `snapshot.png`) is a wireframe drawn from the page's outline
+  where no live page can be drawn and written for an export (`overview.png`, `snapshot.png`) is a wireframe drawn from the page's outline
   (headings, text, buttons, fields) and from the plane (`services/canvas_png.py`, no image library). The editor's
   **Download** in a frame's menu (and the header's export menu) draws the real page in the browser (`boardCapture.ts`): the page
   is loaded in a hidden frame at the frame's size, so what is drawn is the page after its scripts ran. **Files** (ZIP),

@@ -6,7 +6,7 @@ from kit import Board, btn, cursor, esc, frame, hover_box, icon, sel_box, tool_b
 NAME = "Sign in"
 BAR = ("Colour", "Edit text", "Duplicate", "Delete")
 NO_WORDS = ("Colour", "Duplicate", "Delete")  # the toolbar of a picture, a container or several things
-FRAME_BAR = ("Open", "Try it", "Change size", "Duplicate")
+FRAME_BAR = ("Open", "Try it", "Change size", "Duplicate", "Comment")
 
 
 # ---------------------------------------------------------------- helpers
@@ -84,9 +84,50 @@ def button_panel(free=False, at_free="", px="40", py="240"):
                            + panels.size() + panels.fill() + panels.radius("8") + kit.link_section("None"))
 
 
-def nothing_panel():
-    import screens_panels as panels
-    return kit.right_panel(panels.props_nothing())
+def composer(value="", tab="write", send="Send", cancel=True, chips=(), placeholder="Write a comment…", focus=True, preview="", width=None):
+    """The comment box, as today's: Write and Preview, a small Markdown toolbar, Attach, several lines, Ctrl/⌘ + Enter sends.
+
+    chips: (file name, state) of uploads. preview: the formatted words shown on the Preview tab.
+    """
+    def tab_(n):
+        on = "background:var(--accent-soft);font-weight:800;" if n.lower() == tab else "color:var(--text-muted);font-weight:600;"
+        return f'<span style="padding:2px 6px;border-radius:6px;{on}">{n}</span>'
+
+    def tool(inner, title):
+        return f'<span title="{title}" style="width:20px;height:22px;display:inline-flex;align-items:center;justify-content:center">{inner}</span>'
+
+    tools = ""
+    if tab == "write":
+        tools = ('<span style="width:1px;height:14px;background:var(--border)"></span>' + tool("<b>B</b>", "Bold") + tool("<i>I</i>", "Italic")
+                 + tool("‹›", "Code words") + tool(icon("list", 13), "Bullet list") + '<span style="flex:1"></span>'
+                 + f'<span style="display:inline-flex;gap:3px;align-items:center;font-weight:700">{icon("upload", 13)}Attach</span>')
+    if tab == "preview":
+        body = preview or f'<span style="color:var(--text-muted)">Nothing to preview yet.</span>'
+    elif value:
+        body = esc(value).replace("\n", "<br>") + ('<span class="caret" style="display:inline-block;margin:0 0 -4px 1px"></span>' if focus else "")
+    else:
+        body = f'<span style="color:var(--text-muted)">{esc(placeholder)}</span>'
+    border = "var(--accent)" if focus else "var(--border)"
+    files = "".join(f'<span style="font-size:11px;padding:2px 6px;border-radius:6px;background:var(--{"danger-soft" if st == "Failed" else "accent-soft"})">{esc(n)} · {st}</span>' for n, st in chips)
+    files = f'<div style="display:flex;flex-wrap:wrap;gap:4px;padding:0 8px 6px">{files}</div>' if chips else ""
+    busy = any(st == "Uploading…" for _, st in chips)
+    size = f"width:{width}px;" if width else ""
+    return (f'<div style="{size}flex:none;border:1px solid {border};border-radius:var(--radius-s);background:var(--panel);text-align:left">'
+            f'<div style="display:flex;align-items:center;gap:2px;padding:3px 6px;border-bottom:1px solid var(--border);font-size:11px">{tab_("Write")}{tab_("Preview")}{tools}</div>'
+            f'<div style="min-height:52px;padding:8px;font-size:13px;line-height:1.5">{body}</div>{files}'
+            f'<div style="display:flex;align-items:center;gap:6px;padding:0 6px 6px"><span style="flex:1;font-size:11px;color:var(--text-muted);white-space:nowrap">Ctrl/⌘ + Enter</span>'
+            + (btn("Cancel", style="height:28px;padding:0 8px;font-size:12px") if cancel else "")
+            + btn(send, variant="primary", state="off" if busy or not (value or preview) else "", style="height:28px;padding:0 10px;font-size:12px")
+            + "</div></div>")
+
+
+def ai_frame(x, y, w, h, name, who, content, scale):
+    """A frame an AI saved last: a green outline and the AI's name beside the frame's name."""
+    chip = (f'<span style="padding:0 7px;border-radius:999px;background:var(--info-soft);color:var(--info-text);font-size:11px;font-weight:800;'
+            f'display:inline-flex;gap:3px;align-items:center">{icon("sparkle", 11)}{esc(who)}</span>')
+    return (f'<div class="fname" style="left:{x}px;top:{y - 22}px;max-width:{w + 80}px"><span>{esc(name)}</span>{chip}</div>'
+            + frame(x, y, w, h, content, scale=scale)
+            + div(x - 2, y - 2, w + 4, h + 4, "border:2px solid #3f9b5a;pointer-events:none"))
 
 
 def svg(body, size=16):
@@ -135,11 +176,11 @@ def select_board():
 
     b.add("Entering and leaving a frame", enter, states=[
         ("Frame on the plane", "Pointed at", "Pointer over it", "1px outline; after 500ms the hint “Double click to open”"),
-        ("Frame on the plane", "Entering", "Double click, or “Open” (Enter) on the selected frame", "Zooms in 250ms to fit the frame, never below 40%; the picture is replaced by the live page you can change"),
+        ("Frame on the plane", "Entering", "Double click, or “Open” (Enter) on the selected frame", "Zooms in 250ms to fit the frame, to at least 40%; the page is already live, and can now be changed"),
         ("Frame", "Already at 40% or more", "Double click", "No zoom jump if the whole frame is visible; otherwise it pans and zooms so it fits"),
         ("Frame", "Inside", "Entered", "Layers show on the left; Frame, Note and Arrow tools hide; other frames stay visible, dimmed"),
         ("Chip “All frames”", "Resting", "While inside", "The chip, Escape with nothing selected, or a click on the empty plane leaves; changes are kept"),
-        ("Zoom", "Taken below 40% while inside", "Ctrl + scroll or Ctrl −", "The frame is left and shows as a picture again"),
+        ("Zoom", "Changed while inside", "Ctrl/⌘ + wheel, or Ctrl/⌘ − and +", "The frame stays open and live at every zoom; zooming out never leaves it"),
         ("Frame", "Cannot be changed by hand (picture, Sketch, Diagram)", "Double click", "A picture zooms in only; a Sketch or Diagram opens its own editor"),
     ])
 
@@ -175,7 +216,7 @@ def select_board():
 
     b.add("Climbing to the parent, deselect, leave", levels, states=[
         ("Selection", "Parent", "Escape on a selected element", "What holds it is selected; repeat up to the page"),
-        ("Selection", "Cleared", "Escape on the page, or click an empty part of the plane beside the frame", "Toolbar and badge go; right panel says nothing is selected"),
+        ("Selection", "Cleared", "Escape on the page, or click an empty part of the plane beside the frame", "Toolbar and badge go; inside a frame the right panel shows the frame’s settings"),
         ("Frame", "Left", "Escape inside a frame with nothing selected", "Back on the plane at the same zoom with the frame selected"),
         ("Escape", "Order", "Several things are open at once", "Cancels a drag, then closes a menu, then ends a rubber band or Try it, then leaves text, then returns to Select, then climbs"),
     ])
@@ -212,7 +253,7 @@ def select_board():
         return crops(l, crop("Tab moves the blue focus ring to the next element", a, 619), crop("Enter selects the focused element", bb, 619))
 
     more.add("Keyboard focus on an element", keyboard, states=[
-        ("Element", "Keyboard focus", "Tab / Shift + Tab inside a frame", "Blue 2px ring moves in page order among things beside each other; the frame scrolls to show it"),
+        ("Element", "Keyboard focus", "Tab / Shift + Tab inside a frame", "Blue 2px ring moves in page order among things beside each other; the view moves to show it"),
         ("Element", "Selected by keyboard", "Enter on the focused element", "Selected; Enter again goes into a container or starts typing in text"),
         ("Focus", "Back to the toolbar", "Ctrl + F6", "Moves between plane, toolbar, left panel and right panel"),
     ])
@@ -253,15 +294,15 @@ def select_board():
     def viewer(l):
         x, y, s = 200, 92, 1.0
         card_ = ('<div class="card on"><div class="hstack"><span class="avatar">HM</span><b>Hoa Mai</b><span class="hint">2 h</span></div>'
-                 '<div>Nút này nên to hơn một chút.</div></div>' + kit.field("Reply…"))
+                 '<div>Nút này nên to hơn một chút.</div></div>' + composer(send="Reply", cancel=False, focus=False, placeholder="Reply…"))
         right = f'<div class="right">{kit.tabs("Comments", ("Comments",))}<div class="pane">{card_}</div></div>'
-        content = (screen(x, y, s) + hover_box(x, y, 360, 440) + cursor(x + 180, y + 205) + tip(x + 110, y + 456, "Double click to present"))
+        content = (screen(x, y, s) + hover_box(x, y, 360, 440) + kit.pin(x + 318, y + 232, 1) + cursor(x + 180, y + 205) + tip(x + 110, y + 456, "Double click to present"))
         body = (kit.left_panel(deleted=None) + kit.plane(content, mini=False, readonly=True) + right)
         return kit.window(l, body, kit.top_bar(l, readonly=True, saved="View only"))
 
     more.add("A person who can only look", viewer, states=[
         ("Insert, handles, small toolbar, Undo, Redo", "Not shown", "The person is a viewer", "Nothing can be changed; right click offers Comment and Copy link"),
-        ("Right panel", "Comments tab only", "Viewer", "Reading and replying"),
+        ("Right panel", "Comments tab only", "A viewer clicks a pin", "Reading and replying; closed when nothing is selected"),
         ("History", "Read only", "“History” in the top bar", "Versions can be looked at, not restored"),
         ("Comment tool", "Available", "C", "A viewer can comment"),
     ])
@@ -410,7 +451,7 @@ def move_board():
         ("Drop mark", "Box around a container", "Pointer over an empty container or its middle", "Dropping puts it inside"),
         ("Drop mark", "None", "Pointer over a place that cannot hold it (itself, a text, outside the frame)", "Releasing puts it back where it was"),
         ("Drag", "Cancelled", "Escape while dragging", "Back to the old place, no undo step"),
-        ("Frame", "Longer than the window or scrolled", "Drag near the top or bottom edge (40px)", "The frame scrolls slowly; a drag never scrolls it anywhere else"),
+        ("Frame", "Taller than the view", "Drag near the top or bottom edge of the plane (40px)", "The view moves slowly; a drag never moves it anywhere else"),
         ("Grid or side-by-side boxes", "Reorder", "Drag across cells", "The mark sits at the cell where it will go; the others move along only after release"),
     ])
 
@@ -653,7 +694,7 @@ def insert_board():
     b.add("Where it will land", landing, states=[
         ("Drop mark", "After the selection", "A thing that holds nothing is selected", "New element is its next neighbour"),
         ("Drop mark", "Inside", "A container is selected", "New element is the last thing inside"),
-        ("Drop mark", "End of the page", "Nothing is selected", "The page scrolls to show the new element"),
+        ("Drop mark", "End of the page", "Nothing is selected", "The view moves to show the new element"),
         ("Insert on the plane", "No frame entered", "Insert pressed with one frame selected", "That frame is entered first; with none selected the panel says “Open a frame first” and offers “New frame”"),
     ])
 
@@ -664,11 +705,11 @@ def insert_board():
         a = frame(40, 60, 144, 176, kit.signin(), NAME, "", 0.4) + card_.replace("left:420px", "left:250px")
         bb = screen(165, 30, 0.8) + kit.toast("Added a button below what you see.", "Show it", bottom=16)
         return crops(l, crop("Insert on the plane with nothing selected", a, 619, 400),
-                     crop("Landed out of view: the frame scrolls to it, or says so", bb, 619, 400))
+                     crop("Landed out of view: the view moves to it, or says so", bb, 619, 400))
 
     b.add("No frame open, or out of view", no_frame, states=[
         ("New frame", "Resting", "Click", "An empty frame is added in the middle of the view and entered"),
-        ("Inserted element", "Out of view", "It lands below or beside what is on screen", "The frame scrolls to it in 250ms; if the person has scrolled meanwhile, a message with “Show it” instead"),
+        ("Inserted element", "Out of view", "It lands below or beside what is on screen", "The view moves to it in 250ms; if the person has moved the view meanwhile, a message with “Show it” instead"),
         ("Insert", "Frame draws itself while running", "First change to it", "The question before the first hand change is asked first"),
     ])
     return b
@@ -883,17 +924,12 @@ def menu_board():
         ("List", "Closed", "Escape, the cross, or a click outside", "Focus returns to where it was"),
         ("Keys", "On a Mac", "The computer is a Mac", "Ctrl reads ⌘ and Alt reads ⌥"),
         ("One-letter keys", "Off", "While typing in a field, note or text, or while Try it runs", "The letter is typed"),
+        ("Enter, Escape in any text field", "Composing", "Telex, VNI or another input method is building a word", "They belong to the input method; nothing is sent, applied or closed"),
     ])
     return b
 
 
 # ---------------------------------------------------------------- 26, 27 · the plane
-
-def outline(w, h):
-    """The picture of a frame shown below 40% zoom: an outline drawing of the page."""
-    bars = [(.2, .12, .6, .07), (.11, .26, .78, .09), (.11, .39, .78, .09), (.11, .55, .78, .1), (.31, .72, .38, .18)]
-    return "".join(div(round(a * w), round(bb * h), round(c * w), round(d * h), "background:#c9d1cb;border-radius:3px") for a, bb, c, d in bars)
-
 
 NOTE_COLOURS = ("#fff0a8", "#ffd6c2", "#f8cfe0", "#d7e3ff", "#d3f0dc", "#e7e4de")
 
@@ -930,15 +966,16 @@ def plane_boards():
         resize = (frame(70, 60, 240, 240, kit.signin(), "Sign in", "600 × 600", 0.4) + sel_box(70, 60, 240, 240)
                   + badge(150, 310, "600 × 600") + cursor(298, 288, "resize"))
         sel_ = (small(120, 90, "Sign in") + sel_box(120, 90, 144, 176)
-                + small_bar(14, 8, FRAME_BAR) + cursor(192, 170))
-        return crops(l, crop("Selected frame", sel_, 406, 340), crop("Dragging: snaps to other frames", drag, 406, 340),
-                     crop("Resizing: width × height", resize, 406, 340))
+                + small_bar(8, 8, FRAME_BAR) + cursor(192, 170))
+        return crops(l, crop("Selected frame", sel_, 500, 340), crop("Dragging: snaps to other frames", drag, 359, 340),
+                     crop("Resizing: width × height", resize, 359, 340))
 
     b.add("Frames on the plane", frames, states=[
-        ("Frame", "Selected", "Click it or its name", "Handles and a small toolbar above it: Open, Try it, Change size, Duplicate"),
+        ("Frame", "Selected", "Click it or its name", "Handles and a small toolbar above it: Open, Try it, Change size, Duplicate, Comment. Right click has the same actions, “Comment” included"),
         ("Frame", "Dragged", "Drag", "Guides line it up with other frames and notes; no change inside the frame"),
-        ("Frame", "Resized", "Drag a handle", "Width stays between 320 and 1920; the page inside lays itself out again"),
-        ("Frame name", "Renaming", "Double click the name, or F2", "A field in place; Enter keeps, Escape cancels"),
+        ("Frame", "Resized", "Drag a handle", "Width is never under 320; the page inside lays itself out again"),
+        ("Frame name", "Renaming", "Double click the name, or F2", "A field in place; Enter keeps, Escape cancels; while an input method is composing, both belong to it"),
+        ("“Comment” on a frame", "Resting", "Click it in the small toolbar or the right-click menu", "A comment box opens on the middle of the frame"),
         ("Frames, notes, labels", "Several selected", "Shift + click, or drag a rubber band on the empty plane", "Move, duplicate and delete together"),
         ("Try it", "Running", "I, or “Try it”", "The frame takes clicks and keys; a “Stop” chip; Escape or a click on the plane ends it"),
     ])
@@ -949,29 +986,44 @@ def plane_boards():
                   + f'<div style="position:absolute;left:120px;top:30px;width:180px">{kit.field("Đăng nhập", "typing", style="height:32px")}</div>')
         trying = (small(120, 70, "Sign in") + div(116, 66, 152, 184, "border:3px solid var(--focus);border-radius:4px")
                   + f'<div class="float" style="left:96px;top:268px;padding:4px 4px 4px 12px;gap:8px;font-weight:700">{icon("play", 14)}Trying it{btn("Stop")}</div>' + cursor(190, 165))
-        def full(text):
-            return (small(40, 60, "Sign in") + small(210, 60, "Phone")
-                    + f'<div class="toast" style="bottom:12px;white-space:normal;width:374px">{esc(text)}{btn("OK")}</div>')
+        many = "".join(frame(18 + (i % 16) * 37, 24 + (i // 16) * 52, 28, 34, kit.signin(), scale=28 / 360) for i in range(80))
+        big = many + note_line(18, 290, "80 frames on this page. New frame and Duplicate still work.")
+        heavy = (small(120, 60, "Sign in")
+                 + f'<div class="toast" style="bottom:12px;white-space:normal;width:420px">{esc("This frame would be over 5 MB, so nothing was added. Use smaller pictures.")}{btn("OK")}</div>')
 
         return (crops(l, crop("Renaming", rename, 619, 340), crop("Try it", trying, 619, 340)) + '<div style="height:12px"></div>'
-                + crops(l, crop("Sixty frames", full(kit.FRAMES_FULL), 619, 340), crop("50 MB used", full(kit.CANVAS_FULL), 619, 340)))
+                + crops(l, crop("A big canvas: no limit on frames", big, 619, 340), crop("The one limit: 5 MB for a frame", heavy, 619, 340)))
 
-    b.add("Renaming, Try it, a full canvas", more_frames)
+    b.add("Renaming, Try it, a big canvas", more_frames, states=[
+        ("New frame, Duplicate", "Available", "However many frames and pages the canvas has", "The frame is added"),
+        ("A picture or file", "Refused", "The frame would be over 5 MB", "Nothing is added; a message says why"),
+    ])
+
+    def by_ai(l):
+        a = (ai_frame(120, 60, 216, 264, "Sign in", "Antigravity", kit.signin(button="#2e6f40"), 0.6)
+             + frame(380, 60, 216, 264, kit.signin(title="Sai mật khẩu"), "Wrong password", "", 0.6))
+        c = ai_frame(200, 60, 216, 264, "Sign in", "Antigravity", kit.signin(button="#2e6f40"), 0.6) + sel_box(200, 60, 216, 264) + small_bar(84, 8, FRAME_BAR)
+        return crops(l, crop("Saved last by an AI: green outline and its name", a, 619, 360), crop("Selected: the selection outline, the name stays", c, 619, 360))
+
+    b.add("A frame an AI saved last", by_ai, states=[
+        ("Green outline and AI name", "Shown", "An AI saved the frame last", "Stays at every zoom; pointing at the name says “Antigravity changed this frame”"),
+        ("Green outline and AI name", "Gone", "A person saves the frame", "The frame looks like any other"),
+    ])
 
     def small_zoom(l):
-        def pic(x, y, n):
-            return frame(x, y, 126, 154, outline(126, 154), n, "")
+        def live(x, y, n, title="Chào mừng trở lại"):
+            return frame(x, y, 90, 110, kit.signin(title=title), n, "", 0.25)
 
-        content = (pic(150, 90, "Sign in") + pic(300, 90, "Wrong password") + pic(450, 90, "Phone") + hover_box(150, 90, 126, 154)
-                   + cursor(215, 170) + tip(120, 256, "Double click to open"))
-        body = kit.left_panel() + kit.plane(content, zoom=35) + nothing_panel()
+        content = (live(250, 190, "Sign in") + live(380, 190, "Wrong password", "Sai mật khẩu") + live(510, 190, "Phone") + hover_box(250, 190, 90, 110)
+                   + cursor(295, 250) + tip(220, 312, "Double click to open"))
+        body = kit.left_panel() + kit.plane(content, zoom=25)
         return kit.window(l, body, kit.top_bar(l), h=520)
 
-    b.add("Below 40%: frames are pictures", small_zoom, states=[
-        ("Frame", "Picture", "Zoom under 40%", "An outline picture of its last state; nothing inside can be selected"),
-        ("Frame", "Live again", "Zoom reaches 40% or more", "The page is drawn again within 250ms; the picture stays until it is ready"),
-        ("Picture frame", "Double click", "While under 40%", "Zooms to 40% or more and opens it"),
-        ("Comment pin", "On a picture", "Under 40%", "Sits at its place on the frame"),
+    b.add("Zoomed far out: frames stay live pages", small_zoom, states=[
+        ("Frame", "Live", "Any zoom, 10% to 400%", "The real page is drawn; it is never swapped for a picture or an outline"),
+        ("Frame", "Out of view", "It is moved off the screen", "Not drawn until it comes back"),
+        ("Frame", "Double click", "Under 40%", "Zooms to 40% or more and opens it"),
+        ("Comment pin", "Any zoom", "Always", "Sits at its place on the frame, at its own size"),
     ])
 
     def new_frame(l):
@@ -993,7 +1045,6 @@ def plane_boards():
         ("Box", "Released", "Mouse up", "Empty frame of that size (never narrower than 320); tool returns to Select"),
         ("Plane", "Click without dragging", "Frame tool on", "A phone frame 390 × 844 is placed there"),
         ("From a file…, Sketch…, Diagram…", "Resting / unavailable", "Click", "Adds that kind of frame as today; Sketch and Diagram are greyed when not offered here"),
-        ("Frame count", "Full", "60 frames on the canvas", kit.FRAMES_FULL),
     ])
 
     def hand_zoom(l):
@@ -1031,6 +1082,9 @@ def plane_boards():
         ("Fit", "Resting", "Click, or 0", "Everything on this page tab is shown; 2 fits the selection, 1 shows the selected frame at 100%"),
         ("Map", "Shown / hidden", "M, or the plane menu", "Remembered on this computer"),
         ("Map", "Dragging", "Press and drag the box, or click a spot", "The view moves there"),
+        ("Wheel over the plane or over a frame", "Moves the view", "Scroll; Shift + scroll for sideways; also inside an open frame", "The plane moves; the page in the frame does not scroll"),
+        ("Ctrl/⌘ + wheel, over a frame too", "Zooms", "Scroll with Ctrl or ⌘ held", "Zooms around the pointer"),
+        ("Wheel over a frame", "Scrolls the page (the one exception)", "“Try it” is on, or in Present", "The page scrolls; the view stays"),
     ])
 
     m = Board("CanvasRedoEditMarks", "The plane · notes, arrows, labels and comments",
@@ -1075,9 +1129,8 @@ def plane_boards():
         nt = sticky(440, 190, "Sai mật khẩu 3 lần thì sao?", w=150, h=90)
         a = fr + nt + arrow(176, 150, 438, 225, selected=True) + f'<div style="position:absolute;left:247px;top:170px;width:130px">{kit.field("Sai 3", "typing", style="height:32px")}</div>'
         empty_draft = (fr + kit.pin(120, 130, "+")
-                       + f'<div class="menu" style="left:170px;top:120px;width:240px;padding:10px;display:flex;flex-direction:column;gap:8px">'
-                       f'<div class="field typing"><span class="caret" style="margin:0"></span><span style="color:var(--text-muted)">Write a comment</span></div>'
-                       f'<div class="hstack" style="justify-content:flex-end">{btn("Cancel")}{btn("Send", variant="primary", state="off")}</div></div>')
+                       + f'<div class="menu" style="left:170px;top:100px;width:300px;padding:8px;display:flex;flex-direction:column">'
+                       f'{composer()}</div>')
         return crops(l, crop("Typing the words of an arrow", a, 619, 300), crop("Empty comment: Send is unavailable", empty_draft, 619, 300))
 
     m.add("Words on an arrow, and an empty comment", arrow_words)
@@ -1108,20 +1161,52 @@ def plane_boards():
         fr = frame(40, 50, 144, 176, kit.signin(), "Sign in", "", 0.4)
         a = fr + cursor(150, 150) + kit.pin(153, 122, "+")
         draft = (fr + kit.pin(120, 130, "+")
-                 + f'<div class="menu" style="left:150px;top:164px;width:240px;padding:10px;display:flex;flex-direction:column;gap:8px">'
-                 f'{kit.field("@Minh nút này nhỏ quá", "typing")}<div class="hstack" style="justify-content:flex-end">{btn("Cancel")}{btn("Send", variant="primary")}</div></div>')
+                 + f'<div style="position:absolute;left:100px;top:164px">{composer("@Minh nút này nhỏ quá", width=286)}</div>')
         done = fr + kit.pin(120, 130, "3") + tip(154, 134, "HM: @Minh nút này nhỏ quá")
-        return crops(l, crop("Comment tool: click a spot", a, 406, 300), crop("Writing", draft, 406, 300), crop("Pin, pointed at", done, 406, 300))
+        return crops(l, crop("Comment tool: click a spot", a, 406, 340), crop("Writing", draft, 406, 340), crop("Pin, pointed at", done, 406, 340))
 
     m.add("Comment", comments, states=[
         ("Comment tool", "On", "“Comment” or C", "Click a frame, an element or the plane"),
-        ("Draft", "Open", "A spot was clicked", "Field has focus; @ suggests people; Escape closes an empty draft, and asks “Discard this comment?” if there are words"),
-        ("Send", "Unavailable", "Field is empty", "Cannot be pressed; Enter sends once there are words"),
+        ("Draft", "Open", "A spot was clicked", "The box has focus; @ suggests people; Escape closes an empty draft, and asks “Discard this comment?” if there are words"),
+        ("Send", "Unavailable", "The box is empty, or a file is still uploading", "Cannot be pressed"),
+        ("Ctrl/⌘ + Enter", "Sends", "There are words or a file", "The comment is sent; Enter alone is a new line"),
+        ("Enter, Escape", "Composing", "Telex, VNI or another input method is building a word", "They belong to the input method; nothing is sent or closed"),
         ("Pin", "On an element", "Sent on an element", "Follows the element when it moves or is reordered"),
         ("Pin", "Clicked", "Click", "The thread opens in the Comments tab"),
+    ])
+
+    def near_bottom(l):
+        def view(cap, value, tab="write", preview="", chips=()):
+            fr = frame(150, 30, 288, 352, kit.signin(), "Sign in", "360 × 440", 0.8)
+            box = f'<div style="position:absolute;left:300px;bottom:132px">{composer(value, tab, preview=preview, chips=chips, width=290)}</div>'
+            return crop(cap, fr + kit.pin(300, 296, "+") + box + tool_bar("Comment"), 619, 420)
+
+        return crops(l, view("A spot near the bottom edge: the box sits above the pin, clear of the tool bar", "Nút này nên **đậm** hơn.\n- thử màu Primary", chips=(("ảnh.png", "Uploading…"),)),
+                     view("Preview shows it formatted", "", "preview", "Nút này nên <b>đậm</b> hơn.<ul style='margin:4px 0;padding-left:18px'><li>thử màu Primary</li></ul>"))
+
+    m.add("The comment box near the bottom edge", near_bottom, states=[
+        ("Comment box", "Below the pin (usual)", "There is room above the tool bar", "Opens under the spot"),
+        ("Comment box", "Flipped above the pin", "The spot is near the bottom edge", "Stays clear of the tool bar and inside the plane"),
+        ("Write / Preview", "One is on", "Click", "Preview shows the words formatted; the toolbar shows on Write only"),
+        ("Bold, Italic, Code words, Bullet list", "Resting", "Click", "Marks the selected words"),
+        ("Attach", "Resting", "Click, or paste or drop a file on the box", "The file uploads; a chip reads “Uploading…”, then “Attached” or “Failed”"),
     ])
     return [b, m]
 
 
+def paged(board, *cuts):
+    """Cuts a board before the items at `cuts`, so that no page of it is taller than 8000px."""
+    pages = []
+    for n, (start, end) in enumerate(zip((0, *cuts), (*cuts, None)), 1):
+        page = board if n == 1 else Board(f"{board.key}{n}", f"{board.title} ({n})", board.lead, order=board.order)
+        pages.append((page, board.items[start:end]))
+    for page, items in pages:
+        page.items = items
+    return [page for page, _ in pages]
+
+
 def boards():
-    return [*select_board(), text_board(), move_board(), insert_board(), elements_board(), menu_board(), *plane_boards()]
+    select, reach = select_board()
+    plane_, marks = plane_boards()
+    return [select, *paged(reach, 3), *paged(text_board(), 4), *paged(move_board(), 4), *paged(insert_board(), 4), elements_board(), menu_board(),
+            *paged(plane_, 4), *paged(marks, 4)]

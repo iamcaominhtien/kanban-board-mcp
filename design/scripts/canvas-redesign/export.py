@@ -19,29 +19,29 @@ import kit  # noqa: E402
 COVERS = (
     ("User flows and page map", ("CanvasRedoFlows",)),
     ("Wireframes", ("CanvasRedoWire",)),
-    ("Shell; full window, inside a Docs page, 1100 px window", ("CanvasRedoShell",)),
+    ("Shell; full window, inside a Docs page, 1100 px window", ("CanvasRedoShell", "CanvasRedoShell2", "CanvasRedoShell3")),
     ("Every control state; named values", ("CanvasRedoControls", "CanvasRedoValues")),
     ("Left panel: pages, frames, layers, recently deleted", ("CanvasRedoPanelPages", "CanvasRedoPanelFrames", "CanvasRedoPanelLayers", "CanvasRedoPanelDeleted")),
-    ("Right panel: properties", ("CanvasRedoPanelProps", "CanvasRedoPanelPropsMore", "CanvasRedoPanelPropsContent", "CanvasRedoPanelPropsLists", "CanvasRedoPanelPropsShapes", "CanvasRedoPanelStyle")),
-    ("Right panel: comments, design (shared styles), history", ("CanvasRedoPanelComments", "CanvasRedoPanelCommentsMore", "CanvasRedoPanelShared", "CanvasRedoPanelHistory")),
-    ("Insert tools and every element type of gh-381", ("CanvasRedoEditInsert", "CanvasRedoEditElements")),
-    ("Selecting, typing, moving, resizing, drag with its drop mark", ("CanvasRedoEditSelect", "CanvasRedoEditReach", "CanvasRedoEditText", "CanvasRedoEditMove")),
+    ("Right panel: properties", ("CanvasRedoPanelProps", "CanvasRedoPanelPropsMore", "CanvasRedoPanelPropsContent", "CanvasRedoPanelPropsContent2", "CanvasRedoPanelPropsLists", "CanvasRedoPanelPropsShapes", "CanvasRedoPanelStyle")),
+    ("Right panel: comments, design (shared styles), history", ("CanvasRedoPanelComments", "CanvasRedoPanelCommentsMore", "CanvasRedoPanelCommentsMore2", "CanvasRedoPanelShared", "CanvasRedoPanelHistory", "CanvasRedoPanelHistory2")),
+    ("Insert tools and every element type of gh-381", ("CanvasRedoEditInsert", "CanvasRedoEditInsert2", "CanvasRedoEditElements")),
+    ("Selecting, typing, moving, resizing, drag with its drop mark", ("CanvasRedoEditSelect", "CanvasRedoEditReach", "CanvasRedoEditReach2", "CanvasRedoEditText", "CanvasRedoEditText2", "CanvasRedoEditMove", "CanvasRedoEditMove2")),
     ("Context menu and shortcuts", ("CanvasRedoEditMenus",)),
-    ("Frames, notes, arrows, labels and comments on the plane", ("CanvasRedoEditPlane", "CanvasRedoEditMarks")),
-    ("Empty, loading, error states", ("CanvasRedoMomentStates",)),
+    ("Frames, notes, arrows, labels and comments on the plane", ("CanvasRedoEditPlane", "CanvasRedoEditPlane2", "CanvasRedoEditMarks", "CanvasRedoEditMarks2")),
+    ("Empty, loading, error states", ("CanvasRedoMomentStates", "CanvasRedoMomentStates2")),
     ("Read-only, saving, offline, limits", ("CanvasRedoMomentAccess",)),
-    ("Locked frame, AI changing a frame, “AI changed this frame”", ("CanvasRedoMomentBusy",)),
+    ("Locked frame, AI changing a frame, “AI changed this frame”", ("CanvasRedoMomentBusy", "CanvasRedoMomentBusy2")),
     ("The question of gh-380 step 5", ("CanvasRedoEditText",)),
     ("“Earlier versions of this frame”", ("CanvasRedoMomentVersions",)),
-    ("Two-tab message, “Undo anyway” or “Keep their change”", ("CanvasRedoMomentConflicts",)),
+    ("Two-tab message, “Undo anyway” or “Keep their change”", ("CanvasRedoMomentConflicts", "CanvasRedoMomentConflicts2")),
     ("Delete, Undo and Recently deleted", ("CanvasRedoMomentSafety",)),
-    ("Menus, code view, dialogs, Escape order", ("CanvasRedoMomentMenus", "CanvasRedoMomentDialogs")),
-    ("Present and prototype links (gh-384)", ("CanvasRedoMomentPresent", "CanvasRedoMomentPresentTools", "CanvasRedoMomentLinks")),
+    ("Menus, code view, dialogs, Escape order", ("CanvasRedoMomentMenus", "CanvasRedoMomentMenus2", "CanvasRedoMomentDialogs")),
+    ("Present and prototype links (gh-384)", ("CanvasRedoMomentPresent", "CanvasRedoMomentPresent2", "CanvasRedoMomentPresent3", "CanvasRedoMomentPresentTools", "CanvasRedoMomentPresentTools2", "CanvasRedoMomentLinks", "CanvasRedoMomentLinks2")),
 )
 
 
 TODAY = (
-    ("Header: Comments / History / Present / Done / Share", "Right panel tab Comments; History, Present and Done in the top bar; Share in a Docs page"),
+    ("Header: Comments / History / Present / Done / Share", "Top bar: Comments button with its count, History, Present, Done; Share in a Docs page"),
     ("Header: Download (all frames, this frame, image, SVG, GIF, page picture, PDF)", "Top bar ⋯ › Download, and the frame menu"),
     ("Header: Save a copy, copy link, Move to Docs", "Top bar ⋯"),
     ("Header: open in a Workspace tab, open in its own window", "Top bar ⋯"),
@@ -75,6 +75,21 @@ def copy_picture(src, dst):
         shutil.copy(src, dst)
 
 
+KEEP = [
+    ("No limit on frames, pages or canvas size; only 5 MB per frame", "Every board; no board shows such a limit"),
+    ("Frame width has no 1920 cap (minimum 320)", "Edit on the canvas, Side panels, prototype"),
+    ("Frames stay live pages at every zoom", "Edit on the canvas"),
+    ("Ctrl or ⌘ + Enter sends a comment; Enter is a new line; comments are Markdown with Write, Preview and upload", "Comments boards, prototype"),
+    ("Input methods (Vietnamese Telex, VNI) own Enter and Escape in every field while composing", "Comments and Edit boards, prototype"),
+    ("A tall frame opens in Present fitted to width, from the top", "Present boards, prototype"),
+    ("Frames list with live thumbnails, order, size and kind; page search; frame count per page", "Side panels"),
+    ("A frame an AI saved last is marked with its name", "Side panels, Moments"),
+    ("The pin box flips above and stays clear of the tool bar", "Comments boards"),
+    ("The wheel moves the plane, Ctrl or ⌘ + wheel zooms, also over a frame (except Try it and Present)", "Edit on the canvas, prototype"),
+    ("Dark plane was the 5.7.0 look; this design has both looks and opens light the first time (chosen 2026-12-22)", "Shell; ask before changing"),
+]
+
+
 def main():
     out = pathlib.Path(sys.argv[1])
     boards = json.loads((out / "states.json").read_text(encoding="utf-8"))
@@ -100,6 +115,10 @@ def main():
           *[f"| {what} | {', '.join('`' + k + '`' for k in keys)} |" for what, keys in COVERS], "",
           "## Where each of today's actions went", "", "| Today | In the new design |", "|---|---|",
           *[f"| {cell(a)} | {cell(b)} |" for a, b in TODAY], "",
+          "## What earlier fixes must keep working", "",
+          "These shipped in 5.7.0 and 5.8.0. The redesign keeps them; a build that loses one is wrong.", "",
+          "| Keep | Where |", "|---|---|",
+          *[f"| {cell(a)} | {cell(b)} |" for a, b in KEEP], "",
           "Removed on purpose: the separate “Open” and “Try it” buttons in the large view, because Present is always live (gh-384); "
           "the visual mode of the source editor (gh-380).", "",
           "Two looks, light and dark, switchable on the Canvas; the switch changes the editor around the frames, never the frames. "

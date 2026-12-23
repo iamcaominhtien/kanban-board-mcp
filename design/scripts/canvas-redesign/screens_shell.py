@@ -9,27 +9,54 @@ def scene(left=None, right=None, plane_html=None, **plane_kw):
               + kit.frame(300, 80, 243, 297, kit.signin(title="Sai mật khẩu"), "Wrong password", "360 × 440", 0.675)
               + kit.frame(30, 420, 243, 130, kit.signin(parts=("heading", "email")), "Quên mật khẩu trên điện thoại màn hình rất nhỏ", "360 × 440", 0.675))
     content = plane_html if plane_html is not None else frames
-    return ((left if left is not None else kit.left_panel(frames=(("Sign in", ""), ("Wrong password", ""), ("Quên mật khẩu trên điện thoại màn hình rất nhỏ", ""))))
-            + kit.plane(content, **plane_kw)
-            + (right if right is not None else kit.right_panel(
-                '<div class="hint">Nothing is selected. Click a frame or something inside it to change it.</div>')))
+    return ((left if left is not None else kit.left_panel(rail=True)) + kit.plane(content, **plane_kw) + (right or ""))
 
 
 def boards():
     b = Board("CanvasRedoShell", "Shell · one window, three sizes",
-              "The canvas editor: top bar, left panel (pages, frames, recently deleted), one right panel with tabs, tool bar at the bottom. "
+              "The canvas editor: a low top bar, the left panel folded to icons, the plane, and the tool bar at the bottom. "
+              "The right panel opens only when something is selected or asked for. "
               "Replaces sections C1 to C4 of Canvas.dc.html.", order=10)
-    b.add("Full window", lambda l: kit.window(l, scene(), kit.top_bar(l)), stack=True, states=[
+    b.add("Full window, nothing selected", lambda l: kit.window(l, scene(), kit.top_bar(l)), stack=True, states=[
         ("Top bar", "Resting", "The editor opens", "Shows name, where it belongs and the save state"),
         ("Save state", "Saved / Saving… / Kept on this computer", "A change is made, is being sent, or cannot be sent", "Returns to Saved when the server has it"),
-        ("Look button", "“Dark look” in light, “Light look” in dark", "Click it, or press Shift + D", "Editor colours change in 200ms; frames do not; the choice is remembered on this computer; first time is light"),
+        ("Look button", "Moon (“Dark look”) in light, sun (“Light look”) in dark", "Click it, or press Shift + D", "Editor colours change in 200ms; frames do not; the choice is remembered on this computer; first time is light"),
         ("Undo, Redo", "Available / unavailable", "There is or is not a step to undo or redo", "One step is undone; the changed thing is selected"),
         ("Done", "Resting", "Click", "Saves, records a version and closes the editor"),
+        ("Comments button", "With the number of open comments", "Click it", "The right panel opens on Comments"),
+        ("Left panel", "Folded to icons / opened out", "Window under 1600px / 1600px or wider, or pinned by the person", "The choice is remembered on this computer and wins over the width"),
+        ("Right panel", "Closed / open", "Nothing is selected / something is selected, a tab is asked for, or a frame is open", "What is on the plane does not move or change size"),
+        ("Zoom and map", "In the corners / above the tool bar", "Plane wider than 1100px / narrower", "They never cover the tool bar"),
     ])
-    b.add("Window 1100px wide", lambda l: kit.window(l, scene(left=kit.left_panel(rail=True)), kit.top_bar(l, narrow=True), w=1100, h=660), states=[
-        ("Left panel", "Folded to icons", "The window is 1100px or narrower", "Click an icon to open that list over the plane; Escape or a click outside closes it"),
-        ("Top bar buttons", "Icon only, with a hint", "The window is 1100px or narrower", "The hint shows the name after 500ms"),
-        ("Right panel", "Stays 288px", "Until hidden with its chevron", "“Show panel” on the plane brings it back"),
+    def chosen(l):
+        frames = (kit.frame(120, 80, 360, 440, kit.signin(), "Sign in", "360 × 440", 1.0)
+                  + kit.frame(540, 80, 360, 440, kit.signin(title="Sai mật khẩu"), "Wrong password", "360 × 440", 1.0)
+                  + kit.sel_box(120, 80, 360, 440))
+        right = kit.right_panel('<b>Frame</b>' + kit.field("Sign in", "", "Name")
+                                + f'<div class="hstack">{kit.field("360", "", "Width")}{kit.field("440", "", "Height")}</div>'
+                                + f'<div class="vstack">{kit.btn("Open", "frame")}{kit.btn("Earlier versions of this frame", "history")}{kit.btn("Delete frame", "trash", "danger")}</div>')
+        return kit.window(l, scene(plane_html=frames, right=right), kit.top_bar(l))
+
+    b.add("A frame selected: the right panel opens", chosen, stack=True)
+
+    def big(w, h):
+        def draw(l):
+            frames = (kit.frame(80, 90, 360, 440, kit.signin(), "Sign in", "360 × 440", 1.0)
+                      + kit.frame(500, 90, 360, 440, kit.signin(title="Sai mật khẩu"), "Wrong password", "360 × 440", 1.0)
+                      + kit.frame(920, 90, 360, 440, kit.signin(parts=("heading", "email")), "Quên mật khẩu", "360 × 440", 1.0))
+            left = kit.left_panel(frames=(("Sign in", ""), ("Wrong password", ""), ("Quên mật khẩu", ""))) if w >= 1600 else None
+            return kit.window(l, scene(left=left, plane_html=frames), kit.top_bar(l), w=w, h=h)
+        return draw
+
+    z = Board("CanvasRedoShell2", "Shell · other window sizes",
+              "The same editor at 1440 × 900, 1920 × 1080, 1100px wide and inside a Docs page.", order=10.5)
+    z.add("Window 1440 × 900", big(1440, 900), stack=True)
+    z.add("Window 1920 × 1080: the left panel is opened out", big(1920, 1080), stack=True)
+    y = Board("CanvasRedoShell3", "Shell · narrow window and inside a Docs page",
+              "The editor when there is little room.", order=10.7)
+    y.add("Window 1100px wide", lambda l: kit.window(l, scene(left=kit.left_panel(rail=True)), kit.top_bar(l, narrow=True), w=1100, h=660), states=[
+        ("Left panel", "Folded to icons", "The window is under 1600px", "Click an icon to open that list over the plane; Escape or a click outside closes it"),
+        ("Top bar buttons", "Icons with hints; Present and Done keep their words", "Every width", "The hint shows the name after 500ms"),
     ])
 
     def hidden(l):
@@ -38,7 +65,7 @@ def boards():
                          + show("left:12px", "Show panel") + show("right:240px", "Show panel"))
         return kit.window(l, both, kit.top_bar(l))
 
-    b.add("Both panels hidden", hidden, stack=True, states=[
+    y.add("Both panels hidden", hidden, stack=True, states=[
         ("Panel chevron “Hide panel”", "Resting / pointed at / focus", "Top corner of each panel", "Click: the panel slides out in 180ms and the plane takes its space"),
         ("“Show panel”", "Shown", "A panel is hidden", "Click: the panel returns with the tab it had; the choice is remembered on this computer"),
         ("Escape", "A list or panel opened on demand (History, Comments, Recently deleted, a folded list)", "Nothing earlier in the Escape order applies", "Closes it and shows what was there before; the two standing panels stay"),
@@ -49,14 +76,14 @@ def boards():
                  + f'<div class="float" style="left:12px;top:12px">{kit.btn("Leave focus", "close", "ghost")}<span class="hint" style="padding-right:8px">F</span></div>')
         return f'<div class="cv {l} win" style="width:1280px;height:600px"><div class="body">{kit.plane(inner, mini=False)}</div></div>'
 
-    b.add("Focus mode", focus, stack=True, states=[
+    z.add("Focus mode", focus, stack=True, states=[
         ("Focus mode", "On", "Press F", "Top bar and both panels hide in 180ms; tool bar and zoom stay"),
         ("Focus mode", "Off", "Press F, Escape, or “Leave focus”", "Everything returns as it was"),
     ])
     docs_nav = ('<div style="width:200px;flex:none;border-right:1px solid var(--border);padding:8px">'
                 + kit.section("Docs") + kit.row("Overview", "page") + kit.row("Design", "page") + kit.row("Login redesign", "layers", 1, "on")
                 + kit.row("Decision log", "page") + "</div>")
-    b.add("Inside a Docs page", lambda l: kit.window(
+    z.add("Inside a Docs page", lambda l: kit.window(
         l, docs_nav + scene(left=kit.left_panel(rail=True)), kit.top_bar(l, "Login redesign", "Docs › Design", docs=True, narrow=True)), states=[
         ("Done", "Not shown", "The canvas is a Docs page", "Changes save as they are made"),
         ("Share", "Resting", "Docs page only", "Opens the page's share panel"),
@@ -103,4 +130,4 @@ def boards():
         ("Colour", "Chosen", "Click or arrows then Enter", "Applies to the selection at once"),
         ("Field", "Not accepted", "The text is not a usable value", "Old value stays; a plain sentence under the field says what to type"),
     ])
-    return [b, s]
+    return [b, z, y, s]

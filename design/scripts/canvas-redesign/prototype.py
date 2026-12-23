@@ -23,18 +23,27 @@ html,body{margin:0;height:100%;overflow:hidden}
 .fwrap .fname{position:absolute}
 .left{overflow-y:auto}
 .left>*{flex-shrink:0}
-.plane{touch-action:none;user-select:none}
-.plane.handtool{cursor:grab}
+.plane{touch-action:none;user-select:none;container-type:inline-size}
+.plane.handtool,.plane.handtool .frame [data-el]{cursor:grab}
+/* a narrow plane: the zoom box and the map stand above the tool bar instead of beside it */
+@container (max-width:900px){.plane .zoom,.plane .minimap{bottom:96px}}
+.cv button.tool{font-size:var(--text-xs);font-weight:600}
+.cv button.tool.insert{font-size:var(--text-m);font-weight:700}
+.aistatus{display:flex;align-items:center;gap:6px;font-size:var(--text-s);font-weight:700;border-radius:999px;padding:3px 10px;background:var(--info-soft);color:var(--info-text)}
+.bar .count{min-width:18px;border-radius:9px;padding:0 5px;background:var(--comment);color:var(--on-comment);font-size:var(--text-xs);font-weight:800;line-height:18px;text-align:center}
+.menu{overflow-y:auto}
+.menu .row{padding:2px 8px}
 .plane.commenttool{cursor:crosshair}
 .frame.live [data-el]{cursor:default}
 .edit{outline:2px solid #2e6f40;outline-offset:2px;user-select:text;cursor:text;min-width:20px;display:inline-block}
 .framehint{position:absolute;inset:auto 30px;top:200px;text-align:center;font-size:14px;line-height:1.7;color:#3f4b45;border:2px dashed #9aa8a0;border-radius:12px;padding:20px}
 .framehint button{margin-top:10px;font:700 13px var(--font);border:1px solid #2e6f40;background:#ffffff;color:#2e6f40;border-radius:10px;padding:8px 14px;cursor:pointer}
 input.field{width:100%;min-width:0}
-textarea.field{width:100%;resize:none;display:block;padding:8px 10px}
+textarea.field{width:100%;resize:none;display:block;padding:8px 10px;white-space:pre-wrap;overflow:auto}
+textarea.field[data-reply]{height:54px;flex:none}
 select.field{width:100%}
 .presentwrap{flex:1;display:flex;flex-direction:column;min-height:0;position:relative;background:var(--plane)}
-.pbody{flex:1;display:flex;align-items:center;justify-content:center;gap:24px}
+.pbody{flex:1;min-height:0;overflow:auto;display:flex;align-items:safe center;justify-content:safe center;gap:24px;padding:16px}
 @keyframes grow{0%,100%{transform:scaleY(.45)}50%{transform:scaleY(1)}}
 .grow{animation:grow 1.8s ease-in-out infinite;transform-origin:bottom}
 .menu,.dialog,.toast,.banner,.win,.tool,.btn,.row{transition:background-color var(--t-hover) ease-out,color var(--t-look),border-color var(--t-look)}

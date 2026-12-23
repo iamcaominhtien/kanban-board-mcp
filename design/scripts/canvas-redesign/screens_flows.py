@@ -29,9 +29,9 @@ FLOWS = [
     ("3. Edit an AI-made frame", [("Double click the frame", "start"), ("Click the heading, change the words", ""), ("Does the frame draw this part while running?", "ask"),
                                   ("Yes: one question, “Edit” or “Cancel”. No: change applies", ""), ("Notice “AI changed this frame” if the AI saves after you", ""),
                                   ("“Earlier versions of this frame” brings yours back", "end")]),
-    ("4. Comment and review", [("Comment tool (C)", "start"), ("Click a spot on a frame", ""), ("Write, @mention, send", ""), ("Pin with number; Comments tab", ""),
+    ("4. Comment and review", [("Comment tool (C)", "start"), ("Click a spot on a frame", ""), ("Write, @mention, Ctrl/⌘ + Enter", ""), ("Pin with number; Comments tab", ""),
                                ("Reply", ""), ("Resolve (Reopen if needed)", "end")]),
-    ("5. Present", [("Present (top bar)", "start"), ("First frame fills the window", ""), ("Arrow keys step through frames", ""),
+    ("5. Present", [("Present (top bar)", "start"), ("First frame fills the window; a tall one fills the width", ""), ("Arrow keys step through frames", ""),
                     ("A linked button goes to its frame", ""), ("Missing target: plain message", "ask"), ("Escape returns to the editor", "end")]),
 ]
 
@@ -42,7 +42,7 @@ def _page_map():
     return ('<div style="display:flex;gap:24px;align-items:flex-start">'
             + col("Ticket or text", ["Canvas card (Edit, Download, View full size)", "Move to Docs"])
             + col("Canvas editor", ["Top bar: Undo, Redo, look, History, Present, ⋯, Done", "Left: pages, frames, layers, recently deleted",
-                                    "Plane: frames, notes, arrows, labels, comments", "Right: Properties, Comments, Shared styles, History",
+                                    "Plane: frames, notes, arrows, labels, comments", "Right, only with something selected or a frame open: Properties, Comments, Shared styles, History",
                                     "Bottom: Insert and tools"])
             + col("Inside a frame", ["Select, type, move, resize", "Insert panel", "Right-click menu", "Small toolbar beside the selection"])
             + col("Over the editor", ["Present", "Earlier versions of this frame", "Code view", "Dialogs and messages", "Keyboard shortcuts"])
@@ -61,7 +61,7 @@ def _wire(title, blocks, w=600, h=360):
 def _wireframes():
     shell = [(0, 0, 600, 40, "Top bar"), (0, 40, 108, 320, "Pages, frames, deleted"), (464, 40, 136, 320, "Properties / Comments / Shared styles")]
     return ('<div style="display:flex;flex-wrap:wrap;gap:32px;width:2500px">'
-            + _wire("Plane", shell + [(130, 70, 140, 180, "Frame"), (290, 70, 140, 180, "Frame"), (190, 310, 230, 38, "Insert + tools"), (390, 48, 68, 26, "Zoom")])
+            + _wire("Plane, nothing selected", shell[:2] + [(130, 70, 140, 180, "Frame"), (290, 70, 140, 180, "Frame"), (190, 310, 230, 38, "Insert + tools"), (390, 48, 68, 26, "Zoom")])
             + _wire("Inside a frame", shell[:1] + [(0, 40, 108, 320, "Layers"), shell[2], (200, 66, 170, 250, "Frame (live)"), (222, 224, 126, 30, "Selected"), (206, 264, 180, 30, "Small toolbar"), (170, 320, 260, 34, "Insert + tools")])
             + _wire("Insert open", shell + [(128, 150, 190, 160, "Element list"), (330, 70, 110, 180, "Frame"), (190, 314, 230, 36, "Insert + tools")])
             + _wire("Window 1100px", [(0, 0, 520, 40, "Top bar, icons"), (0, 40, 34, 320, "Rail"), (384, 40, 136, 320, "Right panel"), (110, 80, 160, 220, "Frame"), (80, 318, 260, 34, "Insert + tools")], w=520)

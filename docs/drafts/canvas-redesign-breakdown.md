@@ -168,7 +168,7 @@ sequenceDiagram
   5. A walkthrough video of the prototype with Vietnamese narration, made with the `demo-video` skill pointed at the prototype served on localhost. The skill's rule that every scene must work in the shipped board does not apply here. Send the MP4 to the user in the chat session, not to a public issue.
   6. Change what the user asks. **Stop: the user approves.**
 - **Examples:** the walkthrough shows "insert a button, drag it under the inputs, change its colour, undo".
-- **Edge cases:** long names, Vietnamese text, 60 frames, several elements selected, a frame locked by an AI edit.
+- **Edge cases:** long names, Vietnamese text, 80 frames (there is no frame limit), several elements selected, a frame locked by an AI edit.
 - **How a user will try it:** watches the video, clicks the prototype, comments on the artifact.
 - **Do not touch:** product code. The dark plane was the user's earlier choice; change it only if the chosen style does.
 - **Criteria**
@@ -230,7 +230,7 @@ sequenceDiagram
   3. Escape follows the table above; the minimap is not clipped.
   4. Replace the browser `prompt` and `confirm` boxes with the app's dialogs.
 - **Examples:** press Escape with the history panel open: the panel closes, the canvas stays.
-- **Edge cases:** 1100 px window; inside a Docs page; 60 frames with long names.
+- **Edge cases:** 1100 px window; inside a Docs page; 80 frames with long names (there is no frame limit).
 - **How a user will try it:** a returning user looking for the old actions, and a viewer who may only read and comment. Journeys: find a frame by name; open comments and reply; save a copy. Stuck: an action gone, a panel covering the selection, Escape leaving the editor, a tiny plane in Docs, unlabeled icons, edit controls shown to a viewer. Kinds: UI, journey, neighbours, exploratory ("explore every old header action to find a missing one", 20 minutes); API, CLI, data n/a. Only a person can judge: whether it matches the design and looks good.
 - **Do not touch:** editing inside frames (A5).
 - **Criteria** (check: vitest on `src/components/canvas`, e2e `--only 29` updated)
@@ -243,7 +243,7 @@ sequenceDiagram
 ### A5. Edit directly on the canvas
 
 - **Why:** today changing anything inside a frame means leaving the canvas for a separate screen.
-- **Where:** `edit/`, `CanvasEditor.tsx`, `BoardFrame.tsx`, `SourceEditor.tsx` (the code view stays; its visual mode is removed), `docs/specs/canvas.md` (frames below 40% zoom are pictures).
+- **Where:** `edit/`, `CanvasEditor.tsx`, `BoardFrame.tsx`, `SourceEditor.tsx` (the code view stays; its visual mode is removed), `docs/specs/canvas.md` (frames are live at every zoom; keep it so).
 - **Steps**
   1. Enter a frame as in the diagram above: it zooms to at least 40% and shows the live edit copy. Click selects; Escape follows the table.
   2. Double click edits text in place.

@@ -57,7 +57,8 @@ function reset(flow) {
   D = { frames: d.frames, comments: [], deleted: [], versions: [] };
   past = []; future = [];
   S = { flow, pages: d.pages, page: 0, sel: null, more: [], inside: null, tool: 'Select', insert: false, tab: 'Properties', menu: null,
-    dialog: null, toast: null, edit: null, present: null, zoom: 0.75, pan: { x: 0, y: 0 }, notice: null, drag: null, draft: null, saved: 'Saved', converted: {} };
+    dialog: null, toast: null, edit: null, present: null, zoom: 0.75, pan: { x: 0, y: 0 }, notice: null, drag: null, draft: null, saved: 'Saved', converted: {},
+    leftPin: null, showRight: false, noRight: false, replies: {}, fq: '', space: false, reveal: null, outside: null, origin: null };
   if (flow === 'present') S.zoom = 0.7;
   render();
 }
@@ -69,7 +70,7 @@ function change(fn) {
   fn();
   S.saved = 'Saving…';
   clearTimeout(change.t);
-  change.t = setTimeout(() => { S.saved = 'Saved'; if (!S.edit) render(); }, 700);
+  change.t = setTimeout(() => { S.saved = 'Saved'; if (!S.edit) rerender(); }, 700);
 }
 function undo() { if (!past.length) return; future.push(snap()); D = JSON.parse(past.pop()); fixSelection(); render(); }
 function redo() { if (!future.length) return; past.push(snap()); D = JSON.parse(future.pop()); fixSelection(); render(); }
@@ -86,7 +87,83 @@ const selFrame = () => (S.sel ? frameById(S.sel.frame) : null);
 function toast(text, action, run, keep) {
   S.toast = { text, action, run };
   clearTimeout(toast.t);
-  toast.t = setTimeout(() => { S.toast = null; if (!S.edit) render(); }, keep || 6000);
+  toast.t = setTimeout(() => { S.toast = null; if (!S.edit) rerender(); }, keep || 6000);
+}
+
+// ---- the view (zoom and pan of the plane) ----------------------------------
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const planeEl = () => document.getElementById('plane');
+// Fit may go below 10% when the content is very large, so zooming by hand may too.
+function clampZoom(z) { const f = fitOf(D.frames); return clamp(z, Math.min(0.1, f ? f.zoom : 0.1), 4); }
+// The view that shows these frames or boxes whole, clear of the frame names, the tool bar and the zoom box.
+function fitOf(rects) {
+  const p = planeEl();
+  if (!p || !rects.length) return null;
+  const x0 = Math.min(...rects.map((r) => r.x)); const y0 = Math.min(...rects.map((r) => r.y));
+  const w = Math.max(...rects.map((r) => r.x + r.w)) - x0; const h = Math.max(...rects.map((r) => r.y + r.h)) - y0;
+  const side = 40; const top = 72; const bottom = 108;
+  const zoom = Math.max(0.002, Math.min(1, (p.clientWidth - side * 2) / w, (p.clientHeight - top - bottom) / h));
+  return { zoom, pan: { x: (p.clientWidth - w * zoom) / 2 - x0 * zoom, y: top + (p.clientHeight - top - bottom - h * zoom) / 2 - y0 * zoom } };
+}
+function fit(rects = D.frames) {
+  const v = fitOf(rects);
+  S.zoom = v ? v.zoom : 0.75; S.pan = v ? v.pan : { x: 0, y: 0 };
+  applyView();
+}
+// Zooms keeping the plane point under (x, y), pixels of the plane, where it is.
+function zoomTo(zoom, x, y) {
+  const p = planeEl(); if (!p) return;
+  const at = { x: x ?? p.clientWidth / 2, y: y ?? p.clientHeight / 2 };
+  const z = clampZoom(zoom);
+  S.pan = { x: at.x - (at.x - S.pan.x) * z / S.zoom, y: at.y - (at.y - S.pan.y) * z / S.zoom };
+  S.zoom = z; applyView();
+}
+// The selected things as plane rectangles (for key 2).
+function selectionRects() {
+  const f = selFrame(); if (!f) return [];
+  if (!S.sel.el) return [f];
+  return [S.sel.el, ...S.more].map((id) => document.querySelector(`#stage [data-el="${id}"]`)).filter(Boolean)
+    .map((n) => { const b = n.closest('.fbody'); return { x: f.x + n.offsetLeft - b.offsetLeft, y: f.y + n.offsetTop - b.offsetTop, w: n.offsetWidth, h: n.offsetHeight }; });
+}
+// Opens a frame: remember where the plane was, then bring the frame up. Applied after the panels are drawn.
+function enter(id) {
+  const p = planeEl();
+  if (!S.inside && p) { const r = p.getBoundingClientRect(); S.outside = { zoom: S.zoom, x: S.pan.x + r.left, y: S.pan.y + r.top }; }
+  S.inside = id; S.reveal = id;
+}
+function leaveFrame() {
+  S.inside = null; S.reveal = null;
+  const p = planeEl(); const o = S.outside; S.outside = null;
+  if (!o || !p) return;
+  const r = p.getBoundingClientRect();
+  S.zoom = o.zoom; S.pan = { x: o.x - r.left, y: o.y - r.top };
+}
+function revealFrame(f) {
+  const p = planeEl();
+  S.zoom = Math.max(0.002, Math.min(Math.max(0.4, Math.min(1, (p.clientHeight - 220) / f.h)), (p.clientWidth - 32) / f.w));
+  S.pan = { x: Math.max(16, (p.clientWidth - f.w * S.zoom) / 2) - f.x * S.zoom, y: 80 - f.y * S.zoom };
+}
+// Pans (never zooms) so that a frame picked from a list is in sight.
+function bringIntoSight(f) {
+  const p = planeEl(); if (!p) return;
+  const x = f.x * S.zoom + S.pan.x; const y = f.y * S.zoom + S.pan.y; const w = f.w * S.zoom; const h = f.h * S.zoom;
+  if (x >= 0 && y >= 0 && x + Math.min(w, p.clientWidth - 40) <= p.clientWidth && y + Math.min(h, p.clientHeight - 100) <= p.clientHeight) return;
+  S.pan = { x: Math.max(40, (p.clientWidth - w) / 2) - f.x * S.zoom, y: Math.max(48, (p.clientHeight - h) / 2) - f.y * S.zoom };
+}
+// Moves and scales what is already drawn: no re-render, so carets, drafts and input composition are left alone.
+function applyView() {
+  const p = planeEl(); if (!p) return;
+  const z = S.zoom;
+  D.frames.forEach((f) => {
+    const w = p.querySelector(`[data-wrap="${f.id}"]`); if (!w) return;
+    w.style.left = f.x * z + S.pan.x + 'px'; w.style.top = f.y * z + S.pan.y + 'px';
+    w.querySelector('.fname').style.maxWidth = f.w * z + 'px';
+    const fr = w.querySelector('.frame'); fr.style.width = f.w * z + 'px'; fr.style.height = f.h * z + 'px';
+    fr.firstElementChild.style.transform = `scale(${z})`;
+  });
+  const label = p.querySelector('[data-zoom]'); if (label) label.textContent = Math.round(z * 100) + '%';
+  drawMap(p);
+  layout();
 }
 
 // ---- drawing of frames ----------------------------------------------------
@@ -123,26 +200,35 @@ const frameBody = (f) => `<div class="fbody" data-frame="${f.id}">${f.els.map((e
 // ---- editor parts -------------------------------------------------------------
 const button = (act, label, ic, variant = '', off = false, title = '') => `<button type="button" class="btn ${variant} ${off ? 'off' : ''} ${label ? '' : 'icon'}" data-act="${act}" ${off ? 'disabled' : ''} title="${esc(title || label)}" aria-label="${esc(title || label)}">${ic ? icon(ic, 16) : ''}${esc(label)}</button>`;
 const sec = (t, trail = '') => `<div class="sec"><span>${esc(t)}</span>${trail}</div>`;
-const narrow = () => window.innerWidth <= 1100;
+const openComments = () => D.comments.filter((c) => !c.done).length;
+const leftWide = () => (S.leftPin ? S.leftPin === 'open' : window.innerWidth >= 1600);
+// The right panel is closed while nothing on the plane is selected; a comment being written keeps it open.
+const rightWanted = () => Boolean(S.draft || S.sel || S.inside || S.showRight);
+const rightOpen = () => Boolean(S.draft || (!S.focusMode && !S.noRight && rightWanted()));
 
 function topBar() {
-  const n = narrow();
-  return `<div class="bar"><div class="title">Sign in flow</div><div class="sub">in KAN-142</div><div class="hstack sub">${S.saved === 'Saved' ? icon('check', 14) : '<span class="spinner"></span>'}${S.saved}</div><div class="grow"></div>
-  ${button('undo', n ? '' : 'Undo', 'undo', '', !past.length, 'Undo')}${button('redo', n ? '' : 'Redo', 'redo', '', !future.length, 'Redo')}
-  ${button('look', n ? '' : (look === 'light' ? 'Dark look' : 'Light look'), look === 'light' ? 'moon' : 'sun', 'ghost', false, look === 'light' ? 'Dark look' : 'Light look')}
-  ${button('tab:History', n ? '' : 'History', 'history', S.tab === 'History' ? 'on' : '', false, 'History')}${button('present', 'Present', 'play', '', !D.frames.length)}
-  ${button('notyet', '', 'more', '', false, 'More')}${button('done', 'Done', '', 'primary')}</div>`;
+  const open = openComments();
+  return `<div class="bar"><div class="title">Sign in flow</div><div class="sub">in KAN-142</div><div class="hstack sub">${S.saved === 'Saved' ? icon('check', 14) : '<span class="spinner"></span>'}${S.saved}</div>${S.flow === 'ai' ? '<div class="aistatus" role="status">' + icon('sparkle', 14) + 'AI is listening · 3 waiting</div>' : ''}<div class="grow"></div>
+  ${button('undo', '', 'undo', 'ghost', !past.length, 'Undo')}${button('redo', '', 'redo', 'ghost', !future.length, 'Redo')}
+  ${button('tab:History', '', 'history', `ghost ${rightOpen() && S.tab === 'History' ? 'on' : ''}`, false, 'History')}
+  ${button('look', '', look === 'light' ? 'moon' : 'sun', 'ghost', false, look === 'light' ? 'Dark look' : 'Light look')}
+  <button type="button" class="btn ${rightOpen() && S.tab === 'Comments' ? 'on' : ''}" data-act="comments" title="Comments" aria-label="Comments${open ? `, ${open} open` : ''}">${icon('chat', 16)}Comments${open ? `<span class="count">${open}</span>` : ''}</button>
+  ${button('present', 'Present', 'play', '', !D.frames.length)}${button('notyet', '', 'more', 'ghost', false, 'More')}${button('done', 'Done', '', 'primary')}</div>`;
 }
 
+const deletedRows = () => D.deleted.map((d, i) => `<div class="row">${icon('frame', 14)}<span class="name">${esc(d.name)}</span>${button('restore:' + i, 'Bring back')}</div>`).join('') || '<div class="hint" style="padding:4px 8px">Nothing here.</div>';
+const small = (act, label, ic) => `<button class="btn icon ghost" style="height:24px;width:24px" data-act="${act}" title="${label}" aria-label="${label}">${icon(ic, 14)}</button>`;
+const shownBy = (name) => (name.toLowerCase().includes(S.fq) ? '' : 'display:none');
+
 function leftPanel() {
-  if (S.noLeft) return '';
-  if (S.bin) return `<div class="left">${sec('Recently deleted', button('binclose', '', 'close', 'ghost', false, 'Close recently deleted'))}${D.deleted.map((d, i) => `<div class="row">${icon('frame', 14)}<span class="name">${esc(d.name)}</span>${button('restore:' + i, 'Bring back')}</div>`).join('') || '<div class="hint" style="padding:4px 8px">Nothing here.</div>'}</div>`;
-  if (narrow()) return `<div class="left rail">${button('menu:pages', '', 'page', 'ghost', false, 'Pages')}${button('menu:frames', '', 'frame', 'ghost', false, 'Frames')}${button('menu:layers', '', 'layers', 'ghost', false, 'Layers')}${button('bin', '', 'trash', 'ghost', false, 'Recently deleted')}</div>`;
+  if (S.focusMode) return '';
+  if (!leftWide()) return `<div class="left rail">${button('menu:pages', '', 'page', 'ghost', false, 'Pages')}${button('menu:frames', '', 'frame', 'ghost', false, 'Frames')}${button('menu:layers', '', 'layers', 'ghost', false, 'Layers')}${button('menu:bin', '', 'trash', 'ghost', false, 'Recently deleted')}<div style="flex:1"></div>${button('showleft', '', 'chevron-right', 'ghost', false, 'Show panel')}</div>`;
+  if (S.bin) return `<div class="left">${sec('Recently deleted', button('binclose', '', 'close', 'ghost', false, 'Close recently deleted'))}${deletedRows()}</div>`;
   const pages = S.pages.map((p, i) => `<div class="row ${i === S.page ? 'on' : ''}" data-act="page:${i}">${icon('page', 14)}<span class="name">${esc(p)}</span></div>`).join('');
-  const frames = D.frames.map((f) => `<div class="row ${S.sel?.frame === f.id && !S.sel.el ? 'on' : ''}" data-act="pick:${f.id}">${icon('frame', 14)}<span class="name">${esc(f.name)}</span></div>`).join('') || '<div class="hint" style="padding:4px 8px">No frames yet.</div>';
+  const frames = D.frames.map((f) => `<div class="row ${S.sel?.frame === f.id && !S.sel.el ? 'on' : ''}" data-act="pick:${f.id}" style="${S.fsearch ? shownBy(f.name) : ''}">${icon('frame', 14)}<span class="name">${esc(f.name)}</span></div>`).join('') || '<div class="hint" style="padding:4px 8px">No frames yet.</div>';
   const f = S.inside && frameById(S.inside);
   const layers = f ? sec('Layers') + (f.els.map((e) => `<div class="row ${S.sel?.el === e.id ? 'on' : ''}" data-act="layer:${f.id}:${e.id}" style="padding-left:24px">${icon(KINDS.find((k) => k[0] === (e.type === 'Heading' ? 'Text' : e.type))?.[1] || 'box', 14)}<span class="name">${esc(e.type === 'Heading' ? 'Text' : e.type)}${e.text ? ' · ' + esc(e.text) : ''}</span></div>`).join('') || '<div class="hint" style="padding:4px 8px">Nothing inside yet.</div>') : '';
-  return `<div class="left">${sec('Pages', `<button class="btn icon ghost" style="height:24px;width:24px" data-act="notyet" title="Add page" aria-label="Add page">${icon('plus', 14)}</button><button class="btn icon ghost" style="height:24px;width:24px" data-act="hideleft" title="Hide panel" aria-label="Hide left panel">${icon('chevron-left', 14)}</button>`)}${pages}${sec('Frames', `<button class="btn icon ghost" style="height:24px;width:24px" data-act="fsearch" title="Find a frame" aria-label="Find a frame">${icon('search', 14)}</button><button class="btn icon ghost" style="height:24px;width:24px" data-act="newframe" title="New frame" aria-label="New frame">${icon('plus', 14)}</button>`)}${S.fsearch ? '<input class="field" data-fsearch placeholder="Find a frame" aria-label="Find a frame">' : ''}${frames}${layers}<div style="flex:1"></div>
+  return `<div class="left">${sec('Pages', `<span class="hstack">${small('notyet', 'Add page', 'plus')}${small('hideleft', 'Hide left panel', 'chevron-left')}</span>`)}${pages}${sec('Frames', `<span class="hstack">${small('fsearch', 'Find a frame', 'search')}${small('newframe', 'New frame', 'plus')}</span>`)}${S.fsearch ? `<input class="field" data-fsearch placeholder="Find a frame" aria-label="Find a frame" value="${esc(S.fq)}">` : ''}${frames}${layers}<div style="flex:1"></div>
   <div class="row" data-act="bin">${icon('trash', 14)}<span class="name">Recently deleted</span><span class="meta">${D.deleted.length || ''}</span></div></div>`;
 }
 
@@ -173,11 +259,12 @@ function propertiesPane() {
   return `<b>Nothing selected</b><div class="hint">Click a frame or something inside it to change it.</div>${button('notyet', 'Keyboard shortcuts', 'keyboard')}`;
 }
 
+const SEND_KEYS = /Mac|iP(hone|ad)/.test(navigator.platform) ? '⌘ + Enter' : 'Ctrl + Enter';
 function commentsPane() {
-  const draft = S.draft ? `<div class="card on"><b>New comment</b><textarea class="field" data-draft rows="3" placeholder="Write a comment" style="height:70px;white-space:normal">${esc(S.draft.text || '')}</textarea><div class="hstack">${button('send', 'Send', '', 'primary')}${button('nodraft', 'Cancel')}</div></div>` : '';
+  const draft = S.draft ? `<div class="card on"><b>New comment</b><textarea class="field" data-draft rows="3" placeholder="Write a comment" aria-label="New comment" style="height:70px;white-space:pre-wrap">${esc(S.draft.text || '')}</textarea><div class="hint">${SEND_KEYS} sends. Enter starts a new line.</div><div class="hstack">${button('send', 'Send', '', 'primary')}${button('nodraft', 'Cancel')}</div></div>` : '';
   const list = D.comments.map((c, i) => `<div class="card ${c.done ? '' : 'on'}"><div class="hstack" data-act="goto:${c.id}" style="cursor:pointer" title="Show on the canvas"><span class="pin" style="position:static">${i + 1}</span><b>${esc(frameById(c.frame)?.name || 'Deleted frame')}</b></div>
-    ${c.msgs.map((m) => `<div class="hstack" data-act="goto:${c.id}" style="align-items:flex-start;cursor:pointer"><span class="avatar">ME</span><span>${esc(m)}</span></div>`).join('')}
-    ${c.done ? `<div class="hstack">${icon('check', 14)}<span>Resolved</span>${button('reopen:' + c.id, 'Reopen')}</div>` : `<input class="field" data-reply="${c.id}" placeholder="Reply, then press Enter">${button('resolve:' + c.id, 'Resolve', 'check')}`}</div>`).join('');
+    ${c.msgs.map((m) => `<div class="hstack" data-act="goto:${c.id}" style="align-items:flex-start;cursor:pointer"><span class="avatar">ME</span><span style="white-space:pre-wrap;min-width:0;overflow-wrap:anywhere">${esc(m)}</span></div>`).join('')}
+    ${c.done ? `<div class="hstack">${icon('check', 14)}<span>Resolved</span>${button('reopen:' + c.id, 'Reopen')}</div>` : `<textarea class="field" data-reply="${c.id}" rows="2" placeholder="Reply (${SEND_KEYS} sends)" aria-label="Reply">${esc(S.replies[c.id] || '')}</textarea>${button('resolve:' + c.id, 'Resolve', 'check')}`}</div>`).join('');
   return draft + (list || (draft ? '' : '<div class="hint">No comments yet. Choose Comment below, then click a spot on a frame.</div>'));
 }
 
@@ -196,8 +283,8 @@ function stylesPane() {
 
 function rightPanel() {
   const tabs = ['Properties', 'Comments', 'Shared styles'].map((t) => `<button type="button" class="tab ${S.tab === t ? 'on' : ''}" style="background:none;border-width:0 0 2px;cursor:pointer" data-act="tab:${t}">${t}${t === 'Comments' && D.comments.filter((c) => !c.done).length ? ` <span class="meta">${D.comments.filter((c) => !c.done).length}</span>` : ''}</button>`).join('');
+  if (!rightOpen()) return '';
   const pane = { Properties: propertiesPane, Comments: commentsPane, History: historyPane, 'Shared styles': stylesPane }[S.tab]();
-  if (S.noRight) return '';
   return `<div class="right"><div class="tabs">${tabs}<button type="button" class="tab" style="background:none;border:0;margin-left:auto;cursor:pointer" data-act="hideright" title="Hide panel" aria-label="Hide panel">${icon('chevron-right', 14)}</button></div><div class="pane" style="overflow:auto">${pane}</div></div>`;
 }
 
@@ -216,13 +303,15 @@ function popMenu() {
   const item = (act, label, ic, key = '', off = false) => `<button type="button" class="mi ${off ? 'off' : ''} ${label === 'Delete' ? 'danger' : ''}" style="width:100%;border:0;background:transparent;cursor:pointer;text-align:left" data-act="${act}" ${off ? 'disabled' : ''}>${icon(ic, 15)}<span>${label}</span><span class="k">${key}</span></button>`;
   let body = '';
   if (m.kind === 'pages') body = S.pages.map((p, i) => item('page:' + i, esc(p), 'page')).join('');
-  else if (m.kind === 'layers') { const f = frameById(S.inside); body = f ? f.els.map((e) => item(`layer:${f.id}:${e.id}`, esc(e.text || e.type), 'box')).join('') : '<div class="mi off">Open a frame to see its layers.</div>'; }
-  else if (m.kind === 'frames') body = D.frames.map((f) => item('pick:' + f.id, esc(f.name), 'frame')).join('');
+  else if (m.kind === 'layers') { const f = frameById(S.inside); body = f ? f.els.map((e) => item(`layer:${f.id}:${e.id}`, esc(e.text || e.type), 'box')).join('') || '<div class="mi off">Nothing inside yet.</div>' : '<div class="mi off">Open a frame to see its layers.</div>'; }
+  else if (m.kind === 'frames') body = `<input class="field" data-fsearch placeholder="Find a frame" aria-label="Find a frame" value="${esc(S.fq)}">${D.frames.map((f) => `<div data-name="${esc(f.name)}" style="${shownBy(f.name)}">${item('pick:' + f.id, esc(f.name), 'frame')}</div>`).join('') || '<div class="mi off">No frames yet.</div>'}<div class="msep"></div>${item('newframe', 'New frame', 'plus', 'B')}`;
+  else if (m.kind === 'bin') body = `<div class="sec"><span>Recently deleted</span></div>${deletedRows()}`;
   else if (m.kind === 'colour') body = `<div style="padding:8px">${swatches(selEl()?.colour, 'colour')}</div>`;
   else if (m.kind === 'el') body = item('dup', 'Duplicate', 'copy', 'Ctrl D') + item('copy', 'Copy', 'copy', 'Ctrl C') + item('paste', 'Paste', 'copy', 'Ctrl V', !S.clip) + item('savecomp', 'Save as component', 'component') + '<div class="msep"></div>' + item('delete', 'Delete', 'trash', 'Del');
-  else if (m.kind === 'frame') body = item('enter', 'Open', 'select', 'Enter') + item('versions', 'Earlier versions of this frame', 'history') + '<div class="msep"></div>' + item('delframe', 'Delete frame', 'trash', 'Del');
+  else if (m.kind === 'frame') body = item('enter', 'Open', 'select', 'Enter') + item('comment', 'Comment', 'chat') + item('versions', 'Earlier versions of this frame', 'history') + '<div class="msep"></div>' + item('delframe', 'Delete frame', 'trash', 'Del');
   else body = item('newframe', 'New frame', 'frame', 'B') + item('paste', 'Paste', 'copy', 'Ctrl V', true);
-  const style = m.x == null ? 'left:64px;bottom:24px' : `left:${Math.min(m.x, window.innerWidth - 280)}px;top:${Math.min(m.y, window.innerHeight - 280)}px`;
+  const top = Math.max(8, Math.min(m.y, window.innerHeight - 280));
+  const style = m.x == null ? 'left:64px;bottom:24px' : `left:${Math.min(m.x, window.innerWidth - 280)}px;top:${top}px;max-height:${window.innerHeight - top - 12}px`;
   return `<div class="menu" style="position:fixed;${style}">${body}</div>`;
 }
 
@@ -231,12 +320,29 @@ function dialog() {
   return `<div class="scrim" style="position:fixed"><div class="dialog" role="dialog" aria-label="${esc(d.label || d.title)}">${d.title ? `<h3>${esc(d.title)}</h3>` : ''}<p>${esc(d.text)}</p><div class="actions">${button('dlg:no', d.no || 'Cancel')}${button('dlg:yes', d.yes, '', 'primary')}</div></div></div>`;
 }
 
-const minimap = () => `<div class="minimap" aria-hidden="true">${D.frames.slice(0, 8).map((f) => `<b style="left:${8 + (f.x / 1000) * 100}px;top:${10 + (f.y / 700) * 60}px;width:28px;height:44px"></b>`).join('')}</div>`;
+// The map shows every frame and the part of the plane in view, scaled to fit.
+function mapScale(view) {
+  const all = view ? [...D.frames, view] : D.frames;
+  const x0 = Math.min(...all.map((f) => f.x)); const y0 = Math.min(...all.map((f) => f.y));
+  const w = Math.max(...all.map((f) => f.x + f.w)) - x0; const h = Math.max(...all.map((f) => f.y + f.h)) - y0;
+  const k = Math.min(124 / w, 72 / h);
+  return { k, x: (v) => 8 + (v - x0) * k, y: (v) => 8 + (v - y0) * k };
+}
+const minimap = () => `<div class="minimap" aria-hidden="true" style="overflow:hidden">${D.frames.map((f) => `<b data-map="${f.id}"></b>`).join('')}<em></em></div>`;
+function drawMap(p) {
+  if (!p.querySelector('.minimap')) return;
+  const z = S.zoom;
+  const view = { x: -S.pan.x / z, y: -S.pan.y / z, w: p.clientWidth / z, h: p.clientHeight / z };
+  const m = mapScale(view);
+  const put = (n, r) => n && Object.assign(n.style, { left: m.x(r.x) + 'px', top: m.y(r.y) + 'px', width: Math.max(2, r.w * m.k) + 'px', height: Math.max(2, r.h * m.k) + 'px' });
+  D.frames.forEach((f) => put(p.querySelector(`[data-map="${f.id}"]`), f));
+  put(p.querySelector('.minimap em'), view);
+}
 
 function planeHtml() {
   const z = S.zoom;
   const frames = D.frames;
-  const html = frames.map((f) => `<div class="fwrap" data-wrap="${f.id}" style="position:absolute;left:${f.x * z + (S.inside ? 0 : S.pan.x)}px;top:${f.y * z + (S.inside ? 0 : S.pan.y)}px;${S.inside && S.inside !== f.id ? 'opacity:.35;pointer-events:none' : ''}">
+  const html = frames.map((f) => `<div class="fwrap" data-wrap="${f.id}" style="position:absolute;left:${f.x * z + S.pan.x}px;top:${f.y * z + S.pan.y}px;${S.inside && S.inside !== f.id ? 'opacity:.35;pointer-events:none' : ''}">
     <div class="fname" style="left:0;top:-22px;max-width:${f.w * z}px" data-title="${f.id}" title="${esc(f.name)}"><span style="overflow:hidden;text-overflow:ellipsis">${esc(f.name)}</span><span style="font-weight:500">${f.w} × ${f.h}</span></div>
     <div class="frame ${S.inside === f.id ? 'live' : ''}" data-fr="${f.id}" style="position:relative;width:${f.w * z}px;height:${f.h * z}px"><div style="width:${f.w}px;height:${f.h}px;transform:scale(${z});transform-origin:0 0;position:relative">${frameBody(f)}
     ${S.inside === f.id && !f.els.length && S.blank !== f.id ? '<div class="framehint"><b>This frame is empty</b><br>Press Insert to add your first element, or start with a layout.<br><button type="button" data-act="hidehint">Blank</button> <button type="button" data-act="layout">Sign in</button></div>' : ''}</div></div></div>`).join('');
@@ -244,8 +350,8 @@ function planeHtml() {
   const notice = S.notice && frameById(S.notice) ? `<div class="banner" id="notice" style="position:absolute;left:12px;top:12px;z-index:4">${icon('sparkle', 16)}<span>AI changed this frame</span>${button('seeversions', 'See the earlier one')}${button('nonotice', 'Dismiss')}</div>` : '';
   const t = S.toast ? `<div class="toast">${esc(S.toast.text)}${S.toast.action ? button('toast', S.toast.action) : '<span style="width:4px"></span>'}</div>` : '';
   const crumb = S.inside ? `<div class="float" style="left:12px;top:12px">${button('leave', 'All frames', 'chevron-left', 'ghost')}</div>` : '';
-  const zoomUi = `<div class="float zoom">${button('zoomout', '', 'minus', 'ghost', false, 'Zoom out')}<span style="width:52px;text-align:center;font-weight:700">${Math.round(z * 100)}%</span>${button('zoomin', '', 'plus', 'ghost', false, 'Zoom in')}${button('fit', 'Fit', '', 'ghost')}</div>`;
-  return `<div class="plane ${S.tool === 'Hand' ? 'handtool' : ''} ${S.tool === 'Comment' ? 'commenttool' : ''}" id="plane"><div id="stage" style="position:absolute;${S.inside ? 'left:0;top:0' : 'left:0;top:0'}">${html}</div>${empty}<div id="overlay"></div>${crumb}${notice}${t}${zoomUi}${S.focusMode ? `<div class="float" style="left:12px;top:12px">${button('leavefocus', 'Leave focus', 'close', 'ghost')}<span class="hint" style="padding-right:8px">F</span></div>` : S.noLeft || S.noRight ? `<div class="float" style="left:12px;bottom:16px">${button('showpanels', 'Show panel', 'panel', 'ghost')}</div>` : ''}${S.inside || !D.frames.length ? '' : minimap()}${toolBar()}${insertPanel()}</div>`;
+  const zoomUi = `<div class="float zoom">${button('zoomout', '', 'minus', 'ghost', false, 'Zoom out')}<span data-zoom style="width:52px;text-align:center;font-weight:700">${Math.round(z * 100)}%</span>${button('zoomin', '', 'plus', 'ghost', false, 'Zoom in')}${button('fit', 'Fit', '', 'ghost', false, 'Fit everything (0)')}</div>`;
+  return `<div class="plane ${S.tool === 'Hand' || S.space ? 'handtool' : ''} ${S.tool === 'Comment' ? 'commenttool' : ''}" id="plane"><div id="stage" style="position:absolute;left:0;top:0">${html}</div>${empty}<div id="overlay"></div>${crumb}${notice}${t}${zoomUi}${S.focusMode ? `<div class="float" style="left:12px;top:12px">${button('leavefocus', 'Leave focus', 'close', 'ghost')}<span class="hint" style="padding-right:8px">F</span></div>` : S.noRight && rightWanted() ? `<div class="float" style="right:12px;top:12px">${button('showright', 'Show panel', 'panel', 'ghost')}</div>` : ''}${S.inside || !D.frames.length ? '' : minimap()}${toolBar()}${insertPanel()}</div>`;
 }
 
 function presentHtml() {
@@ -253,20 +359,51 @@ function presentHtml() {
   const pw = { Desktop: 1000, Tablet: 640, Phone: f.w }[S.pw || 'Phone'];
   const open = D.comments.filter((c) => c.frame === f.id && !c.done);
   const h = window.innerHeight - 150;
-  const z = S.pz || Math.min(1.2, h / f.h);
+  const tall = f.h > f.w * 1.4;
+  const room = window.innerWidth - 80 - (S.pc ? 284 : 0);
+  const z = S.pz || (tall ? Math.min(1.25, room / pw) : Math.min(1.2, h / f.h, room / pw));
+  S.pzShown = z;
   return `<div class="presentwrap"><div class="bar"><div class="title">${esc(f.name)}</div><div class="sub">${S.present + 1} of ${D.frames.length}</div><div class="grow"></div>${S.trail?.length ? button('back', 'Back', 'undo') : ''}${button('prev', 'Previous', 'chevron-left', '', S.present === 0, 'Previous frame')}${button('next', 'Next', 'chevron-right', '', S.present === D.frames.length - 1, 'Next frame')}${button('pcomments', `Comments ${open.length || ''}`, 'chat', S.pc ? 'on' : '')}${button('close', 'Close', 'close')}</div>
-  <div class="pbody" style="overflow:auto">${S.grid ? D.frames.map((x, i) => button('pgo:' + i, x.name, 'frame', i === S.present ? 'on' : '')).join('') : ''}<div class="frame" style="position:relative;flex:none;width:${pw * z}px;height:${f.h * z}px"><div style="width:${pw}px;height:${f.h}px;transform:scale(${z});transform-origin:0 0;position:relative">${frameBody(f)}</div></div>
+  <div class="pbody">${S.grid ? D.frames.map((x, i) => button('pgo:' + i, x.name, 'frame', i === S.present ? 'on' : '')).join('') : ''}<div class="frame" style="position:relative;flex:none;width:${pw * z}px;height:${f.h * z}px"><div style="width:${pw}px;height:${f.h}px;transform:scale(${z});transform-origin:0 0;position:relative">${frameBody(f)}</div></div>
   ${S.pc ? `<div class="card" style="width:260px">${open.map((c) => c.msgs.map((m) => `<div>${esc(m)}</div>`).join('')).join('') || '<div class="hint">No open comments on this frame.</div>'}</div>` : ''}</div><div class="hstack" style="justify-content:center;padding:8px">${['Desktop', 'Tablet', 'Phone'].map((w) => button('pwidth:' + w, w, '', (S.pw || 'Phone') === w ? 'on' : '')).join('')}${button('pall', 'All frames', 'frame')}${button('pzoom:-1', '', 'minus', '', false, 'Zoom out')}${button('pzoom:1', '', 'plus', '', false, 'Zoom in')}${button('pzoom:0', 'Fit')}</div>${S.toast ? `<div class="toast" style="bottom:64px">${esc(S.toast.text)}<span></span></div>` : ''}</div>`;
 }
 
 const PROTO_FLOWS = [['empty', '1 · Empty canvas'], ['build', '2 · Build by hand'], ['ai', '3 · AI-made frame'], ['review', '4 · Comment'], ['present', '5 · Present']];
 
+// A render that nobody asked for (a timer, a window resize): what is being typed stays as typed.
+function rerender() {
+  if (composing) { pending = true; return; }
+  const a = document.activeElement;
+  const attr = a?.matches?.('input,textarea') && [...a.attributes].find((x) => x.name.startsWith('data-'));
+  const value = attr && a.value;
+  render();
+  if (!attr) return;
+  const n = $root.querySelector(`[${attr.name}="${attr.value}"]`);
+  if (n) n.value = value;
+}
 function render() {
-  if (S.inside) { const f = frameById(S.inside); S.zoom = S.userZoom || Math.min(1, Math.max(0.4, (window.innerHeight - 56 - 220 - (S.notice ? 56 : 0)) / f.h)); }
   const guide = `<div class="guidebar"><b>Try a flow:</b>${PROTO_FLOWS.map(([k, n]) => `<button type="button" data-act="flow:${k}" class="${S.flow === k ? 'on' : ''}">${n}</button>`).join('')}${S.flow === 'ai' ? '<button type="button" data-act="aiupdate" class="pretend">Pretend the AI updates this frame</button>' : ''}</div>`;
+  const a = document.activeElement;
+  const attr = a?.matches?.('input,textarea') && [...a.attributes].find((x) => ['data-draft', 'data-reply', 'data-fsearch'].includes(x.name));
+  const caret = attr && [a.selectionStart, a.selectionEnd];
+  const scrolls = ['.left', '.right .pane', '.pbody', '.menu'].map((q) => [q, $root.querySelector(q)?.scrollTop || 0]);
+  const shownFrame = $root.dataset.present;
   $root.className = `cv ${look}`;
   $root.innerHTML = guide + (S.present != null ? presentHtml() : `<div class="win" style="flex:1;border-radius:0">${S.focusMode ? '' : topBar()}<div class="body">${leftPanel()}${planeHtml()}${rightPanel()}</div></div>${popMenu()}${dialog()}`);
-  layout();
+  $root.dataset.present = S.present ?? '';
+  scrolls.forEach(([q, top]) => { const n = $root.querySelector(q); if (n && (q !== '.pbody' || shownFrame === $root.dataset.present)) n.scrollTop = top; });
+  const p = planeEl();
+  if (p) {
+    // A panel that opens or closes moves the plane's corner; what is on the plane stays where it was on screen.
+    const r = p.getBoundingClientRect();
+    if (S.origin) S.pan = { x: S.pan.x + S.origin.left - r.left, y: S.pan.y + S.origin.top - r.top };
+    S.origin = { left: r.left, top: r.top };
+    if (S.reveal && frameById(S.reveal)) revealFrame(frameById(S.reveal));
+    S.reveal = null;
+    if (S.sight && frameById(S.sight)) bringIntoSight(frameById(S.sight));
+    S.sight = null;
+    applyView();
+  }
   const ed = $root.querySelector('.edit');
   if (ed) {
     ed.focus();
@@ -274,7 +411,8 @@ function render() {
     const s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
     ed.addEventListener('blur', commitText);
   }
-  $root.querySelector('[data-draft]')?.focus();
+  if (attr) { const n = $root.querySelector(`[${attr.name}="${attr.value}"]`); if (n) { n.focus({ preventScroll: true }); n.setSelectionRange(...caret); } }
+  if (S.focusDraft) { $root.querySelector('[data-draft]')?.focus(); S.focusDraft = false; }
 }
 
 const rectIn = (node, base) => { const a = node.getBoundingClientRect(); const b = base.getBoundingClientRect(); return { x: a.left - b.left, y: a.top - b.top, w: a.width, h: a.height }; };
@@ -282,19 +420,13 @@ const rectIn = (node, base) => { const a = node.getBoundingClientRect(); const b
 // Positions the stage and draws what depends on measured boxes: selection, small toolbar, pins.
 function layout() {
   const plane = document.getElementById('plane'); if (!plane) return;
-  const stage = document.getElementById('stage');
-  if (S.inside) {
-    const f = frameById(S.inside);
-    stage.style.left = Math.max(16, (plane.clientWidth - f.w * S.zoom) / 2) - f.x * S.zoom + 'px';
-    stage.style.top = 80 - f.y * S.zoom + 'px';
-  }
   const over = document.getElementById('overlay');
   let out = '';
   D.comments.forEach((c, i) => {
     const fr = plane.querySelector(`[data-fr="${c.frame}"]`);
     if (!fr || c.done) return;
     const r = rectIn(fr, plane);
-    out += `<div class="pin" data-act="tab:Comments" title="${esc(c.msgs[0])}" aria-label="Comment ${i + 1}: ${esc(c.msgs[0])}" style="left:${r.x + c.x * r.w}px;top:${r.y + c.y * r.h - 28}px;cursor:pointer">${i + 1}</div>`;
+    out += `<div class="pin" data-act="comments:pin" title="${esc(c.msgs[0])}" aria-label="Comment ${i + 1}: ${esc(c.msgs[0])}" style="left:${r.x + c.x * r.w}px;top:${r.y + c.y * r.h - 28}px;cursor:pointer">${i + 1}</div>`;
   });
   const boxes = [];
   if (S.sel?.el) [S.sel.el, ...S.more].forEach((id) => { const n = plane.querySelector(`#stage [data-el="${id}"]`); if (n) boxes.push(rectIn(n, plane)); });
@@ -303,18 +435,22 @@ function layout() {
     const handles = S.sel.el && !S.more.length && !S.edit && i === 0;
     out += `<div class="sel" style="left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px">${handles ? ['nw', 'n', 'ne', 'w', 'e', 'sw', 's', 'se'].map((p) => `<i class="${p}" data-resize="${p}" style="pointer-events:auto"></i>`).join('') : ''}</div>`;
   });
-  if (boxes.length && !S.drag && !S.edit && !S.shift && (S.sel.el || !S.inside)) {
+  const inView = (r) => r.x < plane.clientWidth && r.y < plane.clientHeight && r.x + r.w > 0 && r.y + r.h > 0;
+  if (boxes.length && inView(boxes[0]) && !S.drag && !S.edit && !S.shift && (S.sel.el || !S.inside)) {
     const r = boxes[0];
     const acts = S.sel.el
       ? [['menu:colour', 'Colour'], ...(TEXTUAL.includes(selEl().type) ? [['text', 'Edit text']] : []), ['dup', 'Duplicate'], ['delete', 'Delete']]
-      : [['enter', 'Open'], ['versions', 'Earlier versions'], ['delframe', 'Delete']];
+      : [['enter', 'Open'], ['comment', 'Comment'], ['versions', 'Earlier versions'], ['delframe', 'Delete']];
     const w = acts.length * 96;
     const x = Math.max(8, Math.min(r.x + r.w / 2 - w / 2, plane.clientWidth - w - 8));
     const fr = rectIn(plane.querySelector(`[data-fr="${S.sel.frame}"]`), plane);
     let y = fr.y - 70; let left = x; let column = '';
     if (y < 8) y = fr.y + fr.h + 12;
     // No room above or below: stand beside the frame, never over it.
-    if (y > plane.clientHeight - 140) { y = 60; column = ';flex-direction:column;align-items:stretch'; left = fr.x + fr.w + 132 < plane.clientWidth ? fr.x + fr.w + 12 : Math.max(8, fr.x - 140); }
+    if (y > plane.clientHeight - 124) { y = 60; column = ';flex-direction:column;align-items:stretch'; left = fr.x + fr.w + 132 < plane.clientWidth ? fr.x + fr.w + 12 : Math.max(8, fr.x - 140); }
+    // low on the plane it stands to the right of the map, which has that corner
+    const map = plane.querySelector('.minimap');
+    if (map && !column) { const m = rectIn(map, plane); if (y + 46 > m.y && left < m.x + m.w + 8) left = m.x + m.w + 8; }
     out += `<div class="float" style="left:${left}px;top:${y}px${column}">${acts.map(([a, l]) => button(a, l, '', 'ghost')).join('')}</div>`;
   }
   const shown = D.comments.findIndex((c) => c.id === S.shown);
@@ -339,14 +475,15 @@ function addElement(type, extra, agreed) {
     const at = S.sel?.el ? f.els.findIndex((x) => x.id === S.sel.el) + 1 : f.els.length;
     frameById(f.id).els.splice(at, 0, e);
   });
-  S.inside = f.id; S.sel = { frame: f.id, el: e.id }; S.insert = false; S.tab = 'Properties';
+  if (S.inside !== f.id) enter(f.id);
+  S.sel = { frame: f.id, el: e.id }; S.insert = false; S.tab = 'Properties';
 }
 function newFrame(signin) {
   const n = D.frames.length;
-  const f = signin ? signInFrame(60 + n * 410, 60) : { id: uid(), name: `Frame ${n + 1}`, x: 60 + n * 410, y: 60, w: 360, h: 600, els: [] };
-  if (n >= 60) { toast('A canvas holds 60 frames. Delete one to add another.'); return; }
+  const x = n ? Math.max(...D.frames.map((f) => f.x + f.w)) + 50 : 60;
+  const f = signin ? signInFrame(x, 60) : { id: uid(), name: `Frame ${n + 1}`, x, y: 60, w: 360, h: 600, els: [] };
   change(() => D.frames.push(f));
-  S.sel = { frame: f.id }; S.inside = f.id; S.userZoom = null; S.menu = null; S.choose = false;
+  S.sel = { frame: f.id }; enter(f.id); S.menu = null; S.choose = false;
 }
 function deleteSelection() {
   if (S.sel?.el) {
@@ -357,7 +494,7 @@ function deleteSelection() {
   } else if (S.sel) {
     const f = selFrame();
     change(() => { D.frames = D.frames.filter((x) => x.id !== f.id); D.deleted.unshift(f); });
-    S.sel = null; S.inside = null; S.zoom = 0.75; S.userZoom = null;
+    S.sel = null; if (S.inside) leaveFrame();
     toast(`“${f.name}” deleted`, 'Undo', undo);
   }
 }
@@ -389,45 +526,76 @@ function setLook() {
   try { localStorage.setItem('canvas-proto-look', look); } catch (e) { /* storage may be off */ }
 }
 
+// Starts a comment at a spot of a frame (x, y: 0 to 1). Words already written move with it.
+function startDraft(frame, x, y) {
+  S.draft = { frame, x, y, text: S.draft?.text || '' };
+  S.tab = 'Comments'; S.tool = 'Select'; S.showRight = true; S.noRight = false; S.focusDraft = true;
+}
+function sendComment() {
+  const t = (S.draft?.text || '').trim();
+  if (!t) return;
+  const { frame, x, y } = S.draft;
+  change(() => D.comments.push({ id: uid(), frame, x, y, msgs: [t], done: false }));
+  S.draft = null; S.showRight = true;
+}
+function reply(id) {
+  const v = (S.replies[id] || '').trim();
+  if (!v) return;
+  change(() => D.comments.find((c) => c.id === id).msgs.push(v));
+  delete S.replies[id];
+}
 function act(a) {
   const [name, ...rest] = a.split(':'); const arg = rest.join(':');
   const keepMenu = name === 'menu';
   const e = selEl();
   switch (name) {
-    case 'flow': S.userZoom = null; reset(arg); return;
+    case 'flow': reset(arg); return;
     case 'undo': undo(); return;
-    case 'fsearch': S.fsearch = !S.fsearch; render(); $root.querySelector('[data-fsearch]')?.focus(); return;
+    case 'fsearch': S.fsearch = !S.fsearch; S.fq = ''; render(); $root.querySelector('[data-fsearch]')?.focus(); return;
     case 'pwidth': S.pw = arg; break;
-    case 'pzoom': S.pz = arg === '0' ? null : Math.max(0.25, Math.min(2, (S.pz || 1) + 0.25 * Number(arg))); break;
+    case 'pzoom': S.pz = arg === '0' ? null : clamp(S.pzShown + 0.25 * Number(arg), 0.1, 3); break;
     case 'pall': S.menu = null; S.grid = !S.grid; break;
     case 'pgo': S.present = +arg; S.grid = false; break;
-    case 'goto': { const c = D.comments.find((x) => x.id === arg); const f = c && frameById(c.frame); if (f) { S.inside = null; S.userZoom = null; S.zoom = 0.75; const p = document.getElementById('plane'); S.pan = { x: p.clientWidth / 2 - (f.x + c.x * f.w) * S.zoom, y: p.clientHeight / 2 - (f.y + c.y * f.h) * S.zoom }; S.sel = { frame: f.id }; S.shown = c.id; } break; }
+    case 'goto': { const c = D.comments.find((x) => x.id === arg); const f = c && frameById(c.frame); if (f) { if (S.inside) leaveFrame(); const p = planeEl(); S.pan = { x: p.clientWidth / 2 - (f.x + c.x * f.w) * S.zoom, y: p.clientHeight / 2 - (f.y + c.y * f.h) * S.zoom }; S.sel = { frame: f.id }; S.shown = c.id; } break; }
     case 'choose': S.choose = true; break;
     case 'nochoose': S.choose = false; break;
     case 'hidehint': S.blank = S.inside; break;
     case 'advanced': S.advanced = !S.advanced; break;
     case 'back': S.present = S.trail.pop(); break;
-    case 'hideright': S.noRight = true; break;
-    case 'hideleft': S.noLeft = true; break;
-    case 'showpanels': S.noRight = S.noLeft = false; break;
-    case 'leavefocus': S.focusMode = false; S.noLeft = S.noRight = false; break;
+    case 'hideright': if (S.sel || S.inside) S.noRight = true; S.showRight = false; break;
+    case 'showright': S.noRight = false; break;
+    case 'hideleft': S.leftPin = 'fold'; break;
+    case 'showleft': S.leftPin = 'open'; break;
+    case 'leavefocus': S.focusMode = false; break;
+    case 'comments':
+      if (!arg && rightOpen() && S.tab === 'Comments' && !S.draft) { S.showRight = false; S.tab = 'Properties'; }
+      else { S.tab = 'Comments'; S.showRight = true; S.noRight = false; }
+      break;
+    case 'comment': {
+      const at = S.menu?.kind === 'frame' && S.menu.at;
+      startDraft(S.sel.frame, at ? at.x : 0.5, at ? at.y : 0.12);
+      break;
+    }
     case 'style': if (e) guard(() => change(() => { const x = elById(S.sel.frame, S.sel.el); x.type = arg; x.h = arg === 'Heading' ? 36 : 22; })); return;
     case 'bin': S.bin = true; break;
     case 'binclose': S.bin = false; break;
     case 'notyet': toast('This is drawn on the design boards; the prototype does not do it.'); break;
     case 'redo': redo(); return;
     case 'look': setLook(); break;
-    case 'tab': S.tab = arg; break;
+    case 'tab':
+      if (arg === 'History' && rightOpen() && S.tab === 'History') { S.tab = 'Properties'; S.showRight = false; }
+      else { S.tab = arg; S.showRight = true; S.noRight = false; }
+      break;
     case 'page': if (+arg !== S.page) toast('The prototype shows frames on the first page only.'); break;
     case 'menu': S.menu = S.menu?.kind === arg ? null : { kind: arg, x: S.anchor?.right + 8, y: S.anchor?.top }; if (arg === 'colour') S.menu = { kind: 'colour', x: window.innerWidth / 2, y: window.innerHeight / 2 }; break;
-    case 'pick': S.sel = { frame: arg }; S.more = []; S.inside = null; S.zoom = 0.75; S.tab = 'Properties'; break;
+    case 'pick': S.sel = { frame: arg }; S.more = []; if (S.inside) leaveFrame(); S.tab = 'Properties'; S.sight = arg; break;
     case 'layer': { const [f, id] = arg.split(':'); S.sel = { frame: f, el: id }; S.more = []; break; }
     case 'newframe': newFrame(false); break;
     case 'newsignin': newFrame(true); break;
     case 'layout': change(() => { frameById(S.inside).els = signInFrame(0, 0).els; }); break;
-    case 'enter': S.inside = S.sel.frame; S.userZoom = null; break;
-    case 'leave': S.inside = null; S.zoom = 0.75; S.userZoom = null; S.sel = S.sel ? { frame: S.sel.frame } : null; break;
-    case 'insert': S.insert = !S.insert; if (S.insert && !S.inside && D.frames.length) { S.inside = S.sel?.frame || D.frames[0].id; S.sel = { frame: S.inside }; } break;
+    case 'enter': enter(S.sel.frame); break;
+    case 'leave': leaveFrame(); S.sel = S.sel ? { frame: S.sel.frame } : null; break;
+    case 'insert': S.insert = !S.insert; if (S.insert && !S.inside && D.frames.length) { enter(S.sel?.frame || D.frames[0].id); S.sel = { frame: S.inside }; } break;
     case 'add': addElement(arg); break;
     case 'tool': if (arg === 'Note' || arg === 'Arrow') { toast('This is drawn on the design boards; the prototype does not do it.'); break; } S.tool = arg; S.insert = false; if (arg === 'Frame') { newFrame(false); S.tool = 'Select'; } if (arg === 'Text') { if (S.inside) addElement('Text'); S.tool = 'Select'; } break;
     case 'colour': if (e) guard(() => change(() => { [S.sel.el, ...S.more].forEach((id) => { elById(S.sel.frame, id).colour = arg; }); })); S.menu = null; if (S.dialog) return; break;
@@ -439,12 +607,12 @@ function act(a) {
     case 'delframe': S.sel = { frame: S.sel.frame }; deleteSelection(); break;
     case 'flow_in_line': break;
     case 'free': guard(() => { if (!e.free) { const n = document.querySelector(`#stage [data-el="${e.id}"]`); const body = n.closest('.fbody'); change(() => { elById(S.sel.frame, e.id).free = { x: n.offsetLeft - body.offsetLeft, y: n.offsetTop - body.offsetTop }; }); } }); return;
-    case 'align': guard(() => { change(() => [S.sel.el, ...S.more].forEach((id) => { const x = elById(S.sel.frame, id); if (x.free) x.free.x = (360 - x.w) / 2; })); toast('Centred'); }); return;
+    case 'align': guard(() => { change(() => [S.sel.el, ...S.more].forEach((id) => { const x = elById(S.sel.frame, id); if (x.free) x.free.x = Math.round((selFrame().w - x.w) / 2); })); toast('Centred'); }); return;
     case 'dist': toast('Already the same gaps'); break;
-    case 'savecomp': if (e) { change(() => { D.components = [...(D.components || []), { ...e }]; }); S.tab = 'Shared styles'; toast('Saved as a component'); } break;
+    case 'savecomp': if (e) { change(() => { D.components = [...(D.components || []), { ...e }]; }); S.tab = 'Shared styles'; S.showRight = true; toast('Saved as a component'); } break;
     case 'usecomp': addElement(D.components[+arg].type, { ...D.components[+arg], id: uid() }); break;
     case 'restore': { const f = D.deleted[+arg]; change(() => { D.frames.push(f); D.deleted.splice(+arg, 1); }); S.sel = { frame: f.id }; S.bin = false; S.toast = null; break; }
-    case 'versions': case 'seeversions': if (name === 'seeversions') S.sel = { frame: S.notice }; S.tab = 'History'; S.notice = null; break;
+    case 'versions': case 'seeversions': if (name === 'seeversions') S.sel = { frame: S.notice }; S.tab = 'History'; S.noRight = false; S.notice = null; break;
     case 'nonotice': S.notice = null; break;
     case 'bring': { const v = D.versions.find((x) => x.id === arg); change(() => { const i = D.frames.findIndex((f) => f.id === v.frame); const back = JSON.parse(v.data); if (i < 0) D.frames.push(back); else D.frames[i] = back; }); S.sel = { frame: v.frame }; toast('Brought back', 'Undo', undo); break; }
     case 'aiupdate': {
@@ -452,7 +620,7 @@ function act(a) {
       change(() => { D.versions.unshift({ id: uid(), frame: f.id, label: 'Changed by AI', data: JSON.stringify(f) }); const h = f.els.find((x) => x.type === 'Heading'); if (h) h.text = 'Báo cáo tuần này (AI)'; });
       S.notice = f.id; break;
     }
-    case 'send': { const t = $root.querySelector('[data-draft]').value.trim(); if (!t) return; change(() => D.comments.push({ id: uid(), ...S.draft, msgs: [t], done: false })); S.draft = null; break; }
+    case 'send': sendComment(); break;
     case 'nodraft': S.draft = null; break;
     case 'resolve': change(() => { D.comments.find((c) => c.id === arg).done = true; }); break;
     case 'reopen': change(() => { D.comments.find((c) => c.id === arg).done = false; }); break;
@@ -461,10 +629,10 @@ function act(a) {
     case 'prev': S.present = Math.max(0, S.present - 1); break;
     case 'next': S.present = Math.min(D.frames.length - 1, S.present + 1); break;
     case 'pcomments': S.pc = !S.pc; break;
-    case 'done': S.inside = null; S.sel = null; S.zoom = 0.75; D.frames.forEach((f) => D.versions.unshift({ id: uid(), frame: f.id, label: 'When you pressed Done', data: JSON.stringify(f) })); toast('Saved. In the app the editor closes here.'); break;
-    case 'zoomin': S.userZoom = S.zoom = Math.min(2, S.zoom + 0.1); break;
-    case 'zoomout': S.userZoom = S.zoom = Math.max(0.1, S.zoom - 0.1); break;
-    case 'fit': S.userZoom = null; S.zoom = 0.75; S.pan = { x: 0, y: 0 }; break;
+    case 'done': if (S.inside) leaveFrame(); S.sel = null; S.showRight = false; D.frames.forEach((f) => D.versions.unshift({ id: uid(), frame: f.id, label: 'When you pressed Done', data: JSON.stringify(f) })); toast('Saved. In the app the editor closes here.'); break;
+    case 'zoomin': zoomTo(S.zoom * 1.25); return;
+    case 'zoomout': zoomTo(S.zoom * 0.8); return;
+    case 'fit': fit(); return;
     case 'toast': { const run = S.toast?.run; S.toast = null; if (run) { run(); return; } break; }
     case 'dlg': { const d = S.dialog; S.dialog = null; if (arg === 'yes') d.run(); break; }
     default: break;
@@ -480,6 +648,12 @@ let down = null; let lastClick = { key: '', at: 0 };
 
 document.addEventListener('pointerdown', (ev) => {
   const t = ev.target;
+  const panning = S.present == null && (S.space || S.tool === 'Hand' || ev.button === 1) && t.closest('#plane') && !t.closest('.float,.toast,.banner,.empty');
+  if (panning) {
+    if (S.edit) commitText();
+    down = { kind: 'pan', hand: true, x: ev.clientX, y: ev.clientY, pan: { ...S.pan } };
+    ev.preventDefault(); return;
+  }
   if (t.closest('.edit')) return;
   if (t.dataset.resize) { down = { kind: 'resize', dir: t.dataset.resize, x: ev.clientX, y: ev.clientY, w: selEl().w, h: selEl().h, saved: snap() }; ev.preventDefault(); return; }
   if (t.closest('[data-act]') || t.closest('input,select,textarea,.menu,.dialog')) return;
@@ -502,14 +676,16 @@ document.addEventListener('pointerdown', (ev) => {
   if (S.tool === 'Comment' && !frameId) { toast('Click on a frame to comment.'); render(); return; }
   if (S.tool === 'Comment' && frameId) {
     const r = document.querySelector(`[data-fr="${frameId}"]`).getBoundingClientRect();
-    S.draft = { frame: frameId, x: (ev.clientX - r.left) / r.width, y: (ev.clientY - r.top) / r.height };
-    S.tab = 'Comments'; S.tool = 'Select'; ev.preventDefault(); render(); return;
+    startDraft(frameId, (ev.clientX - r.left) / r.width, clamp((ev.clientY - r.top) / r.height, 0, 1));
+    ev.preventDefault(); render(); return;
   }
   down = { x: ev.clientX, y: ev.clientY, el: el?.dataset.el, frame: frameId, shift: ev.shiftKey, pan: { ...S.pan } };
-  if (S.tool === 'Hand' || !frameId) down.kind = 'pan';
+  if (!frameId) down.kind = 'pan';
   else if (el && S.inside === frameId) { down.kind = 'el'; const n = el; down.ox = n.offsetLeft; down.oy = n.offsetTop; }
   else if (!S.inside) { down.kind = 'frame'; const f = frameById(frameId); down.fx = f.x; down.fy = f.y; }
   else down.kind = 'blank';
+  // the browser's own focus change is cancelled below, so leave a text field by hand
+  if (document.activeElement?.matches('input,textarea,select')) document.activeElement.blur();
   ev.preventDefault();
 });
 
@@ -521,13 +697,13 @@ document.addEventListener('pointermove', (ev) => {
   const z = S.zoom;
   if (down.kind === 'resize') {
     const e = selEl();
-    if (/[ew]/.test(down.dir)) e.w = Math.max(16, Math.min(360, Math.round(down.w + (down.dir.includes('w') ? -dx : dx) / z * 2)));
-    if (/[ns]/.test(down.dir)) e.h = Math.max(4, Math.min(560, Math.round(down.h + (down.dir.includes('n') ? -dy : dy) / z)));
+    if (/[ew]/.test(down.dir)) e.w = Math.max(16, Math.min(selFrame().w, Math.round(down.w + (down.dir.includes('w') ? -dx : dx) / z * 2)));
+    if (/[ns]/.test(down.dir)) e.h = Math.max(4, Math.min(selFrame().h - 40, Math.round(down.h + (down.dir.includes('n') ? -dy : dy) / z)));
     const n = document.querySelector(`#stage [data-el="${e.id}"]`); n.style.width = e.w + 'px'; n.style.height = e.h + 'px';
     S.drag = true; layout();
     document.getElementById('overlay').insertAdjacentHTML('beforeend', `<div class="badge" style="left:${ev.clientX - document.getElementById('plane').getBoundingClientRect().left + 12}px;top:${ev.clientY - document.getElementById('plane').getBoundingClientRect().top + 12}px">${e.w} × ${e.h}</div>`);
-  } else if (down.kind === 'pan' && !S.inside) {
-    S.pan = { x: down.pan.x + dx, y: down.pan.y + dy }; render();
+  } else if (down.kind === 'pan') {
+    S.pan = { x: down.pan.x + dx, y: down.pan.y + dy }; applyView();
   } else if (down.kind === 'frame') {
     const f = frameById(down.frame); f.x = down.fx + dx / z; f.y = down.fy + dy / z;
     const w = document.querySelector(`[data-wrap="${f.id}"]`); w.style.left = f.x * z + S.pan.x + 'px'; w.style.top = f.y * z + S.pan.y + 'px';
@@ -539,7 +715,7 @@ document.addEventListener('pointermove', (ev) => {
     S.drag = true;
     if (e.free) {
       const fr = frameById(down.frame); let x = Math.max(0, Math.min(fr.w - e.w, down.ox + dx / z)); const y = Math.max(0, Math.min(fr.h - e.h, down.oy + dy / z));
-      const centre = (360 - e.w) / 2; const snapped = Math.abs(x - centre) < 6; if (snapped) x = centre;
+      const centre = (fr.w - e.w) / 2; const snapped = Math.abs(x - centre) < 6; if (snapped) x = centre;
       down.to = { x: Math.round(x), y: Math.round(y) };
       n.style.left = down.to.x + 'px'; n.style.top = down.to.y + 'px'; layout();
       if (snapped) { const p = document.getElementById('plane'); const r = rectIn(n, p); document.getElementById('overlay').insertAdjacentHTML('beforeend', `<div class="guide-v" style="left:${r.x + r.w / 2}px;top:0;height:${p.clientHeight}px"></div>`); }
@@ -559,6 +735,8 @@ document.addEventListener('pointerup', (ev) => {
   const d = down; down = null;
   if (!d) return;
   S.drag = null;
+  // a drag between two clicks is not a double click
+  if (d.moved || d.hand) lastClick = { key: '', at: 0 };
   if (d.kind === 'resize') {
     const now = snap();
     if (now === d.saved) { render(); return; }
@@ -584,12 +762,13 @@ document.addEventListener('pointerup', (ev) => {
     render(); return;
   }
   // a click without movement
+  if (d.hand) return;
   const key = `${d.frame || ''}/${d.el || ''}`; const now = Date.now();
   const double = lastClick.key === key && now - lastClick.at < 450;
   lastClick = { key, at: now };
-  if (!d.frame) { S.sel = null; S.more = []; if (S.inside) { S.inside = null; S.zoom = 0.75; S.userZoom = null; } }
+  if (!d.frame) { S.sel = null; S.more = []; S.showRight = false; if (!S.draft) S.tab = 'Properties'; if (S.inside) leaveFrame(); }
   else if (S.inside !== d.frame) {
-    if (double) { S.inside = d.frame; S.userZoom = null; S.sel = { frame: d.frame }; } else { S.inside = null; S.sel = { frame: d.frame }; S.more = []; }
+    if (double) { enter(d.frame); S.sel = { frame: d.frame }; } else { if (S.inside) leaveFrame(); S.sel = { frame: d.frame }; S.more = []; }
   } else if (d.el) {
     if (double && TEXTUAL.includes(elById(d.frame, d.el).type)) S.edit = d.el;
     else if (d.shift && S.sel?.el && S.sel.el !== d.el) S.more = [...new Set([...S.more, d.el])];
@@ -612,13 +791,33 @@ document.addEventListener('contextmenu', (ev) => {
   ev.preventDefault();
   const el = ev.target.closest('[data-el]'); const fr = ev.target.closest('[data-fr]');
   if (el && S.inside) { S.sel = { frame: el.dataset.frame, el: el.dataset.el }; S.menu = { kind: 'el', x: ev.clientX, y: ev.clientY }; }
-  else if (fr) { S.sel = { frame: fr.dataset.fr }; S.menu = { kind: 'frame', x: ev.clientX, y: ev.clientY }; }
+  else if (fr) { const r = fr.getBoundingClientRect(); S.sel = { frame: fr.dataset.fr }; S.more = []; S.menu = { kind: 'frame', x: ev.clientX, y: ev.clientY, at: { x: (ev.clientX - r.left) / r.width, y: (ev.clientY - r.top) / r.height } }; }
   else S.menu = { kind: 'plane', x: ev.clientX, y: ev.clientY };
   render();
 });
 
+// The wheel moves the plane; Ctrl or ⌘ + wheel (and a trackpad pinch) zooms at the pointer.
+document.addEventListener('wheel', (ev) => {
+  const p = ev.target.closest('#plane');
+  if (!p || ev.target.closest('.menu')) return;
+  ev.preventDefault();
+  const unit = ev.deltaMode === 1 ? 16 : ev.deltaMode === 2 ? p.clientHeight : 1;
+  const dx = ev.deltaX * unit; const dy = ev.deltaY * unit;
+  if (ev.ctrlKey || ev.metaKey) { const r = p.getBoundingClientRect(); zoomTo(S.zoom * Math.exp(-dy * 0.0022), ev.clientX - r.left, ev.clientY - r.top); return; }
+  const side = ev.shiftKey && !dx;
+  S.pan = { x: S.pan.x - (side ? dy : dx), y: S.pan.y - (side ? 0 : dy) };
+  applyView();
+}, { passive: false });
+
+// Input methods (Vietnamese, Japanese…): nothing redraws or acts on a key while a word is being composed.
+let composing = false; let pending = false;
+document.addEventListener('compositionstart', () => { composing = true; });
+document.addEventListener('compositionend', () => { composing = false; if (pending) { pending = false; setTimeout(rerender, 0); } });
+
 document.addEventListener('input', (ev) => {
-  if (ev.target.dataset.fsearch !== undefined) { const q = ev.target.value.trim().toLowerCase(); document.querySelectorAll('.left [data-act^="pick:"]').forEach((r) => { r.style.display = r.textContent.toLowerCase().includes(q) ? '' : 'none'; }); return; }
+  if (ev.target.dataset.draft !== undefined) { if (S.draft) S.draft.text = ev.target.value; return; }
+  if (ev.target.dataset.reply) { S.replies[ev.target.dataset.reply] = ev.target.value; return; }
+  if (ev.target.dataset.fsearch !== undefined) { S.fq = ev.target.value.trim().toLowerCase(); document.querySelectorAll('.left [data-act^="pick:"], .menu [data-name]').forEach((r) => { r.style.display = r.textContent.toLowerCase().includes(S.fq) ? '' : 'none'; }); return; }
   if (ev.target.dataset.search === undefined) return;
   const q = ev.target.value.trim().toLowerCase();
   ev.target.parentElement.querySelectorAll('[data-act^="add:"]').forEach((b) => { b.style.display = b.textContent.toLowerCase().includes(q) ? '' : 'none'; });
@@ -628,7 +827,7 @@ document.addEventListener('change', (ev) => {
   if (t.dataset.field) {
     const v = Number(t.value); const k = t.dataset.field;
     if (!Number.isFinite(v) || v < 0 || t.value.trim() === '') { toast('Type a number, for example 280.'); render(); return; }
-    if (k === 'fw' || k === 'fh') guard(() => change(() => { selFrame()[k[1]] = Math.max(320, Math.min(1920, v)); }));
+    if (k === 'fw' || k === 'fh') guard(() => change(() => { selFrame()[k[1]] = clamp(Math.round(v), k === 'fw' ? 320 : 120, 50000); }));
     else guard(() => change(() => { selEl()[k] = v; }));
   } else if (t.dataset.words !== undefined) { guard(() => change(() => { selEl().text = t.value || selEl().text; })); }
   else if (t.dataset.pos) { const v = Number(t.value); const f = selFrame(); const x = selEl(); if (!Number.isFinite(v)) { toast('Type a number, for example 40.'); render(); return; } guard(() => change(() => { const el = selEl(); el.free = { ...el.free, [t.dataset.pos]: Math.max(0, Math.min(t.dataset.pos === 'x' ? f.w - x.w : f.h - x.h, v)) }; })); }
@@ -636,44 +835,69 @@ document.addEventListener('change', (ev) => {
   else if (t.dataset.link !== undefined) { guard(() => change(() => { selEl().link = t.value || null; })); }
 });
 
-document.addEventListener('keyup', (ev) => { if (ev.key === 'Shift') { S.shift = false; layout(); } });
+function holdSpace(on) {
+  S.space = on;
+  planeEl()?.classList.toggle('handtool', on || S.tool === 'Hand');
+}
+document.addEventListener('keyup', (ev) => {
+  if (ev.key === ' ') holdSpace(false);
+  if (ev.key === 'Shift') { S.shift = false; layout(); }
+});
+window.addEventListener('blur', () => holdSpace(false));
 document.addEventListener('keydown', (ev) => {
+  // Enter and Escape belong to the input method while it is composing a word.
+  if (ev.isComposing || ev.keyCode === 229) return;
+  const mod = ev.ctrlKey || ev.metaKey;
   if (ev.key === 'Shift' && !ev.target.closest('input,textarea,.edit')) { S.shift = true; layout(); }
   const typing = ev.target.closest('input,textarea,select,.edit');
-  if (ev.key === 'Enter' && ev.target.dataset.reply && ev.target.value.trim()) {
-    const id = ev.target.dataset.reply; const v = ev.target.value.trim();
-    change(() => D.comments.find((c) => c.id === id).msgs.push(v)); render(); return;
+  if (ev.key === 'Enter' && mod && (ev.target.dataset.reply || ev.target.dataset.draft !== undefined)) {
+    ev.preventDefault();
+    if (ev.target.dataset.reply) reply(ev.target.dataset.reply); else sendComment();
+    render(); return;
   }
-  if (ev.key === 'Enter' && ev.target.classList?.contains('edit') && !ev.isComposing) { ev.preventDefault(); commitText(); return; }
+  if (ev.key === 'Enter' && ev.target.classList?.contains('edit')) { ev.preventDefault(); commitText(); return; }
   if (ev.key === 'Escape') {
     ev.preventDefault();
     if (down?.moved) { const d = down; down = null; S.drag = null; if (d.kind === 'frame') Object.assign(frameById(d.frame), { x: d.fx, y: d.fy }); if (d.kind === 'resize') D = JSON.parse(d.saved); }
     else if (S.menu || S.dialog || S.insert) { S.menu = null; S.dialog = null; S.insert = false; }
     else if (S.draft) {
-      const words = $root.querySelector('[data-draft]')?.value || '';
-      if (!words.trim()) S.draft = null;
-      else { S.draft.text = words; S.dialog = { label: 'Discard this comment?', text: 'The words you wrote will be lost.', yes: 'Discard', run: () => { S.draft = null; } }; }
+      if (!(S.draft.text || '').trim()) S.draft = null;
+      else { S.dialog = { label: 'Discard this comment?', text: 'The words you wrote will be lost.', yes: 'Discard', run: () => { S.draft = null; } }; }
     } else if (S.present != null) { if (S.grid) S.grid = false; else S.present = null; }
     else if (S.edit) { commitText(); return; }
     else if (S.tool !== 'Select') S.tool = 'Select';
     else if (S.sel?.el) { S.sel = { frame: S.sel.frame }; S.more = []; }
     else if (S.inside && S.sel) S.sel = null;
-    else if (S.inside) { S.inside = null; S.zoom = 0.75; S.userZoom = null; }
-    else if (S.tab !== 'Properties' || S.bin) { S.tab = 'Properties'; S.bin = false; }
-    else if (S.focusMode) { S.focusMode = false; S.noLeft = S.noRight = false; }
+    else if (S.inside) leaveFrame();
+    else if (S.bin) S.bin = false;
+    else if (S.focusMode) S.focusMode = false;
     else if (S.sel) S.sel = null;
+    else if (S.showRight) { S.showRight = false; S.tab = 'Properties'; }
     render(); return;
   }
-  if (typing) return;
+  if (typing || S.dialog) return;
   const k = ev.key.toLowerCase();
+  if (ev.key === ' ' && S.present == null) {
+    // a button reached with the keyboard keeps Space for itself
+    if (ev.target.closest('button:focus-visible')) return;
+    ev.preventDefault(); holdSpace(true); return;
+  }
+  if ((ev.key === 'Enter') && ev.target.closest('button')) return;
+  if (S.present == null && mod && (k === '=' || k === '+')) { ev.preventDefault(); zoomTo(S.zoom * 1.25); return; }
+  if (S.present == null && mod && k === '-') { ev.preventDefault(); zoomTo(S.zoom * 0.8); return; }
+  if (S.present == null && mod && k === '0') { ev.preventDefault(); fit(); return; }
   if ((ev.ctrlKey || ev.metaKey) && k === 'z') { ev.preventDefault(); if (ev.shiftKey) redo(); else undo(); return; }
   if ((ev.ctrlKey || ev.metaKey) && k === 'y') { ev.preventDefault(); redo(); return; }
   if ((ev.ctrlKey || ev.metaKey) && k === 'd') { ev.preventDefault(); act('dup'); return; }
   if ((ev.ctrlKey || ev.metaKey) && k === 'c') { act('copy'); return; }
   if ((ev.ctrlKey || ev.metaKey) && k === 'v') { act('paste'); return; }
   if (S.present != null) { if (ev.key === 'ArrowRight') act('next'); if (ev.key === 'ArrowLeft') act('prev'); return; }
+  if (mod) return;
+  if (k === '0') { fit(); return; }
+  if (k === '1') { const r = selectionRects()[0]; if (r) { const p = planeEl(); S.zoom = 1; S.pan = { x: Math.max(16, (p.clientWidth - r.w) / 2) - r.x, y: Math.max(48, (p.clientHeight - r.h) / 2) - r.y }; applyView(); } else zoomTo(1); return; }
+  if (k === '2') { const r = selectionRects(); if (r.length) fit(r); return; }
   if (ev.shiftKey && k === 'd') { act('look'); return; }
-  if (k === 'f') { S.focusMode = !S.focusMode; S.noLeft = S.noRight = S.focusMode; render(); return; }
+  if (k === 'f') { S.focusMode = !S.focusMode; render(); return; }
   if ((ev.key === 'Delete' || ev.key === 'Backspace') && S.sel) { ev.preventDefault(); if (S.sel.el) guard(deleteSelection); else { deleteSelection(); render(); } return; }
   const tools = { v: 'Select', h: 'Hand', b: 'Frame', t: 'Text', n: 'Note', a: 'Arrow', c: 'Comment' };
   if (ev.key === '?') { act('notyet'); return; }
@@ -692,7 +916,7 @@ document.addEventListener('keydown', (ev) => {
 document.addEventListener('click', (ev) => {
   if (ev.target.closest('[data-act="flow"]') && selEl()?.free) guard(() => change(() => { delete elById(S.sel.frame, S.sel.el).free; }));
 });
-window.addEventListener('resize', () => render());
+window.addEventListener('resize', () => rerender());
 
 const wanted = new URLSearchParams(location.search).get('flow');
 reset(START[wanted] ? wanted : 'empty');

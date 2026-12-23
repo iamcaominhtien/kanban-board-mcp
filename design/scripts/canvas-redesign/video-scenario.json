@@ -20,7 +20,7 @@
     {"kind": "app", "cap": "Hai giao diện: giấy sáng và studio đêm", "say": "Nút này đổi giữa giao diện sáng và tối lúc nào cũng được, cho đỡ mỏi mắt. Màn hình bạn vẽ không đổi màu.", "steps": [
       {"do": "click", "target": "css:[data-act=\"look\"]", "settle": 1.6}, {"do": "cam", "target": "css:.bar [data-act=\"look\"]", "scale": 1.6}, {"do": "wait", "seconds": 0.8}, {"do": "cam"}]},
     {"kind": "app", "cap": "3. Sửa một frame do AI làm", "say": "Việc thứ ba, sửa một frame AI đã làm. Frame này có biểu đồ đang chuyển động.", "steps": [
-      {"do": "click", "target": "css:[data-act=\"flow:ai\"]"}, {"do": "click", "target": "css:.left .row:has-text(\"Weekly report\")", "settle": 0.5}, {"do": "key", "key": "Enter"}, {"do": "wait", "seconds": 0.8}]},
+      {"do": "click", "target": "css:[data-act=\"flow:ai\"]"}, {"do": "click", "target": "css:[data-fr]", "settle": 0.5}, {"do": "key", "key": "Enter"}, {"do": "wait", "seconds": 0.8}]},
     {"kind": "app", "cap": "Trước khi mất thứ gì, Canvas nói bằng một câu dễ hiểu", "say": "Đổi màu biểu đồ thì nó sẽ đứng yên, nên Canvas hỏi trước, nói rõ sẽ mất gì và lấy lại bằng cách nào. Mình đồng ý.", "steps": [
       {"do": "click", "target": "css:.live [data-el]:has(.grow)", "settle": 0.6}, {"do": "click", "target": "css:.right [aria-label=\"Orange\"]", "settle": 0.8},
       {"do": "spot", "target": "css:.dialog"}, {"do": "until", "frac": 0.85}, {"do": "spot"}, {"do": "click", "target": "css:[data-act=\"dlg:yes\"]"}]},
