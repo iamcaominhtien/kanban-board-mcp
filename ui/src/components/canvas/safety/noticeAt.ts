@@ -6,7 +6,7 @@ export interface Spot {
 
 /**
  * Under its frame. While most of the frame is in view the notice is kept inside the plane and above the tool bar;
- * once it is not, the notice goes with its frame so it never covers a neighbour. `frame` is the frame as it is drawn
+ * once it is not, the notice goes with its frame instead of being held at the edge, over whatever is next to it. `frame` is the frame as it is drawn
  * on the plane and `plane` the size of the plane, both in screen pixels.
  */
 export function noticeAt(

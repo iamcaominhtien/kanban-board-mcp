@@ -908,8 +908,8 @@ export function CanvasEditor({
     ed.ownSave(out.board);
     setEarlierFor(null);
     setComparing(null);
-    // the save worked: say so and offer Undo even if reading the canvas again fails
-    void reload();
+    // the save worked: say so and offer Undo even if reading the canvas again fails (the poll reads it later)
+    void reload().catch(() => undefined);
     const now = out.board.content?.rev;
     say(
       `Brought back “${entryTitle(entry, me)}” in “${name}”. No other frame changed.`,

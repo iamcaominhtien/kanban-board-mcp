@@ -171,8 +171,15 @@ async fn test_bringing_back_restores_the_bytes_and_leaves_the_other_frames_alone
     assert_eq!(list[0]["why"], json!("bring_back"));
     let undo = list.iter().find(|e| e["rev"] == edited["content"]["rev"]).expect("the hand edit is listed");
     b.restore(&back, &undo["rev"]).await.assert_status(200);
-    assert_eq!(b.files(&b.frame("Sign in").await).await, by_hand);
+    let again = b.frame("Sign in").await;
+    assert_eq!(b.files(&again).await, by_hand);
     assert_eq!(b.frame("wrong").await, other);
+
+    // the first bring back was a copy of a listed row, so it is not listed twice; Undo can still ask for it
+    let list = b.earlier(&again).await;
+    assert!(list.iter().all(|e| e["rev"] != back["content"]["rev"]), "{list:?}");
+    b.restore(&again, &back["content"]["rev"]).await.assert_status(200);
+    assert_eq!(b.files(&b.frame("Sign in").await).await, original);
 }
 
 #[tokio::test]

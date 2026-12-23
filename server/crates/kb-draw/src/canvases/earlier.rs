@@ -54,6 +54,9 @@ pub struct Stamp {
     /// restored from History in between. `None` for a first save and for records made for older revisions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub over: Option<i64>,
+    /// The revision a brought back one is a copy of (never itself a copy). `None` for every other save.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub of: Option<i64>,
     /// Whether the save went through.
     #[serde(default)]
     pub done: bool,
@@ -70,6 +73,7 @@ impl Stamp {
             why,
             entry: entry.to_string(),
             over: None,
+            of: None,
             done: false,
         }
     }
@@ -122,6 +126,7 @@ pub(super) fn keep(canvas_id: &str, board: &Value) {
         why: if revs.first() == Some(&rev) { Why::Add } else { Why::Edit },
         entry: content.and_then(|c| text_of(c.get("entry"))).unwrap_or_default().to_string(),
         over: None,
+        of: None,
         done: true,
     };
     // without it the revision is still listed, only with less said about it
@@ -254,6 +259,8 @@ struct Saved {
     entry: String,
     /// The revision it replaced, when its record says.
     over: Option<i64>,
+    /// The revision it is a copy of, when it was brought back.
+    of: Option<i64>,
 }
 
 impl Saved {
@@ -302,7 +309,9 @@ fn saved_revisions(canvas_id: &str, canvas_rev: i64, board: &Value, said: &HashM
             continue;
         };
         let saved = match record {
-            Some(r) => Saved { rev, at: r.at.clone(), by: r.by.clone(), ai: r.ai, why: r.why, entry, over: r.over },
+            Some(r) => {
+                Saved { rev, at: r.at.clone(), by: r.by.clone(), ai: r.ai, why: r.why, entry, over: r.over, of: r.of }
+            }
             None => {
                 let ai = referred.and_then(|s| s.ai.clone());
                 let by = referred.and_then(|s| s.by.clone());
@@ -315,6 +324,7 @@ fn saved_revisions(canvas_id: &str, canvas_rev: i64, board: &Value, said: &HashM
                     why: if out.is_empty() { Why::Add } else { Why::Edit },
                     entry,
                     over: None,
+                    of: None,
                 }
             }
         };
@@ -364,7 +374,7 @@ fn entry_out(kind: &str, of: &Saved) -> Map<String, Value> {
 /// The list a person reads, newest first: "now", then one entry per AI change and per sitting of a person, with the
 /// content from just before the first hand edit set apart. A revision the frame was showing when it was saved over out
 /// of turn, and the one `marked` as replaced by AI, is always listed itself. A version brought back and not edited after
-/// is left out once something replaces it: it is a copy of a row that is already there.
+/// is left out once something replaces it, but only while the revision it copies has a row of its own.
 fn entries(saved: &[Saved], current: Option<i64>, marked: Option<i64>) -> Vec<Value> {
     let out_of_turn = saved.windows(2).filter_map(|pair| pair[1].over.filter(|over| *over != pair[0].rev));
     let kept: HashSet<i64> = out_of_turn.chain(marked).collect();
@@ -411,10 +421,13 @@ fn entries(saved: &[Saved], current: Option<i64>, marked: Option<i64>) -> Vec<Va
             open = Some(at);
         }
     }
+    let listed: HashSet<i64> = now.iter().chain(&out).filter_map(|e| e.get("rev").map(as_int)).collect();
     let copy = |e: &Map<String, Value>| {
+        let rev = e.get("rev").map(as_int);
         e.get("why") == Some(&json!(Why::BringBack))
             && e.get("kind") != Some(&json!("before_hand_edit"))
-            && e.get("rev").is_some_and(|rev| !kept.contains(&as_int(rev)))
+            && rev.is_some_and(|rev| !kept.contains(&rev))
+            && saved.iter().find(|s| Some(s.rev) == rev).and_then(|s| s.of).is_some_and(|of| listed.contains(&of))
     };
     now.into_iter().chain(out.into_iter().rev().filter(|e| !copy(e))).map(Value::Object).collect()
 }
@@ -499,7 +512,15 @@ pub async fn restore_earlier(
         .iter()
         .any(|lk| lk.get("board_id") == Some(&json!(board_id)) && lk.get("holder") == Some(&json!(actor)));
     let opts = PutContent { entry: Some(&entry), base_content_rev, release: !held_before, ai_team: None };
-    boards::save_content(session, canvas_id, board_id, &files, opts, Why::BringBack).await
+    let source = read_stamp(&c.id, board_id, rev).and_then(|r| r.of).unwrap_or(rev);
+    let out = boards::save_content(session, canvas_id, board_id, &files, opts, Why::BringBack).await?;
+    // the record says what was copied, so the list can leave the copy out; without it the copy stays listed
+    if let Some(new_rev) = out.get("board").and_then(content_rev) {
+        if let Some(record) = read_stamp(&c.id, board_id, new_rev) {
+            stamp(&c.id, board_id, new_rev, &Stamp { of: Some(source), ..record })?;
+        }
+    }
+    Ok(out)
 }
 
 /// Take the "AI changed this frame" mark off a frame; its content stays. `before_rev` is the mark the person was looking
@@ -549,7 +570,11 @@ mod tests {
 
     fn saved(rev: i64, minute: i64, by: &str, ai: bool, why: Why) -> Saved {
         let at = format!("2026-03-02T10:{minute:02}:00+00:00");
-        Saved { rev, at, by: by.to_string(), ai, why, entry: "index.html".to_string(), over: None }
+        Saved { rev, at, by: by.to_string(), ai, why, entry: "index.html".to_string(), over: None, of: None }
+    }
+
+    fn copy_of(one: Saved, rev: i64) -> Saved {
+        Saved { of: Some(rev), ..one }
     }
 
     fn over(one: Saved, rev: i64) -> Saved {
@@ -655,7 +680,7 @@ mod tests {
         let all = [
             saved(1, 0, "AI", true, Why::Add),
             over(saved(2, 1, "user", false, Why::Edit), 1),
-            over(saved(3, 2, "user", false, Why::BringBack), 2),
+            copy_of(over(saved(3, 2, "user", false, Why::BringBack), 2), 1),
             over(saved(4, 3, "user", false, Why::Edit), 3),
         ];
         assert_eq!(
@@ -665,6 +690,22 @@ mod tests {
         // the copy is listed while the frame shows it, and when the AI replaced it
         assert_eq!(shape(&entries(&all[..3], Some(3), None))[0], (3, "now".to_string(), 1));
         assert_eq!(shape(&entries(&all[..3], None, Some(3)))[0], (3, "edits".to_string(), 1));
+    }
+
+    #[test]
+    fn a_copy_stays_listed_when_what_it_copies_has_no_row_of_its_own() {
+        // three saves in one sitting, the second brought back through History, then the first and the original
+        let all = [
+            saved(1, 0, "user", false, Why::Add),
+            over(saved(2, 1, "user", false, Why::Edit), 1),
+            over(saved(3, 2, "user", false, Why::Edit), 2),
+            over(saved(4, 3, "user", false, Why::Edit), 3),
+            copy_of(over(saved(5, 4, "user", false, Why::BringBack), 3), 2),
+            copy_of(over(saved(6, 5, "user", false, Why::BringBack), 5), 1),
+        ];
+        let listed: Vec<i64> = entries(&all, Some(6), None).iter().map(|e| as_int(&e["rev"])).collect();
+        // revision 2 is folded into the row of revision 3, so its copy (5) is the only way back to it
+        assert_eq!(listed, vec![6, 5, 4, 3, 1]);
     }
 
     #[test]
