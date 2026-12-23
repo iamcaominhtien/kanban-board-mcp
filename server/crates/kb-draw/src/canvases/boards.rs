@@ -292,9 +292,10 @@ pub async fn put_board_content(
             board.get("content").filter(|v| pyjson::truthy(v)).and_then(|c| c.get("rev")).filter(|v| !v.is_null());
         if let (Some(base), Some(cur)) = (opts.base_content_rev, cur_rev) {
             if !py_eq(&json!(base), cur) {
-                // the team that saved the board's content, else whoever touched the canvas last
+                // the team that saved the board's content, else whoever wrote it, else who touched the canvas last
                 let saver = board
                     .get("ai_saved_by")
+                    .or_else(|| board.get("content").and_then(|c| c.get("by")))
                     .filter(|v| pyjson::truthy(v))
                     .map_or_else(|| c.updated_by.clone(), pyjson::py_str);
                 let name = board.get("name").map_or(String::new(), pyjson::py_str);
@@ -311,6 +312,8 @@ pub async fn put_board_content(
         let (written, mut info) = content::prepare_files(files, opts.entry)?;
         let new_rev = i64::from(c.rev) + 1;
         info.insert("rev".into(), json!(new_rev));
+        // who wrote this content, to say whose work a later save would replace
+        info.insert("by".into(), json!(actor));
         content::write_revision(&c.id, board_id, new_rev, &written)?;
         if let Value::Object(b) = &mut list_mut(&mut doc, "boards")[bi] {
             b.insert("kind".into(), json!("html"));

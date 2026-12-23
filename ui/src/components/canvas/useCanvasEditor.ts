@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  type CanvasBoard,
   canvasFailure,
   copyCanvas,
   fetchCanvas,
@@ -55,6 +56,11 @@ function clearDraft(id: string) {
   }
 }
 
+/** Remember, for the items that differ from `base`, who saved the canvas that has them. */
+function noteAuthors(authors: Map<string, string>, base: CanvasDoc, c: Canvas) {
+  for (const id of differingIds(base, c.doc)) authors.set(id, c.updatedBy);
+}
+
 /**
  * The editor's state and how it stays in step with the server: the plane as the person has it on screen, layout
  * changes saved as they are made (merged per item), others' changes picked up while idle, one undo history,
@@ -79,6 +85,7 @@ export function useCanvasEditor(canvasId: string) {
   const inflight = useRef(false);
   const timer = useRef<number | undefined>(undefined);
   const history = useRef(new CanvasHistory());
+  const authors = useRef(new Map<string, string>()); // who last changed an item, as far as this editor knows
   const [ask, setAsk] = useState<Ask | null>(null);
   const stopped = useRef(false); // while a conflict card is shown nothing is saved
   const canvasRef = useRef<Canvas | null>(null);
@@ -174,6 +181,7 @@ export function useCanvasEditor(canvasId: string) {
             })),
           ),
         );
+        for (const id of differingIds(sent, out.doc)) authors.current.delete(id);
         revRef.current = out.rev;
         baseRef.current = cloneDoc(out.doc);
         const merged = mergeAfterSave(out.doc, sent, docRef.current ?? sent);
@@ -253,6 +261,7 @@ export function useCanvasEditor(canvasId: string) {
         if (c.rev !== revRef.current) {
           const stillClean = docRef.current && baseRef.current && layoutChanges(baseRef.current, docRef.current).empty;
           if (!stillClean) return;
+          if (baseRef.current) noteAuthors(authors.current, baseRef.current, c);
           revRef.current = c.rev;
           baseRef.current = cloneDoc(c.doc);
           apply(cloneDoc(c.doc));
@@ -329,6 +338,7 @@ export function useCanvasEditor(canvasId: string) {
     const working = docRef.current;
     const base = baseRef.current;
     const dirty = working && base && !layoutChanges(base, working).empty;
+    if (base) noteAuthors(authors.current, base, c);
     revRef.current = c.rev;
     canvasRef.current = c;
     setCanvas(c);
@@ -419,6 +429,13 @@ export function useCanvasEditor(canvasId: string) {
     ask,
     answer,
     dismissAsk: () => setAsk(null),
+    /** Who changed an item last, or `''` when this editor cannot tell. */
+    authorOf: (id: string) => authors.current.get(id) ?? '',
+    /** This person wrote a frame's content: undo must not take that for somebody else's change. */
+    ownSave: (board: CanvasBoard) => {
+      authors.current.delete(board.id);
+      history.current.saved(board);
+    },
     /** Things brought back from "Recently deleted": undo no longer has to bring them back. */
     forgetRemoved: (ids: string[]) => history.current.forgetRemoved(ids),
     reload,

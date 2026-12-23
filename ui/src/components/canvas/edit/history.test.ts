@@ -43,15 +43,45 @@ describe('one history, item by item', () => {
     expect(xs(done(h.undo({ doc: theirs })))).toEqual(['b_1:0', 'b_2:900']);
   });
 
-  test('a step on a frame changed since asks first; "Undo anyway" replaces it and Redo puts it back', () => {
+  test('a step on a frame changed since asks first; "Undo anyway" takes back only what the step changed', () => {
     const h = new CanvasHistory();
     h.record(step(doc([board('b_1', 0)]), doc([board('b_1', 100)])));
     const theirs = doc([board('b_1', 100, { name: 'Renamed by Hoa Mai' })]);
     const asked = h.undo({ doc: theirs });
     expect(asked).toMatchObject({ kind: 'conflict', changed: [{ list: 'boards', id: 'b_1' }] });
     const undone = done(h.undo({ doc: theirs }, true));
-    expect(undone.boards[0]).toMatchObject({ x: 0, name: 'b_1' });
+    expect(undone.boards[0]).toMatchObject({ x: 0, name: 'Renamed by Hoa Mai' });
     expect(done(h.redo({ doc: undone })).boards[0]).toMatchObject({ x: 100, name: 'Renamed by Hoa Mai' });
+  });
+
+  test('their move of the same frame is replaced by "Undo anyway", and Redo puts it back', () => {
+    const h = new CanvasHistory();
+    h.record(step(doc([board('b_1', 0)]), doc([board('b_1', 100)])));
+    const theirs = doc([board('b_1', 111)]);
+    expect(h.undo({ doc: theirs })).toMatchObject({ changed: [{ stays: false }] });
+    const undone = done(h.undo({ doc: theirs }, true));
+    expect(xs(undone)).toEqual(['b_1:0']);
+    expect(xs(done(h.redo({ doc: undone })))).toEqual(['b_1:111']);
+  });
+
+  test("this person's own content save does not read as somebody else's change", () => {
+    const h = new CanvasHistory();
+    h.record(step(doc([board('b_1', 0)]), doc([board('b_1', 100)])));
+    const saved = board('b_1', 100, { content: { rev: 2 }, rev: 2 });
+    h.saved(saved as unknown as CanvasDoc['boards'][number]);
+    const undone = done(h.undo({ doc: doc([saved]) }));
+    expect(undone.boards[0]).toMatchObject({ x: 0, content: { rev: 2 } });
+  });
+
+  test('an arrow whose frame is gone by now is not put back', () => {
+    const h = new CanvasHistory();
+    const full = doc([board('b_1', 0), board('b_2', 500)]);
+    full.arrows.push({ id: 'a_1', page: 'p_1', from: 'b_1', to: 'b_2', label: '', rev: 1 });
+    h.record(step(full, doc([board('b_2', 500)])));
+    // the other end was deleted elsewhere meanwhile
+    const undone = done(h.undo({ doc: doc([]) }));
+    expect(xs(undone)).toEqual(['b_1:0']);
+    expect(undone.arrows).toEqual([]);
   });
 
   test('"Keep their change" drops only that step', () => {

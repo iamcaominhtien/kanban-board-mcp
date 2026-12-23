@@ -57,7 +57,10 @@ export function TwoTabs({ name, width, height, here, other, busy, onKeep, onUseO
         {side('This one', here)}
         {side('The other', other)}
       </div>
-      <p>The one you do not pick is taken out of “{name}”. You can still bring it back from History.</p>
+      <p>
+        The one you do not pick is taken out of “{name}”. You can still bring it back from History, which brings back
+        the whole canvas as it was.
+      </p>
     </AskDialog>
   );
 }

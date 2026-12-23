@@ -257,7 +257,7 @@ test('undo of a step on a frame somebody else changed asks first, and "Keep thei
   key('z', true);
   const ask = screen.getByTestId('canvas-undo-ask');
   expect(ask.textContent).toContain('Hoa Mai changed “Theirs” after your step');
-  expect(ask.textContent).toContain('their change to it is replaced. Redo puts their change back.');
+  expect(ask.textContent).toContain('only what your step changed goes back. Their change stays.');
   expect(document.activeElement?.textContent).toBe('Keep their change');
   fireEvent.click(screen.getByRole('button', { name: 'Keep their change' }));
   await wait(1500);
@@ -301,7 +301,7 @@ test('a save refused because another tab saved first asks which one to keep, and
   fireEvent.click(screen.getByTestId('canvas-source-save'));
   const ask = await screen.findByTestId('canvas-two-tabs');
   expect(ask.textContent).toContain('You also changed this in another tab');
-  expect(ask.textContent).toContain('You can still bring it back from History.');
+  expect(ask.textContent).toContain('from History, which brings back the whole canvas as it was.');
   expect(saved).not.toHaveBeenCalled();
   // Escape decides later; nothing is written
   calls.length = 0;
@@ -313,6 +313,62 @@ test('a save refused because another tab saved first asks which one to keep, and
   await waitFor(() => expect(saved).toHaveBeenCalled());
   const order = calls.filter((c) => c.method !== 'GET').map((c) => `${c.method} ${c.url.split('/').pop()}`);
   expect(order.indexOf('POST versions')).toBeLessThan(order.indexOf('PUT content'));
+});
+
+const sourceEditor = (onSaved = () => undefined as void) =>
+  render(
+    wrap(
+      <SourceEditor
+        canvasId="cv_12345678"
+        canvasTitle="Login redesign"
+        board={DOC.boards[0]}
+        me="user"
+        onClose={() => undefined}
+        onSaved={onSaved}
+      />,
+    ),
+  );
+const typeInSource = async (value: string, shows: string) => {
+  fireEvent.click(await screen.findByTestId('source-mode-code'));
+  const area = (await screen.findByTestId('canvas-source-text')) as HTMLTextAreaElement;
+  await waitFor(() => expect(area.value).toContain(shows));
+  fireEvent.change(area, { target: { value } });
+  await screen.findByTestId('canvas-locked-for-you');
+};
+
+test('the first save of an empty frame still says which revision it started from', async () => {
+  handlers['GET /canvases/cv_12345678/boards/b_aaaaaaaa/source'] = () =>
+    reply({ boardId: 'b_aaaaaaaa', rev: null, entry: 'index.html', files: [] });
+  handlers['PUT /canvases/cv_12345678/boards/b_aaaaaaaa/content'] = () => reply({ board: DOC.boards[0], rev: 6 });
+  sourceEditor();
+  await typeInSource('<h1>first</h1>', 'New frame');
+  calls.length = 0;
+  fireEvent.click(screen.getByTestId('canvas-source-save'));
+  await waitFor(() => expect(calls.some((c) => c.method === 'PUT')).toBe(true));
+  // 0, not nothing: a second tab that saved first is then noticed
+  expect(calls.find((c) => c.method === 'PUT')?.body).toMatchObject({ baseContentRev: 0 });
+});
+
+test('text typed before the frame changed is offered, not thrown away', async () => {
+  const key = 'kanban-canvas-source:cv_12345678:b_aaaaaaaa';
+  const draft = { rev: 2, entry: 'index.html', files: [{ path: 'index.html', text: '<h1>typed</h1>' }] };
+  localStorage.setItem(key, JSON.stringify(draft));
+  handlers['GET /canvases/cv_12345678/boards/b_aaaaaaaa/source'] = () =>
+    reply({
+      boardId: 'b_aaaaaaaa',
+      rev: 3,
+      entry: 'index.html',
+      files: [{ path: 'index.html', text: '<h1>new</h1>' }],
+    });
+  sourceEditor();
+  const ask = await screen.findByTestId('canvas-stale-draft');
+  expect(ask.textContent).toContain('You have text here that was never saved');
+  // past the moment a draft would be written
+  await new Promise((done) => setTimeout(done, 900));
+  expect(localStorage.getItem(key)).toBe(JSON.stringify(draft));
+  fireEvent.click(screen.getByRole('button', { name: 'Use what I typed' }));
+  fireEvent.click(await screen.findByTestId('source-mode-code'));
+  expect(((await screen.findByTestId('canvas-source-text')) as HTMLTextAreaElement).value).toBe('<h1>typed</h1>');
 });
 
 test('restoring a version while somebody edits a frame says who, and changes nothing', async () => {

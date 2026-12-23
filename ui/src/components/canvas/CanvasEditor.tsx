@@ -922,10 +922,29 @@ export function CanvasEditor({
   };
   const copy = (text: string) =>
     void navigator.clipboard?.writeText(text).then(() => toast.success('Link copied', text));
+  /** Save what is on screen before it is shown or downloaded, and say so when that did not work. */
+  const settle = async () => {
+    if (await ed.saveNow()) return;
+    toast.error('Not everything is saved yet', 'You are seeing the canvas as it was last saved.');
+  };
+  const download = (url: string) => (e?: { preventDefault: () => void }) => {
+    e?.preventDefault();
+    void settle().then(() => window.location.assign(url));
+  };
+  const changedBy = (ask: NonNullable<typeof ed.ask>) => {
+    const { list, id } = ask.changed[0];
+    // new content names its writer; for a move or a rename, whoever saved the canvas when it was noticed
+    if (list === 'boards' && ask.step.kind === 'plane') {
+      const then = ask.step.changes.find((c) => c.list === list && c.id === id);
+      const was = (ask.dir === 'undo' ? then?.after : then?.before)?.content as { rev?: number } | undefined;
+      const now = boardById(id)?.content;
+      if (now?.by && was && now.rev !== was.rev) return now.by;
+    }
+    return ed.authorOf(id);
+  };
   const present = async () => {
     if (!canvas) return;
-    // what is shown is what is saved
-    await ed.saveNow();
+    await settle();
     api.present({ id: canvas.id, boardId: oneBoard?.id ?? sel[0], pageId: pageId ?? undefined });
   };
   const done = async () => {
@@ -1281,7 +1300,10 @@ export function CanvasEditor({
                   href={canvasDownloadUrl(canvasId)}
                   download
                   style={{ textDecoration: 'none' }}
-                  onClick={() => setExportMenu(false)}
+                  onClick={(e) => {
+                    setExportMenu(false);
+                    download(canvasDownloadUrl(canvasId))(e);
+                  }}
                 >
                   <CanvasIcon name="file" size={14} /> All boards <small>ZIP with HTML and images</small>
                 </a>
@@ -1292,7 +1314,10 @@ export function CanvasEditor({
                     href={canvasDownloadUrl(canvasId, oneBoard.id)}
                     download
                     style={{ textDecoration: 'none' }}
-                    onClick={() => setExportMenu(false)}
+                    onClick={(e) => {
+                      setExportMenu(false);
+                      download(canvasDownloadUrl(canvasId, oneBoard.id))(e);
+                    }}
                   >
                     <CanvasIcon name="frame" size={14} /> This board <small>files</small>
                   </a>
@@ -1344,7 +1369,10 @@ export function CanvasEditor({
                   href={`${new URL(canvasDownloadUrl(canvasId)).origin}/canvases/${canvasId}/overview.png${pageId ? `?page=${pageId}` : ''}`}
                   download={`${canvas.title}.png`}
                   style={{ textDecoration: 'none' }}
-                  onClick={() => setExportMenu(false)}
+                  onClick={(e) => {
+                    setExportMenu(false);
+                    download(e.currentTarget.href)(e);
+                  }}
                 >
                   <CanvasIcon name="grid" size={14} /> Overview as image <small>PNG of this page tab</small>
                 </a>
@@ -1974,7 +2002,7 @@ export function CanvasEditor({
                               }}
                               onDownload={() => {
                                 setMenuFor(null);
-                                window.location.assign(canvasDownloadUrl(canvasId, b.id));
+                                download(canvasDownloadUrl(canvasId, b.id))();
                               }}
                               onDownloadAs={(kind) => {
                                 setMenuFor(null);
@@ -2705,7 +2733,9 @@ export function CanvasEditor({
           me={me}
           lockIdleSeconds={canvas.limits.lockIdleSeconds}
           onClose={() => setSource(null)}
-          onSaved={() => {
+          onWritten={ed.ownSave}
+          onSaved={(board) => {
+            ed.ownSave(board);
             setSource(null);
             void reload();
             toast.success('Saved to canvas');
@@ -2751,7 +2781,7 @@ export function CanvasEditor({
         })()}
       {ed.ask &&
         (() => {
-          const words = askWords(ed.ask, doc, canvas.updatedBy, me);
+          const words = askWords(ed.ask, doc, changedBy(ed.ask), me);
           return (
             <AskDialog
               testId="canvas-undo-ask"

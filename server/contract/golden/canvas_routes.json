@@ -1586,7 +1586,8 @@
           "bytes": 30,
           "skipped": [],
           "title": "New",
-          "rev": 18
+          "rev": 18,
+          "by": "user"
         },
         "rev": 18,
         "created_by": "user"
@@ -1630,7 +1631,8 @@
           "bytes": 13,
           "skipped": [],
           "title": "keep",
-          "rev": 19
+          "rev": 19,
+          "by": "user"
         },
         "rev": 19,
         "created_by": "user"
@@ -1714,7 +1716,8 @@
           "bytes": 10,
           "skipped": [],
           "title": "R",
-          "rev": 20
+          "rev": 20,
+          "by": "user"
         },
         "rev": 20,
         "created_by": "user"
@@ -1747,7 +1750,8 @@
           "bytes": 10,
           "skipped": [],
           "title": "Z",
-          "rev": 21
+          "rev": 21,
+          "by": "user"
         },
         "rev": 21,
         "created_by": "user"
@@ -2114,7 +2118,8 @@
                 "bytes": 10,
                 "skipped": [],
                 "title": "Z",
-                "rev": 21
+                "rev": 21,
+                "by": "user"
               },
               "rev": 21,
               "created_by": "user"
@@ -2774,7 +2779,8 @@
               "bytes": 10,
               "skipped": [],
               "title": "Z",
-              "rev": 21
+              "rev": 21,
+              "by": "user"
             },
             "rev": 21,
             "created_by": "user"

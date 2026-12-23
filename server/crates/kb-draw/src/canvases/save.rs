@@ -95,7 +95,8 @@ pub async fn save(session: &Session, canvas_id: &str, args: SaveArgs) -> Result<
             }
             let src_rev_set = src.get("rev").is_some_and(|r| !r.is_null());
             // naming a deleted frame or page tab again (undoing the delete) brings it back with its content
-            if !src_rev_set && matches!(key.as_str(), "boards" | "pages") {
+            // ("Replace theirs" over a delete does the same)
+            if (!src_rev_set || args.force) && matches!(key.as_str(), "boards" | "pages") {
                 if let Some((mut item, place)) = deleted::take(&mut doc, key, &item_id) {
                     let end = list(&doc, key).len();
                     let at = place.map_or(end, |p| p.min(end));
@@ -126,6 +127,16 @@ pub async fn save(session: &Session, canvas_id: &str, args: SaveArgs) -> Result<
                 continue;
             }
             let id = if id_form(prefix).is_match(&item_id) { item_id } else { new_id(prefix) };
+            // an arrow to a frame somebody else has just deleted waits with that frame instead of failing the save
+            if key == "arrows" {
+                let mut arrow = clean_arrow(src, None);
+                arrow.insert("id".into(), json!(id));
+                arrow.insert("rev".into(), json!(new_rev));
+                if deleted::hold_arrow(&mut doc, &Value::Object(arrow)) {
+                    changed += 1;
+                    continue;
+                }
+            }
             let mut item = Map::new();
             item.insert("id".into(), json!(id));
             // `doc[key].append(item)` comes before `_apply`: the item is in the doc while its fields are checked
@@ -183,12 +194,12 @@ pub async fn save(session: &Session, canvas_id: &str, args: SaveArgs) -> Result<
     if !conflicts.is_empty() {
         return Err(conflict(&c, &conflicts).into());
     }
-    deleted::settle(&mut doc);
+    deleted::settle(&mut doc, new_rev);
+    // drops the arrows that lost an end, which `record` then lists with what took that end away
+    check_doc(&mut doc)?;
     if let Some(before) = &before {
         deleted::record(&mut doc, before, &args.remove);
     }
-
-    check_doc(&mut doc)?;
     let removed_boards: Vec<String> = args.remove.iter().filter(|i| i.starts_with("b_")).cloned().collect();
     if !removed_boards.is_empty() {
         canvas_locks::release_all(&c.id, Some(&removed_boards));

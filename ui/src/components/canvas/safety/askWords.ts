@@ -26,19 +26,26 @@ function nameOf(ask: Ask, doc: CanvasDoc): string {
 /**
  * @param ask - The step that waits and what it would replace.
  * @param doc - The plane now.
- * @param by - Who saved the canvas last.
+ * @param by - Who made the change, or `''` when that is not known.
  * @param me - This person's name.
  */
 export function askWords(ask: Ask, doc: CanvasDoc, by: string, me: string) {
   const name = nameOf(ask, doc);
-  const kind = KIND[ask.changed[0].list];
+  const { list, takes } = ask.changed[0];
+  const kind = KIND[list];
   const who = by === me ? null : by === 'agent' ? 'AI' : by;
   const back = ask.dir === 'undo' ? 'before' : 'after';
   const other = ask.dir === 'undo' ? 'Redo' : 'Undo';
   const title = who ? `${who} changed ${name} after your step` : `${name} was changed after your step`;
+  let body = `If you ${ask.dir} anyway, the ${kind} goes back to how it was ${back} your step, and their change to it is replaced. ${other} puts their change back.`;
+  if (ask.changed.every((c) => c.stays)) {
+    body = `If you ${ask.dir} anyway, only what your step changed goes back. Their change stays.`;
+  } else if (takes) {
+    body = `If you ${ask.dir} anyway, the ${kind} is taken away, with their change. ${other} puts it back.`;
+  }
   return {
     title: title[0].toUpperCase() + title.slice(1),
-    body: `If you ${ask.dir} anyway, the ${kind} goes back to how it was ${back} your step, and their change to it is replaced. ${other} puts their change back.`,
+    body,
     anyway: ask.dir === 'undo' ? 'Undo anyway' : 'Redo anyway',
   };
 }

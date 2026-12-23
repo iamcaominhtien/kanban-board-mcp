@@ -95,6 +95,18 @@ pub fn record(doc: &mut Doc, before: &Doc, removed: &[String]) {
             }
         }
     }
+    // an arrow of a note that leaves goes with it, whatever it joins the note to
+    for e in entries.iter_mut().skip(first_board_entry) {
+        let notes: Vec<String> =
+            e.get("notes").and_then(Value::as_array).into_iter().flatten().map(|n| id_of(n).to_string()).collect();
+        if let Some(Value::Array(held)) = e.get_mut("arrows") {
+            for a in arrows.iter().filter(|a| notes.iter().any(|n| str_of(a, "from") == n || str_of(a, "to") == n)) {
+                if find(held, id_of(a)).is_none() {
+                    held.push(a.clone());
+                }
+            }
+        }
+    }
     if !entries.is_empty() {
         list_mut(doc, KEY).extend(entries.into_iter().map(Value::Object));
     }
@@ -133,10 +145,47 @@ fn place(e: &Value) -> Option<usize> {
     e.get("index").and_then(Value::as_u64).and_then(|i| usize::try_from(i).ok())
 }
 
-/// After a save that brought page tabs back: drop their entries, and list each frame the save did not name on its own.
-pub fn settle(doc: &mut Doc) {
+/// The ids of the frames and notes on the canvas: what an arrow can join.
+fn ends(doc: &Doc) -> Vec<String> {
+    ["boards", "notes"].iter().flat_map(|k| list(doc, k).iter().map(|i| id_of(i).to_string())).collect()
+}
+
+/// Whether the entry holds the frame or note `id`.
+fn holds(e: &Value, id: &str) -> bool {
+    e.get("item").is_some_and(|i| id_of(i) == id)
+        || ["boards", "notes"]
+            .iter()
+            .any(|k| e.get(*k).and_then(Value::as_array).is_some_and(|items| find(items, id).is_some()))
+}
+
+/// Keep an arrow with the deleted frame it still waits for, so that bringing that frame back brings the arrow too.
+/// Returns `false`, changing nothing, when both ends are on the canvas or a missing end is not in the list.
+pub fn hold_arrow(doc: &mut Doc, arrow: &Value) -> bool {
+    let here = ends(doc);
+    let missing: Vec<&str> =
+        ["from", "to"].iter().map(|k| str_of(arrow, k)).filter(|end| !here.iter().any(|id| id == end)).collect();
+    let entries = list(doc, KEY);
+    if missing.is_empty() || !missing.iter().all(|end| entries.iter().any(|e| holds(e, end))) {
+        return false;
+    }
+    let Some(home) = entries.iter().position(|e| holds(e, missing[0])) else { return false };
+    if let Some(e) = list_mut(doc, KEY)[home].as_object_mut() {
+        if let Value::Array(held) = e.entry("arrows").or_insert_with(|| json!([])) {
+            if find(held, id_of(arrow)).is_none() {
+                held.push(arrow.clone());
+            }
+        }
+    }
+    true
+}
+
+/// After a save that brought page tabs back: drop their entries, put back the notes, labels and arrows the save did
+/// not name (somebody else added them before the tab went), and list each frame it did not name on its own. `rev` is
+/// the revision the save gives what it changes.
+pub fn settle(doc: &mut Doc, rev: i64) {
     let back: Vec<String> = list(doc, "pages").iter().map(|p| id_of(p).to_string()).collect();
     let mut loose: Vec<Value> = Vec::new();
+    let mut unnamed: Vec<(&str, Value)> = Vec::new();
     let present: Vec<String> = list(doc, "boards").iter().map(|b| id_of(b).to_string()).collect();
     if !doc.contains_key(KEY) {
         return;
@@ -155,9 +204,21 @@ pub fn settle(doc: &mut Doc) {
                 loose.push(Value::Object(own));
             }
         }
+        for key in ["notes", "labels", "arrows"] {
+            unnamed.extend(e.get(key).and_then(Value::as_array).into_iter().flatten().map(|i| (key, i.clone())));
+        }
         false
     });
     list_mut(doc, KEY).extend(loose);
+    // notes before arrows: an arrow may join one of them
+    for (key, item) in unnamed.iter().filter(|(key, _)| *key != "arrows") {
+        put_back(doc, key, item, rev, None);
+    }
+    for (_, arrow) in unnamed.iter().filter(|(key, _)| *key == "arrows") {
+        if !hold_arrow(doc, arrow) {
+            put_back(doc, "arrows", arrow, rev, None);
+        }
+    }
 }
 
 fn summary_of(e: &Value) -> Map<String, Value> {
@@ -255,10 +316,15 @@ pub async fn restore(session: &Session, canvas_id: &str, entry_id: &str) -> Resu
             }
         }
     }
-    // an arrow comes back only when both of its ends are here
-    let ends: Vec<String> =
-        ["boards", "notes"].iter().flat_map(|k| list(&doc, k).iter().map(|i| id_of(i).to_string())).collect();
-    list_mut(&mut doc, "arrows").retain(|a| ["from", "to"].iter().all(|k| ends.iter().any(|id| id == str_of(a, k))));
+    // an arrow comes back only when both of its ends are here; until then it waits with the missing one
+    let here = ends(&doc);
+    let joined = |a: &Value| ["from", "to"].iter().all(|k| here.iter().any(|id| id == str_of(a, k)));
+    let waiting: Vec<Value> = list(&doc, "arrows").iter().filter(|a| !joined(a)).cloned().collect();
+    list_mut(&mut doc, "arrows").retain(joined);
+    for arrow in &waiting {
+        restored.retain(|id| id != id_of(arrow));
+        hold_arrow(&mut doc, arrow);
+    }
     save::check_doc(&mut doc)?;
 
     c.rev = (rev - 1) as i32;

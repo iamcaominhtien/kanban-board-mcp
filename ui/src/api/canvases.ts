@@ -19,6 +19,8 @@ export interface BoardContent {
   bytes: number;
   skipped: string[];
   title: string;
+  /** Who wrote this content, when the server noted it. */
+  by?: string;
 }
 
 export interface CanvasPage {

@@ -313,13 +313,23 @@ pub async fn restore_version(session: &Session, canvas_id: &str, n: i32) -> Resu
         find(list(&doc, "boards"), id).is_none() && find(list(&doc, "pages"), id).is_none()
     });
     let latest = latest_version(session, &c.id).await?;
-    let now_doc = Value::Object(deleted::without(current));
+    let now_doc = Value::Object(deleted::without(current.clone()));
     if latest.is_none_or(|v| !pyjson::loads(&v.doc).is_some_and(|d| py_eq(&d, &now_doc))) {
         version(session, &mut c, "before_restore", None, Some(&format!("Before restoring version {n}")), None).await?;
         session.commit().await?;
     }
     let read = c.clone();
     let new_rev = c.rev + 1;
+    // a frame whose content the restore changes is no longer the work of whoever wrote it first
+    for b in list_mut(&mut doc, "boards") {
+        let id = b.get("id").and_then(Value::as_str).unwrap_or("").to_string();
+        let now = find(list(&current, "boards"), &id).map(|at| &list(&current, "boards")[at]);
+        if let Some(content) = b.get_mut("content").and_then(Value::as_object_mut) {
+            if now.and_then(|n| n.get("content")).and_then(|c| c.get("rev")) != content.get("rev") {
+                content.shift_remove("by");
+            }
+        }
+    }
     for k in save::KINDS.iter().map(|(k, _)| *k) {
         for item in list_mut(&mut doc, k) {
             if let Value::Object(m) = item {
@@ -332,6 +342,8 @@ pub async fn restore_version(session: &Session, canvas_id: &str, n: i32) -> Resu
     if !kept.is_empty() {
         doc.insert(deleted::KEY.into(), Value::Array(kept));
     }
+    // frames and page tabs the version does not have can be brought back one by one
+    deleted::record(&mut doc, &current, &[]);
     touch(&mut c, &doc);
     write_doc(&c.id, &doc)?;
     c = persist(session, &read, &c).await?;

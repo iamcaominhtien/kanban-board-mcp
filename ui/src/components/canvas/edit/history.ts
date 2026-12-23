@@ -5,7 +5,7 @@
  * thing a step is about to put back was changed since (by somebody else, an AI, or another tab), undo does nothing and
  * says so; the caller asks, then either forces the step or drops it.
  */
-import type { CanvasDoc } from '../../../api/canvases';
+import type { CanvasBoard, CanvasDoc } from '../../../api/canvases';
 
 const LISTS = ['pages', 'boards', 'notes', 'arrows', 'labels'] as const;
 /** The lists of the canvas file. */
@@ -47,6 +47,10 @@ export interface Now {
 export interface Changed {
   list: ListName | 'frame';
   id: string;
+  /** Their change is in other fields than the step's, so it stays even when the step is forced. */
+  stays?: boolean;
+  /** The step takes the item away, whatever was done to it since. */
+  takes?: boolean;
 }
 
 export type Outcome =
@@ -71,6 +75,34 @@ export function sameItem(a: Item | null, b: Item | null): boolean {
     return JSON.stringify(v) ?? 'null';
   };
   return stable(a, true) === stable(b, true);
+}
+
+/** The fields that differ between two forms of an item (its revision aside). */
+function changedKeys(a: Item, b: Item): string[] {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  keys.delete('rev');
+  return [...keys].filter((k) => !sameItem({ id: '', v: a[k] }, { id: '', v: b[k] }));
+}
+
+/** `current` with only the fields that differ between `from` and `to` set as `to` has them. */
+function patched(current: Item, from: Item, to: Item): Item {
+  const out: Item = { ...current };
+  for (const k of changedKeys(from, to)) {
+    if (to[k] === undefined) delete out[k];
+    else out[k] = to[k];
+  }
+  return out;
+}
+
+/** The item with the server's record of a frame's content, as `board` has it. */
+function withContent(item: Item, board: CanvasBoard): Item {
+  const out: Item = { ...item };
+  const now = board as unknown as Item;
+  for (const k of ['kind', 'content', 'ai_saved_by']) {
+    if (now[k] === undefined) delete out[k];
+    else out[k] = now[k];
+  }
+  return out;
 }
 
 const itemsOf = (doc: CanvasDoc, list: ListName) => doc[list] as unknown as Item[];
@@ -148,6 +180,21 @@ export class CanvasHistory {
     }
   }
 
+  /**
+   * This person wrote a frame's content: the steps remember the frame as it is now, so that their own save does not
+   * read as somebody else's change.
+   */
+  saved(board: CanvasBoard): void {
+    for (const step of [...this.done, ...this.undone]) {
+      if (step.kind !== 'plane') continue;
+      for (const c of step.changes) {
+        if (c.list !== 'boards' || c.id !== board.id) continue;
+        if (c.before) c.before = withContent(c.before, board);
+        if (c.after) c.after = withContent(c.after, board);
+      }
+    }
+  }
+
   /** Forget the removal of items that were brought back another way ("Recently deleted"). */
   forgetRemoved(ids: string[]): void {
     const gone = new Set(ids);
@@ -201,16 +248,27 @@ export class CanvasHistory {
       return { kind: 'done', doc: now.doc, frame: { boardId: step.boardId, path: step.path, text: step[target] } };
     }
 
-    const changed: Changed[] = step.changes
-      .filter((c) => !sameItem(find(now.doc, c.list, c.id), c[expected]))
-      .map((c) => ({ list: c.list, id: c.id }));
+    const changed: Changed[] = [];
+    for (const c of step.changes) {
+      const current = find(now.doc, c.list, c.id);
+      const was = c[expected];
+      if (sameItem(current, was)) continue;
+      const theirs = current && was && c[target] ? changedKeys(was, current) : null;
+      const mine = theirs && c.before && c.after ? changedKeys(c.before, c.after) : [];
+      changed.push({
+        list: c.list,
+        id: c.id,
+        stays: !!theirs && !theirs.some((k) => mine.includes(k)),
+        takes: !!current && c[target] === null,
+      });
+    }
     // taking a page away takes what is on it: things others put there since are a change too
     const inStep = new Set(step.changes.map((c) => c.id));
     for (const c of step.changes) {
       if (c.list !== 'pages' || c[target] !== null) continue;
       for (const list of ['boards', 'notes', 'labels'] as const) {
         for (const i of itemsOf(now.doc, list)) {
-          if (i.page === c.id && !inStep.has(i.id)) changed.push({ list, id: i.id });
+          if (i.page === c.id && !inStep.has(i.id)) changed.push({ list, id: i.id, takes: true });
         }
       }
     }
@@ -223,12 +281,23 @@ export class CanvasHistory {
       const items = itemsOf(doc, c.list);
       const index = items.findIndex((i) => i.id === c.id);
       const current = index < 0 ? null : items[index];
-      const next = c[target];
+      let next = c[target];
       if (next === null) {
         if (index >= 0) items.splice(index, 1);
-      } else if (index >= 0) items[index] = { ...next };
-      else items.splice(c.index ?? items.length, 0, { ...next });
-      made.push({ ...c, [expected]: current, index: index < 0 ? c.index : index });
+      } else if (current) {
+        // only what the step changed: the rest may be somebody else's by now
+        const was = c[expected];
+        next = was ? patched(current, was, next) : { ...next };
+        items[index] = next;
+      } else items.splice(c.index ?? items.length, 0, { ...next });
+      made.push({ ...c, [expected]: current, [target]: next, index: index < 0 ? c.index : index });
+    }
+    // an arrow whose frame or note is gone by now is not put back: the server would refuse the whole save
+    const ends = new Set([...doc.boards, ...doc.notes].map((i) => i.id));
+    const dangling = new Set(doc.arrows.filter((a) => !ends.has(a.from) || !ends.has(a.to)).map((a) => a.id));
+    if (dangling.size) {
+      doc.arrows = doc.arrows.filter((a) => !dangling.has(a.id));
+      made.splice(0, made.length, ...made.filter((c) => c.list !== 'arrows' || !dangling.has(c.id)));
     }
     from.splice(at, 1);
     to.push({ kind: 'plane', changes: made });

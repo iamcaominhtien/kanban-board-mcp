@@ -239,7 +239,9 @@ async fn test_restoring_a_version_keeps_the_canvas_as_it_was_and_lets_go_of_your
     let kept = c.get(&format!("/canvases/{cid}/versions/{}", list[1]["version"])).await.json();
     assert!(kept["doc"].get("deleted").is_none());
     assert!(named(&kept, "boards", &a).is_some(), "what was on the canvas is in that version");
-    assert_eq!(deleted(&c, &cid).await[0]["name"], "Old");
+    // what the version does not have can still be brought back one by one, beside what was deleted before
+    let names: Vec<Value> = deleted(&c, &cid).await.iter().map(|e| e["name"].clone()).collect();
+    assert!(names.contains(&json!("Old")) && names.contains(&json!("Sign in")), "{names:?}");
 }
 
 #[tokio::test]
@@ -301,4 +303,160 @@ async fn test_a_page_returns_to_its_old_place_among_the_tabs() {
     again.as_object_mut().expect("a page").remove("rev");
     let out = patch(&c, &cid, json!({"upsert": {"pages": [again]}})).await;
     assert_eq!(names(&out), ["Page 1", "Two", "Three"]);
+}
+
+async fn add_note(c: &Client, cid: &str, page: &str, text: &str) -> String {
+    let out = patch(c, cid, json!({"upsert": {"notes": [{"text": text, "page": page}]}})).await;
+    let notes = out["doc"]["notes"].as_array().expect("notes");
+    s(&notes.iter().find(|n| n["text"] == text).expect("the note")["id"])
+}
+
+async fn restore_named(c: &Client, cid: &str, name: &str) {
+    let entry = deleted(c, cid).await.into_iter().find(|e| e["name"] == name).expect("listed");
+    c.post(&format!("/canvases/{cid}/deleted/{}/restore", s(&entry["id"])), json!({})).await.assert_status(200);
+}
+
+#[tokio::test]
+async fn test_an_arrow_comes_back_whatever_order_its_ends_come_back_in() {
+    if !skip_unless_available("test_an_arrow_comes_back_whatever_order_its_ends_come_back_in") {
+        return;
+    }
+    let srv = Server::start().await;
+    let c = srv.client();
+    let cid = canvas(&c).await;
+    let (a, b) = (frame(&srv, &cid, "A").await, frame(&srv, &cid, "B").await);
+    let saved = patch(&c, &cid, json!({"upsert": {"arrows": [{"from": a, "to": b}]}})).await;
+    let arrow = s(&saved["doc"]["arrows"][0]["id"]);
+    patch(&c, &cid, json!({"remove": [a]})).await;
+    patch(&c, &cid, json!({"remove": [b]})).await;
+
+    restore_named(&c, &cid, "A").await;
+    assert!(named(&read(&c, &cid).await, "arrows", &arrow).is_none(), "one end is still away");
+    restore_named(&c, &cid, "B").await;
+    assert!(named(&read(&c, &cid).await, "arrows", &arrow).is_some());
+}
+
+#[tokio::test]
+async fn test_an_arrow_of_a_note_leaves_and_returns_with_the_frame_deleted_beside_it() {
+    if !skip_unless_available("test_an_arrow_of_a_note_leaves_and_returns_with_the_frame_deleted_beside_it") {
+        return;
+    }
+    let srv = Server::start().await;
+    let c = srv.client();
+    let cid = canvas(&c).await;
+    let (a, b) = (frame(&srv, &cid, "A").await, frame(&srv, &cid, "B").await);
+    let page = s(&read(&c, &cid).await["doc"]["pages"][0]["id"]);
+    let note = add_note(&c, &cid, &page, "why").await;
+    let saved = patch(&c, &cid, json!({"upsert": {"arrows": [{"from": note, "to": b}]}})).await;
+    let arrow = s(&saved["doc"]["arrows"][0]["id"]);
+    patch(&c, &cid, json!({"remove": [a, note]})).await;
+
+    restore_named(&c, &cid, "A").await;
+    let now = read(&c, &cid).await;
+    assert!(named(&now, "notes", &note).is_some() && named(&now, "arrows", &arrow).is_some());
+}
+
+#[tokio::test]
+async fn test_an_arrow_drawn_to_a_frame_deleted_meanwhile_waits_with_it_instead_of_failing_the_save() {
+    if !skip_unless_available(
+        "test_an_arrow_drawn_to_a_frame_deleted_meanwhile_waits_with_it_instead_of_failing_the_save",
+    ) {
+        return;
+    }
+    let srv = Server::start().await;
+    let c = srv.client();
+    let cid = canvas(&c).await;
+    let (a, b) = (frame(&srv, &cid, "A").await, frame(&srv, &cid, "B").await);
+    patch(&c, &cid, json!({"remove": [b]})).await;
+
+    let out = patch(&c, &cid, json!({"upsert": {"arrows": [{"from": a, "to": b}]}})).await;
+    assert!(out["doc"]["arrows"].as_array().expect("arrows").is_empty());
+    restore_named(&c, &cid, "B").await;
+    assert_eq!(read(&c, &cid).await["doc"]["arrows"].as_array().expect("arrows").len(), 1);
+    // an end that never was is still refused
+    let base = read(&c, &cid).await["rev"].clone();
+    let bad = json!({"base_rev": base, "upsert": {"arrows": [{"from": a, "to": "b_00000000"}]}});
+    c.patch(&format!("/canvases/{cid}"), bad).await.assert_status(422);
+}
+
+#[tokio::test]
+async fn test_undoing_a_page_delete_keeps_what_others_had_put_on_the_page() {
+    if !skip_unless_available("test_undoing_a_page_delete_keeps_what_others_had_put_on_the_page") {
+        return;
+    }
+    let srv = Server::start().await;
+    let c = srv.client();
+    let cid = canvas(&c).await;
+    let saved = patch(&c, &cid, json!({"upsert": {"pages": [{"name": "Reset"}]}})).await;
+    let tab = saved["doc"]["pages"][1].clone();
+    let page = s(&tab["id"]);
+    // somebody else's note, which the person undoing never saw
+    let note = add_note(&c, &cid, &page, "Ada's").await;
+    patch(&c, &cid, json!({"remove": [page]})).await;
+
+    let mut again = tab.clone();
+    again.as_object_mut().expect("a tab").remove("rev");
+    let out = patch(&c, &cid, json!({"upsert": {"pages": [again]}})).await;
+    assert!(out["doc"]["notes"].as_array().expect("notes").iter().any(|n| n["id"] == json!(note)));
+}
+
+#[tokio::test]
+async fn test_replace_theirs_over_a_delete_brings_the_frame_back() {
+    if !skip_unless_available("test_replace_theirs_over_a_delete_brings_the_frame_back") {
+        return;
+    }
+    let srv = Server::start().await;
+    let c = srv.client();
+    let cid = canvas(&c).await;
+    let a = frame(&srv, &cid, "A").await;
+    let mine = named(&read(&c, &cid).await, "boards", &a).expect("there").clone();
+    patch(&c, &cid, json!({"remove": [a]})).await;
+
+    let out = patch(&c, &cid, json!({"upsert": {"boards": [mine]}, "force": true})).await;
+    assert!(out["doc"]["boards"].as_array().expect("frames").iter().any(|x| x["id"] == json!(a)));
+    assert!(deleted(&c, &cid).await.is_empty());
+}
+
+#[tokio::test]
+async fn test_frames_a_restored_version_does_not_have_are_listed_as_deleted() {
+    if !skip_unless_available("test_frames_a_restored_version_does_not_have_are_listed_as_deleted") {
+        return;
+    }
+    let srv = Server::start().await;
+    let c = srv.client();
+    let cid = canvas(&c).await;
+    frame(&srv, &cid, "A").await;
+    c.post(&format!("/canvases/{cid}/versions"), json!({})).await.assert_status(201);
+    let b = frame(&srv, &cid, "Added later").await;
+
+    c.post_empty(&format!("/canvases/{cid}/versions/1/restore")).await.assert_status(200);
+    assert!(named(&read(&c, &cid).await, "boards", &b).is_none());
+    restore_named(&c, &cid, "Added later").await;
+    assert!(named(&read(&c, &cid).await, "boards", &b).is_some());
+}
+
+#[tokio::test]
+async fn test_two_tabs_on_an_empty_frame_and_the_name_of_who_wrote_it() {
+    if !skip_unless_available("test_two_tabs_on_an_empty_frame_and_the_name_of_who_wrote_it") {
+        return;
+    }
+    let srv = Server::start().await;
+    let c = srv.client();
+    let project = pid(&c).await;
+    member(&c, &project, "Mia", "member").await;
+    let cid = canvas_in(&c, Some(&project)).await;
+    let r = form(&srv, "POST", &format!("/canvases/{cid}/boards"), &[("kind", "empty")], vec![], &[]).await;
+    let board = s(&r.json()["board"]["id"]);
+    let path = format!("/canvases/{cid}/boards/{board}/content");
+    // 0 is what the editor sends for a frame that had no content when it was opened
+    let body =
+        |text: &str| json!({"files": [{"path": "index.html", "text": text}], "base_content_rev": 0, "release": true});
+    let mia = srv.client().header("X-Actor", "Mia");
+    mia.put(&path, body("<h1>one</h1>")).await.assert_status(200);
+    // somebody else touches the canvas; the question still names who wrote the frame
+    let page = s(&read(&c, &cid).await["doc"]["pages"][0]["id"]);
+    add_note(&c, &cid, &page, "later").await;
+    let second = c.put(&path, body("<h1>two</h1>")).await;
+    second.assert_status(409);
+    assert_eq!(second.json()["detail"]["latest_author"], "Mia");
 }

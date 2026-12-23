@@ -62,7 +62,11 @@ export class FrameSaver {
   edit(text: string): void {
     this.text = text;
     this.rearmIdle();
-    if (!this.dirty) return;
+    if (!this.dirty) {
+      // typed back to what the server has: nothing is left to keep
+      this.deps.forget();
+      return;
+    }
     const kept = this.deps.keep({ rev: this.rev, text });
     this.hold();
     if (!kept) {

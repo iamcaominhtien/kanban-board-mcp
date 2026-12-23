@@ -43,7 +43,7 @@ and `docs_page.kind`. (The `canvas_proposal` table and the `CanvasProposal` mode
   "boards": [{ "id": "b_…", "page": "p_…", "name": "Sign in", "kind": "html|image|sketch|diagram|empty",
                "x": 0, "y": 0, "w": 1280, "h": 800, "order": 0, "ref": null, "rev": 5,
                "content": { "rev": 2, "entry": "index.html", "files": [{"path": "index.html", "bytes": 1234}],
-                            "bytes": 1234, "skipped": [], "title": "Sign in" } }],
+                            "bytes": 1234, "skipped": [], "title": "Sign in", "by": "user" } }],
   "notes":  [{ "id": "n_…", "page": "p_…", "x": 0, "y": 0, "w": 160, "h": 100, "text": "", "color": "yellow", "by": "HM", "rev": 5 }],
   "arrows": [{ "id": "a_…", "page": "p_…", "from": "b_…", "to": "n_…", "label": "", "rev": 5 }],
   "labels": [{ "id": "t_…", "page": "p_…", "x": 0, "y": 0, "text": "Step 2", "size": 20, "rev": 5 }],
@@ -54,7 +54,9 @@ and `docs_page.kind`. (The `canvas_proposal` table and the `CanvasProposal` mode
 
 `deleted` is "Recently deleted": each frame or page tab a save removed, with what left with it. Reads of the canvas,
 its ZIP, its versions, a copy and the MCP tools leave it out. Naming a deleted frame or tab again in a save without a
-`rev` (Undo) brings it back with its content. What was deleted before this list existed is not in it.
+`rev` (Undo) brings it back with its content. An arrow comes back once both of its ends are there: until then it waits
+with the deleted frame it joins, also an arrow drawn to a frame somebody else had just deleted. Restoring a version lists
+the frames and page tabs the version does not have. What was deleted before this list existed is not in it.
 
 A **sketch** or **diagram** frame has `ref` (`sk_…` / `dg_…`) and no `content`: it shows the *latest version* of that
 object, so editing the Sketch elsewhere changes the frame. `order` is the list Present and the viewer step through; by
@@ -110,7 +112,8 @@ copy, Load theirs; **Replace theirs** is `force`). A save that fails (offline) k
 
 **Undo** (`ui/src/components/canvas/edit/history.ts`) is one history of steps, each holding only the items it changed, so
 another person's change (and adding a frame, or renaming the canvas) keeps it. A step whose item was changed since asks
-first: **Keep their change** (the step is dropped) or **Undo anyway**. A save in the source editor is not yet a step.
+first: **Keep their change** (the step is dropped) or **Undo anyway**, which takes back only the fields that step
+changed. A save in the source editor is not yet a step.
 `edit/frameSaver.ts` holds when a frame edited by hand is saved (30 s of quiet, at most 2 minutes apart, on flush) and
 locked; the canvas uses it once frames are edited in place.
 
@@ -120,9 +123,11 @@ One lock per frame, **only while its content is open for changing** (the source 
 arrows and comments need no lock. In memory with a time limit (`services/canvas_locks.py`): ends on Save, Cancel, closing
 the editor, or **10 idle minutes** (the editor warns after 9; its heartbeat stops after idle so the lock can end). A frame
 somebody holds answers `423 board_locked` with the holder; it shows a blue ribbon and its Edit is off. A lost lock leaves
-the source as a draft with **Save as new board** / **Copy my source**. A restore waits while somebody else holds a frame
+the source as a draft with **Save as new board** / **Copy my source**. A draft whose frame has changed since it was typed
+is offered when the editor opens (use it, or the newer frame); nothing is written over until the person picks. A restore waits while somebody else holds a frame
 and lets go of your own. **An AI member never takes a lock** (it has no route that does). The same person in two tabs
-holds the same lock: the second save is refused (`409 board_conflict`) and the editor asks which one to keep.
+holds the same lock: the second save is refused (`409 board_conflict`, `latest_author` being who wrote the content) and
+the editor asks which one to keep. An empty frame has no content revision; the editor sends `0`, so this holds there too.
 
 ### Versions
 
