@@ -415,7 +415,7 @@ const wayBar = (presenting) => (presenting || S.tool === 'Comment' || S.draft ? 
 
 function insertPanel() {
   if (!S.insert) return '';
-  return `<div class="menu" style="left:50%;transform:translateX(-50%);bottom:92px;width:420px" role="dialog" aria-label="Insert"><div class="sec"><span>Insert</span></div><input class="field" data-search placeholder="Search" aria-label="Search what to insert" style="margin-bottom:6px"><div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px">${KINDS.map(([n, ic]) => `<button type="button" class="mi" style="border:0;background:transparent;cursor:pointer" data-act="add:${n}">${icon(ic, 16)}<span>${n}</span></button>`).join('')}</div></div>`;
+  return `<div class="menu" style="left:50%;transform:translateX(-50%);bottom:92px;width:420px" role="dialog" aria-label="Insert"><div class="sec"><span>Insert</span></div><input class="field" data-search placeholder="Search" aria-label="Search what to insert" style="margin-bottom:6px"><div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px">${KINDS.map(([n, ic]) => `<button type="button" class="mi" style="border:0;background:transparent;cursor:pointer" data-act="add:${n}">${icon(ic, 16)}<span>${n}</span></button>`).join('')}</div><div class="hint" data-nomatch hidden>Nothing to insert has that name.</div></div>`;
 }
 
 function popMenu() {
@@ -428,7 +428,7 @@ function popMenu() {
   else if (m.kind === 'bin') body = `<div class="sec"><span>Recently deleted</span></div>${deletedRows()}`;
   else if (m.kind === 'colour') body = `<div style="padding:8px">${swatches(selEl()?.colour, 'colour')}</div>`;
   else if (m.kind === 'el') body = item('dup', 'Duplicate', 'copy', 'Ctrl D') + item('copy', 'Copy', 'copy', 'Ctrl C') + item('paste', 'Paste', 'copy', 'Ctrl V', !S.clip) + item('savecomp', 'Save as component', 'component') + '<div class="msep"></div>' + item('delete', 'Delete', 'trash', 'Del');
-  else if (m.kind === 'frame') body = item('enter', 'Open', 'select', 'Enter') + item('comment', 'Comment', 'pin') + item('dup', 'Duplicate', 'copy', 'Ctrl D') + item('versions', 'Earlier versions of this frame', 'history') + '<div class="msep"></div>' + item('delframe', 'Delete', 'trash', 'Del');
+  else if (m.kind === 'frame') body = item('enter', 'Open', 'select', 'Enter') + item('comment', 'Comment', 'pin') + item('dup', 'Duplicate', 'copy', 'Ctrl D') + item('fsize', 'Size', 'fit-screen') + item('versions', 'Earlier versions of this frame', 'history') + '<div class="msep"></div>' + item('delframe', 'Delete', 'trash', 'Del');
   else body = item('newframe', 'New frame', 'frame', 'B') + item('paste', 'Paste', 'copy', 'Ctrl V', true);
   const top = Math.max(8, Math.min(m.y, window.innerHeight - 280));
   const style = m.x == null ? 'left:64px;bottom:24px' : `left:${Math.min(m.x, window.innerWidth - 280)}px;top:${top}px;max-height:${window.innerHeight - top - 12}px`;
@@ -984,6 +984,7 @@ function act(a) {
     case 'menu': S.menu = S.menu?.kind === arg ? null : { kind: arg, x: S.anchor?.right + 8, y: S.anchor?.top }; if (arg === 'colour') S.menu = { kind: 'colour', x: window.innerWidth / 2, y: window.innerHeight / 2 }; break;
     case 'pick': S.sel = { frame: arg }; S.more = []; if (S.inside) leaveFrame(); S.tab = 'Properties'; S.sight = arg; break;
     case 'layer': { const [f, id] = arg.split(':'); S.sel = { frame: f, el: id }; S.more = []; break; }
+    case 'fsize': S.sel = { frame: S.sel?.frame }; S.menu = null; S.tab = 'Properties'; render(); $root.querySelector('[data-preset]')?.focus(); return;
     case 'newframe': newFrame(false); break;
     case 'newsignin': newFrame(true); break;
     case 'layout': change(() => { frameById(S.inside).els = signInFrame(0, 0).els; }); break;
@@ -1055,7 +1056,7 @@ document.addEventListener('pointerdown', (ev) => {
   }
   if (t.closest('.edit')) return;
   if (t.dataset.resize) { down = { kind: 'resize', dir: t.dataset.resize, x: ev.clientX, y: ev.clientY, w: selEl().w, h: selEl().h, saved: snap() }; ev.preventDefault(); return; }
-  if (t.closest('[data-act]') || t.closest('input,select,textarea,.menu,.dialog')) return;
+  if (t.closest('[data-act]') || t.closest('input,select,textarea,.menu,.dialog,.alabel')) return;
   if (S.edit) { commitText(); return; }
   const el = t.closest('[data-el]'); const fr = t.closest('[data-fr]') || t.closest('[data-title]');
   const frameId = fr?.dataset.fr || fr?.dataset.title;
@@ -1315,6 +1316,7 @@ document.addEventListener('input', (ev) => {
   if (ev.target.dataset.search === undefined) return;
   const q = ev.target.value.trim().toLowerCase();
   ev.target.parentElement.querySelectorAll('[data-act^="add:"]').forEach((b) => { b.style.display = b.textContent.toLowerCase().includes(q) ? '' : 'none'; });
+  const none = ev.target.parentElement.querySelector('[data-nomatch]'); if (none) none.hidden = [...ev.target.parentElement.querySelectorAll('[data-act^="add:"]')].some((b) => b.style.display !== 'none');
 });
 document.addEventListener('change', (ev) => {
   const t = ev.target;

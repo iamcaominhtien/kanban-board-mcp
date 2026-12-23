@@ -10,7 +10,7 @@ const mi = (a, label, ic, key = '', danger = false) => `<button type="button" cl
 const ibtn = (a, ic, label, on) => `<button type="button" class="btn ghost icon ${on ? 'on' : ''}" data-act="${a}" title="${label}" aria-label="${label}">${icon(ic, 16)}</button>`;
 
 const SHORTCUTS = [['V H B T N A C', 'Tools'], ['/', 'Insert'], ['Space', 'Move the plane'], ['0 · 1 · 2', 'Fit, 100%, selection'], ['F', 'Focus'], ['M', 'Map'], ['E', 'Code view'],
-  ['I', 'Try it'], ['Tab', 'Next frame'], ['P', 'Present'], ['G', 'All frames (Present)'], ['← → Space PgUp PgDn', 'Previous, next (Present)'], ['Ctrl Z · Y', 'Undo, redo'], ['Ctrl D · C · V', 'Duplicate, copy, paste'], ['Delete', 'Delete'], ['Shift click', 'Pick several'], ['Arrows (Shift)', 'Move by 1 or 10'], ['Ctrl + − 0', 'Zoom, fit'], ['Shift D', 'Light or dark'], ['Ctrl Enter', 'Send a comment'], ['?', 'This list']];
+  ['I', 'Try it'], ['Tab', 'Next frame'], ['P', 'Present'], ['G', 'All frames (Present)'], ['← → Space PgUp PgDn', 'Previous, next (Present)'], ['Enter', 'Open a frame'], ['Ctrl Z · Ctrl Shift Z · Ctrl Y', 'Undo, redo'], ['Ctrl D · C · V', 'Duplicate, copy, paste'], ['Delete', 'Delete'], ['Shift click', 'Pick several'], ['Arrows (Shift)', 'Move by 1 or 10'], ['Ctrl + − 0', 'Zoom, fit'], ['Shift D', 'Light or dark'], ['Ctrl Enter', 'Send a comment'], ['?', 'This list']];
 
 // ---- which running parts survive a hand edit ------------------------------------
 // Colour and size keep the movement, as the app does today; words, moving and adding ask first.
@@ -174,7 +174,7 @@ propertiesPane = function () {
     const pick = (label, key) => `<label class="label">${label}<input class="field" type="color" data-fmt="${key}" value="${e[key] || '#1c2620'}"></label>`;
     html = before(html, '<button type="button" class="btn ghost" data-act="advanced"', `<details class="morep"><summary>More</summary><div class="hstack">${pick('Words colour', 'ink')}${pick('Border colour', 'edge')}</div><div class="hstack">${num('Line height', 'lh', 'auto')}${num('Space around', 'mg', '0')}${num('See-through %', 'clear', '0')}</div>${button('vis=' + (e.hide ? '' : 'yes'), e.hide ? 'Show' : 'Hide', e.hide ? 'eye' : 'eye-off').replace('data-act="vis=', 'data-act="vis:hide=')}</details>`);
   }
-  if (!e && f && !S.more.length) html = before(html, `<div class="vstack" style="margin-top:8px">`, `<select class="field" data-preset aria-label="Frame size preset"><option value="">Size preset…</option>${[['Phone', 390, 844], ['Small phone', 375, 667], ['Tablet', 820, 1180], ['Desktop', 1280, 800], ['Full HD', 1920, 1080]].map(([n, w, h]) => `<option value="${w}x${h}">${n} · ${w} × ${h}</option>`).join('')}</select>`);
+  if (!e && f && !S.more.length) html = before(html, `<div class="vstack" style="margin-top:8px">`, `<select class="field" data-preset aria-label="Frame size preset"><option value="">Size preset…</option>${[['Phone', 390, 844], ['Small phone', 375, 667], ['Tablet', 820, 1180], ['Desktop', 1280, 800], ['Laptop', 1440, 900], ['Wide', 1920, 1080]].map(([n, w, h]) => `<option value="${w}x${h}">${n} · ${w} × ${h}</option>`).join('')}</select>`);
   if (!e && f && !S.more.length) html = before(html, `${''}<button type="button" class="btn danger`, button('try', S.try ? 'Stop trying' : 'Try it', 'play') + button('framedownload', 'Download this frame', 'download'));
   return html;
 };
@@ -246,7 +246,7 @@ planeHtml = function () {
   if (S.draft?.frame === 'plane' || D.comments.some((c) => c.frame === 'plane')) html = before(html, '</div><div id="overlay">', `<div data-fr="plane" style="position:absolute;left:${S.pan.x}px;top:${S.pan.y}px;width:${1000 * S.zoom}px;height:${1000 * S.zoom}px;pointer-events:none"></div>`);
   html = html.replace(/(<button[^>]*data-act="fit"[\s\S]*?<\/button>)/, `$1${ibtn('map', 'map', 'Map (M)', !S.nomap)}`);
   if (S.nomap) html = html.replace('class="minimap', 'hidden class="minimap');
-  const marks = (D.marks || []).map((m) => `<span class="markbar" style="left:${m.x * S.zoom + S.pan.x}px;top:${m.y * S.zoom + S.pan.y - 24}px">${m.kind === 'note' ? ['', 'pink', 'blue'].map((t, i) => `<button type="button" class="tone t${i}" data-act="tone:${m.id},${t}" aria-label="Note colour ${i + 1}"></button>`).join('') : ''}<button type="button" data-act="delmark:${m.id}" aria-label="Delete ${m.kind}">×</button></span>`).join('') + (D.marks || []).map((m) => `<div class="mark ${m.kind} ${m.tone || ''}" data-mk="${m.id}" style="left:${m.x * S.zoom + S.pan.x}px;top:${m.y * S.zoom + S.pan.y}px" ${m.kind === 'arrow' ? '' : `contenteditable="true" data-mark-id="${m.id}" data-empty="${m.kind === 'comment' ? 'Write a comment…' : m.kind === 'note' ? 'Note' : 'Text'}"`}>${m.kind === 'arrow' ? icon('arrow', 56) : esc(m.text || '')}</div>`).join('');
+  const marks = (D.marks || []).map((m) => `<span class="markbar" style="left:${m.x * S.zoom + S.pan.x}px;top:${m.y * S.zoom + S.pan.y - 24}px">${m.kind === 'note' ? ['', 'green', 'blue', 'pink', 'purple', 'grey'].map((t, i) => `<button type="button" class="tone t${i}" data-act="tone:${m.id},${t}" aria-label="Note colour ${i + 1}"></button>`).join('') : ''}<button type="button" data-act="delmark:${m.id}" aria-label="Delete ${m.kind}">×</button></span>`).join('') + (D.marks || []).map((m) => `<div class="mark ${m.kind} ${m.tone || ''}" data-mk="${m.id}" style="left:${m.x * S.zoom + S.pan.x}px;top:${m.y * S.zoom + S.pan.y}px" ${m.kind === 'arrow' ? '' : `contenteditable="true" data-mark-id="${m.id}" data-empty="${m.kind === 'comment' ? 'Write a comment…' : m.kind === 'note' ? 'Note' : 'Text'}"`}>${m.kind === 'arrow' ? `${icon('arrow', 56)}<span class="alabel" contenteditable="true" data-mark-id="${m.id}" data-empty="Label">${esc(m.text || '')}</span>` : esc(m.text || '')}</div>`).join('');
   html = before(html, '<div id="overlay">', `<div id="marks">${marks}</div>`);
   if (S.try) html = after(html, 'id="plane">', `<div class="float trying">${icon('play', 14)}<span>Trying “${esc(frameById(S.try)?.name || '')}”</span>${button('try', 'Stop', '', 'ghost')}</div>`);
   return html;
@@ -359,6 +359,7 @@ document.addEventListener('dblclick', (ev) => {
   S.dialog = { title: 'Page name', label: 'Page name', text: '', page: i, yes: 'Delete page', no: 'Close', run: () => act('pagedel:' + i) };
   render();
   const actions = document.querySelector('.dialog .actions');
+  if (actions && S.pages.length === 1) { actions.querySelectorAll('button').forEach((b) => { if (b.textContent.includes('Delete page')) b.disabled = true; }); actions.insertAdjacentHTML('beforebegin', '<div class="hint">A canvas keeps at least one page.</div>'); }
   if (actions) actions.insertAdjacentHTML('beforebegin', `<input class="field" data-pagename="${i}" aria-label="Page name" value="${esc(S.pages[i])}">`);
 });
 const addPicture = (ta, name) => { const key = ta.dataset.reply || 'draft'; S.files[key] = [...(S.files[key] || []), { name }]; render(); };
@@ -420,7 +421,7 @@ document.addEventListener('pointerup', () => {
 // ---- keys ------------------------------------------------------------------------------
 // typing in a mark on the plane is typing: no shortcut takes its letters or spaces
 document.addEventListener('keydown', (ev) => {
-  if (!ev.target.closest?.('.mark[contenteditable], .pfill')) return;
+  if (!ev.target.closest?.('.mark[contenteditable], .alabel, .pfill')) return;
   if (ev.key === 'Escape') ev.target.blur();
   ev.stopImmediatePropagation();
 }, true);
@@ -493,3 +494,17 @@ render = function () { // eslint-disable-line no-func-assign
   if (title && S.present == null) { title.textContent = S.title || 'Sign in flow'; title.dataset.act = 'canvasname'; title.setAttribute('role', 'button'); title.setAttribute('title', 'Rename the canvas'); }
 };
 render();
+
+// Rename a frame where its name is: double click the label, or F2.
+const renameFrame = (id) => { if (!frameById(id)) return; S.sel = { frame: id }; S.tab = 'Properties'; render(); const i = document.querySelector('[data-fname]'); i?.focus(); i?.select(); };
+// The first press redraws the label, so two quick presses are counted here instead of waiting for dblclick.
+let named = { id: null, at: 0 };
+document.addEventListener('pointerdown', (ev) => {
+  const id = ev.target.closest?.('[data-title]')?.dataset.title; if (!id || ev.button !== 0) return;
+  if (named.id === id && ev.timeStamp - named.at < 450) document.addEventListener('pointerup', () => setTimeout(() => renameFrame(id), 0), { once: true });
+  named = { id, at: ev.timeStamp };
+}, true);
+document.addEventListener('keydown', (ev) => { if (ev.key === 'F2' && S.present == null && S.sel?.frame) { ev.preventDefault(); renameFrame(S.sel.frame); } });
+// The hover hint of Undo and Redo says their keys; the accessible name stays the plain word.
+const topBarBare = topBar;
+topBar = (...a) => topBarBare(...a).replace('title="Undo"', 'title="Undo · Ctrl Z"').replace('title="Redo"', 'title="Redo · Ctrl Shift Z"');
