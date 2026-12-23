@@ -374,6 +374,8 @@ if len(logged) != len(d['log']):
     sys.exit('seed dates: log entries and their activity lines differ')
 for entry, (_, iso) in zip(logged, d['log']):
     entry['at'] = stamp(iso)
+# the board shows the effort as an AI estimate
+next(e for e in entries if e['label'].startswith('Effort guess'))['ai'] = True
 write_trail(d['cost'], sorted(entries + last, key=lambda e: e['at']))
 voice, yesterday, parked = d['voice']
 entries = read_trail(voice)

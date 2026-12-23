@@ -206,6 +206,7 @@ fn error_text(code: &str) -> &'static str {
         "not_member" => "Only members of the project can ask for advice.",
         "failed" => "The AI could not answer. Try again.",
         "bad_answer" => "The AI gave an answer that could not be used.",
+        "moved" => "The idea moved to another project. Ask for advice again.",
         _ => "The AI could not finish this idea.",
     }
 }

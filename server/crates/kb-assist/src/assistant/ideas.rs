@@ -603,6 +603,13 @@ pub async fn advise(session: &Session, idea_id: &str, person: &str) -> Result<Op
     let name = sessions::idea_name(&idea.id);
     let of = idea.project_id.as_deref();
     let out = turn(&project_id, of, &name, "idea-triage", inputs, person, false).await?;
+    // the idea may have moved while the AI was reading it: advice made for the project it left is of no use
+    if let Some(left) = of {
+        let now = idea_ticket::Entity::find_by_id(idea_id).one(&kb_db::session()).await?;
+        if now.is_none_or(|i| i.project_id.as_deref() != Some(left)) {
+            return Err(IdeaAiError::new("moved", "The idea moved to another project. Ask for advice again.").into());
+        }
+    }
     let data = out.data();
     let mut action = data.get("action").and_then(Value::as_str).unwrap_or("").to_string();
     if !matches!(action.as_str(), "keep" | "park" | "merge" | "archive" | "none") {

@@ -37,7 +37,7 @@ Pictures are 1368x880, with the sidebar at rest; a long screen shows its top (`p
 | `archived`, `search-empty` | `idea-space-views/04` | `triage-empty`, `triage-back-from-parked` | `idea-capture-triage/08` |
 | `page` | `idea-page/02` | `promote` | `idea-promote-migration/02` |
 | `page-embeds` | `idea-page/10` | `promote-not-ready` | `idea-promote-migration/14` |
-| `page-no-assumptions`, `-stale`, `-disproved`, `-shipped`, `-no-project` | `idea-page/08` | `promoted` | `idea-promote-migration/04` |
+| `page-no-assumptions`, `-stale`, `-disproved`, `-test-closed`, `-shipped`, `-no-project`, `-viewer` | `idea-page/08` | `promoted` | `idea-promote-migration/04` |
 | `assumptions`, `assumption-open`, `evidence`, `comments` | `idea-page/04` | `board` | `idea-promote-migration/06` |
 | `shape` | `idea-page/06` | `ticket` | `idea-promote-migration/08` |
 | `log` | `idea-research-log-workspace-activity/04` | `triage-advice` | `idea-ai-help/03` |
@@ -45,8 +45,8 @@ Pictures are 1368x880, with the sidebar at rest; a long screen shows its top (`p
 | `activity` | `idea-research-log-workspace-activity/08` | `digest` | `idea-ai-help/05` |
 | | | `settings` | `idea-ai-help/06` |
 
-Screens the boards draw that the app does not have yet (for example "Make idea" from a selection, the viewer's page
-and triage, a closed test ticket's question) have no state; the change that builds one adds it to `states.mjs`.
+Screens the boards draw that the app does not have yet (for example "Make idea" from a selection, the
+viewer's triage) have no state; the change that builds one adds it to `states.mjs`.
 
 The data is in `seed.mjs`. Ages are relative to the moment of the run (ideas, and the run-cost idea's log, evidence,
 comments and activity), so stale and parked ideas look the same next month. Shortly after midnight UTC an entry "2 hours
@@ -55,6 +55,7 @@ ago" falls under Yesterday in the activity list.
 Where the pictures differ from the boards because of the data, not the app:
 
 - `quick-similar` names the Inbox copy of the idea, which the board's quick add had not created yet.
+- `page-viewer` has no picture of its own: it is the page of `idea-page/02` with the card of the read-only states.
 - `shape` shows the panel before the first message; the board shows a conversation.
 - The stand-in AI gives every Inbox idea the same advice (Park).
 - The matrix holds more dots than the board: the list boards need those assumptions for their readiness counts. Where
@@ -63,5 +64,6 @@ Where the pictures differ from the boards because of the data, not the app:
   anyway" is ticked.
 - Ticket keys and idea numbers are the sandbox's own.
 
-`promoted`, `ticket` and `board` promote the run-cost idea, so they run after the states that show it as Exploring.
+`page-test-closed` closes the test ticket of the run-cost idea, and `promoted`, `ticket` and `board` promote it, so they
+run after the states that show it as Exploring.
 Do not compare pictures byte by byte.

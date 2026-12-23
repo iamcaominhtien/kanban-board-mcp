@@ -1,15 +1,15 @@
 import type { ReactNode } from 'react';
-import type { Idea, IdeaAssumption, IdeaReadiness, IdeaStage, ReadinessState } from '../../types/idea';
+import type { Idea, IdeaAssumption, IdeaReadiness, IdeaStage } from '../../types/idea';
 import { READINESS_LABELS, STAGE_LABELS } from '../../types/idea';
 import { Avatar } from '../docs/docsShared';
 import { IdeaIcon, STAGE_ICONS, type IdeaIconName } from './ideaIcons';
 import './ideas.css';
 
 /** Pill with the stage's icon and name, coloured by stage. */
-export function StagePill({ stage }: { stage: IdeaStage }) {
+export function StagePill({ stage, icon = STAGE_ICONS[stage] }: { stage: IdeaStage; icon?: IdeaIconName }) {
   return (
     <span className={`is-stage is-stage-${stage}`}>
-      <IdeaIcon name={STAGE_ICONS[stage]} size={12} strokeWidth={2} />
+      <IdeaIcon name={icon} size={12} strokeWidth={2} />
       {STAGE_LABELS[stage]}
     </span>
   );
@@ -56,17 +56,27 @@ export function ReadinessBar({ idea }: { idea: Pick<Idea, 'readiness'> }) {
   );
 }
 
-const READINESS_HELP: Record<ReadinessState, string> = {
-  not_started: 'No assumptions written yet.',
-  growing: 'Some assumptions are tested. High-impact ones are still open.',
-  ready: 'Every high-impact assumption is validated and none is disproved.',
-  at_risk: 'A high-impact assumption was disproved. Rethink before promoting.',
-};
+/** Why the readiness is what it is, in one sentence. High impact is named only when the idea has such an assumption. */
+function readinessHelp({ state, total, validated, disproved, highOpen }: IdeaReadiness): string {
+  switch (state) {
+    case 'not_started':
+      return 'No assumptions written yet.';
+    case 'at_risk':
+      return 'A high-impact assumption was disproved. Rethink before promoting.';
+    case 'ready':
+      return validated === total
+        ? 'Every assumption is validated.'
+        : 'Every high-impact assumption is validated and none is disproved.';
+    default:
+      if (highOpen > 0) return 'High-impact assumptions are still open.';
+      return disproved > 0 ? 'An assumption was disproved.' : 'Some assumptions are not validated yet.';
+  }
+}
 
 /** "Ready", "Growing", "At risk" or "Not started" with the reason in the tooltip. */
 export function ReadinessBadge({ readiness }: { readiness: IdeaReadiness }) {
   return (
-    <span className={`is-rbadge is-rbadge-${readiness.state}`} title={READINESS_HELP[readiness.state]}>
+    <span className={`is-rbadge is-rbadge-${readiness.state}`} title={readinessHelp(readiness)}>
       {READINESS_LABELS[readiness.state]}
     </span>
   );
@@ -129,17 +139,40 @@ export function readySentence(assumptions: Pick<IdeaAssumption, 'impact'>[]): st
     : 'Every assumption is validated.';
 }
 
-/** What still keeps an idea that is being tested from Ready, as one sentence for the side rail. */
-export function openSentence({ highOpen, total, validated, disproved }: IdeaReadiness): string {
-  const are = (n: number) => (n === 1 ? 'assumption is' : 'assumptions are');
-  if (highOpen > 0) return `${highOpen} high-impact ${are(highOpen)} not validated yet.`;
+const SMALL = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
+
+/** "one is being tested, two are untested"; "both are untested" when they are all alike. */
+function openParts(open: Pick<IdeaAssumption, 'state'>[]): string {
+  const testing = open.filter((a) => a.state === 'testing').length;
+  const untested = open.length - testing;
+  if (testing === 0 || untested === 0) {
+    const who = open.length === 1 ? 'it is' : open.length === 2 ? 'both are' : 'all are';
+    return `${who} ${testing ? 'being tested' : 'untested'}`;
+  }
+  const some = (n: number, what: string) => `${SMALL[n] ?? n} ${n === 1 ? 'is' : 'are'} ${what}`;
+  return `${some(testing, 'being tested')}, ${some(untested, 'untested')}`;
+}
+
+/**
+ * What still keeps an idea that is being tested from Ready, as one sentence for the side rail.
+ * @param readiness - The idea's readiness.
+ * @param assumptions - Its assumptions, to say how far the open ones are.
+ */
+export function openSentence(
+  { highOpen, disproved }: Pick<IdeaReadiness, 'highOpen' | 'disproved'>,
+  assumptions: Pick<IdeaAssumption, 'state' | 'impact'>[],
+): string {
+  const open = assumptions.filter(
+    (a) => (a.state === 'untested' || a.state === 'testing') && (highOpen === 0 || a.impact === 'high'),
+  );
   // a disproved one keeps the idea from Ready whatever becomes of the others
-  if (disproved > 0) {
+  if (highOpen === 0 && disproved > 0) {
     const [were, them] = disproved === 1 ? ['assumption was', 'it'] : ['assumptions were', 'them'];
     return `${disproved} ${were} disproved. Change or remove ${them} before this counts as ready.`;
   }
-  const untested = total - validated;
-  return `${untested} ${are(untested)} not validated yet.`;
+  const kind = highOpen > 0 ? 'high-impact ' : '';
+  const are = open.length === 1 ? 'assumption is' : 'assumptions are';
+  return `${open.length} ${kind}${are} not validated yet: ${openParts(open)}.`;
 }
 
 /** "stale:38" → "Stale 38 days"; the warnings a list row shows. */
@@ -183,6 +216,13 @@ export function ageLabel(iso: string, now: Date = new Date()): string {
   if (days < 90) return ago(days, 'day');
   if (days < 365) return ago(Math.floor(days / 30), 'month');
   return ago(Math.floor(days / 365), 'year');
+}
+
+/** `ageLabel` with the unit written out, for a line with room: "2 hours ago". */
+export function longAge(iso: string): string {
+  const m = /^(\d+)([mh]) ago$/.exec(ageLabel(iso));
+  if (!m) return ageLabel(iso);
+  return `${m[1]} ${m[2] === 'h' ? 'hour' : 'minute'}${m[1] === '1' ? '' : 's'} ago`;
 }
 
 /** The line under the list: how many ideas are active, and that the Inbox is not among them. */

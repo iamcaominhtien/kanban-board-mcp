@@ -394,6 +394,13 @@ fn assumption_view(a: &crate::model::AssumptionRecord) -> Value {
     })
 }
 
+/// An assumption whose test ticket was closed, with nobody having said yet what it showed.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct ClosedTest {
+    pub assumption_id: String,
+    pub ticket_id: String,
+}
+
 /// Idea ticket as returned by the API (`IdeaTicketRead`).
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct IdeaTicketRead {
@@ -426,6 +433,14 @@ pub struct IdeaTicketRead {
     /// the version of `body`, sent back as `base_rev` with a page save
     pub body_rev: i32,
     pub former_ticket_id: Option<String>,
+    /// What became of `former_ticket_id` while the idea has no other ticket: `dropped` (it is still there, Won't do) or
+    /// `deleted`; API layer. Left out for every other idea.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub former_ticket: Option<&'static str>,
+    /// The assumptions whose test ticket is closed and that wait for the answer to what it showed; API layer. Left out
+    /// when there are none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub closed_tests: Vec<ClosedTest>,
     pub comment_count: usize,
     pub log_count: usize,
     pub evidence_count: usize,
@@ -488,6 +503,8 @@ impl IdeaTicketRead {
             workspace_retention: row.workspace_retention.clone(),
             body_rev: row.body_rev,
             former_ticket_id: row.former_ticket_id.clone(),
+            former_ticket: None,
+            closed_tests: Vec::new(),
             comment_count: idea.comment_records.len(),
             log_count: idea.log_records.len(),
             evidence_count: idea.assumption_records.iter().map(|a| a.evidence.len()).sum(),

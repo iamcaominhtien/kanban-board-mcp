@@ -1881,7 +1881,7 @@ button.is-tcard:focus-visible {
 }
 .is-page-main {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 300px;
+  grid-template-columns: minmax(0, 1fr) 320px;
   gap: 0;
   flex: 1;
   min-height: 0;
@@ -1889,8 +1889,9 @@ button.is-tcard:focus-visible {
 }
 .is-page-col {
   overflow: auto;
-  padding: 18px 28px 28px;
+  padding: 22px 34px 40px;
   min-width: 0;
+  background: #fff;
 }
 .is-rail {
   overflow: auto;
@@ -1913,6 +1914,12 @@ button.is-tcard:focus-visible {
   margin: 2px 0 6px;
 }
 .is-title-input {
+  /* as many lines as the title needs */
+  field-sizing: content;
+  display: block;
+  resize: none;
+  overflow: hidden;
+  overflow-wrap: anywhere;
   width: 100%;
   border: none;
   outline: none;
@@ -1935,9 +1942,6 @@ button.is-tcard:focus-visible {
 }
 .is-editor {
   position: relative;
-  border: 1px solid var(--color-border);
-  border-radius: 12px;
-  background: #fff;
   min-height: 360px;
 }
 .is-saved {
@@ -2602,9 +2606,6 @@ button.is-tcard:focus-visible {
   background: #e6f2ea;
   --is-state-ink: #1f5a31;
 }
-.is-scard + .is-scard {
-  margin-top: 8px;
-}
 .is-scard-icon {
   display: flex;
   margin-top: 1px;
@@ -2623,6 +2624,7 @@ button.is-tcard:focus-visible {
   color: var(--is-state-ink);
 }
 .is-scard-body {
+  overflow-wrap: anywhere;
   font-size: 12px;
   line-height: 1.5;
   color: #3a4a3e;
@@ -2639,6 +2641,9 @@ button.is-tcard:focus-visible {
   display: none;
 }
 .is-banners {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   margin-bottom: 12px;
 }
 .is-promoted {
@@ -2736,8 +2741,8 @@ button.is-tcard:focus-visible {
   background: #e3e8e5;
 }
 .is-btn.is-btn-ai {
-  border-color: #6d5dd3;
-  background: #fff;
+  border-color: #7c5cd6;
+  background: #faf7ff;
   color: #5b3aa6;
 }
 .is-btn.is-btn-ai:hover,
@@ -2745,11 +2750,11 @@ button.is-tcard:focus-visible {
   background: #f4f1fd;
 }
 .is-page-meta {
-  margin: 4px 0 10px;
-  gap: 8px;
+  margin: 8px 0 14px;
+  gap: 10px;
 }
 .is-page-demand {
-  margin: 0 0 12px;
+  margin: 0 0 14px;
   gap: 10px;
 }
 .is-btn[data-testid='vote'][aria-pressed='true'] {
@@ -2812,6 +2817,7 @@ button.is-tcard:focus-visible {
 }
 .is-rail-text {
   margin: 0;
+  overflow-wrap: anywhere;
   font-size: 12.5px;
   line-height: 1.5;
   color: #3a4a3e;
@@ -2819,10 +2825,39 @@ button.is-tcard:focus-visible {
 .is-rail-go {
   justify-content: center;
 }
+.is-rail-card.is-rail-ai {
+  gap: 9px;
+  border-color: #d9ccf3;
+  background: #faf7ff;
+}
+.is-rail-ai-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #5b3aa6;
+  font-size: 13px;
+  font-weight: 700;
+}
+.is-rail-ai-text {
+  margin: 0;
+  color: #4a3a78;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.is-rail-ai .is-btn-ai {
+  background: #fff;
+}
 .is-details {
   grid-template-columns: 86px minmax(0, 1fr);
   align-items: center;
+  gap: 4px 10px;
   font-size: 12.5px;
+}
+.is-details dt {
+  padding-top: 0;
+}
+.is-details dd {
+  min-height: 24px;
 }
 .is-dd-row {
   display: flex;
@@ -2865,6 +2900,9 @@ button.is-tcard:focus-visible {
 }
 .is-chip-btn {
   cursor: pointer;
+}
+.is-root button.is-ticket-chip {
+  font-family: var(--font-mono);
 }
 .is-chip-btn:hover {
   border-color: #2e6f40;
@@ -2938,16 +2976,72 @@ button.is-tcard:focus-visible {
   gap: 8px;
   margin-top: 12px;
 }
-.is-empty-dashed {
-  padding: 32px 20px;
-  border: 1px dashed #c7d2cb;
-  border-radius: 12px;
-}
-.is-empty-actions {
+.is-no-assumptions {
   display: flex;
-  justify-content: center;
+  flex-direction: column;
   gap: 8px;
-  margin-top: 12px;
+  padding: 16px;
+  border: 1.5px dashed #c7d2cb;
+  border-radius: 10px;
+  color: #3a4a3e;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.is-no-assumptions-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.is-rail .is-no-assumptions {
+  padding: 12px;
+}
+.is-row.is-row-target > td {
+  background: #f6faf7;
+}
+
+/* a test ticket was closed: what did it show? (idea-page D) */
+.is-banners {
+  overflow-wrap: anywhere;
+}
+.is-test-result {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid #e3e8e5;
+  border-radius: 12px;
+  background: #fff;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.is-test-result-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.is-shipped {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid #d9ccf3;
+  border-radius: 10px;
+  background: #f6f0ff;
+  color: #3a4a3e;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.is-shipped-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #1e2a22;
+  font-size: 12.5px;
+}
+.is-dlg-label {
+  font-size: 12.5px;
+  font-weight: 600;
 }
 @media (max-width: 900px) {
   .is-detail-grid {

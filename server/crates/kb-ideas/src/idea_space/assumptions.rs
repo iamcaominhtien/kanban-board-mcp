@@ -3,7 +3,7 @@
 use kb_base::pytext;
 use kb_board::tickets::{NewTicket, create_ticket};
 use kb_db::Session;
-use kb_db::entities::{idea_evidence, ticket};
+use kb_db::entities::{idea_assumption, idea_evidence, ticket};
 use kb_db::sea_orm::{ActiveModelTrait, ActiveValue::Set, EntityTrait, ModelTrait};
 use serde_json::{Map, Value, json};
 
@@ -12,6 +12,9 @@ use crate::error::{Error, rule_error, value_error};
 use crate::idea_tickets::{add_trail, assumption_meta, find_assumption, update_assumption_status};
 use crate::model::{EVIDENCE_KINDS, Idea};
 use kb_db::save_model;
+
+/// How the activity entry of the answer "Not sure yet" starts.
+const UNSURE_LABEL: &str = "Not sure yet about ";
 
 /// `text[:n]` by characters.
 fn head(text: &str, n: usize) -> String {
@@ -199,9 +202,24 @@ pub async fn resolve_assumption(
     if outcome == "unsure" {
         let mut idea = get_for_edit(session, idea_id).await?;
         let a = find_assumption(&idea, assumption_id)?.row.clone();
-        let label = format!("Not sure yet about “{}”", head(&a.text, 60));
+        let label = format!("{UNSURE_LABEL}“{}”", head(&a.text, 60));
         add_trail(&mut idea.row, &label, &now(), author, Some("assumption"), Some(assumption_meta(&a, &[])), false);
         return save(session, &mut idea).await;
     }
     update_assumption_status(session, idea_id, assumption_id, outcome, author).await
+}
+
+/// Whether the page still has to ask what the test of `a` showed, once its ticket is closed: nobody has said
+/// validated or disproved, and "Not sure yet" was not answered since the ticket was closed.
+///
+/// `ticket_closed` says that the test ticket is Done or Won't do now.
+pub fn asks_what_the_test_showed(trail: &[Value], a: &idea_assumption::Model, ticket_closed: bool) -> bool {
+    if !ticket_closed || (a.status != "untested" && a.status != "testing") {
+        return false;
+    }
+    let last = trail.iter().rev().find(|e| {
+        e["meta"]["assumption"] == a.id.as_str()
+            && (e["meta"]["asks"] == true || e["label"].as_str().is_some_and(|l| l.starts_with(UNSURE_LABEL)))
+    });
+    last.is_none_or(|e| e["meta"]["asks"] == true)
 }

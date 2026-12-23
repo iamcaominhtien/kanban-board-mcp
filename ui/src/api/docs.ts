@@ -222,6 +222,52 @@ export function useResolveRefs(projectId: string, refs: DocsRefRequest[], fromTi
   });
 }
 
+/** True when a call failed because the project has Docs turned off. */
+export function isDocsOff(e: unknown): boolean {
+  const detail = (e as { response?: { data?: { detail?: { code?: string } } } } | null)?.response?.data?.detail;
+  return detail?.code === 'docs_disabled';
+}
+
+/**
+ * Finds which keys are tickets, one by one, for a project whose Docs are off and so cannot resolve references. Keys of
+ * no ticket are left out. Only the key is returned: unlike a resolved reference, reading a ticket does not ask whether
+ * the person belongs to its project, so its title and status are not shown here.
+ */
+export async function readTickets(keys: string[]): Promise<DocsRefResult[]> {
+  const found = await Promise.allSettled(
+    keys.map(async (key) => (await client.get<{ id: string }>(`/tickets/${key}`)).data.id),
+  );
+  return found.flatMap((r) => (r.status === 'fulfilled' ? [{ kind: 'ticket', status: 'ok', key: r.value }] : []));
+}
+
+/**
+ * Query: the tickets behind some keys that may be of several projects, in the order given; keys of no ticket are left
+ * out.
+ * @param groups - The keys to look up in each project.
+ */
+export function useResolveTickets(groups: { projectId: string; keys: string[] }[]): DocsRefResult[] {
+  return useQueries({
+    queries: groups.map(({ projectId, keys }) => {
+      const refs = keys.map((key) => ({ kind: 'ticket' as const, key }));
+      return {
+        queryKey: docsKeys.resolve(projectId, refs, false),
+        queryFn: async () => {
+          try {
+            return (
+              await client.post<DocsRefResult[]>(`/projects/${projectId}/docs/resolve`, { refs, fromTicket: false })
+            ).data;
+          } catch (e) {
+            if (isDocsOff(e)) return readTickets(keys);
+            throw e;
+          }
+        },
+      };
+    }),
+    combine: (results) =>
+      results.flatMap((r) => r.data ?? []).filter((r) => r.kind === 'ticket' && r.status === 'ok' && !!r.key),
+  });
+}
+
 function useDocsMutation<TVars, TData = unknown>(fn: (vars: TVars) => Promise<TData>, projectId: string) {
   const qc = useQueryClient();
   return useMutation({

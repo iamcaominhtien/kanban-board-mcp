@@ -7,6 +7,7 @@ use kb_db::entities::{idea_ticket, project};
 use kb_db::sea_orm::EntityTrait;
 use serde_json::{Map, Value, json};
 
+use super::stages::close_advice;
 use super::{get_for_edit, now, record_set_aside, save, write_body};
 use crate::error::{Error, value_error};
 use crate::idea_tickets::{DEFAULT_AUTHOR, add_trail};
@@ -14,7 +15,8 @@ use crate::model::{Idea, WORKSPACE_RETENTIONS};
 
 /// Give an idea a project, move it to another one, or remove it from its project (None).
 ///
-/// The page, assumptions, evidence and history stay with the idea. Links to tickets keep working.
+/// The page, assumptions, evidence and history stay with the idea. Links to tickets keep working. The AI advice made
+/// for the project it leaves is closed as ignored; an idea that had no project keeps its advice.
 pub async fn assign_project(
     session: &Session,
     idea_id: &str,
@@ -36,7 +38,11 @@ pub async fn assign_project(
     let old = idea.row.project_id.clone();
     idea.row.project_id = project_id.map(str::to_string);
     record_project(session, &mut idea.row, old.as_deref(), new_project.as_ref(), &now, author).await?;
-    save(session, &mut idea).await
+    let idea = save(session, &mut idea).await?;
+    if old.is_some() {
+        close_advice(session, idea_id, None).await?;
+    }
+    Ok(idea)
 }
 
 /// The activity entry of a change of project, naming both projects: their ids mean nothing to a reader.

@@ -21,6 +21,8 @@ interface Props {
   saveTo?: string;
   /** Hide Edit (a read-only history view). */
   readOnly?: boolean;
+  /** Words of the Edit button. */
+  editLabel?: string;
   /** Called with the saved diagram after an edit, so the text can follow a renamed label. */
   onChanged?: (d: Diagram) => void;
 }
@@ -34,9 +36,20 @@ interface Props {
  * @param props.onReplace - Handler for "Save as copy".
  * @param props.saveTo - "Saves to" text for the editor.
  * @param props.readOnly - Never offer Edit.
+ * @param props.editLabel - Words of the Edit button, where a page also shows other drawings to edit.
  * @param props.onChanged - Called with the saved diagram after an edit.
  */
-export function DiagramEmbed({ id, label, version, small, onReplace, saveTo, readOnly, onChanged }: Props) {
+export function DiagramEmbed({
+  id,
+  label,
+  version,
+  small,
+  onReplace,
+  saveTo,
+  readOnly,
+  editLabel = 'Edit',
+  onChanged,
+}: Props) {
   const toast = useToast();
   const api = useDiagrams();
   const q = useDiagram(id, version);
@@ -161,7 +174,7 @@ export function DiagramEmbed({ id, label, version, small, onReplace, saveTo, rea
       >
         {canEdit && (
           <button type="button" className={styles.tbBtn} onClick={edit}>
-            <DiagramIcon name="edit" /> Edit
+            <DiagramIcon name="edit" /> {editLabel}
           </button>
         )}
         <button

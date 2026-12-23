@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ideaRuleError,
   useAddAssumption,
@@ -21,12 +21,18 @@ const IMPACTS: AssumptionImpact[] = ['low', 'medium', 'high'];
 const STATES: AssumptionState[] = ['untested', 'testing', 'validated', 'disproved'];
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 
+/** An assumption's id, or `new` for the field that adds one. */
+export interface AssumptionFocus {
+  id: string;
+}
+
 interface Props {
   idea: Idea;
   readOnly: boolean;
   onOpenTicket: (id: string) => void;
-  /** Open the Evidence tab on this assumption. */
-  focusId?: string | null;
+  /** Where to put the reader: the row of an assumption, opened and in view, or the field for a new one. A new object
+   * asks again, also for the same place. */
+  focus?: AssumptionFocus | null;
   /** Open Shape with AI to draft assumptions (shown while AI help is on). */
   onSuggest?: () => void;
 }
@@ -55,19 +61,68 @@ function Believe({ text }: { text: string }) {
 }
 
 /** "Suggest with AI": opens Shape with AI; nothing is drawn while AI help is off for the idea's project. */
-function SuggestButton({ projectId, onClick }: { projectId: string | null; onClick?: () => void }) {
+function SuggestButton({
+  projectId,
+  onClick,
+  plain,
+}: {
+  projectId: string | null;
+  onClick?: () => void;
+  /** Without the purple of the AI buttons (the no-assumptions card). */
+  plain?: boolean;
+}) {
   const status = useIdeaAiStatus(projectId).data;
   if (!onClick || !status || status.state === 'off') return null;
   return (
-    <button type="button" className="is-btn is-btn-sm is-btn-ai" onClick={onClick} data-testid="suggest-assumptions">
+    <button
+      type="button"
+      className={`is-btn is-btn-sm${plain ? '' : ' is-btn-ai'}`}
+      onClick={onClick}
+      data-testid="suggest-assumptions"
+    >
       <IdeaIcon name="sparkle" size={13} />
       Suggest with AI
     </button>
   );
 }
 
+/**
+ * The card of an idea with no assumptions: what to write, and the two ways to start.
+ * @param props.onAdd - Go to the field that adds one; left out where that field is already in view.
+ * @param props.readOnly - For someone who may only read: no button is drawn.
+ */
+export function NoAssumptions({
+  projectId,
+  readOnly,
+  onAdd,
+  onSuggest,
+}: {
+  projectId: string | null;
+  readOnly: boolean;
+  onAdd?: () => void;
+  onSuggest?: () => void;
+}) {
+  return (
+    <div className="is-no-assumptions" data-testid="no-assumptions">
+      <div>
+        No assumptions yet. Write what must be true for this to work. Readiness stays <b>Not started</b> until you do.
+      </div>
+      {!readOnly && (
+        <div className="is-no-assumptions-actions">
+          {onAdd && (
+            <button type="button" className="is-btn is-btn-sm" onClick={onAdd}>
+              Add an assumption
+            </button>
+          )}
+          <SuggestButton plain projectId={projectId} onClick={onSuggest} />
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** "What must be true": each assumption says how bad it is if wrong, what proof exists and how it is being tested. */
-export function IdeaAssumptions({ idea, readOnly, onOpenTicket, focusId, onSuggest }: Props) {
+export function IdeaAssumptions({ idea, readOnly, onOpenTicket, focus, onSuggest }: Props) {
   const toast = useToast();
   const add = useAddAssumption();
   const edit = useEditAssumption();
@@ -77,8 +132,23 @@ export function IdeaAssumptions({ idea, readOnly, onOpenTicket, focusId, onSugge
   const removeEvidence = useDeleteEvidence();
   const [text, setText] = useState('');
   const [impact, setImpact] = useState<AssumptionImpact>('medium');
-  const [openId, setOpenId] = useState<string | null>(focusId ?? null);
+  const [openId, setOpenId] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
+
+  const root = useRef<HTMLDivElement>(null);
+  const newText = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!focus) return;
+    if (focus.id === 'new') {
+      newText.current?.focus();
+      return;
+    }
+    setOpenId(focus.id);
+    const row = root.current?.querySelector<HTMLElement>(`[data-testid="assumption-${CSS.escape(focus.id)}"]`);
+    row?.querySelector<HTMLElement>('button[aria-expanded]')?.focus({ preventScroll: true });
+    row?.scrollIntoView({ block: 'center' });
+  }, [focus]);
 
   const fail = (title: string) => (e: unknown) => toast.error(title, ideaRuleError(e).message);
 
@@ -111,17 +181,9 @@ export function IdeaAssumptions({ idea, readOnly, onOpenTicket, focusId, onSugge
   }
 
   return (
-    <div data-testid="assumptions-tab">
+    <div ref={root} data-testid="assumptions-tab">
       {idea.assumptions.length === 0 ? (
-        <div className="is-empty is-empty-dashed" data-testid="no-assumptions">
-          <h3>No assumptions yet</h3>
-          <div>Write what must be true for this to work. Readiness stays Not started until you do.</div>
-          {!readOnly && (
-            <div className="is-empty-actions">
-              <SuggestButton projectId={idea.projectId} onClick={onSuggest} />
-            </div>
-          )}
-        </div>
+        <NoAssumptions projectId={idea.projectId} readOnly={readOnly} onSuggest={onSuggest} />
       ) : (
         <table className="is-table">
           <thead>
@@ -139,7 +201,7 @@ export function IdeaAssumptions({ idea, readOnly, onOpenTicket, focusId, onSugge
               return (
                 <AssumptionRows key={a.id} open={open}>
                   <tr
-                    className="is-row"
+                    className={`is-row${open && focus?.id === a.id ? ' is-row-target' : ''}`}
                     onClick={() => setOpenId(open ? null : a.id)}
                     data-testid={`assumption-${a.id}`}
                   >
@@ -397,6 +459,7 @@ export function IdeaAssumptions({ idea, readOnly, onOpenTicket, focusId, onSugge
       {!readOnly && (
         <div className="is-add-assumption">
           <input
+            ref={newText}
             className="is-input"
             placeholder="We believe …"
             value={text}

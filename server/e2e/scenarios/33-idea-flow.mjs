@@ -381,7 +381,11 @@ export default {
       await p.getByText('This idea is not in a project').waitFor();
       await p.getByText('Choose a project, then promote.').waitFor();
       await p.getByRole('button', { name: 'Choose a project', exact: true }).click();
-      await p.getByRole('combobox', { name: 'Choose a project' }).selectOption({ label: 'Alpha' });
+      const d = dialog('Choose a project');
+      await d.getByRole('combobox', { name: 'Project' }).selectOption({ label: 'Alpha (ALP)' });
+      expect((await idea('IDEA-5')).project_id === null, 'nothing is assigned before Choose');
+      await d.getByRole('button', { name: 'Choose', exact: true }).click();
+      await d.waitFor({ state: 'detached' });
       await p.getByText('This idea is not in a project').waitFor({ state: 'detached' });
       expect((await idea('IDEA-5')).project_id === (await projectId('ALP')), 'IDEA-5 should be in Alpha');
       await p.getByText(/Promote creates one in Alpha/).waitFor();
@@ -683,7 +687,7 @@ export default {
       await filter('Shipped');
       await row('IDEA-3').click();
       await p.getByRole('textbox', { name: 'Idea title' }).waitFor();
-      await p.getByText('Shipped as ALP-5').waitFor();
+      expect(/Shipped as\s*ALP-5/.test(await p.getByTestId('shipped-card').innerText()), 'the card names the ticket');
       await p.getByText('Did it work as expected?').waitFor();
       await p.getByRole('button', { name: 'Partly', exact: true }).click();
       await p.getByText('Outcome: partly').waitFor();
@@ -941,6 +945,137 @@ export default {
       await row(gone.id).waitFor();
       await p.getByPlaceholder(/Search/).fill('');
       await row(gone.id).waitFor({ state: 'detached' });
+    });
+
+    // ---- the idea page: layout, rail and the cards of its states
+    const openPage = async (id, scope = 'Alpha', stage = 'Exploring') => {
+      await reload();
+      await openSpace(scope);
+      await filter(stage);
+      await row(id).click();
+      await p.getByRole('textbox', { name: 'Idea title' }).waitFor();
+    };
+    const sheet = () => p.getByTestId('idea-editor').locator('.ProseMirror');
+    let page;
+    await s.step('idea page: a clean page without a toolbar; "/" inserts, the selection bar formats, related tickets are listed', async () => {
+      page = (await mk('A page to write on')).id;
+      await api('POST', `/api/idea-tickets/${page}/stage`, { to: 'exploring' });
+      await openPage(page);
+      expect(!(await p.getByTestId('idea-editor').getByRole('toolbar').count()), 'the page has no toolbar');
+      await sheet().click();
+      await p.keyboard.type('Read ALP-1 first');
+      await p.keyboard.press('Enter');
+      await p.keyboard.type('/h2');
+      await p.getByRole('option', { name: /Heading 2/ }).first().click();
+      await p.keyboard.type('Why now');
+      await sheet().getByRole('heading', { name: 'Why now', level: 2 }).waitFor();
+      await sheet().locator('p').first().dblclick({ position: { x: 12, y: 12 } });
+      await p.getByTestId('bubble-toolbar').getByRole('button', { name: 'Bold', exact: true }).click();
+      await sheet().locator('strong').first().waitFor();
+      await p.waitForFunction(async (i) => /\*\*Read\*\*[\s\S]*ALP-1[\s\S]*## Why now/.test((await (await fetch(`/api/idea-tickets/${i}`)).json()).body), page);
+      const linked = p.getByRole('complementary', { name: 'Decide' });
+      await linked.locator('.is-linked-row').filter({ hasText: 'ALP-1' }).getByText('related').waitFor();
+    });
+    await s.step('idea page: a sketch from the "/" menu stays when the typing goes on', async () => {
+      await sheet().getByRole('heading', { name: 'Why now' }).click();
+      await p.keyboard.press('End');
+      await p.keyboard.press('Enter');
+      await p.keyboard.type('/sketch');
+      await p.getByRole('listbox', { name: 'Insert block' }).getByRole('option', { name: /^Sketch/ }).click();
+      const ed = p.getByTestId('sketch-editor');
+      const cv = ed.locator('canvas').first();
+      await p.getByRole('button', { name: 'Start drawing' }).click();
+      await cv.waitFor();
+      const bb = await cv.boundingBox();
+      await p.mouse.move(bb.x + 120, bb.y + 140);
+      await p.mouse.down();
+      await p.mouse.move(bb.x + 320, bb.y + 240, { steps: 10 });
+      await p.mouse.up();
+      await ed.getByRole('button', { name: 'Done' }).click();
+      await ed.waitFor({ state: 'detached' });
+      await sheet().getByTestId('sketch-embed').waitFor();
+      await p.keyboard.type('And on it goes');
+      await p.waitForFunction(async (i) => /sketch:sk_[\s\S]*And on it goes/.test((await (await fetch(`/api/idea-tickets/${i}`)).json()).body), page);
+      const drawing = sheet().getByTestId('sketch-embed');
+      await drawing.waitFor();
+      // how to edit it shows without the pointer on it
+      await p.mouse.move(2, 2);
+      const opacity = () => drawing.getByRole('toolbar').evaluate((e) => getComputedStyle(e).opacity);
+      expect((await opacity()) === '1' && (await drawing.getByRole('button', { name: 'Edit sketch' }).isVisible()), 'Edit sketch is always there');
+    });
+    await s.step('idea page: "Numbered list options" in the selection bar changes where a list starts', async () => {
+      // the caret is still after "And on it goes"
+      await p.keyboard.press('Enter');
+      await p.keyboard.type('1. Opening');
+      await sheet().locator('ol').getByText('Opening').waitFor();
+      await p.keyboard.press('Shift+Home');
+      await p.getByTestId('bubble-toolbar').getByRole('button', { name: 'More formatting' }).click();
+      await p.getByRole('menuitem', { name: 'Numbered list options' }).click();
+      await p.getByRole('textbox', { name: 'Start at' }).fill('5');
+      await p.keyboard.press('Enter');
+      await p.waitForFunction(async (i) => /5\. Opening/.test((await (await fetch(`/api/idea-tickets/${i}`)).json()).body), page);
+    });
+    await s.step('idea page: no assumptions yet: "Add an assumption" goes to the field; "Go to it" opens the one to test first', async () => {
+      await p.getByRole('button', { name: 'Add an assumption' }).click();
+      await p.waitForFunction(() => document.activeElement?.getAttribute('placeholder') === 'We believe …');
+      await p.keyboard.type('Readers finish the page');
+      await p.keyboard.press('Enter');
+      await p.getByTestId('assumptions-tab').getByText('Readers finish the page').waitFor();
+      await p.getByRole('tab', { name: 'Page', exact: true }).click();
+      await p.getByTestId('readiness-card').getByText('1 assumption is not validated yet: it is untested.').waitFor();
+      await p.getByRole('button', { name: 'Go to it' }).click();
+      await p.getByTestId('assumptions-tab').locator('.is-row-target').filter({ hasText: 'Readers finish the page' }).waitFor();
+    });
+    await s.step('idea page: a closed test asks what it showed; "No, disproved" is written on the assumption', async () => {
+      const a = (await idea(page)).assumptions[0];
+      const t = await api('POST', `/api/idea-tickets/${page}/assumption-records/${a.id}/test-ticket`, { title: 'Watch five readers' });
+      expect(t.status < 300, 'test ticket: ' + t.status);
+      const id = (await idea(page)).assumptions[0].test_ticket_id;
+      await api('PATCH', `/tickets/${id}`, { status: 'done' });
+      await openPage(page);
+      const card_ = p.getByTestId('test-result');
+      await card_.getByText('Readers finish the page').waitFor();
+      expect((await card_.innerText()).includes(id), 'the card names the ticket');
+      await card_.getByRole('button', { name: 'No, disproved' }).click();
+      await card_.waitFor({ state: 'detached' });
+      expect((await idea(page)).assumptions[0].state === 'disproved', 'disproved');
+      await p.waitForFunction(() => document.activeElement?.getAttribute('role') === 'tab');
+      await toastClose();
+    });
+    await s.step('idea page: another project in Details asks first; Cancel leaves the idea, "Move idea" moves it', async () => {
+      const pill = p.getByTestId('project-pill');
+      const d = dialog('Move this idea');
+      await pill.click();
+      await p.getByRole('option', { name: /Beta Project/ }).click();
+      await d.getByText(/AI suggestions and drafts made for the old project are cleared/).waitFor();
+      await d.getByRole('button', { name: 'Cancel' }).click();
+      await d.waitFor({ state: 'detached' });
+      expect((await idea(page)).project_id === (await projectId('ALP')), 'still in Alpha');
+      await pill.click();
+      await p.getByRole('option', { name: /Beta Project/ }).click();
+      await d.getByRole('button', { name: 'Move idea' }).click();
+      await d.waitFor({ state: 'detached' });
+      expect((await idea(page)).project_id === (await projectId('BET')), 'now in Beta');
+    });
+    await s.step('idea page: a ticket set to Won\'t do, then a deleted one, say so and offer the way on', async () => {
+      const promote = async () => {
+        const r = await api('POST', `/api/idea-tickets/${page}/promote`, { acknowledge_not_ready: true, second_ticket: true });
+        expect(r.status < 300, 'promote: ' + JSON.stringify(r));
+        return (await idea(page)).promoted_to_ticket_id;
+      };
+      const first = await promote();
+      expect((await api('PATCH', `/tickets/${first}`, { status: 'wont_do', wont_do_reason: 'no time' })).status < 300, 'dropped');
+      await openPage(page, 'Beta');
+      const lost = p.getByTestId('ticket-lost');
+      await lost.getByText(`${first} was dropped`).waitFor();
+      await lost.getByRole('button', { name: 'Try again' }).click();
+      await dialog('Promote to ticket').waitFor();
+      await p.keyboard.press('Escape');
+      const second = await promote();
+      expect((await api('DELETE', `/tickets/${second}`)).status < 300, 'deleted');
+      await openPage(page, 'Beta', 'Ready');
+      await lost.getByText(`${second} was deleted`).waitFor();
+      await lost.getByRole('button', { name: 'Promote again' }).waitFor();
     });
   },
 };
