@@ -365,9 +365,9 @@ function toolBar() {
   const tools = [['Select', 'select', 'V'], ['Hand', 'hand', 'H'], ['Frame', 'frame', 'B'], ['Text', 'text', 'T'], ['Note', 'note', 'N'], ['Arrow', 'arrow', 'A'], ['Comment', 'chat', 'C']].filter((t) => !(S.inside && ['Frame', 'Note', 'Arrow'].includes(t[0])));
   return `<div class="float tools"><button type="button" class="tool insert" style="border:0;cursor:pointer" data-act="insert" aria-label="Insert">${icon('plus', 22)}${hint('Insert (/)')}</button>${tools.map(([n, ic, k]) => `<button type="button" class="tool ${S.tool === n ? 'on' : ''}" style="background-color:${S.tool === n ? 'var(--accent-soft)' : 'transparent'};border:0;cursor:pointer" data-act="tool:${n}" aria-label="${n}" aria-pressed="${S.tool === n}">${icon(ic, 20)}${hint(`${n} (${k})`)}</button>`).join('')}</div>`;
 }
-const WAYS = [['pin', 'Pin', 'chat', 'Click a spot'], ['element', 'Element', 'select', 'Click an element; the pin follows it'], ['box', 'Box', 'box', 'Drag a box around an area'], ['draw', 'Draw', 'line', 'Draw on the frame']];
+const WAYS = [['pin', 'Pin', 'pin', 'Click a spot'], ['element', 'Element', 'select', 'Click an element; the pin follows it'], ['box', 'Box', 'box', 'Drag a box around an area'], ['draw', 'Draw', 'pencil', 'Draw on the frame']];
 const wayName = (k) => WAYS.find((w) => w[0] === k)?.[1] || 'Pin';
-const wayBar = () => (S.tool === 'Comment' ? `<div class="float ways" role="toolbar" aria-label="How to comment">${WAYS.map(([k, n, ic, tip]) => `<button type="button" class="way ${S.way === k ? 'on' : ''}" data-act="way:${k}" title="${tip}" aria-pressed="${S.way === k}">${icon(ic, 15)}${n}</button>`).join('')}</div>` : '');
+const wayBar = () => (S.tool === 'Comment' ? `<div class="float ways" role="toolbar" aria-label="How to comment">${WAYS.map(([k, n, ic, tip]) => `<button type="button" class="way ${S.way === k ? 'on' : ''}" data-act="way:${k}" title="${n}: ${tip}" aria-label="${n}" aria-pressed="${S.way === k}">${icon(ic, 18)}</button>`).join('')}</div>` : '');
 
 function insertPanel() {
   if (!S.insert) return '';

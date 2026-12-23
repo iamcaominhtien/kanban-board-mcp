@@ -1605,13 +1605,14 @@ def props_shapes():
 
 # ---------------------------------------------------------------- the comment tool and AI
 
-WAYS = [("Pin", "chat", "Click any spot to pin a comment"), ("Element", "select", "Point at something and click it"),
-        ("Box", "box", "Drag a box around an area"), ("Draw", "line", "Draw around an area")]
+WAYS = [("Pin", "pin", "Click any spot to pin a comment"), ("Element", "select", "Point at something and click it"),
+        ("Box", "box", "Drag a box around an area"), ("Draw", "pencil", "Draw around an area")]
 
 
 def way_bar(on="Pin", states=None, style="position:static;display:inline-flex", pad=10):
+    """Icons only; the name shows in a hint, as on the tool bar."""
     states = states or {}
-    cells = "".join(btn(n, ic, "ghost", states.get(n, "on" if n == on else ""), style=f"height:30px;padding:0 {pad}px;gap:4px;font-size:var(--text-s)") for n, ic, _ in WAYS)
+    cells = "".join(btn("", ic, "ghost", states.get(n, "on" if n == on else ""), style="width:36px;height:36px;padding:0") for n, ic, _ in WAYS)
     return f'<div class="float" style="{style}">{cells}</div>'
 
 

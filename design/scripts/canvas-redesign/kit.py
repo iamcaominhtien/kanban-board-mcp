@@ -260,6 +260,8 @@ _PATHS = {
     "page": '<path d="M6 3h9l4 4v14H6zM15 3v4h4"/>',
     "layers": '<path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/>',
     "box": '<path d="M5 5h14v14H5z"/>',
+    "pin": '<path d="M12 21s6-5.5 6-11a6 6 0 10-12 0c0 5.5 6 11 6 11zM12 8v4M10 10h4"/>',
+    "pencil": '<path d="M4 20l1-4L16 5l3 3L8 19zM14 7l3 3"/>',
     "circle": '<circle cx="12" cy="12" r="8"/>',
     "line": '<path d="M4 20L20 4"/>',
     "link": '<path d="M10 14a4 4 0 006 0l3-3a4 4 0 00-6-6l-1 1M14 10a4 4 0 00-6 0l-3 3a4 4 0 006 6l1-1"/>',

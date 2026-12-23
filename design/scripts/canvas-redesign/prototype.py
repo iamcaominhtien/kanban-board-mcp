@@ -31,7 +31,7 @@ html,body{margin:0;height:100%;overflow:hidden}
 .cv button.tool .toolhint{display:none;pointer-events:none;z-index:9}
 .cv button.tool:hover .toolhint,.cv button.tool:focus-visible .toolhint{display:block}
 .ways{left:50%;transform:translateX(-50%);bottom:80px}
-.cv button.way{display:flex;align-items:center;gap:6px;height:32px;padding:0 10px;border:1px solid transparent;border-radius:8px;background:transparent;font-size:var(--text-s);font-weight:600;cursor:pointer}
+.cv button.way{display:flex;align-items:center;justify-content:center;width:36px;height:36px;padding:0;border:1px solid transparent;border-radius:8px;background:transparent;font-size:var(--text-s);font-weight:600;cursor:pointer}
 .cv button.way.on{background:var(--accent-soft);border-color:var(--accent)}
 .plane.commenttool .toast{bottom:136px}
 /* a message must not cover the open comment box */
