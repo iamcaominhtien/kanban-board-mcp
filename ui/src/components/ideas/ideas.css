@@ -561,6 +561,8 @@
 /* a search shows what was archived among the live ideas: it has to look set aside, not live */
 .is-archive-note {
   display: inline-block;
+  /* a flex chip cannot cut its text with "…", so the line height centres it instead */
+  line-height: 21px;
   max-width: 36ch;
   overflow: hidden;
   text-overflow: ellipsis;
