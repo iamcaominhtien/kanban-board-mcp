@@ -64,6 +64,12 @@ describe('Promote when an earlier ticket of the idea still exists', () => {
     expect(promote.mock.calls[0][0]).not.toHaveProperty('secondTicket');
     expect(onPromoted).not.toHaveBeenCalled();
 
+    // the second click of a double click lands here: nothing is sent until the question had time to be read
+    expect(button('Create second ticket')).toHaveProperty('disabled', true);
+    fireEvent.click(button('Create second ticket'));
+    expect(promote).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(button('Create second ticket')).toHaveProperty('disabled', false), { timeout: 2000 });
+
     fireEvent.click(button('Create second ticket'));
     await vi.waitFor(() => expect(onPromoted).toHaveBeenCalledWith('KAN-9'));
     expect(promote.mock.calls[1][0]).toHaveProperty('secondTicket', true);

@@ -43,7 +43,25 @@ pub(crate) async fn promotion_of(
     let Some(idea_id) = ticket.from_idea_id.as_deref() else { return Ok(None) };
     let Some(idea) = idea_ticket::Entity::find_by_id(idea_id).one(session).await? else { return Ok(None) };
     let promotion = promotions(&idea).into_iter().rfind(|p| p.ticket_id == ticket.id);
+    // an idea promoted before 4.1 has no entry for it, only the two columns
+    let promotion = promotion.or_else(|| {
+        columns_of(&idea).any(|id| id == ticket.id).then(|| Promotion { ticket_id: ticket.id.clone(), workspace: None })
+    });
     Ok(promotion.map(|promotion| (idea, promotion)))
+}
+
+/// The ticket the idea points at, and the one it was dropped from.
+fn columns_of(idea: &idea_ticket::Model) -> impl Iterator<Item = &str> {
+    [idea.promoted_to_ticket_id.as_deref(), idea.former_ticket_id.as_deref()].into_iter().flatten()
+}
+
+/// The idea that was promoted to `ticket`, read under the write lock: its activity is one list, rewritten whole.
+pub(crate) async fn locked_idea_of(
+    session: &Session,
+    ticket: &ticket::Model,
+) -> Result<Option<idea_ticket::Model>, Error> {
+    let Some((idea, _)) = promotion_of(session, ticket).await? else { return Ok(None) };
+    Ok(session.read_for_edit::<idea_ticket::Entity, _>(idea.id.as_str()).await?)
 }
 
 /// The most recent ticket made from this idea that still exists (Won't do counts: it can be restored).
@@ -51,8 +69,9 @@ pub(crate) async fn earlier_ticket(
     session: &Session,
     idea: &idea_ticket::Model,
 ) -> Result<Option<ticket::Model>, Error> {
-    for promotion in promotions(idea).into_iter().rev() {
-        if let Some(found) = ticket::Entity::find_by_id(promotion.ticket_id.as_str()).one(session).await? {
+    let recorded = promotions(idea).into_iter().rev().map(|p| p.ticket_id);
+    for id in recorded.chain(columns_of(idea).map(str::to_string)) {
+        if let Some(found) = ticket::Entity::find_by_id(id.as_str()).one(session).await? {
             if found.from_idea_id.as_deref() == Some(idea.id.as_str()) {
                 return Ok(Some(found));
             }
@@ -76,6 +95,8 @@ pub async fn keep_ticket_files(session: &Session, ticket: &ticket::Model) -> Res
         .await
         .map_err(|error| format!("its files could not be copied to idea {} ({error}). Fix that first.", idea.id))?;
     if copied > 0 {
+        // read again, after the copy: an entry someone added meanwhile stays
+        let Some(idea) = locked_idea_of(session, ticket).await.map_err(failed)? else { return Ok(()) };
         let mut changed = idea.clone();
         let files = if copied == 1 { "file" } else { "files" };
         let label = format!("{copied} {files} of {} copied to this idea's workspace", ticket.id);

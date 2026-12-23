@@ -1,12 +1,15 @@
 //! Projects (`services/projects.py`).
 
 use kb_db::Session;
-use kb_db::entities::{META, TableMeta, docs_ai_settings, project, table_meta};
+use kb_db::entities::{META, TableMeta, docs_ai_settings, idea_ticket, project, table_meta, ticket};
 use kb_db::sea_orm::ActiveValue::Set;
 use kb_db::sea_orm::sea_query::{Alias, Expr, ExprTrait, Query, SimpleExpr};
-use kb_db::sea_orm::{ActiveModelTrait, ConnectionTrait, DbErr, EntityTrait, QueryOrder, SqlErr};
+use kb_db::sea_orm::{
+    ActiveModelTrait, ColumnTrait, ConnectionTrait, DbErr, EntityTrait, QueryFilter, QueryOrder, SqlErr,
+};
 
 use crate::git_repo::{GitError, normalize_repo_path};
+use crate::hooks;
 use crate::members::create_member as _create_member;
 use crate::schemas::{ProjectCreate, ProjectUpdate};
 use kb_base::pytext;
@@ -173,6 +176,31 @@ fn _owned_by(table: &TableMeta, project_id: &str, seen: &[&str]) -> Option<Simpl
     None
 }
 
+/// The ideas of other projects that were promoted into this one take their files back and lose the link, as when
+/// one such ticket is deleted. Does not commit.
+async fn release_ideas_of_other_projects(session: &Session, project_id: &str) -> Result<(), Error> {
+    let Some(ideas) = hooks::idea_promote() else { return Ok(()) };
+    let made_from_ideas = ticket::Entity::find()
+        .filter(ticket::Column::ProjectId.eq(project_id))
+        .filter(ticket::Column::FromIdeaId.is_not_null())
+        .order_by_asc(ticket::Column::Id)
+        .all(session)
+        .await?;
+    for made in made_from_ideas {
+        let Some(idea_id) = made.from_idea_id.as_deref() else { continue };
+        let idea = idea_ticket::Entity::find_by_id(idea_id).one(session).await?;
+        // an idea of this project goes with it
+        if idea.is_none_or(|idea| idea.project_id.as_deref() == Some(project_id)) {
+            continue;
+        }
+        if let Err(reason) = ideas.keep_ticket_files(session, &made).await {
+            return Err(Error::Value(format!("The project was not deleted: {}: {reason}", made.id)));
+        }
+        ideas.on_ticket_deleted(session, &made).await?;
+    }
+    Ok(())
+}
+
 /// Delete a project with everything in it: tickets, members, docs, AI members and runs, chats, ideas, sketches...
 ///
 /// The database does not enforce foreign keys, so the rows are removed here: every table tied to the project, child
@@ -183,6 +211,7 @@ pub async fn delete_project(session: &Session, project_id: &str) -> Result<bool,
     if get_project(session, project_id).await?.is_none() {
         return Ok(false);
     }
+    release_ideas_of_other_projects(session, project_id).await?;
 
     // `reversed(SQLModel.metadata.sorted_tables)`: META lists parents before children
     for table in META.iter().rev() {

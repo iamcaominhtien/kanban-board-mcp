@@ -701,6 +701,24 @@ async fn test_a_closed_idea_workspace_expires_after_thirty_days_unless_kept() {
     assert!(root.join(&open).exists() && root.join(&kept).exists());
 }
 
+#[tokio::test]
+async fn test_two_promotes_at_once_make_one_ticket() {
+    guard!("test_two_promotes_at_once_make_one_ticket");
+    let s = Server::start().await;
+    let c = s.client();
+    let p = create_project(&c).await;
+    for n in 0..5 {
+        let idea = id(&create_idea(&c, &id(&p), json!({"title": format!("Twice {n}")})).await);
+        let url = format!("{API}/{idea}/promote");
+        let body = json!({"acknowledge_not_ready": true});
+        let (a, b, d) =
+            tokio::join!(c.post(&url, body.clone()), c.post(&url, body.clone()), c.post(&url, body.clone()));
+        let mut statuses = [a.status, b.status, d.status];
+        statuses.sort_unstable();
+        assert_eq!(statuses, [201, 409, 409], "{idea}");
+    }
+}
+
 /// `os.utime(path, (t, t))`.
 fn set_mtime(path: &std::path::Path, secs: u64) {
     let when = std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs);

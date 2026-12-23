@@ -24,6 +24,7 @@ use kb_base::{pyjson, pytext};
 use kb_db::Session;
 use kb_db::entities::ticket;
 use kb_db::sea_orm::DbErr;
+use kb_db::sea_orm::EntityTrait as _;
 use serde_json::Value;
 
 use crate::git_repo::GitError;
@@ -46,7 +47,9 @@ pub mod validate;
 pub mod work_log;
 
 pub(crate) use self::core::for_edit;
-pub use self::core::{MAX_NEW_CRITERIA, NewTicket, create_ticket, get_ticket, lane_counts, list_tickets};
+pub use self::core::{
+    MAX_NEW_CRITERIA, NewTicket, create_ticket, get_ticket, insert_ticket, lane_counts, list_tickets,
+};
 pub use activities::{ActivityEventRead, get_project_activities};
 pub use blocks::{link_block, unlink_block};
 pub use branches::{
@@ -144,6 +147,25 @@ pub(crate) async fn save(
     after: ticket::Model,
 ) -> Result<ticket::Model, DbErr> {
     kb_db::save_model(session, before, after).await
+}
+
+/// Copies a promoted ticket's files back to its idea before any lock is taken, so that a large folder does not make
+/// other writers wait; what this misses or cannot do is done, and reported, again under the lock. `dropping`: the
+/// ticket is about to be set to Won't do, so one that is already dropped is left alone.
+pub(crate) async fn keep_files_early(session: &Session, ticket_id: &str, dropping: bool) -> Result<(), Error> {
+    let Some(ideas) = crate::hooks::idea_promote() else { return Ok(()) };
+    if session.in_transaction().await {
+        return Ok(());
+    }
+    let Some(ticket) = ticket::Entity::find_by_id(ticket_id).one(session).await? else { return Ok(()) };
+    if dropping && ticket.status == "wont_do" {
+        return Ok(());
+    }
+    match ideas.keep_ticket_files(session, &ticket).await {
+        Ok(()) => session.commit().await?,
+        Err(_) => session.rollback().await?,
+    }
+    Ok(())
 }
 
 /// `session.add(ticket)`, `await session.commit()`, `await session.refresh(ticket)`: the changed ticket stored and

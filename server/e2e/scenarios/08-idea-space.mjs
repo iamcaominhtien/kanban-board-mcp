@@ -125,5 +125,15 @@ export default {
       await p.keyboard.press('Escape');
       await p.getByTestId('promoted-card').getByText('ALP-1', { exact: true }).waitFor();
     });
+    await s.step('a refused delete shows the reason', async () => {
+      const why = 'ALP-1 was not deleted: its files could not be copied to idea IDEA-1. Fix that first.';
+      await p.route('**/tickets/ALP-1', (route) => (route.request().method() === 'DELETE'
+        ? route.fulfill({ status: 400, json: { detail: why } }) : route.fallback()));
+      await p.getByTestId('promoted-card').getByRole('button', { name: 'Open ticket' }).click();
+      p.once('dialog', (dialog) => dialog.accept());
+      await p.getByRole('button', { name: 'Delete ticket' }).click();
+      await p.getByText(`Delete ticket failed: ${why}`).waitFor();
+      await p.unroute('**/tickets/ALP-1');
+    }, { expectConsole: true }); // the refused delete
   },
 };

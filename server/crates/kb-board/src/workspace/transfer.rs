@@ -147,35 +147,61 @@ fn copy_kept(src: &Path, dst: &Path, label: &str) -> io::Result<usize> {
         let kind = entry.file_type().map_err(at(&from))?;
         std::fs::create_dir_all(dst).map_err(at(dst))?;
         if kind.is_dir() {
-            written += copy_kept(&from, &free_folder(dst, &name, label), label)?;
+            let folder = free_folder(dst, &name, label);
+            std::fs::create_dir_all(&folder).map_err(at(&folder))?;
+            written += copy_kept(&from, &folder, label)?;
             continue;
         }
         if !kind.is_file() && !kind.is_symlink() {
             return Err(at(&from)(io::Error::other("not a file, a folder or a link, so it cannot be copied")));
         }
         for candidate in candidates(&name, label, true) {
-            let to = dst.join(candidate);
-            match std::fs::symlink_metadata(&to) {
-                Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                    copy_new(&from, &to, kind.is_symlink()).map_err(at(&to))?;
+            match place(&from, &dst.join(candidate), kind.is_symlink())? {
+                Placed::Written => {
                     written += 1;
                     break;
                 }
-                Err(error) => return Err(at(&to)(error)),
-                Ok(there) => {
-                    let same = if kind.is_symlink() {
-                        there.file_type().is_symlink() && std::fs::read_link(&to)? == std::fs::read_link(&from)?
-                    } else {
-                        there.is_file() && same_content(&from, &to)?
-                    };
-                    if same {
-                        break;
-                    }
-                }
+                Placed::There => break,
+                Placed::Taken => {}
             }
         }
     }
     Ok(written)
+}
+
+/// What became of one file at one name.
+enum Placed {
+    /// It was created there.
+    Written,
+    /// The same file is there already (or it is a link this system cannot create).
+    There,
+    /// Something else has the name.
+    Taken,
+}
+
+/// Puts `from` at `to` unless something else is there; what is there is never replaced, not even a file that
+/// appears while `from` is being copied.
+fn place(from: &Path, to: &Path, link: bool) -> io::Result<Placed> {
+    loop {
+        match std::fs::symlink_metadata(to) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => match create_new(from, to, link) {
+                Ok(true) => return Ok(Placed::Written),
+                Ok(false) => return Ok(Placed::There),
+                // the name was taken meanwhile: look at what has it now
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(error) => return Err(at(to)(error)),
+            },
+            Err(error) => return Err(at(to)(error)),
+            Ok(there) => {
+                let same = if link {
+                    there.file_type().is_symlink() && std::fs::read_link(to)? == std::fs::read_link(from)?
+                } else {
+                    there.is_file() && same_content(from, to)?
+                };
+                return Ok(if same { Placed::There } else { Placed::Taken });
+            }
+        }
+    }
 }
 
 /// `name`, then `name-from-{label}`, `name-from-{label}-2`, …: before the extension for a file (`split`).
@@ -198,19 +224,33 @@ fn free_folder(dst: &Path, name: &str, label: &str) -> std::path::PathBuf {
     candidates(name, label, false).map(|c| dst.join(c)).find(free).unwrap_or_else(|| dst.join(name))
 }
 
-/// Creates `to` from `from`, whole or not at all: the bytes go to a temporary name first.
-fn copy_new(from: &Path, to: &Path, link: bool) -> io::Result<()> {
+/// Creates `to` from `from`, whole or not at all: the bytes go to a temporary name first, which is then linked to
+/// `to` (that fails with `AlreadyExists` where a rename would replace). `false` for a link this system cannot create.
+fn create_new(from: &Path, to: &Path, link: bool) -> io::Result<bool> {
     if link {
         #[cfg(unix)]
         std::os::unix::fs::symlink(std::fs::read_link(from)?, to)?;
-        return Ok(());
+        return Ok(cfg!(unix));
     }
     let partial = to.with_file_name(format!(".{}.partial", time::uuid4()));
-    let copied = std::fs::copy(from, &partial).and_then(|_| std::fs::rename(&partial, to));
-    if copied.is_err() {
-        let _ = std::fs::remove_file(&partial);
+    let created = std::fs::copy(from, &partial).and_then(|_| match std::fs::hard_link(&partial, to) {
+        Err(error) if error.kind() != io::ErrorKind::AlreadyExists => copy_without_links(&partial, to),
+        linked => linked,
+    });
+    let _ = std::fs::remove_file(&partial);
+    created.map(|()| true)
+}
+
+/// For a file system without hard links: `to` is created new and filled, and removed again if that fails.
+fn copy_without_links(from: &Path, to: &Path) -> io::Result<()> {
+    let mut source = std::fs::File::open(from)?;
+    let mut target = std::fs::OpenOptions::new().write(true).create_new(true).open(to)?;
+    let filled = io::copy(&mut source, &mut target).map(|_| ());
+    if filled.is_err() {
+        drop(target);
+        let _ = std::fs::remove_file(to);
     }
-    copied
+    filled
 }
 
 /// Whether two files hold the same bytes.
@@ -267,5 +307,34 @@ fn copystat_times(from: &Path, to: &Path) {
         if let Ok(file) = std::fs::File::open(to) {
             let _ = file.set_modified(modified);
         }
+    }
+}
+
+#[cfg(test)]
+mod keep_copy_tests {
+    use std::io::ErrorKind;
+
+    use super::{copy_kept, create_new};
+
+    #[test]
+    fn a_file_that_appeared_during_the_copy_is_not_replaced() {
+        let dir = tempfile::tempdir().expect("temporary folder");
+        let (from, to) = (dir.path().join("ticket.md"), dir.path().join("idea.md"));
+        std::fs::write(&from, "from the ticket").expect("write");
+        std::fs::write(&to, "uploaded meanwhile").expect("write");
+        // what `place` does when the name was free before the copy and taken after it
+        let refused = create_new(&from, &to, false).expect_err("never replaces");
+        assert_eq!(refused.kind(), ErrorKind::AlreadyExists);
+        assert_eq!(std::fs::read_to_string(&to).expect("read"), "uploaded meanwhile");
+        assert_eq!(std::fs::read_dir(dir.path()).expect("list").count(), 2, "no temporary file is left");
+    }
+
+    #[test]
+    fn empty_folders_are_copied_too() {
+        let dir = tempfile::tempdir().expect("temporary folder");
+        let (src, dst) = (dir.path().join("ticket"), dir.path().join("idea"));
+        std::fs::create_dir_all(src.join("shots/empty")).expect("folders");
+        assert_eq!(copy_kept(&src, &dst, "KAN-1").expect("copied"), 0);
+        assert!(dst.join("shots/empty").is_dir());
     }
 }

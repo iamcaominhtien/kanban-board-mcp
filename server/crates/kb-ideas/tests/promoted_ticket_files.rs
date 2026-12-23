@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use kb_board::projects::create_project;
+use kb_board::projects::{create_project, delete_project};
 use kb_board::schemas::ProjectCreate;
 use kb_board::tickets::{TicketUpdate, delete_ticket, get_ticket, update_ticket};
 use kb_board::workspace::{get_ticket_workspace, sweep_expired};
@@ -99,6 +99,37 @@ async fn labels(idea_id: &str) -> Vec<String> {
     entries.iter().map(|e| e["label"].as_str().expect("label").to_string()).collect()
 }
 
+/// An idea promoted by an older version has the two columns but no "Promoted to ticket" entry.
+async fn an_idea_promoted_before_the_activity_entry_is_protected_too(board: &Board) {
+    let idea = board.idea("Old", &[("notes.md", "x")]).await;
+    let ticket = promoted(&idea, "move", false).await.expect("promoted");
+    let session = database::session();
+    let forget = format!("UPDATE idea_ticket SET activity_trail = '[]' WHERE id = '{idea}'");
+    kb_db::sea_orm::ConnectionTrait::execute_unprepared(&session, &forget).await.expect("forgotten");
+    session.commit().await.expect("committed");
+    set_status(&session, &ticket, "wont_do").await;
+    assert_eq!(board.files(&idea), ["notes.md=x"]);
+    let asked = promoted(&idea, "leave", false).await.expect_err("asks first");
+    assert!(asked.contains("can still be restored"), "{asked}");
+    set_status(&session, &ticket, "backlog").await;
+    assert_eq!(state(&idea).await, ("building".to_string(), Some(ticket.clone())));
+}
+
+async fn a_deleted_project_gives_the_files_back(board: &Board) {
+    let session = database::session();
+    let data = ProjectCreate { name: "Target".into(), prefix: "TGT".into(), color: "#123456".into() };
+    let target = create_project(&session, &data).await.expect("project").id.clone();
+    let idea = board.idea("Elsewhere", &[("notes.md", "x")]).await;
+    let args =
+        Promote { project_id: Some(&target), acknowledge_not_ready: true, workspace: "move", ..Default::default() };
+    let (_, ticket, _) = promote(&session, &idea, &args).await.expect("promoted");
+    assert!(board.files(&idea).is_empty());
+    assert!(delete_project(&session, &target).await.expect("deleted"));
+    assert_eq!(board.files(&idea), ["notes.md=x"]);
+    assert_eq!(state(&idea).await, ("ready".to_string(), None), "as when the ticket is deleted");
+    assert!(labels(&idea).await.contains(&format!("1 file of {} copied to this idea's workspace", ticket.id)));
+}
+
 #[tokio::test]
 #[allow(unsafe_code)]
 async fn a_promoted_idea_keeps_its_files_and_its_ticket() {
@@ -126,6 +157,8 @@ async fn a_promoted_idea_keeps_its_files_and_its_ticket() {
         a_restore_links_again(&board).await;
         the_sweep_keeps_what_it_cannot_copy(&board).await;
         an_archived_idea_counts_from_the_archive_day(&board).await;
+        an_idea_promoted_before_the_activity_entry_is_protected_too(&board).await;
+        a_deleted_project_gives_the_files_back(&board).await;
     })
     .await;
 }

@@ -4,7 +4,7 @@
 //! its status; the ticket is an ordinary ticket with a small mark (`from_idea_id`).
 
 use kb_base::{pyjson, pytext, time};
-use kb_board::tickets::{NewTicket, create_ticket};
+use kb_board::tickets::{NewTicket, insert_ticket};
 use kb_db::Session;
 use kb_db::entities::{idea_assumption, idea_ticket, project, ticket};
 use kb_db::sea_orm::{ActiveValue::Set, ColumnTrait, EntityTrait, QueryFilter};
@@ -12,7 +12,7 @@ use kb_doctext::pystr::lstrip;
 use serde_json::{Map, Value, json};
 
 use crate::error::{Error, rule_error_with, value_error};
-use crate::idea_promoted::{PROMOTED_LABEL, earlier_ticket, keep_ticket_files, note, promotion_of};
+use crate::idea_promoted::{PROMOTED_LABEL, earlier_ticket, keep_ticket_files, locked_idea_of, note};
 use crate::idea_space::{self as space, IdeaRuleError};
 use crate::idea_tickets::{DEFAULT_AUTHOR, add_trail, dumps, safe_json, select_ideas};
 use crate::model::{AssumptionRecord, Idea, idea_readiness};
@@ -249,6 +249,20 @@ pub async fn promote(
     idea_id: &str,
     args: &Promote<'_>,
 ) -> Result<(Idea, ticket::Model, Vec<ticket::Model>), Error> {
+    let promoted = promote_in_one_transaction(session, idea_id, args).await;
+    if promoted.is_err() {
+        session.rollback().await?;
+    }
+    promoted
+}
+
+/// [`promote`], whose first step takes the lock: a second Promote of the same idea waits there, then sees the ticket
+/// this one made. Nothing is committed before the idea points at its ticket.
+async fn promote_in_one_transaction(
+    session: &Session,
+    idea_id: &str,
+    args: &Promote<'_>,
+) -> Result<(Idea, ticket::Model, Vec<ticket::Model>), Error> {
     if !TICKET_TYPES.contains(&args.r#type) {
         return value_error(format!("type must be one of: {}", TICKET_TYPES.join(", ")));
     }
@@ -263,6 +277,7 @@ pub async fn promote(
             extra: Map::new(),
         }));
     }
+    session.read_for_edit::<idea_ticket::Entity, _>(idea_id).await?;
     let idea = space::get_or_raise(session, idea_id).await?;
     if let Some(promoted) = idea.row.promoted_to_ticket_id.as_deref().filter(|t| !t.is_empty()) {
         if ticket::Entity::find_by_id(promoted).one(session).await?.is_some() {
@@ -320,7 +335,7 @@ pub async fn promote(
         tags: Some(&tags),
         ..NewTicket::new(title)
     };
-    let created = create_ticket(session, &target, new).await?;
+    let created = insert_ticket(session, &target, new).await?;
     let mut checklist: Vec<Value> = Vec::new();
     for a in &groups.open {
         let text = match a.row.test_ticket_id.as_deref().filter(|t| !t.is_empty()) {
@@ -342,7 +357,7 @@ pub async fn promote(
             parent_id: Some(&parent.id),
             ..NewTicket::new(child_title)
         };
-        let child = create_ticket(session, &target, new).await?;
+        let child = insert_ticket(session, &target, new).await?;
         let mut linked = kb_db::edit(child);
         linked.from_idea_id = Set(Some(idea.row.id.clone()));
         children.push(linked.update(session).await?);
@@ -458,7 +473,7 @@ pub async fn on_ticket_status_change(
     if new == "wont_do" {
         // a failure does not stop the status change: the sweep and the delete try again, and keep the folder until then
         if let Err(reason) = keep_ticket_files(session, ticket).await {
-            if let Some((stored, _)) = promotion_of(session, ticket).await? {
+            if let Some(stored) = locked_idea_of(session, ticket).await? {
                 let mut idea = stored.clone();
                 note(&mut idea, &format!("{} was dropped, but {reason}", ticket.id), &now, &ticket.id);
                 save_model(session, &stored, idea).await?;
@@ -473,7 +488,7 @@ pub async fn on_ticket_status_change(
 /// A dropped ticket was restored: its idea takes it back when the idea has no other ticket and is still Exploring or
 /// Ready; otherwise the activity says why not.
 async fn relink_restored(session: &Session, ticket: &ticket::Model, now: &str) -> Result<(), Error> {
-    let Some((stored, _)) = promotion_of(session, ticket).await? else { return Ok(()) };
+    let Some(stored) = locked_idea_of(session, ticket).await? else { return Ok(()) };
     let mut idea = stored.clone();
     let other = match idea.promoted_to_ticket_id.as_deref().filter(|id| !id.is_empty()) {
         Some(id) if id == ticket.id => return Ok(()),

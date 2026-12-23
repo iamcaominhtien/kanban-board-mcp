@@ -44,6 +44,9 @@ const COLUMNS = [
   { id: 'in-progress', label: 'In progress' },
 ] as const;
 
+/** How long the answer to the second-ticket question stays off after the question appears. */
+const ARM_DELAY_MS = 700;
+
 /** Promote: a preview of the ticket before anything is created. Nothing is written until Create. */
 export function PromoteDialog({ idea, projects, onClose, onOpenTicket, onPromoted, extra }: Props) {
   const toast = useToast();
@@ -70,6 +73,14 @@ export function PromoteDialog({ idea, projects, onClose, onOpenTicket, onPromote
   const [error, setError] = useState<string | null>(null);
   // the server's question when an earlier ticket of this idea still exists; Create waits for the answer
   const [second, setSecond] = useState<{ question: string; restorable: boolean } | null>(null);
+  // the yes button takes the place of Create: it waits a moment, so that a double click cannot answer unread
+  const [armed, setArmed] = useState(false);
+  useEffect(() => {
+    setArmed(false);
+    if (!second) return;
+    const timer = setTimeout(() => setArmed(true), ARM_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [second]);
 
   // the first preview fills in the description; the person may then edit it
   useEffect(() => {
@@ -521,7 +532,7 @@ export function PromoteDialog({ idea, projects, onClose, onOpenTicket, onPromote
           <button
             type="button"
             className="is-btn is-btn-primary"
-            disabled={!canCreate || promote.isPending}
+            disabled={!canCreate || promote.isPending || (!!second && !armed)}
             onClick={() => create(!!second)}
             data-testid="create-ticket"
           >
