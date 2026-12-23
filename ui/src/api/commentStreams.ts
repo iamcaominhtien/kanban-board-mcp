@@ -105,6 +105,6 @@ export function streamSubscribeSnippet(kind: StreamTargetKind, id: string): stri
   return [
     `Listen to my comments on Kanban ${kind} \`${id}\` (${origin}).`,
     `1. Run this as a background command, with your own AI name, one word, in agent= (curl.exe in PowerShell): \`curl -sS --noproxy 127.0.0.1,localhost "${origin}/comment-streams/${kind}/${id}/listen?agent=AI&session=${session}"\`. It returns when I send comments.`,
-    `2. When it returns \`events\`, ${replyHint}, then run it again. If it returns \`disconnected: true\` (\`do_not_reconnect: true\`), stop listening and do NOT reconnect.`,
+    `2. When it returns \`events\`, ${replyHint}, then run it again. If it returns \`disconnected: true\` (\`do_not_reconnect: true\`), stop listening and do not run this command again.`,
   ].join('\n');
 }

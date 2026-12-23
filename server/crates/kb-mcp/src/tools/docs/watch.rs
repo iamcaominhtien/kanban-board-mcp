@@ -140,19 +140,31 @@ fn watch(board: &str, kind: &str, id: &str, epoch: u64) -> Value {
     } else {
         "docs_write(action='reply', thread_id, body)"
     };
-    json!({
+    // a session that starts again after the user's × must not undo it by itself
+    let start = if epoch == 0 {
+        "Run `command` now"
+    } else {
+        "The user stopped an earlier listener here. Only if this change is for a request the user made after that \
+         (not while you finish earlier comments), run `command` now"
+    };
+    let mut out = json!({
         "kind": kind,
         "id": id,
         "session": session,
         // -sS: a failure says why; --noproxy: a proxy in the shell must not be asked for this computer
         "command": format!("curl -sS --noproxy 127.0.0.1,localhost \"{board}/comment-streams/{kind}/{id}/listen?agent=AI&session={session}\""),
         "note": format!(
-            "Run `command` now in the background with your longest timeout (agent= is your name, one word; curl.exe \
-             in PowerShell) and carry on: it returns when the user sends comments. Reply to every thread_id with \
-             {reply}, then run it again. If it says do_not_reconnect or closed, or ends with no answer, leave it: \
-             comments are kept."
+            "{start} in the background with your longest timeout (agent= is your name, one word; curl.exe in \
+             PowerShell) and carry on: it returns when the user sends comments. Reply to every thread_id with \
+             {reply}, then run it again. If it says do_not_reconnect or closed, or ends with no answer, do not run \
+             this command again: comments are kept."
         ),
-    })
+    });
+    // for a client that writes its own note from the fields, such as `kanban-kit kb`
+    if epoch > 0 {
+        out["after_stop"] = json!(true);
+    }
+    out
 }
 
 #[cfg(test)]

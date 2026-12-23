@@ -705,6 +705,9 @@ pub async fn set_status(session: &Session, thread_id: &str, status: &str) -> Res
     row.resolved_at = Set(resolved.then(canvases::now));
     let t = row.update(session).await?;
     session.commit().await?;
+    if !resolved {
+        crate::api::streams::thread_reopened("canvas", &c.id, &t.id).await;
+    }
     thread_out(session, &t).await
 }
 

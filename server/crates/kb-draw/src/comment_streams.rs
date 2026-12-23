@@ -10,6 +10,8 @@ use kb_base::{events, time};
 use serde::{Deserialize, Serialize};
 use tokio::sync::Notify;
 
+pub mod persist;
+
 /// Subscriber inactivity timeout before automatic pruning while idle (`Listening`).
 const SUBSCRIBER_TTL: Duration = Duration::from_secs(180);
 /// Longer TTL while a subscriber is actively `Working` on a delivered batch/edit.
@@ -65,7 +67,7 @@ impl SubscriberStatus {
 }
 
 /// One comment or reply event delivered through a comment stream.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct StreamCommentEvent {
     /// Unique event id.
     pub id: String,
@@ -205,7 +207,9 @@ impl WaitResult {
             disconnect_reason: Some("user_disconnected".into()),
             do_not_reconnect: true,
             message: Some(
-                "Disconnected by user in the UI. Stop listening and do NOT re-subscribe unless the user asks again."
+                "The user stopped this listener. Do not run this command again, and do not listen again while \
+                 finishing what you already have. When the user next asks you for a change here, run the new listen \
+                 command that change gives you."
                     .into(),
             ),
             mode,
@@ -675,6 +679,12 @@ pub fn unread(target_kind: &str, target_id: &str) -> Vec<Unread> {
     });
     let sent = entry.subscribers.iter().flat_map(|s| &s.inbox);
     queued.chain(sent.map(|event| Unread { event: event.clone(), reply_answers: false, since: None })).collect()
+}
+
+/// Ids of the comments written while an AI was working on their thread that no AI has been handed since.
+pub fn not_handed_over(target_kind: &str, target_id: &str) -> HashSet<String> {
+    let g = hub().lock().unwrap_or_else(|e| e.into_inner());
+    g.targets.get(&key(target_kind, target_id)).map(|entry| entry.follow_ups.clone()).unwrap_or_default()
 }
 
 /// Changes unread comments to match what they are now: `None` for a comment id drops it (deleted, resolved or

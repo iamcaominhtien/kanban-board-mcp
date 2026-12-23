@@ -2,11 +2,12 @@
 //! field of `docs_write`, the one-call `/listen` route, comments written while nobody listened, and replies made from
 //! the stdio process (which the server only sees in the database).
 
+use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use testkit::{Client, Server, skip_unless_available};
+use testkit::{Client, Options, Server, skip_unless_available};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 
@@ -201,10 +202,15 @@ async fn nothing_is_asked_while_an_ai_waits_and_a_disconnected_one_stays_out() {
     let again = c.get(&listen).await.json();
     assert_eq!(again["do_not_reconnect"], true, "{again}");
 
-    // a later change asks again, under a new session the server accepts
+    // a later change asks again, under a new session the server accepts; the AI is told not to undo the × by itself
     let edited = write(json!({"action": "settings", "page_id": id, "settings": {"icon": "📎"}})).await;
     let fresh = listen_path(&server, &edited["watch"]);
     assert_ne!(fresh, listen);
+    let note = |v: &Value| v["watch"]["note"].as_str().expect("a note").to_string();
+    assert!(note(&page).starts_with("Run `command` now"), "{page}");
+    assert!(note(&edited).starts_with("The user stopped an earlier listener here."), "{edited}");
+    assert_eq!(edited["watch"]["after_stop"], true);
+    assert!(page["watch"].get("after_stop").is_none(), "{page}");
     let accepted = c.get(&format!("{fresh}&timeout=1")).await.json();
     assert_ne!(accepted["disconnected"], true, "{accepted}");
 
@@ -409,4 +415,210 @@ async fn each_follow_up_waits_for_a_reply_written_after_it_was_handed_over() {
     assert_eq!(state(&c, &id).await["pending_count"], 1);
     c.post(&flush, json!({})).await.assert_status(200);
     assert_eq!(hear().await, "third");
+}
+
+/// A board whose database and settings are in `home`, so that another can start where it stopped.
+async fn board_in(home: &Path) -> Server {
+    for folder in ["config", "data"] {
+        std::fs::create_dir_all(home.join(folder)).expect("create folder");
+    }
+    let env = |name: &str, path: &str| (name.to_string(), home.join(path).to_string_lossy().into_owned());
+    let env = vec![env("KANBAN_CONFIG_DIR", "config"), env("KANBAN_DB_PATH", "data/kanban.db")];
+    Server::start_with(Options { env, fresh_db: true, ..Options::default() }).await
+}
+
+/// Stops the board with `signal` (`-TERM` as the desktop app does, `-KILL` as a crash does) and waits until it is gone.
+async fn end(server: Server, signal: &str) {
+    let pid = server.pid().to_string();
+    assert!(Command::new("kill").args([signal, &pid]).status().await.expect("kill").success());
+    for _ in 0..800 {
+        let seen = Command::new("ps").args(["-o", "stat=", "-p", &pid]).output().await.expect("ps");
+        let stat = String::from_utf8_lossy(&seen.stdout);
+        if stat.trim().is_empty() || stat.trim().starts_with('Z') {
+            server.stop().await;
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    panic!("the board did not stop");
+}
+
+/// A page an AI wrote and listens to, with the path of its listen command.
+async fn watched_page(server: &Server) -> (String, String) {
+    let project = project(&server.client()).await;
+    let page = server
+        .mcp()
+        .call_tool("docs_write", json!({"action": "create", "project_id": project, "title": "P", "markdown": "x"}))
+        .await
+        .json();
+    let id = page["id"].as_str().expect("page id").to_string();
+    (id, listen_path(server, &page["watch"]))
+}
+
+/// What a listen call that is already open gets when the queue is sent.
+async fn send_to_listener(server: &Server, page: &str, listen: &str) -> Vec<String> {
+    let c = server.client();
+    let waiting = {
+        let (c, listen) = (server.client(), format!("{listen}&timeout=20"));
+        tokio::spawn(async move { c.get(&listen).await.json() })
+    };
+    wait_for_listener(&c, page).await;
+    c.post(&format!("/comment-streams/doc/{page}/flush"), json!({})).await.assert_status(200);
+    let heard = waiting.await.expect("listener");
+    bodies(&heard["events"])
+}
+
+fn bodies(events: &Value) -> Vec<String> {
+    events.as_array().expect("events").iter().map(|e| e["body"].as_str().expect("body").to_string()).collect()
+}
+
+async fn answer(server: &Server, thread: &str) {
+    let reply = json!({"action": "reply", "thread_id": thread, "body": "done"});
+    server.mcp().call_tool("docs_write", reply).await.json();
+}
+
+/// Longer than the file takes to follow a change.
+async fn saved() {
+    tokio::time::sleep(Duration::from_millis(700)).await;
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_follow_up_outlives_a_restart_although_the_ai_answered_after_it() {
+    if !skip_unless_available("comment streams") {
+        return;
+    }
+    let home = tempfile::tempdir().expect("temp dir");
+    let server = board_in(home.path()).await;
+    let c = server.client();
+    let (id, listen) = watched_page(&server).await;
+    c.get(&format!("{listen}&timeout=1")).await.assert_status(200);
+    let thread = comment(&c, &id, "first").await;
+    assert_eq!(send_to_listener(&server, &id, &listen).await, ["first"]);
+    let reply = format!("/docs/comments/threads/{thread}/replies");
+    c.post(&reply, json!({"body": "second"})).await.assert_status(201);
+    answer(&server, &thread).await;
+    end(server, "-TERM").await;
+
+    let server = board_in(home.path()).await;
+    let c = server.client();
+    let now = state(&c, &id).await;
+    assert_eq!(bodies(&now["pending"]), ["second"], "shown before any AI is back: {now}");
+    let listen = listen.split('?').next().expect("path").to_string() + "?session=again";
+    assert_eq!(send_to_listener(&server, &id, &listen).await, ["second"]);
+    server.stop().await;
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn what_an_ai_has_and_has_not_answered_outlives_a_crash() {
+    if !skip_unless_available("comment streams") {
+        return;
+    }
+    let home = tempfile::tempdir().expect("temp dir");
+    let server = board_in(home.path()).await;
+    let c = server.client();
+    let (id, listen) = watched_page(&server).await;
+    c.get(&format!("{listen}&timeout=1")).await.assert_status(200);
+    let answered = comment(&c, &id, "answered").await;
+    let open = comment(&c, &id, "read, not answered").await;
+    assert_eq!(send_to_listener(&server, &id, &listen).await.len(), 2);
+    saved().await;
+    end(server, "-KILL").await;
+
+    // the AI lived on: more is written, then it answers what it had
+    let server = board_in(home.path()).await;
+    let c = server.client();
+    let reply = format!("/docs/comments/threads/{answered}/replies");
+    c.post(&reply, json!({"body": "written after the restart"})).await.assert_status(201);
+    answer(&server, &answered).await;
+    let now = state(&c, &id).await;
+    assert_eq!(bodies(&now["pending"]), ["read, not answered", "written after the restart"], "{now}");
+    answer(&server, &open).await;
+    assert_eq!(bodies(&state(&c, &id).await["pending"]), ["written after the restart"]);
+    server.stop().await;
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_damaged_queue_file_does_not_stop_the_board() {
+    if !skip_unless_available("comment streams") {
+        return;
+    }
+    let home = tempfile::tempdir().expect("temp dir");
+    let config = home.path().join("config");
+    std::fs::create_dir_all(&config).expect("create folder");
+    std::fs::write(config.join("comment-queue.json"), "{not json").expect("write");
+    let server = board_in(home.path()).await;
+    let c = server.client();
+    let (id, listen) = watched_page(&server).await;
+    c.get(&format!("{listen}&timeout=1")).await.assert_status(200);
+    comment(&c, &id, "still works").await;
+    saved().await;
+    assert_eq!(std::fs::read_to_string(config.join("comment-queue.json.bad")).expect("kept aside"), "{not json");
+    let file = config.join("comment-queue.json");
+    assert!(std::fs::read_to_string(&file).expect("written").contains("still works"));
+    let mode = std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(&file).expect("metadata").permissions());
+    assert_eq!(mode & 0o077, 0, "comment text is for its owner only");
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn a_thread_that_is_reopened_gets_its_waiting_comment_back() {
+    if !skip_unless_available("comment streams") {
+        return;
+    }
+    let server = Server::start().await;
+    let c = server.client();
+    let (id, listen) = watched_page(&server).await;
+    c.get(&format!("{listen}&timeout=1")).await.assert_status(200);
+    let made = c
+        .post(
+            &format!("/docs/pages/{id}/comments"),
+            json!({"kind": "inline", "body": "why x?", "anchor": {"quote": "x"}}),
+        )
+        .await;
+    made.assert_status(201);
+    let thread = made.json()["id"].as_str().expect("thread id").to_string();
+    assert_eq!(state(&c, &id).await["pending_count"], 1);
+
+    c.post(&format!("/docs/comments/threads/{thread}/resolve"), json!({})).await.assert_status(200);
+    assert_eq!(state(&c, &id).await["pending_count"], 0);
+    c.post(&format!("/docs/comments/threads/{thread}/reopen"), json!({})).await.assert_status(200);
+    assert_eq!(bodies(&state(&c, &id).await["pending"]), ["why x?"]);
+
+    // and one written while the AI worked, which stands before the AI's reply
+    assert_eq!(send_to_listener(&server, &id, &listen).await, ["why x?"]);
+    let reply = format!("/docs/comments/threads/{thread}/replies");
+    c.post(&reply, json!({"body": "and y?"})).await.assert_status(201);
+    answer(&server, &thread).await;
+    assert_eq!(bodies(&state(&c, &id).await["pending"]), ["and y?"]);
+    c.post(&format!("/docs/comments/threads/{thread}/resolve"), json!({})).await.assert_status(200);
+    assert_eq!(state(&c, &id).await["pending_count"], 0);
+    c.post(&format!("/docs/comments/threads/{thread}/reopen"), json!({})).await.assert_status(200);
+    assert_eq!(bodies(&state(&c, &id).await["pending"]), ["and y?"]);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn the_users_stop_outlives_a_restart() {
+    if !skip_unless_available("comment streams") {
+        return;
+    }
+    let home = tempfile::tempdir().expect("temp dir");
+    let server = board_in(home.path()).await;
+    let c = server.client();
+    let (id, listen) = watched_page(&server).await;
+    c.get(&format!("{listen}&timeout=1")).await.assert_status(200);
+    let sub = state(&c, &id).await["subscribers"][0]["id"].as_str().expect("subscriber").to_string();
+    c.delete(&format!("/comment-streams/doc/{id}/subscribers/{sub}")).await.assert_status(200);
+    end(server, "-TERM").await;
+
+    let server = board_in(home.path()).await;
+    let again = server.client().get(&format!("{listen}&timeout=1")).await.json();
+    assert_eq!(again["do_not_reconnect"], true, "{again}");
+    let edit = json!({"action": "settings", "page_id": id, "settings": {"icon": "📎"}});
+    let edited = server.mcp().call_tool("docs_write", edit).await.json();
+    assert_eq!(edited["watch"]["after_stop"], true, "{edited}");
+    server.stop().await;
 }

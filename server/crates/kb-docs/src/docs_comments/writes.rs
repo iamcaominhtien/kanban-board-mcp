@@ -315,6 +315,9 @@ pub async fn set_status(session: &Session, thread_id: &str, status: &str) -> Res
     )
     .await?;
     session.commit().await?;
+    if status == "open" {
+        kb_draw::api::streams::thread_reopened("doc", &page.id, &row.id).await;
+    }
     announce(&event);
     one(session, &row).await
 }

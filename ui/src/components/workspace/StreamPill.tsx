@@ -172,7 +172,7 @@ export function StreamPill({ targetKind, targetId }: Props) {
           className={styles.kickBtn}
           disabled={busy}
           onClick={() => void kickAll()}
-          title="Disconnect watching AI"
+          title="Stop listening. The AI listens again when you next ask it to change this."
           aria-label="Disconnect watching AI"
         >
           ×

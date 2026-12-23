@@ -135,6 +135,8 @@ pub async fn serve(listener: std::net::TcpListener, t0: Instant) -> std::io::Res
     if let Err(err) = kb_base::config::set_live_url(&format!("http://127.0.0.1:{port}")) {
         tracing::warn!(target: "kanban.http", "Could not record the board's address: {err}");
     }
+    // the queue of the comment streams outlives a restart; read before any request can add to it
+    let queue = kb_draw::comment_streams::persist::keep_in(kb_base::config::config_dir().join("comment-queue.json"));
     println!("READY port={port}");
     let served = axum::serve(listener, app.into_make_service_with_connect_info::<LocalAddr>())
         .with_graceful_shutdown(async {
@@ -142,6 +144,7 @@ pub async fn serve(listener: std::net::TcpListener, t0: Instant) -> std::io::Res
             kb_draw::comment_streams::close_all();
         })
         .await;
+    queue.finish().await;
     lifespan::shutdown(running).await;
     served
 }

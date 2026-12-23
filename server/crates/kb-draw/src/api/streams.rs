@@ -258,6 +258,10 @@ async fn thread_now(session: &kb_db::Session, kind: &str, thread_id: &str) -> Re
 /// edited, deleted, resolved or answered since, and a thread that was answered or closed. An AI on stdio MCP writes
 /// from its own process, so its reply never reaches this process's hub: the database is what both see.
 async fn catch_up(kind: &str, id: &str) {
+    // a page that is not there (another database, or deleted) says nothing about what waits for it
+    if !matches!(target_exists(kind, id).await, Ok(true)) {
+        return;
+    }
     let unread = svc::unread(kind, id);
     let awaiting = svc::awaiting(kind, id);
     let threads: HashSet<&str> =
@@ -306,17 +310,35 @@ fn by_external_ai(ai: &str) -> bool {
     serde_json::from_str::<Value>(ai).is_ok_and(|v| v.get("source").and_then(Value::as_str) == Some("mcp"))
 }
 
+/// A thread that was resolved and is open again: what waits for an answer in it goes back to the queue, which let it
+/// go when it was closed. Does nothing for a target no AI has listened to.
+pub async fn thread_reopened(kind: &str, id: &str, thread_id: &str) {
+    let session = kb_db::session();
+    // with what was written while an AI worked on the thread and no AI has been handed: it stands before that AI's
+    // reply, where "after the last reply" does not find it
+    match missed(&session, kind, id, &svc::not_handed_over(kind, id)).await {
+        Ok(found) => svc::queue_unanswered(kind, id, found.into_iter().filter(|e| e.thread_id == thread_id).collect()),
+        Err(err) => tracing::warn!("Could not read the reopened thread {thread_id} of {kind} {id}: {err}"),
+    }
+}
+
 /// Queues what people wrote last in each open thread: written while no AI was listening (or before a restart),
 /// they would otherwise never reach one. In batch mode they still wait for the user to press Send.
 async fn queue_missed(kind: &str, id: &str) {
     let session = kb_db::session();
-    match missed(&session, kind, id).await {
+    match missed(&session, kind, id, &HashSet::new()).await {
         Ok(found) => svc::queue_unanswered(kind, id, found),
         Err(err) => tracing::warn!("Could not read the unanswered comments of {kind} {id}: {err}"),
     }
 }
 
-async fn missed(session: &kb_db::Session, kind: &str, id: &str) -> Result<Vec<StreamCommentEvent>, DbErr> {
+/// What people wrote in the open threads of a target since the last reply of an AI, and the comments of `also`.
+async fn missed(
+    session: &kb_db::Session,
+    kind: &str,
+    id: &str,
+    also: &HashSet<String>,
+) -> Result<Vec<StreamCommentEvent>, DbErr> {
     let mut found = Vec::new();
     let event =
         |thread_id: &str, comment_id: String, author: String, body: String, created_at: String| StreamCommentEvent {
@@ -349,7 +371,10 @@ async fn missed(session: &kb_db::Session, kind: &str, id: &str) -> Result<Vec<St
                 .all(session)
                 .await?;
             let since = all.iter().rposition(|c| !by_person(&c.ai, &c.author)).map_or(0, |i| i + 1);
-            for (i, c) in all.into_iter().enumerate().skip(since) {
+            let wanted = |(i, c): &(usize, canvas_comment::Model)| {
+                by_person(&c.ai, &c.author) && (*i >= since || also.contains(&c.id))
+            };
+            for (i, c) in all.into_iter().enumerate().filter(wanted) {
                 let mut ev = event(&t.id, c.id, c.author, c.body, c.created_at);
                 ev.is_reply = i > 0;
                 ev.board_id.clone_from(&t.board_id);
@@ -370,7 +395,10 @@ async fn missed(session: &kb_db::Session, kind: &str, id: &str) -> Result<Vec<St
                 .all(session)
                 .await?;
             let since = all.iter().rposition(|c| !by_person(&c.ai, &c.author)).map_or(0, |i| i + 1);
-            for (i, c) in all.into_iter().enumerate().skip(since) {
+            let wanted = |(i, c): &(usize, docs_comment::Model)| {
+                by_person(&c.ai, &c.author) && (*i >= since || also.contains(&c.id))
+            };
+            for (i, c) in all.into_iter().enumerate().filter(wanted) {
                 let mut ev = event(&t.id, c.id, c.author, c.body, c.created_at);
                 ev.is_reply = i > 0;
                 ev.quote.clone_from(&t.anchor_quote);
