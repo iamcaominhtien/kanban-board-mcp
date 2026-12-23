@@ -1,0 +1,47 @@
+import { useEffect, useState } from 'react';
+import styles from './safety.module.css';
+
+/** How long a message stays; it stays while pointed at or focused. */
+export const MESSAGE_STAYS_MS = 6000;
+
+export interface Message {
+  /** Changes for every new message, so the clock starts again. */
+  key: number;
+  text: string;
+  action?: { label: string; run: () => void };
+}
+
+/** The dark line above the tool bar that says what just happened, with its way back. */
+export function CanvasMessage({ message, onGone }: { message: Message; onGone: () => void }) {
+  const [held, setHeld] = useState(false);
+  useEffect(() => {
+    if (held) return;
+    const t = window.setTimeout(onGone, MESSAGE_STAYS_MS);
+    return () => window.clearTimeout(t);
+  }, [held, message.key, onGone]);
+  return (
+    <div
+      className={`${styles.look} ${styles.toast}`}
+      role="status"
+      data-ui
+      data-testid="canvas-message"
+      onMouseEnter={() => setHeld(true)}
+      onMouseLeave={() => setHeld(false)}
+      onFocus={() => setHeld(true)}
+      onBlur={() => setHeld(false)}
+    >
+      <span>{message.text}</span>
+      {message.action && (
+        <button
+          type="button"
+          className={styles.btn}
+          onClick={() => {
+            message.action?.run();
+          }}
+        >
+          {message.action.label}
+        </button>
+      )}
+    </div>
+  );
+}

@@ -69,7 +69,7 @@ test('which items differ between two planes', () => {
   expect(differingIds(a, c).sort()).toEqual(['b_2', 'b_3']);
 });
 
-test('an undone plane is saved with the revisions the server holds now, and cannot bring back a deleted board', async () => {
+test('an undone plane is saved with the revisions the server holds now; what was deleted carries none', async () => {
   const { rebaseRevs } = await import('./docMerge');
   const old = doc([b('b_1', 0, 2), b('b_2', 0, 2)]);
   old.notes.push({
@@ -86,6 +86,9 @@ test('an undone plane is saved with the revisions the server holds now, and cann
   });
   const base = doc([b('b_1', 50, 9)]); // b_2 was deleted and saved; the note never existed on the server
   const out = rebaseRevs(old, base);
-  expect(out.boards.map((x) => [x.id, x.rev])).toEqual([['b_1', 9]]);
+  expect(out.boards.map((x) => [x.id, x.rev])).toEqual([
+    ['b_1', 9],
+    ['b_2', undefined], // the server still has its content and brings it back
+  ]);
   expect(out.notes[0].rev).toBeUndefined(); // saved again as a new note
 });

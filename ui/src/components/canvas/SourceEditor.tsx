@@ -9,6 +9,8 @@ import {
   fetchBoardSource,
   heartbeatBoard,
   lockBoard,
+  fetchCanvas,
+  makeVersion,
   saveBoardContent,
   unlockBoard,
   useDesignSystem,
@@ -17,6 +19,8 @@ import {
 } from '../../api/canvases';
 import { formatFileSize } from '../../utils/fileIcons';
 import { CanvasIcon } from './CanvasIcon';
+import { CanvasMessage } from './safety/CanvasMessage';
+import { TwoTabs, clock } from './safety/TwoTabs';
 import { selectorFor } from './pinAnchor';
 import { dataUrl, previewDocument } from './sourcePreview';
 import {
@@ -148,6 +152,8 @@ interface Props {
   board: CanvasBoard;
   /** Lock idle time in seconds (from the server's limits). */
   lockIdleSeconds?: number;
+  /** This person's name: a newer save under it came from another tab. */
+  me?: string;
   /** Called after Save to canvas, with the saved board. */
   onSaved: (board: CanvasBoard) => void;
   /** Called on Cancel, or when the editor could not start. */
@@ -175,6 +181,7 @@ export function SourceEditor({
   onSaved,
   onClose,
   onNewBoard,
+  me = 'user',
 }: Props) {
   const [phase, setPhase] = useState<'locking' | 'ready' | 'busy' | 'lost' | 'blocked'>('locking');
   const [blocker, setBlocker] = useState<CanvasFailure | null>(null);
@@ -199,6 +206,16 @@ export function SourceEditor({
   const [copied, setCopied] = useState(false);
   const [locked, setLocked] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [other, setOther] = useState<{
+    files: { path: string; text: string }[];
+    entry: string;
+    rev: number;
+    at: string;
+    mine: number;
+  } | null>(null);
+  const [later, setLater] = useState(false);
+  const [aside, setAside] = useState<{ files: { path: string; text: string }[]; entry: string } | null>(null);
+  const hideAside = useCallback(() => setAside(null), []);
   const last = useRef(Date.now());
   const has = useRef(false);
   const gone = useRef(false);
@@ -424,11 +441,89 @@ export function SourceEditor({
       onSaved(out.board);
     } catch (e) {
       const f = canvasFailure(e);
+      if (f.code === 'board_conflict' && f.latestAuthor === me) {
+        await askWhichTab();
+        return;
+      }
       setError(f);
       setPhase(f.code === 'board_locked' ? 'lost' : 'ready');
       if (f.code === 'board_locked') setBlocker(f);
     }
   };
+  // ---- the same frame saved from another tab: nothing is written over until the person picks ----
+  const askWhichTab = async () => {
+    try {
+      const [src, c] = await Promise.all([fetchBoardSource(canvasId, board.id), fetchCanvas(canvasId)]);
+      setOther({ files: src.files, entry: src.entry, rev: src.rev ?? 0, at: c.updatedAt, mine: Date.now() });
+      setLater(false);
+    } catch (e) {
+      setError(canvasFailure(e));
+    }
+    setPhase('ready');
+  };
+  const write = async (content: { files: typeof files; entry: string }, base: number) => {
+    await lockBoard(canvasId, board.id);
+    return saveBoardContent(canvasId, board.id, { ...content, baseContentRev: base, release: true });
+  };
+  const keepThis = async () => {
+    if (!other) return;
+    setPhase('busy');
+    try {
+      await makeVersion(canvasId, { name: 'Saved in the other tab' });
+      const out = await write({ files, entry }, other.rev);
+      has.current = false;
+      clearDraft();
+      onSaved(out.board);
+    } catch (e) {
+      setError(canvasFailure(e));
+      await askWhichTab();
+    }
+  };
+  const takeOther = async () => {
+    if (!other) return;
+    const mine = { files, entry };
+    setPhase('busy');
+    try {
+      // both go into History: theirs as it stands, then this one, and theirs is put back on top
+      await makeVersion(canvasId, { name: 'Saved in the other tab' });
+      const first = await write(mine, other.rev);
+      await makeVersion(canvasId, { name: 'Set aside in this tab' });
+      const out = await write({ files: other.files, entry: other.entry }, first.board.content?.rev ?? 0);
+      const rev = out.board.content?.rev ?? 0;
+      has.current = false;
+      setLocked(false);
+      revRef.current = rev;
+      setContentRev(rev);
+      setFiles(other.files);
+      setServerFiles(Object.fromEntries(other.files.map((f) => [f.path, f.text])));
+      setEntry(other.entry);
+      setActive(other.entry);
+      setHistory([]);
+      setFuture([]);
+      clearDraft();
+      setOther(null);
+      setError(null);
+      setAside(mine);
+      setPhase('ready');
+    } catch (e) {
+      setError(canvasFailure(e));
+      await askWhichTab();
+    }
+  };
+  const takeBack = () => {
+    if (!aside) return;
+    setFiles(aside.files);
+    setEntry(aside.entry);
+    setActive(aside.entry);
+    setAside(null);
+  };
+  const picture = (list: typeof files, page: string) =>
+    previewDocument(
+      page,
+      Object.fromEntries(list.map((f) => [f.path, f.text])),
+      assets,
+      boardFileUrl(canvasId, board.id, contentRev ?? 0, ''),
+    ).srcDoc;
   const saveAsNewBoard = async () => {
     setPhase('busy');
     try {
@@ -718,6 +813,14 @@ export function SourceEditor({
           ))}
         </div>
         <span className={styles.spacer} />
+        {other && later && (
+          <span className={styles.hint} data-testid="canvas-choose-later">
+            Kept on this computer{' '}
+            <button type="button" className={styles.btn} onClick={() => setLater(false)}>
+              Choose now
+            </button>
+          </span>
+        )}
         {phase === 'ready' && locked && (
           <span className={styles.chip} style={{ background: '#e8f1fa' }} data-testid="canvas-locked-for-you">
             <CanvasIcon name="lock" size={12} /> Locked for you
@@ -952,6 +1055,25 @@ export function SourceEditor({
           />
         )}
       </div>
+      {other && !later && (
+        <TwoTabs
+          name={board.name}
+          width={board.w}
+          height={board.h}
+          here={{ srcDoc: picture(files, entry), when: `Here, ${clock(other.mine)}` }}
+          other={{ srcDoc: picture(other.files, other.entry), when: `Other tab, ${clock(other.at)}` }}
+          busy={phase === 'busy'}
+          onKeep={() => void keepThis()}
+          onUseOther={() => void takeOther()}
+          onLater={() => setLater(true)}
+        />
+      )}
+      {aside && (
+        <CanvasMessage
+          message={{ key: 1, text: 'Showing the other one.', action: { label: 'Undo', run: takeBack } }}
+          onGone={hideAside}
+        />
+      )}
     </div>,
     document.body,
   );

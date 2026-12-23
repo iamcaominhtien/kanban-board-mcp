@@ -1,0 +1,156 @@
+/**
+ * When a frame that is being edited by hand is saved and locked.
+ *
+ * The first change takes the lock and keeps it alive. Every change is kept in a draft on this computer at once; the
+ * server gets it after 30 s of quiet, at least every 2 minutes, and whenever the caller flushes (before Done, Present,
+ * export, history, copy, restore and close). Leaving the frame, or 10 minutes without a change, saves and lets go.
+ */
+
+export const QUIET_MS = 30_000;
+export const MAX_WAIT_MS = 120_000;
+export const IDLE_MS = 10 * 60_000;
+export const HEARTBEAT_MS = 20_000;
+
+/** What is kept on this computer while a frame has changes the server has not got. */
+export interface FrameDraft {
+  /** The content revision the changes were made from. */
+  rev: number;
+  text: string;
+}
+
+export interface FrameSaverDeps {
+  lock: () => Promise<unknown>;
+  unlock: () => Promise<unknown>;
+  heartbeat: () => Promise<unknown>;
+  /** Save the text over the revision `rev`; resolves to the new revision. */
+  save: (text: string, rev: number) => Promise<number>;
+  /** Keep the draft. `false` when it cannot be stored: the server is then given the change at once. */
+  keep: (draft: FrameDraft) => boolean;
+  forget: () => void;
+  /** A save or the lock was refused. Nothing is saved again until `retry`. */
+  failed?: (error: unknown) => void;
+}
+
+/** The saving and locking of one frame. */
+export class FrameSaver {
+  private rev: number;
+  private text: string;
+  private saved: string;
+  private locking: Promise<unknown> | null = null;
+  private saving: Promise<boolean> | null = null;
+  private quiet: ReturnType<typeof setTimeout> | undefined;
+  private max: ReturnType<typeof setTimeout> | undefined;
+  private idle: ReturnType<typeof setTimeout> | undefined;
+  private beat: ReturnType<typeof setInterval> | undefined;
+  private stopped = false;
+
+  constructor(
+    private readonly deps: FrameSaverDeps,
+    loaded: FrameDraft,
+  ) {
+    this.rev = loaded.rev;
+    this.text = loaded.text;
+    this.saved = loaded.text;
+  }
+
+  /** Whether the server has not got everything yet. */
+  get dirty(): boolean {
+    return this.text !== this.saved;
+  }
+
+  /** A change was made: the whole text of the file as it is now. */
+  edit(text: string): void {
+    this.text = text;
+    this.rearmIdle();
+    if (!this.dirty) return;
+    const kept = this.deps.keep({ rev: this.rev, text });
+    this.hold();
+    if (!kept) {
+      void this.flush();
+      return;
+    }
+    clearTimeout(this.quiet);
+    this.quiet = setTimeout(() => void this.flush(), QUIET_MS);
+    this.max ??= setTimeout(() => void this.flush(), MAX_WAIT_MS);
+  }
+
+  /** Save now. Resolves `true` when the server has everything. */
+  async flush(): Promise<boolean> {
+    if (this.saving) {
+      await this.saving;
+      return this.flush();
+    }
+    this.clearSaveTimers();
+    if (!this.dirty) return true;
+    if (this.stopped) return false;
+    this.saving = this.send();
+    const ok = await this.saving;
+    this.saving = null;
+    return ok && !this.dirty ? true : ok ? this.flush() : false;
+  }
+
+  /** Try again after a refusal, from the revision the server holds now. */
+  retry(rev = this.rev): Promise<boolean> {
+    this.rev = rev;
+    this.stopped = false;
+    this.locking = null;
+    this.hold();
+    return this.flush();
+  }
+
+  /** Leave the frame: save, then let go of the lock. A change that could not be saved stays in the draft. */
+  async leave(): Promise<boolean> {
+    const ok = await this.flush();
+    this.clearSaveTimers();
+    clearTimeout(this.idle);
+    clearInterval(this.beat);
+    this.beat = undefined;
+    if (this.locking) {
+      const taken = this.locking;
+      this.locking = null;
+      await taken.then(this.deps.unlock).catch(() => undefined);
+    }
+    return ok;
+  }
+
+  private async send(): Promise<boolean> {
+    const text = this.text;
+    try {
+      await this.hold();
+      this.rev = await this.deps.save(text, this.rev);
+    } catch (e) {
+      this.stopped = true;
+      this.deps.keep({ rev: this.rev, text: this.text });
+      this.deps.failed?.(e);
+      return false;
+    }
+    this.saved = text;
+    if (this.dirty) this.deps.keep({ rev: this.rev, text: this.text });
+    else this.deps.forget();
+    return true;
+  }
+
+  private hold(): Promise<unknown> {
+    if (!this.locking) {
+      this.locking = this.deps.lock();
+      this.locking.catch((e: unknown) => {
+        this.locking = null;
+        if (!this.saving) this.deps.failed?.(e);
+      });
+      this.beat ??= setInterval(() => void this.deps.heartbeat().catch(() => undefined), HEARTBEAT_MS);
+    }
+    return this.locking;
+  }
+
+  private rearmIdle(): void {
+    clearTimeout(this.idle);
+    this.idle = setTimeout(() => void this.leave(), IDLE_MS);
+  }
+
+  private clearSaveTimers(): void {
+    clearTimeout(this.quiet);
+    clearTimeout(this.max);
+    this.quiet = undefined;
+    this.max = undefined;
+  }
+}

@@ -236,6 +236,8 @@ export interface CanvasFailure {
   holder?: string;
   since?: string;
   boardId?: string;
+  /** Who holds which frame, when a version could not be restored. */
+  locks?: { boardId: string; holder: string }[];
   sizeBytes?: number;
   limitBytes?: number;
 }
@@ -262,6 +264,10 @@ export function canvasFailure(err: unknown): CanvasFailure {
       holder: d.holder as string | undefined,
       since: d.since as string | undefined,
       boardId: d.board_id as string | undefined,
+      locks: (d.locks as { board_id: string; holder: string }[] | undefined)?.map((l) => ({
+        boardId: l.board_id,
+        holder: l.holder,
+      })),
       sizeBytes: d.size_bytes as number | undefined,
       limitBytes: d.limit_bytes as number | undefined,
     };
@@ -405,6 +411,34 @@ export async function saveCanvas(id: string, body: SaveBody) {
 /** Unlink a canvas (kept, restorable). */
 export async function deleteCanvas(id: string) {
   return (await client.delete(`/canvases/${id}`)).data;
+}
+/** A frame or page tab in "Recently deleted". */
+export interface DeletedEntry {
+  id: string;
+  kind: 'board' | 'page';
+  itemId: string;
+  name: string;
+  by: string;
+  at: string;
+  /** How many frames a page tab comes back with. */
+  frames: number;
+}
+/** What bringing one back did. */
+export interface Restored {
+  rev: number;
+  kind: 'board' | 'page';
+  itemId: string;
+  name: string;
+  /** Ids of everything that is back: the frame or tab, and its arrows, notes and labels. */
+  restored: string[];
+}
+/** What waits in "Recently deleted", newest first. */
+export async function fetchDeleted(id: string): Promise<DeletedEntry[]> {
+  return (await client.get<DeletedEntry[]>(`/canvases/${id}/deleted`)).data;
+}
+/** Bring one entry of "Recently deleted" back. */
+export async function restoreDeleted(id: string, entryId: string): Promise<Restored> {
+  return (await client.post<Restored>(`/canvases/${id}/deleted/${entryId}/restore`)).data;
 }
 /** Save a copy: a second canvas with the same boards, notes and arrows. */
 export async function copyCanvas(id: string, title?: string): Promise<Canvas> {

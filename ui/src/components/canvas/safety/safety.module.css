@@ -1,0 +1,283 @@
+/* Messages, dialogs and the "Recently deleted" list, as drawn on the design canvas (light look, "Giấy sáng").
+   Sources: boards CanvasRedoMomentSafety, CanvasRedoMomentConflicts and CanvasRedoPanelDeleted. */
+.look {
+  --panel: #ffffff;
+  --panel-2: #f3f4ef;
+  --panel-3: #e8eae2;
+  --border: #d7dbd1;
+  --text: #1c2620;
+  --text-muted: #4d5a51;
+  --text-off: #8d978f;
+  --accent: #2e6f40;
+  --accent-hover: #275f37;
+  --on-accent: #ffffff;
+  --focus: #1d5fd1;
+  --danger: #a93822;
+  --danger-soft: #fbe9e5;
+  --scrim: rgba(20, 28, 23, 0.45);
+  --shadow: 0 8px 24px rgba(28, 38, 32, 0.18);
+  color: var(--text);
+  font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 1.4;
+}
+.look * {
+  box-sizing: border-box;
+}
+
+.btn {
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex: none;
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.btn:hover:not(:disabled) {
+  background: var(--panel-2);
+}
+.btn:focus-visible,
+.icon:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.btn:disabled {
+  color: var(--text-off);
+  cursor: default;
+}
+.primary,
+.btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+.btn.primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+.btn.danger {
+  color: var(--danger);
+}
+.small {
+  height: 30px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+/* ---- message with Undo ---- */
+.toast {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 92px;
+  z-index: 130;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: max-content;
+  max-width: calc(100% - 32px);
+  min-height: 52px;
+  padding: 8px 8px 8px 16px;
+  border-radius: 12px;
+  background: var(--text);
+  color: var(--panel);
+  box-shadow: var(--shadow);
+  font-weight: 600;
+  animation: rise 200ms ease-out;
+}
+.toast .btn {
+  border-color: var(--panel);
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 8px);
+  }
+}
+
+/* ---- dialogs ---- */
+.scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 9600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: var(--scrim);
+}
+.dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 440px;
+  max-width: 100%;
+  max-height: 100%;
+  overflow: auto;
+  padding: 24px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+.wide {
+  width: 480px;
+}
+.dialog h3 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.dialog p {
+  margin: 0;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.both {
+  display: flex;
+  gap: 24px;
+}
+.both > div {
+  flex: 1;
+  min-width: 0;
+}
+.when {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-bottom: 4px;
+}
+.picture {
+  width: 100%;
+  height: 240px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: #fff;
+}
+.picture iframe {
+  border: 0;
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+
+/* ---- Recently deleted ---- */
+.list {
+  position: absolute;
+  left: 12px;
+  top: 12px;
+  bottom: 12px;
+  z-index: 115;
+  width: 232px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  animation: appear 180ms ease-out;
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+.head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  font-weight: 500;
+}
+.head span {
+  flex: 1;
+}
+.icon {
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.icon:hover {
+  background: var(--panel-2);
+}
+.card {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel);
+}
+.card:hover {
+  background: var(--panel-2);
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.meta {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.25;
+  color: var(--text-muted);
+}
+.hint {
+  padding: 0 0 4px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+.problem {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+@media (prefers-reduced-motion: reduce) {
+  .toast,
+  .list {
+    animation: none;
+  }
+}

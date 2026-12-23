@@ -16,6 +16,10 @@ interface Props {
   onAdd?: () => void;
   onRename?: (pageId: string, name: string) => void;
   onDelete?: (pageId: string) => void;
+  /** Opens "Recently deleted"; the row is shown when this is given. */
+  onShowDeleted?: () => void;
+  /** How many things wait there. */
+  deletedCount?: number;
 }
 
 /** Compact page selector popover (upward for Editor dock, downward for Viewer header) with search and page CRUD. */
@@ -30,6 +34,8 @@ export function PageMenu({
   onAdd,
   onRename,
   onDelete,
+  onShowDeleted,
+  deletedCount,
 }: Props) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -306,7 +312,7 @@ export function PageMenu({
                         <button
                           type="button"
                           aria-label={`Delete ${p.name}`}
-                          title={pages.length <= 1 ? 'Cannot delete the only page' : 'Delete page'}
+                          title={pages.length <= 1 ? 'A canvas needs at least one page.' : 'Delete page'}
                           disabled={pages.length <= 1}
                           data-testid={`canvas-page-delete-${p.id}`}
                           onClick={(e) => {
@@ -348,6 +354,38 @@ export function PageMenu({
                     }}
                   >
                     <CanvasIcon name="plus" size={13} /> New page
+                  </button>
+                </div>
+              )}
+              {onShowDeleted && (
+                <div style={{ padding: 6, borderTop: isDark ? '1px solid #26352c' : '1px solid #edf2ee' }}>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-testid="canvas-recently-deleted"
+                    onClick={() => {
+                      onShowDeleted();
+                      setOpen(false);
+                    }}
+                    style={{
+                      width: '100%',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 8,
+                      minHeight: 32,
+                      padding: '0 8px',
+                      border: 'none',
+                      borderRadius: 8,
+                      background: 'transparent',
+                      color: 'inherit',
+                      cursor: 'pointer',
+                      fontSize: 12.5,
+                      textAlign: 'left',
+                    }}
+                  >
+                    <CanvasIcon name="trash" size={13} />
+                    <span style={{ flex: 1 }}>Recently deleted</span>
+                    {!!deletedCount && <span style={{ fontSize: 11, opacity: 0.65 }}>{deletedCount}</span>}
                   </button>
                 </div>
               )}

@@ -407,7 +407,7 @@ export function KeysList({ onClose }: { onClose: () => void }) {
     ['E or Enter', 'Edit the selected board'],
     ['Ctrl D', 'Duplicate the selected board'],
     ['Delete', 'Delete the selection'],
-    ['Ctrl Z / Ctrl Shift Z', 'Undo / redo layout changes (not source edits)'],
+    ['Ctrl Z / Ctrl Shift Z', 'Undo / redo changes on the canvas'],
   ];
   return (
     <div className={`${styles.root} ${styles.scrim}`} onClick={onClose} data-canvas-layer>

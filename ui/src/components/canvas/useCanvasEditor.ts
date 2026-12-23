@@ -9,6 +9,7 @@ import {
   type CanvasDoc,
 } from '../../api/canvases';
 import { cloneDoc, differingIds, mergeAfterSave, rebaseRevs } from './docMerge';
+import { CanvasHistory, diffDocs, type Changed, type Item, type Step } from './edit/history';
 import { layoutChanges } from './planeMath';
 
 export type SaveState = 'idle' | 'saving' | 'error' | 'offline';
@@ -18,6 +19,13 @@ export interface Conflict {
   author: string;
   at?: string;
   ids: string[];
+}
+
+/** An undo or redo that waits for the person: what it would replace was changed since. */
+export interface Ask {
+  dir: 'undo' | 'redo';
+  step: Step;
+  changed: Changed[];
 }
 
 const SAVE_DELAY = 700;
@@ -49,7 +57,7 @@ function clearDraft(id: string) {
 
 /**
  * The editor's state and how it stays in step with the server: the plane as the person has it on screen, layout
- * changes saved as they are made (merged per item), others' changes picked up while idle, undo of layout changes,
+ * changes saved as they are made (merged per item), others' changes picked up while idle, one undo history,
  * the "someone saved in the meantime" and "could not save" states, and a draft kept on this computer.
  * @param canvasId - The canvas to edit.
  * @param canEditHint - Whether editing is allowed (a viewer never saves).
@@ -70,8 +78,8 @@ export function useCanvasEditor(canvasId: string) {
   const revRef = useRef(0);
   const inflight = useRef(false);
   const timer = useRef<number | undefined>(undefined);
-  const undoStack = useRef<CanvasDoc[]>([]);
-  const redoStack = useRef<CanvasDoc[]>([]);
+  const history = useRef(new CanvasHistory());
+  const [ask, setAsk] = useState<Ask | null>(null);
   const stopped = useRef(false); // while a conflict card is shown nothing is saved
   const canvasRef = useRef<Canvas | null>(null);
 
@@ -111,7 +119,7 @@ export function useCanvasEditor(canvasId: string) {
             for (const item of items) {
               const at = arr.findIndex((x) => x.id === item.id);
               if (at >= 0) arr[at] = item;
-              else if (list !== 'boards') arr.push(item);
+              else if (list !== 'boards' || item.rev === undefined) arr.push(item);
             }
           }
           for (const id of ch.remove)
@@ -155,10 +163,17 @@ export function useCanvasEditor(canvasId: string) {
           remove: ch.remove,
           force,
         });
-        if (out.rev > revRef.current + 1) {
-          undoStack.current = [];
-          redoStack.current = [];
-        }
+        // the server tidies some values (and signs a new note): the history must know them in that form
+        history.current.absorb(
+          Object.entries(ch.upsert).flatMap(([list, items]) =>
+            items.map((i) => ({
+              list: list as 'notes',
+              id: i.id,
+              before: i as Item,
+              after: (out.doc[list as 'notes'].find((x) => x.id === i.id) ?? null) as Item | null,
+            })),
+          ),
+        );
         revRef.current = out.rev;
         baseRef.current = cloneDoc(out.doc);
         const merged = mergeAfterSave(out.doc, sent, docRef.current ?? sent);
@@ -242,9 +257,7 @@ export function useCanvasEditor(canvasId: string) {
           baseRef.current = cloneDoc(c.doc);
           apply(cloneDoc(c.doc));
           canvasRef.current = c;
-          // an undo would put back a plane that does not hold what the others did
-          undoStack.current = [];
-          redoStack.current = [];
+          setCanvas(c);
         }
       } catch {
         /* the next tick tries again */
@@ -253,40 +266,62 @@ export function useCanvasEditor(canvasId: string) {
     return () => window.clearInterval(t);
   }, [canvasId, status, apply]);
 
-  /** Change the plane. The change is saved shortly after and can be undone with Ctrl Z. */
+  /**
+   * Change the plane. The change is saved shortly after.
+   * @param fn - Changes the copy it is given.
+   * @param opts - `history`: a step of its own (default), folded into the step a drag opened (`'merge'`), or none
+   * (`false`: the app's own change, such as a measured height).
+   * @returns The step recorded, if one was.
+   */
   const mutate = useCallback(
-    (fn: (d: CanvasDoc) => void, opts: { history?: boolean } = {}) => {
+    (fn: (d: CanvasDoc) => void, opts: { history?: boolean | 'merge' } = {}): Step | null => {
       const cur = docRef.current;
-      if (!cur) return;
+      if (!cur) return null;
       const next = cloneDoc(cur);
       fn(next);
-      if (opts.history !== false) {
-        undoStack.current.push(cur);
-        if (undoStack.current.length > 100) undoStack.current.shift();
-        redoStack.current = [];
-      }
+      const changes = diffDocs(cur, next);
+      let step: Step | null = null;
+      if (opts.history === 'merge') history.current.extend(changes);
+      else if (opts.history === false) history.current.absorb(changes);
+      else step = history.current.record({ kind: 'plane', changes });
       apply(next);
       setTick((t) => t + 1);
+      return step;
     },
     [apply],
   );
+  /** Start the one step of a drag; `mutate(…, { history: 'merge' })` fills it. */
+  const beginStep = useCallback(() => void history.current.open(), []);
 
-  const undo = useCallback(() => {
-    const prev = undoStack.current.pop();
-    if (!prev || !docRef.current) return false;
-    redoStack.current.push(docRef.current);
-    apply(baseRef.current ? rebaseRevs(prev, baseRef.current) : prev);
-    setTick((t) => t + 1);
-    return true;
-  }, [apply]);
-  const redo = useCallback(() => {
-    const next = redoStack.current.pop();
-    if (!next || !docRef.current) return false;
-    undoStack.current.push(docRef.current);
-    apply(baseRef.current ? rebaseRevs(next, baseRef.current) : next);
-    setTick((t) => t + 1);
-    return true;
-  }, [apply]);
+  const travel = useCallback(
+    (dir: 'undo' | 'redo', force = false, only?: Step) => {
+      const cur = docRef.current;
+      if (!cur) return false;
+      const h = history.current;
+      const out = dir === 'undo' ? h.undo({ doc: cur }, force, only) : h.redo({ doc: cur }, force);
+      if (out.kind === 'none') return false;
+      if (out.kind === 'conflict') {
+        setAsk({ dir, step: out.step, changed: out.changed });
+        return false;
+      }
+      apply(baseRef.current ? rebaseRevs(out.doc, baseRef.current) : out.doc);
+      setTick((t) => t + 1);
+      return true;
+    },
+    [apply],
+  );
+  const undo = useCallback((only?: Step) => travel('undo', false, only), [travel]);
+  const redo = useCallback(() => travel('redo'), [travel]);
+  /** The answer to `ask`: go ahead over their change, or keep it (that step is then dropped). */
+  const answer = useCallback(
+    (anyway: boolean) => {
+      if (!ask) return;
+      setAsk(null);
+      if (anyway) travel(ask.dir, true, ask.dir === 'undo' ? ask.step : undefined);
+      else history.current.drop(ask.step);
+    },
+    [ask, travel],
+  );
 
   /** Reload from the server (after adding a frame, restoring a version). Unsaved layout is kept. */
   const reload = useCallback(async () => {
@@ -294,8 +329,6 @@ export function useCanvasEditor(canvasId: string) {
     const working = docRef.current;
     const base = baseRef.current;
     const dirty = working && base && !layoutChanges(base, working).empty;
-    undoStack.current = [];
-    redoStack.current = [];
     revRef.current = c.rev;
     canvasRef.current = c;
     setCanvas(c);
@@ -329,8 +362,6 @@ export function useCanvasEditor(canvasId: string) {
     setConflict(null);
     clearDraft(canvasId);
     setDraftKept(false);
-    undoStack.current = [];
-    redoStack.current = [];
     const c = await fetchCanvas(canvasId);
     revRef.current = c.rev;
     canvasRef.current = c;
@@ -382,8 +413,14 @@ export function useCanvasEditor(canvasId: string) {
     locks,
     draftKept,
     mutate,
+    beginStep,
     undo,
     redo,
+    ask,
+    answer,
+    dismissAsk: () => setAsk(null),
+    /** Things brought back from "Recently deleted": undo no longer has to bring them back. */
+    forgetRemoved: (ids: string[]) => history.current.forgetRemoved(ids),
     reload,
     saveNow,
     retry: () => void flush(),
@@ -393,7 +430,7 @@ export function useCanvasEditor(canvasId: string) {
     conflictItems,
     setLocks,
     revRef,
-    canUndo: () => undoStack.current.length > 0,
+    canUndo: () => history.current.canUndo(),
     discardDraft: () => {
       clearDraft(canvasId);
       setDraftKept(false);
