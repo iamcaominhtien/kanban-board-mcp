@@ -479,7 +479,7 @@ function viewSize(f) {
   const preset = SIZES.find((x) => x[0] === v.id);
   if (!preset) return { kind: 'frame', name: 'Frame size', w: f.w, h: f.h };
   const [, kind, name] = preset; let [, , , w, h] = preset;
-  if (!w) { w = window.innerWidth - 80 - (S.pc ? 324 : 0); h = window.innerHeight - 230; }
+  if (!w) { w = window.innerWidth - 80 - (S.pc && window.innerWidth >= 600 ? 324 : 0); h = window.innerHeight - 230; }
   return v.rot && kind !== 'desktop' ? { kind, name, w: h, h: w } : { kind, name, w, h };
 }
 function sizeMenu(f) {
@@ -525,7 +525,7 @@ function presentHtml() {
   const v = f.fixed ? { kind: 'frame', name: 'Frame size', w: f.w, h: f.h } : viewSize(f); const outline = S.vp?.outline && v.kind !== 'frame';
   const open = D.comments.filter((c) => c.frame === f.id && !c.done);
   const h = window.innerHeight - (S.pstrip ? 310 : 200) - (S.pmark ? 56 : 0);
-  const room = window.innerWidth - 80 - (S.pc ? 324 : 0);
+  const room = window.innerWidth - 80 - (S.pc && window.innerWidth >= 600 ? 324 : 0);
     // whole first; a page so long that whole would shrink it under half opens fitted to width, as today's large view does
   const pad = !outline ? 0 : bodyOf(v) === 'window' ? 40 : bodyOf(v) === 'se' ? 210 : bodyOf(v) === 'tablet' ? 48 : 26;
   const mode = S.pfit || (!outline && h / (v.h + pad) < 0.5 ? 'width' : 'whole');

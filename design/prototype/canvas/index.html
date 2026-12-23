@@ -394,6 +394,8 @@ select.field.ppage{width:auto;flex:none;max-width:200px;height:34px}
 .phoneview .pbar .stepper{position:static;transform:none}
 .phoneview .pbody{padding:8px}
 .phoneview .pcoms{position:absolute;left:8px;right:8px;bottom:8px;width:auto;max-height:60%;z-index:6}
+.phoneview .pcoms .seg{background:var(--panel)}
+.nothing{margin:auto;display:flex;flex-direction:column;gap:8px;align-items:center;text-align:center;padding:24px;font-size:14px}
 .phoneview .left,.phoneview .right,.phoneview .tools,.phoneview .zoom,.phoneview .minimap{display:none}
 .edgebtn{position:absolute;top:50%;z-index:4;width:40px;height:40px;border-radius:50%;border:1px solid var(--border);background:var(--panel);color:var(--text);display:flex;align-items:center;justify-content:center;opacity:.55;cursor:pointer;box-shadow:var(--shadow)}
 .edgebtn:hover,.edgebtn:focus-visible{opacity:1}
@@ -933,7 +935,7 @@ function viewSize(f) {
   const preset = SIZES.find((x) => x[0] === v.id);
   if (!preset) return { kind: 'frame', name: 'Frame size', w: f.w, h: f.h };
   const [, kind, name] = preset; let [, , , w, h] = preset;
-  if (!w) { w = window.innerWidth - 80 - (S.pc ? 324 : 0); h = window.innerHeight - 230; }
+  if (!w) { w = window.innerWidth - 80 - (S.pc && window.innerWidth >= 600 ? 324 : 0); h = window.innerHeight - 230; }
   return v.rot && kind !== 'desktop' ? { kind, name, w: h, h: w } : { kind, name, w, h };
 }
 function sizeMenu(f) {
@@ -979,7 +981,7 @@ function presentHtml() {
   const v = f.fixed ? { kind: 'frame', name: 'Frame size', w: f.w, h: f.h } : viewSize(f); const outline = S.vp?.outline && v.kind !== 'frame';
   const open = D.comments.filter((c) => c.frame === f.id && !c.done);
   const h = window.innerHeight - (S.pstrip ? 310 : 200) - (S.pmark ? 56 : 0);
-  const room = window.innerWidth - 80 - (S.pc ? 324 : 0);
+  const room = window.innerWidth - 80 - (S.pc && window.innerWidth >= 600 ? 324 : 0);
     // whole first; a page so long that whole would shrink it under half opens fitted to width, as today's large view does
   const pad = !outline ? 0 : bodyOf(v) === 'window' ? 40 : bodyOf(v) === 'se' ? 210 : bodyOf(v) === 'tablet' ? 48 : 26;
   const mode = S.pfit || (!outline && h / (v.h + pad) < 0.5 ? 'width' : 'whole');
@@ -2254,6 +2256,8 @@ document.addEventListener('keydown', (ev) => {
   if (S.try && ev.key === 'Escape') { stop(); S.try = null; render(); return; }
   if (S.code && ev.key === 'Escape') { stop(); S.code = null; render(); return; }
   if (S.dialog) return;
+  // a narrow window only reads: Escape closes the comments and never opens the editor
+  if (window.innerWidth < 600 && ev.key === 'Escape' && S.present != null && !S.draft) { stop(); S.pc = false; render(); return; }
   if (ev.key === '?') { stop(); act('keys'); return; }
   if (S.present != null) {
     if ((ev.key === ' ' && !ev.target.closest('button')) || ev.key === 'PageDown' || ev.key === 'ArrowDown') { stop(); act('next'); render(); } else if (ev.key === 'PageUp' || ev.key === 'ArrowUp') { stop(); act('prev'); render(); } else if (k === 'g') { stop(); act('pall'); render(); } else if (k === '0') { stop(); S.pz = null; S.pfit = null; render(); }
@@ -2281,6 +2285,10 @@ document.addEventListener('pointermove', wake); document.addEventListener('keydo
 function narrow() { document.getElementById('app').classList.toggle('phoneview', window.innerWidth < 600); }
 window.addEventListener('resize', narrow); narrow();
 if (window.innerWidth < 600 && D.frames.length) act('present');
+// nothing to read yet: say so, and offer no editor
+const emptyNarrow = () => { const app = document.getElementById('app'); if (window.innerWidth < 600 && !D.frames.length) app.innerHTML = '<div class="nothing"><b>This canvas is empty</b><span>Open it on a computer to add frames.</span></div>'; };
+const shown = render;
+render = function () { shown(); emptyNarrow(); }; // eslint-disable-line no-func-assign
 
 // the frame that is selected gets a handle at its corner; the elements drawn on it take the size picked
 const baseRender = render;

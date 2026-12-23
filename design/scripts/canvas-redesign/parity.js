@@ -379,6 +379,8 @@ document.addEventListener('keydown', (ev) => {
   if (S.try && ev.key === 'Escape') { stop(); S.try = null; render(); return; }
   if (S.code && ev.key === 'Escape') { stop(); S.code = null; render(); return; }
   if (S.dialog) return;
+  // a narrow window only reads: Escape closes the comments and never opens the editor
+  if (window.innerWidth < 600 && ev.key === 'Escape' && S.present != null && !S.draft) { stop(); S.pc = false; render(); return; }
   if (ev.key === '?') { stop(); act('keys'); return; }
   if (S.present != null) {
     if ((ev.key === ' ' && !ev.target.closest('button')) || ev.key === 'PageDown' || ev.key === 'ArrowDown') { stop(); act('next'); render(); } else if (ev.key === 'PageUp' || ev.key === 'ArrowUp') { stop(); act('prev'); render(); } else if (k === 'g') { stop(); act('pall'); render(); } else if (k === '0') { stop(); S.pz = null; S.pfit = null; render(); }
@@ -406,6 +408,10 @@ document.addEventListener('pointermove', wake); document.addEventListener('keydo
 function narrow() { document.getElementById('app').classList.toggle('phoneview', window.innerWidth < 600); }
 window.addEventListener('resize', narrow); narrow();
 if (window.innerWidth < 600 && D.frames.length) act('present');
+// nothing to read yet: say so, and offer no editor
+const emptyNarrow = () => { const app = document.getElementById('app'); if (window.innerWidth < 600 && !D.frames.length) app.innerHTML = '<div class="nothing"><b>This canvas is empty</b><span>Open it on a computer to add frames.</span></div>'; };
+const shown = render;
+render = function () { shown(); emptyNarrow(); }; // eslint-disable-line no-func-assign
 
 // the frame that is selected gets a handle at its corner; the elements drawn on it take the size picked
 const baseRender = render;

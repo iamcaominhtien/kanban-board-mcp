@@ -231,6 +231,8 @@ select.field.ppage{width:auto;flex:none;max-width:200px;height:34px}
 .phoneview .pbar .stepper{position:static;transform:none}
 .phoneview .pbody{padding:8px}
 .phoneview .pcoms{position:absolute;left:8px;right:8px;bottom:8px;width:auto;max-height:60%;z-index:6}
+.phoneview .pcoms .seg{background:var(--panel)}
+.nothing{margin:auto;display:flex;flex-direction:column;gap:8px;align-items:center;text-align:center;padding:24px;font-size:14px}
 .phoneview .left,.phoneview .right,.phoneview .tools,.phoneview .zoom,.phoneview .minimap{display:none}
 .edgebtn{position:absolute;top:50%;z-index:4;width:40px;height:40px;border-radius:50%;border:1px solid var(--border);background:var(--panel);color:var(--text);display:flex;align-items:center;justify-content:center;opacity:.55;cursor:pointer;box-shadow:var(--shadow)}
 .edgebtn:hover,.edgebtn:focus-visible{opacity:1}
