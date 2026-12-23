@@ -233,7 +233,47 @@ select.field{width:100%}
 .tbox{display:block;width:64px;overflow:hidden;background:#fff;color:#1c2620;text-align:left;pointer-events:none}
 .pnotes{display:flex;flex-direction:column;gap:8px;width:200px;flex:none}
 .pnote{display:flex;gap:6px;background:#fff1a8;color:#4a3b00;border-radius:8px;padding:10px;font-size:var(--text-s);text-align:left}
-.presentwrap.pfocus .bar,.presentwrap.pfocus .pdock{display:none}
+.presentwrap.pfocus .bar{display:none}
+.presentwrap .bar{transition:opacity .25s}
+.presentwrap.idle .bar{opacity:0}
+.presentwrap.idle .bar:hover,.presentwrap.idle .bar:focus-within{opacity:1}
+.ppage{width:auto;min-width:96px;height:34px}
+.edgebtn{position:absolute;top:50%;z-index:4;width:40px;height:40px;border-radius:50%;border:1px solid var(--border);background:var(--panel);color:var(--text);display:flex;align-items:center;justify-content:center;opacity:.55;cursor:pointer;box-shadow:var(--shadow)}
+.edgebtn:hover,.edgebtn:focus-visible{opacity:1}
+.edgebtn.left{left:12px}.edgebtn.right{right:12px}
+.cv button.pzoom{border:0;background:transparent;height:34px;cursor:pointer;color:var(--text)}
+.crumbs{display:flex;align-items:center;gap:4px;font-size:12px;color:var(--text-muted);white-space:nowrap;overflow:hidden}
+.cv .crumbs button{border:0;background:transparent;padding:0;color:var(--text-muted);cursor:pointer}
+.pagechip{font-size:13px}
+.fchips{display:flex;gap:4px;flex-wrap:wrap}
+.cv .fchip{border:1px solid var(--border);border-radius:99px;background:transparent;padding:3px 10px;font-size:12px;cursor:pointer}
+.cv .fchip.on{background:var(--accent-soft);border-color:var(--accent);font-weight:700}
+.thcard[hidden],.minimap[hidden]{display:none}
+.aicard{position:relative}
+.cv .aiclose{position:absolute;right:6px;top:6px;border:0;background:transparent;cursor:pointer;color:var(--text-muted)}
+.dot.off{background:var(--border-strong)}
+.words.long{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.pic[role=button]{cursor:zoom-in}
+.lightbox svg{width:min(720px,80vw);height:auto;border-radius:12px}
+.keys{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:13px;max-height:52vh;overflow:auto}
+.keys kbd{font:600 12px var(--font);background:var(--panel-2);border:1px solid var(--border);border-radius:6px;padding:1px 7px;justify-self:start}
+.codeview{display:flex;flex-direction:column;background-image:none}
+.codebar{display:flex;align-items:center;gap:12px;padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--border)}
+.codebar .switch{width:160px}
+.codebody{flex:1;display:flex;gap:16px;padding:16px;min-height:0}
+.codebody textarea.field{flex:1;height:100%;font:13px/1.6 ui-monospace,monospace}
+.codeprev{flex:1;overflow:auto;display:flex;justify-content:center}
+.trying{left:50%;transform:translateX(-50%);top:12px;z-index:6;gap:8px;padding:4px 4px 4px 12px}
+.fwrap.running .frame{outline:2px solid var(--accent);outline-offset:3px}
+.marquee{position:absolute;border:1.5px solid var(--select);background:color-mix(in srgb,var(--select) 10%,transparent);pointer-events:none;z-index:4}
+.fgrip{position:absolute;right:-6px;bottom:-6px;width:12px;height:12px;background:#fff;border:2px solid var(--select);border-radius:3px;cursor:nwse-resize}
+.mark{position:absolute;z-index:2;font-size:13px}
+.mark.note{background:#fff1a8;color:#4a3b00;border-radius:6px;padding:10px 14px;box-shadow:0 4px 12px rgba(0,0,0,.15);min-width:96px}
+.mark.text{color:var(--text);font-weight:700}
+.mark.arrow{color:var(--text)}
+.mark.comment{width:220px;background:var(--panel);color:var(--text);border:1.5px solid var(--comment);border-radius:12px 12px 12px 3px;padding:10px 12px;box-shadow:var(--shadow);cursor:text}
+.mark[contenteditable]:empty::before{content:attr(data-empty);color:var(--text-muted)}
+.mark.note[contenteditable]:empty::before{color:#7a6a20}
 .pshowbar{position:absolute;right:12px;bottom:12px;z-index:6}
 .presentwrap.pfocus .pshowbar{position:absolute}
 .presentwrap{flex:1;display:flex;flex-direction:column;min-height:0;position:relative;background:var(--plane)}
@@ -252,7 +292,7 @@ button:focus-visible,[data-act]:focus-visible{outline:2px solid var(--focus);out
 
 
 def page():
-    js = (HERE / "prototype.js").read_text(encoding="utf-8")
+    js = (HERE / "prototype.js").read_text(encoding="utf-8") + (HERE / "parity.js").read_text(encoding="utf-8")
     return f'''<!doctype html>
 <html lang="en">
 <head>
