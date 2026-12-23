@@ -44,7 +44,7 @@
         "effort_guess": "3d",
         "source_ref": "{\"kind\": \"doc\", \"id\": \"D1\", \"label\": \"Cost notes\", \"quote\": \"what does it cost?\"}",
         "prev_state": "{\"stage\": \"exploring\", \"idea_status\": \"in_review\", \"park_until\": null, \"park_note\": null, \"archive_reason\": null, \"archive_note\": null, \"stage_changed_at\": \"<time>\", \"after\": \"<time>\"}",
-        "merge_undo": "{\"source\": \"IDEA-2\", \"source_snapshot\": {\"stage\": \"inbox\", \"idea_status\": \"draft\", \"park_until\": null, \"park_note\": null, \"archive_reason\": null, \"archive_note\": null, \"stage_changed_at\": \"<time>\", \"after\": null}, \"target_body\": \"## Problem\\n\\nThe cost is hidden.\\n\\nA page edited with the AI.\", \"votes\": [\"Tuan\", \"user\"], \"at\": \"<time>\"}",
+        "merge_undo": "{\"source\": \"IDEA-2\", \"source_snapshot\": {\"stage\": \"inbox\", \"idea_status\": \"draft\", \"park_until\": null, \"park_note\": null, \"archive_reason\": null, \"archive_note\": null, \"stage_changed_at\": \"<time>\", \"after\": null}, \"target_body\": \"## Problem\\n\\nThe cost is hidden.\\n\\nA page edited with the AI.\", \"votes\": [\"Tuan\", \"user\"], \"at\": \"<time>\", \"rev\": 4}",
         "workspace_retention": "forever",
         "body_rev": 4,
         "body_by": "user"
@@ -781,7 +781,7 @@
         "effort_guess": "3d",
         "source_ref": "{\"kind\": \"doc\", \"id\": \"D1\", \"label\": \"Cost notes\", \"quote\": \"what does it cost?\"}",
         "prev_state": "{\"stage\": \"exploring\", \"idea_status\": \"in_review\", \"park_until\": null, \"park_note\": null, \"archive_reason\": null, \"archive_note\": null, \"stage_changed_at\": \"<time>\", \"after\": \"<time>\"}",
-        "merge_undo": "{\"source\": \"IDEA-2\", \"source_snapshot\": {\"stage\": \"inbox\", \"idea_status\": \"draft\", \"park_until\": null, \"park_note\": null, \"archive_reason\": null, \"archive_note\": null, \"stage_changed_at\": \"<time>\", \"after\": null}, \"target_body\": \"## Problem\\n\\nThe cost is hidden.\\n\\nA page edited with the AI.\", \"votes\": [\"Tuan\", \"user\"], \"at\": \"<time>\"}",
+        "merge_undo": "{\"source\": \"IDEA-2\", \"source_snapshot\": {\"stage\": \"inbox\", \"idea_status\": \"draft\", \"park_until\": null, \"park_note\": null, \"archive_reason\": null, \"archive_note\": null, \"stage_changed_at\": \"<time>\", \"after\": null}, \"target_body\": \"## Problem\\n\\nThe cost is hidden.\\n\\nA page edited with the AI.\", \"votes\": [\"Tuan\", \"user\"], \"at\": \"<time>\", \"rev\": 4}",
         "workspace_retention": "forever",
         "body_rev": 4,
         "body_by": "user"

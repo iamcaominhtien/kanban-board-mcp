@@ -27,7 +27,8 @@ export interface PageDraft {
   base: string;
 }
 
-export type PageStatus = 'saved' | 'saving' | 'error' | 'clash';
+/** `offer`: text left over from before waits for an answer. */
+export type PageStatus = 'saved' | 'saving' | 'error' | 'clash' | 'offer';
 
 interface Session {
   value: string;
@@ -36,6 +37,9 @@ interface Session {
   rev: number;
   busy: boolean;
   clash: PageClash | null;
+  /** The server text that "Keep mine" replaces, until a save has recorded it in the activity. */
+  aside: string | null;
+  offer: PageDraft | null;
   status: PageStatus;
   /** Texts sent whose answer never came: the server may hold one of them. */
   unsure: string[];
@@ -112,6 +116,8 @@ const fresh = (idea: Idea): Session => ({
   rev: idea.bodyRev,
   busy: false,
   clash: null,
+  aside: null,
+  offer: null,
   status: 'saved',
   unsure: [],
   notify: () => {},
@@ -131,27 +137,22 @@ export function usePageSave(idea: Idea, flush?: () => void) {
   const key = keyOf(idea.id);
   const id = idea.id;
 
-  const [start] = useState(() => {
-    let session = sessions.get(key);
-    let offer: PageDraft | null = null;
-    if (session && !session.busy && !session.clash && session.value !== session.saved) {
+  const [session] = useState(() => {
+    let found = sessions.get(key);
+    let left: PageDraft | null = null;
+    if (found && !found.busy && !found.clash && found.value !== found.saved) {
       // a save that failed while the page was left: offer it, rather than send it unasked
-      offer = { text: session.value, base: session.saved };
-      session = undefined;
+      left = { text: found.value, base: found.saved };
+      found = undefined;
     }
-    if (!session) {
-      session = fresh(idea);
-      sessions.set(key, session);
-      offer ??= readDraft(key);
-      if (offer && offer.text === idea.body) {
-        dropDraft(key);
-        offer = null;
-      }
+    if (!found) {
+      found = fresh(idea);
+      found.offer = left ?? readDraft(key);
+      sessions.set(key, found);
     }
-    return { session, offer };
+    return found;
   });
-  const session = start.session;
-  const [offer, setOffer] = useState<PageDraft | null>(start.offer);
+  const offer = session.offer;
 
   useEffect(() => {
     session.notify = redraw;
@@ -170,73 +171,81 @@ export function usePageSave(idea: Idea, flush?: () => void) {
   );
 
   /** Sends what is not saved yet, one request at a time, until the server holds the text on screen. */
-  const push = useCallback(
-    async (setAside?: string) => {
-      if (session.busy || session.clash) return;
-      session.busy = true;
-      let aside = setAside;
-      try {
-        while (session.value !== session.saved) {
-          const text = session.value;
-          set({ status: 'saving' });
-          try {
-            const data = await mutateAsync({ id, body: text, baseRev: session.rev, setAside: aside });
-            aside = undefined;
-            session.saved = text;
-            session.rev = data.bodyRev;
-            session.unsure = [];
-            dropDraft(key, text);
-            if (session.value !== text) keepDraft(key, { text: session.value, base: text });
-          } catch (e) {
-            const error = ideaRuleError(e);
-            if (error.code !== 'page_conflict') {
-              session.unsure.push(text);
-              set({ status: 'error' });
-              return;
-            }
-            const theirs: PageClash = {
-              rev: Number(error.extra.rev),
-              body: String(error.extra.body ?? ''),
-              by: typeof error.extra.by === 'string' ? error.extra.by : null,
-            };
-            // our own save whose answer was lost, or a write that left the text we started from: nothing to choose
-            if (theirs.body === session.saved || session.unsure.includes(theirs.body)) {
-              session.saved = theirs.body;
-              session.rev = theirs.rev;
-              continue;
-            }
-            set({ clash: theirs, status: 'clash' });
+  const push = useCallback(async () => {
+    if (session.busy || session.clash) return;
+    session.busy = true;
+    try {
+      while (session.value !== session.saved || session.aside !== null) {
+        const text = session.value;
+        set({ status: 'saving' });
+        try {
+          const setAside = session.aside ?? undefined;
+          const data = await mutateAsync({ id, body: text, baseRev: session.rev, setAside });
+          session.aside = null;
+          session.saved = text;
+          session.rev = data.bodyRev;
+          session.unsure = [];
+          dropDraft(key, text);
+          if (session.value !== text) keepDraft(key, { text: session.value, base: text });
+        } catch (e) {
+          const error = ideaRuleError(e);
+          if (error.code !== 'page_conflict') {
+            session.unsure.push(text);
+            set({ status: 'error' });
             return;
           }
+          const theirs: PageClash = {
+            rev: Number(error.extra.rev),
+            body: String(error.extra.body ?? ''),
+            by: typeof error.extra.by === 'string' ? error.extra.by : null,
+          };
+          // our own save whose answer was lost, or a write that left the text we started from: nothing to choose
+          const ours = session.unsure.includes(theirs.body);
+          if (ours) session.aside = null;
+          if (ours || theirs.body === session.saved) {
+            session.saved = theirs.body;
+            session.rev = theirs.rev;
+            continue;
+          }
+          set({ clash: theirs, aside: null, status: 'clash' });
+          return;
         }
-        dropDraft(key, session.saved);
-        set({ status: 'saved' });
-      } finally {
-        session.busy = false;
-        session.notify();
       }
-    },
-    [id, key, mutateAsync, session, set],
-  );
+      dropDraft(key, session.saved);
+      set({ status: 'saved' });
+    } finally {
+      session.busy = false;
+      session.notify();
+    }
+  }, [id, key, mutateAsync, session, set]);
 
   const flushRef = useRef(flush);
   flushRef.current = flush;
+  const dirty = session.value !== session.saved;
+  const { busy, clash, aside } = session;
 
   // a change made elsewhere is shown while there is nothing of ours to lose
   useEffect(() => {
     // the editor reports typing a moment late: ask for it first, or the new text would replace it unseen
     if (idea.body !== session.saved) flushRef.current?.();
-    if (session.busy || session.clash || session.value !== session.saved || idea.bodyRev < session.rev) return;
+    if (session.clash) {
+      // the choice offered is between my text and the page as it is now
+      if (idea.bodyRev > session.clash.rev) {
+        set({ clash: { rev: idea.bodyRev, body: idea.body, by: session.clash.by } });
+      }
+      return;
+    }
+    if (session.busy || session.value !== session.saved || session.aside !== null || idea.bodyRev < session.rev) return;
     session.rev = idea.bodyRev;
     if (idea.body !== session.saved) set({ value: idea.body, saved: idea.body, status: 'saved' });
-  }, [idea.body, idea.bodyRev, session, set, session.busy]);
+  }, [idea.body, idea.bodyRev, session, set, busy, clash, aside, dirty]);
 
   useEffect(() => {
     if (offer && offer.text === idea.body) {
       dropDraft(key, offer.text);
-      setOffer(null);
+      set({ offer: null });
     }
-  }, [offer, idea.body, key]);
+  }, [offer, idea.body, key, set]);
 
   // leaving the page sends what is waiting for the pause
   useEffect(
@@ -254,7 +263,7 @@ export function usePageSave(idea: Idea, flush?: () => void) {
     (text: string) => {
       if (text === session.value) return;
       set({ value: text });
-      if (text === session.saved) dropDraft(key);
+      if (text === session.saved && session.aside === null) dropDraft(key);
       else keepDraft(key, { text, base: session.saved });
       if (timer.current) clearTimeout(timer.current);
       timer.current = setTimeout(() => {
@@ -269,9 +278,11 @@ export function usePageSave(idea: Idea, flush?: () => void) {
   const keepMine = useCallback(() => {
     const theirs = session.clash;
     if (!theirs) return;
-    set({ clash: null, saved: theirs.body, rev: theirs.rev });
-    void push(theirs.body);
-  }, [push, session, set]);
+    // `saved` stays the text we wrote on until the save is taken, so a failure here still asks again later
+    keepDraft(key, { text: session.value, base: session.saved });
+    set({ clash: null, rev: theirs.rev, aside: theirs.body });
+    void push();
+  }, [key, push, session, set]);
 
   /** Takes the server's text; ours is recorded in the activity first, so a failure here changes nothing. */
   const takeTheirs = useCallback(async () => {
@@ -285,31 +296,32 @@ export function usePageSave(idea: Idea, flush?: () => void) {
 
   /** Puts the left-over text back; a page that moved on since asks which to keep. */
   const takeOffer = useCallback(() => {
-    if (!offer) return;
-    setOffer(null);
-    if (idea.body !== offer.base) {
+    const left = session.offer;
+    if (!left) return;
+    if (idea.body !== left.base) {
       set({
-        value: offer.text,
-        saved: offer.base,
+        offer: null,
+        value: left.text,
+        saved: left.base,
         clash: { rev: idea.bodyRev, body: idea.body, by: null },
         status: 'clash',
       });
       return;
     }
-    set({ value: offer.text, saved: idea.body, rev: idea.bodyRev });
-    keepDraft(key, { text: offer.text, base: idea.body });
+    set({ offer: null, value: left.text, saved: idea.body, rev: idea.bodyRev });
+    keepDraft(key, { text: left.text, base: idea.body });
     void push();
-  }, [offer, idea.body, idea.bodyRev, key, push, set]);
+  }, [idea.body, idea.bodyRev, key, push, session, set]);
 
   const discardOffer = useCallback(() => {
-    dropDraft(key);
-    setOffer(null);
-  }, [key]);
+    dropDraft(key, session.offer?.text);
+    set({ offer: null });
+  }, [key, session, set]);
 
   return {
     value: session.value,
-    status: session.status,
-    clash: session.clash,
+    status: offer ? ('offer' as const) : session.status,
+    clash,
     offer,
     change,
     keepMine,

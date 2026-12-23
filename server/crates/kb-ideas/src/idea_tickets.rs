@@ -80,7 +80,8 @@ pub(crate) fn select_ideas(session: &Session) -> Select<idea_ticket::Entity> {
 
 /// `_get_idea_ticket_or_raise`: the idea with its records.
 pub(crate) async fn get_idea_ticket_or_raise(session: &Session, ticket_id: &str) -> Result<Idea, Error> {
-    match idea_ticket::Entity::find_by_id(ticket_id).one(session).await? {
+    // every caller changes the idea, so it is read under the row's write lock
+    match session.read_for_edit::<idea_ticket::Entity, _>(ticket_id).await? {
         Some(row) => Ok(load(session, row).await?),
         None => value_error(format!("Idea ticket '{ticket_id}' not found")),
     }
@@ -388,7 +389,7 @@ pub async fn update_idea_ticket(
     author: Option<&str>,
     fields: &Map<String, Value>,
 ) -> Result<Option<Idea>, Error> {
-    let Some(row) = idea_ticket::Entity::find_by_id(ticket_id).one(session).await? else {
+    let Some(row) = session.read_for_edit::<idea_ticket::Entity, _>(ticket_id).await? else {
         return Ok(None);
     };
     let mut idea = load(session, row).await?;
@@ -555,7 +556,7 @@ pub async fn update_idea_status(
     reason: Option<&str>,
     author: Option<&str>,
 ) -> Result<Idea, Error> {
-    let Some(row) = idea_ticket::Entity::find_by_id(ticket_id).one(session).await? else {
+    let Some(row) = session.read_for_edit::<idea_ticket::Entity, _>(ticket_id).await? else {
         return value_error(format!("Idea ticket '{ticket_id}' not found"));
     };
     let mut idea = load(session, row).await?;

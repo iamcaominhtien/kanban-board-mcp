@@ -172,20 +172,22 @@ export function IdeaPage({
         <span className="is-grow" />
         {tab === 'page' && saveState && (
           <span
-            className={`is-muted is-head-saved ${saveState === 'refused' || saveState === 'clash' ? 'is-head-saved-full' : ''}`}
+            className={`is-muted is-head-saved ${saveState === 'refused' ? 'is-head-saved-full' : ''}`}
             aria-live="polite"
           >
-            {saveState === 'clash'
-              ? 'Not saved: choose which version to keep'
-              : saveState === 'refused'
-                ? 'Not saved: this idea can no longer be changed. Copy your text before you leave.'
-                : saveState === 'readonly'
-                  ? 'Read only'
-                  : saveState === 'saving'
-                    ? 'Saving…'
-                    : saveState === 'error'
-                      ? 'Could not save. Your text is kept here; keep typing to retry.'
-                      : 'Saved'}
+            {saveState === 'offer'
+              ? 'Unsaved text found'
+              : saveState === 'clash'
+                ? 'Not saved: choose a version'
+                : saveState === 'refused'
+                  ? 'Not saved: this idea can no longer be changed. Copy your text before you leave.'
+                  : saveState === 'readonly'
+                    ? 'Read only'
+                    : saveState === 'saving'
+                      ? 'Saving…'
+                      : saveState === 'error'
+                        ? 'Could not save. Your text is kept here; keep typing to retry.'
+                        : 'Saved'}
           </span>
         )}
         {TOOLS.map((t) => (
@@ -948,11 +950,16 @@ function PageTab({
   return (
     <div className="is-editor" data-testid="idea-editor">
       {page.offer && (
-        <PageDraftOffer draft={page.offer} readOnly={readOnly} onUse={page.takeOffer} onDiscard={page.discardOffer} />
+        <PageDraftOffer
+          draft={page.offer}
+          pageChanged={page.offer.base !== idea.body}
+          readOnly={readOnly}
+          onUse={page.takeOffer}
+          onDiscard={page.discardOffer}
+        />
       )}
       {page.clash && (
         <PageClashDialog
-          key={page.clash.rev}
           clash={page.clash}
           mine={page.value}
           onKeepMine={page.keepMine}

@@ -7,7 +7,7 @@ use kb_db::entities::project;
 use kb_db::sea_orm::EntityTrait;
 use serde_json::{Map, Value, json};
 
-use super::{get_or_raise, now, save, write_body};
+use super::{get_for_edit, now, record_set_aside, save, write_body};
 use crate::error::{Error, value_error};
 use crate::idea_tickets::{DEFAULT_AUTHOR, add_trail};
 use crate::model::{Idea, WORKSPACE_RETENTIONS};
@@ -21,7 +21,7 @@ pub async fn assign_project(
     project_id: Option<&str>,
     author: Option<&str>,
 ) -> Result<Idea, Error> {
-    let mut idea = get_or_raise(session, idea_id).await?;
+    let mut idea = get_for_edit(session, idea_id).await?;
     if let Some(project_id) = project_id {
         if project::Entity::find_by_id(project_id).one(session).await?.is_none() {
             return value_error(format!("Project '{project_id}' not found"));
@@ -101,7 +101,7 @@ fn head(text: &str, n: usize) -> String {
 ///
 /// Text edits are recorded with a short before/after so Activity can show what changed.
 pub async fn update_page(session: &Session, idea_id: &str, changes: &PageChanges<'_>) -> Result<Idea, Error> {
-    let mut idea = get_or_raise(session, idea_id).await?;
+    let mut idea = get_for_edit(session, idea_id).await?;
     let now = now();
     let author = changes.author;
     let ai = changes.ai;
@@ -116,9 +116,7 @@ pub async fn update_page(session: &Session, idea_id: &str, changes: &PageChanges
     }
     // the text that lost a clash of two saves is kept whole, so nobody's words disappear
     if let Some(text) = changes.set_aside.filter(|t| !t.is_empty() && *t != idea.row.body) {
-        let mut meta = Map::new();
-        meta.insert("text".into(), json!(text));
-        add_trail(&mut idea.row, "Page text set aside", &now, author, Some("page"), Some(meta), false);
+        record_set_aside(&mut idea.row, text, &now, author);
     }
     if let Some(details) = changes.details.filter(|d| *d != idea.row.details) {
         idea.row.details = details.to_string();
@@ -168,7 +166,7 @@ pub async fn record_outcome(
     if !["worked", "partly", "no"].contains(&outcome) {
         return value_error("outcome must be worked, partly or no");
     }
-    let mut idea = get_or_raise(session, idea_id).await?;
+    let mut idea = get_for_edit(session, idea_id).await?;
     idea.row.outcome = Some(outcome.to_string());
     idea.row.outcome_note = note.map(str::to_string);
     let mut meta = Map::new();

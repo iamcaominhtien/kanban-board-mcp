@@ -2925,6 +2925,17 @@ a.is-entry-chip:hover {
   gap: 12px;
   flex-wrap: wrap;
 }
+.is-clash-version pre {
+  position: relative;
+}
+.is-clash-version pre > span,
+.is-clash-version pre > mark {
+  display: block;
+}
+.is-clash-version pre > mark {
+  background: #fff1d6;
+  color: inherit;
+}
 .is-clash-version {
   flex: 1 1 280px;
   min-width: 0;

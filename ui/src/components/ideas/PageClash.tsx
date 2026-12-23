@@ -1,12 +1,14 @@
 /** What a person is asked when their page text and the server's do not agree. */
-import { useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { lineDiff } from '../canvas/lineDiff';
+import { currentActor } from '../notifications/notificationUi';
 import { ModalShell, Spacer } from '../docs/docsShared';
 import { useToast } from '../Toast';
 import { ideaRuleError } from '../../api/ideas';
 import type { PageClash, PageDraft } from './usePageSave';
 
 /** Copies `text`, and says whether it worked. */
-function useCopy() {
+export function useCopy() {
   const toast = useToast();
   return (text: string) => {
     void Promise.resolve(navigator.clipboard?.writeText(text))
@@ -15,15 +17,39 @@ function useCopy() {
   };
 }
 
-function Version({ label, text }: { label: string; text: string }) {
+/** One of the two texts, with the lines the other does not have marked and the first of them in view. */
+function Version({ label, lines }: { label: string; lines: { text: string; differs: boolean }[] }) {
+  const box = useRef<HTMLPreElement>(null);
+  useEffect(() => {
+    const first = box.current?.querySelector<HTMLElement>('mark');
+    if (box.current && first) box.current.scrollTop = Math.max(0, first.offsetTop - 40);
+  }, [lines]);
+  const empty = lines.every((line) => !line.text);
   return (
     <div className="is-clash-version">
       <div className="is-label">{label}</div>
-      <pre tabIndex={0} aria-label={label}>
-        {text || '(empty)'}
+      <pre ref={box} tabIndex={0} aria-label={label}>
+        {empty
+          ? '(empty)'
+          : lines.map((line, i) =>
+              line.differs ? <mark key={i}>{line.text || ' '}</mark> : <span key={i}>{line.text || ' '}</span>,
+            )}
       </pre>
     </div>
   );
+}
+
+/** The words for who changed the page, seen by the person asked to choose. */
+function changedBy(by: string | null) {
+  if (by === null) return { title: 'This page changed after you wrote your text', label: 'The page now' };
+  if (by.toLowerCase() === currentActor().toLowerCase()) {
+    return { title: 'This page was changed in another window while you were writing', label: 'The other window' };
+  }
+  const who = by === 'user' ? 'Someone else' : by;
+  return {
+    title: `${who} changed this page while you were writing`,
+    label: by === 'user' ? 'Their text' : `${who}'s text`,
+  };
 }
 
 /**
@@ -45,12 +71,18 @@ export function PageClashDialog({
   const [busy, setBusy] = useState(false);
   const toast = useToast();
   const copy = useCopy();
-  const who = !clash.by || clash.by === 'user' ? 'Someone else' : clash.by;
+  const who = changedBy(clash.by);
+  const [ours, theirs] = useMemo(() => {
+    const rows = lineDiff(clash.body, mine);
+    const side = (own: '+' | '-') =>
+      rows.filter((r) => r.t === ' ' || r.t === own).map((r) => ({ text: r.s, differs: r.t === own }));
+    return [side('+'), side('-')];
+  }, [clash.body, mine]);
   if (!open) {
     return (
       <div className="is-banner is-banner-warn" style={{ marginBottom: 10 }} data-testid="page-clash-banner">
         <div style={{ flex: 1 }}>
-          <b>Your text is not saved.</b> {who} changed this page. Choose which version to keep.
+          <b>Your text is not saved.</b> {who.title}. Choose which version to keep.
         </div>
         <button type="button" className="is-btn is-btn-sm" onClick={() => setOpen(true)}>
           Choose a version
@@ -62,8 +94,8 @@ export function PageClashDialog({
     <ModalShell
       width={720}
       ariaLabel="Choose which page text to keep"
-      title={<span style={{ overflowWrap: 'anywhere' }}>{who} changed this page while you were writing</span>}
-      subtitle="The version you do not keep stays in the Activity of this idea."
+      title={<span style={{ overflowWrap: 'anywhere' }}>{who.title}</span>}
+      subtitle="Lines that differ are highlighted. The version you do not keep stays in the Activity of this idea."
       onClose={() => setOpen(false)}
       testId="page-clash"
       bodyStyle={{ padding: '16px 22px' }}
@@ -94,8 +126,8 @@ export function PageClashDialog({
       }
     >
       <div className="is-clash">
-        <Version label="Your text" text={mine} />
-        <Version label={`${who === 'Someone else' ? 'Their' : `${who}'s`} text`} text={clash.body} />
+        <Version label="Your text" lines={ours} />
+        <Version label={who.label} lines={theirs} />
       </div>
     </ModalShell>
   );
@@ -104,11 +136,14 @@ export function PageClashDialog({
 /** Text left over from an earlier visit that never reached the server: use it, copy it or drop it. */
 export function PageDraftOffer({
   draft,
+  pageChanged,
   readOnly,
   onUse,
   onDiscard,
 }: {
   draft: PageDraft;
+  /** The page was written again after the left-over text. */
+  pageChanged: boolean;
   readOnly: boolean;
   onUse: () => void;
   onDiscard: () => void;
@@ -121,7 +156,9 @@ export function PageDraftOffer({
         <b>Text you wrote here was not saved.</b>{' '}
         {readOnly
           ? 'You cannot change this page now; copy it if you still need it.'
-          : 'Use it to put it back on the page, or discard it.'}
+          : `Use it or discard it; you can write again once you choose.${
+              pageChanged ? ' The page has changed since, so using it asks which to keep.' : ''
+            }`}
         <pre tabIndex={0} aria-label="Unsaved text">
           {draft.text || '(empty)'}
         </pre>

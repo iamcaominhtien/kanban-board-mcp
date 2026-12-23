@@ -6,7 +6,7 @@ use kb_db::entities::idea_log_entry;
 use kb_db::sea_orm::{ActiveModelTrait, ActiveValue::Set, ColumnTrait, EntityTrait, ModelTrait, QueryFilter};
 use serde_json::Value;
 
-use super::{CLOSED_STAGES, add_evidence, get_or_raise, neg, now, save};
+use super::{CLOSED_STAGES, add_evidence, get_for_edit, neg, now, save};
 use crate::error::{Error, rule_error, value_error};
 use crate::idea_tickets::add_trail;
 use crate::idea_tickets::find_assumption;
@@ -44,7 +44,7 @@ pub async fn add_log_entry(
     if pytext::strip(body).is_empty() {
         return value_error("body cannot be empty");
     }
-    let mut idea = get_or_raise(session, idea_id).await?;
+    let mut idea = get_for_edit(session, idea_id).await?;
     if CLOSED_STAGES.contains(&idea.row.stage.as_str()) {
         return rule_error("idea_closed", "The idea is closed: reopen it to add to the log");
     }
@@ -117,7 +117,7 @@ pub async fn delete_log_entry(
     author: Option<&str>,
 ) -> Result<(), Error> {
     let entry = find(session, idea_id, entry_id).await?;
-    let mut idea = get_or_raise(session, idea_id).await?;
+    let mut idea = get_for_edit(session, idea_id).await?;
     let label = format!("Log entry deleted ({})", entry.kind);
     entry.delete(session).await?;
     add_trail(&mut idea.row, &label, &now(), author, Some("log"), None, false);

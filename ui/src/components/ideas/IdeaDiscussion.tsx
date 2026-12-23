@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { useCopy } from './PageClash';
 import { extractError } from '../../api/extractError';
 import {
   ideaRuleError,
@@ -597,6 +598,7 @@ function dayLabel(iso: string): string {
 
 function Diff({ entry }: { entry: IdeaActivityEntry }) {
   const [open, setOpen] = useState(false);
+  const copy = useCopy();
   const from = String(entry.meta?.from ?? '');
   const to = String(entry.meta?.to ?? '');
   const aside = entry.kind === 'page' ? String(entry.meta?.text ?? '') : '';
@@ -605,6 +607,9 @@ function Diff({ entry }: { entry: IdeaActivityEntry }) {
       <div>
         <button type="button" className="is-link" onClick={() => setOpen(!open)}>
           {open ? 'Hide the text' : 'Show the text'}
+        </button>{' '}
+        <button type="button" className="is-link" onClick={() => copy(aside)}>
+          Copy the text
         </button>
         {open && <pre className="is-diff">{aside}</pre>}
       </div>

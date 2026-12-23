@@ -156,6 +156,64 @@ describe('usePageSave', () => {
     expect(page.result.current.clash).toMatchObject({ body: 'theirs' });
   });
 
+  it('keeps the offer until it is answered, however often the page is left', async () => {
+    localStorage.setItem('idea-draft:IDEA-1:user', JSON.stringify({ text: 'never sent', base: 'base' }));
+    open().unmount();
+
+    const again = open();
+
+    expect(again.result.current.offer).toEqual({ text: 'never sent', base: 'base' });
+    expect(again.result.current.status).toBe('offer');
+  });
+
+  it('still records the replaced text when "Keep mine" only gets through on a later try', async () => {
+    send.mockRejectedValueOnce(clash('theirs', 4));
+    send.mockRejectedValueOnce(new Error('offline'));
+    send.mockResolvedValue({ bodyRev: 5 });
+    const page = open();
+    act(() => page.result.current.change('mine'));
+    await pause();
+    await act(async () => page.result.current.keepMine());
+    page.rerender(idea('theirs', 4));
+    expect(page.result.current.value).toBe('mine');
+
+    act(() => page.result.current.change('mine more'));
+    await pause();
+
+    expect(send.mock.calls[2][0]).toMatchObject({ body: 'mine more', baseRev: 4, setAside: 'theirs' });
+    expect(page.result.current.status).toBe('saved');
+  });
+
+  it('asks again when "Keep mine" failed and the page was left', async () => {
+    send.mockRejectedValueOnce(clash('theirs', 4));
+    send.mockRejectedValueOnce(new Error('offline'));
+    const first = open();
+    act(() => first.result.current.change('mine'));
+    await pause();
+    await act(async () => first.result.current.keepMine());
+    first.unmount();
+
+    const again = open(idea('theirs', 4));
+    act(() => again.result.current.takeOffer());
+
+    expect(again.result.current.clash).toMatchObject({ body: 'theirs', rev: 4 });
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  it('offers the choice against the page as it is now, and takes the newest', async () => {
+    send.mockRejectedValueOnce(clash('theirs', 4));
+    send.mockResolvedValue({ bodyRev: 6 });
+    const page = open();
+    act(() => page.result.current.change('mine'));
+    await pause();
+
+    page.rerender(idea('theirs, longer', 6));
+    expect(page.result.current.clash).toMatchObject({ body: 'theirs, longer', rev: 6, by: 'Mia' });
+    await act(() => page.result.current.takeTheirs());
+
+    expect(page.result.current.value).toBe('theirs, longer');
+  });
+
   it('shows a change made elsewhere only while there is nothing unsaved', async () => {
     send.mockRejectedValue(new Error('offline'));
     const page = open();

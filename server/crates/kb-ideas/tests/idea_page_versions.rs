@@ -129,3 +129,65 @@ async fn every_other_way_of_writing_the_page_raises_its_version() {
     assert_eq!(merged.status, 200, "{}", merged.text());
     assert_eq!((after_legacy, after_merge, after_undo), (json!(1), json!(2), json!(3)));
 }
+
+#[tokio::test]
+async fn undoing_a_merge_keeps_what_was_written_since() {
+    guard!("undoing_a_merge_keeps_what_was_written_since");
+    let s = Server::start().await;
+    let c = s.client();
+    let target = two_writers(&c).await;
+    let untouched = id(&create_idea(&c, &id(&create_project(&c).await), json!({"title": "Quiet"})).await);
+    let project = page(&c, &target).await["project_id"].as_str().map(str::to_string).expect("project");
+    let first = id(&create_idea(&c, &project, json!({"title": "First"})).await);
+    let second = id(&create_idea(&c, &project, json!({"title": "Second"})).await);
+    c.patch(&format!("{API}/{target}/page"), json!({"body": "before"})).await;
+    c.post(&format!("{API}/{first}/merge"), json!({"into_id": target})).await;
+    c.patch(&format!("{API}/{target}/page"), json!({"body": "written after the merge"})).await;
+
+    let undone = c.post_empty(&format!("{API}/{target}/undo-merge")).await;
+
+    assert_eq!(undone.status, 200, "{}", undone.text());
+    assert_eq!(page(&c, &target).await["body"], json!("before"));
+    assert!(set_aside(&c, &target).await.contains(&"written after the merge".to_string()));
+    c.post(&format!("{API}/{second}/merge"), json!({"into_id": untouched})).await;
+    c.post_empty(&format!("{API}/{untouched}/undo-merge")).await;
+    assert!(set_aside(&c, &untouched).await.is_empty(), "nothing was written, so nothing is set aside");
+}
+
+#[tokio::test]
+async fn votes_and_saves_at_the_same_moment_do_not_drop_a_text_set_aside() {
+    guard!("votes_and_saves_at_the_same_moment_do_not_drop_a_text_set_aside");
+    let s = Server::start().await;
+    let c = s.client();
+    let idea = two_writers(&c).await;
+    let path = format!("{API}/{idea}");
+
+    let mut work = tokio::task::JoinSet::new();
+    for n in 0..8 {
+        let (c, path) = (c.clone(), path.clone());
+        work.spawn(
+            async move { c.patch(&format!("{path}/page"), json!({"set_aside": format!("kept {n}")})).await.status },
+        );
+    }
+    for name in ["Mia", "Max"] {
+        let (c, path) = (who(&c, name), path.clone());
+        work.spawn(async move { c.post(&format!("{path}/vote"), json!({"voter": name, "on": true})).await.status });
+    }
+    while let Some(status) = work.join_next().await {
+        assert_eq!(status.expect("request"), 200);
+    }
+
+    let mut kept = set_aside(&c, &idea).await;
+    kept.sort();
+    assert_eq!(kept, (0..8).map(|n| format!("kept {n}")).collect::<Vec<_>>());
+}
+
+/// The whole texts the activity of an idea holds because they were replaced.
+async fn set_aside(c: &Client, idea: &str) -> Vec<String> {
+    page(c, idea).await["activity_trail"]
+        .as_array()
+        .expect("trail")
+        .iter()
+        .filter_map(|e| e["meta"]["text"].as_str().map(str::to_string))
+        .collect()
+}
