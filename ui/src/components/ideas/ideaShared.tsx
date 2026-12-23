@@ -152,6 +152,10 @@ export function BulbIcon({ size = 16 }: { size?: number }) {
   );
 }
 
+/** What a viewer is told where the log and the workspace take writes. */
+export const VIEWER_WRITE_NOTE =
+  'Only members can add to the log or put files in the workspace. Everyone who can see the idea can read the log and activity.';
+
 /** Keyboard key cap. */
 export function Kbd({ children }: { children: ReactNode }) {
   return <kbd className="is-kbd">{children}</kbd>;

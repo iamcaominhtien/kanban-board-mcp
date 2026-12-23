@@ -48,7 +48,7 @@ async fn test_status_and_switches() {
 
 #[tokio::test]
 async fn test_triage_advice() {
-    let Some((f, _pid, a, b)) = ideas("test_triage_advice", json!({})).await else { return };
+    let Some((f, pid, a, b)) = ideas("test_triage_advice", json!({})).await else { return };
     let c = &f.c;
     f.record();
     f.answer_json(&json!({"action": "merge", "reason": "Same as Dark mode.", "confidence": "high", "target_id": a}));
@@ -82,6 +82,12 @@ async fn test_triage_advice() {
         listed.as_array().expect("list").iter().map(|x| x["action"].as_str().expect("action").to_string()).collect();
     actions.sort();
     assert_eq!(actions, ["merge", "none"]);
+    // someone who may not change the idea cannot dismiss what was suggested for everyone else
+    let state = format!("{BASE}/advice/{}/state", adv["id"].as_str().expect("id"));
+    let added = c.post(&format!("/projects/{pid}/members"), json!({"name": "Vera", "role": "viewer"})).await;
+    added.assert_status(201);
+    let refused = c.clone().header("X-Actor", "Vera").post(&state, json!({"state": "ignored"})).await;
+    assert!(refused.status == 403 && refused.json()["detail"]["code"] == "read_only", "{}", refused.text());
     let done =
         c.post(&format!("{BASE}/advice/{}/state", adv["id"].as_str().expect("id")), json!({"state": "accepted"})).await;
     assert_eq!(done.json(), json!({"id": adv["id"], "state": "accepted"}));

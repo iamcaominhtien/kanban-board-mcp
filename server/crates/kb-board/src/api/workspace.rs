@@ -7,12 +7,15 @@ use axum::http::{HeaderMap, Method};
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use kb_base::error::{Body, Path, Query};
-use kb_base::{ApiError, ApiResult, Routes, events};
-use kb_db::entities::workspace_settings;
+use kb_base::{ApiError, ApiResult, Routes, activity, events};
+use kb_db::Session;
+use kb_db::entities::{idea_ticket, workspace_settings};
+use kb_db::sea_orm::EntityTrait;
 use kb_files::FileResponse;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::idea_access::{IDEA_READ_ONLY, may_edit_idea};
 use crate::schemas::{TicketRead, WorkspaceSettingsUpdate};
 use crate::workspace::{self, Error, MAX_UPLOAD_BYTES};
 
@@ -89,6 +92,42 @@ fn download_flag(raw_query: Option<&str>) -> ApiResult<bool> {
             "bool_parsing",
         )),
     }
+}
+
+/// What a write to a workspace does, for the rule of a closed idea.
+enum IdeaWrite {
+    /// Adds or removes something: refused once the idea is closed.
+    Change,
+    /// Opens the folder, which only makes it when it is missing: a closed idea's existing folder still opens.
+    Open,
+}
+
+/// Refuses a write to an idea's workspace from someone who may not change the idea (403), or once the idea is
+/// archived or shipped (409). A ticket's workspace passes.
+async fn check_idea_write(session: &Session, id: &str, write: IdeaWrite) -> ApiResult<()> {
+    if !id.starts_with("IDEA-") {
+        return Ok(());
+    }
+    let Some(idea) = idea_ticket::Entity::find_by_id(id).one(session).await? else {
+        return Ok(());
+    };
+    if !may_edit_idea(session, &idea, &activity::current_actor()).await? {
+        return Err(ApiError::forbidden(json!({"code": "read_only", "message": IDEA_READ_ONLY})));
+    }
+    if !workspace::IDEA_CLOSED_STAGES.contains(&idea.stage.as_str()) {
+        return Ok(());
+    }
+    if matches!(write, IdeaWrite::Open) {
+        let settings = workspace::get_workspace_settings(session).await.map_err(http)?;
+        let folder = workspace::resolve_workspace_path(&settings.root_path, id).await;
+        if folder.is_ok_and(|folder| folder.is_dir()) {
+            return Ok(());
+        }
+    }
+    Err(ApiError::conflict(json!({
+        "code": "idea_closed",
+        "message": "The idea is closed: reopen it to change its files",
+    })))
 }
 
 /// The routes of this file.
@@ -171,6 +210,7 @@ async fn patch_ticket_workspace_retention(
 /// Create a ticket's workspace folder.
 async fn init_workspace(Path(ticket_id): Path<String>) -> ApiResult<Json<Value>> {
     let session = kb_db::session();
+    check_idea_write(&session, &ticket_id, IdeaWrite::Change).await?;
     let folder = workspace::init_ticket_workspace(&session, &ticket_id).await.map_err(http)?;
     Ok(Json(json!({"path": folder.to_string_lossy(), "exists": true})))
 }
@@ -178,6 +218,7 @@ async fn init_workspace(Path(ticket_id): Path<String>) -> ApiResult<Json<Value>>
 /// Open a ticket's workspace folder in the file manager.
 async fn open_workspace(Path(ticket_id): Path<String>) -> ApiResult<Json<Value>> {
     let session = kb_db::session();
+    check_idea_write(&session, &ticket_id, IdeaWrite::Open).await?;
     let path = workspace::open_in_file_manager(&session, &ticket_id).await.map_err(http)?;
     Ok(Json(json!({"path": path})))
 }
@@ -188,6 +229,7 @@ async fn create_workspace_folder(
     Body(body): Body<FolderBody>,
 ) -> ApiResult<Json<Value>> {
     let session = kb_db::session();
+    check_idea_write(&session, &ticket_id, IdeaWrite::Change).await?;
     let name = workspace::create_folder(&session, &ticket_id, &body.path).await.map_err(http)?;
     Ok(Json(json!({"name": name})))
 }
@@ -222,6 +264,7 @@ async fn upload_workspace_file(
         return Err(missing());
     };
     let session = kb_db::session();
+    check_idea_write(&session, &ticket_id, IdeaWrite::Change).await?;
     let saved = workspace::save_upload(&session, &ticket_id, &directory, &filename, data).await.map_err(http)?;
     Ok(Json(saved))
 }
@@ -275,6 +318,7 @@ async fn delete_workspace_entry(
     Query(query): Query<PathQuery>,
 ) -> ApiResult<Json<Value>> {
     let session = kb_db::session();
+    check_idea_write(&session, &ticket_id, IdeaWrite::Change).await?;
     workspace::delete_entry(&session, &ticket_id, &query.path).await.map_err(http)?;
     Ok(Json(json!({"deleted": query.path})))
 }

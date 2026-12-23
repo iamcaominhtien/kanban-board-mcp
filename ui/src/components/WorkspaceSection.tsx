@@ -38,6 +38,8 @@ export interface IdeaRetentionControl {
 interface WorkspaceSectionProps {
   ticketId: string;
   readOnly?: boolean;
+  /** Someone who may only read: "Open folder" is off too, because the server refuses it. */
+  viewOnly?: boolean;
   /** Set when the folder belongs to an idea: the retention controls then speak about the idea. */
   ideaRetention?: IdeaRetentionControl;
 }
@@ -115,7 +117,12 @@ function FileIcon({ entry }: { entry: WorkspaceFile }) {
  * Ticket's workspace folder: browse, upload, preview and delete files.
  * @param props.readOnly - Hide upload, folder creation and delete actions.
  */
-export function WorkspaceSection({ ticketId, readOnly = false, ideaRetention }: WorkspaceSectionProps) {
+export function WorkspaceSection({
+  ticketId,
+  readOnly = false,
+  viewOnly = false,
+  ideaRetention,
+}: WorkspaceSectionProps) {
   const { data: ws, isLoading, refetch, isFetching } = useTicketWorkspace(ticketId);
   const setRetention = useSetTicketWorkspaceRetention();
   const initMut = useWorkspaceAction<void>(ticketId, () => initTicketWorkspace(ticketId));
@@ -321,7 +328,12 @@ export function WorkspaceSection({ ticketId, readOnly = false, ideaRetention }: 
               }}
             />
           )}
-          <button type="button" className={styles.actionBtn} onClick={openFolder} disabled={!ws?.exists && readOnly}>
+          <button
+            type="button"
+            className={styles.actionBtn}
+            onClick={openFolder}
+            disabled={viewOnly || (!ws?.exists && readOnly)}
+          >
             <Icon d={[FOLDER, 'M12 11V16', 'M9.5 13.5L12 11L14.5 13.5']} />
             Open folder
           </button>

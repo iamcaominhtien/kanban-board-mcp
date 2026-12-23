@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { IdeaRow, IdeaStage } from '../../types/idea';
 import { STAGE_LABELS } from '../../types/idea';
-import { AiChip, Demand, ReadinessBar, shortDate } from './ideaShared';
+import { AiChip, Demand, ReadinessBar, StateCard, shortDate } from './ideaShared';
 import { IdeaIcon } from './ideaIcons';
 import { WarningChip } from './IdeaList';
 
@@ -41,7 +41,11 @@ export function IdeaStages({ ideas, showArchived, onOpen, onMove }: Props) {
     ? [...COLUMNS, { stage: 'archived' as IdeaStage, hint: 'Kept with their reason.' }]
     : COLUMNS;
 
-  return (
+  // a viewer of every idea shown has nothing to drag or drop
+  const canDrop = ideas.length === 0 || ideas.some((i) => i.canEdit);
+  const viewOnly = ideas.filter((i) => !i.canEdit).length;
+
+  const board = (
     <div className="is-stages" role="list" aria-label="Stages">
       {columns.map(({ stage, hint }) => {
         const items = ideas.filter((i) => i.stage === stage);
@@ -53,6 +57,7 @@ export function IdeaStages({ ideas, showArchived, onOpen, onMove }: Props) {
             aria-label={STAGE_LABELS[stage]}
             data-testid={`stage-col-${stage}`}
             onDragOver={(e) => {
+              if (!canDrop) return;
               e.preventDefault();
               setOver(stage);
             }}
@@ -62,7 +67,7 @@ export function IdeaStages({ ideas, showArchived, onOpen, onMove }: Props) {
               setOver(null);
               const id = e.dataTransfer.getData('text/idea-id');
               const idea = ideas.find((i) => i.id === id);
-              if (idea) onMove(idea, stage);
+              if (idea?.canEdit) onMove(idea, stage);
             }}
           >
             <header className="is-col-head">
@@ -75,9 +80,9 @@ export function IdeaStages({ ideas, showArchived, onOpen, onMove }: Props) {
               <article
                 key={idea.id}
                 className="is-card"
-                draggable
+                draggable={idea.canEdit}
                 tabIndex={0}
-                title={idea.id}
+                title={idea.canEdit ? idea.id : `${idea.id} · view only`}
                 data-testid={`idea-card-${idea.id}`}
                 onDragStart={(e) => {
                   e.dataTransfer.setData('text/idea-id', idea.id);
@@ -119,7 +124,10 @@ export function IdeaStages({ ideas, showArchived, onOpen, onMove }: Props) {
                     <span className="is-muted">Back {shortDate(idea.parkUntil)}</span>
                   )}
                   {idea.ticket && (
-                    <span className="is-ticket-chip" title={`${idea.ticket.title} · ${idea.ticket.status}`}>
+                    <span
+                      className="is-ticket-chip"
+                      title={[idea.ticket.title, idea.ticket.status].filter(Boolean).join(' · ') || undefined}
+                    >
                       <span
                         className="is-dot"
                         style={{ background: idea.stage === 'shipped' ? '#2E6F40' : '#E8861A' }}
@@ -127,7 +135,7 @@ export function IdeaStages({ ideas, showArchived, onOpen, onMove }: Props) {
                       {idea.ticket.id}
                     </span>
                   )}
-                  {idea.stage === 'ready' && (
+                  {idea.stage === 'ready' && idea.canEdit && (
                     <button
                       type="button"
                       className="is-btn is-btn-sm is-btn-primary"
@@ -144,12 +152,24 @@ export function IdeaStages({ ideas, showArchived, onOpen, onMove }: Props) {
                 </div>
               </article>
             ))}
-            {items.length === 0 && !NO_DROP_HINT.includes(stage) && (
+            {items.length === 0 && canDrop && !NO_DROP_HINT.includes(stage) && (
               <div className="is-col-empty">Drop an idea here</div>
             )}
           </section>
         );
       })}
     </div>
+  );
+
+  if (!viewOnly) return board;
+  return (
+    <>
+      <StateCard icon="lock" title="View only" testId="view-only">
+        {viewOnly === ideas.length
+          ? 'Only owners and members can move ideas. You can still add one, and vote.'
+          : 'Some of these ideas you can only view: the owners and members of their project can move them.'}
+      </StateCard>
+      {board}
+    </>
   );
 }

@@ -254,7 +254,7 @@ export function IdeaList({
                         e.stopPropagation();
                         onOpenTicket(idea.ticket!.id);
                       }}
-                      title={`${idea.ticket.title} · ${idea.ticket.status}`}
+                      title={[idea.ticket.title, idea.ticket.status].filter(Boolean).join(' · ') || undefined}
                     >
                       {idea.ticket.id}
                     </button>

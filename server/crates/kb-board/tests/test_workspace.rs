@@ -582,7 +582,10 @@ async fn an_idea_has_a_workspace_too() {
     )
     .await;
     assert_eq!(c.get("/tickets/IDEA-7/workspace").await.json(), base(json!(30), true, "open_then_30"));
-    // an idea's folder is made and filled like a ticket's
+    // a closed idea takes no new folder; reopened, its folder is made and filled like a ticket's
+    let r = c.post_empty("/tickets/IDEA-7/workspace/init").await;
+    assert_eq!((r.status, r.json()["detail"]["code"].clone()), (409, json!("idea_closed")));
+    common::exec(&s, "UPDATE idea_ticket SET stage = 'exploring' WHERE id = 'IDEA-7'", &[]).await;
     let r = c.post_empty("/tickets/IDEA-7/workspace/init").await;
     assert_eq!((r.status, r.json()), (200, json!({"path": shown, "exists": true})));
     // only a ticket has a retention override to set

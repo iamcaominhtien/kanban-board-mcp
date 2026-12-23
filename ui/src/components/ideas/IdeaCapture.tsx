@@ -8,6 +8,7 @@ import { useSketchStarter } from '../sketch/useSketchStarter';
 import { useCanvasStarter } from '../canvas/useCanvasStarter';
 import { useToast } from '../Toast';
 import { BulbIcon, Kbd } from './ideaShared';
+import { useProjectRights } from './ideaRights';
 import { ProjectPill, TagInput } from './TriageDialogs';
 import { IdeaIcon } from './ideaIcons';
 import { useQueryClient } from '@tanstack/react-query';
@@ -199,6 +200,7 @@ function QuickAdd({
     },
   });
 
+  const rights = useProjectRights(projectId);
   const canvas = useCanvasStarter({
     ownerKind: 'idea',
     ownerId: 'new-idea',
@@ -336,7 +338,7 @@ function QuickAdd({
               <IdeaIcon name="image" size={16} />
             </button>
           )}
-          {sketch.available && (
+          {rights.write && sketch.available && (
             <button
               type="button"
               className="is-icon-btn"
@@ -348,7 +350,7 @@ function QuickAdd({
               <IdeaIcon name="brush" size={16} />
             </button>
           )}
-          {canvas.available && (
+          {rights.write && canvas.available && (
             <button
               type="button"
               className="is-icon-btn"

@@ -4,6 +4,7 @@
 pub mod api;
 pub mod git_repo;
 pub mod hooks;
+pub mod idea_access;
 pub mod members;
 pub mod projects;
 pub mod proofs;

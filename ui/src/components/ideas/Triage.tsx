@@ -15,7 +15,7 @@ import type { IdeaAdvice } from '../../api/ideaAi';
 import { relativeTime } from '../../utils/relativeTime';
 import { useToast } from '../Toast';
 import { plural } from '../docs/docsShared';
-import { AiChip, Kbd, StagePill, dateIn, sourceLine } from './ideaShared';
+import { AiChip, Kbd, StagePill, StateCard, dateIn, sourceLine } from './ideaShared';
 import { useIdeaMoves, type Decision, type FromAdvice } from './useIdeaMoves';
 import { useIdeaCapture } from './IdeaCapture';
 import { AdviceBar, AdviceCard, AdviceSwitch, RowAdvice, useAcceptAdvice } from './IdeaAiExtras';
@@ -91,7 +91,9 @@ export function Triage({
   const acceptAdvice = useAcceptAdvice();
   // an accepted advice parks for the days it suggests, and is marked accepted once the move is done
   const fromAdvice = (a: IdeaAdvice): FromAdvice => ({ parkDays: a.parkDays, onAccepted: () => acceptAdvice(a.id) });
-  const decide = useCallback((d: Decision) => current && moves.decide(current, d), [current, moves]);
+  // a viewer decides nothing: the keys and the buttons are off, and the note above says why
+  const decide = useCallback((d: Decision) => current?.canEdit && moves.decide(current, d), [current, moves]);
+  const parkable = waiting.filter((i) => i.canEdit);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -118,8 +120,8 @@ export function Triage({
 
   async function parkAll() {
     try {
-      await parkMany.mutateAsync({ ids: waiting.map((i) => i.id), parkUntil: dateIn(30) });
-      toast.success(`Parked ${plural(waiting.length, 'idea')} for a month`);
+      await parkMany.mutateAsync({ ids: parkable.map((i) => i.id), parkUntil: dateIn(30) });
+      toast.success(`Parked ${plural(parkable.length, 'idea')} for a month`);
     } catch (e) {
       toast.error('Could not park them', ideaRuleError(e).message);
     }
@@ -215,17 +217,20 @@ export function Triage({
                 <b>{plural(waiting.length, 'idea')}</b> {waiting.length === 1 ? 'has' : 'have'} been waiting more than{' '}
                 {WAITING_DAYS} days. An idea that waits too long stops being fresh.
               </div>
-              <button type="button" className="is-btn is-btn-sm" onClick={parkAll} disabled={parkMany.isPending}>
+              <button
+                type="button"
+                className="is-btn is-btn-sm"
+                onClick={parkAll}
+                disabled={parkMany.isPending || parkable.length === 0}
+              >
                 Park all for a month
               </button>
             </div>
           )}
           {!current.canEdit && (
-            <div className="is-banner" role="status" data-testid="view-only">
-              <div>
-                <b>View only.</b> Only owners and members can move ideas. You can still add one, and vote.
-              </div>
-            </div>
+            <StateCard icon="lock" title="View only" testId="view-only">
+              Only owners and members can move ideas. You can still add one, and vote.
+            </StateCard>
           )}
         </div>
       )}
@@ -236,12 +241,14 @@ export function Triage({
             <span className="is-grow" />
             <span className="is-muted">newest first</span>
           </div>
-          <AdviceBar
-            projectId={aiProject}
-            ideaIds={ideas.map((i) => i.id)}
-            titles={Object.fromEntries(ideas.map((i) => [i.id, i.title]))}
-            onOpenSettings={onOpenSettings}
-          />
+          {ideas.some((i) => i.canEdit) && (
+            <AdviceBar
+              projectId={aiProject}
+              ideaIds={ideas.filter((i) => i.canEdit).map((i) => i.id)}
+              titles={Object.fromEntries(ideas.map((i) => [i.id, i.title]))}
+              onOpenSettings={onOpenSettings}
+            />
+          )}
           <div className="is-inbox-scroll">
             {ideas.map((i) => {
               const src = sourceLine(i);
@@ -267,6 +274,7 @@ export function Triage({
                     </span>
                   </button>
                   <RowAdvice
+                    readOnly={!i.canEdit}
                     projectId={aiProject}
                     ideaId={i.id}
                     ideaIds={ideas.map((x) => x.id)}
@@ -328,9 +336,11 @@ export function Triage({
                 <button type="button" className="is-btn is-btn-sm" onClick={() => onOpenIdea(dup.id)}>
                   Open
                 </button>
-                <button type="button" className="is-btn is-btn-sm" onClick={() => decide('merge')}>
-                  Merge into it
-                </button>
+                {current.canEdit && (
+                  <button type="button" className="is-btn is-btn-sm" onClick={() => decide('merge')}>
+                    Merge into it
+                  </button>
+                )}
               </div>
               <div className="is-muted" style={{ marginTop: 6 }}>
                 Merging adds this text and its source to that idea and counts you as a +1. Nothing is lost.
@@ -338,10 +348,10 @@ export function Triage({
             </div>
           )}
 
-          {(tagHints.length > 0 || relatedTicket) && (
+          {((tagHints.length > 0 && current.canEdit) || relatedTicket) && (
             <div className="is-suggest-tags" style={{ marginTop: 12 }}>
-              {tagHints.length > 0 && <span className="is-muted">Suggested tags</span>}
-              {tagHints.map((t) => (
+              {current.canEdit && tagHints.length > 0 && <span className="is-muted">Suggested tags</span>}
+              {(current.canEdit ? tagHints : []).map((t) => (
                 <button
                   key={t}
                   type="button"
@@ -364,6 +374,7 @@ export function Triage({
 
           <div style={{ marginTop: 14 }}>
             <AdviceCard
+              readOnly={!current.canEdit}
               projectId={current.projectId}
               ideaId={current.id}
               onAccept={(decision, advice) => current && moves.decide(current, decision, fromAdvice(advice))}
@@ -377,7 +388,7 @@ export function Triage({
           <div className="is-label" style={{ margin: '18px 0 8px' }}>
             What do you want to do with it?
           </div>
-          <div className="is-decisions">
+          <fieldset className="is-decisions" disabled={!current.canEdit} aria-label="Decide">
             <DecisionButton
               k="K"
               icon="flask"
@@ -403,7 +414,7 @@ export function Triage({
               hint="Not doing it, with a reason"
               onClick={() => decide('archive')}
             />
-          </div>
+          </fieldset>
           <div className="is-muted is-triage-keys">
             <IdeaIcon name="keyboard" size={14} />
             <Kbd>↑</Kbd> <Kbd>↓</Kbd> move between ideas · the next one opens after each decision · <Kbd>Z</Kbd> undo

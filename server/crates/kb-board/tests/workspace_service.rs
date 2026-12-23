@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use kb_board::workspace::{self, Error};
 use kb_db::database;
-use kb_db::entities::ticket;
+use kb_db::entities::{idea_ticket, ticket};
 use kb_db::sea_orm::ActiveModelTrait;
 use kb_db::sea_orm::ActiveValue::Set;
 use serde_json::json;
@@ -70,6 +70,16 @@ async fn the_service_functions_the_tools_call() {
         Err(Error::Workspace(message)) => assert_eq!(message, "Invalid ticket id: 'a.b'"),
         other => panic!("{other:?}"),
     }
+
+    // a closed idea's folder is not made again, even when asked to create it
+    let mut idea = idea_ticket::new();
+    idea.id = Set("IDEA-9".to_string());
+    idea.title = Set("old".to_string());
+    idea.stage = Set("archived".to_string());
+    idea.insert(&session).await.unwrap();
+    session.commit().await.unwrap();
+    let info = workspace::get_workspace_path(&session, "IDEA-9", true).await.unwrap();
+    assert_eq!(info, Some(json!({"enabled": true, "path": shown("IDEA-9"), "exists": false})));
 
     // brief: nothing is created, files come newest first, at most `limit`
     let brief = workspace::brief(&session, "WS-2", 20).await.unwrap().unwrap();

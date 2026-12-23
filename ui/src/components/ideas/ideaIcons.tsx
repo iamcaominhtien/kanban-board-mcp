@@ -15,6 +15,12 @@ const IDEA_PATHS = {
     </>
   ),
   flag: <path d="M5 21V4M5 4h11l-2 4 2 4H5" />,
+  lock: (
+    <>
+      <rect x="5" y="11" width="14" height="9" rx="2" />
+      <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+    </>
+  ),
   bars: (
     <>
       <rect x="7" y="5" width="3.5" height="14" rx="1" />

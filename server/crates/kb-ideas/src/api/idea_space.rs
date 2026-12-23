@@ -15,9 +15,8 @@ use axum::http::StatusCode;
 use kb_base::error::{Body, Path, Query};
 use kb_base::{ApiError, ApiResult, activity, events};
 use kb_db::Session;
-use kb_db::entities::{idea_assumption, idea_ticket, member, ticket};
+use kb_db::entities::{idea_assumption, idea_ticket, ticket};
 use kb_db::sea_orm::{ColumnTrait, DbErr, EntityTrait, QueryFilter};
-use kb_doctext::docs_access::role_in;
 use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value, json};
 
@@ -33,6 +32,7 @@ use crate::schemas::{
     AssumptionCreate, EvidenceBody, IdeaListRow, IdeaTicketRead, Kind, MergeBody, OutcomeBody, PageBody, ParkManyBody,
     ProjectBody, ResolveBody, Scope, Sort, Stage, StageBody, TestTicketBody, VoteBody,
 };
+use kb_board::idea_access::{IDEA_READ_ONLY, is_in_project, may_change_words, may_edit_idea};
 use kb_board::schemas::TicketRead;
 
 /// The routes of this file, in the order of the Python file.
@@ -121,17 +121,17 @@ pub(super) fn actor() -> String {
     activity::current_actor()
 }
 
-/// Whether the current actor may move and edit the idea: members and admins of its project (anyone for an idea with
-/// no project). Viewers can still add ideas, vote and comment.
+/// Whether the current actor may move and edit the idea (`kb_board::idea_access::may_edit_idea`).
 pub async fn can_edit(session: &Session, idea: &idea_ticket::Model) -> Result<bool, DbErr> {
-    let actor = actor();
-    let Some(project_id) = idea.project_id.as_deref() else { return Ok(true) };
-    if actor == activity::HUMAN_ACTOR || actor == activity::AGENT_ACTOR {
-        return Ok(true);
+    may_edit_idea(session, idea, &actor()).await
+}
+
+/// The 403 of someone who may not change the idea.
+async fn check_edit(session: &Session, idea: &idea_ticket::Model) -> ApiResult<()> {
+    if !can_edit(session, idea).await? {
+        return Err(fail(403, "read_only", IDEA_READ_ONLY, &Map::new()));
     }
-    let rows = member::Entity::find().filter(member::Column::ProjectId.eq(project_id)).all(session).await?;
-    let role = role_in(&rows, &actor);
-    Ok(role == "member" || role == "admin")
+    Ok(())
 }
 
 /// `_need_edit(session, idea_id)`: the idea, or the 404 / 403 the person gets.
@@ -139,15 +139,39 @@ pub(super) async fn need_edit(session: &Session, idea_id: &str) -> ApiResult<ide
     let Some(idea) = idea_ticket::Entity::find_by_id(idea_id).one(session).await? else {
         return Err(fail(404, "not_found", &format!("Idea ticket '{idea_id}' not found"), &Map::new()));
     };
-    if !can_edit(session, &idea).await? {
-        return Err(fail(
-            403,
-            "read_only",
-            "Only owners and members can change ideas. You can still vote and comment.",
-            &Map::new(),
-        ));
+    check_edit(session, &idea).await?;
+    Ok(idea)
+}
+
+/// `need_edit` for the older routes: a missing idea passes, so the route answers it as it always did.
+pub(super) async fn need_edit_if_found(session: &Session, idea_id: &str) -> ApiResult<Option<idea_ticket::Model>> {
+    let idea = idea_ticket::Entity::find_by_id(idea_id).one(session).await?;
+    if let Some(idea) = &idea {
+        check_edit(session, idea).await?;
     }
     Ok(idea)
+}
+
+/// The 409 for a change to the page of an archived or shipped idea.
+pub(super) fn need_open(idea: &idea_ticket::Model) -> ApiResult<()> {
+    if space::CLOSED_STAGES.contains(&idea.stage.as_str()) {
+        return Err(fail(409, "idea_closed", "The idea is closed: reopen it to change its page", &Map::new()));
+    }
+    Ok(())
+}
+
+/// The 403 for changing a comment or a log entry that someone else wrote. `what` names it in the message.
+pub(super) async fn need_own(
+    session: &Session,
+    idea: &idea_ticket::Model,
+    author: Option<&str>,
+    what: &str,
+) -> ApiResult<()> {
+    if !may_change_words(session, idea, author, &actor()).await? {
+        let message = format!("Only its author, the idea's owner or a project owner can change this {what}.");
+        return Err(fail(403, "not_yours", &message, &Map::new()));
+    }
+    Ok(())
 }
 
 /// Read models for ideas, with the ticket each became (id, title, status, project) filled in.
@@ -168,6 +192,7 @@ pub async fn reads(session: &Session, ideas: &[Idea]) -> ApiResult<Vec<IdeaTicke
     }
     let mut out = Vec::new();
     let mut editable: HashMap<Option<String>, bool> = HashMap::new();
+    let mut inside: HashMap<String, bool> = HashMap::new();
     for idea in ideas {
         let mut item = IdeaTicketRead::from_idea_ticket(idea).map_err(uncaught)?;
         if !editable.contains_key(&idea.row.project_id) {
@@ -176,13 +201,22 @@ pub async fn reads(session: &Session, ideas: &[Idea]) -> ApiResult<Vec<IdeaTicke
         }
         item.can_edit = editable[&idea.row.project_id];
         if let Some(t) = idea.row.promoted_to_ticket_id.as_deref().and_then(|id| tickets.get(id)) {
-            item.ticket = Some(json!({
-                "id": t.id,
-                "title": t.title,
-                "status": t.status,
-                "project_id": t.project_id,
-                "assignee": t.assignee,
-            }));
+            if !inside.contains_key(&t.project_id) {
+                let is_in = is_in_project(session, &t.project_id, &actor()).await?;
+                inside.insert(t.project_id.clone(), is_in);
+            }
+            // someone outside the ticket's project learns its key, nothing else
+            item.ticket = Some(if inside[&t.project_id] {
+                json!({
+                    "id": t.id,
+                    "title": t.title,
+                    "status": t.status,
+                    "project_id": t.project_id,
+                    "assignee": t.assignee,
+                })
+            } else {
+                json!({"id": t.id, "project_id": t.project_id})
+            });
         }
         out.push(item);
     }
@@ -442,8 +476,12 @@ async fn by_ticket(Path(ticket_id): Path<String>) -> ApiResult<Json<Map<String, 
 /// Move an idea to another stage. Keep may also set the project and tags in the same step.
 async fn post_stage(Path(idea_id): Path<String>, Body(body): Body<StageBody>) -> ApiResult<Json<IdeaTicketRead>> {
     let session = kb_db::session();
-    need_edit(&session, &idea_id).await?;
+    let current = need_edit(&session, &idea_id).await?;
     let author = actor();
+    // a move that keeps the idea closed must not rewrite its tags or project on the way
+    if (body.tags.is_some() || body.project_id.is_some()) && space::CLOSED_STAGES.contains(&body.to.as_str()) {
+        need_open(&current)?;
+    }
     if let Some(project_id) = body.project_id.as_deref() {
         space::assign_project(&session, &idea_id, Some(project_id), Some(&author)).await.map_err(caught)?;
     }
@@ -507,6 +545,12 @@ async fn post_undo_merge(Path(idea_id): Path<String>) -> ApiResult<Json<IdeaTick
 async fn post_vote(Path(idea_id): Path<String>, Body(body): Body<VoteBody>) -> ApiResult<Json<IdeaTicketRead>> {
     let session = kb_db::session();
     let voter = body.voter.filter(|v| !v.is_empty()).unwrap_or_else(actor);
+    // only the board's own user may name someone else: a vote is that person's own
+    let own = actor();
+    if own != activity::HUMAN_ACTOR && voter.trim().to_lowercase() != own.to_lowercase() {
+        return Err(fail(403, "not_yours", "You can only vote for yourself.", &Map::new()));
+    }
+    let voter = if own == activity::HUMAN_ACTOR { voter } else { own };
     let idea = space::vote(&session, &idea_id, &voter, body.on).await.map_err(caught)?;
     done(&session, &idea).await
 }
@@ -526,7 +570,17 @@ async fn post_outcome(Path(idea_id): Path<String>, Body(body): Body<OutcomeBody>
 /// Edit the page (markdown body), details, title, tags, owner, effort guess or workspace retention.
 async fn patch_page(Path(idea_id): Path<String>, Body(body): Body<PageBody>) -> ApiResult<Json<IdeaTicketRead>> {
     let session = kb_db::session();
-    need_edit(&session, &idea_id).await?;
+    let idea = need_edit(&session, &idea_id).await?;
+    // how long the files are kept may still change, so they can be saved before the sweep removes them
+    let changes_page = body.body.is_some()
+        || body.details.is_some()
+        || body.title.is_some()
+        || body.tags.is_some()
+        || body.owner.is_some()
+        || body.effort_guess.is_some();
+    if changes_page {
+        need_open(&idea)?;
+    }
     let author = actor();
     let tags: Option<Vec<Value>> = body.tags.as_ref().map(|t| t.iter().map(|t| json!(t)).collect());
     fn sent(value: &Option<Option<String>>) -> space::Sent<'_> {
