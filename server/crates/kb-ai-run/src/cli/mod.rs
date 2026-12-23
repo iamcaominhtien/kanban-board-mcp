@@ -101,7 +101,7 @@ pub async fn find_cli(binary: &str, explicit: Option<&str>) -> (Option<String>, 
     }
     let mut checked: Vec<String> = Vec::new();
     if let Some(explicit) = explicit.filter(|e| !pytext::strip(e).is_empty()) {
-        let p = match paths::program(explicit).await {
+        let p = match paths::program_to_start(explicit).await {
             Ok(p) => p,
             Err(paths::PathRefused(_)) => {
                 checked.push(explicit.to_string());

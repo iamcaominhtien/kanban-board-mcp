@@ -684,13 +684,16 @@ async fn branches_without_a_repository(s: &Server, t: &mut Tape<'_>) {
     .await;
 }
 
-/// `git` with fixed dates, so that the commits of this test have the same hashes on every run.
+/// `git` with fixed dates and without this computer's own configuration (one that signs commits changes their hashes),
+/// so that the commits of this test have the same hashes on every run and every computer.
 fn git(cwd: &Path, args: &[&str]) -> String {
     let out = std::process::Command::new("git")
         .args(args)
         .current_dir(cwd)
         .env("GIT_AUTHOR_DATE", "2026-03-01T10:00:00+00:00")
         .env("GIT_COMMITTER_DATE", "2026-03-01T10:00:00+00:00")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
         .output()
         .expect("git runs");
     assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
@@ -846,6 +849,9 @@ async fn the_sub_entity_routes_answer_the_same() {
     let text = serde_json::to_string(&tape.steps).expect("json");
     let text = text.replace(&*repo_path.to_string_lossy(), "<repo>").replace(&*name, "<repo name>");
     let text = text.replace(&*worktrees_path.to_string_lossy(), "<worktrees>");
+    // what git advises after "is not fully merged" is worded by its version; the refusal itself is compared
+    let advice = regex::Regex::new(r#"(is not fully merged)\.?\\n(?:[^"\\]|\\.)*"#).expect("a pattern");
+    let text = advice.replace_all(&text, "$1<git's advice>");
     let got = normalize(&serde_json::from_str::<Value>(&text).expect("json"));
     let got = got.as_array().expect("steps");
 

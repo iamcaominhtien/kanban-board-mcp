@@ -100,10 +100,15 @@ async fn paths_allow_work_folders_and_install_folders_only() {
             } else {
                 paths::program_in(&raw, roots).await
             };
-            let want = &case[name];
+            let mut want = case[name].clone();
+            // a system program may itself be a link, on some systems (`/usr/bin/env` on Ubuntu 26.04 leads to
+            // `/usr/lib/cargo/bin/coreutils/env`): what is allowed is the file it leads to
+            if want["ok"].as_str().is_some_and(|path| path == raw && path.starts_with("/usr/")) {
+                want["ok"] = json!(std::fs::canonicalize(&raw).expect("a system program"));
+            }
             match got {
-                Ok(path) => assert_eq!(json!({"ok": sub(&path)}), *want, "{name}({:?})", case["raw"]),
-                Err(err) => assert_eq!(json!({"refused": sub(&err.to_string())}), *want, "{name}({:?})", case["raw"]),
+                Ok(path) => assert_eq!(json!({"ok": sub(&path)}), want, "{name}({:?})", case["raw"]),
+                Err(err) => assert_eq!(json!({"refused": sub(&err.to_string())}), want, "{name}({:?})", case["raw"]),
             }
         }
     }

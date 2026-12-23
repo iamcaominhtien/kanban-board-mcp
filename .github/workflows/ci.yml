@@ -213,6 +213,12 @@ jobs:
             ${{ env.SERVER_DIR }}/target
           key: cargo-test-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-${{ hashFiles(format('{0}/Cargo.lock', env.SERVER_DIR)) }}
           restore-keys: cargo-test-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-
+      # the tests make and drop their own databases: on MariaDB the test user may create those named kanban_dbkit_*
+      # (as server/scripts/dev-databases.sh grants); the PostgreSQL user owns its server
+      - name: Let the test user make its databases on MariaDB
+        run: |
+          mysql -h 127.0.0.1 -P 3306 -uroot -p"${{ github.run_id }}-root" -e \
+            "GRANT ALL ON \`kanban\\_dbkit\\_%\`.* TO 'kanban'@'%'; FLUSH PRIVILEGES;"
       - name: Data layer tests on PostgreSQL and MariaDB
         working-directory: ${{ env.SERVER_DIR }}
         env:
