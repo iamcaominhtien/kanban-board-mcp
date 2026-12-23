@@ -176,14 +176,15 @@ fn axum_path(path: &str) -> String {
     out
 }
 
-/// The path as Starlette matches it: percent-decoded.
-fn decoded(path: &str) -> String {
-    let bytes = path.as_bytes();
+/// Returns `text` with each `%XX` replaced by its byte, as Starlette matches a path; a `%` that starts no such pair
+/// stays, and bytes that are not UTF-8 become U+FFFD.
+pub fn percent_decoded(text: &str) -> String {
+    let bytes = text.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] == b'%' && i + 2 < bytes.len() + 1 {
-            if let Some(byte) = path.get(i + 1..i + 3).and_then(|hex| u8::from_str_radix(hex, 16).ok()) {
+            if let Some(byte) = text.get(i + 1..i + 3).and_then(|hex| u8::from_str_radix(hex, 16).ok()) {
                 out.push(byte);
                 i += 3;
                 continue;
@@ -211,7 +212,7 @@ fn method_not_allowed(allow: &str) -> Response {
 
 /// Starlette's `Router.__call__`: the first full match serves; else the first partial match answers 405; else 404.
 async fn dispatch(served: &[Served], request: Request) -> Response {
-    let path = decoded(request.uri().path());
+    let path = percent_decoded(request.uri().path());
     let method = request.method().as_str().to_string();
     let mut partial: Option<&Served> = None;
     for route in served {

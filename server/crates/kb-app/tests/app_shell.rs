@@ -283,3 +283,29 @@ async fn failed_requests_are_logged_with_their_time() {
     assert!(log.lines().any(|l| l.contains(" INFO kanban.http Server started (version ")), "{log}");
     s.stop().await;
 }
+
+/// The app sends a name a browser refuses in a header percent-encoded: the activity log holds the real name.
+#[tokio::test]
+async fn an_encoded_actor_is_recorded_under_the_real_name() {
+    if !skip_unless_available("an_encoded_actor_is_recorded_under_the_real_name") {
+        return;
+    }
+    let s = Server::start().await;
+    let post = async |path: &str, body: serde_json::Value| {
+        let headers =
+            [("content-type", "application/json"), ("x-actor", "UTF-8''Nguy%E1%BB%85n%20V%C4%83n%20%C3%81nh")];
+        let r = send(&s, "POST", path, &headers, Some(body.to_string().into_bytes())).await;
+        assert!(r.status < 300, "{path}: {} {}", r.status, r.text());
+        r.json()
+    };
+    let project = post("/projects", json!({"name": "Dự án", "prefix": "DA", "color": "#000000"})).await;
+    let tickets = format!("/projects/{}/tickets", project["id"].as_str().expect("project id"));
+    let ticket = post(&tickets, json!({"title": "Việc"})).await;
+    let comments = format!("/tickets/{}/comments", ticket["id"].as_str().expect("ticket id"));
+    post(&comments, json!({"text": "Xong"})).await;
+    let read = get(&s, &format!("/tickets/{}", ticket["id"].as_str().expect("ticket id"))).await.json();
+    let log = read["activity_log"].as_array().expect("activity log");
+    assert!(!log.is_empty(), "{read}");
+    assert!(log.iter().all(|entry| entry["actor"] == "Nguyễn Văn Ánh"), "{log:?}");
+    s.stop().await;
+}
