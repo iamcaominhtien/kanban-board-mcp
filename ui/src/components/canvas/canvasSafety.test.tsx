@@ -309,6 +309,20 @@ test('a source editor left alone lets its frame go and keeps the text', async ()
   expect(screen.getByTestId('canvas-source-notice').textContent).toContain('Your text is still here.');
 });
 
+test('a frame somebody else took while the person was away keeps the text on screen', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  handlers['GET /canvases/cv_12345678/boards/b_aaaaaaaa/source'] = () =>
+    reply({ boardId: 'b_aaaaaaaa', rev: 2, entry: 'index.html', files: [{ path: 'index.html', text: '<h1>a</h1>' }] });
+  sourceEditor();
+  await typeInSource('<h1>mine</h1>', 'a</h1>');
+  await wait(621_000);
+  handlers['POST /canvases/cv_12345678/boards/b_aaaaaaaa/lock'] = () =>
+    reject(423, { code: 'board_locked', message: 'Ada is editing this.', holder: 'Ada' });
+  fireEvent.change(screen.getByTestId('canvas-source-text'), { target: { value: '<h1>mine, more</h1>' } });
+  await screen.findByRole('button', { name: 'Save as new board' });
+  expect(screen.getByRole('button', { name: 'Copy my source' })).toBeTruthy();
+});
+
 test('a save refused over an arrow to something just removed drops the arrow and goes through', async () => {
   const { key } = await open();
   key('Tab');

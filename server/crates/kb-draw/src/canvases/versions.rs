@@ -311,11 +311,16 @@ pub async fn restore_version(session: &Session, canvas_id: &str, n: i32) -> Resu
     for e in list(&current, deleted::KEY) {
         let id = e.get("item").and_then(|i| i.get("id")).and_then(Value::as_str).unwrap_or("");
         if find(list(&doc, "boards"), id).is_some() {
+            deleted::put_back_leftovers(&mut doc, e, 0);
             continue;
         }
         if find(list(&doc, "pages"), id).is_some() {
             // the tab is back, but not necessarily every frame that was deleted with it
-            kept.extend(deleted::unpack(&doc, e, deleted::Leftovers::WithFirstFrame));
+            let own = deleted::unpack(&doc, e, deleted::Leftovers::WithFirstFrame);
+            if own.is_empty() {
+                deleted::put_back_leftovers(&mut doc, e, 0);
+            }
+            kept.extend(own);
         } else {
             kept.push(e.clone());
         }

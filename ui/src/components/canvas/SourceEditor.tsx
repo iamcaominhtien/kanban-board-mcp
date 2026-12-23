@@ -227,6 +227,7 @@ export function SourceEditor({
   const shown = useRef<{ files: { path: string; text: string }[]; entry: string }>({ files: [], entry: '' });
   const last = useRef(Date.now());
   const has = useRef(false);
+  const heldOnce = useRef(false); // text typed under a lock is on screen: a later refusal keeps the editor open
   const gone = useRef(false);
   const revRef = useRef<number | null>(null);
   const pending = useRef<Promise<'ok' | 'reloaded' | 'failed'> | null>(null);
@@ -332,6 +333,7 @@ export function SourceEditor({
           return 'failed' as const;
         }
         has.current = true;
+        heldOnce.current = true;
         setLocked(true);
         touch();
         const src = await fetchBoardSource(canvasId, board.id);
@@ -360,8 +362,15 @@ export function SourceEditor({
           void unlockBoard(canvasId, board.id).catch(() => undefined);
         }
         if (!gone.current) {
-          setBlocker(canvasFailure(e));
-          setPhase('blocked');
+          const f = canvasFailure(e);
+          if (!heldOnce.current) {
+            setBlocker(f);
+            setPhase('blocked');
+          } else if (f.code === 'board_locked') {
+            // the editor stays and offers ways to keep the text
+            setBlocker(f);
+            setPhase('lost');
+          } else setError(f);
         }
         return 'failed' as const;
       } finally {

@@ -82,6 +82,13 @@ pub fn record(doc: &mut Doc, before: &Doc, removed: &[String]) {
         for a in arrows.iter().filter(|a| str_of(a, "from") == id_of(b) || str_of(a, "to") == id_of(b)) {
             push_into(&mut e, "arrows", a);
         }
+        // the notes already lying on it: they do not push it elsewhere when it comes back
+        let under: Vec<&str> = list(before, "notes")
+            .iter()
+            .filter(|n| n.get("page") == b.get("page") && overlaps(n, b))
+            .map(id_of)
+            .collect();
+        e.insert("under".into(), json!(under));
         entries.push(e);
     }
     for (key, items) in [("notes", &notes), ("labels", &labels)] {
@@ -253,11 +260,34 @@ pub fn settle(doc: &mut Doc, rev: i64) {
     list_mut(doc, KEY).extend(loose);
     // notes before arrows: an arrow may join one of them
     for (key, item) in unnamed.iter().filter(|(key, _)| *key != "arrows") {
-        put_back(doc, key, item, rev, None);
+        put_back(doc, key, item, rev, None, &[]);
     }
     for (_, arrow) in unnamed.iter().filter(|(key, _)| *key == "arrows") {
-        if !hold_arrow(doc, arrow) {
-            put_back(doc, "arrows", arrow, rev, None);
+        rejoin(doc, arrow, rev);
+    }
+}
+
+/// Put an arrow back when both of its ends are on the canvas, else keep it with the deleted frame it waits for.
+pub fn rejoin(doc: &mut Doc, arrow: &Value, rev: i64) {
+    if hold_arrow(doc, arrow) {
+        return;
+    }
+    let here = ends(doc);
+    if ["from", "to"].iter().all(|k| here.iter().any(|id| id == str_of(arrow, k))) {
+        put_back(doc, "arrows", arrow, rev, None, &[]);
+    }
+}
+
+/// Put back the notes, labels and arrows of an entry whose frame or page tab is on the canvas again, when no entry is
+/// left to keep them.
+pub fn put_back_leftovers(doc: &mut Doc, entry: &Value, rev: i64) {
+    for key in ["notes", "labels", "arrows"] {
+        for i in entry.get(key).and_then(Value::as_array).into_iter().flatten() {
+            if key == "arrows" {
+                rejoin(doc, i, rev);
+            } else {
+                put_back(doc, key, i, rev, None, &[]);
+            }
         }
     }
 }
@@ -293,7 +323,7 @@ fn overlaps(a: &Value, b: &Value) -> bool {
 
 /// Put one item back (at `place` in its list, when known), if nothing with its id is there. A frame whose old spot on
 /// the plane is taken goes to the nearest free one.
-fn put_back(doc: &mut Doc, key: &str, item: &Value, rev: i64, place: Option<usize>) -> Option<String> {
+fn put_back(doc: &mut Doc, key: &str, item: &Value, rev: i64, place: Option<usize>, under: &[Value]) -> Option<String> {
     if find(list(doc, key), id_of(item)).is_some() {
         return None;
     }
@@ -303,9 +333,9 @@ fn put_back(doc: &mut Doc, key: &str, item: &Value, rev: i64, place: Option<usiz
         let page = item.get("page").cloned().unwrap_or(Value::Null);
         // neither on another frame nor under a note
         let taken = |at: &Value| {
-            ["boards", "notes"]
-                .iter()
-                .any(|k| list(doc, k).iter().any(|o| o.get("page") == Some(&page) && overlaps(o, at)))
+            ["boards", "notes"].iter().flat_map(|k| list(doc, k)).any(|o| {
+                o.get("page") == Some(&page) && overlaps(o, at) && !under.iter().any(|id| id.as_str() == Some(id_of(o)))
+            })
         };
         if taken(&as_value) {
             let size = |k: &str| item.get(k).and_then(Value::as_f64).unwrap_or(0.0);
@@ -360,10 +390,11 @@ pub async fn restore(session: &Session, canvas_id: &str, entry_id: &str) -> Resu
     for e in &entries {
         let item = e.get("item").cloned().unwrap_or(Value::Null);
         let key = if str_of(e, "kind") == "page" { "pages" } else { "boards" };
-        restored.extend(put_back(&mut doc, key, &item, rev, place(e)));
+        let under = e.get("under").and_then(Value::as_array).cloned().unwrap_or_default();
+        restored.extend(put_back(&mut doc, key, &item, rev, place(e), &under));
         for key in WITH {
             for i in e.get(key).and_then(Value::as_array).into_iter().flatten() {
-                restored.extend(put_back(&mut doc, key, i, rev, None));
+                restored.extend(put_back(&mut doc, key, i, rev, None, &[]));
             }
         }
     }

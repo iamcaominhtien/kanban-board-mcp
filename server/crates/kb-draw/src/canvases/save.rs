@@ -196,8 +196,9 @@ pub async fn save(session: &Session, canvas_id: &str, args: SaveArgs) -> Result<
     // an arrow that left with a frame now brought back, but whose other end is still away, waits with that end
     for arrow in &taken_arrows {
         let id = arrow.get("id").and_then(Value::as_str).unwrap_or("");
+        // (one the person never saw, drawn just before the delete, comes back here)
         if find(list(&doc, "arrows"), id).is_none() {
-            deleted::hold_arrow(&mut doc, arrow);
+            deleted::rejoin(&mut doc, arrow, new_rev);
         }
     }
     if !conflicts.is_empty() {
