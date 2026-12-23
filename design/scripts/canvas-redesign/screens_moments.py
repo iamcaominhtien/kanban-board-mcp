@@ -890,14 +890,14 @@ def _sep():
     return '<span style="width:1px;height:24px;background:var(--border);flex:none;margin:0 4px"></span>'
 
 
-def dock(states=None, width="390 × 844", zoom=89, fit="Fit width", max_w=900, bottom=12):
+def dock(states=None, width="390 × 844", zoom=89, max_w=900, bottom=12):
     """The viewing tools under the frame. states: {label: state}."""
     st = (states or {}).get
     b = lambda label, ic=None: btn(label, ic, variant="ghost", state=st(label, ""))
     size_group = (b("Desktop") + b("Tablet") + b("Phone") + btn(width, "chevron-down", state=st("Size", "")) + b("Rotate", "redo") + b("Device outline"))
     look_group = (b("All frames", "frame") + b("Small frames") + _sep()
                   + btn(ic="minus", variant="ghost", state=st("Out", "")) + f'<span style="width:48px;text-align:center;font-weight:700">{zoom}%</span>'
-                  + btn(ic="plus", variant="ghost", state=st("In", "")) + b(fit) + _sep() + b("Comment", "chat") + b("Notes", "note") + b("Focus"))
+                  + btn(ic="plus", variant="ghost", state=st("In", "")) + b("Fit screen") + b("Fit width") + _sep() + b("Comment", "chat") + b("Notes", "note") + b("Focus"))
     row = lambda x: f'<div class="float" style="position:static">{x}</div>'
     return (f'<div style="position:absolute;left:0;right:0;bottom:{bottom}px;display:flex;flex-direction:column;align-items:center;gap:6px;z-index:5">'
             f'{row(size_group)}{row(look_group)}</div>')
@@ -997,7 +997,7 @@ def b_present():
         content = block(60, 360, "Trang chủ") + block(460, 420, "Sản phẩm nổi bật") + block(920, 420, "Đánh giá của khách") + block(1380, 420, "Liên hệ")
         page = kit.frame(32, 0, 1216, 1900, content, scale=0.95)
         bar_ = f'<div style="position:absolute;right:6px;top:8px;width:8px;height:190px;border-radius:4px;background:var(--border-strong)"></div>'
-        stage = f'<div class="plane" style="background-image:none">{page}{bar_}{dock(width="1280 × 2000", zoom=95, fit="Fit")}</div>'
+        stage = f'<div class="plane" style="background-image:none">{page}{bar_}{dock(width="1280 × 2000", zoom=95)}</div>'
         bar = (f'<div class="bar"><div class="title">Trang chủ</div><div class="sub">2 of 6</div><div class="grow"></div>{btn("Previous", "chevron-left")}{btn("Next", "chevron-right")}'
                f'{btn("Comments", "chat")}{btn("Close", "close")}</div>')
         return f'<div class="cv {l} win" style="width:1280px;height:700px">{bar}<div class="body">{stage}</div></div>'
@@ -1005,7 +1005,7 @@ def b_present():
     b.add("A tall frame opens fitted to width", tall, states=[
         ("Frame", "Fitted to width, from the top", "Its height is more than 1.4 times its width", "Scroll or the wheel moves down the page; never enlarged past 125%"),
         ("Frame", "Whole frame in the window", "Any other shape", "Nothing to scroll"),
-        ("Fit", "Resting", "Click it", "The whole tall frame in the window"),
+        ("Fit screen", "Resting", "Click it", "The whole tall frame in the window"),
     ])
 
     def comments(l):
@@ -1069,7 +1069,11 @@ def b_present_tools():
         def stage(inner, h=350):
             return f'<div style="height:{h}px;display:flex;align-items:center;justify-content:center;background:var(--plane);border-radius:12px">{inner}</div>'
 
-        sizes = kit.menu([(a, i_, k, "on" if i_ else "") for a, i_, k in kit.SIZE_ITEMS if a != "Fit the height to what is inside"], width=300)
+        # every size of today's large view (ViewportControls.tsx)
+        sizes = kit.menu([("Frame size", None, "360 × 440", ""), None, ("Desktop", None, "1440 × 900", ""), ("Laptop", None, "1280 × 800", ""), ("Full HD", None, "1920 × 1080", ""),
+                          ("Full (100%)", None, "", ""), ("iPad Mini", None, "768 × 1024", ""), ("iPad Air", None, "820 × 1180", ""), ("iPad Pro", None, "1024 × 1366", ""),
+                          ("Android", None, "360 × 800", ""), ("iPhone SE", None, "375 × 667", ""), ("iPhone", "check", "390 × 844", "on"), ("iPhone Pro Max", None, "430 × 932", ""),
+                          None, ("Custom…", None, "", "")], width=300)
         custom = (f'<div class="menu static" style="padding:10px;width:300px"><b>Custom size</b><div class="hstack" style="margin-top:8px">{kit.field("100", "bad", "Width")}{kit.field("800", "", "Height")}</div>'
                   f'<div class="err" style="margin-top:6px">Use a width and height between 200 and 3840.</div><div style="margin-top:8px">{btn("Apply", variant="primary", state="off")}</div></div>')
         fixed = (f'<div class="vstack" style="align-items:center"><div style="position:relative;width:104px;height:225px">{kit.frame(0, 0, 104, 225, kit.signin(), scale=104 / 360)}</div><div class="float" style="position:static">'
@@ -1140,7 +1144,7 @@ def b_present_tools():
     b.add("Zoom and fit width", zoomed, states=[
         ("+ / −", "Resting", "Click, the + and − keys, or Ctrl and the wheel", "Between 10% and 300%"),
         ("The number", "Resting", "Click it, or 0", "Switches between 100% and fitting the window"),
-        ("Fit / Fit width", "Shows the other one", "Click", "Whole frame in the window, or as wide as the window"),
+        ("Fit screen / Fit width", "One is on, the zoom beside them", "Click", "Whole frame in the window, or as wide as the window; neither is on after zooming by hand"),
         ("Next / Previous", "Zoom resets", "Another frame is shown", "Starts fitted; a frame taller than 1.4 times its width starts fitted to width, at the top"),
         ("Wheel over the frame", "Scrolls the page", "In Present; Ctrl/⌘ + wheel zooms", "The page moves under the pointer"),
     ])

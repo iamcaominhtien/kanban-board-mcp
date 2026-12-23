@@ -2108,7 +2108,7 @@ Source: [CanvasRedoMomentPresent2.dc.html](../source/CanvasRedoMomentPresent2.dc
 |---|---|---|---|
 | Frame | Fitted to width, from the top | Its height is more than 1.4 times its width | Scroll or the wheel moves down the page; never enlarged past 125% |
 | Frame | Whole frame in the window | Any other shape | Nothing to scroll |
-| Fit | Resting | Click it | The whole tall frame in the window |
+| Fit screen | Resting | Click it | The whole tall frame in the window |
 
 ### Comments from Present
 
@@ -2207,7 +2207,7 @@ Source: [CanvasRedoMomentPresentTools2.dc.html](../source/CanvasRedoMomentPresen
 |---|---|---|---|
 | + / − | Resting | Click, the + and − keys, or Ctrl and the wheel | Between 10% and 300% |
 | The number | Resting | Click it, or 0 | Switches between 100% and fitting the window |
-| Fit / Fit width | Shows the other one | Click | Whole frame in the window, or as wide as the window |
+| Fit screen / Fit width | One is on, the zoom beside them | Click | Whole frame in the window, or as wide as the window; neither is on after zooming by hand |
 | Next / Previous | Zoom resets | Another frame is shown | Starts fitted; a frame taller than 1.4 times its width starts fitted to width, at the top |
 | Wheel over the frame | Scrolls the page | In Present; Ctrl/⌘ + wheel zooms | The page moves under the pointer |
 

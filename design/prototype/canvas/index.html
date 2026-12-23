@@ -237,6 +237,20 @@ input.field{width:100%;min-width:0}
 textarea.field{width:100%;resize:none;display:block;padding:8px 10px;white-space:pre-wrap;overflow:auto}
 select.field{width:100%}
 .pcoms{width:300px;flex:none;align-self:stretch;overflow:auto;display:flex;flex-direction:column;gap:8px;text-align:left}
+.pdock{position:relative;display:flex;flex-direction:column;align-items:center;gap:6px;padding:8px}
+.pdock .hstack{flex-wrap:wrap;justify-content:center}
+.pzoom{min-width:48px;text-align:center;font-weight:700}
+.menu.psizes{position:absolute;bottom:100%;left:50%;transform:translateX(-50%);width:300px;max-height:calc(100vh - 190px);overflow:auto;z-index:9}
+.menu.psizes .mi{width:100%;border:0;background:transparent;text-align:left;cursor:pointer}
+.menu.psizes .mi.on{background:var(--accent-soft)}
+.pcustom{display:flex;flex-direction:column;gap:8px;padding:8px}
+.pcustom label{display:flex;flex-direction:column;font-size:var(--text-s)}
+.pcustom .field{width:120px}
+.device{display:flex;flex-direction:column;flex:none;background:#222824;border:2px solid #3b463f;padding:16px 12px;border-radius:36px}
+.device.tablet{border-radius:24px}
+.device.desktop,.device.custom{padding:0;border-radius:10px;overflow:hidden}
+.device .winbar{display:flex;align-items:center;gap:6px;padding:8px 10px;color:#e8ede9;font-size:12px}
+.device .winbar i{width:9px;height:9px;border-radius:50%;background:#6c786f}
 .presentwrap{flex:1;display:flex;flex-direction:column;min-height:0;position:relative;background:var(--plane)}
 .pbody{flex:1;min-height:0;overflow:auto;display:flex;align-items:safe center;justify-content:safe center;gap:24px;padding:16px}
 @keyframes grow{0%,100%{transform:scaleY(.45)}50%{transform:scaleY(1)}}
@@ -690,19 +704,48 @@ function planeHtml() {
 
 // A comment while presenting: who wrote what, a reply box and Resolve, as on the Present boards.
 const presentThread = (c) => `<div class="card thread" role="group" aria-label="Comment ${numberOf(c)}"><div class="hstack"><span class="pin" style="position:static">${numberOf(c)}</span><span class="hint">${wayName(c.kind)}</span></div>${c.msgs.map((m, i) => messageHtml(c, m, i)).join('')}${aiState(c)}${composer(c.id, S.replies[c.id] || '')}<div class="hstack">${button('resolve:' + c.id, 'Resolve', 'check')}</div></div>`;
+// The sizes of today's large view (ViewportControls.tsx), by kind; w 0 is the whole stage.
+const SIZES = [['desktop-1440', 'desktop', 'Desktop', 1440, 900], ['desktop-1280', 'desktop', 'Laptop', 1280, 800], ['desktop-1920', 'desktop', 'Full HD', 1920, 1080], ['desktop-full', 'desktop', 'Full (100%)', 0, 0],
+  ['tablet-mini', 'tablet', 'iPad Mini', 768, 1024], ['tablet-air', 'tablet', 'iPad Air', 820, 1180], ['tablet-pro', 'tablet', 'iPad Pro', 1024, 1366],
+  ['phone-android', 'phone', 'Android', 360, 800], ['phone-se', 'phone', 'iPhone SE', 375, 667], ['phone-15', 'phone', 'iPhone', 390, 844], ['phone-max', 'phone', 'iPhone Pro Max', 430, 932]];
+const KIND_SIZE = { desktop: 'desktop-1280', tablet: 'tablet-air', phone: 'phone-15' };
+// The size the frame is shown at: its own until a device is picked.
+function viewSize(f) {
+  const v = S.vp || {};
+  if (v.id === 'custom') return { kind: 'custom', name: 'Custom', w: v.w, h: v.h };
+  const preset = SIZES.find((x) => x[0] === v.id);
+  if (!preset) return { kind: 'frame', name: 'Frame size', w: f.w, h: f.h };
+  const [, kind, name] = preset; let [, , , w, h] = preset;
+  if (!w) { w = window.innerWidth - 80 - (S.pc ? 324 : 0); h = window.innerHeight - 230; }
+  return v.rot && kind !== 'desktop' ? { kind, name, w: h, h: w } : { kind, name, w, h };
+}
+function sizeMenu(f) {
+  const v = S.vp || {};
+  const row = (id, name, size) => `<button type="button" class="mi ${(v.id || 'frame') === id ? 'on' : ''}" data-act="psize:${id}"><span>${name}</span><span class="k">${size}</span></button>`;
+  return `<div class="menu psizes" role="menu" aria-label="Screen size">${row('frame', 'Frame size', `${f.w} × ${f.h}`)}<div class="msep"></div>${SIZES.map(([id, , name, w, h]) => row(id, name, w ? `${w} × ${h}` : '')).join('')}<div class="msep"></div>
+    <div class="pcustom"><b>Custom size</b><div class="hstack"><label>Width <input class="field" data-cw inputmode="numeric" value="${v.w || 1280}"></label><label>Height <input class="field" data-ch inputmode="numeric" value="${v.h || 800}"></label></div>${S.vpError ? '<div class="err">Use a width and height between 200 and 3840.</div>' : ''}${button('pcustom', 'Apply', '', 'primary')}</div></div>`;
+}
 function presentHtml() {
   const f = D.frames[S.present];
-  const pw = { Desktop: 1000, Tablet: 640, Phone: f.w }[S.pw || 'Phone'];
+  const v = viewSize(f); const outline = S.vp?.outline && v.kind !== 'frame';
   const open = D.comments.filter((c) => c.frame === f.id && !c.done);
-  const h = window.innerHeight - 170;
-  const tall = f.h > f.w * 1.4;
+  const h = window.innerHeight - 230;
   const room = window.innerWidth - 80 - (S.pc ? 324 : 0);
-  const mode = S.pfit || (tall ? 'width' : 'whole');
-  const z = S.pz || (mode === 'width' ? Math.min(1.25, room / pw) : Math.min(1.2, h / f.h, room / pw));
+  // a tall frame starts fitted to width; a chosen device starts whole, so all of its screen is seen
+  const mode = S.pfit || (v.kind === 'frame' && v.h > v.w * 1.4 ? 'width' : 'whole');
+  const pad = outline ? 32 : 0;
+  const z = S.pz || (mode === 'width' ? Math.min(1.25, (room - pad) / v.w) : Math.min(1.2, (h - pad) / v.h, (room - pad) / v.w));
   S.pzShown = z; S.pfitShown = mode;
+  const inner = `<div class="frame" style="position:relative;flex:none;width:${v.w * z}px;height:${v.h * z}px"><div style="width:${v.w}px;height:${v.h}px;transform:scale(${z});transform-origin:0 0;position:relative;overflow:auto">${frameBody(f)}</div></div>`;
+  const shown = outline ? `<div class="device ${v.kind}" data-device="${v.kind}">${v.kind === 'desktop' || v.kind === 'custom' ? `<div class="winbar"><i></i><i></i><i></i><span>${esc(f.name)}</span></div>` : ''}${inner}</div>` : inner;
+  const kind = (k, label) => button('pkind:' + k, label, '', v.kind === k ? 'on' : '');
+  const turns = v.kind === 'tablet' || v.kind === 'phone';
+  const fit = (m, label) => button('pfit:' + m, label, '', !S.pz && mode === m ? 'on' : '');
   return `<div class="presentwrap"><div class="bar"><div class="title">${esc(f.name)}</div><div class="sub">${S.present + 1} of ${D.frames.length}</div><div class="grow"></div>${S.trail?.length ? button('back', 'Back', 'undo') : ''}${button('prev', 'Previous', 'chevron-left', '', S.present === 0, 'Previous frame')}${button('next', 'Next', 'chevron-right', '', S.present === D.frames.length - 1, 'Next frame')}${button('pcomments', `Comments ${open.length || ''}`, 'chat', S.pc ? 'on' : '')}${button('close', 'Close', 'close')}</div>
-  <div class="pbody">${S.grid ? D.frames.map((x, i) => button('pgo:' + i, x.name, 'frame', i === S.present ? 'on' : '')).join('') : ''}<div class="frame" style="position:relative;flex:none;width:${pw * z}px;height:${f.h * z}px"><div style="width:${pw}px;height:${f.h}px;transform:scale(${z});transform-origin:0 0;position:relative">${frameBody(f)}</div></div>
-  ${S.pc ? `<div class="pcoms">${open.map(presentThread).join('') || '<div class="card"><div class="hint">No open comments on this frame.</div></div>'}</div>` : ''}</div><div class="hstack" style="justify-content:center;padding:8px">${['Desktop', 'Tablet', 'Phone'].map((w) => button('pwidth:' + w, w, '', (S.pw || 'Phone') === w ? 'on' : '')).join('')}${button('pall', 'All frames', 'frame')}${button('pzoom:-1', '', 'minus', '', false, 'Zoom out')}${button('pzoom:1', '', 'plus', '', false, 'Zoom in')}${button('pfit', mode === 'whole' && !S.pz ? 'Fit width' : 'Fit', '')}</div>${S.toast ? `<div class="toast" style="bottom:64px">${esc(S.toast.text)}<span></span></div>` : ''}</div>`;
+  <div class="pbody">${S.grid ? D.frames.map((x, i) => button('pgo:' + i, x.name, 'frame', i === S.present ? 'on' : '')).join('') : ''}${shown}
+  ${S.pc ? `<div class="pcoms">${open.map(presentThread).join('') || '<div class="card"><div class="hint">No open comments on this frame.</div></div>'}</div>` : ''}</div>
+  <div class="pdock">${S.vpMenu ? sizeMenu(f) : ''}<div class="hstack">${kind('desktop', 'Desktop')}${kind('tablet', 'Tablet')}${kind('phone', 'Phone')}<button type="button" class="btn" data-act="psizes" aria-haspopup="menu" aria-expanded="${!!S.vpMenu}" aria-label="Screen size">${v.name} · ${Math.round(v.w)} × ${Math.round(v.h)} ▾</button>${button('protate', 'Rotate', 'redo', S.vp?.rot && turns ? 'on' : '', !turns)}${button('poutline', 'Device outline', '', outline ? 'on' : '', v.kind === 'frame')}</div>
+  <div class="hstack">${button('pall', 'All frames', 'frame')}${button('pzoom:-1', '', 'minus', '', false, 'Zoom out')}<span class="pzoom" role="status" aria-label="Zoom">${Math.round(z * 100)}%</span>${button('pzoom:1', '', 'plus', '', false, 'Zoom in')}${fit('whole', 'Fit screen')}${fit('width', 'Fit width')}</div></div></div>`;
 }
 
 const PROTO_FLOWS = [['empty', '1 · Empty canvas'], ['build', '2 · Build by hand'], ['ai', '3 · AI-made frame'], ['review', '4 · Comment'], ['present', '5 · Present']];
@@ -1041,9 +1084,16 @@ function act(a) {
     case 'flow': reset(arg); return;
     case 'undo': undo(); return;
     case 'fsearch': S.fsearch = !S.fsearch; S.fq = ''; render(); $root.querySelector('[data-fsearch]')?.focus(); return;
-    case 'pwidth': S.pw = arg; break;
+    case 'pkind': S.vp = { ...S.vp, id: KIND_SIZE[arg], rot: false }; S.pz = null; S.pfit = null; S.vpMenu = false; break;
+    case 'psizes': S.vpMenu = !S.vpMenu; S.vpError = false; break;
+    case 'psize': S.vp = { ...S.vp, id: arg, rot: false }; S.pz = null; S.pfit = null; S.vpMenu = false; break;
+    case 'pcustom': { const w = Number($root.querySelector('[data-cw]').value); const hh = Number($root.querySelector('[data-ch]').value);
+      if (!(w >= 200 && w <= 3840 && hh >= 200 && hh <= 3840)) { S.vpError = true; break; }
+      S.vp = { ...S.vp, id: 'custom', w: Math.round(w), h: Math.round(hh), rot: false }; S.vpError = false; S.vpMenu = false; S.pz = null; S.pfit = null; break; }
+    case 'protate': S.vp = { ...S.vp, rot: !S.vp?.rot }; S.pz = null; break;
+    case 'poutline': S.vp = { ...S.vp, outline: !S.vp?.outline }; break;
     case 'pzoom': presentZoom(S.pzShown * (arg === '1' ? 1.25 : 0.8)); return;
-    case 'pfit': S.pfit = !S.pz && (S.pfit || S.pfitShown) === 'whole' ? 'width' : 'whole'; S.pz = null; break;
+    case 'pfit': S.pfit = arg; S.pz = null; break;
     case 'pall': S.menu = null; S.grid = !S.grid; break;
     case 'pgo': S.present = +arg; S.grid = false; break;
     case 'goto': { const c = D.comments.find((x) => x.id === arg); if (c && frameById(c.frame)) { if (S.inside) leaveFrame(); openThread(arg); } break; }
@@ -1146,7 +1196,7 @@ function act(a) {
     case 'resolve': change(() => { D.comments.find((c) => c.id === arg).done = true; }); if (S.thread === arg) S.thread = null; toast('Resolved', 'Undo', undo); break;
     case 'reopen': change(() => { D.comments.find((c) => c.id === arg).done = false; }); S.show = 'open'; break;
     case 'present': S.grid = false; S.present = Math.max(0, D.frames.findIndex((f) => f.id === S.sel?.frame)); S.pc = false; S.menu = null; break;
-    case 'close': S.present = null; S.toast = null; S.trail = []; S.grid = false; S.pz = null; break;
+    case 'close': S.present = null; S.vpMenu = false; S.toast = null; S.trail = []; S.grid = false; S.pz = null; break;
     case 'prev': S.present = Math.max(0, S.present - 1); break;
     case 'next': S.present = Math.min(D.frames.length - 1, S.present + 1); break;
     case 'pcomments': S.pc = !S.pc; break;
@@ -1457,6 +1507,7 @@ document.addEventListener('keydown', (ev) => {
   if (ev.key === 'Escape') {
     // Presenting, Escape leaves the reply box first; the words stay.
     if (S.present != null && ev.target.dataset?.reply !== undefined) { ev.preventDefault(); ev.target.blur(); return; }
+    if (S.present != null && S.vpMenu) { ev.preventDefault(); S.vpMenu = false; render(); return; }
     // A search field comes first: Escape empties the page search and closes the frame search.
     if (ev.target.dataset?.psearch !== undefined) { ev.preventDefault(); S.pq = ''; render(); return; }
     if (ev.target.dataset?.fsearch !== undefined) { ev.preventDefault(); S.fq = ''; S.fsearch = false; S.menu = null; render(); return; }

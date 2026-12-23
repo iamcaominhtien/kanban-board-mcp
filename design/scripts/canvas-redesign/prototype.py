@@ -120,6 +120,20 @@ input.field{width:100%;min-width:0}
 textarea.field{width:100%;resize:none;display:block;padding:8px 10px;white-space:pre-wrap;overflow:auto}
 select.field{width:100%}
 .pcoms{width:300px;flex:none;align-self:stretch;overflow:auto;display:flex;flex-direction:column;gap:8px;text-align:left}
+.pdock{position:relative;display:flex;flex-direction:column;align-items:center;gap:6px;padding:8px}
+.pdock .hstack{flex-wrap:wrap;justify-content:center}
+.pzoom{min-width:48px;text-align:center;font-weight:700}
+.menu.psizes{position:absolute;bottom:100%;left:50%;transform:translateX(-50%);width:300px;max-height:calc(100vh - 190px);overflow:auto;z-index:9}
+.menu.psizes .mi{width:100%;border:0;background:transparent;text-align:left;cursor:pointer}
+.menu.psizes .mi.on{background:var(--accent-soft)}
+.pcustom{display:flex;flex-direction:column;gap:8px;padding:8px}
+.pcustom label{display:flex;flex-direction:column;font-size:var(--text-s)}
+.pcustom .field{width:120px}
+.device{display:flex;flex-direction:column;flex:none;background:#222824;border:2px solid #3b463f;padding:16px 12px;border-radius:36px}
+.device.tablet{border-radius:24px}
+.device.desktop,.device.custom{padding:0;border-radius:10px;overflow:hidden}
+.device .winbar{display:flex;align-items:center;gap:6px;padding:8px 10px;color:#e8ede9;font-size:12px}
+.device .winbar i{width:9px;height:9px;border-radius:50%;background:#6c786f}
 .presentwrap{flex:1;display:flex;flex-direction:column;min-height:0;position:relative;background:var(--plane)}
 .pbody{flex:1;min-height:0;overflow:auto;display:flex;align-items:safe center;justify-content:safe center;gap:24px;padding:16px}
 @keyframes grow{0%,100%{transform:scaleY(.45)}50%{transform:scaleY(1)}}
