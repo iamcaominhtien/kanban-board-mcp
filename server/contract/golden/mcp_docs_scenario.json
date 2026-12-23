@@ -1175,14 +1175,14 @@
     {
       "id": "<nt:7>",
       "recipient": "bao",
-      "event_id": 3,
-      "last_event_id": 5,
+      "event_id": 4,
+      "last_event_id": 6,
       "project_id": "<uuid:1>",
       "kind": "comment",
       "needs": 0,
       "group_key": "comment:<uuid:1>",
       "count": 3,
-      "items": "[{\"event_id\": 3, \"title\": \"New reply in a thread you follow\", \"body\": \"agent: \\u201cThanks\\u201d\", \"ticket_id\": null, \"member_id\": null, \"actor\": \"agent\", \"at\": \"<time>\"}, {\"event_id\": 4, \"title\": \"agent resolved a thread on Handbook\", \"body\": \"agent: \\u201cThe API is REST\\u201d\", \"ticket_id\": null, \"member_id\": null, \"actor\": \"agent\", \"at\": \"<time>\"}, {\"event_id\": 5, \"title\": \"agent reopened a thread on Handbook\", \"body\": \"agent: \\u201cThe API is REST\\u201d\", \"ticket_id\": null, \"member_id\": null, \"actor\": \"agent\", \"at\": \"<time>\"}]",
+      "items": "[{\"event_id\": 4, \"title\": \"New reply in a thread you follow\", \"body\": \"agent: \\u201cThanks\\u201d\", \"ticket_id\": null, \"member_id\": null, \"actor\": \"agent\", \"at\": \"<time>\"}, {\"event_id\": 5, \"title\": \"agent resolved a thread on Handbook\", \"body\": \"agent: \\u201cThe API is REST\\u201d\", \"ticket_id\": null, \"member_id\": null, \"actor\": \"agent\", \"at\": \"<time>\"}, {\"event_id\": 6, \"title\": \"agent reopened a thread on Handbook\", \"body\": \"agent: \\u201cThe API is REST\\u201d\", \"ticket_id\": null, \"member_id\": null, \"actor\": \"agent\", \"at\": \"<time>\"}]",
       "target_kind": "thread",
       "target_id": "<uuid:11>",
       "ticket_id": null,
@@ -1244,6 +1244,24 @@
     {
       "id": 3,
       "project_id": "<uuid:1>",
+      "kind": "mention",
+      "op": "resolve",
+      "needs": 1,
+      "target_kind": "thread",
+      "target_id": "<uuid:11>",
+      "ticket_id": null,
+      "page_id": null,
+      "member_id": null,
+      "actor": "bao",
+      "title": "{who} replied",
+      "body": "",
+      "data": "{\"gone\": false}",
+      "recipients": "[\"bao\"]",
+      "created_at": "<time>"
+    },
+    {
+      "id": 4,
+      "project_id": "<uuid:1>",
       "kind": "comment",
       "op": "new",
       "needs": 0,
@@ -1260,7 +1278,7 @@
       "created_at": "<time>"
     },
     {
-      "id": 4,
+      "id": 5,
       "project_id": "<uuid:1>",
       "kind": "comment",
       "op": "new",
@@ -1278,7 +1296,7 @@
       "created_at": "<time>"
     },
     {
-      "id": 5,
+      "id": 6,
       "project_id": "<uuid:1>",
       "kind": "comment",
       "op": "new",
@@ -1292,24 +1310,6 @@
       "title": "agent reopened a thread on Handbook",
       "body": "agent: “The API is REST”",
       "data": "{\"page_title\": \"Handbook\", \"comment_id\": null, \"event\": \"reopened\"}",
-      "recipients": "[\"bao\"]",
-      "created_at": "<time>"
-    },
-    {
-      "id": 6,
-      "project_id": "<uuid:1>",
-      "kind": "mention",
-      "op": "resolve",
-      "needs": 1,
-      "target_kind": "thread",
-      "target_id": "<uuid:11>",
-      "ticket_id": null,
-      "page_id": null,
-      "member_id": null,
-      "actor": "bao",
-      "title": "{who} replied",
-      "body": "",
-      "data": "{\"gone\": false}",
       "recipients": "[\"bao\"]",
       "created_at": "<time>"
     }

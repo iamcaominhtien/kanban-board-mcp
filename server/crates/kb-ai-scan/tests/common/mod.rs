@@ -88,6 +88,8 @@ pub async fn init() -> MutexGuard<'static, ()> {
                 std::env::set_var("GIT_CONFIG_NOSYSTEM", "1");
                 std::env::set_var("KB_FAKE_GH_DIR", dir.join("gh"));
                 std::env::set_var("KB_FAKE_CLAUDE_DIR", dir.join("claude-fake"));
+                // settings given to every git by the environment: a `url.*.insteadOf` there changes the remotes it shows
+                std::env::remove_var("GIT_CONFIG_COUNT");
                 std::env::remove_var("KANBAN_DATABASE_URL");
                 std::env::remove_var("KANBAN_RUNNER");
                 std::env::remove_var("KANBAN_IN_RUNNER");

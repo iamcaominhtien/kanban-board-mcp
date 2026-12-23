@@ -339,7 +339,7 @@ async fn test_page_tab_limit() {
         .patch(&format!("/canvases/{}", s(&cv["id"])), json!({"base_rev": cv["rev"], "upsert": {"pages": pages}}))
         .await;
     assert_eq!(r.status, 200, "adding >10 page tabs should succeed: {}", r.text());
-    assert_eq!(r.json()["doc"]["pages"].as_array().unwrap().len(), 13);
+    assert_eq!(r.json()["doc"]["pages"].as_array().expect("the page tabs of the canvas file").len(), 13);
 }
 
 // --- a frame is an open web page: its files are kept exactly as given -------------------------------------------

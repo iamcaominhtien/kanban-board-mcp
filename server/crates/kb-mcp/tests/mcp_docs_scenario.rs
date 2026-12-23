@@ -131,6 +131,17 @@ async fn scenario(s: &testkit::Server, files: &Path) -> Vec<String> {
         .post(&format!("/docs/comments/threads/{thread_id}/replies"), json!({"body": "JSON."}))
         .await;
     reply.assert_status(201);
+    // The notification centre closes the mention (Bao replied in the thread) on a pass of its own, a moment after the
+    // reply, and records that as an event. Wait for it, or the events that follow are numbered by which came first.
+    for _ in 0..120 {
+        let open_mention = s.dump_db().await["notification"].as_array().is_some_and(|rows| {
+            rows.iter().any(|r| r["recipient"] == "bao" && r["kind"] == "mention" && r["done_at"].is_null())
+        });
+        if !open_mention {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+    }
     let own = write(&mcp, "reply", json!({"thread_id": thread_id, "body": "Thanks"})).await;
     let own_id = text(&own["comments"][2]["id"]);
     write(&mcp, "edit_comment", json!({"comment_id": own_id, "body": "Thanks!"})).await;
@@ -383,19 +394,7 @@ async fn docs_worked_through_mcp_leave_the_same_rows_as_python_does() {
     }
     folders.sort_by_key(|(folder, _)| std::cmp::Reverse(folder.len()));
     let uploads = uploaded(&s.uploads_dir(), &skip);
-    // The notification centre closes Bao's mention on a pass of its own (Bao replied in the thread), a moment after
-    // the reply: whether that pass ran before the dump was a matter of timing. Wait for it, up to 30 s.
-    let mut dump = s.dump_db().await;
-    for _ in 0..60 {
-        let open_mention = dump["notification"].as_array().is_some_and(|rows| {
-            rows.iter().any(|r| r["recipient"] == "bao" && r["kind"] == "mention" && r["done_at"].is_null())
-        });
-        if !open_mention {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-        dump = s.dump_db().await;
-    }
+    let dump = s.dump_db().await;
     let got = tables(&dump, uploads, &folders);
 
     if std::env::var("KANBAN_WRITE_GOLDEN").is_ok_and(|v| v == "1") {

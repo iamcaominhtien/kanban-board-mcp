@@ -875,7 +875,8 @@ export default {
         await tryIt.click();
         // the comments button of the header is an icon and the number of open comments, with no name of its own
         s.note('viewer comments button', 'no accessible name or title: only its count');
-        await v.getByTestId('viewer-header').getByRole('button', { name: '1', exact: true }).click();
+        // named since it has a title; its text is the count of open comments
+        await v.getByTestId('viewer-header').getByRole('button', { name: 'Comments' }).filter({ hasText: /^1$/ }).click();
         const side = v.getByTestId('canvas-viewer-comments');
         const group = side.getByRole('group', { name: 'Filter comments' });
         for (const f of ['Open', 'Resolved', 'Only this board']) await group.getByRole('button', { name: f }).waitFor();

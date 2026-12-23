@@ -116,3 +116,24 @@ pub async fn folder(raw: &str) -> Result<String, PathRefused> {
 pub async fn program(raw: &str) -> Result<String, PathRefused> {
     program_in(raw, &program_roots()).await
 }
+
+/// The path to start a program by: `program`, but a link with another name than the file it leads to keeps its own
+/// name.
+///
+/// A version manager (mise, Volta) installs `claude` as a link to a program of its own that acts on the name it was
+/// started by; started by its real path, it is the manager and not Claude. The link is used only when its own folder is
+/// allowed as well, otherwise the real path is.
+///
+/// # Errors
+/// When the real file is outside the allowed folders (as `program`).
+pub async fn program_to_start(raw: &str) -> Result<String, PathRefused> {
+    let roots = program_roots();
+    let real = program_in(raw, &roots).await?;
+    let named = pypath::normpath(&pypath::expanduser(pytext::strip(raw)));
+    let name = pypath::basename(&named);
+    if name.is_empty() || name == pypath::basename(&real) {
+        return Ok(real);
+    }
+    let link = pypath::join(&pypath::realpath(pypath::dirname(&named)).await, name);
+    Ok(if inside(&link, &roots).await { link } else { real })
+}
