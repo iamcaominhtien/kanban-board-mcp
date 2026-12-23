@@ -20,7 +20,7 @@ html,body{margin:0;height:100%;overflow:hidden}
 .guidebar button.on{background:#ffffff;color:#1f1f2b}
 .guidebar button.pretend{margin-left:auto;border-style:dashed;border-color:#ffd56b;color:#ffd56b}
 .fbody{position:relative;width:100%;height:100%;display:flex;flex-direction:column;align-items:center;gap:14px;padding:40px 24px 28px;box-sizing:border-box;line-height:1.4}
-.logo{width:44px;height:44px;flex:none;align-self:flex-start;border-radius:13px;background:#e2793d;box-shadow:inset 0 0 0 11px #e2793d,inset 0 0 0 22px #fbeadd}
+.logo{width:44px;height:44px;flex:none;align-self:center;margin-right:268px;border-radius:13px;background:#e2793d;box-shadow:inset 0 0 0 11px #e2793d,inset 0 0 0 22px #fbeadd}
 .fwrap .fname{position:absolute}
 .left{overflow-y:auto}
 .left>*{flex-shrink:0}
@@ -194,7 +194,36 @@ select.field{width:100%}
 .presentwrap .bar{transition:opacity .25s}
 .presentwrap.idle .bar{opacity:0}
 .presentwrap.idle .bar:hover,.presentwrap.idle .bar:focus-within{opacity:1}
-.ppage{width:auto;min-width:96px;height:34px}
+select.field.ppage{width:auto;flex:none;max-width:200px;height:34px}
+.pbar .title{flex:none;max-width:220px}
+.menu .mi{width:100%;border:0;background:transparent;color:var(--text);text-align:left;cursor:pointer}
+.menu .mi:hover{background:var(--panel-2)}
+.menu .mi.danger{color:var(--danger)}
+.pgrid{gap:32px}
+.gcard .gname{flex-direction:column;align-items:center;gap:2px;max-width:100%}
+.gname .gtop{display:flex;gap:6px;align-items:baseline;max-width:100%}
+.device.turned .dscreen .fbody{align-items:center;padding:20px 60px 28px}
+.presentwrap .pdock{transition:opacity .25s}
+.presentwrap.idle .pdock{opacity:.25}
+.presentwrap.idle .pdock:hover,.presentwrap.idle .pdock:focus-within{opacity:1}
+.fgrip{right:2px;bottom:2px;width:16px;height:16px;z-index:5}
+.pthread{display:flex;gap:4px;justify-content:flex-end}
+.compare{display:flex;gap:24px;background:var(--panel);padding:20px;border-radius:16px}
+.compare figure{margin:0;display:flex;flex-direction:column;gap:8px;font-size:13px;font-weight:700}
+.vthumb{display:block;width:120px;height:160px;overflow:hidden;border-radius:8px;background:#fff;color:#1c2620;box-shadow:0 0 0 1px var(--border);pointer-events:none;text-align:left}
+.cmd{font-size:11px;background:var(--panel-2);border-radius:6px;padding:4px 6px;overflow-wrap:anywhere}
+.morep summary,.right details summary{cursor:pointer;font-size:13px;font-weight:700;padding:6px 0}
+.fmove{display:flex;gap:2px;justify-content:flex-end;margin:-4px 0 2px}
+.fmove .btn{height:22px;width:26px;transform:rotate(90deg)}
+.left.rail .fmove{display:none}
+.prow{display:flex;align-items:center;gap:2px}.prow>.row{flex:1;min-width:0}.prow .btn{height:28px;width:28px;flex:none}
+.frame.picked{outline:2px solid var(--select);outline-offset:3px}
+.markbar{position:absolute;z-index:3;display:none;gap:4px;align-items:center}
+#marks:hover .markbar,#marks:focus-within .markbar{display:flex}
+.cv .markbar button{width:18px;height:18px;border-radius:50%;border:1px solid var(--border);background:var(--panel);cursor:pointer;padding:0;line-height:1}
+.cv .markbar .t0{background:#fff1a8}.cv .markbar .t1{background:#ffd9e2}.cv .markbar .t2{background:#d6e9ff}
+.mark.note.pink{background:#ffd9e2}.mark.note.blue{background:#d6e9ff}
+.phoneview .left,.phoneview .right,.phoneview .tools,.phoneview .zoom,.phoneview .minimap{display:none}
 .edgebtn{position:absolute;top:50%;z-index:4;width:40px;height:40px;border-radius:50%;border:1px solid var(--border);background:var(--panel);color:var(--text);display:flex;align-items:center;justify-content:center;opacity:.55;cursor:pointer;box-shadow:var(--shadow)}
 .edgebtn:hover,.edgebtn:focus-visible{opacity:1}
 .edgebtn.left{left:12px}.edgebtn.right{right:12px}

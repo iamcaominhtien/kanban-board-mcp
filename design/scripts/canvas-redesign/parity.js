@@ -18,11 +18,18 @@ let keepMoving = false;
 const baseGuard = guard;
 guard = function (run, fid) {
   const f = frameById(fid || S.sel?.frame || S.inside);
-  if (keepMoving) { run(); byHand(f?.id); render(); return; }
-  const before_ = selEl();
-  // only a change to the running part itself, or one that rearranges the frame, asks
-  if (before_ && !before_.moving && f?.els.some((x) => x.moving) && S.asking === 'words') { run(); byHand(f.id); render(); return; }
-  baseGuard(run, fid);
+  const part = selEl();
+  if (keepMoving || !part?.moving) { run(); byHand(f?.id); render(); return; }
+  // one step: a single Undo gives the movement back
+  S.dialog = { label: 'Edit this frame by hand', text: QUESTION, yes: 'Edit', run: () => {
+    change(() => {
+      const frame = frameById(f.id);
+      D.versions.unshift({ id: uid(), frame: frame.id, label: 'Before you edited by hand', data: JSON.stringify(frame) });
+      frame.els.find((e) => e.id === part.id).moving = false;
+    });
+    run(); byHand(f.id);
+  } };
+  render();
 };
 
 const baseAct = act;
@@ -33,6 +40,17 @@ act = function (a) {
     case 'tool':
       if (arg === 'Note' || arg === 'Arrow') { S.tool = arg; S.insert = false; return done(); }
       baseAct(a); return;
+    case 'pcustomopen': S.vpCustom = true; return done();
+    case 'pickadd': S.picked = [...new Set([...(S.picked || []), arg])]; return done();
+    case 'canvasname': S.dialog = { title: 'Canvas name', label: 'Canvas name', text: '', yes: 'Save', run: () => {} }; render(); document.querySelector('.dialog .actions')?.insertAdjacentHTML('beforebegin', `<input class="field" data-canvasname aria-label="Canvas name" value="${esc(S.title || 'Sign in flow')}">`); return;
+    case 'pagerename': { const i = +arg; S.menu = null; S.dialog = { title: 'Page name', label: 'Page name', text: '', yes: 'Done', run: () => {} }; render(); document.querySelector('.dialog .actions')?.insertAdjacentHTML('beforebegin', `<input class="field" data-pagename="${i}" aria-label="Page name" value="${esc(S.pages[i])}">${S.pages.length > 1 ? `<button type="button" class="btn danger" data-act="pagedel:${i}">Delete this page</button>` : ''}`); return; }
+    case 'vname': { const v = D.versions.find((y) => y.id === arg); v.label = `Kept: ${v.label}`; toast('This version has a name now'); return done(); }
+    case 'vcompare': { const v = D.versions.find((y) => y.id === arg); const now = frameById(v.frame); S.light = `<div class="compare"><figure><figcaption>${esc(v.label)}</figcaption>${mini(JSON.parse(v.data))}</figure><figure><figcaption>Now</figcaption>${now ? mini(now) : ''}</figure></div>`; return done(); }
+    case 'sendthread': baseAct('sendai'); return done();
+    case 'vis': { keepMoving = true; const [k, v] = arg.split('='); change(() => { elById(S.sel.frame, S.sel.el)[k] = v; }); keepMoving = false; return done(); }
+    case 'framemove': { const [id, d] = arg.split(','); const i = D.frames.findIndex((f) => f.id === id); const j = i + +d; if (j >= 0 && j < D.frames.length) change(() => { [D.frames[i], D.frames[j]] = [D.frames[j], D.frames[i]]; }); return done(); }
+    case 'tone': { const [id, t] = arg.split(','); change(() => { D.marks.find((m) => m.id === id).tone = t; }); return done(); }
+    case 'delmark': change(() => { D.marks = D.marks.filter((m) => m.id !== arg); }); return done();
     case 'colour': case 'style': case 'num': keepMoving = true; baseAct(a); keepMoving = false; return;
     case 'aimode': {
       baseAct(a);
@@ -42,15 +60,19 @@ act = function (a) {
     case 'aiconnect': S.aiOff = arg === 'off'; return done();
     case 'keys': S.dialog = { title: 'Keyboard shortcuts', label: 'Keyboard shortcuts', text: '', keys: true, yes: 'Close', run: () => {} }; S.menu = null; return done();
     case 'more': S.menu = S.menu?.kind === 'more' ? null : { kind: 'more' }; return done();
-    case 'download': toast(`Preparing the ${arg} file. The app saves it to your computer.`); S.menu = null; return done();
+    case 'download': { const one = S.menu?.kind === 'frame'; toast(`Preparing “${one ? selFrame().name : S.title || 'Sign in flow'}.${arg.split(' ').pop().toLowerCase()}” (${one ? 'this frame' : 'all frames'}). The app saves it to your computer.`); S.menu = null; return done(); }
     case 'say': toast(arg); S.menu = null; return done();
     case 'code': S.code = S.code ? null : 'split'; S.menu = null; return done();
     case 'codeview': S.code = arg; return done();
+    case 'codesave': { const lines = document.querySelector('.codebody textarea').value.split('\n'); const id = selFrame()?.id || D.frames[0].id; change(() => { frameById(id).els.forEach((e, i) => { const m = lines[i]?.match(/>([^<]*)</); if (m && e.text !== undefined) e.text = m[1]; }); }); toast('Saved'); return done(); }
     case 'try': S.try = S.try ? null : (S.sel?.frame || S.inside || D.frames[0]?.id); S.menu = null; return done();
     case 'map': S.nomap = !S.nomap; return done();
     case 'rename': S.sel = { frame: S.sel.frame }; S.showRight = true; S.noRight = false; S.tab = 'Properties'; S.menu = null; render(); document.querySelector('[data-fname]')?.select(); return;
     case 'fitheight': { const f = selFrame(); change(() => { f.h = Math.max(200, f.els.reduce((n, e) => n + (e.h || 40) + (f.gap || 14), 68)); }); S.menu = null; return done(); }
-    case 'fromfile': change(() => { const f = signInFrame(Math.max(0, ...D.frames.map((x) => x.x + x.w)) + 50, D.frames[0]?.y ?? 60); f.name = arg; D.frames.push(f); }); toast(`Added “${arg}” as a new frame`); S.menu = null; S.insert = false; return done();
+    case 'fromfile': if (arg === 'Replaced picture') { change(() => { const f = selFrame(); f.els = [make('Image', { h: 520, w: 312 })]; f.madeByAI = null; }); toast('Replaced the frame’s content'); S.menu = null; return done(); }
+      change(() => { const f = signInFrame(Math.max(0, ...D.frames.map((x) => x.x + x.w)) + 50, D.frames[0]?.y ?? 60); f.name = arg;
+        if (arg === 'Sketch') f.els = [make('Rectangle', { h: 120, colour: '#d7ddd4' }), make('Line', { h: 3 }), make('Ellipse', { h: 120, w: 120, colour: '#e2793d' }), make('Text', { text: 'Sketch: draw on it' })];
+        if (arg === 'Diagram') f.els = [make('Button', { text: 'Đăng nhập', colour: '#2e6f40' }), make('Text', { text: '↓' }), make('Button', { text: 'Hôm nay', colour: '#2f6fb0' }), make('Text', { text: '↓' }), make('Button', { text: 'Báo cáo', colour: '#6d5dd3' })]; D.frames.push(f); }); toast(`Added “${arg}” as a new frame`); S.menu = null; S.insert = false; return done();
     case 'pagemenu': S.pageEdit = S.pageEdit === +arg ? null : +arg; return done();
     case 'pagedel': if (S.pages.length > 1) { S.pages = S.pages.filter((_, i) => i !== +arg); S.page = 0; toast('Page deleted'); } S.pageEdit = null; return done();
     case 'filter': S.filter = arg; return done();
@@ -77,12 +99,13 @@ presentHtml = function () {
   const f = D.frames[S.present];
   let html = basePresent();
   const pages = `<select class="field ppage" data-ppage aria-label="Page">${S.pages.map((p, i) => `<option value="${i}" ${i === S.page ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select>`;
-  html = before(html, '<div class="stepper">', pages);
+  html = before(html, '<div class="title">', pages);
   if (S.pc) {
     const resolved = D.comments.filter((c) => c.frame === f.id && c.done);
     const head = `${aiBlock()}<div class="seg"><button type="button" class="${S.pshow !== 'resolved' ? 'on' : ''}" data-act="pshow:open">Open</button><button type="button" class="${S.pshow === 'resolved' ? 'on' : ''}" data-act="pshow:resolved">Resolved</button></div>`;
     html = after(html, '<div class="pcoms">', head + (S.pshow === 'resolved' ? resolved.map((c) => `<div class="card"><div class="msg"><div class="words">${esc(c.msgs[0].text)}</div></div>${button('reopen:' + c.id, 'Reopen')}</div>`).join('') || '<div class="hint">Nothing resolved yet.</div>' : ''));
   }
+  html = html.replace(/(<button[^>]*data-act="resolve:([^"]+)")/g, (all, b, id) => `<span class="pthread">${ibtn('copylink:' + id, 'link', 'Copy link to comment')}${ibtn('ticket:' + id, 'plus', 'Create ticket')}${ibtn('delthread:' + id, 'trash', 'Delete comment')}</span>` + b);
   const edges = `${S.present > 0 ? `<button type="button" class="edgebtn left" data-act="edge:prev" aria-label="Previous">${icon('chevron-left', 22)}</button>` : ''}${S.present < D.frames.length - 1 ? `<button type="button" class="edgebtn right" data-act="edge:next" aria-label="Next">${icon('chevron-right', 22)}</button>` : ''}`;
   html = before(html, '<div class="pdock">', edges);
   html = html.replace(/<span class="pzoom" role="status" aria-label="Zoom">(\d+%)<\/span>/, '<button type="button" class="pzoom" role="status" aria-label="Zoom" data-act="pzoomfit" title="100% or fit (0)">$1</button>');
@@ -99,14 +122,18 @@ topBar = function () {
   return S.aiOff ? html : html;
 };
 
+const baseRow = frameRow;
+frameRow = function (f, tag) { return baseRow(f, tag) + (tag ? '' : `<span class="fmove">${ibtn(`framemove:${f.id},-1`, 'chevron-left', 'Move up')}${ibtn(`framemove:${f.id},1`, 'chevron-right', 'Move down')}</span>`); };
+const basePageRow = pageRow;
+pageRow = function (p, i, tag) { return `<span class="prow">${basePageRow(p, i, tag)}${ibtn('pagerename:' + i, 'pencil', 'Rename or delete page ' + p)}</span>`; };
 const baseMenu = popMenu;
 popMenu = function () {
   const m = S.menu;
   if (m?.kind === 'more') {
-    return `<div class="menu" role="menu" style="position:fixed;right:12px;top:88px">${mi('download:ZIP', 'Download ZIP', 'download')}${mi('download:PNG', 'Download PNG', 'image')}${mi('download:SVG', 'Download SVG', 'download')}${mi('download:GIF', 'Download GIF', 'play')}${mi('download:overview picture', 'Overview picture', 'thumbs')}${mi('download:PDF', 'Download PDF', 'page')}<div class="msep"></div>${mi('say:Saved a copy', 'Save a copy', 'copy')}${mi('say:Link copied', 'Copy link', 'link')}${mi('say:Moved to Docs', 'Move to Docs', 'page')}${mi('say:Opened in a new tab', 'Open in a new tab', 'plus')}${mi('say:Opened in a new window', 'Open in a new window', 'panel')}<div class="msep"></div>${mi('code', 'Code view', 'component', 'E')}${mi('keys', 'Keyboard shortcuts', 'keyboard', '?')}</div>`;
+    return `<div class="menu" role="menu" style="position:fixed;right:12px;top:88px"><div class="sec">Download all frames</div>${mi('download:ZIP', 'Download ZIP', 'download')}${mi('download:PNG', 'Download PNG', 'image')}${mi('download:SVG', 'Download SVG', 'download')}${(D.frames.some((f) => f.els.some((e) => e.moving)) ? mi('download:GIF', 'Download GIF', 'play') : '')}${mi('download:overview picture', 'Overview picture', 'thumbs')}${mi('download:PDF', 'Download PDF', 'page')}<div class="msep"></div>${mi('say:Saved a copy', 'Save a copy', 'copy')}${mi('say:Link copied', 'Copy link', 'link')}${mi('say:Moved to Docs', 'Move to Docs', 'page')}${mi('say:Opened in a new tab', 'Open in a new tab', 'plus')}${mi('say:Opened in a new window', 'Open in a new window', 'panel')}<div class="msep"></div>${mi('code', 'Code view', 'component', 'E')}${mi('keys', 'Keyboard shortcuts', 'keyboard', '?')}</div>`;
   }
   let html = baseMenu();
-  if (m?.kind === 'frame') html = before(html, '<div class="msep"></div>', mi('rename', 'Rename', 'pencil') + mi('try', 'Try it', 'play', 'I') + mi('fitheight', 'Fit height', 'fit-screen') + mi('fromfile:Replaced picture', 'Replace with a file', 'upload') + mi('download:PNG', 'Download', 'download') + mi('say:Copied as a picture', 'Copy as picture', 'image') + mi('say:Link copied', 'Copy link', 'link'));
+  if (m?.kind === 'frame') html = before(html, '<div class="msep"></div>', mi('rename', 'Rename', 'pencil') + mi('try', 'Try it', 'play', 'I') + mi('fitheight', 'Fit height', 'fit-screen') + mi('fromfile:Replaced picture', 'Replace with a file', 'upload') + mi('download:PNG', 'Download this frame', 'download') + mi('say:Copied as a picture', 'Copy as picture', 'image') + mi('say:Link copied', 'Copy link', 'link'));
   if (m?.kind !== 'el' && m?.kind !== 'frame' && html.includes('data-act="paste"')) html = before(html, '</div>', `<div class="msep"></div>${mi('fromfile:Picture', 'Add from a picture or page', 'upload')}${mi('fromfile:Sketch', 'Add a sketch', 'pencil')}${mi('fromfile:Diagram', 'Add a diagram', 'component')}`);
   return html;
 };
@@ -131,8 +158,28 @@ propertiesPane = function () {
     const gap = `${sec('Spacing in the frame')}<label class="label">Gap<input class="field" inputmode="numeric" data-gap value="${f.gap || 14}"></label>`;
     html = before(html, '<button type="button" class="btn ghost" data-act="advanced"', text + gap);
   }
+  if (e && !S.more.length) {
+    const num = (label, key, ph) => `<label class="label">${label}<input class="field" inputmode="numeric" data-fmt="${key}" value="${e[key] ?? ''}" placeholder="${ph}"></label>`;
+    const pick = (label, key) => `<label class="label">${label}<input class="field" type="color" data-fmt="${key}" value="${e[key] || '#1c2620'}"></label>`;
+    html = before(html, '<button type="button" class="btn ghost" data-act="advanced"', `<details class="morep"><summary>More</summary><div class="hstack">${pick('Words colour', 'ink')}${pick('Border colour', 'edge')}</div><div class="hstack">${num('Line height', 'lh', 'auto')}${num('Space around', 'mg', '0')}${num('See-through %', 'clear', '0')}</div>${button('vis=' + (e.hide ? '' : 'yes'), e.hide ? 'Show' : 'Hide', e.hide ? 'eye' : 'eye-off').replace('data-act="vis=', 'data-act="vis:hide=')}</details>`);
+  }
+  if (!e && f && !S.more.length) html = before(html, `<div class="vstack" style="margin-top:8px">`, `<select class="field" data-preset aria-label="Frame size preset"><option value="">Size preset…</option>${[['Phone', 390, 844], ['Small phone', 375, 667], ['Tablet', 820, 1180], ['Desktop', 1280, 800], ['Full HD', 1920, 1080]].map(([n, w, h]) => `<option value="${w}x${h}">${n} · ${w} × ${h}</option>`).join('')}</select>`);
   if (!e && f && !S.more.length) html = before(html, `${''}<button type="button" class="btn danger`, button('try', S.try ? 'Stop trying' : 'Try it', 'play'));
   return html;
+};
+
+const mini = (f) => `<span class="vthumb"><span style="display:block;width:${f.w}px;height:${f.h}px;transform:scale(${120 / f.w});transform-origin:0 0">${frameBody(f).replace(/ data-(el|frame)="[^"]*"/g, '')}</span></span>`;
+const baseHistory = historyPane;
+historyPane = function () {
+  let html = baseHistory();
+  D.versions.forEach((v) => { html = html.replace(`data-act="bring:${v.id}"`, `data-act="bring:${v.id}"`).replace(new RegExp(`(<button[^>]*data-act="bring:${v.id}"[^>]*>[\\s\\S]*?</button>)`), `${mini(JSON.parse(v.data))}<div class="hstack">$1${button('vcompare:' + v.id, 'Compare')}${ibtn('vname:' + v.id, 'pencil', 'Name this version')}${ibtn('download:ZIP', 'download', 'Download ZIP')}</div>`); });
+  return html;
+};
+// bringing one back keeps the one it replaces in the list
+const bringAct = act;
+act = function (a) {
+  if (a.startsWith('bring:')) { const v = D.versions.find((y) => y.id === a.slice(6)); const now = v && frameById(v.frame); if (now) D.versions.unshift({ id: uid(), frame: now.id, label: 'Before you brought back an earlier one', data: JSON.stringify(now) }); }
+  bringAct(a);
 };
 
 const baseStyles = stylesPane;
@@ -155,10 +202,11 @@ commentsPane = function () {
     const keep = (c) => (f === 'frame' ? c.frame === fid : f === 'mine' ? c.msgs[0].by !== 'Antigravity' : c.msgs.some((m) => m.by === 'Antigravity'));
     D.comments.filter((c) => !keep(c)).forEach((c) => { html = html.replace(new RegExp(`<div class="card thcard[^>]*data-act="goto:${c.id}"`), (m) => m.replace('class="card', 'hidden class="card')); });
   }
-  const ai = S.aiOff ? `<div class="card aicard"><b><span class="dot off"></span>No AI is connected</b>${button('aiconnect:on', 'Connect an AI', 'sparkle')}</div>` : '';
+  const ai = S.aiOff ? `<div class="card aicard"><b><span class="dot off"></span>No AI is connected</b><div class="hint">Tell your AI this:</div><div class="hstack"><code class="cmd">Subscribe to the comments of canvas ${S.title || 'Sign in flow'}</code>${button('say:Copied', '', 'copy', 'ghost', false, 'Copy')}</div>${button('aiconnect:on', 'Connect an AI', 'sparkle')}</div>` : '';
   if (S.aiOff) html = html.replace(/<div class="card aicard">.*?<\/div><\/div>/, ai);
   else html = html.replace('<div class="card aicard"><b>', '<div class="card aicard"><button type="button" class="aiclose" data-act="aiconnect:off" aria-label="Disconnect the AI" title="Disconnect">×</button><b>');
-  return before(html, '<div class="seg"><button type="button" class="' + (S.show === 'open' ? 'on' : ''), `<div class="fchips">${chips}</div>`);
+  const at = html.indexOf('data-act="show:open"'); const seg = html.lastIndexOf('<div class="seg">', at);
+  return seg < 0 ? html : html.slice(0, seg) + `<div class="fchips">${chips}</div>` + html.slice(seg);
 };
 
 const baseMessage = messageHtml;
@@ -177,12 +225,12 @@ planeHtml = function () {
     const f = selFrame() || D.frames[0];
     const src = f ? f.els.map((e) => `<div class="${e.type.toLowerCase()}">${esc(e.text || '')}</div>`).join('\n') : '';
     const seg = (k, l) => `<button type="button" class="btn ${S.code === k ? 'on' : 'ghost'}" data-act="codeview:${k}">${l}</button>`;
-    return `<div class="plane codeview"><div class="codebar"><b>${esc(f?.name || '')}</b><div class="switch">${seg('split', 'Split')}${seg('code', 'Code')}</div><span style="flex:1"></span>${button('code', 'Back to the canvas', 'close')}</div><div class="codebody"><textarea class="field" spellcheck="false" aria-label="Code">${esc(src)}</textarea>${S.code === 'split' && f ? `<div class="codeprev"><div class="frame" style="position:relative;width:${f.w}px;height:${f.h}px;zoom:.72">${frameBody(f)}</div></div>` : ''}</div></div>`;
+    return `<div class="plane codeview"><div class="codebar"><b>${esc(f?.name || '')}</b><div class="switch">${seg('split', 'Split')}${seg('code', 'Code')}</div><span style="flex:1"></span>${button('codesave', 'Save', 'check', 'primary')}${button('code', 'Back to the canvas', 'close')}</div><div class="codebody"><textarea class="field" spellcheck="false" aria-label="Code">${esc(src)}</textarea>${S.code === 'split' && f ? `<div class="codeprev"><div class="frame" style="position:relative;width:${f.w}px;height:${f.h}px;zoom:.72">${frameBody(f)}</div></div>` : ''}</div></div>`;
   }
   let html = basePlane();
   html = html.replace(/(<button[^>]*data-act="fit"[\s\S]*?<\/button>)/, `$1${ibtn('map', 'layers', 'Map (M)', !S.nomap)}`);
   if (S.nomap) html = html.replace('class="minimap', 'hidden class="minimap');
-  const marks = (D.marks || []).map((m) => `<div class="mark ${m.kind}" style="left:${m.x * S.zoom + S.pan.x}px;top:${m.y * S.zoom + S.pan.y}px" ${m.kind === 'arrow' ? '' : `contenteditable="true" data-mark-id="${m.id}" data-empty="${m.kind === 'comment' ? 'Write a comment…' : m.kind === 'note' ? 'Note' : 'Text'}"`}>${m.kind === 'arrow' ? icon('arrow', 56) : esc(m.text || '')}</div>`).join('');
+  const marks = (D.marks || []).map((m) => `<span class="markbar" style="left:${m.x * S.zoom + S.pan.x}px;top:${m.y * S.zoom + S.pan.y - 24}px">${m.kind === 'note' ? ['', 'pink', 'blue'].map((t, i) => `<button type="button" class="tone t${i}" data-act="tone:${m.id},${t}" aria-label="Note colour ${i + 1}"></button>`).join('') : ''}<button type="button" data-act="delmark:${m.id}" aria-label="Delete ${m.kind}">×</button></span>`).join('') + (D.marks || []).map((m) => `<div class="mark ${m.kind} ${m.tone || ''}" data-mk="${m.id}" style="left:${m.x * S.zoom + S.pan.x}px;top:${m.y * S.zoom + S.pan.y}px" ${m.kind === 'arrow' ? '' : `contenteditable="true" data-mark-id="${m.id}" data-empty="${m.kind === 'comment' ? 'Write a comment…' : m.kind === 'note' ? 'Note' : 'Text'}"`}>${m.kind === 'arrow' ? icon('arrow', 56) : esc(m.text || '')}</div>`).join('');
   html = before(html, '<div id="overlay">', `<div id="marks">${marks}</div>`);
   if (S.try) html = after(html, 'id="plane">', `<div class="float trying">${icon('play', 14)}<span>Trying “${esc(frameById(S.try)?.name || '')}”</span>${button('try', 'Stop', '', 'ghost')}</div>`);
   return html;
@@ -194,10 +242,15 @@ document.addEventListener('pointerdown', (ev) => {
   const local = () => { const r = p.getBoundingClientRect(); return { x: ev.clientX - r.left, y: ev.clientY - r.top }; };
   const grip = ev.target.closest('.fgrip');
   if (grip) { ev.stopImmediatePropagation(); ev.preventDefault(); const f = selFrame(); drag = { kind: 'size', f, x: ev.clientX, y: ev.clientY, w: f.w, h: f.h }; return; }
+  const on = ev.target.closest('[data-fr]');
+  if (ev.shiftKey && on && !S.inside) { ev.stopImmediatePropagation(); ev.preventDefault(); const id = on.dataset.fr; const set = new Set([...(S.picked || []), ...(S.sel && !S.sel.el ? [S.sel.frame] : [])]); if (set.has(id)) set.delete(id); else set.add(id); S.picked = [...set]; S.sel = set.size ? { frame: [...set][0] } : null; render(); return; }
+  if (on && !(S.picked || []).includes(on.dataset.fr)) S.picked = [];
   const bare = ev.target === p || ev.target.id === 'stage';
   if (!bare || !p.contains(ev.target)) return;
+  // the click ends any typing on the plane
+  if (document.activeElement?.closest?.('.mark')) document.activeElement.blur();
   const at = local(); const world = { x: (at.x - S.pan.x) / S.zoom, y: (at.y - S.pan.y) / S.zoom };
-  if (['Note', 'Arrow', 'Text'].includes(S.tool)) { ev.stopImmediatePropagation(); change(() => { D.marks = [...(D.marks || []), { id: uid(), kind: S.tool.toLowerCase(), ...world }]; }); S.tool = 'Select'; render(); return; }
+  if (['Note', 'Arrow', 'Text'].includes(S.tool)) { ev.stopImmediatePropagation(); ev.preventDefault(); const id = uid(); const kind = S.tool.toLowerCase(); change(() => { D.marks = [...(D.marks || []), { id, kind, ...world }]; }); S.tool = 'Select'; render(); if (kind !== 'arrow') document.addEventListener('pointerup', () => setTimeout(() => document.querySelector(`[data-mark-id="${id}"]`)?.focus(), 30), { once: true }); return; }
   if (S.tool === 'Comment') { ev.stopImmediatePropagation(); ev.preventDefault(); const id = uid(); change(() => { D.marks = [...(D.marks || []), { id, kind: 'comment', ...world }]; }); S.tool = 'Select'; render(); const focus = () => document.querySelector(`[data-mark-id="${id}"]`)?.focus(); document.addEventListener('pointerup', () => setTimeout(focus, 30), { once: true }); return; }
   if (S.tool === 'Select' && !S.space && !S.inside && D.frames.length) { ev.stopImmediatePropagation(); ev.preventDefault(); const m = document.createElement('div'); m.className = 'marquee'; p.appendChild(m); drag = { kind: 'box', p, m, a: at, b: at }; }
 }, true);
@@ -212,6 +265,8 @@ document.addEventListener('pointerup', () => {
   const d = drag; drag = null;
   if (d.kind === 'size') { render(); return; }
   d.m.remove();
+  // a plain click on the empty plane closes what is open, as before
+  if (Math.abs(d.b.x - d.a.x) + Math.abs(d.b.y - d.a.y) < 5) { S.thread = null; S.menu = null; S.insert = false; S.sel = null; S.more = []; S.picked = []; S.showRight = false; S.tab = 'Properties'; render(); return; }
   const x1 = Math.min(d.a.x, d.b.x); const x2 = Math.max(d.a.x, d.b.x); const y1 = Math.min(d.a.y, d.b.y); const y2 = Math.max(d.a.y, d.b.y);
   const hit = D.frames.filter((f) => { const x = f.x * S.zoom + S.pan.x; const y = f.y * S.zoom + S.pan.y; return x < x2 && x + f.w * S.zoom > x1 && y < y2 && y + f.h * S.zoom > y1; });
   S.sel = x2 - x1 > 4 && hit.length ? { frame: hit[0].id } : null; S.more = []; S.picked = hit.map((f) => f.id);
@@ -230,6 +285,14 @@ document.addEventListener('click', (ev) => {
   S.pan = { x: p.clientWidth / 2 - wx * S.zoom, y: p.clientHeight / 2 - wy * S.zoom }; applyView();
 });
 
+document.addEventListener('input', (ev) => {
+  if (!ev.target.matches?.('.codebody textarea')) return;
+  const prev = document.querySelector('.codeprev'); if (!prev) return;
+  const lines = ev.target.value.split('\n'); const f = JSON.parse(JSON.stringify(selFrame() || D.frames[0]));
+  f.els.forEach((e, i) => { const m = lines[i]?.match(/>([^<]*)</); if (m && e.text !== undefined) e.text = m[1]; });
+  prev.querySelector('.frame').innerHTML = frameBody(f);
+});
+
 // ---- fields, files, suggestions ----------------------------------------------------------
 document.addEventListener('change', (ev) => {
   const t = ev.target; const d = t.dataset;
@@ -237,6 +300,8 @@ document.addEventListener('change', (ev) => {
   else if (d.fmt) { keepMoving = true; act(`fmt:${d.fmt}=${t.value}`); keepMoving = false; }
   else if (d.gap !== undefined) { change(() => { selFrame().gap = Math.max(0, Math.min(64, +t.value || 14)); }); render(); }
   else if (d.token) act(`token:${d.token}=${t.value}`);
+  else if (d.canvasname !== undefined) { if (t.value.trim()) S.title = t.value.trim(); }
+  else if (d.preset) { const [w, h] = t.value.split('x').map(Number); if (w) { change(() => { Object.assign(selFrame(), { w, h }); }); render(); } }
   else if (d.pagename !== undefined) { if (t.value.trim()) S.pages = S.pages.map((p, i) => (i === +d.pagename ? t.value.trim() : p)); S.pageEdit = null; render(); }
 });
 document.addEventListener('dblclick', (ev) => {
@@ -267,6 +332,20 @@ document.addEventListener('input', (ev) => {
   t.after(box);
 });
 
+document.addEventListener('input', (ev) => {
+  if (ev.target.dataset?.fsearch === undefined) return;
+  const menu = ev.target.closest('.menu'); if (!menu) return;
+  menu.querySelector('.nomatch')?.remove();
+  if (![...menu.querySelectorAll('.frow')].some((r) => r.offsetParent)) ev.target.insertAdjacentHTML('afterend', '<div class="mi nomatch">No frame has that name.</div>');
+});
+// the frame search takes the keys as soon as it opens
+new MutationObserver(() => { const f = document.querySelector('.menu [data-fsearch]'); if (f && !f.dataset.seen) { f.dataset.seen = '1'; f.focus(); } }).observe(document.getElementById('app'), { childList: true, subtree: true });
+document.addEventListener('click', (ev) => {
+  const el = S.present != null && !S.pmark && ev.target.closest('.presentwrap [data-el]'); if (!el) return;
+  const e = D.frames[S.present].els.find((y) => y.id === el.dataset.el);
+  if (e?.link && !frameById(e.link)) { toast('The frame this pointed to was deleted'); render(); }
+});
+
 // ---- keys ------------------------------------------------------------------------------
 // typing in a mark on the plane is typing: no shortcut takes its letters or spaces
 document.addEventListener('keydown', (ev) => {
@@ -290,9 +369,12 @@ document.addEventListener('keydown', (ev) => {
   if (k === 'e' && D.frames.length) { stop(); act('code'); return; }
   if (k === 'i' && D.frames.length) { stop(); act('try'); return; }
   if (ev.key === 'Tab' && S.sel && !S.sel.el && D.frames.length > 1) { stop(); const i = D.frames.findIndex((f) => f.id === S.sel.frame); act('pick:' + D.frames[(i + (ev.shiftKey ? D.frames.length - 1 : 1)) % D.frames.length].id); render(); return; }
+  if ((ev.key === 'Delete' || ev.key === 'Backspace') && (S.picked || []).length > 1 && !S.inside) {
+    stop(); const gone = S.picked; change(() => { D.deleted.unshift(...D.frames.filter((f) => gone.includes(f.id))); D.frames = D.frames.filter((f) => !gone.includes(f.id)); }); S.picked = []; S.sel = null; toast(`${gone.length} frames deleted`); render(); return;
+  }
   if (ev.key.startsWith('Arrow') && S.sel && !S.sel.el && !S.inside) {
     stop(); const step = ev.shiftKey ? 10 : 1;
-    change(() => { const f = selFrame(); if (ev.key === 'ArrowLeft') f.x -= step; if (ev.key === 'ArrowRight') f.x += step; if (ev.key === 'ArrowUp') f.y -= step; if (ev.key === 'ArrowDown') f.y += step; });
+    change(() => { const ids = (S.picked || []).length > 1 ? S.picked : [S.sel.frame]; ids.map(frameById).forEach((f) => { if (ev.key === 'ArrowLeft') f.x -= step; if (ev.key === 'ArrowRight') f.x += step; if (ev.key === 'ArrowUp') f.y -= step; if (ev.key === 'ArrowDown') f.y += step; }); });
     applyView();
   }
 }, true);
@@ -302,6 +384,10 @@ let quiet;
 const wake = () => { document.querySelector('.presentwrap')?.classList.remove('idle'); clearTimeout(quiet); quiet = setTimeout(() => document.querySelector('.presentwrap')?.classList.add('idle'), 3000); };
 document.addEventListener('pointermove', wake); document.addEventListener('keydown', wake);
 
+const narrow = () => document.getElementById('app').classList.toggle('phoneview', window.innerWidth < 600);
+window.addEventListener('resize', narrow); narrow();
+if (window.innerWidth < 600 && D.frames.length) act('present');
+
 // the frame that is selected gets a handle at its corner; the elements drawn on it take the size picked
 const baseRender = render;
 render = function () { // eslint-disable-line no-func-assign
@@ -310,11 +396,14 @@ render = function () { // eslint-disable-line no-func-assign
   const again = writing && document.querySelector(`[data-mark-id="${writing}"]`);
   if (again) { again.focus(); const sel = window.getSelection(); sel.selectAllChildren(again); sel.collapseToEnd(); }
   D?.frames.forEach((f) => f.els.forEach((e) => {
-    if (!e.weight && !e.align && !e.font) return;
-    document.querySelectorAll(`[data-el="${e.id}"]`).forEach((n) => { if (e.weight) n.style.fontWeight = e.weight; if (e.align) n.style.textAlign = e.align; if (e.font) n.style.fontFamily = e.font; });
+    if (!e.weight && !e.align && !e.font && !e.ink && !e.edge && !e.lh && !e.mg && !e.clear && !e.hide) return;
+    document.querySelectorAll(`[data-el="${e.id}"]`).forEach((n) => { if (e.weight) n.style.fontWeight = e.weight; if (e.align) n.style.textAlign = e.align; if (e.font) n.style.fontFamily = e.font; if (e.ink) n.style.color = e.ink; if (e.edge) n.style.border = `1.5px solid ${e.edge}`; if (e.lh) n.style.lineHeight = e.lh + 'px'; if (e.mg) n.style.margin = e.mg + 'px'; if (e.clear) n.style.opacity = 1 - e.clear / 100; if (e.hide === 'yes') n.style.opacity = 0.15; });
   }));
   const fr = S.sel && !S.sel.el && !S.inside && document.querySelector(`#stage [data-fr="${S.sel.frame}"]`);
   if (fr) fr.insertAdjacentHTML('beforeend', '<i class="fgrip" title="Drag to resize the frame" aria-label="Resize frame"></i>');
   if (S.try) document.querySelector(`#stage [data-wrap="${S.try}"]`)?.classList.add('running');
+  (S.picked || []).forEach((id) => document.querySelector(`#stage [data-fr="${id}"]`)?.classList.add('picked'));
+  const title = document.querySelector('.bar .title');
+  if (title && S.present == null) { title.textContent = S.title || 'Sign in flow'; title.dataset.act = 'canvasname'; title.setAttribute('role', 'button'); title.setAttribute('title', 'Rename the canvas'); }
 };
 render();

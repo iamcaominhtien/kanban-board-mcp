@@ -38,7 +38,7 @@ function aiFrame(x, y) {
     head('Báo cáo tuần', 'Tuần 52 · nhóm Sản phẩm'), make('Text', { text: '12 việc xong, 3 việc đang làm', colour: '#5f6b63', h: 20 }),
     make('Card', { text: 'Đã xong: 12', sub: 'hơn tuần trước 3 việc', h: 64, pad: 12, radius: 14 }), make('Card', { text: 'Đang làm: 3', sub: 'Lan, Minh, Hà', h: 64, pad: 12, radius: 14 }),
     { id: uid(), type: 'Chart', w: 312, h: 132, colour: BRAND, moving: true },
-    make('Button', { text: 'Open sign in', colour: '#2e6f40', link: null, h: 46, radius: 14 })], { fixed: true, madeByAI: 'Antigravity' });
+    make('Button', { text: 'Xem tất cả việc', colour: '#2e6f40', link: null, h: 46, radius: 14 })], { fixed: true, madeByAI: 'Antigravity' });
 }
 function wrongFrame(x, y) {
   const f = signInFrame(x, y); f.name = 'Wrong password'; f.els[2].error = 'Mật khẩu chưa đúng. Bạn còn 3 lần thử.'; f.els[2].h = 90; return f;
@@ -62,13 +62,13 @@ const START = {
   empty: () => ({ pages: ['Page 1'], frames: [] }),
   build: () => ({ pages: ['Page 1'], frames: [{ id: uid(), name: 'Sign in', x: 60, y: 60, w: 360, h: 600, els: [] }] }),
   ai: () => ({ pages: ['Sign in', 'Reset password'], frames: [aiFrame(60, 60), signInFrame(470, 60)] }),
-  review: () => ({ pages: ['Sign in'], frames: [signInFrame(60, 60), aiFrame(470, 60)] }),
+  review: () => ({ pages: ['Đăng nhập và báo cáo'], frames: [signInFrame(60, 60), aiFrame(470, 60)] }),
   present: () => {
     const a = signInFrame(60, 60); const b = aiFrame(470, 60);
-    const c = wrongFrame(880, 60); const d = forgotFrame(60, 790); const e = mailFrame(470, 790); const t = todayFrame(880, 790);
+    const c = wrongFrame(880, 60); const d = forgotFrame(1290, 60); const e = mailFrame(1700, 60); const t = todayFrame(2110, 60);
     a.els[3].link = b.id; b.els[5].link = a.id; a.els[4].link = d.id; d.els[2].link = e.id; d.els[3].link = a.id; c.els[3].link = t.id;
     a.notes = ['Nhớ thêm lối “Quên mật khẩu” trước khi giao.'];
-    return { pages: ['Sign in'], frames: [a, b, c, d, e, t] };
+    return { pages: ['Đăng nhập và báo cáo'], frames: [a, b, c, d, e, t] };
   },
 };
 
@@ -83,7 +83,8 @@ function reset(flow) {
     dialog: null, toast: null, edit: null, present: null, zoom: 0.75, pan: { x: 0, y: 0 }, notice: null, drag: null, draft: null, saved: 'Saved', converted: {},
     leftPin: null, inflight: new Set(), pq: '', preview: {}, way: 'pin', thread: null, editing: null, files: {}, show: 'open', aiMode: 'together', ticket: 157, pfit: null, showRight: false, noRight: false, replies: {}, fq: '', space: false, reveal: null, outside: null, origin: null };
   render();
-  if (flow === 'present') fit();
+  // opened with every frame in sight, never larger than three quarters
+  if (D.frames.length) { fit(); if (S.zoom > 0.75) { const p = planeEl(); zoomTo(0.75, p.clientWidth / 2, p.clientHeight / 2); } }
 }
 
 // ---- history ------------------------------------------------------------
@@ -199,7 +200,7 @@ function elHtml(f, e) {
   const size = e.fs ? `font-size:${e.fs}px !important;` : '';
   const base = `data-el="${e.id}" data-frame="${f.id}" style="width:${e.w === 280 ? 312 : e.w}px;height:${e.h}px;flex:none;box-sizing:border-box;${free}`;
   const field = 'border:1px solid #d5dad3;border-radius:' + Math.max(e.radius, 12) + 'px;padding:0 14px;height:48px;display:flex;align-items:center;font-size:14px;color:#3f4b44;background:#fff;';
-  const second = (t) => (t ? `<span style="display:block;font-size:14px;font-weight:500;line-height:1.45;color:#5f6b63">${esc(t)}</span>` : '');
+  const second = (t) => (t ? `<span style="display:block;font-size:14px;font-weight:500;line-height:1.45;letter-spacing:0;margin-top:4px;color:#5f6b63">${esc(t)}</span>` : '');
   switch (e.type) {
     case 'Card':
       if (e.task) return `<div ${base}display:flex;gap:12px;align-items:center;padding:0 14px;border:1px solid #e3e6df;border-radius:${e.radius}px;text-align:left"><span style="width:20px;height:20px;flex:none;border:2px solid #9aa59d;border-radius:6px"></span><span style="font-size:15px;font-weight:700;line-height:1.35">${txt(e.text)}<span style="display:block;font-size:12px;font-weight:600;color:${e.late ? '#a93822' : '#5f6b63'}">${esc(e.sub)}</span></span></div>`;
@@ -485,7 +486,7 @@ function sizeMenu(f) {
   const v = S.vp || {};
   const row = (id, name, size) => `<button type="button" class="mi ${(v.id || 'frame') === id ? 'on' : ''}" data-act="psize:${id}"><span>${name}</span><span class="k">${size}</span></button>`;
   return `<div class="menu psizes" role="menu" aria-label="Screen size">${row('frame', 'Frame size', `${f.w} × ${f.h}`)}<div class="msep"></div>${SIZES.map(([id, , name, w, h]) => row(id, name, w ? `${w} × ${h}` : '')).join('')}<div class="msep"></div>
-    <div class="pcustom"><b>Custom size</b><div class="hstack"><label>Width <input class="field" data-cw inputmode="numeric" value="${v.w || 1280}"></label><label>Height <input class="field" data-ch inputmode="numeric" value="${v.h || 800}"></label></div>${S.vpError ? '<div class="err">Use a width and height between 200 and 3840.</div>' : ''}${button('pcustom', 'Apply', '', 'primary')}</div></div>`;
+    ${S.vpCustom || S.vpError ? `<div class="pcustom"><b>Custom size</b><div class="hstack"><label>Width <input class="field" data-cw inputmode="numeric" value="${v.w || 1280}"></label><label>Height <input class="field" data-ch inputmode="numeric" value="${v.h || 800}"></label></div>${S.vpError ? '<div class="err">Use a width and height between 200 and 3840.</div>' : ''}${button('pcustom', 'Apply', '', 'primary')}</div>` : `<button type="button" class="mi" data-act="pcustomopen"><span>Custom…</span><span class="k"></span></button>`}</div>`;
 }
 // Comments on the frame being presented: their pins, boxes and drawings, placed as fractions of the frame.
 function presentMarks(f) {
@@ -503,7 +504,7 @@ function frameGrid() {
   const tall = window.innerHeight >= 860 ? 300 : 220;
   return `<div class="presentwrap"><div class="bar"><div class="title">All frames</div><div class="sub">${D.frames.length} frames</div><div class="grow"></div>${button('pall', 'Back to the frame', 'close')}</div><div class="pgrid">${D.frames.map((x, i) => {
     const k = Math.min(tall / x.h, 420 / x.w); const n = D.comments.filter((c) => c.frame === x.id && !c.done).length;
-    return `<button type="button" class="gcard ${i === S.present ? 'on' : ''}" data-act="pgo:${i}" aria-label="${esc(x.name)}" aria-current="${i === S.present}"><span class="gbox" style="width:${Math.round(x.w * k)}px;height:${Math.round(x.h * k)}px"><span style="display:block;width:${x.w}px;height:${x.h}px;transform:scale(${k});transform-origin:0 0">${frameBody(x)}</span></span><span class="gname"><em>${i + 1}</em><b>${esc(x.name)}</b><small>${x.w} × ${x.h}</small>${n ? `<span class="ncom">${icon('chat', 11)}${n}</span>` : ''}</span></button>`;
+    return `<button type="button" class="gcard ${i === S.present ? 'on' : ''}" data-act="pgo:${i}" aria-label="${esc(x.name)}" aria-current="${i === S.present}"><span class="gbox" style="width:${Math.round(x.w * k)}px;height:${Math.round(x.h * k)}px"><span style="display:block;width:${x.w}px;height:${x.h}px;transform:scale(${k});transform-origin:0 0">${frameBody(x)}</span></span><span class="gname" style="width:${Math.round(x.w * k)}px"><span class="gtop"><em>${i + 1}</em><b>${esc(x.name)}</b></span><small>${x.w} × ${x.h}${n ? ` · ${n} comment${n > 1 ? 's' : ''}` : ''}</small></span></button>`;
   }).join('')}</div></div>`;
 }
 // A thumbnail of each frame along the foot; the one shown is ringed.
@@ -527,7 +528,7 @@ function presentHtml() {
   const room = window.innerWidth - 80 - (S.pc ? 324 : 0);
     // whole first; a page so long that whole would shrink it under half opens fitted to width, as today's large view does
   const pad = !outline ? 0 : bodyOf(v) === 'window' ? 40 : bodyOf(v) === 'se' ? 210 : bodyOf(v) === 'tablet' ? 48 : 26;
-  const mode = S.pfit || (h / (v.h + pad) < 0.5 ? 'width' : 'whole');
+  const mode = S.pfit || (!outline && h / (v.h + pad) < 0.5 ? 'width' : 'whole');
   const z = S.pz || (mode === 'width' ? Math.min(1.25, (room - (outline ? 32 : 0)) / v.w) : Math.min(1.2, h / (v.h + pad), room / (v.w + (outline ? 32 : 0))));
   S.pzShown = z; S.pfitShown = mode;
   const screen = `<div class="frame" style="position:relative;flex:none;width:${v.w * z}px;height:${v.h * z}px"><div style="width:${v.w}px;height:${v.h}px;transform:scale(${z});transform-origin:0 0;position:relative;overflow:auto">${frameBody(f)}</div>${S.pc || S.pmark ? presentMarks(f) : ''}</div>`;
@@ -723,7 +724,7 @@ function deleteSelection() {
     toast(`“${f.name}” deleted`, 'Undo', undo);
   }
 }
-const QUESTION = 'If you edit this frame by hand, it stays as it looks now: its movement and buttons stop working for everyone. You can bring the old one back from the frame’s menu, without the changes you make now.';
+const QUESTION = 'If you edit this part by hand, it stays as it looks now and stops moving. You can bring the old one back from the frame’s menu.';
 // Any change by hand to a frame that still moves (made by AI) is asked about first.
 // The AI mark says who saved last, so a change by hand takes it away (Undo brings it back).
 const byHand = (fid) => { const f = frameById(fid); if (f?.madeByAI) f.handEdited = true; };
@@ -1187,7 +1188,7 @@ document.addEventListener('pointerup', (ev) => {
   else if (S.inside !== d.frame) {
     if (double) { enter(d.frame); S.sel = { frame: d.frame }; } else { if (S.inside) leaveFrame(); S.sel = { frame: d.frame }; S.more = []; }
   } else if (d.el) {
-    if (double && TEXTUAL.includes(elById(d.frame, d.el).type)) S.edit = d.el;
+    if (double && TEXTUAL.includes(elById(d.frame, d.el).type)) { S.sel = { frame: d.frame, el: d.el }; S.more = []; S.edit = d.el; }
     else if (d.shift && S.sel?.el && S.sel.el !== d.el) S.more = [...new Set([...S.more, d.el])];
     else { S.sel = { frame: d.frame, el: d.el }; S.more = []; }
     S.tab = S.tab === 'History' ? 'Properties' : S.tab;
