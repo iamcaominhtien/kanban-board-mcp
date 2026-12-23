@@ -14,6 +14,7 @@ import {
 } from '../../api/ideaAi';
 import { ideaRuleError, useCreateTestTicket, useMergeIdea, useMoveIdea } from '../../api/ideas';
 import { FooterNote, ModalShell, Spacer } from '../docs/docsShared';
+import { useProjectRights } from './ideaRights';
 import { dateIn } from './ideaShared';
 import type { IdeaScope } from '../../types/idea';
 import { MarkdownRenderer } from '../MarkdownRenderer';
@@ -215,6 +216,7 @@ export function AdviceSwitch({ projectId }: { projectId: string | null }) {
   const status = useIdeaAiStatus(projectId).data;
   const update = useUpdateIdeaAiSettings(projectId);
   const toast = useToast();
+  const rights = useProjectRights(projectId);
   if (!projectId || !status || !status.settings.enabled) return null;
   const on = status.settings.triageAdvice;
   return (
@@ -224,7 +226,8 @@ export function AdviceSwitch({ projectId }: { projectId: string | null }) {
         type="checkbox"
         role="switch"
         checked={on}
-        disabled={update.isPending}
+        disabled={update.isPending || !rights.own}
+        title={rights.own ? undefined : 'Only project owners change the AI settings.'}
         aria-label="AI advice in triage"
         data-testid="advice-switch"
         onChange={(e) =>
@@ -244,9 +247,12 @@ export function RowAdvice({
   ideaId,
   ideaIds,
   onAccept,
+  readOnly = false,
 }: {
   projectId: string | null;
   ideaId: string;
+  /** Shows the advice with nothing to press. */
+  readOnly?: boolean;
   /** All the ids of the list, so this reads the same cached advice as the summary row. */
   ideaIds: string[];
   onAccept: (decision: Decision, advice: IdeaAdvice) => void;
@@ -286,7 +292,7 @@ export function RowAdvice({
           Confidence: <b>{advice.confidence[0].toUpperCase() + advice.confidence.slice(1)}</b>
         </span>
         <span className="is-grow" />
-        {!advice.stale && (
+        {!readOnly && !advice.stale && (
           <button
             type="button"
             className="is-btn is-btn-sm"
@@ -296,13 +302,15 @@ export function RowAdvice({
             Accept
           </button>
         )}
-        <button
-          type="button"
-          className="is-btn is-btn-sm"
-          onClick={() => state.mutate({ id: advice.id, state: 'ignored' })}
-        >
-          Ignore
-        </button>
+        {!readOnly && (
+          <button
+            type="button"
+            className="is-btn is-btn-sm"
+            onClick={() => state.mutate({ id: advice.id, state: 'ignored' })}
+          >
+            Ignore
+          </button>
+        )}
       </div>
     </div>
   );
@@ -314,9 +322,12 @@ export function AdviceCard({
   ideaId,
   onAccept,
   onNotSure,
+  readOnly = false,
 }: {
   projectId: string | null;
   ideaId: string;
+  /** Shows the advice with nothing to press. */
+  readOnly?: boolean;
   onAccept: (decision: Decision, advice: IdeaAdvice) => void;
   onNotSure?: () => void;
 }) {
@@ -339,7 +350,7 @@ export function AdviceCard({
         <span className="is-muted">Confidence: {advice.confidence[0].toUpperCase() + advice.confidence.slice(1)}</span>
       </div>
       <div>{advice.reason}</div>
-      {advice.stale ? (
+      {readOnly ? null : advice.stale ? (
         <div className="is-banner is-banner-warn" style={{ marginTop: 8 }}>
           <div style={{ flex: 1 }}>
             <b>This idea changed since the advice.</b> The idea was edited after Idea AI read it. Ask again before
@@ -403,6 +414,7 @@ export function AskPanel({
 }) {
   const status = useIdeaAiStatus(projectId ?? null).data;
   const ask = useAskIdeas();
+  const rights = useProjectRights(projectId ?? null);
   const [q, setQ] = useState('');
   const [turns, setTurns] = useState<{ id: number; q: string; a?: AskResult; error?: string }[]>([]);
   const [creating, setCreating] = useState<AskAction | null>(null);
@@ -510,7 +522,10 @@ export function AskPanel({
           </div>
         ))}
       </div>
-      {on && (
+      {on && !rights.write && (
+        <div className="is-banner">Only members can ask the AI. You can still read what it suggested.</div>
+      )}
+      {on && rights.write && (
         <form
           className="is-ai-input"
           onSubmit={(e) => {
@@ -593,11 +608,12 @@ export function DigestCard({
   const digest = useIdeaDigest(projectId).data;
   const run = useRunDigest(projectId);
   const [hidden, setHidden] = useState(false);
+  const rights = useProjectRights(projectId);
   if (!status || (!digest && !status.settings.weeklyGrooming)) return null;
   const week = digest && Date.now() - new Date(digest.createdAt).getTime() < 8 * 86400000;
   if (hidden || (digest && !week)) return null;
 
-  const writeNow = (
+  const writeNow = rights.write && (
     <button
       type="button"
       className="is-btn is-btn-sm"
@@ -625,7 +641,7 @@ export function DigestCard({
           Weekly digest
         </span>
         <span className="is-grow">
-          <b>Weekly grooming is on.</b> The first digest is written on Monday at 9:00, or now.
+          <b>Weekly grooming is on.</b> The first digest is written on Monday at 9:00{rights.write ? ', or now' : ''}.
         </span>
         {writeNow}
         {hide}

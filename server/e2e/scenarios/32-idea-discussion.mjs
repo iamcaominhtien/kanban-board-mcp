@@ -189,6 +189,19 @@ export default {
       const log = await get('/api/idea-tickets/IDEA-1/log');
       if (!log.some((x) => x.kind === 'interview')) throw new Error('kind not saved');
     });
+    await s.step('edit a log entry: Cancel keeps it, Save changes it', async () => {
+      const e = p.getByTestId('log-entry').filter({ hasText: 'Talked to' });
+      await e.getByRole('button', { name: 'Edit', exact: true }).click();
+      await p.getByRole('textbox', { name: 'Edit log entry' }).fill('discarded text');
+      await p.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await e.locator('strong', { hasText: 'two commuters' }).waitFor();
+      await e.getByRole('button', { name: 'Edit', exact: true }).click();
+      await p.getByRole('textbox', { name: 'Edit log entry' }).fill('Talked to **two commuters**\nand one driver');
+      await p.getByRole('button', { name: 'Save', exact: true }).click();
+      await e.getByText('and one driver').waitFor();
+      const log = await get('/api/idea-tickets/IDEA-1/log');
+      if (!log.some((x) => /one driver/.test(x.body))) throw new Error('edit not saved ' + JSON.stringify(log));
+    });
     await s.step('the link-to-assumption menu appears once the idea has assumptions', async () => {
       if (await p.getByTestId('log-link-assumption').count()) throw new Error('the link menu is drawn without assumptions');
       await addAssumption('People work on trains without signal', 'High impact');

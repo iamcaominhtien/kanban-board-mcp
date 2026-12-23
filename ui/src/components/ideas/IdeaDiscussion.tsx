@@ -20,8 +20,9 @@ import { lineDiffCounts } from '../../utils/lineDiff';
 import { MarkdownRenderer } from '../MarkdownRenderer';
 import { Avatar, plural } from '../docs/docsShared';
 import { useToast } from '../Toast';
-import { AiChip, StagePill } from './ideaShared';
+import { AiChip, StagePill, StateCard, VIEWER_WRITE_NOTE } from './ideaShared';
 import { IdeaIcon, type IdeaIconName } from './ideaIcons';
+import { useMayChangeWords } from './ideaRights';
 import { LineIcon } from '../ui/LineIcon';
 import { MenuSelect } from '../ui/MenuSelect';
 import { uploadAnyFile } from '../../api/tickets';
@@ -38,6 +39,7 @@ export function IdeaComments({ idea, readOnly }: { idea: Idea; readOnly: boolean
   const [editing, setEditing] = useState<{ id: string; body: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const comments = list.data ?? [];
+  const mayChange = useMayChangeWords(idea);
 
   async function post() {
     if (!body.trim()) return;
@@ -66,7 +68,7 @@ export function IdeaComments({ idea, readOnly }: { idea: Idea; readOnly: boolean
                 {c.editedAt ? ' · edited' : ''}
               </span>
               <span className="is-grow" />
-              {!readOnly && editing?.id !== c.id && (
+              {!readOnly && mayChange(c.author) && editing?.id !== c.id && (
                 <>
                   <button
                     type="button"
@@ -183,6 +185,7 @@ export function IdeaLog({ idea, readOnly, closed }: { idea: Idea; readOnly: bool
   const [newestFirst, setNewestFirst] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const textRef = useRef<HTMLTextAreaElement>(null);
+  const [editing, setEditing] = useState<{ id: string; body: string } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const all = list.data ?? [];
   const filtered = all.filter((e) => filter === 'all' || e.kind === filter);
@@ -191,6 +194,7 @@ export function IdeaLog({ idea, readOnly, closed }: { idea: Idea; readOnly: bool
   const counts = all.reduce<Record<string, number>>((m, e) => ({ ...m, [e.kind]: (m[e.kind] ?? 0) + 1 }), {});
   const pinned = all.find((e) => e.pinned);
   const canWrite = !readOnly && !closed;
+  const mayChange = useMayChangeWords(idea);
 
   async function submit() {
     if (!body.trim()) return;
@@ -293,7 +297,13 @@ export function IdeaLog({ idea, readOnly, closed }: { idea: Idea; readOnly: bool
         <div className="is-banner" style={{ marginBottom: 12 }}>
           The idea is closed. The log stays readable; adding entries is turned off. Reopen the idea to turn it back on.
         </div>
-      ) : !readOnly ? (
+      ) : readOnly ? (
+        <div style={{ marginBottom: 12 }}>
+          <StateCard icon="lock" title="You can read, not write">
+            {VIEWER_WRITE_NOTE}
+          </StateCard>
+        </div>
+      ) : (
         <div className="is-log-form is-composer">
           <div className="is-composer-kinds" role="group" aria-label="Kind of entry">
             {LOG_KINDS.map((k) => {
@@ -407,7 +417,7 @@ export function IdeaLog({ idea, readOnly, closed }: { idea: Idea; readOnly: bool
             </button>
           </div>
         </div>
-      ) : null}
+      )}
 
       {all.length === 0 && (
         <div className="is-empty">
@@ -449,23 +459,68 @@ export function IdeaLog({ idea, readOnly, closed }: { idea: Idea; readOnly: bool
                     >
                       <IdeaIcon name="pin" size={15} />
                     </button>
-                    <button
-                      type="button"
-                      className="is-icon-btn"
-                      aria-label="Delete"
-                      title="Delete"
-                      onClick={() =>
-                        window.confirm('Delete this entry? It stays in Activity as “entry deleted”.') &&
-                        del.mutate({ id: idea.id, entryId: e.id })
-                      }
-                    >
-                      <LineIcon name="trash" size={15} />
-                    </button>
+                    {mayChange(e.author) && !editing && (
+                      <button
+                        type="button"
+                        className="is-btn is-btn-ghost is-btn-sm"
+                        onClick={() => setEditing({ id: e.id, body: e.body })}
+                      >
+                        Edit
+                      </button>
+                    )}
+                    {mayChange(e.author) && (
+                      <button
+                        type="button"
+                        className="is-icon-btn"
+                        aria-label="Delete"
+                        title="Delete"
+                        onClick={() =>
+                          window.confirm('Delete this entry? It stays in Activity as “entry deleted”.') &&
+                          del.mutate({ id: idea.id, entryId: e.id })
+                        }
+                      >
+                        <LineIcon name="trash" size={15} />
+                      </button>
+                    )}
                   </>
                 )}
               </div>
               <div className="is-log-body">
-                <MarkdownRenderer>{e.body}</MarkdownRenderer>
+                {editing?.id === e.id ? (
+                  <>
+                    <textarea
+                      className="is-textarea"
+                      rows={3}
+                      value={editing.body}
+                      onChange={(ev) => setEditing({ id: e.id, body: ev.target.value })}
+                      aria-label="Edit log entry"
+                    />
+                    <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
+                      <button
+                        type="button"
+                        className="is-btn is-btn-primary is-btn-sm"
+                        disabled={!editing.body.trim() || edit.isPending}
+                        onClick={() =>
+                          edit.mutate(
+                            { id: idea.id, entryId: e.id, body: editing.body },
+                            {
+                              onSuccess: () => setEditing(null),
+                              // the text stays in the box, so nothing typed is lost
+                              onError: (err) => toast.error('Could not save the entry', ideaRuleError(err).message),
+                            },
+                          )
+                        }
+                      >
+                        Save
+                      </button>
+                      <button type="button" className="is-btn is-btn-sm" onClick={() => setEditing(null)}>
+                        Cancel
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <MarkdownRenderer>{e.body}</MarkdownRenderer>
+                )}
               </div>
               <div className="is-entry-chips">
                 {e.attachments.map((f) => (

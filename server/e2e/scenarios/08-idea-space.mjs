@@ -134,6 +134,55 @@ export default {
       await p.getByRole('button', { name: 'Delete ticket' }).click();
       await p.getByText(`Delete ticket failed: ${why}`).waitFor();
       await p.unroute('**/tickets/ALP-1');
+      await p.keyboard.press('Escape');
     }, { expectConsole: true }); // the refused delete
+    await s.step('a viewer reads, votes and comments, and is offered no edit', async () => {
+      const api = async (method, path, data) => {
+        const res = await p.request.fetch(new URL(path, p.url()).href, { method, data });
+        if (!res.ok()) throw new Error(`${method} ${path}: ${res.status()}`);
+        return res.json();
+      };
+      const project = (await api('GET', '/projects')).find((x) => x.name === 'Alpha');
+      const viewer = await api('POST', `/projects/${project.id}/members`, { name: 'Vic Viewer' });
+      await api('PATCH', `/projects/${project.id}/members/${viewer.id}`, { role: 'viewer' });
+      const seen = await api('POST', '/api/idea-tickets', { title: 'Seen by a viewer', project_id: project.id });
+      await api('POST', `/api/idea-tickets/${seen.id}/assumption-records`, { text: 'somebody wants it' });
+      await p.evaluate(() => localStorage.setItem('kanbanActor', 'Vic Viewer'));
+      await p.reload();
+      await openIdeaSpace(p);
+      await p.getByRole('button', { name: /^Inbox/ }).click();
+      await p.getByTestId('view-only').getByText('Only owners and members can move ideas.').waitFor();
+      for (const name of ['keep', 'park', 'merge', 'archive']) {
+        if (await p.getByTestId(`decide-${name}`).isEnabled()) throw new Error(`triage ${name} is on for a viewer`);
+      }
+      await p.keyboard.press('k');
+      if (await p.getByRole('dialog').count()) throw new Error('the K key opened a dialog for a viewer');
+      await p.getByRole('button', { name: 'Open the page' }).click();
+      await p.getByTestId('view-only').getByText('Only members can promote').waitFor();
+      for (const gone of [p.getByTestId('promote'), p.getByRole('button', { name: 'More actions' })]) {
+        if (await gone.count()) throw new Error('a viewer is offered Promote or More actions');
+      }
+      if (await p.getByRole('textbox', { name: 'Idea title' }).isEditable()) throw new Error('a viewer can type in the title');
+      await p.getByRole('button', { name: 'I want this' }).click();
+      await p.getByRole('button', { name: 'You want this' }).waitFor();
+      await p.getByTestId('tab-log').click();
+      await p.getByText('You can read, not write').waitFor();
+      // the Matrix offers no status change, and quick add no drawing the server would refuse
+      await p.reload();
+      await openIdeaSpace(p);
+      await p.getByRole('tab', { name: 'Matrix' }).click();
+      await p.getByRole('button', { name: /^somebody wants it/ }).click();
+      await p.getByRole('button', { name: 'Open the idea' }).waitFor();
+      if (await p.getByRole('button', { name: 'Mark validated' }).count()) throw new Error('a viewer is offered Mark validated');
+      await p.getByTestId('new-idea').click();
+      await p.getByRole('dialog').waitFor();
+      await p.getByRole('button', { name: 'Add details or paste a picture' }).waitFor();
+      for (const tool of ['quick-add-sketch', 'quick-add-canvas']) {
+        if (await p.getByTestId(tool).count()) throw new Error(`a viewer is offered ${tool}`);
+      }
+      await p.keyboard.press('Escape');
+      await p.evaluate(() => localStorage.removeItem('kanbanActor'));
+      await p.reload();
+    });
   },
 };

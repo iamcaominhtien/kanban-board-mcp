@@ -19,6 +19,7 @@ import { relativeTime } from '../../utils/relativeTime';
 import { DocsEditor, type DocsEditorHandle } from '../docs/editor/DocsEditor';
 import { Avatar, plural } from '../docs/docsShared';
 import { useToast } from '../Toast';
+import { currentActor } from '../notifications/notificationUi';
 import { WorkspaceSection } from '../WorkspaceSection';
 import { IdeaAssumptions } from './IdeaAssumptions';
 import { IdeaActivityTab, IdeaComments, IdeaLog } from './IdeaDiscussion';
@@ -30,6 +31,7 @@ import {
   ReadinessBar,
   StagePill,
   StateCard,
+  VIEWER_WRITE_NOTE,
   shortDate,
   sourceLine,
 } from './ideaShared';
@@ -41,7 +43,7 @@ import { AskAiButton, AskAiShortcut, IdeaChat } from './IdeaChat';
 import { LineIcon } from '../ui/LineIcon';
 
 type Tab = 'page' | 'assumptions' | 'evidence' | 'comments' | 'log' | 'workspace' | 'activity';
-type SaveState = 'saved' | 'saving' | 'error' | 'readonly';
+type SaveState = 'saved' | 'saving' | 'error' | 'refused' | 'readonly';
 
 /** The three tools of the header (icon buttons; hover shows a short summary). Each opens in place of the tabs' body. */
 const TOOLS: { id: Tab; label: string; icon: IdeaIconName; summary: (idea: Idea) => string }[] = [
@@ -59,15 +61,6 @@ const TOOLS: { id: Tab; label: string; icon: IdeaIconName; summary: (idea: Idea)
     summary: () => 'Activity — who changed what, and when',
   },
 ];
-
-/** The name this browser acts as, the same one the API receives in `X-Actor`. */
-export function currentActor(): string {
-  try {
-    return localStorage.getItem('kanbanActor') || 'user';
-  } catch {
-    return 'user';
-  }
-}
 
 interface Props {
   ideaId: string;
@@ -146,7 +139,9 @@ export function IdeaPage({
   }
 
   const closed = idea.stage === 'archived' || idea.stage === 'shipped';
-  const readOnly = closed || !idea.canEdit;
+  // a viewer reads, votes and comments: everything that changes the idea is off, and one card says so
+  const viewer = !idea.canEdit;
+  const readOnly = closed || viewer;
   const me = currentActor();
   const voted = idea.voters.includes(me);
   const promotable = ['inbox', 'exploring', 'ready'].includes(idea.stage);
@@ -174,14 +169,19 @@ export function IdeaPage({
         </span>
         <span className="is-grow" />
         {tab === 'page' && saveState && (
-          <span className="is-muted is-head-saved" aria-live="polite">
-            {saveState === 'readonly'
-              ? 'Read only'
-              : saveState === 'saving'
-                ? 'Saving…'
-                : saveState === 'error'
-                  ? 'Could not save. Your text is kept here; keep typing to retry.'
-                  : 'Saved'}
+          <span
+            className={`is-muted is-head-saved ${saveState === 'refused' ? 'is-head-saved-full' : ''}`}
+            aria-live="polite"
+          >
+            {saveState === 'refused'
+              ? 'Not saved: this idea can no longer be changed. Copy your text before you leave.'
+              : saveState === 'readonly'
+                ? 'Read only'
+                : saveState === 'saving'
+                  ? 'Saving…'
+                  : saveState === 'error'
+                    ? 'Could not save. Your text is kept here; keep typing to retry.'
+                    : 'Saved'}
           </span>
         )}
         {TOOLS.map((t) => (
@@ -207,21 +207,23 @@ export function IdeaPage({
             setAskOpen(!askOpen);
           }}
         />
-        {!closed && idea.stage !== 'building' && (
+        {!readOnly && idea.stage !== 'building' && (
           <button type="button" className="is-btn" onClick={() => moves.request(idea, 'parked')}>
             <IdeaIcon name="bars" size={14} />
             Park
           </button>
         )}
-        <ShapeButton
-          projectId={idea.projectId}
-          active={shapeOpen}
-          onClick={() => {
-            setAskOpen(false);
-            setShapeOpen(!shapeOpen);
-          }}
-        />
-        {promotable ? (
+        {!viewer && (
+          <ShapeButton
+            projectId={idea.projectId}
+            active={shapeOpen}
+            onClick={() => {
+              setAskOpen(false);
+              setShapeOpen(!shapeOpen);
+            }}
+          />
+        )}
+        {promotable && !viewer ? (
           <button type="button" className="is-btn is-btn-primary" onClick={() => onPromote(idea)} data-testid="promote">
             <IdeaIcon name="rocket" size={14} />
             Promote
@@ -232,83 +234,89 @@ export function IdeaPage({
             Open {idea.ticket.id}
           </button>
         ) : null}
-        <div className="is-switch">
-          <button
-            type="button"
-            className="is-btn"
-            aria-haspopup="menu"
-            aria-expanded={menuOpen}
-            onClick={() => setMenuOpen(!menuOpen)}
-            aria-label="More actions"
-          >
-            <LineIcon name="more" size={16} />
-          </button>
-          {menuOpen && (
-            <div
-              className="is-switch-menu"
-              role="menu"
-              style={{ right: 0, left: 'auto', minWidth: 210 }}
-              onMouseLeave={() => setMenuOpen(false)}
+        {!viewer && (
+          <div className="is-switch">
+            <button
+              type="button"
+              className="is-btn"
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              onClick={() => setMenuOpen(!menuOpen)}
+              aria-label="More actions"
             >
-              {MOVES[idea.stage]
-                .filter((s) => s !== 'parked')
-                .map((s) => (
+              <LineIcon name="more" size={16} />
+            </button>
+            {menuOpen && (
+              <div
+                className="is-switch-menu"
+                role="menu"
+                style={{ right: 0, left: 'auto', minWidth: 210 }}
+                onMouseLeave={() => setMenuOpen(false)}
+              >
+                {MOVES[idea.stage]
+                  .filter((s) => s !== 'parked')
+                  .map((s) => (
+                    <button
+                      key={s}
+                      type="button"
+                      role="menuitem"
+                      className="is-switch-item"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        moves.request(idea, s);
+                      }}
+                    >
+                      {s === 'archived'
+                        ? 'Archive…'
+                        : s === 'inbox'
+                          ? 'Back to the Inbox'
+                          : `Move to ${STAGE_LABELS[s]}`}
+                    </button>
+                  ))}
+                {!closed && idea.stage !== 'building' && (
                   <button
-                    key={s}
                     type="button"
                     role="menuitem"
                     className="is-switch-item"
                     onClick={() => {
                       setMenuOpen(false);
-                      moves.request(idea, s);
+                      moves.decide(idea, 'merge');
                     }}
                   >
-                    {s === 'archived' ? 'Archive…' : s === 'inbox' ? 'Back to the Inbox' : `Move to ${STAGE_LABELS[s]}`}
+                    Merge into another idea…
                   </button>
-                ))}
-              {!closed && idea.stage !== 'building' && (
+                )}
+                <div className="is-sep" />
                 <button
                   type="button"
                   role="menuitem"
                   className="is-switch-item"
-                  onClick={() => {
+                  onClick={async () => {
                     setMenuOpen(false);
-                    moves.decide(idea, 'merge');
+                    if (idea.stage === 'building')
+                      return toast.error('Not allowed while the ticket is open', 'Close or remove the ticket first.');
+                    if (!window.confirm(`Delete ${idea.id} for good? Archive keeps it searchable instead.`)) return;
+                    try {
+                      await del.mutateAsync(idea.id);
+                      onBack();
+                    } catch (e) {
+                      toast.error('Could not delete', ideaRuleError(e).message);
+                    }
                   }}
                 >
-                  Merge into another idea…
+                  Delete…
                 </button>
-              )}
-              <div className="is-sep" />
-              <button
-                type="button"
-                role="menuitem"
-                className="is-switch-item"
-                onClick={async () => {
-                  setMenuOpen(false);
-                  if (idea.stage === 'building')
-                    return toast.error('Not allowed while the ticket is open', 'Close or remove the ticket first.');
-                  if (!window.confirm(`Delete ${idea.id} for good? Archive keeps it searchable instead.`)) return;
-                  try {
-                    await del.mutateAsync(idea.id);
-                    onBack();
-                  } catch (e) {
-                    toast.error('Could not delete', ideaRuleError(e).message);
-                  }
-                }}
-              >
-                Delete…
-              </button>
-            </div>
-          )}
-        </div>
+              </div>
+            )}
+          </div>
+        )}
       </header>
 
       <div className="is-page-main">
         <div className="is-page-col">
           <TitleField
             idea={idea}
-            readOnly={closed}
+            readOnly={readOnly}
             onSave={(title) =>
               edit.mutate(
                 { id: idea.id, title },
@@ -358,6 +366,7 @@ export function IdeaPage({
 
           <Banners
             idea={idea}
+            viewer={viewer}
             staleDays={staleDays}
             disproved={disproved.map((a) => a.text)}
             onPark={() => moves.request(idea, 'parked')}
@@ -409,8 +418,8 @@ export function IdeaPage({
             )}
             {tab === 'evidence' && <IdeaEvidenceTab idea={idea} readOnly={readOnly} />}
             {tab === 'comments' && <IdeaComments idea={idea} readOnly={false} />}
-            {tab === 'log' && <IdeaLog idea={idea} readOnly={!idea.canEdit} closed={closed} />}
-            {tab === 'workspace' && <IdeaWorkspaceTab idea={idea} closed={closed} />}
+            {tab === 'log' && <IdeaLog idea={idea} readOnly={viewer} closed={closed} />}
+            {tab === 'workspace' && <IdeaWorkspaceTab idea={idea} closed={closed} viewer={viewer} />}
             {tab === 'activity' && <IdeaActivityTab idea={idea} />}
           </div>
         </div>
@@ -456,6 +465,7 @@ export function IdeaPage({
               <dd>
                 <ProjectPill
                   plain
+                  disabled={viewer}
                   value={idea.projectId}
                   onChange={(id) => setProject.mutate({ id: idea.id, projectId: id })}
                 />
@@ -472,7 +482,7 @@ export function IdeaPage({
                   value={idea.owner ?? ''}
                   label="Owner"
                   placeholder="Nobody yet"
-                  disabled={closed}
+                  disabled={readOnly}
                   display={
                     idea.owner ? (
                       <span className="is-row-who">
@@ -491,7 +501,7 @@ export function IdeaPage({
                   value={idea.effortGuess ?? ''}
                   label="Effort guess"
                   placeholder="Small, medium, big…"
-                  disabled={closed}
+                  disabled={readOnly}
                   display={idea.effortGuess ? <b>{idea.effortGuess}</b> : null}
                   onSave={(v) => edit.mutate({ id: idea.id, effortGuess: v || null })}
                 />
@@ -510,12 +520,14 @@ export function IdeaPage({
                     type="button"
                     className="is-ticket-chip is-chip-btn"
                     onClick={() => onOpenTicket(idea.ticket!.id)}
-                    title={`${idea.ticket.title} · ${statusLabel(idea.ticket.status)}`}
+                    title={ticketHint(idea.ticket)}
                   >
                     <span className="is-dot" style={{ background: idea.stage === 'shipped' ? '#2E6F40' : '#E8861A' }} />
                     {idea.ticket.id}
                   </button>
-                  <span className="is-muted">ticket · {statusLabel(idea.ticket.status)}</span>
+                  <span className="is-muted">
+                    ticket{idea.ticket.status ? ` · ${statusLabel(idea.ticket.status)}` : ''}
+                  </span>
                 </div>
               )}
               {idea.assumptions
@@ -578,13 +590,15 @@ export function IdeaPage({
               )}
             </div>
           </section>
-          <AiRailCard
-            idea={idea}
-            onOpen={() => {
-              setAskOpen(false);
-              setShapeOpen(true);
-            }}
-          />
+          {!viewer && (
+            <AiRailCard
+              idea={idea}
+              onOpen={() => {
+                setAskOpen(false);
+                setShapeOpen(true);
+              }}
+            />
+          )}
         </aside>
       </div>
       <AskAiShortcut
@@ -595,7 +609,7 @@ export function IdeaPage({
         }}
       />
       {askOpen && <IdeaChat idea={idea} onClose={() => setAskOpen(false)} />}
-      {shapeOpen && (
+      {shapeOpen && !viewer && (
         <ShapePanel
           idea={idea}
           onClose={() => setShapeOpen(false)}
@@ -678,6 +692,7 @@ function TitleField({ idea, readOnly, onSave }: { idea: Idea; readOnly: boolean;
 /** The banners that tell what needs a look: closed, stale, disproved, no project, shipped outcome. */
 function Banners({
   idea,
+  viewer,
   staleDays,
   disproved,
   onPark,
@@ -690,6 +705,7 @@ function Banners({
   projects,
 }: {
   idea: Idea;
+  viewer: boolean;
   staleDays: number;
   disproved: string[];
   onPark: () => void;
@@ -704,14 +720,25 @@ function Banners({
   const [choosing, setChoosing] = useState(false);
   return (
     <div className="is-banners">
+      {viewer && (
+        <StateCard
+          icon="lock"
+          title={['inbox', 'exploring', 'ready'].includes(idea.stage) ? 'Only members can promote' : 'View only'}
+          testId="view-only"
+        >
+          You can vote and comment on this idea. Only owners and members can change it.
+        </StateCard>
+      )}
       {idea.stage === 'archived' && (
         <StateCard
           icon="archive"
           title={`This idea is archived${idea.archiveReason ? ` (${idea.archiveReason.replace('_', ' ')})` : ''}`}
           actions={
-            <button type="button" className="is-btn is-btn-sm" onClick={onReopen}>
-              Reopen
-            </button>
+            viewer ? undefined : (
+              <button type="button" className="is-btn is-btn-sm" onClick={onReopen}>
+                Reopen
+              </button>
+            )
           }
         >
           The log, workspace and activity stay readable; adding entries and files is turned off.
@@ -725,7 +752,7 @@ function Banners({
           title={`Shipped${idea.ticket ? ` as ${idea.ticket.id}` : ''}`}
           actions={
             <>
-              {!idea.outcome ? (
+              {!idea.outcome && viewer ? null : !idea.outcome ? (
                 <>
                   <span>Did it work as expected?</span>
                   <button type="button" className="is-btn is-btn-sm" onClick={() => onOutcome('worked')}>
@@ -748,9 +775,11 @@ function Banners({
                   Open the ticket
                 </button>
               )}
-              <button type="button" className="is-btn is-btn-sm" onClick={onReopen}>
-                Reopen
-              </button>
+              {!viewer && (
+                <button type="button" className="is-btn is-btn-sm" onClick={onReopen}>
+                  Reopen
+                </button>
+              )}
             </>
           }
         >
@@ -768,7 +797,7 @@ function Banners({
                 {idea.ticket.id}
               </span>{' '}
               <span className="is-muted">
-                · {statusLabel(idea.ticket.status)}
+                {idea.ticket.status ? `· ${statusLabel(idea.ticket.status)}` : ''}
                 {idea.ticket.assignee ? ` · ${idea.ticket.assignee}` : ''}
                 {idea.promotedAt ? ` · promoted ${relativeTime(idea.promotedAt)}` : ''}
               </span>
@@ -814,14 +843,16 @@ function Banners({
           icon="clock"
           title={`Not touched for ${staleDays} days`}
           actions={
-            <>
-              <button type="button" className="is-btn is-btn-sm" onClick={onPark}>
-                Park
-              </button>
-              <button type="button" className="is-btn is-btn-sm" onClick={onArchive}>
-                Archive
-              </button>
-            </>
+            viewer ? undefined : (
+              <>
+                <button type="button" className="is-btn is-btn-sm" onClick={onPark}>
+                  Park
+                </button>
+                <button type="button" className="is-btn is-btn-sm" onClick={onArchive}>
+                  Archive
+                </button>
+              </>
+            )
           }
         >
           Still worth doing? Test an assumption, park it, or archive it.
@@ -832,7 +863,7 @@ function Banners({
           icon="folder"
           title="This idea is not in a project"
           actions={
-            choosing ? (
+            viewer ? undefined : choosing ? (
               <div style={{ maxWidth: 260, width: '100%' }}>
                 <select
                   className="is-select"
@@ -861,6 +892,11 @@ function Banners({
       )}
     </div>
   );
+}
+
+/** The ticket's title and status for a tooltip; someone outside its project gets neither. */
+function ticketHint(ticket: NonNullable<Idea['ticket']>): string | undefined {
+  return [ticket.title, ticket.status && statusLabel(ticket.status)].filter(Boolean).join(' · ') || undefined;
 }
 
 /** "in_progress" → "In progress". */
@@ -937,7 +973,8 @@ function PageTab({
   );
 
   useEffect(() => {
-    onStatus(readOnly ? 'readonly' : status);
+    // a save refused because the idea closed or the role changed must not hide behind "Read only"
+    onStatus(readOnly ? (status === 'error' ? 'refused' : 'readonly') : status);
   }, [onStatus, readOnly, status]);
   useEffect(() => () => onStatus(null), [onStatus]);
 
@@ -974,7 +1011,7 @@ function PageTab({
   );
 }
 
-function IdeaWorkspaceTab({ idea, closed }: { idea: Idea; closed: boolean }) {
+function IdeaWorkspaceTab({ idea, closed, viewer }: { idea: Idea; closed: boolean; viewer: boolean }) {
   const edit = useEditIdeaPage();
   return (
     <div data-testid="workspace-tab">
@@ -987,9 +1024,17 @@ function IdeaWorkspaceTab({ idea, closed }: { idea: Idea; closed: boolean }) {
           The idea is closed. The folder stays readable; adding files is turned off.
         </div>
       )}
+      {viewer && !closed && (
+        <div style={{ marginBottom: 10 }}>
+          <StateCard icon="lock" title="You can read, not write">
+            {VIEWER_WRITE_NOTE}
+          </StateCard>
+        </div>
+      )}
       <WorkspaceSection
         ticketId={idea.id}
-        readOnly={closed}
+        readOnly={closed || viewer}
+        viewOnly={viewer}
         ideaRetention={{
           value: idea.workspaceRetention,
           onChange: (workspaceRetention) => edit.mutate({ id: idea.id, workspaceRetention }),

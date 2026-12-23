@@ -49,9 +49,12 @@ export function ProjectPill({
   value,
   onChange,
   plain,
+  disabled,
 }: {
   value: string | null;
   onChange: (id: string | null) => void;
+  /** Shows the project without letting it change. */
+  disabled?: boolean;
   /** Text with a chevron, no outline (the Details card of the idea page). */
   plain?: boolean;
 }) {
@@ -73,6 +76,7 @@ export function ProjectPill({
       options={options}
       onChange={(v) => onChange(v === NO_PROJECT ? null : v)}
       label="Project"
+      disabled={disabled}
       variant="chip"
       testId="project-pill"
       menuWidth={240}

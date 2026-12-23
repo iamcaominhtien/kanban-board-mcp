@@ -7,8 +7,9 @@ use axum::http::StatusCode;
 use kb_base::activity::{self, AGENT_ACTOR, HUMAN_ACTOR};
 use kb_base::error::{Body, Path, Query};
 use kb_base::{ApiError, Routes};
+use kb_board::idea_access::{IDEA_READ_ONLY, may_edit_idea};
 use kb_db::Session;
-use kb_db::entities::{idea_ticket, member};
+use kb_db::entities::{idea_advice, idea_ticket, member};
 use kb_db::sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use kb_doctext::docs_access::role_in;
 use serde::Deserialize;
@@ -281,6 +282,13 @@ struct AdviceState {
 async fn post_advice_state(Path(advice_id): Path<String>, Body(body): Body<AdviceState>) -> Res<Json<Value>> {
     literal(&body.state, &["accepted", "ignored"], "state")?;
     let session = kb_db::session();
+    // a viewer may read what was suggested, not dismiss it for everyone
+    if let Some(advice) = idea_advice::Entity::find_by_id(advice_id.as_str()).one(&session).await?
+        && let Some(idea) = idea_ticket::Entity::find_by_id(advice.idea_id.as_str()).one(&session).await?
+        && !may_edit_idea(&session, &idea, &activity::current_actor()).await?
+    {
+        return Err(fail(403, "read_only", IDEA_READ_ONLY));
+    }
     match idea_ai::set_advice_state(&session, &advice_id, &body.state).await {
         Ok(a) => Ok(Json(json!({"id": a.id, "state": a.state}))),
         Err(Error::Value(message)) => Err(fail(404, "not_found", &message)),

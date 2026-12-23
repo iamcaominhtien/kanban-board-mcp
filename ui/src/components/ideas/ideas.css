@@ -1274,6 +1274,10 @@
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 10px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
 }
 .is-decision {
   display: flex;
@@ -1321,6 +1325,13 @@
 }
 .is-decision-merge .is-decision-icon {
   color: #7a5a06;
+}
+/* view only: greyed, and no hover */
+.is-decisions:disabled .is-decision {
+  border: 1px solid #e3e8e5;
+  background: #fff;
+  opacity: 0.4;
+  cursor: default;
 }
 .is-triage-keys {
   display: flex;
@@ -2220,6 +2231,11 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.is-head-saved-full {
+  max-width: 360px;
+  overflow: visible;
+  white-space: normal;
 }
 .is-tool {
   display: inline-flex;

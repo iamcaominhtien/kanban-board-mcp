@@ -69,8 +69,9 @@ export interface IdeaActivityEntry {
 
 export interface IdeaTicketLink {
   id: string;
-  title: string;
-  status: string;
+  /** Absent for someone outside the ticket's project, like the status and the assignee. */
+  title?: string;
+  status?: string;
   projectId: string;
   assignee?: string | null;
 }

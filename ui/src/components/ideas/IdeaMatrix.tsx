@@ -185,7 +185,7 @@ export function IdeaMatrix({ ideas, onOpen }: { ideas: IdeaRow[]; onOpen: (id: s
                 <IdeaIcon name="arrowUpRight" size={14} />
                 Open the idea
               </button>
-              {current.state !== 'validated' && (
+              {current.idea.canEdit && current.state !== 'validated' && (
                 <button type="button" className="is-btn" onClick={() => setState(current, 'validated')}>
                   <IdeaIcon name="check" size={14} />
                   Mark validated
