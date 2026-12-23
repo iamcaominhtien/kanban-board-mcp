@@ -931,6 +931,9 @@ document.addEventListener('keydown', (ev) => {
   }
   if (ev.key === 'Enter' && ev.target.classList?.contains('edit')) { ev.preventDefault(); commitText(); return; }
   if (ev.key === 'Escape') {
+    // A search field comes first: Escape empties the page search and closes the frame search.
+    if (ev.target.dataset?.psearch !== undefined) { ev.preventDefault(); S.pq = ''; render(); return; }
+    if (ev.target.dataset?.fsearch !== undefined) { ev.preventDefault(); S.fq = ''; S.fsearch = false; S.menu = null; render(); return; }
     ev.preventDefault();
     if (down?.moved) { const d = down; down = null; S.drag = null; if (d.kind === 'frame') Object.assign(frameById(d.frame), { x: d.fx, y: d.fy }); if (d.kind === 'resize') D = JSON.parse(d.saved); }
     else if (S.menu || S.dialog || S.insert) { S.menu = null; S.dialog = null; S.insert = false; }
