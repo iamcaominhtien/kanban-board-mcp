@@ -66,6 +66,7 @@ import {
 import { useCanvasEditor } from './useCanvasEditor';
 import { AiChanges } from './safety/AiChanges';
 import { AiNotice } from './safety/AiNotice';
+import { noticeAt } from './safety/noticeAt';
 import { AskDialog } from './safety/AskDialog';
 import { EarlierVersions } from './safety/EarlierVersions';
 import { entryTitle } from './safety/earlierWords';
@@ -2135,13 +2136,13 @@ export function CanvasEditor({
                   const top = sy(b.y);
                   const bottom = top + b.h * z;
                   if (left > win.w || left + b.w * z < 0 || top > win.h || bottom < 0) return null;
-                  // under its frame, but never outside the plane or behind the tool bar
+                  const at = noticeAt({ left, top, width: b.w * z, height: b.h * z }, win);
                   return (
                     <AiNotice
                       key={b.id}
                       style={{
-                        left: Math.max(8, Math.min(left, win.w - 320)),
-                        top: Math.max(8, Math.min(bottom + 8, win.h - 172)),
+                        left: at.left,
+                        top: at.top,
                       }}
                       onSee={() => setComparing(b.id)}
                       onDismiss={() => dismissNotice(b.id)}

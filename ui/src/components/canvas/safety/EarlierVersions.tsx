@@ -251,7 +251,9 @@ export function EarlierVersions({ canvasId, board, me, onBringBack, onClose }: P
                     scale={scale}
                   />
                 </div>
-                <div className={styles.verHint}>A preview. Only this frame changes if you bring it back.</div>
+                {!empty && (
+                  <div className={styles.verHint}>A preview. Only this frame changes if you bring it back.</div>
+                )}
               </>
             )
           )}

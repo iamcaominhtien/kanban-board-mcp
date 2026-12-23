@@ -363,7 +363,8 @@ fn entry_out(kind: &str, of: &Saved) -> Map<String, Value> {
 
 /// The list a person reads, newest first: "now", then one entry per AI change and per sitting of a person, with the
 /// content from just before the first hand edit set apart. A revision the frame was showing when it was saved over out
-/// of turn, and the one `marked` as replaced by AI, is always listed itself.
+/// of turn, and the one `marked` as replaced by AI, is always listed itself. A version brought back and not edited after
+/// is left out once something replaces it: it is a copy of a row that is already there.
 fn entries(saved: &[Saved], current: Option<i64>, marked: Option<i64>) -> Vec<Value> {
     let out_of_turn = saved.windows(2).filter_map(|pair| pair[1].over.filter(|over| *over != pair[0].rev));
     let kept: HashSet<i64> = out_of_turn.chain(marked).collect();
@@ -410,7 +411,12 @@ fn entries(saved: &[Saved], current: Option<i64>, marked: Option<i64>) -> Vec<Va
             open = Some(at);
         }
     }
-    now.into_iter().chain(out.into_iter().rev()).map(Value::Object).collect()
+    let copy = |e: &Map<String, Value>| {
+        e.get("why") == Some(&json!(Why::BringBack))
+            && e.get("kind") != Some(&json!("before_hand_edit"))
+            && e.get("rev").is_some_and(|rev| !kept.contains(&as_int(rev)))
+    };
+    now.into_iter().chain(out.into_iter().rev().filter(|e| !copy(e))).map(Value::Object).collect()
 }
 
 /// The frame of `board_id` when it is one that has earlier versions (a page or an empty frame).
@@ -463,11 +469,21 @@ pub async fn restore_earlier(
     member_role(session, &c).await?;
     let board = page_frame(&read_doc(&c.id)?, board_id)?;
     let listed = list_earlier(session, canvas_id, board_id).await?;
-    let found = listed
+    let mut found = listed
         .get("entries")
         .and_then(Value::as_array)
-        .and_then(|all| all.iter().find(|e| e.get("rev").map(as_int) == Some(rev)));
-    let Some(entry) = found.and_then(|e| text_of(e.get("entry"))) else {
+        .and_then(|all| all.iter().find(|e| e.get("rev").map(as_int) == Some(rev)))
+        .and_then(|e| text_of(e.get("entry")))
+        .map(str::to_string);
+    if found.is_none() {
+        // Undo of a bring back may ask for a copy the list leaves out
+        let said = said_about(session, &c.id, &board).await?;
+        found = saved_revisions(&c.id, i64::from(c.rev), &board, &said)?
+            .into_iter()
+            .find(|s| s.rev == rev && s.why == Why::BringBack)
+            .map(|s| s.entry);
+    }
+    let Some(entry) = found else {
         return Err(DocsError::new(404, "version_not_found", "That version of the frame was not found.").into());
     };
     if content_rev(&board) == Some(rev) {
@@ -482,7 +498,7 @@ pub async fn restore_earlier(
     let held_before = canvas_locks::locks_of(&c.id)
         .iter()
         .any(|lk| lk.get("board_id") == Some(&json!(board_id)) && lk.get("holder") == Some(&json!(actor)));
-    let opts = PutContent { entry: Some(entry), base_content_rev, release: !held_before, ai_team: None };
+    let opts = PutContent { entry: Some(&entry), base_content_rev, release: !held_before, ai_team: None };
     boards::save_content(session, canvas_id, board_id, &files, opts, Why::BringBack).await
 }
 
@@ -644,8 +660,11 @@ mod tests {
         ];
         assert_eq!(
             shape(&entries(&all, Some(4), None)),
-            of(&[(4, "now", 1), (3, "edits", 1), (2, "edits", 1), (1, "before_hand_edit", 1)])
+            of(&[(4, "now", 1), (2, "edits", 1), (1, "before_hand_edit", 1)])
         );
+        // the copy is listed while the frame shows it, and when the AI replaced it
+        assert_eq!(shape(&entries(&all[..3], Some(3), None))[0], (3, "now".to_string(), 1));
+        assert_eq!(shape(&entries(&all[..3], None, Some(3)))[0], (3, "edits".to_string(), 1));
     }
 
     #[test]

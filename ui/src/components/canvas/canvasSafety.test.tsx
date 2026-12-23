@@ -580,6 +580,7 @@ test('earlier versions: could not load, try again, and a frame that was never ch
     ),
   );
   expect(screen.queryByRole('button', { name: 'Bring back this version' })).toBeNull();
+  expect(screen.getByTestId('canvas-earlier').textContent).not.toContain('if you bring it back');
 });
 
 test('earlier versions: a frame deleted while the list is open', async () => {
