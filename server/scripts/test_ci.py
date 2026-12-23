@@ -2,6 +2,7 @@
 
 import json
 import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -43,10 +44,33 @@ class Affected(unittest.TestCase):
 class Split(unittest.TestCase):
     def test_every_crate_once_on_as_few_machines_as_needed(self):
         parts = ci.split(set(WORKSPACE), WORKSPACE)
-        self.assertEqual(sorted(sum(parts, [])), sorted(WORKSPACE))
         self.assertEqual(len(parts), ci.MACHINES)
-        self.assertEqual(ci.split({"kanban-server"}, WORKSPACE), [["kanban-server"]])
+        for part in parts:
+            self.assertLessEqual(set(ci.PROGRAMS), set(part))
+        others = [name for part in parts for name in part if name not in ci.PROGRAMS]
+        self.assertEqual(sorted(others), sorted(set(WORKSPACE) - set(ci.PROGRAMS)))
+        self.assertEqual(ci.split({"kanban-server"}, WORKSPACE), [list(ci.PROGRAMS)])
         self.assertEqual(ci.split(set(), WORKSPACE), [])
+
+
+class Features(unittest.TestCase):
+    """Every choice of crates must want the libraries as the cached build made them."""
+
+    def libraries(self, *chosen):
+        command = ["cargo", "tree", "--locked", "-e", "normal,build,dev", "-f", "{p}|{f}", "--prefix", "none", *chosen]
+        found = {}
+        for line in subprocess.run(command, cwd=ci.SERVER, check=True, stdout=subprocess.PIPE, text=True).stdout.splitlines():
+            package, _, features = line.replace(" (*)", "").partition("|")
+            found.setdefault(package, set()).update(features.split(","))
+        return found
+
+    @unittest.skipUnless(os.environ.get("CI_FEATURES"), "reads every library's manifest: set CI_FEATURES=1")
+    def test_a_few_crates_use_the_libraries_as_the_whole_workspace_does(self):
+        whole = self.libraries("--workspace")
+        programs = [word for name in ci.PROGRAMS for word in ("-p", name)]
+        for name in WORKSPACE:
+            few = self.libraries(*programs, "-p", name)
+            self.assertEqual({p: f for p, f in few.items() if f != whole[p]}, {}, name)
 
 
 class Fresh(unittest.TestCase):

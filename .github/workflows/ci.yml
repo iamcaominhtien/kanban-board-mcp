@@ -93,6 +93,11 @@ jobs:
           restore-keys: server-lint-${{ env.RUST_TOOLCHAIN }}-
       - run: python3 scripts/ci.py fresh
       - run: cargo clippy --workspace --all-targets -- -D warnings
+      # here, as it needs the libraries' manifests
+      - name: The cached build fits every choice of crates
+        run: python3 -m unittest discover -s scripts -p 'test_ci.py' -k Features
+        env:
+          CI_FEATURES: "1"
       - run: python3 scripts/ci.py trim --keep-programs
       - uses: actions/cache/save@v4
         if: github.event_name != 'pull_request' || !steps.cache.outputs.cache-matched-key

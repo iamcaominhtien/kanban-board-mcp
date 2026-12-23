@@ -23,6 +23,9 @@ DEBUG = SERVER / "target" / "debug"
 SOURCES = SERVER / "target" / "ci-sources.json"
 # their tests also run on a real PostgreSQL and MariaDB: slow, so before the night only when they changed themselves
 DATABASE_CRATES = {"kb-db", "kb-dbkit"}
+# Built with every choice of crates: together they use every library with every feature, so cargo finds in the cache
+# what it needs. Without them a few crates want some library with fewer features, and it and all above it are built again.
+PROGRAMS = ("kanban-server", "kanban-mcp-stdio", "fake-claude")
 MACHINES = 8
 # test programs one machine builds and runs; a small change does not need four machines
 PROGRAMS_PER_MACHINE = 25
@@ -83,13 +86,16 @@ def affected(changed, workspace):
 
 
 def split(chosen, workspace, machines=MACHINES):
-    """The crates over as few machines as they need, evenly by their number of test programs."""
+    """The crates over as few machines as they need, evenly by their number of test programs; each has PROGRAMS too."""
+    if not chosen:
+        return []
+    chosen = set(chosen) - set(PROGRAMS)
     total = sum(workspace[name]["programs"] for name in chosen)
-    parts = [[] for _ in range(min(machines, -(-total // PROGRAMS_PER_MACHINE)))]
+    parts = [[] for _ in range(max(1, min(machines, -(-total // PROGRAMS_PER_MACHINE))))]
     size = lambda part: sum(workspace[name]["programs"] for name in part)
     for name in sorted(chosen, key=lambda name: (-workspace[name]["programs"], name)):
         min(parts, key=size).append(name)
-    return [part for part in parts if part]
+    return [[*part, *PROGRAMS] for part in parts]
 
 
 def plan(base):
