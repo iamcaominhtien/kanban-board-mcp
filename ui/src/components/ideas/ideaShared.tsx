@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import type { Idea, IdeaReadiness, IdeaStage, ReadinessState } from '../../types/idea';
+import type { Idea, IdeaAssumption, IdeaReadiness, IdeaStage, ReadinessState } from '../../types/idea';
 import { READINESS_LABELS, STAGE_LABELS } from '../../types/idea';
 import { Avatar } from '../docs/docsShared';
 import { IdeaIcon, STAGE_ICONS, type IdeaIconName } from './ideaIcons';
@@ -100,6 +100,13 @@ export function sourceLine(idea: Pick<Idea, 'source' | 'sourceRef' | 'createdBy'
     default:
       return null;
   }
+}
+
+/** Why an idea counts as ready, for the side rail: with no high-impact assumption, all of them had to be validated. */
+export function readySentence(assumptions: Pick<IdeaAssumption, 'impact'>[]): string {
+  return assumptions.some((a) => a.impact === 'high')
+    ? 'Every high-impact assumption is validated and none is disproved.'
+    : 'Every assumption is validated.';
 }
 
 /** What still keeps an idea that is being tested from Ready, as one sentence for the side rail. */

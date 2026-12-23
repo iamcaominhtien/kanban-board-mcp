@@ -36,6 +36,7 @@ import {
   VIEWER_WRITE_NOTE,
   shortDate,
   openSentence,
+  readySentence,
   statusLabel,
   sourceLine,
 } from './ideaShared';
@@ -449,7 +450,7 @@ export function IdeaPage({
               {idea.readiness.total === 0
                 ? 'Write what must be true for this to work. A bare idea is never promoted by accident.'
                 : idea.readiness.state === 'ready'
-                  ? 'Every high-impact assumption is validated and none is disproved.'
+                  ? readySentence(idea.assumptions)
                   : idea.readiness.state === 'at_risk'
                     ? 'A high-impact assumption was disproved. Rethink before promoting.'
                     : openSentence(idea.readiness)}

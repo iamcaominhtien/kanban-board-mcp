@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { IdeaActivityEntry, IdeaReadiness } from '../../types/idea';
 import { activityParts } from './IdeaDiscussion';
-import { openSentence, statusLabel } from './ideaShared';
+import { openSentence, readySentence, statusLabel } from './ideaShared';
 
 const entry = (e: Partial<IdeaActivityEntry>): IdeaActivityEntry => ({
   id: '1',
@@ -85,6 +85,13 @@ describe('the words of the rail and the promoted card', () => {
   it('names a disproved assumption before the open ones', () => {
     expect(openSentence(readiness({ total: 3, validated: 1, untested: 1, disproved: 1 }) as IdeaReadiness)).toBe(
       '1 assumption was disproved. Change or remove it before this counts as ready.',
+    );
+  });
+
+  it('does not speak of high-impact assumptions when a ready idea has none', () => {
+    expect(readySentence([{ impact: 'low' }, { impact: 'medium' }])).toBe('Every assumption is validated.');
+    expect(readySentence([{ impact: 'low' }, { impact: 'high' }])).toBe(
+      'Every high-impact assumption is validated and none is disproved.',
     );
   });
 

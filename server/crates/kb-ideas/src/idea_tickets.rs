@@ -109,9 +109,9 @@ pub(crate) async fn commit_and_reload(session: &Session, idea: &Idea) -> Result<
 /// Append an activity entry: what happened, when, who did it, and what kind of change it was.
 ///
 /// `label` is one line for the activity list. `author` is a person's name, or an AI member's name when `ai` is set.
-/// `kind` is stage, assumption, evidence, page, project, link, merge, log, vote, ai or created (used to filter).
-/// `meta` holds details for the entry (ids, from/to values, a short text diff). `ai`: the change was made by an AI
-/// member.
+/// `kind` is stage, readiness, assumption, evidence, page, project, link, merge, log, vote, ai or created (used to
+/// filter). `meta` holds details for the entry (ids, from/to values, a short text diff). `ai`: the change was made by an
+/// AI member, or a person added text an AI wrote.
 pub fn add_trail(
     ticket: &mut idea_ticket::Model,
     label: &str,
