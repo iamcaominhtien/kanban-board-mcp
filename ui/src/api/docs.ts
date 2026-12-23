@@ -222,6 +222,26 @@ export function useResolveRefs(projectId: string, refs: DocsRefRequest[], fromTi
   });
 }
 
+/**
+ * Query: the tickets behind some keys that may be of several projects, in the order given; keys of no ticket are left
+ * out.
+ * @param groups - The keys to look up in each project.
+ */
+export function useResolveTickets(groups: { projectId: string; keys: string[] }[]): DocsRefResult[] {
+  return useQueries({
+    queries: groups.map(({ projectId, keys }) => {
+      const refs = keys.map((key) => ({ kind: 'ticket' as const, key }));
+      return {
+        queryKey: docsKeys.resolve(projectId, refs, false),
+        queryFn: async () =>
+          (await client.post<DocsRefResult[]>(`/projects/${projectId}/docs/resolve`, { refs, fromTicket: false })).data,
+      };
+    }),
+    combine: (results) =>
+      results.flatMap((r) => r.data ?? []).filter((r) => r.kind === 'ticket' && r.status === 'ok' && !!r.key),
+  });
+}
+
 function useDocsMutation<TVars, TData = unknown>(fn: (vars: TVars) => Promise<TData>, projectId: string) {
   const qc = useQueryClient();
   return useMutation({

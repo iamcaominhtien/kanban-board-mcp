@@ -56,6 +56,37 @@ async function promoteDialog(p, title, filter) {
   await see(p.getByTestId('create-ticket'));
 }
 
+/** Opens the Idea Space again as someone who may only read the project. */
+async function actAsViewer(p, data) {
+  const origin = new URL(p.url()).origin;
+  const name = 'Vy Ngo';
+  const members = await (await p.request.get(`${origin}/projects/${data.projects.KAN.id}/members`)).json();
+  if (!members.some((m) => m.name === name)) {
+    const res = await p.request.post(`${origin}/projects/${data.projects.KAN.id}/members`, { data: { name, role: 'viewer' } });
+    if (!res.ok()) throw new Error(`viewer: ${res.status()}`);
+  }
+  await p.evaluate((n) => localStorage.setItem('kanbanActor', n), name);
+  await reopen(p);
+}
+
+/** Moves the test ticket of the run-cost idea to Done. */
+async function closeTest(p, data) {
+  const origin = new URL(p.url()).origin;
+  const idea = await (await p.request.get(`${origin}/api/idea-tickets/${data.ideas.cost.id}`)).json();
+  const id = idea.assumptions.find((a) => a.test_ticket_id).test_ticket_id;
+  const res = await p.request.patch(`${origin}/tickets/${id}`, { data: { status: 'done' } });
+  if (!res.ok()) throw new Error(`close the test: ${res.status()}`);
+  await reopen(p);
+}
+
+/** Loads the app again and waits for the Idea Space. */
+async function reopen(p) {
+  await p.reload();
+  await p.getByTestId('idea-space').or(p.getByRole('button', { name: 'Idea Space' })).first().waitFor();
+  if (!(await p.getByTestId('idea-space').count())) await p.getByRole('button', { name: 'Idea Space' }).click();
+  await p.getByTestId('idea-space').waitFor();
+}
+
 /**
  * Promotes the run-cost idea as the boards after promotion draw it (in progress, Tuan Vo), once per run, and reloads.
  * It changes what every list shows, so only `writes` states use it and they run last.
@@ -71,10 +102,7 @@ async function ensurePromoted(p, data) {
   const member = data.members['Tuan Vo'].id;
   const patched = await p.request.patch(`${origin}/tickets/${id}`, { data: { assignee: member } });
   if (!patched.ok()) throw new Error(`assign: ${patched.status()}`);
-  await p.reload();
-  await p.getByTestId('idea-space').or(p.getByRole('button', { name: 'Idea Space' })).first().waitFor();
-  if (!(await p.getByTestId('idea-space').count())) await p.getByRole('button', { name: 'Idea Space' }).click();
-  await p.getByTestId('idea-space').waitFor();
+  await reopen(p);
 }
 
 async function openBuildingIdea(p, data) {
@@ -109,8 +137,9 @@ export const STATES = [
   { name: 'page-no-assumptions', board: 'idea-page/08', go: async (p) => { await openIdea(p, 'Reorder columns by drag'); await see(p.getByTestId('readiness-card')); await see(p.getByText('Write what must be true for this to work')); } },
   { name: 'page-stale', board: 'idea-page/08', go: async (p) => { await openIdea(p, 'Weekly digest of stale tickets'); await see(p.getByText('Not touched for 38 days')); } },
   { name: 'page-disproved', board: 'idea-page/08', go: async (p) => { await openIdea(p, 'Per-ticket time budget for AI members'); await see(p.getByText('A key assumption was disproved')); } },
-  { name: 'page-shipped', board: 'idea-page/08', go: async (p) => { await openFromFilter(p, 'Shipped', 'Export board as CSV'); await see(p.getByText(/Shipped as KAN-/)); } },
+  { name: 'page-shipped', board: 'idea-page/08', go: async (p) => { await openFromFilter(p, 'Shipped', 'Export board as CSV'); await see(p.getByTestId('shipped-card')); } },
   { name: 'page-no-project', board: 'idea-page/08', go: async (p) => { await switchScope(p, 'No project'); await openIdea(p, 'Shared sign-in across all three apps'); await see(p.getByTestId('readiness-card')); } },
+  { name: 'page-viewer', board: 'idea-page/08', go: async (p, data) => { await actAsViewer(p, data); await openIdea(p, COST); await see(p.getByText('Only members can promote')); } },
   { name: 'assumptions', board: 'idea-page/04', go: async (p) => { await ideaTab(p, 'assumptions'); await see(p.getByTestId('assumptions-tab')); } },
   { name: 'assumption-open', board: 'idea-page/04', go: async (p) => { await ideaTab(p, 'assumptions'); await p.getByText('People choose a model by price', { exact: true }).first().click(); await see(p.getByText('Tests this assumption')); } },
   { name: 'evidence', board: 'idea-page/04', go: async (p) => { await ideaTab(p, 'evidence'); await see(p.getByTestId('evidence-tab')); } },
@@ -142,6 +171,9 @@ export const STATES = [
   { name: 'ask-answer', board: 'idea-ai-help/04', writes: true, go: async (p) => { await p.getByTestId('ask-button').click(); await p.getByTestId('ask-panel').getByText('What should we test next?').click(); await see(p.getByText('Start with the price question.')); } },
   { name: 'triage-advice', board: 'idea-ai-help/03', writes: true, go: async (p) => { await openTriage(p); await p.getByTestId('advice-bar').getByRole('button', { name: /Get advice|Ask again/ }).click(); await see(p.getByTestId('advice-card')); await p.locator('output').first().waitFor(); await p.locator('output').first().waitFor({ state: 'detached', timeout: 15000 }); } },
   { name: 'digest', board: 'idea-ai-help/05', writes: true, go: async (p) => { await p.getByRole('button', { name: 'Write it now' }).click(); await see(p.getByTestId('digest-card').getByText('Weekly digest of stale tickets has not moved for 38 days.')); } },
+
+  // Closes the test ticket of the run-cost idea; the states after it only promote the idea.
+  { name: 'page-test-closed', board: 'idea-page/08', writes: true, go: async (p, data) => { await closeTest(p, data); await openIdea(p, COST); await see(p.getByTestId('test-result')); } },
 
   // These promote the run-cost idea, so they come after every state that counts it as Exploring.
   { name: 'promoted', board: 'idea-promote-migration/04', writes: true, go: async (p, data) => openBuildingIdea(p, data) },

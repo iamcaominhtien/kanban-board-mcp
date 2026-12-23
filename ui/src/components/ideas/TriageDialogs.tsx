@@ -1,6 +1,15 @@
 import { useMemo, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { extractError } from '../../api/extractError';
-import { useIdeaList, useMergeIdea, useMoveIdea, useSimilar, useTagSuggestions } from '../../api/ideas';
+import {
+  ideaRuleError,
+  useIdeaList,
+  useMergeIdea,
+  useMoveIdea,
+  useSetIdeaProject,
+  useSimilar,
+  useTagSuggestions,
+} from '../../api/ideas';
 import { useProjects } from '../../api/projects';
 import type { ArchiveReason, Idea } from '../../types/idea';
 import { ARCHIVE_REASON_LABELS, STAGE_LABELS } from '../../types/idea';
@@ -9,7 +18,7 @@ import { StagePill, dateIn } from './ideaShared';
 import { LineIcon } from '../ui/LineIcon';
 import { MenuSelect, type MenuOption } from '../ui/MenuSelect';
 import { IdeaIcon } from './ideaIcons';
-import { useIdeaAiStatus } from '../../api/ideaAi';
+import { keptKey, useIdeaAiStatus } from '../../api/ideaAi';
 import { useSuggestOnKeep } from './IdeaAiPanel';
 
 type Subject = Pick<Idea, 'id' | 'title' | 'projectId' | 'tags' | 'body' | 'description' | 'stage'>;
@@ -26,10 +35,16 @@ export function ProjectSelect({
   value,
   onChange,
   autoFocus,
+  noneLabel = 'No project',
+  label = 'Project',
 }: {
   value: string | null;
   onChange: (id: string | null) => void;
   autoFocus?: boolean;
+  /** What the empty choice reads ("Choose a project…" where one has to be picked). */
+  noneLabel?: string;
+  /** The field's accessible name. */
+  label?: string;
 }) {
   const { data: projects = [] } = useProjects();
   return (
@@ -38,16 +53,100 @@ export function ProjectSelect({
       autoFocus={autoFocus}
       value={value ?? ''}
       onChange={(e) => onChange(e.target.value || null)}
-      aria-label="Project"
+      aria-label={label}
       style={{ width: '100%' }}
     >
-      <option value="">No project</option>
+      <option value="">{noneLabel}</option>
       {projects.map((p) => (
         <option key={p.id} value={p.id}>
           {p.name} ({p.prefix})
         </option>
       ))}
     </select>
+  );
+}
+
+/**
+ * Asks before an idea changes project: "Move this idea" for one that has a project (what the AI made for the old one
+ * is cleared), "Choose a project" for one that has none. The idea moves only on the last button.
+ * @param props.to - The project picked before the dialog opened, if any (null: "No project").
+ */
+export function IdeaProjectDialog({
+  idea,
+  to,
+  onClose,
+}: {
+  idea: Pick<Idea, 'id' | 'projectId'>;
+  to: string | null;
+  onClose: () => void;
+}) {
+  const setProject = useSetIdeaProject();
+  const qc = useQueryClient();
+  const [picked, setPicked] = useState(to);
+  const [error, setError] = useState<string | null>(null);
+  const first = idea.projectId === null;
+
+  async function submit() {
+    setError(null);
+    try {
+      await setProject.mutateAsync({ id: idea.id, projectId: picked });
+      // the server clears its advice; the drafts waiting for Shape with AI are only in this window
+      if (!first) qc.removeQueries({ queryKey: keptKey(idea.id) });
+      onClose();
+    } catch (e) {
+      setError(ideaRuleError(e).message);
+    }
+  }
+
+  const title = first ? 'Choose a project' : 'Move this idea';
+  return (
+    <ModalShell
+      width={400}
+      ariaLabel={title}
+      title={title}
+      subtitle={
+        first
+          ? 'This idea does not belong to a project yet.'
+          : 'Its page, assumptions, evidence and history move with it.'
+      }
+      onClose={onClose}
+      trapFocus
+      footer={
+        <>
+          {error && <FooterNote>{error}</FooterNote>}
+          <Spacer />
+          <button type="button" className="is-btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="is-btn is-btn-primary"
+            onClick={submit}
+            disabled={setProject.isPending || picked === idea.projectId}
+          >
+            {first ? 'Choose' : 'Move idea'}
+          </button>
+        </>
+      }
+    >
+      <div className="is-root is-dlg-body" style={{ flex: 'none', background: 'transparent' }}>
+        <div className="is-field">
+          <span className="is-dlg-label">{first ? 'Project' : 'To'}</span>
+          <ProjectSelect
+            autoFocus
+            value={picked}
+            onChange={setPicked}
+            label={first ? 'Project' : 'To'}
+            noneLabel={first ? 'Choose a project…' : undefined}
+          />
+        </div>
+        <span className="is-muted">
+          {first
+            ? 'Its page, assumptions and evidence stay as they are.'
+            : 'Links to tickets in the old project keep working. AI suggestions and drafts made for the old project are cleared.'}
+        </span>
+      </div>
+    </ModalShell>
   );
 }
 

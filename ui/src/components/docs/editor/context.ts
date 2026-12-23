@@ -35,7 +35,15 @@ export class RefResolver {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private version = 0;
 
-  constructor(private projectId: string) {}
+  /**
+   * @param projectId - The project references are looked up in.
+   * @param ticketProject - The project of a ticket key, for a text that may name tickets of other projects; `projectId`
+   *   where it does not know.
+   */
+  constructor(
+    private projectId: string,
+    private ticketProject?: (key: string) => string | undefined,
+  ) {}
 
   subscribe = (fn: () => void) => {
     this.listeners.add(fn);
@@ -68,12 +76,21 @@ export class RefResolver {
     const refs = [...this.pending.values()];
     this.pending.clear();
     if (!refs.length) return;
-    try {
-      const res = await client.post<DocsRefResult[]>(`/projects/${this.projectId}/docs/resolve`, { refs });
-      refs.forEach((r, i) => this.cache.set(refKey(r), res.data[i] ?? null));
-    } catch {
-      refs.forEach((r) => this.cache.set(refKey(r), null));
+    const byProject = new Map<string, DocsRefRequest[]>();
+    for (const r of refs) {
+      const id = (r.kind === 'ticket' && this.ticketProject?.(r.key)) || this.projectId;
+      byProject.set(id, [...(byProject.get(id) ?? []), r]);
     }
+    await Promise.all(
+      [...byProject].map(async ([id, some]) => {
+        try {
+          const res = await client.post<DocsRefResult[]>(`/projects/${id}/docs/resolve`, { refs: some });
+          some.forEach((r, i) => this.cache.set(refKey(r), res.data[i] ?? null));
+        } catch {
+          some.forEach((r) => this.cache.set(refKey(r), null));
+        }
+      }),
+    );
     this.version += 1;
     this.listeners.forEach((l) => l());
   }

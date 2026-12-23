@@ -26,6 +26,7 @@ import { Icon } from '../Icon';
 import '../docs.css';
 import './editor.css';
 import { BubbleToolbar } from './BubbleToolbar';
+import { pastBlock, stepPast } from './stepPast';
 import { EditorEnvContext, RefResolver, type EditorEnv, type TicketLite } from './context';
 import { EditorToc } from './EditorToc';
 import { EditorToolbar, type ToolbarVariant } from './EditorToolbar';
@@ -35,7 +36,7 @@ import { sharedHighlightKey, type EditHighlight } from './extensions/SharedHighl
 import { useCommentShortcut, type Pick } from '../comments/SelectionComment';
 import { editorCommentPick } from '../comments/editorAnchor';
 import { tiptapAdapter } from '../../ai/editor/adapters';
-import { NodeSelection } from '@tiptap/pm/state';
+import { NodeSelection, Selection } from '@tiptap/pm/state';
 import { EditorAiSelectionBar, useEditorAi } from '../../ai/editor/useEditorAi';
 import { createSuggest } from './extensions/suggest';
 import { useDiagramStarter } from '../../diagrams/useDiagramStarter';
@@ -131,6 +132,8 @@ interface Props {
   focusStatus?: string;
   onOpenPage?: (pageId: string, anchor?: string | null) => void;
   onOpenTicket?: (ticketId: string) => void;
+  /** The project a ticket key belongs to, for a text that may name tickets of other projects (an idea that moved). */
+  ticketProject?: (key: string) => string | undefined;
   onBlur?: () => void;
   /** Fires on the first real keystroke, paste or drop (lets the caller tell edits from load-time normalisation). */
   onUserInput?: () => void;
@@ -160,6 +163,11 @@ interface Props {
   toolbarVariant?: ToolbarVariant;
   /** Hides the editor (it stays mounted, with its undo history), e.g. while the page is previewed. */
   hidden?: boolean;
+  /**
+   * Only the text, on the page it sits in: no fixed formatting bar, no status line, no column or scrolling of its own.
+   * Formatting is in the "/" menu, the selection bar and the shortcuts. Focus mode still shows its own frame.
+   */
+  bare?: boolean;
 }
 
 const EMIT_MS = 180;
@@ -191,6 +199,7 @@ function markdownOf(ed: Editor): string {
  * @param props.toc - Right rail: undefined for the built-in "On this page", `null` for none, or a custom node.
  * @param props.onOpenPage - Called with page id and anchor when a page reference is opened.
  * @param props.onOpenTicket - Called with a ticket id when a ticket reference is opened.
+ * @param props.ticketProject - The project a ticket key belongs to; all are the editor's project without it.
  * @param props.onBlur - Called when the editor loses focus.
  * @param props.onUserInput - Called on the first real keystroke, paste or drop (tells edits from load-time normalisation).
  * @param props.onTyping - Called at once on every change made in the editor.
@@ -202,6 +211,7 @@ function markdownOf(ed: Editor): string {
  * @param props.surface - The page's look (Page settings): class names and CSS variables of the scrolling page.
  * @param props.toolbarVariant - Where the formatting bar sits: top, a sideways strip, or the bottom of the screen.
  * @param props.hidden - Hide the editor while keeping it mounted.
+ * @param props.bare - Only the text: no fixed formatting bar, status line, column or scrolling of its own.
  * @param ref - Imperative handle: `flush`, `flushContent`, `focus`, `getRoot`, `getEditor`.
  */
 export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEditor(
@@ -220,6 +230,7 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
     focusStatus,
     onOpenPage,
     onOpenTicket,
+    ticketProject,
     onBlur,
     onUserInput,
     onTyping,
@@ -231,6 +242,7 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
     toolbarVariant,
     hidden,
     sharedHighlights,
+    bare,
   },
   ref,
 ) {
@@ -251,7 +263,7 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
   const refHost = useMemo(() => new MenuHost(), []);
   const keyHost = useMemo(() => new MenuHost(), []);
   const hashHost = useMemo(() => new MenuHost(), []);
-  const resolver = useMemo(() => new RefResolver(projectId), [projectId]);
+  const resolver = useMemo(() => new RefResolver(projectId, ticketProject), [projectId, ticketProject]);
   const hostRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const attachRef = useRef<HTMLInputElement>(null);
@@ -321,6 +333,9 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
     openShortcuts: () => setShortcutsOpen(true),
   };
   const editorRef = useRef<Editor | null>(null);
+  // the page of an idea is typed on from top to bottom: a block just put in is not what the next letter replaces
+  const bareRef = useRef(bare);
+  bareRef.current = bare;
   const pickImage = useCallback(() => fileRef.current?.click(), []);
   const pickFile = useCallback(() => attachRef.current?.click(), []);
 
@@ -333,6 +348,7 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
       .focus()
       .insertContent({ type: 'diagram', attrs: { id: parts[2], label: parts[1] } })
       .run();
+    if (bareRef.current) stepPast(editorRef.current);
   }, []);
   const diagramStarter = useDiagramStarter({
     projectId,
@@ -353,6 +369,7 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
       .focus()
       .insertContent({ type: 'sketch', attrs: { id: parts[2], label: parts[1] } })
       .run();
+    if (bareRef.current) stepPast(editorRef.current);
   }, []);
   const sketchStarter = useSketchStarter({
     ownerKind: sketchOwnerKind,
@@ -373,6 +390,7 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
       .focus()
       .insertContent({ type: 'canvas', attrs: { id: parts[2], label: parts[1], fragment: parts[3] ?? '' } })
       .run();
+    if (bareRef.current) stepPast(editorRef.current);
   }, []);
   const canvasStarter = useCanvasStarter({
     ownerKind: sketchOwnerKind,
@@ -663,6 +681,11 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
     extensions,
     ...(rich ? { content } : { content: markdown ?? '', contentType: 'markdown' as const }),
     editable: !readOnly,
+    // a page that starts with a picture opens with it selected, and its toolbar would lie over what is above the text
+    onCreate: ({ editor: ed }) => {
+      if (bare && ed.state.selection instanceof NodeSelection)
+        ed.view.dispatch(ed.state.tr.setSelection(Selection.atEnd(ed.state.doc)));
+    },
     editorProps: {
       attributes: {
         class: 'dk-pm',
@@ -670,7 +693,18 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
         'aria-label': 'Page content',
         spellcheck: 'true',
       },
+      handleTextInput: (view, _from, _to, text) => {
+        const tr = bareRef.current ? pastBlock(view.state) : null;
+        if (tr) view.dispatch(tr.insertText(text));
+        return !!tr;
+      },
       handleDOMEvents: {
+        // the same for letters made of several keys (Vietnamese, Japanese…), which come as a composition
+        compositionstart: (view) => {
+          const tr = bareRef.current ? pastBlock(view.state) : null;
+          if (tr) view.dispatch(tr);
+          return false;
+        },
         beforeinput: () => {
           live.current.onUserInput?.();
           return false;
@@ -1023,6 +1057,8 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
   const painting = useStore(richStorage(editor)?.painter, { format: null, mode: 'off' as const }).mode !== 'off';
   const pageHex = (surface?.style as Record<string, string> | undefined)?.['--dp-page'] ?? '#FFFFFF';
   const phoneBar = toolbarVariant === 'bottom';
+  // Focus mode covers the window, so it needs its own scrolling and column again
+  const onPage = !!bare && !focusMode;
 
   const dragNode = useRef<{ pos: number; size: number } | null>(null);
   const onDragNode = useCallback(({ node, pos }: { node: { nodeSize: number } | null; pos: number }) => {
@@ -1045,11 +1081,11 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
             ? ({ background: '#FBF8F1', '--dp-page': '#FBF8F1' } as CSSProperties)
             : null),
         }}
-        className={`dk-editor-root${focusMode ? ' dk-focus-mode' : ''}${painting ? ' dk-painting' : ''}`}
+        className={`dk-editor-root${focusMode ? ' dk-focus-mode' : ''}${onPage ? ' dk-bare' : ''}${painting ? ' dk-painting' : ''}`}
         data-focus-mode={focusMode || undefined}
       >
         {focusMode && !phoneBar && <div className="dk-focus-edge" onMouseEnter={() => setRibbonPeek(true)} />}
-        {(!focusMode || ribbonPeek || phoneBar) && (
+        {!onPage && (!focusMode || ribbonPeek || phoneBar) && (
           <div
             className={focusMode && !phoneBar ? 'dk-focus-ribbon' : undefined}
             onMouseLeave={focusMode ? () => setRibbonPeek(false) : undefined}
@@ -1116,8 +1152,8 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
             style={{
               flex: 1,
               minWidth: 0,
-              overflowY: 'auto',
-              padding: toolbarVariant === 'bottom' ? '20px 0 96px' : '30px 0 40px',
+              overflowY: onPage ? 'visible' : 'auto',
+              padding: onPage ? 0 : toolbarVariant === 'bottom' ? '20px 0 96px' : '30px 0 40px',
               position: 'relative',
               background: surface ? 'var(--dp-page)' : '#FFFFFF',
               ...surface?.style,
@@ -1126,8 +1162,8 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
             <div
               ref={hostRef}
               style={{
-                width: surface ? 'var(--dp-col)' : 'clamp(640px, 62vw, 1120px)',
-                maxWidth: surface ? 'calc(100% - var(--dp-gutter, 48px))' : 'calc(100% - 48px)',
+                width: onPage ? '100%' : surface ? 'var(--dp-col)' : 'clamp(640px, 62vw, 1120px)',
+                maxWidth: onPage ? '100%' : surface ? 'calc(100% - var(--dp-gutter, 48px))' : 'calc(100% - 48px)',
                 margin: '0 auto',
                 position: 'relative',
               }}
@@ -1260,7 +1296,7 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
             plain={!rich}
           />
         )}
-        {editor && !readOnly && !phoneBar && (
+        {editor && !readOnly && !phoneBar && !onPage && (
           <StatusLine
             editor={editor}
             quiet={focusMode}

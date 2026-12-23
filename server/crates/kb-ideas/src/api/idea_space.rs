@@ -29,8 +29,8 @@ use crate::idea_space::{self as space, ListFilter, MoveStage, PageChanges};
 use crate::idea_tickets::{self as base, TestTicket};
 use crate::model::{IDEA_SOURCES, Idea};
 use crate::schemas::{
-    AssumptionCreate, EvidenceBody, IdeaListRow, IdeaTicketRead, Kind, MergeBody, OutcomeBody, PageBody, ParkManyBody,
-    ProjectBody, ResolveBody, Scope, Sort, Stage, StageBody, TestTicketBody, VoteBody,
+    AssumptionCreate, ClosedTest, EvidenceBody, IdeaListRow, IdeaTicketRead, Kind, MergeBody, OutcomeBody, PageBody,
+    ParkManyBody, ProjectBody, ResolveBody, Scope, Sort, Stage, StageBody, TestTicketBody, VoteBody,
 };
 use kb_board::idea_access::{IDEA_READ_ONLY, is_in_project, may_change_words, may_edit_idea};
 use kb_board::schemas::TicketRead;
@@ -174,13 +174,17 @@ pub(super) async fn need_own(
     Ok(())
 }
 
-/// Read models for ideas, with the ticket each became (id, title, status, project) filled in.
+/// Read models for ideas, with the ticket each became (id, title, status, project), what became of a ticket it lost
+/// and the closed tests that wait for an answer filled in.
 pub async fn reads(session: &Session, ideas: &[Idea]) -> ApiResult<Vec<IdeaTicketRead>> {
     let ids: Vec<String> = {
         let mut seen = HashSet::new();
         ideas
             .iter()
-            .filter_map(|i| i.row.promoted_to_ticket_id.clone())
+            .flat_map(|i| {
+                let tests = i.assumption_records.iter().map(|a| a.row.test_ticket_id.clone());
+                [i.row.promoted_to_ticket_id.clone(), i.row.former_ticket_id.clone()].into_iter().chain(tests).flatten()
+            })
             .filter(|id| !id.is_empty() && seen.insert(id.clone()))
             .collect()
     };
@@ -227,6 +231,26 @@ pub async fn reads(session: &Session, ideas: &[Idea]) -> ApiResult<Vec<IdeaTicke
                 json!({"id": t.id, "project_id": t.project_id})
             });
         }
+        if idea.row.promoted_to_ticket_id.is_none() {
+            if let Some(former) = idea.row.former_ticket_id.as_deref().filter(|id| !id.is_empty()) {
+                item.former_ticket = match tickets.get(former) {
+                    None => Some("deleted"),
+                    Some(t) if t.status == "wont_do" => Some("dropped"),
+                    // restored while the idea could not take it back: it is a ticket like any other again
+                    Some(_) => None,
+                };
+            }
+        }
+        item.closed_tests = idea
+            .assumption_records
+            .iter()
+            .filter_map(|a| {
+                let ticket = tickets.get(a.row.test_ticket_id.as_deref()?)?;
+                let closed = ticket.status == "done" || ticket.status == "wont_do";
+                space::asks_what_the_test_showed(&item.activity_trail, &a.row, closed)
+                    .then(|| ClosedTest { assumption_id: a.row.id.clone(), ticket_id: ticket.id.clone() })
+            })
+            .collect();
         out.push(item);
     }
     Ok(out)
@@ -632,7 +656,11 @@ async fn patch_page(Path(idea_id): Path<String>, Body(body): Body<PageBody>) -> 
 /// Choose the project of an idea.
 async fn put_project(Path(idea_id): Path<String>, Body(body): Body<ProjectBody>) -> ApiResult<Json<IdeaTicketRead>> {
     let session = kb_db::session();
-    need_edit(&session, &idea_id).await?;
+    let current = need_edit(&session, &idea_id).await?;
+    // a shipped idea stays where its ticket was built; an archived one may still be sorted into a project
+    if current.stage == "shipped" {
+        need_open(&current)?;
+    }
     let idea =
         space::assign_project(&session, &idea_id, body.project_id.as_deref(), Some(&actor())).await.map_err(caught)?;
     done(&session, &idea).await

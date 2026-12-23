@@ -122,6 +122,9 @@ export default {
       await p.keyboard.press('Enter');
       await p.getByRole('complementary', { name: 'Selected assumption' }).getByText('People want it').waitFor();
       await audit('idea-space-matrix');
+      await p.getByRole('button', { name: /Open the idea/ }).click();
+      await p.getByTestId('idea-editor').locator('.ProseMirror').waitFor();
+      await audit('idea-page');
     });
     await s.step('axe: board', async () => {
       await home(s);

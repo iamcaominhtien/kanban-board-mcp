@@ -668,16 +668,25 @@ export function AiRailCard({ idea, onOpen }: { idea: Idea; onOpen: () => void })
   const status = useIdeaAiStatus(idea.projectId).data;
   if (!status || status.state === 'off') return null;
   return (
-    <section className="is-rail-card" data-testid="ai-rail-card">
-      <div className="is-label">AI help</div>
-      <p className="is-muted" style={{ margin: '4px 0 8px' }}>
+    <section className="is-rail-card is-rail-ai" data-testid="ai-rail-card">
+      <div className="is-rail-ai-title">
+        <LineIcon name="sparkle" size={15} strokeWidth={2} />
+        Shape with AI
+      </div>
+      <p className="is-rail-ai-text">
         {status.state === 'on'
           ? `Chat with ${status.member ?? 'the Idea AI'} about this idea. It drafts the problem, assumptions and tests; you add what you want.`
           : status.state === 'cap'
             ? `Idea Space used its $${status.cap.toFixed(2)} cap. Suggestions already made are still there.`
             : status.message}
       </p>
-      <button type="button" className="is-btn is-btn-sm" onClick={onOpen} disabled={status.state !== 'on'}>
+      <button
+        type="button"
+        className="is-btn is-btn-sm is-btn-ai is-rail-go"
+        onClick={onOpen}
+        disabled={status.state !== 'on'}
+      >
+        <IdeaIcon name="comment" size={13} strokeWidth={2} />
         Open chat
       </button>
     </section>

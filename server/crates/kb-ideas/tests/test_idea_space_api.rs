@@ -5,7 +5,7 @@ mod common;
 
 use chrono::{Duration, Utc};
 use common::{
-    API, add_member, assumption, create_idea, create_project, exec, hook_is_registered, id, ready_idea,
+    API, add_member, assumption, count, create_idea, create_project, exec, hook_is_registered, id, ready_idea,
     skipped_without_the_hook, stage, text,
 };
 use serde_json::{Value, json};
@@ -29,6 +29,64 @@ fn ids(rows: &Value) -> Vec<String> {
 
 fn code(response: &testkit::Resp) -> Value {
     response.json()["detail"]["code"].clone()
+}
+
+/// Open advice for an idea, written straight into the database (asking the AI for it belongs to another crate).
+async fn advise(s: &Server, idea_id: &str) {
+    let sql = "INSERT INTO idea_advice (id, idea_id, action, reason, confidence, idea_stamp, cost, state, created_at) \
+               VALUES (?, ?, 'keep', '', 'high', '', 0, 'open', '2026-12-01T00:00:00')";
+    exec(s, sql, &[json!(format!("adv-{idea_id}")), json!(idea_id)]).await;
+}
+
+async fn advice_of(s: &Server, idea_id: &str) -> i64 {
+    count(s, "SELECT COUNT(*) FROM idea_advice WHERE idea_id = ?", &[json!(idea_id)]).await
+}
+
+#[tokio::test]
+async fn moving_an_idea_clears_the_advice_made_for_its_old_project() {
+    guard!("moving_an_idea_clears_the_advice_made_for_its_old_project");
+    let s = Server::start().await;
+    let c = s.client();
+    let p1 = create_project(&c).await;
+    let p2 = create_project(&c).await;
+    let moved = id(&create_idea(&c, &id(&p1), json!({"title": "Moves", "body": "Kept text"})).await);
+    let stays = id(&create_idea(&c, &id(&p1), json!({"title": "Stays"})).await);
+    let loose = id(&c.post(API, json!({"title": "Loose"})).await.json());
+    for idea in [&moved, &stays, &loose] {
+        advise(&s, idea).await;
+    }
+    let to = |idea: &str| format!("{API}/{idea}/project");
+
+    let unknown = c.put(&to(&moved), json!({"project_id": "nope"})).await;
+    let same = c.put(&to(&moved), json!({"project_id": id(&p1)})).await;
+    assert_eq!((unknown.status, same.status), (404, 200));
+    assert_eq!(advice_of(&s, &moved).await, 1, "neither changed the project");
+
+    let done = c.put(&to(&moved), json!({"project_id": id(&p2)})).await.json();
+    assert_eq!(done["project_id"], p2["id"]);
+    assert_eq!(advice_of(&s, &moved).await, 0);
+    assert_eq!(advice_of(&s, &stays).await, 1, "another idea of the old project keeps its advice");
+
+    c.put(&to(&loose), json!({"project_id": id(&p1)})).await;
+    assert_eq!(advice_of(&s, &loose).await, 1, "a first project replaces none");
+    c.put(&to(&loose), json!({"project_id": null})).await;
+    assert_eq!(advice_of(&s, &loose).await, 0);
+}
+
+#[tokio::test]
+async fn a_shipped_idea_is_not_moved() {
+    guard!("a_shipped_idea_is_not_moved");
+    let s = Server::start().await;
+    let c = s.client();
+    let p1 = create_project(&c).await;
+    let p2 = create_project(&c).await;
+    let idea = id(&create_idea(&c, &id(&p1), json!({})).await);
+    exec(&s, "UPDATE idea_ticket SET stage = 'shipped' WHERE id = ?", &[json!(idea)]).await;
+
+    let refused = c.put(&format!("{API}/{idea}/project"), json!({"project_id": id(&p2)})).await;
+
+    assert_eq!((refused.status, code(&refused)), (409, json!("idea_closed")));
+    assert_eq!(c.get(&format!("{API}/{idea}")).await.json()["project_id"], p1["id"]);
 }
 
 // ── listing and counts ─────────────────────────────────────────────────────
@@ -318,6 +376,60 @@ async fn test_a_test_ticket_is_linked_both_ways_and_asks_when_it_is_closed() {
 }
 
 #[tokio::test]
+async fn a_dropped_ticket_that_was_restored_is_not_called_dropped() {
+    guard!("a_dropped_ticket_that_was_restored_is_not_called_dropped");
+    let s = Server::start().await;
+    let c = s.client();
+    let p = create_project(&c).await;
+    let idea = id(&ready_idea(&c, &id(&p), "Restored").await.0);
+    let url = format!("{API}/{idea}");
+    c.post(&format!("{url}/promote"), json!({})).await;
+    let ticket = c.get(&url).await.json()["promoted_to_ticket_id"].as_str().unwrap().to_string();
+    let status = async |fields: Value| c.patch(&format!("/tickets/{ticket}"), fields).await.status;
+
+    assert_eq!(status(json!({"status": "wont_do", "wont_do_reason": "no time"})).await, 200);
+    assert_eq!(c.get(&url).await.json()["former_ticket"], "dropped");
+    // parked, the idea does not take its ticket back
+    c.post(&format!("{url}/stage"), json!({"to": "parked", "park_until": "2099-01-01"})).await;
+    assert_eq!(status(json!({"status": "todo"})).await, 200);
+    let back = c.post(&format!("{url}/stage"), json!({"to": "exploring"})).await.json();
+    assert_eq!((&back["stage"], &back["former_ticket_id"]), (&json!("exploring"), &json!(ticket)));
+    assert!(back["former_ticket"].is_null());
+}
+
+#[tokio::test]
+async fn a_closed_test_waits_for_its_answer() {
+    guard!("a_closed_test_waits_for_its_answer");
+    let s = Server::start().await;
+    let c = s.client();
+    let p = create_project(&c).await;
+    let idea = id(&create_idea(&c, &id(&p), json!({})).await);
+    let a = id(&assumption(&c, &idea, "They pay", "high").await);
+    let url = format!("{API}/{idea}/assumption-records/{a}");
+    let ticket = id(&c.post(&format!("{url}/test-ticket"), json!({})).await.json()["ticket"]);
+    let status = async |to: &str| c.patch(&format!("/tickets/{ticket}"), json!({"status": to})).await;
+    let waiting = async || c.get(&format!("{API}/{idea}")).await.json()["closed_tests"].clone();
+    let asked = json!([{"assumption_id": a, "ticket_id": ticket}]);
+
+    assert!(waiting().await.is_null(), "the test is still open");
+    status("done").await;
+    assert_eq!(waiting().await, asked);
+    status("in-progress").await;
+    assert!(waiting().await.is_null(), "the test was reopened");
+    status("done").await;
+    let unsure = c.post(&format!("{url}/resolve"), json!({"outcome": "unsure"})).await.json();
+    assert_eq!(unsure["assumptions"][0]["state"], "testing");
+    assert!(unsure["closed_tests"].is_null(), "not sure yet: it does not ask again by itself");
+    status("in-progress").await;
+    let dropped = json!({"status": "wont_do", "wont_do_reason": "no time"});
+    assert_eq!(c.patch(&format!("/tickets/{ticket}"), dropped).await.status, 200);
+    assert_eq!(waiting().await, asked, "closed again, it asks again");
+    let yes = c.post(&format!("{url}/resolve"), json!({"outcome": "validated"})).await.json();
+    assert_eq!(yes["assumptions"][0]["state"], "validated");
+    assert!(yes["closed_tests"].is_null());
+}
+
+#[tokio::test]
 async fn test_evidence_can_support_several_assumptions_and_be_removed() {
     guard!("test_evidence_can_support_several_assumptions_and_be_removed");
     let s = Server::start().await;
@@ -541,6 +653,8 @@ async fn test_the_idea_follows_its_ticket_done_wont_do_reopen_and_delete() {
     assert_eq!(archive_while_done.status, 200);
     assert!(wont["stage"] == "exploring" && wont["ticket"].is_null());
     assert_eq!(wont["former_ticket_id"], t2.as_str());
+    assert_eq!((&wont["former_ticket"], &gone["former_ticket"]), (&json!("dropped"), &json!("deleted")));
+    assert!(done["former_ticket"].is_null(), "an idea that has its ticket lost none");
     assert_eq!((asked.status, asked.json()["detail"]["code"].clone()), (409, json!("second_ticket")));
     assert_eq!(again.status, 201, "an idea whose ticket was dropped can be promoted again");
     assert!(gone["stage"] == "ready" && gone["former_ticket_id"] == t3.as_str());

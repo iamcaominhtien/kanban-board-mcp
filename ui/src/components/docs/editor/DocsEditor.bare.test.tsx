@@ -1,0 +1,52 @@
+// @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('../../../api/tickets', () => ({ useTickets: () => ({ data: [] }) }));
+
+import { ToastProvider } from '../../Toast';
+import { DocsEditor } from './DocsEditor';
+
+afterEach(cleanup);
+
+async function open(bare?: boolean, markdown = 'Intro') {
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <ToastProvider>
+        <DocsEditor
+          projectId="p1"
+          markdown={markdown}
+          onChange={vi.fn()}
+          nodes={[]}
+          currentPageId="pg1"
+          pageTitle="Overview"
+          bare={bare}
+        />
+      </ToastProvider>
+    </QueryClientProvider>,
+  );
+  await screen.findByTestId('docs-editor-surface');
+}
+
+describe('DocsEditor bare (the page of an idea)', () => {
+  it('draws the text without the toolbar', async () => {
+    await open(true);
+    expect(document.querySelector('.dk-bare')).toBeTruthy();
+    expect(screen.queryByRole('toolbar')).toBeNull();
+    screen.getByText('Intro');
+  });
+
+  it('opens a page that starts with a picture with the picture left alone', async () => {
+    await open(true, '![slow](/uploads/slow.png)');
+    await waitFor(() => expect(document.querySelector('img[src*="slow.png"]')).toBeTruthy());
+    await waitFor(() => expect(document.querySelector('.ProseMirror-selectednode')).toBeNull());
+    expect(screen.queryByRole('toolbar')).toBeNull();
+  });
+
+  it('keeps the toolbar everywhere else', async () => {
+    await open();
+    expect(document.querySelector('.dk-bare')).toBeNull();
+    expect(screen.getAllByRole('toolbar').length).toBeGreaterThan(0);
+  });
+});

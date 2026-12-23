@@ -1,6 +1,6 @@
 import { PageClashDialog, PageDraftOffer } from './PageClash';
 import { usePageSave, type PageStatus } from './usePageSave';
-import { useEffect, useRef, useState, type ReactNode, useLayoutEffect } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode, useLayoutEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useScopeState } from '../../api/assist';
 import { useDocsTree } from '../../api/docs';
@@ -10,7 +10,7 @@ import {
   useEditIdeaPage,
   useIdea,
   useRecordOutcome,
-  useSetIdeaProject,
+  useResolveAssumption,
   useVote,
 } from '../../api/ideas';
 import { keptKey, useIdeaAiStatus, type KeptTurn } from '../../api/ideaAi';
@@ -23,7 +23,7 @@ import { Avatar, plural } from '../docs/docsShared';
 import { useToast } from '../Toast';
 import { currentActor } from '../notifications/notificationUi';
 import { WorkspaceSection } from '../WorkspaceSection';
-import { IdeaAssumptions } from './IdeaAssumptions';
+import { IdeaAssumptions, NoAssumptions, type AssumptionFocus } from './IdeaAssumptions';
 import { IdeaActivityTab, IdeaComments, IdeaLog } from './IdeaDiscussion';
 import { IdeaEvidenceTab } from './IdeaEvidenceTab';
 import {
@@ -34,6 +34,8 @@ import {
   StagePill,
   StateCard,
   VIEWER_WRITE_NOTE,
+  ageLabel,
+  longAge,
   shortDate,
   openSentence,
   readySentence,
@@ -41,7 +43,8 @@ import {
   sourceLine,
 } from './ideaShared';
 import { IdeaIcon, type IdeaIconName } from './ideaIcons';
-import { ProjectPill } from './TriageDialogs';
+import { RelatedTickets } from './ideaLinks';
+import { IdeaProjectDialog, ProjectPill } from './TriageDialogs';
 import { useIdeaMoves } from './useIdeaMoves';
 import { AiRailCard, ShapeButton, ShapePanel } from './IdeaAiPanel';
 import { AskAiButton, AskAiShortcut, IdeaChat } from './IdeaChat';
@@ -106,9 +109,12 @@ export function IdeaPage({
   const edit = useEditIdeaPage();
   const vote = useVote();
   const outcome = useRecordOutcome();
-  const setProject = useSetIdeaProject();
   const del = useDeleteIdea();
   const [tab, setTab] = useState<Tab>('page');
+  // where the Assumptions tab opens when something on the page points at one
+  const [focus, setFocus] = useState<AssumptionFocus | null>(null);
+  // the project dialog, with the project picked in the Details card (null: "No project")
+  const [moveTo, setMoveTo] = useState<{ projectId: string | null } | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [saveState, setSaveState] = useState<SaveState | null>(null);
   const [shapeOpen, setShapeOpen] = useState(false);
@@ -116,6 +122,12 @@ export function IdeaPage({
   const [askOpen, setAskOpen] = useState(false);
   const moves = useIdeaMoves({ onPromote });
   const qc = useQueryClient();
+
+  // by its prefix: a page may name tickets of other projects, above all after the idea moved
+  const ticketProject = useCallback(
+    (key: string) => projects.find((p) => p.prefix === key.slice(0, key.lastIndexOf('-')))?.id,
+    [projects],
+  );
 
   useEffect(() => {
     setTab(
@@ -126,6 +138,8 @@ export function IdeaPage({
     // suggestions asked for when the idea was kept (ICT-5) wait in Shape with AI: it opens with them
     setShapeOpen((qc.getQueryData<KeptTurn[]>(keptKey(ideaId)) ?? []).length > 0);
     setAskOpen(false);
+    setFocus(null);
+    setMoveTo(null);
   }, [ideaId, initialTab, qc]);
 
   if (isLoading) return <div className="is-empty">Loading the idea…</div>;
@@ -154,6 +168,20 @@ export function IdeaPage({
   const from = sourceLine(idea);
   const staleDays = Math.floor((Date.now() - new Date(idea.updatedAt).getTime()) / 86400000);
   const disproved = idea.assumptions.filter((a) => a.state === 'disproved' && a.impact === 'high');
+  const next = idea.assumptions.find((a) => a.id === idea.readiness.nextId);
+  // what "Go to it" opens: the disproved one while that is what the readiness text is about, else the one to test first
+  const pointAt =
+    idea.readiness.state === 'at_risk' || (idea.readiness.highOpen === 0 && idea.readiness.disproved > 0)
+      ? (disproved[0] ?? idea.assumptions.find((a) => a.state === 'disproved'))
+      : next;
+  const openTab = (to: Tab, at: AssumptionFocus | null = null) => {
+    setFocus(at);
+    setTab(to);
+  };
+  const suggest = () => {
+    setAskOpen(false);
+    setShapeOpen(true);
+  };
   const tabs: { id: Tab; label: string; n?: number }[] = [
     { id: 'page', label: 'Page' },
     { id: 'assumptions', label: 'Assumptions', n: idea.assumptions.length },
@@ -202,7 +230,7 @@ export function IdeaPage({
             aria-pressed={tab === t.id}
             aria-label={t.label}
             title={t.summary(idea)}
-            onClick={() => setTab(tab === t.id ? 'page' : t.id)}
+            onClick={() => openTab(tab === t.id ? 'page' : t.id)}
             data-testid={`tab-${t.id}`}
           >
             <IdeaIcon name={t.icon} size={17} />
@@ -217,7 +245,7 @@ export function IdeaPage({
             setAskOpen(!askOpen);
           }}
         />
-        {!readOnly && idea.stage !== 'building' && (
+        {!readOnly && idea.stage !== 'building' && idea.stage !== 'parked' && (
           <button type="button" className="is-btn" onClick={() => moves.request(idea, 'parked')}>
             <IdeaIcon name="bars" size={14} />
             Park
@@ -382,10 +410,11 @@ export function IdeaPage({
             onPark={() => moves.request(idea, 'parked')}
             onArchive={() => moves.request(idea, 'archived')}
             onReopen={() => moves.request(idea, 'exploring')}
-            onChooseProject={(id) => setProject.mutate({ id: idea.id, projectId: id })}
+            onChooseProject={() => setMoveTo({ projectId: null })}
+            onPromote={() => onPromote(idea)}
             onOutcome={(o) => outcome.mutate({ id: idea.id, outcome: o })}
             onOpenTicket={onOpenTicket}
-            onSeeEvidence={() => setTab('assumptions')}
+            onSeeEvidence={() => openTab('assumptions', disproved[0] && { id: disproved[0].id })}
             projects={projects}
           />
 
@@ -397,7 +426,7 @@ export function IdeaPage({
                 role="tab"
                 className="is-utab"
                 aria-selected={tab === t.id}
-                onClick={() => setTab(t.id)}
+                onClick={() => openTab(t.id)}
                 data-testid={`tab-${t.id}`}
               >
                 {t.label} {t.n ? <span className="is-muted">{t.n}</span> : null}
@@ -413,6 +442,7 @@ export function IdeaPage({
                 projects={projects}
                 readOnly={readOnly}
                 onOpenTicket={onOpenTicket}
+                ticketProject={ticketProject}
                 onStatus={setSaveState}
               />
             )}
@@ -421,10 +451,8 @@ export function IdeaPage({
                 idea={idea}
                 readOnly={readOnly}
                 onOpenTicket={onOpenTicket}
-                onSuggest={() => {
-                  setAskOpen(false);
-                  setShapeOpen(true);
-                }}
+                focus={focus}
+                onSuggest={suggest}
               />
             )}
             {tab === 'evidence' && <IdeaEvidenceTab idea={idea} readOnly={readOnly} />}
@@ -448,28 +476,43 @@ export function IdeaPage({
             )}
             <p className="is-rail-text">
               {idea.readiness.total === 0
-                ? 'Write what must be true for this to work. A bare idea is never promoted by accident.'
+                ? 'A bare idea is never promoted by accident.'
                 : idea.readiness.state === 'ready'
                   ? readySentence(idea.assumptions)
                   : idea.readiness.state === 'at_risk'
                     ? 'A high-impact assumption was disproved. Rethink before promoting.'
-                    : openSentence(idea.readiness)}
-              {/* not while a disproved one is what the sentence above is about */}
-              {!(idea.readiness.highOpen === 0 && idea.readiness.disproved > 0) &&
-                idea.assumptions.find((a) => a.id === idea.readiness.nextId) && (
-                  <>
-                    {' '}
-                    Start with <b>“{idea.assumptions.find((a) => a.id === idea.readiness.nextId)!.text}”</b>
-                  </>
-                )}
+                    : openSentence(idea.readiness, idea.assumptions)}
+              {/* not while a disproved one is what the sentence above is about, and what "Go to it" opens */}
+              {next && pointAt === next && (
+                <>
+                  {' '}
+                  Start with <b>“{next.text}”</b>
+                </>
+              )}
             </p>
-            {(idea.readiness.nextId || (idea.readiness.state !== 'ready' && idea.readiness.disproved > 0)) && (
-              <button type="button" className="is-btn is-btn-sm is-rail-go" onClick={() => setTab('assumptions')}>
+            {pointAt && (
+              <button
+                type="button"
+                className="is-btn is-btn-sm is-rail-go"
+                onClick={() => openTab('assumptions', { id: pointAt.id })}
+              >
                 <IdeaIcon name="arrowUpRight" size={13} />
                 Go to it
               </button>
             )}
           </section>
+
+          {idea.readiness.total === 0 && tab !== 'assumptions' && (
+            <section className="is-rail-card">
+              <div className="is-label">Assumptions</div>
+              <NoAssumptions
+                projectId={idea.projectId}
+                readOnly={readOnly}
+                onAdd={() => openTab('assumptions', { id: 'new' })}
+                onSuggest={suggest}
+              />
+            </section>
+          )}
 
           <section className="is-rail-card">
             <div className="is-label">Details</div>
@@ -478,9 +521,9 @@ export function IdeaPage({
               <dd>
                 <ProjectPill
                   plain
-                  disabled={viewer}
+                  disabled={viewer || idea.stage === 'shipped'}
                   value={idea.projectId}
-                  onChange={(id) => setProject.mutate({ id: idea.id, projectId: id })}
+                  onChange={(id) => id !== idea.projectId && setMoveTo({ projectId: id })}
                 />
               </dd>
               <dt>Stage</dt>
@@ -515,12 +558,18 @@ export function IdeaPage({
                   label="Effort guess"
                   placeholder="Small, medium, big…"
                   disabled={readOnly}
-                  display={idea.effortGuess ? <b>{idea.effortGuess}</b> : null}
+                  display={
+                    idea.effortGuess ? (
+                      <span>
+                        <b>{idea.effortGuess}</b> {effortByAi(idea) && <span className="is-muted">(AI estimate)</span>}
+                      </span>
+                    ) : null
+                  }
                   onSave={(v) => edit.mutate({ id: idea.id, effortGuess: v || null })}
                 />
               </dd>
               <dt>Last touched</dt>
-              <dd>{relativeTime(idea.updatedAt)}</dd>
+              <dd>{longAge(idea.updatedAt)}</dd>
             </dl>
           </section>
 
@@ -543,6 +592,7 @@ export function IdeaPage({
                   </span>
                 </div>
               )}
+              <RelatedTickets idea={idea} projectOf={ticketProject} onOpen={onOpenTicket} />
               {idea.assumptions
                 .filter((a) => a.testTicketId)
                 .map((a) => (
@@ -603,15 +653,7 @@ export function IdeaPage({
               )}
             </div>
           </section>
-          {!viewer && (
-            <AiRailCard
-              idea={idea}
-              onOpen={() => {
-                setAskOpen(false);
-                setShapeOpen(true);
-              }}
-            />
-          )}
+          {!viewer && <AiRailCard idea={idea} onOpen={suggest} />}
         </aside>
       </div>
       <AskAiShortcut
@@ -624,6 +666,8 @@ export function IdeaPage({
       {askOpen && <IdeaChat idea={idea} onClose={() => setAskOpen(false)} />}
       {shapeOpen && !viewer && (
         <ShapePanel
+          // another project: the drafts made for the old one go
+          key={`${idea.id} ${idea.projectId}`}
           idea={idea}
           onClose={() => setShapeOpen(false)}
           onOpenIdea={onOpenIdea}
@@ -631,9 +675,15 @@ export function IdeaPage({
           onOpenSettings={onOpenSettings}
         />
       )}
+      {moveTo && <IdeaProjectDialog idea={idea} to={moveTo.projectId} onClose={() => setMoveTo(null)} />}
       {moves.dialogs}
     </div>
   );
+}
+
+/** Whether the effort guess the idea has now was made by the AI. */
+function effortByAi(idea: Idea): boolean {
+  return !![...idea.activityTrail].reverse().find((e) => e.label.startsWith('Effort guess:'))?.ai;
 }
 
 /** A value shown as text; a click (or Enter) turns it into a field, saved when it loses the focus. */
@@ -712,6 +762,7 @@ function Banners({
   onArchive,
   onReopen,
   onChooseProject,
+  onPromote,
   onOutcome,
   onOpenTicket,
   onSeeEvidence,
@@ -724,13 +775,15 @@ function Banners({
   onPark: () => void;
   onArchive: () => void;
   onReopen: () => void;
-  onChooseProject: (id: string | null) => void;
+  onChooseProject: () => void;
+  onPromote: () => void;
   onOutcome: (o: 'worked' | 'partly' | 'no') => void;
   onOpenTicket: (id: string) => void;
   onSeeEvidence: () => void;
   projects: Project[];
 }) {
-  const [choosing, setChoosing] = useState(false);
+  const elsewhere = idea.ticket?.status && idea.ticket.projectId !== idea.projectId;
+  const ticketProject = elsewhere ? projects.find((p) => p.id === idea.ticket!.projectId)?.name : undefined;
   return (
     <div className="is-banners">
       {viewer && (
@@ -759,45 +812,58 @@ function Banners({
         </StateCard>
       )}
       {idea.stage === 'shipped' && (
-        <StateCard
-          tone="ok"
-          icon="check"
-          title={`Shipped${idea.ticket ? ` as ${idea.ticket.id}` : ''}`}
-          actions={
-            <>
-              {!idea.outcome && viewer ? null : !idea.outcome ? (
-                <>
-                  <span>Did it work as expected?</span>
-                  <button type="button" className="is-btn is-btn-sm" onClick={() => onOutcome('worked')}>
-                    Yes
-                  </button>
-                  <button type="button" className="is-btn is-btn-sm" onClick={() => onOutcome('partly')}>
-                    Partly
-                  </button>
-                  <button type="button" className="is-btn is-btn-sm" onClick={() => onOutcome('no')}>
-                    No
-                  </button>
-                </>
-              ) : (
-                <span className="is-muted">Outcome: {idea.outcome}</span>
-              )}
-              <span className="is-grow" />
+        <div className="is-shipped" role="status" data-testid="shipped-card">
+          <div className="is-shipped-title">
+            <StagePill stage="shipped" icon="rocket" />
+            <b>
+              Shipped
               {idea.ticket && (
-                <button type="button" className="is-btn is-btn-sm" onClick={() => onOpenTicket(idea.ticket!.id)}>
-                  <IdeaIcon name="external" size={13} />
-                  Open the ticket
-                </button>
+                <>
+                  {' as '}
+                  <span className="is-ticket-chip">
+                    <span className="is-dot" style={{ background: '#2E6F40' }} />
+                    {idea.ticket.id}
+                  </span>
+                </>
               )}
-              {!viewer && (
-                <button type="button" className="is-btn is-btn-sm" onClick={onReopen}>
-                  Reopen
+            </b>
+          </div>
+          <div>
+            {idea.ticket && 'Ticket is Done'}
+            {idea.ticket && (idea.shippedAt ? `, closed ${ageLabel(idea.shippedAt).toLowerCase()}. ` : '. ')}
+            Idea is now read only; comments are still open.
+          </div>
+          <div className="is-scard-actions">
+            {!idea.outcome && viewer ? null : !idea.outcome ? (
+              <>
+                <span>Did it work as expected?</span>
+                <button type="button" className="is-btn is-btn-sm" onClick={() => onOutcome('worked')}>
+                  Yes
                 </button>
-              )}
-            </>
-          }
-        >
-          The idea is read only; comments are still open.
-        </StateCard>
+                <button type="button" className="is-btn is-btn-sm" onClick={() => onOutcome('partly')}>
+                  Partly
+                </button>
+                <button type="button" className="is-btn is-btn-sm" onClick={() => onOutcome('no')}>
+                  No
+                </button>
+              </>
+            ) : (
+              <span>Outcome: {idea.outcome}</span>
+            )}
+            <span className="is-grow" />
+            {idea.ticket && (
+              <button type="button" className="is-btn is-btn-sm" onClick={() => onOpenTicket(idea.ticket!.id)}>
+                <IdeaIcon name="external" size={13} />
+                Open the ticket
+              </button>
+            )}
+            {!viewer && (
+              <button type="button" className="is-btn is-btn-sm" onClick={onReopen}>
+                Reopen
+              </button>
+            )}
+          </div>
+        </div>
       )}
       {idea.stage === 'building' && idea.ticket && (
         <div className="is-promoted" role="status" data-testid="promoted-card">
@@ -809,6 +875,7 @@ function Banners({
                 <span className="is-dot" style={{ background: '#E8861A' }} />
                 {idea.ticket.id}
               </span>{' '}
+              {ticketProject && <>in {ticketProject} </>}
               <span className="is-muted">
                 {idea.ticket.status ? `· ${statusLabel(idea.ticket.status)}` : ''}
                 {idea.ticket.assigneeName ? ` · ${idea.ticket.assigneeName}` : ''}
@@ -826,15 +893,53 @@ function Banners({
           </div>
         </div>
       )}
-      {idea.formerTicketId && !idea.ticket && (idea.stage === 'exploring' || idea.stage === 'ready') && (
+      {idea.formerTicket === 'deleted' && ['exploring', 'ready'].includes(idea.stage) && (
+        <StateCard
+          tone="risk"
+          icon="trash"
+          title={`${idea.formerTicketId} was deleted`}
+          testId="ticket-lost"
+          actions={
+            viewer ? undefined : (
+              <button type="button" className="is-btn is-btn-sm is-btn-primary" onClick={onPromote}>
+                Promote again
+              </button>
+            )
+          }
+        >
+          {idea.stage === 'ready' ? 'The idea is back to Ready. ' : ''}You can promote it again; nothing was lost.
+        </StateCard>
+      )}
+      {idea.formerTicket === 'dropped' && ['exploring', 'ready'].includes(idea.stage) && (
         <StateCard
           tone="warn"
           icon="warning"
-          title={`${idea.formerTicketId} was ${idea.stage === 'ready' ? 'deleted' : 'dropped'}`}
+          title={`${idea.formerTicketId} was dropped`}
+          testId="ticket-lost"
+          actions={
+            viewer ? undefined : (
+              <>
+                <button type="button" className="is-btn is-btn-sm" onClick={onPromote}>
+                  Try again
+                </button>
+                <button type="button" className="is-btn is-btn-sm" onClick={onPark}>
+                  Park
+                </button>
+                <button type="button" className="is-btn is-btn-sm" onClick={onArchive}>
+                  Archive
+                </button>
+              </>
+            )
+          }
         >
-          {idea.stage === 'ready' ? 'You can promote again; nothing was lost.' : 'Try again, park it or archive it.'}
+          Its ticket was set to Won’t do. Try again with a new ticket, park the idea or archive it.
         </StateCard>
       )}
+      {!viewer &&
+        !['archived', 'shipped'].includes(idea.stage) &&
+        idea.closedTests?.map((c) => (
+          <TestResult key={c.assumptionId} idea={idea} assumptionId={c.assumptionId} ticketId={c.ticketId} />
+        ))}
       {disproved.length > 0 && !['archived', 'shipped', 'building'].includes(idea.stage) && (
         <StateCard
           tone="risk"
@@ -876,25 +981,8 @@ function Banners({
           icon="folder"
           title="This idea is not in a project"
           actions={
-            viewer ? undefined : choosing ? (
-              <div style={{ maxWidth: 260, width: '100%' }}>
-                <select
-                  className="is-select"
-                  style={{ width: '100%' }}
-                  aria-label="Choose a project"
-                  defaultValue=""
-                  onChange={(e) => e.target.value && onChooseProject(e.target.value)}
-                >
-                  <option value="">Choose a project…</option>
-                  {projects.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            ) : (
-              <button type="button" className="is-btn is-btn-sm" onClick={() => setChoosing(true)}>
+            viewer ? undefined : (
+              <button type="button" className="is-btn is-btn-sm" onClick={onChooseProject}>
                 Choose a project
               </button>
             )
@@ -904,6 +992,60 @@ function Banners({
         </StateCard>
       )}
     </div>
+  );
+}
+
+const ANSWERS = [
+  ['validated', 'Yes, validated', 'check'],
+  ['disproved', 'No, disproved', 'close'],
+  ['unsure', 'Not sure yet', null],
+] as const;
+
+/** "KAN-241 was closed. Did the test show that …?": asked once a test ticket is closed, until someone answers. */
+function TestResult({ idea, assumptionId, ticketId }: { idea: Idea; assumptionId: string; ticketId: string }) {
+  const toast = useToast();
+  const resolve = useResolveAssumption();
+  const text = idea.assumptions.find((a) => a.id === assumptionId)?.text;
+  if (!text) return null;
+  const answer = (outcome: (typeof ANSWERS)[number][0]) =>
+    resolve.mutate(
+      { id: idea.id, assumptionId, outcome },
+      {
+        onSuccess: () =>
+          toast.success(
+            outcome === 'unsure' ? 'Not sure yet: noted' : `Marked as ${outcome}`,
+            'You can change it under Assumptions.',
+          ),
+        onError: (e) => toast.error('Could not save the answer', ideaRuleError(e).message),
+      },
+    );
+  return (
+    <section className="is-test-result" aria-label={`${ticketId} was closed`} data-testid="test-result">
+      <div className="is-linked-row">
+        <span className="is-ticket-chip">
+          <span className="is-dot" style={{ background: '#2E6F40' }} />
+          {ticketId}
+        </span>{' '}
+        <b>was closed</b>
+      </div>
+      <div>
+        Did the test show that <b>“{text}”</b>?
+      </div>
+      <div className="is-test-result-actions">
+        {ANSWERS.map(([outcome, label, icon]) => (
+          <button
+            key={outcome}
+            type="button"
+            className={`is-btn is-btn-sm${outcome === 'validated' ? ' is-btn-primary' : ''}`}
+            disabled={resolve.isPending}
+            onClick={() => answer(outcome)}
+          >
+            {icon && <IdeaIcon name={icon} size={14} />}
+            {label}
+          </button>
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -918,12 +1060,14 @@ function PageTab({
   projects,
   readOnly,
   onOpenTicket,
+  ticketProject,
   onStatus,
 }: {
   idea: Idea;
   projects: Project[];
   readOnly: boolean;
   onOpenTicket: (id: string) => void;
+  ticketProject: (key: string) => string | undefined;
   /** "Saved", "Saving…" or the error, shown in the page header. */
   onStatus: (s: SaveState | null) => void;
 }) {
@@ -993,9 +1137,11 @@ function PageTab({
         inlineAi={{ surface: 'idea', projectId: aiProjectId }}
         pageTitle={idea.title}
         toc={null}
+        bare
         // typing waits until the left-over text is used or dropped, so neither can replace the other unseen
         readOnly={readOnly || !!page.offer || page.taking}
         onOpenTicket={onOpenTicket}
+        ticketProject={ticketProject}
         onChange={page.change}
         onTyping={page.typing}
       />

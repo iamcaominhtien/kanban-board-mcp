@@ -108,6 +108,10 @@ export interface Idea {
   /** The version of `body`, raised by every write of it. */
   bodyRev: number;
   formerTicketId: string | null;
+  /** What became of `formerTicketId` (Won't do, or gone); absent while the idea has a ticket or never lost one. */
+  formerTicket?: 'dropped' | 'deleted';
+  /** Assumptions whose test ticket was closed and that still wait for what it showed; absent when there are none. */
+  closedTests?: { assumptionId: string; ticketId: string }[];
   commentCount: number;
   logCount: number;
   evidenceCount: number;

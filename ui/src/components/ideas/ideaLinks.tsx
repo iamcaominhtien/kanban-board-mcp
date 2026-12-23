@@ -1,5 +1,8 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { useResolveTickets } from '../../api/docs';
 import { useIdeaForTicket } from '../../api/ideas';
+import type { Idea } from '../../types/idea';
+import { TICKET_DOT, TICKET_KEY_SRC } from '../docs/editor/constants';
 import { plural } from '../docs/docsShared';
 import { BulbIcon } from './ideaShared';
 import './ideas.css';
@@ -242,5 +245,71 @@ export function TestsAssumption({
         </div>
       )}
     </section>
+  );
+}
+
+/** The most tickets Linked lists before "Show all". */
+const RELATED_SHOWN = 6;
+
+/**
+ * The ticket keys mentioned in a page's text, each once, in the order they appear. Keys inside code and inside an
+ * address are left out, as the page does not draw them as tickets.
+ * @param body - The page's Markdown.
+ */
+export function mentionedTickets(body: string): string[] {
+  const text = body
+    .replace(/```[\s\S]*?(```|$)/g, ' ')
+    .replace(/`[^`\n]*`/g, ' ')
+    .replace(/\bhttps?:\/\/\S+/g, ' ');
+  return [...new Set(text.match(new RegExp(`(?<![\\w\\-/])${TICKET_KEY_SRC}\\b(?!-)`, 'g')) ?? [])];
+}
+
+/**
+ * The "related" rows of Linked: the tickets mentioned in the idea's page that exist, without the idea's own ticket,
+ * its test tickets and the ticket it came from, which have rows of their own.
+ * @param props.projectOf - The project a ticket key belongs to: a page may name tickets of other projects.
+ */
+export function RelatedTickets({
+  idea,
+  projectOf,
+  onOpen,
+}: {
+  idea: Idea;
+  projectOf: (key: string) => string | undefined;
+  onOpen: (ticketId: string) => void;
+}) {
+  const [all, setAll] = useState(false);
+  const own = new Set([idea.ticket?.id, idea.sourceRef.id, ...idea.assumptions.map((a) => a.testTicketId)]);
+  // the server takes a limited number of references at once
+  const keys = mentionedTickets(idea.body)
+    .filter((k) => !own.has(k))
+    .slice(0, 100);
+  const groups = [...new Set(keys.map(projectOf))].flatMap((projectId) =>
+    projectId ? [{ projectId, keys: keys.filter((k) => projectOf(k) === projectId) }] : [],
+  );
+  const known = useResolveTickets(groups);
+  const found = [...known].sort((a, b) => keys.indexOf(a.key!) - keys.indexOf(b.key!));
+  return (
+    <>
+      {(all ? found : found.slice(0, RELATED_SHOWN)).map((r) => (
+        <div key={r.key} className="is-linked-row">
+          <button
+            type="button"
+            className="is-ticket-chip is-chip-btn"
+            title={r.title || undefined}
+            onClick={() => onOpen(r.key!)}
+          >
+            <span className="is-dot" style={{ background: TICKET_DOT[r.ticketStatus ?? ''] ?? '#9AA8A0' }} />
+            {r.key}
+          </button>
+          <span className="is-muted">related</span>
+        </div>
+      ))}
+      {!all && found.length > RELATED_SHOWN && (
+        <button type="button" className="is-link" style={{ alignSelf: 'flex-start' }} onClick={() => setAll(true)}>
+          Show all {found.length} related tickets
+        </button>
+      )}
+    </>
   );
 }

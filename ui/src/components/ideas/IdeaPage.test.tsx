@@ -1,0 +1,346 @@
+// @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Project } from '../../types';
+import type { Idea, IdeaAssumption } from '../../types/idea';
+import { ToastProvider } from '../Toast';
+import { IdeaPage } from './IdeaPage';
+import { mentionedTickets } from './ideaLinks';
+
+const h = vi.hoisted(() => ({
+  idea: null as unknown,
+  editor: vi.fn(),
+  resolve: vi.fn(),
+  setProject: vi.fn(),
+  refs: vi.fn(),
+}));
+
+vi.mock('../../api/ideas', async (original) => ({
+  ...(await original<typeof import('../../api/ideas')>()),
+  useIdea: () => ({ data: h.idea, isLoading: false, isError: false, refetch: vi.fn() }),
+  useResolveAssumption: () => ({ mutate: h.resolve, isPending: false }),
+  useSetIdeaProject: () => ({ mutateAsync: h.setProject, isPending: false }),
+}));
+vi.mock('../../api/projects', () => ({ useProjects: () => ({ data: PROJECTS }) }));
+vi.mock('../../api/docs', async (original) => ({
+  ...(await original<typeof import('../../api/docs')>()),
+  useDocsTree: () => ({ data: [] }),
+  useResolveTickets: (groups: { projectId: string; keys: string[] }[]) => {
+    h.refs(groups);
+    // the board knows every key but KAN-404
+    return groups.flatMap((g) =>
+      g.keys.filter((key) => key !== 'KAN-404').map((key) => ({ kind: 'ticket', status: 'ok', key, title: key })),
+    );
+  },
+}));
+vi.mock('../../api/ideaAi', async (original) => ({
+  ...(await original<typeof import('../../api/ideaAi')>()),
+  useIdeaAiStatus: () => ({ data: undefined }),
+}));
+vi.mock('./IdeaChat', () => ({ AskAiButton: () => null, AskAiShortcut: () => null, IdeaChat: () => null }));
+vi.mock('./IdeaAiPanel', () => ({
+  AiRailCard: () => null,
+  ShapeButton: () => null,
+  ShapePanel: () => null,
+  useSuggestOnKeep: () => vi.fn(),
+}));
+vi.mock('../docs/editor/DocsEditor', () => ({
+  DocsEditor: (props: { bare?: boolean }) => {
+    h.editor(props);
+    return null;
+  },
+}));
+
+const PROJECTS = [
+  { id: 'p1', name: 'Kanban Board', prefix: 'KAN' },
+  { id: 'p2', name: 'Mobile App', prefix: 'MOB' },
+] as unknown as Project[];
+
+const assumption = (a: Partial<IdeaAssumption>): IdeaAssumption => ({
+  id: 'a1',
+  text: 'They pay',
+  status: 'untested',
+  state: 'untested',
+  impact: 'high',
+  ai: false,
+  evidence: [],
+  at: '2026-12-01T00:00:00',
+  ...a,
+});
+
+const now = new Date().toISOString();
+function show(over: Partial<Idea>, readiness: Partial<Idea['readiness']> = {}) {
+  const assumptions = over.assumptions ?? [];
+  h.idea = {
+    id: 'IDEA-1',
+    projectId: 'p1',
+    title: 'Cost on the card',
+    stage: 'exploring',
+    source: 'manual',
+    sourceRef: {},
+    body: '',
+    tags: [],
+    voters: [],
+    createdBy: 'An',
+    owner: null,
+    commentCount: 0,
+    logCount: 0,
+    evidenceCount: 0,
+    activityTrail: [],
+    ticket: null,
+    canEdit: true,
+    createdAt: now,
+    updatedAt: now,
+    ...over,
+    assumptions,
+    readiness: {
+      state: assumptions.length ? 'growing' : 'not_started',
+      total: assumptions.length,
+      validated: 0,
+      testing: 0,
+      untested: 0,
+      disproved: 0,
+      highOpen: 0,
+      highDisproved: 0,
+      nextId: null,
+      ...readiness,
+    },
+  };
+  const calls = { onPromote: vi.fn(), onOpenTicket: vi.fn() };
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <ToastProvider>
+        <IdeaPage ideaId="IDEA-1" projects={PROJECTS} onBack={vi.fn()} onOpenIdea={vi.fn()} {...calls} />
+      </ToastProvider>
+    </QueryClientProvider>,
+  );
+  return calls;
+}
+const button = (name: string | RegExp) => screen.getByRole('button', { name });
+const noButton = (name: string | RegExp) => expect(screen.queryByRole('button', { name })).toBeNull();
+
+beforeEach(() => {
+  Element.prototype.scrollIntoView = vi.fn();
+  vi.stubGlobal('CSS', { escape: (s: string) => s });
+  vi.stubGlobal('fetch', () => Promise.reject(new Error('no server in this test')));
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.clearAllMocks();
+});
+
+describe('the idea page: the page itself', () => {
+  it('writes on a clean page, without the box and the toolbar of the Docs editor', () => {
+    show({});
+    expect(h.editor.mock.calls[0][0]).toMatchObject({ bare: true, readOnly: false });
+  });
+
+  it('offers Park unless the idea is parked already', () => {
+    show({});
+    button('Park');
+    cleanup();
+    show({ stage: 'parked' });
+    noButton('Park');
+  });
+});
+
+describe('the idea page: the state cards', () => {
+  it('asks what a closed test showed, and sends the answer', () => {
+    show({
+      assumptions: [assumption({ testTicketId: 'KAN-5', state: 'testing' })],
+      closedTests: [{ assumptionId: 'a1', ticketId: 'KAN-5' }],
+    });
+    const card = within(screen.getByTestId('test-result'));
+    expect(screen.getByTestId('test-result').textContent).toContain('KAN-5 was closed');
+    expect(screen.getByTestId('test-result').textContent).toContain('They pay');
+    fireEvent.click(card.getByRole('button', { name: 'No, disproved' }));
+    expect(h.resolve.mock.calls[0][0]).toEqual({ id: 'IDEA-1', assumptionId: 'a1', outcome: 'disproved' });
+    card.getByRole('button', { name: 'Yes, validated' });
+    card.getByRole('button', { name: 'Not sure yet' });
+  });
+
+  it('does not ask a viewer, who cannot answer', () => {
+    show({
+      canEdit: false,
+      assumptions: [assumption({})],
+      closedTests: [{ assumptionId: 'a1', ticketId: 'KAN-5' }],
+    });
+    expect(screen.queryByTestId('test-result')).toBeNull();
+    expect(screen.getByTestId('view-only').textContent).toContain('Only members can promote');
+  });
+
+  it('offers the three ways on when the ticket was dropped', () => {
+    const { onPromote } = show({ formerTicketId: 'KAN-7', formerTicket: 'dropped' });
+    const card = within(screen.getByTestId('ticket-lost'));
+    card.getByText('KAN-7 was dropped');
+    card.getByRole('button', { name: 'Park' });
+    card.getByRole('button', { name: 'Archive' });
+    fireEvent.click(card.getByRole('button', { name: 'Try again' }));
+    expect(onPromote).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers to promote again when the ticket was deleted', () => {
+    const { onPromote } = show({ stage: 'ready', formerTicketId: 'KAN-7', formerTicket: 'deleted' });
+    const card = within(screen.getByTestId('ticket-lost'));
+    card.getByText('KAN-7 was deleted');
+    card.getByText(/back to Ready/);
+    fireEvent.click(card.getByRole('button', { name: 'Promote again' }));
+    expect(onPromote).toHaveBeenCalledTimes(1);
+  });
+
+  it('says nothing about an old ticket that can still be the one', () => {
+    show({ formerTicketId: 'KAN-7' });
+    expect(screen.queryByTestId('ticket-lost')).toBeNull();
+  });
+
+  it('names the project of the ticket when it is not the project of the idea', () => {
+    const ticket = { id: 'MOB-3', status: 'todo', projectId: 'p2' };
+    show({ stage: 'building', ticket });
+    expect(screen.getByTestId('promoted-card').textContent).toContain('in Mobile App');
+    cleanup();
+    show({ stage: 'building', ticket: { ...ticket, projectId: 'p1' } });
+    expect(screen.getByTestId('promoted-card').textContent).not.toContain('in Kanban Board');
+  });
+
+  it('shows a shipped idea with its ticket and asks whether it worked', () => {
+    const { onOpenTicket } = show({
+      stage: 'shipped',
+      shippedAt: now,
+      ticket: { id: 'KAN-3', status: 'done', projectId: 'p1' },
+    });
+    const card = within(screen.getByTestId('shipped-card'));
+    card.getByText('Did it work as expected?');
+    fireEvent.click(card.getByRole('button', { name: 'Open the ticket' }));
+    expect(onOpenTicket).toHaveBeenCalledWith('KAN-3');
+  });
+});
+
+describe('the idea page: the side rail', () => {
+  it('"Go to it" opens the assumption to test first', () => {
+    show(
+      { assumptions: [assumption({ id: 'a1', text: 'They pay' }), assumption({ id: 'a2', text: 'They read it' })] },
+      { untested: 2, highOpen: 2, nextId: 'a2' },
+    );
+    fireEvent.click(button('Go to it'));
+    const row = screen.getByTestId('assumption-a2');
+    expect(row.className).toContain('is-row-target');
+    expect(row.contains(document.activeElement)).toBe(true);
+    expect(screen.getByTestId('assumption-a1').className).not.toContain('is-row-target');
+  });
+
+  it('while a key one is disproved, points at that one in the text and with the button', () => {
+    show(
+      {
+        assumptions: [
+          assumption({ id: 'a1', text: 'They read it' }),
+          assumption({ id: 'a2', text: 'They pay', state: 'disproved' }),
+        ],
+      },
+      { state: 'at_risk', untested: 1, disproved: 1, highOpen: 1, highDisproved: 1, nextId: 'a1' },
+    );
+    expect(screen.getByTestId('readiness-card').textContent).not.toContain('Start with');
+    fireEvent.click(button('Go to it'));
+    expect(screen.getByTestId('assumption-a2').className).toContain('is-row-target');
+  });
+
+  it('"Add an assumption" goes to the field that adds one', () => {
+    show({});
+    expect(screen.getByTestId('no-assumptions').textContent).toContain('Readiness stays Not started until you do.');
+    fireEvent.click(button('Add an assumption'));
+    expect(document.activeElement?.getAttribute('placeholder')).toBe('We believe …');
+    // the field has a button of that name itself: the card there does not repeat it
+    expect(screen.getAllByRole('button', { name: 'Add an assumption' })).toHaveLength(1);
+  });
+
+  it('lists the tickets the page mentions, without the ones that have a row already or do not exist', () => {
+    show({
+      body: 'See KAN-12, KAN-404 and KAN-5, then KAN-12 again.',
+      assumptions: [assumption({ testTicketId: 'KAN-5' })],
+    });
+    expect(h.refs).toHaveBeenLastCalledWith([{ projectId: 'p1', keys: ['KAN-12', 'KAN-404'] }]);
+    expect(screen.getAllByText('related')).toHaveLength(1);
+    button('KAN-12');
+  });
+
+  it('looks tickets up in the project of their key, so an idea that moved keeps its links', () => {
+    show({ projectId: 'p2', body: 'KAN-12, MOB-3 and UTF-8, then KAN-2' });
+    expect(h.refs).toHaveBeenLastCalledWith([
+      { projectId: 'p1', keys: ['KAN-12', 'KAN-2'] },
+      { projectId: 'p2', keys: ['MOB-3'] },
+    ]);
+    expect(screen.getAllByText('related').map((e) => e.previousSibling?.textContent)).toEqual([
+      'KAN-12',
+      'MOB-3',
+      'KAN-2',
+    ]);
+    const { ticketProject } = h.editor.mock.lastCall![0];
+    expect([ticketProject('KAN-1'), ticketProject('UTF-8')]).toEqual(['p1', undefined]);
+  });
+
+  it('cuts a long list of related tickets, and shows the rest when asked', () => {
+    show({ body: Array.from({ length: 9 }, (_, i) => `KAN-${i + 20}`).join(' ') });
+    expect(screen.getAllByText('related')).toHaveLength(6);
+    fireEvent.click(button('Show all 9 related tickets'));
+    expect(screen.getAllByText('related')).toHaveLength(9);
+  });
+
+  it('says that the effort is a guess of the AI only while it is', () => {
+    const guess = (ai: boolean) => ({ id: String(ai), label: 'Effort guess: 2 days', at: now, ai });
+    show({ effortGuess: '2 days', activityTrail: [guess(false), guess(true)] });
+    screen.getByText('(AI estimate)');
+    cleanup();
+    show({ effortGuess: '2 days', activityTrail: [guess(true), guess(false)] });
+    expect(screen.queryByText('(AI estimate)')).toBeNull();
+  });
+});
+
+describe('changing the project', () => {
+  it('"Choose a project" assigns only on Choose', async () => {
+    h.setProject.mockResolvedValue({});
+    show({ projectId: null });
+    fireEvent.click(button('Choose a project'));
+    const dialog = within(screen.getByRole('dialog', { name: 'Choose a project' }));
+    expect(dialog.getByRole('button', { name: 'Choose' })).toHaveProperty('disabled', true);
+    fireEvent.change(dialog.getByRole('combobox', { name: 'Project' }), { target: { value: 'p2' } });
+    expect(h.setProject).not.toHaveBeenCalled();
+    fireEvent.click(dialog.getByRole('button', { name: 'Choose' }));
+    expect(h.setProject).toHaveBeenCalledWith({ id: 'IDEA-1', projectId: 'p2' });
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('a move asks first, says what is cleared, and Cancel leaves the idea where it is', () => {
+    show({});
+    fireEvent.click(screen.getByTestId('project-pill'));
+    fireEvent.click(screen.getByRole('option', { name: /Mobile App/ }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Move this idea' }));
+    dialog.getByText(/AI suggestions and drafts made for the old project are cleared/);
+    expect(dialog.getByRole('combobox', { name: 'To' })).toHaveProperty('value', 'p2');
+    fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(h.setProject).not.toHaveBeenCalled();
+  });
+
+  it('keeps the dialog open with the reason when the server refuses', async () => {
+    h.setProject.mockRejectedValue(new Error('boom'));
+    show({ projectId: null });
+    fireEvent.click(button('Choose a project'));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Project' }), { target: { value: 'p1' } });
+    fireEvent.click(button('Choose'));
+    await screen.findByText('boom');
+    screen.getByRole('dialog', { name: 'Choose a project' });
+  });
+});
+
+describe('mentionedTickets', () => {
+  it('reads each key once, in order', () => {
+    expect(mentionedTickets('KAN-2 then KAN-1, KAN-2.\n- MOB-10')).toEqual(['KAN-2', 'KAN-1', 'MOB-10']);
+  });
+
+  it('leaves out code, addresses and longer names', () => {
+    expect(mentionedTickets('`KAN-1` https://x.test/KAN-2 v-KAN-3 KAN-4-old\n```\nKAN-5\n```\nchữ KAN-6')).toEqual([
+      'KAN-6',
+    ]);
+  });
+});
