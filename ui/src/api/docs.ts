@@ -229,18 +229,15 @@ export function isDocsOff(e: unknown): boolean {
 }
 
 /**
- * Reads tickets one by one, for a project whose Docs are off and so cannot resolve references. Keys of no ticket, or
- * of one the person may not read, are left out.
+ * Finds which keys are tickets, one by one, for a project whose Docs are off and so cannot resolve references. Keys of
+ * no ticket are left out. Only the key is returned: unlike a resolved reference, reading a ticket does not ask whether
+ * the person belongs to its project, so its title and status are not shown here.
  */
 export async function readTickets(keys: string[]): Promise<DocsRefResult[]> {
   const found = await Promise.allSettled(
-    keys.map(async (key) => (await client.get<{ id: string; title: string; status: string }>(`/tickets/${key}`)).data),
+    keys.map(async (key) => (await client.get<{ id: string }>(`/tickets/${key}`)).data.id),
   );
-  return found.flatMap((r) =>
-    r.status === 'fulfilled'
-      ? [{ kind: 'ticket', status: 'ok', key: r.value.id, title: r.value.title, ticketStatus: r.value.status } as const]
-      : [],
-  );
+  return found.flatMap((r) => (r.status === 'fulfilled' ? [{ kind: 'ticket', status: 'ok', key: r.value }] : []));
 }
 
 /**

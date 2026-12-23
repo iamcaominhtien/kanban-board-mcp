@@ -1004,11 +1004,11 @@ export default {
       expect((await opacity()) === '1' && (await drawing.getByRole('button', { name: 'Edit sketch' }).isVisible()), 'Edit sketch is always there');
     });
     await s.step('idea page: "Numbered list options" in the selection bar changes where a list starts', async () => {
-      await sheet().getByText('And on it goes').click();
-      await p.keyboard.press('End');
+      // the caret is still after "And on it goes"
       await p.keyboard.press('Enter');
       await p.keyboard.type('1. Opening');
-      await sheet().locator('ol').getByText('Opening').dblclick();
+      await sheet().locator('ol').getByText('Opening').waitFor();
+      await p.keyboard.press('Shift+Home');
       await p.getByTestId('bubble-toolbar').getByRole('button', { name: 'More formatting' }).click();
       await p.getByRole('menuitem', { name: 'Numbered list options' }).click();
       await p.getByRole('textbox', { name: 'Start at' }).fill('5');

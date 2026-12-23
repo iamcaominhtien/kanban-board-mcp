@@ -32,7 +32,7 @@ describe('RefResolver', () => {
     expect(get).not.toHaveBeenCalled();
   });
 
-  it('reads the tickets themselves when their project has Docs turned off', async () => {
+  it('finds the tickets themselves when their project has Docs turned off, without title and status', async () => {
     post.mockRejectedValue({ response: { status: 403, data: { detail: { code: 'docs_disabled' } } } });
     get.mockImplementation((url: string) =>
       url === '/tickets/KAN-1'
@@ -42,15 +42,7 @@ describe('RefResolver', () => {
     const r = new RefResolver('p1', () => 'p1');
     r.get(ticket('KAN-1'));
     r.get(ticket('UTF-8'));
-    await vi.waitFor(() =>
-      expect(r.get(ticket('KAN-1'))).toEqual({
-        kind: 'ticket',
-        status: 'ok',
-        key: 'KAN-1',
-        title: 'Tokens',
-        ticketStatus: 'done',
-      }),
-    );
+    await vi.waitFor(() => expect(r.get(ticket('KAN-1'))).toEqual({ kind: 'ticket', status: 'ok', key: 'KAN-1' }));
     expect(r.get(ticket('UTF-8'))).toBeNull();
   });
 });
