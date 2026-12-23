@@ -4,7 +4,7 @@ name: CI
 # Coverage (which doubles the backend's time) and the SonarQube Cloud analysis run once a night on main instead,
 # in nightly-quality.yml, which also files what SonarQube found in a GitHub issue.
 #
-# Every part runs side by side: the backend (Rust: rustfmt and clippy, plus a type check on macOS and Windows), the UI's
+# Every part runs side by side: the backend (Rust: rustfmt and clippy, plus a type check on Windows), the UI's
 # tests in 3, the UI's checks (prettier, eslint, tsc, build) in one job whose caches make an unchanged file cost
 # nothing. The repository is public, so the extra jobs
 # cost no Actions minutes. Each job checks out only the folders it needs (docs/ and design/ alone are 300 MB).
@@ -91,7 +91,9 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
 
   # The Rust code has branches that only compile on one system (the keychain, process handling, paths), so a type
-  # check runs on macOS and Windows too. Only `cargo check`: no linking, no tests.
+  # check runs on Windows too. Only `cargo check`: no linking, no tests.
+  # DISABLED on macOS: GitHub often has no macOS runner to give, and the job fails after 15 minutes of waiting. Until it
+  # is back, code that only compiles on macOS is first built by release.yml. To turn it on: os: [macos-latest, windows-latest]
   backend-check:
     name: Backend check (${{ matrix.os }})
     needs: changes
@@ -100,7 +102,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        os: [windows-latest]
     steps:
       - uses: actions/checkout@v4
         with:
