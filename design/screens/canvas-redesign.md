@@ -2221,8 +2221,8 @@ Source: [CanvasRedoMomentPresentTools2.dc.html](../source/CanvasRedoMomentPresen
 
 | Control or element | State | What causes it | What happens next |
 |---|---|---|---|
-| Focus | On | Click it, or F | Bar and tools stay away, even when the pointer moves |
-| Show bar | Resting | Click, F or Escape | Bar and tools come back |
+| Focus | On | Click it, or F | The top bar goes away, even when the pointer moves; the viewing tools stay |
+| Show bar | Resting | Click, F or Escape | The top bar comes back |
 
 ### “Try it” in the editor
 

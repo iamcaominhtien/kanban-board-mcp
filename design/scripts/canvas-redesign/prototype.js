@@ -457,7 +457,7 @@ function planeHtml() {
     ${S.inside === f.id && !f.els.length && S.blank !== f.id ? '<div class="framehint"><b>This frame is empty</b><br>Press Insert to add your first element, or start with a layout.<br><button type="button" data-act="hidehint">Blank</button> <button type="button" data-act="layout">Sign in</button></div>' : ''}</div></div></div>`).join('');
   const art = '<svg width="180" height="96" viewBox="0 0 180 96" fill="none" aria-hidden="true"><g stroke="var(--border-strong)" stroke-width="1.5" fill="var(--panel)"><rect x="24" y="14" width="56" height="78" rx="7"/><rect x="100" y="14" width="56" height="78" rx="7"/><rect x="62" y="4" width="56" height="88" rx="7"/></g><g fill="var(--border)"><rect x="72" y="18" width="36" height="6" rx="3"/><rect x="72" y="30" width="28" height="6" rx="3"/><rect x="72" y="66" width="36" height="12" rx="4"/></g><circle cx="118" cy="80" r="12" fill="var(--accent)"/><path d="M118 74v12M112 80h12" stroke="var(--on-accent)" stroke-width="2.4" stroke-linecap="round"/></svg>';
   const tile = (act, ic, name, note, main) => `<button type="button" class="tile ${main ? 'main' : ''}" data-act="${act}">${icon(ic, 22)}<b>${name}</b><small>${note}</small></button>`;
-  const empty = !D.frames.length ? `<div class="empty">${art}<b class="etitle">This canvas is empty</b><div class="hint">A frame is one screen or page you design.</div><div class="tiles">${tile('newframe', 'plus', 'Blank frame', 'Draw it yourself', true)}${tile('newsignin', 'input', 'Sign in', 'A ready screen')}${tile('notyet', 'upload', 'From files', 'Picture, page, ZIP')}</div><div class="hint">You can also drop a file here.</div></div>` : '';
+  const empty = !D.frames.length ? `<div class="empty">${art}<b class="etitle">This canvas is empty</b><div class="hint">A frame is one screen or page you design.</div><div class="tiles">${tile('newframe', 'plus', 'Blank frame', 'Draw it yourself', true)}${tile('newsignin', 'input', 'Sign in', 'A ready screen')}${tile('fromfile:Picture', 'upload', 'From files', 'Picture, page, ZIP')}</div><div class="hint">You can also drop a file here.</div></div>` : '';
   const notice = S.notice && frameById(S.notice) ? `<div class="banner ai" id="notice" style="position:absolute;left:12px;top:12px;z-index:4">${icon('sparkle', 16)}<span>AI changed this frame</span>${button('seeversions', 'See the earlier one')}${button('nonotice', '', 'close', 'ghost', false, 'Dismiss')}</div>` : '';
   const t = S.toast ? `<div class="toast">${esc(S.toast.text)}${S.toast.action ? button('toast', S.toast.action) : '<span style="width:4px"></span>'}</div>` : '';
   const crumb = S.inside ? `<div class="float" style="left:12px;top:12px">${button('leave', 'All frames', 'chevron-left', 'ghost')}</div>` : '';
@@ -617,7 +617,7 @@ function placeBox(plane, at) {
   const box = plane.querySelector('.cpop');
   if (!box) return;
   if (!at) { box.style.left = '12px'; box.style.top = '12px'; return; }
-  const floor = plane.clientHeight - (S.tool === 'Comment' ? 130 : 84);
+  const floor = plane.clientHeight - (S.tool === 'Comment' || S.draft ? 136 : 84);
   box.style.maxHeight = floor - 8 + 'px';
   const w = box.offsetWidth; const h = box.offsetHeight;
   // beside the frame, so what is being talked about stays in sight

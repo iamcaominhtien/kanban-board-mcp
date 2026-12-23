@@ -139,12 +139,12 @@ def order_badge(x, y, n):
 
 
 def ai_frame(x, y, w, h, name, who, content, scale):
-    """A frame an AI saved last: a green outline and the AI's name beside the frame's name."""
+    """A frame the AI just changed and you have not opened: a violet outline and the AI's name beside the frame's name."""
     chip = (f'<span style="padding:0 7px;border-radius:999px;background:var(--info-soft);color:var(--info-text);font-size:11px;font-weight:800;'
             f'display:inline-flex;gap:3px;align-items:center">{icon("sparkle", 11)}{esc(who)}</span>')
     return (f'<div class="fname" style="left:{x}px;top:{y - 22}px;max-width:{w + 80}px"><span>{esc(name)}</span>{chip}</div>'
             + frame(x, y, w, h, content, scale=scale)
-            + div(x - 2, y - 2, w + 4, h + 4, "border:2px solid #3f9b5a;pointer-events:none"))
+            + div(x - 2, y - 2, w + 4, h + 4, "border:2px solid var(--ai);pointer-events:none"))
 
 
 def svg(body, size=16):
@@ -1022,7 +1022,7 @@ def plane_boards():
         a = (ai_frame(120, 60, 216, 264, "Sign in", "Antigravity", kit.signin(button="#2e6f40"), 0.6)
              + frame(380, 60, 216, 264, kit.signin(title="Sai mật khẩu"), "Wrong password", "", 0.6))
         c = ai_frame(200, 60, 216, 264, "Sign in", "Antigravity", kit.signin(button="#2e6f40"), 0.6) + sel_box(200, 60, 216, 264) + small_bar(84, 8, FRAME_BAR)
-        return crops(l, crop("Saved last by an AI: green outline and its name", a, 619, 360), crop("Selected: the selection outline, the name stays", c, 619, 360))
+        return crops(l, crop("Just changed by an AI: violet outline and its name", a, 619, 360), crop("Selected: the selection outline, the name stays", c, 619, 360))
 
     b.add("A frame an AI saved last", by_ai, states=[
         ("Green outline and AI name", "Shown", "An AI saved the frame last", "Stays at every zoom; pointing at the name says “Antigravity changed this frame”"),

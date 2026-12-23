@@ -920,9 +920,10 @@ def _present(look, content, name="Sign in", pos="1 of 6", chrome=True, extra="",
     fx, top = _present_at(h, bool(side))
     bar = ""
     if chrome:
-        bar = (f'<div class="bar"><div class="title">{esc(name)}</div><div class="sub">{esc(pos)}</div><div class="grow"></div>'
-               f'{btn("Previous", "chevron-left", state=prev)}{btn("Next", "chevron-right", state=nxt)}'
-               f'{btn("Comments", "chat", state="on" if comments else "")}{btn("Open canvas") if opened_from else ""}{btn("Close", "close")}</div>')
+        step = (f'<div style="position:absolute;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:4px;border:1px solid var(--border);border-radius:var(--radius-m)">'
+                f'{btn(ic="chevron-left", variant="ghost", state=prev)}<b style="min-width:56px;text-align:center">{esc(pos)}</b>{btn(ic="chevron-right", variant="ghost", state=nxt)}</div>')
+        bar = (f'<div class="bar" style="position:relative">{btn("Sign in", "chevron-down")}<div class="title">{esc(name)}</div>{step}<div class="grow"></div>'
+               f'{btn("Comments", "chat", state="on" if comments else "")}{btn("Open canvas") if opened_from else ""}{btn(ic="close")}</div>')
     else:
         top = (h - 392) // 2
     foot = (tools if tools is not None else dock()) if chrome else ""
@@ -1165,11 +1166,11 @@ def b_present_tools():
     def focus(l):
         fx, _ = _present_at(700)
         back = f'<div class="float" style="right:12px;bottom:12px">{btn("Show bar", variant="ghost", state="focus")}</div>'
-        return _present(l, kit.signin(), chrome=False, extra=back)
+        return _present(l, kit.signin(), chrome=False, extra=dock({"Focus": "on"}) + back)
 
     b.add("Focus", focus, states=[
-        ("Focus", "On", "Click it, or F", "Bar and tools stay away, even when the pointer moves"),
-        ("Show bar", "Resting", "Click, F or Escape", "Bar and tools come back"),
+        ("Focus", "On", "Click it, or F", "The top bar goes away, even when the pointer moves; the viewing tools stay"),
+        ("Show bar", "Resting", "Click, F or Escape", "The top bar comes back"),
     ])
     def tryit(l):
         chipb = (f'<div style="{_box(60, 426)}background:var(--text);color:var(--panel);border-radius:12px;padding:6px 6px 6px 14px;display:flex;gap:12px;align-items:center;font-weight:700">'

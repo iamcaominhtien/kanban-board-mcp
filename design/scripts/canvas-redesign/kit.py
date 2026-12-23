@@ -667,16 +667,20 @@ def signin(button="#e2793d", title="Chào mừng trở lại", parts=("heading",
 
     out = []
     if "heading" in parts:
-        out.append(box("heading", "font-size:25px;font-weight:800;text-align:center;letter-spacing:-.02em", esc(title)))
-        out.append('<div style="position:absolute;left:24px;top:88px;width:312px;text-align:center;font-size:13px;color:#5f6b63">Xem việc của nhóm bạn hôm nay.</div>')
-    for k, t in (("email", "lan.nguyen@soviec.vn"), ("password", "Mật khẩu")):
+        out.append('<div style="position:absolute;left:40px;top:14px;width:32px;height:32px;border-radius:10px;background:#e2793d;box-shadow:inset 0 0 0 9px #e2793d,inset 0 0 0 16px #fbeadd"></div>')
+        out.append(box("heading", "font-size:25px;font-weight:800;letter-spacing:-.02em;white-space:nowrap", esc(title)))
+        out.append('<div style="position:absolute;left:40px;top:84px;width:300px;font-size:12px;color:#5f6b63">Xem việc của nhóm bạn hôm nay.</div>')
+    for k, label, t in (("email", "Email", "lan.nguyen@soviec.vn"), ("password", "Mật khẩu", "••••••••")):
         if k in parts:
-            out.append(box(k, "border:1px solid #c9d1cb;border-radius:8px;padding:11px 12px;font-size:14px;color:#56655b", t))
+            x, y, w, h = SIGNIN[k]
+            x, y = moved.get(k, (x, y))
+            out.append(f'<div style="position:absolute;left:{x}px;top:{y - 11}px;font-size:10px;font-weight:700;line-height:11px;color:#3f4b44">{label}</div>')
+            out.append(box(k, "border:1px solid #d5dad3;border-radius:12px;padding:11px 12px;font-size:14px;color:#3f4b44", t))
     if "button" in parts:
-        out.append(box("button", f"border-radius:8px;background:{button};color:{'#1c1005' if button == '#e2793d' else '#ffffff'};"
+        out.append(box("button", f"border-radius:14px;background:{button};color:{'#1c1005' if button == '#e2793d' else '#ffffff'};"
                                  "display:flex;align-items:center;justify-content:center;font-weight:700;font-size:15px", "Đăng nhập"))
     if "image" in parts:
-        out.append(box("image", "text-align:center;font-size:13px;line-height:2.2;color:#5f6b63", '<b style="color:#a8481a">Quên mật khẩu?</b><br>Chưa có tài khoản? Đăng ký'))
+        out.append(box("image", "text-align:center;font-size:11px;line-height:2.6;color:#5f6b63;white-space:nowrap", '<b style="color:#a8481a">Quên mật khẩu?</b><br>Chưa có tài khoản? Đăng ký'))
     return "".join(out)
 
 
