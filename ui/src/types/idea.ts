@@ -74,6 +74,8 @@ export interface IdeaTicketLink {
   status?: string;
   projectId: string;
   assignee?: string | null;
+  /** The assignee's name; null when nobody is assigned or the member is gone. */
+  assigneeName?: string | null;
 }
 
 export interface Idea {

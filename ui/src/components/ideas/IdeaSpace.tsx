@@ -78,7 +78,8 @@ function Switcher({
   const project = projects.find((p) => p.id === value.projectId);
   const label =
     value.scope === 'all' ? 'All projects' : value.scope === 'none' ? 'No project' : (project?.name ?? 'Project');
-  const total = (b?: IdeaBucketCounts) => b?.total ?? 0;
+  // the same number the "Active" filter of that scope shows
+  const active = (b?: IdeaBucketCounts) => b?.active ?? 0;
   const pick = (s: ScopeState) => {
     onChange(s);
     setOpen(false);
@@ -113,7 +114,7 @@ function Switcher({
             >
               <span className="is-dot" style={{ background: p.color }} />
               <span className="is-grow">{p.name}</span>
-              <span className="is-muted">{total(counts?.projects.find((c) => c.projectId === p.id))}</span>
+              <span className="is-muted">{active(counts?.projects.find((c) => c.projectId === p.id))}</span>
             </button>
           ))}
           <div className="is-sep" />
@@ -125,7 +126,7 @@ function Switcher({
             onClick={() => pick({ scope: 'all' })}
           >
             <span className="is-grow">All projects</span>
-            <span className="is-muted">{total(counts?.all)}</span>
+            <span className="is-muted">{active(counts?.all)}</span>
           </button>
           <button
             type="button"
@@ -135,7 +136,7 @@ function Switcher({
             onClick={() => pick({ scope: 'none' })}
           >
             <span className="is-grow">No project</span>
-            <span className="is-muted">{total(counts?.none)}</span>
+            <span className="is-muted">{active(counts?.none)}</span>
           </button>
         </div>
       )}

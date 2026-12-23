@@ -25,6 +25,8 @@ export default {
       expect(r.status < 300, `create ${title}: ${r.status}`);
       return r.body;
     };
+    // the shortcuts work when no field has the focus; a click on "empty" space may land on a row of the list
+    const blur = () => p.evaluate(() => document.activeElement?.blur());
     const toastClose = async () => {
       // a toast covers footers and stops its own timer while the pointer is over it: close every one that is open
       for (const b of await p.getByRole('button', { name: 'Close notification' }).all()) await b.click().catch(() => {});
@@ -693,7 +695,7 @@ export default {
       await openSpace('All projects');
       await filter('Active');
       await row('IDEA-1').waitFor();
-      await p.getByTestId('idea-space').click({ position: { x: 600, y: 700 } });
+      await blur();
       await p.keyboard.press('/');
       await p.getByRole('textbox', { name: 'Search ideas' }).waitFor();
       expect(await p.getByRole('textbox', { name: 'Search ideas' }).evaluate((e) => e === document.activeElement), '/ focuses the search');
@@ -736,7 +738,7 @@ export default {
       });
       const titles = await p.getByRole('table', { name: 'Ideas' }).locator('.is-row-title > span:first-child').allInnerTexts();
       expect(titles.length >= 3 && JSON.stringify(titles) === JSON.stringify([...titles].sort((a, b) => a.localeCompare(b))), 'sorted by title: ' + titles.join(' | '));
-      await p.getByTestId('idea-space').click({ position: { x: 600, y: 700 } });
+      await blur();
       await p.keyboard.press('j');
       await p.keyboard.press('j');
       const selected = p.getByRole('row', { selected: true });
@@ -746,7 +748,7 @@ export default {
       await p.getByRole('textbox', { name: 'Idea title' }).waitFor();
       await p.getByText(key.replace('idea-row-', ''), { exact: true }).first().waitFor();
       await p.getByRole('button', { name: 'Back to Idea Space' }).click();
-      await p.getByTestId('idea-space').click({ position: { x: 600, y: 700 } });
+      await blur();
       await p.keyboard.press('c');
       await quick().waitFor();
       await quick().getByRole('button', { name: 'Cancel' }).click();
@@ -847,6 +849,47 @@ export default {
       await p.getByText('This idea is archived (not now)').waitFor({ state: 'detached' });
       expect((await stageOf('IDEA-5')) === 'exploring', 'Reopen goes to Exploring');
       await toastClose();
+    });
+
+    // ---- the rules of stage, readiness, lists, search and activity
+    await s.step('validating the last high-impact assumption moves the idea to Ready by itself, and Activity says so', async () => {
+      const made = await mk('Readiness decides the stage');
+      await api('POST', `/api/idea-tickets/${made.id}/stage`, { to: 'exploring' });
+      await api('POST', `/api/idea-tickets/${made.id}/assumption-records`, { text: 'Members want this', impact: 'high' });
+      await reload();
+      await openSpace('Alpha');
+      await row(made.id).click();
+      await p.getByTestId('idea-page').waitFor();
+      await sections().getByRole('tab', { name: /^Assumptions/ }).click();
+      await p.getByTestId('assumptions-tab').getByRole('combobox', { name: 'Status' }).selectOption({ label: 'Validated' });
+      await waitStage(made.id, 'ready');
+      await p.getByTestId('idea-page').getByText('Every high-impact assumption is validated and none is disproved.').waitFor();
+      // Activity is one of the tools beside the header, not one of the tabs
+      await p.getByRole('button', { name: /^Activity/ }).click();
+      const log = p.getByTestId('activity-tab');
+      await log.getByText('(by readiness)').waitFor();
+      await log.locator('.is-activity-row').filter({ hasText: 'Readiness' }).filter({ hasText: 'Growing' }).first().waitFor();
+    });
+
+    await s.step('Active holds parked ideas; a search finds an archived idea by the reason, marked Archived', async () => {
+      const live = await mk('Waiting for the platform work');
+      await api('POST', `/api/idea-tickets/${live.id}/stage`, { to: 'exploring' });
+      await api('POST', `/api/idea-tickets/${live.id}/stage`, { to: 'parked', park_until: dateIn(30) });
+      const gone = await mk('Animated card covers');
+      await api('POST', `/api/idea-tickets/${gone.id}/stage`, { to: 'archived', archive_reason: 'too_big', archive_note: 'Đã thử rồi: khách không cần' });
+      await reload();
+      await openSpace('Alpha');
+      await filter('Active');
+      await row(live.id).waitFor();
+      expect(!(await row(gone.id).count()), 'an archived idea is not listed without a search');
+      const counts = (await api('GET', '/api/idea-tickets/counts')).body.projects.find((x) => x.project_id === live.project_id);
+      await p.getByText(`${counts.active} active idea`).waitFor();
+      await p.getByPlaceholder(/Search/).fill('khách không cần');
+      await row(gone.id).getByText('Archived', { exact: true }).waitFor();
+      await p.getByPlaceholder(/Search/).fill('too big');
+      await row(gone.id).waitFor();
+      await p.getByPlaceholder(/Search/).fill('');
+      await row(gone.id).waitFor({ state: 'detached' });
     });
   },
 };

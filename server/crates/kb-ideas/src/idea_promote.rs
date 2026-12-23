@@ -297,9 +297,9 @@ async fn promote_in_one_transaction(
     else {
         return crate::error::rule_error("needs_project", "Choose a project to promote this idea");
     };
-    if project::Entity::find_by_id(target.as_str()).one(session).await?.is_none() {
+    let Some(target_project) = project::Entity::find_by_id(target.as_str()).one(session).await? else {
         return value_error(format!("Project '{target}' not found"));
-    }
+    };
     let readiness = idea_readiness(idea.assumptions());
     if readiness["state"] != "ready" && !args.acknowledge_not_ready {
         let mut extra = Map::new();
@@ -368,18 +368,7 @@ async fn promote_in_one_transaction(
     let before = idea.row.stage.clone();
     if idea.row.project_id.is_none() {
         idea.row.project_id = Some(target.clone());
-        let mut meta = Map::new();
-        meta.insert("from".into(), Value::Null);
-        meta.insert("to".into(), json!(target));
-        add_trail(
-            &mut idea.row,
-            &format!("Project: no project → {target}"),
-            &now,
-            args.author,
-            Some("project"),
-            Some(meta),
-            false,
-        );
+        space::record_project(session, &mut idea.row, None, Some(&target_project), &now, args.author).await?;
     }
     idea.row.promoted_to_ticket_id = Some(parent.id.clone());
     idea.row.promoted_at = Some(now.clone());

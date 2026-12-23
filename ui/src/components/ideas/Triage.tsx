@@ -106,9 +106,14 @@ export function Triage({
       else if (k === 'm') decide('merge');
       else if (k === 'x') decide('archive');
       else if (k === 'z' && lastMoved) {
-        undo.mutate(lastMoved, { onSuccess: () => toast.info('Undone') });
+        undo.mutate(lastMoved, {
+          onSuccess: () => {
+            toast.info('Undone');
+            setSorted((n) => Math.max(0, n - 1));
+          },
+          onError: (error) => toast.error('Could not undo', ideaRuleError(error).message),
+        });
         setLastMoved(null);
-        setSorted((n) => Math.max(0, n - 1));
       } else if (e.key === 'ArrowDown' && ideas.length) setSelectedId(ideas[Math.min(ideas.length - 1, index + 1)].id);
       else if (e.key === 'ArrowUp' && ideas.length) setSelectedId(ideas[Math.max(0, index - 1)].id);
       else return;

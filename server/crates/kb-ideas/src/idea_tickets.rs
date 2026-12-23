@@ -10,7 +10,10 @@ use kb_db::sql::bump_counter;
 use serde_json::{Map, Value, json};
 
 use crate::error::{Error, value_error};
-use crate::model::{ASSUMPTION_IMPACTS, ASSUMPTION_STATUSES, IDEA_SOURCES, IDEA_STATUSES, Idea, load, load_many};
+use crate::idea_space::{WITHOUT_CHECKS, follow_readiness};
+use crate::model::{
+    ASSUMPTION_IMPACTS, ASSUMPTION_STATUSES, IDEA_SOURCES, IDEA_STATUSES, Idea, idea_readiness, load, load_many,
+};
 use kb_db::save_model;
 
 /// Who an activity entry is credited to when the caller does not say.
@@ -106,9 +109,9 @@ pub(crate) async fn commit_and_reload(session: &Session, idea: &Idea) -> Result<
 /// Append an activity entry: what happened, when, who did it, and what kind of change it was.
 ///
 /// `label` is one line for the activity list. `author` is a person's name, or an AI member's name when `ai` is set.
-/// `kind` is stage, assumption, evidence, page, project, link, merge, log, vote, ai or created (used to filter).
-/// `meta` holds details for the entry (ids, from/to values, a short text diff). `ai`: the change was made by an AI
-/// member.
+/// `kind` is stage, readiness, assumption, evidence, page, project, link, merge, log, vote, ai or created (used to
+/// filter). `meta` holds details for the entry (ids, from/to values, a short text diff). `ai`: the change was made by an
+/// AI member, or a person added text an AI wrote.
 pub fn add_trail(
     ticket: &mut idea_ticket::Model,
     label: &str,
@@ -210,6 +213,8 @@ pub struct NewIdea<'a> {
     pub author: Option<&'a str>,
     /// Details of the source: `{kind, id, label, quote, url, by, why}`.
     pub source_ref: Option<&'a Map<String, Value>>,
+    /// Written in Quick add, which the activity says.
+    pub quick: bool,
 }
 
 impl<'a> NewIdea<'a> {
@@ -226,8 +231,35 @@ impl<'a> NewIdea<'a> {
             source: "manual",
             author: Some(DEFAULT_AUTHOR),
             source_ref: None,
+            quick: false,
         }
     }
+}
+
+/// The label of the "created" entry: it names where the idea came from, the words the activity list shows after
+/// "Created".
+fn created_label(new: &NewIdea<'_>) -> String {
+    let text =
+        |key: &str| new.source_ref.and_then(|r| r.get(key)).and_then(Value::as_str).filter(|value| !value.is_empty());
+    let named = text("label").or_else(|| text("id"));
+    let from = match new.source {
+        "doc" => named.map_or_else(|| "From a Doc".to_string(), |doc| format!("From Doc “{doc}”")),
+        "comment" => named.map_or_else(|| "From a comment".to_string(), |place| format!("From a comment in {place}")),
+        "ticket" => format!("From {}", named.unwrap_or("a ticket")),
+        "selection" => {
+            text("label").map_or_else(|| "From highlighted text".to_string(), |place| format!("From “{place}”"))
+        }
+        "picture" => "From a picture".to_string(),
+        "import" => "Imported".to_string(),
+        "ai" => {
+            let by = text("by").or(new.author).unwrap_or("an AI team");
+            text("id").map_or_else(|| format!("Suggested by {by}"), |on| format!("Suggested by {by} on {on}"))
+        }
+        _ if new.quick => return "Created: As a quick idea".to_string(),
+        _ => return "Idea created".to_string(),
+    };
+    let quick = if new.quick { ", as a quick idea" } else { "" };
+    format!("Created: {from}{quick}")
 }
 
 /// Create an idea ticket with the next idea number.
@@ -251,7 +283,7 @@ pub async fn create_idea_ticket(session: &Session, project_id: Option<&str>, new
 
     let mut created = Map::new();
     created.insert("id".into(), json!(time::uuid4()));
-    created.insert("label".into(), json!(if new.source != "ai" { "Idea created" } else { "Idea suggested by AI" }));
+    created.insert("label".into(), json!(created_label(&new)));
     created.insert("at".into(), json!(now));
     created.insert("author".into(), json!(new.author));
     created.insert("kind".into(), json!("created"));
@@ -574,11 +606,14 @@ pub async fn update_idea_status(
 
     let now = now_iso();
     let reason = reason.filter(|r| !r.is_empty());
+    let from_stage = idea.row.stage.clone();
     idea.row.idea_status = new_status.to_string();
     idea.row.stage = stage_for_status(new_status).to_string();
     idea.row.park_until = None;
     idea.row.archive_reason =
         if new_status == "dropped" { Some(reason.unwrap_or("Dropped").to_string()) } else { None };
+    // a note belongs to the archiving it was written for, and search reads it
+    idea.row.archive_note = None;
     idea.row.updated_at = now.clone();
     idea.row.last_touched_at = Some(now.clone());
 
@@ -586,7 +621,20 @@ pub async fn update_idea_status(
     if let Some(reason) = reason {
         label.push_str(&format!(" ({reason})"));
     }
-    add_trail(&mut idea.row, &label, &now, author, None, None, false);
+    // a change of stage is recorded as a move, so that a Ready this route forced is held like any other
+    let mut kind = None;
+    let mut meta = None;
+    if from_stage != idea.row.stage {
+        kind = Some("stage");
+        let mut moved = Map::new();
+        moved.insert("from".into(), json!(from_stage));
+        moved.insert("to".into(), json!(idea.row.stage));
+        meta = Some(moved);
+        if idea.row.stage == "ready" && idea_readiness(idea.assumptions())["state"] != "ready" {
+            label.push_str(WITHOUT_CHECKS);
+        }
+    }
+    add_trail(&mut idea.row, &label, &now, author, kind, meta, false);
 
     commit_and_reload(session, &idea).await
 }
@@ -616,16 +664,22 @@ pub fn assumption_meta(assumption: &idea_assumption::Model, extra: &[(&str, &str
     meta
 }
 
-/// `_save_assumption_change`: the activity entry of an assumption change, and the idea saved.
+/// `_save_assumption_change`: the activity entry of an assumption change, then what it did to readiness and stage, and
+/// the idea saved. `idea` is as it was before the change; `ai` marks an entry about text an AI wrote.
 async fn save_assumption_change(
     session: &Session,
     mut idea: Idea,
     label: &str,
     author: Option<&str>,
     meta: Option<Map<String, Value>>,
+    ai: bool,
 ) -> Result<Idea, Error> {
     let now = now_iso();
-    add_trail(&mut idea.row, label, &now, author, Some("assumption"), meta, false);
+    add_trail(&mut idea.row, label, &now, author, Some("assumption"), meta, ai);
+    let changed = reload(session, &idea.row.id).await?;
+    let state = |of: &Idea| idea_readiness(of.assumptions())["state"].as_str().unwrap_or_default().to_string();
+    let (before, after) = (state(&idea), state(&changed));
+    follow_readiness(&mut idea.row, &before, &after, &now, author)?;
     idea.row.last_touched_at = Some(now.clone());
     idea.row.updated_at = now;
     commit_and_reload(session, &idea).await
@@ -678,7 +732,7 @@ pub async fn add_assumption(
     added.updated_at = Set(now);
     let added = added.insert(session).await?;
     let label = format!("Assumption added{}", if ai { " from the AI chat" } else { "" });
-    save_assumption_change(session, idea, &label, author, Some(assumption_meta(&added, &[]))).await
+    save_assumption_change(session, idea, &label, author, Some(assumption_meta(&added, &[])), ai).await
 }
 
 /// Set the status of an assumption.
@@ -700,13 +754,16 @@ pub async fn update_assumption_status(
     let idea = get_idea_ticket_or_raise(session, ticket_id).await?;
     let found = find_assumption(&idea, assumption_id)?;
     let before = found.row.status.clone();
+    if before == status {
+        return Ok(idea);
+    }
     let mut assumption = found.row.clone();
     assumption.status = status.to_string();
     assumption.updated_at = now_iso();
     let assumption = save_model(session, &found.row, assumption).await?;
     let label = format!("Assumption marked as {status}");
     let meta = assumption_meta(&assumption, &[("from", before.as_str()), ("to", status)]);
-    save_assumption_change(session, idea, &label, author, Some(meta)).await
+    save_assumption_change(session, idea, &label, author, Some(meta), false).await
 }
 
 /// What `update_assumption` does with the test ticket: `_SKIP` leaves it, `Set(None)` removes the link.
@@ -741,8 +798,6 @@ pub async fn update_assumption(
             return value_error("text must be 1 to 500 characters");
         }
         assumption.text = text.to_string();
-        // a person edited it: it is theirs now
-        assumption.ai = false;
     }
     if let Some(impact) = impact {
         if !ASSUMPTION_IMPACTS.contains(&impact) {
@@ -761,9 +816,17 @@ pub async fn update_assumption(
         }
         assumption.test_ticket_id = test_ticket_id.map(str::to_string);
     }
+    if assumption == found.row {
+        return Ok(idea);
+    }
+    if assumption.text != found.row.text {
+        // a person edited it: it is theirs now
+        assumption.ai = false;
+    }
     assumption.updated_at = now_iso();
     let assumption = save_model(session, &found.row, assumption).await?;
-    save_assumption_change(session, idea, "Assumption edited", author, Some(assumption_meta(&assumption, &[]))).await
+    let meta = assumption_meta(&assumption, &[]);
+    save_assumption_change(session, idea, "Assumption edited", author, Some(meta), false).await
 }
 
 /// Remove an assumption. Fails with `ValueError` if it does not exist.
@@ -789,7 +852,7 @@ pub async fn delete_assumption(
             save_model(session, &record.row, moved).await?;
         }
     }
-    save_assumption_change(session, idea, "Assumption deleted", author, Some(gone)).await
+    save_assumption_change(session, idea, "Assumption deleted", author, Some(gone), false).await
 }
 
 /// Add a comment to the idea (the old "microthought"; max 500 characters).

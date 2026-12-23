@@ -44,9 +44,9 @@ export async function seed(server, { picture }) {
   const ideas = {};
   /** Ages to write into the database once every call has been made: idea key to milliseconds ago. */
   const ages = {};
-  async function idea(key, { project = 'KAN', title, tags = [], source = 'manual', source_ref = null, author = 'Linh Pham', description = '', age = 2 * DAY }) {
+  async function idea(key, { project = 'KAN', title, tags = [], source = 'manual', source_ref = null, author = 'Linh Pham', description = '', age = 2 * DAY, quick = false }) {
     ideas[key] = await api('POST', '/api/idea-tickets', {
-      project_id: project ? projects[project].id : null, title, tags, source, source_ref, description,
+      project_id: project ? projects[project].id : null, title, tags, source, source_ref, description, quick,
     }, author);
     ages[key] = age;
     return ideas[key];
@@ -66,7 +66,8 @@ export async function seed(server, { picture }) {
     if (!a) throw new Error(`seed: no assumption "${start}" on ${key}`);
     return a;
   }
-  /** `n` assumptions, the first `validated` of them validated; only the first one is of high impact. */
+  /** `n` assumptions, the first `validated` of them validated; only the first one is of high impact. With `highOpen`
+   * the validated ones come after it, so the idea is still being tested (the board makes a validated one Ready). */
   const FILLER = [
     'People will use it weekly', 'The data is already there', 'It fits the current layout', 'No new setting is needed',
     'Members ask for it often', 'It works on a small screen', 'The API can return it', 'One release is enough',
@@ -74,11 +75,12 @@ export async function seed(server, { picture }) {
     'Search finds it', 'Export keeps it', 'It needs no migration', 'The shortcut is free',
   ];
   let filled = 0;
-  async function assumptions(key, n, validated) {
+  async function assumptions(key, n, validated, highOpen) {
     for (let i = 0; i < n; i++) {
       const text = FILLER[filled % FILLER.length] + (filled >= FILLER.length ? ' too' : '');
       filled += 1;
-      await assume(key, text, ['high', 'medium', 'low', 'low'][i], i < validated ? 'validated' : 'untested');
+      const at = highOpen ? i - 1 : i;
+      await assume(key, text, ['high', 'medium', 'low', 'low'][i], at >= 0 && at < validated ? 'validated' : 'untested');
     }
   }
   const vote = async (key, voters) => { for (const voter of voters) await api('POST', url(key, '/vote'), { voter, on: true }); };
@@ -88,10 +90,10 @@ export async function seed(server, { picture }) {
     if (!id) throw new Error(`seed: promoting ${key} gave no ticket id`);
     return id;
   };
-  async function exploring(key, opts, { total = 0, validated = 0, voters = [] } = {}) {
+  async function exploring(key, opts, { total = 0, validated = 0, voters = [], highOpen = false } = {}) {
     await idea(key, opts);
     await stage(key, { to: 'exploring' });
-    if (total) await assumptions(key, total, validated);
+    if (total) await assumptions(key, total, validated, highOpen);
     if (voters.length) await vote(key, voters);
   }
 
@@ -120,7 +122,7 @@ export async function seed(server, { picture }) {
   // ---- Exploring (6), the run-cost idea first: it is the one the idea-page board draws
   await idea('cost', {
     title: 'Show cost on every AI run card', tags: ['ai', 'cost'], source: 'doc',
-    source_ref: { kind: 'doc', id: doc.id, label: 'AI limits' }, age: 2 * HOUR,
+    source_ref: { kind: 'doc', id: doc.id, label: 'AI limits' }, age: 2 * HOUR, quick: true,
   });
   await stage('cost', { to: 'exploring' });
   const sketch = await uploadSketch(base, ideas.cost.id, picture);
@@ -182,9 +184,9 @@ export async function seed(server, { picture }) {
   await assume('budget', 'AI work fits a time budget', 'high', 'disproved');
   await assume('budget', 'People know the budget up front', 'medium', 'validated');
   await assume('budget', 'Users want custom emojis', 'low', 'untested');
-  await exploring('load', { title: 'Show AI member load on the Members page', tags: ['ai'], age: 9 * DAY }, { total: 2, validated: 1 });
+  await exploring('load', { title: 'Show AI member load on the Members page', tags: ['ai'], age: 9 * DAY }, { total: 2, validated: 1, highOpen: true });
   await exploring('columns', { title: 'Reorder columns by drag', tags: ['ux'], age: 11 * DAY });
-  await exploring('templates', { title: 'Ticket templates per type', tags: ['tickets'], age: 13 * DAY }, { total: 3, validated: 1 });
+  await exploring('templates', { title: 'Ticket templates per type', tags: ['tickets'], age: 13 * DAY }, { total: 3, validated: 1, highOpen: true });
 
   // ---- Parked (3)
   await exploring('crdt', { title: 'Offline-first sync with CRDTs', tags: ['platform'], age: 21 * DAY }, { voters: [TV] });
@@ -220,7 +222,7 @@ export async function seed(server, { picture }) {
   }
 
   // ---- The other projects and no project: MOB 6, MKT 3, no project 3 active ideas
-  await exploring('mob', { project: 'MOB', title: 'Offline sync for the mobile app', tags: ['mobile'], age: DAY }, { total: 4, validated: 1 });
+  await exploring('mob', { project: 'MOB', title: 'Offline sync for the mobile app', tags: ['mobile'], age: DAY }, { total: 4, validated: 1, highOpen: true });
   for (const [i, title] of ['Widgets for the home screen', 'Swipe to move a ticket', 'Face unlock for the app', 'Share a ticket from the phone', 'Camera attachment with crop'].entries()) {
     await exploring(`mob${i}`, { project: 'MOB', title, age: (8 + i) * DAY });
   }
@@ -317,8 +319,9 @@ function setDates(server, ideas, ages, history) {
     byClaude: history.byClaude,
     // evidence and comments, newest first
     spread: [2 * HOUR, 5 * HOUR, DAY, DAY + HOUR, 2 * DAY].map(stamp),
-    // activity: how the idea started days ago, the test and its status today, the rest yesterday
-    activity: { older: stamp(4 * DAY), yesterday: stamp(DAY), today: [stamp(3 * HOUR), stamp(2 * HOUR)] },
+    // activity: how the idea started days ago (a minute before its first log entry, so Created is always the oldest),
+    // the test and its status today, the rest yesterday
+    activity: { older: stamp(4 * DAY + 60_000), yesterday: stamp(DAY), today: [stamp(3 * HOUR), stamp(2 * HOUR)] },
     voice: [ideas.voice.id, inDays(-1), stamp(30 * DAY)],
   };
   const script = `

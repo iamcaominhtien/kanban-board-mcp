@@ -402,12 +402,13 @@ async fn test_activity_has_authors_kinds_and_filter_counts() {
     let ai = c.get_query(&activity, &[("filter", "ai")]).await.json();
     let bad = c.get_query(&activity, &[("filter", "nope")]).await;
 
-    assert_eq!(everything["counts"]["all"], 4);
+    // the assumption also changed the readiness, which has an entry of its own under Stage
+    assert_eq!(everything["counts"]["all"], 5);
     assert!(everything["counts"]["assumptions"] == 1 && everything["counts"]["page"] == 1);
     let to: Vec<Value> = staged["items"].as_array().expect("items").iter().map(|e| e["meta"]["to"].clone()).collect();
-    assert_eq!(to, [json!("exploring"), Value::Null]);
+    assert_eq!(to, [json!("exploring"), json!("growing"), Value::Null]);
     let kinds: Vec<&Value> = staged["items"].as_array().expect("items").iter().map(|e| &e["kind"]).collect();
-    assert_eq!(kinds, ["stage", "created"]);
+    assert_eq!(kinds, ["stage", "readiness", "created"]);
     assert!(everything["items"].as_array().expect("items").iter().all(|e| e["author"] == "user"));
     assert!(ai["items"].as_array().expect("items").len() == 1 && ai["items"][0]["kind"] == "page");
     assert_eq!(bad.status, 422);
@@ -457,6 +458,12 @@ async fn test_promote_preview_then_create_builds_the_ticket_from_the_idea() {
     assert_eq!(context["from_idea"]["assumptions_checked"], 1);
     assert_eq!(context["from_idea"]["demand"], "2 people want this");
     assert!(listed.as_array().expect("list").iter().any(|t| t["from_idea_id"] == i.as_str()));
+
+    // the promoted card names the assignee
+    let member = c.post(&format!("/projects/{}/members", id(&p)), json!({"name": "Dev An"})).await.json();
+    c.patch(&format!("/tickets/{}", id(&ticket)), json!({"assignee": member["id"]})).await;
+    let read = c.get(&format!("{API}/{i}")).await.json();
+    assert_eq!(read["ticket"]["assignee_name"], "Dev An", "{read}");
 }
 
 #[tokio::test]

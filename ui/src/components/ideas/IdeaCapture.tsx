@@ -224,6 +224,7 @@ function QuickAdd({
         tags,
         source,
         sourceRef: prefill.sourceRef,
+        quick: true,
       });
       toast.success(`Added ${idea.id} to the Inbox`, title.trim(), 6000, {
         label: 'Open',

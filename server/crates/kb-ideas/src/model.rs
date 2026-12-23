@@ -152,7 +152,8 @@ pub async fn load(session: &Session, row: idea_ticket::Model) -> Result<Idea, Db
 /// no assumptions is "not_started", never "ready".
 ///
 /// Returns `{state: not_started|growing|ready|at_risk, total, untested, testing, validated, disproved, high_open
-/// (high-impact ones not yet validated), high_disproved, next_id (the assumption to test first)}`.
+/// (high-impact ones not yet validated), high_disproved, next_id (the assumption to test first)}`. With no
+/// high-impact assumption `next_id` is the open one of the highest impact.
 pub fn idea_readiness<'a>(assumptions: impl IntoIterator<Item = &'a idea_assumption::Model>) -> Map<String, Value> {
     let items: Vec<&idea_assumption::Model> = assumptions.into_iter().collect();
     let count = |status: &str| items.iter().filter(|a| a.status == status).count();
@@ -169,7 +170,13 @@ pub fn idea_readiness<'a>(assumptions: impl IntoIterator<Item = &'a idea_assumpt
     } else {
         "growing"
     };
-    let first = high_open.iter().find(|a| a.status != "disproved");
+    let untested = |a: &&idea_assumption::Model| a.status != "validated" && a.status != "disproved";
+    let first = if high.is_empty() {
+        // `min_by_key` keeps the first of equals, so medium ones are offered before low ones, each in their order
+        items.iter().copied().filter(untested).min_by_key(|a| a.impact != "medium")
+    } else {
+        high.iter().copied().find(untested)
+    };
     let mut out = Map::new();
     out.insert("state".into(), json!(state));
     out.insert("total".into(), json!(items.len()));

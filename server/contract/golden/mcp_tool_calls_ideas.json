@@ -336,14 +336,14 @@
     "content": [
       {
         "type": "text",
-        "text": "[{\"id\":\"<uuid:3>\",\"label\":\"Idea suggested by AI\",\"at\":\"<time>\",\"author\":\"agent\",\"kind\":\"created\",\"ai\":true}]"
+        "text": "[{\"id\":\"<uuid:3>\",\"label\":\"Created: Suggested by agent on KAN-231\",\"at\":\"<time>\",\"author\":\"agent\",\"kind\":\"created\",\"ai\":true}]"
       }
     ],
     "structuredContent": {
       "result": [
         {
           "id": "<uuid:3>",
-          "label": "Idea suggested by AI",
+          "label": "Created: Suggested by agent on KAN-231",
           "at": "<time>",
           "author": "agent",
           "kind": "created",
@@ -2873,7 +2873,7 @@
     "content": [
       {
         "type": "text",
-        "text": "[{\"id\":\"<uuid:6>\",\"label\":\"Stage: inbox → exploring\",\"at\":\"<time>\",\"author\":\"user\",\"kind\":\"stage\",\"meta\":{\"from\":\"inbox\",\"to\":\"exploring\"}},{\"id\":\"<uuid:7>\",\"label\":\"Assumption added\",\"at\":\"<time>\",\"author\":\"user\",\"kind\":\"assumption\",\"meta\":{\"assumption\":\"<uuid:5>\",\"assumption_text\":\"They come back\"}},{\"id\":\"<uuid:8>\",\"label\":\"Assumption added\",\"at\":\"<time>\",\"author\":\"user\",\"kind\":\"assumption\",\"meta\":{\"assumption\":\"<uuid:4>\",\"assumption_text\":\"They pay\"}},{\"id\":\"<uuid:3>\",\"label\":\"Idea suggested by AI\",\"at\":\"<time>\",\"author\":\"agent\",\"kind\":\"created\",\"ai\":true}]"
+        "text": "[{\"id\":\"<uuid:6>\",\"label\":\"Stage: inbox → exploring\",\"at\":\"<time>\",\"author\":\"user\",\"kind\":\"stage\",\"meta\":{\"from\":\"inbox\",\"to\":\"exploring\"}},{\"id\":\"<uuid:7>\",\"label\":\"Assumption added\",\"at\":\"<time>\",\"author\":\"user\",\"kind\":\"assumption\",\"meta\":{\"assumption\":\"<uuid:5>\",\"assumption_text\":\"They come back\"}},{\"id\":\"<uuid:8>\",\"label\":\"Readiness: Not started → Growing\",\"at\":\"<time>\",\"author\":\"user\",\"kind\":\"readiness\",\"meta\":{\"from\":\"not_started\",\"to\":\"growing\"}},{\"id\":\"<uuid:9>\",\"label\":\"Assumption added\",\"at\":\"<time>\",\"author\":\"user\",\"kind\":\"assumption\",\"meta\":{\"assumption\":\"<uuid:4>\",\"assumption_text\":\"They pay\"}},{\"id\":\"<uuid:3>\",\"label\":\"Created: Suggested by agent on KAN-231\",\"at\":\"<time>\",\"author\":\"agent\",\"kind\":\"created\",\"ai\":true}]"
       }
     ],
     "structuredContent": {
@@ -2902,6 +2902,17 @@
         },
         {
           "id": "<uuid:8>",
+          "label": "Readiness: Not started → Growing",
+          "at": "<time>",
+          "author": "user",
+          "kind": "readiness",
+          "meta": {
+            "from": "not_started",
+            "to": "growing"
+          }
+        },
+        {
+          "id": "<uuid:9>",
           "label": "Assumption added",
           "at": "<time>",
           "author": "user",
@@ -2913,7 +2924,7 @@
         },
         {
           "id": "<uuid:3>",
-          "label": "Idea suggested by AI",
+          "label": "Created: Suggested by agent on KAN-231",
           "at": "<time>",
           "author": "agent",
           "kind": "created",

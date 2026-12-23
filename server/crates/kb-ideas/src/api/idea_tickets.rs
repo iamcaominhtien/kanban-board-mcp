@@ -97,6 +97,7 @@ async fn post_idea_ticket(Body(body): Body<IdeaTicketCreateBody>) -> ApiResult<(
         source: body.source.as_str(),
         author: Some(&author),
         source_ref: body.source_ref.as_ref(),
+        quick: body.quick,
     };
     let ticket = create_idea_ticket(&session, body.project_id.as_deref(), new).await.map_err(bad_request)?;
     events::publish("invalidate", &[]).await;

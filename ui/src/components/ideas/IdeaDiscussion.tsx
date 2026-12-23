@@ -14,8 +14,8 @@ import {
   useIdeaLog,
   useLogAsEvidence,
 } from '../../api/ideas';
-import type { Idea, IdeaActivityEntry, IdeaStage, LogKind } from '../../types/idea';
-import { LOG_KIND_LABELS } from '../../types/idea';
+import type { Idea, IdeaActivityEntry, IdeaStage, LogKind, ReadinessState } from '../../types/idea';
+import { LOG_KIND_LABELS, READINESS_LABELS } from '../../types/idea';
 import { absoluteTime, relativeTime } from '../../utils/relativeTime';
 import { lineDiffCounts } from '../../utils/lineDiff';
 import { MarkdownRenderer } from '../MarkdownRenderer';
@@ -635,6 +635,7 @@ function Diff({ entry }: { entry: IdeaActivityEntry }) {
 
 const ACTIVITY_KINDS: Record<string, { word: string; icon: IdeaIconName; tint: string; ink: string }> = {
   stage: { word: 'Stage', icon: 'inbox', tint: '#FEF6E7', ink: '#7A5A06' },
+  readiness: { word: 'Readiness', icon: 'target', tint: '#E6F2EA', ink: '#1F5A31' },
   assumption: { word: 'Assumption', icon: 'target', tint: '#E6F2EA', ink: '#1F5A31' },
   evidence: { word: 'Evidence', icon: 'clipboard', tint: '#E8F1FA', ink: '#244E78' },
   page: { word: 'Page', icon: 'edit', tint: '#F1F3F1', ink: '#3A4A3E' },
@@ -667,6 +668,14 @@ export function activityParts(entry: IdeaActivityEntry): { subject: string; from
   label = label.replace(/“([^”]{60})”/g, '“$1…”').replace(/^(Log entry \([a-z]+\): )(.{60})$/s, '$1$2…');
   const word = ACTIVITY_KINDS[entry.kind ?? '']?.word;
   const meta = entry.meta ?? {};
+  // the words of the readiness badge, not the stored state names
+  if (entry.kind === 'readiness') {
+    const name = (state: unknown) => READINESS_LABELS[state as ReadinessState] ?? String(state);
+    return { subject: '', from: name(meta.from), to: name(meta.to) };
+  }
+  // project names have spaces in them, so they are never cut out of the label
+  if (entry.kind === 'project' && typeof meta.from === 'string' && typeof meta.to === 'string')
+    return { subject: '', from: meta.from, to: meta.to };
   // newer assumption entries name their assumption (IP-8, IW-4): “They pay” Untested → Testing, added “They pay”
   const text = typeof meta.assumptionText === 'string' ? meta.assumptionText.trim() : '';
   const named = entry.kind === 'assumption' && text ? /^Assumption (marked as \w+|.+)$/.exec(entry.label) : null;

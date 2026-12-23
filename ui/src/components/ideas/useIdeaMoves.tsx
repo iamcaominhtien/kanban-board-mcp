@@ -51,7 +51,11 @@ export function useIdeaMoves({ onPromote, onChanged }: Options) {
               label: 'Undo',
               onClick: () => {
                 if (undo === 'merge' && targetId) undoMerge.mutate(targetId);
-                else if (ideaId) undoMove.mutate(ideaId);
+                // the idea may have moved again since, by itself too, and then there is nothing to take back
+                else if (ideaId)
+                  undoMove.mutate(ideaId, {
+                    onError: (e) => toast.error('Could not undo', ideaRuleError(e).message),
+                  });
               },
             }
           : undefined,

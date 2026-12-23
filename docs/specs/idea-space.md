@@ -17,7 +17,11 @@ What shipped for the Idea Space redesign. The design is in [`design/screens/idea
 | Ticket links | `ticket.from_idea_id`, `ticket.tests_assumption_id` | The lightbulb, the "From an idea" filter, the "Started as an idea" block and the test-ticket question read these. |
 | AI | `idea_ai_settings`, `idea_advice`, `idea_digest` | Per-project switches (all on, switch off in Settings), advice with a reason and confidence, weekly digests. |
 
-Readiness is computed, never stored (`models.idea_readiness`): only high-impact assumptions decide it; with none, every assumption must be validated; no assumptions is "Not started", never "Ready".
+Readiness is computed, never stored (`models.idea_readiness`): only high-impact assumptions decide it; with none, every assumption must be validated; no assumptions is "Not started", never "Ready". With no high-impact assumption, the open one of the highest impact is the one to test next.
+
+The stage follows readiness between two stages only: an Exploring idea that becomes ready moves to Ready, and a Ready idea that stops being ready moves back. Only a change of the readiness value moves anything, so an edit of the words does not. A Ready idea stays when a person moved it there without the checks, or when it came back because its ticket was deleted, until a person moves it to another stage. The change of readiness and the move are both recorded in Activity.
+
+"Active" is Exploring, Ready, Building and Parked. A search matches the reason and note of an archived idea too, and the List shows archived matches after the others under Active; Stages, Matrix and the Ready filter show no archived idea.
 
 ### The conversion of existing ideas
 

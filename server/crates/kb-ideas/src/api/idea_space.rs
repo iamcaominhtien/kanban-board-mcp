@@ -15,7 +15,7 @@ use axum::http::StatusCode;
 use kb_base::error::{Body, Path, Query};
 use kb_base::{ApiError, ApiResult, activity, events};
 use kb_db::Session;
-use kb_db::entities::{idea_assumption, idea_ticket, ticket};
+use kb_db::entities::{idea_assumption, idea_ticket, member, ticket};
 use kb_db::sea_orm::{ColumnTrait, DbErr, EntityTrait, QueryFilter};
 use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value, json};
@@ -190,6 +190,13 @@ pub async fn reads(session: &Session, ideas: &[Idea]) -> ApiResult<Vec<IdeaTicke
             tickets.insert(t.id.clone(), t);
         }
     }
+    let assignees: Vec<String> = tickets.values().filter_map(|t| t.assignee.clone()).collect();
+    let mut names: HashMap<String, String> = HashMap::new();
+    if !assignees.is_empty() {
+        for m in member::Entity::find().filter(member::Column::Id.is_in(assignees)).all(session).await? {
+            names.insert(m.id, m.name);
+        }
+    }
     let mut out = Vec::new();
     let mut editable: HashMap<Option<String>, bool> = HashMap::new();
     let mut inside: HashMap<String, bool> = HashMap::new();
@@ -213,6 +220,8 @@ pub async fn reads(session: &Session, ideas: &[Idea]) -> ApiResult<Vec<IdeaTicke
                     "status": t.status,
                     "project_id": t.project_id,
                     "assignee": t.assignee,
+                    // None for a member who has since been removed: the screen then names no one rather than an id
+                    "assignee_name": t.assignee.as_ref().and_then(|id| names.get(id)),
                 })
             } else {
                 json!({"id": t.id, "project_id": t.project_id})

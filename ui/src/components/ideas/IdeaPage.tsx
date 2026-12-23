@@ -35,6 +35,9 @@ import {
   StateCard,
   VIEWER_WRITE_NOTE,
   shortDate,
+  openSentence,
+  readySentence,
+  statusLabel,
   sourceLine,
 } from './ideaShared';
 import { IdeaIcon, type IdeaIconName } from './ideaIcons';
@@ -447,18 +450,20 @@ export function IdeaPage({
               {idea.readiness.total === 0
                 ? 'Write what must be true for this to work. A bare idea is never promoted by accident.'
                 : idea.readiness.state === 'ready'
-                  ? 'Every high-impact assumption is validated and none is disproved.'
+                  ? readySentence(idea.assumptions)
                   : idea.readiness.state === 'at_risk'
                     ? 'A high-impact assumption was disproved. Rethink before promoting.'
-                    : `${idea.readiness.highOpen} high-impact ${idea.readiness.highOpen === 1 ? 'assumption is' : 'assumptions are'} not validated yet.`}
-              {idea.readiness.nextId && idea.assumptions.find((a) => a.id === idea.readiness.nextId) && (
-                <>
-                  {' '}
-                  Start with <b>“{idea.assumptions.find((a) => a.id === idea.readiness.nextId)!.text}”</b>
-                </>
-              )}
+                    : openSentence(idea.readiness)}
+              {/* not while a disproved one is what the sentence above is about */}
+              {!(idea.readiness.highOpen === 0 && idea.readiness.disproved > 0) &&
+                idea.assumptions.find((a) => a.id === idea.readiness.nextId) && (
+                  <>
+                    {' '}
+                    Start with <b>“{idea.assumptions.find((a) => a.id === idea.readiness.nextId)!.text}”</b>
+                  </>
+                )}
             </p>
-            {idea.readiness.nextId && (
+            {(idea.readiness.nextId || (idea.readiness.state !== 'ready' && idea.readiness.disproved > 0)) && (
               <button type="button" className="is-btn is-btn-sm is-rail-go" onClick={() => setTab('assumptions')}>
                 <IdeaIcon name="arrowUpRight" size={13} />
                 Go to it
@@ -806,7 +811,7 @@ function Banners({
               </span>{' '}
               <span className="is-muted">
                 {idea.ticket.status ? `· ${statusLabel(idea.ticket.status)}` : ''}
-                {idea.ticket.assignee ? ` · ${idea.ticket.assignee}` : ''}
+                {idea.ticket.assigneeName ? ` · ${idea.ticket.assigneeName}` : ''}
                 {idea.promotedAt ? ` · promoted ${relativeTime(idea.promotedAt)}` : ''}
               </span>
             </div>
@@ -905,12 +910,6 @@ function Banners({
 /** The ticket's title and status for a tooltip; someone outside its project gets neither. */
 function ticketHint(ticket: NonNullable<Idea['ticket']>): string | undefined {
   return [ticket.title, ticket.status && statusLabel(ticket.status)].filter(Boolean).join(' · ') || undefined;
-}
-
-/** "in_progress" → "In progress". */
-function statusLabel(status: string): string {
-  const t = status.replace(/_/g, ' ');
-  return t ? t[0].toUpperCase() + t.slice(1) : t;
 }
 
 /** The page itself: the Docs editor on the idea's markdown body, saved as you type. */

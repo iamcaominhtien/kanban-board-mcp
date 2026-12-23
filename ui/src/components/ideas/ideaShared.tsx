@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import type { Idea, IdeaReadiness, IdeaStage, ReadinessState } from '../../types/idea';
+import type { Idea, IdeaAssumption, IdeaReadiness, IdeaStage, ReadinessState } from '../../types/idea';
 import { READINESS_LABELS, STAGE_LABELS } from '../../types/idea';
 import { Avatar } from '../docs/docsShared';
 import { IdeaIcon, STAGE_ICONS, type IdeaIconName } from './ideaIcons';
@@ -102,6 +102,26 @@ export function sourceLine(idea: Pick<Idea, 'source' | 'sourceRef' | 'createdBy'
   }
 }
 
+/** Why an idea counts as ready, for the side rail: with no high-impact assumption, all of them had to be validated. */
+export function readySentence(assumptions: Pick<IdeaAssumption, 'impact'>[]): string {
+  return assumptions.some((a) => a.impact === 'high')
+    ? 'Every high-impact assumption is validated and none is disproved.'
+    : 'Every assumption is validated.';
+}
+
+/** What still keeps an idea that is being tested from Ready, as one sentence for the side rail. */
+export function openSentence({ highOpen, total, validated, disproved }: IdeaReadiness): string {
+  const are = (n: number) => (n === 1 ? 'assumption is' : 'assumptions are');
+  if (highOpen > 0) return `${highOpen} high-impact ${are(highOpen)} not validated yet.`;
+  // a disproved one keeps the idea from Ready whatever becomes of the others
+  if (disproved > 0) {
+    const [were, them] = disproved === 1 ? ['assumption was', 'it'] : ['assumptions were', 'them'];
+    return `${disproved} ${were} disproved. Change or remove ${them} before this counts as ready.`;
+  }
+  const untested = total - validated;
+  return `${untested} ${are(untested)} not validated yet.`;
+}
+
 /** "stale:38" → "Stale 38 days"; the warnings a list row shows. */
 export function warningLabel(w: string): { text: string; tone: 'warn' | 'risk' } {
   const [kind, n] = w.split(':');
@@ -194,4 +214,10 @@ export function StateCard({
       </div>
     </div>
   );
+}
+
+/** A ticket's status in words: "To do", "In progress". */
+export function statusLabel(status: string): string {
+  const t = status === 'todo' ? 'to do' : status.replace(/[_-]/g, ' ');
+  return t ? t[0].toUpperCase() + t.slice(1) : t;
 }

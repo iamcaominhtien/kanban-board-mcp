@@ -281,6 +281,9 @@ pub struct IdeaTicketCreateBody {
     pub source: Source,
     #[serde(default)]
     pub source_ref: Option<Map<String, Value>>,
+    /// The idea was written in Quick add; the activity says so.
+    #[serde(default)]
+    pub quick: bool,
 }
 
 /// The fields of `IdeaTicketUpdate`, each one absent, null or a value of its type.
