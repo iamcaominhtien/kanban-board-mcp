@@ -223,7 +223,7 @@ export function CanvasEditor({
     'right-hidden',
     'none',
   );
-  const [tab, setTab] = useState<'comments' | 'design' | null>(() =>
+  const [openedTab, setTab] = useState<'comments' | 'design' | null>(() =>
     parked === 'kept-comments' ? 'comments' : parked === 'kept-design' ? 'design' : null,
   );
   const [history, setHistory] = useState(false);
@@ -283,8 +283,9 @@ export function CanvasEditor({
   const [comparing, setComparing] = useState<string | null>(null);
   const messages = useRef(0);
   const say = useCallback((text: string, action?: Message['action']) => {
-    messages.current += 1;
-    setMessage({ key: messages.current, text, action });
+    const key = (messages.current += 1);
+    setMessage({ key, text, action });
+    return () => setMessage((m) => (m?.key === key ? null : m));
   }, []);
   const hideMessage = useCallback(() => setMessage(null), []);
   const [busy, setBusy] = useState(false);
@@ -363,6 +364,7 @@ export function CanvasEditor({
 
   // ---- the panels and the part of the plane they leave free ----
   const standing = left === 'open' || (left === 'auto' && bodyW >= (isPage ? WIDE_PAGE : WIDE_WINDOW));
+  const tab = openedTab === 'design' && !canEdit ? 'comments' : openedTab; // shared styles are for who may edit
   const rightOpen = !focus && (history || !!tab);
   const leftWidth = focus || left === 'hidden' ? 0 : standing ? 232 : 56;
   const flyOpen = !focus && !standing && left !== 'hidden' && !!fly;
@@ -532,7 +534,6 @@ export function CanvasEditor({
         opts.files?.map((f) => ({ file: f, path: f.name })),
       );
       await reload();
-      ed.added([out.board.id]);
       const at = opts.at;
       if (at && (at.w !== PHONE.w || at.h !== PHONE.h))
         patchBoard(
@@ -1301,6 +1302,8 @@ export function CanvasEditor({
     );
   };
   const close = () => leaveOrAsk(() => void leave());
+  // for the button of a message: it is pressed later, when other words may have been typed than when it was made
+  const later = useRef({ leaveOrAsk, goPage: (_pid: string) => {} });
   const saveCopyOfCanvas = async () => {
     try {
       const c = await ed.saveCopy();
@@ -1320,7 +1323,7 @@ export function CanvasEditor({
             });
           // one editor over the page at a time: this one makes room first
           if (isPage || inline) open();
-          else leaveOrAsk(() => void leave().then(() => window.setTimeout(open, 0)));
+          else later.current.leaveOrAsk(() => void leave().then(() => window.setTimeout(open, 0)));
         },
       });
       if (ed.conflict) await ed.loadTheirs();
@@ -1375,6 +1378,7 @@ export function CanvasEditor({
     else deletePage(pid);
   };
   const goPage = (pid: string) => orAsk(() => toPage(pid));
+  later.current = { leaveOrAsk, goPage };
   const commentOn = (b: CanvasBoard) => {
     if (pinDraft?.boardId === b.id && pinText.trim()) return writeOn(); // it is being written already
     orAsk(() => {
@@ -1595,7 +1599,7 @@ export function CanvasEditor({
         label: 'Show it',
         run: () => {
           hideMessage();
-          goPage(other.id);
+          later.current.goPage(other.id);
         },
       });
   };
@@ -1944,6 +1948,7 @@ export function CanvasEditor({
       settle={ed.saveNow}
       onRestored={onRestored}
       onCount={setDeletedCount}
+      counted={deletedCount}
       onClose={closeFly}
       over={!standing}
     />
@@ -3004,6 +3009,7 @@ export function CanvasEditor({
         <HintLayer root={rootRef} />
         {menu && (
           <PopMenu
+            key={`${menu.testId} ${menu.at.left} ${menu.at.top}`}
             at={menu.at}
             entries={menu.entries}
             label={menu.label}

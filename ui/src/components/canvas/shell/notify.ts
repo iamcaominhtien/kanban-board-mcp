@@ -1,8 +1,8 @@
 import { createContext, useContext, useMemo } from 'react';
 import { useToast } from '../../Toast';
 
-/** Says what just happened, with one way to act on it. */
-export type Say = (text: string, action?: { label: string; run: () => void }) => void;
+/** Says what just happened, with one way to act on it. What it returns takes that message away, if it still shows. */
+export type Say = (text: string, action?: { label: string; run: () => void }) => () => void;
 
 /** Inside the canvas editor messages show above its tool bar; elsewhere (the large view) they are the app's own. */
 export const SayContext = createContext<Say | null>(null);
@@ -23,8 +23,8 @@ export function useNotify() {
     () =>
       say
         ? {
-            success: (title: string, detail?: string) => say(oneLine(title, detail)),
-            error: (title: string, detail?: string) => say(oneLine(title, detail)),
+            success: (title: string, detail?: string) => void say(oneLine(title, detail)),
+            error: (title: string, detail?: string) => void say(oneLine(title, detail)),
           }
         : {
             success: (title: string, detail?: string) => void toast.success(title, detail),

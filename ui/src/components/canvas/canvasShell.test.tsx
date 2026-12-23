@@ -919,10 +919,12 @@ test('Escape leaves the code view first, and the canvas is still there', async (
   frameMenu();
   key('Escape');
   key('e');
-  await screen.findByTestId('canvas-source-editor');
+  fireEvent.click(await screen.findByTestId('source-mode-code'));
+  fireEvent.change(await screen.findByTestId('canvas-source-text'), { target: { value: '<h1>Typed just now</h1>' } });
   key('Escape');
   expect(there('canvas-source-editor')).toBe(false);
   expect(there('canvas-editor')).toBe(true);
+  expect(JSON.stringify({ ...localStorage }), 'kept as a draft').toContain('Typed just now');
   await wait(1500);
   expect(closed).not.toHaveBeenCalled();
 });
@@ -953,6 +955,11 @@ test('a resolved comment has no pin, until it is opened from the list', async ()
   await open();
   expect(screen.queryByRole('button', { name: 'Comment 1' })).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Comment 7' })).toBeNull();
+  click('canvas-comments-btn');
+  fireEvent.click(screen.getByRole('button', { name: /^Resolved/ }));
+  fireEvent.click(within(screen.getByTestId('canvas-right')).getByText('Bigger button'));
+  expect(await screen.findByRole('button', { name: 'Comment 7' })).toBeTruthy();
+  expect(there('canvas-thread-card')).toBe(true);
 });
 
 test('Undo takes a duplicate away again', async () => {
@@ -985,6 +992,20 @@ test('an Undo on another page says where, and Show it goes there', async () => {
   await waitFor(() => expect(screen.getAllByTestId('canvas-board')).toHaveLength(2));
 });
 
+test('the button of a message asks first when a comment was begun after the message appeared', async () => {
+  await open();
+  more('canvas-save-copy');
+  const copy = await screen.findByRole('button', { name: 'Open the copy' });
+  fireEvent.click(screen.getByRole('button', { name: 'Comment 1' }));
+  fireEvent.change(within(screen.getByTestId('canvas-thread-card')).getByRole('textbox'), {
+    target: { value: 'half a thought' },
+  });
+  fireEvent.click(copy);
+  expect(await screen.findByText('Discard this comment?')).toBeTruthy();
+  expect(api.openCanvas).not.toHaveBeenCalled();
+  expect(closed).not.toHaveBeenCalled();
+});
+
 test('a size over the most a frame can be is refused in words', async () => {
   await open();
   frameMenu('canvas-menu-size');
@@ -1000,13 +1021,43 @@ test('a shared colour with no name is called Colour, and deleting one can be und
   handlers['GET /canvases/cv_12345678/design-system'] = () => reply({ ...own, local: own });
   handlers['PUT /canvases/cv_12345678/design-system'] = (_u, body) =>
     reply({ ...(body as object), rev: 2, local: { ...(body as object) } });
+  const sent = () =>
+    calls
+      .filter((c) => c.method === 'PUT')
+      .map((c) => (c.body as { tokens: { name: string; value: string }[] }).tokens.map((t) => t.name));
+  await open();
+  more('canvas-design-system-btn');
+  const right = within(screen.getByTestId('canvas-right'));
+  const remove = async () => {
+    fireEvent.click(await screen.findByText('Colour 1'));
+    fireEvent.click(right.getByRole('button', { name: /^Delete/ }));
+  };
+  await remove();
+  expect(screen.queryByText('Colour 1')).toBeNull();
+  // a colour added meanwhile never takes the name in the code of the one that may come back
+  fireEvent.click(right.getByRole('button', { name: 'Add colour' }));
+  fireEvent.click(screen.getByText('Undo'));
+  expect((await screen.findAllByText('Colour 1')).length).toBeGreaterThan(0);
+  await wait(3000);
+  const last = sent().pop() ?? [];
+  expect(last).toHaveLength(2);
+  expect(last).toContain('--color-token-1');
+  expect(new Set(last).size).toBe(2);
+});
+
+test('the Undo of a deleted shared colour goes away with its panel', async () => {
+  const colour = { name: '--color-token-1', value: '#2E6F40', group: 'color' };
+  const own = { rev: 1, source_canvas_id: null, tokens: [colour], shared_css: '', components: [] };
+  handlers['GET /canvases/cv_12345678/design-system'] = () => reply({ ...own, local: own });
+  handlers['PUT /canvases/cv_12345678/design-system'] = (_u, body) =>
+    reply({ ...(body as object), rev: 2, local: { ...(body as object) } });
   await open();
   more('canvas-design-system-btn');
   fireEvent.click(await screen.findByText('Colour 1'));
   fireEvent.click(within(screen.getByTestId('canvas-right')).getByRole('button', { name: /^Delete/ }));
-  expect(screen.queryByText('Colour 1')).toBeNull();
-  fireEvent.click(screen.getByText('Undo'));
-  expect(await screen.findByText('Colour 1')).toBeTruthy();
+  expect(screen.getByTestId('canvas-message').textContent).toContain('Deleted');
+  click('canvas-comments-btn');
+  expect(there('canvas-message')).toBe(false);
 });
 
 test('a canvas that could not be loaded says so and offers Try again and Close', async () => {

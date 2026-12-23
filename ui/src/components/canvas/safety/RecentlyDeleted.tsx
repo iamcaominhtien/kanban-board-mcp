@@ -13,13 +13,15 @@ interface Props {
   onRestored: (restored: Restored) => Promise<unknown>;
   /** How many things are in the list, each time it is read. */
   onCount?: (count: number) => void;
+  /** How many the editor counted last: another number than this list shows means that the list is out of date. */
+  counted?: number;
   onClose: () => void;
   /** Whether it lies over the plane (closed with a cross) or in place of the lists of the open panel (a way back). */
   over?: boolean;
 }
 
 /** The deleted frames and pages of a canvas, each with its way back. */
-export function RecentlyDeleted({ canvasId, me, canEdit, settle, onRestored, onCount, onClose, over }: Props) {
+export function RecentlyDeleted({ canvasId, me, canEdit, settle, onRestored, onCount, counted, onClose, over }: Props) {
   const [entries, setEntries] = useState<DeletedEntry[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [failed, setFailed] = useState<{ entry: string | null } | null>(null);
@@ -41,6 +43,11 @@ export function RecentlyDeleted({ canvasId, me, canEdit, settle, onRestored, onC
   useEffect(() => {
     void load();
   }, [load]);
+  const held = useRef<number | null>(null);
+  held.current = entries?.length ?? null;
+  useEffect(() => {
+    if (counted !== undefined && held.current !== null && held.current !== counted) void load();
+  }, [counted, load]);
 
   const bringBack = async (id: string) => {
     setBusy(id);

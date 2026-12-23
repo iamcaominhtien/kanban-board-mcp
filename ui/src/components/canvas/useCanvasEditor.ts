@@ -347,7 +347,7 @@ export function useCanvasEditor(canvasId: string) {
     },
     [apply],
   );
-  /** The server added these frames (new, or a copy): undo takes them away again. Call it once they are on the plane. */
+  /** The server made these copies: undo takes them away again. Call it once they are on the plane. */
   const added = useCallback((ids: string[]) => {
     const boards = docRef.current?.boards.filter((b) => ids.includes(b.id)) ?? [];
     history.current.record({

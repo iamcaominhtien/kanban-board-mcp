@@ -234,6 +234,7 @@ export function SourceEditor({
   const [stale, setStale] = useState<{ files: { path: string; text: string }[]; entry: string } | null>(null);
   const layer = useRef<HTMLDivElement>(null);
   const touched = useRef(false); // a draft is written only once something was edited here
+  const keepDraft = useRef<(() => void) | null>(null); // writes what the draft does not have yet
   const overNewer = useRef(false); // saving will replace content this person has not seen
   const shown = useRef<{ files: { path: string; text: string }[]; entry: string }>({ files: [], entry: '' });
   const last = useRef(Date.now());
@@ -392,14 +393,13 @@ export function SourceEditor({
   }, [canvasId, board.id, touch, loadAssets]);
 
   // it covers the editor, so the keys are its own from the start: Escape leaves it
-  const onShow = phase !== 'blocked';
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null;
-    if (onShow && !layer.current?.contains(before)) layer.current?.focus({ preventScroll: true });
+    if (!layer.current?.contains(before)) layer.current?.focus({ preventScroll: true });
     return () => {
       if (before?.isConnected && before !== document.body) before.focus({ preventScroll: true });
     };
-  }, [onShow]);
+  }, []);
 
   // heartbeat while the person is here; stop when they have been idle, so the lock can end
   useEffect(() => {
@@ -439,7 +439,7 @@ export function SourceEditor({
   // a draft is kept on this computer
   useEffect(() => {
     if ((phase !== 'ready' && phase !== 'lost') || !touched.current || stale) return;
-    const t = window.setTimeout(() => {
+    keepDraft.current = () => {
       try {
         const draft = { rev: contentRev, files, entry, overNewer: overNewer.current || undefined };
         localStorage.setItem(draftKey(canvasId, board.id), JSON.stringify(draft));
@@ -447,6 +447,10 @@ export function SourceEditor({
       } catch {
         /* ignore */
       }
+    };
+    const t = window.setTimeout(() => {
+      keepDraft.current?.();
+      keepDraft.current = null;
     }, 600);
     return () => window.clearTimeout(t);
   }, [files, entry, phase, canvasId, board.id, contentRev, stale]);
@@ -481,6 +485,7 @@ export function SourceEditor({
   const lines = (activeFile?.text.match(/\n/g)?.length ?? 0) + 1;
 
   const clearDraft = () => {
+    keepDraft.current = null;
     try {
       localStorage.removeItem(draftKey(canvasId, board.id));
     } catch {
@@ -617,6 +622,7 @@ export function SourceEditor({
     }
   };
   const cancel = () => {
+    keepDraft.current?.(); // what was typed a moment ago is not in the draft yet
     if (has.current) {
       has.current = false;
       setLocked(false);

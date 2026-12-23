@@ -54,6 +54,17 @@ describe('one history, item by item', () => {
     expect(done(h.redo({ doc: undone })).boards[0]).toMatchObject({ x: 100, name: 'Renamed by Hoa Mai' });
   });
 
+  test('a copy that was worked in is not taken away by undo; the step before it is undone instead', () => {
+    const h = new CanvasHistory();
+    const start = doc([board('b_1', 0)]);
+    const moved = doc([board('b_1', 100)]);
+    const copied = doc([board('b_1', 100), board('b_2', 500)]);
+    h.record(step(start, moved));
+    h.record(step(moved, copied));
+    h.saved(copied.boards[1]);
+    expect(xs(done(h.undo({ doc: copied })))).toEqual(['b_1:0', 'b_2:500']);
+  });
+
   test('their move of the same frame is replaced by "Undo anyway", and Redo puts it back', () => {
     const h = new CanvasHistory();
     h.record(step(doc([board('b_1', 0)]), doc([board('b_1', 100)])));

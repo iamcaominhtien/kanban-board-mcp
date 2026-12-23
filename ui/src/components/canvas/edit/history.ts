@@ -200,9 +200,12 @@ export class CanvasHistory {
 
   /**
    * This person wrote a frame's content: the steps remember the frame as it is now, so that their own save does not
-   * read as somebody else's change.
+   * read as somebody else's change. A copy they have worked in is no longer something undo takes away.
    */
   saved(board: CanvasBoard): void {
+    for (const step of this.done)
+      if (step.kind === 'plane')
+        step.changes = step.changes.filter((c) => c.before !== null || c.list !== 'boards' || c.id !== board.id);
     for (const step of [...this.done, ...this.undone]) {
       if (step.kind !== 'plane') continue;
       for (const c of step.changes) {

@@ -248,6 +248,11 @@ test('"Recently deleted" lists what is gone and brings it back', async () => {
     expect(screen.getByTestId('canvas-message').textContent).toContain('Brought back “Wrong password”.'),
   );
   expect(screen.getAllByTestId('canvas-board')).toHaveLength(3);
+  // taken back while the list is still open: it is listed again
+  list = [{ ...entry, id: 'd_2', at: new Date().toISOString() }];
+  fireEvent.click(within(screen.getByTestId('canvas-message')).getByText('Undo'));
+  await wait(3000);
+  expect((await screen.findByTestId('canvas-deleted-entry')).textContent).toContain('Wrong password');
 });
 
 test('undo of a step on a frame somebody else changed asks first, and "Keep their change" leaves it', async () => {
@@ -490,7 +495,7 @@ test('restoring a version while somebody edits a frame says who, and changes not
         canEdit
         version={4}
         onVersion={() => undefined}
-        say={() => undefined}
+        say={() => () => undefined}
         hideMessage={() => undefined}
         onRestored={restored}
         frameName={() => 'Wrong password'}

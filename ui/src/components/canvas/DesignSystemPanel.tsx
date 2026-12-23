@@ -109,6 +109,8 @@ export function DesignSystemPanel({
   const [draft, setDraft] = useState<CanvasDesignSystem | null>(null);
   const [saving, setSaving] = useState(false);
   const [openingSpec, setOpeningSpec] = useState(false);
+  // whether the open text style is edited as one line; decided when it is opened, not again at every letter
+  const [whole, setWhole] = useState(false);
   const [advanced, setAdvanced] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const saveTimer = useRef<number | null>(null);
@@ -297,17 +299,24 @@ export function DesignSystemPanel({
       false,
       reload,
     );
+  // names in the code of the styles deleted here: a new one that took such a name would be lost by the Undo
+  const used = useRef(new Set<string>());
   const add = (token: Omit<DesignToken, 'name'>, stem: string) => {
     let n = current.tokens.length + 1;
-    while (current.tokens.some((t) => t.name === `${stem}-${n}`)) n += 1;
+    while (used.current.has(`${stem}-${n}`) || current.tokens.some((t) => t.name === `${stem}-${n}`)) n += 1;
     updateDraft((p) => ({ ...p, tokens: [...p.tokens, { name: `${stem}-${n}`, ...token }] }), true);
+    setWhole(false);
     setEditing(current.tokens.length);
   };
+  // its Undo belongs to this panel: once the panel is closed another one holds the styles
+  const takeBack = useRef<(() => void) | undefined>(undefined);
+  useEffect(() => () => takeBack.current?.(), []);
   const removeToken = (at: number) => {
     const gone = current.tokens[at];
+    used.current.add(gone.name);
     setEditing(null);
     updateDraft((p) => ({ ...p, tokens: p.tokens.filter((_, i) => i !== at) }), true);
-    say?.(`Deleted “${nameOf(gone)}”.`, {
+    takeBack.current = say?.(`Deleted “${nameOf(gone)}”.`, {
       label: 'Undo',
       run: () => updateDraft((p) => ({ ...p, tokens: [...p.tokens.slice(0, at), gone, ...p.tokens.slice(at)] }), true),
     });
@@ -479,7 +488,8 @@ export function DesignSystemPanel({
           {!texts.length && <p className={comments.line}>No shared text styles yet.</p>}
           {texts.map(({ t, at }) => {
             const s = readTextStyle(t.value);
-            const change = (c: Partial<TextStyle>) => setToken(at, { value: writeTextStyle({ ...s, ...c }) });
+            const change = (c: Partial<TextStyle>) =>
+              setToken(at, { value: writeTextStyle({ ...s, raw: undefined, ...c }) });
             return (
               <div key={at} style={{ display: 'contents' }}>
                 <button
@@ -487,7 +497,10 @@ export function DesignSystemPanel({
                   className={own.look}
                   disabled={!canEdit}
                   aria-expanded={editing === at}
-                  onClick={() => setEditing(editing === at ? null : at)}
+                  onClick={() => {
+                    setEditing(editing === at ? null : at);
+                    setWhole(s.raw !== undefined);
+                  }}
                 >
                   <span
                     className={own.sample}
@@ -504,10 +517,10 @@ export function DesignSystemPanel({
                 {editing === at &&
                   editor(
                     at,
-                    s.raw !== undefined ? (
+                    whole ? (
                       <label>
                         Written as
-                        <Steady value={s.raw} fits={(w) => !!w.trim()} onChange={(raw) => change({ raw })} />
+                        <Steady value={t.value} fits={(w) => !!w.trim()} onChange={(raw) => change({ raw })} />
                       </label>
                     ) : (
                       <>
