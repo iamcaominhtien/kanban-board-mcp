@@ -172,6 +172,11 @@ pub async fn state(
                 Err(Error::Assist(e)) => json!({"code": e.code, "message": e.message}),
                 Err(other) => return Err(other),
             },
+            // deleted while its page was open: asking would be refused
+            None if surface_name == IDEA_SURFACE && idea_id.is_some_and(|id| !id.is_empty()) => {
+                let gone = no_idea();
+                json!({"code": gone.code, "message": gone.message})
+            }
             None => json!({"code": "ok"}),
         }
     };
@@ -387,9 +392,9 @@ async fn write_inner(draft_id: &str, feature: &'static str, continue_from: &str)
     inputs.insert("language".into(), body.get("language").cloned().unwrap_or(Value::Null));
     inputs.insert("ticket_id".into(), pick("ticket_id", "ticket"));
     inputs.insert("doc_id".into(), pick("doc_id", "page"));
-    inputs.insert("idea_id".into(), pick("idea_id", "page"));
     inputs.insert("continue_from".into(), if continue_from.is_empty() { Value::Null } else { json!(continue_from) });
     let mut project_id = text(&draft, "project_id");
+    // no other editor is told of an idea: its turn has the board's tools, and an idea's words may only be read
     let owner = text(&draft, "owner");
     let name = format!("editor:{draft_id}");
     let ticket_id = body.get("ticket_id").filter(|v| pyjson::truthy(v)).and_then(Value::as_str).map(str::to_string);
@@ -402,7 +407,7 @@ async fn write_inner(draft_id: &str, feature: &'static str, continue_from: &str)
     if surface_name == IDEA_SURFACE {
         skill = "idea-write";
         access = Access::ReadOnly { list_files: false };
-        for key in ["surface", "ticket_id", "doc_id", "idea_id"] {
+        for key in ["surface", "ticket_id", "doc_id"] {
             inputs.shift_remove(key);
         }
         let session = kb_db::session();

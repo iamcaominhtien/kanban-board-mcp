@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import {
@@ -55,7 +55,7 @@ export interface EditorAi {
   menu: EditorActionInfo[];
   bar: EditorActionInfo[];
   /**
-   * Why the idea page's AI cannot be asked right now (switched off, the cap used up, AI paused, a team limit), in the
+   * Why the idea page's AI cannot be asked right now (the cap used up, AI paused, a team limit), in the
    * server's words; the selection bar then shows it and its actions are disabled. Null elsewhere and when it can.
    */
   blockedReason: string | null;
@@ -1189,6 +1189,7 @@ function PromptBox({
  */
 export function EditorAiSelectionBar({ ai, adapter }: { ai: EditorAi; adapter: EditorAdapter }) {
   const [rect, setRect] = useState<DOMRect | null>(null);
+  const whyId = useId();
   useEffect(() => {
     if (!ai.available) return undefined;
     const update = () => {
@@ -1221,10 +1222,14 @@ export function EditorAiSelectionBar({ ai, adapter }: { ai: EditorAi; adapter: E
           <button
             key={b.action}
             type="button"
-            disabled={!!ai.blockedReason}
+            // not `disabled`: the keyboard still reaches it and hears why
+            aria-disabled={ai.blockedReason ? true : undefined}
+            aria-describedby={ai.blockedReason ? whyId : undefined}
             className={b.action === 'ask' ? 'ea-bar-ask' : undefined}
             data-testid={`ea-bar-${b.action}`}
-            onClick={() => ai.run(b.action)}
+            onClick={() => {
+              if (!ai.blockedReason) ai.run(b.action);
+            }}
           >
             {b.action === 'ask' ? (
               <>
@@ -1235,7 +1240,7 @@ export function EditorAiSelectionBar({ ai, adapter }: { ai: EditorAi; adapter: E
           </button>
         ))}
         {ai.blockedReason && (
-          <span className="ea-bar-why" role="status">
+          <span id={whyId} className="ea-bar-why" role="status">
             {ai.blockedReason}
           </span>
         )}

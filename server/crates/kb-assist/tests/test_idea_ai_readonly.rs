@@ -451,6 +451,8 @@ async fn the_ai_in_an_idea_page_needs_an_idea_that_exists() {
         }
     }
     assert!(common::prompts(&record).is_empty());
+    let gone = editor::state(&s, &pid, "idea", Some("IDEA-unknown")).await.expect("state");
+    assert_eq!(gone["availability"]["code"], "not_found");
 
     // "Try again" after the idea was deleted starts nothing either
     let draft = editor::start(&s, &pid, &draft_body(&id), BY).await.expect("start");
@@ -462,6 +464,21 @@ async fn the_ai_in_an_idea_page_needs_an_idea_that_exists() {
     let again = written(&draft_id).await;
     assert!(again["status"] == "failed" && again["result"]["error"]["code"] == "not_found", "{again:?}");
     assert_eq!(common::prompts(&record).len(), 1);
+}
+
+/// Those turns have the board's tools, and the words of an idea may only be read.
+#[tokio::test]
+async fn no_other_editor_is_told_of_an_idea() {
+    let _guard = common::init().await;
+    let (pid, id) = setup().await;
+    let record = record();
+    let s = database::session();
+    let body = map(json!({"surface": "doc", "action": "ask", "prompt": "Do it", "idea_id": id}));
+    let draft = editor::start(&s, &pid, &body, BY).await.expect("start");
+    written(draft["id"].as_str().expect("id")).await;
+    let turns = common::prompts(&record);
+    assert_eq!(turns.len(), 1);
+    assert!(!prompt_of(&turns[0]).contains(&id), "{}", prompt_of(&turns[0]));
 }
 
 #[tokio::test]

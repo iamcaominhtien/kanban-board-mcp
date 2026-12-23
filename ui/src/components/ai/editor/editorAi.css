@@ -108,15 +108,15 @@
 .ea-bar-blocked {
   flex-wrap: wrap;
 }
-.ea-bar-blocked button:disabled,
-.ea-bar-blocked button:disabled:hover {
+.ea-bar-blocked button[aria-disabled='true'],
+.ea-bar-blocked button[aria-disabled='true']:hover {
   opacity: 0.45;
   cursor: default;
 }
-.ea-bar-blocked button:disabled:hover:not(.ea-bar-ask) {
+.ea-bar-blocked button[aria-disabled='true']:hover:not(.ea-bar-ask) {
   background: transparent;
 }
-.ea-bar-blocked .ea-bar-ask:disabled:hover {
+.ea-bar-blocked .ea-bar-ask[aria-disabled='true']:hover {
   background: #6b4fe0;
 }
 .ea-bar-why {

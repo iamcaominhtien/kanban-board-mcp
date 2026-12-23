@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -69,19 +69,25 @@ afterEach(() => {
 describe('the AI bar on a selection (gh-395)', () => {
   it('on an idea page the AI cannot be asked about now, it says why and offers nothing to press', async () => {
     const improve = await show('idea', 'cap');
-    expect(improve.disabled).toBe(true);
-    expect(screen.getByRole('status').textContent).toBe(CAP);
+    expect(improve.getAttribute('aria-disabled')).toBe('true');
+    const why = screen.getByRole('status');
+    expect(why.textContent).toBe(CAP);
+    // the keyboard still reaches the action and is told why; pressing it asks nothing
+    expect(improve.disabled).toBe(false);
+    expect(improve.getAttribute('aria-describedby')).toBe(why.id);
+    fireEvent.click(improve);
+    expect(http.post).not.toHaveBeenCalled();
   });
 
   it('on an idea page that may ask, the actions are offered', async () => {
     const improve = await show('idea', 'ok');
-    expect(improve.disabled).toBe(false);
+    expect(improve.getAttribute('aria-disabled')).toBeNull();
     expect(screen.queryByRole('status')).toBeNull();
   });
 
   it('other editors are as before', async () => {
     const improve = await show('doc', 'cap');
-    expect(improve.disabled).toBe(false);
+    expect(improve.getAttribute('aria-disabled')).toBeNull();
     expect(screen.queryByRole('status')).toBeNull();
   });
 });
