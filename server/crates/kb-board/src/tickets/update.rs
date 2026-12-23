@@ -135,7 +135,9 @@ pub async fn update_ticket(
     ticket_id: &str,
     data: &TicketUpdate,
 ) -> Result<Option<ticket::Model>, Error> {
-    if text_of(&data.fields, "status") == Some("wont_do") {
+    // only with a reason: without one the change is refused, and a refused change must not copy anything
+    let has_reason = text_of(&data.fields, "wont_do_reason").is_some_and(|reason| !reason.trim().is_empty());
+    if text_of(&data.fields, "status") == Some("wont_do") && has_reason {
         keep_files_early(session, ticket_id, true).await?;
     }
     let Some(stored) = for_edit(session, ticket_id).await? else {

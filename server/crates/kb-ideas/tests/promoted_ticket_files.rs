@@ -181,6 +181,11 @@ async fn a_drop_copies_without_replacing(board: &Board) {
     board.write(&idea, "notes.md", "idea newer");
     board.write(&ticket, "notes.md", "ticket edit");
     let session = database::session();
+    // a refused Won't do (no reason) copies nothing
+    assert!(update_ticket(&session, &ticket, &TicketUpdate::status("wont_do")).await.is_err());
+    drop(session);
+    assert_eq!(board.files(&idea), ["notes.md=idea newer"]);
+    let session = database::session();
     set_status(&session, &ticket, "wont_do").await;
     let kept = [".env=a".to_string(), format!("notes-from-{ticket}.md=ticket edit"), "notes.md=idea newer".into()];
     assert_eq!(board.files(&idea), kept);

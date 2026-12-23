@@ -158,7 +158,8 @@ pub(crate) async fn keep_files_early(session: &Session, ticket_id: &str, droppin
         return Ok(());
     }
     let Some(ticket) = ticket::Entity::find_by_id(ticket_id).one(session).await? else { return Ok(()) };
-    if dropping && ticket.status == "wont_do" {
+    // a sub-ticket cannot be set to Won't do
+    if dropping && (ticket.status == "wont_do" || ticket.parent_id.is_some()) {
         return Ok(());
     }
     match ideas.keep_ticket_files(session, &ticket).await {

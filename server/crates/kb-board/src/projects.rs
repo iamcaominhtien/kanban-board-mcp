@@ -5,7 +5,7 @@ use kb_db::entities::{META, TableMeta, docs_ai_settings, idea_ticket, project, t
 use kb_db::sea_orm::ActiveValue::Set;
 use kb_db::sea_orm::sea_query::{Alias, Expr, ExprTrait, Query, SimpleExpr};
 use kb_db::sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, DbErr, EntityTrait, QueryFilter, QueryOrder, SqlErr,
+    ActiveModelTrait, ColumnTrait, ConnectionTrait, DbErr, EntityTrait, QueryFilter, QueryOrder, QuerySelect, SqlErr,
 };
 
 use crate::git_repo::{GitError, normalize_repo_path};
@@ -180,10 +180,16 @@ fn _owned_by(table: &TableMeta, project_id: &str, seen: &[&str]) -> Option<Simpl
 /// one such ticket is deleted. Does not commit.
 async fn release_ideas_of_other_projects(session: &Session, project_id: &str) -> Result<(), Error> {
     let Some(ideas) = hooks::idea_promote() else { return Ok(()) };
+    // the tickets are locked first, as a ticket delete or a Won't do locks its ticket and then the idea: the other
+    // order deadlocks on PostgreSQL and MariaDB (SQLite has one write lock and ignores FOR UPDATE)
+    if !session.is_sqlite() {
+        session.begin().await?;
+    }
     let made_from_ideas = ticket::Entity::find()
         .filter(ticket::Column::ProjectId.eq(project_id))
         .filter(ticket::Column::FromIdeaId.is_not_null())
         .order_by_asc(ticket::Column::Id)
+        .lock_exclusive()
         .all(session)
         .await?;
     for made in made_from_ideas {
