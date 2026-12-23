@@ -48,7 +48,7 @@ jobs:
           category: /language:${{ matrix.language }} # as the default setup named it, so known alerts stay the same ones
 
   rust:
-    name: Analyze (${{ matrix.language }})
+    name: Analyze (rust)
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 60
