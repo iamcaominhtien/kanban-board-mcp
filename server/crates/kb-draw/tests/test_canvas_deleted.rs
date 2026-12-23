@@ -518,3 +518,28 @@ async fn test_undo_over_a_second_delete_keeps_the_arrow_for_later() {
     restore_named(&c, &cid, "B").await;
     assert!(named(&read(&c, &cid).await, "arrows", &arrow).is_some());
 }
+
+#[tokio::test]
+async fn test_a_frame_brought_back_does_not_land_under_a_note() {
+    if !skip_unless_available("test_a_frame_brought_back_does_not_land_under_a_note") {
+        return;
+    }
+    let srv = Server::start().await;
+    let c = srv.client();
+    let cid = canvas(&c).await;
+    let a = frame(&srv, &cid, "A").await;
+    let was = named(&read(&c, &cid).await, "boards", &a).expect("there").clone();
+    let page = s(&was["page"]);
+    patch(&c, &cid, json!({"remove": [a]})).await;
+    patch(&c, &cid, json!({"upsert": {"notes": [{"text": "here", "page": page, "x": was["x"], "y": was["y"]}]}})).await;
+
+    restore_named(&c, &cid, "A").await;
+    let now = read(&c, &cid).await;
+    let (frame, note) = (named(&now, "boards", &a).expect("back"), &now["doc"]["notes"][0]);
+    let n = |v: &Value, k: &str| v[k].as_f64().unwrap_or(0.0);
+    let apart = n(frame, "x") >= n(note, "x") + n(note, "w")
+        || n(frame, "x") + n(frame, "w") <= n(note, "x")
+        || n(frame, "y") >= n(note, "y") + n(note, "h")
+        || n(frame, "y") + n(frame, "h") <= n(note, "y");
+    assert!(apart, "{frame} {note}");
+}

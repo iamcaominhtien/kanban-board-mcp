@@ -301,9 +301,19 @@ fn put_back(doc: &mut Doc, key: &str, item: &Value, rev: i64, place: Option<usiz
     if key == "boards" {
         let as_value = Value::Object(item.clone());
         let page = item.get("page").cloned().unwrap_or(Value::Null);
-        if list(doc, "boards").iter().any(|b| b.get("page") == Some(&page) && overlaps(b, &as_value)) {
+        // neither on another frame nor under a note
+        let taken = |at: &Value| {
+            ["boards", "notes"]
+                .iter()
+                .any(|k| list(doc, k).iter().any(|o| o.get("page") == Some(&page) && overlaps(o, at)))
+        };
+        if taken(&as_value) {
             let size = |k: &str| item.get(k).and_then(Value::as_f64).unwrap_or(0.0);
-            let (x, y) = content::free_spot(doc, &page, size("w"), size("h"));
+            let (w, h) = (size("w"), size("h"));
+            let (mut x, y) = content::free_spot(doc, &page, w, h);
+            while taken(&json!({"x": x, "y": y, "w": w, "h": h})) {
+                x += 80.0;
+            }
             item.insert("x".into(), json!(x));
             item.insert("y".into(), json!(y));
         }

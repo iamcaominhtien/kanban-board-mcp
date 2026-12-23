@@ -46,7 +46,9 @@ export function AskDialog({ title, children, choices, onDismiss, wide, testId }:
     window.addEventListener('keydown', key, true);
     return () => {
       window.removeEventListener('keydown', key, true);
-      before?.focus?.();
+      // what had the focus may be gone (a menu that closed): the canvas takes it then
+      const there = before && before !== document.body && before.isConnected;
+      (there ? before : document.querySelector<HTMLElement>('[data-testid="canvas-plane"]'))?.focus?.();
     };
   }, []);
 

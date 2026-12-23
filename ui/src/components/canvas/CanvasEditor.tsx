@@ -851,6 +851,11 @@ export function CanvasEditor({
       },
     });
   };
+  useEffect(() => {
+    if (!ed.held) return;
+    hideMessage();
+    toast.error('A frame is being edited', 'Someone is editing a frame. Try again when they finish.');
+  }, [ed.held, hideMessage, toast]);
   // bringing something back: the plane is read again, then the thing is selected and in view
   const onRestored = useCallback(
     async (r: Restored) => {
@@ -2540,7 +2545,10 @@ export function CanvasEditor({
               canEdit={canEdit}
               settle={ed.saveNow}
               onRestored={onRestored}
-              onClose={() => setShowDeleted(false)}
+              onClose={() => {
+                setShowDeleted(false);
+                planeRef.current?.focus();
+              }}
             />
           )}
         </div>

@@ -56,6 +56,18 @@ function clearDraft(id: string) {
   }
 }
 
+/** `doc` with the items of `ids` that `base` has put back where they stood. */
+function putBack(doc: CanvasDoc, base: CanvasDoc, ids: Set<string>): CanvasDoc {
+  const out = cloneDoc(doc);
+  for (const list of ['pages', 'boards', 'notes', 'arrows', 'labels'] as const) {
+    const items = out[list] as unknown as { id: string }[];
+    (base[list] as unknown as { id: string }[]).forEach((item, at) => {
+      if (ids.has(item.id) && !items.some((i) => i.id === item.id)) items.splice(at, 0, { ...item });
+    });
+  }
+  return out;
+}
+
 /** The arrows of a refused save that join something neither the server has nor the save adds. */
 function danglingArrows(server: CanvasDoc, upsert: ReturnType<typeof layoutChanges>['upsert']): Set<string> {
   const added = [...(upsert.boards ?? []), ...(upsert.notes ?? [])].filter((i) => i.rev === undefined);
@@ -96,6 +108,7 @@ export function useCanvasEditor(canvasId: string) {
   const authors = useRef(new Map<string, string>()); // who last changed an item, as far as this editor knows
   const [ask, setAsk] = useState<Ask | null>(null);
   const stopped = useRef(false); // while a conflict card is shown nothing is saved
+  const [held, setHeld] = useState(0); // counts the removals the server refused: a frame was being edited
   const canvasRef = useRef<Canvas | null>(null);
 
   const apply = useCallback((next: CanvasDoc) => {
@@ -208,6 +221,16 @@ export function useCanvasEditor(canvasId: string) {
         }
       } catch (e) {
         const f = canvasFailure(e);
+        // somebody took up a frame just before it was removed: it stays, and the other changes are still saved
+        const now = docRef.current;
+        if (f.code === 'board_locked' && ch.remove.length && now) {
+          apply(putBack(now, base, new Set(ch.remove)));
+          history.current.forgetRemoved(ch.remove);
+          setHeld((n) => n + 1);
+          setSave('idle');
+          setTick((t) => t + 1);
+          return;
+        }
         // an arrow to a frame or note somebody else has just removed would be refused for ever
         if (f.status === 422 && ch.upsert.arrows?.length) {
           const fresh = await fetchCanvas(canvasId).catch(() => null);
@@ -436,6 +459,7 @@ export function useCanvasEditor(canvasId: string) {
   return {
     canvas,
     doc,
+    held,
     status,
     save,
     failure,

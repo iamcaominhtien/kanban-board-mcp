@@ -150,6 +150,8 @@ async function open() {
   );
   await screen.findByTestId('canvas-editor');
   await waitFor(() => expect(screen.getAllByTestId('canvas-board')).toHaveLength(2));
+  // the frames can be drawn before the key handler of that render is in place
+  await act(async () => {});
   const plane = screen.getByTestId('canvas-plane');
   const key = (k: string, ctrlKey = false) => fireEvent.keyDown(plane, { key: k, ctrlKey });
   return { plane, key };
@@ -277,6 +279,34 @@ test('Present right after a change saves it first', async () => {
   key('p');
   await wait(100);
   expect(savedWhenShown).toBe(1);
+});
+
+test('a delete the server refuses because the frame is held puts it back and says so', async () => {
+  const { key } = await open();
+  handlers['PATCH /canvases/cv_12345678'] = (_u, body) =>
+    (body as Patch).remove?.length
+      ? reject(423, { code: 'board_locked', message: 'Ada is editing a frame you are removing.' })
+      : reply(save(body as Patch));
+  key('Tab');
+  key('Delete');
+  await wait(1000);
+  await wait(1500);
+  expect(screen.getAllByTestId('canvas-board')).toHaveLength(2);
+  expect(screen.getByText('Someone is editing a frame. Try again when they finish.')).toBeTruthy();
+  expect(screen.queryByTestId('canvas-message')).toBeNull();
+});
+
+test('a source editor left alone lets its frame go and keeps the text', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  handlers['GET /canvases/cv_12345678/boards/b_aaaaaaaa/source'] = () =>
+    reply({ boardId: 'b_aaaaaaaa', rev: 2, entry: 'index.html', files: [{ path: 'index.html', text: '<h1>a</h1>' }] });
+  sourceEditor();
+  await typeInSource('<h1>kept</h1>', 'a</h1>');
+  calls.length = 0;
+  await wait(621_000);
+  expect(calls.some((c) => c.method === 'DELETE' && c.url.endsWith('/lock'))).toBe(true);
+  expect((screen.getByTestId('canvas-source-text') as HTMLTextAreaElement).value).toBe('<h1>kept</h1>');
+  expect(screen.getByTestId('canvas-source-notice').textContent).toContain('Your text is still here.');
 });
 
 test('a save refused over an arrow to something just removed drops the arrow and goes through', async () => {

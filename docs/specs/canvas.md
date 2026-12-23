@@ -121,7 +121,7 @@ locked; the canvas uses it once frames are edited in place.
 
 One lock per frame, **only while its content is open for changing** (the source editor). Moving, resizing, notes,
 arrows and comments need no lock. In memory with a time limit (`services/canvas_locks.py`): ends on Save, Cancel, closing
-the editor, or **10 idle minutes** (the editor warns after 9; its heartbeat stops after idle so the lock can end). A frame
+the editor, or **10 idle minutes** (the editor warns after 9, then lets the lock go and keeps the text). A frame
 somebody holds answers `423 board_locked` with the holder; it shows a blue ribbon and its Edit is off. A lost lock leaves
 the source as a draft with **Save as new board** / **Copy my source**. A draft whose frame has changed since it was typed
 is offered when the editor opens, or at the first change if the frame moved on while the editor sat there (use it, or the

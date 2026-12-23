@@ -377,7 +377,15 @@ export function SourceEditor({
     const t = window.setInterval(async () => {
       const idle = (Date.now() - last.current) / 1000;
       setIdleWarn(idle > lockIdleSeconds * 0.9);
-      if (idle > lockIdleSeconds - 5) return; // let it lapse
+      if (idle > lockIdleSeconds - 5) {
+        // away too long: the frame is let go for others; the text stays here and in the draft
+        has.current = false;
+        setLocked(false);
+        setIdleWarn(false);
+        setNotice('You have been away, so this frame is no longer held for you. Your text is still here.');
+        void unlockBoard(canvasId, board.id).catch(() => undefined);
+        return;
+      }
       try {
         const r = await heartbeatBoard(canvasId, board.id);
         if (!r.alive) {
