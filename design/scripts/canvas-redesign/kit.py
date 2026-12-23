@@ -297,6 +297,15 @@ _PATHS = {
     "group": '<path d="M4 4h6v6H4zM14 14h6v6h-6zM14 4h6M20 4v6M4 14v6h6"/>',
     "component": '<path d="M12 3l4 4-4 4-4-4zM12 13l4 4-4 4-4-4zM7 8l4 4-4 4-4-4zM17 8l4 4-4 4-4-4z"/>',
     "panel": '<path d="M4 5h16v14H4zM10 5v14"/>',
+    "desktop": '<path d="M3 4h18v12H3zM9 20h6M12 16v4"/>',
+    "tablet": '<path d="M5 3h14v18H5zM11 18h2"/>',
+    "phone": '<path d="M7 3h10v18H7zM11 18h2"/>',
+    "rotate": '<path d="M20 11a8 8 0 10-2.3 5.7M20 4v7h-7"/>',
+    "outline": '<path d="M3 3h18v18H3zM7 7h10v10H7z"/>',
+    "fit-screen": '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>',
+    "fit-width": '<path d="M3 5v14M21 5v14M7 12h10M10 9l-3 3 3 3M14 9l3 3-3 3"/>',
+    "thumbs": '<path d="M3 5h18v8H3zM3 17h5v3H3zM9.5 17h5v3h-5zM16 17h5v3h-5z"/>',
+    "focus": '<path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M9 12h6"/>',
     "keyboard": '<path d="M3 7h18v10H3zM7 11h.01M11 11h.01M15 11h.01M8 14h8"/>',
 }
 

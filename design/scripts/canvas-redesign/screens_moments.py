@@ -883,7 +883,7 @@ def b_dialogs():
 
 # ---------------------------------------------------------------- 8. Present
 
-_STAGE_DOCK = 116  # height the two rows of viewing tools take at the foot of the stage
+_STAGE_DOCK = 66  # height the row of viewing tools takes at the foot of the stage
 
 
 def _sep():
@@ -891,16 +891,24 @@ def _sep():
 
 
 def dock(states=None, width="390 × 844", zoom=89, max_w=900, bottom=12):
-    """The viewing tools under the frame. states: {label: state}."""
+    """The viewing tools under the frame, one row of icons. states: {label: state}."""
     st = (states or {}).get
-    b = lambda label, ic=None: btn(label, ic, variant="ghost", state=st(label, ""))
-    size_group = (b("Desktop") + b("Tablet") + b("Phone") + btn(width, "chevron-down", state=st("Size", "")) + b("Rotate", "redo") + b("Device outline"))
-    look_group = (b("All frames", "frame") + b("Small frames") + _sep()
-                  + btn(ic="minus", variant="ghost", state=st("Out", "")) + f'<span style="width:48px;text-align:center;font-weight:700">{zoom}%</span>'
-                  + btn(ic="plus", variant="ghost", state=st("In", "")) + b("Fit screen") + b("Fit width") + _sep() + b("Comment", "chat") + b("Notes", "note") + b("Focus"))
-    row = lambda x: f'<div class="float" style="position:static">{x}</div>'
-    return (f'<div style="position:absolute;left:0;right:0;bottom:{bottom}px;display:flex;flex-direction:column;align-items:center;gap:6px;z-index:5">'
-            f'{row(size_group)}{row(look_group)}</div>')
+
+    def b(label, ic):
+        state = st(label, "")
+        hint = f'<span class="toolhint">{label}</span>' if state == "hover" else ""
+        look = {"on": "background:var(--accent-soft);", "hover": "background:var(--panel-2);", "off": "color:var(--text-off);",
+                "focus": "outline:2px solid var(--focus);", "press": "background:var(--panel-3);"}.get(state, "")
+        return f'<span style="position:relative;display:flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:9px;{look}" aria-label="{label}">{kit.icon(ic, 17)}{hint}</span>'
+
+    sep = '<span style="width:1px;height:20px;margin:0 6px;background:var(--border)"></span>'
+    size = f'<span style="display:flex;align-items:center;gap:4px;height:34px;padding:0 8px;font-weight:600;{"background:var(--panel-2);border-radius:9px;" if st("Size", "") else ""}">{width}{kit.icon("chevron-down", 14)}</span>'
+    inner = (b("Desktop", "desktop") + b("Tablet", "tablet") + b("Phone", "phone") + size + b("Rotate", "rotate") + b("Device outline", "outline") + sep
+             + b("Zoom out", "minus") + f'<span style="width:44px;text-align:center;font-weight:700;font-size:12px">{zoom}%</span>' + b("Zoom in", "plus")
+             + b("Fit screen", "fit-screen") + b("Fit width", "fit-width") + sep
+             + b("All frames", "frame") + b("Small frames", "thumbs") + b("Comment", "chat") + b("Notes", "note") + b("Focus", "focus"))
+    return (f'<div style="position:absolute;left:0;right:0;bottom:{bottom}px;display:flex;justify-content:center;z-index:5">'
+            f'<div class="float" style="position:static;display:flex;align-items:center;gap:2px">{inner}</div></div>')
 
 
 def _present_at(h, side=False):
@@ -1077,7 +1085,7 @@ def b_present_tools():
         custom = (f'<div class="menu static" style="padding:10px;width:300px"><b>Custom size</b><div class="hstack" style="margin-top:8px">{kit.field("100", "bad", "Width")}{kit.field("800", "", "Height")}</div>'
                   f'<div class="err" style="margin-top:6px">Use a width and height between 200 and 3840.</div><div style="margin-top:8px">{btn("Apply", variant="primary", state="off")}</div></div>')
         fixed = (f'<div class="vstack" style="align-items:center"><div style="position:relative;width:104px;height:225px">{kit.frame(0, 0, 104, 225, kit.signin(), scale=104 / 360)}</div><div class="float" style="position:static">'
-                 f'{btn("Desktop", state="off")}{btn("Tablet", state="off")}{btn("Phone", state="off")}</div><div class="hint">This frame has one width.</div></div>')
+                 f'<span style="padding:0 8px;font-size:12px;font-weight:600;color:var(--text-muted)">Fixed width · 360 × 600</span></div></div>')
         cells = [("Desktop, with device outline", stage(device("desktop", kit.signin()))), ("Tablet", stage(device("tablet", kit.signin()))),
                  ("Phone", stage(device("phone", kit.signin()))), ("Phone, rotated", stage(device("phone", kit.signin(), rotated=True))),
                  ("Phone, device outline off", stage(device("phone", kit.signin(), outline=False))), ("A frame made for one width", stage(fixed)),
@@ -1086,7 +1094,7 @@ def b_present_tools():
 
     b.add("Desktop, tablet, phone, rotate and device outline", widths, states=[
         ("Desktop / Tablet / Phone", "One is on", "Click", "The frame is drawn at that width; comment pins move with what they point at"),
-        ("Desktop / Tablet / Phone", "Unavailable", "The frame does not change with width", "Its own size is shown"),
+        ("Desktop / Tablet / Phone", "Hidden", "The frame does not change with width", "'Fixed width' and its own size take their place"),
         ("Rotate", "Only on tablet and phone", "Click", "Swaps width and height"),
         ("Device outline", "On / off", "Click", "Draws or removes the device around the frame"),
         ("Custom…", "Not accepted", "A number outside 200 to 3840", "The sentence says the range"),

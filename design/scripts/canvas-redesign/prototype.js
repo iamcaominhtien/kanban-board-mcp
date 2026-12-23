@@ -30,7 +30,7 @@ function signInFrame(x, y) {
     make('Button', { text: 'Đăng nhập', colour: '#e2793d', link: null })] };
 }
 function aiFrame(x, y) {
-  return { id: uid(), name: 'Weekly report', x, y, w: 360, h: 600, madeByAI: 'Antigravity', els: [
+  return { id: uid(), name: 'Weekly report', x, y, w: 360, h: 600, fixed: true, madeByAI: 'Antigravity', els: [
     make('Heading', { text: 'Báo cáo tuần' }), make('Text', { text: '12 việc xong, 3 việc đang làm' }),
     make('Card', { text: 'Đã xong: 12', h: 56, pad: 12 }), make('Card', { text: 'Đang làm: 3', h: 56, pad: 12 }),
     { id: uid(), type: 'Chart', w: 280, h: 140, colour: '#2f6fb0', moving: true },
@@ -469,7 +469,7 @@ function presentMarks(f) {
 const smallFrames = () => `<div class="pstrip" role="toolbar" aria-label="Small frames">${D.frames.map((x, i) => `<button type="button" class="pthumb ${i === S.present ? 'on' : ''}" data-act="pgo:${i}" aria-label="${esc(x.name)}" aria-current="${i === S.present}"><span class="tbox" style="height:${Math.round(x.h * 64 / x.w) > 80 ? 80 : Math.round(x.h * 64 / x.w)}px"><span style="display:block;width:${x.w}px;height:${x.h}px;transform:scale(${64 / x.w});transform-origin:0 0">${frameBody(x)}</span></span><span>${esc(x.name)}</span></button>`).join('')}</div>`;
 function presentHtml() {
   const f = D.frames[S.present];
-  const v = viewSize(f); const outline = S.vp?.outline && v.kind !== 'frame';
+  const v = f.fixed ? { kind: 'frame', name: 'Frame size', w: f.w, h: f.h } : viewSize(f); const outline = S.vp?.outline && v.kind !== 'frame';
   const open = D.comments.filter((c) => c.frame === f.id && !c.done);
   const h = window.innerHeight - 230;
   const room = window.innerWidth - 80 - (S.pc ? 324 : 0);
@@ -482,15 +482,20 @@ function presentHtml() {
   const writing = S.draft?.frame === f.id ? `<div class="pcompose card" role="group" aria-label="New comment">${composer('draft', S.draft.text || '')}</div>` : '';
   const notes = S.pnotes ? `<div class="pnotes">${(f.notes || []).map((t) => `<div class="pnote">${icon('note', 14)}<span>${esc(t)}</span></div>`).join('') || '<div class="card"><div class="hint">No notes tied to this frame.</div></div>'}</div>` : '';
   const shown = outline ? `<div class="device ${v.kind}" data-device="${v.kind}">${v.kind === 'desktop' || v.kind === 'custom' ? `<div class="winbar"><i></i><i></i><i></i><span>${esc(f.name)}</span></div>` : ''}${inner}</div>` : inner;
-  const kind = (k, label) => button('pkind:' + k, label, '', v.kind === k ? 'on' : '');
   const turns = v.kind === 'tablet' || v.kind === 'phone';
-  const fit = (m, label) => button('pfit:' + m, label, '', !S.pz && mode === m ? 'on' : '');
+  // one row of icons; the words are in the hint that shows on hover or focus
+  const tool = (act, ic, label, on, off) => `<button type="button" class="dbtn ${on ? 'on' : ''}" data-act="${act}" aria-label="${label}" ${off ? 'disabled' : ''}>${icon(ic, 17)}<span class="toolhint">${label}</span></button>`;
+  const kind = (k, label) => tool('pkind:' + k, k, label, v.kind === k);
+  const fit = (m, ic, label) => tool('pfit:' + m, ic, label, !S.pz && mode === m);
+  const sizes = f.fixed
+    ? `<span class="dfixed" title="Fixed-width frame">Fixed width · ${f.w} × ${f.h}</span>`
+    : `${kind('desktop', 'Desktop')}${kind('tablet', 'Tablet')}${kind('phone', 'Phone')}<button type="button" class="dsize" data-act="psizes" aria-haspopup="menu" aria-expanded="${!!S.vpMenu}" aria-label="Screen size" title="${v.name}">${Math.round(v.w)} × ${Math.round(v.h)} ${icon('chevron-down', 14)}</button>${tool('protate', 'rotate', 'Rotate', S.vp?.rot && turns, !turns)}${tool('poutline', 'outline', 'Device outline', outline, v.kind === 'frame')}`;
+  const sep = '<span class="dsep"></span>';
   return `<div class="presentwrap ${S.pfocus ? 'pfocus' : ''} ${S.pmark ? 'marking' : ''}"><div class="bar"><div class="title">${esc(f.name)}</div><div class="sub">${S.present + 1} of ${D.frames.length}</div><div class="grow"></div>${S.trail?.length ? button('back', 'Back', 'undo') : ''}${button('prev', 'Previous', 'chevron-left', '', S.present === 0, 'Previous frame')}${button('next', 'Next', 'chevron-right', '', S.present === D.frames.length - 1, 'Next frame')}${button('pcomments', `Comments ${open.length || ''}`, 'chat', S.pc ? 'on' : '')}${button('close', 'Close', 'close')}</div>
   <div class="pbody">${S.grid ? D.frames.map((x, i) => button('pgo:' + i, x.name, 'frame', i === S.present ? 'on' : '')).join('') : ''}${notes}${shown}
   ${S.pc ? `<div class="pcoms">${open.map(presentThread).join('') || '<div class="card"><div class="hint">No open comments on this frame.</div></div>'}</div>` : ''}</div>
   ${writing}${S.pfocus ? `<div class="float pshowbar">${button('pfocus', 'Show bar', '', 'ghost')}</div>` : ''}${S.pstrip ? smallFrames() : ''}${S.pmark ? wayBar(true) : ''}
-  <div class="pdock">${S.vpMenu ? sizeMenu(f) : ''}<div class="hstack">${kind('desktop', 'Desktop')}${kind('tablet', 'Tablet')}${kind('phone', 'Phone')}<button type="button" class="btn" data-act="psizes" aria-haspopup="menu" aria-expanded="${!!S.vpMenu}" aria-label="Screen size">${v.name} · ${Math.round(v.w)} × ${Math.round(v.h)} ▾</button>${button('protate', 'Rotate', 'redo', S.vp?.rot && turns ? 'on' : '', !turns)}${button('poutline', 'Device outline', '', outline ? 'on' : '', v.kind === 'frame')}</div>
-  <div class="hstack">${button('pall', 'All frames', 'frame')}${button('pzoom:-1', '', 'minus', '', false, 'Zoom out')}<span class="pzoom" role="status" aria-label="Zoom">${Math.round(z * 100)}%</span>${button('pzoom:1', '', 'plus', '', false, 'Zoom in')}${fit('whole', 'Fit screen')}${fit('width', 'Fit width')}${button('pstrip', 'Small frames', '', S.pstrip ? 'on' : '', D.frames.length < 2)}${button('pmark', 'Comment', 'chat', S.pmark ? 'on' : '')}${button('pnotes', 'Notes', 'note', S.pnotes ? 'on' : '')}${button('pfocus', 'Focus', '', '')}</div></div></div>`;
+  <div class="pdock">${S.vpMenu && !f.fixed ? sizeMenu(f) : ''}<div class="dock" role="toolbar" aria-label="Viewing tools">${sizes}${sep}${tool('pzoom:-1', 'minus', 'Zoom out')}<span class="pzoom" role="status" aria-label="Zoom">${Math.round(z * 100)}%</span>${tool('pzoom:1', 'plus', 'Zoom in')}${fit('whole', 'fit-screen', 'Fit screen')}${fit('width', 'fit-width', 'Fit width')}${sep}${tool('pall', 'frame', 'All frames', S.grid)}${tool('pstrip', 'thumbs', 'Small frames', S.pstrip, D.frames.length < 2)}${tool('pmark', 'chat', 'Comment', S.pmark)}${tool('pnotes', 'note', 'Notes', S.pnotes)}${tool('pfocus', 'focus', 'Focus')}</div></div></div>`;
 }
 
 const PROTO_FLOWS = [['empty', '1 · Empty canvas'], ['build', '2 · Build by hand'], ['ai', '3 · AI-made frame'], ['review', '4 · Comment'], ['present', '5 · Present']];
