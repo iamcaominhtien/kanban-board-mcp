@@ -57,6 +57,13 @@ const NOT_ENCRYPTED: (&str, &str) = (
 const SIGNIN_DETAIL: &str =
     "The server refused the user name or the password. Check both; the password is case-sensitive.";
 
+/// The same database for another user or another password, whatever the URL signs in with.
+fn signed_in_as(url: &str, user: &str, password: &str) -> String {
+    let (scheme, rest) = url.split_once("://").expect("a URL");
+    let (_, place) = rest.rsplit_once('@').expect("a URL that names its user");
+    format!("{scheme}://{user}:{password}@{place}")
+}
+
 #[tokio::test]
 async fn test_postgresql_databases() {
     let Some((pg, _)) = server_urls("test_postgresql_databases") else { return };
@@ -160,13 +167,13 @@ async fn test_postgresql_databases() {
     // a user that may not create tables
     conn.execute_unprepared(
         "DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'kanban_dbkit_reader') THEN \
-         CREATE ROLE kanban_dbkit_reader LOGIN; END IF; END $$",
+         CREATE ROLE kanban_dbkit_reader LOGIN PASSWORD 'reader'; END IF; END $$",
     )
     .await
     .expect("role");
     let _ = conn.close().await;
     wipe(&own).await;
-    let report = test_url(&s, &own.replace("kanban@", "kanban_dbkit_reader@")).await;
+    let report = test_url(&s, &signed_in_as(&own, "kanban_dbkit_reader", "reader")).await;
     assert_eq!(
         findings(&report)[4],
         finding(
@@ -202,7 +209,7 @@ async fn test_postgresql_databases() {
     );
 
     // a user the server does not know
-    let report = test_url(&s, &own.replace("kanban@", "kanban_dbkit_nobody@")).await;
+    let report = test_url(&s, &signed_in_as(&own, "kanban_dbkit_nobody", "nobody")).await;
     assert_eq!(
         findings(&report),
         json!([
@@ -286,7 +293,7 @@ async fn test_mysql_databases() {
         finding("reach", "ok", &format!("Reached the server · {place}"), "", ""),
         finding("signin", "error", "Cannot sign in · as kanban", SIGNIN_DETAIL, ""),
     ]);
-    let report = test_url(&s, &own.replace("kanban:kanban@", "kanban:wrong@")).await;
+    let report = test_url(&s, &signed_in_as(&own, "kanban", "wrong")).await;
     assert_eq!(findings(&report), refused);
     assert_eq!((&report["ok"], &report["reached"]), (&json!(false), &json!(false)));
     let report = test_url(&s, &with_database(&my, "another_database")).await;

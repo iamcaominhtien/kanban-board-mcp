@@ -21,7 +21,7 @@ from pathlib import Path
 SERVER = Path(__file__).resolve().parent.parent
 DEBUG = SERVER / "target" / "debug"
 SOURCES = SERVER / "target" / "ci-sources.json"
-# the databases job runs these on real servers
+# their tests also run on a real PostgreSQL and MariaDB: slow, so before the night only when they changed themselves
 DATABASE_CRATES = {"kb-db", "kb-dbkit"}
 MACHINES = 4
 # test programs one machine builds and runs; a small change does not need four machines
@@ -95,14 +95,15 @@ def split(chosen, workspace, machines=MACHINES):
 def plan(base):
     """Print `tests=` (the matrix) and `databases=` for a change since `base`, or for everything."""
     workspace = crates()
-    chosen = set(workspace)
+    chosen, databases = set(workspace), True
     if base != "--all":
         changed = git("diff", "--name-only", "--no-renames", "--relative", base, "HEAD", "--", ".")
         chosen = affected(changed, workspace)
-    parts = split(chosen - DATABASE_CRATES, workspace)
+        databases = any(path.startswith(tuple(workspace[name]["folder"] + "/" for name in DATABASE_CRATES)) for path in changed)
+    parts = split(chosen, workspace)
     include = [{"part": f"{i}/{len(parts)}", "packages": " ".join(f"-p {n}" for n in part)} for i, part in enumerate(parts, 1)]
     print("tests=" + json.dumps(include))
-    print("databases=" + json.dumps(bool(chosen & DATABASE_CRATES)))
+    print("databases=" + json.dumps(databases))
     print("crates to test: " + (", ".join(sorted(chosen)) or "none"), file=sys.stderr)
 
 
