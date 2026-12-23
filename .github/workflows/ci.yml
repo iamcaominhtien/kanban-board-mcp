@@ -60,6 +60,7 @@ jobs:
               - '.github/workflows/ci.yml'
             frontend:
               - 'ui/**'
+              - '${{ env.SERVER_DIR }}/contract/richdoc/**'
               - 'CHANGELOG.md'
               - '.github/workflows/ci.yml'
             desktop:
@@ -308,11 +309,13 @@ jobs:
           filter: blob:none
           sparse-checkout: |
             ui
+            ${{ env.SERVER_DIR }}/contract
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: ui/package-lock.json
+      # some tests compare the editor with server/contract/richdoc, which the server follows too
       - run: npm ci
       - name: Unit tests
         run: npx vitest run --shard=${{ matrix.shard }}/3
