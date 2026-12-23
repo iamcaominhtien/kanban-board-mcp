@@ -124,7 +124,8 @@ arrows and comments need no lock. In memory with a time limit (`services/canvas_
 the editor, or **10 idle minutes** (the editor warns after 9; its heartbeat stops after idle so the lock can end). A frame
 somebody holds answers `423 board_locked` with the holder; it shows a blue ribbon and its Edit is off. A lost lock leaves
 the source as a draft with **Save as new board** / **Copy my source**. A draft whose frame has changed since it was typed
-is offered when the editor opens (use it, or the newer frame); nothing is written over until the person picks. A restore waits while somebody else holds a frame
+is offered when the editor opens, or at the first change if the frame moved on while the editor sat there (use it, or the
+newer frame); nothing is written over until the person picks. A restore waits while somebody else holds a frame
 and lets go of your own. **An AI member never takes a lock** (it has no route that does). The same person in two tabs
 holds the same lock: the second save is refused (`409 board_conflict`, `latest_author` being who wrote the content) and
 the editor asks which one to keep. An empty frame has no content revision; the editor sends `0`, so this holds there too.

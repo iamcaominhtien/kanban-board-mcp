@@ -114,10 +114,11 @@ pub fn record(doc: &mut Doc, before: &Doc, removed: &[String]) {
 
 /// Take the deleted frame or page tab `item_id` out of the list and return it, so that a save that names it again
 /// (undoing the delete) gets it back with its content. `key` is `boards` or `pages`.
-pub fn take(doc: &mut Doc, key: &str, item_id: &str) -> Option<(Map<String, Value>, Option<usize>)> {
+pub fn take(doc: &mut Doc, key: &str, item_id: &str) -> Option<Taken> {
     let kind = if key == "boards" { "board" } else { "page" };
     let mut found: Option<Value> = None;
     let mut at_index: Option<usize> = None;
+    let mut arrows: Vec<Value> = Vec::new();
     list_mut(doc, KEY).retain_mut(|e| {
         if found.is_some() {
             return true;
@@ -125,6 +126,9 @@ pub fn take(doc: &mut Doc, key: &str, item_id: &str) -> Option<(Map<String, Valu
         if str_of(e, "kind") == kind && e.get("item").map(id_of) == Some(item_id) {
             found = e.get("item").cloned();
             at_index = place(e);
+            if kind == "board" {
+                arrows = e.get("arrows").and_then(Value::as_array).cloned().unwrap_or_default();
+            }
             // a page tab's frames stay listed until they are asked for too: see `settle`
             return kind == "page";
         }
@@ -137,7 +141,51 @@ pub fn take(doc: &mut Doc, key: &str, item_id: &str) -> Option<(Map<String, Valu
         }
         true
     });
-    found.and_then(|v| v.as_object().cloned()).map(|item| (item, at_index))
+    found.and_then(|v| v.as_object().cloned()).map(|item| Taken { item, place: at_index, arrows })
+}
+
+/// A frame or page tab taken back out of the list.
+pub struct Taken {
+    /// The item as it was deleted.
+    pub item: Map<String, Value>,
+    /// Where it stood in its list, when that was noted.
+    pub place: Option<usize>,
+    /// The arrows that left with a frame: a save that names the frame may not name them all, see `hold_arrow`.
+    pub arrows: Vec<Value>,
+}
+
+/// The frames of a page tab's entry that `doc` does not have, each as an entry of its own, so that dropping the tab's
+/// entry (the tab is back) loses none of them. With `leftovers`, the notes, labels and arrows of the tab's entry that
+/// `doc` does not have go with the first of those frames.
+pub fn unpack(doc: &Doc, tab: &Value, leftovers: Leftovers) -> Vec<Value> {
+    let mut out: Vec<Map<String, Value>> = Vec::new();
+    for b in tab.get("boards").and_then(Value::as_array).into_iter().flatten() {
+        if find(list(doc, "boards"), id_of(b)).is_none() {
+            let mut own = entry("board", b);
+            own.insert("by".into(), tab.get("by").cloned().unwrap_or(Value::Null));
+            own.insert("at".into(), tab.get("at").cloned().unwrap_or(Value::Null));
+            out.push(own);
+        }
+    }
+    if let (Leftovers::WithFirstFrame, Some(first)) = (leftovers, out.first_mut()) {
+        for key in ["notes", "labels", "arrows"] {
+            for i in tab.get(key).and_then(Value::as_array).into_iter().flatten() {
+                if find(list(doc, key), id_of(i)).is_none() {
+                    push_into(first, key, i);
+                }
+            }
+        }
+    }
+    out.into_iter().map(Value::Object).collect()
+}
+
+/// What `unpack` does with the notes, labels and arrows of a page tab's entry.
+#[derive(Clone, Copy)]
+pub enum Leftovers {
+    /// The caller puts them back on the canvas itself.
+    PutBackByCaller,
+    /// They wait with the first frame that stays deleted.
+    WithFirstFrame,
 }
 
 /// Where the entry's item stood in its list, when that was noted (page tabs, whose order is their place).
@@ -186,24 +234,17 @@ pub fn settle(doc: &mut Doc, rev: i64) {
     let back: Vec<String> = list(doc, "pages").iter().map(|p| id_of(p).to_string()).collect();
     let mut loose: Vec<Value> = Vec::new();
     let mut unnamed: Vec<(&str, Value)> = Vec::new();
-    let present: Vec<String> = list(doc, "boards").iter().map(|b| id_of(b).to_string()).collect();
     if !doc.contains_key(KEY) {
         return;
     }
+    let now = doc.clone();
     list_mut(doc, KEY).retain(|e| {
         let page_back =
             str_of(e, "kind") == "page" && e.get("item").is_some_and(|p| back.iter().any(|id| id == id_of(p)));
         if !page_back {
             return true;
         }
-        for b in e.get("boards").and_then(Value::as_array).into_iter().flatten() {
-            if !present.iter().any(|id| id == id_of(b)) {
-                let mut own = entry("board", b);
-                own.insert("by".into(), e.get("by").cloned().unwrap_or(Value::Null));
-                own.insert("at".into(), e.get("at").cloned().unwrap_or(Value::Null));
-                loose.push(Value::Object(own));
-            }
-        }
+        loose.extend(unpack(&now, e, Leftovers::PutBackByCaller));
         for key in ["notes", "labels", "arrows"] {
             unnamed.extend(e.get(key).and_then(Value::as_array).into_iter().flatten().map(|i| (key, i.clone())));
         }

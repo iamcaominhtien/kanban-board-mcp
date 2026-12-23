@@ -307,11 +307,19 @@ pub async fn restore_version(session: &Session, canvas_id: &str, n: i32) -> Resu
     let mut doc = deleted::without(normalize(old)?);
     // what was deleted stays listed, unless the version brings it back
     let current = read_doc(&c.id)?;
-    let mut kept: Vec<Value> = list(&current, deleted::KEY).to_vec();
-    kept.retain(|e| {
+    let mut kept: Vec<Value> = Vec::new();
+    for e in list(&current, deleted::KEY) {
         let id = e.get("item").and_then(|i| i.get("id")).and_then(Value::as_str).unwrap_or("");
-        find(list(&doc, "boards"), id).is_none() && find(list(&doc, "pages"), id).is_none()
-    });
+        if find(list(&doc, "boards"), id).is_some() {
+            continue;
+        }
+        if find(list(&doc, "pages"), id).is_some() {
+            // the tab is back, but not necessarily every frame that was deleted with it
+            kept.extend(deleted::unpack(&doc, e, deleted::Leftovers::WithFirstFrame));
+        } else {
+            kept.push(e.clone());
+        }
+    }
     let latest = latest_version(session, &c.id).await?;
     let now_doc = Value::Object(deleted::without(current.clone()));
     if latest.is_none_or(|v| !pyjson::loads(&v.doc).is_some_and(|d| py_eq(&d, &now_doc))) {

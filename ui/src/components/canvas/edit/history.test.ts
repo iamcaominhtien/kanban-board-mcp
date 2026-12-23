@@ -84,6 +84,32 @@ describe('one history, item by item', () => {
     expect(undone.arrows).toEqual([]);
   });
 
+  test('undoing an added note asks about an arrow somebody drew to it, and redo draws it again', () => {
+    const h = new CanvasHistory();
+    const start = doc([board('b_1', 0)]);
+    const noted = doc([board('b_1', 0)]);
+    noted.notes.push({
+      id: 'n_1',
+      page: 'p_1',
+      x: 0,
+      y: 0,
+      w: 1,
+      h: 1,
+      text: 'why',
+      color: 'yellow',
+      by: 'AN',
+      rev: 1,
+    });
+    h.record(step(start, noted));
+    const theirs = structuredClone(noted);
+    theirs.arrows.push({ id: 'a_1', page: 'p_1', from: 'n_1', to: 'b_1', label: '', rev: 2 });
+    expect(h.undo({ doc: theirs })).toMatchObject({ kind: 'conflict', changed: [{ list: 'arrows', id: 'a_1' }] });
+    const undone = done(h.undo({ doc: theirs }, true));
+    expect([undone.notes.length, undone.arrows.length]).toEqual([0, 0]);
+    const redone = done(h.redo({ doc: undone }));
+    expect([redone.notes.length, redone.arrows.length]).toEqual([1, 1]);
+  });
+
   test('"Keep their change" drops only that step', () => {
     const h = new CanvasHistory();
     const a = doc([board('b_1', 0), board('b_2', 500)]);

@@ -266,6 +266,32 @@ test('undo of a step on a frame somebody else changed asks first, and "Keep thei
   expect(patches()).toHaveLength(0);
 });
 
+test('a save refused over an arrow to something just removed drops the arrow and goes through', async () => {
+  const { key } = await open();
+  key('Tab');
+  key('Delete');
+  await wait(1000);
+  // somebody else removes the other end before this editor looks again
+  server = {
+    ...server,
+    rev: server.rev + 1,
+    doc: { ...server.doc, boards: server.doc.boards.filter((b) => b.id !== 'b_bbbbbbbb') },
+  };
+  handlers['PATCH /canvases/cv_12345678'] = (_u, body) =>
+    (body as Patch).upsert?.arrows?.length
+      ? reject(422, { code: 'invalid_canvas', message: 'An arrow joins two different frames or notes.' })
+      : reply(save(body as Patch));
+  calls.length = 0;
+  key('z', true);
+  await wait(3000);
+  await wait(2000); // the second try is scheduled once the first answer is drawn
+  const sent = patches();
+  expect(sent.length).toBeGreaterThan(1);
+  expect(sent[sent.length - 1].upsert?.arrows).toBeUndefined();
+  expect(server.doc.boards.map((b) => b.id)).toContain('b_aaaaaaaa');
+  expect(screen.queryByText(/An arrow joins/)).toBeNull();
+});
+
 test('a save refused because another tab saved first asks which one to keep, and overwrites nothing by itself', async () => {
   const source = (text: string, rev: number) => ({
     boardId: 'b_aaaaaaaa',

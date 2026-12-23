@@ -460,3 +460,61 @@ async fn test_two_tabs_on_an_empty_frame_and_the_name_of_who_wrote_it() {
     second.assert_status(409);
     assert_eq!(second.json()["detail"]["latest_author"], "Mia");
 }
+
+#[tokio::test]
+async fn test_a_restored_version_with_the_tab_keeps_the_frames_it_does_not_have() {
+    if !skip_unless_available("test_a_restored_version_with_the_tab_keeps_the_frames_it_does_not_have") {
+        return;
+    }
+    let srv = Server::start().await;
+    let c = srv.client();
+    let cid = canvas(&c).await;
+    let saved = patch(&c, &cid, json!({"upsert": {"pages": [{"name": "Reset"}]}})).await;
+    let page = s(&saved["doc"]["pages"][1]["id"]);
+    let on_page = |name: &'static str| {
+        let (srv, cid, page) = (&srv, cid.clone(), page.clone());
+        async move {
+            let fields = [("kind", "empty"), ("page", page.as_str()), ("name", name)];
+            let r = form(srv, "POST", &format!("/canvases/{cid}/boards"), &fields, vec![], &[]).await;
+            assert_eq!(r.status, 201, "{}", r.text());
+        }
+    };
+    on_page("A").await;
+    c.post(&format!("/canvases/{cid}/versions"), json!({})).await.assert_status(201);
+    on_page("B").await;
+    patch(&c, &cid, json!({"remove": [page]})).await;
+
+    c.post_empty(&format!("/canvases/{cid}/versions/2/restore")).await.assert_status(200);
+    let names: Vec<Value> = deleted(&c, &cid).await.iter().map(|e| e["name"].clone()).collect();
+    assert_eq!(names, vec![json!("B")]);
+    restore_named(&c, &cid, "B").await;
+    let now = read(&c, &cid).await;
+    let mut frames: Vec<&str> =
+        now["doc"]["boards"].as_array().expect("frames").iter().filter_map(|b| b["name"].as_str()).collect();
+    frames.retain(|n| ["A", "B"].contains(n));
+    frames.sort_unstable();
+    assert_eq!(frames, vec!["A", "B"]);
+}
+
+#[tokio::test]
+async fn test_undo_over_a_second_delete_keeps_the_arrow_for_later() {
+    if !skip_unless_available("test_undo_over_a_second_delete_keeps_the_arrow_for_later") {
+        return;
+    }
+    let srv = Server::start().await;
+    let c = srv.client();
+    let cid = canvas(&c).await;
+    let (a, b) = (frame(&srv, &cid, "A").await, frame(&srv, &cid, "B").await);
+    let saved = patch(&c, &cid, json!({"upsert": {"arrows": [{"from": a, "to": b}]}})).await;
+    let mine = named(&read(&c, &cid).await, "boards", &a).expect("there").clone();
+    let arrow = s(&saved["doc"]["arrows"][0]["id"]);
+    patch(&c, &cid, json!({"remove": [a]})).await;
+    patch(&c, &cid, json!({"remove": [b]})).await;
+
+    // Ctrl+Z after somebody else deleted the other end: the editor names the frame, not the arrow
+    let mut again = mine;
+    again.as_object_mut().expect("a frame").remove("rev");
+    patch(&c, &cid, json!({"upsert": {"boards": [again]}})).await;
+    restore_named(&c, &cid, "B").await;
+    assert!(named(&read(&c, &cid).await, "arrows", &arrow).is_some());
+}

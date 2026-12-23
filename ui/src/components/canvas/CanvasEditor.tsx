@@ -2739,7 +2739,10 @@ export function CanvasEditor({
           const id = replaceFor.current;
           if (!id || !f.length) return;
           void replaceBoard(canvasId, id, f, boardById(id)?.content?.rev ?? 0)
-            .then(() => reload())
+            .then((out) => {
+              ed.ownSave(out.board);
+              return reload();
+            })
             .catch((err: unknown) => fail('Could not replace the content', err));
         }}
       />

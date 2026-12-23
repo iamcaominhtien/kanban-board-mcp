@@ -272,6 +272,14 @@ export class CanvasHistory {
         }
       }
     }
+    // taking a frame or a note away takes the arrows drawn to it since: that is a change to ask about too
+    const leaving = new Set(
+      step.changes.filter((c) => (c.list === 'boards' || c.list === 'notes') && c[target] === null).map((c) => c.id),
+    );
+    const joined = (itemsOf(now.doc, 'arrows') as (Item & { from: string; to: string })[]).filter(
+      (a) => !inStep.has(a.id) && (leaving.has(a.from) || leaving.has(a.to)),
+    );
+    for (const a of joined) changed.push({ list: 'arrows', id: a.id, takes: true });
     if (changed.length && !force) return { kind: 'conflict', step, changed };
 
     const doc = { ...now.doc };
@@ -291,6 +299,13 @@ export class CanvasHistory {
         items[index] = next;
       } else items.splice(c.index ?? items.length, 0, { ...next });
       made.push({ ...c, [expected]: current, [target]: next, index: index < 0 ? c.index : index });
+    }
+    for (const a of joined) {
+      const items = itemsOf(doc, 'arrows');
+      const index = items.findIndex((i) => i.id === a.id);
+      if (index >= 0) items.splice(index, 1);
+      // kept in the step made, so that going the other way draws it again
+      made.push({ list: 'arrows', id: a.id, before: null, after: null, [expected]: a, index });
     }
     // an arrow whose frame or note is gone by now is not put back: the server would refuse the whole save
     const ends = new Set([...doc.boards, ...doc.notes].map((i) => i.id));

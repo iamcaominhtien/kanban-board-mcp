@@ -56,6 +56,14 @@ function clearDraft(id: string) {
   }
 }
 
+/** The arrows of a refused save that join something neither the server has nor the save adds. */
+function danglingArrows(server: CanvasDoc, upsert: ReturnType<typeof layoutChanges>['upsert']): Set<string> {
+  const added = [...(upsert.boards ?? []), ...(upsert.notes ?? [])].filter((i) => i.rev === undefined);
+  const there = new Set([...server.boards, ...server.notes, ...added].map((i) => i.id));
+  const arrows = (upsert.arrows ?? []) as unknown as CanvasDoc['arrows'];
+  return new Set(arrows.filter((a) => !there.has(a.from) || !there.has(a.to)).map((a) => a.id));
+}
+
 /** Remember, for the items that differ from `base`, who saved the canvas that has them. */
 function noteAuthors(authors: Map<string, string>, base: CanvasDoc, c: Canvas) {
   for (const id of differingIds(base, c.doc)) authors.set(id, c.updatedBy);
@@ -200,6 +208,18 @@ export function useCanvasEditor(canvasId: string) {
         }
       } catch (e) {
         const f = canvasFailure(e);
+        // an arrow to a frame or note somebody else has just removed would be refused for ever
+        if (f.status === 422 && ch.upsert.arrows?.length) {
+          const fresh = await fetchCanvas(canvasId).catch(() => null);
+          const gone = fresh ? danglingArrows(fresh.doc, ch.upsert) : new Set<string>();
+          const cur = docRef.current;
+          if (gone.size && cur) {
+            apply({ ...cur, arrows: cur.arrows.filter((a) => !gone.has(a.id)) });
+            setSave('idle');
+            setTick((t) => t + 1);
+            return;
+          }
+        }
         if (f.code === 'canvas_conflict') {
           stopped.current = true;
           setConflict({ author: f.latestAuthor ?? 'Someone', at: f.latestAt, ids: f.conflicts ?? [] });

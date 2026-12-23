@@ -224,6 +224,7 @@ export function SourceEditor({
   const [stale, setStale] = useState<{ files: { path: string; text: string }[]; entry: string } | null>(null);
   const touched = useRef(false); // a draft is written only once something was edited here
   const overNewer = useRef(false); // saving will replace content this person has not seen
+  const shown = useRef<{ files: { path: string; text: string }[]; entry: string }>({ files: [], entry: '' });
   const last = useRef(Date.now());
   const has = useRef(false);
   const gone = useRef(false);
@@ -270,7 +271,12 @@ export function SourceEditor({
           try {
             const raw = localStorage.getItem(draftKey(canvasId, board.id));
             return raw
-              ? (JSON.parse(raw) as { rev: number | null; files: { path: string; text: string }[]; entry: string })
+              ? (JSON.parse(raw) as {
+                  rev: number | null;
+                  files: { path: string; text: string }[];
+                  entry: string;
+                  overNewer?: boolean;
+                })
               : null;
           } catch {
             return null;
@@ -280,6 +286,7 @@ export function SourceEditor({
         const differs = !!saved && saved.files.some((f) => src.files.find((s) => s.path === f.path)?.text !== f.text);
         if (saved && !useDraft && differs) setStale({ files: saved.files, entry: saved.entry });
         touched.current = useDraft;
+        overNewer.current = useDraft && !!saved.overNewer;
         const list = useDraft
           ? saved.files
           : src.files.length
@@ -333,9 +340,17 @@ export function SourceEditor({
         setFiles(src.files.length ? src.files : [{ path: 'index.html', text: '<h1>New frame</h1>\n' }]);
         setEntry(src.entry);
         setActive(src.entry);
+        setServerFiles(Object.fromEntries(src.files.map((f) => [f.path, f.text])));
         setContentRev(src.rev);
         setDraftKept(false);
-        setNotice('This frame was changed while you were looking at it. The latest source is loaded; edit again.');
+        if (touched.current) {
+          // what was typed here is not thrown away: the person says which of the two to go on with
+          const typed = shown.current;
+          setStale((was) => was ?? typed);
+          setNotice(null);
+        } else {
+          setNotice('This frame was changed while you were looking at it. The latest source is loaded; edit again.');
+        }
         void loadAssets(src.rev);
         return 'reloaded' as const;
       } catch (e) {
@@ -388,7 +403,8 @@ export function SourceEditor({
     if ((phase !== 'ready' && phase !== 'lost') || !touched.current || stale) return;
     const t = window.setTimeout(() => {
       try {
-        localStorage.setItem(draftKey(canvasId, board.id), JSON.stringify({ rev: contentRev, files, entry }));
+        const draft = { rev: contentRev, files, entry, overNewer: overNewer.current || undefined };
+        localStorage.setItem(draftKey(canvasId, board.id), JSON.stringify(draft));
         setDraftKept(true);
       } catch {
         /* ignore */
@@ -397,6 +413,7 @@ export function SourceEditor({
     return () => window.clearTimeout(t);
   }, [files, entry, phase, canvasId, board.id, contentRev, stale]);
 
+  shown.current = { files, entry };
   const activeFile = files.find((f) => f.path === active) ?? files[0];
   const size = useMemo(() => files.reduce((n, f) => n + new Blob([f.text]).size, 0), [files]);
   const dsInfo = useMemo(() => {
@@ -1113,7 +1130,7 @@ export function SourceEditor({
             },
           ]}
         >
-          <p>You typed it and left before saving. “{board.name}” has been changed since then.</p>
+          <p>You typed it before “{board.name}” was changed, and it has not been saved.</p>
         </AskDialog>
       )}
       {other && !later && (

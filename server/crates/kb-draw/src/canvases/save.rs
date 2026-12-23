@@ -66,6 +66,7 @@ pub async fn save(session: &Session, canvas_id: &str, args: SaveArgs) -> Result<
     let actor = activity::current_actor();
     let new_rev = i64::from(c.rev) + 1;
     let mut conflicts: Vec<String> = Vec::new();
+    let mut taken_arrows: Vec<Value> = Vec::new();
     let mut changed = 0u32;
     let id_form = |prefix: &str| Regex::new(&format!("^{prefix}_[0-9a-f]{{8}}$")).expect("static pattern");
 
@@ -97,7 +98,8 @@ pub async fn save(session: &Session, canvas_id: &str, args: SaveArgs) -> Result<
             // naming a deleted frame or page tab again (undoing the delete) brings it back with its content
             // ("Replace theirs" over a delete does the same)
             if (!src_rev_set || args.force) && matches!(key.as_str(), "boards" | "pages") {
-                if let Some((mut item, place)) = deleted::take(&mut doc, key, &item_id) {
+                if let Some(deleted::Taken { mut item, place, arrows }) = deleted::take(&mut doc, key, &item_id) {
+                    taken_arrows.extend(arrows);
                     let end = list(&doc, key).len();
                     let at = place.map_or(end, |p| p.min(end));
                     list_mut(&mut doc, key).insert(at, Value::Object(item.clone()));
@@ -191,6 +193,13 @@ pub async fn save(session: &Session, canvas_id: &str, args: SaveArgs) -> Result<
         changed += 1;
     }
 
+    // an arrow that left with a frame now brought back, but whose other end is still away, waits with that end
+    for arrow in &taken_arrows {
+        let id = arrow.get("id").and_then(Value::as_str).unwrap_or("");
+        if find(list(&doc, "arrows"), id).is_none() {
+            deleted::hold_arrow(&mut doc, arrow);
+        }
+    }
     if !conflicts.is_empty() {
         return Err(conflict(&c, &conflicts).into());
     }
