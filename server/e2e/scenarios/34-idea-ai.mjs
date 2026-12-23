@@ -441,6 +441,31 @@ export default {
     });
 
     // ---- Prepare the ticket in the Promote dialog, and the digest's "Open Inbox"
+    await s.step('with the cap used up, the idea page\'s AI bar says why and offers nothing to press', async () => {
+      const pid = (await api('/projects'))[0].id;
+      const cap = (daily_cap) => p.request.put(`${base}/api/idea-ai/settings?project_id=${pid}`, { data: { daily_cap } });
+      const showBar = async () => {
+        await p.reload();
+        await p.getByRole('button', { name: 'Idea Space' }).click();
+        await openIdea('Night theme');
+        await p.getByTestId('idea-editor').getByRole('paragraph').filter({ hasText: SHAPE.problem }).click({ clickCount: 3 });
+        await p.getByRole('button', { name: 'AI on the selection' }).click();
+        const bar = p.getByRole('toolbar', { name: 'AI on the selection' });
+        await bar.waitFor();
+        return bar;
+      };
+      await cap(0.01);
+      let bar = await showBar();
+      await bar.getByRole('status').getByText(/AI budget for ideas is used up/).waitFor();
+      for (const a of ['improve', 'shorten', 'fix_spelling', 'explain', 'ask']) {
+        if (!(await bar.getByTestId(`ea-bar-${a}`).isDisabled())) throw new Error(a + ' can still be pressed');
+      }
+      await cap(1);
+      bar = await showBar();
+      if (await bar.getByTestId('ea-bar-improve').isDisabled()) throw new Error('improve stays disabled under the cap');
+      if (await bar.getByRole('status').count()) throw new Error('a reason is shown under the cap');
+      await openPanel();
+    });
     await s.step('Promote > Draft with AI fills the title, description with criteria, and a split into sub-tickets', async () => {
       answers({ 'idea-prepare-ticket': {
         title: 'Edit offline and sync later',

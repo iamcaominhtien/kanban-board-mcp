@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const http = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() }));
 vi.mock('../../api/client', () => ({ client: http }));
 
-import type { IdeaAdvice, IdeaAiStatus } from '../../api/ideaAi';
+import { keptKey, type IdeaAdvice, type IdeaAiStatus } from '../../api/ideaAi';
 import type { Idea } from '../../types/idea';
 import { ToastProvider } from '../Toast';
 import { AdviceBar, AskPanel, RowAdvice } from './IdeaAiExtras';
@@ -310,6 +310,17 @@ describe('Shape with AI: the panel says only what the AI is given (gh-395)', () 
     expect(screen.queryByRole('button', { name: 'Check what already exists' })).toBeNull();
   });
 
+  it('an idea with no project has no repository: with Docs and tickets off there is nothing to check against', async () => {
+    http.get.mockImplementation((url: string) =>
+      url.endsWith('/status')
+        ? ok({ ...status(), limited: true, settings: { ...status().settings, readDocs: false, readRepo: true } })
+        : ok([]),
+    );
+    panel();
+    await screen.findByRole('button', { name: 'Draft the problem and the idea' });
+    expect(screen.queryByRole('button', { name: 'Check what already exists' })).toBeNull();
+  });
+
   it('with Docs and tickets off it does not say they are read', async () => {
     settings(false, true);
     panel();
@@ -392,6 +403,40 @@ describe('Shape with AI: what is sent again', () => {
     await ask('third');
     await screen.findByText('answer to third');
     expect(sent()[3]).toEqual([]);
+  });
+});
+
+describe('Shape with AI: asked before the settings had loaded', () => {
+  it('that answer may rest on anything, so it is not sent again once a switch is off', async () => {
+    let load: (v: unknown) => void = () => {};
+    const loading = new Promise((r) => (load = r));
+    http.get.mockImplementation((url: string) => (url.endsWith('/status') ? loading : ok([])));
+    http.post.mockImplementation((_url: string, body: { question?: string }) =>
+      ok({ kind: 'ask', ai: true, member: 'An', cost: 0, model: 'm', answer: `answer to ${body.question}` }),
+    );
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    // left from "Keep": it can be tried again while the panel is still loading
+    qc.setQueryData(keptKey('IDEA-1'), [{ id: 1, kind: 'ask', title: 'kept question', error: 'The model is busy.' }]);
+    render(
+      <QueryClientProvider client={qc}>
+        <ToastProvider>
+          <ShapePanel
+            idea={idea({ stage: 'exploring' })}
+            onClose={() => {}}
+            onOpenIdea={() => {}}
+            onOpenTicket={() => {}}
+          />
+        </ToastProvider>
+      </QueryClientProvider>,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+    load({ data: { ...status(), settings: { ...status().settings, readDocs: false, readRepo: false } } });
+    await screen.findByText('answer to undefined');
+    fireEvent.change(await screen.findByLabelText('Ask about this idea'), { target: { value: 'and now?' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await screen.findByText('answer to and now?');
+    const sent = http.post.mock.calls.filter((c) => c[0] === '/api/idea-ai/shape').map((c) => c[1].earlier);
+    expect(sent[1]).toEqual([]);
   });
 });
 

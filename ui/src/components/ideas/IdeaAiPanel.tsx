@@ -192,7 +192,8 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
   async function run(kind: ShapeResult['kind'], title: string, q?: string, retryId?: number) {
     const id = retryId ?? Date.now();
     const requestId = newRequestId();
-    const reads = { docs: !!status?.settings.readDocs, repo: !!status?.settings.readRepo };
+    // unknown until the settings have loaded: such a turn is later treated as if it could have read everything
+    const reads = status ? { docs: status.settings.readDocs, repo: status.settings.readRepo } : undefined;
     setTurns((t) =>
       retryId
         ? t.map((x) =>
@@ -206,8 +207,8 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
     const earlier =
       kind === 'ask'
         ? (at < 0 ? turns : turns.slice(0, at))
-            .filter((t) => t.result && (reads.docs || t.reads?.docs === false))
-            .filter((t) => reads.repo || t.reads?.repo === false)
+            .filter((t) => t.result && (reads?.docs || t.reads?.docs === false))
+            .filter((t) => reads?.repo || t.reads?.repo === false)
             .slice(-6)
             .map((t) => ({ question: t.question ?? t.title, answer: saidBy(t.result!) }))
         : undefined;
@@ -601,8 +602,8 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
               {STARTERS.filter(
                 (s) =>
                   (s.kind !== 'effort' || (!status?.limited && status?.settings.readRepo)) &&
-                  // with both read switches off there is nothing to check against
-                  (s.kind !== 'exists' || status?.settings.readDocs || status?.settings.readRepo),
+                  // nothing to check against without Docs and tickets or a repository (an idea with no project has none)
+                  (s.kind !== 'exists' || status?.settings.readDocs || (!status?.limited && status?.settings.readRepo)),
               ).map((s) => (
                 <button
                   key={s.kind}

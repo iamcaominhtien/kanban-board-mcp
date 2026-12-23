@@ -105,6 +105,29 @@
 .ea-bar .ea-bar-ask:hover {
   background: #5a3fd0;
 }
+.ea-bar-blocked {
+  flex-wrap: wrap;
+}
+.ea-bar-blocked button:disabled,
+.ea-bar-blocked button:disabled:hover {
+  opacity: 0.45;
+  cursor: default;
+}
+.ea-bar-blocked button:disabled:hover:not(.ea-bar-ask) {
+  background: transparent;
+}
+.ea-bar-blocked .ea-bar-ask:disabled:hover {
+  background: #6b4fe0;
+}
+.ea-bar-why {
+  flex-basis: 100%;
+  width: 0;
+  min-width: 100%;
+  color: #ffd9a0;
+  font-size: 12px;
+  line-height: 1.4;
+  padding: 2px 10px 4px;
+}
 /* the draft over the text */
 .ea-draft {
   background: #fff;

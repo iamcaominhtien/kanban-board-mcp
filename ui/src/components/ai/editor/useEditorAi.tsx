@@ -54,6 +54,11 @@ export interface EditorAi {
   /** The /ai menu and the selection bar of this place, from the server's table. */
   menu: EditorActionInfo[];
   bar: EditorActionInfo[];
+  /**
+   * Why the idea page's AI cannot be asked right now (switched off, the cap used up, AI paused, a team limit), in the
+   * server's words; the selection bar then shows it and its actions are disabled. Null elsewhere and when it can.
+   */
+  blockedReason: string | null;
   /** No draft or menu is open: the selection bar may show. */
   idle: boolean;
   /** Open the /ai menu at the cursor (Ctrl+J). */
@@ -245,6 +250,11 @@ export function useEditorAi(opts: UseEditorAiOptions): EditorAi {
     [st.data?.menu, canDiagram, ticketId],
   );
   const bar = useMemo(() => st.data?.bar ?? [], [st.data?.bar]);
+  // "not_configured" keeps its actions: asking opens the tile that says how to choose an AI
+  const blockedReason =
+    surface === 'idea' && code && code !== 'ok' && code !== 'not_configured'
+      ? (st.data?.availability.message ?? 'AI help is not available right now.')
+      : null;
 
   const close = useCallback(() => setPhase({ name: 'idle' }), []);
 
@@ -763,6 +773,7 @@ export function useEditorAi(opts: UseEditorAiOptions): EditorAi {
     available,
     menu,
     bar,
+    blockedReason,
     idle: phase.name === 'idle',
     openMenu: () => openMenu(),
     run,
@@ -1201,11 +1212,16 @@ export function EditorAiSelectionBar({ ai, adapter }: { ai: EditorAi; adapter: E
   if (!ai.available || !ai.idle || !rect || !ai.bar.length) return null;
   return (
     <Floating where={() => rect} width={Math.min(420, window.innerWidth - 16)} testId="ea-bar" className="ea-bar-wrap">
-      <div className="ea-bar" role="toolbar" aria-label="AI on the selection">
+      <div
+        className={`ea-bar ${ai.blockedReason ? 'ea-bar-blocked' : ''}`}
+        role="toolbar"
+        aria-label="AI on the selection"
+      >
         {ai.bar.map((b) => (
           <button
             key={b.action}
             type="button"
+            disabled={!!ai.blockedReason}
             className={b.action === 'ask' ? 'ea-bar-ask' : undefined}
             data-testid={`ea-bar-${b.action}`}
             onClick={() => ai.run(b.action)}
@@ -1218,6 +1234,11 @@ export function EditorAiSelectionBar({ ai, adapter }: { ai: EditorAi; adapter: E
             {b.label}
           </button>
         ))}
+        {ai.blockedReason && (
+          <span className="ea-bar-why" role="status">
+            {ai.blockedReason}
+          </span>
+        )}
       </div>
     </Floating>
   );
