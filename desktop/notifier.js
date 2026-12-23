@@ -286,6 +286,17 @@ function getJson(port, path, headers, timeoutMs = 10000) {
   });
 }
 
+/** What an encoded `X-Actor` value starts with (RFC 8187); the server decodes what follows. */
+const ENCODED_ACTOR = "UTF-8''";
+
+/** A name as an `X-Actor` value, by the rule of `ui/src/api/actorHeader.ts`: Node refuses a header that holds a
+ * character above U+00FF, so anything but printable ASCII is sent percent-encoded; a plain name goes as it is. */
+function encodeActor(name) {
+  if (/^[\x20-\x7e]*$/.test(name) && !name.startsWith(ENCODED_ACTOR)) return name;
+  // a lone surrogate would make encodeURIComponent throw: the UTF-8 round trip replaces it
+  return ENCODED_ACTOR + encodeURIComponent(Buffer.from(name, 'utf8').toString('utf8'));
+}
+
 /**
  * Starts following the log for the backend on `port`. Returns the controller main.js keeps:
  * { setPort(port), setActor(name), status(), test(), refresh(), stop() }.
@@ -312,7 +323,7 @@ function startNotifier(opts) {
   const live = new Set(); // keeps Notification objects referenced so their click handlers survive GC
 
   const headers = () => {
-    const h = { 'X-Actor': actor };
+    const h = { 'X-Actor': encodeActor(actor) };
     if (apiSecret) h['X-Kanban-Secret'] = apiSecret;
     return h;
   };

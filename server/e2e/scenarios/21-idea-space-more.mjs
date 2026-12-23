@@ -201,6 +201,9 @@ export default {
       await chat.getByRole('region', { name: 'Ask AI about this idea' }).or(chat.getByTestId('scoped-chat')).first().waitFor();
       await chat.getByTestId('chat-welcome').waitFor({ timeout: 15000 });
       s.note('chat welcome', (await chat.getByTestId('chat-welcome').innerText()).slice(0, 400));
+      // the AI of an idea only reads: it says so, and the Reading row names what it is sent
+      await chat.getByTestId('chat-hint').getByText('I only answer: I cannot change anything.').waitFor();
+      await chat.getByTestId('chat-reading').getByText('Related tickets and Docs').waitFor();
       await chat.getByTestId('chat-member').waitFor();
       s.note('chat member', await chat.getByTestId('chat-member').innerText());
     });
@@ -254,8 +257,14 @@ export default {
       const cap = set.getByRole('spinbutton', { name: 'Daily cap' });
       await cap.fill('2.5');
       await cap.blur();
-      await set.getByText(/Today: \$0\.00 of \$2\.50\./).waitFor();
+      // the two chat answers above are counted on the Idea Space budget
+      await set.getByText(/Today: \$0\.04 of \$2\.50\./).waitFor();
       s.note('cap saved', await cap.inputValue());
+      // ideas with no project have a cap of their own, set from the same page
+      const loose = set.getByRole('spinbutton', { name: 'Cap for ideas with no project' });
+      await loose.fill('0.75');
+      await loose.blur();
+      await set.getByText(/Today: \$0\.00 of \$0\.75\./).waitFor();
     });
     await s.step('settings are stored: reload and read them back', async () => {
       await p.reload();

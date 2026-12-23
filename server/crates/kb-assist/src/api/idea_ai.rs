@@ -71,13 +71,20 @@ async fn need_member(session: &Session, project_id: Option<&str>) -> Res<()> {
     Ok(())
 }
 
+/// Only the board's user and project admins change the AI settings: an admin of this project, or of any project for
+/// the settings of ideas with no project, which belong to all of them.
 async fn need_admin(session: &Session, project_id: Option<&str>) -> Res<()> {
     let actor = activity::current_actor();
-    let Some(project_id) = project_id else { return Ok(()) };
     if actor == HUMAN_ACTOR {
         return Ok(());
     }
-    let rows = member::Entity::find().filter(member::Column::ProjectId.eq(project_id)).all(session).await?;
+    let members = member::Entity::find();
+    let rows = match project_id {
+        Some(project_id) => members.filter(member::Column::ProjectId.eq(project_id)),
+        None => members.filter(member::Column::Role.eq("admin")),
+    }
+    .all(session)
+    .await?;
     if role_in(&rows, &actor) != "admin" {
         return Err(fail(403, "read_only", "Only project admins change the AI settings."));
     }
@@ -234,7 +241,8 @@ async fn post_advice(Body(body): Body<AdviceBody>) -> Res<Json<Value>> {
             Ok(Some(_)) => {}
             Ok(None) => none.push(json!(idea_id)),
             Err(Error::Idea(exc)) => {
-                if ["off", "no_member", "unavailable", "cap"].contains(&exc.code.as_str()) {
+                if ["off", "no_member", "unavailable", "cap", "paused", "limit", "old_cli"].contains(&exc.code.as_str())
+                {
                     // nothing else can work either
                     return Err(ai_error(&exc));
                 }
@@ -331,6 +339,9 @@ struct ShapeBody {
     kind: String,
     #[serde(default)]
     question: Option<String>,
+    /// What was asked in the same panel before, for a follow-up.
+    #[serde(default)]
+    earlier: Vec<idea_ai::Earlier>,
     #[serde(default)]
     request_id: Option<String>,
 }
@@ -358,9 +369,10 @@ async fn post_shape(Body(body): Body<ShapeBody>) -> Res<Json<Value>> {
     need_member(&session, idea.project_id.as_deref()).await?;
     let person = activity::current_actor();
     let (idea_id, kind, question) = (body.idea_id.clone(), body.kind.clone(), body.question.clone());
+    let earlier = body.earlier.clone();
     let run = async move {
         let session = kb_db::session();
-        idea_ai::shape(&session, &idea_id, &kind, question.as_deref(), &person).await
+        idea_ai::shape(&session, &idea_id, &kind, question.as_deref(), &earlier, &person).await
     };
     match idea_ai::run_stoppable(body.request_id.as_deref(), run).await {
         Ok(out) => obj(out),

@@ -115,7 +115,7 @@ change, are in the service and not in a router.
 | # | Middleware | What it does |
 |---|---|---|
 | 1 | `log_requests` | Logs a 4xx at warning level and a 5xx at error level, with the time taken |
-| 2 | `record_activity_actor` | Names who acts: the board's user, or the name in `X-Actor`. Each request runs in a context of its own (`kb_base::ctx`), so the activity log attributes a change to the right actor. It also notes the local address the request came in on (where a run's CLI reaches the board, and the draw.io origin) |
+| 2 | `record_activity_actor` | Names who acts: the board's user, or the name in `X-Actor` (decoded when sent as `UTF-8''<percent-encoded>`). Each request runs in a context of its own (`kb_base::ctx`), so the activity log attributes a change to the right actor. It also notes the local address the request came in on (where a run's CLI reaches the board, and the draw.io origin) |
 | 3 | `require_the_apps_secret` | When the desktop app gave the server a secret on its standard input, a POST, PUT, PATCH or DELETE needs it in `X-Kanban-Secret` (except `/mcp`, `/logs/client`, `/ai/hooks`, `/internal/ai/`). Without the app nothing is checked |
 | 4 | `database_unreachable` | While a PostgreSQL or MySQL database does not answer, a request that needs it gets one quick 503 with `code: database_unreachable`, which the UI shows as its reconnect screen (not for `/database`, `/version`, `/settings`, `/events`, `/logs`, `/mcp-clients`, `/assets`, `/drawio` and the UI's files) |
 | 5 | `cors` | Starlette's CORS as before: every origin, no credentials. Safe because the server binds to `127.0.0.1` only |
