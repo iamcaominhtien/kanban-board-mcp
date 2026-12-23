@@ -420,6 +420,8 @@ pub struct IdeaTicketRead {
     pub outcome_note: Option<String>,
     pub effort_guess: Option<String>,
     pub workspace_retention: String,
+    /// the version of `body`, sent back as `base_rev` with a page save
+    pub body_rev: i32,
     pub former_ticket_id: Option<String>,
     pub comment_count: usize,
     pub log_count: usize,
@@ -481,6 +483,7 @@ impl IdeaTicketRead {
             outcome_note: row.outcome_note.clone(),
             effort_guess: row.effort_guess.clone(),
             workspace_retention: row.workspace_retention.clone(),
+            body_rev: row.body_rev,
             former_ticket_id: row.former_ticket_id.clone(),
             comment_count: idea.comment_records.len(),
             log_count: idea.log_records.len(),
@@ -658,6 +661,12 @@ pub struct PageBody {
     pub workspace_retention: Option<Retention>,
     #[serde(default)]
     pub ai: bool,
+    /// The `body_rev` the sent `body` was written on; without it the save is taken as it comes.
+    #[serde(default)]
+    pub base_rev: Option<i32>,
+    /// A version of the page text the person chose not to keep.
+    #[serde(default, deserialize_with = "opt_max_chars::<_, 200000>")]
+    pub set_aside: Option<String>,
 }
 
 /// Assign the idea to a project, move it to another, or take it out of its project (null) (`ProjectBody`).

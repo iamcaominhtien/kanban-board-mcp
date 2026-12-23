@@ -1432,6 +1432,8 @@ CREATE TABLE idea_ticket (
 	assumptions VARCHAR NOT NULL, 
 	created_at VARCHAR NOT NULL, 
 	updated_at VARCHAR NOT NULL, 
+	body_rev INTEGER NOT NULL, 
+	body_by VARCHAR, 
 	PRIMARY KEY (id)
 );
 

@@ -78,6 +78,98 @@ export default {
       await openIdea('Offline mode');
     });
 
+    // ---- the page, written by two people
+    await s.step('two people on one page: the second to save is asked, and neither text is lost', async () => {
+      const editor = p.getByTestId('idea-editor').locator('.ProseMirror');
+      const path = '/api/idea-tickets/IDEA-1';
+      const stored = async () => (await get(path)).body;
+      const becomes = async (what, test) => {
+        for (let i = 0; i < 50 && !test(await stored()); i++) await p.waitForTimeout(100);
+        if (!test(await stored())) throw new Error(`${what}: the page holds ${JSON.stringify(await stored())}`);
+      };
+      await editor.click();
+      await p.keyboard.type('mine first');
+      await becomes('the first save', (b) => b.includes('mine first'));
+      // someone else writes while our next save is still waiting for the pause in typing
+      await p.keyboard.type(' and more');
+      await send('PATCH', `${path}/page`, { body: 'their words' });
+      await p.getByTestId('page-clash').getByText('their words').waitFor();
+      if ((await stored()) !== 'their words') throw new Error('saved without asking');
+      await p.keyboard.press('Escape');
+      await p.getByTestId('page-clash-banner').getByRole('button', { name: 'Choose a version' }).click();
+      await p.getByTestId('page-clash').getByRole('button', { name: 'Keep mine' }).click();
+      await becomes('keep mine', (b) => b.includes('mine first and more'));
+      await editor.click();
+      await p.keyboard.press('End');
+      await p.keyboard.type(' again');
+      await send('PATCH', `${path}/page`, { body: 'their second words' });
+      await p.getByTestId('page-clash').getByRole('button', { name: 'Take theirs' }).click();
+      await editor.getByText('their second words').waitFor();
+      await p.getByTestId('page-clash').waitFor({ state: 'detached' });
+      await p.waitForTimeout(1200);
+      if ((await stored()) !== 'their second words') throw new Error('my text overwrote theirs after all');
+      const activity = JSON.stringify(await get(`${path}/activity`));
+      if (!activity.includes('their words') || !activity.includes(' again')) throw new Error('a text that lost is not in the activity');
+    }, { expectConsole: true }); // the refused saves are 409s
+
+    await s.step('the choice waits for the typing to stop: no key is lost to the dialog', async () => {
+      const editor = p.getByTestId('idea-editor').locator('.ProseMirror');
+      const path = '/api/idea-tickets/IDEA-1';
+      await editor.click();
+      await p.keyboard.press('End');
+      // someone else saves while this person is in the middle of a long sentence
+      const theirs = new Promise((done) => setTimeout(() => done(send('PATCH', `${path}/page`, { body: 'their third words' })), 1500));
+      const long = ' one two three four five six seven eight nine ten';
+      await p.keyboard.type(long, { delay: 80 });
+      await theirs;
+      await p.getByTestId('page-clash').waitFor();
+      const mine = await p.getByTestId('page-clash').getByRole('region', { name: 'Your text' }).or(p.getByTestId('page-clash').getByLabel('Your text')).first().innerText();
+      if (!mine.includes(long.trim())) throw new Error(`typing was cut off: ${mine}`);
+      // Tab stays in the dialog
+      for (let i = 0; i < 8; i++) await p.keyboard.press('Tab');
+      if (!(await p.evaluate(() => !!document.activeElement?.closest('[data-testid="page-clash"]')))) throw new Error('focus left the dialog');
+      await p.getByTestId('page-clash').getByRole('button', { name: 'Take theirs' }).click();
+      await editor.getByText('their third words').waitFor();
+    }, { expectConsole: true });
+
+    await s.step('a save that cannot reach the server is shown, and goes through by itself', async () => {
+      const editor = p.getByTestId('idea-editor').locator('.ProseMirror');
+      const path = '/api/idea-tickets/IDEA-1';
+      await p.context().setOffline(true);
+      await editor.click();
+      await p.keyboard.press('End');
+      await p.keyboard.type(' offline words');
+      await p.getByTestId('page-save-failed').waitFor();
+      await p.context().setOffline(false);
+      await p.getByTestId('page-save-failed').waitFor({ state: 'detached' });
+      if (!(await get(path)).body.includes('offline words')) throw new Error('the text never arrived');
+    }, { expectConsole: true });
+
+    await s.step('a second window is not offered what another is still holding, and is once that one has closed', async () => {
+      const path = '/api/idea-tickets/IDEA-1';
+      const offer = p.getByText('Text you wrote here was not saved');
+      const second = await p.context().newPage();
+      await second.goto(s.server.base);
+      // the app comes back to the view it was on, so wait for the button rather than for the board
+      await second.getByRole('button', { name: 'Idea Space' }).click();
+      await second.getByRole('button', { name: 'Exploring' }).click();
+      await second.getByText('Offline mode', { exact: true }).first().click();
+      await second.route(`**${path}/page`, (route) => route.abort());
+      await second.getByTestId('idea-editor').locator('.ProseMirror').click();
+      await second.keyboard.press('End');
+      await second.keyboard.type(' second window words');
+      await second.getByTestId('page-save-failed').waitFor();
+      await openIdea('Offline mode');
+      await s.settle();
+      if (await offer.count()) throw new Error('offered the text of a window that is still open');
+      await second.close();
+      await openIdea('Offline mode');
+      await offer.waitFor();
+      await p.getByRole('button', { name: 'Use my text' }).click();
+      for (let i = 0; i < 50 && !(await get(path)).body.includes('second window words'); i++) await p.waitForTimeout(100);
+      if (!(await get(path)).body.includes('second window words')) throw new Error('the text of the closed window was not saved');
+    }, { expectConsole: true });
+
     // ---- comments
     await s.step('Comments tab starts empty', async () => {
       await openTab(/^Comments/, 'comments-tab');

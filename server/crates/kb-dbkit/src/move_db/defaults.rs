@@ -234,6 +234,7 @@ pub const DEFAULTS: &[(&str, &str, Default)] = &[
     ("idea_ticket", "prev_state", Default::Str("{}")),
     ("idea_ticket", "merge_undo", Default::Str("{}")),
     ("idea_ticket", "workspace_retention", Default::Str("open_then_30")),
+    ("idea_ticket", "body_rev", Default::Int(0)),
     ("idea_ticket", "body", Default::Str("")),
     ("idea_ticket", "details", Default::Str("")),
     ("idea_ticket", "idea_color", Default::Str("yellow")),

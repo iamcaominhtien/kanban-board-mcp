@@ -100,6 +100,36 @@ pub async fn get_or_raise(session: &Session, idea_id: &str) -> Result<Idea, Erro
     }
 }
 
+/// Reads an idea that is about to be changed, under its row's write lock: its activity and its page text are rewritten
+/// whole, so a second writer has to wait for this one and then read what it wrote.
+///
+/// # Errors
+/// The idea does not exist.
+pub(crate) async fn get_for_edit(session: &Session, idea_id: &str) -> Result<Idea, Error> {
+    use kb_db::entities::idea_ticket;
+    session.read_for_edit::<idea_ticket::Entity, _>(idea_id).await?;
+    get_or_raise(session, idea_id).await
+}
+
+/// Records a page text that is being replaced, whole.
+pub(crate) fn record_set_aside(
+    row: &mut kb_db::entities::idea_ticket::Model,
+    text: &str,
+    now: &str,
+    author: Option<&str>,
+) {
+    let mut meta = serde_json::Map::new();
+    meta.insert("text".into(), serde_json::json!(text));
+    crate::idea_tickets::add_trail(row, "Page text set aside", now, author, Some("page"), Some(meta), false);
+}
+
+/// Writes the page text of an idea: every write raises its version, which a page save is checked against.
+pub(crate) fn write_body(row: &mut kb_db::entities::idea_ticket::Model, text: String, author: Option<&str>) {
+    row.body = text;
+    row.body_rev += 1;
+    row.body_by = author.map(str::to_string);
+}
+
 /// `_save(session, idea)`: touch the idea, save it and read it again.
 pub(crate) async fn save(session: &Session, idea: &mut Idea) -> Result<Idea, Error> {
     let now = now();

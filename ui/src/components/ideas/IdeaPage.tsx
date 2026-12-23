@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { PageClashDialog, PageDraftOffer } from './PageClash';
+import { usePageSave, type PageStatus } from './usePageSave';
+import { useEffect, useRef, useState, type ReactNode, useLayoutEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useScopeState } from '../../api/assist';
 import { useDocsTree } from '../../api/docs';
@@ -43,7 +45,7 @@ import { AskAiButton, AskAiShortcut, IdeaChat } from './IdeaChat';
 import { LineIcon } from '../ui/LineIcon';
 
 type Tab = 'page' | 'assumptions' | 'evidence' | 'comments' | 'log' | 'workspace' | 'activity';
-type SaveState = 'saved' | 'saving' | 'error' | 'refused' | 'readonly';
+type SaveState = PageStatus | 'refused' | 'readonly';
 
 /** The three tools of the header (icon buttons; hover shows a short summary). Each opens in place of the tabs' body. */
 const TOOLS: { id: Tab; label: string; icon: IdeaIconName; summary: (idea: Idea) => string }[] = [
@@ -171,17 +173,22 @@ export function IdeaPage({
         {tab === 'page' && saveState && (
           <span
             className={`is-muted is-head-saved ${saveState === 'refused' ? 'is-head-saved-full' : ''}`}
+            data-testid="page-save-state"
             aria-live="polite"
           >
-            {saveState === 'refused'
-              ? 'Not saved: this idea can no longer be changed. Copy your text before you leave.'
-              : saveState === 'readonly'
-                ? 'Read only'
-                : saveState === 'saving'
-                  ? 'Saving…'
-                  : saveState === 'error'
-                    ? 'Could not save. Your text is kept here; keep typing to retry.'
-                    : 'Saved'}
+            {saveState === 'offer'
+              ? 'Unsaved text found'
+              : saveState === 'clash'
+                ? 'Not saved: choose a version'
+                : saveState === 'refused'
+                  ? 'Not saved: this idea can no longer be changed. Copy your text before you leave.'
+                  : saveState === 'readonly'
+                    ? 'Read only'
+                    : saveState === 'saving'
+                      ? 'Saving…'
+                      : saveState === 'error'
+                        ? 'Could not save'
+                        : 'Saved'}
           </span>
         )}
         {TOOLS.map((t) => (
@@ -398,6 +405,7 @@ export function IdeaPage({
           <div className="is-page-body">
             {tab === 'page' && (
               <PageTab
+                key={idea.id}
                 idea={idea}
                 projects={projects}
                 readOnly={readOnly}
@@ -920,7 +928,6 @@ function PageTab({
   /** "Saved", "Saving…" or the error, shown in the page header. */
   onStatus: (s: SaveState | null) => void;
 }) {
-  const edit = useEditIdeaPage();
   const editor = useRef<DocsEditorHandle>(null);
   const projectId = idea.projectId ?? projects[0]?.id ?? '';
   const tree = useDocsTree(projectId);
@@ -929,53 +936,14 @@ function PageTab({
   const aiOn = !!aiStatus && aiStatus.state !== 'off';
   const askScope = useScopeState(aiOn && !idea.projectId ? { kind: 'idea', id: idea.id } : null);
   const aiProjectId = aiOn ? (idea.projectId ?? askScope.data?.scope.projectId) : undefined;
-  const [value, setValue] = useState(idea.body);
-  const [status, setStatus] = useState<'saved' | 'saving' | 'error'>('saved');
-  const latest = useRef({ value: idea.body, id: idea.id, saved: idea.body });
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  // `mutate` is stable; `edit` changes on every mutation state, which would re-run the unmount flush below
-  const { mutate } = edit;
-  const save = useCallback(
-    (body: string) => {
-      setStatus('saving');
-      mutate(
-        { id: latest.current.id, body },
-        {
-          onSuccess: () => {
-            latest.current.saved = body;
-            setStatus(latest.current.value === body ? 'saved' : 'saving');
-          },
-          onError: () => setStatus('error'),
-        },
-      );
-    },
-    [mutate],
-  );
-
-  // a different idea, or a change made elsewhere while there are no edits of ours, reloads the text
-  useEffect(() => {
-    if (latest.current.id !== idea.id || latest.current.value === latest.current.saved) {
-      latest.current = { value: idea.body, id: idea.id, saved: idea.body };
-      setValue(idea.body);
-    }
-  }, [idea.id, idea.body]);
-
-  useEffect(
-    () => () => {
-      if (timer.current) {
-        clearTimeout(timer.current);
-        timer.current = null;
-        if (latest.current.value !== latest.current.saved) save(latest.current.value);
-      }
-    },
-    [save],
-  );
+  const page = usePageSave(idea, () => editor.current?.flush());
+  // leaving within the editor's report delay: its last keys are taken first (this runs before the editor is gone)
+  useLayoutEffect(() => () => void editor.current?.flush(), []);
 
   useEffect(() => {
     // a save refused because the idea closed or the role changed must not hide behind "Read only"
-    onStatus(readOnly ? (status === 'error' ? 'refused' : 'readonly') : status);
-  }, [onStatus, readOnly, status]);
+    onStatus(readOnly ? (page.status === 'error' ? 'refused' : 'readonly') : page.status);
+  }, [onStatus, readOnly, page.status]);
   useEffect(() => () => onStatus(null), [onStatus]);
 
   if (!projectId) {
@@ -984,28 +952,53 @@ function PageTab({
 
   return (
     <div className="is-editor" data-testid="idea-editor">
+      {page.offer && (
+        <PageDraftOffer
+          draft={page.offer}
+          pageChanged={page.offer.base !== idea.body}
+          readOnly={readOnly}
+          onUse={page.takeOffer}
+          onDiscard={page.discardOffer}
+        />
+      )}
+      {page.status === 'error' && (
+        <div className="is-banner is-banner-warn" style={{ marginBottom: 10 }} data-testid="page-save-failed">
+          <div style={{ flex: 1 }}>
+            <b>Could not save.</b> Your text is kept here.
+          </div>
+          {!readOnly && (
+            <button type="button" className="is-btn is-btn-sm" onClick={() => void page.retryNow()}>
+              Try again
+            </button>
+          )}
+        </div>
+      )}
+      {page.clash && (
+        <PageClashDialog
+          clash={page.clash}
+          mine={page.value}
+          readOnly={readOnly}
+          taking={page.taking}
+          lastTyped={page.lastTyped}
+          onKeepMine={page.keepMine}
+          onTakeTheirs={readOnly ? page.showTheirs : page.takeTheirs}
+        />
+      )}
       <DocsEditor
         ref={editor}
         projectId={projectId}
-        markdown={value}
+        markdown={page.value}
         nodes={tree.data ?? []}
         currentPageId={idea.id}
         sketchOwnerKind="idea"
         inlineAi={{ surface: 'idea', projectId: aiProjectId }}
         pageTitle={idea.title}
         toc={null}
-        readOnly={readOnly}
+        // typing waits until the left-over text is used or dropped, so neither can replace the other unseen
+        readOnly={readOnly || !!page.offer || page.taking}
         onOpenTicket={onOpenTicket}
-        onChange={(md) => {
-          if (md === latest.current.value) return;
-          latest.current.value = md;
-          setValue(md);
-          if (timer.current) clearTimeout(timer.current);
-          timer.current = setTimeout(() => {
-            timer.current = null;
-            if (latest.current.value !== latest.current.saved) save(latest.current.value);
-          }, 900);
-        }}
+        onChange={page.change}
+        onTyping={page.typing}
       />
     </div>
   );

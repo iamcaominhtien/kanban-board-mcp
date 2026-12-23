@@ -244,10 +244,11 @@ export function useTagSuggestions(text: string, exclude?: string) {
 // ─── mutations ────────────────────────────────────────────────────────────
 
 /** A mutation that refreshes every Idea Space query (and the tickets, which promote and tests change). */
-function useIdeaMutation<V, R>(fn: (v: V) => Promise<R>) {
+function useIdeaMutation<V, R>(fn: (v: V) => Promise<R>, networkMode: 'online' | 'always' = 'online') {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: fn,
+    networkMode,
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ideaKeys.all });
       qc.invalidateQueries({ queryKey: ['tickets'] });
@@ -333,12 +334,18 @@ export interface PagePatch {
   effortGuess?: string | null;
   workspaceRetention?: 'open_then_30' | '30_days' | 'forever';
   ai?: boolean;
+  /** The `bodyRev` that `body` was written on: the server refuses the save if the page moved on. */
+  baseRev?: number;
+  /** A version of the page text that was not kept, recorded in the activity. */
+  setAside?: string;
 }
 
 /** Mutation: edit the page text, title, tags, owner, effort guess or workspace retention of an idea. */
 export function useEditIdeaPage() {
   return useIdeaMutation(
     async ({ id, ...body }: PagePatch & { id: string }) => (await client.patch<Idea>(`${BASE}/${id}/page`, body)).data,
+    // sent even when the browser says it is offline: a save must fail and be seen to fail, not wait unsaid
+    'always',
   );
 }
 

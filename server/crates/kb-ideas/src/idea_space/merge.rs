@@ -3,13 +3,15 @@
 use chrono::Duration;
 use kb_base::{pyjson, pytext, time};
 use kb_db::Session;
-use kb_db::entities::idea_vote;
+use kb_db::entities::{idea_ticket, idea_vote};
 use kb_db::sea_orm::{ActiveModelTrait, ActiveValue::Set, ModelTrait};
 use kb_doctext::pystr::rstrip;
 use serde_json::{Map, Value, json};
 
 use super::stages::{close_advice, snapshot};
-use super::{get, get_or_raise, json_or, legacy_status_for_stage, now, save};
+use super::{
+    get, get_for_edit, get_or_raise, json_or, legacy_status_for_stage, now, record_set_aside, save, write_body,
+};
 use crate::error::{Error, rule_error, value_error};
 use crate::idea_tickets::{add_trail, reload};
 use crate::model::Idea;
@@ -24,6 +26,12 @@ pub const MERGE_UNDO_MINUTES: i64 = 10;
 pub async fn merge(session: &Session, source_id: &str, target_id: &str, author: Option<&str>) -> Result<Idea, Error> {
     if source_id == target_id {
         return rule_error("merge_self", "An idea cannot be merged into itself");
+    }
+    // both rows, in id order, so two merges the other way round cannot wait for each other
+    let mut ids = [source_id, target_id];
+    ids.sort_unstable();
+    for id in ids {
+        session.read_for_edit::<idea_ticket::Entity, _>(id).await?;
     }
     let mut source = get_or_raise(session, source_id).await?;
     let mut target = get_or_raise(session, target_id).await?;
@@ -58,7 +66,9 @@ pub async fn merge(session: &Session, source_id: &str, target_id: &str, author: 
             piece.push_str(&format!("\n\n> {}", pyjson::py_str(quote)));
         }
     }
-    target.row.body = pytext::strip(&format!("{}{piece}", target.row.body)).to_string();
+    let merged = pytext::strip(&format!("{}{piece}", target.row.body)).to_string();
+    write_body(&mut target.row, merged, author);
+    undo.insert("rev".into(), json!(target.row.body_rev));
     for voter in &added {
         let mut vote = idea_vote::new();
         vote.idea_id = Set(target.row.id.clone());
@@ -95,7 +105,16 @@ pub async fn merge(session: &Session, source_id: &str, target_id: &str, author: 
 ///
 /// Fails with `IdeaRuleError`: `nothing_to_undo` or `undo_expired`.
 pub async fn undo_merge(session: &Session, target_id: &str, author: Option<&str>) -> Result<Idea, Error> {
-    let mut target = get_or_raise(session, target_id).await?;
+    // both rows, in id order like `merge`, so a merge and an undo on one pair cannot wait for each other
+    let seen = get_or_raise(session, target_id).await?;
+    let merged = json_or(&seen.row.merge_undo, json!({}));
+    let mut ids = vec![target_id.to_string()];
+    ids.extend(get(&merged, "source").as_str().map(str::to_string));
+    ids.sort_unstable();
+    for id in &ids {
+        session.read_for_edit::<idea_ticket::Entity, _>(id.as_str()).await?;
+    }
+    let mut target = get_for_edit(session, target_id).await?;
     let undo = json_or(&target.row.merge_undo, json!({}));
     if !pyjson::truthy(&undo) {
         return rule_error("nothing_to_undo", "There is no merge to undo");
@@ -119,7 +138,14 @@ pub async fn undo_merge(session: &Session, target_id: &str, author: Option<&str>
     let key = |name: &str| -> Result<&Value, Error> {
         undo.get(name).ok_or_else(|| Error::Other(format!("KeyError: '{name}'")))
     };
-    target.row.body = key("target_body")?.as_str().unwrap_or("").to_string();
+    let restored = key("target_body")?.as_str().unwrap_or("").to_string();
+    // text written since the merge is not the merge's to throw away: it is kept whole before the old text returns
+    let since = undo.get("rev").and_then(Value::as_i64) != Some(i64::from(target.row.body_rev));
+    if since && !target.row.body.is_empty() && target.row.body != restored {
+        let current = target.row.body.clone();
+        record_set_aside(&mut target.row, &current, &now, author);
+    }
+    write_body(&mut target.row, restored, author);
     let voters: Vec<&str> =
         key("votes")?.as_array().map(|v| v.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
     for vote in target.vote_records.clone() {
@@ -136,7 +162,7 @@ pub async fn undo_merge(session: &Session, target_id: &str, author: Option<&str>
     add_trail(&mut target.row, &label, &now, author, Some("merge"), Some(meta), false);
     save(session, &mut target).await?;
 
-    let mut source = get_or_raise(session, &source_id).await?;
+    let mut source = get_for_edit(session, &source_id).await?;
     let snap = key("source_snapshot")?;
     let Some(stage) = get(snap, "stage").as_str() else {
         return Err(Error::Other("KeyError: 'stage'".to_string()));
@@ -168,7 +194,7 @@ pub async fn vote(session: &Session, idea_id: &str, voter: &str, on: bool) -> Re
     if voter.is_empty() {
         return value_error("voter cannot be empty");
     }
-    let mut idea = get_or_raise(session, idea_id).await?;
+    let mut idea = get_for_edit(session, idea_id).await?;
     let have = idea.vote_records.iter().find(|v| v.voter == voter).cloned();
     if on && have.is_none() {
         let mut row = idea_vote::new();

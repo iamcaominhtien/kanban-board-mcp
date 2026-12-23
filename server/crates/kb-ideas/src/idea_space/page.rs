@@ -7,7 +7,7 @@ use kb_db::entities::project;
 use kb_db::sea_orm::EntityTrait;
 use serde_json::{Map, Value, json};
 
-use super::{get_or_raise, now, save};
+use super::{get_for_edit, now, record_set_aside, save, write_body};
 use crate::error::{Error, value_error};
 use crate::idea_tickets::{DEFAULT_AUTHOR, add_trail};
 use crate::model::{Idea, WORKSPACE_RETENTIONS};
@@ -21,7 +21,7 @@ pub async fn assign_project(
     project_id: Option<&str>,
     author: Option<&str>,
 ) -> Result<Idea, Error> {
-    let mut idea = get_or_raise(session, idea_id).await?;
+    let mut idea = get_for_edit(session, idea_id).await?;
     if let Some(project_id) = project_id {
         if project::Entity::find_by_id(project_id).one(session).await?.is_none() {
             return value_error(format!("Project '{project_id}' not found"));
@@ -55,6 +55,8 @@ pub enum Sent<'a> {
 pub struct PageChanges<'a> {
     /// The markdown body of the page.
     pub body: Option<&'a str>,
+    /// A version of the page text that was not kept, recorded in the activity.
+    pub set_aside: Option<&'a str>,
     /// The details.
     pub details: Option<&'a str>,
     /// The owner (None clears it).
@@ -77,6 +79,7 @@ impl Default for PageChanges<'_> {
     fn default() -> Self {
         Self {
             body: None,
+            set_aside: None,
             details: None,
             owner: Sent::Skip,
             effort_guess: Sent::Skip,
@@ -98,17 +101,22 @@ fn head(text: &str, n: usize) -> String {
 ///
 /// Text edits are recorded with a short before/after so Activity can show what changed.
 pub async fn update_page(session: &Session, idea_id: &str, changes: &PageChanges<'_>) -> Result<Idea, Error> {
-    let mut idea = get_or_raise(session, idea_id).await?;
+    let mut idea = get_for_edit(session, idea_id).await?;
     let now = now();
     let author = changes.author;
     let ai = changes.ai;
     if let Some(body) = changes.body.filter(|b| *b != idea.row.body) {
-        let old = std::mem::replace(&mut idea.row.body, body.to_string());
+        let old = idea.row.body.clone();
+        write_body(&mut idea.row, body.to_string(), author);
         let label = format!("Page text edited{}", if ai { " with AI" } else { "" });
         let mut meta = Map::new();
         meta.insert("from".into(), json!(head(&old, 600)));
         meta.insert("to".into(), json!(head(body, 600)));
         add_trail(&mut idea.row, &label, &now, author, Some("page"), Some(meta), ai);
+    }
+    // the text that lost a clash of two saves is kept whole, so nobody's words disappear
+    if let Some(text) = changes.set_aside.filter(|t| !t.is_empty() && *t != idea.row.body) {
+        record_set_aside(&mut idea.row, text, &now, author);
     }
     if let Some(details) = changes.details.filter(|d| *d != idea.row.details) {
         idea.row.details = details.to_string();
@@ -158,7 +166,7 @@ pub async fn record_outcome(
     if !["worked", "partly", "no"].contains(&outcome) {
         return value_error("outcome must be worked, partly or no");
     }
-    let mut idea = get_or_raise(session, idea_id).await?;
+    let mut idea = get_for_edit(session, idea_id).await?;
     idea.row.outcome = Some(outcome.to_string());
     idea.row.outcome_note = note.map(str::to_string);
     let mut meta = Map::new();

@@ -28,6 +28,7 @@ import { useToast } from '../Toast';
 import { AiChip, BulbIcon } from './ideaShared';
 import { IdeaIcon } from './ideaIcons';
 import { LineIcon } from '../ui/LineIcon';
+import { appendToPage } from './usePageSave';
 
 const money = (n: number) => (n < 0.01 ? `$${n.toFixed(3)}` : `$${n.toFixed(2)}`);
 
@@ -156,6 +157,7 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
   >([]);
   const [question, setQuestion] = useState('');
   const [added, setAdded] = useState<Set<string>>(new Set());
+  const [adding, setAdding] = useState(false);
   const kept = useKeptSuggestions(idea.id);
 
   // the suggestions asked for on Keep (ICT-5) join the conversation, and fill in as they arrive
@@ -208,13 +210,14 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
     };
 
   async function addProblem(r: ShapeResult) {
+    setAdding(true);
     const text = [r.problem && `## Problem\n\n${r.problem}`, r.idea && `## Idea\n\n${r.idea}`]
       .filter(Boolean)
       .join('\n\n');
-    await edit
-      .mutateAsync({ id: idea.id, body: idea.body ? `${idea.body}\n\n${text}` : text, ai: true })
-      .catch(oops('Could not add'));
-    mark('problem');
+    await appendToPage(edit.mutateAsync, idea, text)
+      .then(() => mark('problem'))
+      .catch(oops('Could not add'))
+      .finally(() => setAdding(false));
   }
 
   function renderResult(turn: (typeof turns)[number]) {
@@ -235,7 +238,7 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
             <button
               type="button"
               className="is-btn is-btn-sm"
-              disabled={added.has('problem')}
+              disabled={added.has('problem') || adding}
               onClick={() => addProblem(r)}
             >
               {added.has('problem') ? 'Added' : 'Add to the page'}

@@ -7,7 +7,7 @@ use kb_db::entities::{idea_advice, idea_ticket};
 use kb_db::sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use serde_json::{Map, Value, json};
 
-use super::{get, get_or_raise, json_or, legacy_status_for_stage, now, save};
+use super::{get, get_for_edit, json_or, legacy_status_for_stage, now, save};
 use crate::error::{Error, rule_error, rule_error_with, value_error};
 use crate::idea_tickets::{DEFAULT_AUTHOR, add_trail};
 use crate::model::{ARCHIVE_REASONS, IDEA_STAGES, Idea, idea_readiness};
@@ -151,7 +151,7 @@ pub async fn move_stage(session: &Session, idea_id: &str, to_stage: &str, args: 
     if !IDEA_STAGES.contains(&to_stage) {
         return value_error(format!("Unknown stage '{to_stage}'"));
     }
-    let mut idea = get_or_raise(session, idea_id).await?;
+    let mut idea = get_for_edit(session, idea_id).await?;
     if idea.row.stage == to_stage {
         return Ok(idea);
     }
@@ -231,7 +231,7 @@ pub async fn move_stage(session: &Session, idea_id: &str, to_stage: &str, args: 
 ///
 /// Fails with `IdeaRuleError`: `nothing_to_undo` when there is no move to take back, or `building_locked`.
 pub async fn undo_last_move(session: &Session, idea_id: &str, author: Option<&str>) -> Result<Idea, Error> {
-    let mut idea = get_or_raise(session, idea_id).await?;
+    let mut idea = get_for_edit(session, idea_id).await?;
     let snap = json_or(&idea.row.prev_state, json!({}));
     let snap_stage_changed = get(&snap, "after");
     let stage_changed_at = idea.row.stage_changed_at.as_deref().map_or(Value::Null, |s| json!(s));

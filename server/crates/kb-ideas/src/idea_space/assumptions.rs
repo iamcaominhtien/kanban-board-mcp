@@ -7,7 +7,7 @@ use kb_db::entities::{idea_evidence, ticket};
 use kb_db::sea_orm::{ActiveModelTrait, ActiveValue::Set, EntityTrait, ModelTrait};
 use serde_json::{Map, Value, json};
 
-use super::{get_or_raise, now, save};
+use super::{get_for_edit, get_or_raise, now, save};
 use crate::error::{Error, rule_error, value_error};
 use crate::idea_tickets::{add_trail, assumption_meta, find_assumption, update_assumption_status};
 use crate::model::{EVIDENCE_KINDS, Idea};
@@ -39,7 +39,7 @@ pub async fn add_evidence(
     if pytext::strip(reference).is_empty() {
         return value_error("ref cannot be empty");
     }
-    let mut idea = get_or_raise(session, idea_id).await?;
+    let mut idea = get_for_edit(session, idea_id).await?;
     let now = now();
     for aid in assumption_ids {
         let a = find_assumption(&idea, aid)?;
@@ -78,7 +78,7 @@ pub async fn delete_evidence(
     evidence_id: &str,
     author: Option<&str>,
 ) -> Result<Idea, Error> {
-    let mut idea = get_or_raise(session, idea_id).await?;
+    let mut idea = get_for_edit(session, idea_id).await?;
     for a in &idea.assumption_records {
         if let Some(found) = a.evidence.iter().find(|e| e.id == evidence_id) {
             found.clone().delete(session).await?;
@@ -164,7 +164,7 @@ pub async fn create_test_ticket(
     let mut linked = kb_db::edit(stored.clone());
     linked.tests_assumption_id = Set(Some(assumption_id.to_string()));
     let ticket_row = linked.update(session).await?;
-    let mut idea = get_or_raise(session, idea_id).await?;
+    let mut idea = get_for_edit(session, idea_id).await?;
     let found = find_assumption(&idea, assumption_id)?;
     let mut a = found.row.clone();
     a.test_ticket_id = Some(ticket_row.id.clone());
@@ -197,7 +197,7 @@ pub async fn resolve_assumption(
         return value_error("outcome must be validated, disproved or unsure");
     }
     if outcome == "unsure" {
-        let mut idea = get_or_raise(session, idea_id).await?;
+        let mut idea = get_for_edit(session, idea_id).await?;
         let a = find_assumption(&idea, assumption_id)?.row.clone();
         let label = format!("Not sure yet about “{}”", head(&a.text, 60));
         add_trail(&mut idea.row, &label, &now(), author, Some("assumption"), Some(assumption_meta(&a, &[])), false);

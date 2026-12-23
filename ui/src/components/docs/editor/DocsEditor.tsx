@@ -134,6 +134,8 @@ interface Props {
   onBlur?: () => void;
   /** Fires on the first real keystroke, paste or drop (lets the caller tell edits from load-time normalisation). */
   onUserInput?: () => void;
+  /** Called at once on every change made in the editor; `onChange` and `onContentChange` come only after a pause. */
+  onTyping?: () => void;
   readOnly?: boolean;
   comments?: EditorComments;
   /** The readers' shared highlights, drawn as dotted lines with their markers (K 101); empty or absent: none. */
@@ -191,6 +193,7 @@ function markdownOf(ed: Editor): string {
  * @param props.onOpenTicket - Called with a ticket id when a ticket reference is opened.
  * @param props.onBlur - Called when the editor loses focus.
  * @param props.onUserInput - Called on the first real keystroke, paste or drop (tells edits from load-time normalisation).
+ * @param props.onTyping - Called at once on every change made in the editor.
  * @param props.readOnly - Disable editing.
  * @param props.comments - Inline comments: highlights, Comment button and shortcut.
  * @param props.sharedHighlights - The readers' shared highlights to draw as dotted lines (K 101).
@@ -219,6 +222,7 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
     onOpenTicket,
     onBlur,
     onUserInput,
+    onTyping,
     readOnly,
     comments,
     ai,
@@ -281,11 +285,24 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
     toast: ReturnType<typeof useToast>;
     onBlur: Props['onBlur'];
     onUserInput: Props['onUserInput'];
+    onTyping: Props['onTyping'];
     onCommentSelect?: (id: string) => void;
     ai?: { run: (id: AiSlashId) => void; docs: boolean };
     toggleFocus?: () => void;
     openShortcuts?: () => void;
-  }>({ onChange, onContentChange, tickets, nodes, currentPageId, ticketPrefix, pageTitle, toast, onBlur, onUserInput });
+  }>({
+    onChange,
+    onContentChange,
+    tickets,
+    nodes,
+    currentPageId,
+    ticketPrefix,
+    pageTitle,
+    toast,
+    onBlur,
+    onUserInput,
+    onTyping,
+  });
   live.current = {
     onChange,
     onContentChange,
@@ -297,6 +314,7 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
     toast,
     onBlur,
     onUserInput,
+    onTyping,
     onCommentSelect: comments?.onSelect,
     ai: aiSlash,
     toggleFocus: () => setFocusMode((v) => !v),
@@ -802,7 +820,10 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
     },
     onUpdate: ({ transaction }) => {
       // an update that changed nothing (no steps) is not an edit
-      if (transaction.docChanged) pristine.current = false;
+      if (transaction.docChanged) {
+        pristine.current = false;
+        live.current.onTyping?.();
+      }
       if (timer.current) clearTimeout(timer.current);
       timer.current = setTimeout(emit, EMIT_MS);
     },
