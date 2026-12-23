@@ -1004,6 +1004,11 @@ test('the button of a message asks first when a comment was begun after the mess
   expect(await screen.findByText('Discard this comment?')).toBeTruthy();
   expect(api.openCanvas).not.toHaveBeenCalled();
   expect(closed).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Keep writing' }));
+  await wait(50);
+  expect((document.activeElement as HTMLTextAreaElement).value, 'typing goes on where it stopped').toBe(
+    'half a thought',
+  );
 });
 
 test('a size over the most a frame can be is refused in words', async () => {
@@ -1038,11 +1043,37 @@ test('a shared colour with no name is called Colour, and deleting one can be und
   fireEvent.click(right.getByRole('button', { name: 'Add colour' }));
   fireEvent.click(screen.getByText('Undo'));
   expect((await screen.findAllByText('Colour 1')).length).toBeGreaterThan(0);
+  expect(there('canvas-message'), 'it can be pressed once').toBe(false);
+  expect(right.queryByRole('button', { name: /^Delete/ }), 'no form of another colour stays open').toBeNull();
   await wait(3000);
   const last = sent().pop() ?? [];
   expect(last).toHaveLength(2);
   expect(last).toContain('--color-token-1');
   expect(new Set(last).size).toBe(2);
+});
+
+test('a text style keeps its fields while a font name is typed', async () => {
+  const text = { name: '--text-token-1', value: 'Inter', group: 'typography', label: 'Title' };
+  const own = { rev: 1, source_canvas_id: null, tokens: [text], shared_css: '', components: [] };
+  handlers['GET /canvases/cv_12345678/design-system'] = () => reply({ ...own, local: own });
+  handlers['PUT /canvases/cv_12345678/design-system'] = (_u, body) =>
+    reply({ ...(body as object), rev: 2, local: { ...(body as object) } });
+  await open();
+  more('canvas-design-system-btn');
+  fireEvent.click(await screen.findByText('Text styles'));
+  fireEvent.click(await screen.findByText('Title'));
+  const font = screen.getByLabelText('Font');
+  for (const value of ['E', 'Exo', 'Exo 2', 'Exo 2, serif']) {
+    fireEvent.change(font, { target: { value } });
+    expect(screen.getByLabelText('Font'), value).toBe(font);
+  }
+});
+
+test('who may only view is not shown the shared styles they had open before', async () => {
+  localStorage.setItem('kanban-canvas-right-hidden', 'kept-design');
+  server = { ...CANVAS, canEdit: false, role: 'viewer' } as Canvas;
+  await open();
+  expect(screen.getByTestId('canvas-right').textContent).toContain('Bigger button');
 });
 
 test('the Undo of a deleted shared colour goes away with its panel', async () => {

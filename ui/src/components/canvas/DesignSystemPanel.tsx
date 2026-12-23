@@ -318,7 +318,11 @@ export function DesignSystemPanel({
     updateDraft((p) => ({ ...p, tokens: p.tokens.filter((_, i) => i !== at) }), true);
     takeBack.current = say?.(`Deleted “${nameOf(gone)}”.`, {
       label: 'Undo',
-      run: () => updateDraft((p) => ({ ...p, tokens: [...p.tokens.slice(0, at), gone, ...p.tokens.slice(at)] }), true),
+      run: () => {
+        takeBack.current?.(); // once: a second press would put it in again, over what was changed since
+        setEditing(null); // the open form is known by its place, and the places move
+        updateDraft((p) => ({ ...p, tokens: [...p.tokens.slice(0, at), gone, ...p.tokens.slice(at)] }), true);
+      },
     });
   };
   const listed = current.tokens.map((t, at) => ({ t, at }));

@@ -401,6 +401,9 @@ export function SourceEditor({
     };
   }, []);
 
+  // whatever closes it (Escape, somebody else's lock, the frame deleted elsewhere), the last words typed are kept
+  useEffect(() => () => keepDraft.current?.(), []);
+
   // heartbeat while the person is here; stop when they have been idle, so the lock can end
   useEffect(() => {
     if (phase !== 'ready' || !locked) return;
@@ -622,7 +625,6 @@ export function SourceEditor({
     }
   };
   const cancel = () => {
-    keepDraft.current?.(); // what was typed a moment ago is not in the draft yet
     if (has.current) {
       has.current = false;
       setLocked(false);

@@ -1290,16 +1290,19 @@ export function CanvasEditor({
         if (pinDraft && pinText.trim()) return writeOn();
         openTab('comments');
         showThread(t.id, 'panel');
+        backToWords('canvas-thread-open');
       },
     });
   };
+  /** Put the cursor back in the unsent words of `where`, once the question has given the focus back. */
+  const backToWords = (where: string) =>
+    void window.setTimeout(() => {
+      const fields = rootRef.current?.querySelectorAll<HTMLTextAreaElement>(`[data-testid="${where}"] textarea`);
+      [...(fields ?? [])].find((f) => f.value.trim())?.focus();
+    }, 0);
   const writeOn = () => {
     setDiscard(null);
-    // after the question has given the focus back
-    window.setTimeout(
-      () => rootRef.current?.querySelector<HTMLElement>('[data-testid="canvas-pin-draft"] textarea')?.focus(),
-      0,
-    );
+    backToWords('canvas-pin-draft');
   };
   const close = () => leaveOrAsk(() => void leave());
   // for the button of a message: it is pressed later, when other words may have been typed than when it was made
