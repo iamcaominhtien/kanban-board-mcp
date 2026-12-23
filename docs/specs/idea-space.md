@@ -21,7 +21,7 @@ Readiness is computed, never stored (`models.idea_readiness`): only high-impact 
 
 The stage follows readiness between two stages only: an Exploring idea that becomes ready moves to Ready, and a Ready idea that stops being ready moves back. Only a change of the readiness value moves anything, so an edit of the words does not. A Ready idea stays when a person moved it there without the checks, or when it came back because its ticket was deleted, until a person moves it to another stage. The change of readiness and the move are both recorded in Activity.
 
-"Active" is Exploring, Ready, Building and Parked. A search matches the reason and note of an archived idea too, and lists archived ideas after the others under Active.
+"Active" is Exploring, Ready, Building and Parked. A search matches the reason and note of an archived idea too, and the List shows archived matches after the others under Active; Stages, Matrix and the Ready filter show no archived idea.
 
 ### The conversion of existing ideas
 

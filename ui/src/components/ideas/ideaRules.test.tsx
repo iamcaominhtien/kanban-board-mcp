@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { IdeaActivityEntry, IdeaReadiness } from '../../types/idea';
 import { activityParts } from './IdeaDiscussion';
-import { openSentence } from './ideaShared';
+import { openSentence, statusLabel } from './ideaShared';
 
 const entry = (e: Partial<IdeaActivityEntry>): IdeaActivityEntry => ({
   id: '1',
@@ -76,5 +76,23 @@ describe('openSentence (what keeps an idea from Ready)', () => {
     expect(openSentence(readiness({ total: 2, validated: 1, disproved: 1 }))).toBe(
       '1 assumption was disproved. Change or remove it before this counts as ready.',
     );
+  });
+});
+
+describe('the words of the rail and the promoted card', () => {
+  const readiness = (r: Partial<IdeaReadiness>) => ({ highOpen: 0, total: 0, validated: 0, disproved: 0, ...r });
+
+  it('names a disproved assumption before the open ones', () => {
+    expect(openSentence(readiness({ total: 3, validated: 1, untested: 1, disproved: 1 }) as IdeaReadiness)).toBe(
+      '1 assumption was disproved. Change or remove it before this counts as ready.',
+    );
+  });
+
+  it('says a ticket status as the board does', () => {
+    expect([statusLabel('todo'), statusLabel('in-progress'), statusLabel('done')]).toEqual([
+      'To do',
+      'In progress',
+      'Done',
+    ]);
   });
 });

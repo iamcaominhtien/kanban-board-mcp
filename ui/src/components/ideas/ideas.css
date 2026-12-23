@@ -559,6 +559,14 @@
   outline: none;
 }
 /* a search shows what was archived among the live ideas: it has to look set aside, not live */
+.is-archive-note {
+  display: inline-block;
+  max-width: 36ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: middle;
+}
 .is-row-archived td {
   background: var(--color-bg);
 }

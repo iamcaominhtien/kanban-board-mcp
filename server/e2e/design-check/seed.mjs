@@ -44,9 +44,9 @@ export async function seed(server, { picture }) {
   const ideas = {};
   /** Ages to write into the database once every call has been made: idea key to milliseconds ago. */
   const ages = {};
-  async function idea(key, { project = 'KAN', title, tags = [], source = 'manual', source_ref = null, author = 'Linh Pham', description = '', age = 2 * DAY }) {
+  async function idea(key, { project = 'KAN', title, tags = [], source = 'manual', source_ref = null, author = 'Linh Pham', description = '', age = 2 * DAY, quick = false }) {
     ideas[key] = await api('POST', '/api/idea-tickets', {
-      project_id: project ? projects[project].id : null, title, tags, source, source_ref, description,
+      project_id: project ? projects[project].id : null, title, tags, source, source_ref, description, quick,
     }, author);
     ages[key] = age;
     return ideas[key];
@@ -122,7 +122,7 @@ export async function seed(server, { picture }) {
   // ---- Exploring (6), the run-cost idea first: it is the one the idea-page board draws
   await idea('cost', {
     title: 'Show cost on every AI run card', tags: ['ai', 'cost'], source: 'doc',
-    source_ref: { kind: 'doc', id: doc.id, label: 'AI limits' }, age: 2 * HOUR,
+    source_ref: { kind: 'doc', id: doc.id, label: 'AI limits' }, age: 2 * HOUR, quick: true,
   });
   await stage('cost', { to: 'exploring' });
   const sketch = await uploadSketch(base, ideas.cost.id, picture);

@@ -16,7 +16,7 @@ use kb_ideas::idea_space::{
 };
 use kb_ideas::idea_tickets::{
     NewIdea, TestTicket, add_assumption, create_idea_ticket, delete_assumption, update_assumption,
-    update_assumption_status,
+    update_assumption_status, update_idea_status,
 };
 use kb_ideas::model::{Idea, idea_readiness};
 use serde_json::{Map, Value, json};
@@ -295,5 +295,33 @@ fn the_activity_names_projects_sources_and_ai_text() {
         let idea = add_assumption(&session, &idea.id, "Drafted", "low", Some("Linh"), true).await.expect("added");
         let entry = trail(&idea).into_iter().find(|e| e["label"] == "Assumption added from the AI chat");
         assert_eq!(entry.expect("entry")["ai"], true);
+    });
+}
+
+#[test]
+fn the_old_status_route_holds_a_ready_it_forced_and_drops_an_old_archive_note() {
+    run(async {
+        let (session, p1) = fixture().await;
+        let idea = create_idea_ticket(&session, Some(&p1), NewIdea::new("Old board")).await.expect("idea");
+        let (_, high) = add(&session, &idea.id, "People pay", "high").await;
+        update_idea_status(&session, &idea.id, "in_review", None, Some("Linh")).await.expect("review");
+        let idea = update_idea_status(&session, &idea.id, "approved", None, Some("Linh")).await.expect("approved");
+        assert_eq!(
+            trail(&idea).last().expect("entry")["label"],
+            "Status changed: in_review → approved without the checks"
+        );
+        mark(&session, &idea.id, &high, "validated").await;
+        assert_eq!(mark(&session, &idea.id, &high, "untested").await.stage, "ready");
+
+        let gone = exploring(&session, &p1, "Archived once").await;
+        let args = MoveStage {
+            author: Some("Linh"),
+            archive_reason: Some("too_big"),
+            archive_note: Some("old words"),
+            ..Default::default()
+        };
+        move_stage(&session, &gone.id, "archived", &args).await.expect("archived");
+        let back = update_idea_status(&session, &gone.id, "draft", None, Some("Linh")).await.expect("restored");
+        assert_eq!((back.stage.as_str(), back.row.archive_note.as_deref()), ("exploring", None));
     });
 }

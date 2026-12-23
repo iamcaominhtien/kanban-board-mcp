@@ -40,8 +40,9 @@ fn ready_is_held(trail: &str) -> bool {
     })
 }
 
-/// How the label of a move to Ready ends when the checks were not met.
-const WITHOUT_CHECKS: &str = " without the checks";
+/// How the label of a move to Ready ends when the checks were not met. Stored trails are read by this exact text, so
+/// changing it would release every Ready that is held today.
+pub(crate) const WITHOUT_CHECKS: &str = " without the checks";
 
 /// The word the screens use for a readiness state.
 fn readiness_word(state: &str) -> &'static str {

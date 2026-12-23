@@ -36,6 +36,7 @@ import {
   VIEWER_WRITE_NOTE,
   shortDate,
   openSentence,
+  statusLabel,
   sourceLine,
 } from './ideaShared';
 import { IdeaIcon, type IdeaIconName } from './ideaIcons';
@@ -452,12 +453,14 @@ export function IdeaPage({
                   : idea.readiness.state === 'at_risk'
                     ? 'A high-impact assumption was disproved. Rethink before promoting.'
                     : openSentence(idea.readiness)}
-              {idea.readiness.nextId && idea.assumptions.find((a) => a.id === idea.readiness.nextId) && (
-                <>
-                  {' '}
-                  Start with <b>“{idea.assumptions.find((a) => a.id === idea.readiness.nextId)!.text}”</b>
-                </>
-              )}
+              {/* not while a disproved one is what the sentence above is about */}
+              {!(idea.readiness.highOpen === 0 && idea.readiness.disproved > 0) &&
+                idea.assumptions.find((a) => a.id === idea.readiness.nextId) && (
+                  <>
+                    {' '}
+                    Start with <b>“{idea.assumptions.find((a) => a.id === idea.readiness.nextId)!.text}”</b>
+                  </>
+                )}
             </p>
             {(idea.readiness.nextId || (idea.readiness.state !== 'ready' && idea.readiness.disproved > 0)) && (
               <button type="button" className="is-btn is-btn-sm is-rail-go" onClick={() => setTab('assumptions')}>
@@ -909,11 +912,6 @@ function ticketHint(ticket: NonNullable<Idea['ticket']>): string | undefined {
 }
 
 /** "in-progress" → "In progress". */
-function statusLabel(status: string): string {
-  const t = status.replace(/[_-]/g, ' ');
-  return t ? t[0].toUpperCase() + t.slice(1) : t;
-}
-
 /** The page itself: the Docs editor on the idea's markdown body, saved as you type. */
 function PageTab({
   idea,

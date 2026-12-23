@@ -106,10 +106,13 @@ export function sourceLine(idea: Pick<Idea, 'source' | 'sourceRef' | 'createdBy'
 export function openSentence({ highOpen, total, validated, disproved }: IdeaReadiness): string {
   const are = (n: number) => (n === 1 ? 'assumption is' : 'assumptions are');
   if (highOpen > 0) return `${highOpen} high-impact ${are(highOpen)} not validated yet.`;
-  // nothing is of high impact, so every assumption counts
-  const untested = total - validated - disproved;
-  if (untested > 0) return `${untested} ${are(untested)} not validated yet.`;
-  return `${disproved} ${disproved === 1 ? 'assumption was' : 'assumptions were'} disproved. Change or remove ${disproved === 1 ? 'it' : 'them'} before this counts as ready.`;
+  // a disproved one keeps the idea from Ready whatever becomes of the others
+  if (disproved > 0) {
+    const [were, them] = disproved === 1 ? ['assumption was', 'it'] : ['assumptions were', 'them'];
+    return `${disproved} ${were} disproved. Change or remove ${them} before this counts as ready.`;
+  }
+  const untested = total - validated;
+  return `${untested} ${are(untested)} not validated yet.`;
 }
 
 /** "stale:38" → "Stale 38 days"; the warnings a list row shows. */
@@ -204,4 +207,10 @@ export function StateCard({
       </div>
     </div>
   );
+}
+
+/** A ticket's status in words: "To do", "In progress". */
+export function statusLabel(status: string): string {
+  const t = status === 'todo' ? 'to do' : status.replace(/[_-]/g, ' ');
+  return t ? t[0].toUpperCase() + t.slice(1) : t;
 }

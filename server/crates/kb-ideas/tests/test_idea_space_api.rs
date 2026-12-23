@@ -458,6 +458,12 @@ async fn test_promote_preview_then_create_builds_the_ticket_from_the_idea() {
     assert_eq!(context["from_idea"]["assumptions_checked"], 1);
     assert_eq!(context["from_idea"]["demand"], "2 people want this");
     assert!(listed.as_array().expect("list").iter().any(|t| t["from_idea_id"] == i.as_str()));
+
+    // the promoted card names the assignee
+    let member = c.post(&format!("/projects/{}/members", id(&p)), json!({"name": "Dev An"})).await.json();
+    c.patch(&format!("/tickets/{}", id(&ticket)), json!({"assignee": member["id"]})).await;
+    let read = c.get(&format!("{API}/{i}")).await.json();
+    assert_eq!(read["ticket"]["assignee_name"], "Dev An", "{read}");
 }
 
 #[tokio::test]

@@ -10,7 +10,7 @@ use kb_db::sql::bump_counter;
 use serde_json::{Map, Value, json};
 
 use crate::error::{Error, value_error};
-use crate::idea_space::follow_readiness;
+use crate::idea_space::{WITHOUT_CHECKS, follow_readiness};
 use crate::model::{
     ASSUMPTION_IMPACTS, ASSUMPTION_STATUSES, IDEA_SOURCES, IDEA_STATUSES, Idea, idea_readiness, load, load_many,
 };
@@ -606,11 +606,14 @@ pub async fn update_idea_status(
 
     let now = now_iso();
     let reason = reason.filter(|r| !r.is_empty());
+    let from_stage = idea.row.stage.clone();
     idea.row.idea_status = new_status.to_string();
     idea.row.stage = stage_for_status(new_status).to_string();
     idea.row.park_until = None;
     idea.row.archive_reason =
         if new_status == "dropped" { Some(reason.unwrap_or("Dropped").to_string()) } else { None };
+    // a note belongs to the archiving it was written for, and search reads it
+    idea.row.archive_note = None;
     idea.row.updated_at = now.clone();
     idea.row.last_touched_at = Some(now.clone());
 
@@ -618,7 +621,20 @@ pub async fn update_idea_status(
     if let Some(reason) = reason {
         label.push_str(&format!(" ({reason})"));
     }
-    add_trail(&mut idea.row, &label, &now, author, None, None, false);
+    // a change of stage is recorded as a move, so that a Ready this route forced is held like any other
+    let mut kind = None;
+    let mut meta = None;
+    if from_stage != idea.row.stage {
+        kind = Some("stage");
+        let mut moved = Map::new();
+        moved.insert("from".into(), json!(from_stage));
+        moved.insert("to".into(), json!(idea.row.stage));
+        meta = Some(moved);
+        if idea.row.stage == "ready" && idea_readiness(idea.assumptions())["state"] != "ready" {
+            label.push_str(WITHOUT_CHECKS);
+        }
+    }
+    add_trail(&mut idea.row, &label, &now, author, kind, meta, false);
 
     commit_and_reload(session, &idea).await
 }

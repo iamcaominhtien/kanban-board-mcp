@@ -81,7 +81,12 @@ function IdeaCell({ idea }: { idea: IdeaRow }) {
           </span>
         )}
         {idea.stage === 'archived' && idea.archiveReason && (
-          <span className="is-warn is-warn-grey">{idea.archiveNote ?? idea.archiveReason.replace('_', ' ')}</span>
+          <span
+            className="is-warn is-warn-grey is-archive-note"
+            title={idea.archiveNote ?? idea.archiveReason.replace('_', ' ')}
+          >
+            {idea.archiveNote ?? idea.archiveReason.replace('_', ' ')}
+          </span>
         )}
         {idea.warnings.map((w) => (
           <WarningChip key={w} warning={w} />
