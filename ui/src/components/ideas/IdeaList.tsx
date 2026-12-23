@@ -328,9 +328,10 @@ export function IdeaList({
                           type="button"
                           className="is-btn is-btn-sm"
                           autoFocus={cancelled.current === idea.id}
+                          // once: a row that comes back after a search must not take the keyboard
+                          onFocus={() => (cancelled.current = null)}
                           onClick={(e) => {
                             e.stopPropagation();
-                            cancelled.current = null;
                             setAssigning(idea.id);
                           }}
                         >

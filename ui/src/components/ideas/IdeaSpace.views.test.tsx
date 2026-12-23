@@ -185,6 +185,17 @@ describe('the list', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Assign' }));
     fireEvent.keyDown(screen.getByRole('combobox', { name: 'Project' }), { key: 'Escape' });
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Assign' }));
+    // the row leaves the list and comes back while you type a search: the keyboard stays in the search
+    const search = screen.getByRole('textbox', { name: 'Search ideas' });
+    const all = rows;
+    search.focus();
+    rows = [];
+    fireEvent.change(search, { target: { value: 'sharex' } });
+    await screen.findByText('No idea matches');
+    rows = all;
+    fireEvent.change(search, { target: { value: 'share' } });
+    await screen.findByRole('button', { name: 'Assign' });
+    expect(document.activeElement).toBe(search);
   });
 
   it('does not move an idea while the arrow keys look for a project', async () => {

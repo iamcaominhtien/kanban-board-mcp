@@ -1402,6 +1402,8 @@ html[data-theme='bw'] .is-dot-disproved:not(.is-dot-sel, :hover) {
 /* the label of a dot that had no room for one: over its neighbours while it is picked or pointed at */
 .is-dot-label-top {
   z-index: 2;
+  /* a dot under it can still be picked */
+  pointer-events: none;
   background: #fff;
   box-shadow: 0 1px 6px rgba(30, 42, 34, 0.25);
 }
