@@ -57,7 +57,10 @@ Where the pictures differ from the boards because of the data, not the app:
 - `quick-similar` names the Inbox copy of the idea, which the board's quick add had not created yet.
 - `shape` shows the panel before the first message; the board shows a conversation.
 - The stand-in AI gives every Inbox idea the same advice (Park).
-- The matrix holds more dots than the board: the list boards need those assumptions for their readiness counts.
+- The matrix holds more dots than the board: the list boards need those assumptions for their readiness counts. Where
+  they crowd, the app can draw a low-impact dot in the upper half; that is the app's placing, not the seed's.
+- `promote` shows the blocked dialog of a not-ready idea; `promote-not-ready` shows it after "I understand, promote
+  anyway" is ticked.
 - Ticket keys and idea numbers are the sandbox's own.
 
 `promoted`, `ticket` and `board` promote the run-cost idea, so they run after the states that show it as Exploring.

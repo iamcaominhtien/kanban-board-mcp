@@ -366,7 +366,12 @@ for i, entry in enumerate(entries):
     entry['at'] = stamp(a['older'] if i < 2 else a['yesterday'])
 for entry, when in zip(last, a['today']):
     entry['at'] = stamp(when)
-write_trail(d['cost'], entries + last)
+logged = [e for e in entries if e['label'].startswith('Log entry')]
+if len(logged) != len(d['log']):
+    sys.exit('seed dates: log entries and their activity lines differ')
+for entry, (_, iso) in zip(logged, d['log']):
+    entry['at'] = stamp(iso)
+write_trail(d['cost'], sorted(entries + last, key=lambda e: e['at']))
 voice, yesterday, parked = d['voice']
 entries = read_trail(voice)
 for entry in entries:

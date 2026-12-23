@@ -47,7 +47,7 @@ for (const from of ['playwright', ...(process.env.NODE_PATH || '').split(path.de
 }
 if (!chromium) usage('playwright is not resolvable; install it globally or set NODE_PATH');
 if (!fs.existsSync(path.join(process.env.E2E_UI_DIST || path.join(REPO, 'ui/dist'), 'index.html'))) usage('ui/dist is missing: cd ui && npm ci && npm run build');
-const fake = path.join(REPO, 'server/target/debug/fake-claude');
+const fake = (process.env.FAKE_CLAUDE_BIN || '').trim() || path.join(REPO, 'server/target/debug/fake-claude');
 if (!fs.existsSync(rustBinary()) || !fs.existsSync(fake)) usage(`server or fake-claude binary missing (cd server && cargo build -p kanban-server -p fake-claude)`);
 if (spawnSync('python3', ['-c', 'import sqlite3']).status !== 0) usage('python3 with sqlite3 is needed to set the dates of the seed');
 
@@ -59,11 +59,10 @@ try {
   usage(`--out must be a folder that can be written: ${e.message}`);
 }
 // An old picture of a state asked for now must not be mistaken for this run's.
-for (const s of chosen) {
-  const file = path.join(opts.out, `${s.name}.png`);
-  if (fs.existsSync(file) && !fs.statSync(file).isFile()) usage(`--out holds something that is not a file: ${file}`);
-  fs.rmSync(file, { force: true });
-}
+const pictures = chosen.map((s) => path.join(opts.out, `${s.name}.png`));
+const odd = pictures.find((file) => fs.existsSync(file) && !fs.statSync(file).isFile());
+if (odd) usage(`--out holds something that is not a file: ${odd}`);
+for (const file of pictures) fs.rmSync(file, { force: true });
 
 process.on('SIGHUP', () => process.exit(129));
 let failed = 0;
