@@ -2,16 +2,18 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { NotificationBellButton } from '../notifications/NotificationsHost';
 import { useIdeaCounts, useIdeaList, type IdeaListParams } from '../../api/ideas';
 import type { Project } from '../../types';
-import type { IdeaBucketCounts, IdeaRow, IdeaScope, IdeaSource } from '../../types/idea';
+import { STAGE_LABELS } from '../../types/idea';
+import type { IdeaBucketCounts, IdeaRow, IdeaScope, IdeaSource, IdeaStage } from '../../types/idea';
 import { useIdeaCapture } from './IdeaCapture';
 import { useAppCommand } from '../../utils/appCommands';
-import { IdeaList, StageChips, type StageFilter } from './IdeaList';
+import { IdeaList, NoMatch, ReadinessLegend, StageChips, type StageFilter } from './IdeaList';
 import { IdeaMatrix } from './IdeaMatrix';
 import { IdeaPage } from './IdeaPage';
 import { IdeaStages } from './IdeaStages';
 import { AskPanel, DigestCard } from './IdeaAiExtras';
 import { useIdeaAiStatus } from '../../api/ideaAi';
-import { Kbd, BulbIcon } from './ideaShared';
+import { Kbd, BulbIcon, countLine } from './ideaShared';
+import { IdeaIcon, type IdeaIconName } from './ideaIcons';
 import { PromoteDialog } from './PromoteDialog';
 import { Triage } from './Triage';
 import { useIdeaMoves } from './useIdeaMoves';
@@ -27,14 +29,80 @@ interface ScopeState {
 
 const STORAGE_KEY = 'ideaSpaceScope';
 
-function loadScope(fallbackProjectId: string): ScopeState {
+/**
+ * Where Idea Space opens: on the project you are in. "All projects" and "No project" are remembered, until you go to
+ * another project.
+ */
+export function loadScope(currentProjectId: string): ScopeState {
   try {
-    const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null') as ScopeState | null;
-    if (raw && (raw.scope === 'all' || raw.scope === 'none' || (raw.scope === 'project' && raw.projectId))) return raw;
+    const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null') as { scope?: IdeaScope; at?: string } | null;
+    if (raw?.at === currentProjectId && (raw.scope === 'all' || raw.scope === 'none')) return { scope: raw.scope };
   } catch {
     /* no saved scope */
   }
-  return { scope: 'project', projectId: fallbackProjectId };
+  return { scope: 'project', projectId: currentProjectId };
+}
+
+const VIEWS: { id: View; label: string; icon: IdeaIconName }[] = [
+  { id: 'list', label: 'List', icon: 'list' },
+  { id: 'stages', label: 'Stages', icon: 'columns' },
+  { id: 'matrix', label: 'Matrix', icon: 'target' },
+];
+
+const SOURCES: [IdeaSource, string][] = [
+  ['manual', 'Manual'],
+  ['doc', 'Doc'],
+  ['comment', 'Comment'],
+  ['ticket', 'Ticket'],
+  ['picture', 'Picture'],
+  ['ai', 'AI suggested'],
+  ['import', 'Import'],
+];
+
+/** What the matrix can be narrowed to: every stage but Archived. */
+const MATRIX_STAGES: IdeaStage[] = ['inbox', 'exploring', 'ready', 'building', 'parked', 'shipped'];
+
+/** The counts of a project with no ideas at all: the server leaves it out. */
+const NO_IDEAS: IdeaBucketCounts = {
+  stages: { inbox: 0, exploring: 0, ready: 0, building: 0, parked: 0, shipped: 0, archived: 0 },
+  active: 0,
+  total: 0,
+};
+
+/** One dropdown of the list: its name, then a button that shows the value picked. */
+function FilterSelect({
+  label,
+  icon,
+  value,
+  onChange,
+  options,
+}: {
+  label: string;
+  icon?: IdeaIconName;
+  value: string;
+  onChange: (v: string) => void;
+  options: [value: string, text: string][];
+}) {
+  return (
+    <span className="is-fsel">
+      <span aria-hidden="true">{label}</span>
+      <span className="is-fsel-box">
+        {icon && <IdeaIcon name={icon} size={13} />}
+        <select
+          className={icon ? 'is-fsel-icon' : ''}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          aria-label={label}
+        >
+          {options.map(([v, text]) => (
+            <option key={v} value={v}>
+              {text}
+            </option>
+          ))}
+        </select>
+      </span>
+    </span>
+  );
 }
 
 interface Props {
@@ -95,11 +163,15 @@ function Switcher({
         onClick={() => setOpen(!open)}
         data-testid="idea-switcher"
       >
-        {value.scope === 'project' && project && <span className="is-dot" style={{ background: project.color }} />}
-        {label}{' '}
-        <span aria-hidden="true">
-          <LineIcon name="chevronDown" size={12} />
-        </span>
+        {value.scope !== 'project' ? (
+          <IdeaIcon name="inbox" size={14} />
+        ) : (
+          project && <span className="is-dot" style={{ background: project.color }} />
+        )}
+        <b className="is-switch-name" title={label}>
+          {label}
+        </b>
+        <LineIcon name="chevronDown" size={13} />
       </button>
       {open && (
         <div className="is-switch-menu" role="menu">
@@ -115,6 +187,7 @@ function Switcher({
               <span className="is-dot" style={{ background: p.color }} />
               <span className="is-grow">{p.name}</span>
               <span className="is-muted">{active(counts?.projects.find((c) => c.projectId === p.id))}</span>
+              {value.scope === 'project' && value.projectId === p.id && <IdeaIcon name="check" size={14} />}
             </button>
           ))}
           <div className="is-sep" />
@@ -125,8 +198,10 @@ function Switcher({
             className="is-switch-item"
             onClick={() => pick({ scope: 'all' })}
           >
+            <IdeaIcon name="grid" size={15} />
             <span className="is-grow">All projects</span>
             <span className="is-muted">{active(counts?.all)}</span>
+            {value.scope === 'all' && <IdeaIcon name="check" size={14} />}
           </button>
           <button
             type="button"
@@ -135,8 +210,10 @@ function Switcher({
             className="is-switch-item"
             onClick={() => pick({ scope: 'none' })}
           >
+            <IdeaIcon name="inbox" size={15} />
             <span className="is-grow">No project</span>
             <span className="is-muted">{active(counts?.none)}</span>
+            {value.scope === 'none' && <IdeaIcon name="check" size={14} />}
           </button>
         </div>
       )}
@@ -159,7 +236,10 @@ export function IdeaSpace({
   const capture = useIdeaCapture();
   const [scope, setScope] = useState<ScopeState>(() => loadScope(currentProjectId));
   const [view, setView] = useState<View>('list');
+  // each view has its own filters, shown only there, so nothing is narrowed by a control that cannot be seen
   const [stage, setStage] = useState<StageFilter>('active');
+  const [showArchived, setShowArchived] = useState(false);
+  const [matrixStage, setMatrixStage] = useState<IdeaStage | ''>('');
   const [query, setQuery] = useState('');
   const [debounced, setDebounced] = useState('');
   const [source, setSource] = useState<IdeaSource | ''>('');
@@ -178,11 +258,11 @@ export function IdeaSpace({
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(scope));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ scope: scope.scope, at: currentProjectId }));
     } catch {
       /* storage unavailable */
     }
-  }, [scope]);
+  }, [scope, currentProjectId]);
   useEffect(() => {
     const t = setTimeout(() => setDebounced(query.trim()), 250);
     return () => clearTimeout(t);
@@ -195,6 +275,12 @@ export function IdeaSpace({
       onRequestHandled?.();
     }
   }, [requestedIdea, onRequestHandled]);
+  // the app went to another project while this stayed open (one was just made in the sidebar)
+  useEffect(() => {
+    setScope((s) =>
+      s.scope === 'project' && currentProjectId ? { scope: 'project', projectId: currentProjectId } : s,
+    );
+  }, [currentProjectId]);
   // a project that no longer exists falls back to the one you are in
   useEffect(() => {
     if (scope.scope === 'project' && !projects.some((p) => p.id === scope.projectId))
@@ -210,29 +296,41 @@ export function IdeaSpace({
       ? counts?.all
       : scope.scope === 'none'
         ? counts?.none
-        : counts?.projects.find((p) => p.projectId === scope.projectId);
+        : counts && (counts.projects.find((p) => p.projectId === scope.projectId) ?? NO_IDEAS);
   const inboxHere = bucket?.stages.inbox ?? 0;
 
-  const stageParams = view === 'stages' ? undefined : stage === 'active' ? undefined : [stage];
+  const inList = view === 'list';
   const params: IdeaListParams = {
     scope: scope.scope,
     projectId: scope.projectId,
-    stages: view === 'matrix' ? ['inbox', 'exploring', 'ready'] : stageParams,
-    active: view === 'list' && stage === 'active' ? true : undefined,
+    stages: view === 'matrix' ? MATRIX_STAGES : inList && stage !== 'active' ? [stage] : undefined,
+    active: inList && stage === 'active' ? true : undefined,
     q: debounced,
-    source: source || undefined,
-    tag: tag || undefined,
-    sort,
+    source: (inList && source) || undefined,
+    tag: (inList && tag) || undefined,
+    sort: inList ? sort : 'readiness',
   };
   const list = useIdeaList(params, !openId && !triage);
   const ideas = useMemo(() => {
     const rows = list.data ?? [];
     // the stages view shows every stage but the Inbox (it has its own place) and Archived (a filter)
     return view === 'stages'
-      ? rows.filter((r) => r.stage !== 'inbox' && (stage === 'archived' || r.stage !== 'archived'))
+      ? rows.filter((r) => r.stage !== 'inbox' && (showArchived || r.stage !== 'archived'))
       : rows;
-  }, [list.data, view, stage]);
-  const allTags = useMemo(() => ascendingText(new Set((list.data ?? []).flatMap((i) => i.tags))), [list.data]);
+  }, [list.data, view, showArchived]);
+  // the tag picked stays in the menu when no idea has it any more: the control must say what is filtered
+  const allTags = useMemo(
+    () => ascendingText(new Set([...(list.data ?? []).flatMap((i) => i.tags), ...(tag ? [tag] : [])])),
+    [list.data, tag],
+  );
+  const clearFilters = () => {
+    setQuery('');
+    setDebounced('');
+    setStage('active');
+    setSource('');
+    setTag('');
+    setMatrixStage('');
+  };
 
   const moves = useIdeaMoves({ onPromote: (i) => setPromoting(i as IdeaRow) });
   const newIdea = useCallback(
@@ -295,35 +393,38 @@ export function IdeaSpace({
       onClick={() => setAskOpen(!askOpen)}
       data-testid="ask-button"
     >
-      <span aria-hidden="true">
-        <LineIcon name="sparkle" size={12} />
-      </span>{' '}
-      Ask
+      <LineIcon name="sparkle" size={14} />
+      <span className="is-hd-opt">Ask</span>
     </button>
   );
   const newIdeaButton = (
     <button type="button" className="is-btn is-btn-primary" onClick={newIdea} data-testid="new-idea">
       <LineIcon name="plus" size={14} />
-      New idea <Kbd>C</Kbd>
+      New idea{' '}
+      <span className="is-hd-kbd">
+        <Kbd>C</Kbd>
+      </span>
     </button>
   );
 
   // List / Stages / Matrix: in the Idea Space header, and in the Triage header too, so another view is one click away
   const viewTabs = (
     <div className="is-tabs" role="tablist" aria-label="View">
-      {(['list', 'stages', 'matrix'] as View[]).map((v) => (
+      {VIEWS.map((v) => (
         <button
-          key={v}
+          key={v.id}
           type="button"
           role="tab"
           className="is-tab"
-          aria-selected={view === v && !triage}
+          aria-selected={view === v.id && !triage}
+          title={v.label}
           onClick={() => {
-            setView(v);
+            setView(v.id);
             setTriage(false);
           }}
         >
-          {v[0].toUpperCase() + v.slice(1)}
+          <IdeaIcon name={v.icon} size={14} />
+          <span className="is-tab-t">{v.label}</span>
         </button>
       ))}
     </div>
@@ -333,13 +434,15 @@ export function IdeaSpace({
     <div className="is-root" data-testid="idea-space">
       {!triage && (
         <div className="is-head">
-          <h1 className="is-title">
-            <BulbIcon size={20} /> Idea Space
+          <h1 className="is-head-bulb" title="Idea Space">
+            <BulbIcon size={18} />
+            <span className="is-sr">Idea Space</span>
           </h1>
           {switcher}
           {viewTabs}
           <span className="is-grow" />
           <div className="is-search">
+            <IdeaIcon name="search" size={15} />
             <input
               ref={searchRef}
               className="is-input"
@@ -350,9 +453,49 @@ export function IdeaSpace({
             />
             <Kbd>/</Kbd>
           </div>
+          {view === 'stages' && (
+            <button
+              type="button"
+              className="is-btn is-btn-toggle"
+              aria-pressed={showArchived}
+              title={showArchived ? 'Hide the Archived column' : 'Show the Archived column'}
+              onClick={() => setShowArchived(!showArchived)}
+              data-testid="stages-archived"
+            >
+              <IdeaIcon name="archive" size={14} />
+              <span className="is-hd-opt2">Archived</span>{' '}
+              <span className="is-hd-n">{bucket?.stages.archived ?? 0}</span>
+            </button>
+          )}
+          {view === 'matrix' && (
+            <span className="is-fsel-box is-fsel-head">
+              <IdeaIcon name="filter" size={14} />
+              <select
+                className="is-fsel-icon"
+                value={matrixStage}
+                onChange={(e) => setMatrixStage(e.target.value as IdeaStage | '')}
+                aria-label="Ideas in the matrix"
+              >
+                <option value="">All open ideas</option>
+                {MATRIX_STAGES.map((st) => (
+                  <option key={st} value={st}>
+                    {STAGE_LABELS[st]} ideas
+                  </option>
+                ))}
+              </select>
+            </span>
+          )}
           {askButton}
-          <button type="button" className="is-btn" onClick={() => setTriage(true)} data-testid="inbox-button">
-            Inbox {inboxHere > 0 && <span className="is-count-pill is-count-pill-amber">{inboxHere}</span>}
+          <button
+            type="button"
+            className="is-btn"
+            title="Sort the new ideas"
+            onClick={() => setTriage(true)}
+            data-testid="inbox-button"
+          >
+            <IdeaIcon name="inbox" size={15} />
+            <span className="is-hd-opt2">Inbox</span>{' '}
+            {inboxHere > 0 && <span className="is-badge-amber">{inboxHere}</span>}
           </button>
           {newIdeaButton}
           <NotificationBellButton />
@@ -383,51 +526,45 @@ export function IdeaSpace({
             }
           />
         ) : (
-          <div className="is-body">
+          <div className={`is-body is-body-${view}`}>
             <DigestCard
               projectId={scope.scope === 'project' ? (scope.projectId ?? null) : null}
               onOpenInbox={() => setTriage(true)}
               onOpenIdea={setOpenId}
             />
-            <div className="is-filters">
-              {view !== 'matrix' && <StageChips value={stage} onChange={setStage} counts={bucket} />}
-              <span className="is-grow" />
-              <select
-                className="is-select"
-                value={source}
-                onChange={(e) => setSource(e.target.value as IdeaSource | '')}
-                aria-label="Source"
-              >
-                <option value="">Source: all</option>
-                {(['manual', 'doc', 'comment', 'ticket', 'picture', 'ai', 'import'] as IdeaSource[]).map((s) => (
-                  <option key={s} value={s}>
-                    {s === 'ai' ? 'AI suggested' : s[0].toUpperCase() + s.slice(1)}
-                  </option>
-                ))}
-              </select>
-              <select className="is-select" value={tag} onChange={(e) => setTag(e.target.value)} aria-label="Tag">
-                <option value="">Tag: all</option>
-                {allTags.map((t) => (
-                  <option key={t} value={t}>
-                    {t}
-                  </option>
-                ))}
-              </select>
-              {view === 'list' && (
-                <select
-                  className="is-select"
-                  value={sort}
-                  onChange={(e) => setSort(e.target.value as typeof sort)}
-                  aria-label="Sort"
-                >
-                  <option value="readiness">Sort: readiness</option>
-                  <option value="updated">Sort: updated</option>
-                  <option value="created">Sort: newest</option>
-                  <option value="votes">Sort: demand</option>
-                  <option value="title">Sort: title</option>
-                </select>
-              )}
-            </div>
+            {inList && (
+              <div className="is-filters">
+                <StageChips value={stage} onChange={setStage} counts={bucket} />
+                <div className="is-filter-group">
+                  <FilterSelect
+                    label="Source"
+                    icon="filter"
+                    value={source}
+                    onChange={(v) => setSource(v as IdeaSource | '')}
+                    options={[['', 'All'], ...SOURCES]}
+                  />
+                  <FilterSelect
+                    label="Tag"
+                    icon="tag"
+                    value={tag}
+                    onChange={setTag}
+                    options={[['', 'All'], ...allTags.map((t): [string, string] => [t, t])]}
+                  />
+                  <FilterSelect
+                    label="Sort"
+                    value={sort}
+                    onChange={(v) => setSort(v as typeof sort)}
+                    options={[
+                      ['readiness', 'Readiness'],
+                      ['updated', 'Updated'],
+                      ['created', 'Newest'],
+                      ['votes', 'Demand'],
+                      ['title', 'Title'],
+                    ]}
+                  />
+                </div>
+              </div>
+            )}
             {list.isError ? (
               <div className="is-empty">
                 <h3>Could not load the ideas</h3>
@@ -435,7 +572,9 @@ export function IdeaSpace({
                   Try again
                 </button>
               </div>
-            ) : view === 'list' ? (
+            ) : list.isPending ? (
+              <div className="is-empty">Loading the ideas…</div>
+            ) : inList ? (
               <IdeaList
                 ideas={ideas}
                 scope={scope.scope}
@@ -445,6 +584,7 @@ export function IdeaSpace({
                 onOpen={setOpenId}
                 onOpenTicket={onOpenTicket}
                 filtered={!!debounced || !!source || !!tag || stage !== 'active'}
+                onClear={clearFilters}
                 emptyAction={
                   <button type="button" className="is-btn is-btn-primary" onClick={newIdea}>
                     New idea
@@ -452,20 +592,33 @@ export function IdeaSpace({
                 }
               />
             ) : view === 'stages' ? (
-              <IdeaStages
-                ideas={ideas}
-                showArchived={stage === 'archived'}
-                onOpen={setOpenId}
-                onMove={(i, to) => moves.request(i, to)}
-              />
+              debounced && ideas.length === 0 ? (
+                <NoMatch onClear={clearFilters} />
+              ) : (
+                <IdeaStages
+                  ideas={ideas}
+                  showArchived={showArchived}
+                  onOpen={setOpenId}
+                  onMove={(i, to) => moves.request(i, to)}
+                />
+              )
             ) : (
-              <IdeaMatrix ideas={ideas} onOpen={setOpenId} />
+              <IdeaMatrix
+                ideas={ideas}
+                stage={matrixStage || null}
+                filtered={!!debounced || !!matrixStage}
+                onClear={clearFilters}
+                onOpen={setOpenId}
+                onOpenTicket={onOpenTicket}
+              />
             )}
-            <div className="is-muted" style={{ marginTop: 12 }}>
-              {bucket
-                ? `${bucket.active} active ${bucket.active === 1 ? 'idea' : 'ideas'} · the ${inboxHere} in the Inbox are not counted`
-                : ''}
-            </div>
+            {inList && bucket && (
+              <div className="is-foot">
+                {ideas.length > 0 && <ReadinessLegend />}
+                <span className="is-grow" />
+                <span>{countLine(bucket.active, inboxHere)}</span>
+              </div>
+            )}
           </div>
         )}
         {askOpen && (

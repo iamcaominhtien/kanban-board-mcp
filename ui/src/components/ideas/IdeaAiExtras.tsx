@@ -217,7 +217,7 @@ export function AdviceSwitch({ projectId }: { projectId: string | null }) {
   if (!projectId || !status || !status.settings.enabled) return null;
   const on = status.settings.triageAdvice;
   return (
-    <label className="is-advice-switch">
+    <label className="is-advice-switch" title={`AI advice is ${on ? 'on' : 'off'} for this project`}>
       <span className="is-muted">AI advice is {on ? 'on' : 'off'} for this project</span>
       <input
         type="checkbox"

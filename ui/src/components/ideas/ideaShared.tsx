@@ -25,24 +25,33 @@ export function AiChip({ title }: { title?: string }) {
 }
 
 /**
- * The readiness bar: one continuous bar, green for the validated share, amber for the ones being tested, red for the disproved share, grey for
- * the untested rest.
- * @param props.idea - The idea whose assumptions are drawn.
+ * The readiness bar: green for the validated share, red for the disproved share, grey for what is still open (an
+ * assumption being tested is not tested yet). In Black & white the disproved share is hatched.
+ * @param props.idea - The idea whose assumptions are drawn; without any the bar is empty and says so.
  */
-export function ReadinessBar({ idea }: { idea: Pick<Idea, 'assumptions' | 'readiness'> }) {
-  const { total, validated, testing, disproved } = idea.readiness;
-  if (total === 0) return <span className="is-muted">No assumptions</span>;
-  const pct = (n: number) => `${(n / total) * 100}%`;
+export function ReadinessBar({ idea }: { idea: Pick<Idea, 'readiness'> }) {
+  const { total, validated, disproved } = idea.readiness;
+  const pct = (n: number) => `${total ? (n / total) * 100 : 0}%`;
   return (
-    <span className="is-readiness" title={`${validated} of ${total} assumptions validated`}>
+    <span
+      className="is-readiness"
+      title={
+        total
+          ? `${validated} of ${total} assumptions validated${disproved ? `, ${disproved} disproved` : ''}`
+          : 'No assumptions written yet'
+      }
+    >
       <span className="is-bar" aria-hidden="true">
         <i className="is-seg-validated" style={{ width: pct(validated) }} />
-        <i className="is-seg-testing" style={{ width: pct(testing) }} />
         <i className="is-seg-disproved" style={{ width: pct(disproved) }} />
       </span>
-      <span className="is-readiness-n">
-        {validated} of {total}
-      </span>
+      {total ? (
+        <span className="is-readiness-n">
+          {validated} of {total}
+        </span>
+      ) : (
+        <span className="is-muted is-nowrap">No assumptions</span>
+      )}
     </span>
   );
 }
@@ -64,7 +73,18 @@ export function ReadinessBadge({ readiness }: { readiness: IdeaReadiness }) {
 }
 
 /** Round avatars of the people who want an idea, "+n" for the rest. */
-export function Demand({ voters, max = 3, title }: { voters: string[]; max?: number; title?: string }) {
+export function Demand({
+  voters,
+  max = 3,
+  size = 20,
+  title,
+}: {
+  voters: string[];
+  max?: number;
+  /** Diameter of an avatar in px. */
+  size?: number;
+  title?: string;
+}) {
   if (voters.length === 0) return <span className="is-muted">—</span>;
   return (
     <span
@@ -72,7 +92,7 @@ export function Demand({ voters, max = 3, title }: { voters: string[]; max?: num
       title={title ?? `${voters.length} ${voters.length === 1 ? 'person wants' : 'people want'} this`}
     >
       {voters.slice(0, max).map((v) => (
-        <Avatar key={v} name={v} size={20} />
+        <Avatar key={v} name={v} size={size} />
       ))}
       {voters.length > max && <span className="is-more">+{voters.length - max}</span>}
     </span>
@@ -141,6 +161,42 @@ export function shortDate(iso: string): string {
   if (Number.isNaN(d.getTime())) return iso;
   const sameYear = d.getFullYear() === new Date().getFullYear();
   return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: sameYear ? undefined : 'numeric' });
+}
+
+/**
+ * How long ago an idea was touched, in the words of the list: "2h ago", "Yesterday", "3 weeks ago". Weeks end where
+ * "Stale" begins, so "38 days ago" reads the same as the "Stale 38 days" beside it.
+ */
+export function ageLabel(iso: string, now: Date = new Date()): string {
+  const then = new Date(iso);
+  const mins = Math.floor((now.getTime() - then.getTime()) / 60000);
+  if (mins < 1) return 'just now';
+  if (mins < 60) return `${mins}m ago`;
+  if (mins < 24 * 60) return `${Math.floor(mins / 60)}h ago`;
+  const midnight = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  // rounded, because a day of a clock change has 23 or 25 hours
+  const days = Math.round((midnight(now) - midnight(then)) / 86400000);
+  const ago = (n: number, unit: string) => `${n} ${unit}${n === 1 ? '' : 's'} ago`;
+  if (days <= 1) return 'Yesterday';
+  if (days < 7) return ago(days, 'day');
+  if (days < 28) return ago(Math.floor(days / 7), 'week');
+  if (days < 90) return ago(days, 'day');
+  if (days < 365) return ago(Math.floor(days / 30), 'month');
+  return ago(Math.floor(days / 365), 'year');
+}
+
+/** The line under the list: how many ideas are active, and that the Inbox is not among them. */
+export function countLine(active: number, inbox: number): string {
+  const ideas = `${active} active ${active === 1 ? 'idea' : 'ideas'}`;
+  if (inbox === 0) return ideas;
+  return `${ideas} · the ${inbox} in the Inbox ${inbox === 1 ? 'is' : 'are'} not counted`;
+}
+
+/** The day a parked idea comes back: "13 Jan", with the year only when it is most of a year away. */
+export function backDate(iso: string): string {
+  const d = new Date(`${iso.slice(0, 10)}T00:00:00`);
+  if (Math.abs(d.getTime() - Date.now()) > 330 * 86400000) return shortDate(iso);
+  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 }
 
 /** Local date as YYYY-MM-DD, `days` from today. */

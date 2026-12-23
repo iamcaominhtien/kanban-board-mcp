@@ -22,11 +22,20 @@ interface DialogProps {
 }
 
 /** The select that picks a project, or "No project". */
-export function ProjectSelect({ value, onChange }: { value: string | null; onChange: (id: string | null) => void }) {
+export function ProjectSelect({
+  value,
+  onChange,
+  autoFocus,
+}: {
+  value: string | null;
+  onChange: (id: string | null) => void;
+  autoFocus?: boolean;
+}) {
   const { data: projects = [] } = useProjects();
   return (
     <select
       className="is-select"
+      autoFocus={autoFocus}
       value={value ?? ''}
       onChange={(e) => onChange(e.target.value || null)}
       aria-label="Project"

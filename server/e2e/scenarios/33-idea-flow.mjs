@@ -343,6 +343,28 @@ export default {
       expect(!(await row('IDEA-1').getByRole('button', { name: 'Assign' }).count()), 'Assign only for ideas without a project');
       // the other one without a project still offers it
       await row('IDEA-5').getByRole('button', { name: 'Assign' }).waitFor();
+      // and so does the list of the ideas without a project
+      await openSpace('No project');
+      await row('IDEA-5').getByText('No project', { exact: true }).waitFor();
+      await row('IDEA-5').getByRole('button', { name: 'Assign' }).waitFor();
+      await openSpace('All projects');
+    });
+    await s.step('a project in the sidebar leaves the Idea Space, which opens again on that project', async () => {
+      const project = (prefix) => nav().getByTitle(new RegExp(`\\(${prefix}\\)$`));
+      const scope = p.getByTestId('idea-switcher');
+      await project('BET').click();
+      await p.getByTestId('idea-space').waitFor({ state: 'detached' });
+      await p.getByRole('button', { name: 'Idea Space' }).click();
+      await scope.getByText('Beta Project', { exact: true }).waitFor();
+      await openSpace('Alpha');
+      await project('BET').click();
+      await p.getByTestId('idea-space').waitFor({ state: 'detached' });
+      await p.getByRole('button', { name: 'Idea Space' }).click();
+      await scope.getByText('Beta Project', { exact: true }).waitFor();
+      await project('ALP').click();
+      await p.getByRole('button', { name: 'Idea Space' }).click();
+      await scope.getByText('Alpha', { exact: true }).waitFor();
+      await openSpace('All projects');
     });
     await s.step('idea page: "Choose a project" for an idea that is in none', async () => {
       await openSpace('No project');
@@ -712,14 +734,20 @@ export default {
       await p.getByLabel('Source', { exact: true }).selectOption({ label: 'Picture' });
       await row('IDEA-2').waitFor();
       await row('IDEA-1').waitFor({ state: 'detached' });
-      await p.getByLabel('Source', { exact: true }).selectOption({ label: 'Source: all' });
+      await p.getByLabel('Source', { exact: true }).selectOption({ label: 'All' });
       await p.getByLabel('Tag', { exact: true }).selectOption('sync');
       await row('IDEA-2').waitFor();
       await row('IDEA-7').waitFor({ state: 'detached' });
-      await p.getByLabel('Tag', { exact: true }).selectOption({ label: 'Tag: all' });
+      await p.getByLabel('Tag', { exact: true }).selectOption({ label: 'All' });
       await filter('Parked');
       await row('IDEA-8').waitFor();
       await row('IDEA-8').getByText(/^Back /).waitFor();
+      // the filters of the list stay in the list: Stages is not narrowed by a chip it does not show
+      await view('Stages').click();
+      await col('exploring').getByTestId('idea-card-IDEA-2').waitFor();
+      expect(!(await p.getByRole('button', { name: /^(Active|Parked) \d/ }).count()), 'no stage chips over Stages');
+      expect(!(await p.getByLabel('Source', { exact: true }).count()), 'no source filter over Stages');
+      await view('List').click();
       await filter('Building');
       await row('IDEA-4').getByRole('button', { name: 'ALP-2' }).waitFor();
       await row('IDEA-4').getByRole('button', { name: 'ALP-2' }).click();
@@ -731,7 +759,7 @@ export default {
       // opening a ticket leaves the Idea Space for the board: go back
       await openSpace();
       await filter('Exploring');
-      await p.getByLabel('Sort', { exact: true }).selectOption({ label: 'Sort: title' });
+      await p.getByLabel('Sort', { exact: true }).selectOption({ label: 'Title' });
       await p.waitForFunction(() => {
         const titles = [...document.querySelectorAll('table[aria-label="Ideas"] .is-row-title > span:first-child')].map((e) => e.textContent);
         return titles.length >= 3 && JSON.stringify(titles) === JSON.stringify([...titles].sort((a, b) => a.localeCompare(b)));
@@ -824,10 +852,9 @@ export default {
       await openSpace();
       await view('Stages').click();
       await p.getByRole('list', { name: 'Stages' }).waitFor();
-      await filter('Active');
       await col('exploring').waitFor();
       expect(!(await col('archived').count()), 'no Archived column unless the filter is on');
-      await filter('Archived');
+      await p.getByTestId('stages-archived').click();
       await col('archived').getByText('Kept with their reason.').waitFor();
       await card('IDEA-5').waitFor();
       // six columns do not fit: the source and the target cannot both be on screen, so the drag is sent as events

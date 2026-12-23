@@ -1,11 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { useSetIdeaProject } from '../../api/ideas';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { ideaRuleError, useSetIdeaProject } from '../../api/ideas';
 import type { IdeaBucketCounts, IdeaRow, IdeaScope, IdeaStage } from '../../types/idea';
 import { STAGE_LABELS } from '../../types/idea';
-import { relativeTime } from '../../utils/relativeTime';
+import { absoluteTime } from '../../utils/relativeTime';
 import type { Project } from '../../types';
+import { useToast } from '../Toast';
+import { displayName } from '../docs/docsShared';
 import { ProjectSelect } from './TriageDialogs';
-import { AiChip, Demand, ReadinessBar, StagePill, shortDate, sourceLine, warningLabel } from './ideaShared';
+import { AiChip, Demand, ReadinessBar, StagePill, ageLabel, backDate, sourceLine, warningLabel } from './ideaShared';
 import { IdeaIcon, type IdeaIconName } from './ideaIcons';
 
 export type StageFilter = 'active' | IdeaStage;
@@ -35,8 +37,7 @@ export function StageChips({
         const n = counts ? (f === 'active' ? counts.active : counts.stages[f]) : undefined;
         return (
           <button key={f} type="button" className="is-chip" aria-pressed={value === f} onClick={() => onChange(f)}>
-            {f === 'active' ? 'Active' : STAGE_LABELS[f]}
-            {n !== undefined && n > 0 && <small>{n}</small>}
+            {f === 'active' ? 'Active' : STAGE_LABELS[f]} {n !== undefined && <b>{n}</b>}
           </button>
         );
       })}
@@ -55,65 +56,92 @@ const SOURCE_ICONS: Partial<Record<IdeaRow['source'], IdeaIconName>> = {
   import: 'download',
 };
 
-/** A warning chip with its icon: At risk, Stale n days, Waiting n days. */
-export function WarningChip({ warning }: { warning: string }) {
+/**
+ * A warning chip: At risk, Stale n days, Waiting n days.
+ * @param props.plain - Words only, as the cards of the Stages view draw it.
+ */
+export function WarningChip({ warning, plain }: { warning: string; plain?: boolean }) {
   const l = warningLabel(warning);
   return (
     <span className={`is-warn ${l.tone === 'risk' ? 'is-warn-risk' : ''}`}>
-      <IdeaIcon name={l.tone === 'risk' ? 'warning' : 'clock'} size={11} strokeWidth={2} />
+      {!plain && <IdeaIcon name={l.tone === 'risk' ? 'warning' : 'clock'} size={11} strokeWidth={2} />}
       {l.text}
     </span>
   );
 }
 
-/** The cell with the title and its warnings, then the tags and the owner or where it came from. */
-function IdeaCell({ idea }: { idea: IdeaRow }) {
-  const from = idea.source !== 'manual' ? sourceLine(idea) : null;
+/** The ticket an idea became: its key with a dot, green once it shipped. A click opens the ticket. */
+function TicketChip({ idea, onOpenTicket }: { idea: IdeaRow; onOpenTicket: (ticketId: string) => void }) {
+  if (!idea.ticket) return null;
+  const { id, title, status } = idea.ticket;
+  return (
+    <button
+      type="button"
+      className="is-ticket-chip is-chip-btn"
+      onClick={(e) => {
+        e.stopPropagation();
+        onOpenTicket(id);
+      }}
+      title={[title, status].filter(Boolean).join(' · ') || undefined}
+    >
+      <span className="is-dot" style={{ background: idea.stage === 'shipped' ? '#2E6F40' : '#E8861A' }} />
+      {id}
+    </button>
+  );
+}
+
+/** Title, warnings and what the row says about a parked or archived idea. */
+function IdeaTitle({ idea, children }: { idea: IdeaRow; children?: ReactNode }) {
+  const why = idea.archiveNote ?? idea.archiveReason?.replace('_', ' ');
+  return (
+    <div className="is-row-title">
+      <span>{idea.title}</span> {idea.source === 'ai' && <AiChip />}
+      {idea.stage === 'parked' && idea.parkUntil && (
+        <span className="is-warn is-warn-grey">
+          <IdeaIcon name="calendar" size={11} strokeWidth={2} />
+          Back {backDate(idea.parkUntil)}
+        </span>
+      )}
+      {idea.stage === 'archived' && idea.archiveReason && (
+        <span className="is-warn is-warn-grey is-archive-note" title={why}>
+          {why}
+        </span>
+      )}
+      {idea.warnings.map((w) => (
+        <WarningChip key={w} warning={w} />
+      ))}
+      {children}
+    </div>
+  );
+}
+
+/** The second line of a row: the tags, then the owner or where the idea came from, then its key. */
+function IdeaSub({ idea }: { idea: IdeaRow }) {
+  const from = sourceLine(idea);
   const who = idea.owner ?? idea.createdBy;
   return (
-    <>
-      <div className="is-row-title">
-        <span>{idea.title}</span> {idea.source === 'ai' && <AiChip />}
-        {idea.stage === 'parked' && idea.parkUntil && (
-          <span className="is-warn is-warn-grey">
-            <IdeaIcon name="calendar" size={11} strokeWidth={2} />
-            Back {shortDate(idea.parkUntil)}
-          </span>
-        )}
-        {idea.stage === 'archived' && idea.archiveReason && (
-          <span
-            className="is-warn is-warn-grey is-archive-note"
-            title={idea.archiveNote ?? idea.archiveReason.replace('_', ' ')}
-          >
-            {idea.archiveNote ?? idea.archiveReason.replace('_', ' ')}
-          </span>
-        )}
-        {idea.warnings.map((w) => (
-          <WarningChip key={w} warning={w} />
-        ))}
-      </div>
-      <div className="is-row-sub">
-        {idea.tags.slice(0, 4).map((t) => (
-          <span key={t} className="is-tag">
-            {t}
-          </span>
-        ))}
-        {from ? (
+    <div className="is-row-sub">
+      {idea.tags.slice(0, 4).map((t) => (
+        <span key={t} className="is-tag">
+          {t}
+        </span>
+      ))}
+      {from ? (
+        <span className="is-row-who" title={from}>
+          <IdeaIcon name={SOURCE_ICONS[idea.source] ?? 'page'} size={13} />
+          {/* the sparkle already says that an AI suggested it */}
+          {idea.source === 'ai' ? (idea.sourceRef?.by ?? idea.createdBy ?? from) : from}
+        </span>
+      ) : (
+        who && (
           <span className="is-row-who">
-            <IdeaIcon name={SOURCE_ICONS[idea.source] ?? 'page'} size={12} />
-            {from}
+            <IdeaIcon name="edit" size={13} />
+            {displayName(who)}
           </span>
-        ) : (
-          who && (
-            <span className="is-row-who">
-              <IdeaIcon name="edit" size={12} />
-              {who}
-            </span>
-          )
-        )}
-        <span className="is-mono is-muted">{idea.id}</span>
-      </div>
-    </>
+        )
+      )}
+      <span className="is-mono is-muted is-nowrap">{idea.id}</span>
+    </div>
   );
 }
 
@@ -125,7 +153,9 @@ interface ListProps {
   onSelect: (id: string | null) => void;
   onOpen: (id: string) => void;
   onOpenTicket: (ticketId: string) => void;
-  emptyAction?: React.ReactNode;
+  emptyAction?: ReactNode;
+  /** Clears the search and every filter: the way back from "No idea matches". */
+  onClear: () => void;
   /** Filters are on: say "no match" instead of "no ideas yet". */
   filtered: boolean;
 }
@@ -140,12 +170,15 @@ export function IdeaList({
   onOpen,
   onOpenTicket,
   emptyAction,
+  onClear,
   filtered,
 }: ListProps) {
+  const toast = useToast();
   const setProject = useSetIdeaProject();
   const [assigning, setAssigning] = useState<string | null>(null);
   const bodyRef = useRef<HTMLTableSectionElement>(null);
-  const showProject = scope === 'all';
+  // ideas of more than one project, or of none: the project takes the place of demand and ticket, as designed
+  const showProject = scope !== 'project';
   const projectName = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
 
   useEffect(() => {
@@ -170,122 +203,150 @@ export function IdeaList({
     return () => window.removeEventListener('keydown', onKey);
   }, [ideas, selectedId, onSelect, onOpen]);
 
+  async function assign(idea: IdeaRow, projectId: string | null) {
+    setAssigning(null);
+    if (!projectId) return;
+    try {
+      await setProject.mutateAsync({ id: idea.id, projectId });
+      toast.success(`Moved to ${projectName.get(projectId)?.name ?? 'the project'}`, idea.title);
+    } catch (e) {
+      toast.error('Could not move the idea', ideaRuleError(e).message);
+    }
+  }
+
   if (ideas.length === 0) {
+    if (filtered) return <NoMatch onClear={onClear} />;
     return (
       <div className="is-empty">
         {/* an h3 for its style (.is-empty h3), announced as the level under the page's h1 */}
-        <h3 aria-level={2}>{filtered ? 'No idea matches' : 'No ideas here yet'}</h3>
-        <div>
-          {filtered ? 'Try another filter or search.' : 'Press C to write one down. It goes to the Inbox first.'}
-        </div>
+        <h3 aria-level={2}>No ideas here yet</h3>
+        <div>Press C to write one down. It goes to the Inbox first.</div>
         <div style={{ marginTop: 14 }}>{emptyAction}</div>
       </div>
     );
   }
 
   return (
-    <>
-      <table className="is-table" aria-label="Ideas">
-        <thead>
-          <tr>
-            <th>Idea</th>
-            {showProject && <th>Project</th>}
-            <th>Stage</th>
-            <th>Readiness (assumptions)</th>
-            <th>Demand</th>
-            <th>Ticket</th>
-            <th>Updated</th>
-          </tr>
-        </thead>
-        <tbody ref={bodyRef}>
-          {ideas.map((idea) => {
-            const project = idea.projectId ? projectName.get(idea.projectId) : null;
-            return (
-              <tr
-                key={idea.id}
-                className={`is-row${idea.stage === 'archived' ? ' is-row-archived' : ''}`}
-                tabIndex={0}
-                aria-selected={selectedId === idea.id}
-                onClick={() => onOpen(idea.id)}
-                onFocus={() => onSelect(idea.id)}
-                data-testid={`idea-row-${idea.id}`}
-              >
-                <td>
-                  <IdeaCell idea={idea} />
+    <table className={`is-table ${showProject ? 'is-table-all' : ''}`} aria-label="Ideas">
+      <thead>
+        <tr>
+          <th>Idea</th>
+          {showProject && <th className="is-th-project">Project</th>}
+          <th className="is-th-stage">Stage</th>
+          <th className="is-th-ready">{showProject ? 'Readiness' : 'Readiness (assumptions)'}</th>
+          {!showProject && <th className="is-th-demand">Demand</th>}
+          {!showProject && <th className="is-th-ticket">Ticket</th>}
+          <th className="is-th-updated">Updated</th>
+        </tr>
+      </thead>
+      <tbody ref={bodyRef}>
+        {ideas.map((idea) => {
+          const project = idea.projectId ? projectName.get(idea.projectId) : null;
+          return (
+            <tr
+              key={idea.id}
+              className={`is-row${idea.stage === 'archived' ? ' is-row-archived' : ''}`}
+              tabIndex={0}
+              aria-selected={selectedId === idea.id}
+              onClick={() => onOpen(idea.id)}
+              onFocus={() => onSelect(idea.id)}
+              data-testid={`idea-row-${idea.id}`}
+            >
+              <td>
+                <IdeaTitle idea={idea}>
+                  {showProject && <TicketChip idea={idea} onOpenTicket={onOpenTicket} />}
+                </IdeaTitle>
+                {!showProject && <IdeaSub idea={idea} />}
+              </td>
+              {showProject && (
+                <td onClick={(e) => assigning === idea.id && e.stopPropagation()}>
+                  {project ? (
+                    <span className="is-row-project" title={project.prefix}>
+                      <span className="is-dot" style={{ background: project.color }} /> <span>{project.name}</span>
+                    </span>
+                  ) : assigning === idea.id ? (
+                    <span onKeyDown={(e) => e.key === 'Escape' && setAssigning(null)}>
+                      <ProjectSelect autoFocus value={null} onChange={(id) => void assign(idea, id)} />
+                    </span>
+                  ) : (
+                    <span className="is-row-project">
+                      <span className="is-warn">No project</span>
+                      {idea.canEdit && (
+                        <button
+                          type="button"
+                          className="is-btn is-btn-sm"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setAssigning(idea.id);
+                          }}
+                        >
+                          <IdeaIcon name="folder" size={13} />
+                          Assign
+                        </button>
+                      )}
+                    </span>
+                  )}
                 </td>
-                {showProject && (
-                  <td onClick={(e) => assigning === idea.id && e.stopPropagation()}>
-                    {project ? (
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }} title={project.prefix}>
-                        <span className="is-dot" style={{ background: project.color }} /> {project.name}
-                      </span>
-                    ) : assigning === idea.id ? (
-                      <ProjectSelect
-                        value={null}
-                        onChange={(id) => {
-                          setAssigning(null);
-                          if (id) setProject.mutate({ id: idea.id, projectId: id });
-                        }}
-                      />
-                    ) : (
-                      <button
-                        type="button"
-                        className="is-btn is-btn-sm"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setAssigning(idea.id);
-                        }}
-                      >
-                        Assign
-                      </button>
-                    )}
-                  </td>
-                )}
+              )}
+              <td>
+                <StagePill stage={idea.stage} />
+              </td>
+              <td>
+                <ReadinessBar idea={idea} />
+              </td>
+              {!showProject && (
                 <td>
-                  <StagePill stage={idea.stage} />
+                  <Demand voters={idea.voters} size={22} />
                 </td>
-                <td>
-                  <ReadinessBar idea={idea} />
-                </td>
-                <td>
-                  <Demand voters={idea.voters} />
-                </td>
+              )}
+              {!showProject && (
                 <td>
                   {idea.ticket ? (
-                    <button
-                      type="button"
-                      className="is-link is-mono"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onOpenTicket(idea.ticket!.id);
-                      }}
-                      title={[idea.ticket.title, idea.ticket.status].filter(Boolean).join(' · ') || undefined}
-                    >
-                      {idea.ticket.id}
-                    </button>
+                    <TicketChip idea={idea} onOpenTicket={onOpenTicket} />
                   ) : (
                     <span className="is-muted">—</span>
                   )}
                 </td>
-                <td className="is-muted" style={{ whiteSpace: 'nowrap' }}>
-                  {relativeTime(idea.updatedAt)}
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-      <div className="is-legend" data-testid="idea-legend">
-        <span>
-          <i className="is-seg-validated" /> Validated
-        </span>
-        <span>
-          <i className="is-seg-disproved" /> Disproved
-        </span>
-        <span>
-          <i className="is-seg-untested" /> Still untested
-        </span>
+              )}
+              <td className="is-muted is-td-updated" title={absoluteTime(idea.updatedAt)}>
+                {ageLabel(idea.updatedAt)}
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
+/** What the colours of the readiness bar mean. */
+export function ReadinessLegend() {
+  return (
+    <div className="is-legend" data-testid="idea-legend">
+      <span>
+        <i className="is-seg-validated" /> Validated
+      </span>
+      <span>
+        <i className="is-seg-disproved" /> Disproved
+      </span>
+      <span>
+        <i className="is-legend-open" /> Still untested
+      </span>
+    </div>
+  );
+}
+
+/** A search or a filter that nothing matches, with the way back to every idea. */
+export function NoMatch({ onClear }: { onClear: () => void }) {
+  return (
+    <div className="is-empty">
+      <h3 aria-level={2}>No idea matches</h3>
+      <div>Try another filter or search.</div>
+      <div style={{ marginTop: 14 }}>
+        <button type="button" className="is-btn" onClick={onClear}>
+          Clear search and filters
+        </button>
       </div>
-    </>
+    </div>
   );
 }

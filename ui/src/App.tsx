@@ -766,6 +766,8 @@ export default function App() {
 
   function handleSelectProject(id: string) {
     setCurrentProjectId(id);
+    // a project in the sidebar is its board: leave the Idea Space, which is not inside any project
+    setActiveBoard('main');
     setAiPage(null);
     setNotifPage(false);
     setSearchQuery('');

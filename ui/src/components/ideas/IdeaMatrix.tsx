@@ -1,102 +1,197 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ideaRuleError, useEditAssumption } from '../../api/ideas';
-import type { AssumptionImpact, AssumptionState, IdeaRow } from '../../types/idea';
+import type { AssumptionImpact, AssumptionState, IdeaAssumption, IdeaRow, IdeaStage } from '../../types/idea';
 import { useToast } from '../Toast';
-import { plural } from '../docs/docsShared';
+import { AssumptionStatus, EvidenceSummary, TicketMiniCard } from './ideaCards';
 import { IdeaIcon } from './ideaIcons';
+import { NoMatch } from './IdeaList';
 
-const IMPACT_Y: Record<AssumptionImpact, number> = { high: 0.82, medium: 0.5, low: 0.18 };
-const PALETTE = ['#2f6fb0', '#e2793d', '#6d5dd3', '#2e6f40', '#c4432a', '#b4791e', '#b0446e', '#3a8f8f'];
+const IMPACT_Y: Record<AssumptionImpact, number> = { high: 0.82, medium: 0.6, low: 0.22 };
+/** One colour per idea. No red: a red dot always means disproved. */
+const PALETTE = ['#2f6fb0', '#e2793d', '#6d5dd3', '#2e6f40', '#b4791e', '#b0446e', '#3a8f8f', '#6b7a70'];
+const DISPROVED = '#c4432a';
 
 interface Dot {
   key: string;
   idea: IdeaRow;
-  assumptionId: string;
-  text: string;
-  impact: AssumptionImpact;
-  state: AssumptionState;
-  evidence: number;
-  testTicketId: string | null;
+  assumption: IdeaAssumption;
   x: number;
   y: number;
   color: string;
-  /** The label sits on the left of the dot near the right edge, so it is not cut off. */
-  labelLeft: boolean;
+  label: string;
 }
 
-/** Room a label takes, as a share of the plot: about 240 px wide and 22 px high on the usual plot. */
-const LABEL_W = 0.26;
-const LABEL_H = 0.055;
+/** The plot in px until it is measured: its smallest height, and its width in a laptop window. */
+const PLOT = { width: 880, height: 600 };
+const DOT = 14;
+const LABEL_HEIGHT = 22;
+/** From the centre of a dot to the start of its label, and the widest a label gets (both also in ideas.css). */
+const LABEL_GAP = 13;
+const LABEL_MAX = 240;
+/** Dots keep this far from the top and the bottom edge, where the names of the quadrants are. */
+const EDGE = 40;
+
+/** Roughly how wide a label is drawn, in px: 11.5 px type, plus its padding. */
+const labelWidth = (text: string) => Math.min(LABEL_MAX, text.length * 6.6 + 12);
+
+interface Box {
+  left: number;
+  right: number;
+  /** Distance of the centre from the bottom. */
+  y: number;
+  height: number;
+}
+const hits = (a: Box, b: Box) =>
+  a.left < b.right && b.left < a.right && Math.abs(a.y - b.y) < (a.height + b.height) / 2;
+
+/** How far a dot may be moved sideways to make room, as shares of the plot, nearest first. */
+const SHIFTS = [0, 0.02, -0.02, 0.04, -0.04, 0.07, -0.07, 0.1, 0.14];
+/** After this many dots without room for a label, a half counts as full and the rest are not tried. */
+const FULL = 4;
 
 /**
- * Moves dots apart so that no two labels sit on top of each other: a dot whose label would cover one already placed
- * steps down (then up) by one label height, staying inside the plot. A label runs right of its dot, or left of it
- * near the right edge (`labelLeft`).
+ * Finds room for every dot and its label, so that no label covers another label or a dot. A dot moves as little as
+ * possible and never leaves its quarter of the plot: the quarter says how much the assumption matters and whether it is
+ * settled. The label runs right of its dot, or left of it (`labelLeft`) where the right has no room. When a half is
+ * full, the dot is `crowded`: it is drawn without its label.
+ * @param dots - Where each dot belongs, as shares of the plot (0 to 1, from the bottom left), and its label's text.
+ * @param plot - The size of the plot in px.
  */
-export function spreadDots<T extends { x: number; y: number; labelLeft: boolean }>(dots: T[]): T[] {
-  const placed: T[] = [];
-  const span = (d: T): [number, number] => (d.labelLeft ? [d.x - LABEL_W, d.x + 0.02] : [d.x - 0.02, d.x + LABEL_W]);
-  const sorted = [...dots].sort((a, b) => b.y - a.y || a.x - b.x);
-  for (const d of sorted) {
-    const [l, r] = span(d);
-    const hits = (y: number) =>
-      placed.some((p) => {
-        const [pl, pr] = span(p);
-        return l < pr && pl < r && Math.abs(p.y - y) < LABEL_H;
-      });
-    let y = d.y;
-    for (let step = 1; hits(y) && step < 40; step++) {
-      const next = d.y - Math.ceil(step / 2) * LABEL_H * (step % 2 ? 1 : -1);
-      if (next > 0.04 && next < 0.96) y = next;
-    }
-    placed.push({ ...d, y });
-  }
-  return placed;
+export function spreadDots<T extends { x: number; y: number; label: string }>(
+  dots: T[],
+  plot: { width: number; height: number } = PLOT,
+): (T & { labelLeft: boolean; crowded: boolean })[] {
+  const taken: { dot: Box; label: Box | null; placed: T & { labelLeft: boolean; crowded: boolean } }[] = [];
+  const middle = plot.height / 2;
+  const noRoom = { top: 0, bottom: 0 };
+  return [...dots]
+    .sort((a, b) => b.y - a.y || a.x - b.x)
+    .map((d) => {
+      const half = d.y >= 0.5 ? 'top' : 'bottom';
+      const [low, high] =
+        half === 'top' ? [middle + LABEL_HEIGHT / 2 + 2, plot.height - EDGE] : [EDGE, middle - LABEL_HEIGHT / 2 - 2];
+      const [minX, maxX] = d.x < 0.5 ? [0.02, 0.47] : [0.53, 0.98];
+      const wanted = Math.min(high, Math.max(low, d.y * plot.height));
+      const width = labelWidth(d.label);
+      const dotAt = (x: number, y: number): Box => ({ left: x - DOT / 2, right: x + DOT / 2, y, height: DOT });
+      const labelAt = (x: number, y: number, left: boolean): Box => {
+        const start = left ? x - LABEL_GAP - width : x + LABEL_GAP;
+        return { left: start, right: start + width, y, height: LABEL_HEIGHT };
+      };
+      const free = (box: Box, labels = true) =>
+        !taken.some((t) => hits(box, t.dot) || (labels && t.label !== null && hits(box, t.label)));
+      /** The nearest place in the dot's quarter that passes, or null. */
+      const nearest = (passes: (x: number, y: number) => boolean): { x: number; y: number } | null => {
+        for (const shift of SHIFTS) {
+          const x = (d.x + shift) * plot.width;
+          if (d.x + shift < minX || d.x + shift > maxX) continue;
+          for (let n = 0; n * 8 <= middle; n++) {
+            for (const y of [wanted - n * 8, wanted + n * 8])
+              if (y >= low && y <= high && passes(x, y)) return { x, y };
+          }
+        }
+        return null;
+      };
+      const withLabel = (left: boolean) =>
+        nearest((x, y) => {
+          const box = labelAt(x, y, left);
+          return box.left >= 0 && box.right <= plot.width && free(dotAt(x, y)) && free(box);
+        });
+      let labelLeft = false;
+      let place = noRoom[half] < FULL ? withLabel(false) : null;
+      if (!place && noRoom[half] < FULL) {
+        place = withLabel(true);
+        labelLeft = place !== null;
+      }
+      const crowded = place === null;
+      if (!place) {
+        noRoom[half] += 1;
+        labelLeft = d.x * plot.width + LABEL_GAP + width > plot.width;
+        place = nearest((x, y) => free(dotAt(x, y))) ??
+          nearest((x, y) => free(dotAt(x, y), false)) ?? { x: d.x * plot.width, y: wanted };
+      }
+      const dot = dotAt(place.x, place.y);
+      // a label that a dot had to be put on cannot be read any more: it is hidden like the ones without room
+      for (const t of taken)
+        if (t.label && hits(dot, t.label)) {
+          t.label = null;
+          t.placed.crowded = true;
+        }
+      const placed = { ...d, x: place.x / plot.width, y: place.y / plot.height, labelLeft, crowded };
+      taken.push({ dot, label: crowded ? null : labelAt(place.x, place.y, labelLeft), placed });
+      return placed;
+    });
 }
 
-/** How well supported an assumption is, 0 to 1: tested ones count most, evidence adds a little. */
-export function evidenceStrength(state: AssumptionState, evidence: number): number {
-  const base = { untested: 0.05, testing: 0.4, validated: 0.8, disproved: 0.8 }[state];
-  return Math.min(0.96, base + Math.min(evidence, 4) * 0.04);
+/**
+ * Where an assumption sits from left (nothing known) to right (settled), 0 to 1. What is still open stays left of the
+ * middle however much evidence it has, because it still has to be tested; a validated or disproved one is right of it.
+ * @param state - The assumption's status decides the half.
+ * @param evidence - Pieces of evidence; each moves it a little to the right, up to four.
+ * @param offset - A small shift that keeps dots of the same position apart, 0 to 0.08.
+ */
+export function evidenceStrength(state: AssumptionState, evidence: number, offset = 0): number {
+  const base = { untested: 0.1, testing: 0.27, validated: 0.58, disproved: 0.58 }[state];
+  const x = base + Math.min(evidence, 4) * 0.04 + offset;
+  return state === 'untested' || state === 'testing' ? Math.min(0.46, x) : x;
+}
+
+interface MatrixProps {
+  ideas: IdeaRow[];
+  /** Only the ideas of this stage; every open idea when null. */
+  stage: IdeaStage | null;
+  /** A search or a stage narrows what is shown: say "no match" instead of "nothing yet". */
+  filtered: boolean;
+  onClear: () => void;
+  onOpen: (id: string) => void;
+  onOpenTicket: (ticketId: string) => void;
 }
 
 /** Matrix: each dot is one assumption of an open idea. Top-left is where the risk is. */
-export function IdeaMatrix({ ideas, onOpen }: { ideas: IdeaRow[]; onOpen: (id: string) => void }) {
+export function IdeaMatrix({ ideas, stage, filtered, onClear, onOpen, onOpenTicket }: MatrixProps) {
   const toast = useToast();
   const edit = useEditAssumption();
   const [selected, setSelected] = useState<string | null>(null);
+  // a dot with no room for its label shows it while it is pointed at or focused
+  const [hovered, setHovered] = useState<string | null>(null);
 
-  const dots = useMemo<Dot[]>(() => {
+  const [plot, setPlot] = useState(PLOT);
+  const [plotEl, setPlotEl] = useState<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!plotEl || typeof ResizeObserver === 'undefined') return undefined;
+    const seen = new ResizeObserver(() => setPlot({ width: plotEl.clientWidth, height: plotEl.clientHeight }));
+    seen.observe(plotEl);
+    return () => seen.disconnect();
+  }, [plotEl]);
+
+  const dots = useMemo(() => {
     const out: Dot[] = [];
     ideas.forEach((idea, n) => {
+      if (stage && idea.stage !== stage) return;
       idea.assumptions.forEach((a, k) => {
         // a small fixed offset keeps dots of the same position apart without moving them between renders
-        const jitter = ((n * 7 + k * 13) % 9) / 100;
+        const offset = ((n * 7 + k * 13) % 9) / 100;
         out.push({
           key: `${idea.id}/${a.id}`,
           idea,
-          assumptionId: a.id,
-          text: a.text,
-          impact: a.impact,
-          state: a.state,
-          evidence: a.evidence.length,
-          testTicketId: a.testTicketId ?? null,
-          x: Math.min(0.97, evidenceStrength(a.state, a.evidence.length) + jitter),
-          y: Math.min(0.95, IMPACT_Y[a.impact] + jitter / 2),
+          assumption: a,
+          x: evidenceStrength(a.state, a.evidence.length, offset),
+          y: IMPACT_Y[a.impact] + offset / 2,
           color: PALETTE[n % PALETTE.length],
-          labelLeft: false,
+          label: a.state === 'disproved' ? `${a.text} (disproved)` : a.text,
         });
       });
     });
-    return spreadDots(out.map((d) => ({ ...d, labelLeft: d.x > 0.62 })));
-  }, [ideas]);
+    return spreadDots(out, plot);
+  }, [ideas, stage, plot]);
 
   const current = dots.find((d) => d.key === selected) ?? null;
 
   if (dots.length === 0) {
+    if (filtered) return <NoMatch onClear={onClear} />;
     return (
       <div className="is-empty">
-        <h3>No assumptions to plot</h3>
+        <h3 aria-level={2}>No assumptions to plot</h3>
         <div>Write what must be true for an idea to work. Each assumption becomes a dot here.</div>
       </div>
     );
@@ -104,16 +199,18 @@ export function IdeaMatrix({ ideas, onOpen }: { ideas: IdeaRow[]; onOpen: (id: s
 
   async function setState(d: Dot, status: AssumptionState) {
     try {
-      await edit.mutateAsync({ id: d.idea.id, assumptionId: d.assumptionId, status });
+      await edit.mutateAsync({ id: d.idea.id, assumptionId: d.assumption.id, status });
       toast.success(status === 'validated' ? 'Marked validated' : 'Marked disproved');
     } catch (e) {
       toast.error('Could not change the assumption', ideaRuleError(e).message);
     }
   }
 
+  const at = (d: Dot) => ({ left: `${d.x * 100}%`, bottom: `${d.y * 100}%` });
+
   return (
     <div className="is-matrix-wrap">
-      <div className="is-matrix" role="group" aria-label="Assumptions by impact and evidence">
+      <div className="is-matrix" ref={setPlotEl} role="group" aria-label="Assumptions by impact and evidence">
         <div className="is-quad is-quad-tl">
           <span>Test these first</span>
         </div>
@@ -126,77 +223,85 @@ export function IdeaMatrix({ ideas, onOpen }: { ideas: IdeaRow[]; onOpen: (id: s
         <div className="is-quad is-quad-br">
           <span>Fine</span>
         </div>
-        {dots.map((d) => (
-          <div
-            key={d.key}
-            className={`is-dot-at ${d.labelLeft ? 'is-dot-at-left' : ''}`}
-            style={{ left: `${d.x * 100}%`, bottom: `${d.y * 100}%` }}
-          >
+        {/* the labels first, so that no label ever covers a dot */}
+        {dots
+          .filter((d) => !d.crowded || d.key === selected || d.key === hovered)
+          .map((d) => (
             <button
+              key={d.key}
               type="button"
-              className={`is-dot-btn ${selected === d.key ? 'is-dot-sel' : ''} is-dot-${d.state}`}
-              style={{ background: d.color }}
-              title={`${d.text} (${d.idea.title})`}
-              aria-label={`${d.text}. ${d.impact} impact, ${d.state}`}
-              data-testid="matrix-dot"
-              onClick={() => setSelected(d.key)}
-            />
-            <button
-              type="button"
-              className={`is-dot-label ${selected === d.key ? 'is-dot-label-sel' : ''}`}
+              className={`is-dot-label ${d.labelLeft ? 'is-dot-label-left' : ''} ${selected === d.key ? 'is-dot-label-sel' : ''} ${d.crowded ? 'is-dot-label-top' : ''}`}
+              style={at(d)}
               tabIndex={-1}
               aria-hidden="true"
-              title={`${d.text} (${d.idea.title})`}
+              title={`${d.assumption.text} (${d.idea.title})`}
               onClick={() => setSelected(d.key)}
             >
-              {d.text}
-              {d.state === 'disproved' ? ' (disproved)' : ''}
+              {d.label}
             </button>
-          </div>
+          ))}
+        {dots.map((d) => (
+          <button
+            key={d.key}
+            type="button"
+            className={`is-dot-btn ${selected === d.key ? 'is-dot-sel' : ''} ${d.assumption.state === 'disproved' ? 'is-dot-disproved' : ''}`}
+            style={{ ...at(d), backgroundColor: d.assumption.state === 'disproved' ? DISPROVED : d.color }}
+            title={`${d.assumption.text} (${d.idea.title})`}
+            aria-label={`${d.assumption.text}. ${d.assumption.impact} impact, ${d.assumption.state}`}
+            aria-pressed={selected === d.key}
+            data-testid="matrix-dot"
+            onClick={() => setSelected(d.key)}
+            onMouseEnter={() => setHovered(d.key)}
+            onMouseLeave={() => setHovered(null)}
+            onFocus={() => setHovered(d.key)}
+            onBlur={() => setHovered(null)}
+          />
         ))}
         <div className="is-axis-y">IMPACT IF WRONG → higher</div>
         <div className="is-axis-x">EVIDENCE → stronger</div>
       </div>
       <aside className="is-matrix-side" aria-label="Selected assumption">
+        <div className="is-label">Selected assumption</div>
         {current ? (
           <>
-            <div className="is-label">Selected assumption</div>
-            <p className="is-matrix-text">{current.text}</p>
+            <p className="is-matrix-text">{current.assumption.text}</p>
+            <div className="is-muted">Idea: {current.idea.title}</div>
             <dl className="is-dl">
-              <dt>Idea</dt>
-              <dd>{current.idea.title}</dd>
               <dt>Impact if wrong</dt>
-              <dd>{current.impact[0].toUpperCase() + current.impact.slice(1)}</dd>
+              <dd>
+                <b>{current.assumption.impact[0].toUpperCase() + current.assumption.impact.slice(1)}</b>
+              </dd>
               <dt>Evidence</dt>
-              <dd>{current.evidence ? plural(current.evidence, 'piece') : 'None'}</dd>
+              <dd>
+                <b>
+                  <EvidenceSummary evidence={current.assumption.evidence} />
+                </b>
+              </dd>
               <dt>Status</dt>
-              <dd>{current.state[0].toUpperCase() + current.state.slice(1)}</dd>
+              <dd>
+                <AssumptionStatus state={current.assumption.state} />
+              </dd>
             </dl>
-            <div className="is-matrix-test">
-              Test:{' '}
-              {current.testTicketId ? (
-                <span className="is-ticket-chip">{current.testTicketId}</span>
-              ) : (
-                <span className="is-muted">No test yet</span>
-              )}
-            </div>
-            <div className="is-side-actions">
-              <button type="button" className="is-btn is-btn-primary" onClick={() => onOpen(current.idea.id)}>
-                <IdeaIcon name="arrowUpRight" size={14} />
-                Open the idea
+            {current.assumption.testTicketId ? (
+              <TicketMiniCard ticketId={current.assumption.testTicketId} lead="Test:" onOpen={onOpenTicket} />
+            ) : (
+              <div className="is-tcard is-muted">No test yet</div>
+            )}
+            <button type="button" className="is-btn is-btn-primary is-btn-wide" onClick={() => onOpen(current.idea.id)}>
+              <IdeaIcon name="arrowUpRight" size={14} />
+              Open the idea
+            </button>
+            {current.idea.canEdit && current.assumption.state !== 'validated' && (
+              <button type="button" className="is-btn is-btn-wide" onClick={() => setState(current, 'validated')}>
+                <IdeaIcon name="check" size={14} />
+                Mark validated
               </button>
-              {current.idea.canEdit && current.state !== 'validated' && (
-                <button type="button" className="is-btn" onClick={() => setState(current, 'validated')}>
-                  <IdeaIcon name="check" size={14} />
-                  Mark validated
-                </button>
-              )}
-            </div>
+            )}
           </>
         ) : (
           <div className="is-muted">
             Pick a dot to see what the assumption is, how it is being tested and which idea it belongs to. Colour shows
-            the idea.
+            the idea; red is disproved.
           </div>
         )}
       </aside>
