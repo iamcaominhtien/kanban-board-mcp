@@ -628,7 +628,12 @@ export function ScopedChat({
                 <div className="ai-hint" style={{ fontSize: 13 }} data-testid="chat-hint">
                   {team
                     ? `Write to ${memberName}, the team on this ticket. Working, it reads your message at its next step, answers here and carries on; idle, your message is its next task.`
-                    : `I read ${scope.kind === 'ticket' ? scope.id : (info?.title ?? 'this')} and what is listed above. I do what can be undone at once and ask you about the rest.`}
+                    : `I read ${scope.kind === 'ticket' ? scope.id : (info?.title ?? 'this')} and what is listed above. ${
+                        // the AI of an idea only reads
+                        scope.kind === 'idea'
+                          ? 'I only answer: I cannot change anything.'
+                          : 'I do what can be undone at once and ask you about the rest.'
+                      }`}
                 </div>
                 {!team && points.length > 0 && <div className="as-label">Try asking</div>}
                 {(team ? [] : points).map((p) => (

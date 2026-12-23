@@ -47,6 +47,25 @@ async fn test_status_and_switches() {
 }
 
 #[tokio::test]
+async fn the_cap_of_ideas_with_no_project_is_changed_by_admins_only() {
+    let Some((f, pid, _a, _b)) = ideas("the_cap_of_ideas_with_no_project", json!({})).await else { return };
+    let c = &f.c;
+    for (name, role) in [("Vera", "viewer"), ("Minh", "member"), ("Ada", "admin")] {
+        c.post(&format!("/projects/{pid}/members"), json!({"name": name, "role": role})).await.assert_status(201);
+    }
+    let url = format!("{BASE}/settings");
+    for name in ["Vera", "Minh", "Nobody", "agent"] {
+        let r = c.clone().header("X-Actor", name).put(&url, json!({"daily_cap": 9})).await;
+        assert!(r.status == 403 && r.json()["detail"]["code"] == "read_only", "{name}: {}", r.text());
+    }
+    assert_eq!(c.get(&format!("{BASE}/status")).await.json()["cap"], 1.0);
+    let admin = c.clone().header("X-Actor", "Ada").put(&url, json!({"daily_cap": 2})).await;
+    assert!(admin.status == 200 && admin.json()["cap"] == 2.0, "{}", admin.text());
+    let owner = c.put(&url, json!({"daily_cap": 3})).await;
+    assert!(owner.status == 200 && owner.json()["cap"] == 3.0, "{}", owner.text());
+}
+
+#[tokio::test]
 async fn test_triage_advice() {
     let Some((f, pid, a, b)) = ideas("test_triage_advice", json!({})).await else { return };
     let c = &f.c;

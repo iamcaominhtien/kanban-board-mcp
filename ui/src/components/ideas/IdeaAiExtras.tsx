@@ -20,7 +20,7 @@ import type { IdeaScope } from '../../types/idea';
 import { MarkdownRenderer } from '../MarkdownRenderer';
 import { relativeTime } from '../../utils/relativeTime';
 import { useToast } from '../Toast';
-import { AiUnavailable } from './IdeaAiPanel';
+import { AiUnavailable, failureText } from './IdeaAiPanel';
 import { AiChip, BulbIcon } from './ideaShared';
 import type { Decision } from './useIdeaMoves';
 import { LineIcon } from '../ui/LineIcon';
@@ -170,10 +170,7 @@ export function AdviceBar({
         quiet ? `${quiet} left to you: the AI was not sure.` : undefined,
       );
     } catch (e) {
-      toast.error(
-        'Idea AI did not answer',
-        `${ideaRuleError(e).message} Nothing was changed. Try again, or sort by hand.`,
-      );
+      toast.error('Idea AI did not answer', failureText(ideaRuleError(e).message));
     }
   }
 
@@ -510,7 +507,7 @@ export function AskPanel({
             ) : t.error ? (
               <div className="is-banner is-banner-risk" role="alert">
                 <div style={{ flex: 1 }}>
-                  <b>Idea AI did not answer.</b> {t.error} Nothing was changed. Try again, or sort by hand.
+                  <b>Idea AI did not answer.</b> {failureText(t.error)}
                 </div>
                 <button type="button" className="is-btn is-btn-sm" onClick={() => send(t.q)}>
                   Try again

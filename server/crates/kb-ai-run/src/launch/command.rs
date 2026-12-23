@@ -157,8 +157,11 @@ pub struct ArgsFor<'a> {
     pub schema: Option<&'a Value>,
     /// The plugin folders.
     pub plugin_dirs: &'a [String],
-    /// bypass | auto
+    /// bypass | auto | dontAsk (dontAsk refuses whatever would need a permission: reads outside the working folders
+    /// included).
     pub permission_mode: &'a str,
+    /// The only built-in tools the CLI has (`--tools`; an empty text: none). None: all of them.
+    pub tools: Option<&'a str>,
     /// Tools the team may not use.
     pub disallowed: &'a [String],
     /// The CLI session.
@@ -193,7 +196,12 @@ pub fn args_for(a: &ArgsFor<'_>) -> Vec<String> {
         "--forward-subagent-text",
         "--include-hook-events",
         "--permission-mode",
-        if a.permission_mode == "auto" { "auto" } else { "bypassPermissions" },
+        match a.permission_mode {
+            "auto" => "auto",
+            // only for a turn with limited tools: a team's own runs stay bypass or auto
+            "dontAsk" if a.tools.is_some() => "dontAsk",
+            _ => "bypassPermissions",
+        },
         "--settings",
         &pyjson::dumps(&a.settings),
         "--mcp-config",
@@ -208,10 +216,14 @@ pub fn args_for(a: &ArgsFor<'_>) -> Vec<String> {
         // no settings file is read (the person's, the repository's, the local one): nothing of them leaks into a run,
         // and the configuration goes by flags (--settings, --plugin-dir, --mcp-config). Measured with CLI 2.1.316
         // (haiku): an empty value still loads the repository's CLAUDE.md and the --plugin-dir skills, while the
-        // repository's hooks and "env" no longer apply. Sign-in does not come from settings.
+        // repository's hooks and "env" no longer apply. CLI 2.1.357 no longer loads that CLAUDE.md (measured with a
+        // local stub API). Sign-in does not come from settings.
         "--setting-sources",
         "",
     ]);
+    if let Some(tools) = a.tools {
+        add(&["--tools", tools]);
+    }
     if let Some(agents_file) = a.agents_file.filter(|f| !f.is_empty()) {
         add(&["--agents", agents_file]);
     }
@@ -413,6 +425,7 @@ pub async fn prepare(
         schema: (run.kind == "team").then_some(&*REPORT_SCHEMA),
         plugin_dirs: &plugin_dirs,
         permission_mode: mode,
+        tools: None,
         disallowed: &disallowed,
         session_id: opts.session_id,
         resume: opts.resume,

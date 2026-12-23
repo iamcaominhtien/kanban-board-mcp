@@ -225,7 +225,7 @@ async fn test_an_editor_result_is_held_until_accepted() {
     let tid = common::ticket(&pid, "Fix add()", "todo").await.id;
     let s = database::session();
     // `GET /projects/{id}/ai/editor/state`
-    let st = editor::state(&s, &pid, "ticket_description").await.expect("state");
+    let st = editor::state(&s, &pid, "ticket_description", None).await.expect("state");
     assert!(st["availability"]["code"] == "ok" && st["bar"][0]["action"] == "improve");
     let body =
         json!({"surface": "ticket_description", "action": "improve", "selection": "add is brokn", "ticket_id": tid});

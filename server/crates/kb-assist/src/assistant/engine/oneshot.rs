@@ -114,6 +114,7 @@ pub async fn oneshot(skill: &str, inputs: &Map<String, Value>, opts: OneshotOpts
         schema: skills::schema_for(skill),
         plugin_dirs: &[skills::plugin_dir().map_err(other)?],
         permission_mode: "bypass",
+        tools: None,
         disallowed: &disallowed,
         session_id: &session_id,
         resume: false,

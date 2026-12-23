@@ -313,7 +313,11 @@ export default {
       const comments = await api('/api/idea-tickets/IDEA-2/comments');
       if (!comments.some((c) => c.body.includes('Cheapest test for “Sync conflicts are rare”'))) throw new Error('comment missing ' + JSON.stringify(comments));
     });
+    const turns = path.join(s.server.dirs.repo, '..', 'idea-turns.jsonl');
+    const lastTurn = () => JSON.parse(fs.readFileSync(turns, 'utf8').trim().split('\n').pop());
+    const flag = (turn, name) => turn.args[turn.args.indexOf(name) + 1];
     await s.step('Guess the effort: "Use as effort guess" saves it on the idea', async () => {
+      answers({ 'idea-shape': SHAPE }, { FAKE_CLAUDE_PROMPTS: turns });
       await closePanel();
       await openPanel();
       const call = await shapeCall(() => starter('Guess the effort from the code').click());
@@ -327,6 +331,36 @@ export default {
       const i = await idea2();
       const guess = i.effort_guess ?? i.effortGuess;
       if (guess !== 'M (AI estimate)') throw new Error('effort guess ' + guess);
+    });
+    await s.step('the Idea AI only reads: no MCP server, only Glob for the effort guess, the idea is in the prompt', async () => {
+      const turn = lastTurn();
+      if (flag(turn, '--tools') !== 'Glob') throw new Error('--tools ' + flag(turn, '--tools'));
+      if (flag(turn, '--permission-mode') !== 'dontAsk') throw new Error('mode ' + flag(turn, '--permission-mode'));
+      if (flag(turn, '--mcp-config') !== '{"mcpServers":{}}' && flag(turn, '--mcp-config') !== '{"mcpServers": {}}') throw new Error('mcp ' + flag(turn, '--mcp-config'));
+      if (turn.args.includes('--plugin-dir')) throw new Error('an idea turn got plugins');
+      if (!turn.prompt.includes('Night theme')) throw new Error('the prompt does not carry the idea: ' + turn.prompt.slice(0, 300));
+    });
+    await s.step('"Read the linked repository" off: no effort guess, and the panel says why', async () => {
+      const pid = (await api('/projects'))[0].id;
+      const put = (read_repo) => p.request.put(`${base}/api/idea-ai/settings?project_id=${pid}`, { data: { read_repo } });
+      await put(false);
+      const reload = async () => {
+        await p.reload();
+        await p.getByRole('button', { name: 'Idea Space' }).click();
+        await openIdea('Night theme');
+      };
+      await reload();
+      await openPanel();
+      await panel.getByText(/No effort guess: .Read the linked repository. is off/).waitFor();
+      if (await starter('Guess the effort from the code').count()) throw new Error('the effort starter is still there');
+      const before = fs.readFileSync(turns, 'utf8');
+      const refused = await p.request.post(`${base}/api/idea-ai/shape`, { data: { idea_id: 'IDEA-2', kind: 'effort' } });
+      const detail = (await refused.json()).detail;
+      if (refused.status() !== 409 || detail.code !== 'no_repo') throw new Error('effort with the switch off: ' + refused.status() + ' ' + JSON.stringify(detail));
+      if (fs.readFileSync(turns, 'utf8') !== before) throw new Error('a refused effort guess started the CLI');
+      await put(true);
+      await reload();
+      await openPanel();
     });
     await s.step('Check what already exists: the similar idea is listed and opens', async () => {
       await closePanel();
@@ -407,6 +441,31 @@ export default {
     });
 
     // ---- Prepare the ticket in the Promote dialog, and the digest's "Open Inbox"
+    await s.step('with the cap used up, the idea page\'s AI bar says why and offers nothing to press', async () => {
+      const pid = (await api('/projects'))[0].id;
+      const cap = (daily_cap) => p.request.put(`${base}/api/idea-ai/settings?project_id=${pid}`, { data: { daily_cap } });
+      const showBar = async () => {
+        await p.reload();
+        await p.getByRole('button', { name: 'Idea Space' }).click();
+        await openIdea('Night theme');
+        await p.getByTestId('idea-editor').getByRole('paragraph').filter({ hasText: SHAPE.problem }).click({ clickCount: 3 });
+        await p.getByRole('button', { name: 'AI on the selection' }).click();
+        const bar = p.getByRole('toolbar', { name: 'AI on the selection' });
+        await bar.waitFor();
+        return bar;
+      };
+      await cap(0.01);
+      let bar = await showBar();
+      await bar.getByRole('status').getByText(/AI budget for ideas is used up/).waitFor();
+      for (const a of ['improve', 'shorten', 'fix_spelling', 'explain', 'ask']) {
+        if (!(await bar.getByTestId(`ea-bar-${a}`).isDisabled())) throw new Error(a + ' can still be pressed');
+      }
+      await cap(1);
+      bar = await showBar();
+      if (await bar.getByTestId('ea-bar-improve').isDisabled()) throw new Error('improve stays disabled under the cap');
+      if (await bar.getByRole('status').count()) throw new Error('a reason is shown under the cap');
+      await openPanel();
+    });
     await s.step('Promote > Draft with AI fills the title, description with criteria, and a split into sub-tickets', async () => {
       answers({ 'idea-prepare-ticket': {
         title: 'Edit offline and sync later',

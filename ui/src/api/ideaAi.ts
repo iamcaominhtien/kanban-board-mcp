@@ -192,6 +192,8 @@ export interface ShapeRequest {
   ideaId: string;
   kind: ShapeResult['kind'];
   question?: string;
+  /** What was asked in the same panel before, oldest first, so a follow-up is understood. */
+  earlier?: { question: string; answer: string }[];
   /** Names the request so Stop can end it (IP-16). */
   requestId?: string;
 }

@@ -107,5 +107,8 @@ pub async fn delete_chat(session: &Session, chat_id: &str, by: &str) -> Result<(
     chat.delete(session).await?;
     session.commit().await?;
     sessions::forget(&sessions::chat_name(chat_id)).await?;
+    for seen in [sessions::Seen::Docs, sessions::Seen::NoDocs] {
+        sessions::forget(&sessions::read_only_chat_name(chat_id, seen)).await?;
+    }
     Ok(())
 }

@@ -31,12 +31,53 @@ function SwitchRow({ label, hint, checked, disabled, onChange, testId }: RowProp
   );
 }
 
+interface CapRowProps {
+  label: string;
+  hint: string;
+  /** The input's accessible name. */
+  name: string;
+  value: number;
+  disabled?: boolean;
+  onSave: (cap: number) => void;
+}
+
+/** A daily cap in dollars, saved when the input is left and only when it changed to more than zero. */
+function CapRow({ label, hint, name, value, disabled, onSave }: CapRowProps) {
+  const [typed, setTyped] = useState<string | null>(null);
+  return (
+    <div className="is-set-row">
+      <span>
+        <b>{label}</b>
+        <span className="is-muted is-set-hint">{hint}</span>
+      </span>
+      <input
+        className="is-input"
+        style={{ width: 90 }}
+        type="number"
+        min={0.01}
+        step={0.25}
+        aria-label={name}
+        value={typed ?? value.toFixed(2)}
+        disabled={disabled}
+        onChange={(e) => setTyped(e.target.value)}
+        onBlur={() => {
+          const n = Number.parseFloat(typed ?? '');
+          setTyped(null);
+          if (n > 0 && n !== value) onSave(n);
+        }}
+      />
+    </div>
+  );
+}
+
 /** Settings › Idea Space: four switches, one team, what it can read, one cap. All on by default. */
 export function IdeaSpaceSettings({ projectId, onManageAi }: { projectId: string; onManageAi?: () => void }) {
   const status = useIdeaAiStatus(projectId).data;
   const update = useUpdateIdeaAiSettings(projectId);
+  // ideas with no project belong to no settings page: their own cap is set here, on every project's
+  const loose = useIdeaAiStatus(null).data;
+  const updateLoose = useUpdateIdeaAiSettings(null);
   const [error, setError] = useState<string | null>(null);
-  const [cap, setCap] = useState<string | null>(null);
   if (!status) return <div className="is-muted">Loading…</div>;
   const s = status.settings;
   const set = (patch: Partial<IdeaAiSettings>) => {
@@ -138,33 +179,34 @@ export function IdeaSpaceSettings({ projectId, onManageAi }: { projectId: string
       <section className="is-set-card" data-setting="idea-ai-cap" data-toc="Cost">
         <h3>Cost</h3>
         <p className="is-muted">Shown once a run reports it, and added up on the team’s page.</p>
-        <div className="is-set-row">
-          <span>
-            <b>Daily cap for Idea Space ($)</b>
-            <span className="is-muted is-set-hint">
-              Counts toward the board’s daily cap too. When reached, helpers stop and say so.
-            </span>
-          </span>
-          <input
-            className="is-input"
-            style={{ width: 90 }}
-            type="number"
-            min={0.01}
-            step={0.25}
-            aria-label="Daily cap"
-            value={cap ?? s.dailyCap.toFixed(2)}
-            disabled={off}
-            onChange={(e) => setCap(e.target.value)}
-            onBlur={() => {
-              const n = Number.parseFloat(cap ?? '');
-              setCap(null);
-              if (n > 0 && n !== s.dailyCap) set({ dailyCap: n });
-            }}
-          />
-        </div>
+        <CapRow
+          label="Daily cap for Idea Space ($)"
+          hint="Counts toward the board’s daily cap too. When reached, helpers stop and say so."
+          name="Daily cap"
+          value={s.dailyCap}
+          disabled={off}
+          onSave={(dailyCap) => set({ dailyCap })}
+        />
         <div className="is-muted" style={{ marginTop: 8 }}>
           Today: ${status.spentToday.toFixed(2)} of ${status.cap.toFixed(2)}.
         </div>
+        {loose && (
+          <>
+            <CapRow
+              label="Daily cap for ideas with no project ($)"
+              hint="One cap for all of them, the same from every project’s settings."
+              name="Cap for ideas with no project"
+              value={loose.settings.dailyCap}
+              onSave={(dailyCap) => {
+                setError(null);
+                updateLoose.mutate({ dailyCap }, { onError: (e) => setError(extractError(e)) });
+              }}
+            />
+            <div className="is-muted" style={{ marginTop: 8 }}>
+              Today: ${loose.spentToday.toFixed(2)} of ${loose.cap.toFixed(2)}.
+            </div>
+          </>
+        )}
       </section>
       {error && (
         <div className="is-banner is-banner-risk" role="alert">

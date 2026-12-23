@@ -32,6 +32,19 @@ import { appendToPage } from './usePageSave';
 
 const money = (n: number) => (n < 0.01 ? `$${n.toFixed(3)}` : `$${n.toFixed(2)}`);
 
+/** What an answer said, without the fields about who gave it: an earlier turn as a follow-up carries it. */
+function saidBy(result: ShapeResult): string {
+  const { kind: _kind, ai: _ai, member: _member, memberId: _id, cost: _cost, model: _model, ...said } = result;
+  const text = 'answer' in said && typeof said.answer === 'string' ? said.answer : JSON.stringify(said);
+  return text.slice(0, 4000);
+}
+
+/** A failed helper's own words, then what to do, without saying again what those words already say. */
+export function failureText(error: string): string {
+  if (/nothing was (run|changed)/i.test(error)) return error;
+  return `${error} Nothing was changed.${/try again/i.test(error) ? '' : ' Try again, or sort by hand.'}`;
+}
+
 /**
  * Why AI help is not available, in the words of the design ("AI help is off", "AI help is not available right now", "paused until
  * tomorrow"); null when it is on.
@@ -153,6 +166,8 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
       kind: ShapeResult['kind'];
       question?: string;
       requestId?: string;
+      /** What the AI could read when it was asked, to know which answers may be sent again. */
+      reads?: { docs: boolean; repo: boolean };
     }[]
   >([]);
   const [question, setQuestion] = useState('');
@@ -177,13 +192,28 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
   async function run(kind: ShapeResult['kind'], title: string, q?: string, retryId?: number) {
     const id = retryId ?? Date.now();
     const requestId = newRequestId();
+    // unknown until the settings have loaded: such a turn is later treated as if it could have read everything
+    const reads = status ? { docs: status.settings.readDocs, repo: status.settings.readRepo } : undefined;
     setTurns((t) =>
       retryId
-        ? t.map((x) => (x.id === id ? { ...x, error: undefined, result: undefined, stopped: false, requestId } : x))
-        : [...t, { id, title, kind, question: q, requestId }],
+        ? t.map((x) =>
+            x.id === id ? { ...x, error: undefined, result: undefined, stopped: false, requestId, reads } : x,
+          )
+        : [...t, { id, title, kind, question: q, requestId, reads }],
     );
+    // a follow-up is read with what was said before it: each request is a conversation of its own for the AI. An answer
+    // that may rest on something switched off since is not sent again.
+    const at = turns.findIndex((t) => t.id === id);
+    const earlier =
+      kind === 'ask'
+        ? (at < 0 ? turns : turns.slice(0, at))
+            .filter((t) => t.result && (reads?.docs || t.reads?.docs === false))
+            .filter((t) => reads?.repo || t.reads?.repo === false)
+            .slice(-6)
+            .map((t) => ({ question: t.question ?? t.title, answer: saidBy(t.result!) }))
+        : undefined;
     try {
-      const result = await shape.mutateAsync({ ideaId: idea.id, kind, question: q, requestId });
+      const result = await shape.mutateAsync({ ideaId: idea.id, kind, question: q, earlier, requestId });
       setTurns((t) => t.map((x) => (x.id === id ? { ...x, result } : x)));
     } catch (e) {
       const rule = ideaRuleError(e);
@@ -468,8 +498,9 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
       {status?.limited && open && (
         <div className="is-banner" role="status">
           <div>
-            <b>AI help is limited.</b> This idea has no project: it can read ideas and workspace Docs, but there is no
-            repository to look at, so no effort guess. Choose a project to get the full help.
+            <b>AI help is limited.</b> This idea has no project: it can read ideas
+            {status.settings.readDocs ? ' and workspace Docs' : ''}, but there is no repository to look at, so no effort
+            guess. Choose a project to get the full help.
           </div>
         </div>
       )}
@@ -486,9 +517,11 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
                 {idea.commentCount === 1 ? 'comment' : 'comments'}
               </span>
             )}
-            <span className="is-read-chip">
-              <IdeaIcon name="doc" size={11} /> related Docs and tickets
-            </span>
+            {status?.settings.readDocs && (
+              <span className="is-read-chip">
+                <IdeaIcon name="doc" size={11} /> related Docs and tickets
+              </span>
+            )}
             {status?.settings.readRepo && !status.limited && (
               <span className="is-read-chip">
                 <IdeaIcon name="branch" size={11} /> repo (read only)
@@ -520,7 +553,7 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
             ) : t.error ? (
               <div className="is-banner is-banner-risk" role="alert">
                 <div style={{ flex: 1 }}>
-                  <b>Idea AI did not answer.</b> {t.error} Nothing was changed. Try again, or sort by hand.
+                  <b>Idea AI did not answer.</b> {failureText(t.error)}
                 </div>
                 <button
                   type="button"
@@ -566,19 +599,22 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
         >
           {turns.length === 0 && (
             <div className="is-starter-chips">
-              {STARTERS.filter((s) => s.kind !== 'effort' || (!status?.limited && status?.settings.readRepo)).map(
-                (s) => (
-                  <button
-                    key={s.kind}
-                    type="button"
-                    className="is-starter-chip"
-                    title={s.label}
-                    onClick={() => run(s.kind, s.label)}
-                  >
-                    {s.label}
-                  </button>
-                ),
-              )}
+              {STARTERS.filter(
+                (s) =>
+                  (s.kind !== 'effort' || (!status?.limited && status?.settings.readRepo)) &&
+                  // nothing to check against without Docs and tickets or a repository (an idea with no project has none)
+                  (s.kind !== 'exists' || status?.settings.readDocs || (!status?.limited && status?.settings.readRepo)),
+              ).map((s) => (
+                <button
+                  key={s.kind}
+                  type="button"
+                  className="is-starter-chip"
+                  title={s.label}
+                  onClick={() => run(s.kind, s.label)}
+                >
+                  {s.label}
+                </button>
+              ))}
               {idea.assumptions.some((a) => a.state !== 'validated') && (
                 <button
                   type="button"
@@ -602,6 +638,11 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
               <LineIcon name="send" size={15} />
             </button>
           </div>
+          {status && !status.limited && !status.settings.readRepo && (
+            <div className="is-muted" style={{ fontSize: 11.5 }}>
+              No effort guess: “Read the linked repository” is off in Settings › Idea Space.
+            </div>
+          )}
           <div className="is-muted" style={{ fontSize: 11.5 }}>
             Suggestions are drafts · Enter sends
           </div>
