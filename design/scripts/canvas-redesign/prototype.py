@@ -134,6 +134,22 @@ select.field{width:100%}
 .device.desktop,.device.custom{padding:0;border-radius:10px;overflow:hidden}
 .device .winbar{display:flex;align-items:center;gap:6px;padding:8px 10px;color:#e8ede9;font-size:12px}
 .device .winbar i{width:9px;height:9px;border-radius:50%;background:#6c786f}
+.presentwrap .frame .ppin{position:absolute;transform:translate(0,-100%);z-index:2}
+.presentwrap .frame .cmark{position:absolute}
+.pdraw{position:absolute;inset:0;width:100%;height:100%;fill:none;stroke:var(--comment);pointer-events:none}
+.pdraw polyline{vector-effect:non-scaling-stroke;stroke-width:3}
+.presentwrap.marking .frame{cursor:crosshair}
+.presentwrap .float.ways{position:static;transform:none;align-self:center}
+.pcompose{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:320px;z-index:8;box-shadow:var(--shadow);background:var(--panel)}
+.pstrip{display:flex;gap:8px;justify-content:center;padding:6px;overflow-x:auto;flex:none}
+.pthumb{display:flex;flex-direction:column;align-items:center;gap:4px;border:2px solid transparent;border-radius:8px;background:transparent;padding:4px;cursor:pointer;font-size:var(--text-s)}
+.pthumb.on{border-color:var(--accent)}
+.tbox{display:block;width:64px;overflow:hidden;background:#fff;color:#1c2620;text-align:left;pointer-events:none}
+.pnotes{display:flex;flex-direction:column;gap:8px;width:200px;flex:none}
+.pnote{display:flex;gap:6px;background:#fff1a8;color:#4a3b00;border-radius:8px;padding:10px;font-size:var(--text-s);text-align:left}
+.presentwrap.pfocus .bar,.presentwrap.pfocus .pdock{display:none}
+.pshowbar{position:absolute;right:12px;bottom:12px;z-index:6}
+.presentwrap.pfocus .pshowbar{position:absolute}
 .presentwrap{flex:1;display:flex;flex-direction:column;min-height:0;position:relative;background:var(--plane)}
 .pbody{flex:1;min-height:0;overflow:auto;display:flex;align-items:safe center;justify-content:safe center;gap:24px;padding:16px}
 @keyframes grow{0%,100%{transform:scaleY(.45)}50%{transform:scaleY(1)}}

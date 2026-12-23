@@ -45,6 +45,7 @@ const START = {
   present: () => {
     const a = signInFrame(60, 60); const b = aiFrame(470, 60);
     a.els[3].link = b.id; b.els[5].link = a.id;
+    a.notes = ['Nhớ thêm lối “Quên mật khẩu” trước khi giao.'];
     return { pages: ['Sign in'], frames: [a, b] };
   },
 };
@@ -367,7 +368,7 @@ function toolBar() {
 }
 const WAYS = [['pin', 'Pin', 'pin', 'Click a spot'], ['element', 'Element', 'select', 'Click an element; the pin follows it'], ['box', 'Box', 'box', 'Drag a box around an area'], ['draw', 'Draw', 'pencil', 'Draw on the frame']];
 const wayName = (k) => WAYS.find((w) => w[0] === k)?.[1] || 'Pin';
-const wayBar = () => (S.tool === 'Comment' ? `<div class="float ways" role="toolbar" aria-label="How to comment">${WAYS.map(([k, n, ic, tip]) => `<button type="button" class="way ${S.way === k ? 'on' : ''}" data-act="way:${k}" aria-label="${n}" aria-description="${tip}" aria-pressed="${S.way === k}">${icon(ic, 18)}${hint(n)}</button>`).join('')}</div>` : '');
+const wayBar = (presenting) => (presenting || S.tool === 'Comment' ? `<div class="float ways" role="toolbar" aria-label="How to comment">${WAYS.map(([k, n, ic, tip]) => `<button type="button" class="way ${S.way === k ? 'on' : ''}" data-act="way:${k}" aria-label="${n}" aria-description="${tip}" aria-pressed="${S.way === k}">${icon(ic, 18)}${hint(n)}</button>`).join('')}</div>` : '');
 
 function insertPanel() {
   if (!S.insert) return '';
@@ -453,6 +454,19 @@ function sizeMenu(f) {
   return `<div class="menu psizes" role="menu" aria-label="Screen size">${row('frame', 'Frame size', `${f.w} × ${f.h}`)}<div class="msep"></div>${SIZES.map(([id, , name, w, h]) => row(id, name, w ? `${w} × ${h}` : '')).join('')}<div class="msep"></div>
     <div class="pcustom"><b>Custom size</b><div class="hstack"><label>Width <input class="field" data-cw inputmode="numeric" value="${v.w || 1280}"></label><label>Height <input class="field" data-ch inputmode="numeric" value="${v.h || 800}"></label></div>${S.vpError ? '<div class="err">Use a width and height between 200 and 3840.</div>' : ''}${button('pcustom', 'Apply', '', 'primary')}</div></div>`;
 }
+// Comments on the frame being presented: their pins, boxes and drawings, placed as fractions of the frame.
+function presentMarks(f) {
+  const list = D.comments.filter((c) => c.frame === f.id && !c.done);
+  const draft = S.draft?.frame === f.id ? [{ ...S.draft, draft: true }] : [];
+  return [...list, ...draft].map((c) => {
+    const n = c.draft ? '+' : numberOf(c);
+    const box = c.kind === 'box' ? `<div class="cmark" style="left:${c.box.x * 100}%;top:${c.box.y * 100}%;width:${c.box.w * 100}%;height:${c.box.h * 100}%"></div>` : '';
+    const line = c.kind === 'draw' ? `<svg class="pdraw" viewBox="0 0 1 1" preserveAspectRatio="none"><polyline points="${c.path.map((q) => q.join(',')).join(' ')}"/></svg>` : '';
+    return `${box}${line}<span class="pin ppin" style="left:${c.x * 100}%;top:${c.y * 100}%">${n}</span>`;
+  }).join('');
+}
+// A thumbnail of each frame along the foot; the one shown is ringed.
+const smallFrames = () => `<div class="pstrip" role="toolbar" aria-label="Small frames">${D.frames.map((x, i) => `<button type="button" class="pthumb ${i === S.present ? 'on' : ''}" data-act="pgo:${i}" aria-label="${esc(x.name)}" aria-current="${i === S.present}"><span class="tbox" style="height:${Math.round(x.h * 64 / x.w) > 80 ? 80 : Math.round(x.h * 64 / x.w)}px"><span style="display:block;width:${x.w}px;height:${x.h}px;transform:scale(${64 / x.w});transform-origin:0 0">${frameBody(x)}</span></span><span>${esc(x.name)}</span></button>`).join('')}</div>`;
 function presentHtml() {
   const f = D.frames[S.present];
   const v = viewSize(f); const outline = S.vp?.outline && v.kind !== 'frame';
@@ -464,16 +478,19 @@ function presentHtml() {
   const pad = outline ? 32 : 0;
   const z = S.pz || (mode === 'width' ? Math.min(1.25, (room - pad) / v.w) : Math.min(1.2, (h - pad) / v.h, (room - pad) / v.w));
   S.pzShown = z; S.pfitShown = mode;
-  const inner = `<div class="frame" style="position:relative;flex:none;width:${v.w * z}px;height:${v.h * z}px"><div style="width:${v.w}px;height:${v.h}px;transform:scale(${z});transform-origin:0 0;position:relative;overflow:auto">${frameBody(f)}</div></div>`;
+  const inner = `<div class="frame" style="position:relative;flex:none;width:${v.w * z}px;height:${v.h * z}px"><div style="width:${v.w}px;height:${v.h}px;transform:scale(${z});transform-origin:0 0;position:relative;overflow:auto">${frameBody(f)}</div>${S.pc || S.pmark ? presentMarks(f) : ''}</div>`;
+  const writing = S.draft?.frame === f.id ? `<div class="pcompose card" role="group" aria-label="New comment">${composer('draft', S.draft.text || '')}</div>` : '';
+  const notes = S.pnotes ? `<div class="pnotes">${(f.notes || []).map((t) => `<div class="pnote">${icon('note', 14)}<span>${esc(t)}</span></div>`).join('') || '<div class="card"><div class="hint">No notes tied to this frame.</div></div>'}</div>` : '';
   const shown = outline ? `<div class="device ${v.kind}" data-device="${v.kind}">${v.kind === 'desktop' || v.kind === 'custom' ? `<div class="winbar"><i></i><i></i><i></i><span>${esc(f.name)}</span></div>` : ''}${inner}</div>` : inner;
   const kind = (k, label) => button('pkind:' + k, label, '', v.kind === k ? 'on' : '');
   const turns = v.kind === 'tablet' || v.kind === 'phone';
   const fit = (m, label) => button('pfit:' + m, label, '', !S.pz && mode === m ? 'on' : '');
-  return `<div class="presentwrap"><div class="bar"><div class="title">${esc(f.name)}</div><div class="sub">${S.present + 1} of ${D.frames.length}</div><div class="grow"></div>${S.trail?.length ? button('back', 'Back', 'undo') : ''}${button('prev', 'Previous', 'chevron-left', '', S.present === 0, 'Previous frame')}${button('next', 'Next', 'chevron-right', '', S.present === D.frames.length - 1, 'Next frame')}${button('pcomments', `Comments ${open.length || ''}`, 'chat', S.pc ? 'on' : '')}${button('close', 'Close', 'close')}</div>
-  <div class="pbody">${S.grid ? D.frames.map((x, i) => button('pgo:' + i, x.name, 'frame', i === S.present ? 'on' : '')).join('') : ''}${shown}
+  return `<div class="presentwrap ${S.pfocus ? 'pfocus' : ''} ${S.pmark ? 'marking' : ''}"><div class="bar"><div class="title">${esc(f.name)}</div><div class="sub">${S.present + 1} of ${D.frames.length}</div><div class="grow"></div>${S.trail?.length ? button('back', 'Back', 'undo') : ''}${button('prev', 'Previous', 'chevron-left', '', S.present === 0, 'Previous frame')}${button('next', 'Next', 'chevron-right', '', S.present === D.frames.length - 1, 'Next frame')}${button('pcomments', `Comments ${open.length || ''}`, 'chat', S.pc ? 'on' : '')}${button('close', 'Close', 'close')}</div>
+  <div class="pbody">${S.grid ? D.frames.map((x, i) => button('pgo:' + i, x.name, 'frame', i === S.present ? 'on' : '')).join('') : ''}${notes}${shown}
   ${S.pc ? `<div class="pcoms">${open.map(presentThread).join('') || '<div class="card"><div class="hint">No open comments on this frame.</div></div>'}</div>` : ''}</div>
+  ${writing}${S.pfocus ? `<div class="float pshowbar">${button('pfocus', 'Show bar', '', 'ghost')}</div>` : ''}${S.pstrip ? smallFrames() : ''}${S.pmark ? wayBar(true) : ''}
   <div class="pdock">${S.vpMenu ? sizeMenu(f) : ''}<div class="hstack">${kind('desktop', 'Desktop')}${kind('tablet', 'Tablet')}${kind('phone', 'Phone')}<button type="button" class="btn" data-act="psizes" aria-haspopup="menu" aria-expanded="${!!S.vpMenu}" aria-label="Screen size">${v.name} · ${Math.round(v.w)} × ${Math.round(v.h)} ▾</button>${button('protate', 'Rotate', 'redo', S.vp?.rot && turns ? 'on' : '', !turns)}${button('poutline', 'Device outline', '', outline ? 'on' : '', v.kind === 'frame')}</div>
-  <div class="hstack">${button('pall', 'All frames', 'frame')}${button('pzoom:-1', '', 'minus', '', false, 'Zoom out')}<span class="pzoom" role="status" aria-label="Zoom">${Math.round(z * 100)}%</span>${button('pzoom:1', '', 'plus', '', false, 'Zoom in')}${fit('whole', 'Fit screen')}${fit('width', 'Fit width')}</div></div></div>`;
+  <div class="hstack">${button('pall', 'All frames', 'frame')}${button('pzoom:-1', '', 'minus', '', false, 'Zoom out')}<span class="pzoom" role="status" aria-label="Zoom">${Math.round(z * 100)}%</span>${button('pzoom:1', '', 'plus', '', false, 'Zoom in')}${fit('whole', 'Fit screen')}${fit('width', 'Fit width')}${button('pstrip', 'Small frames', '', S.pstrip ? 'on' : '', D.frames.length < 2)}${button('pmark', 'Comment', 'chat', S.pmark ? 'on' : '')}${button('pnotes', 'Notes', 'note', S.pnotes ? 'on' : '')}${button('pfocus', 'Focus', '', '')}</div></div></div>`;
 }
 
 const PROTO_FLOWS = [['empty', '1 · Empty canvas'], ['build', '2 · Build by hand'], ['ai', '3 · AI-made frame'], ['review', '4 · Comment'], ['present', '5 · Present']];
@@ -500,7 +517,7 @@ function render() {
   $root.className = `cv ${look}`;
   // another frame in Present starts fitted again
   if (S.present != null && $root.dataset.present !== String(S.present)) { S.pz = null; S.pfit = null; }
-  $root.innerHTML = guide + (S.present != null ? presentHtml() : `<div class="win" style="flex:1;border-radius:0">${S.focusMode ? '' : topBar()}<div class="body">${leftPanel()}${planeHtml()}${rightPanel()}</div></div>${popMenu()}${dialog()}`);
+  $root.innerHTML = guide + (S.present != null ? presentHtml() + dialog() : `<div class="win" style="flex:1;border-radius:0">${S.focusMode ? '' : topBar()}<div class="body">${leftPanel()}${planeHtml()}${rightPanel()}</div></div>${popMenu()}${dialog()}`);
   $root.dataset.present = S.present ?? '';
   scrolls.forEach(([q, top]) => { const n = $root.querySelector(q); if (n && (q !== '.pbody' || shownFrame === $root.dataset.present)) n.scrollTop = top; });
   const p = planeEl();
@@ -738,6 +755,7 @@ function sendComment() {
   const { text, ...at } = S.draft;
   change(() => D.comments.push({ id: uid(), ...at, msgs: [{ by: 'You', text: t, pics }], done: false, ai: 'waiting' }));
   S.draft = null; delete S.preview.draft; delete S.files.draft;
+  if (S.present != null) { S.pmark = false; S.pc = true; }
   if (S.aiMode === 'once') sendToAi([D.comments[D.comments.length - 1]]);
 }
 function reply(id) {
@@ -836,6 +854,10 @@ function act(a) {
     case 'showleft': S.leftPin = 'open'; break;
     case 'leavefocus': S.focusMode = false; break;
     case 'way': S.way = arg; break;
+    case 'pstrip': S.pstrip = !S.pstrip; break;
+    case 'pnotes': S.pnotes = !S.pnotes; break;
+    case 'pfocus': S.pfocus = !S.pfocus; S.vpMenu = false; S.grid = false; break;
+    case 'pmark': S.pmark = !S.pmark; break;
     case 'show': S.show = arg; break;
     case 'aimode': S.aiMode = arg; break;
     case 'sendai': { const list = D.comments.filter((c) => c.ai === 'waiting' && !c.done); sendToAi(list); toast(`Sent ${list.length} ${list.length === 1 ? 'comment' : 'comments'} to AI`); break; }
@@ -924,7 +946,7 @@ function act(a) {
     case 'resolve': change(() => { D.comments.find((c) => c.id === arg).done = true; }); if (S.thread === arg) S.thread = null; toast('Resolved', 'Undo', undo); break;
     case 'reopen': change(() => { D.comments.find((c) => c.id === arg).done = false; }); S.show = 'open'; break;
     case 'present': S.grid = false; S.present = Math.max(0, D.frames.findIndex((f) => f.id === S.sel?.frame)); S.pc = false; S.menu = null; break;
-    case 'close': S.present = null; S.vpMenu = false; S.toast = null; S.trail = []; S.grid = false; S.pz = null; break;
+    case 'close': S.present = null; S.pfocus = false; S.pmark = false; S.vpMenu = false; S.toast = null; S.trail = []; S.grid = false; S.pz = null; break;
     case 'prev': S.present = Math.max(0, S.present - 1); break;
     case 'next': S.present = Math.min(D.frames.length - 1, S.present + 1); break;
     case 'pcomments': S.pc = !S.pc; break;
@@ -1126,6 +1148,30 @@ document.addEventListener('contextmenu', (ev) => {
   render();
 });
 
+// Presenting with the comment tool: a click or a drag marks the frame instead of using it.
+let pdown = null;
+const fracIn = (node, ev) => { const r = node.getBoundingClientRect(); return [clamp((ev.clientX - r.left) / r.width, 0, 1), clamp((ev.clientY - r.top) / r.height, 0, 1)]; };
+document.addEventListener('pointerdown', (ev) => {
+  const fr = S.present != null && S.pmark && ev.target.closest('.presentwrap .frame');
+  if (!fr) return;
+  ev.preventDefault();
+  pdown = { fr, from: fracIn(fr, ev), path: [fracIn(fr, ev)], el: ev.target.closest('[data-el]')?.dataset.el };
+});
+document.addEventListener('pointermove', (ev) => { if (pdown) pdown.path.push(fracIn(pdown.fr, ev)); });
+document.addEventListener('pointerup', (ev) => {
+  if (!pdown) return;
+  const d = pdown; pdown = null;
+  const to = fracIn(d.fr, ev); const id = D.frames[S.present].id;
+  const moved = Math.abs(to[0] - d.from[0]) + Math.abs(to[1] - d.from[1]) > 0.02;
+  if (S.way === 'box' && moved) { const b = { x: Math.min(d.from[0], to[0]), y: Math.min(d.from[1], to[1]), w: Math.abs(to[0] - d.from[0]), h: Math.abs(to[1] - d.from[1]) }; startDraft(id, { kind: 'box', box: b, x: b.x + b.w, y: b.y }); }
+  else if (S.way === 'draw' && moved) { const xs = d.path.map((q) => q[0]); const ys = d.path.map((q) => q[1]); startDraft(id, { kind: 'draw', path: d.path, x: Math.max(...xs), y: Math.min(...ys) }); }
+  else if (S.way === 'element' && d.el) startDraft(id, { kind: 'element', el: d.el, x: to[0], y: to[1] });
+  else startDraft(id, { x: to[0], y: to[1] });
+  render();
+});
+// while marking, a click on the frame must not follow its link
+document.addEventListener('click', (ev) => { if (S.present != null && S.pmark && ev.target.closest('.presentwrap .frame')) { ev.stopPropagation(); ev.preventDefault(); } }, true);
+
 // The wheel moves the plane; Ctrl or ⌘ + wheel (and a trackpad pinch) zooms at the pointer.
 document.addEventListener('wheel', (ev) => {
   if (S.present != null && (ev.ctrlKey || ev.metaKey) && ev.target.closest('.presentwrap')) {
@@ -1244,7 +1290,7 @@ document.addEventListener('keydown', (ev) => {
     else if (S.menu || S.dialog || S.insert) { S.menu = null; S.dialog = null; S.insert = false; }
     else if (S.editing && S.editing.id === S.thread) dropEdit();
     else if (S.draft && !S.thread) discardDraft();
-    else if (S.thread) S.thread = null; else if (S.present != null) { if (S.grid) S.grid = false; else S.present = null; }
+    else if (S.thread) S.thread = null; else if (S.present != null) { if (S.pmark) S.pmark = false; else if (S.grid) S.grid = false; else if (S.pfocus) S.pfocus = false; else if (S.pc) S.pc = false; else S.present = null; }
     else if (S.edit) { commitText(); return; }
     else if (S.tool !== 'Select') S.tool = 'Select';
     else if (S.sel?.el) { S.sel = { frame: S.sel.frame }; S.more = []; }
@@ -1275,6 +1321,8 @@ document.addEventListener('keydown', (ev) => {
   if (S.present != null && (k === '+' || k === '=')) { ev.preventDefault(); act('pzoom:1'); return; }
   if (S.present != null && k === '-') { ev.preventDefault(); act('pzoom:-1'); return; }
   if (S.present != null && k === '0') { ev.preventDefault(); if (S.pz === 1) { S.pz = null; render(); } else presentZoom(1); return; }
+  if (S.present != null && k === 'f') { act('pfocus'); return; }
+  if (S.present != null && k === 'c') { act('pmark'); return; }
   if (S.present != null) { if (ev.key === 'ArrowRight') act('next'); if (ev.key === 'ArrowLeft') act('prev'); return; }
   if (mod) return;
   if (k === '0') { fit(); return; }
