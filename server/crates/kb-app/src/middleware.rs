@@ -10,6 +10,7 @@ use axum::response::{IntoResponse, Response};
 use serde_json::{Map, Value, json};
 
 use kb_base::error::DbFailure;
+use kb_base::routes::percent_decoded;
 use kb_base::{activity, api_secret, ctx};
 use kb_db::database;
 use kb_files::drawio_bundle;
@@ -77,6 +78,16 @@ pub async fn require_the_apps_secret(request: Request, next: Next) -> Response {
     next.run(request).await
 }
 
+/// The acting person's name out of an `X-Actor` value, cut to 80 characters: the value as it is, or, after `UTF-8''`
+/// (RFC 8187), the percent-encoded name the app sends when a browser would refuse the name itself in a header.
+fn actor_name(value: &str) -> String {
+    let name = match value.strip_prefix("UTF-8''") {
+        Some(encoded) => percent_decoded(encoded),
+        None => value.to_string(),
+    };
+    kb_base::pytext::strip(&name).chars().take(80).collect()
+}
+
 /// Attribute REST calls to the board user, or to `X-Actor` when the header is sent. Each request runs with a
 /// context of its own (`kb_base::ctx`).
 pub async fn record_activity_actor(request: Request, next: Next) -> Response {
@@ -95,7 +106,7 @@ pub async fn record_activity_actor(request: Request, next: Next) -> Response {
                 request.headers().get(name).map(|v| v.as_bytes().iter().map(|b| *b as char).collect());
             text.map(|v| kb_base::pytext::strip(&v).to_string()).unwrap_or_default()
         };
-        (header("x-actor").chars().take(80).collect::<String>(), header("x-origin"))
+        (actor_name(&header("x-actor")), header("x-origin"))
     };
     ctx::scope(async move {
         let token = activity::set_actor(Some(if actor.is_empty() { activity::HUMAN_ACTOR } else { &actor }));
@@ -153,4 +164,24 @@ pub async fn log_requests(request: Request, next: Next) -> Response {
         tracing::warn!(target: "kanban.http", "{method} {path} -> {status} ({}ms)", started.elapsed().as_millis());
     }
     response
+}
+
+#[cfg(test)]
+mod tests {
+    use super::actor_name;
+
+    #[test]
+    fn an_encoded_name_is_decoded_and_a_plain_one_is_kept() {
+        assert_eq!(actor_name("UTF-8''Nguy%E1%BB%85n%20V%C4%83n%20%C3%81nh"), "Nguyễn Văn Ánh");
+        assert_eq!(actor_name("UTF-8''%E7%8E%8B%E5%B0%8F%E6%98%8E"), "王小明");
+        for plain in ["An Nguyen", "100% Bob", "a%20b"] {
+            assert_eq!(actor_name(plain), plain);
+        }
+        assert_eq!(actor_name("UTF-8''%20Bao%20"), "Bao");
+    }
+
+    #[test]
+    fn a_name_is_cut_to_80_characters_after_decoding() {
+        assert_eq!(actor_name(&format!("UTF-8''{}", "%E1%BB%85".repeat(100))), "ễ".repeat(80));
+    }
 }

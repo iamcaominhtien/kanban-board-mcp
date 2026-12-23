@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { actorHeaderValue } from './actorHeader';
 import { client } from './client';
 import { resolveOrigin } from './resolveOrigin';
 import type { AssistDraft, Availability, ChatMessage, CostEstimate } from '../types/assist';
@@ -203,12 +204,7 @@ export function useKeptPicture(path: string | undefined): string | null {
     queryKey: ['sketch-ai', 'file', path ?? ''],
     queryFn: async () => {
       // not through the JSON client: the answer is a picture. The person's name goes along like on every request.
-      let actor: string | null = null;
-      try {
-        actor = localStorage.getItem('kanbanActor');
-      } catch {
-        /* storage unavailable */
-      }
+      const actor = actorHeaderValue();
       const r = await fetch(`${resolveOrigin()}${path}`, { headers: actor ? { 'X-Actor': actor } : {} });
       if (!r.ok) throw new Error('The picture is no longer kept.');
       return URL.createObjectURL(await r.blob());
