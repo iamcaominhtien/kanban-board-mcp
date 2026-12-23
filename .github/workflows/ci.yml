@@ -3,9 +3,10 @@ name: CI
 # The server (Rust). Aim: an ordinary change waits under two minutes, on a pull request and on main.
 #
 # - A pull request and a merge test the crates the change can break (server/scripts/ci.py), on Linux.
-# - Every night main gets the rest: every crate, and a type check on Windows and macOS.
+# - Every night main gets every crate. The databases, Windows and macOS, and the saved build have files of their own
+#   (ci-databases.yml, ci-systems.yml, ci-cache.yml), so a pull request does not list them as skipped.
 # - Our own crates come out of the cache too, not only the libraries: `ci.py fresh` lets cargo see which files are
-#   as they were, and incremental builds redo only what changed in the others. main saves that cache.
+#   as they were, and incremental builds redo only what changed in the others. ci-cache.yml saves that cache.
 #
 # The UI and the desktop app have their own files (ci-ui.yml, ci-desktop.yml), so a change here does not start them.
 
@@ -51,8 +52,6 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       tests: ${{ steps.plan.outputs.tests }}
-      databases: ${{ steps.plan.outputs.databases }}
-      ci: ${{ steps.plan.outputs.ci }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -68,7 +67,6 @@ jobs:
           git diff --quiet HEAD^ HEAD -- ../.github/workflows/ci.yml scripts || ci=true
           case "$GITHUB_EVENT_NAME" in pull_request|push) ;; *) since=--all ;; esac
           [ $ci = false ] || since=--all
-          echo "ci=$ci" >> "$GITHUB_OUTPUT"
           python3 scripts/ci.py plan "$since" | tee -a "$GITHUB_OUTPUT"
 
   lint:
@@ -140,119 +138,3 @@ jobs:
         run: cargo build -p kanban-server -p kanban-mcp-stdio -p fake-claude
       - name: Tests
         run: python3 scripts/test.py ${{ matrix.packages }}
-
-  # The data layer on PostgreSQL and MariaDB (its tests skip a server whose URL is not set)
-  databases:
-    name: Databases (PostgreSQL, MariaDB)
-    needs: plan
-    if: needs.plan.outputs.databases == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_USER: kanban
-          # a throwaway password made per run (the containers live for this job only)
-          POSTGRES_PASSWORD: ${{ github.run_id }}-db
-          POSTGRES_DB: kanban
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U kanban" --health-interval 5s --health-timeout 5s --health-retries 10
-      mariadb:
-        image: mariadb:10.11
-        env:
-          MARIADB_USER: kanban
-          MARIADB_PASSWORD: ${{ github.run_id }}-db
-          MARIADB_DATABASE: kanban
-          MARIADB_ROOT_PASSWORD: ${{ github.run_id }}-root
-        ports: ["3306:3306"]
-        options: >-
-          --health-cmd "healthcheck.sh --connect --innodb_initialized" --health-interval 5s --health-timeout 5s
-          --health-retries 10
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          filter: blob:none
-          sparse-checkout: |
-            server
-            ui
-            desktop
-            .claude
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          toolchain: ${{ env.RUST_TOOLCHAIN }}
-      - uses: actions/cache/restore@v4
-        id: cache
-        with:
-          path: ${{ env.CACHED }}
-          key: server-test-${{ env.RUST_TOOLCHAIN }}-${{ github.sha }}
-          restore-keys: server-test-${{ env.RUST_TOOLCHAIN }}-
-      - run: python3 scripts/ci.py fresh
-      # the tests make and drop their own databases: on MariaDB the test user may create those named kanban_dbkit_*
-      # (as server/scripts/dev-databases.sh grants); the PostgreSQL user owns its server
-      - name: Let the test user make its databases on MariaDB
-        run: |
-          mysql -h 127.0.0.1 -P 3306 -uroot -p"${{ github.run_id }}-root" -e \
-            "GRANT ALL ON \`kanban\\_dbkit\\_%\`.* TO 'kanban'@'%'; FLUSH PRIVILEGES;"
-      - run: cargo build -p kanban-server -p kanban-mcp-stdio -p fake-claude
-      - name: Data layer tests
-        env:
-          KANBAN_TEST_POSTGRES_URL: postgresql://kanban:${{ github.run_id }}-db@127.0.0.1:5432/kanban
-          KANBAN_TEST_MYSQL_URL: mysql://kanban:${{ github.run_id }}-db@127.0.0.1:3306/kanban
-        run: cargo test -p kb-db -p kb-dbkit
-
-  # The build the test jobs of the next runs start from. Nobody waits for it.
-  cache:
-    name: Save the build
-    needs: plan
-    if: github.event_name != 'pull_request' || needs.plan.outputs.ci == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          filter: blob:none
-          sparse-checkout: |
-            server
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          toolchain: ${{ env.RUST_TOOLCHAIN }}
-      - uses: actions/cache/restore@v4
-        id: cache
-        with:
-          path: ${{ env.CACHED }}
-          key: server-test-${{ env.RUST_TOOLCHAIN }}-${{ github.sha }}
-          restore-keys: server-test-${{ env.RUST_TOOLCHAIN }}-
-      - run: python3 scripts/ci.py fresh
-      # the libraries only the tests use come along when there is no cache to start from, and every night
-      - run: cargo build --workspace ${{ (github.event_name == 'schedule' || !steps.cache.outputs.cache-matched-key) && '--all-targets' || '' }}
-      - run: python3 scripts/ci.py trim && du -sh target
-      - uses: actions/cache/save@v4
-        if: success()
-        with:
-          path: ${{ env.CACHED }}
-          key: server-test-${{ env.RUST_TOOLCHAIN }}-${{ github.sha }}
-
-  # Some code only compiles on one system (the keychain, processes, paths). `cargo check`: no linking, no tests.
-  systems:
-    name: Type check (${{ matrix.os }})
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
-    # GitHub often has no macOS machine to give; that is not a fault of the code
-    continue-on-error: ${{ matrix.os == 'macos-latest' }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-latest]
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          filter: blob:none
-          sparse-checkout: |
-            server
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          toolchain: ${{ env.RUST_TOOLCHAIN }}
-      - run: cargo check --workspace --all-targets

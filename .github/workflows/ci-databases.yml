@@ -1,0 +1,98 @@
+name: CI databases
+
+# The data layer on a real PostgreSQL and MariaDB: every night, and before a merge only when it changed itself (6
+# minutes). A file of its own, so other pull requests do not show it as skipped.
+
+on:
+  pull_request:
+    paths: &paths
+      - 'server/crates/kb-db/**'
+      - 'server/crates/kb-dbkit/**'
+      - '.github/workflows/ci-databases.yml'
+  push:
+    branches: [main]
+    paths: *paths
+  schedule:
+    - cron: "43 18 * * *" # 01:43 in Vietnam (UTC+7)
+  workflow_dispatch:
+
+env:
+  # Keep equal to rust-version in server/Cargo.toml
+  RUST_TOOLCHAIN: "1.94"
+  # Keep both equal to ci.yml: its jobs share this build
+  CARGO_INCREMENTAL: "1"
+  CACHED: |
+    ~/.cargo/registry
+    ~/.cargo/git
+    server/target
+
+concurrency:
+  group: ci-databases-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: server
+
+jobs:
+  # The data layer on PostgreSQL and MariaDB (its tests skip a server whose URL is not set)
+  databases:
+    name: Databases (PostgreSQL, MariaDB)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: kanban
+          # a throwaway password made per run (the containers live for this job only)
+          POSTGRES_PASSWORD: ${{ github.run_id }}-db
+          POSTGRES_DB: kanban
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U kanban" --health-interval 5s --health-timeout 5s --health-retries 10
+      mariadb:
+        image: mariadb:10.11
+        env:
+          MARIADB_USER: kanban
+          MARIADB_PASSWORD: ${{ github.run_id }}-db
+          MARIADB_DATABASE: kanban
+          MARIADB_ROOT_PASSWORD: ${{ github.run_id }}-root
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized" --health-interval 5s --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+          sparse-checkout: |
+            server
+            ui
+            desktop
+            .claude
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - uses: actions/cache/restore@v4
+        id: cache
+        with:
+          path: ${{ env.CACHED }}
+          key: server-test-${{ env.RUST_TOOLCHAIN }}-${{ github.sha }}
+          restore-keys: server-test-${{ env.RUST_TOOLCHAIN }}-
+      - run: python3 scripts/ci.py fresh
+      # the tests make and drop their own databases: on MariaDB the test user may create those named kanban_dbkit_*
+      # (as server/scripts/dev-databases.sh grants); the PostgreSQL user owns its server
+      - name: Let the test user make its databases on MariaDB
+        run: |
+          mysql -h 127.0.0.1 -P 3306 -uroot -p"${{ github.run_id }}-root" -e \
+            "GRANT ALL ON \`kanban\\_dbkit\\_%\`.* TO 'kanban'@'%'; FLUSH PRIVILEGES;"
+      - run: cargo build -p kanban-server -p kanban-mcp-stdio -p fake-claude
+      - name: Data layer tests
+        env:
+          KANBAN_TEST_POSTGRES_URL: postgresql://kanban:${{ github.run_id }}-db@127.0.0.1:5432/kanban
+          KANBAN_TEST_MYSQL_URL: mysql://kanban:${{ github.run_id }}-db@127.0.0.1:3306/kanban
+        run: cargo test -p kb-db -p kb-dbkit
