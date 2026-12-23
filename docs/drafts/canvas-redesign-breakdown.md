@@ -242,7 +242,7 @@ sequenceDiagram
 - **Criteria** (check: vitest on `src/components/canvas`, e2e `--only 29` updated)
   1. A list in the pull request shows where every header action of today went; a test clicks each.
   2. Escape never closes the editor while a panel, menu or dialog is open.
-  3. Screenshots at 1440 and 1100 px in both looks are sent to the user beside the design; the user says they match.
+  3. Screenshots at 1440 and 1100 px in both looks are sent to the user beside the design; the user reviews them with the final build, not mid-way (user, 2026-12-23).
   4. A test reads every visible label and message outside the code view and "Advanced", as whole words, skipping text the user typed (frame names, comments): none uses a word the product rule bans.
   5. The switch changes every part of the editor around the frames and no frame; after closing and reopening, the chosen look is still there; a test checks text contrast of at least 4.5:1 in both looks.
 - **Links:** waits for A2 and A3b.
