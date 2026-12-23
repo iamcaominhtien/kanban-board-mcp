@@ -308,17 +308,19 @@ pub async fn restore_version(session: &Session, canvas_id: &str, n: i32) -> Resu
     // what was deleted stays listed, unless the version brings it back
     let current = read_doc(&c.id)?;
     let mut kept: Vec<Value> = Vec::new();
+    // entries whose item the version brings back: what left with it is put back once the list is complete
+    let mut leftovers: Vec<&Value> = Vec::new();
     for e in list(&current, deleted::KEY) {
         let id = e.get("item").and_then(|i| i.get("id")).and_then(Value::as_str).unwrap_or("");
         if find(list(&doc, "boards"), id).is_some() {
-            deleted::put_back_leftovers(&mut doc, e, 0);
+            leftovers.push(e);
             continue;
         }
         if find(list(&doc, "pages"), id).is_some() {
             // the tab is back, but not necessarily every frame that was deleted with it
             let own = deleted::unpack(&doc, e, deleted::Leftovers::WithFirstFrame);
             if own.is_empty() {
-                deleted::put_back_leftovers(&mut doc, e, 0);
+                leftovers.push(e);
             }
             kept.extend(own);
         } else {
@@ -357,6 +359,9 @@ pub async fn restore_version(session: &Session, canvas_id: &str, n: i32) -> Resu
     }
     // frames and page tabs the version does not have can be brought back one by one
     deleted::record(&mut doc, &current, &[]);
+    for e in leftovers {
+        deleted::put_back_leftovers(&mut doc, e, i64::from(new_rev));
+    }
     touch(&mut c, &doc);
     write_doc(&c.id, &doc)?;
     c = persist(session, &read, &c).await?;

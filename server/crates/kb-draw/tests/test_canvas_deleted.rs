@@ -601,3 +601,24 @@ async fn test_undoing_a_delete_brings_back_an_arrow_the_person_never_saw() {
     patch(&c, &cid, json!({"upsert": {"boards": [again]}})).await;
     assert!(named(&read(&c, &cid).await, "arrows", &arrow).is_some());
 }
+
+#[tokio::test]
+async fn test_a_restored_version_keeps_an_arrow_that_waits_for_a_frame_it_does_not_have() {
+    if !skip_unless_available("test_a_restored_version_keeps_an_arrow_that_waits_for_a_frame_it_does_not_have") {
+        return;
+    }
+    let srv = Server::start().await;
+    let c = srv.client();
+    let cid = canvas(&c).await;
+    let a = frame(&srv, &cid, "A").await;
+    c.post(&format!("/canvases/{cid}/versions"), json!({})).await.assert_status(201);
+    let b = frame(&srv, &cid, "B").await;
+    let saved = patch(&c, &cid, json!({"upsert": {"arrows": [{"from": a, "to": b}]}})).await;
+    let arrow = s(&saved["doc"]["arrows"][0]["id"]);
+    patch(&c, &cid, json!({"remove": [a]})).await;
+    patch(&c, &cid, json!({"remove": [b]})).await;
+
+    c.post_empty(&format!("/canvases/{cid}/versions/2/restore")).await.assert_status(200);
+    restore_named(&c, &cid, "B").await;
+    assert!(named(&read(&c, &cid).await, "arrows", &arrow).is_some());
+}

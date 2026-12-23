@@ -470,7 +470,7 @@ export function SourceEditor({
     setError(null);
     setPhase('busy');
     if ((await acquire()) !== 'ok') {
-      setPhase((p) => (p === 'blocked' ? p : 'ready'));
+      setPhase((p) => (p === 'blocked' || p === 'lost' ? p : 'ready'));
       return;
     }
     try {

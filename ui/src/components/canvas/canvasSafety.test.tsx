@@ -318,7 +318,7 @@ test('a frame somebody else took while the person was away keeps the text on scr
   await wait(621_000);
   handlers['POST /canvases/cv_12345678/boards/b_aaaaaaaa/lock'] = () =>
     reject(423, { code: 'board_locked', message: 'Ada is editing this.', holder: 'Ada' });
-  fireEvent.change(screen.getByTestId('canvas-source-text'), { target: { value: '<h1>mine, more</h1>' } });
+  fireEvent.click(screen.getByTestId('canvas-source-save'));
   await screen.findByRole('button', { name: 'Save as new board' });
   expect(screen.getByRole('button', { name: 'Copy my source' })).toBeTruthy();
 });
