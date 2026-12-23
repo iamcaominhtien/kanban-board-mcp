@@ -1914,6 +1914,12 @@ button.is-tcard:focus-visible {
   margin: 2px 0 6px;
 }
 .is-title-input {
+  /* as many lines as the title needs */
+  field-sizing: content;
+  display: block;
+  resize: none;
+  overflow: hidden;
+  overflow-wrap: anywhere;
   width: 100%;
   border: none;
   outline: none;

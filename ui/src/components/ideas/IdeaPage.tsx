@@ -754,14 +754,19 @@ function TitleField({ idea, readOnly, onSave }: { idea: Idea; readOnly: boolean;
   const [value, setValue] = useState(idea.title);
   useEffect(() => setValue(idea.title), [idea.title, idea.id]);
   return (
-    <input
+    <textarea
       className="is-title-input"
+      rows={1}
       value={value}
       readOnly={readOnly}
       aria-label="Idea title"
-      onChange={(e) => setValue(e.target.value)}
+      onChange={(e) => setValue(e.target.value.replace(/\s*\n\s*/g, ' '))}
       onBlur={() => value.trim() && value.trim() !== idea.title && onSave(value.trim())}
-      onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+      onKeyDown={(e) => {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        e.currentTarget.blur();
+      }}
     />
   );
 }

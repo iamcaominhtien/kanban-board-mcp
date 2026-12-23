@@ -1003,6 +1003,18 @@ export default {
       const opacity = () => drawing.getByRole('toolbar').evaluate((e) => getComputedStyle(e).opacity);
       expect((await opacity()) === '1' && (await drawing.getByRole('button', { name: 'Edit sketch' }).isVisible()), 'Edit sketch is always there');
     });
+    await s.step('idea page: "Numbered list options" in the selection bar changes where a list starts', async () => {
+      await sheet().getByText('And on it goes').click();
+      await p.keyboard.press('End');
+      await p.keyboard.press('Enter');
+      await p.keyboard.type('1. Opening');
+      await sheet().locator('ol').getByText('Opening').dblclick();
+      await p.getByTestId('bubble-toolbar').getByRole('button', { name: 'More formatting' }).click();
+      await p.getByRole('menuitem', { name: 'Numbered list options' }).click();
+      await p.getByRole('textbox', { name: 'Start at' }).fill('5');
+      await p.keyboard.press('Enter');
+      await p.waitForFunction(async (i) => /5\. Opening/.test((await (await fetch(`/api/idea-tickets/${i}`)).json()).body), page);
+    });
     await s.step('idea page: no assumptions yet: "Add an assumption" goes to the field; "Go to it" opens the one to test first', async () => {
       await p.getByRole('button', { name: 'Add an assumption' }).click();
       await p.waitForFunction(() => document.activeElement?.getAttribute('placeholder') === 'We believe …');

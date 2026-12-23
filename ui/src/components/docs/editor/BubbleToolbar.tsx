@@ -19,7 +19,10 @@ import {
 } from './ribbon/format';
 import { cssColor, rememberColor } from './ribbon/palette';
 import { ColorGlyph, Glyph, HighlightGlyph, Popover } from './ribbon/parts';
+import { formatState } from './ribbon/format';
+import { ListStartMenu } from './ribbon/menus';
 import { startPainter } from './ribbon/RichFormatting';
+import { useEditorEnv } from './context';
 import { LinkPanel, type LinkTargets } from './LinkPanel';
 
 interface Props {
@@ -129,6 +132,12 @@ function editorColumn(editor: Editor): Element | null {
   }
 }
 
+/** The options of the numbered list at the selection, as the fixed bar shows them. */
+function NumberedList({ editor, onDone }: { editor: Editor; onDone: () => void }) {
+  const st = useEditorState({ editor, selector: ({ editor: e }) => formatState(e) });
+  return <ListStartMenu editor={editor} st={st} onDone={onDone} />;
+}
+
 /**
  * Floating selection toolbar (DocsEditor board B): dark bubble; the link button turns it into a URL field.
  * @param props.editor - Tiptap editor the toolbar acts on.
@@ -173,13 +182,16 @@ export function BubbleToolbar({
         href: (e?.getAttributes('link').href as string | undefined) ?? '',
         // a caret on a link: the bar turns into the link's actions
         caretOnLink: !!e && e.state.selection.empty && e.isActive('link'),
+        numbered: !!e?.isActive('orderedList'),
         block: BLOCKS.find((b) => e && b.on(e))?.label ?? 'Body',
       };
     },
   });
+  // on a page without the fixed bar, the options of a numbered list are here
+  const bare = !!useEditorEnv()?.bare;
   const [blockOpen, setBlockOpen] = useState(false);
   // a colour or More popover is open: it keeps the bar up while a field in it has the focus
-  const [pop, setPop] = useState<{ id: 'color' | 'hl' | 'more'; anchor: HTMLElement } | null>(null);
+  const [pop, setPop] = useState<{ id: 'color' | 'hl' | 'more' | 'olist'; anchor: HTMLElement } | null>(null);
   const popOpen = useRef(false);
   popOpen.current = !!pop;
   const togglePop = (id: 'color' | 'hl' | 'more') => (e: ReactMouseEvent<HTMLButtonElement>) => {
@@ -552,6 +564,22 @@ export function BubbleToolbar({
                 {label}
               </button>
             ))}
+            {bare && st?.numbered && (
+              <button
+                type="button"
+                role="menuitem"
+                className="dk-mi dk-rb-row"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => setPop({ id: 'olist', anchor: pop.anchor })}
+              >
+                Numbered list options
+              </button>
+            )}
+          </Popover>
+        )}
+        {pop?.id === 'olist' && (
+          <Popover anchor={pop.anchor} label="Numbered list" width={320} onClose={() => setPop(null)}>
+            <NumberedList editor={editor} onDone={() => setPop(null)} />
           </Popover>
         )}
       </div>

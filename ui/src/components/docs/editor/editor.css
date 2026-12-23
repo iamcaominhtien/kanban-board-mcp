@@ -666,3 +666,31 @@
     display: none;
   }
 }
+/* the footer as the idea page draws it: icon, name, then what it is, its size and who made it, in one line of text */
+.dk-bare .dk-editor :is([data-testid='diagram-embed'], [data-testid='sketch-embed']) > figcaption > span:first-child {
+  padding: 0;
+  background: none;
+  font-size: 0;
+}
+.dk-bare
+  .dk-editor
+  :is([data-testid='diagram-embed'], [data-testid='sketch-embed'])
+  > figcaption
+  > span:first-child
+  svg {
+  width: 14px;
+  height: 14px;
+}
+.dk-bare .dk-editor :is([data-testid='diagram-embed'], [data-testid='sketch-embed']) > figcaption > span:last-child {
+  margin-left: 0;
+}
+.dk-bare .dk-editor [data-testid='diagram-embed'] > figcaption > span:last-child::before {
+  content: 'Diagram · draw.io · ';
+}
+.dk-bare .dk-editor [data-testid='sketch-embed'] > figcaption > span:last-child::before {
+  content: 'Sketch · ';
+}
+/* a ticket is its key; the title is in the tooltip */
+.dk-bare .dk-chip-ticket-title {
+  display: none;
+}
