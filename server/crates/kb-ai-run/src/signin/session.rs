@@ -205,7 +205,11 @@ impl SignIn {
 
     /// What the window shows besides the terminal.
     pub fn state(&self) -> Value {
-        let state = self.lock();
+        self.state_message(&self.lock())
+    }
+
+    /// `state` for whoever holds the lock already.
+    pub(super) fn state_message(&self, state: &State) -> Value {
         let screen = read_screen(&String::from_utf8_lossy(&state.buffer), state.signed_in);
         json!({
             "type": "state",
