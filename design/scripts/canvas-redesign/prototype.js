@@ -96,8 +96,8 @@ function change(fn) {
   clearTimeout(change.t);
   change.t = setTimeout(() => { S.saved = 'Saved'; if (!S.edit) rerender(); }, 700);
 }
-function undo() { if (!past.length) return; future.push(snap()); D = JSON.parse(past.pop()); settleAi(); fixSelection(); render(); }
-function redo() { if (!future.length) return; past.push(snap()); D = JSON.parse(future.pop()); settleAi(); fixSelection(); render(); }
+function undo() { if (!past.length) return; future.push(snap()); D = JSON.parse(past.pop()); S.page = D.page || 0; settleAi(); fixSelection(); render(); }
+function redo() { if (!future.length) return; past.push(snap()); D = JSON.parse(future.pop()); S.page = D.page || 0; settleAi(); fixSelection(); render(); }
 // A restored comment is "working" only while its timer is running; otherwise it waits to be sent again.
 function settleAi() { D.comments.forEach((c) => { if (S.inflight.has(c.id)) c.ai = 'working'; else if (c.ai === 'working') c.ai = 'waiting'; }); }
 function fixSelection() {
@@ -268,7 +268,18 @@ function frameRow(f, tag = 'div') {
   const n = D.comments.filter((c) => c.frame === f.id && !c.done).length;
   return `<${tag} ${tag === 'button' ? 'type="button"' : ''} class="row frow ${tag === 'button' ? 'mi' : ''} ${S.sel?.frame === f.id && !S.sel.el ? 'on' : ''}" data-act="pick:${f.id}" data-name="${esc(f.name)}" style="${tag === 'button' || S.fsearch ? shownBy(f.name) : ''}"><span class="num">${D.frames.indexOf(f) + 1}</span>${thumb(f)}<span class="meta2"><span class="name">${esc(f.name)}</span><span class="size">${icon('page', 12)}${f.w} × ${f.h}</span></span>${n ? `<span class="ncom" data-act="comments:pin" title="Open comments">${icon('chat', 13)}${n}</span>` : ''}</${tag}>`;
 }
-const pageCount = (i) => (i === 0 ? D.frames.length : 0); // the prototype draws frames on the first page only
+const pageCount = (i) => (i === S.page ? D.frames.length : D.parked?.[i]?.frames.length || 0);
+// D holds the page on screen; the other pages wait in D.parked with their frames and comments.
+function gotoPage(i) {
+  if (i === S.page || !(i >= 0 && i < S.pages.length)) return;
+  D.parked = { ...D.parked, [S.page]: { frames: D.frames, comments: D.comments } };
+  const p = D.parked[i] || { frames: [], comments: [] };
+  delete D.parked[i];
+  Object.assign(D, { frames: p.frames, comments: p.comments, page: i });
+  Object.assign(S, { page: i, sel: null, more: [], inside: null, insert: false, draft: null, fq: '' });
+}
+// Frames of other pages that the frame search can reach; shown only while something is typed.
+const elsewhere = (tag) => Object.entries(D.parked || {}).map(([i, p]) => p.frames.map((f) => `<${tag} ${tag === 'button' ? 'type="button"' : ''} class="row ${tag === 'button' ? 'mi' : ''}" data-act="pfind:${i}:${f.id}" data-name="${esc(f.name)}" style="${S.fq ? shownBy(f.name) : 'display:none'}">${icon('page', 14)}<span class="name">${esc(f.name)}</span><span class="meta">on ${esc(S.pages[i])}</span></${tag}>`).join('')).join('');
 const pageSearch = () => (S.pages.length >= 6 ? `<input class="field" data-psearch placeholder="Find a page" aria-label="Find a page" value="${esc(S.pq)}">` : '');
 function pageRow(p, i, tag = 'div') {
   return `<${tag} ${tag === 'button' ? 'type="button"' : ''} class="row ${tag === 'button' ? 'mi' : ''} ${i === S.page ? 'on' : ''}" data-act="page:${i}" data-name="${esc(p)}" style="${S.pages.length >= 6 ? shownBy(p, S.pq) : ''}">${icon('page', 14)}<span class="name">${esc(p)}</span><span class="meta" title="Frames on this page">${pageCount(i)}</span></${tag}>`;
@@ -282,7 +293,7 @@ function leftPanel() {
   const frames = D.frames.map((f) => frameRow(f)).join('') || '<div class="hint" style="padding:4px 8px">No frames yet.</div>';
   const f = S.inside && frameById(S.inside);
   const layers = f ? sec('Layers') + (f.els.map((e) => `<div class="row ${S.sel?.el === e.id ? 'on' : ''}" data-act="layer:${f.id}:${e.id}" style="padding-left:24px">${icon(KINDS.find((k) => k[0] === (e.type === 'Heading' ? 'Text' : e.type))?.[1] || 'box', 14)}<span class="name">${esc(e.type === 'Heading' ? 'Text' : e.type)}${e.text ? ' · ' + esc(e.text) : ''}</span></div>`).join('') || '<div class="hint" style="padding:4px 8px">Nothing inside yet.</div>') : '';
-  return `<div class="left">${sec('Pages', `<span class="hstack">${small('addpage', 'Add page', 'plus')}${small('hideleft', 'Hide left panel', 'chevron-left')}</span>`)}${pages}${sec('Frames', `<span class="hstack">${small('fsearch', 'Find a frame', 'search')}${small('newframe', 'New frame', 'plus')}</span>`)}${S.fsearch ? `<input class="field" data-fsearch placeholder="Find a frame" aria-label="Find a frame" value="${esc(S.fq)}">` : ''}${frames}${layers}<div style="flex:1"></div>
+  return `<div class="left">${sec('Pages', `<span class="hstack">${small('addpage', 'Add page', 'plus')}${small('hideleft', 'Hide left panel', 'chevron-left')}</span>`)}${pages}${sec('Frames', `<span class="hstack">${small('fsearch', 'Find a frame', 'search')}${small('newframe', 'New frame', 'plus')}</span>`)}${S.fsearch ? `<input class="field" data-fsearch placeholder="Find a frame" aria-label="Find a frame" value="${esc(S.fq)}">` : ''}${frames}${S.fsearch ? elsewhere('div') : ''}${layers}<div style="flex:1"></div>
   <div class="row" data-act="bin">${icon('trash', 14)}<span class="name">Recently deleted</span><span class="meta">${D.deleted.length || ''}</span></div></div>`;
 }
 
@@ -368,7 +379,7 @@ function commentsPane() {
   const seg = (k, n) => `<button type="button" class="${S.show === k ? 'on' : ''}" data-act="show:${k}" aria-pressed="${S.show === k}">${n}</button>`;
   const card = (c) => `<div class="card thcard ${S.thread === c.id ? 'on' : ''}" data-act="goto:${c.id}" tabindex="0" role="button" aria-label="Comment ${numberOf(c)}: ${esc(c.msgs[0].text)}"><div class="hstack"><span class="pin" style="position:static">${numberOf(c)}</span><b>${esc(c.frame === 'plane' ? 'On the canvas' : frameById(c.frame)?.name || 'Deleted frame')}</b><span style="flex:1"></span><span class="hint">${wayName(c.kind)}</span></div>
     <div class="msg">${avatar(c.msgs[0].by)}<div class="words clip">${markdown(c.msgs[0].text)}</div></div>${c.msgs.length > 1 ? `<div class="hint">${c.msgs.length - 1} ${c.msgs.length === 2 ? 'reply' : 'replies'}</div>` : ''}${aiState(c)}${c.done ? button('reopen:' + c.id, 'Reopen') : ''}</div>`;
-  const empty = resolved ? '<div class="hint">Nothing resolved yet.</div>' : `<div class="hint">No open comments.</div>${button('tool:Comment', 'Add a comment', 'chat')}`;
+  const empty = resolved ? '<div class="hint">Nothing resolved yet.</div>' : `<div class="hint">No open comments.</div>${button('tool:Comment', 'Add a comment', 'pin')}`;
   return `${aiBlock()}<div class="seg">${seg('open', 'Open')}${seg('resolved', 'Resolved')}</div>${list.map(card).join('') || empty}`;
 }
 
@@ -395,10 +406,10 @@ function rightPanel() {
 const hint = (words) => `<span class="toolhint" aria-hidden="true">${words}</span>`;
 function toolBar() {
   const lit = S.draft ? 'Comment' : S.tool;
-  const tools = [['Select', 'select', 'V'], ['Hand', 'hand', 'H'], ['Frame', 'frame', 'B'], ['Text', 'text', 'T'], ['Note', 'note', 'N'], ['Arrow', 'arrow', 'A'], ['Comment', 'chat', 'C']].filter((t) => !(S.inside && ['Frame', 'Note', 'Arrow'].includes(t[0])));
+  const tools = [['Select', 'select', 'V'], ['Hand', 'hand', 'H'], ['Frame', 'frame', 'B'], ['Text', 'text', 'T'], ['Note', 'note', 'N'], ['Arrow', 'arrow', 'A'], ['Comment', 'pin', 'C']].filter((t) => !(S.inside && ['Frame', 'Note', 'Arrow'].includes(t[0])));
   return `<div class="float tools"><button type="button" class="tool insert" style="border:0;cursor:pointer" data-act="insert" aria-label="Insert">${icon('plus', 22)}${hint('Insert (/)')}</button>${tools.map(([n, ic, k]) => `<button type="button" class="tool ${lit === n ? 'on' : ''}" style="background-color:${lit === n ? 'var(--accent-soft)' : 'transparent'};border:0;cursor:pointer" data-act="tool:${n}" aria-label="${n}" aria-pressed="${lit === n}">${icon(ic, 20)}${hint(`${n} (${k})`)}</button>`).join('')}</div>`;
 }
-const WAYS = [['pin', 'Pin', 'pin', 'Click a spot'], ['element', 'Element', 'select', 'Click an element; the pin follows it'], ['box', 'Box', 'box', 'Drag a box around an area'], ['draw', 'Draw', 'pencil', 'Draw on the frame']];
+const WAYS = [['pin', 'Pin', 'pin', 'Click a spot'], ['element', 'Element', 'element', 'Click an element; the pin follows it'], ['box', 'Box', 'box', 'Drag a box around an area'], ['draw', 'Draw', 'pencil', 'Draw on the frame']];
 const wayName = (k) => WAYS.find((w) => w[0] === k)?.[1] || 'Pin';
 const wayBar = (presenting) => (presenting || S.tool === 'Comment' || S.draft ? `<div class="float ways" role="toolbar" aria-label="How to comment">${WAYS.map(([k, n, ic, tip]) => `<button type="button" class="way ${S.way === k ? 'on' : ''}" data-act="way:${k}" aria-label="${n}" aria-description="${tip}" aria-pressed="${S.way === k}">${icon(ic, 18)}${hint(n)}</button>`).join('')}</div>` : '');
 
@@ -413,11 +424,11 @@ function popMenu() {
   let body = '';
   if (m.kind === 'pages') body = pageSearch() + S.pages.map((p, i) => pageRow(p, i, 'button')).join('') + '<div class="msep"></div>' + item('addpage', 'Add page', 'plus');
   else if (m.kind === 'layers') { const f = frameById(S.inside); body = f ? f.els.map((e) => item(`layer:${f.id}:${e.id}`, esc(e.text || e.type), 'box')).join('') || '<div class="mi off">Nothing inside yet.</div>' : '<div class="mi off">Open a frame to see its layers.</div>'; }
-  else if (m.kind === 'frames') body = `<input class="field" data-fsearch placeholder="Find a frame" aria-label="Find a frame" value="${esc(S.fq)}">${D.frames.map((f) => frameRow(f, 'button')).join('') || '<div class="mi off">No frames yet.</div>'}<div class="msep"></div>${item('newframe', 'New frame', 'plus', 'B')}`;
+  else if (m.kind === 'frames') body = `<input class="field" data-fsearch placeholder="Find a frame" aria-label="Find a frame" value="${esc(S.fq)}">${D.frames.map((f) => frameRow(f, 'button')).join('') || '<div class="mi off">No frames yet.</div>'}${elsewhere('button')}<div class="msep"></div>${item('newframe', 'New frame', 'plus', 'B')}`;
   else if (m.kind === 'bin') body = `<div class="sec"><span>Recently deleted</span></div>${deletedRows()}`;
   else if (m.kind === 'colour') body = `<div style="padding:8px">${swatches(selEl()?.colour, 'colour')}</div>`;
   else if (m.kind === 'el') body = item('dup', 'Duplicate', 'copy', 'Ctrl D') + item('copy', 'Copy', 'copy', 'Ctrl C') + item('paste', 'Paste', 'copy', 'Ctrl V', !S.clip) + item('savecomp', 'Save as component', 'component') + '<div class="msep"></div>' + item('delete', 'Delete', 'trash', 'Del');
-  else if (m.kind === 'frame') body = item('enter', 'Open', 'select', 'Enter') + item('comment', 'Comment', 'chat') + item('dup', 'Duplicate', 'copy', 'Ctrl D') + item('versions', 'Earlier versions of this frame', 'history') + '<div class="msep"></div>' + item('delframe', 'Delete', 'trash', 'Del');
+  else if (m.kind === 'frame') body = item('enter', 'Open', 'select', 'Enter') + item('comment', 'Comment', 'pin') + item('dup', 'Duplicate', 'copy', 'Ctrl D') + item('versions', 'Earlier versions of this frame', 'history') + '<div class="msep"></div>' + item('delframe', 'Delete', 'trash', 'Del');
   else body = item('newframe', 'New frame', 'frame', 'B') + item('paste', 'Paste', 'copy', 'Ctrl V', true);
   const top = Math.max(8, Math.min(m.y, window.innerHeight - 280));
   const style = m.x == null ? 'left:64px;bottom:24px' : `left:${Math.min(m.x, window.innerWidth - 280)}px;top:${top}px;max-height:${window.innerHeight - top - 12}px`;
@@ -968,7 +979,8 @@ function act(a) {
       else { S.tab = arg; S.showRight = true; S.noRight = false; }
       break;
     case 'addpage': { let n = S.pages.length + 1; while (S.pages.includes(`Page ${n}`)) n += 1; S.pages = [...S.pages, `Page ${n}`]; S.pq = ''; break; }
-    case 'page': if (+arg !== S.page) toast('The prototype shows frames on the first page only.'); break;
+    case 'page': gotoPage(+arg); break;
+    case 'pfind': gotoPage(+rest[0]); S.sel = { frame: rest[1] }; S.tab = 'Properties'; S.sight = rest[1]; break;
     case 'menu': S.menu = S.menu?.kind === arg ? null : { kind: arg, x: S.anchor?.right + 8, y: S.anchor?.top }; if (arg === 'colour') S.menu = { kind: 'colour', x: window.innerWidth / 2, y: window.innerHeight / 2 }; break;
     case 'pick': S.sel = { frame: arg }; S.more = []; if (S.inside) leaveFrame(); S.tab = 'Properties'; S.sight = arg; break;
     case 'layer': { const [f, id] = arg.split(':'); S.sel = { frame: f, el: id }; S.more = []; break; }
@@ -1297,6 +1309,7 @@ document.addEventListener('input', (ev) => {
     const frames = ev.target.dataset.fsearch !== undefined; const q = ev.target.value.trim().toLowerCase();
     if (frames) S.fq = q; else S.pq = q;
     document.querySelectorAll(`[data-act^="${frames ? 'pick:' : 'page:'}"][data-name]`).forEach((r) => { r.style.display = r.dataset.name.toLowerCase().includes(q) ? '' : 'none'; });
+    if (frames) document.querySelectorAll('[data-act^="pfind:"]').forEach((r) => { r.style.display = q && r.dataset.name.toLowerCase().includes(q) ? '' : 'none'; });
     return;
   }
   if (ev.target.dataset.search === undefined) return;

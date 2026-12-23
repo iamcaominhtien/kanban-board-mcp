@@ -362,6 +362,7 @@ _PATHS = {
     "bin": '<path d="M4 4h16v5H4zM6 9v11h12V9M9 15l3-3 3 3M12 12v6"/>',
     "zen": '<path d="M15 4h5v5M20 4l-6 6M9 20H4v-5M4 20l6-6"/>',
     "framelist": '<path d="M4 4h5v5H4zM12 6.5h8M4 15h5v5H4zM12 17.5h8"/>',
+    "element": '<rect x="3" y="4" width="18" height="10" rx="2"/><path d="M11 10l8 4-3.5 1.2-1.5 4z"/>',
     "keyboard": '<path d="M3 7h18v10H3zM7 11h.01M11 11h.01M15 11h.01M8 14h8"/>',
 }
 
@@ -484,7 +485,7 @@ def context_bar(x, y, states=None, labels=("Colour", "Edit text", "Duplicate", "
 
 
 TOOLS = (("Select", "select", "V"), ("Hand", "hand", "H"), ("Frame", "frame", "B"), ("Text", "text", "T"),
-         ("Note", "note", "N"), ("Arrow", "arrow", "A"), ("Comment", "chat", "C"))
+         ("Note", "note", "N"), ("Arrow", "arrow", "A"), ("Comment", "pin", "C"))
 PLANE_ONLY = ("Frame", "Note", "Arrow")
 
 
@@ -606,7 +607,7 @@ def state_strip(cells):
 def frame_menu(states=None):
     """The menu of one frame (right click on the plane, or its ⋯). states: {label: state}."""
     states = states or {}
-    rows = [("Open", "frame", "Enter"), ("Try it", "play", "I"), ("Comment", "chat", "C"), ("Rename", "text", "F2"), ("Change size  ›", "panel", ""), None,
+    rows = [("Open", "frame", "Enter"), ("Try it", "play", "I"), ("Comment", "pin", "C"), ("Rename", "text", "F2"), ("Change size  ›", "panel", ""), None,
             ("Cut", None, "Ctrl X"), ("Copy", "copy", "Ctrl C"), ("Duplicate", "copy", "Ctrl D"), ("Replace content…", "upload", ""), None,
             ("Download  ›", "download", ""), ("Copy as picture", "image", ""), ("Copy link to frame", "link", ""), None,
             ("Present from here", "play", ""), ("Earlier versions of this frame", "history", ""), ("Code view", "page", "E"), None,

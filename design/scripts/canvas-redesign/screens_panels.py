@@ -1086,7 +1086,7 @@ def comments_board():
     ])
 
     def other(l):
-        none = chips() + hint("No comments yet. Press C, then click a spot on a frame.") + sbtn("Add a comment", "chat")
+        none = chips() + hint("No comments yet. Press C, then click a spot on a frame.") + sbtn("Add a comment", "pin")
         nomatch = chips(("Open", "Mine")) + hint("No comments match these filters.") + sbtn("Show all open comments")
         allres = chips() + hint("Everything is resolved.") + sbtn("Show resolved")
         resolved = chips() + thread(2, "Wrong password", T2, where="Frame")
@@ -1095,7 +1095,7 @@ def comments_board():
         return sheet(l, [("No comments at all", rightp(none, "Comments", 340)), ("Filters match nothing", rightp(nomatch, "Comments", 340)),
                          ("All resolved", rightp(allres, "Comments", 340)), ("Just resolved", rightp(resolved, "Comments", 340, 1, toast)),
                          ("Loading", rightp(sk, "Comments", 340)),
-                         ("Viewer: the Comments tab only", rightp(chips() + thread(3, "Sign in", T1) + sbtn("Add a comment", "chat"), h=340, head=kit.tabs("Comments", items=("Comments",), badge=1)))], w=1240, gap=16)
+                         ("Viewer: the Comments tab only", rightp(chips() + thread(3, "Sign in", T1) + sbtn("Add a comment", "pin"), h=340, head=kit.tabs("Comments", items=("Comments",), badge=1)))], w=1240, gap=16)
 
     b.add("Empty, resolved just now, loading", other, states=[
         ("Resolve", "Clicked", "Resolve a thread", "It leaves the open list, its pin goes, and “Undo” shows for 6 seconds"),
@@ -1605,7 +1605,7 @@ def props_shapes():
 
 # ---------------------------------------------------------------- the comment tool and AI
 
-WAYS = [("Pin", "pin", "Click any spot to pin a comment"), ("Element", "select", "Point at something and click it"),
+WAYS = [("Pin", "pin", "Click any spot to pin a comment"), ("Element", "element", "Point at something and click it"),
         ("Box", "box", "Drag a box around an area"), ("Draw", "pencil", "Draw around an area")]
 
 

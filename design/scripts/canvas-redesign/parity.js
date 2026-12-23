@@ -80,7 +80,7 @@ act = function (a) {
         if (arg === 'Sketch') f.els = [make('Rectangle', { h: 120, colour: '#d7ddd4' }), make('Line', { h: 3 }), make('Ellipse', { h: 120, w: 120, colour: '#e2793d' }), make('Text', { text: 'Sketch: draw on it' })];
         if (arg === 'Diagram') f.els = [make('Button', { text: 'Đăng nhập', colour: '#2e6f40' }), make('Text', { text: '↓' }), make('Button', { text: 'Hôm nay', colour: '#2f6fb0' }), make('Text', { text: '↓' }), make('Button', { text: 'Báo cáo', colour: '#6d5dd3' })]; D.frames.push(f); }); toast(`Added “${arg}” as a new frame`); S.menu = null; S.insert = false; return done();
     case 'pagemenu': S.pageEdit = S.pageEdit === +arg ? null : +arg; return done();
-    case 'pagedel': S.dialog = null; if (S.pages.length > 1) { S.pages = S.pages.filter((_, i) => i !== +arg); S.page = 0; toast('Page deleted'); } S.pageEdit = null; return done();
+    case 'pagedel': S.dialog = null; if (S.pages.length > 1) { const all = S.pages.map((_, i) => (i === S.page ? { frames: D.frames, comments: D.comments } : D.parked?.[i] || { frames: [], comments: [] })).filter((_, i) => i !== +arg); S.pages = S.pages.filter((_, i) => i !== +arg); S.page = 0; D.page = 0; D.frames = all[0].frames; D.comments = all[0].comments; D.parked = Object.fromEntries(all.slice(1).map((p, i) => [i + 1, p])); S.sel = null; toast('Page deleted'); } S.pageEdit = null; return done();
     case 'filter': S.filter = arg; return done();
     case 'show': S.filter = 'all'; baseAct(a); return;
     case 'more-thread': S.open = { ...S.open, [arg]: !S.open?.[arg] }; return done();
@@ -90,7 +90,7 @@ act = function (a) {
     case 'newcomp': change(() => { D.components = [...(D.components || []), { type: 'Container', text: `Component ${(D.components || []).length + 1}`, w: 280, h: 80, colour: '#1c2620', radius: 12 }]; }); return done();
     case 'fmt': { const [k, v] = arg.split('='); keepMoving = true; guard(() => change(() => { elById(S.sel.frame, S.sel.el)[k] = Number.isNaN(+v) ? v : +v; })); keepMoving = false; return; }
     case 'edge': baseAct(arg); return;
-    case 'ppage': S.page = +arg; if (+arg) toast('The prototype shows frames on the first page only.'); return done();
+    case 'ppage': if (pageCount(+arg)) { gotoPage(+arg); S.present = 0; } else toast('That page has no frames yet.'); return done();
     case 'pzoomfit': S.pz = S.pz === 1 ? null : 1; return done();
     case 'pshow': S.pshow = arg; return done();
     case 'goto-crumb': S.sel = { frame: S.sel.frame }; S.more = []; return done();

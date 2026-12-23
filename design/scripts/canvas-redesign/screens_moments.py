@@ -1037,7 +1037,7 @@ def b_present():
 
     def draft(l):
         fx, top = _present_at(700)
-        modes = kit.menu([("Pin on a spot", "chat", "", ""), ("On an element", "select", "", "on"), ("Draw a box", "box", "", ""), ("Draw freehand", "line", "", "")], 790, 370, 220)
+        modes = kit.menu([("Pin on a spot", "pin", "", ""), ("On an element", "element", "", "on"), ("Draw a box", "box", "", ""), ("Draw freehand", "line", "", "")], 790, 370, 220)
         new_box = (f'<div class="card" style="{_box(40, 150, 360)}box-shadow:var(--shadow)"><b>New comment on “Sign in”</b>{composer("Nút này nên có màu đậm hơn")}</div>')
         ring = f'<div class="sel" style="left:{fx + 35}px;top:{top + 213}px;width:250px;height:41px"></div>'
         return _present(l, kit.signin(), extra=ring + new_box + modes, tools=dock({"Comment": "on"}))

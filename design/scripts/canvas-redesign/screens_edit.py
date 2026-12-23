@@ -866,19 +866,19 @@ def menu_board():
                ("Cut", None, "Ctrl X"), ("Copy", "copy", "Ctrl C"), ("Paste", None, "Ctrl V", "off"), ("Duplicate", "copy", "Ctrl D"), None,
                ("Group", "group", "Ctrl G", "off"), ("Ungroup", None, "Ctrl Shift G", "off"), ("Save as component", "component", ""), None,
                ("Align  ›", "align-left", ""), ("Move freely", None, "Shift M"), ("Bring to front", None, "]", "off"), ("Send to back", None, "[", "off"), None,
-               ("Comment", "chat", "C"), ("Hide", "eye-off", "Ctrl Shift H"), ("Lock", "lock", "Ctrl Shift L"), None,
+               ("Comment", "pin", "C"), ("Hide", "eye-off", "Ctrl Shift H"), ("Lock", "lock", "Ctrl Shift L"), None,
                ("Delete", "trash", "Del", "danger")]
     many = [("Edit text", "text", "Enter", "off"), ("Select what holds them", "layers", "Esc"), ("Insert…", "plus", "/"), None,
             ("Cut", None, "Ctrl X"), ("Copy", "copy", "Ctrl C"), ("Paste", None, "Ctrl V"), ("Duplicate", "copy", "Ctrl D"), None,
             ("Group", "group", "Ctrl G"), ("Ungroup", None, "Ctrl Shift G", "off"), ("Save as component", "component", "", "off"), None,
             ("Align  ›", "align-left", "", "hover"), ("Move freely", None, "Shift M"), ("Bring to front", None, "]", "off"), ("Send to back", None, "[", "off"), None,
-            ("Comment", "chat", "C", "off"), ("Hide", "eye-off", "Ctrl Shift H"), ("Lock", "lock", "Ctrl Shift L"), None,
+            ("Comment", "pin", "C", "off"), ("Hide", "eye-off", "Ctrl Shift H"), ("Lock", "lock", "Ctrl Shift L"), None,
             ("Delete 3 elements", "trash", "Del", "danger")]
     align = [("Align left", "align-left", "Alt A"), ("Align centre", "align-center", "Alt H"), ("Align right", "align-right", "Alt D"), None,
              ("Align top", None, ""), ("Align middle", None, ""), ("Align bottom", None, ""), None,
              ("Equal gaps across", "distribute", ""), ("Equal gaps down", None, "")]
     plane_ = [("Paste", None, "Ctrl V", "off"), ("Select all", None, "Ctrl A"), None,
-              ("New frame", "frame", "B"), ("Add note", "note", "N"), ("Add arrow", "arrow", "A"), ("Add label", "text", "T"), ("Add comment", "chat", "C"), None,
+              ("New frame", "frame", "B"), ("Add note", "note", "N"), ("Add arrow", "arrow", "A"), ("Add label", "text", "T"), ("Add comment", "pin", "C"), None,
               ("Fit everything", None, "0"), ("Zoom to 100%", None, "1", "off"), ("Show map", "check", "M"), ("Focus on the plane", None, "F"), None,
               ("Present", "play", "P"), ("Keyboard shortcuts", "keyboard", "?")]
     frame_ = kit.frame_menu()
