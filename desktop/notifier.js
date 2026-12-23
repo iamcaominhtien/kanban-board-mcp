@@ -286,13 +286,6 @@ function getJson(port, path, headers, timeoutMs = 10000) {
   });
 }
 
-/**
- * Starts following the log for the backend on `port`. Returns the controller main.js keeps:
- * { setPort(port), setActor(name), status(), test(), refresh(), stop() }.
- *
- * opts: { Notification, app, nativeImage, platform, apiSecret, getWindow() → BrowserWindow|null, onOpen(payload),
- * soundPlayer }. `soundPlayer` ({play(name), usable()}) is made here unless a test passes one.
- */
 /** What an encoded `X-Actor` value starts with (RFC 8187); the server decodes what follows. */
 const ENCODED_ACTOR = "UTF-8''";
 
@@ -304,6 +297,13 @@ function encodeActor(name) {
   return ENCODED_ACTOR + encodeURIComponent(Buffer.from(name, 'utf8').toString('utf8'));
 }
 
+/**
+ * Starts following the log for the backend on `port`. Returns the controller main.js keeps:
+ * { setPort(port), setActor(name), status(), test(), refresh(), stop() }.
+ *
+ * opts: { Notification, app, nativeImage, platform, apiSecret, getWindow() → BrowserWindow|null, onOpen(payload),
+ * soundPlayer }. `soundPlayer` ({play(name), usable()}) is made here unless a test passes one.
+ */
 function startNotifier(opts) {
   const { Notification, app, nativeImage, platform = process.platform, apiSecret = '', getWindow, onOpen } = opts;
   const soundPlayer = opts.soundPlayer || createSoundPlayer({ platform });
