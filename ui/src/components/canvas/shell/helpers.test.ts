@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { readTextStyle, sayTextStyle, writeTextStyle } from '../textStyle';
+import { isLine, isSize, readTextStyle, sayTextStyle, writeTextStyle } from '../textStyle';
 import { besidePin } from './BesidePin';
 import { MAP, mapBox, mapScale } from './MiniMap';
 import { composing, matches, moveBefore, orderedPages } from './names';
@@ -79,4 +79,26 @@ test('a refused request is said in plain words, with no code of the trade', () =
   expect(plainWords(fail(422, { code: 'too_many', message: 'A canvas holds at most 60 frames.' }))).toBe(
     'A canvas holds at most 60 frames.',
   );
+});
+
+describe('a text style that is not plain', () => {
+  test.each(['italic 700 20px/1.4 Inter', '700 1.5rem Inter', '14.px Inter', 'var(--body)'])(
+    '“%s” is kept word for word',
+    (value) => {
+      const s = readTextStyle(value);
+      expect(s.raw).toBe(value);
+      expect(writeTextStyle(s)).toBe(value);
+      expect(sayTextStyle(value)).toBe(value);
+    },
+  );
+  test('a font list is no such value, whatever its names hold', () => {
+    expect(readTextStyle("'Source Sans 3', system-ui, sans-serif").raw).toBeUndefined();
+    expect(readTextStyle('Inter').raw).toBeUndefined();
+  });
+  test('only a finished size and line height are kept', () => {
+    expect(['25', '14.5'].every(isSize)).toBe(true);
+    expect(['', '14.', '0', '1.5rem', 'x'].some(isSize)).toBe(false);
+    expect(['', '1.2', '24px', '120%'].every(isLine)).toBe(true);
+    expect(['1.', '0', 'x'].some(isLine)).toBe(false);
+  });
 });

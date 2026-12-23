@@ -38,6 +38,10 @@ export function menuAt(el: Element, end = false): MenuAt {
 /** The place of a right click. */
 export const menuAtPoint = (x: number, y: number): MenuAt => ({ left: x, right: x, top: y, bottom: y });
 
+let opener: HTMLElement | null = null;
+/** What had the focus when the last menu opened: a dialog opened from a row gives the focus back to it. */
+export const menuOpener = () => opener;
+
 const rowsOf = (el: HTMLElement | null) =>
   Array.from(el?.querySelectorAll<HTMLElement>(':scope > [role^="menuitem"]') ?? []);
 
@@ -99,7 +103,7 @@ function Rows({
         } else if (e.key === 'ArrowLeft' && onBack) onBack();
         else if (e.key === 'Escape') (onBack ?? onClose)();
         else if (e.key === 'Tab') onClose();
-        else return;
+        else return e.stopPropagation(); // no other key reaches what is behind the menu
         e.preventDefault();
         e.stopPropagation();
       }}
@@ -262,7 +266,7 @@ export function PopMenu({
   const close = useRef(onClose);
   close.current = onClose;
   // read while drawing: by the time an effect runs, a row has the focus
-  const [before] = useState(() => document.activeElement as HTMLElement | null);
+  const [before] = useState(() => (opener = document.activeElement as HTMLElement | null));
   useLayoutEffect(() => {
     const el = ref.current;
     const root = el?.closest<HTMLElement>('[data-look]');
@@ -279,7 +283,9 @@ export function PopMenu({
   }, [at, bounds]);
   useEffect(() => {
     const outside = (e: PointerEvent) => {
-      if (!ref.current?.contains(e.target as Node)) close.current();
+      const t = e.target as Element;
+      // a press on the button that opened it is a click there, which closes it
+      if (!ref.current?.contains(t) && !t.closest?.('[aria-haspopup="menu"]')) close.current();
     };
     window.addEventListener('pointerdown', outside, true);
     const el = ref.current;

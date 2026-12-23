@@ -20,7 +20,8 @@ import { CanvasCommentBody, anchorBadge } from '../CommentsPanel';
 import { AskDialog } from '../safety/AskDialog';
 import { useCanvasMentions } from '../useCanvasMentions';
 import { ShellIcon } from './ShellIcon';
-import { oneLine, type Say } from './notify';
+import { copyText } from './copyText';
+import { LINK_COPIED, oneLine, type Say } from './notify';
 import { plainWords } from './plainWords';
 import own from './Comments.module.css';
 import styles from './Shell.module.css';
@@ -37,10 +38,14 @@ export interface ThreadContext {
   /** What became of the AI teams a comment mentioned, by thread. */
   notes: Record<string, CanvasDelivery[]>;
   setNotes: (thread: string, notes: CanvasDelivery[]) => void;
-  /** Words not sent yet, by thread: they stay while the panel is closed. */
+  /** Words not sent yet, a reply by its thread and a changed comment by `editKey`: they stay while the panel is closed. */
   drafts: Record<string, string>;
-  setDraft: (thread: string, words: string) => void;
+  /** `null` forgets them. */
+  setDraft: (thread: string, words: string | null) => void;
 }
+
+/** Under which name the changed words of a comment are kept among the drafts. */
+export const editKey = (comment: string) => `edit:${comment}`;
 
 /** Asks before words that were not sent are thrown away. */
 export function DiscardDialog({ onKeep, onDiscard }: { onKeep: () => void; onDiscard: () => void }) {
@@ -118,8 +123,7 @@ export function ThreadView({
   const qc = useQueryClient();
   const mentions = useCanvasMentions(canvasId, me);
   const { data: stream } = useCommentStream('canvas', canvasId);
-  const [editing, setEditing] = useState<{ id: string; words: string; was: string } | null>(null);
-  const [asking, setAsking] = useState<'delete' | 'reply' | 'edit' | null>(null);
+  const [asking, setAsking] = useState<'delete' | 'reply' | { edit: string } | null>(null);
   const [ticket, setTicket] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [picture, setPicture] = useState<{ src: string; alt: string } | null>(null);
@@ -181,9 +185,9 @@ export function ThreadView({
     }
   };
   const copyLink = () =>
-    void navigator.clipboard
-      ?.writeText(canvasMarkdown({ id: canvasId, title: ctx.title }, t.boardId ?? undefined))
-      .then(() => say('Link copied. Paste it in a ticket or a Docs page.'));
+    void copyText(canvasMarkdown({ id: canvasId, title: ctx.title }, t.boardId ?? undefined)).then((ok) =>
+      say(ok ? LINK_COPIED : 'Could not copy. Allow this page to use the clipboard, then try again.'),
+    );
 
   const card = place === 'card';
   const mayDelete = canComment && first?.author === me;
@@ -224,22 +228,26 @@ export function ThreadView({
   );
   const comments = t.comments.map((c) => (
     <CommentLine key={c.id} c={c}>
-      {editing?.id === c.id ? (
+      {ctx.drafts[editKey(c.id)] !== undefined ? (
         <CanvasCommentComposer
           compact
           autoFocus
-          value={editing.words}
-          onChange={(words) => setEditing({ ...editing, words })}
+          value={ctx.drafts[editKey(c.id)]}
+          onChange={(words) => ctx.setDraft(editKey(c.id), words)}
           projectId={ctx.projectId}
           members={mentions.suggest}
           placeholder="Write a comment…"
           submitLabel="Save"
           testId="canvas-edit-comment"
-          onCancel={() => (editing.words === editing.was ? setEditing(null) : setAsking('edit'))}
+          onCancel={() =>
+            ctx.drafts[editKey(c.id)] === toFriendly(c.body)
+              ? ctx.setDraft(editKey(c.id), null)
+              : setAsking({ edit: c.id })
+          }
           onSubmit={() =>
             void run(async () => {
-              const out = await editComment(c.id, mentions.store(editing.words.trim()));
-              setEditing(null);
+              const out = await editComment(c.id, mentions.store(ctx.drafts[editKey(c.id)].trim()));
+              ctx.setDraft(editKey(c.id), null);
               return out;
             })
           }
@@ -247,16 +255,13 @@ export function ThreadView({
       ) : (
         <CanvasCommentBody body={c.body} onImageClick={(src, alt) => setPicture({ src, alt })} />
       )}
-      {canComment && c.author === me && editing?.id !== c.id && (
+      {canComment && c.author === me && ctx.drafts[editKey(c.id)] === undefined && (
         <div className={own.links}>
           <button
             type="button"
             className={own.link}
             aria-label="Edit comment"
-            onClick={() => {
-              const words = toFriendly(c.body);
-              setEditing({ id: c.id, words, was: words });
-            }}
+            onClick={() => ctx.setDraft(editKey(c.id), toFriendly(c.body))}
             data-testid={`canvas-comment-edit-${c.id}`}
           >
             Edit
@@ -384,12 +389,12 @@ export function ThreadView({
           <p>The comment and its replies are removed for everyone.</p>
         </AskDialog>
       )}
-      {(asking === 'reply' || asking === 'edit') && (
+      {asking && asking !== 'delete' && (
         <DiscardDialog
           onKeep={() => setAsking(null)}
           onDiscard={() => {
             setAsking(null);
-            if (asking === 'edit') setEditing(null);
+            if (asking !== 'reply') ctx.setDraft(editKey(asking.edit), null);
             else {
               ctx.setDraft(t.id, '');
               onClose();

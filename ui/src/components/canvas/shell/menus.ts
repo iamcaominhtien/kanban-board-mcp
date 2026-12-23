@@ -236,6 +236,9 @@ export interface PlaneActions {
   map: boolean;
   zoomed: boolean;
   tool: (t: 'board' | 'note' | 'arrow' | 'label' | 'comment') => void;
+  add: (what: 'file' | 'sketch' | 'diagram') => void;
+  canSketch: boolean;
+  canDiagram: boolean;
   fit: () => void;
   whole: () => void;
   toggleMap: () => void;
@@ -253,6 +256,9 @@ export function planeEntries(a: PlaneActions): Entries {
           { label: 'Add note', icon: 'note', keys: 'N', run: () => a.tool('note') },
           { label: 'Add arrow', icon: 'arrow', keys: 'A', run: () => a.tool('arrow') },
           { label: 'Add label', icon: 'text', keys: 'T', run: () => a.tool('label') },
+          { label: 'Add from a picture or page', icon: 'upload', run: () => a.add('file') },
+          ...(a.canSketch ? [{ label: 'Add a sketch', icon: 'pencil', run: () => a.add('sketch') }] : []),
+          ...(a.canDiagram ? [{ label: 'Add a diagram', icon: 'diagram', run: () => a.add('diagram') }] : []),
         ] as Entries)
       : []),
     ...(a.canComment

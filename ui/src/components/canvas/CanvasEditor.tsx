@@ -88,15 +88,17 @@ import { BesidePin } from './shell/BesidePin';
 import { EmptyCard, FloatBar, Trouble, VersionPreview } from './shell/PlaneBits';
 import { PopMenu, menuAt, menuAtPoint, type Entries, type MenuAt } from './shell/PopMenu';
 import { ShellIcon } from './shell/ShellIcon';
-import { DiscardDialog, ThreadView, type ThreadContext } from './shell/ThreadView';
+import { DiscardDialog, ThreadView, editKey, type ThreadContext } from './shell/ThreadView';
 import { ToolBar, ZoomBox, type Tool } from './shell/ToolBar';
 import { TopBar } from './shell/TopBar';
+import { copyText } from './shell/copyText';
 import { frameEntries, moreEntries, planeEntries, type DownloadKind } from './shell/menus';
 import { composing, orderedPages, sizeOf } from './shell/names';
-import { SayContext, oneLine } from './shell/notify';
+import { LINK_COPIED, SayContext, oneLine } from './shell/notify';
 import { TRADE_WORDS, plainWords } from './shell/plainWords';
 import { useRemembered } from './shell/prefs';
 import { setLook, useLook } from './shell/useLook';
+import { toFriendly } from '../../utils/mentionText';
 import planeStyles from './shell/Plane.module.css';
 import shell from './shell/Shell.module.css';
 import styles from './Canvas.module.css';
@@ -116,7 +118,6 @@ const LEAST = { w: 320, h: 120 };
 const PHONE = { w: 390, h: 844 };
 const HANDLES: Handle[] = ['nw', 'n', 'ne', 'w', 'e', 'sw', 's', 'se'];
 const HELD = 'Someone is editing a frame. Try again when they finish.';
-const LINK_COPIED = 'Link copied. Paste it in a ticket or a Docs page.';
 
 function readView(c: string, p: string): View | null {
   try {
@@ -246,8 +247,7 @@ export function CanvasEditor({
     boardId: string | null;
     x: number;
     y: number;
-    sx: number;
-    sy: number;
+    page: string | null;
     anchor?: PinAnchor | null;
   } | null>(null);
   const [pinText, setPinText] = useState('');
@@ -257,7 +257,8 @@ export function CanvasEditor({
   const [thread, setThread] = useState<{ id: string; place: 'panel' | 'card' } | null>(null);
   const [onlyFrame, setOnlyFrame] = useState(0);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
-  const [discard, setDiscard] = useState(false);
+  // words that are not sent yet are never thrown away without asking: what to do once the person says yes
+  const [discard, setDiscard] = useState<{ yes: () => void; no: () => void } | null>(null);
   const pinBusy = useRef(false);
   const [seenViewOnly, setSeenViewOnly] = useState(false);
   const [keys, setKeys] = useState(false);
@@ -626,7 +627,11 @@ export function CanvasEditor({
   const onPointerDown = (e: React.PointerEvent) => {
     const t = e.target as HTMLElement;
     if (t.closest('[data-ui]')) return;
-    if (pinDraft && pinText.trim()) return setDiscard(true); // words are never lost to a click
+    if (pinDraft && pinText.trim()) {
+      // once the press is over: the browser gives the focus to the plane first and would take it from the question
+      window.setTimeout(() => orAsk(() => undefined), 0);
+      return;
+    }
     if (pinDraft && tool !== 'comment') setPinDraft(null);
     if (tryId) setTryId(null); // a click on the plane (not in the page) ends it
     if (editNote || editLabel) return;
@@ -735,15 +740,14 @@ export function CanvasEditor({
               boardId: b.id,
               x: Math.min(1, Math.max(0, (p.x - b.x) / b.w)),
               y: Math.min(1, Math.max(0, (p.y - b.y) / b.h)),
-              sx: s.x,
-              sy: s.y,
+              page: pageId,
               anchor: anchorFor(
                 b,
                 Math.min(1, Math.max(0, (p.x - b.x) / b.w)),
                 Math.min(1, Math.max(0, (p.y - b.y) / b.h)),
               ),
             }
-          : { boardId: null, x: p.x, y: p.y, sx: s.x, sy: s.y },
+          : { boardId: null, x: p.x, y: p.y, page: pageId },
       );
       return;
     }
@@ -920,7 +924,8 @@ export function CanvasEditor({
     );
 
   // ---- actions on boards ----
-  const selectedBoards = sel.map(boardById).filter((b): b is CanvasBoard => !!b);
+  // a frame of another page is never acted on from here: nobody sees it
+  const selectedBoards = sel.map(boardById).filter((b): b is CanvasBoard => !!b && b.page === pageId);
   const oneBoard = selectedBoards.length === 1 ? selectedBoards[0] : null;
   const editBoard = (id: string) => {
     const b = boardById(id);
@@ -957,7 +962,7 @@ export function CanvasEditor({
         .then((r) => (r ? doAddBoard('sketch', { ref: r.id, name: r.title }) : null));
     }
   };
-  const removeSelection = (only: string[] = sel) => {
+  const removeSelection = (only: string[] = sel.filter((id) => (boardById(id)?.page ?? pageId) === pageId)) => {
     if (!canEdit || !only.length) return;
     const ids = new Set(only);
     if ([...ids].some((i) => ed.locks.some((l) => l.boardId === i && l.holder !== me))) {
@@ -1024,10 +1029,12 @@ export function CanvasEditor({
       label: 'Recently deleted',
       run: () => {
         hideMessage();
+        setFocus(false);
+        if (left === 'hidden') setLeft('auto');
         setFly('deleted');
       },
     });
-  }, [sourceGone, say, hideMessage]);
+  }, [sourceGone, say, hideMessage, left, setLeft]);
   // bringing something back: the plane is read again, then the thing is selected and in view
   const onRestored = useCallback(
     async (r: Restored) => {
@@ -1135,10 +1142,9 @@ export function CanvasEditor({
     return info === null ? 'unknown' : info.count > 0 ? 'yes' : 'no';
   };
   const copy = (text: string) =>
-    void navigator.clipboard
-      ?.writeText(text)
-      .then(() => say(LINK_COPIED))
-      .catch(() => say('Could not copy. Allow this page to use the clipboard, then try again.'));
+    void copyText(text).then((ok) =>
+      say(ok ? LINK_COPIED : 'Could not copy. Allow this page to use the clipboard, then try again.'),
+    );
   /** Save what is on screen before it is shown or downloaded, and say so when that did not work. */
   const settle = async () => {
     if (await ed.saveNow()) return;
@@ -1190,7 +1196,11 @@ export function CanvasEditor({
   const present = async (from?: string) => {
     if (!canvas) return;
     await settle();
-    api.present({ id: canvas.id, boardId: from ?? oneBoard?.id ?? sel[0], pageId: pageId ?? undefined });
+    api.present({
+      id: canvas.id,
+      boardId: from ?? oneBoard?.id ?? sel[0],
+      pageId: (from && boardById(from)?.page) || pageId || undefined,
+    });
   };
   const done = async () => {
     setBusy(true);
@@ -1221,17 +1231,65 @@ export function CanvasEditor({
       setBusy(false);
     }
   };
-  const close = async () => {
+  const leave = async () => {
     if (!isPage) await ed.saveNow();
     void qc.invalidateQueries({ queryKey: canvasKeys.one(canvasId) });
     if (canvas) onClose({ id: canvas.id, title: canvas.title, markdown: canvasMarkdown(canvas), canvas });
     else onClose(null);
   };
+  /** A reply or a change of a comment that was written and not sent, wherever it is. */
+  const unsentIn = () =>
+    threads.find(
+      (t) =>
+        drafts[t.id]?.trim() ||
+        t.comments.some((c) => {
+          const words = drafts[editKey(c.id)];
+          return words !== undefined && words !== toFriendly(c.body);
+        }),
+    );
+  /** Do `then` at once, or ask first when the new comment has words that are not sent. */
+  const orAsk = (then: () => void) => {
+    if (!pinDraft || !pinText.trim()) return then();
+    setDiscard({
+      yes: () => {
+        dropDraft();
+        then();
+      },
+      no: writeOn,
+    });
+  };
+  /** The same before the editor closes, where unsent replies and changes would be lost too. */
+  const leaveOrAsk = (then: () => void) => {
+    const t = unsentIn();
+    if (!t) return orAsk(then);
+    setDiscard({
+      yes: () => {
+        dropDraft();
+        setDrafts({});
+        then();
+      },
+      no: () => {
+        setDiscard(null);
+        if (pinDraft && pinText.trim()) return writeOn();
+        openTab('comments');
+        showThread(t.id, 'panel');
+      },
+    });
+  };
+  const writeOn = () => {
+    setDiscard(null);
+    // after the question has given the focus back
+    window.setTimeout(
+      () => rootRef.current?.querySelector<HTMLElement>('[data-testid="canvas-pin-draft"] textarea')?.focus(),
+      0,
+    );
+  };
+  const close = () => leaveOrAsk(() => void leave());
   const saveCopyOfCanvas = async () => {
     try {
       const c = await ed.saveCopy();
       if (!c) return;
-      void navigator.clipboard?.writeText(canvasMarkdown(c)).catch(() => undefined);
+      void copyText(canvasMarkdown(c));
       say(`Saved as “${c.title}”.`, {
         label: 'Open the copy',
         run: () => {
@@ -1246,7 +1304,7 @@ export function CanvasEditor({
             });
           // one editor over the page at a time: this one makes room first
           if (isPage || inline) open();
-          else void close().then(() => window.setTimeout(open, 0));
+          else leaveOrAsk(() => void leave().then(() => window.setTimeout(open, 0)));
         },
       });
       if (ed.conflict) await ed.loadTheirs();
@@ -1258,7 +1316,8 @@ export function CanvasEditor({
   // at once, not at the next render: the letters typed right after Ctrl F belong to the search
   const openFind = () =>
     flushSync(() => {
-      if (!standing) setFly('frames');
+      setFocus(false);
+      setFly(standing ? null : 'frames');
       if (left === 'hidden') setLeft('auto');
       setFindAsked((n) => n + 1);
     });
@@ -1268,7 +1327,17 @@ export function CanvasEditor({
       .catch((e: unknown) => fail('Could not rename the canvas', e));
   const nameFrame = (id: string, name: string) =>
     name !== boardById(id)?.name && patchBoard(id, (b) => void (b.name = name.slice(0, 200)));
-  const addPage = () => {
+  /** Show another page. Nothing of the page left behind stays selected or half written. */
+  const toPage = (pid: string, select: string[] = []) => {
+    setPageId(pid);
+    setSel(select);
+    if (pid === pageId) return;
+    setPinDraft(null);
+    setTryId(null);
+    setRubber(null);
+  };
+  const addPage = () => orAsk(makePage);
+  const makePage = () => {
     const id = newId('p');
     ed.mutate((d) => {
       const taken = new Set(d.pages.map((p) => p.name));
@@ -1277,7 +1346,7 @@ export function CanvasEditor({
       const last = Math.max(-1, ...orderedPages(d.pages).map((p, i) => p.order ?? i));
       d.pages.push({ id, name: `Page ${n}`, order: last + 1, rev: undefined as unknown as number });
     });
-    setPageId(id);
+    toPage(id);
     setPageNaming(id);
   };
   const askDeletePage = (pid: string) => {
@@ -1289,38 +1358,51 @@ export function CanvasEditor({
     if (holds) setAskDelete(pid);
     else deletePage(pid);
   };
-  const goPage = (pid: string) => {
-    setPageId(pid);
-    setSel([]);
-  };
+  const goPage = (pid: string) => orAsk(() => toPage(pid));
   const commentOn = (b: CanvasBoard) => {
-    setSel([b.id]);
-    setThread(null);
-    setPinText('');
-    setPinDraft({
-      boardId: b.id,
-      x: 0.5,
-      y: 0.5,
-      sx: (b.x + b.w / 2 - view.x) * view.zoom,
-      sy: (b.y + b.h / 2 - view.y) * view.zoom,
-      anchor: anchorFor(b, 0.5, 0.5),
+    if (pinDraft?.boardId === b.id && pinText.trim()) return writeOn(); // it is being written already
+    orAsk(() => {
+      showPageOf(b);
+      setSel([b.id]);
+      setThread(null);
+      setPinText('');
+      setPinDraft({ boardId: b.id, x: 0.5, y: 0.5, page: b.page, anchor: anchorFor(b, 0.5, 0.5) });
     });
+  };
+  /** A frame found on another page is acted on where it can be seen. */
+  const showPageOf = (b: CanvasBoard) => {
+    if (b.page === pageId) return;
+    toPage(b.page, [b.id]);
+    fitSoon([b.id]);
+  };
+  const renameOnPlane = (b: CanvasBoard) => {
+    showPageOf(b);
+    const [x, y] = [(b.x - view.x) * view.zoom, (b.y - view.y) * view.zoom];
+    // the field stands above the frame: it must be in sight while it is typed in
+    if (b.page === pageId && (x < 0 || x > freeW - 80 || y < 24 || y > win.h - 80)) fit([b.id]);
+    setRenaming({ id: b.id, at: 'plane' });
   };
   const dropDraft = () => {
     setPinDraft(null);
     setPinText('');
-    setDiscard(false);
+    setDiscard(null);
   };
-  const closeDraft = () => (pinText.trim() ? setDiscard(true) : dropDraft());
+  const closeDraft = () => orAsk(dropDraft);
   /** Open a thread; the plane moves only when its pin is out of sight. */
   const openThread = (id: string | null, place: 'panel' | 'card') => {
+    const t = threads.find((x) => x.id === id);
+    const page = t && (t.boardId ? boardById(t.boardId)?.page : t.page);
+    if (page && page !== pageId) orAsk(() => showThread(id, place));
+    else showThread(id, place);
+  };
+  const showThread = (id: string | null, place: 'panel' | 'card') => {
     setThread(id ? { id, place } : null);
     const t = threads.find((x) => x.id === id);
     if (!t) return;
     const b = t.boardId ? boardById(t.boardId) : undefined;
     const page = b?.page ?? (t.boardId ? null : t.page);
-    if (page && page !== pageId) setPageId(page);
-    if (b) setSel([b.id]);
+    if (page && page !== pageId) toPage(page, b ? [b.id] : []);
+    else if (b) setSel([b.id]);
     if (t.boardId && !b) return;
     const at = b ? { x: b.x + t.x * b.w, y: b.y + t.y * b.h } : { x: t.x, y: t.y };
     const move = () =>
@@ -1335,12 +1417,17 @@ export function CanvasEditor({
     if (page && page !== pageId) requestAnimationFrame(() => requestAnimationFrame(move));
     else move();
   };
+  /** Opens a menu; a second press on the button that opened it closes it. */
+  const showMenu = (m: NonNullable<typeof menu>) =>
+    setMenu((cur) =>
+      cur && m.at.left !== m.at.right && cur.at.left === m.at.left && cur.at.top === m.at.top ? null : m,
+    );
   const frameMenu = (at: MenuAt, b: CanvasBoard) => {
     if (!canvas) return;
     if (!sel.includes(b.id)) setSel([b.id]);
     const lock = lockOf(b.id);
     const heldBy = lock && lock.holder !== me ? lock.holder : null;
-    setMenu({
+    showMenu({
       at,
       label: `Frame ${b.name}`,
       testId: 'canvas-board-menu',
@@ -1352,9 +1439,12 @@ export function CanvasEditor({
         live: !isSnapshot(view.zoom),
         open: () => api.openViewer({ id: canvasId, boardId: b.id, pageId: b.page }),
         edit: () => editBoard(b.id),
-        tryIt: () => setTryId(b.id),
+        tryIt: () => {
+          showPageOf(b);
+          setTryId(b.id);
+        },
         comment: () => commentOn(b),
-        rename: () => setRenaming({ id: b.id, at: 'plane' }),
+        rename: () => renameOnPlane(b),
         size: (w, h) =>
           patchBoard(b.id, (x) => {
             x.w = w;
@@ -1383,8 +1473,15 @@ export function CanvasEditor({
       }),
     });
   };
+  const addFrom = (what: 'empty' | 'file' | 'sketch' | 'diagram') => {
+    if (what === 'file') return fileInput.current?.click();
+    setTool('select');
+    if (what === 'empty') void doAddBoard('empty');
+    else if (what === 'sketch') void addSketch();
+    else addDiagram();
+  };
   const planeMenu = (at: MenuAt) =>
-    setMenu({
+    showMenu({
       at,
       label: 'Canvas',
       testId: 'canvas-plane-menu',
@@ -1394,6 +1491,9 @@ export function CanvasEditor({
         map: showMap,
         zoomed: Math.round(view.zoom * 100) !== 100,
         tool: pickTool,
+        add: addFrom,
+        canSketch: sketchApi.available,
+        canDiagram: !!diagrams && !!canvas?.projectId,
         fit: () => fit(),
         whole: wholeSize,
         toggleMap: () => setMap(showMap ? 'off' : 'on'),
@@ -1406,7 +1506,7 @@ export function CanvasEditor({
     if (!canvas) return;
     const b = oneBoard;
     const here = { kind: 'canvas' as const, canvasId, pageId: pageId ?? undefined, title: canvas.title };
-    setMenu({
+    showMenu({
       at,
       label: 'More',
       testId: 'canvas-more-menu',
@@ -1463,7 +1563,7 @@ export function CanvasEditor({
     else if (rightOpen) closeRight();
     else if (focus) setFocus(false);
     else if (sel.length) setSel([]);
-    else if (!isPage && !inline) void close();
+    else if (!isPage && !inline) close();
   };
 
   // ---- keyboard ----
@@ -1479,6 +1579,7 @@ export function CanvasEditor({
       if (document.querySelector('[data-sketch-layer], [data-diagram-layer]')) return;
       // in a Docs page the rest of the app is beside the editor: keys pressed there are not the editor's
       if (isPage && t !== document.body && !rootRef.current?.contains(t)) return;
+      if (menu && e.key !== 'Escape') return; // the keys of an open menu are its own
       const key = e.key.toLowerCase();
       const mod = e.ctrlKey || e.metaKey;
       if (version !== null && mod && ['z', 'y', 'd'].includes(key)) return e.preventDefault(); // it is only looked at
@@ -1535,6 +1636,7 @@ export function CanvasEditor({
         escape();
         return;
       }
+      if (version !== null && !['?', 'f', 'm', '0', '1'].includes(key)) return; // an old version is only looked at
       if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
         e.preventDefault();
         const el = oneBoard && planeRef.current?.querySelector(`[data-item="${oneBoard.id}"]`);
@@ -1546,11 +1648,10 @@ export function CanvasEditor({
         }
         return;
       }
-      if (version !== null && !['?', 'f', 'm', '0', '1'].includes(key)) return; // an old version is only looked at
       if (key === '?') return setKeys(true);
       if (key === 'f2' && oneBoard && canEdit) {
         e.preventDefault();
-        return setRenaming({ id: oneBoard.id, at: 'plane' });
+        return renameOnPlane(oneBoard);
       }
       if (key === 'v') return pickTool('select');
       if (key === 'h') return pickTool('hand');
@@ -1670,7 +1771,16 @@ export function CanvasEditor({
     notes: pinNotes,
     setNotes: (id, notes) => setPinNotes((cur) => ({ ...cur, [id]: notes })),
     drafts,
-    setDraft: (id, words) => setDrafts((cur) => ({ ...cur, [id]: words })),
+    setDraft: (id, words) =>
+      setDrafts((cur) => {
+        const { [id]: _was, ...rest } = cur;
+        return words === null ? rest : { ...rest, [id]: words };
+      }),
+  };
+  /** Where a comment being written points, on the screen. */
+  const draftSpot = (d: NonNullable<typeof pinDraft>) => {
+    const b = d.boardId ? boardById(d.boardId) : undefined;
+    return b ? { x: sx(b.x + d.x * b.w), y: sy(b.y + d.y * b.h) } : { x: sx(d.x), y: sy(d.y) };
   };
   const sendPin = () => {
     const d = pinDraft;
@@ -1682,7 +1792,7 @@ export function CanvasEditor({
       x: d.x,
       y: d.y,
       anchor: d.anchor,
-      page: d.boardId ? undefined : pageId,
+      page: d.boardId ? undefined : d.page,
     })
       .then((t) => {
         dropDraft();
@@ -1752,7 +1862,7 @@ export function CanvasEditor({
       }
       onReorder={(ids) => reorder('pages', ids)}
       onDelete={askDeletePage}
-      onMenu={(at, entries, label, testId) => setMenu({ at, entries, label, testId })}
+      onMenu={(at, entries, label, testId) => showMenu({ at, entries, label, testId })}
       end={end}
       tall={tall}
     />
@@ -1770,8 +1880,8 @@ export function CanvasEditor({
       renaming={renaming?.at === 'list' ? renaming.id : null}
       setRenaming={(id) => setRenaming(id ? { id, at: 'list' } : null)}
       onPick={(ids, clicked) => {
-        setSel(ids);
-        if (clicked.page !== pageId) setPageId(clicked.page);
+        if (clicked.page === pageId) setSel(ids);
+        else return orAsk(() => (toPage(clicked.page, ids), fitSoon([clicked.id])));
         fitSoon([clicked.id]);
       }}
       onOpen={(b) => (canEdit ? editBoard(b.id) : void present(b.id))}
@@ -2189,14 +2299,13 @@ export function CanvasEditor({
           onSelectThread={(id) => pickPin(id)}
           drawMode={tool === 'comment' && canComment ? commentMode : null}
           onCreate={(ann) => {
-            if (pinDraft && pinText.trim()) return setDiscard(true);
+            if (pinDraft && pinText.trim()) return orAsk(() => undefined);
             setThread(null);
             setPinDraft({
               boardId: b.id,
               x: ann.x,
               y: ann.y,
-              sx: sx(b.x + ann.x * b.w),
-              sy: sy(b.y + ann.y * b.h),
+              page: b.page,
               anchor: ann.anchor,
             });
             setPinText('');
@@ -2206,7 +2315,7 @@ export function CanvasEditor({
     );
   };
   const pickPin = (id: string | null) => {
-    if (pinDraft && pinText.trim()) return setDiscard(true);
+    if (pinDraft && pinText.trim()) return orAsk(() => id && showThread(id, 'card'));
     setPinDraft(null);
     if (!id) return setThread(null);
     // with the comments open the thread opens there, otherwise on a card beside its pin
@@ -2592,7 +2701,7 @@ export function CanvasEditor({
                 onSaved={(_ds, needsReload) => {
                   if (needsReload) setReloadKey((k) => k + 1);
                 }}
-                onMenu={(at, entries, label, testId) => setMenu({ at, entries, label, testId })}
+                onMenu={(at, entries, label, testId) => showMenu({ at, entries, label, testId })}
               />
             ) : (
               <CommentsTab
@@ -2681,8 +2790,8 @@ export function CanvasEditor({
             onPresent={() => void present()}
             onMore={moreMenu}
             onShare={() => copy(canvasMarkdown(canvas))}
-            onDone={() => void done()}
-            onClose={() => void close()}
+            onDone={() => leaveOrAsk(() => void done())}
+            onClose={close}
             busy={busy}
           />
         )}
@@ -2808,13 +2917,7 @@ export function CanvasEditor({
                     onWay={setCommentMode}
                     canSketch={sketchApi.available}
                     canDiagram={!!diagrams && !!canvas.projectId}
-                    onAdd={(what) => {
-                      if (what === 'file') return fileInput.current?.click();
-                      setTool('select');
-                      if (what === 'empty') void doAddBoard('empty');
-                      else if (what === 'sketch') void addSketch();
-                      else addDiagram();
-                    }}
+                    onAdd={addFrom}
                   />
                 </>
               )}
@@ -2822,7 +2925,7 @@ export function CanvasEditor({
             {pinDraft && !looking && (
               <BesidePin
                 plane={planeRef}
-                pin={{ x: pinDraft.sx, y: pinDraft.sy }}
+                pin={draftSpot(pinDraft)}
                 room={{ w: freeW, h: win.h - 72 }}
                 width={340}
                 label="New comment"
@@ -2952,7 +3055,15 @@ export function CanvasEditor({
           />
         )}
         {message && <CanvasMessage message={message} onGone={hideMessage} />}
-        {discard && <DiscardDialog onKeep={() => setDiscard(false)} onDiscard={dropDraft} />}
+        {discard && (
+          <DiscardDialog
+            onKeep={discard.no}
+            onDiscard={() => {
+              setDiscard(null);
+              discard.yes();
+            }}
+          />
+        )}
         {sized && (
           <FieldDialog
             title={`Size of “${sized.name}”`}

@@ -29,8 +29,8 @@ interface Props {
   names?: boolean;
   /** Plain picture without the dotted plane (a board alone). */
   bare?: boolean;
-  /** Draw each page live in its frame (a few boards, a card in a text); false uses the pictures. */
-  live?: boolean;
+  /** Draw each page live in its frame (up to 8, or up to the number given); false uses the pictures. */
+  live?: boolean | number;
   /** Let the live pages take clicks and keys (a single frame in a text: its 3D view turns, its buttons work). */
   interactive?: boolean;
 }
@@ -100,7 +100,8 @@ export function CanvasStatic({
   const h = Math.round(box.h * scale + pad * 2);
   const shift = Math.round((w - inner) / 2);
   const at = (x: number, y: number) => ({ left: (x - box.x) * scale + pad + shift, top: (y - box.y) * scale + pad });
-  const drawLive = !!live && items.boards.length <= 8 && scale >= 0.12;
+  const drawLive =
+    typeof live === 'number' ? items.boards.length <= live : !!live && items.boards.length <= 8 && scale >= 0.12;
   const byId = new Map<string, Rect>([
     ...items.boards.map((b) => [b.id, { x: b.x, y: b.y, w: b.w, h: b.h }] as [string, Rect]),
     ...items.notes.map((n) => [n.id, { x: n.x, y: n.y, w: n.w, h: n.h }] as [string, Rect]),

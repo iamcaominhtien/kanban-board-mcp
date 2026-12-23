@@ -9,6 +9,7 @@ import {
 } from '../../../api/commentStreams';
 import { ShellIcon } from './ShellIcon';
 import type { Say } from './notify';
+import { copyText } from './copyText';
 import own from './Comments.module.css';
 import styles from './Shell.module.css';
 
@@ -55,10 +56,13 @@ export function AiBox({ canvasId, say }: { canvasId: string; say: Say }) {
       await Promise.all(subs.map((s) => disconnectStreamSubscriber('canvas', canvasId, s.id)));
     });
   const connect = () =>
-    void navigator.clipboard
-      ?.writeText(streamSubscribeSnippet('canvas', canvasId))
-      .then(() => say('Copied. Paste it to your AI so it can watch these comments.'))
-      .catch(() => say('Could not copy. Allow this page to use the clipboard.'));
+    void copyText(streamSubscribeSnippet('canvas', canvasId)).then((ok) =>
+      say(
+        ok
+          ? 'Copied. Paste it to your AI so it can watch these comments.'
+          : 'Could not copy. Allow this page to use the clipboard.',
+      ),
+    );
 
   const working = subs.some((s) => s.status === 'working');
   const doing = working ? 'Working' : unread > 0 && !subs.some((s) => s.waiting) ? 'Not listening' : 'Listening';

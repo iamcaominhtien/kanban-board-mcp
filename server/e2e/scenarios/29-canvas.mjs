@@ -891,7 +891,7 @@ export default {
         await c.getByText(/^After/).waitFor();
         await c.getByTestId('canvas-source-diff-btn').click();
         await c.locator('pre[class*="diff"]').getByText(/\+.*Ada saved this/).waitFor();
-        await c.getByRole('button', { name: 'Close' }).click();
+        await c.getByRole('button', { name: 'Close', exact: true }).click();
         await c.waitFor({ state: 'detached' });
       });
       await s.step('history: name a version, download its ZIP, restore it', async () => {
@@ -977,14 +977,12 @@ export default {
         await tryIt.click();
         await v.getByTestId('canvas-interact').and(v.locator('[aria-pressed="true"]')).waitFor();
         await tryIt.click();
-        // the comments button of the header is an icon and the number of open comments, with no name of its own
-        s.note('viewer comments button', 'no accessible name or title: only its count');
         // named since it has a title; its text is the count of open comments
         await v.getByTestId('viewer-header').getByRole('button', { name: 'Comments' }).filter({ hasText: /^1$/ }).click();
         const side = v.getByTestId('canvas-viewer-comments');
         const group = side.getByRole('group', { name: 'Filter comments' });
-        for (const f of ['Open', 'Resolved', 'Only this board']) await group.getByRole('button', { name: f }).waitFor();
-        if (await group.getByRole('button', { name: 'Only mine' }).count()) throw new Error('the large view has no Only mine filter');
+        for (const f of ['Open', 'Resolved', 'This frame']) await group.getByRole('button', { name: f }).waitFor();
+        if (await group.getByRole('button', { name: 'Mine' }).count()) throw new Error('the large view has no Mine filter');
         await side.getByTestId('canvas-new-comment').waitFor();
         await side.getByRole('textbox', { name: /^Comment on “landing”… .*@mention/ }).fill('Seen in the large view @Ad');
         await p.getByRole('listbox', { name: 'Mention a member' }).getByRole('option', { name: /Ada/ }).click();
@@ -993,7 +991,7 @@ export default {
         // both comments of this board have their pin on the page
         const pins = v.getByTestId('canvas-viewer-board').getByRole('button', { name: /^Comment \d+$/ });
         await until(async () => (await pins.count()) === 2, 'two pins on the board');
-        await group.getByRole('button', { name: 'Only this board' }).click();
+        await group.getByRole('button', { name: 'This frame' }).click();
         await side.getByTestId('canvas-thread').filter({ hasText: 'Seen in the large view' }).waitFor();
         await group.getByRole('button', { name: 'Resolved' }).click();
         await side.getByText('No comments here yet.').waitFor();
@@ -1129,7 +1127,7 @@ export default {
         await emb.getByTestId('canvas-menu').click();
         await p.getByTestId('canvas-move-to-docs').click();
         const d = p.getByRole('dialog', { name: 'Move to Docs' });
-        await d.getByText(/The canvas moves with its boards, comments and history/).waitFor();
+        await d.getByText(/The canvas moves with its frames, comments and history/).waitFor();
         await d.getByRole('textbox').first().waitFor();
         if ((await d.getByRole('textbox').first().inputValue()) !== 'Launch plan') throw new Error('the default name is the canvas title');
         await d.getByRole('combobox').selectOption({ label: 'Top level' });
@@ -1204,9 +1202,9 @@ export default {
         if (!/canvas:cv_[0-9a-f]{8}/.test(clip)) throw new Error('clipboard: ' + clip);
         await cv.getByTestId('canvas-download-btn').click();
         await p.getByTestId('canvas-docs-page').click();
-        for (const item of ['Rename', 'Add child page', 'Duplicate', 'Copy link', 'Page history', 'Delete page']) await p.getByRole('menuitem', { name: new RegExp(`^${item}`) }).waitFor();
+        for (const item of ['Rename', 'Add child page', 'Duplicate', 'Copy link', 'Page history', 'Delete page']) await p.getByRole('menuitem', { name: new RegExp(`^${item}`) }).last().waitFor();
         for (let i = 0; i < 2 && (await p.getByRole('menu').count()); i++) await p.keyboard.press('Escape');
-        await p.getByRole('menuitem', { name: /^Rename/ }).waitFor({ state: 'detached' });
+        await p.getByRole('menu').first().waitFor({ state: 'detached' });
         await cv.waitFor();
       });
       await s.step('canvas page: a note is saved as it is made and is still there after a reload', async () => {

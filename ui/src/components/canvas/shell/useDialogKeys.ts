@@ -1,5 +1,6 @@
-import { useEffect, useRef, type RefObject } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { composing } from './names';
+import { menuOpener } from './PopMenu';
 
 const REACH = 'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href]';
 
@@ -10,8 +11,12 @@ const REACH = 'button:not(:disabled), input:not(:disabled), select:not(:disabled
 export function useDialogKeys(ref: RefObject<HTMLElement | null>, onDismiss: () => void) {
   const dismiss = useRef(onDismiss);
   dismiss.current = onDismiss;
+  // read while drawing: by the time an effect runs, a field of the dialog has the focus
+  const [before] = useState(() => {
+    const el = document.activeElement as HTMLElement | null;
+    return el?.closest('[role="menu"]') ? menuOpener() : el;
+  });
   useEffect(() => {
-    const before = document.activeElement as HTMLElement | null;
     const key = (e: KeyboardEvent) => {
       if (composing(e)) return e.stopPropagation(); // the word being built takes Enter and Escape
       if (e.key === 'Escape') {
@@ -33,5 +38,5 @@ export function useDialogKeys(ref: RefObject<HTMLElement | null>, onDismiss: () 
       const there = before && before !== document.body && before.isConnected;
       (there ? before : document.querySelector<HTMLElement>('[data-testid="canvas-plane"]'))?.focus?.();
     };
-  }, [ref]);
+  }, [ref, before]);
 }

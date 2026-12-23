@@ -10,6 +10,8 @@ import styles from './Shell.module.css';
 
 /** The room a small bar keeps to the edges of the plane, and to what it belongs to. */
 const EDGE = 8;
+/** Up to this many frames of an older version are drawn as they looked; more would make the window slow. */
+const LIVE_UP_TO = 24;
 
 /**
  * A small bar for what is selected: above it when there is room, else under its name, and always whole inside the part
@@ -171,7 +173,13 @@ export function VersionPreview({
     >
       <div className={styles.banner} role="status">
         <ShellIcon name="history" />
-        <span>You are looking at version {version}. Nothing is changed.</span>
+        <span>
+          You are looking at version {version}. Nothing is changed.
+          {!!doc &&
+            !!page &&
+            doc.boards.filter((b) => b.page === page.id).length > LIVE_UP_TO &&
+            ' With this many frames, only their outlines are drawn.'}
+        </span>
         <button
           type="button"
           className={`${styles.btn} ${styles.small}`}
@@ -191,6 +199,7 @@ export function VersionPreview({
             maxHeight={Math.max(200, size.h)}
             names
             bare
+            live={LIVE_UP_TO}
           />
         ) : q.isError ? (
           <div className={styles.wait} role="alert">

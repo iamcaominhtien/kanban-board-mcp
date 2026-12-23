@@ -11,7 +11,15 @@ import {
 import { FieldDialog } from './shell/FieldDialog';
 import { ShellIcon } from './shell/ShellIcon';
 import { menuAt, type Entries, type MenuAt } from './shell/PopMenu';
-import { WEIGHT_CHOICES, readTextStyle, sayTextStyle, writeTextStyle, type TextStyle } from './textStyle';
+import {
+  WEIGHT_CHOICES,
+  isLine,
+  isSize,
+  readTextStyle,
+  sayTextStyle,
+  writeTextStyle,
+  type TextStyle,
+} from './textStyle';
 import comments from './shell/Comments.module.css';
 import own from './shell/Styles.module.css';
 import styles from './shell/Shell.module.css';
@@ -479,52 +487,50 @@ export function DesignSystemPanel({
                 {editing === at &&
                   editor(
                     at,
-                    <>
+                    s.raw !== undefined ? (
                       <label>
-                        Font
-                        <input
-                          className={styles.field}
-                          value={s.font}
-                          onChange={(e) => change({ font: e.target.value })}
-                        />
+                        Written as
+                        <Steady value={s.raw} fits={(w) => !!w.trim()} onChange={(raw) => change({ raw })} />
                       </label>
-                      <div className={own.two}>
+                    ) : (
+                      <>
                         <label>
-                          Size
-                          <input
-                            className={styles.field}
-                            inputMode="decimal"
-                            value={s.size}
-                            onChange={(e) => change({ size: e.target.value.replace(/[^\d.]/g, '') })}
-                          />
+                          Font
+                          <Steady value={s.font} fits={(w) => !!w.trim()} onChange={(font) => change({ font })} />
                         </label>
+                        <div className={own.two}>
+                          <label>
+                            Size
+                            <Steady decimal value={s.size} fits={isSize} onChange={(size) => change({ size })} />
+                          </label>
+                          <label>
+                            Line height
+                            <Steady
+                              decimal
+                              value={s.line}
+                              disabled={!s.size}
+                              fits={isLine}
+                              onChange={(line) => change({ line })}
+                            />
+                          </label>
+                        </div>
                         <label>
-                          Line height
-                          <input
-                            className={styles.field}
-                            inputMode="decimal"
-                            value={s.line}
+                          Weight
+                          <select
+                            className={`${styles.field} ${own.select}`}
+                            value={s.weight || '400'}
                             disabled={!s.size}
-                            onChange={(e) => change({ line: e.target.value.replace(/[^\d.]/g, '') })}
-                          />
+                            onChange={(e) => change({ weight: e.target.value })}
+                          >
+                            {WEIGHT_CHOICES.map((w) => (
+                              <option key={w.id} value={w.id}>
+                                {w.label}
+                              </option>
+                            ))}
+                          </select>
                         </label>
-                      </div>
-                      <label>
-                        Weight
-                        <select
-                          className={`${styles.field} ${own.select}`}
-                          value={s.weight || '400'}
-                          disabled={!s.size}
-                          onChange={(e) => change({ weight: e.target.value })}
-                        >
-                          {WEIGHT_CHOICES.map((w) => (
-                            <option key={w.id} value={w.id}>
-                              {w.label}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                    </>,
+                      </>
+                    ),
                   )}
               </div>
             );
@@ -811,5 +817,35 @@ export function DesignSystemPanel({
         />
       )}
     </div>
+  );
+}
+
+/** A field that shows what is typed, and passes on only what `fits`; left half typed, it goes back to what is kept. */
+function Steady({
+  value,
+  fits,
+  onChange,
+  decimal,
+  disabled,
+}: {
+  value: string;
+  fits: (words: string) => boolean;
+  onChange: (words: string) => void;
+  decimal?: boolean;
+  disabled?: boolean;
+}) {
+  const [typed, setTyped] = useState<string | null>(null);
+  return (
+    <input
+      className={styles.field}
+      inputMode={decimal ? 'decimal' : undefined}
+      value={typed ?? value}
+      disabled={disabled}
+      onChange={(e) => {
+        setTyped(e.target.value);
+        if (fits(e.target.value)) onChange(e.target.value);
+      }}
+      onBlur={() => setTyped(null)}
+    />
   );
 }

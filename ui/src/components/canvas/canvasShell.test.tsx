@@ -124,6 +124,7 @@ beforeEach(() => {
   server = CANVAS;
   setLook('light');
   localStorage.clear();
+  Element.prototype.setPointerCapture = () => undefined; // jsdom has none
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({
     x: 0,
     y: 0,
@@ -319,10 +320,6 @@ test('Download gives every kind: of the canvas with nothing selected, of the fra
 test('the frame menu keeps every action of the old one', async () => {
   await open();
   frameMenu();
-  const names = within(screen.getByTestId('canvas-board-menu'))
-    .getAllByRole('menuitem')
-    .map((r) => r.querySelector('span + *')?.textContent ?? r.textContent);
-  expect(names.join('|')).toBeTruthy();
   for (const id of [
     'open',
     'comment',
@@ -601,4 +598,199 @@ test('the bar of a selected frame never stands on its name', () => {
   expect(bar(200)).toBe(200 - 44 - 8); // above it
   expect(bar(20)).toBeGreaterThanOrEqual(20 + 22); // no room above: under the name
   expect(bar(-300)).toBe(8); // the name is out of sight: at the top edge
+});
+
+// ---- words that are not sent yet ------------------------------------------------------------------------------------
+
+const MINE = {
+  ...THREAD,
+  createdBy: 'user',
+  comments: [{ ...THREAD.comments[0], author: 'user' }],
+} as CanvasThread;
+const typeIn = (id: string, words: string) => fireEvent.change(screen.getByTestId(id), { target: { value: words } });
+const wordsIn = (id: string) => (screen.getByTestId(id) as HTMLTextAreaElement).value;
+const answer = (name: string) =>
+  fireEvent.click(within(screen.getByTestId('canvas-discard-comment')).getByRole('button', { name }));
+/** Selects the first frame and starts a comment on it. */
+const writeComment = (words: string) => {
+  plane().focus();
+  key('Tab');
+  click('canvas-board-comment');
+  typeIn('canvas-pin-input', words);
+};
+
+test('Comment pressed again keeps the comment being written, and asks before it goes to another frame', async () => {
+  await open();
+  writeComment('Make it bigger');
+  click('canvas-board-comment');
+  expect(wordsIn('canvas-pin-input')).toBe('Make it bigger');
+  click('canvas-tab-boards');
+  fireEvent.contextMenu(within(screen.getAllByTestId('canvas-board-row')[1]).getByText('Phone'));
+  click('canvas-menu-comment');
+  answer('Keep writing');
+  expect(wordsIn('canvas-pin-input')).toBe('Make it bigger');
+});
+
+test('a click on the plane asks, with the focus in the question, and Keep writing goes back to the words', async () => {
+  await open();
+  writeComment('Make it bigger');
+  fireEvent.pointerDown(plane(), { button: 0 });
+  plane().focus(); // what a browser does right after the press
+  await wait(10);
+  expect(document.activeElement?.textContent).toBe('Keep writing');
+  answer('Keep writing');
+  await wait(10);
+  expect(document.activeElement).toBe(screen.getByTestId('canvas-pin-input'));
+  expect(wordsIn('canvas-pin-input')).toBe('Make it bigger');
+});
+
+test('a comment being changed keeps its new words when its card closes', async () => {
+  handlers['GET /canvases/cv_12345678/threads'] = () => reply([MINE]);
+  await open();
+  fireEvent.click(screen.getByRole('button', { name: 'Comment 1' }));
+  click('canvas-comment-edit-co_1');
+  typeIn('canvas-edit-comment', 'Bigger button, please');
+  fireEvent.pointerDown(plane(), { button: 0 });
+  await wait(10);
+  expect(there('canvas-thread-card')).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: 'Comment 1' }));
+  expect(wordsIn('canvas-edit-comment')).toBe('Bigger button, please');
+});
+
+test.each([
+  ['a new comment', () => writeComment('Not sent')],
+  [
+    'a reply',
+    () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Comment 1' }));
+      typeIn('canvas-reply-th_11111111', 'Not sent');
+      fireEvent.pointerDown(plane(), { button: 0 });
+    },
+  ],
+])('Done asks before %s that was not sent is lost', async (_what, write) => {
+  await open();
+  write();
+  click('canvas-done');
+  await wait(1500);
+  expect(closed).not.toHaveBeenCalled();
+  answer('Keep writing');
+  await wait(10);
+  expect(screen.getByDisplayValue('Not sent')).toBeTruthy();
+  click('canvas-done');
+  answer('Discard');
+  await wait(1500);
+  expect(closed).toHaveBeenCalled();
+});
+
+test('another page asks before a comment being written is left behind', async () => {
+  await open();
+  writeComment('On page 1');
+  click('canvas-page-menu-btn');
+  fireEvent.click(within(screen.getByTestId('canvas-page-menu')).getByText('Reset password'));
+  answer('Keep writing');
+  expect(screen.getAllByTestId('canvas-board')).toHaveLength(2);
+  fireEvent.click(within(screen.getByTestId('canvas-page-menu')).getByText('Reset password'));
+  answer('Discard');
+  expect(screen.getAllByTestId('canvas-board')).toHaveLength(1);
+  expect(there('canvas-pin-draft')).toBe(false);
+});
+
+// ---- only what is in sight is acted on ------------------------------------------------------------------------------
+
+test('a new page starts with nothing selected: Delete there removes no frame of the page before', async () => {
+  await open();
+  plane().focus();
+  key('Tab');
+  click('canvas-page-menu-btn');
+  click('canvas-page-add');
+  key('Escape'); // the name
+  expect(there('canvas-frame-bar')).toBe(false);
+  plane().focus();
+  key('Delete');
+  await wait(1500);
+  expect(server.doc.boards).toHaveLength(3);
+});
+
+test('Ctrl F finds a frame from focus mode and from Recently deleted of a wide window', async () => {
+  await open();
+  plane().focus();
+  key('f');
+  key('f', { ctrlKey: true });
+  expect(document.activeElement).toBe(screen.getByTestId('canvas-find'));
+  cleanup();
+  vi.useRealTimers();
+  localStorage.setItem('kanban-canvas-left', 'open');
+  await open();
+  click('canvas-recently-deleted');
+  plane().focus();
+  key('f', { ctrlKey: true });
+  expect(document.activeElement).toBe(screen.getByTestId('canvas-find'));
+});
+
+test('Rename of a frame found on another page goes to that page', async () => {
+  await open();
+  plane().focus();
+  key('f', { ctrlKey: true });
+  fireEvent.change(screen.getByTestId('canvas-find'), { target: { value: 'reset' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Search all pages' }));
+  fireEvent.contextMenu(within(screen.getByTestId('canvas-board-row')).getByText('Reset'));
+  click('canvas-menu-rename');
+  expect(screen.getAllByTestId('canvas-board')).toHaveLength(1);
+  expect(screen.getByTestId('canvas-frame-name')).toBeTruthy();
+});
+
+test('the keys of an open menu reach nothing behind it, and a second press on ⋯ closes it', async () => {
+  await open();
+  frameMenu();
+  key('Delete');
+  key('n');
+  expect(screen.getAllByTestId('canvas-board')).toHaveLength(2);
+  expect(screen.getByTestId('canvas-tool-note').getAttribute('aria-pressed')).toBe('false');
+  const opener = screen.getByTestId('canvas-board-menu-btn');
+  fireEvent.pointerDown(opener);
+  fireEvent.click(opener);
+  expect(there('canvas-board-menu')).toBe(false);
+});
+
+test('an old version is drawn as it looked, and no key opens a menu that changes the canvas', async () => {
+  handlers['GET /canvases/cv_12345678/versions/2'] = () => reply({ ...version(2), doc: DOC });
+  await open();
+  plane().focus();
+  key('Tab');
+  click('canvas-history-btn');
+  fireEvent.click((await screen.findAllByTestId('canvas-version'))[1]);
+  const shown = await screen.findByTestId('canvas-version-shown');
+  await waitFor(() => expect(within(shown).getAllByTestId('board-frame')).toHaveLength(2));
+  plane().focus();
+  key('F10', { shiftKey: true });
+  expect(there('canvas-board-menu')).toBe(false);
+});
+
+test('a dialog opened from ⋯ gives the focus back to ⋯', async () => {
+  await open();
+  screen.getByTestId('canvas-download-btn').focus();
+  more('canvas-move-docs-btn');
+  key('Escape');
+  expect(document.activeElement).toBe(screen.getByTestId('canvas-download-btn'));
+});
+
+test('a viewer is offered nothing that changes the canvas or comments on it', async () => {
+  server = { ...CANVAS, canEdit: false, role: 'viewer' } as Canvas;
+  await open();
+  for (const id of [
+    'canvas-tool-board',
+    'canvas-tool-note',
+    'canvas-tool-comment',
+    'canvas-undo',
+    'canvas-recently-deleted',
+  ])
+    expect(there(id), id).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: 'Comment 1' }));
+  expect(there('canvas-thread-card')).toBe(true);
+  expect(there('canvas-reply-th_11111111')).toBe(false);
+  plane().focus();
+  key('Delete');
+  key('n');
+  await wait(1000);
+  expect(calls.filter((c) => c.method !== 'GET')).toEqual([]);
 });

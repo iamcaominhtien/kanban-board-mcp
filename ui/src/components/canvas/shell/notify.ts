@@ -7,6 +7,8 @@ export type Say = (text: string, action?: { label: string; run: () => void }) =>
 /** Inside the canvas editor messages show above its tool bar; elsewhere (the large view) they are the app's own. */
 export const SayContext = createContext<Say | null>(null);
 
+export const LINK_COPIED = 'Link copied. Paste it in a ticket or a Docs page.';
+
 /** Two parts of a message as one line: “Could not save. Try again.” */
 export function oneLine(title: string, detail?: string): string {
   if (!detail) return title;
