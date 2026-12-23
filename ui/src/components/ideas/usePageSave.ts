@@ -246,6 +246,8 @@ export function usePageSave(idea: Idea, flush?: () => void) {
   /** Offers the next left-over text, unless the page has something of its own to decide first. */
   const lookForDraft = useCallback(() => {
     withOpenWindows((open) => {
+      // the answer comes later: keys the editor has not reported yet count as this page's own
+      flushRef.current?.();
       if (session.offer || session.busy || session.clash || session.value !== session.saved || session.aside !== null)
         return;
       const offer = nextDraft(key, session.saved, open);
@@ -450,7 +452,8 @@ export function usePageSave(idea: Idea, flush?: () => void) {
   /** Puts the left-over text back; a page that moved on since asks which to keep. */
   const takeOffer = useCallback(() => {
     const left = session.offer;
-    if (!left) return;
+    // never over typing the server does not hold yet
+    if (!left || session.busy || session.value !== session.saved) return;
     // from here on it is this window's text
     if (left.slot) dropSlot(left.slot);
     keepDraft(key, left);

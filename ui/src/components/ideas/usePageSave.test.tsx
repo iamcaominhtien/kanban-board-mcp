@@ -424,4 +424,32 @@ describe('appendToPage', () => {
       Reflect.deleteProperty(navigator, 'locks');
     }
   });
+
+  it('does not offer a left-over text over keys the editor has not reported when the answer comes', async () => {
+    let answer: () => void = () => {};
+    Object.defineProperty(navigator, 'locks', {
+      configurable: true,
+      value: { query: () => new Promise((resolve) => (answer = () => resolve({ held: [] }))) },
+    });
+    try {
+      send.mockResolvedValue({ bodyRev: 1 });
+      localStorage.setItem('idea-draft:IDEA-1:user:gone', JSON.stringify({ text: 'left over', base: 'base', at: 1 }));
+      let unreported: string | null = null;
+      const page = renderHook(() => {
+        const save = usePageSave(idea('base', 0), () => {
+          if (unreported !== null) save.change(unreported);
+          unreported = null;
+        });
+        return save;
+      });
+      unreported = 'base and typing';
+
+      await act(async () => answer());
+
+      expect(page.result.current.offer).toBeNull();
+      expect(page.result.current.value).toBe('base and typing');
+    } finally {
+      Reflect.deleteProperty(navigator, 'locks');
+    }
+  });
 });
