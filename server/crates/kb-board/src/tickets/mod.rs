@@ -158,7 +158,7 @@ pub(crate) async fn keep_files_early(session: &Session, ticket_id: &str, droppin
         return Ok(());
     }
     let Some(ticket) = ticket::Entity::find_by_id(ticket_id).one(session).await? else { return Ok(()) };
-    // a sub-ticket cannot be set to Won't do
+    // of the sub-tickets only a Story's child can be dropped; another one is refused, so nothing is copied early for one
     if dropping && (ticket.status == "wont_do" || ticket.parent_id.is_some()) {
         return Ok(());
     }
