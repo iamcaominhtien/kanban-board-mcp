@@ -906,7 +906,7 @@ function startDraft(frame, at) {
 }
 function sendToAi(list) {
   if (!list.length) return;
-  list.forEach((c) => { c.ai = 'working'; S.inflight.add(c.id); });
+  list.forEach((c) => { c.ai = 'working'; c.sent = c.msgs.length; S.inflight.add(c.id); });
   const state = S;
   setTimeout(() => answer(state, list.map((c) => c.id)), 3200);
 }
@@ -940,9 +940,9 @@ function targetOf(f, c) {
   return near[0]?.e;
 }
 function applyAsk(f, c) {
-  // what was written since the AI last answered: a later "go ahead" does not replace what was asked
-  const last = c.msgs.map((m) => m.by).lastIndexOf(AI);
-  const words = c.msgs.slice(last + 1).map((m) => m.text).join(' ').toLowerCase();
+  // what was sent and not yet read; a reply written while the AI was working waits for the next pass
+  const words = c.msgs.slice(c.read || 0, c.sent).filter((m) => m.by !== AI).map((m) => m.text).join(' ').toLowerCase();
+  c.read = c.sent;
   const about = /tiêu đề|title|heading/.test(words) ? f.els.find((e) => e.type === 'Heading') : /nút|button/.test(words) ? f.els.find((e) => e.type === 'Button') : null;
   const e = (c.el && targetOf(f, c)) || about || targetOf(f, c);
   if (!e) return 'Mình đã xem, frame này chưa có gì để sửa.';
