@@ -62,10 +62,11 @@ export function PageClashDialog({
     <ModalShell
       width={720}
       ariaLabel="Choose which page text to keep"
-      title={`${who} changed this page while you were writing`}
+      title={<span style={{ overflowWrap: 'anywhere' }}>{who} changed this page while you were writing</span>}
       subtitle="The version you do not keep stays in the Activity of this idea."
       onClose={() => setOpen(false)}
       testId="page-clash"
+      bodyStyle={{ padding: '16px 22px' }}
       footer={
         <>
           <button type="button" className="is-btn is-btn-ghost" onClick={() => copy(mine)}>
@@ -92,7 +93,7 @@ export function PageClashDialog({
         </>
       }
     >
-      <div className="is-root is-clash">
+      <div className="is-clash">
         <Version label="Your text" text={mine} />
         <Version label={`${who === 'Someone else' ? 'Their' : `${who}'s`} text`} text={clash.body} />
       </div>

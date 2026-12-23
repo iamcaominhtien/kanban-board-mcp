@@ -172,7 +172,7 @@ export function IdeaPage({
         <span className="is-grow" />
         {tab === 'page' && saveState && (
           <span
-            className={`is-muted is-head-saved ${saveState === 'refused' ? 'is-head-saved-full' : ''}`}
+            className={`is-muted is-head-saved ${saveState === 'refused' || saveState === 'clash' ? 'is-head-saved-full' : ''}`}
             aria-live="polite"
           >
             {saveState === 'clash'

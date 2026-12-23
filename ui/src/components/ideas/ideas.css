@@ -2928,6 +2928,7 @@ a.is-entry-chip:hover {
 .is-clash-version {
   flex: 1 1 280px;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 .is-clash-version pre {
   margin: 6px 0 0;

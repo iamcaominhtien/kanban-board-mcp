@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import type { Idea } from '../../types/idea';
-import { AUTOSAVE_MS, forgetPageSessions, usePageSave } from './usePageSave';
+import { AUTOSAVE_MS, appendToPage, forgetPageSessions, usePageSave } from './usePageSave';
 
 const send = vi.fn();
 
@@ -166,5 +166,24 @@ describe('usePageSave', () => {
     page.rerender(idea('theirs again', 2));
 
     expect(page.result.current.value).toBe('theirs and mine');
+  });
+});
+
+describe('appendToPage', () => {
+  it('adds the block under the newer text when the page moved on', async () => {
+    send.mockRejectedValueOnce(clash('newer', 3));
+    send.mockResolvedValue({});
+
+    await appendToPage(send, idea('old', 2), 'block');
+
+    expect(send.mock.calls[0][0]).toMatchObject({ body: 'old\n\nblock', baseRev: 2 });
+    expect(send.mock.calls[1][0]).toMatchObject({ body: 'newer\n\nblock', baseRev: 3, ai: true });
+  });
+
+  it('passes on any other refusal', async () => {
+    send.mockRejectedValue({ code: 'closed' });
+
+    await expect(appendToPage(send, idea('', 0), 'block')).rejects.toMatchObject({ code: 'closed' });
+    expect(send).toHaveBeenCalledTimes(1);
   });
 });

@@ -6,7 +6,7 @@
  * the app is open (so a tab or page switch cannot lose it) and in localStorage, to be offered after a reload.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ideaRuleError, useEditIdeaPage } from '../../api/ideas';
+import { ideaRuleError, useEditIdeaPage, type PagePatch } from '../../api/ideas';
 import type { Idea } from '../../types/idea';
 import { currentActor } from '../notifications/notificationUi';
 
@@ -78,6 +78,32 @@ function dropDraft(key: string, text?: string) {
 /** Forgets every unfinished save (tests). */
 export function forgetPageSessions() {
   sessions.clear();
+}
+
+/**
+ * Adds a block under the page text. A page that moved on since `idea` was read gets the block under its newer text:
+ * adding takes nothing away, so there is nothing to choose.
+ * @param send - The page mutation.
+ * @param idea - The idea as last read.
+ * @param block - The Markdown to add.
+ */
+export async function appendToPage(
+  send: (patch: PagePatch & { id: string }) => Promise<unknown>,
+  idea: Idea,
+  block: string,
+) {
+  let { body, bodyRev: rev } = idea;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await send({ id: idea.id, body: body ? `${body}\n\n${block}` : block, baseRev: rev, ai: true });
+      return;
+    } catch (e) {
+      const error = ideaRuleError(e);
+      if (error.code !== 'page_conflict' || attempt === 3) throw e;
+      body = String(error.extra.body ?? '');
+      rev = Number(error.extra.rev);
+    }
+  }
 }
 
 const fresh = (idea: Idea): Session => ({

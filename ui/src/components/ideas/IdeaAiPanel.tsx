@@ -28,6 +28,7 @@ import { useToast } from '../Toast';
 import { AiChip, BulbIcon } from './ideaShared';
 import { IdeaIcon } from './ideaIcons';
 import { LineIcon } from '../ui/LineIcon';
+import { appendToPage } from './usePageSave';
 
 const money = (n: number) => (n < 0.01 ? `$${n.toFixed(3)}` : `$${n.toFixed(2)}`);
 
@@ -211,10 +212,9 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
     const text = [r.problem && `## Problem\n\n${r.problem}`, r.idea && `## Idea\n\n${r.idea}`]
       .filter(Boolean)
       .join('\n\n');
-    await edit
-      .mutateAsync({ id: idea.id, body: idea.body ? `${idea.body}\n\n${text}` : text, ai: true })
+    await appendToPage(edit.mutateAsync, idea, text)
+      .then(() => mark('problem'))
       .catch(oops('Could not add'));
-    mark('problem');
   }
 
   function renderResult(turn: (typeof turns)[number]) {
