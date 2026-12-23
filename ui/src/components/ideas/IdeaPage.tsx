@@ -35,6 +35,7 @@ import {
   StateCard,
   VIEWER_WRITE_NOTE,
   shortDate,
+  openSentence,
   sourceLine,
 } from './ideaShared';
 import { IdeaIcon, type IdeaIconName } from './ideaIcons';
@@ -450,7 +451,7 @@ export function IdeaPage({
                   ? 'Every high-impact assumption is validated and none is disproved.'
                   : idea.readiness.state === 'at_risk'
                     ? 'A high-impact assumption was disproved. Rethink before promoting.'
-                    : `${idea.readiness.highOpen} high-impact ${idea.readiness.highOpen === 1 ? 'assumption is' : 'assumptions are'} not validated yet.`}
+                    : openSentence(idea.readiness)}
               {idea.readiness.nextId && idea.assumptions.find((a) => a.id === idea.readiness.nextId) && (
                 <>
                   {' '}
@@ -458,7 +459,7 @@ export function IdeaPage({
                 </>
               )}
             </p>
-            {idea.readiness.nextId && (
+            {(idea.readiness.nextId || (idea.readiness.state !== 'ready' && idea.readiness.disproved > 0)) && (
               <button type="button" className="is-btn is-btn-sm is-rail-go" onClick={() => setTab('assumptions')}>
                 <IdeaIcon name="arrowUpRight" size={13} />
                 Go to it
@@ -806,7 +807,7 @@ function Banners({
               </span>{' '}
               <span className="is-muted">
                 {idea.ticket.status ? `· ${statusLabel(idea.ticket.status)}` : ''}
-                {idea.ticket.assignee ? ` · ${idea.ticket.assignee}` : ''}
+                {idea.ticket.assigneeName ? ` · ${idea.ticket.assigneeName}` : ''}
                 {idea.promotedAt ? ` · promoted ${relativeTime(idea.promotedAt)}` : ''}
               </span>
             </div>
@@ -907,9 +908,9 @@ function ticketHint(ticket: NonNullable<Idea['ticket']>): string | undefined {
   return [ticket.title, ticket.status && statusLabel(ticket.status)].filter(Boolean).join(' · ') || undefined;
 }
 
-/** "in_progress" → "In progress". */
+/** "in-progress" → "In progress". */
 function statusLabel(status: string): string {
-  const t = status.replace(/_/g, ' ');
+  const t = status.replace(/[_-]/g, ' ');
   return t ? t[0].toUpperCase() + t.slice(1) : t;
 }
 

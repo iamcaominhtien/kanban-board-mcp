@@ -26,6 +26,71 @@ fn moves(from: &str) -> &'static [&'static str] {
     }
 }
 
+/// Whether a Ready idea stays Ready whatever its assumptions say: a person moved it there although the checks were not
+/// met, or it came back to Ready because its ticket was deleted. `trail` is the idea's `activity_trail`.
+fn ready_is_held(trail: &str) -> bool {
+    let entries = crate::idea_tickets::safe_json(trail);
+    // the last move that brought it to Ready; an undo only restores an earlier one, so it is looked past
+    let brought = entries
+        .iter()
+        .rev()
+        .find(|e| e["kind"] == "stage" && e["meta"]["to"] == "ready" && !kb_base::pyjson::truthy(&e["meta"]["undo"]));
+    brought.is_some_and(|e| {
+        e["label"].as_str().is_some_and(|label| label.ends_with(WITHOUT_CHECKS)) || e["meta"]["ticket"].is_string()
+    })
+}
+
+/// How the label of a move to Ready ends when the checks were not met.
+const WITHOUT_CHECKS: &str = " without the checks";
+
+/// The word the screens use for a readiness state.
+fn readiness_word(state: &str) -> &'static str {
+    match state {
+        "growing" => "Growing",
+        "ready" => "Ready",
+        "at_risk" => "At risk",
+        _ => "Not started",
+    }
+}
+
+/// Records a change of readiness that an edit of the assumptions made, and lets the stage follow it: an Exploring idea
+/// that became ready moves to Ready, a Ready idea that stopped being ready moves back, unless a person holds it there.
+///
+/// `before` and `after` are the readiness states around the edit; nothing happens when they are the same, and no other
+/// stage is ever changed. `author` is whoever made the edit.
+pub(crate) fn follow_readiness(
+    row: &mut idea_ticket::Model,
+    before: &str,
+    after: &str,
+    now: &str,
+    author: Option<&str>,
+) -> Result<(), Error> {
+    if before == after {
+        return Ok(());
+    }
+    let mut meta = Map::new();
+    meta.insert("from".into(), json!(before));
+    meta.insert("to".into(), json!(after));
+    let label = format!("Readiness: {} → {}", readiness_word(before), readiness_word(after));
+    add_trail(row, &label, now, author, Some("readiness"), Some(meta), false);
+
+    let to = match row.stage.as_str() {
+        "exploring" if after == "ready" => "ready",
+        "ready" if before == "ready" && !ready_is_held(&row.activity_trail) => "exploring",
+        _ => return Ok(()),
+    };
+    let mut meta = Map::new();
+    meta.insert("from".into(), json!(row.stage));
+    meta.insert("to".into(), json!(to));
+    meta.insert("via".into(), json!("readiness"));
+    let label = format!("Stage: {} → {to} (by readiness)", row.stage);
+    row.stage = to.to_string();
+    row.idea_status = legacy_status_for_stage(to)?.to_string();
+    row.stage_changed_at = Some(now.to_string());
+    add_trail(row, &label, now, author, Some("stage"), Some(meta), false);
+    Ok(())
+}
+
 /// `_snapshot(idea)` as a dict: the fields a stage move changes, so the move can be undone.
 pub(crate) fn snapshot(idea: &idea_ticket::Model) -> Map<String, Value> {
     let mut out = Map::new();
@@ -211,7 +276,7 @@ pub async fn move_stage(session: &Session, idea_id: &str, to_stage: &str, args: 
         label.push_str(&format!(" ({})", args.archive_reason.unwrap_or("").replace('_', " ")));
     }
     if to_stage == "ready" && !ready {
-        label.push_str(" without the checks");
+        label.push_str(WITHOUT_CHECKS);
     }
     let mut meta = Map::new();
     meta.insert("from".into(), json!(before));

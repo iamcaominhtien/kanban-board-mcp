@@ -3,7 +3,7 @@
 
 use kb_base::{pyjson, pytext};
 use kb_db::Session;
-use kb_db::entities::project;
+use kb_db::entities::{idea_ticket, project};
 use kb_db::sea_orm::EntityTrait;
 use serde_json::{Map, Value, json};
 
@@ -22,23 +22,47 @@ pub async fn assign_project(
     author: Option<&str>,
 ) -> Result<Idea, Error> {
     let mut idea = get_for_edit(session, idea_id).await?;
-    if let Some(project_id) = project_id {
-        if project::Entity::find_by_id(project_id).one(session).await?.is_none() {
-            return value_error(format!("Project '{project_id}' not found"));
-        }
-    }
+    let new_project = match project_id {
+        Some(project_id) => match project::Entity::find_by_id(project_id).one(session).await? {
+            Some(found) => Some(found),
+            None => return value_error(format!("Project '{project_id}' not found")),
+        },
+        None => None,
+    };
     if idea.row.project_id.as_deref() == project_id {
         return Ok(idea);
     }
     let now = now();
     let old = idea.row.project_id.clone();
     idea.row.project_id = project_id.map(str::to_string);
-    let label = format!("Project: {} → {}", old.as_deref().unwrap_or("no project"), project_id.unwrap_or("no project"));
-    let mut meta = Map::new();
-    meta.insert("from".into(), json!(old));
-    meta.insert("to".into(), json!(project_id));
-    add_trail(&mut idea.row, &label, &now, author, Some("project"), Some(meta), false);
+    record_project(session, &mut idea.row, old.as_deref(), new_project.as_ref(), &now, author).await?;
     save(session, &mut idea).await
+}
+
+/// The activity entry of a change of project, naming both projects: their ids mean nothing to a reader.
+///
+/// `old` is the id the idea had; `new` is the project it has now.
+pub(crate) async fn record_project(
+    session: &Session,
+    row: &mut idea_ticket::Model,
+    old: Option<&str>,
+    new: Option<&project::Model>,
+    now: &str,
+    author: Option<&str>,
+) -> Result<(), Error> {
+    const NONE: &str = "No project";
+    let old_name = match old {
+        Some(id) => project::Entity::find_by_id(id).one(session).await?.map_or_else(|| id.to_string(), |p| p.name),
+        None => NONE.to_string(),
+    };
+    let new_name = new.map_or(NONE, |p| p.name.as_str());
+    let mut meta = Map::new();
+    meta.insert("from".into(), json!(old_name));
+    meta.insert("to".into(), json!(new_name));
+    meta.insert("from_id".into(), json!(old));
+    meta.insert("to_id".into(), json!(new.map(|p| p.id.as_str())));
+    add_trail(row, &format!("Project: {old_name} → {new_name}"), now, author, Some("project"), Some(meta), false);
+    Ok(())
 }
 
 /// A value of `update_page` that may be left out (`_SKIP`) or given, None included.
@@ -167,6 +191,9 @@ pub async fn record_outcome(
         return value_error("outcome must be worked, partly or no");
     }
     let mut idea = get_for_edit(session, idea_id).await?;
+    if idea.row.outcome.as_deref() == Some(outcome) && idea.row.outcome_note.as_deref() == note {
+        return Ok(idea);
+    }
     idea.row.outcome = Some(outcome.to_string());
     idea.row.outcome_note = note.map(str::to_string);
     let mut meta = Map::new();

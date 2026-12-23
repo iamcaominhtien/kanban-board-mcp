@@ -39,13 +39,15 @@ pub use comments::{add_comment, delete_comment, edit_comment, list_comments};
 pub use listing::{ListFilter, SORTED_DAYS, counts, list_ideas, sorted_this_week};
 pub use log::{LogChanges, add_log_entry, delete_log_entry, list_log, log_entry_as_evidence, update_log_entry};
 pub use merge::{MERGE_UNDO_MINUTES, merge, undo_merge, vote};
+pub(crate) use page::record_project;
 pub use page::{PageChanges, Sent, assign_project, record_outcome, update_page};
+pub(crate) use stages::follow_readiness;
 pub use stages::{MoveStage, move_stage, park_many, undo_last_move};
 
 /// The stages an idea is open in (`OPEN_STAGES`).
 pub const OPEN_STAGES: [&str; 4] = ["inbox", "exploring", "ready", "parked"];
 /// The stages the "Active" filter shows (`ACTIVE_STAGES`).
-pub const ACTIVE_STAGES: [&str; 3] = ["exploring", "ready", "building"];
+pub const ACTIVE_STAGES: [&str; 4] = ["exploring", "ready", "building", "parked"];
 /// The stages an idea is closed in (`CLOSED_STAGES`).
 pub const CLOSED_STAGES: [&str; 2] = ["shipped", "archived"];
 

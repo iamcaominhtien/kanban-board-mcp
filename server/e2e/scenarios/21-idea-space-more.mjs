@@ -23,7 +23,8 @@ export default {
       if (await p.getByTestId('idea-page').count()) return;
       if (!(await p.getByTestId('idea-space').count())) await p.getByRole('button', { name: 'Idea Space' }).click();
       await view('List').click();
-      await p.getByRole('button', { name: 'Exploring' }).click();
+      // its assumptions are validated by now, which made it Ready: Active holds it in either stage
+      await p.getByRole('button', { name: /^Active/ }).click();
       await p.getByText('Offline mode', { exact: true }).first().click();
       await p.getByRole('textbox', { name: 'Idea title' }).waitFor();
     };
@@ -82,7 +83,8 @@ export default {
     });
     await s.step('assumptions of the first idea: one high impact, one low', async () => {
       await view('List').click();
-      await p.getByRole('button', { name: 'Exploring' }).click();
+      // its assumptions are validated by now, which made it Ready: Active holds it in either stage
+      await p.getByRole('button', { name: /^Active/ }).click();
       await p.getByText('Offline mode', { exact: true }).first().click();
       await p.getByRole('textbox', { name: 'Idea title' }).waitFor();
       await addAssumption('People work on trains without signal', 'High impact');

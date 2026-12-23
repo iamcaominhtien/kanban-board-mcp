@@ -20,7 +20,7 @@ pub const ACTIVITY_FILTERS: [&str; 6] = ["stage", "assumptions", "evidence", "pa
 /// The kinds a filter shows.
 fn kinds_of(filter: &str) -> &'static [&'static str] {
     match filter {
-        "stage" => &["stage", "created", "merge"],
+        "stage" => &["stage", "readiness", "created", "merge"],
         "assumptions" => &["assumption"],
         "evidence" => &["evidence"],
         "page" => &["page"],

@@ -198,7 +198,7 @@ export function IdeaList({
             return (
               <tr
                 key={idea.id}
-                className="is-row"
+                className={`is-row${idea.stage === 'archived' ? ' is-row-archived' : ''}`}
                 tabIndex={0}
                 aria-selected={selectedId === idea.id}
                 onClick={() => onOpen(idea.id)}

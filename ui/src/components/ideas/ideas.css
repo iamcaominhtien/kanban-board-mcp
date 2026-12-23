@@ -558,6 +558,14 @@
 .is-row:focus-visible {
   outline: none;
 }
+/* a search shows what was archived among the live ideas: it has to look set aside, not live */
+.is-row-archived td {
+  background: var(--color-bg);
+}
+.is-row-archived .is-row-title > span:first-child {
+  color: var(--color-text-sec);
+  font-weight: 600;
+}
 .is-row-title {
   display: flex;
   align-items: center;

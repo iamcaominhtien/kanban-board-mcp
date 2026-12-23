@@ -102,6 +102,16 @@ export function sourceLine(idea: Pick<Idea, 'source' | 'sourceRef' | 'createdBy'
   }
 }
 
+/** What still keeps an idea that is being tested from Ready, as one sentence for the side rail. */
+export function openSentence({ highOpen, total, validated, disproved }: IdeaReadiness): string {
+  const are = (n: number) => (n === 1 ? 'assumption is' : 'assumptions are');
+  if (highOpen > 0) return `${highOpen} high-impact ${are(highOpen)} not validated yet.`;
+  // nothing is of high impact, so every assumption counts
+  const untested = total - validated - disproved;
+  if (untested > 0) return `${untested} ${are(untested)} not validated yet.`;
+  return `${disproved} ${disproved === 1 ? 'assumption was' : 'assumptions were'} disproved. Change or remove ${disproved === 1 ? 'it' : 'them'} before this counts as ready.`;
+}
+
 /** "stale:38" → "Stale 38 days"; the warnings a list row shows. */
 export function warningLabel(w: string): { text: string; tone: 'warn' | 'risk' } {
   const [kind, n] = w.split(':');

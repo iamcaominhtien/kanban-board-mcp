@@ -264,6 +264,8 @@ export interface NewIdea {
   tags?: string[];
   source?: IdeaSource;
   sourceRef?: IdeaSourceRef;
+  /** Written in Quick add; the idea's activity says so. */
+  quick?: boolean;
 }
 
 /** Mutation: add an idea to the Inbox. */
