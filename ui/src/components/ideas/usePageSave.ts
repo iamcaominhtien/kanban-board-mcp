@@ -71,6 +71,28 @@ const storePrefix = (key: string) => `idea-draft:${key}:`;
 const windowId = Math.random().toString(36).slice(2, 10);
 const ownSlot = (key: string) => storePrefix(key) + windowId;
 
+const WINDOW_LOCK = 'idea-draft-window:';
+// held for as long as this window lives: the browser lets it go when the window goes, however it goes
+void navigator.locks?.request(WINDOW_LOCK + windowId, () => new Promise(() => {}));
+
+/**
+ * Calls `then` with the ids of the other windows of the app that are open: their unsent text is theirs to send, not
+ * left over. Without the Web Locks API (a plain-http address) nobody can tell, and `then` runs at once with none.
+ */
+function withOpenWindows(then: (open: Set<string>) => void) {
+  if (!navigator.locks) return then(new Set());
+  const others = (names: string[]) =>
+    new Set(names.filter((n) => n.startsWith(WINDOW_LOCK)).map((n) => n.slice(WINDOW_LOCK.length)));
+  void navigator.locks.query().then(
+    ({ held = [] }) => {
+      const open = others(held.map((lock) => lock.name ?? ''));
+      open.delete(windowId);
+      then(open);
+    },
+    () => then(new Set()),
+  );
+}
+
 /** `body` with `block` added under it. */
 const under = (body: string, block: string) => (body ? `${body}\n\n${block}` : block);
 
@@ -83,8 +105,11 @@ function readSlot(slot: string): PageDraft | null {
   }
 }
 
-/** The newest left-over text of this idea and person, from any window, that the page does not already hold. */
-function nextDraft(key: string, body: string): PageDraft | null {
+/**
+ * The newest left-over text of this idea and person that the page does not already hold, from this window or one that
+ * is no longer `open`.
+ */
+function nextDraft(key: string, body: string, open: Set<string>): PageDraft | null {
   let slots: string[] = [];
   try {
     slots = Object.keys(localStorage).filter((k) => k.startsWith(storePrefix(key)));
@@ -93,7 +118,8 @@ function nextDraft(key: string, body: string): PageDraft | null {
   }
   const drafts = slots.map(readSlot).filter((d): d is PageDraft => !!d);
   for (const d of drafts) if (d.text === body) dropSlot(d.slot!);
-  return drafts.filter((d) => d.text !== body).sort((a, b) => (b.at ?? 0) - (a.at ?? 0))[0] ?? null;
+  const left = drafts.filter((d) => d.text !== body && !open.has(d.slot!.slice(storePrefix(key).length)));
+  return left.sort((a, b) => (b.at ?? 0) - (a.at ?? 0))[0] ?? null;
 }
 
 /** Stores this window's unsent text. */
@@ -194,11 +220,8 @@ export function usePageSave(idea: Idea, flush?: () => void) {
     }
     if (!found) {
       found = fresh(idea);
-      found.offer = left ?? nextDraft(key, idea.body);
+      found.offer = left;
       sessions.set(key, found);
-    } else if (!found.busy && !found.clash && !found.offer && found.value === found.saved && found.aside === null) {
-      // another window may have left text behind since this page was last open
-      found.offer = nextDraft(key, idea.body);
     }
     return found;
   });
@@ -219,6 +242,16 @@ export function usePageSave(idea: Idea, flush?: () => void) {
     },
     [session],
   );
+
+  /** Offers the next left-over text, unless the page has something of its own to decide first. */
+  const lookForDraft = useCallback(() => {
+    withOpenWindows((open) => {
+      if (session.offer || session.busy || session.clash || session.value !== session.saved || session.aside !== null)
+        return;
+      const offer = nextDraft(key, session.saved, open);
+      if (offer) set({ offer });
+    });
+  }, [key, session, set]);
 
   /** Sends what is not saved yet, one request at a time, until the server holds the text on screen. */
   const push = useCallback(async () => {
@@ -300,12 +333,16 @@ export function usePageSave(idea: Idea, flush?: () => void) {
     if (idea.body !== session.saved) set({ value: idea.body, saved: idea.body, status: 'saved', unsure: [] });
   }, [idea.body, idea.bodyRev, session, set, busy, clash, aside, dirty]);
 
+  // on opening the page: a window that has closed since it was last open may have left text behind
+  useEffect(() => lookForDraft(), [lookForDraft]);
+
   useEffect(() => {
     if (offer && offer.text === idea.body) {
       if (offer.slot) dropSlot(offer.slot, offer.text);
-      set({ offer: nextDraft(key, idea.body) });
+      set({ offer: null });
+      lookForDraft();
     }
-  }, [offer, idea.body, key, set]);
+  }, [offer, idea.body, set, lookForDraft]);
 
   // a save that never reached the server is tried again, without waiting for more typing
   const { status, retry } = session;
@@ -429,15 +466,16 @@ export function usePageSave(idea: Idea, flush?: () => void) {
     }
     set({ offer: null, value: left.text, saved: idea.body, rev: idea.bodyRev });
     keepDraft(key, { text: left.text, base: idea.body });
-    void push();
-  }, [idea.body, idea.bodyRev, key, push, session, set]);
+    void push().then(lookForDraft);
+  }, [idea.body, idea.bodyRev, key, push, session, set, lookForDraft]);
 
   const discardOffer = useCallback(() => {
     const left = session.offer;
     if (!left) return;
     dropSlot(left.slot ?? ownSlot(key), left.text);
-    set({ offer: nextDraft(key, idea.body) });
-  }, [idea.body, key, session, set]);
+    set({ offer: null });
+    lookForDraft();
+  }, [key, session, set, lookForDraft]);
 
   const lastTyped = useCallback(() => session.typedAt, [session]);
 

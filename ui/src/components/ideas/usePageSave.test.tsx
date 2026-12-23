@@ -401,4 +401,27 @@ describe('appendToPage', () => {
     await expect(appendToPage(send, idea('', 0), 'block')).rejects.toMatchObject({ code: 'closed' });
     expect(send).toHaveBeenCalledTimes(1);
   });
+
+  it('does not offer the text of a window that is still open, and offers it once that window has closed', async () => {
+    const held = [{ name: 'idea-draft-window:busy' }];
+    Object.defineProperty(navigator, 'locks', {
+      configurable: true,
+      value: { query: () => Promise.resolve({ held }) },
+    });
+    try {
+      localStorage.setItem('idea-draft:IDEA-1:user:busy', JSON.stringify({ text: 'half typed', base: 'base', at: 1 }));
+      const page = open();
+      await act(async () => {});
+      expect(page.result.current.offer).toBeNull();
+      page.unmount();
+
+      held.length = 0;
+      const again = open();
+      await act(async () => {});
+
+      expect(again.result.current.offer).toMatchObject({ text: 'half typed' });
+    } finally {
+      Reflect.deleteProperty(navigator, 'locks');
+    }
+  });
 });
