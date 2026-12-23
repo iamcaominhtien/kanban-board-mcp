@@ -198,7 +198,7 @@ document.addEventListener('pointerdown', (ev) => {
   if (!bare || !p.contains(ev.target)) return;
   const at = local(); const world = { x: (at.x - S.pan.x) / S.zoom, y: (at.y - S.pan.y) / S.zoom };
   if (['Note', 'Arrow', 'Text'].includes(S.tool)) { ev.stopImmediatePropagation(); change(() => { D.marks = [...(D.marks || []), { id: uid(), kind: S.tool.toLowerCase(), ...world }]; }); S.tool = 'Select'; render(); return; }
-  if (S.tool === 'Comment') { ev.stopImmediatePropagation(); ev.preventDefault(); const id = uid(); change(() => { D.marks = [...(D.marks || []), { id, kind: 'comment', ...world }]; }); S.tool = 'Select'; render(); setTimeout(() => document.querySelector(`[data-mark-id="${id}"]`)?.focus(), 0); return; }
+  if (S.tool === 'Comment') { ev.stopImmediatePropagation(); ev.preventDefault(); const id = uid(); change(() => { D.marks = [...(D.marks || []), { id, kind: 'comment', ...world }]; }); S.tool = 'Select'; render(); const focus = () => document.querySelector(`[data-mark-id="${id}"]`)?.focus(); document.addEventListener('pointerup', () => setTimeout(focus, 30), { once: true }); return; }
   if (S.tool === 'Select' && !S.space && !S.inside && D.frames.length) { ev.stopImmediatePropagation(); ev.preventDefault(); const m = document.createElement('div'); m.className = 'marquee'; p.appendChild(m); drag = { kind: 'box', p, m, a: at, b: at }; }
 }, true);
 document.addEventListener('pointermove', (ev) => {
