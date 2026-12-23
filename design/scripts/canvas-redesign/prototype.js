@@ -24,17 +24,38 @@ const DEFAULTS = {
 const TEXTUAL = ['Card', 'Heading', 'Text', 'Button', 'Input', 'Text area', 'Checkbox', 'Dropdown', 'Link', 'List'];
 const make = (type, extra = {}) => ({ id: uid(), type, w: 280, colour: '#1c2620', radius: 8, ...DEFAULTS[type], ...extra });
 
+const BRAND = '#e2793d';
+const frameOf = (name, x, y, els, extra = {}) => ({ id: uid(), name, x, y, w: 360, h: 600, els, ...extra });
+const head = (text, sub) => make('Heading', { text, sub, h: 74 });
 function signInFrame(x, y) {
-  return { id: uid(), name: 'Sign in', x, y, w: 360, h: 600, els: [
-    make('Heading', { text: 'Chào mừng trở lại' }), make('Input', { text: 'Email' }), make('Input', { text: 'Mật khẩu' }),
-    make('Button', { text: 'Đăng nhập', colour: '#e2793d', link: null })] };
+  return frameOf('Sign in', x, y, [
+    head('Chào mừng trở lại', 'Xem việc của nhóm bạn hôm nay.'), make('Input', { text: 'lan.nguyen@soviec.vn', label: 'Email', h: 70 }),
+    make('Input', { text: '••••••••', label: 'Mật khẩu', h: 70 }), make('Button', { text: 'Đăng nhập', colour: BRAND, link: null, h: 50, radius: 14 }),
+    make('Link', { text: 'Quên mật khẩu?', colour: '#a8481a' }), make('Text', { text: 'Chưa có tài khoản? Đăng ký', colour: '#5f6b63', foot: true })], { mark: true });
 }
 function aiFrame(x, y) {
-  return { id: uid(), name: 'Weekly report', x, y, w: 360, h: 600, fixed: true, madeByAI: 'Antigravity', els: [
-    make('Heading', { text: 'Báo cáo tuần' }), make('Text', { text: '12 việc xong, 3 việc đang làm' }),
-    make('Card', { text: 'Đã xong: 12', h: 56, pad: 12 }), make('Card', { text: 'Đang làm: 3', h: 56, pad: 12 }),
-    { id: uid(), type: 'Chart', w: 280, h: 140, colour: '#2f6fb0', moving: true },
-    make('Button', { text: 'Open sign in', colour: '#2e6f40', link: null })] };
+  return frameOf('Weekly report', x, y, [
+    head('Báo cáo tuần', 'Tuần 52 · nhóm Sản phẩm'), make('Text', { text: '12 việc xong, 3 việc đang làm', colour: '#5f6b63', h: 20 }),
+    make('Card', { text: 'Đã xong: 12', sub: 'hơn tuần trước 3 việc', h: 64, pad: 12, radius: 14 }), make('Card', { text: 'Đang làm: 3', sub: 'Lan, Minh, Hà', h: 64, pad: 12, radius: 14 }),
+    { id: uid(), type: 'Chart', w: 312, h: 132, colour: BRAND, moving: true },
+    make('Button', { text: 'Open sign in', colour: '#2e6f40', link: null, h: 46, radius: 14 })], { fixed: true, madeByAI: 'Antigravity' });
+}
+function wrongFrame(x, y) {
+  const f = signInFrame(x, y); f.name = 'Wrong password'; f.els[2].error = 'Mật khẩu chưa đúng. Bạn còn 3 lần thử.'; f.els[2].h = 90; return f;
+}
+function forgotFrame(x, y) {
+  return frameOf('Forgot password', x, y, [head('Quên mật khẩu?', 'Nhập email, chúng tôi gửi liên kết đặt lại.'),
+    make('Input', { text: 'lan.nguyen@soviec.vn', label: 'Email', h: 70 }), make('Button', { text: 'Gửi liên kết', colour: BRAND, link: null, h: 50, radius: 14 }),
+    make('Link', { text: 'Quay lại đăng nhập', colour: '#a8481a' })], { mark: true });
+}
+function mailFrame(x, y) {
+  return frameOf('Check your email', x, y, [make('Icon', { colour: BRAND, h: 96, mail: true }), head('Kiểm tra email', 'Đã gửi tới lan.nguyen@soviec.vn'),
+    make('Button', { text: 'Mở hộp thư', colour: BRAND, link: null, h: 50, radius: 14 }), make('Text', { text: 'Gửi lại sau 0:42', colour: '#5f6b63' })]);
+}
+function todayFrame(x, y) {
+  const task = (text, sub, late) => make('Card', { text, sub, late, task: true, h: 62, pad: 12, radius: 14, w: 312 });
+  return frameOf('Today', x, y, [head('Hôm nay', 'Thứ Tư, 23 tháng 12'), task('Gửi bản thiết kế', 'Lan · 10:00'), task('Họp nhóm sản phẩm', 'Cả nhóm · 14:00'),
+    task('Sửa lỗi đăng nhập', 'Minh · quá hạn hôm qua', true), task('Viết báo cáo tuần', 'Hà · 17:00')]);
 }
 
 const START = {
@@ -44,9 +65,10 @@ const START = {
   review: () => ({ pages: ['Sign in'], frames: [signInFrame(60, 60), aiFrame(470, 60)] }),
   present: () => {
     const a = signInFrame(60, 60); const b = aiFrame(470, 60);
-    a.els[3].link = b.id; b.els[5].link = a.id;
+    const c = wrongFrame(880, 60); const d = forgotFrame(60, 790); const e = mailFrame(470, 790); const t = todayFrame(880, 790);
+    a.els[3].link = b.id; b.els[5].link = a.id; a.els[4].link = d.id; d.els[2].link = e.id; d.els[3].link = a.id; c.els[3].link = t.id;
     a.notes = ['Nhớ thêm lối “Quên mật khẩu” trước khi giao.'];
-    return { pages: ['Sign in'], frames: [a, b] };
+    return { pages: ['Sign in'], frames: [a, b, c, d, e, t] };
   },
 };
 
@@ -60,8 +82,8 @@ function reset(flow) {
   S = { flow, pages: d.pages, page: 0, sel: null, more: [], inside: null, tool: 'Select', insert: false, tab: 'Properties', menu: null,
     dialog: null, toast: null, edit: null, present: null, zoom: 0.75, pan: { x: 0, y: 0 }, notice: null, drag: null, draft: null, saved: 'Saved', converted: {},
     leftPin: null, inflight: new Set(), pq: '', preview: {}, way: 'pin', thread: null, editing: null, files: {}, show: 'open', aiMode: 'together', ticket: 157, pfit: null, showRight: false, noRight: false, replies: {}, fq: '', space: false, reveal: null, outside: null, origin: null };
-  if (flow === 'present') S.zoom = 0.7;
   render();
+  if (flow === 'present') fit();
 }
 
 // ---- history ------------------------------------------------------------
@@ -104,7 +126,7 @@ function fitOf(rects) {
   if (!p || !rects.length) return null;
   const x0 = Math.min(...rects.map((r) => r.x)); const y0 = Math.min(...rects.map((r) => r.y));
   const w = Math.max(...rects.map((r) => r.x + r.w)) - x0; const h = Math.max(...rects.map((r) => r.y + r.h)) - y0;
-  const side = 40; const top = 72; const bottom = 108;
+  const side = 40; const top = 104; const bottom = 108;
   const zoom = Math.max(0.002, Math.min(1, (p.clientWidth - side * 2) / w, (p.clientHeight - top - bottom) / h));
   return { zoom, pan: { x: (p.clientWidth - w * zoom) / 2 - x0 * zoom, y: top + (p.clientHeight - top - bottom - h * zoom) / 2 - y0 * zoom } };
 }
@@ -143,8 +165,8 @@ function leaveFrame() {
 }
 function revealFrame(f) {
   const p = planeEl();
-  S.zoom = Math.max(0.002, Math.min(Math.max(0.4, Math.min(1, (p.clientHeight - 220) / f.h)), (p.clientWidth - 32) / f.w));
-  S.pan = { x: Math.max(16, (p.clientWidth - f.w * S.zoom) / 2) - f.x * S.zoom, y: 80 - f.y * S.zoom };
+  S.zoom = Math.max(0.002, Math.min(Math.max(0.4, Math.min(1, (p.clientHeight - 260) / f.h)), (p.clientWidth - 32) / f.w));
+  S.pan = { x: Math.max(16, (p.clientWidth - f.w * S.zoom) / 2) - f.x * S.zoom, y: 104 - f.y * S.zoom };
 }
 // Pans (never zooms) so that a frame picked from a list is in sight.
 function bringIntoSight(f) {
@@ -160,7 +182,7 @@ function applyView() {
   D.frames.forEach((f) => {
     const w = p.querySelector(`[data-wrap="${f.id}"]`); if (!w) return;
     w.style.left = f.x * z + S.pan.x + 'px'; w.style.top = f.y * z + S.pan.y + 'px';
-    w.querySelector('.fname').style.maxWidth = f.w * z + 'px';
+    const nm = w.querySelector('.fname'); nm.style.maxWidth = f.w * z + 'px'; nm.classList.toggle('tight', f.w * z < 260);
     const fr = w.querySelector('.frame'); fr.style.width = f.w * z + 'px'; fr.style.height = f.h * z + 'px';
     fr.firstElementChild.style.transform = `scale(${z})`;
   });
@@ -175,15 +197,20 @@ function elHtml(f, e) {
   const editing = S.edit === e.id;
   const txt = (t) => (editing ? `<span class="edit" contenteditable="true" spellcheck="false">${esc(t)}</span>` : esc(t));
   const size = e.fs ? `font-size:${e.fs}px !important;` : '';
-  const base = `data-el="${e.id}" data-frame="${f.id}" style="width:${e.w}px;height:${e.h}px;flex:none;box-sizing:border-box;${free}`;
-  const field = 'border:1px solid #c9d1cb;border-radius:' + e.radius + 'px;padding:11px 12px;font-size:14px;color:#56655b;';
+  const base = `data-el="${e.id}" data-frame="${f.id}" style="width:${e.w === 280 ? 312 : e.w}px;height:${e.h}px;flex:none;box-sizing:border-box;${free}`;
+  const field = 'border:1px solid #d5dad3;border-radius:' + Math.max(e.radius, 12) + 'px;padding:0 14px;height:48px;display:flex;align-items:center;font-size:14px;color:#3f4b44;background:#fff;';
+  const second = (t) => (t ? `<span style="display:block;font-size:14px;font-weight:500;line-height:1.45;color:#5f6b63">${esc(t)}</span>` : '');
   switch (e.type) {
-    case 'Card': return `<div ${base}height:auto;min-height:${e.h}px;padding:${e.pad}px;border:1px solid #c9d1cb;border-radius:${e.radius}px;font-weight:700;font-size:14px">${txt(e.text)}</div>`;
-    case 'Heading': return `<div ${base}font-size:25px;font-weight:800;text-align:center;color:${e.colour};line-height:${e.h}px;white-space:nowrap;${size}">${txt(e.text)}</div>`;
-    case 'Text': return `<div ${base}font-size:14px;text-align:center;color:${e.colour};${size}">${txt(e.text)}</div>`;
-    case 'Link': return `<div ${base}font-size:14px;text-align:center;text-decoration:underline;color:${e.colour}">${txt(e.text)}</div>`;
-    case 'Button': return `<div ${base}border-radius:${e.radius}px;background:${e.colour};color:${e.colour === '#e2793d' || e.colour === '#ffffff' ? '#1c1005' : '#ffffff'};border:1px solid rgba(0,0,0,.12);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:15px;${size}">${txt(e.text)}</div>`;
-    case 'Input': return `<div ${base}${field}">${txt(e.text)}</div>`;
+    case 'Card':
+      if (e.task) return `<div ${base}display:flex;gap:12px;align-items:center;padding:0 14px;border:1px solid #e3e6df;border-radius:${e.radius}px;text-align:left"><span style="width:20px;height:20px;flex:none;border:2px solid #9aa59d;border-radius:6px"></span><span style="font-size:15px;font-weight:700;line-height:1.35">${txt(e.text)}<span style="display:block;font-size:12px;font-weight:600;color:${e.late ? '#a93822' : '#5f6b63'}">${esc(e.sub)}</span></span></div>`;
+      return `<div ${base}height:auto;min-height:${e.h}px;padding:${e.pad}px 16px;border:1px solid #e3e6df;background:#faf8f4;border-radius:${e.radius}px;font-weight:800;font-size:18px;text-align:left">${txt(e.text)}${e.sub ? `<span style="display:block;font-size:12px;font-weight:500;color:#5f6b63">${esc(e.sub)}</span>` : ''}</div>`;
+    case 'Heading': return `<div ${base}font-size:${e.sub ? 28 : 25}px;font-weight:800;letter-spacing:-.02em;text-align:${e.sub ? 'left' : 'center'};color:${e.colour};line-height:${e.sub ? 1.25 : e.h + 'px'};${e.sub ? '' : 'white-space:nowrap;'}${size}">${txt(e.text)}${second(e.sub)}</div>`;
+    case 'Text': return `<div ${base}font-size:14px;text-align:${e.foot ? 'center' : 'left'};color:${e.colour};${e.foot ? 'margin-top:auto;' : ''}${size}">${txt(e.text)}</div>`;
+    case 'Link': return `<div ${base}font-size:14px;font-weight:700;text-align:right;color:${e.colour}">${txt(e.text)}</div>`;
+    case 'Button': return `<div ${base}border-radius:${e.radius}px;background:${e.colour};color:${e.colour === '#e2793d' || e.colour === '#ffffff' ? '#1c1005' : '#ffffff'};display:flex;align-items:center;justify-content:center;font-weight:700;font-size:15px;${size}">${txt(e.text)}</div>`;
+    case 'Input':
+      if (e.label) return `<div ${base}text-align:left"><span style="display:block;font-size:12px;font-weight:700;line-height:18px;margin-bottom:4px;color:#3f4b44">${esc(e.label)}</span><span style="${field}${e.error ? 'border-color:#c0391b;' : ''}">${txt(e.text)}</span>${e.error ? `<span style="display:block;font-size:12px;font-weight:600;color:#a93822;margin-top:4px">${esc(e.error)}</span>` : ''}</div>`;
+      return `<div ${base}${field}">${txt(e.text)}</div>`;
     case 'Text area': return `<div ${base}${field}">${txt(e.text)}</div>`;
     case 'Dropdown': return `<div ${base}${field}display:flex;justify-content:space-between">${txt(e.text)}${icon('chevron-down', 16)}</div>`;
     case 'Checkbox': return `<div ${base}display:flex;gap:8px;align-items:center;font-size:14px"><span style="width:16px;height:16px;border:1.5px solid #56655b;border-radius:4px"></span>${txt(e.text)}</div>`;
@@ -194,12 +221,12 @@ function elHtml(f, e) {
     case 'Rectangle': return `<div ${base}background:${e.colour};border-radius:${e.radius}px"></div>`;
     case 'Ellipse': return `<div ${base}background:${e.colour};border-radius:50%"></div>`;
     case 'Line': return `<div ${base}background:${e.colour}"></div>`;
-    case 'Icon': return `<div ${base}display:flex;justify-content:center;color:${e.colour}">${icon('star', 36)}</div>`;
-    case 'Chart': return `<div ${base}display:flex;align-items:flex-end;gap:14px;padding:10px;border:1px solid #e2e7e3;border-radius:10px">${[55, 90, 40, 75, 100].map((v, i) => `<i class="${e.moving ? 'grow' : ''}" style="flex:1;height:${v}%;background:${e.colour};border-radius:4px;animation-delay:${i * 0.18}s"></i>`).join('')}</div>`;
+    case 'Icon': return e.mail ? `<div ${base}display:flex;justify-content:center;align-items:flex-end;color:${e.colour}"><svg width="88" height="72" viewBox="0 0 88 72" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"><rect x="3" y="9" width="82" height="58" rx="10" fill="#fbeadd"/><path d="M5 14l39 30 39-30"/></svg></div>` : `<div ${base}display:flex;justify-content:center;color:${e.colour}">${icon('star', 36)}</div>`;
+    case 'Chart': return `<div ${base}display:flex;align-items:flex-end;gap:10px;padding:12px 12px 8px;border:1px solid #e3e6df;border-radius:14px">${[['T2', 2], ['T3', 3], ['T4', 1], ['T5', 2], ['T6', 4], ['T7', 0], ['CN', 0]].map(([day, v], i) => `<span style="flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:4px;font-size:11px;color:#5f6b63"><i class="${e.moving ? 'grow' : ''}" style="width:100%;height:${Math.max(3, v * 20)}px;background:${v === 4 ? e.colour : '#f0d9c8'};border-radius:5px;animation-delay:${i * 0.06}s"></i>${day}</span>`).join('')}</div>`;
     default: return '';
   }
 }
-const frameBody = (f) => `<div class="fbody" data-frame="${f.id}" style="${f.gap ? `gap:${f.gap}px` : ''}">${f.els.map((e) => elHtml(f, e)).join('')}</div>`;
+const frameBody = (f) => `<div class="fbody" data-frame="${f.id}" style="${f.gap ? `gap:${f.gap}px` : ''}">${f.mark ? '<span class="logo" aria-hidden="true"></span>' : ''}${f.els.map((e) => elHtml(f, e)).join('')}</div>`;
 
 // ---- editor parts -------------------------------------------------------------
 const button = (act, label, ic, variant = '', off = false, title = '') => `<button type="button" class="btn ${variant} ${off ? 'off' : ''} ${label ? '' : 'icon'}" data-act="${act}" ${off ? 'disabled' : ''} title="${esc(title || label)}" aria-label="${esc(title || label)}">${ic ? icon(ic, 16) : ''}${esc(label)}</button>`;
@@ -271,14 +298,14 @@ function propertiesPane() {
   if (e) {
     const link = e.type === 'Button' || e.type === 'Link' || e.type === 'Image';
     return `<b>${esc(e.type === 'Heading' ? 'Text' : e.type)}</b>${TEXTUAL.includes(e.type) ? `<label class="label">Words<input class="field" data-words value="${esc(e.text)}"></label>` : ''}${e.type === 'Heading' || e.type === 'Text' ? sec('Text style') + `<div class="hstack">${button('style:Heading', 'Heading', '', e.type === 'Heading' ? 'on' : '')}${button('style:Text', 'Body', '', e.type === 'Text' ? 'on' : '')}</div>` : ''}${sec('Size')}<div class="hstack">${numberField('Width', 'w', e.w)}${numberField('Height', 'h', e.h)}</div>
-    ${sec('Position')}<div class="hstack">${button('flow', 'In line', '', e.free ? '' : 'on')}${button('free', 'Move freely', '', e.free ? 'on' : '')}</div>
-    <div class="hstack">${posField('X', 'x', e)}${posField('Y', 'y', e)}</div>
+    ${sec('Position')}<div class="switch">${button('flow', 'In line', '', e.free ? 'ghost' : 'on')}${button('free', 'Move freely', '', e.free ? 'on' : 'ghost')}</div>
+    ${e.free ? `<div class="hstack">${posField('X', 'x', e)}${posField('Y', 'y', e)}</div>` : ''}
     ${e.type === 'Card' ? sec('Spacing') + numberField('Padding', 'pad', e.pad) : ''}
     <div class="hint">${e.free ? 'It stays where you put it. The others no longer make room for it.' : 'It sits in order with the others. Drag to change the order.'}</div>
     ${sec('Colour') + swatches(e.colour, 'colour')}
-    ${['Button', 'Input', 'Image', 'Rectangle', 'Container', 'Text area', 'Dropdown'].includes(e.type) ? sec('Corner radius') + numberField('Corner radius', 'radius', e.radius) : ''}
+    ${['Button', 'Input', 'Image', 'Rectangle', 'Container', 'Text area', 'Dropdown'].includes(e.type) ? '<div style="margin-top:8px">' + numberField('Corner radius', 'radius', e.radius) + '</div>' : ''}
     ${link ? sec('When clicked') + `<div class="hint">Go to frame</div><select class="field" data-link aria-label="Go to frame"><option value="">Do nothing</option>${D.frames.filter((x) => x.id !== S.sel.frame).map((x) => `<option value="${x.id}" ${e.link === x.id ? 'selected' : ''}>Go to ${esc(x.name)}</option>`).join('')}${e.link && !frameById(e.link) ? '<option selected>Frame was deleted</option>' : ''}</select>` : ''}
-    <button type="button" class="btn ghost" data-act="advanced" style="flex:none;justify-content:flex-start;border-top:1px solid var(--border)">Advanced ${S.advanced ? '▾' : '▸'}</button>${S.advanced ? '<label class="label">Name in the code<input class="field off" disabled value="' + esc(e.type.toLowerCase()) + '"></label>' : ''}`;
+    <button type="button" class="btn ghost" data-act="advanced" style="flex:none;justify-content:flex-start;border-radius:0;border-top:1px solid var(--border)">Advanced ${icon(S.advanced ? 'chevron-down' : 'chevron-right', 14)}</button>${S.advanced ? '<label class="label">Name in the code<input class="field off" disabled value="' + esc(e.type.toLowerCase()) + '"></label>' : ''}`;
   }
   if (f) return `<b>Frame</b><label class="label">Name<input class="field" data-fname value="${esc(f.name)}"></label>${sec('Size')}<div class="hstack">${numberField('Width', 'fw', f.w)}${numberField('Height', 'fh', f.h)}</div>
     <div class="vstack" style="margin-top:8px">${button('enter', 'Open', 'select')}${button('versions', 'Earlier versions of this frame', 'history')}${button('delframe', 'Delete frame', 'trash', 'danger')}</div>`;
@@ -299,11 +326,12 @@ function composer(key, value) {
   const isDraft = key === 'draft'; const preview = S.preview[key]; const busy = uploading(key);
   const tab = (name, on) => `<button type="button" class="ctab ${on ? 'on' : ''}" data-act="ctab:${name}:${key}" aria-pressed="${on}">${name}</button>`;
   const tool = (kind, label, face) => `<button type="button" class="mdb" data-act="md:${kind}:${key}" title="${label}" aria-label="${label}">${face}</button>`;
-  const tools = preview ? '' : `${tool('bold', 'Bold', '<b>B</b>')}${tool('italic', 'Italic', '<i>I</i>')}${tool('code', 'Code words', '‹›')}${tool('list', 'Bullet list', icon('list', 13))}<span style="flex:1"></span><button type="button" class="mdb attach" data-act="attach:${key}">${icon('upload', 13)}Attach</button>`;
+  const tools = preview ? '<span style="flex:1"></span>' : `${tool('bold', 'Bold', '<b>B</b>')}${tool('italic', 'Italic', '<i>I</i>')}${tool('code', 'Code words', '‹›')}${tool('list', 'Bullet list', icon('list', 13))}<span style="flex:1"></span><button type="button" class="mdb attach" data-act="attach:${key}" title="Attach" aria-label="Attach">${icon('upload', 15)}</button>`;
   const body = preview ? `<div class="preview">${value.trim() ? markdown(value) : '<span class="hint">Nothing to preview yet.</span>'}</div>`
     : `<textarea class="field" ${isDraft ? 'data-draft' : `data-reply="${key}"`} rows="${isDraft ? 3 : 2}" placeholder="${isDraft ? 'Write a comment, @ to mention' : 'Write a reply…'}" aria-label="${isDraft ? 'New comment' : 'Reply'}">${esc(value)}</textarea>`;
   const files = filesOf(key).map((f, i) => `<span class="chip">${f.busy ? '<span class="spinner"></span>' : PICTURE}<span>${esc(f.name)}${f.busy ? ' · Uploading…' : ''}</span><button type="button" class="mdb" data-act="unattach:${key}:${i}" aria-label="Remove ${esc(f.name)}">${icon('close', 11)}</button></span>`).join('');
-  return `<div class="composer"><div class="chead">${tab('Write', !preview)}${tab('Preview', preview)}${tools}</div>${body}${files ? `<div class="chips">${files}</div>` : ''}<div class="cfoot"><span title="${SEND_KEYS} sends. Enter starts a new line.">${SEND_KEYS}</span>${isDraft ? button('nodraft', 'Cancel') + button('send', 'Send', '', 'primary', busy) : button('reply:' + key, 'Reply', '', 'primary', busy)}</div></div>`;
+  const send = `${SEND_KEYS} sends. Enter starts a new line.`;
+  return `<div class="composer"><div class="chead">${tab('Write', !preview)}${tab('Preview', preview)}</div>${body}${files ? `<div class="chips">${files}</div>` : ''}<div class="cfoot">${tools}${isDraft ? button('nodraft', 'Cancel', '', 'ghost') + button('send', 'Send', '', 'primary', busy).replace('title="Send"', `title="${send}"`) : button('reply:' + key, 'Reply', '', 'primary', busy).replace('title="Reply"', `title="${send}"`)}</div></div>`;
 }
 const numberOf = (c) => D.comments.indexOf(c) + 1;
 const threadOf = () => D.comments.find((c) => c.id === S.thread);
@@ -319,11 +347,13 @@ const aiState = (c) => (c.ai === 'working' ? `<div class="aiwork" role="status">
 function commentBox() {
   const c = threadOf();
   if (c) {
-    return `<div class="cpop thread" role="group" aria-label="Comment ${numberOf(c)}"><div class="thead"><span class="pin" style="position:static">${numberOf(c)}</span><b>${esc(frameById(c.frame)?.name || 'Deleted frame')}</b><span class="hint">${wayName(c.kind)}</span><span style="flex:1"></span>${button('copylink:' + c.id, '', 'link', 'ghost', false, 'Copy link to comment')}${button('delthread:' + c.id, '', 'trash', 'ghost', false, 'Delete comment')}${button('closethread', '', 'close', 'ghost', false, 'Close thread')}</div>
+    return `<div class="cpop thread" role="group" aria-label="Comment ${numberOf(c)}"><div class="thead"><span class="pin" style="position:static">${numberOf(c)}</span><b>${esc(frameById(c.frame)?.name || 'Deleted frame')}</b><span class="hint">${wayName(c.kind)}</span><span style="flex:1"></span>${c.done ? '' : button('resolve:' + c.id, '', 'check', 'ghost', false, 'Resolve')}${button('copylink:' + c.id, '', 'link', 'ghost', false, 'Copy link to comment')}${button('delthread:' + c.id, '', 'trash', 'ghost', false, 'Delete comment')}${button('closethread', '', 'close', 'ghost', false, 'Close thread')}</div>
       <div class="tbody">${c.msgs.map((m, i) => messageHtml(c, m, i)).join('')}${aiState(c)}</div>
-      ${c.done ? `<div class="hstack">${icon('check', 14)}<span>Resolved</span><span style="flex:1"></span>${button('reopen:' + c.id, 'Reopen')}</div>` : `${composer(c.id, S.replies[c.id] || '')}<div class="hstack">${button('resolve:' + c.id, 'Resolve', 'check')}${c.ticket ? `<span class="ticket">${esc(c.ticket)}</span>` : button('ticket:' + c.id, 'Create ticket', 'plus')}</div>`}</div>`;
+      ${c.done ? `<div class="hstack">${icon('check', 14)}<span>Resolved</span><span style="flex:1"></span>${button('reopen:' + c.id, 'Reopen')}</div>` : `${composer(c.id, S.replies[c.id] || '')}<div class="hstack">${c.ticket ? `<span class="ticket">${esc(c.ticket)}</span>` : button('ticket:' + c.id, 'Create ticket', 'plus')}</div>`}</div>`;
   }
-  return S.draft ? `<div class="cpop draftbox" role="group" aria-label="New comment">${composer('draft', S.draft.text || '')}</div>` : '';
+  if (!S.draft) return '';
+  const on = S.draft.el ? elById(S.draft.frame, S.draft.el)?.text : null;
+  return `<div class="cpop draftbox" role="group" aria-label="New comment"><div class="dhead"><span class="avatar">ME</span><span>Comment on <b>${esc(on || frameById(S.draft.frame)?.name || 'this frame')}</b></span></div>${composer('draft', S.draft.text || '')}</div>`;
 }
 function aiBlock() {
   const waiting = D.comments.filter((c) => c.ai === 'waiting' && !c.done).length;
@@ -363,12 +393,13 @@ function rightPanel() {
 
 const hint = (words) => `<span class="toolhint" aria-hidden="true">${words}</span>`;
 function toolBar() {
+  const lit = S.draft ? 'Comment' : S.tool;
   const tools = [['Select', 'select', 'V'], ['Hand', 'hand', 'H'], ['Frame', 'frame', 'B'], ['Text', 'text', 'T'], ['Note', 'note', 'N'], ['Arrow', 'arrow', 'A'], ['Comment', 'chat', 'C']].filter((t) => !(S.inside && ['Frame', 'Note', 'Arrow'].includes(t[0])));
-  return `<div class="float tools"><button type="button" class="tool insert" style="border:0;cursor:pointer" data-act="insert" aria-label="Insert">${icon('plus', 22)}${hint('Insert (/)')}</button>${tools.map(([n, ic, k]) => `<button type="button" class="tool ${S.tool === n ? 'on' : ''}" style="background-color:${S.tool === n ? 'var(--accent-soft)' : 'transparent'};border:0;cursor:pointer" data-act="tool:${n}" aria-label="${n}" aria-pressed="${S.tool === n}">${icon(ic, 20)}${hint(`${n} (${k})`)}</button>`).join('')}</div>`;
+  return `<div class="float tools"><button type="button" class="tool insert" style="border:0;cursor:pointer" data-act="insert" aria-label="Insert">${icon('plus', 22)}${hint('Insert (/)')}</button>${tools.map(([n, ic, k]) => `<button type="button" class="tool ${lit === n ? 'on' : ''}" style="background-color:${lit === n ? 'var(--accent-soft)' : 'transparent'};border:0;cursor:pointer" data-act="tool:${n}" aria-label="${n}" aria-pressed="${lit === n}">${icon(ic, 20)}${hint(`${n} (${k})`)}</button>`).join('')}</div>`;
 }
 const WAYS = [['pin', 'Pin', 'pin', 'Click a spot'], ['element', 'Element', 'select', 'Click an element; the pin follows it'], ['box', 'Box', 'box', 'Drag a box around an area'], ['draw', 'Draw', 'pencil', 'Draw on the frame']];
 const wayName = (k) => WAYS.find((w) => w[0] === k)?.[1] || 'Pin';
-const wayBar = (presenting) => (presenting || S.tool === 'Comment' ? `<div class="float ways" role="toolbar" aria-label="How to comment">${WAYS.map(([k, n, ic, tip]) => `<button type="button" class="way ${S.way === k ? 'on' : ''}" data-act="way:${k}" aria-label="${n}" aria-description="${tip}" aria-pressed="${S.way === k}">${icon(ic, 18)}${hint(n)}</button>`).join('')}</div>` : '');
+const wayBar = (presenting) => (presenting || S.tool === 'Comment' || S.draft ? `<div class="float ways" role="toolbar" aria-label="How to comment">${WAYS.map(([k, n, ic, tip]) => `<button type="button" class="way ${S.way === k ? 'on' : ''}" data-act="way:${k}" aria-label="${n}" aria-description="${tip}" aria-pressed="${S.way === k}">${icon(ic, 18)}${hint(n)}</button>`).join('')}</div>` : '');
 
 function insertPanel() {
   if (!S.insert) return '';
@@ -419,12 +450,14 @@ function drawMap(p) {
 function planeHtml() {
   const z = S.zoom;
   const frames = D.frames;
-  const html = frames.map((f) => `<div class="fwrap" data-wrap="${f.id}" style="position:absolute;left:${f.x * z + S.pan.x}px;top:${f.y * z + S.pan.y}px;${S.inside && S.inside !== f.id ? 'opacity:.35;pointer-events:none' : ''}">
-    <div class="fname" style="left:0;top:-22px;max-width:${f.w * z}px" data-title="${f.id}" title="${esc(f.name)}"><span class="fnum">${D.frames.indexOf(f) + 1}</span><span style="overflow:hidden;text-overflow:ellipsis">${esc(f.name)}</span>${f.madeByAI ? `<span class="aichip" title="Made by ${esc(f.madeByAI)}">${icon('sparkle', 11)}${esc(f.madeByAI)}</span>` : ''}<span style="font-weight:500">${f.w} × ${f.h}</span></div>
-    <div class="frame ${S.inside === f.id ? 'live' : ''} ${f.madeByAI && !f.handEdited ? 'byai' : ''}" data-fr="${f.id}" style="position:relative;width:${f.w * z}px;height:${f.h * z}px"><div style="width:${f.w}px;height:${f.h}px;transform:scale(${z});transform-origin:0 0;position:relative">${frameBody(f)}
+  const html = frames.map((f) => `<div class="fwrap ${S.inside && S.inside !== f.id ? 'dim' : ''}" data-wrap="${f.id}" style="position:absolute;left:${f.x * z + S.pan.x}px;top:${f.y * z + S.pan.y}px;">
+    <div class="fname ${f.w * z < 260 ? 'tight' : ''}" style="left:0;top:-24px;max-width:${f.w * z}px" data-title="${f.id}" title="${esc(f.name)}"><span class="fnum">${D.frames.indexOf(f) + 1}</span><span class="nm">${esc(f.name)}</span>${f.madeByAI ? `<span class="aichip" title="Made by ${esc(f.madeByAI)}">${icon('sparkle', 11)}${esc(f.madeByAI)}</span>` : ''}<span class="fsize" style="font-weight:500">${f.w} × ${f.h}</span></div>
+    <div class="frame ${S.inside === f.id ? 'live' : ''} ${S.notice === f.id ? 'aichanged' : ''}" data-fr="${f.id}" style="position:relative;width:${f.w * z}px;height:${f.h * z}px"><div style="width:${f.w}px;height:${f.h}px;transform:scale(${z});transform-origin:0 0;position:relative">${frameBody(f)}
     ${S.inside === f.id && !f.els.length && S.blank !== f.id ? '<div class="framehint"><b>This frame is empty</b><br>Press Insert to add your first element, or start with a layout.<br><button type="button" data-act="hidehint">Blank</button> <button type="button" data-act="layout">Sign in</button></div>' : ''}</div></div></div>`).join('');
-  const empty = !D.frames.length ? `<div class="empty"><b style="font-size:18px">This canvas is empty</b><div class="hint">A frame is one screen or page you design.</div>${S.choose ? `<div class="hstack">${button('newframe', 'Blank', 'box', 'primary')}${button('newsignin', 'Sign in', 'input')}</div>${button('nochoose', 'Cancel', '', 'ghost')}` : `${button('choose', 'Add your first frame', 'plus', 'primary')}${button('notyet', 'Start from files', 'upload')}<div class="hint">You can also drop a picture, a page or a ZIP file here.</div>`}</div>` : '';
-  const notice = S.notice && frameById(S.notice) ? `<div class="banner" id="notice" style="position:absolute;left:12px;top:12px;z-index:4">${icon('sparkle', 16)}<span>AI changed this frame</span>${button('seeversions', 'See the earlier one')}${button('nonotice', 'Dismiss')}</div>` : '';
+  const art = '<svg width="180" height="96" viewBox="0 0 180 96" fill="none" aria-hidden="true"><g stroke="var(--border-strong)" stroke-width="1.5" fill="var(--panel)"><rect x="24" y="14" width="56" height="78" rx="7"/><rect x="100" y="14" width="56" height="78" rx="7"/><rect x="62" y="4" width="56" height="88" rx="7"/></g><g fill="var(--border)"><rect x="72" y="18" width="36" height="6" rx="3"/><rect x="72" y="30" width="28" height="6" rx="3"/><rect x="72" y="66" width="36" height="12" rx="4"/></g><circle cx="118" cy="80" r="12" fill="var(--accent)"/><path d="M118 74v12M112 80h12" stroke="var(--on-accent)" stroke-width="2.4" stroke-linecap="round"/></svg>';
+  const tile = (act, ic, name, note, main) => `<button type="button" class="tile ${main ? 'main' : ''}" data-act="${act}">${icon(ic, 22)}<b>${name}</b><small>${note}</small></button>`;
+  const empty = !D.frames.length ? `<div class="empty">${art}<b class="etitle">This canvas is empty</b><div class="hint">A frame is one screen or page you design.</div><div class="tiles">${tile('newframe', 'plus', 'Blank frame', 'Draw it yourself', true)}${tile('newsignin', 'input', 'Sign in', 'A ready screen')}${tile('notyet', 'upload', 'From files', 'Picture, page, ZIP')}</div><div class="hint">You can also drop a file here.</div></div>` : '';
+  const notice = S.notice && frameById(S.notice) ? `<div class="banner ai" id="notice" style="position:absolute;left:12px;top:12px;z-index:4">${icon('sparkle', 16)}<span>AI changed this frame</span>${button('seeversions', 'See the earlier one')}${button('nonotice', '', 'close', 'ghost', false, 'Dismiss')}</div>` : '';
   const t = S.toast ? `<div class="toast">${esc(S.toast.text)}${S.toast.action ? button('toast', S.toast.action) : '<span style="width:4px"></span>'}</div>` : '';
   const crumb = S.inside ? `<div class="float" style="left:12px;top:12px">${button('leave', 'All frames', 'chevron-left', 'ghost')}</div>` : '';
   const zoomUi = `<div class="float zoom">${button('zoomout', '', 'minus', 'ghost', false, 'Zoom out')}<span data-zoom style="width:52px;text-align:center;font-weight:700">${Math.round(z * 100)}%</span>${button('zoomin', '', 'plus', 'ghost', false, 'Zoom in')}${button('fit', 'Fit', '', 'ghost', false, 'Fit everything (0)')}</div>`;
@@ -465,23 +498,41 @@ function presentMarks(f) {
     return `${box}${line}<span class="pin ppin" style="left:${c.x * 100}%;top:${c.y * 100}%">${n}</span>`;
   }).join('');
 }
+// Every frame at once, each whole, in place of the stage.
+function frameGrid() {
+  const tall = window.innerHeight >= 860 ? 300 : 220;
+  return `<div class="presentwrap"><div class="bar"><div class="title">All frames</div><div class="sub">${D.frames.length} frames</div><div class="grow"></div>${button('pall', 'Back to the frame', 'close')}</div><div class="pgrid">${D.frames.map((x, i) => {
+    const k = Math.min(tall / x.h, 420 / x.w); const n = D.comments.filter((c) => c.frame === x.id && !c.done).length;
+    return `<button type="button" class="gcard ${i === S.present ? 'on' : ''}" data-act="pgo:${i}" aria-label="${esc(x.name)}" aria-current="${i === S.present}"><span class="gbox" style="width:${Math.round(x.w * k)}px;height:${Math.round(x.h * k)}px"><span style="display:block;width:${x.w}px;height:${x.h}px;transform:scale(${k});transform-origin:0 0">${frameBody(x)}</span></span><span class="gname"><em>${i + 1}</em><b>${esc(x.name)}</b><small>${x.w} × ${x.h}</small>${n ? `<span class="ncom">${icon('chat', 11)}${n}</span>` : ''}</span></button>`;
+  }).join('')}</div></div>`;
+}
 // A thumbnail of each frame along the foot; the one shown is ringed.
 const smallFrames = () => `<div class="pstrip" role="toolbar" aria-label="Small frames">${D.frames.map((x, i) => `<button type="button" class="pthumb ${i === S.present ? 'on' : ''}" data-act="pgo:${i}" aria-label="${esc(x.name)}" aria-current="${i === S.present}"><span class="tbox" style="height:${Math.round(x.h * 64 / x.w) > 80 ? 80 : Math.round(x.h * 64 / x.w)}px"><span style="display:block;width:${x.w}px;height:${x.h}px;transform:scale(${64 / x.w});transform-origin:0 0">${frameBody(x)}</span></span><span>${esc(x.name)}</span></button>`).join('')}</div>`;
+// Which body a chosen size gets.
+const bodyOf = (v) => (v.kind === 'phone' ? (v.name === 'iPhone SE' ? 'se' : v.name === 'Android' ? 'android' : 'iphone') : v.kind === 'tablet' ? 'tablet' : 'window');
+function deviceShell(v, z, f, screen) {
+  const body = bodyOf(v); const turned = v.w > v.h && body !== 'window' && body !== 'tablet';
+  const status = `<span class="dstatus"><b>9:41</b><span class="dsig"><i></i><i></i><i></i><i></i><em></em></span></span>`;
+  const extras = body === 'iphone' ? '<span class="disland"></span><span class="dhome"></span>' : body === 'android' ? '<span class="dpunch"></span><span class="dhome"></span>' : body === 'tablet' ? '<span class="dhome"></span>' : '';
+  const keys = body === 'iphone' || body === 'android' ? '<i class="dkey k1"></i><i class="dkey k2"></i><i class="dkey k3"></i><i class="dkey k4"></i>' : '';
+  if (body === 'window') return `<div class="device desktop" data-device="${v.kind}"><div class="winbar"><span class="dots"><i></i><i></i><i></i></span><span class="address">${esc(f.name)}</span></div>${screen}</div>`;
+  const lens = body === 'tablet' ? '<span class="dlens"></span>' : body === 'se' ? '<span class="dspeaker"></span><span class="dbutton"></span>' : '';
+  return `<div class="device ${v.kind} ${body} ${turned ? 'turned' : ''} ${z < 0.45 ? 'tiny' : ''}" data-device="${v.kind}" style="--z:${z}">${keys}${lens}<div class="dscreen">${screen}${body === 'iphone' || body === 'android' ? status : ''}${extras}</div></div>`;
+}
 function presentHtml() {
   const f = D.frames[S.present];
   const v = f.fixed ? { kind: 'frame', name: 'Frame size', w: f.w, h: f.h } : viewSize(f); const outline = S.vp?.outline && v.kind !== 'frame';
   const open = D.comments.filter((c) => c.frame === f.id && !c.done);
-  const h = window.innerHeight - 230;
+  const h = window.innerHeight - (S.pstrip ? 310 : 200) - (S.pmark ? 56 : 0);
   const room = window.innerWidth - 80 - (S.pc ? 324 : 0);
-  // a tall frame starts fitted to width; a chosen device starts whole, so all of its screen is seen
-  const mode = S.pfit || (v.kind === 'frame' && v.h > v.w * 1.4 ? 'width' : 'whole');
-  const pad = outline ? 32 : 0;
-  const z = S.pz || (mode === 'width' ? Math.min(1.25, (room - pad) / v.w) : Math.min(1.2, (h - pad) / v.h, (room - pad) / v.w));
+    const mode = S.pfit || 'whole'; // whole first, so nothing of the frame is cut off unasked
+  const pad = !outline ? 0 : bodyOf(v) === 'window' ? 40 : bodyOf(v) === 'se' ? 210 : bodyOf(v) === 'tablet' ? 48 : 26;
+  const z = S.pz || (mode === 'width' ? Math.min(1.25, (room - (outline ? 32 : 0)) / v.w) : Math.min(1.2, h / (v.h + pad), room / (v.w + (outline ? 32 : 0))));
   S.pzShown = z; S.pfitShown = mode;
-  const inner = `<div class="frame" style="position:relative;flex:none;width:${v.w * z}px;height:${v.h * z}px"><div style="width:${v.w}px;height:${v.h}px;transform:scale(${z});transform-origin:0 0;position:relative;overflow:auto">${frameBody(f)}</div>${S.pc || S.pmark ? presentMarks(f) : ''}</div>`;
+  const screen = `<div class="frame" style="position:relative;flex:none;width:${v.w * z}px;height:${v.h * z}px"><div style="width:${v.w}px;height:${v.h}px;transform:scale(${z});transform-origin:0 0;position:relative;overflow:auto">${frameBody(f)}</div>${S.pc || S.pmark ? presentMarks(f) : ''}</div>`;
   const writing = S.draft?.frame === f.id ? `<div class="pcompose card" role="group" aria-label="New comment">${composer('draft', S.draft.text || '')}</div>` : '';
   const notes = S.pnotes ? `<div class="pnotes">${(f.notes || []).map((t) => `<div class="pnote">${icon('note', 14)}<span>${esc(t)}</span></div>`).join('') || '<div class="card"><div class="hint">No notes tied to this frame.</div></div>'}</div>` : '';
-  const shown = outline ? `<div class="device ${v.kind}" data-device="${v.kind}">${v.kind === 'desktop' || v.kind === 'custom' ? `<div class="winbar"><i></i><i></i><i></i><span>${esc(f.name)}</span></div>` : ''}${inner}</div>` : inner;
+  const shown = outline ? deviceShell(v, z, f, screen) : screen;
   const turns = v.kind === 'tablet' || v.kind === 'phone';
   // one row of icons; the words are in the hint that shows on hover or focus
   const tool = (act, ic, label, on, off) => `<button type="button" class="dbtn ${on ? 'on' : ''}" data-act="${act}" aria-label="${label}" ${off ? 'disabled' : ''}>${icon(ic, 17)}<span class="toolhint">${label}</span></button>`;
@@ -491,8 +542,9 @@ function presentHtml() {
     ? `<span class="dfixed" title="Fixed-width frame">Fixed width · ${f.w} × ${f.h}</span>`
     : `${kind('desktop', 'Desktop')}${kind('tablet', 'Tablet')}${kind('phone', 'Phone')}<button type="button" class="dsize" data-act="psizes" aria-haspopup="menu" aria-expanded="${!!S.vpMenu}" aria-label="Screen size" title="${v.name}">${Math.round(v.w)} × ${Math.round(v.h)} ${icon('chevron-down', 14)}</button>${tool('protate', 'rotate', 'Rotate', S.vp?.rot && turns, !turns)}${tool('poutline', 'outline', 'Device outline', outline, v.kind === 'frame')}`;
   const sep = '<span class="dsep"></span>';
-  return `<div class="presentwrap ${S.pfocus ? 'pfocus' : ''} ${S.pmark ? 'marking' : ''}"><div class="bar"><div class="title">${esc(f.name)}</div><div class="sub">${S.present + 1} of ${D.frames.length}</div><div class="grow"></div>${S.trail?.length ? button('back', 'Back', 'undo') : ''}${button('prev', 'Previous', 'chevron-left', '', S.present === 0, 'Previous frame')}${button('next', 'Next', 'chevron-right', '', S.present === D.frames.length - 1, 'Next frame')}${button('pcomments', `Comments ${open.length || ''}`, 'chat', S.pc ? 'on' : '')}${button('close', 'Close', 'close')}</div>
-  <div class="pbody">${S.grid ? D.frames.map((x, i) => button('pgo:' + i, x.name, 'frame', i === S.present ? 'on' : '')).join('') : ''}${notes}${shown}
+  if (S.grid) return frameGrid();
+  return `<div class="presentwrap ${S.pfocus ? 'pfocus' : ''} ${S.pmark ? 'marking' : ''}"><div class="bar pbar"><div class="title">${esc(f.name)}</div><div class="stepper">${button('prev', '', 'chevron-left', 'ghost', S.present === 0, 'Previous frame')}<span class="sub">${S.present + 1} of ${D.frames.length}</span>${button('next', '', 'chevron-right', 'ghost', S.present === D.frames.length - 1, 'Next frame')}</div><div class="grow"></div>${S.trail?.length ? button('back', 'Back', 'undo') : ''}${button('pcomments', `Comments ${open.length || ''}`, 'chat', S.pc ? 'on' : '')}${button('close', '', 'close', '', false, 'Close')}</div>
+  <div class="pbody">${notes}${shown}
   ${S.pc ? `<div class="pcoms">${open.map(presentThread).join('') || '<div class="card"><div class="hint">No open comments on this frame.</div></div>'}</div>` : ''}</div>
   ${writing}${S.pfocus ? `<div class="float pshowbar">${button('pfocus', 'Show bar', '', 'ghost')}</div>` : ''}${S.pstrip ? smallFrames() : ''}${S.pmark ? wayBar(true) : ''}
   <div class="pdock">${S.vpMenu && !f.fixed ? sizeMenu(f) : ''}<div class="dock" role="toolbar" aria-label="Viewing tools">${sizes}${sep}${tool('pzoom:-1', 'minus', 'Zoom out')}<span class="pzoom" role="status" aria-label="Zoom">${Math.round(z * 100)}%</span>${tool('pzoom:1', 'plus', 'Zoom in')}${fit('whole', 'fit-screen', 'Fit screen')}${fit('width', 'fit-width', 'Fit width')}${sep}${tool('pall', 'frame', 'All frames', S.grid)}${tool('pstrip', 'thumbs', 'Small frames', S.pstrip, D.frames.length < 2)}${tool('pmark', 'chat', 'Comment', S.pmark)}${tool('pnotes', 'note', 'Notes', S.pnotes)}${tool('pfocus', 'focus', 'Focus')}</div></div></div>`;
@@ -566,6 +618,13 @@ function placeBox(plane, at) {
   const floor = plane.clientHeight - (S.tool === 'Comment' ? 130 : 84);
   box.style.maxHeight = floor - 8 + 'px';
   const w = box.offsetWidth; const h = box.offsetHeight;
+  // beside the frame, so what is being talked about stays in sight
+  const c = threadOf() || S.draft; const fr = c && plane.querySelector(`[data-fr="${c.frame}"]`);
+  if (fr) {
+    const r = rectIn(fr, plane);
+    const side = r.x + r.w + 16 + w <= plane.clientWidth - 8 ? r.x + r.w + 16 : r.x - w - 16 >= 8 ? r.x - w - 16 : null;
+    if (side != null) { box.style.left = side + 'px'; box.style.top = clamp(at.y - 40, 8, Math.max(8, floor - h)) + 'px'; return; }
+  }
   let x = at.x; let y = at.y + 8;
   if (y + h > floor) y = at.y - 36 - h;
   if (y < 8) { y = clamp(at.y - h / 2, 8, Math.max(8, floor - h)); x = at.x + 36 + w < plane.clientWidth ? at.x + 36 : at.x - w - 12; }
@@ -611,7 +670,7 @@ function layout() {
     const w = acts.length * 96;
     const x = Math.max(8, Math.min(r.x + r.w / 2 - w / 2, plane.clientWidth - w - 8));
     const fr = rectIn(plane.querySelector(`[data-fr="${S.sel.frame}"]`), plane);
-    let y = fr.y - 70; let left = x; let column = '';
+    let y = fr.y - 80; let left = x; let column = '';
     if (y < 8) y = fr.y + fr.h + 12;
     // No room above or below: stand beside the frame, never over it.
     if (y > plane.clientHeight - 124) { y = 60; column = ';flex-direction:column;align-items:stretch'; left = fr.x + fr.w + 132 < plane.clientWidth ? fr.x + fr.w + 12 : Math.max(8, fr.x - 140); }
@@ -835,7 +894,7 @@ function act(a) {
     case 'flow': reset(arg); return;
     case 'undo': undo(); return;
     case 'fsearch': S.fsearch = !S.fsearch; S.fq = ''; render(); $root.querySelector('[data-fsearch]')?.focus(); return;
-    case 'pkind': S.vp = { ...S.vp, id: KIND_SIZE[arg], rot: false }; S.pz = null; S.pfit = null; S.vpMenu = false; break;
+    case 'pkind': S.vp = { ...S.vp, id: KIND_SIZE[arg], rot: false, outline: arg !== 'desktop' || S.vp?.outline }; S.pz = null; S.pfit = null; S.vpMenu = false; break;
     case 'psizes': S.vpMenu = !S.vpMenu; S.vpError = false; break;
     case 'psize': S.vp = { ...S.vp, id: arg, rot: false }; S.pz = null; S.pfit = null; S.vpMenu = false; break;
     case 'pcustom': { const w = Number($root.querySelector('[data-cw]').value); const hh = Number($root.querySelector('[data-ch]').value);

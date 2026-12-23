@@ -38,6 +38,9 @@ COLOURS = {
     "warn-text": ("#5c4300", "#ffe29a", "Warning text"),
     "info-soft": ("#e5eefb", "#182a42", "Notice background"),
     "info-text": ("#1d3f73", "#b8d3ff", "Notice text"),
+    "ai": ("#6d3fd1", "#a98bff", "Outline of what AI just changed"),
+    "ai-soft": ("#efe8fd", "#2a2140", "AI chip, AI notice"),
+    "ai-text": ("#5a2fb8", "#d3c2ff", "Text on ai-soft"),
     "comment": ("#8a6410", "#f0c467", "Comment pins"),
     "on-comment": ("#ffffff", "#231a04", "Number inside a comment pin"),
     "scrim": ("rgba(20,28,23,.45)", "rgba(0,0,0,.6)", "Behind a dialog"),
@@ -99,7 +102,7 @@ def variables():
 STYLE = """
 .cv{font-family:var(--font);font-size:var(--text-m);color:var(--text);line-height:1.4;-webkit-font-smoothing:antialiased}
 .cv *{box-sizing:border-box}
-.cv button,.cv input,.cv textarea{font:inherit;color:inherit}
+:where(.cv button,.cv input,.cv textarea,.cv select){font:inherit;color:inherit}
 .cv svg{flex:none}
 .win{display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--border);border-radius:var(--radius-m);overflow:hidden;position:relative}
 .bar{height:var(--bar-h);flex:none;display:flex;align-items:center;gap:var(--space-2);padding:0 var(--space-3);border-bottom:1px solid var(--border);background:var(--panel);white-space:nowrap}
@@ -166,17 +169,19 @@ STYLE = """
 .dropmark{position:absolute;height:3px;border-radius:2px;background:var(--guide)}
 .badge{position:absolute;background:var(--text);color:var(--panel);font-size:var(--text-xs);font-weight:700;border-radius:6px;padding:2px 6px;white-space:nowrap}
 .float{position:absolute;display:flex;align-items:center;gap:2px;background:var(--panel);border:1px solid var(--border);border-radius:var(--radius-m);box-shadow:var(--shadow);padding:4px;white-space:nowrap}
-.tools{position:absolute;left:50%;transform:translateX(-50%);bottom:16px;border-radius:var(--radius-l);padding:6px}
+.tools{position:absolute;left:50%;transform:translateX(-50%);bottom:16px;border-radius:14px;padding:4px}
 .tool{width:var(--tool-w);height:var(--tool-h);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;border-radius:var(--radius-m);font-size:var(--text-xs);font-weight:600}
-.tool.on{background:var(--accent-soft)}
+.tool.on{background:var(--accent-soft);color:var(--accent)}
 .tool.hover{background:var(--panel-2)}
 .tool.press{background:var(--panel-3)}
 .tool.insert{margin-right:6px;background:var(--accent);color:var(--on-accent)}
 .toolhint{position:absolute;bottom:calc(100% + 12px);left:50%;transform:translateX(-50%);background:var(--text);color:var(--panel);border-radius:6px;padding:4px 8px;font-size:var(--text-s);font-weight:600;white-space:nowrap}
 .tool.insert.hover{background:var(--accent-hover)}
 .tool.insert.off{background:var(--panel-3);color:var(--text-off)}
-.zoom{right:12px;bottom:16px}
-.minimap{position:absolute;left:12px;bottom:16px;width:140px;height:88px;background:var(--panel);border:1px solid var(--border);border-radius:var(--radius-s);box-shadow:var(--shadow)}
+.zoom{right:16px;bottom:16px;height:50px}
+.right .pane>*{flex:none}
+select.field{appearance:none;-webkit-appearance:none;padding-right:30px;background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);background-position:calc(100% - 15px) 16px,calc(100% - 10px) 16px;background-size:5px 5px;background-repeat:no-repeat}
+.minimap{position:absolute;left:16px;bottom:16px;width:152px;height:96px;background:var(--panel);border:1px solid var(--border);border-radius:14px;box-shadow:var(--shadow)}
 .minimap b{position:absolute;background:var(--text-off);border-radius:2px;opacity:.6}
 .minimap em{position:absolute;border:2px solid var(--accent);border-radius:3px}
 /* A plane too narrow for the corners beside the tool bar lifts them above it. */
@@ -197,6 +202,7 @@ STYLE = """
 .toast{position:absolute;left:50%;transform:translateX(-50%);bottom:92px;display:flex;align-items:center;gap:var(--space-3);background:var(--text);color:var(--panel);border-radius:var(--radius-m);box-shadow:var(--shadow);padding:6px 6px 6px 16px;white-space:nowrap;font-weight:600;z-index:6;min-height:48px}
 .toast .btn{background:var(--panel);color:var(--text);border-color:var(--panel)}
 .banner{display:flex;align-items:center;gap:var(--space-3);padding:8px var(--space-3);border-radius:var(--radius-m);font-weight:600;background:var(--info-soft);color:var(--info-text);white-space:nowrap}
+.banner.ai{background:var(--ai-soft);color:var(--ai-text)}
 .banner.warn{background:var(--warn-soft);color:var(--warn-text)}
 .banner.danger{background:var(--danger-soft);color:var(--danger)}
 .banner .btn{height:30px;color:var(--text)}
@@ -256,7 +262,7 @@ _PATHS = {
     "history": '<path d="M4 12a8 8 0 108-8 8 8 0 00-6.5 3.3M4 4v4h4M12 8v4l3 2"/>',
     "trash": '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
     "copy": '<path d="M9 9h11v11H9zM5 15H4V4h11v1"/>',
-    "more": '<path d="M5 12h.01M12 12h.01M19 12h.01"/>',
+    "more": '<g fill="currentColor" stroke="none"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></g>',
     "page": '<path d="M6 3h9l4 4v14H6zM15 3v4h4"/>',
     "layers": '<path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/>',
     "box": '<path d="M5 5h14v14H5z"/>',
@@ -618,16 +624,16 @@ def signin(button="#e2793d", title="Chào mừng trở lại", parts=("heading",
 
     out = []
     if "heading" in parts:
-        out.append(box("heading", "font-size:25px;font-weight:800;text-align:center", esc(title)))
-    for k, t in (("email", "Email"), ("password", "Mật khẩu")):
+        out.append(box("heading", "font-size:25px;font-weight:800;text-align:center;letter-spacing:-.02em", esc(title)))
+        out.append('<div style="position:absolute;left:24px;top:88px;width:312px;text-align:center;font-size:13px;color:#5f6b63">Xem việc của nhóm bạn hôm nay.</div>')
+    for k, t in (("email", "lan.nguyen@soviec.vn"), ("password", "Mật khẩu")):
         if k in parts:
             out.append(box(k, "border:1px solid #c9d1cb;border-radius:8px;padding:11px 12px;font-size:14px;color:#56655b", t))
     if "button" in parts:
         out.append(box("button", f"border-radius:8px;background:{button};color:{'#1c1005' if button == '#e2793d' else '#ffffff'};"
                                  "display:flex;align-items:center;justify-content:center;font-weight:700;font-size:15px", "Đăng nhập"))
     if "image" in parts:
-        out.append(box("image", "border-radius:10px;background:linear-gradient(#dfe7e1,#c4d3c8);display:flex;align-items:center;justify-content:center;color:#56655b",
-                       icon("image", 28)))
+        out.append(box("image", "text-align:center;font-size:13px;line-height:2.2;color:#5f6b63", '<b style="color:#a8481a">Quên mật khẩu?</b><br>Chưa có tài khoản? Đăng ký'))
     return "".join(out)
 
 
