@@ -64,6 +64,9 @@
 .btn.primary:hover:not(:disabled) {
   background: var(--accent-hover);
 }
+.btn.primary:disabled {
+  opacity: 0.45;
+}
 .btn.danger {
   color: var(--danger);
 }
@@ -533,6 +536,13 @@
   flex: 1 1 260px;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+.aiStage {
+  display: flex;
+  justify-content: center;
+  padding: 10px 0;
+  background: var(--panel-2);
+  border-radius: 8px;
 }
 .aiPreview {
   max-width: 100%;

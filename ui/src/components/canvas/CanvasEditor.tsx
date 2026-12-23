@@ -95,6 +95,8 @@ const TOOLS: { id: Tool; key: string; label: string; icon: string; hint: string 
 ];
 const COLORS: NoteColor[] = ['yellow', 'green', 'blue', 'pink', 'purple', 'grey'];
 const viewKey = (c: string, p: string) => `kanban-canvas-view:${c}:${p}`;
+/** Below this plane width (px) the bottom tool bar reaches the corner where the zoom controls are. */
+const NARROW_PLANE = 820;
 
 function readView(c: string, p: string): View | null {
   try {
@@ -2371,7 +2373,8 @@ export function CanvasEditor({
             </div>
           )}
           {!focus && (
-            <div className={styles.zoomBox} data-ui>
+            // on a narrow plane the tool bar reaches the corner, so the zoom controls sit above it
+            <div className={styles.zoomBox} data-ui style={win.w < NARROW_PLANE ? { bottom: 70 } : undefined}>
               <button
                 type="button"
                 className={styles.zoomBtn}

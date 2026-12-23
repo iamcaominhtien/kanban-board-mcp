@@ -1127,6 +1127,8 @@ export default {
       });
       await s.step('canvas page: History lists the versions of the page and a version can be looked at', async () => {
         const cv = p.getByTestId('canvas-page').getByTestId('canvas-editor');
+        const box = await cv.boundingBox();
+        if (box.x + box.width > p.viewportSize().width) throw new Error(`the canvas page is wider than the window: ${JSON.stringify(box)}`);
         await cv.getByTestId('canvas-history-btn').click();
         const h = p.getByRole('dialog', { name: 'History' });
         await h.getByTestId('canvas-version').first().waitFor();

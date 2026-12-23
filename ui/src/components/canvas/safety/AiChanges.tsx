@@ -72,8 +72,10 @@ export function AiChanges({ canvasId, board, me, onBringBack, onKeep, onAll }: P
     <div className={styles.aiSide}>
       <b>{label}</b>
       <div className={styles.when}>{e ? `${who}, ${savedWhen(e.at)}` : ' '}</div>
-      <div className={styles.aiPreview} style={{ width: board.w * scale, height: board.h * scale }}>
-        {e && <VersionPreview canvasId={canvasId} board={board} rev={e.rev} entry={e.entry} scale={scale} />}
+      <div className={styles.aiStage}>
+        <div className={styles.aiPreview} style={{ width: board.w * scale, height: board.h * scale }}>
+          {e && <VersionPreview canvasId={canvasId} board={board} rev={e.rev} entry={e.entry} scale={scale} />}
+        </div>
       </div>
     </div>
   );
