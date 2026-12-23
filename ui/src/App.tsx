@@ -760,7 +760,7 @@ export default function App() {
       closeModal();
     } catch (err) {
       console.error('Failed to delete ticket:', err);
-      setGlobalError('Failed to delete ticket. Please try again.');
+      setGlobalError(`Delete ticket failed: ${extractError(err)}`);
     }
   }
 
@@ -795,7 +795,7 @@ export default function App() {
       // useEffect handles selecting the next project when apiProjects updates
     } catch (err) {
       console.error('Failed to delete project:', err);
-      setGlobalError('Failed to delete project. Please try again.');
+      setGlobalError(`Delete project failed: ${extractError(err)}`);
     }
   }
 

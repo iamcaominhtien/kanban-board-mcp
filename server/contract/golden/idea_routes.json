@@ -29059,7 +29059,8 @@
               "meta": {
                 "from": "exploring",
                 "to": "building",
-                "ticket": "DIA-2"
+                "ticket": "DIA-2",
+                "workspace": "copy"
               }
             }
           ],
@@ -29347,7 +29348,8 @@
               "meta": {
                 "from": "inbox",
                 "to": "building",
-                "ticket": "DIB-1"
+                "ticket": "DIB-1",
+                "workspace": "leave"
               }
             }
           ],
@@ -29709,7 +29711,8 @@
             "meta": {
               "from": "exploring",
               "to": "building",
-              "ticket": "DIA-2"
+              "ticket": "DIA-2",
+              "workspace": "copy"
             }
           }
         ],
@@ -29835,7 +29838,8 @@
             "meta": {
               "from": "inbox",
               "to": "building",
-              "ticket": "DIB-1"
+              "ticket": "DIB-1",
+              "workspace": "leave"
             }
           }
         ],
@@ -31007,7 +31011,8 @@
               "meta": {
                 "from": "inbox",
                 "to": "building",
-                "ticket": "DIB-1"
+                "ticket": "DIB-1",
+                "workspace": "leave"
               }
             }
           ],
@@ -31276,7 +31281,8 @@
               "meta": {
                 "from": "exploring",
                 "to": "building",
-                "ticket": "DIA-2"
+                "ticket": "DIA-2",
+                "workspace": "copy"
               }
             }
           ],
@@ -32008,7 +32014,8 @@
               "meta": {
                 "from": "exploring",
                 "to": "building",
-                "ticket": "DIA-2"
+                "ticket": "DIA-2",
+                "workspace": "copy"
               }
             }
           ],

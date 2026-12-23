@@ -1,5 +1,11 @@
 import { ensureProject } from '../lib/ui.mjs';
 
+/** Shows the Idea Space: its sidebar button closes it when it is already open. */
+async function openIdeaSpace(p) {
+  if (!(await p.getByTestId('idea-space').isVisible())) await p.getByTestId('sidebar-idea-space').click();
+  await p.getByTestId('idea-space').waitFor();
+}
+
 export default {
   name: 'Idea Space: capture, triage, stages, assumption, promote',
   async run(s) {
@@ -97,5 +103,37 @@ export default {
       await p.getByRole('button', { name: 'Alpha ALP' }).click();
       await p.getByText('Offline mode for the board').first().waitFor();
     });
+    await s.step('drop the ticket: promoting the idea again asks first', async () => {
+      const dropped = await p.request.patch(new URL('/tickets/ALP-1', p.url()).href, { data: { status: 'wont_do', wont_do_reason: 'later' } });
+      if (!dropped.ok()) throw new Error(`ALP-1 set to Won't do: ${dropped.status()}`);
+      await openIdeaSpace(p);
+      await p.getByTestId('idea-space').getByText('Offline mode for the board').first().click();
+      await p.getByRole('button', { name: 'Promote' }).click();
+      const d = p.getByRole('dialog').last();
+      await d.getByRole('checkbox', { name: 'I understand, promote anyway' }).check();
+      await d.getByTestId('create-ticket').click();
+      await d.getByText('ALP-1 can still be restored. Create a second ticket anyway?').waitFor();
+      await d.getByRole('button', { name: 'Create second ticket' }).waitFor();
+      await d.getByRole('button', { name: 'Cancel' }).click();
+      await d.getByRole('button', { name: 'Create ticket' }).waitFor();
+      await d.getByRole('button', { name: 'Cancel' }).click();
+    }, { expectConsole: true }); // the refused promote is a 409
+    await s.step('restoring the ticket from the Recycle Bin links the idea again', async () => {
+      await p.getByRole('button', { name: 'Recycle Bin' }).click();
+      await p.getByRole('button', { name: 'Restore' }).first().click();
+      await p.getByText('The Recycle Bin is empty.').waitFor();
+      await p.keyboard.press('Escape');
+      await p.getByTestId('promoted-card').getByText('ALP-1', { exact: true }).waitFor();
+    });
+    await s.step('a refused delete shows the reason', async () => {
+      const why = 'ALP-1 was not deleted: its files could not be copied to idea IDEA-1. Fix that first.';
+      await p.route('**/tickets/ALP-1', (route) => (route.request().method() === 'DELETE'
+        ? route.fulfill({ status: 400, json: { detail: why } }) : route.fallback()));
+      await p.getByTestId('promoted-card').getByRole('button', { name: 'Open ticket' }).click();
+      p.once('dialog', (dialog) => dialog.accept());
+      await p.getByRole('button', { name: 'Delete ticket' }).click();
+      await p.getByText(`Delete ticket failed: ${why}`).waitFor();
+      await p.unroute('**/tickets/ALP-1');
+    }, { expectConsole: true }); // the refused delete
   },
 };

@@ -812,4 +812,7 @@ pub struct PromoteBody {
     pub acknowledge_not_ready: bool,
     #[serde(default = "leave")]
     pub workspace: WorkspaceMode,
+    /// Yes to a second ticket although an earlier one of the idea still exists (the `second_ticket` refusal).
+    #[serde(default)]
+    pub second_ticket: bool,
 }

@@ -246,8 +246,15 @@ pub async fn part_two<H: Http>(h: &H, made: &Made) {
     .await;
     ok(h, 204, "DELETE", &ticket(&made.deleted_ticket), None, None).await;
     ok(h, 200, "PATCH", &ticket(&made.test_ticket), None, Some(json!({"status": "done"}))).await;
-    ok(h, 201, "POST", &format!("{API}/{}/promote", made.ideas[3]), None, Some(json!({"acknowledge_not_ready": true})))
-        .await;
+    ok(
+        h,
+        201,
+        "POST",
+        &format!("{API}/{}/promote", made.ideas[3]),
+        None,
+        Some(json!({"acknowledge_not_ready": true, "second_ticket": true})),
+    )
+    .await;
     ok(h, 204, "DELETE", &ticket(&made.test_ticket), None, None).await;
     ok(h, 200, "GET", &format!("{API}/space?scope=all"), None, None).await;
     ok(h, 200, "GET", &format!("{API}/counts"), None, None).await;

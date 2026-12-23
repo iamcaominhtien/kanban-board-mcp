@@ -44,6 +44,9 @@ const COLUMNS = [
   { id: 'in-progress', label: 'In progress' },
 ] as const;
 
+/** How long the answer to the second-ticket question stays off after the question appears. */
+const ARM_DELAY_MS = 700;
+
 /** Promote: a preview of the ticket before anything is created. Nothing is written until Create. */
 export function PromoteDialog({ idea, projects, onClose, onOpenTicket, onPromoted, extra }: Props) {
   const toast = useToast();
@@ -68,6 +71,16 @@ export function PromoteDialog({ idea, projects, onClose, onOpenTicket, onPromote
   const aiStatus = useIdeaAiStatus(idea.projectId).data;
   const prepare = usePrepareTicket();
   const [error, setError] = useState<string | null>(null);
+  // the server's question when an earlier ticket of this idea still exists; Create waits for the answer
+  const [second, setSecond] = useState<{ question: string; restorable: boolean } | null>(null);
+  // the yes button takes the place of Create: it waits a moment, so that a double click cannot answer unread
+  const [armed, setArmed] = useState(false);
+  useEffect(() => {
+    setArmed(false);
+    if (!second) return;
+    const timer = setTimeout(() => setArmed(true), ARM_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [second]);
 
   // the first preview fills in the description; the person may then edit it
   useEffect(() => {
@@ -109,8 +122,9 @@ export function PromoteDialog({ idea, projects, onClose, onOpenTicket, onPromote
     }
   }
 
-  async function create() {
+  async function create(secondTicket = false) {
     setError(null);
+    setSecond(null);
     try {
       const res = await promote.mutateAsync({
         id: idea.id,
@@ -123,6 +137,7 @@ export function PromoteDialog({ idea, projects, onClose, onOpenTicket, onPromote
         subTickets: createAs === 'split' ? cleanSubs : [],
         acknowledgeNotReady: ack,
         workspace: wsFiles > 0 ? workspace : 'leave',
+        ...(secondTicket && { secondTicket }),
       });
       toast.success(`Created ${res.ticket.id}`, `The idea is Building and follows ${res.ticket.id}.`, 7000, {
         label: 'Open ticket',
@@ -131,6 +146,10 @@ export function PromoteDialog({ idea, projects, onClose, onOpenTicket, onPromote
       onPromoted(res.ticket.id);
     } catch (e) {
       const rule = ideaRuleError(e);
+      if (rule.code === 'second_ticket') {
+        setSecond({ question: rule.message, restorable: rule.message.includes('can still be restored') });
+        return;
+      }
       setError(
         rule.code === 'already_promoted'
           ? `This idea already became ${String(rule.extra.ticketId ?? '')}.`
@@ -490,7 +509,14 @@ export function PromoteDialog({ idea, projects, onClose, onOpenTicket, onPromote
       testId="promote-dialog"
       footer={
         <>
-          {error ? (
+          {second ? (
+            <FooterNote>
+              <span role="alert" data-testid="second-ticket">
+                <b>{second.question}</b>
+                {second.restorable && ' To take the old one back instead, restore it from the Recycle Bin.'}
+              </span>
+            </FooterNote>
+          ) : error ? (
             <FooterNote>{error}</FooterNote>
           ) : (
             <FooterNote>
@@ -500,17 +526,17 @@ export function PromoteDialog({ idea, projects, onClose, onOpenTicket, onPromote
             </FooterNote>
           )}
           <Spacer />
-          <button type="button" className="is-btn" onClick={onClose}>
+          <button type="button" className="is-btn" onClick={second ? () => setSecond(null) : onClose}>
             Cancel
           </button>
           <button
             type="button"
             className="is-btn is-btn-primary"
-            disabled={!canCreate || promote.isPending}
-            onClick={create}
+            disabled={!canCreate || promote.isPending || (!!second && !armed)}
+            onClick={() => create(!!second)}
             data-testid="create-ticket"
           >
-            Create ticket
+            {second ? 'Create second ticket' : 'Create ticket'}
           </button>
         </>
       }

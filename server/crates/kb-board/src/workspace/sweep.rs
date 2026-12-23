@@ -10,6 +10,7 @@ use kb_db::sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use serde_json::{Value, json};
 
 use super::{CLOSED_STATUSES, Error, Owner, get_workspace_settings, resolve_workspace_path, scan, to_thread};
+use crate::hooks;
 
 /// How often `sweep_loop` sweeps.
 pub const SWEEP_INTERVAL_SECONDS: u64 = 3600;
@@ -47,10 +48,20 @@ pub async fn sweep_expired(session: &Session, dry_run: bool) -> Result<Vec<Value
         let Ok(found) = found else {
             continue;
         };
-        if now - found.latest < days as f64 * 86400.0 {
+        if now - owner.retention_start(found.latest) < days as f64 * 86400.0 {
             continue;
         }
         if !dry_run {
+            // a dropped ticket's files go back to its idea before its folder goes; if they cannot, the folder stays
+            if let (Owner::Ticket(ticket), Some(ideas)) = (&owner, hooks::idea_promote()) {
+                if ticket.status == "wont_do" {
+                    if let Err(reason) = ideas.keep_ticket_files(session, ticket).await {
+                        tracing::warn!(target: "services.workspace", "Kept the workspace of {}: {reason}", ticket.id);
+                        continue;
+                    }
+                    session.commit().await?;
+                }
+            }
             let target = folder.clone();
             if let Err(err) = to_thread(move || std::fs::remove_dir_all(target)).await {
                 tracing::warn!(target: "services.workspace", "Could not remove workspace {}: {err}", folder.display());

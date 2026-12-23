@@ -4,7 +4,7 @@
 //! its status; the ticket is an ordinary ticket with a small mark (`from_idea_id`).
 
 use kb_base::{pyjson, pytext, time};
-use kb_board::tickets::{NewTicket, create_ticket};
+use kb_board::tickets::{NewTicket, insert_ticket};
 use kb_db::Session;
 use kb_db::entities::{idea_assumption, idea_ticket, project, ticket};
 use kb_db::sea_orm::{ActiveValue::Set, ColumnTrait, EntityTrait, QueryFilter};
@@ -12,6 +12,7 @@ use kb_doctext::pystr::lstrip;
 use serde_json::{Map, Value, json};
 
 use crate::error::{Error, rule_error_with, value_error};
+use crate::idea_promoted::{PROMOTED_LABEL, earlier_ticket, keep_ticket_files, locked_idea_of, note};
 use crate::idea_space::{self as space, IdeaRuleError};
 use crate::idea_tickets::{DEFAULT_AUTHOR, add_trail, dumps, safe_json, select_ideas};
 use crate::model::{AssumptionRecord, Idea, idea_readiness};
@@ -211,6 +212,8 @@ pub struct Promote<'a> {
     pub acknowledge_not_ready: bool,
     /// What happens to the idea's workspace folder: "move" it to the ticket, "copy" it or "leave" it.
     pub workspace: &'a str,
+    /// The person said yes to a second ticket although an earlier one of this idea still exists.
+    pub second_ticket: bool,
     /// A person; an AI member is never allowed to promote (the MCP tools do not offer it).
     pub author: Option<&'a str>,
 }
@@ -227,6 +230,7 @@ impl Default for Promote<'_> {
             sub_tickets: &[],
             acknowledge_not_ready: false,
             workspace: "leave",
+            second_ticket: false,
             author: Some(DEFAULT_AUTHOR),
         }
     }
@@ -238,9 +242,23 @@ impl Default for Promote<'_> {
 /// changed otherwise: it keeps its page, log and activity and links to the ticket. An idea with no project gets the
 /// project the ticket is created in. Returns `(idea, ticket, sub_tickets)`.
 ///
-/// Fails with `IdeaRuleError`: `already_promoted`, `bad_stage`, `needs_project`, `not_ready`, `too_many_sub_tickets`;
-/// with `ValueError` if the project does not exist or a value is invalid.
+/// Fails with `IdeaRuleError`: `already_promoted`, `bad_stage`, `needs_project`, `not_ready`, `second_ticket`,
+/// `too_many_sub_tickets`; with `ValueError` if the project does not exist or a value is invalid.
 pub async fn promote(
+    session: &Session,
+    idea_id: &str,
+    args: &Promote<'_>,
+) -> Result<(Idea, ticket::Model, Vec<ticket::Model>), Error> {
+    let promoted = promote_in_one_transaction(session, idea_id, args).await;
+    if promoted.is_err() {
+        session.rollback().await?;
+    }
+    promoted
+}
+
+/// [`promote`], whose first step takes the lock: a second Promote of the same idea waits there, then sees the ticket
+/// this one made. Nothing is committed before the idea points at its ticket.
+async fn promote_in_one_transaction(
     session: &Session,
     idea_id: &str,
     args: &Promote<'_>,
@@ -259,6 +277,7 @@ pub async fn promote(
             extra: Map::new(),
         }));
     }
+    session.read_for_edit::<idea_ticket::Entity, _>(idea_id).await?;
     let idea = space::get_or_raise(session, idea_id).await?;
     if let Some(promoted) = idea.row.promoted_to_ticket_id.as_deref().filter(|t| !t.is_empty()) {
         if ticket::Entity::find_by_id(promoted).one(session).await?.is_some() {
@@ -287,6 +306,19 @@ pub async fn promote(
         extra.insert("readiness".into(), Value::Object(readiness));
         return rule_error_with("not_ready", "Not every high-impact assumption is validated yet", extra);
     }
+    if !args.second_ticket {
+        if let Some(earlier) = earlier_ticket(session, &idea.row).await? {
+            let why =
+                if earlier.status == "wont_do" { "can still be restored" } else { "was already made from this idea" };
+            let mut extra = Map::new();
+            extra.insert("ticket_id".into(), json!(earlier.id));
+            return rule_error_with(
+                "second_ticket",
+                format!("{} {why}. Create a second ticket anyway?", earlier.id),
+                extra,
+            );
+        }
+    }
 
     let groups = split_assumptions(&idea)?;
     let description = match args.description {
@@ -303,7 +335,7 @@ pub async fn promote(
         tags: Some(&tags),
         ..NewTicket::new(title)
     };
-    let created = create_ticket(session, &target, new).await?;
+    let created = insert_ticket(session, &target, new).await?;
     let mut checklist: Vec<Value> = Vec::new();
     for a in &groups.open {
         let text = match a.row.test_ticket_id.as_deref().filter(|t| !t.is_empty()) {
@@ -325,7 +357,7 @@ pub async fn promote(
             parent_id: Some(&parent.id),
             ..NewTicket::new(child_title)
         };
-        let child = create_ticket(session, &target, new).await?;
+        let child = insert_ticket(session, &target, new).await?;
         let mut linked = kb_db::edit(child);
         linked.from_idea_id = Set(Some(idea.row.id.clone()));
         children.push(linked.update(session).await?);
@@ -360,9 +392,10 @@ pub async fn promote(
     meta.insert("from".into(), json!(before));
     meta.insert("to".into(), json!("building"));
     meta.insert("ticket".into(), json!(parent.id));
+    meta.insert("workspace".into(), json!(args.workspace));
     add_trail(
         &mut idea.row,
-        &format!("Promoted to ticket {}", parent.id),
+        &format!("{PROMOTED_LABEL}{}", parent.id),
         &now,
         args.author,
         Some("stage"),
@@ -392,7 +425,8 @@ fn system_trail(idea: &mut idea_ticket::Model, label: &str, now: &str, from: &st
     add_trail(idea, label, now, Some("system"), Some("stage"), Some(meta), false);
 }
 
-/// Follow a ticket's status: Done ships the idea, Won't do returns it to Exploring, reopening restores it.
+/// Follow a ticket's status: Done ships the idea, Won't do returns it to Exploring (and copies its files back),
+/// restoring or reopening restores it.
 ///
 /// Called by the ticket service before it commits; this function does not commit.
 pub async fn on_ticket_status_change(
@@ -436,7 +470,55 @@ pub async fn on_ticket_status_change(
         idea.updated_at = now.clone();
         save_model(session, &stored, idea).await?;
     }
+    if new == "wont_do" {
+        // a failure does not stop the status change: the sweep and the delete try again, and keep the folder until then
+        if let Err(reason) = keep_ticket_files(session, ticket).await {
+            if let Some(stored) = locked_idea_of(session, ticket).await? {
+                let mut idea = stored.clone();
+                note(&mut idea, &format!("{} was dropped, but {reason}", ticket.id), &now, &ticket.id);
+                save_model(session, &stored, idea).await?;
+            }
+        }
+    } else if previous_status == "wont_do" {
+        relink_restored(session, ticket, &now).await?;
+    }
     note_test_ticket_closed(session, ticket, &now).await
+}
+
+/// A dropped ticket was restored: its idea takes it back when the idea has no other ticket and is still Exploring or
+/// Ready; otherwise the activity says why not.
+async fn relink_restored(session: &Session, ticket: &ticket::Model, now: &str) -> Result<(), Error> {
+    let Some(stored) = locked_idea_of(session, ticket).await? else { return Ok(()) };
+    let mut idea = stored.clone();
+    let other = match idea.promoted_to_ticket_id.as_deref().filter(|id| !id.is_empty()) {
+        Some(id) if id == ticket.id => return Ok(()),
+        Some(id) => ticket::Entity::find_by_id(id).one(session).await?.map(|t| t.id),
+        None => None,
+    };
+    let why_not = match other {
+        Some(other) => Some(format!("the idea became {other}")),
+        None if idea.stage != "exploring" && idea.stage != "ready" => Some(format!("the idea is {}", idea.stage)),
+        None => None,
+    };
+    if let Some(why_not) = why_not {
+        note(&mut idea, &format!("{} was restored; not linked because {why_not}", ticket.id), now, &ticket.id);
+    } else {
+        let before = idea.stage.clone();
+        let stage = if ticket.status == "done" { "shipped" } else { "building" };
+        idea.stage = stage.to_string();
+        idea.idea_status = "approved".to_string();
+        idea.stage_changed_at = Some(now.to_string());
+        idea.shipped_at = (stage == "shipped").then(|| now.to_string());
+        idea.promoted_to_ticket_id = Some(ticket.id.clone());
+        idea.promoted_at = Some(now.to_string());
+        idea.former_ticket_id = None;
+        idea.park_until = None;
+        let label = format!("{} was restored: {stage} again", ticket.id);
+        system_trail(&mut idea, &label, now, &before, stage, &ticket.id);
+    }
+    idea.updated_at = now.to_string();
+    save_model(session, &stored, idea).await?;
+    Ok(())
 }
 
 /// Tell the idea that a ticket testing one of its assumptions was closed, so the UI can ask what it showed.

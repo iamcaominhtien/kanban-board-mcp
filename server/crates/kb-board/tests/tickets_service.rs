@@ -58,6 +58,10 @@ impl IdeaPromoteHook for Ideas {
         call(format!("deleted {}", ticket.id));
         Ok(())
     }
+
+    async fn keep_ticket_files(&self, _session: &Session, _ticket: &ticket::Model) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 struct Runs;

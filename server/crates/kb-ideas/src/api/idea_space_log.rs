@@ -230,6 +230,7 @@ pub(super) async fn post_promote(
         sub_tickets: &body.sub_tickets,
         acknowledge_not_ready: body.acknowledge_not_ready,
         workspace: body.workspace.as_str(),
+        second_ticket: body.second_ticket,
         author: Some(&author),
     };
     let (idea, ticket, children) = idea_promote::promote(&session, &idea_id, &args).await.map_err(caught)?;

@@ -553,6 +553,8 @@ export interface PromoteRequest {
   subTickets?: string[];
   acknowledgeNotReady?: boolean;
   workspace?: 'move' | 'copy' | 'leave';
+  /** Yes to a second ticket although an earlier one of the idea still exists. */
+  secondTicket?: boolean;
 }
 
 /** Mutation: create the ticket (and sub-tickets) from an idea. */
