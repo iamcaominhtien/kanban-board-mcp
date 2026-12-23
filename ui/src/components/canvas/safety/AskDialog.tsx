@@ -1,5 +1,7 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { useDialogKeys } from '../shell/useDialogKeys';
+import { useLook } from '../shell/useLook';
 import styles from './safety.module.css';
 
 export interface Choice {
@@ -26,32 +28,8 @@ interface Props {
 /** A question the canvas asks before something is replaced or removed. */
 export function AskDialog({ title, children, choices, onDismiss, wide, size, testId }: Props) {
   const ref = useRef<HTMLDivElement>(null);
-  const dismiss = useRef(onDismiss);
-  dismiss.current = onDismiss;
-  useEffect(() => {
-    const before = document.activeElement as HTMLElement | null;
-    // the dialog's keys are its own: nothing behind it acts on them
-    const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        dismiss.current();
-      } else if (e.key === 'Tab') {
-        const buttons = Array.from(ref.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? []);
-        if (!buttons.length) return;
-        const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
-        e.preventDefault();
-        buttons[(at + (e.shiftKey ? -1 : 1) + buttons.length) % buttons.length].focus();
-      }
-      e.stopPropagation();
-    };
-    window.addEventListener('keydown', key, true);
-    return () => {
-      window.removeEventListener('keydown', key, true);
-      // what had the focus may be gone (a menu that closed): the canvas takes it then
-      const there = before && before !== document.body && before.isConnected;
-      (there ? before : document.querySelector<HTMLElement>('[data-testid="canvas-plane"]'))?.focus?.();
-    };
-  }, []);
+  const look = useLook();
+  useDialogKeys(ref, onDismiss);
 
   // after the effect above, which notes where the focus was; again when the button becomes usable
   const focusOff = choices.some((c) => c.focus && c.disabled);
@@ -62,6 +40,7 @@ export function AskDialog({ title, children, choices, onDismiss, wide, size, tes
   return createPortal(
     <div
       className={`${styles.look} ${styles.scrim}`}
+      data-look={look}
       data-canvas-layer
       data-ui
       onMouseDown={(e) => {

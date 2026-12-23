@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { fetchDeleted, restoreDeleted, type DeletedEntry, type Restored } from '../../../api/canvases';
 import { CanvasIcon } from '../CanvasIcon';
 import { byWhom, deletedWhen } from './when';
@@ -11,19 +11,26 @@ interface Props {
   /** Save what is on screen first, so a delete just made is in the list. */
   settle: () => Promise<unknown>;
   onRestored: (restored: Restored) => Promise<unknown>;
+  /** How many things are in the list, each time it is read. */
+  onCount?: (count: number) => void;
   onClose: () => void;
 }
 
 /** The deleted frames and pages of a canvas, each with its way back. */
-export function RecentlyDeleted({ canvasId, me, canEdit, settle, onRestored, onClose }: Props) {
+export function RecentlyDeleted({ canvasId, me, canEdit, settle, onRestored, onCount, onClose }: Props) {
   const [entries, setEntries] = useState<DeletedEntry[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [failed, setFailed] = useState<{ entry: string | null } | null>(null);
 
+  const count = useRef(onCount);
+  count.current = onCount;
+
   const load = useCallback(async () => {
     try {
       await settle();
-      setEntries(await fetchDeleted(canvasId));
+      const list = await fetchDeleted(canvasId);
+      setEntries(list);
+      count.current?.(list.length);
       setFailed((f) => (f?.entry ? f : null));
     } catch {
       setFailed({ entry: null });
@@ -32,17 +39,6 @@ export function RecentlyDeleted({ canvasId, me, canEdit, settle, onRestored, onC
   useEffect(() => {
     void load();
   }, [load]);
-
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      e.preventDefault();
-      e.stopPropagation();
-      onClose();
-    };
-    window.addEventListener('keydown', key, true);
-    return () => window.removeEventListener('keydown', key, true);
-  }, [onClose]);
 
   const bringBack = async (id: string) => {
     setBusy(id);
@@ -61,15 +57,12 @@ export function RecentlyDeleted({ canvasId, me, canEdit, settle, onRestored, onC
   };
 
   return (
-    <div className={`${styles.look} ${styles.list}`} data-ui role="dialog" aria-label="Recently deleted">
+    <div className={`${styles.look} ${styles.list}`} data-testid="canvas-deleted">
       <div className={styles.head}>
-        <button type="button" className={styles.icon} onClick={onClose} aria-label="Back to the canvas">
+        <button type="button" className={styles.icon} onClick={onClose} aria-label="Back" data-hint="Back">
           <CanvasIcon name="left" size={14} />
         </button>
-        <span>Recently deleted</span>
-        <button type="button" className={styles.icon} onClick={onClose} aria-label="Close">
-          <CanvasIcon name="close" size={14} />
-        </button>
+        <h2>Recently deleted</h2>
       </div>
       {failed && (
         <div className={styles.problem} role="alert">
@@ -85,6 +78,7 @@ export function RecentlyDeleted({ canvasId, me, canEdit, settle, onRestored, onC
           </button>
         </div>
       )}
+      {!entries && !failed && [1, 2, 3].map((i) => <span key={i} className={styles.waiting} aria-hidden="true" />)}
       {entries?.length === 0 && (
         <div className={styles.hint}>
           Nothing has been deleted. Deleted frames and pages wait here until you bring them back.
@@ -94,7 +88,7 @@ export function RecentlyDeleted({ canvasId, me, canEdit, settle, onRestored, onC
         <div key={e.id} className={styles.card} data-testid="canvas-deleted-entry">
           <div className={styles.row}>
             <CanvasIcon name={e.kind === 'page' ? 'file' : 'frame'} size={14} />
-            <strong className={styles.name} title={e.name}>
+            <strong className={styles.name} data-hint={e.name} data-hint-cut data-hint-side="right">
               {e.name}
             </strong>
           </div>

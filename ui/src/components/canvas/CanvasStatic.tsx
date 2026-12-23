@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import type { CanvasDoc } from '../../api/canvases';
 import { BoardFrame, boardThumbUrl } from './BoardFrame';
 import { arrowLine, boundsOf, type Rect } from './planeMath';
+import { orderedPages } from './shell/names';
 import styles from './Canvas.module.css';
 
 export const NOTE_BG: Record<string, string> = {
@@ -60,7 +61,7 @@ export function CanvasStatic({
   live,
   interactive,
 }: Props) {
-  const page = pageId ?? doc.pages[0]?.id;
+  const page = pageId ?? orderedPages(doc.pages)[0]?.id;
   const items = useMemo(() => {
     const boards = doc.boards.filter((b) => (boardId ? b.id === boardId : b.page === page));
     const notes = boardId ? [] : doc.notes.filter((n) => n.page === page);
@@ -145,6 +146,15 @@ export function CanvasStatic({
           );
         })}
       </svg>
+      {names &&
+        items.boards.map((b) => {
+          const { left, top } = at(b.x, b.y);
+          return (
+            <div key={b.id} className={styles.sBoardName} style={{ left, top: top - 19, maxWidth: b.w * scale }}>
+              {b.name}
+            </div>
+          );
+        })}
       {items.boards.map((b) => (
         <div
           key={b.id}
@@ -152,14 +162,6 @@ export function CanvasStatic({
           style={{ ...at(b.x, b.y), width: b.w * scale, height: b.h * scale }}
           data-board={b.id}
         >
-          {names && (
-            <div className={styles.sBoardName} style={{ top: -19, fontSize: Math.max(10, 11.5) }}>
-              {b.name}
-              <span>
-                {Math.round(b.w)} x {Math.round(b.h)}
-              </span>
-            </div>
-          )}
           {drawLive ? (
             <BoardFrame canvasId={canvasId} board={b} scale={scale} live interactive={interactive} />
           ) : (

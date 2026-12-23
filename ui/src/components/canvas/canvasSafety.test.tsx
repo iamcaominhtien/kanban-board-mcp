@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Canvas, CanvasBoard, CanvasDoc } from '../../api/canvases';
 import { ToastProvider } from '../Toast';
@@ -136,6 +136,9 @@ afterEach(() => {
 
 const wait = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
 
+/** The Undo of the message (the top bar has one of its own). */
+const messageUndo = () => within(screen.getByTestId('canvas-message')).getByRole('button', { name: 'Undo' });
+
 async function open() {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   render(
@@ -183,7 +186,7 @@ test('the Undo of the message takes back that delete, and the message leaves aft
   const { key } = await open();
   key('Tab');
   key('Delete');
-  fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+  fireEvent.click(messageUndo());
   expect(screen.getAllByTestId('canvas-board')).toHaveLength(2);
   expect(screen.queryByTestId('canvas-message')).toBeNull();
   key('Tab');
@@ -194,8 +197,12 @@ test('the Undo of the message takes back that delete, and the message leaves aft
 
 test('a page is deleted only after the question, and its message offers Undo', async () => {
   await open();
-  fireEvent.click(screen.getByTestId('canvas-page-menu-btn'));
-  fireEvent.click(screen.getByRole('button', { name: 'Delete Reset password' }));
+  const askDelete = () => {
+    if (!screen.queryByTestId('canvas-page-menu')) fireEvent.click(screen.getByTestId('canvas-page-menu-btn'));
+    fireEvent.contextMenu(within(screen.getByTestId('canvas-page-menu')).getByText('Reset password'));
+    fireEvent.click(screen.getByTestId('canvas-page-delete'));
+  };
+  askDelete();
   const ask = screen.getByTestId('canvas-delete-page');
   expect(ask.textContent).toContain('Delete the page “Reset password”?');
   expect(ask.textContent).toContain('Its 1 frame, its notes and comments leave the canvas with it.');
@@ -204,12 +211,10 @@ test('a page is deleted only after the question, and its message offers Undo', a
   fireEvent.keyDown(window, { key: 'Escape' });
   expect(screen.queryByTestId('canvas-delete-page')).toBeNull();
 
-  // the menu closed when the question came up
-  fireEvent.click(screen.getByTestId('canvas-page-menu-btn'));
-  fireEvent.click(screen.getByRole('button', { name: 'Delete Reset password' }));
+  askDelete();
   fireEvent.click(screen.getByRole('button', { name: 'Delete page' }));
   expect(screen.getByTestId('canvas-message').textContent).toContain(
-    'Deleted the page “Reset password” and its 1 frame.',
+    'Deleted the page “Reset password” and its frame.',
   );
   await wait(1000);
   expect(patches()[0].remove).toEqual(['p_2', 'b_cccccccc']);
@@ -229,8 +234,10 @@ test('"Recently deleted" lists what is gone and brings it back', async () => {
     return reply({ rev: 6, kind: 'board', itemId: 'b_dddddddd', name: 'Wrong password', restored: ['b_dddddddd'] });
   };
   await open();
-  fireEvent.click(screen.getByTestId('canvas-page-menu-btn'));
-  await waitFor(() => expect(screen.getByTestId('canvas-recently-deleted').textContent).toContain('1'));
+  await wait(1300); // the number is read a moment after the canvas is drawn
+  await waitFor(() =>
+    expect(screen.getByTestId('canvas-recently-deleted').getAttribute('aria-label')).toBe('Recently deleted, 1'),
+  );
   fireEvent.click(screen.getByTestId('canvas-recently-deleted'));
   const row = await screen.findByTestId('canvas-deleted-entry');
   expect(row.textContent).toContain('Wrong password');
@@ -292,8 +299,11 @@ test('a delete the server refuses because the frame is held puts it back and say
   await wait(1000);
   await wait(1500);
   expect(screen.getAllByTestId('canvas-board')).toHaveLength(2);
-  expect(screen.getByText('Someone is editing a frame. Try again when they finish.')).toBeTruthy();
-  expect(screen.queryByTestId('canvas-message')).toBeNull();
+  // the message of the refusal took the place of "Deleted ...", so nothing says that it is gone
+  expect(screen.getByTestId('canvas-message').textContent).toContain(
+    'Someone is editing a frame. Try again when they finish.',
+  );
+  expect(screen.queryByText(/Deleted “/)).toBeNull();
 });
 
 test('a source editor left alone lets its frame go and keeps the text', async () => {
@@ -319,7 +329,7 @@ test('a frame somebody else took while the person was away keeps the text on scr
   handlers['POST /canvases/cv_12345678/boards/b_aaaaaaaa/lock'] = () =>
     reject(423, { code: 'board_locked', message: 'Ada is editing this.', holder: 'Ada' });
   fireEvent.click(screen.getByTestId('canvas-source-save'));
-  await screen.findByRole('button', { name: 'Save as new board' });
+  await screen.findByRole('button', { name: 'Save as new frame' });
   expect(screen.getByRole('button', { name: 'Copy my source' })).toBeTruthy();
 });
 
@@ -478,14 +488,18 @@ test('restoring a version while somebody edits a frame says who, and changes not
       <HistoryPanel
         canvasId="cv_12345678"
         canEdit
-        onClose={() => undefined}
+        version={4}
+        onVersion={() => undefined}
+        say={() => undefined}
+        hideMessage={() => undefined}
         onRestored={restored}
         frameName={() => 'Wrong password'}
       />,
     ),
   );
-  fireEvent.click((await screen.findAllByTestId('canvas-version'))[1]);
   fireEvent.click(await screen.findByTestId('canvas-restore'));
+  expect(calls.some((c) => c.method === 'POST')).toBe(false); // it asks first
+  fireEvent.click(screen.getByRole('button', { name: 'Restore' }));
   const ask = await screen.findByTestId('canvas-restore-held');
   expect(ask.textContent).toContain('Cannot restore version 4 now');
   expect(ask.textContent).toContain('Someone is editing a frame. Try again when they finish.');
@@ -544,7 +558,7 @@ test('earlier versions: the list, the choice with the arrow keys, bringing one b
   expect(posts()[0]).toMatchObject({ url: `${BOARD}/earlier/1/restore`, body: { baseContentRev: 2 } });
   const message = await screen.findByTestId('canvas-message');
   expect(message.textContent).toContain('Brought back “Your edits” in “Sign in”. No other frame changed.');
-  fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+  fireEvent.click(messageUndo());
   await waitFor(() => expect(posts()).toHaveLength(2));
   expect(posts()[1]).toMatchObject({ url: `${BOARD}/earlier/2/restore`, body: { baseContentRev: 7 } });
 });

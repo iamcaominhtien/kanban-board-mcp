@@ -22,6 +22,10 @@ import { CanvasIcon } from './CanvasIcon';
 import { AskDialog } from './safety/AskDialog';
 import { CanvasMessage } from './safety/CanvasMessage';
 import { TwoTabs, clock } from './safety/TwoTabs';
+import { FieldDialog } from './shell/FieldDialog';
+import { composing } from './shell/names';
+import { useLook } from './shell/useLook';
+import shell from './shell/Shell.module.css';
 import { selectorFor } from './pinAnchor';
 import { dataUrl, previewDocument } from './sourcePreview';
 import {
@@ -35,6 +39,7 @@ import { VisualInspector, type SelectedElementInfo } from './VisualInspector';
 import styles from './Canvas.module.css';
 
 type EditorMode = 'visual' | 'code' | 'split';
+const MODES: EditorMode[] = ['visual', 'split', 'code'];
 
 const KB_EDITS_OPEN = '<style data-kb-edits>';
 const KB_EDITS_CLOSE = '</style>';
@@ -155,6 +160,8 @@ interface Props {
   lockIdleSeconds?: number;
   /** This person's name: a newer save under it came from another tab. */
   me?: string;
+  /** The person may look at the code and copy it, not change it. */
+  readOnly?: boolean;
   /** Called after Save to canvas, with the saved board. */
   onSaved: (board: CanvasBoard) => void;
   /** Called when content was written and the editor stays open. */
@@ -186,7 +193,10 @@ export function SourceEditor({
   onClose,
   onNewBoard,
   me = 'user',
+  readOnly = false,
 }: Props) {
+  const look = useLook();
+  const [naming, setNaming] = useState(false);
   const [phase, setPhase] = useState<'locking' | 'ready' | 'busy' | 'lost' | 'blocked'>('locking');
   const [blocker, setBlocker] = useState<CanvasFailure | null>(null);
   const [files, setFiles] = useState<{ path: string; text: string }[]>([]);
@@ -194,7 +204,7 @@ export function SourceEditor({
   const [active, setActive] = useState('index.html');
   const [contentRev, setContentRev] = useState<number | null>(null);
   const [assets, setAssets] = useState<Record<string, string>>({});
-  const [editorMode, setEditorMode] = useState<EditorMode>('visual');
+  const [editorMode, setEditorMode] = useState<EditorMode>(readOnly ? 'split' : 'visual');
   const [viewport, setViewport] = useState<ViewportState>(() => defaultViewportFor(board.w));
   const [serverFiles, setServerFiles] = useState<Record<string, string>>({});
   const [selectedEl, setSelectedEl] = useState<SelectedElementInfo | null>(null);
@@ -778,9 +788,9 @@ export function SourceEditor({
       }),
     );
   };
-  const addFile = () => {
-    const name = window.prompt('File name (for example style.css)', 'style.css')?.trim();
-    if (!name || files.some((f) => f.path === name)) return;
+  const addFile = (typed: string) => {
+    const name = typed.trim();
+    setNaming(false);
     if (!TEXT.test(name)) {
       setError({
         code: 'invalid_file',
@@ -798,7 +808,7 @@ export function SourceEditor({
 
   if (phase === 'blocked') {
     return createPortal(
-      <div className={`${styles.scrim} ${styles.root}`} data-canvas-layer>
+      <div className={`${styles.scrim} ${styles.root}`} data-look={look} data-canvas-layer>
         <div
           className={styles.dialog}
           role="alertdialog"
@@ -808,18 +818,17 @@ export function SourceEditor({
           <div className={styles.dialogHead}>
             {blocker?.code === 'board_locked'
               ? `${blocker.holder} is editing ${board.name}`
-              : 'Could not open the source'}
+              : 'Could not open the frame'}
           </div>
           <div className={styles.dialogBody}>
             <div>
               {blocker?.code === 'board_locked'
-                ? `${startedAgo(blocker.since)}You can still look, comment and move the board. Edit is off until they save or leave.`
+                ? `${startedAgo(blocker.since)}You can still look, comment and move the frame. Editing is off until they save or leave.`
                 : blocker?.message}
             </div>
             {blocker?.code === 'board_locked' && (
               <div className={styles.hint}>
-                The lock ends when they save or cancel, close the editor, or have been idle for 10 minutes (shown to
-                them first).
+                You can edit once they save or cancel, close the frame, or leave it alone for 10 minutes.
               </div>
             )}
           </div>
@@ -836,21 +845,22 @@ export function SourceEditor({
 
   return createPortal(
     <div
-      className={`${styles.root} ${styles.sourceLayer}`}
+      className={`${styles.root} ${shell.shell} ${styles.sourceLayer}`}
+      data-look={look}
       role="dialog"
       aria-modal="true"
-      aria-label={`Edit ${board.name}`}
+      aria-label={`${readOnly ? 'Code of' : 'Edit'} ${board.name}`}
       data-testid="canvas-source-editor"
       data-canvas-layer
       onKeyDownCapture={(e) => {
         touch();
-        if (e.key === 'Escape') {
+        if (e.key === 'Escape' && !composing(e)) {
           e.stopPropagation();
           cancel();
         }
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
           e.preventDefault();
-          if (phase === 'ready') void save();
+          if (phase === 'ready' && !readOnly) void save();
         }
       }}
       onPointerDownCapture={touch}
@@ -862,7 +872,7 @@ export function SourceEditor({
         <b style={{ fontSize: 15 }}>{board.name}</b>
         <span className={styles.hint}>on canvas {canvasTitle}</span>
         <div className={styles.segmented} role="group" aria-label="Edit mode" style={{ marginLeft: 8 }}>
-          {(['visual', 'split', 'code'] as EditorMode[]).map((m) => (
+          {(readOnly ? MODES.slice(1) : MODES).map((m) => (
             <button
               key={m}
               type="button"
@@ -884,35 +894,38 @@ export function SourceEditor({
           </span>
         )}
         {phase === 'ready' && locked && (
-          <span className={styles.chip} style={{ background: '#e8f1fa' }} data-testid="canvas-locked-for-you">
+          <span className={styles.chip} data-testid="canvas-locked-for-you">
             <CanvasIcon name="lock" size={12} /> Locked for you
           </span>
         )}
-        {phase === 'ready' && !locked && (
+        {readOnly && <span className={styles.hint}>View only</span>}
+        {phase === 'ready' && !locked && !readOnly && (
           <span className={styles.hint} data-testid="canvas-not-locked">
             Not locked until you edit
           </span>
         )}
         {draftKept && <span className={styles.hint}>Draft kept on this computer</span>}
         <button type="button" className={styles.btn} onClick={cancel} data-testid="canvas-source-cancel">
-          Cancel
+          {readOnly ? 'Close' : 'Cancel'}
         </button>
-        <button
-          type="button"
-          className={`${styles.btn} ${styles.btnPrimary}`}
-          disabled={phase !== 'ready'}
-          onClick={() => void save()}
-          data-testid="canvas-source-save"
-        >
-          {phase === 'busy' ? 'Saving…' : 'Save to canvas'}
-        </button>
+        {!readOnly && (
+          <button
+            type="button"
+            className={`${styles.btn} ${styles.btnPrimary}`}
+            disabled={phase !== 'ready'}
+            onClick={() => void save()}
+            data-testid="canvas-source-save"
+          >
+            {phase === 'busy' ? 'Saving…' : 'Save to canvas'}
+          </button>
+        )}
       </div>
       {idleWarn && phase === 'ready' && locked && (
         <div
           className={`${styles.bannerWarn}`}
           style={{
             padding: '8px 16px',
-            borderBottom: '1px solid #f1d98a',
+            borderBottom: '1px solid var(--lk-border)',
             display: 'flex',
             gap: 12,
             alignItems: 'center',
@@ -931,7 +944,7 @@ export function SourceEditor({
           className={styles.bannerWarn}
           style={{
             padding: '8px 16px',
-            borderBottom: '1px solid #f1d98a',
+            borderBottom: '1px solid var(--lk-border)',
             display: 'flex',
             gap: 12,
             alignItems: 'center',
@@ -948,20 +961,20 @@ export function SourceEditor({
       {error && (
         <div
           className={styles.bannerErr}
-          style={{ padding: '10px 16px', borderBottom: '1px solid #efb4a6' }}
+          style={{ padding: '10px 16px', borderBottom: '1px solid var(--lk-border)' }}
           role="alert"
           data-testid="canvas-source-error"
         >
           <b>
             {error.code === 'board_too_large'
-              ? `This board is ${formatFileSize(error.sizeBytes ?? size)}`
+              ? `This frame is ${formatFileSize(error.sizeBytes ?? size)}`
               : error.code === 'board_conflict'
                 ? `${error.latestAuthor ?? 'Someone'} saved a newer version`
                 : 'Could not save'}
           </b>
           <div style={{ fontSize: 13 }}>{error.message}</div>
           {error.code === 'board_conflict' && (
-            <div style={{ fontSize: 13 }}>Your source stays in the editor. Saving it as a new board keeps both.</div>
+            <div style={{ fontSize: 13 }}>Your source stays in the editor. Saving it as a new frame keeps both.</div>
           )}
           <div style={{ marginTop: 6, display: 'flex', gap: 8 }}>
             <button type="button" className={`${styles.btn} ${styles.btnSm}`} onClick={() => setError(null)}>
@@ -969,7 +982,7 @@ export function SourceEditor({
             </button>
             {error.code === 'board_conflict' && (
               <button type="button" className={`${styles.btn} ${styles.btnSm}`} onClick={() => void saveAsNewBoard()}>
-                Save as new board
+                Save as new frame
               </button>
             )}
           </div>
@@ -978,7 +991,7 @@ export function SourceEditor({
       {phase === 'lost' && (
         <div
           className={styles.bannerWarn}
-          style={{ padding: '12px 16px', borderBottom: '1px solid #f1d98a' }}
+          style={{ padding: '12px 16px', borderBottom: '1px solid var(--lk-border)' }}
           role="alert"
           data-testid="canvas-lock-lost"
         >
@@ -993,7 +1006,7 @@ export function SourceEditor({
               className={`${styles.btn} ${styles.btnSm} ${styles.btnPrimary}`}
               onClick={() => void saveAsNewBoard()}
             >
-              Save as new board
+              Save as new frame
             </button>
             <button
               type="button"
@@ -1026,9 +1039,11 @@ export function SourceEditor({
                   {f.path === entry && <span className={styles.hint}>page</span>}
                 </button>
               ))}
-              <button type="button" className={styles.tab} onClick={addFile}>
-                + Add file
-              </button>
+              {!readOnly && (
+                <button type="button" className={styles.tab} onClick={() => setNaming(true)}>
+                  + Add file
+                </button>
+              )}
               <span className={styles.spacer} />
               <span className={styles.hint}>
                 {lines} {lines === 1 ? 'line' : 'lines'} · {formatFileSize(size)}
@@ -1056,6 +1071,7 @@ export function SourceEditor({
                 }}
                 data-testid="canvas-source-text"
                 disabled={phase !== 'ready'}
+                readOnly={readOnly}
               />
             )}
           </div>
@@ -1066,7 +1082,7 @@ export function SourceEditor({
               <ViewportControls value={viewport} onChange={setViewport} compact />
               <span
                 className={styles.chip}
-                style={{ background: '#f1f8f3', color: '#1f5a31' }}
+                style={{ background: 'var(--lk-accent-soft)', color: 'var(--lk-text)' }}
                 title="Runs like the file opened in a browser"
               >
                 Live preview
@@ -1094,7 +1110,7 @@ export function SourceEditor({
                       style={{ width: frameW, height: frameH, minHeight: 420 }}
                       title="Live preview"
                       srcDoc={preview.srcDoc}
-                      onLoad={bindIframeInspector}
+                      onLoad={readOnly ? undefined : bindIframeInspector}
                       data-testid="canvas-source-preview"
                     />
                   </DeviceFrame>
@@ -1103,7 +1119,7 @@ export function SourceEditor({
             </div>
           </div>
         )}
-        {editorMode !== 'code' && (
+        {editorMode !== 'code' && !readOnly && (
           <VisualInspector
             selected={selectedEl}
             tokens={dsQuery.data?.tokens ?? []}
@@ -1117,7 +1133,24 @@ export function SourceEditor({
           />
         )}
       </div>
-      {stale && phase === 'ready' && (
+      {naming && (
+        <FieldDialog
+          title="Add a file"
+          testId="canvas-add-code-file"
+          submit="Add file"
+          fields={[{ label: 'File name, for example style.css', value: 'style.css', maxLength: 120 }]}
+          problem={([name]) =>
+            !name.trim()
+              ? 'Type a name.'
+              : files.some((f) => f.path === name.trim())
+                ? 'There is a file with this name already.'
+                : null
+          }
+          onDone={([name]) => addFile(name)}
+          onClose={() => setNaming(false)}
+        />
+      )}
+      {stale && !readOnly && phase === 'ready' && (
         <AskDialog
           testId="canvas-stale-draft"
           wide

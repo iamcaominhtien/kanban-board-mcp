@@ -4,6 +4,7 @@ import { uploadAnyFile } from '../../api/tickets';
 import { MarkdownRenderer } from '../MarkdownRenderer';
 import { CanvasIcon } from './CanvasIcon';
 import { MentionBox } from './MentionBox';
+import { composing } from './shell/names';
 import { RefSuggester, type SuggestMember } from '../docs/RefSuggester';
 import styles from './Canvas.module.css';
 
@@ -26,6 +27,8 @@ interface Props {
   compact?: boolean;
   disabled?: boolean;
   testId?: string;
+  /** `onCancel` answers only Escape: no Cancel button (a reply box that is always there). */
+  quiet?: boolean;
 }
 
 /** Rich Canvas comment composer with image/file upload & paste, Markdown toolbar, Write/Preview, and @/[[/# suggester. */
@@ -42,6 +45,7 @@ export function CanvasCommentComposer({
   compact,
   disabled,
   testId,
+  quiet,
 }: Props) {
   const [tab, setTab] = useState<'write' | 'preview'>('write');
   const [chips, setChips] = useState<UploadChip[]>([]);
@@ -160,8 +164,8 @@ export function CanvasCommentComposer({
             </button>
             <button
               type="button"
-              title="Inline code"
-              aria-label="Inline code"
+              title="Code words"
+              aria-label="Code words"
               className={styles.composerFmtBtn}
               onClick={() => insertSnippet('`', '`', 'code')}
             >
@@ -209,13 +213,13 @@ export function CanvasCommentComposer({
               minHeight: compact ? 48 : 68,
               fontSize: 13,
               lineHeight: 1.5,
-              color: '#1e2a22',
+              color: 'var(--lk-text, #1e2a22)',
             }}
           >
             {value.trim() ? (
               <MarkdownRenderer>{value}</MarkdownRenderer>
             ) : (
-              <span style={{ color: '#8a998f', fontSize: 12 }}>Nothing to preview yet.</span>
+              <span style={{ color: 'var(--lk-text-muted, #8a998f)', fontSize: 12 }}>Nothing to preview yet.</span>
             )}
           </div>
         ) : projectId ? (
@@ -229,11 +233,13 @@ export function CanvasCommentComposer({
               data-testid={testId ?? 'canvas-comment-input'}
               onChange={(e) => onChange(e.target.value)}
               onKeyDown={(e) => {
-                if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && value.trim()) {
+                if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && value.trim() && !uploading) {
                   e.preventDefault();
                   onSubmit();
-                } else if (e.key === 'Escape' && onCancel) {
+                } else if (e.key === 'Escape' && onCancel && !composing(e)) {
+                  // the box closes, not what is around it
                   e.preventDefault();
+                  e.stopPropagation();
                   onCancel();
                 }
               }}
@@ -262,11 +268,12 @@ export function CanvasCommentComposer({
             autoFocus={autoFocus}
             testId={testId ?? 'canvas-comment-input'}
             onKeyDown={(e) => {
-              if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && value.trim()) {
+              if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && value.trim() && !uploading) {
                 e.preventDefault();
                 onSubmit();
-              } else if (e.key === 'Escape' && onCancel) {
+              } else if (e.key === 'Escape' && onCancel && !composing(e)) {
                 e.preventDefault();
+                e.stopPropagation();
                 onCancel();
               }
             }}
@@ -283,8 +290,9 @@ export function CanvasCommentComposer({
                   fontSize: 11,
                   padding: '2px 7px',
                   borderRadius: 6,
-                  background: c.status === 'error' ? '#fdecec' : '#eef6f0',
-                  color: c.status === 'error' ? '#b42318' : '#1f5a31',
+                  background:
+                    c.status === 'error' ? 'var(--lk-danger-soft, #fdecec)' : 'var(--lk-accent-soft, #eef6f0)',
+                  color: c.status === 'error' ? 'var(--lk-danger, #b42318)' : 'var(--lk-text, #1f5a31)',
                 }}
               >
                 {c.name} · {c.status === 'uploading' ? 'Uploading…' : c.status === 'done' ? 'Attached' : 'Failed'}
@@ -296,9 +304,9 @@ export function CanvasCommentComposer({
 
       {/* Footer */}
       <div className={styles.composerFoot}>
-        <span style={{ fontSize: 11, color: 'var(--cv-mute)' }}>⌘/Ctrl+Enter</span>
+        <span style={{ fontSize: 11, color: 'var(--cv-mute)' }}>Ctrl/⌘ + Enter</span>
         <div style={{ display: 'flex', gap: 6 }}>
-          {onCancel && (
+          {onCancel && !quiet && (
             <button type="button" className={`${styles.btn} ${styles.btnSm}`} onClick={onCancel}>
               Cancel
             </button>

@@ -239,7 +239,7 @@ export function ViewportControls({ value, onChange, compact }: ControlsProps) {
                       fontSize: 10,
                       fontWeight: 700,
                       textTransform: 'uppercase',
-                      color: '#5b6b60',
+                      color: 'var(--lk-text-muted, #5b6b60)',
                       padding: '2px 6px',
                     }}
                   >
@@ -253,7 +253,7 @@ export function ViewportControls({ value, onChange, compact }: ControlsProps) {
                       aria-pressed={value.presetId === p.id}
                       style={{
                         fontWeight: value.presetId === p.id ? 600 : 400,
-                        background: value.presetId === p.id ? '#eef6f0' : undefined,
+                        background: value.presetId === p.id ? 'var(--lk-accent-soft, #eef6f0)' : undefined,
                       }}
                       onClick={() => {
                         onChange({
@@ -272,13 +272,13 @@ export function ViewportControls({ value, onChange, compact }: ControlsProps) {
                   ))}
                 </div>
               ))}
-              <div style={{ borderTop: '1px solid #e3e8e5', paddingTop: 8, marginTop: 4 }}>
+              <div style={{ borderTop: '1px solid var(--lk-border, #e3e8e5)', paddingTop: 8, marginTop: 4 }}>
                 <div
                   style={{
                     fontSize: 10,
                     fontWeight: 700,
                     textTransform: 'uppercase',
-                    color: '#5b6b60',
+                    color: 'var(--lk-text-muted, #5b6b60)',
                     padding: '0 4px 4px',
                   }}
                 >
@@ -316,7 +316,10 @@ export function ViewportControls({ value, onChange, compact }: ControlsProps) {
                   </button>
                 </div>
                 {err && (
-                  <div data-testid="viewport-custom-error" style={{ color: '#b42318', fontSize: 11, marginTop: 4 }}>
+                  <div
+                    data-testid="viewport-custom-error"
+                    style={{ color: 'var(--lk-danger, #b42318)', fontSize: 11, marginTop: 4 }}
+                  >
                     {err}
                   </div>
                 )}

@@ -1,21 +1,21 @@
 /* Messages, dialogs and the "Recently deleted" list, as drawn on the design canvas (light look, "Giấy sáng").
    Sources: boards CanvasRedoMomentSafety, CanvasRedoMomentConflicts and CanvasRedoPanelDeleted. */
 .look {
-  --panel: #ffffff;
-  --panel-2: #f3f4ef;
-  --panel-3: #e8eae2;
-  --border: #d7dbd1;
-  --text: #1c2620;
-  --text-muted: #4d5a51;
-  --text-off: #8d978f;
-  --accent: #2e6f40;
-  --accent-hover: #275f37;
-  --on-accent: #ffffff;
-  --focus: #1d5fd1;
-  --danger: #a93822;
-  --danger-soft: #fbe9e5;
-  --scrim: rgba(20, 28, 23, 0.45);
-  --shadow: 0 8px 24px rgba(28, 38, 32, 0.18);
+  --panel: var(--lk-panel, #ffffff);
+  --panel-2: var(--lk-panel-2, #f3f4ef);
+  --panel-3: var(--lk-panel-3, #e8eae2);
+  --border: var(--lk-border, #d7dbd1);
+  --text: var(--lk-text, #1c2620);
+  --text-muted: var(--lk-text-muted, #4d5a51);
+  --text-off: var(--lk-text-off, #8d978f);
+  --accent: var(--lk-accent, #2e6f40);
+  --accent-hover: var(--lk-accent-hover, #275f37);
+  --on-accent: var(--lk-on-accent, #ffffff);
+  --focus: var(--lk-focus, #1d5fd1);
+  --danger: var(--lk-danger, #a93822);
+  --danger-soft: var(--lk-danger-soft, #fbe9e5);
+  --scrim: var(--lk-scrim, rgba(20, 28, 23, 0.45));
+  --shadow: var(--lk-shadow, 0 8px 24px rgba(28, 38, 32, 0.18));
   color: var(--text);
   font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
   font-size: 14px;
@@ -98,7 +98,7 @@
   animation: rise 200ms ease-out;
 }
 .toast .btn {
-  border-color: var(--panel);
+  border-color: transparent;
 }
 @keyframes rise {
   from {
@@ -181,27 +181,18 @@
 
 /* ---- Recently deleted ---- */
 .list {
-  position: absolute;
-  left: 12px;
-  top: 12px;
-  bottom: 12px;
-  z-index: 115;
-  width: 232px;
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 8px;
+  gap: 4px;
   overflow: auto;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--panel);
-  box-shadow: var(--shadow);
-  animation: appear 180ms ease-out;
 }
-@keyframes appear {
-  from {
-    opacity: 0;
-  }
+.waiting {
+  height: 44px;
+  flex: none;
+  border-radius: 12px;
+  background: var(--panel-3);
 }
 .head {
   display: flex;
@@ -210,8 +201,10 @@
   min-height: 36px;
   font-weight: 500;
 }
-.head span {
+.head h2 {
   flex: 1;
+  margin: 0;
+  font: inherit;
 }
 .icon {
   width: 28px;
@@ -334,8 +327,8 @@
   gap: 16px;
   overflow: hidden;
   padding: 20px 24px;
-  background-color: #d2d6cb;
-  background-image: radial-gradient(#b7bcae 1px, transparent 1px);
+  background-color: var(--lk-plane, #d2d6cb);
+  background-image: radial-gradient(var(--lk-plane-dot, #b7bcae) 1px, transparent 1px);
   background-size: 20px 20px;
   text-align: center;
 }
@@ -391,7 +384,7 @@
   background: var(--panel-2);
 }
 .verRow[aria-selected='true'] {
-  background: #dff3e4;
+  background: var(--lk-accent-soft, #dff3e4);
 }
 .verRow:focus-visible {
   outline: 2px solid var(--focus);
@@ -459,8 +452,8 @@
   gap: 8px;
   padding: 10px 12px;
   border-radius: 12px;
-  background: #fff3cf;
-  color: #5c4300;
+  background: var(--lk-warn-soft, #fff3cf);
+  color: var(--lk-warn-text, #5c4300);
   box-shadow: var(--shadow);
   font-weight: 600;
   line-height: 1.45;
@@ -507,8 +500,8 @@
   width: 312px;
   padding: 10px 12px;
   border-radius: 12px;
-  background: #e5eefb;
-  color: #1d3f73;
+  background: var(--lk-info-soft, #e5eefb);
+  color: var(--lk-info-text, #1d3f73);
   box-shadow: var(--shadow);
   font-weight: 600;
   pointer-events: auto;
@@ -552,8 +545,7 @@
   background: #fff;
 }
 @media (prefers-reduced-motion: reduce) {
-  .toast,
-  .list {
+  .toast {
     animation: none;
   }
 }

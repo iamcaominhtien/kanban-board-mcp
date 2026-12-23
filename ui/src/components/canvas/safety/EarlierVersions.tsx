@@ -8,6 +8,7 @@ import {
   type EarlierList,
 } from '../../../api/canvases';
 import { CanvasIcon } from '../CanvasIcon';
+import { useLook } from '../shell/useLook';
 import { useSize } from '../useWidth';
 import { entryCaption, entryLine, entryTitle, madeByAi } from './earlierWords';
 import { refusalWords } from './refusalWords';
@@ -38,6 +39,7 @@ export function EarlierVersions({ canvasId, board, me, onBringBack, onClose }: P
   const [picked, setPicked] = useState<number | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const look = useLook();
   const asked = useRef(0);
   const rootRef = useRef<HTMLDivElement>(null);
   const { ref: planeRef, size } = useSize<HTMLDivElement>();
@@ -214,6 +216,7 @@ export function EarlierVersions({ canvasId, board, me, onBringBack, onClose }: P
     <div
       ref={rootRef}
       className={`${styles.look} ${styles.versions}`}
+      data-look={look}
       role="dialog"
       aria-modal="true"
       aria-label="Earlier versions of this frame"
