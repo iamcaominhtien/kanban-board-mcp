@@ -346,10 +346,8 @@ pub(super) async fn save_content(
         info.insert("rev".into(), json!(new_rev));
         // who wrote this content, to say whose work a later save would replace
         info.insert("by".into(), json!(actor));
-        // the revision being replaced stays listed once the canvas no longer points at it
-        if let Some(rev) = cur_rev {
-            earlier::settle(&c.id, board_id, as_int(rev));
-        }
+        // the revision being replaced stays listed, and known, once the canvas no longer points at it
+        earlier::keep(&c.id, &board);
         let shown = info.get("entry").and_then(Value::as_str).unwrap_or_default().to_string();
         content::write_revision(&c.id, board_id, new_rev, &written)?;
         earlier::stamp(&c.id, board_id, new_rev, &earlier::Stamp::now(why, &shown, opts.ai_team))?;

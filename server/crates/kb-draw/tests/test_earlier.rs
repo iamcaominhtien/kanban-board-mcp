@@ -311,3 +311,34 @@ async fn test_what_a_failed_save_left_is_not_listed_and_refusals_change_nothing(
     assert_eq!(r.json()["detail"]["code"], json!("board_not_found"));
     b.restore(&edited, &old).await.assert_status(404);
 }
+
+/// Turn a frame into one saved before the records existed: no record beside its folders and no AI mark on it.
+fn as_saved_before_records(b: &Board, frame: &Value) {
+    let canvas = b.srv.uploads_dir().join("canvases").join(&b.canvas);
+    for entry in std::fs::read_dir(canvas.join("boards").join(text(&frame["id"]))).expect("revisions") {
+        let path = entry.expect("entry").path();
+        if path.is_file() {
+            std::fs::remove_file(path).expect("record");
+        }
+    }
+    let file = canvas.join("canvas.json");
+    let mut doc: Value = serde_json::from_slice(&std::fs::read(&file).expect("canvas file")).expect("json");
+    for board in doc["boards"].as_array_mut().expect("boards") {
+        if board["id"] == frame["id"] {
+            board.as_object_mut().expect("board").remove("ai_saved_by");
+        }
+    }
+    std::fs::write(file, serde_json::to_vec(&doc).expect("json")).expect("canvas file");
+}
+
+#[tokio::test]
+async fn test_a_frame_an_ai_made_before_the_records_is_still_the_ai_s_when_it_updates_it() {
+    let b = start!("test_a_frame_an_ai_made_before_the_records_is_still_the_ai_s_when_it_updates_it");
+    as_saved_before_records(&b, &b.frame("Sign in").await);
+
+    let updated = b.ai_update("Sign in", "<h1>Newer</h1>").await;
+    assert_eq!(updated["ai_changed"], Value::Null);
+    let list = b.earlier(&updated).await;
+    assert_eq!(kinds(&list), ["now", "added"]);
+    assert_eq!(list[1]["ai"], json!(true));
+}

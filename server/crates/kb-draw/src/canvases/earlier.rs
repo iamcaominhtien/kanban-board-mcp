@@ -97,6 +97,31 @@ pub fn settle(canvas_id: &str, board_id: &str, rev: i64) {
     }
 }
 
+/// Keep what is known about the revision a frame shows, called before a new one is written: its record is settled, and
+/// a revision from before the records gets one now, because the frame stops saying who saved it.
+pub(super) fn keep(canvas_id: &str, board: &Value) {
+    let (Some(rev), Some(id)) = (content_rev(board), board.get("id").and_then(Value::as_str)) else { return };
+    if read_stamp(canvas_id, id, rev).is_some() {
+        return settle(canvas_id, id, rev);
+    }
+    let (Ok(root), Ok(revs)) = (board_dir(canvas_id, id, rev), folders(canvas_id, id)) else { return };
+    let content = board.get("content");
+    let ai = shows_ai_work(canvas_id, board);
+    let by = text_of(board.get("ai_saved_by"))
+        .or_else(|| content.and_then(|c| text_of(c.get("by"))))
+        .unwrap_or(if ai { "AI" } else { "" });
+    let record = Stamp {
+        at: folder_time(&root),
+        by: by.to_string(),
+        ai,
+        why: if revs.first() == Some(&rev) { Why::Add } else { Why::Edit },
+        entry: content.and_then(|c| text_of(c.get("entry"))).unwrap_or_default().to_string(),
+        done: true,
+    };
+    // without it the revision is still listed, only with less said about it
+    let _ = stamp(canvas_id, id, rev, &record);
+}
+
 /// The revision a frame shows, or `None` for a frame without content.
 fn content_rev(board: &Value) -> Option<i64> {
     board.get("content").filter(|c| pyjson::truthy(c)).and_then(|c| c.get("rev")).filter(|v| !v.is_null()).map(as_int)
@@ -328,7 +353,9 @@ fn entry_out(kind: &str, of: &Saved) -> Map<String, Value> {
 /// content from just before the first hand edit set apart.
 fn entries(saved: &[Saved], current: Option<i64>) -> Vec<Value> {
     let first_hand = saved.iter().position(Saved::by_hand);
-    let before_hand = first_hand.and_then(|at| at.checked_sub(1));
+    // an old save over earlier content that names nobody may itself have been a hand edit, so it is not "before" one
+    let unknown = |s: &Saved| !s.ai && s.why == Why::Edit && s.by.is_empty();
+    let before_hand = first_hand.and_then(|at| at.checked_sub(1)).filter(|at| !unknown(&saved[*at]));
     let mut now = None;
     let mut out: Vec<Map<String, Value>> = Vec::new();
     // the index in `saved` of the newest revision of the last entry, while a next one may still join it
@@ -556,5 +583,15 @@ mod tests {
         // no known hand edit: nothing is claimed about old revisions that do not say who saved them
         let old = [saved(1, 0, "", false, Why::Add), saved(2, 1, "", false, Why::Edit)];
         assert_eq!(shape(&entries(&old, Some(2))), of(&[(2, "now", 1), (1, "added", 1)]));
+    }
+
+    #[test]
+    fn an_old_save_that_names_nobody_is_not_called_the_content_before_a_hand_edit() {
+        let old = [
+            saved(1, 0, "", false, Why::Add),
+            saved(2, 1, "", false, Why::Edit),
+            saved(3, 30, "user", false, Why::Edit),
+        ];
+        assert_eq!(shape(&entries(&old, Some(3))), of(&[(3, "now", 1), (2, "edits", 1), (1, "added", 1)]));
     }
 }
