@@ -132,7 +132,12 @@ pub(super) async fn run(run: &ai_run::Model, out: &mut Turn, args: RunArgs<'_>) 
         let prompt = render_inputs(skill, &inputs, by);
         pictures::stage(&prompt, &format!("assistant_{}", run.id)).map_err(said)?
     };
-    let deny: Vec<String> = launch::DEFAULT_DENY.iter().map(|rule| rule.to_string()).collect();
+    let mut deny: Vec<String> = launch::DEFAULT_DENY.iter().map(|rule| rule.to_string()).collect();
+    // `--tools` does not stop the CLI from reading what an `@path` in the prompt names, anywhere on the computer: the
+    // words of an idea are other people's. Both this rule and the variable below stop it (measured with CLI 2.1.357).
+    if read_only {
+        deny.push("Read".to_string());
+    }
     let debug_file = text_path("debug.log");
     let add_dirs: Vec<String> = [(!saved.is_empty()).then(|| folder.to_string_lossy().into_owned()), pictures_dir]
         .into_iter()
@@ -174,7 +179,9 @@ pub(super) async fn run(run: &ai_run::Model, out: &mut Turn, args: RunArgs<'_>) 
         Some(account) => accounts::env_for(account, &child_env()).await.map_err(said)?,
         None => child_env(),
     };
-    if !read_only {
+    if read_only {
+        set_env(&mut env, "CLAUDE_CODE_DISABLE_ATTACHMENTS", "1");
+    } else {
         set_env(&mut env, "KANBAN_URL", &board_url);
         set_env(&mut env, "KANBAN_RUN_TOKEN", token);
         set_env(&mut env, "KANBAN_RUN_ID", &run.id);

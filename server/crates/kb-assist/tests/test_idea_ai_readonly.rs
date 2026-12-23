@@ -80,6 +80,11 @@ fn system_of(turn: &Value) -> String {
 fn assert_read_only(turn: &Value, tools: &str) {
     assert_eq!(flag(turn, "--tools"), Some(tools), "{turn}");
     assert_eq!(flag(turn, "--permission-mode"), Some("dontAsk"), "{turn}");
+    // an `@path` in somebody's words must not make the CLI read that file
+    let settings: Value = serde_json::from_str(flag(turn, "--settings").expect("settings")).expect("json");
+    let deny = settings["permissions"]["deny"].as_array().expect("deny rules");
+    assert!(deny.iter().any(|rule| rule == "Read"), "{settings}");
+    assert_eq!(turn["no_attachments"], "1", "{turn}");
     let mcp: Value = serde_json::from_str(flag(turn, "--mcp-config").expect("mcp config")).expect("json");
     assert_eq!(mcp, json!({"mcpServers": {}}));
     let args = turn["args"].to_string();

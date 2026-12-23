@@ -8911,7 +8911,7 @@
         "--permission-mode",
         "dontAsk",
         "--settings",
-        "{\"permissions\": {\"deny\": [\"Bash(git push --force*)\", \"Bash(git push -f *)\", \"Bash(git push -f)\", \"Bash(git push * --force*)\", \"Bash(git push * -f)\", \"Bash(git push * -f *)\", \"Bash(rm -rf /*)\", \"Bash(rm -rf ~*)\"]}}",
+        "{\"permissions\": {\"deny\": [\"Bash(git push --force*)\", \"Bash(git push -f *)\", \"Bash(git push -f)\", \"Bash(git push * --force*)\", \"Bash(git push * -f)\", \"Bash(git push * -f *)\", \"Bash(rm -rf /*)\", \"Bash(rm -rf ~*)\", \"Read\"]}}",
         "--mcp-config",
         "{\"mcpServers\": {}}",
         "--strict-mcp-config",
@@ -8937,6 +8937,7 @@
        "cwd": "<ROOT>/data/ai-v2/assistant-cwd",
        "env": {
         "set": {
+         "CLAUDE_CODE_DISABLE_ATTACHMENTS": "1",
          "MCP_TOOL_TIMEOUT": "900000"
         },
         "removed": [
@@ -8958,7 +8959,8 @@
           "Bash(git push * -f)",
           "Bash(git push * -f *)",
           "Bash(rm -rf /*)",
-          "Bash(rm -rf ~*)"
+          "Bash(rm -rf ~*)",
+          "Read"
          ]
         }
        },
