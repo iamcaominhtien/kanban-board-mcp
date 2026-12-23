@@ -64,9 +64,9 @@ const MATRIX_STAGES: IdeaStage[] = ['inbox', 'exploring', 'ready', 'building', '
 
 /**
  * The matrix dot whose test ticket was opened. The ticket opens on its board, so Idea Space is gone by then; the next
- * time it opens, it is where you left it.
+ * time it opens on that project, it is where you left it.
  */
-let leftFromDot: string | null = null;
+let leftFrom: { dot: string; projectId: string | null } | null = null;
 
 /** The counts of a project with no ideas at all: the server leaves it out. */
 const NO_IDEAS: IdeaBucketCounts = {
@@ -241,10 +241,10 @@ export function IdeaSpace({
 }: Props) {
   const capture = useIdeaCapture();
   const [scope, setScope] = useState<ScopeState>(() => loadScope(currentProjectId));
-  const [view, setView] = useState<View>(() => (leftFromDot ? 'matrix' : 'list'));
-  const [initialDot] = useState(() => leftFromDot);
+  const [view, setView] = useState<View>(() => (leftFrom?.projectId === currentProjectId ? 'matrix' : 'list'));
+  const [initialDot] = useState(() => leftFrom?.dot ?? null);
   useEffect(() => {
-    leftFromDot = null;
+    leftFrom = null;
   }, []);
   // each view has its own filters, shown only there, so nothing is narrowed by a control that cannot be seen
   const [stage, setStage] = useState<StageFilter>('active');
@@ -621,7 +621,8 @@ export function IdeaSpace({
                 onClear={clearFilters}
                 onOpen={setOpenId}
                 onOpenTicket={(id, dot) => {
-                  leftFromDot = dot;
+                  const idea = ideas.find((i) => dot.startsWith(`${i.id}/`));
+                  leftFrom = { dot, projectId: idea?.projectId ?? null };
                   onOpenTicket(id);
                 }}
               />

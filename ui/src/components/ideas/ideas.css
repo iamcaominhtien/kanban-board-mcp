@@ -1373,7 +1373,7 @@ html[data-theme='bw'] .is-dot-disproved:not(.is-dot-sel, :hover) {
 .is-dot-btn::after {
   content: '';
   position: absolute;
-  inset: -4px;
+  inset: -5px;
   border-radius: 50%;
 }
 .is-dot-label {

@@ -794,6 +794,23 @@ export default {
       await quick().waitFor({ state: 'detached' });
     });
 
+    await s.step('List: a ticket chip on a row cut off by the window opens the ticket, not the idea', async () => {
+      await openSpace('All projects');
+      await filter('Building');
+      const chip = p.locator('[data-testid^="idea-row-"] .is-chip-btn').first();
+      await chip.waitFor();
+      const before = p.viewportSize();
+      // the window ends just under the middle of the chip
+      const box = await chip.boundingBox();
+      await p.setViewportSize({ width: before.width, height: Math.ceil(box.y + box.height / 2 + 3) });
+      const now = await chip.boundingBox();
+      await p.mouse.click(now.x + now.width / 2, now.y + now.height / 2);
+      await p.getByRole('dialog', { name: /^Ticket / }).waitFor();
+      await p.setViewportSize(before);
+      await p.getByRole('dialog', { name: /^Ticket / }).getByRole('button', { name: 'Close', exact: true }).click();
+      await p.getByRole('dialog', { name: /^Ticket / }).waitFor({ state: 'detached' });
+      await openSpace();
+    });
     await s.step('Triage: arrow keys move between ideas, "Open" and "Open the page" leave Triage, M merges into a suggested idea', async () => {
       await mk('Measure how long the board takes to load');
       await mk('Measure how long the board takes to load on slow networks');

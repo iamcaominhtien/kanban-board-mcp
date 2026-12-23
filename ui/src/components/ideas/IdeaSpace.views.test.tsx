@@ -166,6 +166,27 @@ describe('the list', () => {
     await waitFor(() => expect(http.put).toHaveBeenLastCalledWith(expect.any(String), { projectId: null }));
   });
 
+  it('scrolls to the row the keys reach, not to a row that is clicked', async () => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    rows = [row(1, 'exploring'), row(2, 'exploring')];
+    open();
+    fireEvent.focus(await screen.findByTestId('idea-row-IDEA-2'));
+    expect(scroll).not.toHaveBeenCalled();
+    fireEvent.keyDown(window, { key: 'ArrowUp' });
+    expect(scroll).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('idea-row-IDEA-1').getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('puts the keyboard back on Assign after Esc', async () => {
+    rows = [row(1, 'exploring', { projectId: null })];
+    open();
+    pickScope(/^No project/);
+    fireEvent.click(await screen.findByRole('button', { name: 'Assign' }));
+    fireEvent.keyDown(screen.getByRole('combobox', { name: 'Project' }), { key: 'Escape' });
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Assign' }));
+  });
+
   it('does not move an idea while the arrow keys look for a project', async () => {
     rows = [row(1, 'exploring', { projectId: null })];
     http.put.mockImplementation(() => ok({}));
@@ -274,7 +295,13 @@ describe('the matrix', () => {
     await within(side).findByText('In progress · Tuan Vo');
     fireEvent.click(within(side).getByRole('button', { name: /KAN-5 Ask 3 members/ }));
     expect(onOpenTicket).toHaveBeenCalledWith('KAN-5');
-    // the ticket opened on its board; Idea Space opens again where it was left, once
+    // the ticket opened on its board; Idea Space opens again where it was left, once, and only on that project
+    cleanup();
+    open('p2');
+    expect(screen.getByRole('tab', { name: 'List' }).getAttribute('aria-selected')).toBe('true');
+    tab('Matrix');
+    fireEvent.click(await screen.findByRole('button', { name: /^They pay/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /KAN-5 Ask 3 members/ }));
     cleanup();
     open();
     expect((await screen.findByRole('button', { name: /^They pay/ })).getAttribute('aria-pressed')).toBe('true');

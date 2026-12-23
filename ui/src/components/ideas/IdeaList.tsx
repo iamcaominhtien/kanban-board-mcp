@@ -206,12 +206,20 @@ export function IdeaList({
   const toast = useToast();
   const setProject = useSetIdeaProject();
   const [assigning, setAssigning] = useState<string | null>(null);
+  // Esc in the project menu puts the keyboard back on the Assign button that opened it
+  const cancelled = useRef<string | null>(null);
   const bodyRef = useRef<HTMLTableSectionElement>(null);
   // ideas of more than one project, or of none: the project takes the place of demand and ticket, as designed
   const showProject = scope !== 'project';
   const projectName = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
 
   useEffect(() => {
+    // Only the keys scroll to the row they reach, which may be below the fold. A click selects its row too, and a list
+    // that moves under a pressed mouse button takes the click to something else.
+    const go = (n: number) => {
+      onSelect(ideas[n].id);
+      bodyRef.current?.rows[n]?.scrollIntoView?.({ block: 'nearest' });
+    };
     // arrow keys move the selection, Enter opens it
     function onKey(e: KeyboardEvent) {
       const t = e.target as HTMLElement | null;
@@ -220,10 +228,10 @@ export function IdeaList({
       const i = ideas.findIndex((x) => x.id === selectedId);
       if (e.key === 'ArrowDown' || e.key === 'j') {
         e.preventDefault();
-        onSelect(ideas[Math.min(ideas.length - 1, i + 1)].id);
+        go(Math.min(ideas.length - 1, i + 1));
       } else if (e.key === 'ArrowUp' || e.key === 'k') {
         e.preventDefault();
-        onSelect(ideas[Math.max(0, i - 1)].id);
+        go(Math.max(0, i - 1));
       } else if (e.key === 'Enter' && i >= 0 && !(t && /^(BUTTON|A)$/.test(t.tagName))) {
         e.preventDefault();
         onOpen(ideas[i].id);
@@ -232,11 +240,6 @@ export function IdeaList({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [ideas, selectedId, onSelect, onOpen]);
-
-  // the row the arrow keys reach may be below the fold
-  useEffect(() => {
-    bodyRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest' });
-  }, [selectedId]);
 
   async function assign(idea: IdeaRow, projectId: string | null) {
     setAssigning(null);
@@ -310,7 +313,13 @@ export function IdeaList({
                       <span className="is-dot" style={{ background: project.color }} /> <span>{project.name}</span>
                     </span>
                   ) : assigning === idea.id ? (
-                    <AssignProject onAssign={(id) => void assign(idea, id)} onCancel={() => setAssigning(null)} />
+                    <AssignProject
+                      onAssign={(id) => void assign(idea, id)}
+                      onCancel={() => {
+                        cancelled.current = idea.id;
+                        setAssigning(null);
+                      }}
+                    />
                   ) : (
                     <span className="is-row-project">
                       <span className="is-warn">No project</span>
@@ -318,8 +327,10 @@ export function IdeaList({
                         <button
                           type="button"
                           className="is-btn is-btn-sm"
+                          autoFocus={cancelled.current === idea.id}
                           onClick={(e) => {
                             e.stopPropagation();
+                            cancelled.current = null;
                             setAssigning(idea.id);
                           }}
                         >
