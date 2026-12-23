@@ -525,7 +525,8 @@ function presentHtml() {
   const open = D.comments.filter((c) => c.frame === f.id && !c.done);
   const h = window.innerHeight - (S.pstrip ? 310 : 200) - (S.pmark ? 56 : 0);
   const room = window.innerWidth - 80 - (S.pc ? 324 : 0);
-    const mode = S.pfit || 'whole'; // whole first, so nothing of the frame is cut off unasked
+    // whole first; a page so long that whole would shrink it under half opens fitted to width, as today's large view does
+  const mode = S.pfit || (h / (v.h + pad) < 0.5 ? 'width' : 'whole');
   const pad = !outline ? 0 : bodyOf(v) === 'window' ? 40 : bodyOf(v) === 'se' ? 210 : bodyOf(v) === 'tablet' ? 48 : 26;
   const z = S.pz || (mode === 'width' ? Math.min(1.25, (room - (outline ? 32 : 0)) / v.w) : Math.min(1.2, h / (v.h + pad), room / (v.w + (outline ? 32 : 0))));
   S.pzShown = z; S.pfitShown = mode;

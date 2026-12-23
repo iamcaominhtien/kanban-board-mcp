@@ -939,13 +939,18 @@ def device(kind, content, rotated=False, outline=True):
     screen = f'<div style="position:relative;width:{w}px;height:{h}px;overflow:hidden;background:#ffffff">{kit.frame((w - inner) // 2, 0, inner, h, content, scale=s)}</div>'
     if not outline:
         return screen
-    shell = "background:#222925;border:2px solid #3c4a42;"
+    z = {"phone": 0.36, "tablet": 0.3, "desktop": 1}[kind]
     if kind == "desktop":
-        dots = "".join(f'<span style="width:9px;height:9px;border-radius:50%;background:{c}"></span>' for c in ("#ff5f57", "#febc2e", "#28c840"))
-        return (f'<div style="{shell}border-radius:10px;overflow:hidden"><div style="height:24px;display:flex;gap:6px;align-items:center;padding:0 10px;color:#e8f0ea;'
-                f'font-size:11px">{dots}<span style="margin-left:6px">Sign in</span></div>{screen}</div>')
-    pad = {"phone": "14px 28px" if rotated else "26px 12px", "tablet": "14px 22px" if rotated else "22px 14px"}[kind]
-    return f'<div style="{shell}padding:{pad};border-radius:{32 if kind == "phone" else 24}px"><div style="border-radius:{16 if kind == "phone" else 8}px;overflow:hidden">{screen}</div></div>'
+        return (f'<div class="device desktop"><div class="winbar"><span class="dots"><i></i><i></i><i></i></span>'
+                f'<span class="address">Sign in</span></div>{screen}</div>')
+    turned = rotated and kind == "phone"
+    status = ('<span class="dstatus"><b>9:41</b><span class="dsig"><i></i><i></i><i></i><i></i><em></em></span></span>' if kind == "phone" else "")
+    extras = ('<span class="disland"></span><span class="dhome"></span>' if kind == "phone" else '<span class="dhome"></span>')
+    keys = '<i class="dkey k1"></i><i class="dkey k2"></i><i class="dkey k3"></i><i class="dkey k4"></i>' if kind == "phone" else ""
+    lens = '<span class="dlens"></span>' if kind == "tablet" else ""
+    body = "iphone" if kind == "phone" else "tablet"
+    return (f'<div class="device {kind} {body}{" turned" if turned else ""}" style="--z:{z}">{keys}{lens}'
+            f'<div class="dscreen">{screen}{status}{extras}</div></div>')
 
 
 def b_present():

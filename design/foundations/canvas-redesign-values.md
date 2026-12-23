@@ -30,6 +30,9 @@ Build with these names. The source is `design/scripts/canvas-redesign/kit.py`.
 | `--warn-text` | `#5c4300` | `#ffe29a` | Warning text |
 | `--info-soft` | `#e5eefb` | `#182a42` | Notice background |
 | `--info-text` | `#1d3f73` | `#b8d3ff` | Notice text |
+| `--ai` | `#6d3fd1` | `#a98bff` | Outline of what AI just changed |
+| `--ai-soft` | `#efe8fd` | `#2a2140` | AI chip, AI notice |
+| `--ai-text` | `#5a2fb8` | `#d3c2ff` | Text on ai-soft |
 | `--comment` | `#8a6410` | `#f0c467` | Comment pins |
 | `--on-comment` | `#ffffff` | `#231a04` | Number inside a comment pin |
 | `--scrim` | `rgba(20,28,23,.45)` | `rgba(0,0,0,.6)` | Behind a dialog |

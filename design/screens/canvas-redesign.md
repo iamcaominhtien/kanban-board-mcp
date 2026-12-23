@@ -18,6 +18,7 @@
 | Shell; full window, inside a Docs page, 1100 px window | `CanvasRedoShell`, `CanvasRedoShell2`, `CanvasRedoShell3` |
 | Every control state; named values | `CanvasRedoControls`, `CanvasRedoValues` |
 | Left panel: pages, frames, layers, recently deleted | `CanvasRedoPanelPages`, `CanvasRedoPanelFrames`, `CanvasRedoPanelLayers`, `CanvasRedoPanelDeleted` |
+| Kept from today: releases 5.7.0 to 5.8.0 | `CanvasRedoParityPresent`, `CanvasRedoParityEditor` |
 | Right panel: properties | `CanvasRedoPanelProps`, `CanvasRedoPanelPropsMore`, `CanvasRedoPanelPropsContent`, `CanvasRedoPanelPropsContent2`, `CanvasRedoPanelPropsLists`, `CanvasRedoPanelPropsShapes`, `CanvasRedoPanelStyle` |
 | Right panel: comments, design (shared styles), history | `CanvasRedoPanelComments`, `CanvasRedoPanelCommentsMore`, `CanvasRedoPanelCommentsMore2`, `CanvasRedoPanelCommentsMore3`, `CanvasRedoPanelShared`, `CanvasRedoPanelHistory`, `CanvasRedoPanelHistory2` |
 | Insert tools and every element type of gh-381 | `CanvasRedoEditInsert`, `CanvasRedoEditInsert2`, `CanvasRedoEditElements` |
@@ -67,7 +68,10 @@ These shipped in 5.7.0 and 5.8.0. The redesign keeps them; a build that loses on
 | Frames stay live pages at every zoom | Edit on the canvas |
 | Ctrl or ⌘ + Enter sends a comment; Enter is a new line; comments are Markdown with Write, Preview and upload | Comments boards, prototype |
 | Input methods (Vietnamese Telex, VNI) own Enter and Escape in every field while composing | Comments and Edit boards, prototype |
-| A tall frame opens in Present fitted to width, from the top | Present boards, prototype |
+| A very long page opens in Present fitted to width, from the top (a screen-sized frame opens whole) | Present boards, prototype |
+| The address keeps the open canvas and page, so a reload or a link returns there | Not drawn: check in code |
+| No white bands while scrolling a tall frame: the editor behind Present is not painted | Not drawn: check in code |
+| A frame that draws itself while running is not blank in the preview | Not drawn: check in code |
 | Frames list with live thumbnails, order, size and kind; page search; frame count per page | Side panels |
 | A frame an AI saved last is marked with its name | Side panels, Moments |
 | The pin box flips above and stays clear of the tool bar | Comments boards |
@@ -2170,7 +2174,7 @@ Source: [CanvasRedoMomentPresentTools.dc.html](../source/CanvasRedoMomentPresent
 | Control or element | State | What causes it | What happens next |
 |---|---|---|---|
 | Desktop / Tablet / Phone | One is on | Click | The frame is drawn at that width; comment pins move with what they point at |
-| Desktop / Tablet / Phone | Unavailable | The frame does not change with width | Its own size is shown |
+| Desktop / Tablet / Phone | Hidden | The frame does not change with width | 'Fixed width' and its own size take their place |
 | Rotate | Only on tablet and phone | Click | Swaps width and height |
 | Device outline | On / off | Click | Draws or removes the device around the frame |
 | Custom… | Not accepted | A number outside 200 to 3840 | The sentence says the range |
@@ -2297,3 +2301,42 @@ Source: [CanvasRedoMomentLinks2.dc.html](../source/CanvasRedoMomentLinks2.dc.htm
 |---|---|---|---|
 | Go to frame | Only “Do nothing” | The canvas has one frame | The sentence says what to add |
 | Link mark | Small, on the element | Not selected | Hover shows “Goes to …”; left out of downloaded pictures |
+
+## Present · kept from today's large view
+
+Source: [CanvasRedoParityPresent.dc.html](../source/CanvasRedoParityPresent.dc.html). Everything the large view and Present could do in the current app, in the one Present.
+
+### AI, pages, comments, arrows, keys
+
+![AI, pages, comments, arrows, keys](../images/canvas-redesign/CanvasRedoParityPresent-1.png)
+
+| Control or element | State | What causes it | What happens next |
+|---|---|---|---|
+| Send N to AI | Hidden | Nothing is waiting, or “Send at once” is on | Switching to “Send at once” sends what waits |
+| Page | Resting, open | Click | Shows that page's frames |
+| Edge arrow | Hidden | First or last frame | Click goes one frame |
+| Top bar | Faded | 3 seconds with no pointer move or key | A move brings it back |
+| Zoom number | Resting | Click | 100%, and again the automatic fit |
+| A very long page | Fitted to width | Whole would be under half size | Scrolls from its top |
+
+## Editor · kept from today
+
+Source: [CanvasRedoParityEditor.dc.html](../source/CanvasRedoParityEditor.dc.html). Menus and tools of the current app, and where each one is now.
+
+### Menus
+
+![Menus](../images/canvas-redesign/CanvasRedoParityEditor-1.png)
+
+| Control or element | State | What causes it | What happens next |
+|---|---|---|---|
+| A download | Preparing | Click | A message says the file is being made |
+
+### Panels and the plane
+
+![Panels and the plane](../images/canvas-redesign/CanvasRedoParityEditor-2.png)
+
+| Control or element | State | What causes it | What happens next |
+|---|---|---|---|
+| Colour, size, font | Applied at once | Click on a running frame | Its movement and buttons keep working |
+| Words, move, insert | Asks first | On a running frame | That part stops moving; the old one stays in earlier versions |
+| Page name in the top bar | Shown | Left panel folded | Opens the list of pages |
