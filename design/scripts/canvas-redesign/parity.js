@@ -72,7 +72,7 @@ act = function (a) {
     case 'map': S.nomap = !S.nomap; return done();
     case 'framesopen': S.fq = ''; return done();
     case 'draw': S.drawing = S.drawing ? null : S.sel.el; return done();
-    case 'framedownload': toast(`Preparing “${selFrame().name}.png” (this frame). The app saves it to your computer.`); return done();
+    case 'framedownload': toast(`Preparing “${selFrame().name}” (this frame): a PNG picture and a ZIP of its files.`); return done();
     case 'rename': S.sel = { frame: S.sel.frame }; S.showRight = true; S.noRight = false; S.tab = 'Properties'; S.menu = null; render(); document.querySelector('[data-fname]')?.select(); return;
     case 'fitheight': { const f = selFrame(); change(() => { f.h = Math.max(200, f.els.reduce((n, e) => n + (e.h || 40) + (f.gap || 14), 68)); }); S.menu = null; return done(); }
     case 'fromfile': if (arg === 'Replaced picture') { change(() => { const f = selFrame(); f.els = [make('Image', { h: 520, w: 312 })]; f.madeByAI = null; }); toast('Replaced the frame’s content'); S.menu = null; return done(); }
@@ -486,6 +486,8 @@ render = function () { // eslint-disable-line no-func-assign
   const fr = S.sel && !S.sel.el && !S.inside && document.querySelector(`#stage [data-fr="${S.sel.frame}"]`);
   if (fr) fr.insertAdjacentHTML('beforeend', ['nw', 'n', 'ne', 'w', 'e', 'sw', 's', 'se'].map((d) => `<i class="fgrip ${d}" data-grip="${d}" title="Drag to resize the frame" aria-label="Resize frame ${d}"></i>`).join(''));
   if (S.try) document.querySelector(`#stage [data-wrap="${S.try}"]`)?.classList.add('running');
+  // a frame being tried takes typing, as its page would
+  if (S.try) document.querySelectorAll(`#stage [data-wrap="${S.try}"] [data-el] span[style*="height:48px"]`).forEach((n) => { n.contentEditable = 'true'; n.classList.add('pfill'); n.setAttribute('aria-label', 'Type here'); });
   narrow();
   D?.frames.forEach((f) => f.els.forEach((e) => { if (!e.strokes) return; document.querySelectorAll(`[data-el="${e.id}"]`).forEach((n) => { n.style.position = n.style.position || 'relative'; n.insertAdjacentHTML('beforeend', `<svg class="pdraw" viewBox="0 0 1 1" preserveAspectRatio="none">${e.strokes.map((p) => `<polyline points="${p.map((q) => q.join(',')).join(' ')}"/>`).join('')}</svg>`); }); }));
   if (S.present != null && !S.pmark) document.querySelectorAll('.presentwrap [data-el] span[style*="height:48px"]').forEach((n) => { n.contentEditable = 'true'; n.classList.add('pfill'); n.setAttribute('aria-label', 'Type here'); });

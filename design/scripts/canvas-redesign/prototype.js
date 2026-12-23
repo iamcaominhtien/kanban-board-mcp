@@ -1056,7 +1056,7 @@ document.addEventListener('pointerdown', (ev) => {
   }
   if (t.closest('.edit')) return;
   if (t.dataset.resize) { down = { kind: 'resize', dir: t.dataset.resize, x: ev.clientX, y: ev.clientY, w: selEl().w, h: selEl().h, saved: snap() }; ev.preventDefault(); return; }
-  if (t.closest('[data-act]') || t.closest('input,select,textarea,.menu,.dialog,.alabel')) return;
+  if (t.closest('[data-act]') || t.closest('input,select,textarea,.menu,.dialog,.alabel,.pfill')) return;
   if (S.edit) { commitText(); return; }
   const el = t.closest('[data-el]'); const fr = t.closest('[data-fr]') || t.closest('[data-title]');
   const frameId = fr?.dataset.fr || fr?.dataset.title;
