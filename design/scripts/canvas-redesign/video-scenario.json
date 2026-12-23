@@ -597,10 +597,6 @@
      "seconds": 1.0
     },
     {
-     "do": "spot",
-     "target": "css:.thcard .aiwork"
-    },
-    {
      "do": "wait",
      "seconds": 0.8
     },
@@ -711,6 +707,10 @@
    "cap": "Xem như trên điện thoại, máy tính bảng",
    "say": "Thanh dưới chọn cỡ máy. Bật Phone là thấy ngay trong khung điện thoại, chuyển sang Tablet cũng vậy.",
    "steps": [
+    {
+     "do": "key",
+     "key": "ArrowLeft"
+    },
     {
      "do": "click",
      "target": "css:[data-act=\"pkind:phone\"]",
