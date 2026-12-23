@@ -18,8 +18,8 @@ interface Props {
   onDelete?: (pageId: string) => void;
   /** Opens "Recently deleted"; the row is shown when this is given. */
   onShowDeleted?: () => void;
-  /** How many things wait there. */
-  deletedCount?: number;
+  /** How many things wait there; asked each time the menu opens. */
+  countDeleted?: () => Promise<number>;
 }
 
 /** Compact page selector popover (upward for Editor dock, downward for Viewer header) with search and page CRUD. */
@@ -35,13 +35,14 @@ export function PageMenu({
   onRename,
   onDelete,
   onShowDeleted,
-  deletedCount,
+  countDeleted,
 }: Props) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editVal, setEditVal] = useState('');
   const [menuPos, setMenuPos] = useState<{ top: number; left: number } | null>(null);
+  const [deletedCount, setDeletedCount] = useState(0);
   const wrapRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -95,6 +96,8 @@ export function PageMenu({
       <button
         type="button"
         onClick={() => {
+          // without an answer the row simply carries no number
+          if (!open) void countDeleted?.().then(setDeletedCount, () => setDeletedCount(0));
           setOpen((v) => {
             const next = !v;
             if (next && direction === 'down' && wrapRef.current) {

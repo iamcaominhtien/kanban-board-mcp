@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import {
+  fetchDeleted,
   addBoard,
   addThread,
   canvasDownloadUrl,
@@ -2327,6 +2328,11 @@ export function CanvasEditor({
           <div className={styles.toolbarBottom} data-ui role="toolbar" aria-label="Tools" data-testid="canvas-tools">
             <PageMenu
               onShowDeleted={() => setShowDeleted(true)}
+              countDeleted={async () => {
+                // save first, so a delete just made is counted
+                await ed.saveNow();
+                return (await fetchDeleted(canvasId)).length;
+              }}
               pages={doc.pages}
               boards={doc.boards}
               pageId={pageId}

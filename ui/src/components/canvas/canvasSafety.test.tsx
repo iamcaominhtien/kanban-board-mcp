@@ -226,6 +226,7 @@ test('"Recently deleted" lists what is gone and brings it back', async () => {
   };
   await open();
   fireEvent.click(screen.getByTestId('canvas-page-menu-btn'));
+  await waitFor(() => expect(screen.getByTestId('canvas-recently-deleted').textContent).toContain('1'));
   fireEvent.click(screen.getByTestId('canvas-recently-deleted'));
   const row = await screen.findByTestId('canvas-deleted-entry');
   expect(row.textContent).toContain('Wrong password');
