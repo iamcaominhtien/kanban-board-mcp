@@ -113,6 +113,7 @@ jobs:
           filter: blob:none
           sparse-checkout: |
             ${{ env.SERVER_DIR }}
+            .github/scripts
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
