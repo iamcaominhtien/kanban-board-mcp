@@ -512,7 +512,7 @@ async fn do_call(pid: &str, call: &Value) -> Value {
             for step in call["steps"].as_array().expect("steps") {
                 let key = pyjson::dumps(step);
                 let got = match step[0].as_str().unwrap_or("") {
-                    "state" => editor::state(&session, pid, step[1].as_str().unwrap_or(""))
+                    "state" => editor::state(&session, pid, step[1].as_str().unwrap_or(""), None)
                         .await
                         .map(Value::Object)
                         .map_err(|e| fail_editor(&e)),

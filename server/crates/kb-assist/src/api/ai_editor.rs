@@ -82,7 +82,6 @@ struct StateQuery {
     surface: String,
     #[allow(dead_code)]
     ticket_id: Option<String>,
-    #[allow(dead_code)]
     idea_id: Option<String>,
 }
 
@@ -90,7 +89,9 @@ struct StateQuery {
 async fn get_editor_state(Path(project_id): Path<String>, Query(query): Query<StateQuery>) -> Res<Json<Value>> {
     let session = kb_db::session();
     project_exists(&session, &project_id).await?;
-    let out = svc_editor::state(&session, &project_id, &query.surface).await.map_err(assist_failure)?;
+    let out = svc_editor::state(&session, &project_id, &query.surface, query.idea_id.as_deref())
+        .await
+        .map_err(assist_failure)?;
     Ok(Json(Value::Object(out)))
 }
 

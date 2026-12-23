@@ -8,7 +8,8 @@ mod common;
 
 use kb_assist::assistant::chat::{self, SendOpts};
 use kb_assist::assistant::engine::OLD_CLI;
-use kb_assist::assistant::ideas;
+use kb_assist::assistant::errors::Error as AssistFailure;
+use kb_assist::assistant::{drafts, editor, ideas};
 use kb_db::database;
 use kb_db::entities::{
     ai_project_settings, ai_team, ai_usage, docs_page, docs_version, idea_comment, idea_log_entry, idea_ticket, member,
@@ -375,4 +376,62 @@ async fn a_follow_up_question_is_read_with_what_was_said_before() {
     let turns = common::prompts(&record);
     assert!(prompt_of(&turns[0]).contains("MARK-EARLIER"), "{}", prompt_of(&turns[0]));
     assert!(!prompt_of(&turns[1]).contains("MARK-EARLIER"), "{}", prompt_of(&turns[1]));
+}
+
+fn draft_body(idea_id: &str) -> Map<String, Value> {
+    map(json!({"surface": "idea", "action": "improve", "selection": "Offline mode", "idea_id": idea_id}))
+}
+
+async fn written(draft_id: &str) -> Map<String, Value> {
+    common::until("the draft to be written", 10.0, || drafts::find(draft_id).is_some_and(|d| d["status"] != "pending"))
+        .await;
+    drafts::get(draft_id).expect("the draft")
+}
+
+#[tokio::test]
+async fn the_ai_in_an_idea_page_only_reads_and_counts_on_the_ideas_budget() {
+    let _guard = common::init().await;
+    let (pid, id) = setup().await;
+    let record = record();
+    let s = database::session();
+    let draft = editor::start(&s, &pid, &draft_body(&id), BY).await.expect("start");
+    let draft_id = draft["id"].as_str().expect("id").to_string();
+    assert_eq!(written(&draft_id).await["status"], "open");
+    editor::again(&draft_id, BY, false).await.expect("again");
+    assert_eq!(written(&draft_id).await["status"], "open");
+    let turns = common::prompts(&record);
+    assert_eq!(turns.len(), 2);
+    for turn in &turns {
+        assert_read_only(turn, "");
+        for mark in ["MARK-PAGE", "MARK-COMMENT", "MARK-LOG"] {
+            assert!(prompt_of(turn).contains(mark), "{mark}: {}", prompt_of(turn));
+        }
+        assert!(system_of(turn).contains("# idea-write"));
+    }
+    assert_eq!(ideas::status(&s, Some(&pid)).await.expect("status")["spent_today"], 0.04, "both drafts");
+}
+
+#[tokio::test]
+async fn the_ai_in_an_idea_page_obeys_the_idea_space_settings() {
+    let _guard = common::init().await;
+    let (pid, id) = setup().await;
+    let record = record();
+    let s = database::session();
+    let code = |state: Map<String, Value>| state["availability"]["code"].as_str().unwrap_or("").to_string();
+    assert_eq!(code(editor::state(&s, &pid, "idea", Some(&id)).await.expect("state")), "ok");
+    let draft = editor::start(&s, &pid, &draft_body(&id), BY).await.expect("start");
+    let draft_id = draft["id"].as_str().expect("id").to_string();
+    written(&draft_id).await;
+
+    ideas::update_settings(&s, Some(&pid), &map(json!({"enabled": false}))).await.expect("off");
+    assert_eq!(code(editor::state(&s, &pid, "idea", Some(&id)).await.expect("state")), "off");
+    match editor::start(&s, &pid, &draft_body(&id), BY).await {
+        Err(AssistFailure::Assist(e)) => assert_eq!(e.code, "off"),
+        other => panic!("{other:?}"),
+    }
+    // "Try again" on a draft from before the switch went off starts nothing either
+    editor::again(&draft_id, BY, false).await.expect("again");
+    let again = written(&draft_id).await;
+    assert!(again["status"] == "failed" && again["result"]["error"]["code"] == "off", "{again:?}");
+    assert_eq!(common::prompts(&record).len(), 1);
 }

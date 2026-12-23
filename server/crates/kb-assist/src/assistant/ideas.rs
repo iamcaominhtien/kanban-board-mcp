@@ -238,8 +238,14 @@ pub async fn status(session: &Session, project_id: Option<&str>) -> Result<Map<S
     Ok(out)
 }
 
-/// `_require`: the project to book on, or the reason AI cannot help now.
-async fn require(session: &Session, project_id: Option<&str>, switch: Option<&str>) -> Result<String, Error> {
+/// The project to book on, or the reason AI cannot help now: the ideas' switches and cap, then pause and budgets.
+///
+/// `switch` names the helper's own setting, when it has one.
+pub(crate) async fn require(
+    session: &Session,
+    project_id: Option<&str>,
+    switch: Option<&str>,
+) -> Result<String, Error> {
     let st = status(session, project_id).await?;
     let state = st.get("state").and_then(Value::as_str).unwrap_or("");
     if state != "on" {
