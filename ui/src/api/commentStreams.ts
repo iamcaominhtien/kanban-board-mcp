@@ -26,6 +26,8 @@ export interface StreamSubscriber {
   sessionId: string | null;
   status: StreamSubscriberStatus;
   connectedAt: string;
+  /** A call of this AI is open now, so a comment sent reaches it at once. */
+  waiting?: boolean;
   queuedCount: number;
   activeThreadIds: string[];
 }
@@ -94,14 +96,15 @@ export function useCommentStream(kind: StreamTargetKind, id: string | null | und
 /** Build a short, self-contained prompt to paste into any AI chat so it listens and replies automatically. */
 export function streamSubscribeSnippet(kind: StreamTargetKind, id: string): string {
   const origin = resolveOrigin() || window.location.origin;
+  // one session per copy: after a disconnect, the next copied command may listen again
+  const session = Math.random().toString(36).slice(2, 12);
   const replyHint =
     kind === 'canvas'
       ? `reply to each \`thread_id\` via Kanban MCP (or REST \`POST ${origin}/canvases/threads/<thread_id>/replies\` with \`{"body":"...","author":"<your AI name>","is_ai":true}\`)`
       : `reply to each \`thread_id\` via Kanban MCP`;
   return [
-    `Listen to my comments on Kanban ${kind} \`${id}\` (${origin}) using your own AI name (e.g. Claude, Antigravity, Codex):`,
-    `1. Subscribe once: \`POST ${origin}/comment-streams/${kind}/${id}/subscribe\` with \`{"agent_name":"<your AI name>"}\` to get \`subscriber.id\` ($SUB).`,
-    `2. Run in background (waits indefinitely until a comment arrives): \`curl -s "${origin}/comment-streams/${kind}/${id}/subscribers/$SUB/wait?timeout=0"\``,
-    `3. When it returns \`events\`, ${replyHint}, then start step 2 again. If it returns \`disconnected: true\` (\`do_not_reconnect: true\`), the user disconnected you intentionally — stop listening and do NOT re-subscribe.`,
+    `Listen to my comments on Kanban ${kind} \`${id}\` (${origin}).`,
+    `1. Run this as a background command, with your own AI name, one word, in agent= (curl.exe in PowerShell): \`curl -sS --noproxy 127.0.0.1,localhost "${origin}/comment-streams/${kind}/${id}/listen?agent=AI&session=${session}"\`. It returns when I send comments.`,
+    `2. When it returns \`events\`, ${replyHint}, then run it again. If it returns \`disconnected: true\` (\`do_not_reconnect: true\`), stop listening and do not run this command again.`,
   ].join('\n');
 }
