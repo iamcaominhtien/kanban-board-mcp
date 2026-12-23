@@ -37,8 +37,44 @@ pub struct Fixture {
     _tmp: tempfile::TempDir,
 }
 
+/// The programs that open a folder in a file manager.
+const FILE_MANAGERS: [&str; 2] = ["xdg-open", "open"];
+
+/// A folder in `tmp` that links to every program of `/usr/bin` and `/bin` but the ones that open a file manager: a
+/// computer with a desktop has one and a server has none.
+fn system_programs(tmp: &std::path::Path) -> PathBuf {
+    let programs = tmp.join("system-bin");
+    std::fs::create_dir_all(&programs).expect("folder of the system's programs");
+    for folder in ["/usr/bin", "/bin"] {
+        for entry in std::fs::read_dir(folder).expect("a system folder").flatten() {
+            let link = programs.join(entry.file_name());
+            // `/bin` is `/usr/bin` on many systems: the first one counts, as on a `PATH`
+            if FILE_MANAGERS.iter().any(|name| entry.file_name() == *name) || link.symlink_metadata().is_ok() {
+                continue;
+            }
+            std::os::unix::fs::symlink(entry.path(), &link).expect("link a program");
+        }
+    }
+    programs
+}
+
 /// The folder-and-environment of a fixture: `with_cli` puts the fake first on `PATH` (and none at all when false).
 pub async fn start(name: &str, with_cli: bool, extra: &[(&str, &str)]) -> Option<Fixture> {
+    start_on(name, with_cli, extra, FileManager::AsInstalled).await
+}
+
+/// `start` with the fake CLI, on a computer without a file manager, whatever this one has.
+pub async fn start_without_file_manager(name: &str) -> Option<Fixture> {
+    start_on(name, true, &[], FileManager::Hidden).await
+}
+
+/// Whether the server of a fixture finds the file manager of this computer.
+enum FileManager {
+    AsInstalled,
+    Hidden,
+}
+
+async fn start_on(name: &str, with_cli: bool, extra: &[(&str, &str)], file_manager: FileManager) -> Option<Fixture> {
     if !skip_unless_available(name) {
         return None;
     }
@@ -55,8 +91,11 @@ pub async fn start(name: &str, with_cli: bool, extra: &[(&str, &str)]) -> Option
     let accounts = tmp.path().join("accounts");
     let claude = tmp.path().join("claude-config");
     std::fs::create_dir_all(&claude).expect("claude folder");
-    // the system folders stay: the server runs `git`. No `claude` is in them, so without the fake there is none
-    let mut folders = vec![PathBuf::from("/usr/bin"), PathBuf::from("/bin")];
+    // the system's programs stay: the server runs `git`. No `claude` is among them, so without the fake there is none
+    let mut folders = match file_manager {
+        FileManager::AsInstalled => vec![PathBuf::from("/usr/bin"), PathBuf::from("/bin")],
+        FileManager::Hidden => vec![system_programs(tmp.path())],
+    };
     if with_cli {
         folders.insert(0, bin.clone());
     }

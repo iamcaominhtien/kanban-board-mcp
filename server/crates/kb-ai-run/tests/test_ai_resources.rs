@@ -379,12 +379,17 @@ async fn a_cli_that_ends_within_a_second_is_read_once_and_saved_with_the_run() {
     let run =
         common::run(&project, &team.id, None, "running", |r| r.started_at = Set(Some(kb_base::time::now_iso()))).await;
     let repo = common::tmp_path("repo");
-    let env = common::fake_env("v2", &[]);
+    // the stand-in works until the first reading is there, then it ends at once: how long a busy computer takes to read
+    // the process table does not decide the test
+    let gate = repo.join("read");
+    let gate_text = gate.to_string_lossy().into_owned();
+    let env = common::fake_env("wait_question", &[("FAKE_CLAUDE_GATE", &gate_text)]);
     let proc = Arc::new(CliProcess::new(common::stream_args("x", "s"), &repo.to_string_lossy(), Some(env), true, None));
     proc.start().await.expect("start");
     // the default timing: the loop reads every 2 s, the first reading comes at once (as the run engine asks for it)
     MON.track(&run.id, proc.clone(), &project);
     MON.read_now(&run.id).await.expect("read now");
+    std::fs::write(&gate, "").expect("let the CLI end");
     let mut lines = proc.lines();
     while let Ok(Some(_)) = tokio::time::timeout(Duration::from_secs(10), lines.next()).await.expect("in time") {}
     proc.wait().await.expect("the CLI ends");
