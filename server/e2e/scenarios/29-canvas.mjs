@@ -46,8 +46,8 @@ export default {
     // an entry of the ⋯ menu of the top bar
     const more = async (item) => { await ed().getByTestId('canvas-download-btn').click(); if (item) await p.getByTestId(item).click(); };
     const message = (words) => ed().getByTestId('canvas-message').getByText(words).waitFor();
-    // the right panel: a click on a comment opens it, "All comments" goes back to the list
-    const allComments = async () => { const back = ed().getByTestId('canvas-all-comments'); if (await back.count()) await back.click(); };
+    // a click on a comment, in the list or on its pin, opens it on a card beside the pin; the list stays
+    const closeCard = async () => { const x = ed().getByRole('button', { name: 'Close the comment' }); if (await x.count()) await x.click(); };
     // the canvas of this scenario (read from the first request that names it) and calls made as another person
     let canvasId = '';
     p.on('request', (r) => { const m = /\/canvases\/(cv_[0-9a-f]{8})/.exec(r.url()); if (m && !canvasId) canvasId = m[1]; });
@@ -591,7 +591,7 @@ export default {
         await plane().getByRole('button', { name: 'Comment 1' }).waitFor();
         await ed().getByRole('button', { name: /^Comments/ }).filter({ hasText: '1' }).first().waitFor();
         if (!(await ed().getByTestId('canvas-comments').count())) await ed().getByTestId('canvas-comments-btn').click();
-        await allComments();
+        await closeCard();
         const th = ed().getByTestId('canvas-comments').getByTestId('canvas-thread').first();
         await th.getByText('Check the hero text with').waitFor();
         // the mention is its own chip, not part of the sentence's text
@@ -626,9 +626,9 @@ export default {
         const panel = ed().getByTestId('canvas-comments');
         const card = (text) => panel.getByTestId('canvas-thread').filter({ hasText: text });
         const chip = (name) => panel.getByRole('group', { name: 'Filter comments' }).getByRole('button', { name, exact: true });
-        await allComments();
+        await closeCard();
         await card('hero text').click();
-        const open = panel.getByTestId('canvas-thread-open');
+        const open = ed().getByTestId('canvas-thread-card');
         await open.getByPlaceholder(/reply/).fill('Looks fine to me');
         await open.getByRole('button', { name: 'Reply' }).click();
         await open.getByText('Looks fine to me').waitFor();
@@ -660,13 +660,13 @@ export default {
       await s.step('comments panel: Create ticket, Copy link, delete a comment', async () => {
         const panel = ed().getByTestId('canvas-comments');
         const card = (text) => panel.getByTestId('canvas-thread').filter({ hasText: text });
-        const open = panel.getByTestId('canvas-thread-open');
+        const open = ed().getByTestId('canvas-thread-card');
         await card('hero text').click();
         await open.getByRole('button', { name: 'Create ticket' }).click();
         await message(/^Ticket created/);
         await open.getByRole('button', { name: 'Copy link' }).click();
         await message(/Link copied/);
-        await allComments();
+        await closeCard();
         await card('Plane note').click();
         await open.getByRole('button', { name: 'Delete thread' }).first().click();
         const ask = p.getByTestId('canvas-delete-thread');
@@ -676,6 +676,32 @@ export default {
         await card('Plane note').waitFor({ state: 'detached' });
         await plane().getByRole('button', { name: 'Comment 2' }).waitFor({ state: 'detached' });
         await ed().getByTestId('canvas-right-hide').click();
+        await ed().getByRole('button', { name: /Show panel: Comments/ }).click();
+        await panel.waitFor();
+        await ed().getByTestId('canvas-right-hide').click();
+      });
+      await s.step('duplicate, then Ctrl+Z and Ctrl+Shift+Z: the copy goes and comes back, also on the server', async () => {
+        const saved = async () => (await (await api('GET', `/canvases/${canvasId}`, 'user')).json()).doc.boards.length;
+        const n = await plane().getByTestId('canvas-board').count();
+        await boardLabel('landing').click();
+        await p.keyboard.press('Control+d');
+        await until(async () => (await plane().getByTestId('canvas-board').count()) === n + 1, 'the copy is there');
+        await p.keyboard.press('Control+z');
+        await until(async () => (await saved()) === n, 'the server has it no more');
+        await p.keyboard.press('Control+Shift+z');
+        await until(async () => (await saved()) === n + 1, 'the server has it again');
+        await p.keyboard.press('Control+z');
+        await until(async () => (await saved()) === n, 'and no more');
+        // the plane is still where the copy was
+        await ed().getByRole('button', { name: 'Fit' }).click();
+      });
+      await s.step('Escape leaves the code view, not the canvas', async () => {
+        await codeOf('landing');
+        const src = p.getByRole('dialog', { name: 'Edit landing' });
+        await src.getByTestId('source-mode-visual').waitFor();
+        await p.keyboard.press('Escape');
+        await src.waitFor({ state: 'detached' });
+        await plane().waitFor();
       });
       await s.step('source editor: open a board, change the width of the preview and the text, add a file', async () => {
         await codeOf('landing');

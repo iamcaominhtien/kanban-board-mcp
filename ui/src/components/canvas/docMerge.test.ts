@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { CanvasBoard, CanvasDoc } from '../../api/canvases';
-import { cloneDoc, differingIds, mergeAfterSave } from './docMerge';
+import { changedPages, cloneDoc, differingIds, mergeAfterSave } from './docMerge';
 
 const b = (id: string, x: number, rev = 1): CanvasBoard => ({
   id,
@@ -91,4 +91,11 @@ test('an undone plane is saved with the revisions the server holds now; what was
     ['b_2', undefined], // the server still has its content and brings it back
   ]);
   expect(out.notes[0].rev).toBeUndefined(); // saved again as a new note
+});
+
+test('the pages a step changed, also when it took something away', () => {
+  const was = doc([b('b_1', 0), { ...b('b_2', 0), page: 'p_2' }]);
+  expect(changedPages(was, doc([b('b_1', 0)]))).toEqual(['p_2']);
+  expect(changedPages(doc([b('b_1', 0)]), was)).toEqual(['p_2']);
+  expect(changedPages(was, was)).toEqual([]);
 });

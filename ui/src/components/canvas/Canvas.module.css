@@ -1487,6 +1487,10 @@
   color: var(--cv-ink);
   background: transparent;
 }
+.composerTextarea::placeholder {
+  color: var(--lk-text-muted, var(--cv-mute));
+  opacity: 1;
+}
 .composerFoot {
   display: flex;
   align-items: center;

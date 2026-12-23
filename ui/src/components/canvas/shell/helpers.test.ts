@@ -2,11 +2,15 @@ import { describe, expect, test } from 'vitest';
 import { isLine, isSize, readTextStyle, sayTextStyle, writeTextStyle } from '../textStyle';
 import { besidePin } from './BesidePin';
 import { MAP, mapBox, mapScale } from './MiniMap';
-import { composing, matches, moveBefore, orderedPages } from './names';
+import { composing, matches, moveBefore, orderedPages, shortName } from './names';
 import { TRADE_WORDS, plainWords } from './plainWords';
 import { dropAt } from './useRowDrag';
 
 describe('names', () => {
+  test('a long name is cut for the title of a dialog, whole letters only', () => {
+    expect(shortName('Sign in')).toBe('Sign in');
+    expect(shortName('ệ'.repeat(120))).toBe(`${'ệ'.repeat(40)}…`);
+  });
   test('a frame is found without accents, capitals or đ', () => {
     expect(matches('Hoá đơn điện tử', 'hoa don')).toBe(true);
     expect(matches('Hoá đơn điện tử', 'HOÁ ĐƠN')).toBe(true);

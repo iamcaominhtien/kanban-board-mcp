@@ -347,6 +347,14 @@ export function useCanvasEditor(canvasId: string) {
     },
     [apply],
   );
+  /** The server added these frames (new, or a copy): undo takes them away again. Call it once they are on the plane. */
+  const added = useCallback((ids: string[]) => {
+    const boards = docRef.current?.boards.filter((b) => ids.includes(b.id)) ?? [];
+    history.current.record({
+      kind: 'plane',
+      changes: boards.map((b) => ({ list: 'boards', id: b.id, before: null, after: b as unknown as Item })),
+    });
+  }, []);
   /** Start the one step of a drag; `mutate(…, { history: 'merge' })` fills it. */
   const beginStep = useCallback(() => void history.current.open(), []);
 
@@ -480,7 +488,10 @@ export function useCanvasEditor(canvasId: string) {
     conflict,
     locks,
     draftKept,
+    /** The plane as it is now, also right after an undo, before the next drawing. */
+    current: () => docRef.current,
     mutate,
+    added,
     beginStep,
     cancelStep,
     undo,

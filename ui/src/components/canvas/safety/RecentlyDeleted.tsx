@@ -14,10 +14,12 @@ interface Props {
   /** How many things are in the list, each time it is read. */
   onCount?: (count: number) => void;
   onClose: () => void;
+  /** Whether it lies over the plane (closed with a cross) or in place of the lists of the open panel (a way back). */
+  over?: boolean;
 }
 
 /** The deleted frames and pages of a canvas, each with its way back. */
-export function RecentlyDeleted({ canvasId, me, canEdit, settle, onRestored, onCount, onClose }: Props) {
+export function RecentlyDeleted({ canvasId, me, canEdit, settle, onRestored, onCount, onClose, over }: Props) {
   const [entries, setEntries] = useState<DeletedEntry[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [failed, setFailed] = useState<{ entry: string | null } | null>(null);
@@ -59,10 +61,17 @@ export function RecentlyDeleted({ canvasId, me, canEdit, settle, onRestored, onC
   return (
     <div className={`${styles.look} ${styles.list}`} data-testid="canvas-deleted">
       <div className={styles.head}>
-        <button type="button" className={styles.icon} onClick={onClose} aria-label="Back" data-hint="Back">
-          <CanvasIcon name="left" size={14} />
-        </button>
+        {!over && (
+          <button type="button" className={styles.icon} onClick={onClose} aria-label="Back" data-hint="Back">
+            <CanvasIcon name="left" size={14} />
+          </button>
+        )}
         <h2>Recently deleted</h2>
+        {over && (
+          <button type="button" className={styles.icon} onClick={onClose} aria-label="Close" data-hint="Close">
+            <CanvasIcon name="close" size={14} />
+          </button>
+        )}
       </div>
       {failed && (
         <div className={styles.problem} role="alert">

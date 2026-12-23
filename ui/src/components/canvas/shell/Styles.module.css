@@ -181,7 +181,10 @@
   align-items: center;
   gap: 6px;
 }
-.pair > input {
+.pair > input:not([type='color']) {
+  /* a text field is as wide as twenty letters unless told otherwise */
+  flex: 1 1 0;
+  width: 0;
   min-width: 0;
 }
 .code {

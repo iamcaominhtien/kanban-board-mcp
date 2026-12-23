@@ -159,16 +159,29 @@ input.name:focus {
   outline-offset: 0;
 }
 .sub {
-  /* where the canvas is gives way long before its name does */
-  flex: 0 20 auto;
+  /* where the canvas is gives way before its name does: less than a pixel off the name is a letter less */
+  flex: 0 100000 auto;
   min-width: 0;
-  max-width: 220px;
   overflow: hidden;
-  text-overflow: ellipsis;
   color: var(--lk-text-muted);
   font-size: 12px;
 }
+/* the widest it may be is set in here: set on the shrinking box itself, the name would give way too */
+.sub > span {
+  display: block;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* a path: its last part is cut, not left out */
+.sub > span:has(button) {
+  display: flex;
+  white-space: pre;
+}
 .sub button {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   padding: 0;
   border: 0;
   background: none;
@@ -201,7 +214,7 @@ input.name:focus {
 }
 /* the bar never wraps and never runs out of its own width: words give way before controls do */
 @container (max-width: 900px) {
-  .sub {
+  .sub > span {
     max-width: 120px;
   }
   .pageLink {
@@ -252,6 +265,10 @@ input.name:focus {
   z-index: 40;
   container-type: inline-size;
   pointer-events: none;
+}
+/* a message that something was not saved is never under the bar of a frame */
+.chromeOver {
+  z-index: 46;
 }
 .chrome > * {
   pointer-events: auto;

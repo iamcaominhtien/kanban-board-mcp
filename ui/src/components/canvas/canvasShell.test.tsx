@@ -362,6 +362,48 @@ test('the frame menu keeps every action of the old one', async () => {
   expect(calls.some((c) => c.url.endsWith('/boards/b_aaaaaaaa/duplicate'))).toBe(true);
 });
 
+test('each other entry of the frame menu does what it did', async () => {
+  const write = vi.fn(() => Promise.resolve());
+  Object.assign(navigator, { clipboard: { writeText: write, write: vi.fn(() => Promise.resolve()) } });
+  handlers['GET /canvases/cv_12345678/boards/b_aaaaaaaa/earlier'] = () => reply({ rev: 2, entries: [] });
+  const png = vi.spyOn(capture, 'boardToPng').mockResolvedValue(new Blob());
+  const went: string[] = [];
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+    went.push(this.href);
+  });
+  const chose = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => undefined);
+  await open();
+  frameMenu('canvas-menu-link');
+  expect(write).toHaveBeenLastCalledWith(expect.stringContaining('b_aaaaaaaa'));
+  frameMenu('canvas-menu-replace');
+  expect(chose).toHaveBeenCalledTimes(1);
+  frameMenu('canvas-menu-download');
+  click('canvas-download-zip');
+  await wait(100);
+  expect(went[0]).toContain('b_aaaaaaaa');
+  frameMenu('canvas-menu-picture');
+  await wait(100);
+  expect(png).toHaveBeenCalledTimes(1);
+  frameMenu('canvas-menu-present');
+  await wait(100);
+  expect(api.present).toHaveBeenLastCalledWith(expect.objectContaining({ boardId: 'b_aaaaaaaa', pageId: 'p_1' }));
+  frameMenu('canvas-menu-earlier');
+  expect(await screen.findByRole('dialog', { name: /Earlier versions/ })).toBeTruthy();
+  key('Escape');
+  frameMenu('canvas-menu-code');
+  expect(await screen.findByTestId('canvas-source-editor')).toBeTruthy();
+  key('Escape');
+  await wait(100);
+  frameMenu('canvas-board-try');
+  expect(there('canvas-try-stop')).toBe(true);
+  click('canvas-try-stop');
+  frameMenu('canvas-menu-comment');
+  expect(there('canvas-pin-draft')).toBe(true);
+  key('Escape');
+  frameMenu('canvas-menu-delete');
+  expect(screen.getAllByTestId('canvas-board')).toHaveLength(1);
+});
+
 test('Frames: the list finds a frame, also on another page, and goes to it', async () => {
   await open();
   click('canvas-tab-boards');
@@ -793,4 +835,194 @@ test('a viewer is offered nothing that changes the canvas or comments on it', as
   key('n');
   await wait(1000);
   expect(calls.filter((c) => c.method !== 'GET')).toEqual([]);
+  // the server refuses a viewer the list of people to mention: it is not asked for
+  expect(calls.filter((c) => c.url.endsWith('/members'))).toEqual([]);
+});
+
+test('a comment picked in the list opens beside its pin, and the list stays', async () => {
+  await open();
+  click('canvas-comments-btn');
+  fireEvent.click(within(screen.getByTestId('canvas-comments')).getByText('Bigger button'));
+  expect(there('canvas-thread-card')).toBe(true);
+  expect(within(screen.getByTestId('canvas-comments')).getByTestId('canvas-thread')).toBeTruthy();
+  key('Escape');
+  expect(there('canvas-thread-card')).toBe(false);
+  expect(there('canvas-comments')).toBe(true);
+});
+
+test('a panel hidden, or shown again, is so the next time too', async () => {
+  await open();
+  click('canvas-comments-btn');
+  click('canvas-tab-design-system');
+  click('canvas-right-hide');
+  expect(screen.getByTestId('canvas-right-show').textContent).toContain('Show panel');
+  cleanup();
+  await open();
+  expect(there('canvas-right')).toBe(false);
+  click('canvas-right-show');
+  const shown = () => screen.getByTestId('canvas-tab-design-system').getAttribute('aria-selected');
+  expect(shown()).toBe('true');
+  cleanup();
+  await open();
+  expect(shown()).toBe('true');
+  // closed as any other panel, it stays closed and leaves no button
+  key('Escape');
+  cleanup();
+  await open();
+  expect(there('canvas-right')).toBe(false);
+  expect(there('canvas-right-show')).toBe(false);
+});
+
+test('Recently deleted over the plane closes with a cross', async () => {
+  await open();
+  click('canvas-recently-deleted');
+  fireEvent.click(within(screen.getByTestId('canvas-deleted-list')).getByRole('button', { name: 'Close' }));
+  expect(there('canvas-deleted-list')).toBe(false);
+});
+
+test('a frame that lies under the open panel shows no bar over its neighbour', async () => {
+  await open();
+  plane().focus();
+  key('Tab');
+  expect(there('canvas-frame-bar')).toBe(true);
+  // the plane goes right until only a strip of the frame is left at the edge
+  for (let i = 0; i < 3; i++) fireEvent.wheel(plane(), { deltaX: -300 });
+  expect(screen.getAllByTestId('canvas-board')).toHaveLength(2);
+  expect(there('canvas-frame-bar')).toBe(false);
+});
+
+test('Tab steps through the frames and then goes on, so the tools can be reached without a mouse', async () => {
+  await open();
+  const tab = (shiftKey = false) =>
+    !fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Tab', shiftKey });
+  const chosen = () => screen.getByTestId('canvas-frame-bar').getAttribute('aria-label');
+  expect(tab(), 'the first frame').toBe(true);
+  expect(document.activeElement).toBe(plane());
+  expect(chosen()).toBe('Frame Sign in');
+  expect(tab(), 'the second frame').toBe(true);
+  expect(chosen()).toBe('Frame Phone');
+  expect(tab(), 'left to the browser after the last one').toBe(false);
+  expect(tab(true)).toBe(true);
+  expect(tab(true), 'and before the first one').toBe(false);
+});
+
+test('Ctrl A does not mark the words of the editor', async () => {
+  await open();
+  plane().focus();
+  expect(fireEvent.keyDown(plane(), { key: 'a', ctrlKey: true })).toBe(false);
+});
+
+test('Escape leaves the code view first, and the canvas is still there', async () => {
+  handlers['GET /canvases/cv_12345678/boards/b_aaaaaaaa/source'] = () =>
+    reply({ boardId: 'b_aaaaaaaa', rev: 2, entry: 'index.html', files: [{ path: 'index.html', text: '<h1>Hi</h1>' }] });
+  await open();
+  frameMenu();
+  key('Escape');
+  key('e');
+  await screen.findByTestId('canvas-source-editor');
+  key('Escape');
+  expect(there('canvas-source-editor')).toBe(false);
+  expect(there('canvas-editor')).toBe(true);
+  await wait(1500);
+  expect(closed).not.toHaveBeenCalled();
+});
+
+test('after Search all pages one Escape brings back the full list, the next closes it', async () => {
+  await open();
+  click('canvas-tab-boards');
+  click('canvas-find-btn');
+  fireEvent.change(screen.getByTestId('canvas-find'), { target: { value: 'reset' } });
+  const everywhere = screen.getByRole('button', { name: 'Search all pages' });
+  everywhere.focus();
+  fireEvent.click(everywhere);
+  key('Escape');
+  expect(there('canvas-find')).toBe(false);
+  expect(screen.getAllByTestId('canvas-board-row')).toHaveLength(2);
+  await wait(50);
+  key('Escape');
+  expect(there('canvas-frames-list')).toBe(false);
+  expect(closed).not.toHaveBeenCalled();
+});
+
+test('a resolved comment has no pin, until it is opened from the list', async () => {
+  handlers['GET /canvases/cv_12345678/threads'] = () =>
+    reply([
+      { ...THREAD, number: 7, status: 'resolved' },
+      { ...THREAD, id: 'th_2' },
+    ]);
+  await open();
+  expect(screen.queryByRole('button', { name: 'Comment 1' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Comment 7' })).toBeNull();
+});
+
+test('Undo takes a duplicate away again', async () => {
+  const twin = { ...board('b_dddddddd', 'Sign in copy', 2800), rev: 6 };
+  handlers['POST /canvases/cv_12345678/boards/b_aaaaaaaa/duplicate'] = () => {
+    server = { ...server, rev: 6, doc: { ...server.doc, boards: [...server.doc.boards, twin] } };
+    return reply({ board: twin, rev: 6 });
+  };
+  await open();
+  plane().focus();
+  key('Tab');
+  key('d', { ctrlKey: true });
+  await waitFor(() => expect(screen.getAllByTestId('canvas-board')).toHaveLength(3));
+  key('z', { ctrlKey: true });
+  await waitFor(() => expect(screen.getAllByTestId('canvas-board')).toHaveLength(2));
+});
+
+test('an Undo on another page says where, and Show it goes there', async () => {
+  await open();
+  plane().focus();
+  key('Tab');
+  key('ArrowRight');
+  click('canvas-page-menu-btn');
+  fireEvent.click(within(screen.getByTestId('canvas-page-menu')).getByText('Reset password'));
+  await waitFor(() => expect(screen.getAllByTestId('canvas-board')).toHaveLength(1));
+  plane().focus();
+  key('z', { ctrlKey: true });
+  expect(screen.getByText('Undone on “Page 1”.')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Show it' }));
+  await waitFor(() => expect(screen.getAllByTestId('canvas-board')).toHaveLength(2));
+});
+
+test('a size over the most a frame can be is refused in words', async () => {
+  await open();
+  frameMenu('canvas-menu-size');
+  click('canvas-menu-size-custom');
+  fireEvent.change(screen.getByLabelText('Width'), { target: { value: '99999' } });
+  expect(screen.getByText('The width and the height are at most 50,000.')).toBeTruthy();
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Change size' }).disabled).toBe(true);
+});
+
+test('a shared colour with no name is called Colour, and deleting one can be undone', async () => {
+  const colour = { name: '--color-token-1', value: '#2E6F40', group: 'color' };
+  const own = { rev: 1, source_canvas_id: null, tokens: [colour], shared_css: '', components: [] };
+  handlers['GET /canvases/cv_12345678/design-system'] = () => reply({ ...own, local: own });
+  handlers['PUT /canvases/cv_12345678/design-system'] = (_u, body) =>
+    reply({ ...(body as object), rev: 2, local: { ...(body as object) } });
+  await open();
+  more('canvas-design-system-btn');
+  fireEvent.click(await screen.findByText('Colour 1'));
+  fireEvent.click(within(screen.getByTestId('canvas-right')).getByRole('button', { name: /^Delete/ }));
+  expect(screen.queryByText('Colour 1')).toBeNull();
+  fireEvent.click(screen.getByText('Undo'));
+  expect(await screen.findByText('Colour 1')).toBeTruthy();
+});
+
+test('a canvas that could not be loaded says so and offers Try again and Close', async () => {
+  handlers['GET /canvases/cv_12345678'] = () =>
+    Promise.reject(Object.assign(new Error('x'), { response: { status: 500 } }));
+  render(
+    wrap(
+      <CanvasEditor
+        canvasId="cv_12345678"
+        request={{ ownerKind: 'ticket', ownerId: 'KAN-1' }}
+        me="user"
+        onClose={closed}
+      />,
+    ),
+  );
+  expect(await screen.findByText('Could not load this canvas')).toBeTruthy();
+  expect(document.activeElement?.textContent).toBe('Try again');
+  expect(screen.getByRole('button', { name: 'Close' })).toBeTruthy();
 });

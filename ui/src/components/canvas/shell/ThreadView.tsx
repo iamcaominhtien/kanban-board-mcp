@@ -121,7 +121,7 @@ export function ThreadView({
 }) {
   const { canvasId, canComment, me, say } = ctx;
   const qc = useQueryClient();
-  const mentions = useCanvasMentions(canvasId, me);
+  const mentions = useCanvasMentions(ctx.canComment ? canvasId : null, me);
   const { data: stream } = useCommentStream('canvas', canvasId);
   const [asking, setAsking] = useState<'delete' | 'reply' | { edit: string } | null>(null);
   const [ticket, setTicket] = useState<string | null>(null);

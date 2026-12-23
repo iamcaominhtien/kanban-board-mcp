@@ -199,6 +199,11 @@ export function FramesList(p: FramesProps) {
     <div
       style={{ display: 'contents' }}
       onKeyDown={(e) => {
+        // with the search open Escape brings back the full list, wherever the focus is in it
+        if (e.key === 'Escape' && find !== null && !composing(e)) {
+          e.stopPropagation();
+          return closeFind();
+        }
         if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'f') return;
         e.preventDefault();
         e.stopPropagation();
@@ -244,11 +249,6 @@ export function FramesList(p: FramesProps) {
             onChange={(e) => {
               setFind(e.target.value);
               if (!e.target.value.trim()) setEverywhere(false);
-            }}
-            onKeyDown={(e) => {
-              if (e.key !== 'Escape' || composing(e)) return;
-              e.stopPropagation();
-              closeFind();
             }}
             data-testid="canvas-find"
           />
@@ -297,7 +297,11 @@ export function FramesList(p: FramesProps) {
               type="button"
               className={`${styles.btn} ${styles.small} ${styles.wide}`}
               style={{ marginTop: 8 }}
-              onClick={typed ? () => setEverywhere(true) : p.onNew}
+              onClick={() => {
+                if (!typed) return p.onNew();
+                setEverywhere(true);
+                field.current?.focus(); // this button goes away
+              }}
             >
               {typed ? 'Search all pages' : 'New frame'}
             </button>

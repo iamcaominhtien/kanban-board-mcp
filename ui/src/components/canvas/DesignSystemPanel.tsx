@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   saveDesignSystem,
@@ -9,6 +9,7 @@ import {
   type DesignToken,
 } from '../../api/canvases';
 import { FieldDialog } from './shell/FieldDialog';
+import { SayContext } from './shell/notify';
 import { ShellIcon } from './shell/ShellIcon';
 import { menuAt, type Entries, type MenuAt } from './shell/PopMenu';
 import {
@@ -72,7 +73,13 @@ function buildComponentPreviewDoc(comp: DesignComponent, tokens: DesignToken[]):
 }
 
 /** The name a person reads: the style's own, or its name in the code without the marks. */
-const nameOf = (t: DesignToken) => t.label || t.name.replace(/^--color-|^--/, '').replace(/-/g, ' ');
+/** A style nobody has named is called by its kind and number, not by its name in the code. */
+const nameOf = (t: DesignToken) =>
+  t.label ||
+  t.name
+    .replace(/^--color-token-/, 'Colour ')
+    .replace(/^--color-|^--/, '')
+    .replace(/-/g, ' ');
 const isColour = (t: DesignToken) => t.group === 'color' || isHexColor(t.value);
 
 /**
@@ -90,6 +97,7 @@ export function DesignSystemPanel({
   onMenu,
 }: Props) {
   const qc = useQueryClient();
+  const say = useContext(SayContext);
   const dsQuery = useDesignSystem(canvasId);
   const canvasesQuery = useBrowseCanvases(projectId ?? undefined, true);
   const [subTab, setSubTab] = useState<'colours' | 'text' | 'components'>('colours');
@@ -179,12 +187,16 @@ export function DesignSystemPanel({
     }
   };
 
+  // read when a change is made: the Undo of a message may be pressed after further changes
+  const latest = useRef(current);
+  latest.current = current;
   const updateDraft = (
     updater: (prev: CanvasDesignSystem) => CanvasDesignSystem,
     immediate = false,
     needsReload = false,
   ) => {
-    const next = updater(current);
+    const next = updater(latest.current);
+    latest.current = next;
     setDraft(next);
     latestPayload.current = next;
     onLiveTokens?.(toTokenMap(next.tokens));
@@ -292,8 +304,13 @@ export function DesignSystemPanel({
     setEditing(current.tokens.length);
   };
   const removeToken = (at: number) => {
+    const gone = current.tokens[at];
     setEditing(null);
     updateDraft((p) => ({ ...p, tokens: p.tokens.filter((_, i) => i !== at) }), true);
+    say?.(`Deleted “${nameOf(gone)}”.`, {
+      label: 'Undo',
+      run: () => updateDraft((p) => ({ ...p, tokens: [...p.tokens.slice(0, at), gone, ...p.tokens.slice(at)] }), true),
+    });
   };
   const listed = current.tokens.map((t, at) => ({ t, at }));
   const colours = listed.filter(({ t }) => isColour(t));

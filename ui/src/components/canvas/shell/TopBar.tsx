@@ -123,7 +123,9 @@ export function TopBar(p: Props) {
             {p.title}
           </h1>
         )}
-        <span className={styles.sub}>{p.where}</span>
+        <span className={styles.sub}>
+          <span>{p.where}</span>
+        </span>
         {p.pageName && (
           <button
             type="button"

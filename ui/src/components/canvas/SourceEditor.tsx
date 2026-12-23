@@ -232,6 +232,7 @@ export function SourceEditor({
   const hideAside = useCallback(() => setAside(null), []);
   // text typed earlier and never saved, over a frame that has changed since: the person says which one to work on
   const [stale, setStale] = useState<{ files: { path: string; text: string }[]; entry: string } | null>(null);
+  const layer = useRef<HTMLDivElement>(null);
   const touched = useRef(false); // a draft is written only once something was edited here
   const overNewer = useRef(false); // saving will replace content this person has not seen
   const shown = useRef<{ files: { path: string; text: string }[]; entry: string }>({ files: [], entry: '' });
@@ -389,6 +390,16 @@ export function SourceEditor({
     })();
     return pending.current;
   }, [canvasId, board.id, touch, loadAssets]);
+
+  // it covers the editor, so the keys are its own from the start: Escape leaves it
+  const onShow = phase !== 'blocked';
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    if (onShow && !layer.current?.contains(before)) layer.current?.focus({ preventScroll: true });
+    return () => {
+      if (before?.isConnected && before !== document.body) before.focus({ preventScroll: true });
+    };
+  }, [onShow]);
 
   // heartbeat while the person is here; stop when they have been idle, so the lock can end
   useEffect(() => {
@@ -852,6 +863,9 @@ export function SourceEditor({
       aria-label={`${readOnly ? 'Code of' : 'Edit'} ${board.name}`}
       data-testid="canvas-source-editor"
       data-canvas-layer
+      ref={layer}
+      tabIndex={-1}
+      style={{ outline: 'none' }}
       onKeyDownCapture={(e) => {
         touch();
         if (e.key === 'Escape' && !composing(e)) {

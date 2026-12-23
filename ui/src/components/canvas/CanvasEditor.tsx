@@ -93,7 +93,8 @@ import { ToolBar, ZoomBox, type Tool } from './shell/ToolBar';
 import { TopBar } from './shell/TopBar';
 import { copyText } from './shell/copyText';
 import { frameEntries, moreEntries, planeEntries, type DownloadKind } from './shell/menus';
-import { composing, orderedPages, sizeOf } from './shell/names';
+import { changedPages } from './docMerge';
+import { composing, orderedPages, shortName, sizeOf } from './shell/names';
 import { LINK_COPIED, SayContext, oneLine } from './shell/notify';
 import { TRADE_WORDS, plainWords } from './shell/plainWords';
 import { useRemembered } from './shell/prefs';
@@ -115,6 +116,8 @@ const FLY_COVERS = 248;
 const NARROW_PLANE = 780;
 /** The least a frame can be. */
 const LEAST = { w: 320, h: 120 };
+/** The widest and tallest a frame can be; the server keeps to it too. */
+const MOST = 50_000;
 const PHONE = { w: 390, h: 844 };
 const HANDLES: Handle[] = ['nw', 'n', 'ne', 'w', 'e', 'sw', 's', 'se'];
 const HELD = 'Someone is editing a frame. Try again when they finish.';
@@ -214,9 +217,15 @@ export function CanvasEditor({
   const [tool, setTool] = useState<Tool>('select');
   const [commentMode, setCommentMode] = useState<CommentDrawMode>('pin');
   const [sel, setSel] = useState<string[]>(request.boardId ? [request.boardId] : []);
-  // the right panel: one tab at a time, History over them; `parked` is the tab of a panel hidden with its chevron
-  const [tab, setTab] = useState<'comments' | 'design' | null>(null);
-  const [parked, setParked] = useRemembered<'none' | 'comments' | 'design'>('right-hidden', 'none');
+  // the right panel: one tab at a time, History over them; `parked` is the tab of a panel hidden with its chevron, or
+  // of one brought back with "Show panel", which is there again when the canvas is opened next
+  const [parked, setParked] = useRemembered<'none' | 'comments' | 'design' | 'kept-comments' | 'kept-design'>(
+    'right-hidden',
+    'none',
+  );
+  const [tab, setTab] = useState<'comments' | 'design' | null>(() =>
+    parked === 'kept-comments' ? 'comments' : parked === 'kept-design' ? 'design' : null,
+  );
   const [history, setHistory] = useState(false);
   const [version, setVersion] = useState<number | null>(null);
   // the left panel: as wide as the window allows, kept open, or hidden
@@ -251,7 +260,7 @@ export function CanvasEditor({
     anchor?: PinAnchor | null;
   } | null>(null);
   const [pinText, setPinText] = useState('');
-  const mentions = useCanvasMentions(canvasId, me);
+  const mentions = useCanvasMentions(canvas && canvas.role !== 'viewer' ? canvasId : null, me);
   const [pinNotes, setPinNotes] = useState<Record<string, CanvasDelivery[]>>({});
   // the open thread: read in the panel, or on a card beside its pin
   const [thread, setThread] = useState<{ id: string; place: 'panel' | 'card' } | null>(null);
@@ -368,11 +377,16 @@ export function CanvasEditor({
     },
     [setParked],
   );
+  const hiddenTab =
+    parked === 'design' && canEdit ? 'design' : parked === 'comments' || parked === 'design' ? 'comments' : null;
   const closeRight = () => {
     if (history) {
       setHistory(false);
       setVersion(null);
-    } else setTab(null);
+    } else {
+      setTab(null);
+      setParked('none');
+    }
   };
   const closeFly = useCallback(() => {
     const was = document.activeElement;
@@ -518,6 +532,7 @@ export function CanvasEditor({
         opts.files?.map((f) => ({ file: f, path: f.name })),
       );
       await reload();
+      ed.added([out.board.id]);
       const at = opts.at;
       if (at && (at.w !== PHONE.w || at.h !== PHONE.h))
         patchBoard(
@@ -1113,6 +1128,7 @@ export function CanvasEditor({
     }
     if (!made.length) return;
     await reload();
+    ed.added(made);
     setSel(made);
     fitSoon(made);
   };
@@ -1388,12 +1404,12 @@ export function CanvasEditor({
     setDiscard(null);
   };
   const closeDraft = () => orAsk(dropDraft);
-  /** Open a thread; the plane moves only when its pin is out of sight. */
-  const openThread = (id: string | null, place: 'panel' | 'card') => {
+  /** Open a thread beside its pin; the list stays in the panel, and the plane moves only when the pin is out of sight. */
+  const openThread = (id: string | null) => {
     const t = threads.find((x) => x.id === id);
     const page = t && (t.boardId ? boardById(t.boardId)?.page : t.page);
-    if (page && page !== pageId) orAsk(() => showThread(id, place));
-    else showThread(id, place);
+    if (page && page !== pageId) orAsk(() => showThread(id, 'card'));
+    else showThread(id, 'card');
   };
   const showThread = (id: string | null, place: 'panel' | 'card') => {
     setThread(id ? { id, place } : null);
@@ -1566,6 +1582,24 @@ export function CanvasEditor({
     else if (!isPage && !inline) close();
   };
 
+  /** Undo or redo one step, and say so when what it changed is on another page. */
+  const undoStep = (forward: boolean) => {
+    hideMessage();
+    const was = doc;
+    if (!(forward ? ed.redo() : ed.undo()) || !was) return;
+    const now = ed.current();
+    const on = now && changedPages(was, now);
+    const other = on && !on.includes(pageId ?? '') ? now.pages.find((p) => on.includes(p.id)) : undefined;
+    if (other)
+      say(`${forward ? 'Done again' : 'Undone'} on “${other.name}”.`, {
+        label: 'Show it',
+        run: () => {
+          hideMessage();
+          goPage(other.id);
+        },
+      });
+  };
+
   // ---- keyboard ----
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
@@ -1591,18 +1625,21 @@ export function CanvasEditor({
       }
       if (mod && key === 'z') {
         e.preventDefault();
-        hideMessage();
-        if (e.shiftKey) ed.redo();
-        else ed.undo();
+        undoStep(e.shiftKey);
         return;
       }
       if (mod && key === 'y') {
         e.preventDefault();
-        ed.redo();
+        undoStep(true);
         return;
       }
       if (e.shiftKey && !mod && !e.altKey && key === 'd') {
         setLook(look === 'dark' ? 'light' : 'dark');
+        return;
+      }
+      if (mod && key === 'a') {
+        // the browser would mark every word of the editor
+        if (t !== document.body || !isPage) e.preventDefault();
         return;
       }
       if (mod && key === 'f') {
@@ -1675,12 +1712,15 @@ export function CanvasEditor({
       // Tab steps through the frames while the plane has the focus; elsewhere it moves on as usual
       if (key === 'tab') {
         if (t !== planeRef.current && t !== document.body) return;
+        const end = e.shiftKey ? ordered[0] : ordered[ordered.length - 1];
+        const next =
+          oneBoard && end?.id === oneBoard.id ? null : stepBoard(ordered, oneBoard?.id ?? null, e.shiftKey ? -1 : 1);
+        // past the last frame Tab goes on to the tools, past the first one back to the bar above
+        planeRef.current?.focus({ preventScroll: true });
+        if (!next) return;
         e.preventDefault();
-        const next = stepBoard(ordered, oneBoard?.id ?? null, e.shiftKey ? -1 : 1);
-        if (next) {
-          setSel([next.id]);
-          fit([next.id]);
-        }
+        setSel([next.id]);
+        fit([next.id]);
         return;
       }
       if (key === 'delete' || key === 'backspace') {
@@ -1799,8 +1839,7 @@ export function CanvasEditor({
         setTool('select');
         setPinNotes((cur) => ({ ...cur, [t.id]: t.deliveries ?? [] }));
         void qc.invalidateQueries({ queryKey: canvasKeys.threads(canvasId) });
-        // the new thread opens where comments are being read
-        setThread({ id: t.id, place: tab === 'comments' && rightOpen ? 'panel' : 'card' });
+        setThread({ id: t.id, place: 'card' });
       })
       .catch((e: unknown) => fail('Could not send. Your words are still here', e))
       .finally(() => (pinBusy.current = false));
@@ -1906,6 +1945,7 @@ export function CanvasEditor({
       onRestored={onRestored}
       onCount={setDeletedCount}
       onClose={closeFly}
+      over={!standing}
     />
   );
   const keepOpen = (
@@ -2244,7 +2284,8 @@ export function CanvasEditor({
             )}
           </div>
         )}
-        {framesShown && (
+        {/* on a frame a few letters wide the number would stand on the frame beside it */}
+        {framesShown && bw >= 60 && (
           <span className={planeStyles.order} data-testid="canvas-order-badge">
             {ordered.findIndex((o) => o.id === b.id) + 1}
           </span>
@@ -2294,7 +2335,7 @@ export function CanvasEditor({
           viewW={bw}
           viewH={bh}
           getIframe={() => frameOf(b.id)}
-          threads={threads.filter((t) => t.boardId === b.id)}
+          threads={threads.filter((t) => t.boardId === b.id && (t.status === 'open' || thread?.id === t.id))}
           selectedThreadId={thread?.id ?? null}
           onSelectThread={(id) => pickPin(id)}
           drawMode={tool === 'comment' && canComment ? commentMode : null}
@@ -2318,8 +2359,13 @@ export function CanvasEditor({
     if (pinDraft && pinText.trim()) return orAsk(() => id && showThread(id, 'card'));
     setPinDraft(null);
     if (!id) return setThread(null);
-    // with the comments open the thread opens there, otherwise on a card beside its pin
-    openThread(id, rightOpen && tab === 'comments' && !history ? 'panel' : 'card');
+    openThread(id);
+  };
+  /** Whether enough of a frame shows beside the panels for a bar or a notice over it to be read as its own. */
+  const inSight = (b: Rect) => {
+    const w = Math.min(sx(b.x + b.w), freeW) - Math.max(sx(b.x), 0);
+    const h = Math.min(sy(b.y + b.h), win.h) - Math.max(sy(b.y), 0);
+    return w >= Math.min(60, b.w * z) && h >= Math.min(40, b.h * z);
   };
   const noticeRoom = (left: number) => {
     const overMap = shownMap && left < MAP.w + 32;
@@ -2367,10 +2413,7 @@ export function CanvasEditor({
         pageBoards.map((b) => {
           if (!b.aiChanged) return null;
           const at = { left: sx(b.x), top: sy(b.y), width: b.w * z, height: b.h * z };
-          // too little of the frame is in view for a notice to belong to it
-          const seenW = Math.min(at.left + at.width, freeW) - Math.max(at.left, 0);
-          const seenH = Math.min(at.top + at.height, win.h) - Math.max(at.top, 0);
-          if (seenW < Math.min(60, at.width) || seenH < Math.min(40, at.height)) return null;
+          if (!inSight(b)) return null;
           return (
             <AiNotice
               key={b.id}
@@ -2396,7 +2439,7 @@ export function CanvasEditor({
             {t.number}
           </button>
         ))}
-      {barFor && !looking && (
+      {barFor && !looking && inSight(barFor) && (
         <FloatBar
           at={{ left: sx(barFor.x), top: sy(barFor.y) - 22 }}
           under={sy(barFor.y)}
@@ -2710,7 +2753,7 @@ export function CanvasEditor({
                 onlyFrame={onlyFrame}
                 openThread={openInPanel}
                 selected={thread?.id ?? null}
-                onOpen={(id) => openThread(id, 'panel')}
+                onOpen={openThread}
                 onAddComment={() => pickTool('comment')}
                 loading={threadsQ.isLoading}
                 ctx={ctx}
@@ -2730,11 +2773,6 @@ export function CanvasEditor({
       : ed.draftKept || ed.conflict || ed.save !== 'idle'
         ? 'Kept on this computer'
         : 'Saved';
-  const undoStep = (forward: boolean) => {
-    hideMessage();
-    if (forward) ed.redo();
-    else ed.undo();
-  };
 
   const content = (
     <SayContext.Provider value={say}>
@@ -2784,7 +2822,7 @@ export function CanvasEditor({
             comments={rightOpen && !history && tab === 'comments'}
             openComments={openOnPage}
             onComments={() => {
-              if (rightOpen && !history && tab === 'comments') setTab(null);
+              if (rightOpen && !history && tab === 'comments') closeRight();
               else openTab('comments');
             }}
             onPresent={() => void present()}
@@ -2808,7 +2846,9 @@ export function CanvasEditor({
                 onBack={() => setVersion(null)}
               />
             )}
-            <div className={`${shell.chrome} ${rightOpen ? shell.chromeSide : ''}`}>
+            <div
+              className={`${shell.chrome} ${rightOpen ? shell.chromeSide : ''} ${ed.conflict || ed.save === 'error' || ed.save === 'offline' ? shell.chromeOver : ''}`}
+            >
               {focus ? (
                 <div className={`${shell.float} ${shell.showLeft}`} data-ui>
                   <button
@@ -2826,27 +2866,28 @@ export function CanvasEditor({
                     <div className={`${shell.float} ${shell.showLeft}`} data-ui>
                       <button
                         type="button"
-                        className={`${shell.btn} ${shell.icon}`}
-                        aria-label="Show the pages and frames"
-                        data-hint="Show panel"
+                        className={shell.btn}
+                        aria-label="Show panel: pages and frames"
                         onClick={() => setLeft('auto')}
                         data-testid="canvas-left-show"
                       >
-                        <ShellIcon name="right" />
+                        <ShellIcon name="panel" size={14} /> Show panel
                       </button>
                     </div>
                   )}
-                  {parked !== 'none' && !rightOpen && !looking && (
+                  {hiddenTab && !rightOpen && !looking && (
                     <div className={`${shell.float} ${shell.showRight}`} data-ui>
                       <button
                         type="button"
-                        className={`${shell.btn} ${shell.icon}`}
-                        aria-label={`Show ${parked === 'design' && canEdit ? 'Shared styles' : 'Comments'}`}
-                        data-hint="Show panel"
-                        onClick={() => openTab(parked === 'design' && canEdit ? 'design' : 'comments')}
+                        className={shell.btn}
+                        aria-label={`Show panel: ${hiddenTab === 'design' ? 'Shared styles' : 'Comments'}`}
+                        onClick={() => {
+                          openTab(hiddenTab);
+                          setParked(`kept-${hiddenTab}`);
+                        }}
                         data-testid="canvas-right-show"
                       >
-                        <ShellIcon name="left" />
+                        <ShellIcon name="panel" size={14} /> Show panel
                       </button>
                     </div>
                   )}
@@ -2875,7 +2916,7 @@ export function CanvasEditor({
                   actions={[{ label: 'Try again', main: true, run: ed.retry }]}
                 >
                   <p>Your changes are kept on this computer. They are saved when the connection is back.</p>
-                  {ed.failure && !TRADE_WORDS.test(ed.failure) && <p>{ed.failure}</p>}
+                  {ed.save === 'error' && ed.failure && !TRADE_WORDS.test(ed.failure) && <p>{ed.failure}</p>}
                 </Trouble>
               )}
               {!canEdit && !looking && !focus && left !== 'hidden' && !seenViewOnly && (
@@ -3066,7 +3107,7 @@ export function CanvasEditor({
         )}
         {sized && (
           <FieldDialog
-            title={`Size of “${sized.name}”`}
+            title={`Size of “${shortName(sized.name)}”`}
             testId="canvas-size-dialog"
             submit="Change size"
             fields={[
@@ -3078,7 +3119,9 @@ export function CanvasEditor({
                 ? 'Type whole numbers.'
                 : Number(w) < LEAST.w || Number(h) < LEAST.h
                   ? `The width is at least ${LEAST.w} and the height at least ${LEAST.h}.`
-                  : null
+                  : Number(w) > MOST || Number(h) > MOST
+                    ? 'The width and the height are at most 50,000.'
+                    : null
             }
             onDone={([w, h]) => {
               patchBoard(sized.id, (x) => {
@@ -3114,7 +3157,7 @@ export function CanvasEditor({
             return (
               <AskDialog
                 testId="canvas-delete-page"
-                title={`Delete the page “${page.name}”?`}
+                title={`Delete the page “${shortName(page.name)}”?`}
                 onDismiss={() => setAskDelete(null)}
                 choices={[
                   { label: 'Cancel', focus: true, run: () => setAskDelete(null) },

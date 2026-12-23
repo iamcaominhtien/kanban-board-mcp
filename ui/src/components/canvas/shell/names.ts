@@ -31,6 +31,12 @@ export function moveBefore(ids: string[], id: string, before: string | null): st
   return [...rest.slice(0, at), id, ...rest.slice(at)];
 }
 
+/** A name short enough for the title of a dialog. */
+export function shortName(name: string, most = 40): string {
+  const letters = Array.from(name);
+  return letters.length > most ? `${letters.slice(0, most).join('').trimEnd()}…` : name;
+}
+
 /** What a frame holds, as an icon and its name. */
 export function kindOf(b: CanvasBoard): { icon: 'page' | 'picture' | 'pencil' | 'diagram'; name: string } {
   if (b.kind === 'image') return { icon: 'picture', name: 'Picture' };

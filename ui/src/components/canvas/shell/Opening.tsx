@@ -37,13 +37,21 @@ export function Opening({
     <>
       <div className={styles.bar}>
         <div className={styles.barIn}>
-          <Bar w={150} h={16} />
-          <Bar w={90} />
+          {state === 'loading' ? (
+            <>
+              <Bar w={150} h={16} />
+              <Bar w={90} />
+            </>
+          ) : (
+            <b className={styles.name}>Canvas</b>
+          )}
           <span className={styles.grow} />
-          <button type="button" className={styles.btn} disabled>
-            <ShellIcon name="play" size={14} /> <span className={styles.word}>Present</span>
-          </button>
-          {canClose && state === 'loading' && (
+          {state === 'loading' && (
+            <button type="button" className={styles.btn} disabled>
+              <ShellIcon name="play" size={14} /> <span className={styles.word}>Present</span>
+            </button>
+          )}
+          {canClose && (
             <button type="button" className={styles.btn} onClick={onClose}>
               Close
             </button>
@@ -51,13 +59,15 @@ export function Opening({
         </div>
       </div>
       <div className={styles.body}>
-        <div className={styles.rail} aria-hidden="true">
-          {[1, 2, 3].map((i) => (
-            <span key={i} style={{ padding: 10 }}>
-              <Bar w={16} h={16} />
-            </span>
-          ))}
-        </div>
+        {state === 'loading' && (
+          <div className={styles.rail} aria-hidden="true">
+            {[1, 2, 3].map((i) => (
+              <span key={i} style={{ padding: 10 }}>
+                <Bar w={16} h={16} />
+              </span>
+            ))}
+          </div>
+        )}
         <div className={`${styles.stage} ${styles.dots}`}>
           {state === 'loading' ? (
             <>
@@ -81,11 +91,12 @@ export function Opening({
             </>
           ) : (
             <div className={styles.empty} role="alert" data-testid="canvas-not-open">
-              <h3>{state === 'missing' ? 'Canvas not found' : 'The canvas could not be opened'}</h3>
+              <ShellIcon name="warning" size={22} />
+              <h3>{state === 'missing' ? 'Canvas not found' : 'Could not load this canvas'}</h3>
               <p>
                 {state === 'missing'
                   ? 'It was deleted, or you do not have access.'
-                  : 'Check your connection, then try again. Nothing in it has changed.'}
+                  : 'Check the connection, then try again. Nothing was changed or lost.'}
               </p>
               <div style={{ display: 'flex', gap: 8 }}>
                 {state === 'failed' && (
@@ -93,8 +104,8 @@ export function Opening({
                     Try again
                   </button>
                 )}
-                {canClose && (
-                  <button type="button" className={styles.btn} autoFocus={state === 'missing'} onClick={onClose}>
+                {canClose && state === 'missing' && (
+                  <button type="button" className={`${styles.btn} ${styles.primary}`} autoFocus onClick={onClose}>
                     Close
                   </button>
                 )}
