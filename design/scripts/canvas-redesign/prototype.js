@@ -367,7 +367,7 @@ function toolBar() {
 }
 const WAYS = [['pin', 'Pin', 'pin', 'Click a spot'], ['element', 'Element', 'select', 'Click an element; the pin follows it'], ['box', 'Box', 'box', 'Drag a box around an area'], ['draw', 'Draw', 'pencil', 'Draw on the frame']];
 const wayName = (k) => WAYS.find((w) => w[0] === k)?.[1] || 'Pin';
-const wayBar = () => (S.tool === 'Comment' ? `<div class="float ways" role="toolbar" aria-label="How to comment">${WAYS.map(([k, n, ic, tip]) => `<button type="button" class="way ${S.way === k ? 'on' : ''}" data-act="way:${k}" title="${n}: ${tip}" aria-label="${n}" aria-pressed="${S.way === k}">${icon(ic, 18)}</button>`).join('')}</div>` : '');
+const wayBar = () => (S.tool === 'Comment' ? `<div class="float ways" role="toolbar" aria-label="How to comment">${WAYS.map(([k, n, ic, tip]) => `<button type="button" class="way ${S.way === k ? 'on' : ''}" data-act="way:${k}" aria-label="${n}" aria-description="${tip}" aria-pressed="${S.way === k}">${icon(ic, 18)}${hint(n)}</button>`).join('')}</div>` : '');
 
 function insertPanel() {
   if (!S.insert) return '';

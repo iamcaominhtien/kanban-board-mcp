@@ -28,8 +28,9 @@ html,body{margin:0;height:100%;overflow:hidden}
 /* a narrow plane: the zoom box and the map stand above the tool bar instead of beside it */
 @container (max-width:780px){.plane .zoom,.plane .minimap{bottom:80px}}
 .cv button.tool{position:relative;width:40px;height:40px;padding:0}
-.cv button.tool .toolhint{display:none;pointer-events:none;z-index:9}
-.cv button.tool:hover .toolhint,.cv button.tool:focus-visible .toolhint{display:block}
+.cv button.way{position:relative}
+.cv button.tool .toolhint,.cv button.way .toolhint{display:none;pointer-events:none;z-index:9}
+.cv button.tool:hover .toolhint,.cv button.tool:focus-visible .toolhint,.cv button.way:hover .toolhint,.cv button.way:focus-visible .toolhint{display:block}
 .ways{left:50%;transform:translateX(-50%);bottom:80px}
 .cv button.way{display:flex;align-items:center;justify-content:center;width:36px;height:36px;padding:0;border:1px solid transparent;border-radius:8px;background:transparent;font-size:var(--text-s);font-weight:600;cursor:pointer}
 .cv button.way.on{background:var(--accent-soft);border-color:var(--accent)}
