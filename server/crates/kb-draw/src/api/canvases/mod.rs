@@ -39,6 +39,8 @@ pub fn routes() -> Routes {
         .add("PATCH", "/canvases/{canvas_id}", patch(patch_canvas).layer(unlimited()))
         .delete("/canvases/{canvas_id}", del_canvas)
         .post("/canvases/{canvas_id}/restore", post_restore_canvas)
+        .get("/canvases/{canvas_id}/deleted", get_deleted)
+        .post("/canvases/{canvas_id}/deleted/{entry_id}/restore", post_restore_deleted)
         .add("POST", "/canvases/{canvas_id}/move-to-docs", post(post_move_to_docs).layer(unlimited()))
         .post("/canvases/{canvas_id}/copy", post_copy)
         .add("POST", "/canvases/{canvas_id}/boards", post(post_board).layer(unlimited()))
@@ -411,6 +413,20 @@ async fn post_copy(
     let out = boards::copy_canvas(&session, &canvas_id, title.as_deref()).await.map_err(|e| docs_error(&headers, e))?;
     changed().await;
     Ok((StatusCode::CREATED, json(out)))
+}
+
+/// The frames and page tabs that were deleted, newest first.
+async fn get_deleted(headers: HeaderMap, Path(canvas_id): Path<String>) -> Reply {
+    let session = kb_db::session();
+    Ok(list(svc::deleted::list_deleted(&session, &canvas_id).await.map_err(|e| docs_error(&headers, e))?))
+}
+
+/// Bring a deleted frame or page tab back.
+async fn post_restore_deleted(headers: HeaderMap, Path((canvas_id, entry_id)): Path<(String, String)>) -> Reply {
+    let session = kb_db::session();
+    let out = svc::deleted::restore(&session, &canvas_id, &entry_id).await.map_err(|e| docs_error(&headers, e))?;
+    changed().await;
+    Ok(json(out))
 }
 
 // --- frames -----------------------------------------------------------------------------------------------------

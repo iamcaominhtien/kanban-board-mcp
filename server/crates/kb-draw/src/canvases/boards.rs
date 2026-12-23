@@ -14,6 +14,7 @@ use serde_json::{Map, Value, json};
 use super::content::{self, Files};
 use super::rows::{Size, get_canvas, get_row, member_role, persist, touch};
 use super::*;
+use super::{deleted, versions};
 use crate::{Result, canvas_locks, canvas_png, sketches};
 
 /// What `add_board` is told.
@@ -329,6 +330,7 @@ pub async fn put_board_content(
         write_doc(&c.id, &doc)?;
         c = persist(session, &read, &c).await?;
         session.commit().await?;
+        versions::auto_version(session, &mut c).await?;
         Ok(())
     }
     .await;
@@ -466,7 +468,7 @@ pub async fn board_binary_files(session: &Session, canvas_id: &str, board_id: &s
 pub async fn copy_canvas(session: &Session, canvas_id: &str, title: Option<&str>) -> Result<Map<String, Value>> {
     let src = get_row(session, canvas_id, false).await?;
     member_role(session, &src).await?;
-    let mut doc = read_doc(&src.id)?;
+    let mut doc = deleted::without(read_doc(&src.id)?);
     let actor = activity::current_actor();
     let mut row = canvas::new();
     row.project_id = Set(src.project_id.clone());

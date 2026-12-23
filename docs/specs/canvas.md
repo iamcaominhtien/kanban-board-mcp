@@ -46,9 +46,15 @@ and `docs_page.kind`. (The `canvas_proposal` table and the `CanvasProposal` mode
                             "bytes": 1234, "skipped": [], "title": "Sign in" } }],
   "notes":  [{ "id": "n_…", "page": "p_…", "x": 0, "y": 0, "w": 160, "h": 100, "text": "", "color": "yellow", "by": "HM", "rev": 5 }],
   "arrows": [{ "id": "a_…", "page": "p_…", "from": "b_…", "to": "n_…", "label": "", "rev": 5 }],
-  "labels": [{ "id": "t_…", "page": "p_…", "x": 0, "y": 0, "text": "Step 2", "size": 20, "rev": 5 }]
+  "labels": [{ "id": "t_…", "page": "p_…", "x": 0, "y": 0, "text": "Step 2", "size": 20, "rev": 5 }],
+  "deleted": [{ "id": "d_…", "kind": "board|page", "item": {…}, "by": "user", "at": "…",
+                "boards": [], "notes": [], "arrows": [], "labels": [] }]
 }
 ```
+
+`deleted` is "Recently deleted": each frame or page tab a save removed, with what left with it. Reads of the canvas,
+its ZIP, its versions, a copy and the MCP tools leave it out. Naming a deleted frame or tab again in a save without a
+`rev` (Undo) brings it back with its content. What was deleted before this list existed is not in it.
 
 A **sketch** or **diagram** frame has `ref` (`sk_…` / `dg_…`) and no `content`: it shows the *latest version* of that
 object, so editing the Sketch elsewhere changes the frame. `order` is the list Present and the viewer step through; by
@@ -84,6 +90,7 @@ needs the member role (`403 read_only`). **Access is the owner's**: the project 
 | `GET /canvases?owner_kind&owner_id` · `GET /canvases/{id}` | List an owner's canvases · the canvas with its file, locks and counts. |
 | `PATCH /canvases/{id}` | **Save the plane, merged per item.** Body `{base_rev, upsert: {pages, boards, notes, arrows, labels}, remove, force, checkpoint, name, note, title}`. |
 | `DELETE /canvases/{id}` · `POST …/restore` · `POST …/copy` · `POST …/move-to-docs` | Unlink, bring back, save a copy, give it a Docs page. |
+| `GET …/deleted` · `POST …/deleted/{entry}/restore` | "Recently deleted": list it, bring one frame or page tab back (with its page tab, if that is deleted too). |
 | `POST …/boards` · `POST …/import` · `POST …/boards/{b}/duplicate` · `POST …/boards/{b}/replace` | Add a frame (files, picture, `ref`, empty), make frames from files / a ZIP, copy, replace the content. |
 | `GET/PUT …/boards/{b}/source` · `…/content` | The text files of an HTML frame; save a new source (needs the lock). |
 | `POST/DELETE …/boards/{b}/lock` · `POST …/heartbeat` | Take, release, keep a lock. |
@@ -99,8 +106,13 @@ the server applies an item only when it still has that `rev`. So two people can 
 conflict, and no one is asked anything), and only the **same frame or note changed by both** answers
 `409 canvas_conflict` with `conflicts: [ids]`, the author and time. The editor then shows the card of the design (Save as
 copy, Load theirs; **Replace theirs** is `force`). A save that fails (offline) keeps a draft in `localStorage`
-(`kanban-canvas-draft:<id>`) and retries on its own. Ctrl Z undoes layout changes (not source edits); an undone state is
-re-stamped with the server's current revisions before it is saved.
+(`kanban-canvas-draft:<id>`) and retries on its own.
+
+**Undo** (`ui/src/components/canvas/edit/history.ts`) is one history of steps, each holding only the items it changed, so
+another person's change (and adding a frame, or renaming the canvas) keeps it. A step whose item was changed since asks
+first: **Keep their change** (the step is dropped) or **Undo anyway**. A save in the source editor is not yet a step.
+`edit/frameSaver.ts` holds when a frame edited by hand is saved (30 s of quiet, at most 2 minutes apart, on flush) and
+locked; the canvas uses it once frames are edited in place.
 
 ### Locks
 
@@ -108,13 +120,14 @@ One lock per frame, **only while its content is open for changing** (the source 
 arrows and comments need no lock. In memory with a time limit (`services/canvas_locks.py`): ends on Save, Cancel, closing
 the editor, or **10 idle minutes** (the editor warns after 9; its heartbeat stops after idle so the lock can end). A frame
 somebody holds answers `423 board_locked` with the holder; it shows a blue ribbon and its Edit is off. A lost lock leaves
-the source as a draft with **Save as new board** / **Copy my source**. A restore waits while any frame is locked. **An AI
-member never takes a lock** (it has no route that does).
+the source as a draft with **Save as new board** / **Copy my source**. A restore waits while somebody else holds a frame
+and lets go of your own. **An AI member never takes a lock** (it has no route that does). The same person in two tabs
+holds the same lock: the second save is refused (`409 board_conflict`) and the editor asks which one to keep.
 
 ### Versions
 
-On **Done**, on **restore**, and **every 10 minutes of change** for a canvas that is a Docs
-page. A version holds a frozen copy of `canvas.json`; frame content is never overwritten (a revision folder per change),
+On **Done**, on **restore** (first of the canvas as it is, then of what was restored), and **every 10
+minutes of change** (the plane or a frame's content) for a canvas that is a Docs page. A version holds a frozen copy of `canvas.json`; frame content is never overwritten (a revision folder per change),
 so any version can be looked at, compared and restored. **Restoring makes a new version**; nothing is lost. Compare shows
 the two frames side by side with a list of frames that changed, were added or removed, and a source diff.
 

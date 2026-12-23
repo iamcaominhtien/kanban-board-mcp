@@ -1,0 +1,280 @@
+//! "Recently deleted": frames and page tabs that were taken off a canvas, kept in its `canvas.json` under `deleted`
+//! so they can be brought back.
+//!
+//! A save that removes a frame or a page tab records one entry per frame or tab: the item itself, who removed it and
+//! when, and the arrows, notes and labels that left with it. The list is private to this area: every read of the
+//! canvas, its ZIP and its versions leave it out (`without`). A frame's files are never deleted, so bringing it back
+//! is only a matter of putting the item back; its comments are stored by frame id and come back with it.
+
+use kb_base::activity;
+use kb_db::Session;
+use kb_doctext::docs_text::DocsError;
+use serde_json::{Map, Value, json};
+
+use super::rows::{get_row, member_role, persist, touch};
+use super::*;
+use crate::Result;
+
+/// The key of the list in the canvas file.
+pub const KEY: &str = "deleted";
+
+/// The lists whose items travel with a deleted frame or page tab.
+const WITH: [&str; 4] = ["boards", "notes", "arrows", "labels"];
+
+/// The canvas file without the list of deleted things.
+pub fn without(mut doc: Doc) -> Doc {
+    doc.shift_remove(KEY);
+    doc
+}
+
+fn id_of(v: &Value) -> &str {
+    v.get("id").and_then(Value::as_str).unwrap_or("")
+}
+
+fn str_of<'a>(v: &'a Value, key: &str) -> &'a str {
+    v.get(key).and_then(Value::as_str).unwrap_or("")
+}
+
+fn entry(kind: &str, item: &Value) -> Map<String, Value> {
+    let mut e = Map::new();
+    e.insert("id".into(), json!(new_id("d")));
+    e.insert("kind".into(), json!(kind));
+    e.insert("item".into(), item.clone());
+    e.insert("by".into(), json!(activity::current_actor()));
+    e.insert("at".into(), json!(now()));
+    for key in WITH {
+        e.insert(key.into(), json!([]));
+    }
+    e
+}
+
+fn push_into(e: &mut Map<String, Value>, key: &str, item: &Value) {
+    if let Some(Value::Array(items)) = e.get_mut(key) {
+        items.push(item.clone());
+    }
+}
+
+/// Add an entry to `doc` for every frame and page tab of `before` that is no longer in it. `removed` are the ids the
+/// save was asked to remove: notes and labels among them leave with the first frame of the same page tab.
+pub fn record(doc: &mut Doc, before: &Doc, removed: &[String]) {
+    let gone = |key: &str| -> Vec<Value> {
+        list(before, key).iter().filter(|i| find(list(doc, key), id_of(i)).is_none()).cloned().collect()
+    };
+    let (pages, boards, notes, arrows, labels) =
+        (gone("pages"), gone("boards"), gone("notes"), gone("arrows"), gone("labels"));
+    let mut entries: Vec<Map<String, Value>> = Vec::new();
+    for p in &pages {
+        let mut e = entry("page", p);
+        if let Some(at) = find(list(before, "pages"), id_of(p)) {
+            e.insert("index".into(), json!(at));
+        }
+        for (key, items) in [("boards", &boards), ("notes", &notes), ("arrows", &arrows), ("labels", &labels)] {
+            for i in items.iter().filter(|i| str_of(i, "page") == id_of(p)) {
+                push_into(&mut e, key, i);
+            }
+        }
+        entries.push(e);
+    }
+    let paged = |i: &Value| pages.iter().any(|p| str_of(i, "page") == id_of(p));
+    let first_board_entry = entries.len();
+    for b in boards.iter().filter(|b| !paged(b)) {
+        let mut e = entry("board", b);
+        for a in arrows.iter().filter(|a| str_of(a, "from") == id_of(b) || str_of(a, "to") == id_of(b)) {
+            push_into(&mut e, "arrows", a);
+        }
+        entries.push(e);
+    }
+    for (key, items) in [("notes", &notes), ("labels", &labels)] {
+        for i in items.iter().filter(|i| !paged(i) && removed.iter().any(|r| r == id_of(i))) {
+            let home = entries
+                .iter_mut()
+                .skip(first_board_entry)
+                .find(|e| e.get("item").is_some_and(|b| str_of(b, "page") == str_of(i, "page")));
+            if let Some(e) = home {
+                push_into(e, key, i);
+            }
+        }
+    }
+    if !entries.is_empty() {
+        list_mut(doc, KEY).extend(entries.into_iter().map(Value::Object));
+    }
+}
+
+/// Take the deleted frame or page tab `item_id` out of the list and return it, so that a save that names it again
+/// (undoing the delete) gets it back with its content. `key` is `boards` or `pages`.
+pub fn take(doc: &mut Doc, key: &str, item_id: &str) -> Option<(Map<String, Value>, Option<usize>)> {
+    let kind = if key == "boards" { "board" } else { "page" };
+    let mut found: Option<Value> = None;
+    let mut at_index: Option<usize> = None;
+    list_mut(doc, KEY).retain_mut(|e| {
+        if found.is_some() {
+            return true;
+        }
+        if str_of(e, "kind") == kind && e.get("item").map(id_of) == Some(item_id) {
+            found = e.get("item").cloned();
+            at_index = place(e);
+            // a page tab's frames stay listed until they are asked for too: see `settle`
+            return kind == "page";
+        }
+        if key == "boards" {
+            if let Some(Value::Array(boards)) = e.get_mut("boards") {
+                if let Some(at) = find(boards, item_id) {
+                    found = Some(boards.remove(at));
+                }
+            }
+        }
+        true
+    });
+    found.and_then(|v| v.as_object().cloned()).map(|item| (item, at_index))
+}
+
+/// Where the entry's item stood in its list, when that was noted (page tabs, whose order is their place).
+fn place(e: &Value) -> Option<usize> {
+    e.get("index").and_then(Value::as_u64).and_then(|i| usize::try_from(i).ok())
+}
+
+/// After a save that brought page tabs back: drop their entries, and list each frame the save did not name on its own.
+pub fn settle(doc: &mut Doc) {
+    let back: Vec<String> = list(doc, "pages").iter().map(|p| id_of(p).to_string()).collect();
+    let mut loose: Vec<Value> = Vec::new();
+    let present: Vec<String> = list(doc, "boards").iter().map(|b| id_of(b).to_string()).collect();
+    if !doc.contains_key(KEY) {
+        return;
+    }
+    list_mut(doc, KEY).retain(|e| {
+        let page_back =
+            str_of(e, "kind") == "page" && e.get("item").is_some_and(|p| back.iter().any(|id| id == id_of(p)));
+        if !page_back {
+            return true;
+        }
+        for b in e.get("boards").and_then(Value::as_array).into_iter().flatten() {
+            if !present.iter().any(|id| id == id_of(b)) {
+                let mut own = entry("board", b);
+                own.insert("by".into(), e.get("by").cloned().unwrap_or(Value::Null));
+                own.insert("at".into(), e.get("at").cloned().unwrap_or(Value::Null));
+                loose.push(Value::Object(own));
+            }
+        }
+        false
+    });
+    list_mut(doc, KEY).extend(loose);
+}
+
+fn summary_of(e: &Value) -> Map<String, Value> {
+    let item = e.get("item").cloned().unwrap_or(Value::Null);
+    let mut out = Map::new();
+    out.insert("id".into(), json!(id_of(e)));
+    out.insert("kind".into(), json!(str_of(e, "kind")));
+    out.insert("item_id".into(), json!(id_of(&item)));
+    out.insert("name".into(), json!(str_of(&item, "name")));
+    out.insert("by".into(), json!(str_of(e, "by")));
+    out.insert("at".into(), json!(str_of(e, "at")));
+    let frames = e.get("boards").and_then(Value::as_array).map_or(0, Vec::len);
+    out.insert("frames".into(), json!(frames));
+    out
+}
+
+/// What was deleted from a canvas, the newest first: `[{id, kind, item_id, name, by, at, frames}]`.
+pub async fn list_deleted(session: &Session, canvas_id: &str) -> Result<Vec<Map<String, Value>>> {
+    let c = get_row(session, canvas_id, false).await?;
+    let doc = read_doc(&c.id)?;
+    Ok(list(&doc, KEY).iter().rev().map(summary_of).collect())
+}
+
+fn overlaps(a: &Value, b: &Value) -> bool {
+    let f = |v: &Value, k: &str| v.get(k).and_then(Value::as_f64).unwrap_or(0.0);
+    f(a, "x") < f(b, "x") + f(b, "w")
+        && f(a, "x") + f(a, "w") > f(b, "x")
+        && f(a, "y") < f(b, "y") + f(b, "h")
+        && f(a, "y") + f(a, "h") > f(b, "y")
+}
+
+/// Put one item back (at `place` in its list, when known), if nothing with its id is there. A frame whose old spot on
+/// the plane is taken goes to the nearest free one.
+fn put_back(doc: &mut Doc, key: &str, item: &Value, rev: i64, place: Option<usize>) -> Option<String> {
+    if find(list(doc, key), id_of(item)).is_some() {
+        return None;
+    }
+    let mut item = item.as_object().cloned().unwrap_or_default();
+    if key == "boards" {
+        let as_value = Value::Object(item.clone());
+        let page = item.get("page").cloned().unwrap_or(Value::Null);
+        if list(doc, "boards").iter().any(|b| b.get("page") == Some(&page) && overlaps(b, &as_value)) {
+            let size = |k: &str| item.get(k).and_then(Value::as_f64).unwrap_or(0.0);
+            let (x, y) = content::free_spot(doc, &page, size("w"), size("h"));
+            item.insert("x".into(), json!(x));
+            item.insert("y".into(), json!(y));
+        }
+    }
+    item.insert("rev".into(), json!(rev));
+    let id = id_of(&Value::Object(item.clone())).to_string();
+    let end = list(doc, key).len();
+    list_mut(doc, key).insert(place.map_or(end, |p| p.min(end)), Value::Object(item));
+    Some(id)
+}
+
+/// Bring one deleted frame or page tab back, with the arrows, notes and labels that left with it. A frame whose page
+/// tab is deleted too brings the tab back with it. Returns `{rev, name, kind, restored: [ids]}`.
+///
+/// # Errors
+///
+/// 403 for viewers, 404 `deleted_not_found` for an entry that is not listed. A canvas has no limit of frames or page
+/// tabs, so restoring never fails for being full.
+pub async fn restore(session: &Session, canvas_id: &str, entry_id: &str) -> Result<Map<String, Value>> {
+    let _guard = serial(canvas_id).await;
+    let mut c = get_row(session, canvas_id, false).await?;
+    let read = c.clone();
+    member_role(session, &c).await?;
+    let mut doc = read_doc(&c.id)?;
+    let gone = || DocsError::new(404, "deleted_not_found", "That is not in Recently deleted any more.");
+    let at = find(list(&doc, KEY), entry_id).ok_or_else(gone)?;
+    let wanted = list_mut(&mut doc, KEY).remove(at);
+    let rev = i64::from(c.rev) + 1;
+
+    let mut entries = vec![wanted.clone()];
+    if str_of(&wanted, "kind") == "board" {
+        let page = wanted.get("item").map_or("", |i| str_of(i, "page")).to_string();
+        if find(list(&doc, "pages"), &page).is_none() {
+            let tab = list(&doc, KEY)
+                .iter()
+                .position(|e| str_of(e, "kind") == "page" && e.get("item").map(id_of) == Some(page.as_str()));
+            if let Some(tab) = tab {
+                entries.insert(0, list_mut(&mut doc, KEY).remove(tab));
+            }
+        }
+    }
+
+    let mut restored: Vec<String> = Vec::new();
+    for e in &entries {
+        let item = e.get("item").cloned().unwrap_or(Value::Null);
+        let key = if str_of(e, "kind") == "page" { "pages" } else { "boards" };
+        restored.extend(put_back(&mut doc, key, &item, rev, place(e)));
+        for key in WITH {
+            for i in e.get(key).and_then(Value::as_array).into_iter().flatten() {
+                restored.extend(put_back(&mut doc, key, i, rev, None));
+            }
+        }
+    }
+    // an arrow comes back only when both of its ends are here
+    let ends: Vec<String> =
+        ["boards", "notes"].iter().flat_map(|k| list(&doc, k).iter().map(|i| id_of(i).to_string())).collect();
+    list_mut(&mut doc, "arrows").retain(|a| ["from", "to"].iter().all(|k| ends.iter().any(|id| id == str_of(a, k))));
+    save::check_doc(&mut doc)?;
+
+    c.rev = (rev - 1) as i32;
+    touch(&mut c, &doc);
+    write_doc(&c.id, &doc)?;
+    let mut c = persist(session, &read, &c).await?;
+    session.commit().await?;
+    versions::auto_version(session, &mut c).await?;
+    rows::reindex(session, &c).await?;
+
+    let item = wanted.get("item").cloned().unwrap_or(Value::Null);
+    let mut out = Map::new();
+    out.insert("rev".into(), json!(c.rev));
+    out.insert("kind".into(), json!(str_of(&wanted, "kind")));
+    out.insert("item_id".into(), json!(id_of(&item)));
+    out.insert("name".into(), json!(str_of(&item, "name")));
+    out.insert("restored".into(), json!(restored));
+    Ok(out)
+}

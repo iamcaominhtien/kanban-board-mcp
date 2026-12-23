@@ -12,6 +12,7 @@ use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 use super::boards::{AddBoard, add_board};
 use super::content::{Files, put_file};
+use super::deleted;
 use super::rows::{Size, get_row};
 use super::*;
 use crate::{Result, diagrams, sketches, util};
@@ -163,7 +164,7 @@ pub async fn export_zip(
             Some(Value::Object(o)) => o,
             _ => Map::new(),
         },
-        None => read_doc(&c.id)?,
+        None => deleted::without(read_doc(&c.id)?),
     };
     let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
     let mut z = ZipWriter::new(Cursor::new(Vec::new()));
