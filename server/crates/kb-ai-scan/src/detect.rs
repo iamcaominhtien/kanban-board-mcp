@@ -150,7 +150,7 @@ pub fn hidden(rel: &str) -> bool {
     parts[..parts.len().saturating_sub(1)].iter().any(|p| p.starts_with('.'))
 }
 
-/// The manifests named `name` below the root, in `rglob`'s order, with their paths from the root.
+/// The manifests named `name` below the root, in the order of `pyfs::walk_dirs`, with their paths from the root.
 fn manifests(root: &Path, name: &str, prune_node_modules: bool, committed: &Option<HashSet<String>>) -> Vec<String> {
     let prune = move |dir: &str| dir.starts_with('.') || (prune_node_modules && dir == "node_modules");
     pyfs::walk_dirs(root, &prune)
