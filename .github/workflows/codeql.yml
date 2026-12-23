@@ -1,9 +1,7 @@
 name: CodeQL
 
-# The security scan. A pull request and main get the languages CodeQL scans in about 90 seconds. Rust takes 9 to 13
-# minutes: CodeQL reads the whole workspace again for any change, as its incremental analysis does not know Rust yet
-# (github/codeql-action, issue 4366). So Rust is scanned every night on main, and by hand before a release: Actions >
-# CodeQL > Run workflow. When CodeQL can scan Rust incrementally, move it into the matrix below.
+# The security scan of a pull request and main: the languages CodeQL scans in about 90 seconds. Rust has a file of its
+# own (codeql-rust.yml), at night.
 #
 # This replaces the default setup, which cannot run a language on a schedule alone. The two cannot be on together:
 # with the default setup on (Settings > Advanced Security), the uploads here are refused.
@@ -13,9 +11,9 @@ on:
     branches: [main]
   push:
     branches: [main]
-  schedule:
-    - cron: "53 18 * * *" # 01:53 in Vietnam (UTC+7)
-  workflow_dispatch: # every language, on the chosen branch or tag
+  schedule: # new CodeQL queries find old faults
+    - cron: "53 18 * * 0" # Mondays at 01:53 in Vietnam (UTC+7)
+  workflow_dispatch:
 
 concurrency:
   group: codeql-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
@@ -37,7 +35,7 @@ jobs:
       fail-fast: false
       matrix:
         language: [actions, javascript-typescript, python]
-    steps: &scan
+    steps:
       - uses: actions/checkout@v4
       - uses: github/codeql-action/init@v4
         with:
@@ -46,13 +44,3 @@ jobs:
       - uses: github/codeql-action/analyze@v4
         with:
           category: /language:${{ matrix.language }} # as the default setup named it, so known alerts stay the same ones
-
-  rust:
-    name: Analyze (rust)
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    strategy:
-      matrix:
-        language: [rust]
-    steps: *scan
