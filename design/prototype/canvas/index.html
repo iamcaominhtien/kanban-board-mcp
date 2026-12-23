@@ -2054,7 +2054,7 @@ document.addEventListener('pointerup', () => {
   render();
 });
 // what is typed in a mark on the plane stays
-document.addEventListener('focusout', (ev) => { const m = (D.marks || []).find((x) => x.id === ev.target.dataset?.markId); if (m) m.text = ev.target.textContent.trim(); });
+document.addEventListener('input', (ev) => { const m = (D.marks || []).find((x) => x.id === ev.target.dataset?.markId); if (m) m.text = ev.target.textContent; });
 // a click on the map brings that spot to the middle
 document.addEventListener('click', (ev) => {
   const map = ev.target.closest('.minimap'); if (!map || !D.frames.length) return;
@@ -2140,7 +2140,10 @@ document.addEventListener('pointermove', wake); document.addEventListener('keydo
 // the frame that is selected gets a handle at its corner; the elements drawn on it take the size picked
 const baseRender = render;
 render = function () { // eslint-disable-line no-func-assign
+  const writing = document.activeElement?.dataset?.markId;
   baseRender();
+  const again = writing && document.querySelector(`[data-mark-id="${writing}"]`);
+  if (again) { again.focus(); const sel = window.getSelection(); sel.selectAllChildren(again); sel.collapseToEnd(); }
   D?.frames.forEach((f) => f.els.forEach((e) => {
     if (!e.weight && !e.align && !e.font) return;
     document.querySelectorAll(`[data-el="${e.id}"]`).forEach((n) => { if (e.weight) n.style.fontWeight = e.weight; if (e.align) n.style.textAlign = e.align; if (e.font) n.style.fontFamily = e.font; });
