@@ -51,8 +51,8 @@ SIZES = {
     "left-rail-w": ("56px", "Left panel as it opens in a window under 1600px"),
     "right-w": ("288px", "Right panel, only while something is selected or asked for"),
     "control-h": ("36px", "Buttons, fields, rows, menu items"),
-    "tool-h": ("52px", "Tool bar buttons and Insert"),
-    "tool-w": ("62px", "Tool bar button width"),
+    "tool-h": ("40px", "Tool bar buttons and Insert: an icon, its name and shortcut in a hint"),
+    "tool-w": ("40px", "Tool bar button width"),
     "handle": ("9px", "Resize handle square"),
     "pin": ("28px", "Comment pin"),
     "space-1": ("4px", "Between icon and its small label"),
@@ -64,7 +64,7 @@ SIZES = {
     "radius-m": ("12px", "Buttons, menus, cards"),
     "radius-l": ("16px", "Tool bar, dialogs"),
     "font": ("'Plus Jakarta Sans', system-ui, sans-serif", "All editor text"),
-    "text-xs": ("11px", "Tool names, section titles"),
+    "text-xs": ("11px", "Section titles, badges"),
     "text-s": ("12px", "Hints, secondary lines"),
     "text-m": ("14px", "Controls and body"),
     "text-l": ("18px", "Dialog titles"),
@@ -171,7 +171,8 @@ STYLE = """
 .tool.on{background:var(--accent-soft)}
 .tool.hover{background:var(--panel-2)}
 .tool.press{background:var(--panel-3)}
-.tool.insert{flex-direction:row;width:auto;padding:0 14px;gap:6px;margin-right:6px;background:var(--accent);color:var(--on-accent);font-size:var(--text-m);font-weight:700}
+.tool.insert{margin-right:6px;background:var(--accent);color:var(--on-accent)}
+.toolhint{position:absolute;bottom:calc(100% + 12px);left:50%;transform:translateX(-50%);background:var(--text);color:var(--panel);border-radius:6px;padding:4px 8px;font-size:var(--text-s);font-weight:600;white-space:nowrap}
 .tool.insert.hover{background:var(--accent-hover)}
 .tool.insert.off{background:var(--panel-3);color:var(--text-off)}
 .zoom{right:12px;bottom:16px}
@@ -179,7 +180,7 @@ STYLE = """
 .minimap b{position:absolute;background:var(--text-off);border-radius:2px;opacity:.6}
 .minimap em{position:absolute;border:2px solid var(--accent);border-radius:3px}
 /* A plane too narrow for the corners beside the tool bar lifts them above it. */
-@container (max-width:1100px){.zoom,.minimap{bottom:96px}}
+@container (max-width:780px){.zoom,.minimap{bottom:80px}}
 .menu{position:absolute;min-width:240px;background:var(--panel);border:1px solid var(--border);border-radius:var(--radius-m);box-shadow:var(--shadow);padding:var(--space-1);z-index:5}
 .menu.static{position:static}
 .mi{height:var(--control-h);display:flex;align-items:center;gap:var(--space-2);padding:0 10px;border-radius:var(--radius-s);white-space:nowrap;font-weight:500}
@@ -423,13 +424,20 @@ PLANE_ONLY = ("Frame", "Note", "Arrow")
 def tool_bar(active="Select", states=None, inside_frame=False, readonly=False, style=""):
     """The bottom tool bar. Inside a frame the plane-only tools are not shown. A viewer has Select, Hand, Comment."""
     states = states or {}
-    out = [] if readonly else [f'<div class="{_cls("tool insert", states.get("Insert", ""))}">{icon("plus")}Insert</div>']
-    for name, ic, _key in TOOLS:
+    def tool(cls, name, ic, key):
+        # An icon alone; the name and shortcut show in a hint, drawn here for the one being pointed at.
+        state = states.get(name, "")
+        hint = f'<span class="toolhint">{name} · {key}</span>' if state == "hover" else ""
+        pos = ' style="position:relative"' if hint else ""
+        return f'<div class="{_cls(cls, "on" if name == active else "", state)}" title="{name} ({key})" aria-label="{name}"{pos}>{icon(ic, 20)}{hint}</div>'
+
+    out = [] if readonly else [tool("tool insert", "Insert", "plus", "/")]
+    for name, ic, key in TOOLS:
         if inside_frame and name in PLANE_ONLY:
             continue
         if readonly and name not in ("Select", "Hand", "Comment"):
             continue
-        out.append(f'<div class="{_cls("tool", "on" if name == active else "", states.get(name, ""))}">{icon(ic, 20)}{name}</div>')
+        out.append(tool("tool", name, ic, key))
     return f'<div class="float tools" style="{style}">{"".join(out)}</div>'
 
 

@@ -26,7 +26,8 @@ def boards():
         ("Comments button", "With the number of open comments", "Click it", "The right panel opens on Comments"),
         ("Left panel", "Folded to icons / opened out", "Window under 1600px / 1600px or wider, or pinned by the person", "The choice is remembered on this computer and wins over the width"),
         ("Right panel", "Closed / open", "Nothing is selected / something is selected, a tab is asked for, or a frame is open", "What is on the plane does not move or change size"),
-        ("Zoom and map", "In the corners / above the tool bar", "Plane wider than 1100px / narrower", "They never cover the tool bar"),
+        ("Zoom and map", "In the corners / above the tool bar", "Plane wider than 780px / narrower", "They never cover the tool bar"),
+        ("Tool bar", "Icons only", "Pointer or keyboard focus on a tool", "A hint shows its name and shortcut after 500ms; screen readers get the name"),
     ])
     def chosen(l):
         frames = (kit.frame(120, 80, 360, 440, kit.signin(), "Sign in", "360 × 440", 1.0)

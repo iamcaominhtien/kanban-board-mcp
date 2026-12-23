@@ -44,8 +44,8 @@ Build with these names. The source is `design/scripts/canvas-redesign/kit.py`.
 | `--left-rail-w` | `56px` | Left panel as it opens in a window under 1600px |
 | `--right-w` | `288px` | Right panel, only while something is selected or asked for |
 | `--control-h` | `36px` | Buttons, fields, rows, menu items |
-| `--tool-h` | `52px` | Tool bar buttons and Insert |
-| `--tool-w` | `62px` | Tool bar button width |
+| `--tool-h` | `40px` | Tool bar buttons and Insert: an icon, its name and shortcut in a hint |
+| `--tool-w` | `40px` | Tool bar button width |
 | `--handle` | `9px` | Resize handle square |
 | `--pin` | `28px` | Comment pin |
 | `--space-1` | `4px` | Between icon and its small label |
@@ -57,7 +57,7 @@ Build with these names. The source is `design/scripts/canvas-redesign/kit.py`.
 | `--radius-m` | `12px` | Buttons, menus, cards |
 | `--radius-l` | `16px` | Tool bar, dialogs |
 | `--font` | `'Plus Jakarta Sans', system-ui, sans-serif` | All editor text |
-| `--text-xs` | `11px` | Tool names, section titles |
+| `--text-xs` | `11px` | Section titles, badges |
 | `--text-s` | `12px` | Hints, secondary lines |
 | `--text-m` | `14px` | Controls and body |
 | `--text-l` | `18px` | Dialog titles |
