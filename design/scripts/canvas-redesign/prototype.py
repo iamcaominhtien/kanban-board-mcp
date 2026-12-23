@@ -26,9 +26,59 @@ html,body{margin:0;height:100%;overflow:hidden}
 .plane{touch-action:none;user-select:none;container-type:inline-size}
 .plane.handtool,.plane.handtool .frame [data-el]{cursor:grab}
 /* a narrow plane: the zoom box and the map stand above the tool bar instead of beside it */
-@container (max-width:900px){.plane .zoom,.plane .minimap{bottom:96px}}
-.cv button.tool{font-size:var(--text-xs);font-weight:600}
-.cv button.tool.insert{font-size:var(--text-m);font-weight:700}
+@container (max-width:780px){.plane .zoom,.plane .minimap{bottom:80px}}
+.cv button.tool{position:relative;width:40px;height:40px;padding:0}
+.cv button.tool .toolhint{display:none;pointer-events:none;z-index:9}
+.cv button.tool:hover .toolhint,.cv button.tool:focus-visible .toolhint{display:block}
+.ways{left:50%;transform:translateX(-50%);bottom:80px}
+.cv button.way{display:flex;align-items:center;gap:6px;height:32px;padding:0 10px;border:1px solid transparent;border-radius:8px;background:transparent;font-size:var(--text-s);font-weight:600;cursor:pointer}
+.cv button.way.on{background:var(--accent-soft);border-color:var(--accent)}
+.plane.commenttool .toast{bottom:136px}
+/* a message must not cover the open comment box */
+.plane:has(.cpop) .toast{bottom:auto;top:12px;left:12px;transform:none}
+.cpop{position:absolute;z-index:5;width:300px;text-align:left;cursor:auto;user-select:text}
+.cpop.thread{display:flex;flex-direction:column;gap:8px;padding:10px;background:var(--panel);border:1px solid var(--border);border-radius:var(--radius-m);box-shadow:var(--shadow)}
+.cpop.draftbox .composer{box-shadow:var(--shadow)}
+.thead{display:flex;align-items:center;gap:8px}
+.tbody{display:flex;flex-direction:column;gap:10px;overflow-y:auto;min-height:40px;flex:0 1 auto}
+.cpop.thread>*{flex-shrink:0}
+.cpop.thread>.tbody{flex-shrink:1}
+.msg{display:flex;gap:8px;align-items:flex-start}
+.msg .mbody{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.msg .who{display:flex;gap:6px;align-items:center;font-size:var(--text-s)}
+.msg .who span:last-child{color:var(--text-muted)}
+.msg .words{min-width:0;overflow-wrap:anywhere;font-size:13px;line-height:1.5}
+.msg .words.clip{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.at{color:var(--accent)}
+.avatar.ai{background:var(--info-soft);color:var(--info-text)}
+.cv button.link{align-self:flex-start;border:0;background:transparent;padding:0;font-size:var(--text-s);font-weight:700;color:var(--text-muted);cursor:pointer}
+.pic svg,.chip svg{display:block;border-radius:6px}
+.pic svg{width:128px;height:88px}
+.chip svg{width:36px;height:25px}
+.chips{display:flex;flex-wrap:wrap;gap:4px;padding:0 8px 6px}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:3px;border-radius:8px;background:var(--accent-soft);font-size:11px}
+.ticket{font-size:var(--text-s);font-weight:800;padding:3px 8px;border-radius:999px;background:var(--accent-soft)}
+.aiwork{display:flex;align-items:center;gap:8px;font-size:var(--text-s);font-weight:700;color:var(--info-text)}
+.spinner{display:inline-block;animation:spin .8s linear infinite;flex:none}
+@keyframes spin{to{transform:rotate(360deg)}}
+.aicard b{display:flex;align-items:center;gap:6px;font-size:var(--text-s)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--accent)}
+.dot.busy{background:var(--comment)}
+.seg{display:flex;gap:2px;padding:2px;border:1px solid var(--border);border-radius:var(--radius-s);flex:none}
+.cv .seg button{flex:1;border:0;background:transparent;border-radius:6px;padding:4px;font-size:var(--text-s);cursor:pointer}
+.cv .seg button.on{background:var(--accent-soft);font-weight:800}
+.thcard{cursor:pointer;flex:none}
+.mentions{margin:0 6px 6px;border:1px solid var(--border);border-radius:var(--radius-s);background:var(--panel);box-shadow:var(--shadow);padding:2px}
+.cv .mentions button{display:flex;align-items:center;gap:8px;width:100%;border:0;background:transparent;border-radius:6px;padding:4px 6px;text-align:left;cursor:pointer}
+.cv .mentions button.on{background:var(--accent-soft)}
+.mentions em{margin-left:auto;font-style:normal;font-size:11px;color:var(--text-muted)}
+.cmark{position:absolute;border:2px solid var(--comment);border-radius:6px;pointer-events:none}
+.cmark.dashed{border-style:dashed}
+.cdraw{position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+.cdraw polyline{fill:none;stroke:var(--comment);stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.newpin{position:absolute;width:var(--pin);height:var(--pin);border-radius:50% 50% 50% 4px;background:var(--comment);color:var(--on-comment);border:2px solid #ffffff;display:flex;align-items:center;justify-content:center;font-size:var(--text-s);font-weight:800}
+.pin.open{outline:3px solid var(--select);outline-offset:1px}
+.chover{outline:2px dashed var(--accent) !important;outline-offset:3px;cursor:pointer !important}
 .aistatus{display:flex;align-items:center;gap:6px;font-size:var(--text-s);font-weight:700;border-radius:999px;padding:3px 10px;background:var(--info-soft);color:var(--info-text)}
 .bar .count{font-weight:700}
 .menu{overflow-y:auto}
