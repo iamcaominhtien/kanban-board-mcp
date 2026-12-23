@@ -236,6 +236,7 @@ html,body{margin:0;height:100%;overflow:hidden}
 input.field{width:100%;min-width:0}
 textarea.field{width:100%;resize:none;display:block;padding:8px 10px;white-space:pre-wrap;overflow:auto}
 select.field{width:100%}
+.pcoms{width:300px;flex:none;align-self:stretch;overflow:auto;display:flex;flex-direction:column;gap:8px;text-align:left}
 .presentwrap{flex:1;display:flex;flex-direction:column;min-height:0;position:relative;background:var(--plane)}
 .pbody{flex:1;min-height:0;overflow:auto;display:flex;align-items:safe center;justify-content:safe center;gap:24px;padding:16px}
 @keyframes grow{0%,100%{transform:scaleY(.45)}50%{transform:scaleY(1)}}
@@ -687,19 +688,21 @@ function planeHtml() {
   return `<div class="plane ${S.tool === 'Hand' || S.space ? 'handtool' : ''} ${S.tool === 'Comment' ? 'commenttool' : ''}" id="plane"><div id="stage" style="position:absolute;left:0;top:0">${html}</div>${empty}<div id="overlay"></div>${crumb}${notice}${t}${zoomUi}${S.focusMode ? `<div class="float" style="left:12px;top:12px">${button('leavefocus', 'Leave focus', 'close', 'ghost')}<span class="hint" style="padding-right:8px">F</span></div>` : S.noRight && rightWanted() ? `<div class="float" style="right:12px;top:12px">${button('showright', 'Show panel', 'panel', 'ghost')}</div>` : ''}${S.inside || !D.frames.length ? '' : minimap()}${toolBar()}${wayBar()}${commentBox()}${insertPanel()}</div>`;
 }
 
+// A comment while presenting: who wrote what, a reply box and Resolve, as on the Present boards.
+const presentThread = (c) => `<div class="card thread" role="group" aria-label="Comment ${numberOf(c)}"><div class="hstack"><span class="pin" style="position:static">${numberOf(c)}</span><span class="hint">${wayName(c.kind)}</span></div>${c.msgs.map((m, i) => messageHtml(c, m, i)).join('')}${aiState(c)}${composer(c.id, S.replies[c.id] || '')}<div class="hstack">${button('resolve:' + c.id, 'Resolve', 'check')}</div></div>`;
 function presentHtml() {
   const f = D.frames[S.present];
   const pw = { Desktop: 1000, Tablet: 640, Phone: f.w }[S.pw || 'Phone'];
   const open = D.comments.filter((c) => c.frame === f.id && !c.done);
   const h = window.innerHeight - 170;
   const tall = f.h > f.w * 1.4;
-  const room = window.innerWidth - 80 - (S.pc ? 284 : 0);
+  const room = window.innerWidth - 80 - (S.pc ? 324 : 0);
   const mode = S.pfit || (tall ? 'width' : 'whole');
   const z = S.pz || (mode === 'width' ? Math.min(1.25, room / pw) : Math.min(1.2, h / f.h, room / pw));
   S.pzShown = z; S.pfitShown = mode;
   return `<div class="presentwrap"><div class="bar"><div class="title">${esc(f.name)}</div><div class="sub">${S.present + 1} of ${D.frames.length}</div><div class="grow"></div>${S.trail?.length ? button('back', 'Back', 'undo') : ''}${button('prev', 'Previous', 'chevron-left', '', S.present === 0, 'Previous frame')}${button('next', 'Next', 'chevron-right', '', S.present === D.frames.length - 1, 'Next frame')}${button('pcomments', `Comments ${open.length || ''}`, 'chat', S.pc ? 'on' : '')}${button('close', 'Close', 'close')}</div>
   <div class="pbody">${S.grid ? D.frames.map((x, i) => button('pgo:' + i, x.name, 'frame', i === S.present ? 'on' : '')).join('') : ''}<div class="frame" style="position:relative;flex:none;width:${pw * z}px;height:${f.h * z}px"><div style="width:${pw}px;height:${f.h}px;transform:scale(${z});transform-origin:0 0;position:relative">${frameBody(f)}</div></div>
-  ${S.pc ? `<div class="card" style="width:260px">${open.map((c) => c.msgs.map((m) => `<div>${markdown(m.text)}</div>`).join('')).join('') || '<div class="hint">No open comments on this frame.</div>'}</div>` : ''}</div><div class="hstack" style="justify-content:center;padding:8px">${['Desktop', 'Tablet', 'Phone'].map((w) => button('pwidth:' + w, w, '', (S.pw || 'Phone') === w ? 'on' : '')).join('')}${button('pall', 'All frames', 'frame')}${button('pzoom:-1', '', 'minus', '', false, 'Zoom out')}${button('pzoom:1', '', 'plus', '', false, 'Zoom in')}${button('pfit', mode === 'whole' && !S.pz ? 'Fit width' : 'Fit', '')}</div>${S.toast ? `<div class="toast" style="bottom:64px">${esc(S.toast.text)}<span></span></div>` : ''}</div>`;
+  ${S.pc ? `<div class="pcoms">${open.map(presentThread).join('') || '<div class="card"><div class="hint">No open comments on this frame.</div></div>'}</div>` : ''}</div><div class="hstack" style="justify-content:center;padding:8px">${['Desktop', 'Tablet', 'Phone'].map((w) => button('pwidth:' + w, w, '', (S.pw || 'Phone') === w ? 'on' : '')).join('')}${button('pall', 'All frames', 'frame')}${button('pzoom:-1', '', 'minus', '', false, 'Zoom out')}${button('pzoom:1', '', 'plus', '', false, 'Zoom in')}${button('pfit', mode === 'whole' && !S.pz ? 'Fit width' : 'Fit', '')}</div>${S.toast ? `<div class="toast" style="bottom:64px">${esc(S.toast.text)}<span></span></div>` : ''}</div>`;
 }
 
 const PROTO_FLOWS = [['empty', '1 · Empty canvas'], ['build', '2 · Build by hand'], ['ai', '3 · AI-made frame'], ['review', '4 · Comment'], ['present', '5 · Present']];
@@ -1452,6 +1455,8 @@ document.addEventListener('keydown', (ev) => {
   }
   if (ev.key === 'Enter' && ev.target.classList?.contains('edit')) { ev.preventDefault(); commitText(); return; }
   if (ev.key === 'Escape') {
+    // Presenting, Escape leaves the reply box first; the words stay.
+    if (S.present != null && ev.target.dataset?.reply !== undefined) { ev.preventDefault(); ev.target.blur(); return; }
     // A search field comes first: Escape empties the page search and closes the frame search.
     if (ev.target.dataset?.psearch !== undefined) { ev.preventDefault(); S.pq = ''; render(); return; }
     if (ev.target.dataset?.fsearch !== undefined) { ev.preventDefault(); S.fq = ''; S.fsearch = false; S.menu = null; render(); return; }
