@@ -268,6 +268,12 @@ document.addEventListener('input', (ev) => {
 });
 
 // ---- keys ------------------------------------------------------------------------------
+// typing in a mark on the plane is typing: no shortcut takes its letters or spaces
+document.addEventListener('keydown', (ev) => {
+  if (!ev.target.closest?.('.mark[contenteditable]')) return;
+  if (ev.key === 'Escape') ev.target.blur();
+  ev.stopImmediatePropagation();
+}, true);
 document.addEventListener('keydown', (ev) => {
   if (ev.isComposing || ev.target.closest('input,textarea,select,.edit,[contenteditable="true"]') || ev.ctrlKey || ev.metaKey || ev.altKey) return;
   const k = ev.key.toLowerCase(); const stop = () => { ev.preventDefault(); ev.stopImmediatePropagation(); };
