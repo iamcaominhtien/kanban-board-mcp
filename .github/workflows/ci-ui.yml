@@ -1,0 +1,92 @@
+name: CI UI
+
+# The web UI: on a pull request and on main the checks and the tests of what changed; every night all tests.
+
+on:
+  pull_request:
+    paths: &paths
+      - 'ui/**'
+      - 'server/contract/richdoc/**'
+      - '.github/workflows/ci-ui.yml'
+  push:
+    branches: [main]
+    paths: *paths
+  schedule:
+    - cron: "23 18 * * *" # 01:23 in Vietnam (UTC+7)
+  workflow_dispatch: # everything, as at night
+
+concurrency:
+  group: ci-ui-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: ui
+
+jobs:
+  # prettier, eslint and tsc keep their caches between runs: a file that did not change is not checked again (by
+  # content, so a checkout's new dates do not count as changes)
+  checks:
+    name: Checks (prettier, eslint, tsc, build)
+    runs-on: ubuntu-latest
+    env:
+      CACHE_DIR: ${{ github.workspace }}/.ui-ci-cache
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+          sparse-checkout: |
+            ui
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - uses: actions/cache@v4
+        with:
+          path: .ui-ci-cache
+          key: ui-checks-${{ hashFiles('ui/package-lock.json') }}-${{ github.sha }}
+          restore-keys: ui-checks-${{ hashFiles('ui/package-lock.json') }}-
+      - run: npm ci && mkdir -p "$CACHE_DIR"
+      - name: Format
+        run: npx prettier --check src --cache --cache-strategy content --cache-location "$CACHE_DIR/prettier"
+      - name: Lint (includes the JSDoc rule)
+        run: >-
+          npx eslint src --max-warnings=40
+          --cache --cache-strategy content --cache-location "$CACHE_DIR/eslint"
+      - name: Typecheck
+        run: npx tsc -p . --incremental --tsBuildInfoFile "$CACHE_DIR/tsbuildinfo"
+      - name: Build
+        run: npx vite build
+
+  tests:
+    name: Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2 # with the commit before: main's, for a pull request's merge commit
+          filter: blob:none
+          sparse-checkout: |
+            ui
+            server/contract/richdoc
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - run: npm ci
+      - name: Tests that import what changed
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        run: npx vitest run --changed HEAD^
+      # imports do not show what these depend on
+      - name: Tests that read files
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        run: npx vitest run $(grep -rlE "from '(node:)?fs'" src --include='*.test.ts' --include='*.test.tsx')
+      - name: All tests
+        if: github.event_name != 'pull_request' && github.event_name != 'push'
+        run: npx vitest run
