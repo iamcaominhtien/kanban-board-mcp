@@ -52,9 +52,9 @@ html,body{margin:0;height:100%;overflow:hidden}
 .at{color:var(--accent)}
 .avatar.ai{background:var(--info-soft);color:var(--info-text)}
 .cv button.link{align-self:flex-start;border:0;background:transparent;padding:0;font-size:var(--text-s);font-weight:700;color:var(--text-muted);cursor:pointer}
-.pic svg,.chip svg{display:block;border-radius:6px}
+.pic svg,.chip>svg{display:block;border-radius:6px}
 .pic svg{width:128px;height:88px}
-.chip svg{width:36px;height:25px}
+.chip>svg{width:36px;height:25px}
 .chips{display:flex;flex-wrap:wrap;gap:4px;padding:0 8px 6px}
 .chip{display:inline-flex;align-items:center;gap:6px;padding:3px;border-radius:8px;background:var(--accent-soft);font-size:11px}
 .ticket{font-size:var(--text-s);font-weight:800;padding:3px 8px;border-radius:999px;background:var(--accent-soft)}

@@ -1192,7 +1192,7 @@ def plane_boards():
         ("Ctrl/⌘ + Enter", "Sends", "There are words or a file", "The comment is sent; Enter alone is a new line"),
         ("Enter, Escape", "Composing", "Telex, VNI or another input method is building a word", "They belong to the input method; nothing is sent or closed"),
         ("Pin", "On an element", "Sent on an element", "Follows the element when it moves or is reordered"),
-        ("Pin", "Clicked", "Click", "The thread opens in the Comments tab"),
+        ("Pin", "Clicked", "Click", "The thread opens in a card beside the pin; the list stays in the Comments tab"),
     ])
 
     def near_bottom(l):

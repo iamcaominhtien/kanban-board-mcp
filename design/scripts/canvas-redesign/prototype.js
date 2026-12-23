@@ -58,7 +58,7 @@ function reset(flow) {
   past = []; future = [];
   S = { flow, pages: d.pages, page: 0, sel: null, more: [], inside: null, tool: 'Select', insert: false, tab: 'Properties', menu: null,
     dialog: null, toast: null, edit: null, present: null, zoom: 0.75, pan: { x: 0, y: 0 }, notice: null, drag: null, draft: null, saved: 'Saved', converted: {},
-    leftPin: null, pq: '', preview: {}, way: 'pin', thread: null, editing: null, files: {}, show: 'open', aiMode: 'together', ticket: 157, pfit: null, showRight: false, noRight: false, replies: {}, fq: '', space: false, reveal: null, outside: null, origin: null };
+    leftPin: null, inflight: new Set(), pq: '', preview: {}, way: 'pin', thread: null, editing: null, files: {}, show: 'open', aiMode: 'together', ticket: 157, pfit: null, showRight: false, noRight: false, replies: {}, fq: '', space: false, reveal: null, outside: null, origin: null };
   if (flow === 'present') S.zoom = 0.7;
   render();
 }
@@ -72,8 +72,10 @@ function change(fn) {
   clearTimeout(change.t);
   change.t = setTimeout(() => { S.saved = 'Saved'; if (!S.edit) rerender(); }, 700);
 }
-function undo() { if (!past.length) return; future.push(snap()); D = JSON.parse(past.pop()); fixSelection(); render(); }
-function redo() { if (!future.length) return; past.push(snap()); D = JSON.parse(future.pop()); fixSelection(); render(); }
+function undo() { if (!past.length) return; future.push(snap()); D = JSON.parse(past.pop()); settleAi(); fixSelection(); render(); }
+function redo() { if (!future.length) return; past.push(snap()); D = JSON.parse(future.pop()); settleAi(); fixSelection(); render(); }
+// A restored comment is "working" only while its timer is running; otherwise it waits to be sent again.
+function settleAi() { D.comments.forEach((c) => { if (S.inflight.has(c.id)) c.ai = 'working'; else if (c.ai === 'working') c.ai = 'waiting'; }); }
 function fixSelection() {
   if (S.inside && !frameById(S.inside)) S.inside = null;
   if (S.sel && !(S.sel.el ? elById(S.sel.frame, S.sel.el) : frameById(S.sel.frame))) S.sel = null;
@@ -316,7 +318,7 @@ const aiState = (c) => (c.ai === 'working' ? `<div class="aiwork" role="status">
 function commentBox() {
   const c = threadOf();
   if (c) {
-    return `<div class="cpop thread" role="group" aria-label="Comment ${numberOf(c)}"><div class="thead"><span class="pin" style="position:static">${numberOf(c)}</span><b>${esc(frameById(c.frame)?.name || 'Deleted frame')}</b><span class="hint">${wayName(c.kind)}</span><span style="flex:1"></span>${button('closethread', '', 'close', 'ghost', false, 'Close thread')}</div>
+    return `<div class="cpop thread" role="group" aria-label="Comment ${numberOf(c)}"><div class="thead"><span class="pin" style="position:static">${numberOf(c)}</span><b>${esc(frameById(c.frame)?.name || 'Deleted frame')}</b><span class="hint">${wayName(c.kind)}</span><span style="flex:1"></span>${button('copylink:' + c.id, '', 'link', 'ghost', false, 'Copy link to comment')}${button('delthread:' + c.id, '', 'trash', 'ghost', false, 'Delete comment')}${button('closethread', '', 'close', 'ghost', false, 'Close thread')}</div>
       <div class="tbody">${c.msgs.map((m, i) => messageHtml(c, m, i)).join('')}${aiState(c)}</div>
       ${c.done ? `<div class="hstack">${icon('check', 14)}<span>Resolved</span><span style="flex:1"></span>${button('reopen:' + c.id, 'Reopen')}</div>` : `${composer(c.id, S.replies[c.id] || '')}<div class="hstack">${button('resolve:' + c.id, 'Resolve', 'check')}${c.ticket ? `<span class="ticket">${esc(c.ticket)}</span>` : button('ticket:' + c.id, 'Create ticket', 'plus')}</div>`}</div>`;
   }
@@ -463,6 +465,7 @@ function render() {
   const caret = attr && [a.selectionStart, a.selectionEnd];
   const scrolls = ['.left', '.right .pane', '.pbody', '.menu', '.tbody'].map((q) => [q, $root.querySelector(q)?.scrollTop || 0]);
   const shownFrame = $root.dataset.present;
+  const toolHeld = a?.matches?.('.tool:focus-visible,.way:focus-visible') && a.dataset.act;
   $root.className = `cv ${look}`;
   // another frame in Present starts fitted again
   if (S.present != null && $root.dataset.present !== String(S.present)) { S.pz = null; S.pfit = null; }
@@ -496,6 +499,7 @@ function render() {
     ed.addEventListener('blur', commitText);
   }
   if (attr) { const n = $root.querySelector(`[${attr.name}="${attr.value}"]`); if (n) { n.focus({ preventScroll: true }); n.setSelectionRange(...caret); } }
+  if (toolHeld) $root.querySelector(`[data-act="${toolHeld}"]`)?.focus({ preventScroll: true });
   if (S.focusDraft) { $root.querySelector('[data-draft]')?.focus({ preventScroll: true }); S.focusDraft = false; }
 }
 
@@ -642,11 +646,11 @@ function setLook() {
 // Words already written move with it.
 function startDraft(frame, at) {
   S.draft = { frame, kind: 'pin', ...at, text: S.draft?.text || '' };
-  S.thread = null; S.editing = null; S.tool = 'Select'; S.focusDraft = true;
+  S.thread = null; S.tool = 'Select'; S.focusDraft = true;
 }
 function sendToAi(list) {
   if (!list.length) return;
-  list.forEach((c) => { c.ai = 'working'; });
+  list.forEach((c) => { c.ai = 'working'; S.inflight.add(c.id); });
   const state = S;
   setTimeout(() => answer(state, list.map((c) => c.id)), 3200);
 }
@@ -654,16 +658,21 @@ function sendToAi(list) {
 function answer(state, ids) {
   if (S !== state) return; // the flow was started again
   if (S.edit || composing || down) { setTimeout(() => answer(state, ids), 500); return; }
+  ids.forEach((id) => S.inflight.delete(id));
   const todo = D.comments.filter((c) => ids.includes(c.id) && c.ai === 'working');
   if (!todo.length) return;
   change(() => todo.forEach((c) => {
     const live = D.comments.find((x) => x.id === c.id); const f = frameById(live.frame);
-    live.ai = null;
+    live.ai = live.more ? 'waiting' : null;
     if (!f) return;
     D.versions.unshift({ id: uid(), frame: f.id, label: 'Changed by AI', data: JSON.stringify(f) });
     live.msgs.push({ by: AI, text: applyAsk(f, live) });
     f.madeByAI = AI;
   }));
+  // replies written while it worked are the next job
+  const more = D.comments.filter((c) => c.more);
+  more.forEach((c) => { delete c.more; });
+  if (S.aiMode === 'once') sendToAi(more.filter((c) => !c.done));
   rerender();
 }
 // The element a comment is about: the one it is pinned to, else the one nearest its pin.
@@ -675,8 +684,9 @@ function targetOf(f, c) {
   return near[0]?.e;
 }
 function applyAsk(f, c) {
-  // the whole conversation counts: a later "go ahead" does not replace what was asked
-  const words = c.msgs.filter((m) => m.by !== AI).map((m) => m.text).join(' ').toLowerCase();
+  // what was written since the AI last answered: a later "go ahead" does not replace what was asked
+  const last = c.msgs.map((m) => m.by).lastIndexOf(AI);
+  const words = c.msgs.slice(last + 1).map((m) => m.text).join(' ').toLowerCase();
   const about = /tiêu đề|title|heading/.test(words) ? f.els.find((e) => e.type === 'Heading') : /nút|button/.test(words) ? f.els.find((e) => e.type === 'Button') : null;
   const e = (c.el && targetOf(f, c)) || about || targetOf(f, c);
   if (!e) return 'Mình đã xem, frame này chưa có gì để sửa.';
@@ -702,17 +712,29 @@ function sendComment() {
 function reply(id) {
   const v = (S.replies[id] || '').trim(); const pics = filesOf(id).map((f) => f.name);
   if ((!v && !pics.length) || uploading(id)) return;
-  change(() => D.comments.find((c) => c.id === id).msgs.push({ by: 'You', text: v, pics }));
+  change(() => {
+    const c = D.comments.find((x) => x.id === id);
+    c.msgs.push({ by: 'You', text: v, pics });
+    if (S.inflight.has(id)) c.more = true; else c.ai = 'waiting';
+  });
   delete S.replies[id]; delete S.preview[id]; delete S.files[id];
+  const c = D.comments.find((x) => x.id === id);
+  if (S.aiMode === 'once' && c.ai === 'waiting') sendToAi([c]);
 }
 function saveEdit() {
   const ed = S.editing; if (!ed || !ed.text.trim()) return;
   change(() => Object.assign(D.comments.find((c) => c.id === ed.id).msgs[ed.i], { text: ed.text.trim(), edited: true }));
   S.editing = null;
 }
+const editDirty = () => { const ed = S.editing; return Boolean(ed) && ed.text !== D.comments.find((c) => c.id === ed.id)?.msgs[ed.i]?.text; };
+function dropEdit(then = () => {}) {
+  const drop = () => { S.editing = null; then(); };
+  if (!editDirty()) drop();
+  else S.dialog = { label: 'Discard your changes?', text: 'The comment stays as it was.', yes: 'Discard', run: drop };
+}
 function openThread(id) {
   const c = D.comments.find((x) => x.id === id); if (!c) return;
-  S.thread = id; S.editing = null; S.menu = null; S.tab = 'Comments'; S.showRight = true; S.noRight = false; S.sightPin = id;
+  S.thread = id; S.menu = null; S.tab = 'Comments'; S.showRight = true; S.noRight = false; S.sightPin = id;
 }
 // Drops the new comment; words already written are asked about first.
 function discardDraft() {
@@ -720,13 +742,24 @@ function discardDraft() {
   if (!(S.draft.text || '').trim() && !filesOf('draft').length) drop();
   else S.dialog = { label: 'Discard this comment?', text: 'The words you wrote will be lost.', yes: 'Discard', run: drop };
 }
+const boxOf = (key) => document.querySelector(key === 'draft' ? '[data-draft]' : `[data-reply="${key}"]`);
+const focusBox = (key) => boxOf(key)?.focus({ preventScroll: true });
 function markUp(kind, key) {
-  const t = document.querySelector(key === 'draft' ? '[data-draft]' : `[data-reply="${key}"]`); if (!t) return;
-  const [from, to] = [t.selectionStart, t.selectionEnd]; const words = t.value.slice(from, to);
+  const t = boxOf(key); if (!t) return;
+  let [from, to] = [t.selectionStart, t.selectionEnd];
   const mark = { bold: '**', italic: '*', code: '`' }[kind];
-  const put = mark ? mark + words + mark : (from && t.value[from - 1] !== '\n' ? '\n' : '') + words.split('\n').map((l) => '- ' + l).join('\n');
-  t.setRangeText(put, from, to, 'end');
-  if (mark) t.setSelectionRange(from + mark.length, from + mark.length + words.length);
+  if (mark) {
+    const words = t.value.slice(from, to);
+    const put = words ? words.split('\n').map((l) => l.replace(/^(- )?(.*)$/, (m, list = '', rest) => list + (rest ? mark + rest + mark : ''))).join('\n') : mark + mark;
+    t.setRangeText(put, from, to, 'end');
+    const lead = words.startsWith('- ') ? 2 : 0;
+    t.setSelectionRange(from + lead + mark.length, from + put.length - mark.length);
+  } else {
+    if (to > from && t.value[to - 1] === '\n') to -= 1;
+    from = t.value.slice(0, from).lastIndexOf('\n') + 1;
+    const end = t.value.indexOf('\n', to); to = end < 0 ? t.value.length : end;
+    t.setRangeText(t.value.slice(from, to).split('\n').map((l) => (l.startsWith('- ') ? l : '- ' + l)).join('\n'), from, to, 'end');
+  }
   t.dispatchEvent(new Event('input', { bubbles: true })); t.focus();
 }
 // A copy of a whole frame, placed after the rightmost one.
@@ -769,18 +802,25 @@ function act(a) {
     case 'aimode': S.aiMode = arg; break;
     case 'sendai': { const list = D.comments.filter((c) => c.ai === 'waiting' && !c.done); sendToAi(list); toast(`Sent ${list.length} ${list.length === 1 ? 'comment' : 'comments'} to AI`); break; }
     case 'thread': if (arg) openThread(arg); else S.thread = null; break;
-    case 'closethread': S.thread = null; S.editing = null; break;
-    case 'editmsg': { const [id, i] = arg.split(':'); S.editing = { id, i: +i, text: D.comments.find((c) => c.id === id).msgs[+i].text }; render(); const t = document.querySelector('[data-editmsg]'); t?.focus({ preventScroll: true }); t?.setSelectionRange(t.value.length, t.value.length); return; }
+    case 'closethread': S.thread = null; break;
+    case 'editmsg': {
+      const [id, i] = arg.split(':');
+      const start = () => { S.editing = { id, i: +i, text: D.comments.find((c) => c.id === id).msgs[+i].text }; };
+      if (S.editing?.id === id && S.editing.i === +i) break;
+      dropEdit(start); render();
+      const t = !S.dialog && document.querySelector('[data-editmsg]'); if (t) { t.focus({ preventScroll: true }); t.setSelectionRange(t.value.length, t.value.length); }
+      return;
+    }
     case 'saveedit': saveEdit(); break;
-    case 'noedit': S.editing = null; break;
+    case 'noedit': dropEdit(); break;
     case 'attach': {
       const list = [...filesOf(arg), { name: filesOf(arg).length ? `ảnh-${filesOf(arg).length + 1}.png` : 'ảnh-mẫu.png', busy: true }];
       S.files[arg] = list;
       const state = S;
       setTimeout(() => { if (S !== state) return; list.forEach((f) => { f.busy = false; }); rerender(); }, 900);
-      break;
+      render(); focusBox(arg); return;
     }
-    case 'unattach': { const [key, i] = arg.split(':'); S.files[key].splice(+i, 1); break; }
+    case 'unattach': { const [key, i] = arg.split(':'); S.files[key].splice(+i, 1); render(); focusBox(key); return; }
     case 'ticket': { S.ticket += 1; const key = `KAN-${S.ticket}`; change(() => { D.comments.find((c) => c.id === arg).ticket = key; }); toast(`Ticket ${key} created`); break; }
     case 'comments':
       if (!arg && rightOpen() && S.tab === 'Comments') { S.showRight = false; S.tab = 'Properties'; S.thread = null; }
@@ -841,6 +881,8 @@ function act(a) {
     case 'reply': reply(arg); break;
     case 'ctab': { const [name_, key] = arg.split(':'); S.preview[key] = name_ === 'Preview'; render(); document.querySelector(key === 'draft' ? '[data-draft]' : `[data-reply="${key}"]`)?.focus(); return; }
     case 'md': { const [kind, key] = arg.split(':'); markUp(kind, key); return; }
+    case 'copylink': toast('Link copied'); break;
+    case 'delthread': change(() => { D.comments = D.comments.filter((c) => c.id !== arg); }); S.thread = null; toast('Comment deleted', 'Undo', undo); break;
     case 'resolve': change(() => { D.comments.find((c) => c.id === arg).done = true; }); if (S.thread === arg) S.thread = null; toast('Resolved', 'Undo', undo); break;
     case 'reopen': change(() => { D.comments.find((c) => c.id === arg).done = false; }); S.show = 'open'; break;
     case 'present': S.grid = false; S.present = Math.max(0, D.frames.findIndex((f) => f.id === S.sel?.frame)); S.pc = false; S.menu = null; break;
@@ -889,6 +931,8 @@ document.addEventListener('pointerdown', (ev) => {
     return;
   }
   if (!t.closest('#plane') || t.closest('.float,.toast,.banner,.empty,.cpop')) return;
+  // the browser's own focus change is cancelled below, so leave a text field or a button by hand (Space pans again)
+  if (document.activeElement?.matches('input,textarea,select,button')) document.activeElement.blur();
   S.menu = null; S.insert = false;
   if (ev.button === 2) return;
   if (S.tool === 'Comment' && !frameId) { toast('Click on a frame to comment.'); render(); return; }
@@ -911,8 +955,6 @@ document.addEventListener('pointerdown', (ev) => {
   else if (el && S.inside === frameId) { down.kind = 'el'; const n = el; down.ox = n.offsetLeft; down.oy = n.offsetTop; }
   else if (!S.inside) { down.kind = 'frame'; const f = frameById(frameId); down.fx = f.x; down.fy = f.y; }
   else down.kind = 'blank';
-  // the browser's own focus change is cancelled below, so leave a text field by hand
-  if (document.activeElement?.matches('input,textarea,select')) document.activeElement.blur();
   ev.preventDefault();
 });
 
@@ -1015,7 +1057,7 @@ document.addEventListener('pointerup', (ev) => {
   const key = `${d.frame || ''}/${d.el || ''}`; const now = Date.now();
   const double = lastClick.key === key && now - lastClick.at < 450;
   lastClick = { key, at: now };
-  if (S.thread) { S.thread = null; S.editing = null; }
+  if (S.thread) S.thread = null;
   if (!d.frame) { S.sel = null; S.more = []; S.showRight = false; if (!S.draft) S.tab = 'Properties'; if (S.inside) leaveFrame(); }
   else if (S.inside !== d.frame) {
     if (double) { enter(d.frame); S.sel = { frame: d.frame }; } else { if (S.inside) leaveFrame(); S.sel = { frame: d.frame }; S.more = []; }
@@ -1159,7 +1201,7 @@ document.addEventListener('keydown', (ev) => {
     ev.preventDefault();
     if (down?.moved) { const d = down; down = null; S.drag = null; if (d.kind === 'frame') Object.assign(frameById(d.frame), { x: d.fx, y: d.fy }); if (d.kind === 'resize') D = JSON.parse(d.saved); }
     else if (S.menu || S.dialog || S.insert) { S.menu = null; S.dialog = null; S.insert = false; }
-    else if (S.editing) S.editing = null;
+    else if (S.editing && S.editing.id === S.thread) dropEdit();
     else if (S.draft && !S.thread) discardDraft();
     else if (S.thread) S.thread = null; else if (S.present != null) { if (S.grid) S.grid = false; else S.present = null; }
     else if (S.edit) { commitText(); return; }

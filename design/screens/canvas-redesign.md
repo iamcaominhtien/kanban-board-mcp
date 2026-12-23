@@ -19,7 +19,7 @@
 | Every control state; named values | `CanvasRedoControls`, `CanvasRedoValues` |
 | Left panel: pages, frames, layers, recently deleted | `CanvasRedoPanelPages`, `CanvasRedoPanelFrames`, `CanvasRedoPanelLayers`, `CanvasRedoPanelDeleted` |
 | Right panel: properties | `CanvasRedoPanelProps`, `CanvasRedoPanelPropsMore`, `CanvasRedoPanelPropsContent`, `CanvasRedoPanelPropsContent2`, `CanvasRedoPanelPropsLists`, `CanvasRedoPanelPropsShapes`, `CanvasRedoPanelStyle` |
-| Right panel: comments, design (shared styles), history | `CanvasRedoPanelComments`, `CanvasRedoPanelCommentsMore`, `CanvasRedoPanelCommentsMore2`, `CanvasRedoPanelShared`, `CanvasRedoPanelHistory`, `CanvasRedoPanelHistory2` |
+| Right panel: comments, design (shared styles), history | `CanvasRedoPanelComments`, `CanvasRedoPanelCommentsMore`, `CanvasRedoPanelCommentsMore2`, `CanvasRedoPanelCommentsMore3`, `CanvasRedoPanelShared`, `CanvasRedoPanelHistory`, `CanvasRedoPanelHistory2` |
 | Insert tools and every element type of gh-381 | `CanvasRedoEditInsert`, `CanvasRedoEditInsert2`, `CanvasRedoEditElements` |
 | Selecting, typing, moving, resizing, drag with its drop mark | `CanvasRedoEditSelect`, `CanvasRedoEditReach`, `CanvasRedoEditReach2`, `CanvasRedoEditText`, `CanvasRedoEditText2`, `CanvasRedoEditMove`, `CanvasRedoEditMove2` |
 | Context menu and shortcuts | `CanvasRedoEditMenus` |
@@ -788,7 +788,7 @@ Source: [CanvasRedoEditMarks2.dc.html](../source/CanvasRedoEditMarks2.dc.html). 
 | Ctrl/⌘ + Enter | Sends | There are words or a file | The comment is sent; Enter alone is a new line |
 | Enter, Escape | Composing | Telex, VNI or another input method is building a word | They belong to the input method; nothing is sent or closed |
 | Pin | On an element | Sent on an element | Follows the element when it moves or is reordered |
-| Pin | Clicked | Click | The thread opens in the Comments tab |
+| Pin | Clicked | Click | The thread opens in a card beside the pin; the list stays in the Comments tab |
 
 ### The comment box near the bottom edge
 
@@ -1315,7 +1315,7 @@ Source: [CanvasRedoPanelComments.dc.html](../source/CanvasRedoPanelComments.dc.h
 
 ## Right panel · comment tool, AI, pins
 
-Source: [CanvasRedoPanelCommentsMore.dc.html](../source/CanvasRedoPanelCommentsMore.dc.html). Empty states, the four ways of commenting, the AI that watches the comments, and pins on the plane.
+Source: [CanvasRedoPanelCommentsMore.dc.html](../source/CanvasRedoPanelCommentsMore.dc.html). Empty states, the four ways of commenting, the AI that watches the comments, pins on the plane and the thread beside its pin.
 
 ### Empty, resolved just now, loading
 
@@ -1358,7 +1358,7 @@ Source: [CanvasRedoPanelCommentsMore.dc.html](../source/CanvasRedoPanelCommentsM
 
 ## Right panel · comment tool, AI, pins (2)
 
-Source: [CanvasRedoPanelCommentsMore2.dc.html](../source/CanvasRedoPanelCommentsMore2.dc.html). Empty states, the four ways of commenting, the AI that watches the comments, and pins on the plane.
+Source: [CanvasRedoPanelCommentsMore2.dc.html](../source/CanvasRedoPanelCommentsMore2.dc.html). Empty states, the four ways of commenting, the AI that watches the comments, pins on the plane and the thread beside its pin.
 
 ### Pins on the plane
 
@@ -1367,11 +1367,31 @@ Source: [CanvasRedoPanelCommentsMore2.dc.html](../source/CanvasRedoPanelComments
 | Control or element | State | What causes it | What happens next |
 |---|---|---|---|
 | Pin | Pointed at | Pointer over it | A preview of the first comment and the number of replies |
-| Pin | Clicked | Click or Enter | Opens the Comments tab on that thread |
+| Pin | Clicked | Click or Enter | Opens its thread in a card beside the pin; the list stays in the Comments tab |
 | Pin | Follows its element | The frame changes width or the element moves | Stays on the element; if it is gone, stays at the same spot of the frame |
 | Pins close together | Grouped | Under 20px apart | “+2” opens a short list to choose from |
 | New comment | Writing | Comment tool, click a spot | “Send” or Ctrl/⌘ + Enter sends; Enter is a new line; Escape closes an empty draft and asks “Discard this comment?” when there are words |
 | New comment | Near the bottom edge | The spot is low on the plane | The box flips above the pin and stays clear of the tool bar |
+
+## Right panel · comment tool, AI, pins (3)
+
+Source: [CanvasRedoPanelCommentsMore3.dc.html](../source/CanvasRedoPanelCommentsMore3.dc.html). Empty states, the four ways of commenting, the AI that watches the comments, pins on the plane and the thread beside its pin.
+
+### The thread floating beside its pin
+
+![The thread floating beside its pin](../images/canvas-redesign/CanvasRedoPanelCommentsMore3-1.png)
+
+| Control or element | State | What causes it | What happens next |
+|---|---|---|---|
+| Thread card | Resting | Click a pin, or a thread in the list | Opens beside the pin, clear of the tool bar; the numbered list stays in the right panel; the plane moves if the pin is out of sight |
+| Reply box | Typing | Type in it | Write / Preview, the small toolbar and Attach; Ctrl/⌘ + Enter or “Reply” sends, Enter is a new line |
+| “Edit” | Editing | Click it on your own comment | The words become a field with “Save” and “Cancel”; after saving it reads “(edited)” |
+| AI line | Waiting to be sent | “Send together” is on and the comment has not been sent | “Send to AI” in the right panel sends it |
+| AI line | Working | The AI received it | “Antigravity is working on it…” until it answers |
+| AI line | Answered | The AI replied | Its reply shows under its name with an “AI” mark; the waiting line goes |
+| “Resolve” | Resolved | Click it | The card closes, the pin goes, and “Resolved” shows with “Undo”; opened from the Resolved list, the card sits top left and offers “Reopen” |
+| “Create ticket” | Resting | Click it | A ticket is made; its number takes the button’s place |
+| Close | Resting | The cross, or Escape | The card closes; the pin stays |
 
 ## Right panel · Shared styles
 

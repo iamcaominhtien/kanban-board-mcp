@@ -23,7 +23,7 @@ COVERS = (
     ("Every control state; named values", ("CanvasRedoControls", "CanvasRedoValues")),
     ("Left panel: pages, frames, layers, recently deleted", ("CanvasRedoPanelPages", "CanvasRedoPanelFrames", "CanvasRedoPanelLayers", "CanvasRedoPanelDeleted")),
     ("Right panel: properties", ("CanvasRedoPanelProps", "CanvasRedoPanelPropsMore", "CanvasRedoPanelPropsContent", "CanvasRedoPanelPropsContent2", "CanvasRedoPanelPropsLists", "CanvasRedoPanelPropsShapes", "CanvasRedoPanelStyle")),
-    ("Right panel: comments, design (shared styles), history", ("CanvasRedoPanelComments", "CanvasRedoPanelCommentsMore", "CanvasRedoPanelCommentsMore2", "CanvasRedoPanelShared", "CanvasRedoPanelHistory", "CanvasRedoPanelHistory2")),
+    ("Right panel: comments, design (shared styles), history", ("CanvasRedoPanelComments", "CanvasRedoPanelCommentsMore", "CanvasRedoPanelCommentsMore2", "CanvasRedoPanelCommentsMore3", "CanvasRedoPanelShared", "CanvasRedoPanelHistory", "CanvasRedoPanelHistory2")),
     ("Insert tools and every element type of gh-381", ("CanvasRedoEditInsert", "CanvasRedoEditInsert2", "CanvasRedoEditElements")),
     ("Selecting, typing, moving, resizing, drag with its drop mark", ("CanvasRedoEditSelect", "CanvasRedoEditReach", "CanvasRedoEditReach2", "CanvasRedoEditText", "CanvasRedoEditText2", "CanvasRedoEditMove", "CanvasRedoEditMove2")),
     ("Context menu and shortcuts", ("CanvasRedoEditMenus",)),

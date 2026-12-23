@@ -1120,7 +1120,7 @@ def comments_board():
         return sheet(l, [
             ("Resting: person, AI, resolved (shown with that filter), crowded", pl("", kit.pin(248, 222, 3) + ai + res + crowd)),
             ("Pointed at: a preview", pl(preview + kit.cursor(262, 236), kit.pin(248, 222, 3) + ai)),
-            ("Selected: its thread is open in the panel", pl("", sel + ai)),
+            ("Selected: its thread is open beside it", pl("", sel + ai)),
             ("Placing a new comment", pl(new, kit.pin(248, 222, 3) + kit.pin(230, 186, "+"))),
             ("Near the bottom edge: the box sits above the pin and the tool bar", pl(low + kit.tool_bar("Comment", style="left:50%;bottom:12px;padding:2px;zoom:.8"), kit.pin(262, 292, "+"))),
         ], w=1150, gap=16)
@@ -1128,7 +1128,7 @@ def comments_board():
     comment_extras(b)
     b.add("Pins on the plane", pins, states=[
         ("Pin", "Pointed at", "Pointer over it", "A preview of the first comment and the number of replies"),
-        ("Pin", "Clicked", "Click or Enter", "Opens the Comments tab on that thread"),
+        ("Pin", "Clicked", "Click or Enter", "Opens its thread in a card beside the pin; the list stays in the Comments tab"),
         ("Pin", "Follows its element", "The frame changes width or the element moves", "Stays on the element; if it is gone, stays at the same spot of the frame"),
         ("Pins close together", "Grouped", "Under 20px apart", "“+2” opens a short list to choose from"),
         ("New comment", "Writing", "Comment tool, click a spot", "“Send” or Ctrl/⌘ + Enter sends; Enter is a new line; Escape closes an empty draft and asks “Discard this comment?” when there are words"),
@@ -1687,6 +1687,61 @@ def comment_extras(b):
     ])
 
 
+def floating_item(b):
+    """The open thread floating beside its pin, as the prototype draws it (prototype.js, commentBox)."""
+    def say(who, text, ai=False, mine=False, edited=False, editing=False):
+        chip = '<span style="font-size:10px;font-weight:800;border-radius:4px;padding:0 5px;background:var(--info-soft);color:var(--info-text)">AI</span>' if ai else ""
+        av = person("Me" if mine else who, ai)
+        if editing:
+            body = (text_area(text, "typing", 56) + f'<div class="hstack" style="justify-content:flex-end">{sbtn("Cancel")}{sbtn("Save", variant="primary")}</div>')
+        else:
+            body = f'<div style="font-size:13px;line-height:1.5">{esc(text)}</div>'
+            if mine:
+                body += '<div style="font-size:var(--text-s);font-weight:700;color:var(--text-muted)">Edit</div>'
+        return (f'<div style="display:flex;gap:8px">{av}<div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:3px">'
+                f'<div class="hstack" style="gap:6px"><strong style="font-size:var(--text-s)">{esc(who)}</strong>{chip}'
+                f'<span class="hint">just now{" (edited)" if edited else ""}</span></div>{body}</div></div>')
+
+    first = say("Lan", "Nút “Đăng nhập” nên đậm hơn.")
+    mine = say("You", "Mình thử màu Primary nhé.", mine=True)
+    reply = lambda value="": composer(value, send="Reply", cancel=False, focus=bool(value), placeholder="Write a reply…")
+    waiting = '<div class="hint">Waiting to be sent to AI</div>'
+    working = '<div class="hstack"><span class="spinner"></span><span class="hint">Antigravity is working on it…</span></div>'
+    answered = say("Antigravity", "I made the button darker.", ai=True)
+
+    def cell(body, value="", done=False):
+        foot = (f'<div class="hstack">{icon("check", 14)}<span>Resolved</span><span style="flex:1"></span>{sbtn("Reopen")}</div>' if done
+                else f'{reply(value)}<div class="hstack">{sbtn("Resolve", "check")}{sbtn("Create ticket", "plus")}</div>')
+        card = (f'<div class="card" style="position:absolute;left:7px;top:{12 if done else 184}px;width:291px;padding:10px;box-shadow:var(--shadow);z-index:5">'
+                f'<div class="hstack">{pin_dot(3)}<b>Sign in</b><span class="hint">Pin</span><span style="flex:1"></span>{small("link")}{small("trash")}{small("close")}</div>{body}{foot}</div>')
+        frame_ = kit.frame(34, 30, 198, 242, kit.signin(), "Sign in", "360 × 440", 0.55)
+        ring = kit.pin(202, 148, 3).replace('class="pin" style="', 'class="pin" style="outline:3px solid var(--select);outline-offset:2px;')
+        return (f'<div class="plane" style="flex:none;width:305px;height:640px;border-radius:var(--radius-m)">{frame_}{"" if done else ring}{card}</div>')
+
+    def draw(l):
+        return sheet(l, [
+            ("Resting", cell(first + mine)),
+            ("Typing a reply", cell(first + mine, "Đồng ý, mình sửa ngay.")),
+            ("Editing your own comment", cell(first + say("You", "Mình thử màu Primary nhé.", mine=True, editing=True))),
+            ("Waiting to be sent to AI", cell(first + mine + waiting)),
+            ("The AI is working", cell(first + mine + working)),
+            ("The AI answered", cell(first + mine + answered)),
+            ("Resolved (no pin): the card sits in the corner", cell(first + mine, done=True)),
+        ], w=1270, gap=12)
+
+    b.add("The thread floating beside its pin", draw, states=[
+        ("Thread card", "Resting", "Click a pin, or a thread in the list", "Opens beside the pin, clear of the tool bar; the numbered list stays in the right panel; the plane moves if the pin is out of sight"),
+        ("Reply box", "Typing", "Type in it", "Write / Preview, the small toolbar and Attach; Ctrl/⌘ + Enter or “Reply” sends, Enter is a new line"),
+        ("“Edit”", "Editing", "Click it on your own comment", "The words become a field with “Save” and “Cancel”; after saving it reads “(edited)”"),
+        ("AI line", "Waiting to be sent", "“Send together” is on and the comment has not been sent", "“Send to AI” in the right panel sends it"),
+        ("AI line", "Working", "The AI received it", "“Antigravity is working on it…” until it answers"),
+        ("AI line", "Answered", "The AI replied", "Its reply shows under its name with an “AI” mark; the waiting line goes"),
+        ("“Resolve”", "Resolved", "Click it", "The card closes, the pin goes, and “Resolved” shows with “Undo”; opened from the Resolved list, the card sits top left and offers “Reopen”"),
+        ("“Create ticket”", "Resting", "Click it", "A ticket is made; its number takes the button’s place"),
+        ("Close", "Resting", "The cross, or Escape", "The card closes; the pin stays"),
+    ])
+
+
 def split(board, at_item, key, title, lead):
     """Moves the items from index at_item on to a second board, so neither is taller than 8000px."""
     rest = Board(key, title, lead, order=board.order)
@@ -1696,8 +1751,9 @@ def split(board, at_item, key, title, lead):
 
 def boards():
     comments = split(comments_board(), 3, "CanvasRedoPanelCommentsMore", "Right panel · comment tool, AI, pins",
-                     "Empty states, the four ways of commenting, the AI that watches the comments, and pins on the plane.")
+                     "Empty states, the four ways of commenting, the AI that watches the comments, pins on the plane and the thread beside its pin.")
+    floating_item(comments[1])
     content = split(props_content(), 3, "CanvasRedoPanelPropsLists", "Right panel · Properties (choices, list, table)",
                     "Editing the choices of a dropdown, and the panels of a list and a table.")
     return [pages_board(), frames_board(), layers_board(), deleted_board(), props_board_a(), props_board_b(), *paged(content[0], 2), content[1],
-            props_shapes(), style_board(), comments[0], *paged(comments[1], 3), shared_board(), *paged(history_board(), 2)]
+            props_shapes(), style_board(), comments[0], *paged(comments[1], 3, 4), shared_board(), *paged(history_board(), 2)]
