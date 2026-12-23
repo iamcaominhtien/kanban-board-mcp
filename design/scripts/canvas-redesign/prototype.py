@@ -206,7 +206,6 @@ select.field.ppage{width:auto;flex:none;max-width:200px;height:34px}
 .presentwrap .pdock{transition:opacity .25s}
 .presentwrap.idle .pdock{opacity:.25}
 .presentwrap.idle .pdock:hover,.presentwrap.idle .pdock:focus-within{opacity:1}
-.fgrip{right:2px;bottom:2px;width:16px;height:16px;z-index:5}
 .pthread{display:flex;gap:4px;justify-content:flex-end}
 .compare{display:flex;gap:24px;background:var(--panel);padding:20px;border-radius:16px}
 .compare figure{margin:0;display:flex;flex-direction:column;gap:8px;font-size:13px;font-weight:700}
@@ -223,6 +222,15 @@ select.field.ppage{width:auto;flex:none;max-width:200px;height:34px}
 .cv .markbar button{width:18px;height:18px;border-radius:50%;border:1px solid var(--border);background:var(--panel);cursor:pointer;padding:0;line-height:1}
 .cv .markbar .t0{background:#fff1a8}.cv .markbar .t1{background:#ffd9e2}.cv .markbar .t2{background:#d6e9ff}
 .mark.note.pink{background:#ffd9e2}.mark.note.blue{background:#d6e9ff}
+.ptoast{position:absolute;left:50%;transform:translateX(-50%);top:64px;bottom:auto;z-index:9}
+.device.turned .dhome{display:none}
+.pfill{outline:none;cursor:text}
+.phoneview .pbar .ppage,.phoneview .pbar [data-act="close"],.phoneview .pdock,.phoneview .edgebtn{display:none}
+.phoneview .pbar{padding:0 8px;gap:4px}
+.phoneview .pbar .title{max-width:96px;overflow:hidden;text-overflow:ellipsis}
+.phoneview .pbar .stepper{position:static;transform:none}
+.phoneview .pbody{padding:8px}
+.phoneview .pcoms{position:absolute;left:8px;right:8px;bottom:8px;width:auto;max-height:60%;z-index:6}
 .phoneview .left,.phoneview .right,.phoneview .tools,.phoneview .zoom,.phoneview .minimap{display:none}
 .edgebtn{position:absolute;top:50%;z-index:4;width:40px;height:40px;border-radius:50%;border:1px solid var(--border);background:var(--panel);color:var(--text);display:flex;align-items:center;justify-content:center;opacity:.55;cursor:pointer;box-shadow:var(--shadow)}
 .edgebtn:hover,.edgebtn:focus-visible{opacity:1}
@@ -252,7 +260,7 @@ select.field.ppage{width:auto;flex:none;max-width:200px;height:34px}
 .trying{left:50%;transform:translateX(-50%);top:12px;z-index:6;gap:8px;padding:4px 4px 4px 12px}
 .fwrap.running .frame{outline:2px solid var(--accent);outline-offset:3px}
 .marquee{position:absolute;border:1.5px solid var(--select);background:color-mix(in srgb,var(--select) 10%,transparent);pointer-events:none;z-index:4}
-.fgrip{position:absolute;right:-6px;bottom:-6px;width:12px;height:12px;background:#fff;border:2px solid var(--select);border-radius:3px;cursor:nwse-resize}
+.fgrip{position:absolute;right:1px;bottom:1px;width:18px;height:18px;z-index:5;background:#fff;border:2px solid var(--select);border-radius:3px;cursor:nwse-resize}
 .mark{position:absolute;z-index:2;font-size:13px}
 .mark.note{background:#fff1a8;color:#4a3b00;border-radius:6px;padding:10px 14px;box-shadow:0 4px 12px rgba(0,0,0,.15);min-width:96px}
 .mark.text{color:var(--text);font-weight:700}

@@ -1,6 +1,6 @@
 // What today's Canvas can do and prototype.js did not: added on top of it, one block per group.
 // prototype.py inlines this file after prototype.js, in the same script.
-/* global S, D, act:writable, guard:writable, render, change, toast, button, icon, esc, sec, frameById, elById, selEl, selFrame, frameBody, planeEl,
+/* global past:writable, ICONS, aiBlock:writable, S, D, act:writable, guard:writable, render, change, toast, button, icon, esc, sec, frameById, elById, selEl, selFrame, frameBody, planeEl,
    presentHtml:writable, topBar:writable, propertiesPane:writable, stylesPane:writable, commentsPane:writable, popMenu:writable, planeHtml:writable,
    dialog:writable, messageHtml:writable, aiBlock, sendToAi, openThread, applyView, fit, rectIn, make, uid, byHand, signInFrame */
 
@@ -10,7 +10,7 @@ const mi = (a, label, ic, key = '', danger = false) => `<button type="button" cl
 const ibtn = (a, ic, label, on) => `<button type="button" class="btn ghost icon ${on ? 'on' : ''}" data-act="${a}" title="${label}" aria-label="${label}">${icon(ic, 16)}</button>`;
 
 const SHORTCUTS = [['V H B T N A C', 'Tools'], ['/', 'Insert'], ['Space', 'Move the plane'], ['0 · 1 · 2', 'Fit, 100%, selection'], ['F', 'Focus'], ['M', 'Map'], ['E', 'Code view'],
-  ['I', 'Try it'], ['Tab', 'Next frame'], ['P', 'Present'], ['G', 'All frames (Present)'], ['← → Space PgUp PgDn', 'Previous, next (Present)'], ['Ctrl Z · Y', 'Undo, redo'], ['?', 'This list']];
+  ['I', 'Try it'], ['Tab', 'Next frame'], ['P', 'Present'], ['G', 'All frames (Present)'], ['← → Space PgUp PgDn', 'Previous, next (Present)'], ['Ctrl Z · Y', 'Undo, redo'], ['Ctrl D · C · V', 'Duplicate, copy, paste'], ['Delete', 'Delete'], ['Shift click', 'Pick several'], ['Arrows (Shift)', 'Move by 1 or 10'], ['Ctrl + − 0', 'Zoom, fit'], ['Shift D', 'Light or dark'], ['Ctrl Enter', 'Send a comment'], ['?', 'This list']];
 
 // ---- which running parts survive a hand edit ------------------------------------
 // Colour and size keep the movement, as the app does today; words, moving and adding ask first.
@@ -27,7 +27,9 @@ guard = function (run, fid) {
       D.versions.unshift({ id: uid(), frame: frame.id, label: 'Before you edited by hand', data: JSON.stringify(frame) });
       frame.els.find((e) => e.id === part.id).moving = false;
     });
+    const steps = past.length;
     run(); byHand(f.id);
+    past.length = steps; // the question and the change are one step
   } };
   render();
 };
@@ -36,11 +38,12 @@ const baseAct = act;
 act = function (a) {
   const [name, ...rest] = a.split(':'); const arg = rest.join(':');
   const done = () => render();
+  if (a.startsWith('menu:frames') || a.startsWith('menu:pages')) { S.fq = ''; S.pq = ''; }
   switch (name) {
     case 'tool':
-      if (arg === 'Note' || arg === 'Arrow') { S.tool = arg; S.insert = false; return done(); }
+      if (arg === 'Note' || arg === 'Arrow' || (arg === 'Text' && !S.inside)) { S.tool = arg; S.insert = false; return done(); }
       baseAct(a); return;
-    case 'pcustomopen': S.vpCustom = true; return done();
+    case 'pcustomopen': S.vpCustom = true; render(); { const m = document.querySelector('.psizes'); if (m) m.scrollTop = m.scrollHeight; } return;
     case 'pickadd': S.picked = [...new Set([...(S.picked || []), arg])]; return done();
     case 'canvasname': S.dialog = { title: 'Canvas name', label: 'Canvas name', text: '', yes: 'Save', run: () => {} }; render(); document.querySelector('.dialog .actions')?.insertAdjacentHTML('beforebegin', `<input class="field" data-canvasname aria-label="Canvas name" value="${esc(S.title || 'Sign in flow')}">`); return;
     case 'pagerename': { const i = +arg; S.menu = null; S.dialog = { title: 'Page name', label: 'Page name', text: '', yes: 'Done', run: () => {} }; render(); document.querySelector('.dialog .actions')?.insertAdjacentHTML('beforebegin', `<input class="field" data-pagename="${i}" aria-label="Page name" value="${esc(S.pages[i])}">${S.pages.length > 1 ? `<button type="button" class="btn danger" data-act="pagedel:${i}">Delete this page</button>` : ''}`); return; }
@@ -64,9 +67,11 @@ act = function (a) {
     case 'say': toast(arg); S.menu = null; return done();
     case 'code': S.code = S.code ? null : 'split'; S.menu = null; return done();
     case 'codeview': S.code = arg; return done();
-    case 'codesave': { const lines = document.querySelector('.codebody textarea').value.split('\n'); const id = selFrame()?.id || D.frames[0].id; change(() => { frameById(id).els.forEach((e, i) => { const m = lines[i]?.match(/>([^<]*)</); if (m && e.text !== undefined) e.text = m[1]; }); }); toast('Saved'); return done(); }
+    case 'codesave': { const lines = document.querySelector('.codebody textarea').value.split('\n'); const id = selFrame()?.id || D.frames[0].id; change(() => { frameById(id).els.forEach((e, i) => { const m = lines[i]?.match(/>([^<]*)</); if (m && e.text !== undefined) e.text = m[1]; }); const f2 = frameById(id); lines.slice(f2.els.length).forEach((l) => { const m = l.match(/>([^<]*)</); if (m) f2.els.push(make('Text', { text: m[1] })); }); }); toast('Saved'); return done(); }
     case 'try': S.try = S.try ? null : (S.sel?.frame || S.inside || D.frames[0]?.id); S.menu = null; return done();
     case 'map': S.nomap = !S.nomap; return done();
+    case 'framesopen': S.fq = ''; return done();
+    case 'framedownload': toast(`Preparing “${selFrame().name}.png” (this frame). The app saves it to your computer.`); return done();
     case 'rename': S.sel = { frame: S.sel.frame }; S.showRight = true; S.noRight = false; S.tab = 'Properties'; S.menu = null; render(); document.querySelector('[data-fname]')?.select(); return;
     case 'fitheight': { const f = selFrame(); change(() => { f.h = Math.max(200, f.els.reduce((n, e) => n + (e.h || 40) + (f.gap || 14), 68)); }); S.menu = null; return done(); }
     case 'fromfile': if (arg === 'Replaced picture') { change(() => { const f = selFrame(); f.els = [make('Image', { h: 520, w: 312 })]; f.madeByAI = null; }); toast('Replaced the frame’s content'); S.menu = null; return done(); }
@@ -74,7 +79,7 @@ act = function (a) {
         if (arg === 'Sketch') f.els = [make('Rectangle', { h: 120, colour: '#d7ddd4' }), make('Line', { h: 3 }), make('Ellipse', { h: 120, w: 120, colour: '#e2793d' }), make('Text', { text: 'Sketch: draw on it' })];
         if (arg === 'Diagram') f.els = [make('Button', { text: 'Đăng nhập', colour: '#2e6f40' }), make('Text', { text: '↓' }), make('Button', { text: 'Hôm nay', colour: '#2f6fb0' }), make('Text', { text: '↓' }), make('Button', { text: 'Báo cáo', colour: '#6d5dd3' })]; D.frames.push(f); }); toast(`Added “${arg}” as a new frame`); S.menu = null; S.insert = false; return done();
     case 'pagemenu': S.pageEdit = S.pageEdit === +arg ? null : +arg; return done();
-    case 'pagedel': if (S.pages.length > 1) { S.pages = S.pages.filter((_, i) => i !== +arg); S.page = 0; toast('Page deleted'); } S.pageEdit = null; return done();
+    case 'pagedel': S.dialog = null; if (S.pages.length > 1) { S.pages = S.pages.filter((_, i) => i !== +arg); S.page = 0; toast('Page deleted'); } S.pageEdit = null; return done();
     case 'filter': S.filter = arg; return done();
     case 'show': S.filter = 'all'; baseAct(a); return;
     case 'more-thread': S.open = { ...S.open, [arg]: !S.open?.[arg] }; return done();
@@ -105,12 +110,11 @@ presentHtml = function () {
     const head = `${aiBlock()}<div class="seg"><button type="button" class="${S.pshow !== 'resolved' ? 'on' : ''}" data-act="pshow:open">Open</button><button type="button" class="${S.pshow === 'resolved' ? 'on' : ''}" data-act="pshow:resolved">Resolved</button></div>`;
     html = after(html, '<div class="pcoms">', head + (S.pshow === 'resolved' ? resolved.map((c) => `<div class="card"><div class="msg"><div class="words">${esc(c.msgs[0].text)}</div></div>${button('reopen:' + c.id, 'Reopen')}</div>`).join('') || '<div class="hint">Nothing resolved yet.</div>' : ''));
   }
-  html = html.replace(/(<button[^>]*data-act="resolve:([^"]+)")/g, (all, b, id) => `<span class="pthread">${ibtn('copylink:' + id, 'link', 'Copy link to comment')}${ibtn('ticket:' + id, 'plus', 'Create ticket')}${ibtn('delthread:' + id, 'trash', 'Delete comment')}</span>` + b);
+  html = html.replace(/(<button[^>]*data-act="resolve:([^"]+)")/g, (all, b, id) => `<span class="pthread">${ibtn('copylink:' + id, 'link', 'Copy link to comment')}${ibtn('ticket:' + id, 'ticket', 'Create ticket')}${ibtn('delthread:' + id, 'trash', 'Delete comment')}</span>` + b);
   const edges = `${S.present > 0 ? `<button type="button" class="edgebtn left" data-act="edge:prev" aria-label="Previous">${icon('chevron-left', 22)}</button>` : ''}${S.present < D.frames.length - 1 ? `<button type="button" class="edgebtn right" data-act="edge:next" aria-label="Next">${icon('chevron-right', 22)}</button>` : ''}`;
   html = before(html, '<div class="pdock">', edges);
   html = html.replace(/<span class="pzoom" role="status" aria-label="Zoom">(\d+%)<\/span>/, '<button type="button" class="pzoom" role="status" aria-label="Zoom" data-act="pzoomfit" title="100% or fit (0)">$1</button>');
-  // with no size chosen, the kind the frame's width belongs to is lit, as today
-  if (!f.fixed && !S.vp?.id) { const kind = f.w < 600 ? 'phone' : f.w < 1100 ? 'tablet' : 'desktop'; html = html.replace(`class="dbtn " data-act="pkind:${kind}"`, `class="dbtn on" data-act="pkind:${kind}"`); }
+  html = html.replace(/(data-act="pall"[^>]*>)<svg[\s\S]*?<\/svg>/, `$1${icon('grid', 17)}`).replace(/class="edgebtn (left|right)"/g, (m, side) => `${m} title="${side === 'left' ? 'Previous frame (←)' : 'Next frame (→)'}"`);
   return html.replace(/(<\/div><\/div><\/div>)$/, `<span class="dsep"></span><button type="button" class="dbtn" data-act="keys" aria-label="Keyboard shortcuts">${icon('keyboard', 17)}<span class="toolhint">Shortcuts (?)</span></button>$1`);
 };
 
@@ -164,7 +168,7 @@ propertiesPane = function () {
     html = before(html, '<button type="button" class="btn ghost" data-act="advanced"', `<details class="morep"><summary>More</summary><div class="hstack">${pick('Words colour', 'ink')}${pick('Border colour', 'edge')}</div><div class="hstack">${num('Line height', 'lh', 'auto')}${num('Space around', 'mg', '0')}${num('See-through %', 'clear', '0')}</div>${button('vis=' + (e.hide ? '' : 'yes'), e.hide ? 'Show' : 'Hide', e.hide ? 'eye' : 'eye-off').replace('data-act="vis=', 'data-act="vis:hide=')}</details>`);
   }
   if (!e && f && !S.more.length) html = before(html, `<div class="vstack" style="margin-top:8px">`, `<select class="field" data-preset aria-label="Frame size preset"><option value="">Size preset…</option>${[['Phone', 390, 844], ['Small phone', 375, 667], ['Tablet', 820, 1180], ['Desktop', 1280, 800], ['Full HD', 1920, 1080]].map(([n, w, h]) => `<option value="${w}x${h}">${n} · ${w} × ${h}</option>`).join('')}</select>`);
-  if (!e && f && !S.more.length) html = before(html, `${''}<button type="button" class="btn danger`, button('try', S.try ? 'Stop trying' : 'Try it', 'play'));
+  if (!e && f && !S.more.length) html = before(html, `${''}<button type="button" class="btn danger`, button('try', S.try ? 'Stop trying' : 'Try it', 'play') + button('framedownload', 'Download this frame', 'download'));
   return html;
 };
 
@@ -202,23 +206,29 @@ commentsPane = function () {
     const keep = (c) => (f === 'frame' ? c.frame === fid : f === 'mine' ? c.msgs[0].by !== 'Antigravity' : c.msgs.some((m) => m.by === 'Antigravity'));
     D.comments.filter((c) => !keep(c)).forEach((c) => { html = html.replace(new RegExp(`<div class="card thcard[^>]*data-act="goto:${c.id}"`), (m) => m.replace('class="card', 'hidden class="card')); });
   }
-  const ai = S.aiOff ? `<div class="card aicard"><b><span class="dot off"></span>No AI is connected</b><div class="hint">Tell your AI this:</div><div class="hstack"><code class="cmd">Subscribe to the comments of canvas ${S.title || 'Sign in flow'}</code>${button('say:Copied', '', 'copy', 'ghost', false, 'Copy')}</div>${button('aiconnect:on', 'Connect an AI', 'sparkle')}</div>` : '';
-  if (S.aiOff) html = html.replace(/<div class="card aicard">.*?<\/div><\/div>/, ai);
-  else html = html.replace('<div class="card aicard"><b>', '<div class="card aicard"><button type="button" class="aiclose" data-act="aiconnect:off" aria-label="Disconnect the AI" title="Disconnect">×</button><b>');
   const at = html.indexOf('data-act="show:open"'); const seg = html.lastIndexOf('<div class="seg">', at);
   return seg < 0 ? html : html.slice(0, seg) + `<div class="fchips">${chips}</div>` + html.slice(seg);
 };
 
+const baseAi = aiBlock;
+aiBlock = function () {
+  if (S.aiOff) return `<div class="card aicard"><b><span class="dot off"></span>No AI is connected</b><div class="hint">Tell your AI this:</div><div class="hstack"><code class="cmd">Subscribe to the comments of canvas ${esc(S.title || 'Sign in flow')}</code>${ibtn('say:Copied', 'copy', 'Copy')}</div>${button('aiconnect:on', 'Connect an AI', 'sparkle')}</div>`;
+  const team = D.comments.some((c) => !c.done && c.msgs.some((m) => m.text.includes('@Nhóm thiết kế')));
+  return baseAi().replace('<div class="card aicard"><b>', '<div class="card aicard"><button type="button" class="aiclose" data-act="aiconnect:off" aria-label="Disconnect the AI" title="Disconnect">×</button><b>').replace('<div class="seg">', `${team ? '<div class="hint">Nhóm thiết kế: not sent yet. It goes with “Send to AI”.</div>' : ''}<div class="seg">`);
+};
 const baseMessage = messageHtml;
 messageHtml = function (c, m, i) {
   let html = baseMessage(c, m, i);
   const long = m.text.length > 220 || m.text.split('\n').length > 6;
   const key = `${c.id}-${i}`;
   if (long) html = html.replace('class="words', `class="words ${S.open?.[key] ? '' : 'long'}`) + `<button type="button" class="link" data-act="more-thread:${key}">${S.open?.[key] ? 'Show less' : 'Show more'}</button>`;
-  return html.replace(/<span class="pic">(<svg[\s\S]*?<\/svg>)/g, (all, svg) => `<span class="pic" role="button" tabindex="0" aria-label="Open the picture" data-act="lightbox:${esc(svg)}">${svg}`);
+  return html.replace(/<span class="pic"[^>]*>(<svg[\s\S]*?<\/svg>)/g, (all, svg) => `<span class="pic" role="button" tabindex="0" aria-label="Open the picture" data-act="lightbox:${esc(svg)}">${svg}`);
 };
 
 // ---- the plane: code view, try it, map switch, marks, box selection, resizing a frame ---
+ICONS.map = '<path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14"/>';
+ICONS.grid = '<path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/>';
+ICONS.ticket = '<path d="M3 8a2 2 0 012-2h14a2 2 0 012 2v2a2 2 0 000 4v2a2 2 0 01-2 2H5a2 2 0 01-2-2v-2a2 2 0 000-4zM14 7v10"/>';
 const basePlane = planeHtml;
 planeHtml = function () {
   if (S.code) {
@@ -228,7 +238,7 @@ planeHtml = function () {
     return `<div class="plane codeview"><div class="codebar"><b>${esc(f?.name || '')}</b><div class="switch">${seg('split', 'Split')}${seg('code', 'Code')}</div><span style="flex:1"></span>${button('codesave', 'Save', 'check', 'primary')}${button('code', 'Back to the canvas', 'close')}</div><div class="codebody"><textarea class="field" spellcheck="false" aria-label="Code">${esc(src)}</textarea>${S.code === 'split' && f ? `<div class="codeprev"><div class="frame" style="position:relative;width:${f.w}px;height:${f.h}px;zoom:.72">${frameBody(f)}</div></div>` : ''}</div></div>`;
   }
   let html = basePlane();
-  html = html.replace(/(<button[^>]*data-act="fit"[\s\S]*?<\/button>)/, `$1${ibtn('map', 'layers', 'Map (M)', !S.nomap)}`);
+  html = html.replace(/(<button[^>]*data-act="fit"[\s\S]*?<\/button>)/, `$1${ibtn('map', 'map', 'Map (M)', !S.nomap)}`);
   if (S.nomap) html = html.replace('class="minimap', 'hidden class="minimap');
   const marks = (D.marks || []).map((m) => `<span class="markbar" style="left:${m.x * S.zoom + S.pan.x}px;top:${m.y * S.zoom + S.pan.y - 24}px">${m.kind === 'note' ? ['', 'pink', 'blue'].map((t, i) => `<button type="button" class="tone t${i}" data-act="tone:${m.id},${t}" aria-label="Note colour ${i + 1}"></button>`).join('') : ''}<button type="button" data-act="delmark:${m.id}" aria-label="Delete ${m.kind}">×</button></span>`).join('') + (D.marks || []).map((m) => `<div class="mark ${m.kind} ${m.tone || ''}" data-mk="${m.id}" style="left:${m.x * S.zoom + S.pan.x}px;top:${m.y * S.zoom + S.pan.y}px" ${m.kind === 'arrow' ? '' : `contenteditable="true" data-mark-id="${m.id}" data-empty="${m.kind === 'comment' ? 'Write a comment…' : m.kind === 'note' ? 'Note' : 'Text'}"`}>${m.kind === 'arrow' ? icon('arrow', 56) : esc(m.text || '')}</div>`).join('');
   html = before(html, '<div id="overlay">', `<div id="marks">${marks}</div>`);
@@ -245,6 +255,7 @@ document.addEventListener('pointerdown', (ev) => {
   const on = ev.target.closest('[data-fr]');
   if (ev.shiftKey && on && !S.inside) { ev.stopImmediatePropagation(); ev.preventDefault(); const id = on.dataset.fr; const set = new Set([...(S.picked || []), ...(S.sel && !S.sel.el ? [S.sel.frame] : [])]); if (set.has(id)) set.delete(id); else set.add(id); S.picked = [...set]; S.sel = set.size ? { frame: [...set][0] } : null; render(); return; }
   if (on && !(S.picked || []).includes(on.dataset.fr)) S.picked = [];
+  if (on && (S.picked || []).length > 1 && S.tool === 'Select' && !S.inside && !S.space) { ev.stopImmediatePropagation(); ev.preventDefault(); drag = { kind: 'many', x: ev.clientX, y: ev.clientY, at: S.picked.map((id) => { const f = frameById(id); return { f, x: f.x, y: f.y }; }) }; past.push(JSON.stringify(D)); return; }
   const bare = ev.target === p || ev.target.id === 'stage';
   if (!bare || !p.contains(ev.target)) return;
   // the click ends any typing on the plane
@@ -256,6 +267,7 @@ document.addEventListener('pointerdown', (ev) => {
 }, true);
 document.addEventListener('pointermove', (ev) => {
   if (!drag) return;
+  if (drag.kind === 'many') { drag.at.forEach((o) => { o.f.x = Math.round(o.x + (ev.clientX - drag.x) / S.zoom); o.f.y = Math.round(o.y + (ev.clientY - drag.y) / S.zoom); }); applyView(); return; }
   if (drag.kind === 'size') { drag.f.w = Math.max(200, Math.round(drag.w + (ev.clientX - drag.x) / S.zoom)); drag.f.h = Math.max(200, Math.round(drag.h + (ev.clientY - drag.y) / S.zoom)); applyView(); return; }
   const r = drag.p.getBoundingClientRect(); drag.b = { x: ev.clientX - r.left, y: ev.clientY - r.top };
   Object.assign(drag.m.style, { left: Math.min(drag.a.x, drag.b.x) + 'px', top: Math.min(drag.a.y, drag.b.y) + 'px', width: Math.abs(drag.b.x - drag.a.x) + 'px', height: Math.abs(drag.b.y - drag.a.y) + 'px' });
@@ -263,7 +275,7 @@ document.addEventListener('pointermove', (ev) => {
 document.addEventListener('pointerup', () => {
   if (!drag) return;
   const d = drag; drag = null;
-  if (d.kind === 'size') { render(); return; }
+  if (d.kind === 'size' || d.kind === 'many') { render(); return; }
   d.m.remove();
   // a plain click on the empty plane closes what is open, as before
   if (Math.abs(d.b.x - d.a.x) + Math.abs(d.b.y - d.a.y) < 5) { S.thread = null; S.menu = null; S.insert = false; S.sel = null; S.more = []; S.picked = []; S.showRight = false; S.tab = 'Properties'; render(); return; }
@@ -275,6 +287,8 @@ document.addEventListener('pointerup', () => {
 });
 // what is typed in a mark on the plane stays
 document.addEventListener('input', (ev) => { const m = (D.marks || []).find((x) => x.id === ev.target.dataset?.markId); if (m) m.text = ev.target.textContent; });
+// the map takes its own clicks, so the plane does not start a drag under it
+document.addEventListener('pointerdown', (ev) => { if (ev.target.closest?.('.minimap')) ev.stopImmediatePropagation(); }, true);
 // a click on the map brings that spot to the middle
 document.addEventListener('click', (ev) => {
   const map = ev.target.closest('.minimap'); if (!map || !D.frames.length) return;
@@ -293,6 +307,11 @@ document.addEventListener('input', (ev) => {
   prev.querySelector('.frame').innerHTML = frameBody(f);
 });
 
+// changing a size keeps a running part moving, by drag or by number
+document.addEventListener('pointerdown', (ev) => { if (ev.target.dataset?.resize) keepMoving = true; }, true);
+window.addEventListener('pointerup', () => { if (keepMoving) setTimeout(() => { keepMoving = false; }, 0); });
+document.addEventListener('change', (ev) => { if (['w', 'h', 'fw', 'fh'].includes(ev.target.dataset?.field)) { keepMoving = true; setTimeout(() => { keepMoving = false; }, 0); } }, true);
+
 // ---- fields, files, suggestions ----------------------------------------------------------
 document.addEventListener('change', (ev) => {
   const t = ev.target; const d = t.dataset;
@@ -301,7 +320,7 @@ document.addEventListener('change', (ev) => {
   else if (d.gap !== undefined) { change(() => { selFrame().gap = Math.max(0, Math.min(64, +t.value || 14)); }); render(); }
   else if (d.token) act(`token:${d.token}=${t.value}`);
   else if (d.canvasname !== undefined) { if (t.value.trim()) S.title = t.value.trim(); }
-  else if (d.preset) { const [w, h] = t.value.split('x').map(Number); if (w) { change(() => { Object.assign(selFrame(), { w, h }); }); render(); } }
+  else if (d.preset !== undefined) { const [w, h] = t.value.split('x').map(Number); if (w) { change(() => { Object.assign(selFrame(), { w, h }); }); render(); } }
   else if (d.pagename !== undefined) { if (t.value.trim()) S.pages = S.pages.map((p, i) => (i === +d.pagename ? t.value.trim() : p)); S.pageEdit = null; render(); }
 });
 document.addEventListener('dblclick', (ev) => {
@@ -334,12 +353,12 @@ document.addEventListener('input', (ev) => {
 
 document.addEventListener('input', (ev) => {
   if (ev.target.dataset?.fsearch === undefined) return;
-  const menu = ev.target.closest('.menu'); if (!menu) return;
+  const menu = ev.target.closest('.menu') || ev.target.parentElement;
   menu.querySelector('.nomatch')?.remove();
   if (![...menu.querySelectorAll('.frow')].some((r) => r.offsetParent)) ev.target.insertAdjacentHTML('afterend', '<div class="mi nomatch">No frame has that name.</div>');
 });
 // the frame search takes the keys as soon as it opens
-new MutationObserver(() => { const f = document.querySelector('.menu [data-fsearch]'); if (f && !f.dataset.seen) { f.dataset.seen = '1'; f.focus(); } }).observe(document.getElementById('app'), { childList: true, subtree: true });
+new MutationObserver(() => { const m = document.querySelector('#app .menu'); if (m) { const r = m.getBoundingClientRect(); if (r.bottom > window.innerHeight - 8 && m.style.position === 'fixed') { m.style.maxHeight = window.innerHeight - 16 + 'px'; m.style.top = Math.max(8, window.innerHeight - 8 - m.offsetHeight) + 'px'; } } const f = document.querySelector('.menu [data-fsearch]'); if (f && !f.dataset.seen) { f.dataset.seen = '1'; f.focus(); } }).observe(document.getElementById('app'), { childList: true, subtree: true });
 document.addEventListener('click', (ev) => {
   const el = S.present != null && !S.pmark && ev.target.closest('.presentwrap [data-el]'); if (!el) return;
   const e = D.frames[S.present].els.find((y) => y.id === el.dataset.el);
@@ -349,7 +368,7 @@ document.addEventListener('click', (ev) => {
 // ---- keys ------------------------------------------------------------------------------
 // typing in a mark on the plane is typing: no shortcut takes its letters or spaces
 document.addEventListener('keydown', (ev) => {
-  if (!ev.target.closest?.('.mark[contenteditable]')) return;
+  if (!ev.target.closest?.('.mark[contenteditable], .pfill')) return;
   if (ev.key === 'Escape') ev.target.blur();
   ev.stopImmediatePropagation();
 }, true);
@@ -384,7 +403,7 @@ let quiet;
 const wake = () => { document.querySelector('.presentwrap')?.classList.remove('idle'); clearTimeout(quiet); quiet = setTimeout(() => document.querySelector('.presentwrap')?.classList.add('idle'), 3000); };
 document.addEventListener('pointermove', wake); document.addEventListener('keydown', wake);
 
-const narrow = () => document.getElementById('app').classList.toggle('phoneview', window.innerWidth < 600);
+function narrow() { document.getElementById('app').classList.toggle('phoneview', window.innerWidth < 600); }
 window.addEventListener('resize', narrow); narrow();
 if (window.innerWidth < 600 && D.frames.length) act('present');
 
@@ -402,6 +421,8 @@ render = function () { // eslint-disable-line no-func-assign
   const fr = S.sel && !S.sel.el && !S.inside && document.querySelector(`#stage [data-fr="${S.sel.frame}"]`);
   if (fr) fr.insertAdjacentHTML('beforeend', '<i class="fgrip" title="Drag to resize the frame" aria-label="Resize frame"></i>');
   if (S.try) document.querySelector(`#stage [data-wrap="${S.try}"]`)?.classList.add('running');
+  narrow();
+  if (S.present != null && !S.pmark) document.querySelectorAll('.presentwrap [data-el] span[style*="height:48px"]').forEach((n) => { n.contentEditable = 'true'; n.classList.add('pfill'); n.setAttribute('aria-label', 'Type here'); });
   (S.picked || []).forEach((id) => document.querySelector(`#stage [data-fr="${id}"]`)?.classList.add('picked'));
   const title = document.querySelector('.bar .title');
   if (title && S.present == null) { title.textContent = S.title || 'Sign in flow'; title.dataset.act = 'canvasname'; title.setAttribute('role', 'button'); title.setAttribute('title', 'Rename the canvas'); }

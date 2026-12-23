@@ -651,7 +651,7 @@ def pin(x, y, n):
 
 
 # The sign-in screen used across boards: element boxes inside a 360x440 frame, (x, y, w, h).
-SIGNIN = {"heading": (40, 52, 280, 34), "email": (40, 112, 280, 44), "password": (40, 168, 280, 44),
+SIGNIN = {"heading": (40, 52, 280, 34), "email": (40, 120, 280, 44), "password": (40, 184, 280, 44),
           "button": (40, 240, 280, 46), "image": (110, 312, 140, 90)}
 SIGNIN_SIZE = (360, 440)
 
@@ -667,9 +667,8 @@ def signin(button="#e2793d", title="Chào mừng trở lại", parts=("heading",
 
     out = []
     if "heading" in parts:
-        out.append('<div style="position:absolute;left:40px;top:14px;width:32px;height:32px;border-radius:10px;background:#e2793d;box-shadow:inset 0 0 0 9px #e2793d,inset 0 0 0 16px #fbeadd"></div>')
         out.append(box("heading", "font-size:25px;font-weight:800;letter-spacing:-.02em;white-space:nowrap", esc(title)))
-        out.append('<div style="position:absolute;left:40px;top:84px;width:300px;font-size:12px;color:#5f6b63">Xem việc của nhóm bạn hôm nay.</div>')
+        out.append('<div style="position:absolute;left:40px;top:86px;width:300px;font-size:12px;color:#5f6b63">Xem việc của nhóm bạn hôm nay.</div>')
     for k, label, t in (("email", "Email", "lan.nguyen@soviec.vn"), ("password", "Mật khẩu", "••••••••")):
         if k in parts:
             x, y, w, h = SIGNIN[k]

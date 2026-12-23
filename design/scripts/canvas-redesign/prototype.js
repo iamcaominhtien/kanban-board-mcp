@@ -546,7 +546,7 @@ function presentHtml() {
   const sep = '<span class="dsep"></span>';
   if (S.grid) return frameGrid();
   return `<div class="presentwrap ${S.pfocus ? 'pfocus' : ''} ${S.pmark ? 'marking' : ''}"><div class="bar pbar"><div class="title">${esc(f.name)}</div><div class="stepper">${button('prev', '', 'chevron-left', 'ghost', S.present === 0, 'Previous frame')}<span class="sub">${S.present + 1} of ${D.frames.length}</span>${button('next', '', 'chevron-right', 'ghost', S.present === D.frames.length - 1, 'Next frame')}</div><div class="grow"></div>${S.trail?.length ? button('back', 'Back', 'undo') : ''}${button('pcomments', `Comments ${open.length || ''}`, 'chat', S.pc ? 'on' : '')}${button('close', '', 'close', '', false, 'Close')}</div>
-  <div class="pbody">${notes}${shown}
+  ${S.toast ? `<div class="toast ptoast">${esc(S.toast.text)}</div>` : ''}<div class="pbody">${notes}${shown}
   ${S.pc ? `<div class="pcoms">${open.map(presentThread).join('') || '<div class="card"><div class="hint">No open comments on this frame.</div></div>'}</div>` : ''}</div>
   ${writing}${S.pfocus ? `<div class="float pshowbar">${button('pfocus', 'Show bar', '', 'ghost')}</div>` : ''}${S.pstrip ? smallFrames() : ''}${S.pmark ? wayBar(true) : ''}
   <div class="pdock">${S.vpMenu && !f.fixed ? sizeMenu(f) : ''}<div class="dock" role="toolbar" aria-label="Viewing tools">${sizes}${sep}${tool('pzoom:-1', 'minus', 'Zoom out')}<span class="pzoom" role="status" aria-label="Zoom">${Math.round(z * 100)}%</span>${tool('pzoom:1', 'plus', 'Zoom in')}${fit('whole', 'fit-screen', 'Fit screen')}${fit('width', 'fit-width', 'Fit width')}${sep}${tool('pall', 'frame', 'All frames', S.grid)}${tool('pstrip', 'thumbs', 'Small frames', S.pstrip, D.frames.length < 2)}${tool('pmark', 'chat', 'Comment', S.pmark)}${tool('pnotes', 'note', 'Notes', S.pnotes)}${tool('pfocus', 'focus', 'Focus')}</div></div></div>`;
@@ -624,7 +624,7 @@ function placeBox(plane, at) {
   const c = threadOf() || S.draft; const fr = c && plane.querySelector(`[data-fr="${c.frame}"]`);
   if (fr) {
     const r = rectIn(fr, plane);
-    const side = r.x + r.w + 16 + w <= plane.clientWidth - 8 ? r.x + r.w + 16 : r.x - w - 16 >= 8 ? r.x - w - 16 : null;
+    const side = r.x + r.w + 12 + w <= plane.clientWidth - 4 ? r.x + r.w + 12 : r.x - w - 12 >= 4 ? r.x - w - 12 : null;
     if (side != null) { box.style.left = side + 'px'; box.style.top = clamp(at.y - 40, 8, Math.max(8, floor - h)) + 'px'; return; }
   }
   let x = at.x; let y = at.y + 8;
@@ -664,7 +664,7 @@ function layout() {
     out += `<div class="sel" style="left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px">${handles ? ['nw', 'n', 'ne', 'w', 'e', 'sw', 's', 'se'].map((p) => `<i class="${p}" data-resize="${p}" style="pointer-events:auto"></i>`).join('') : ''}</div>`;
   });
   const inView = (r) => r.x < plane.clientWidth && r.y < plane.clientHeight && r.x + r.w > 0 && r.y + r.h > 0;
-  if (boxes.length && !S.draft && !S.thread && S.tool !== 'Comment' && inView(boxes[0]) && !S.drag && !S.edit && !S.shift && (S.sel.el || !S.inside)) {
+  if (boxes.length && !S.try && !S.draft && !S.thread && S.tool !== 'Comment' && inView(boxes[0]) && !S.drag && !S.edit && !S.shift && (S.sel.el || !S.inside)) {
     const r = boxes[0];
     const acts = S.sel.el
       ? [['menu:colour', 'Colour'], ...(TEXTUAL.includes(selEl().type) ? [['text', 'Edit text']] : []), ['dup', 'Duplicate'], ['delete', 'Delete']]
@@ -1048,6 +1048,7 @@ document.addEventListener('pointerdown', (ev) => {
   const el = t.closest('[data-el]'); const fr = t.closest('[data-fr]') || t.closest('[data-title]');
   const frameId = fr?.dataset.fr || fr?.dataset.title;
   if (S.present != null) {
+    if (S.pmark) return;
     const e = el && elById(el.dataset.frame, el.dataset.el);
     if (e?.link) {
       const i = D.frames.findIndex((f) => f.id === e.link);
