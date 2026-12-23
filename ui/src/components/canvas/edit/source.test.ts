@@ -7,6 +7,7 @@ import {
   applyEdits,
   EditError,
   History,
+  invertEdits,
   insert,
   move,
   readPage,
@@ -15,6 +16,7 @@ import {
   setText,
   together,
   type Change,
+  wrap,
 } from './source';
 
 const fixture = (name: string) => readFileSync(`src/components/canvas/edit/spike/fixtures/${name}`, 'utf8');
@@ -415,4 +417,26 @@ describe('3. fifty changes, fifty undos and fifty redos', () => {
     },
     60_000,
   );
+});
+
+describe('wrap puts an element inside a new one', () => {
+  it('only the two tags are added, the edit copy matches a reload, and it can be undone', () => {
+    const source = '<main>\n  <h1 class="t">Sign in</h1>\n  <p>Welcome</p>\n</main>';
+    const change = wrap(source, tag(source, 'h1'), '<div style="display:flex">');
+    const next = after(source, change);
+    expect(next).toBe(
+      '<main>\n  <div style="display:flex"><h1 class="t">Sign in</h1></div>\n  <p>Welcome</p>\n</main>',
+    );
+    expect(applyEdits(next, invertEdits(change.edits))).toBe(source);
+    const copy = new DOMParser().parseFromString(annotate(source), 'text/html');
+    applyLive(copy, change.live);
+    const reloaded = new DOMParser().parseFromString(annotate(next), 'text/html');
+    expect(dom(copy.body)).toBe(dom(reloaded.body));
+  });
+
+  it('a wrapper that would break the page apart is refused', () => {
+    const source = '<p>Read <b>this</b></p>';
+    expect(() => wrap(source, tag(source, 'b'), '<div>')).toThrow(EditError);
+    expect(() => wrap(source, tag(source, 'b'), '<br>')).toThrow(EditError);
+  });
 });

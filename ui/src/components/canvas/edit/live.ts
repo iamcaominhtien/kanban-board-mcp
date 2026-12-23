@@ -35,6 +35,14 @@ export function applyLive(doc: Document, changes: Live[]): void {
       if (text) text.data = c.text;
       else el.appendChild(doc.createTextNode(c.text));
       el.normalize();
+    } else if (c.kind === 'wrap') {
+      const el = byId(doc, c.id);
+      renumber(doc, c.ids);
+      const range = doc.createRange();
+      range.selectNode(el);
+      const wrapper = range.createContextualFragment(c.html).firstElementChild!;
+      el.replaceWith(wrapper);
+      wrapper.appendChild(el);
     } else if (c.kind === 'remove') {
       const el = byId(doc, c.id);
       const parent = el.parentElement;

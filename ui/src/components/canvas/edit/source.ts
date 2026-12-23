@@ -29,6 +29,7 @@ export type Live =
   | { kind: 'text'; id: number; child: number | null; text: string }
   | { kind: 'insert'; parent: number; before: number | null; html: string; ids: Renumbering }
   | { kind: 'move'; id: number; parent: number; before: number | null; ids: Renumbering }
+  | { kind: 'wrap'; id: number; html: string; ids: Renumbering }
   | { kind: 'remove'; id: number; ids: Renumbering };
 
 /** One undoable step. */
@@ -581,6 +582,39 @@ export function move(source: string, id: number, parent: number, index: number):
     return without >= at ? without + c.closed.length : without;
   });
   return { edits, live: [{ kind: 'move', id, parent, before: spot.before, ids }] };
+}
+
+/**
+ * Put an element inside a new one (`<div>` unless `open` names another), where it stands.
+ * @param open - The new element's start tag, such as `<div style="display:flex">`.
+ * @throws {EditError} When the new element cannot stand there without changing the page around it.
+ */
+export function wrap(source: string, id: number, open = '<div>'): Change {
+  const tag = /^<([a-z][a-z0-9-]*)(\s[^<>]*)?>$/i.exec(open)?.[1];
+  if (!tag || VOID.has(tag) || RAW.has(tag) || FIXED.has(tag)) throw new EditError('nothing can be put in that');
+  const page = readPage(source);
+  const el = get(page, id);
+  const c = chunk(page, el);
+  const close = `</${tag}>`;
+  const edit = { at: c.start, remove: c.raw, insert: `${open}${c.closed}${close}` };
+  const m = model(page);
+  const s = m.byId[id];
+  const p = m.parents.get(s)!;
+  const made = shape(parseFragment<DefaultTreeAdapterMap>(el.parentNode as Element, `${open}${close}`, {})).kids[0] as
+    Shape | undefined;
+  if (!made || typeof made === 'string') throw new EditError('nothing can be put in that');
+  made.kids.push(s);
+  p.kids.splice(p.kids.indexOf(s), 1, made);
+  const next = applyEdits(source, [edit]);
+  sameElsewhere(m.root, next);
+  const after = readPage(next);
+  const end = c.start + c.raw.length;
+  const grown = edit.insert.length - c.raw.length;
+  const ids = renumbering(page, after, (o) => (o < c.start ? o : o < end ? o + open.length : o + grown));
+  const wrapper = after.elements.findIndex((x) => startOf(x) === c.start);
+  const at = tagEnd(open, 0);
+  const html = `${open.slice(0, at)} data-kb-id="${wrapper}"${open.slice(at)}${close}`;
+  return { edits: [edit], live: [{ kind: 'wrap', id, html, ids }] };
 }
 
 /** Several changes, each made on the page the one before left, as one step. */

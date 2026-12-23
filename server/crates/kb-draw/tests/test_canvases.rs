@@ -339,7 +339,7 @@ async fn test_page_tab_limit() {
         .patch(&format!("/canvases/{}", s(&cv["id"])), json!({"base_rev": cv["rev"], "upsert": {"pages": pages}}))
         .await;
     assert_eq!(r.status, 200, "adding >10 page tabs should succeed: {}", r.text());
-    assert_eq!(r.json()["pages"].as_array().unwrap().len(), 13);
+    assert_eq!(r.json()["doc"]["pages"].as_array().unwrap().len(), 13);
 }
 
 // --- a frame is an open web page: its files are kept exactly as given -------------------------------------------
@@ -738,7 +738,9 @@ async fn test_restore_waits_while_somebody_edits_a_frame() {
     let (srv, c, pid) = start!("test_restore_waits_while_somebody_edits_a_frame");
     let cv = make_in(&c, &pid, json!({})).await;
     let b = html_board(&srv, &s(&cv["id"]), "Sign in", PAGE).await;
-    c.post_empty(&format!("/canvases/{}/boards/{}/lock", s(&cv["id"]), s(&b["id"]))).await;
+    member(&c, &pid, "An", "member").await;
+    let an = srv.client().header("X-Actor", "An");
+    an.post_empty(&format!("/canvases/{}/boards/{}/lock", s(&cv["id"]), s(&b["id"]))).await;
     let r = c.post_empty(&format!("/canvases/{}/versions/1/restore", s(&cv["id"]))).await;
     assert_eq!(r.status, 423);
 }
@@ -794,6 +796,16 @@ async fn test_a_docs_page_canvas_gets_a_version_every_ten_minutes() {
     )
     .await;
     assert_eq!(count(get_json(&c, &format!("/canvases/{cid}/versions")).await), versions_before + 1);
+    // saving a frame's content counts too
+    let board = cv["doc"]["boards"][0]["id"].as_str().expect("the first frame").to_string();
+    age_versions(&srv, &cid).await;
+    c.put(
+        &format!("/canvases/{cid}/boards/{board}/content"),
+        json!({"files": [{"path": "index.html", "text": "<p>by hand</p>"}]}),
+    )
+    .await
+    .assert_status(200);
+    assert_eq!(count(get_json(&c, &format!("/canvases/{cid}/versions")).await), versions_before + 2);
 }
 
 #[tokio::test]

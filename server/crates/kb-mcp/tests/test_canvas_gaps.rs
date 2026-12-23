@@ -116,3 +116,21 @@ async fn test_a_canvas_can_be_deleted_and_restored() {
     assert_eq!(back["id"], cv["id"]);
     read(&s.mcp(), "canvas", json!({"canvas_id": cv["id"]})).await;
 }
+
+#[tokio::test]
+async fn test_reading_a_canvas_leaves_out_what_was_deleted() {
+    let s = common::start().await;
+    let dir = tempfile::tempdir().expect("a folder");
+    let (_, _, cv) = canvas_on_page(&s, dir.path(), "doc").await;
+    let id = cv["id"].as_str().expect("an id");
+    let board = cv["boards"][0]["id"].clone();
+    let now = s.client().get(&format!("/canvases/{id}")).await.json();
+    s.client()
+        .patch(&format!("/canvases/{id}"), json!({"base_rev": now["rev"], "remove": [board]}))
+        .await
+        .assert_status(200);
+    let seen = read(&s.mcp(), "canvas", json!({"canvas_id": id})).await;
+    assert_eq!(seen["boards"], json!([]));
+    assert!(!seen.to_string().contains("deleted\""), "{seen}");
+    assert!(!seen.to_string().contains(board.as_str().expect("a frame id")), "{seen}");
+}

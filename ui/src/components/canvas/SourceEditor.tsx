@@ -9,6 +9,8 @@ import {
   fetchBoardSource,
   heartbeatBoard,
   lockBoard,
+  fetchCanvas,
+  makeVersion,
   saveBoardContent,
   unlockBoard,
   useDesignSystem,
@@ -17,6 +19,9 @@ import {
 } from '../../api/canvases';
 import { formatFileSize } from '../../utils/fileIcons';
 import { CanvasIcon } from './CanvasIcon';
+import { AskDialog } from './safety/AskDialog';
+import { CanvasMessage } from './safety/CanvasMessage';
+import { TwoTabs, clock } from './safety/TwoTabs';
 import { selectorFor } from './pinAnchor';
 import { dataUrl, previewDocument } from './sourcePreview';
 import {
@@ -148,8 +153,12 @@ interface Props {
   board: CanvasBoard;
   /** Lock idle time in seconds (from the server's limits). */
   lockIdleSeconds?: number;
+  /** This person's name: a newer save under it came from another tab. */
+  me?: string;
   /** Called after Save to canvas, with the saved board. */
   onSaved: (board: CanvasBoard) => void;
+  /** Called when content was written and the editor stays open. */
+  onWritten?: (board: CanvasBoard) => void;
   /** Called on Cancel, or when the editor could not start. */
   onClose: () => void;
   /** A new board was made from a lost-lock draft ("Save as new board"). */
@@ -173,8 +182,10 @@ export function SourceEditor({
   board,
   lockIdleSeconds = 600,
   onSaved,
+  onWritten,
   onClose,
   onNewBoard,
+  me = 'user',
 }: Props) {
   const [phase, setPhase] = useState<'locking' | 'ready' | 'busy' | 'lost' | 'blocked'>('locking');
   const [blocker, setBlocker] = useState<CanvasFailure | null>(null);
@@ -199,8 +210,24 @@ export function SourceEditor({
   const [copied, setCopied] = useState(false);
   const [locked, setLocked] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [other, setOther] = useState<{
+    files: { path: string; text: string }[];
+    entry: string;
+    rev: number;
+    at: string;
+    mine: number;
+  } | null>(null);
+  const [later, setLater] = useState(false);
+  const [aside, setAside] = useState<{ files: { path: string; text: string }[]; entry: string } | null>(null);
+  const hideAside = useCallback(() => setAside(null), []);
+  // text typed earlier and never saved, over a frame that has changed since: the person says which one to work on
+  const [stale, setStale] = useState<{ files: { path: string; text: string }[]; entry: string } | null>(null);
+  const touched = useRef(false); // a draft is written only once something was edited here
+  const overNewer = useRef(false); // saving will replace content this person has not seen
+  const shown = useRef<{ files: { path: string; text: string }[]; entry: string }>({ files: [], entry: '' });
   const last = useRef(Date.now());
   const has = useRef(false);
+  const heldOnce = useRef(false); // text typed under a lock is on screen: a later refusal keeps the editor open
   const gone = useRef(false);
   const revRef = useRef<number | null>(null);
   const pending = useRef<Promise<'ok' | 'reloaded' | 'failed'> | null>(null);
@@ -245,13 +272,22 @@ export function SourceEditor({
           try {
             const raw = localStorage.getItem(draftKey(canvasId, board.id));
             return raw
-              ? (JSON.parse(raw) as { rev: number | null; files: { path: string; text: string }[]; entry: string })
+              ? (JSON.parse(raw) as {
+                  rev: number | null;
+                  files: { path: string; text: string }[];
+                  entry: string;
+                  overNewer?: boolean;
+                })
               : null;
           } catch {
             return null;
           }
         })();
         const useDraft = !!saved && saved.rev === src.rev;
+        const differs = !!saved && saved.files.some((f) => src.files.find((s) => s.path === f.path)?.text !== f.text);
+        if (saved && !useDraft && differs) setStale({ files: saved.files, entry: saved.entry });
+        touched.current = useDraft;
+        overNewer.current = useDraft && !!saved.overNewer;
         const list = useDraft
           ? saved.files
           : src.files.length
@@ -297,6 +333,7 @@ export function SourceEditor({
           return 'failed' as const;
         }
         has.current = true;
+        heldOnce.current = true;
         setLocked(true);
         touch();
         const src = await fetchBoardSource(canvasId, board.id);
@@ -305,9 +342,17 @@ export function SourceEditor({
         setFiles(src.files.length ? src.files : [{ path: 'index.html', text: '<h1>New frame</h1>\n' }]);
         setEntry(src.entry);
         setActive(src.entry);
+        setServerFiles(Object.fromEntries(src.files.map((f) => [f.path, f.text])));
         setContentRev(src.rev);
         setDraftKept(false);
-        setNotice('This frame was changed while you were looking at it. The latest source is loaded; edit again.');
+        if (touched.current) {
+          // what was typed here is not thrown away: the person says which of the two to go on with
+          const typed = shown.current;
+          setStale((was) => was ?? typed);
+          setNotice(null);
+        } else {
+          setNotice('This frame was changed while you were looking at it. The latest source is loaded; edit again.');
+        }
         void loadAssets(src.rev);
         return 'reloaded' as const;
       } catch (e) {
@@ -317,8 +362,15 @@ export function SourceEditor({
           void unlockBoard(canvasId, board.id).catch(() => undefined);
         }
         if (!gone.current) {
-          setBlocker(canvasFailure(e));
-          setPhase('blocked');
+          const f = canvasFailure(e);
+          if (!heldOnce.current) {
+            setBlocker(f);
+            setPhase('blocked');
+          } else if (f.code === 'board_locked') {
+            // the editor stays and offers ways to keep the text
+            setBlocker(f);
+            setPhase('lost');
+          } else setError(f);
         }
         return 'failed' as const;
       } finally {
@@ -334,7 +386,15 @@ export function SourceEditor({
     const t = window.setInterval(async () => {
       const idle = (Date.now() - last.current) / 1000;
       setIdleWarn(idle > lockIdleSeconds * 0.9);
-      if (idle > lockIdleSeconds - 5) return; // let it lapse
+      if (idle > lockIdleSeconds - 5) {
+        // away too long: the frame is let go for others; the text stays here and in the draft
+        has.current = false;
+        setLocked(false);
+        setIdleWarn(false);
+        setNotice('You have been away, so this frame is no longer held for you. Your text is still here.');
+        void unlockBoard(canvasId, board.id).catch(() => undefined);
+        return;
+      }
       try {
         const r = await heartbeatBoard(canvasId, board.id);
         if (!r.alive) {
@@ -357,18 +417,20 @@ export function SourceEditor({
 
   // a draft is kept on this computer
   useEffect(() => {
-    if (phase !== 'ready' && phase !== 'lost') return;
+    if ((phase !== 'ready' && phase !== 'lost') || !touched.current || stale) return;
     const t = window.setTimeout(() => {
       try {
-        localStorage.setItem(draftKey(canvasId, board.id), JSON.stringify({ rev: contentRev, files, entry }));
+        const draft = { rev: contentRev, files, entry, overNewer: overNewer.current || undefined };
+        localStorage.setItem(draftKey(canvasId, board.id), JSON.stringify(draft));
         setDraftKept(true);
       } catch {
         /* ignore */
       }
     }, 600);
     return () => window.clearTimeout(t);
-  }, [files, entry, phase, canvasId, board.id, contentRev]);
+  }, [files, entry, phase, canvasId, board.id, contentRev, stale]);
 
+  shown.current = { files, entry };
   const activeFile = files.find((f) => f.path === active) ?? files[0];
   const size = useMemo(() => files.reduce((n, f) => n + new Blob([f.text]).size, 0), [files]);
   const dsInfo = useMemo(() => {
@@ -408,14 +470,18 @@ export function SourceEditor({
     setError(null);
     setPhase('busy');
     if ((await acquire()) !== 'ok') {
-      setPhase((p) => (p === 'blocked' ? p : 'ready'));
+      setPhase((p) => (p === 'blocked' || p === 'lost' ? p : 'ready'));
       return;
     }
     try {
+      if (overNewer.current) {
+        await makeVersion(canvasId, { name: 'Before your unsaved text' });
+        overNewer.current = false;
+      }
       const out = await saveBoardContent(canvasId, board.id, {
         files,
         entry,
-        baseContentRev: contentRev,
+        baseContentRev: contentRev ?? 0,
         release: true,
       });
       has.current = false;
@@ -424,11 +490,98 @@ export function SourceEditor({
       onSaved(out.board);
     } catch (e) {
       const f = canvasFailure(e);
+      if (f.code === 'board_conflict' && f.latestAuthor === me) {
+        await askWhichTab();
+        return;
+      }
       setError(f);
       setPhase(f.code === 'board_locked' ? 'lost' : 'ready');
       if (f.code === 'board_locked') setBlocker(f);
     }
   };
+  // ---- the same frame saved from another tab: nothing is written over until the person picks ----
+  const askWhichTab = async () => {
+    try {
+      const [src, c] = await Promise.all([fetchBoardSource(canvasId, board.id), fetchCanvas(canvasId)]);
+      setOther({ files: src.files, entry: src.entry, rev: src.rev ?? 0, at: c.updatedAt, mine: Date.now() });
+      setLater(false);
+    } catch (e) {
+      setError(canvasFailure(e));
+    }
+    setPhase('ready');
+  };
+  const write = async (content: { files: typeof files; entry: string }, base: number) => {
+    await lockBoard(canvasId, board.id);
+    return saveBoardContent(canvasId, board.id, { ...content, baseContentRev: base, release: true });
+  };
+  const keepThis = async () => {
+    if (!other) return;
+    setPhase('busy');
+    try {
+      await makeVersion(canvasId, { name: 'Saved in the other tab' });
+      const out = await write({ files, entry }, other.rev);
+      has.current = false;
+      clearDraft();
+      onSaved(out.board);
+    } catch (e) {
+      setError(canvasFailure(e));
+      await askWhichTab();
+    }
+  };
+  const takeOther = async () => {
+    if (!other) return;
+    const mine = { files, entry };
+    let written: number | null = null; // this tab's text is in the frame, theirs is still to be put back
+    setPhase('busy');
+    try {
+      // both go into History: theirs as it stands, then this one, and theirs is put back on top
+      await makeVersion(canvasId, { name: 'Saved in the other tab' });
+      const first = await write(mine, other.rev);
+      written = first.board.content?.rev ?? 0;
+      await makeVersion(canvasId, { name: 'Set aside in this tab' });
+      const out = await write({ files: other.files, entry: other.entry }, first.board.content?.rev ?? 0);
+      const rev = out.board.content?.rev ?? 0;
+      onWritten?.(out.board);
+      has.current = false;
+      setLocked(false);
+      revRef.current = rev;
+      setContentRev(rev);
+      setFiles(other.files);
+      setServerFiles(Object.fromEntries(other.files.map((f) => [f.path, f.text])));
+      setEntry(other.entry);
+      setActive(other.entry);
+      setHistory([]);
+      setFuture([]);
+      clearDraft();
+      setOther(null);
+      setError(null);
+      setAside(mine);
+      setPhase('ready');
+    } catch (e) {
+      setError(canvasFailure(e));
+      if (written === null) await askWhichTab();
+      else {
+        // asking again from the server would offer this tab's text twice: keep theirs in hand and write over ours
+        setOther({ ...other, rev: written });
+        setPhase('ready');
+      }
+    }
+  };
+  const takeBack = () => {
+    if (!aside) return;
+    touched.current = true;
+    setFiles(aside.files);
+    setEntry(aside.entry);
+    setActive(aside.entry);
+    setAside(null);
+  };
+  const picture = (list: typeof files, page: string) =>
+    previewDocument(
+      page,
+      Object.fromEntries(list.map((f) => [f.path, f.text])),
+      assets,
+      boardFileUrl(canvasId, board.id, contentRev ?? 0, ''),
+    ).srcDoc;
   const saveAsNewBoard = async () => {
     setPhase('busy');
     try {
@@ -454,6 +607,7 @@ export function SourceEditor({
   const pushFiles = useCallback(
     (updater: (prev: { path: string; text: string }[]) => { path: string; text: string }[]) => {
       touch();
+      touched.current = true;
       setFiles((prev) => {
         setHistory((h) => [...h.slice(-29), prev]);
         setFuture([]);
@@ -471,6 +625,7 @@ export function SourceEditor({
 
   const undoVisual = () => {
     if (history.length === 0) return;
+    touched.current = true;
     const prev = history[history.length - 1];
     setHistory((h) => h.slice(0, -1));
     setFuture((f) => [files, ...f.slice(0, 29)]);
@@ -479,6 +634,7 @@ export function SourceEditor({
 
   const redoVisual = () => {
     if (future.length === 0) return;
+    touched.current = true;
     const next = future[0];
     setFuture((f) => f.slice(1));
     setHistory((h) => [...h.slice(-29), files]);
@@ -634,6 +790,7 @@ export function SourceEditor({
       });
       return;
     }
+    touched.current = true;
     setFiles((fs) => [...fs, { path: name, text: '' }]);
     setActive(name);
     void acquire();
@@ -718,6 +875,14 @@ export function SourceEditor({
           ))}
         </div>
         <span className={styles.spacer} />
+        {other && later && (
+          <span className={styles.hint} data-testid="canvas-choose-later">
+            Kept on this computer{' '}
+            <button type="button" className={styles.btn} onClick={() => setLater(false)}>
+              Choose now
+            </button>
+          </span>
+        )}
         {phase === 'ready' && locked && (
           <span className={styles.chip} style={{ background: '#e8f1fa' }} data-testid="canvas-locked-for-you">
             <CanvasIcon name="lock" size={12} /> Locked for you
@@ -952,6 +1117,58 @@ export function SourceEditor({
           />
         )}
       </div>
+      {stale && phase === 'ready' && (
+        <AskDialog
+          testId="canvas-stale-draft"
+          wide
+          title="You have text here that was never saved"
+          onDismiss={cancel}
+          choices={[
+            {
+              label: 'Use what I typed',
+              tone: 'primary',
+              focus: true,
+              run: () => {
+                overNewer.current = true;
+                touched.current = true;
+                setFiles(stale.files);
+                setEntry(stale.entry);
+                setActive(stale.entry);
+                setDraftKept(true);
+                setStale(null);
+              },
+            },
+            {
+              label: 'Use the newer frame',
+              run: () => {
+                clearDraft();
+                setStale(null);
+              },
+            },
+          ]}
+        >
+          <p>You typed it before “{board.name}” was changed, and it has not been saved.</p>
+        </AskDialog>
+      )}
+      {other && !later && (
+        <TwoTabs
+          name={board.name}
+          width={board.w}
+          height={board.h}
+          here={{ srcDoc: picture(files, entry), when: `Here, ${clock(other.mine)}` }}
+          other={{ srcDoc: picture(other.files, other.entry), when: `Other tab, ${clock(other.at)}` }}
+          busy={phase === 'busy'}
+          onKeep={() => void keepThis()}
+          onUseOther={() => void takeOther()}
+          onLater={() => setLater(true)}
+        />
+      )}
+      {aside && (
+        <CanvasMessage
+          message={{ key: 1, text: 'Showing the other one.', action: { label: 'Undo', run: takeBack } }}
+          onGone={hideAside}
+        />
+      )}
     </div>,
     document.body,
   );

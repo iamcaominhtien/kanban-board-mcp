@@ -18,6 +18,7 @@ import { absoluteTime, actorName, relativeTime } from '../../utils/relativeTime'
 import { useToast } from '../Toast';
 import { BoardFrame } from './BoardFrame';
 import { CanvasIcon } from './CanvasIcon';
+import { AskDialog } from './safety/AskDialog';
 import { CanvasStatic } from './CanvasStatic';
 import { useWidth } from './useWidth';
 import styles from './Canvas.module.css';
@@ -28,12 +29,17 @@ interface Props {
   onClose: () => void;
   /** Called after a restore, so the editor reloads. */
   onRestored: () => void;
+  /** Saves what is on screen, so restoring keeps it in the version made first. */
+  settle?: () => Promise<unknown>;
+  /** A frame's name, to say which one somebody is editing. */
+  frameName?: (boardId: string) => string;
 }
 
 const REASON: Record<string, string> = {
   done: 'Done',
   auto: 'Saved in Docs',
   restore: 'Restored',
+  before_restore: 'Before restoring',
   create: 'Created',
   named: 'Named',
 };
@@ -44,7 +50,8 @@ const REASON: Record<string, string> = {
  * (restoring makes a new version; nothing is lost).
  * @param props - The canvas and what to do after a restore.
  */
-export function HistoryPanel({ canvasId, canEdit, onClose, onRestored }: Props) {
+export function HistoryPanel({ canvasId, canEdit, onClose, onRestored, settle, frameName }: Props) {
+  const [held, setHeld] = useState<{ version: number; holder: string; frame: string } | null>(null);
   const q = useCanvasVersions(canvasId);
   const qc = useQueryClient();
   const toast = useToast();
@@ -69,16 +76,22 @@ export function HistoryPanel({ canvasId, canEdit, onClose, onRestored }: Props) 
   const { ref, width } = useWidth<HTMLDivElement>(340);
   const refresh = () => void qc.invalidateQueries({ queryKey: canvasKeys.versions(canvasId) });
 
-  const restore = async () => {
-    if (selected == null) return;
+  const restore = async (version = selected) => {
+    if (version == null) return;
     setBusy(true);
+    setHeld(null);
     try {
-      const out = await restoreVersion(canvasId, selected);
-      toast.success('Restored', `Version ${selected} is now version ${out.version}. Nothing is lost.`);
+      await settle?.();
+      const out = await restoreVersion(canvasId, version);
+      toast.success('Restored', `Version ${version} is now version ${out.version}. Nothing is lost.`);
       refresh();
       onRestored();
     } catch (e) {
-      toast.error('Could not restore', canvasFailure(e).message);
+      const f = canvasFailure(e);
+      const lock = f.locks?.[0];
+      if (f.code === 'board_locked' && lock) {
+        setHeld({ version, holder: lock.holder, frame: frameName?.(lock.boardId) ?? 'a frame' });
+      } else toast.error('Could not restore', f.message);
     } finally {
       setBusy(false);
     }
@@ -97,6 +110,22 @@ export function HistoryPanel({ canvasId, canEdit, onClose, onRestored }: Props) 
 
   return (
     <>
+      {held && (
+        <AskDialog
+          testId="canvas-restore-held"
+          title={`Cannot restore version ${held.version} now`}
+          onDismiss={() => setHeld(null)}
+          choices={[
+            { label: 'Close', run: () => setHeld(null) },
+            { label: 'Try again', tone: 'primary', focus: true, run: () => void restore(held.version) },
+          ]}
+        >
+          <p>Someone is editing a frame. Try again when they finish.</p>
+          <p>
+            Nothing was changed. {held.holder} is editing “{held.frame}”.
+          </p>
+        </AskDialog>
+      )}
       <aside
         className={`${styles.root} ${styles.drawer}`}
         role="dialog"

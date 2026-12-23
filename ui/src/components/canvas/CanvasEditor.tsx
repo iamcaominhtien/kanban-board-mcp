@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import {
+  fetchDeleted,
   addBoard,
   addThread,
   canvasDownloadUrl,
@@ -18,6 +19,7 @@ import {
   type CanvasThread,
   type PinAnchor,
   type NoteColor,
+  type Restored,
 } from '../../api/canvases';
 import { useToast } from '../Toast';
 import { useDiagrams } from '../diagrams/DiagramsContext';
@@ -59,6 +61,10 @@ import {
   type View,
 } from './planeMath';
 import { useCanvasEditor } from './useCanvasEditor';
+import { AskDialog } from './safety/AskDialog';
+import { CanvasMessage, type Message } from './safety/CanvasMessage';
+import { RecentlyDeleted } from './safety/RecentlyDeleted';
+import { askWords } from './safety/askWords';
 import { openInNewWindow, openInWorkspaceTab } from '../workspace/workspaceWindow';
 import { StreamPill } from '../workspace/StreamPill';
 import { BoardAnnotator, type CommentDrawMode } from './BoardAnnotator';
@@ -215,6 +221,15 @@ export function CanvasEditor({
   const [moveError, setMoveError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [title, setTitle] = useState('');
+  const [message, setMessage] = useState<Message | null>(null);
+  const [showDeleted, setShowDeleted] = useState(false);
+  const [askDelete, setAskDelete] = useState<string | null>(null);
+  const messages = useRef(0);
+  const say = useCallback((text: string, action?: Message['action']) => {
+    messages.current += 1;
+    setMessage({ key: messages.current, text, action });
+  }, []);
+  const hideMessage = useCallback(() => setMessage(null), []);
   const [busy, setBusy] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const noteColor = useRef<NoteColor>('yellow');
@@ -258,6 +273,9 @@ export function CanvasEditor({
   useEffect(() => {
     if (canvas && !title) setTitle(canvas.title);
   }, [canvas, title]);
+  useEffect(() => {
+    if (doc && pageId && !doc.pages.some((p) => p.id === pageId)) setPageId(doc.pages[0]?.id ?? null);
+  }, [doc, pageId]);
 
   const pageBoards = useMemo(() => (doc && pageId ? doc.boards.filter((b) => b.page === pageId) : []), [doc, pageId]);
   const pageNotes = useMemo(() => (doc && pageId ? doc.notes.filter((n) => n.page === pageId) : []), [doc, pageId]);
@@ -350,11 +368,11 @@ export function CanvasEditor({
   const openOnPage = threads.filter((t) => t.status === 'open').length;
 
   // ---- helpers for changes ----
-  const patchBoard = (id: string, fn: (b: CanvasBoard) => void) =>
+  const patchBoard = (id: string, fn: (b: CanvasBoard) => void, opts?: { history?: boolean }) =>
     ed.mutate((d) => {
       const b = d.boards.find((x) => x.id === id);
       if (b) fn(b);
-    });
+    }, opts);
   const reload = useCallback(async () => {
     await ed.reload();
     void qc.invalidateQueries({ queryKey: canvasKeys.one(canvasId) });
@@ -487,7 +505,6 @@ export function CanvasEditor({
       const id = handleEl.dataset.board as string;
       const b = boardById(id);
       if (b) {
-        ed.mutate(() => undefined);
         drag.current = {
           kind: 'resize',
           ...base,
@@ -649,7 +666,7 @@ export function CanvasEditor({
     if (!d.moved && Math.hypot(s.x - d.startScreen.x, s.y - d.startScreen.y) < 3) return;
     if (!d.moved) {
       d.moved = true;
-      if (d.kind !== 'marquee') ed.mutate(() => undefined); // one undo step for the whole drag
+      if (d.kind !== 'marquee') ed.beginStep(); // one undo step for the whole drag
     }
     if (d.kind === 'move' && d.items) {
       const dx = p.x - d.start.x;
@@ -670,7 +687,7 @@ export function CanvasEditor({
             }
           }
         },
-        { history: false },
+        { history: 'merge' },
       );
     } else if (d.kind === 'resize' && d.items && d.handle && d.id) {
       const i = d.items[0];
@@ -704,7 +721,7 @@ export function CanvasEditor({
           b.h = Math.round(r.h);
         }
       },
-      { history: false },
+      { history: 'merge' },
     );
   const onPointerUp = (e: React.PointerEvent) => {
     const d = drag.current;
@@ -784,17 +801,91 @@ export function CanvasEditor({
     if (!canEdit || !sel.length) return;
     const ids = new Set(sel);
     if ([...ids].some((i) => ed.locks.some((l) => l.boardId === i && l.holder !== me))) {
-      toast.error('A board is being edited', 'Someone is editing it. Try again when they finish.');
+      toast.error('A frame is being edited', 'Someone is editing a frame. Try again when they finish.');
       return;
     }
-    ed.mutate((d) => {
-      d.boards = d.boards.filter((b) => !ids.has(b.id));
-      d.notes = d.notes.filter((n) => !ids.has(n.id));
-      d.labels = d.labels.filter((l) => !ids.has(l.id));
-      d.arrows = d.arrows.filter((a) => !ids.has(a.id) && !ids.has(a.from) && !ids.has(a.to));
-    });
+    const frames = selectedBoards;
+    const carried = frames.some(
+      (b) => commentsByBoard[b.id] || doc?.arrows.some((a) => a.from === b.id || a.to === b.id),
+    );
+    const step = removeItems(ids);
     setSel([]);
+    if (!step || !frames.length) return;
+    const what = frames.length === 1 ? `“${frames[0].name}”` : `${frames.length} frames`;
+    const tail = carried ? `, with ${frames.length === 1 ? 'its' : 'their'} comments and arrows` : '';
+    say(`Deleted ${what}${tail}.`, {
+      label: 'Undo',
+      run: () => {
+        ed.undo(step);
+        hideMessage();
+      },
+    });
   };
+  const removeItems = (ids: Set<string>) =>
+    ed.mutate((d) => {
+      d.pages = d.pages.filter((p) => !ids.has(p.id));
+      d.boards = d.boards.filter((b) => !ids.has(b.id) && !ids.has(b.page));
+      d.notes = d.notes.filter((n) => !ids.has(n.id) && !ids.has(n.page));
+      d.labels = d.labels.filter((l) => !ids.has(l.id) && !ids.has(l.page));
+      d.arrows = d.arrows.filter((a) => !ids.has(a.id) && !ids.has(a.from) && !ids.has(a.to) && !ids.has(a.page));
+    });
+  const deletePage = (pid: string) => {
+    const page = doc?.pages.find((p) => p.id === pid);
+    if (!page || !doc) return;
+    setAskDelete(null);
+    if (doc.boards.some((b) => b.page === pid && ed.locks.some((l) => l.boardId === b.id && l.holder !== me))) {
+      toast.error('A frame is being edited', 'Someone is editing a frame. Try again when they finish.');
+      return;
+    }
+    const n = doc.boards.filter((b) => b.page === pid).length;
+    const step = removeItems(new Set([pid]));
+    if (pageId === pid) setPageId(doc.pages.find((p) => p.id !== pid)?.id ?? null);
+    setSel([]);
+    if (!step) return;
+    say(`Deleted the page “${page.name}”${n ? ` and its ${n} ${n === 1 ? 'frame' : 'frames'}` : ''}.`, {
+      label: 'Undo',
+      run: () => {
+        ed.undo(step);
+        setPageId(pid);
+        hideMessage();
+      },
+    });
+  };
+  useEffect(() => {
+    if (!ed.held) return;
+    hideMessage();
+    toast.error('A frame is being edited', 'Someone is editing a frame. Try again when they finish.');
+  }, [ed.held, hideMessage, toast]);
+  // bringing something back: the plane is read again, then the thing is selected and in view
+  const onRestored = useCallback(
+    async (r: Restored) => {
+      await reload();
+      ed.forgetRemoved(r.restored);
+      setRestored(r);
+    },
+    [reload, ed],
+  );
+  const [restored, setRestored] = useState<Restored | null>(null);
+  useEffect(() => {
+    if (!restored || !doc) return;
+    const id = restored.itemId;
+    const onPage =
+      restored.kind === 'page' ? doc.pages.find((p) => p.id === id)?.id : doc.boards.find((b) => b.id === id)?.page;
+    if (!onPage) return;
+    setRestored(null);
+    setPageId(onPage);
+    setSel(restored.kind === 'board' ? [id] : []);
+    requestAnimationFrame(() => requestAnimationFrame(() => fit(restored.kind === 'board' ? [id] : undefined)));
+    say(`Brought back “${restored.name}”.`, {
+      label: 'Undo',
+      run: () => {
+        removeItems(new Set(restored.restored));
+        setSel([]);
+        hideMessage();
+      },
+    });
+    // once for each thing brought back, when the plane holds it
+  }, [restored, doc]); // eslint-disable-line react-hooks/exhaustive-deps
   const duplicateSelected = async () => {
     if (!canEdit) return;
     for (const b of selectedBoards) {
@@ -836,8 +927,37 @@ export function CanvasEditor({
   };
   const copy = (text: string) =>
     void navigator.clipboard?.writeText(text).then(() => toast.success('Link copied', text));
-  const present = () => {
+  /** Save what is on screen before it is shown or downloaded, and say so when that did not work. */
+  const settle = async () => {
+    if (await ed.saveNow()) return;
+    toast.error('Not everything is saved yet', 'You are seeing the canvas as it was last saved.');
+  };
+  /** `name`: the file name, when the server does not give one; a link with it never leaves the canvas. */
+  const download =
+    (url: string, name = '') =>
+    (e?: { preventDefault: () => void }) => {
+      e?.preventDefault();
+      void settle().then(() => {
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = name;
+        a.click();
+      });
+    };
+  const changedBy = (ask: NonNullable<typeof ed.ask>) => {
+    const { list, id } = ask.changed[0];
+    // new content names its writer; for a move or a rename, whoever saved the canvas when it was noticed
+    if (list === 'boards' && ask.step.kind === 'plane') {
+      const then = ask.step.changes.find((c) => c.list === list && c.id === id);
+      const was = (ask.dir === 'undo' ? then?.after : then?.before)?.content as { rev?: number } | undefined;
+      const now = boardById(id)?.content;
+      if (now?.by && was && now.rev !== was.rev) return now.by;
+    }
+    return ed.authorOf(id);
+  };
+  const present = async () => {
     if (!canvas) return;
+    await settle();
     api.present({ id: canvas.id, boardId: oneBoard?.id ?? sel[0], pageId: pageId ?? undefined });
   };
   const done = async () => {
@@ -910,6 +1030,7 @@ export function CanvasEditor({
       }
       if (mod && key === 'z') {
         e.preventDefault();
+        hideMessage();
         if (e.shiftKey) ed.redo();
         else ed.undo();
         return;
@@ -1192,7 +1313,10 @@ export function CanvasEditor({
                   href={canvasDownloadUrl(canvasId)}
                   download
                   style={{ textDecoration: 'none' }}
-                  onClick={() => setExportMenu(false)}
+                  onClick={(e) => {
+                    setExportMenu(false);
+                    download(canvasDownloadUrl(canvasId))(e);
+                  }}
                 >
                   <CanvasIcon name="file" size={14} /> All boards <small>ZIP with HTML and images</small>
                 </a>
@@ -1203,7 +1327,10 @@ export function CanvasEditor({
                     href={canvasDownloadUrl(canvasId, oneBoard.id)}
                     download
                     style={{ textDecoration: 'none' }}
-                    onClick={() => setExportMenu(false)}
+                    onClick={(e) => {
+                      setExportMenu(false);
+                      download(canvasDownloadUrl(canvasId, oneBoard.id))(e);
+                    }}
                   >
                     <CanvasIcon name="frame" size={14} /> This board <small>files</small>
                   </a>
@@ -1255,7 +1382,10 @@ export function CanvasEditor({
                   href={`${new URL(canvasDownloadUrl(canvasId)).origin}/canvases/${canvasId}/overview.png${pageId ? `?page=${pageId}` : ''}`}
                   download={`${canvas.title}.png`}
                   style={{ textDecoration: 'none' }}
-                  onClick={() => setExportMenu(false)}
+                  onClick={(e) => {
+                    setExportMenu(false);
+                    download(e.currentTarget.href, `${canvas.title}.png`)(e);
+                  }}
                 >
                   <CanvasIcon name="grid" size={14} /> Overview as image <small>PNG of this page tab</small>
                 </a>
@@ -1534,10 +1664,14 @@ export function CanvasEditor({
                       canvasId={canvasId}
                       board={b}
                       onFit={(h) =>
-                        patchBoard(b.id, (x) => {
-                          x.h = Math.max(120, h);
-                          x.fit = false;
-                        })
+                        patchBoard(
+                          b.id,
+                          (x) => {
+                            x.h = Math.max(120, h);
+                            x.fit = false;
+                          },
+                          { history: false },
+                        )
                       }
                     />
                   ))}
@@ -1881,7 +2015,7 @@ export function CanvasEditor({
                               }}
                               onDownload={() => {
                                 setMenuFor(null);
-                                window.location.assign(canvasDownloadUrl(canvasId, b.id));
+                                download(canvasDownloadUrl(canvasId, b.id))();
                               }}
                               onDownloadAs={(kind) => {
                                 setMenuFor(null);
@@ -2234,6 +2368,12 @@ export function CanvasEditor({
           )}
           <div className={styles.toolbarBottom} data-ui role="toolbar" aria-label="Tools" data-testid="canvas-tools">
             <PageMenu
+              onShowDeleted={() => setShowDeleted(true)}
+              countDeleted={async () => {
+                // save first, so a delete just made is counted
+                await ed.saveNow();
+                return (await fetchDeleted(canvasId)).length;
+              }}
               pages={doc.pages}
               boards={doc.boards}
               pageId={pageId}
@@ -2254,23 +2394,7 @@ export function CanvasEditor({
                   if (x) x.name = name;
                 });
               }}
-              onDelete={(pid) => {
-                if (
-                  !window.confirm(
-                    `Delete the page “${doc.pages.find((p) => p.id === pid)?.name}” and everything on it?`,
-                  )
-                )
-                  return;
-                const other = doc.pages.find((p) => p.id !== pid)?.id ?? null;
-                ed.mutate((d) => {
-                  d.pages = d.pages.filter((p) => p.id !== pid);
-                  d.boards = d.boards.filter((b) => b.page !== pid);
-                  d.notes = d.notes.filter((b) => b.page !== pid);
-                  d.labels = d.labels.filter((b) => b.page !== pid);
-                  d.arrows = d.arrows.filter((b) => b.page !== pid);
-                });
-                if (pageId === pid) setPageId(other);
-              }}
+              onDelete={setAskDelete}
             />
             <span className={styles.toolSep} />
             {TOOLS.filter((t) => canEdit || t.id === 'select' || t.id === 'hand' || t.id === 'comment').map((t, i) => (
@@ -2410,6 +2534,21 @@ export function CanvasEditor({
               canEdit={canEdit}
               onClose={() => setHistory(false)}
               onRestored={() => void reload()}
+              settle={ed.saveNow}
+              frameName={(id) => boardById(id)?.name ?? 'a frame'}
+            />
+          )}
+          {showDeleted && (
+            <RecentlyDeleted
+              canvasId={canvasId}
+              me={me}
+              canEdit={canEdit}
+              settle={ed.saveNow}
+              onRestored={onRestored}
+              onClose={() => {
+                setShowDeleted(false);
+                planeRef.current?.focus();
+              }}
             />
           )}
         </div>
@@ -2608,7 +2747,10 @@ export function CanvasEditor({
           const id = replaceFor.current;
           if (!id || !f.length) return;
           void replaceBoard(canvasId, id, f, boardById(id)?.content?.rev ?? 0)
-            .then(() => reload())
+            .then((out) => {
+              ed.ownSave(out.board);
+              return reload();
+            })
             .catch((err: unknown) => fail('Could not replace the content', err));
         }}
       />
@@ -2617,9 +2759,12 @@ export function CanvasEditor({
           canvasId={canvasId}
           canvasTitle={canvas.title}
           board={boardById(source)!}
+          me={me}
           lockIdleSeconds={canvas.limits.lockIdleSeconds}
           onClose={() => setSource(null)}
-          onSaved={() => {
+          onWritten={ed.ownSave}
+          onSaved={(board) => {
+            ed.ownSave(board);
             setSource(null);
             void reload();
             toast.success('Saved to canvas');
@@ -2628,6 +2773,49 @@ export function CanvasEditor({
         />
       )}
       {keys && <KeysList onClose={() => setKeys(false)} />}
+      {message && <CanvasMessage message={message} onGone={hideMessage} />}
+      {askDelete &&
+        (() => {
+          const page = doc.pages.find((p) => p.id === askDelete);
+          if (!page) return null;
+          const n = doc.boards.filter((b) => b.page === askDelete).length;
+          return (
+            <AskDialog
+              testId="canvas-delete-page"
+              title={`Delete the page “${page.name}”?`}
+              onDismiss={() => setAskDelete(null)}
+              choices={[
+                { label: 'Cancel', focus: true, run: () => setAskDelete(null) },
+                { label: 'Delete page', tone: 'danger', run: () => deletePage(askDelete) },
+              ]}
+            >
+              <p>
+                {n === 0
+                  ? 'Its notes and labels leave the canvas with it.'
+                  : `Its ${n} ${n === 1 ? 'frame, its' : 'frames, their'} notes and comments leave the canvas with it.`}
+              </p>
+              <p>You can bring the whole page back from Recently deleted.</p>
+            </AskDialog>
+          );
+        })()}
+      {ed.ask &&
+        (() => {
+          const words = askWords(ed.ask, doc, changedBy(ed.ask), me);
+          return (
+            <AskDialog
+              testId="canvas-undo-ask"
+              wide
+              title={words.title}
+              onDismiss={ed.dismissAsk}
+              choices={[
+                { label: 'Keep their change', tone: 'primary', focus: true, run: () => ed.answer(false) },
+                { label: words.anyway, run: () => ed.answer(true) },
+              ]}
+            >
+              <p>{words.body}</p>
+            </AskDialog>
+          );
+        })()}
       {moveDocs && canvas.projectId && (
         <MoveToDocsDialog
           projectId={canvas.projectId}

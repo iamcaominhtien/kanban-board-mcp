@@ -591,7 +591,7 @@ test('a refresh of the plane while the source is open does not drop and take the
   expect(calls.filter((c) => c.method === 'DELETE')).toHaveLength(0);
 });
 
-test('when the frame changed while the editor sat unlocked, the first edit loads the latest source instead of overwriting it', async () => {
+test('when the frame changed while the editor sat unlocked, the first edit asks and overwrites nothing', async () => {
   handlers['POST /canvases/cv_12345678/boards/b_aaaaaaaa/lock'] = () => reply({ holder: 'user' });
   let rev = 2;
   handlers['GET /canvases/cv_12345678/boards/b_aaaaaaaa/source'] = () =>
@@ -617,8 +617,11 @@ test('when the frame changed while the editor sat unlocked, the first edit loads
   await waitFor(() => expect(text.value).toBe('<h1>v2</h1>'));
   rev = 3; // the AI updated it meanwhile
   fireEvent.change(text, { target: { value: '<h1>mine</h1>' } });
-  await screen.findByTestId('canvas-source-notice');
+  // what was typed is kept in hand while the person picks
+  await screen.findByTestId('canvas-stale-draft');
   await waitFor(() => expect(text.value).toBe('<h1>v3</h1>'));
+  fireEvent.click(screen.getByRole('button', { name: 'Use what I typed' }));
+  expect(text.value).toBe('<h1>mine</h1>');
 });
 
 test('Ctrl Z does not undo or delete what other people did meanwhile', async () => {
