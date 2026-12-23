@@ -420,8 +420,8 @@ export function usePageSave(idea: Idea, flush?: () => void) {
     // `saved` stays the text we wrote on until the save is taken, so a failure here still asks again later
     keepDraft(key, { text: session.value, base: session.saved });
     set({ clash: null, rev: theirs.rev, aside: theirs.body });
-    void push();
-  }, [key, push, session, set]);
+    void push().then(lookForDraft);
+  }, [key, push, session, set, lookForDraft]);
 
   /** Takes the server's text; ours is recorded in the activity first, so a failure here changes nothing. */
   const takeTheirs = useCallback(async () => {
@@ -437,7 +437,8 @@ export function usePageSave(idea: Idea, flush?: () => void) {
     }
     dropDraft(key, mine);
     set({ clash: null, value: theirs.body, saved: theirs.body, rev: theirs.rev, status: 'saved', unsure: [] });
-  }, [id, key, mutateAsync, session, set]);
+    lookForDraft();
+  }, [id, key, mutateAsync, session, set, lookForDraft]);
 
   /** Shows the server's text on a page that can no longer be changed; ours stays as a left-over text to copy. */
   const showTheirs = useCallback(async () => {

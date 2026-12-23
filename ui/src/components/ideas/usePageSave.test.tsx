@@ -452,4 +452,28 @@ describe('appendToPage', () => {
       Reflect.deleteProperty(navigator, 'locks');
     }
   });
+
+  it.each(['keepMine', 'takeTheirs'] as const)(
+    'offers the next left-over text once a choice is answered (%s)',
+    async (choose) => {
+      for (const [slot, text, at] of [
+        ['one', 'older', 1],
+        ['two', 'newer', 2],
+      ] as const)
+        localStorage.setItem(`idea-draft:IDEA-1:user:${slot}`, JSON.stringify({ text, base: 'base', at }));
+      send.mockResolvedValue({ bodyRev: 5 });
+      const page = open();
+      // "Use my text" on a page that moved on since it was written asks which to keep
+      page.rerender(idea('moved on', 3));
+      await act(async () => page.result.current.takeOffer());
+      expect(page.result.current.clash).not.toBeNull();
+      expect(page.result.current.offer).toBeNull();
+
+      await act(async () => {
+        await page.result.current[choose]();
+      });
+
+      expect(page.result.current.offer?.text).toBe('older');
+    },
+  );
 });
