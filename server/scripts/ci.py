@@ -23,7 +23,7 @@ DEBUG = SERVER / "target" / "debug"
 SOURCES = SERVER / "target" / "ci-sources.json"
 # their tests also run on a real PostgreSQL and MariaDB: slow, so before the night only when they changed themselves
 DATABASE_CRATES = {"kb-db", "kb-dbkit"}
-MACHINES = 4
+MACHINES = 8
 # test programs one machine builds and runs; a small change does not need four machines
 PROGRAMS_PER_MACHINE = 25
 # files no test reads

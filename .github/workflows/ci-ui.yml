@@ -43,14 +43,20 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: ui/package-lock.json
+      # the installed packages themselves: `npm ci` takes up to 50 s even with its downloads cached
+      - uses: actions/cache@v4
+        id: packages
+        with:
+          path: ui/node_modules
+          key: ui-node_modules-${{ runner.os }}-22-${{ hashFiles('ui/package-lock.json') }}
       - uses: actions/cache@v4
         with:
           path: .ui-ci-cache
           key: ui-checks-${{ hashFiles('ui/package-lock.json') }}-${{ github.sha }}
           restore-keys: ui-checks-${{ hashFiles('ui/package-lock.json') }}-
-      - run: npm ci && mkdir -p "$CACHE_DIR"
+      - if: steps.packages.outputs.cache-hit != 'true'
+        run: npm ci
+      - run: mkdir -p "$CACHE_DIR"
       - name: Format
         run: npx prettier --check src --cache --cache-strategy content --cache-location "$CACHE_DIR/prettier"
       - name: Lint (includes the JSDoc rule)
@@ -77,9 +83,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: ui/package-lock.json
-      - run: npm ci
+      # the installed packages themselves: `npm ci` takes up to 50 s even with its downloads cached
+      - uses: actions/cache@v4
+        id: packages
+        with:
+          path: ui/node_modules
+          key: ui-node_modules-${{ runner.os }}-22-${{ hashFiles('ui/package-lock.json') }}
+      - if: steps.packages.outputs.cache-hit != 'true'
+        run: npm ci
       - name: Tests that import what changed
         if: github.event_name == 'pull_request' || github.event_name == 'push'
         run: npx vitest run --changed HEAD^

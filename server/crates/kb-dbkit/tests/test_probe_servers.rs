@@ -219,7 +219,7 @@ async fn test_postgresql_databases() {
     );
 
     // a server that does not speak TLS, asked for it: each driver says it in its own words
-    let report = test_url(&s, &own.replace("sslmode=disable", "sslmode=require")).await;
+    let report = test_url(&s, &format!("{}?sslmode=require", own.split('?').next().unwrap_or(&own))).await;
     let found = findings(&report);
     assert_eq!(found.as_array().expect("findings").len(), 1);
     assert_eq!(
