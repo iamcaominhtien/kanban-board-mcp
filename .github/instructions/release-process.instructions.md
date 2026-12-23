@@ -25,6 +25,7 @@ That's it. After merge, CI handles the rest automatically:
 - Extracts release notes from `CHANGELOG.md`
 - Builds DMG (macOS arm64 + x64) and NSIS installer (Windows x64)
 - Creates the GitHub Release and attaches all artifacts
+- Publishes the npm packages, from the same programs (`build-apps.yml` compiles them once per system)
 
 ### Guard Conditions (CI will skip release if either fails)
 

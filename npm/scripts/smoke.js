@@ -36,8 +36,13 @@ function stop(child) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/** Rejects when `promise` takes longer than `ms`. The timer is cleared: a pending one keeps Node running until it ends. */
 function withTimeout(promise, ms, what) {
-  return Promise.race([promise, sleep(ms).then(() => Promise.reject(new Error(`Timed out: ${what}`)))]);
+  let timer;
+  const late = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`Timed out: ${what}`)), ms);
+  });
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
 }
 
 async function checkServe() {

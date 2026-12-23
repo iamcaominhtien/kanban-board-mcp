@@ -8,6 +8,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/). Version
 
 ## [Unreleased]
 
+### Fixed
+- The desktop app for Intel Macs carried a server built for Apple silicon only, so the board could not start. Both `.dmg` files now carry one server for both processors.
+
+### Changed
+- Releases are built once: the installers and the npm packages use the same programs (`.github/workflows/build-apps.yml`), and the server is built without link-time optimization, which took about half of the build.
+- CI runs the tests on pull requests again (Rust, UI, desktop, PostgreSQL and MariaDB), and no longer waits for a macOS runner: the macOS code is type-checked from Linux.
+
 ## [5.10.0] - 2026-12-23
 
 ### Added

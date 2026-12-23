@@ -4,10 +4,16 @@ name: CI
 # Coverage (which doubles the backend's time) and the SonarQube Cloud analysis run once a night on main instead,
 # in nightly-quality.yml, which also files what SonarQube found in a GitHub issue.
 #
-# Every part runs side by side: the backend (Rust: rustfmt and clippy, plus a type check on macOS and Windows), the UI's
-# tests in 3, the UI's checks (prettier, eslint, tsc, build) in one job whose caches make an unchanged file cost
+# Every part runs side by side: the backend (Rust: rustfmt and clippy, the tests, a type check for macOS and Windows), the
+# UI's tests in 3, the UI's checks (prettier, eslint, tsc, build) in one job whose caches make an unchanged file cost
 # nothing. The repository is public, so the extra jobs
 # cost no Actions minutes. Each job checks out only the folders it needs (docs/ and design/ alone are 300 MB).
+#
+# No job here runs on macOS: GitHub often has no macOS runner free, and a pull request then waited up to 15 minutes and
+# failed. The macOS code is type-checked from Linux; release.yml compiles and starts it on a real Mac.
+#
+# The Rust caches hold the compiled dependencies only, and only main saves them: one copy per pull request filled the
+# repository's 10 GB and pushed out the ones the releases need.
 
 on:
   pull_request:
@@ -75,14 +81,11 @@ jobs:
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           components: rustfmt, clippy
-      - uses: actions/cache@v4
+      - uses: Swatinem/rust-cache@v2
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            ${{ env.SERVER_DIR }}/target
-          key: cargo-lint-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-${{ hashFiles(format('{0}/Cargo.lock', env.SERVER_DIR)) }}
-          restore-keys: cargo-lint-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-
+          workspaces: ${{ env.SERVER_DIR }}
+          shared-key: lint
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Format
         working-directory: ${{ env.SERVER_DIR }}
         run: cargo fmt --all --check
@@ -91,16 +94,19 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
 
   # The Rust code has branches that only compile on one system (the keychain, process handling, paths), so a type
-  # check runs on macOS and Windows too. Only `cargo check`: no linking, no tests.
+  # check runs for macOS and Windows too. Only `cargo check`: no linking, no tests.
   backend-check:
-    name: Backend check (${{ matrix.os }})
+    name: Backend check (${{ matrix.name }})
     needs: changes
     if: ${{ needs.changes.outputs.backend == 'true' }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        include:
+          - { name: macOS, os: ubuntu-latest, target: aarch64-apple-darwin }
+          - { name: Windows, os: windows-latest, target: x86_64-pc-windows-msvc }
     steps:
       - uses: actions/checkout@v4
         with:
@@ -110,72 +116,92 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
-      - uses: actions/cache@v4
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            ${{ env.SERVER_DIR }}/target
-          key: cargo-check-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-${{ hashFiles(format('{0}/Cargo.lock', env.SERVER_DIR)) }}
-          restore-keys: cargo-check-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-
+          workspaces: ${{ env.SERVER_DIR }}
+          shared-key: check-${{ matrix.target }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # Some dependencies compile C code in their build script, which needs Apple's SDK. A type check never links that
+      # code, so a compiler that writes empty objects is enough.
+      - name: Stand-in for Apple's C compiler
+        if: matrix.name == 'macOS'
+        run: .github/scripts/apple-check-env.sh >> "$GITHUB_ENV"
       - name: Check
         working-directory: ${{ env.SERVER_DIR }}
-        run: cargo check --workspace --all-targets
+        run: cargo check --workspace --all-targets --target ${{ matrix.target }}
 
-  # The Rust tests. Some read server/ (the Python reference) and ui/, so those come along.
+  # The Rust tests, split by crate: linking the test programs takes longer than running them, so three machines do it
+  # side by side. kb-db and kb-dbkit run in `databases`. A new crate lands in the last part by itself.
+  # Some tests read ui/, desktop/ and .claude/, so those come along.
   backend-tests:
-    name: Backend tests
+    name: Backend tests (${{ matrix.part }})
     needs: changes
-    # DISABLED: tests are turned off in CI. To turn them back on, restore the `if:` line below to the changes-based condition.
-    # if: ${{ needs.changes.outputs.backend == 'true' }}
-    if: false
+    if: ${{ needs.changes.outputs.backend == 'true' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: mcp
+            packages: -p kb-mcp -p kb-ai-api -p kb-skills
+          - part: board
+            packages: -p kb-board -p kb-docs -p kb-draw -p kb-doctext -p kb-ideas
+          - part: rest
+            packages: >-
+              --workspace --exclude kb-db --exclude kb-dbkit
+              --exclude kb-mcp --exclude kb-ai-api --exclude kb-skills
+              --exclude kb-board --exclude kb-docs --exclude kb-draw --exclude kb-doctext --exclude kb-ideas
+    env:
+      PACKAGES: ${{ matrix.packages }}
+      # the programs the tests start; in every part, so the build and the test command choose the same features
+      PROGRAMS: ${{ matrix.part != 'rest' && '-p kanban-server -p kanban-mcp-stdio -p fake-claude' || '' }}
     steps:
       - uses: actions/checkout@v4
         with:
           filter: blob:none
           sparse-checkout: |
             ${{ env.SERVER_DIR }}
-            server
             ui
             desktop
             .claude
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
-      - uses: actions/cache@v4
+      - uses: Swatinem/rust-cache@v2
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            ${{ env.SERVER_DIR }}/target
-          key: cargo-test-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-${{ hashFiles(format('{0}/Cargo.lock', env.SERVER_DIR)) }}
-          restore-keys: cargo-test-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-
+          workspaces: ${{ env.SERVER_DIR }}
+          shared-key: test-${{ matrix.part }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # with the programs: the tests that go through HTTP or MCP start target/debug/kanban-server, and skip without it
+      - name: Build
+        working-directory: ${{ env.SERVER_DIR }}
+        run: cargo build --all-targets $PACKAGES $PROGRAMS
       - name: Tests
         working-directory: ${{ env.SERVER_DIR }}
-        run: cargo test --workspace
+        run: cargo test --no-fail-fast $PACKAGES $PROGRAMS
 
-  # The check that keeps its old name for branch protection: green when lint and the checks on every system passed
+  # The check that keeps its old name for branch protection: green when every backend job passed
   backend:
     name: Backend (rustfmt, clippy)
-    needs: [changes, backend-lint, backend-check, backend-tests]
+    needs: [changes, backend-lint, backend-check, backend-tests, databases]
     if: ${{ !cancelled() && needs.changes.outputs.backend == 'true' }}
     runs-on: ubuntu-latest
     steps:
-      # backend-tests is disabled (skipped), so only lint and the checks are required; add a backend-tests line when tests return
-      - name: Lint and checks passed
+      - name: Everything passed
         run: |
           test "${{ needs.backend-lint.result }}" = success
           test "${{ needs.backend-check.result }}" = success
+          test "${{ needs.backend-tests.result }}" = success
+          test "${{ needs.databases.result }}" = success
 
   # The board on PostgreSQL and MySQL/MariaDB: the data layer's tests (kb-db, kb-dbkit) run against a PostgreSQL and a
   # MariaDB container. They skip a server whose URL variable is not set.
   databases:
     name: Databases (PostgreSQL, MariaDB)
     needs: changes
-    # DISABLED: tests are turned off in CI. To turn them back on, restore the `if:` line below to the changes-based condition.
-    # if: ${{ needs.changes.outputs.backend == 'true' }}
-    if: false
+    if: ${{ needs.changes.outputs.backend == 'true' }}
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -200,25 +226,27 @@ jobs:
           --health-cmd "healthcheck.sh --connect --innodb_initialized" --health-interval 5s --health-timeout 5s
           --health-retries 10
     steps:
-      # server/ (the Python reference) comes along for the tests that compare with it
       - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+          sparse-checkout: |
+            ${{ env.SERVER_DIR }}
+            ui
+            desktop
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
-      - uses: actions/cache@v4
+      - uses: Swatinem/rust-cache@v2
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            ${{ env.SERVER_DIR }}/target
-          key: cargo-test-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-${{ hashFiles(format('{0}/Cargo.lock', env.SERVER_DIR)) }}
-          restore-keys: cargo-test-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-
+          workspaces: ${{ env.SERVER_DIR }}
+          shared-key: databases
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Data layer tests on PostgreSQL and MariaDB
         working-directory: ${{ env.SERVER_DIR }}
         env:
           KANBAN_TEST_POSTGRES_URL: postgresql://kanban:${{ github.run_id }}-db@127.0.0.1:5432/kanban
           KANBAN_TEST_MYSQL_URL: mysql://kanban:${{ github.run_id }}-db@127.0.0.1:3306/kanban
-        run: cargo test -p kb-db -p kb-dbkit
+        run: cargo test --no-fail-fast -p kb-db -p kb-dbkit
 
   # prettier, eslint and tsc keep their caches between runs (keyed by commit, restored from the newest one this
   # branch or main made): a file that did not change is not checked again. prettier and eslint cache by content, so
@@ -264,9 +292,7 @@ jobs:
   frontend-tests:
     name: Frontend tests (${{ matrix.shard }}/3)
     needs: changes
-    # DISABLED: tests are turned off in CI. To turn them back on, restore the `if:` line below to the changes-based condition.
-    # if: ${{ needs.changes.outputs.frontend == 'true' }}
-    if: false
+    if: ${{ needs.changes.outputs.frontend == 'true' }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -297,17 +323,15 @@ jobs:
     if: ${{ !cancelled() && needs.changes.outputs.frontend == 'true' }}
     runs-on: ubuntu-latest
     steps:
-      # frontend-tests is disabled (skipped), so only the checks are required; re-add the frontend-tests line when tests return
-      - name: Checks passed
+      - name: Everything passed
         run: |
           test "${{ needs.frontend-checks.result }}" = success
+          test "${{ needs.frontend-tests.result }}" = success
 
   desktop:
     name: Desktop (node tests)
     needs: changes
-    # DISABLED: tests are turned off in CI. To turn them back on, restore the `if:` line below to the changes-based condition.
-    # if: ${{ needs.changes.outputs.desktop == 'true' }}
-    if: false
+    if: ${{ needs.changes.outputs.desktop == 'true' }}
     runs-on: ubuntu-latest
     defaults:
       run:

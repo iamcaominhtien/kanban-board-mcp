@@ -9,12 +9,8 @@ permissions:
   contents: write  # needed for gh release create
 
 env:
-  NODE_VERSION: '20'
+  NODE_VERSION: '22'
   PYTHON_VERSION: '3.12' # the guide's build
-  # The Rust workspace that holds the server (the cache path below). desktop/scripts/build-server.sh names it too.
-  SERVER_DIR: server
-  # Keep equal to rust-version in <SERVER_DIR>/Cargo.toml
-  RUST_TOOLCHAIN: '1.94'
 
 jobs:
   check-conditions:
@@ -60,48 +56,14 @@ jobs:
             echo "EOF" >> "$GITHUB_OUTPUT"
           fi
 
+  # The installers and the npm packages, compiled once (see build-apps.yml)
   build:
-    name: Build (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    name: Build
     needs: [check-conditions]
     if: needs.check-conditions.outputs.should_release == 'true'
-    strategy:
-      matrix:
-        os: [macos-latest, windows-latest]
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: main
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          toolchain: ${{ env.RUST_TOOLCHAIN }}
-
-      - uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            ${{ env.SERVER_DIR }}/target
-          key: cargo-release-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-${{ hashFiles(format('{0}/Cargo.lock', env.SERVER_DIR)) }}
-          restore-keys: cargo-release-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-
-
-      # build-desktop.sh builds the UI, fetches draw.io, builds the Rust server through
-      # desktop/scripts/build-server.sh (with its smoke test) and packages the app. Git Bash runs it on Windows.
-      - name: Build desktop app
-        shell: bash
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: false
-        run: bash build-desktop.sh
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: artifacts-${{ matrix.os }}
-          path: dist-desktop/
+    uses: ./.github/workflows/build-apps.yml
+    with:
+      installers: true
 
   # The guide is attached to the release: the full PDF, and the stand-alone PDFs (quick start, shortcut sheet,
   # administration…) packed into one zip so the release page lists two guide files, not eight. A problem here never
@@ -199,3 +161,4 @@ jobs:
     secrets: inherit
     with:
       publish: true
+      prebuilt: true

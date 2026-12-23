@@ -1,0 +1,152 @@
+name: Build the apps
+
+# Builds what a release ships, once. release.yml puts the installers on the GitHub release and hands the npm packages
+# to npm-publish.yml; npm-publish.yml also calls this when it is run by hand. Both used to compile the server again.
+#
+# - `web` builds the parts that are the same on every system (the UI and the draw.io editor), on Linux.
+# - `programs` compiles the Rust programs on each system, packs and smoke-tests the npm package and, with
+#   `installers` on, packages the desktop app from those same programs.
+# macOS stays one job on purpose: GitHub often has no macOS runner free for minutes, so a second one waits twice.
+#
+# Artifacts of the run: npm-<key> (npm-package.tar: the platform package) and artifacts-<key> (the installers).
+
+on:
+  workflow_call:
+    inputs:
+      installers:
+        description: Also build the .dmg and Setup.exe of the desktop app
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: "22"
+  # Keep equal to rust-version in server/Cargo.toml
+  RUST_TOOLCHAIN: "1.94"
+
+jobs:
+  web:
+    name: UI and draw.io
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+          sparse-checkout: |
+            ui
+            desktop/scripts
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - name: Build the UI
+        working-directory: ui
+        run: npm ci --no-audit --no-fund && npm run build
+      - name: Fetch the draw.io editor
+        run: desktop/scripts/fetch-drawio.sh
+      # one tar: thousands of small files upload and download slowly one by one
+      - name: Pack
+        run: tar -cf web.tar ui/dist dist-drawio
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web
+          path: web.tar
+          compression-level: 1
+          retention-days: 3
+
+  programs:
+    name: Programs (${{ matrix.key }})
+    needs: web
+    runs-on: ${{ matrix.os }}
+    # a Windows job once hung for GitHub's whole hour
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, key: darwin, installers: true }
+          - { os: windows-latest, key: win32-x64, installers: true }
+          # the oldest hosted Ubuntu: a program built there also runs on newer glibc
+          - { os: ubuntu-22.04, key: linux-x64, installers: false }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+          sparse-checkout: |
+            server
+            desktop
+            npm
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      # keeps the compiled dependencies only: the board's own crates change with every version
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server
+          shared-key: release
+          cache-on-failure: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: web
+      - name: Unpack the UI and draw.io
+        run: tar -xf web.tar && rm web.tar
+
+      # One program for Apple silicon and Intel on macOS (lipo), for npm and for both .dmg files
+      - name: Build the Rust programs
+        env:
+          MACOS_UNIVERSAL: "1"
+        run: desktop/scripts/build-server.sh
+
+      - name: Package the desktop app
+        if: ${{ inputs.installers && matrix.installers }}
+        working-directory: desktop
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+        run: npm ci --no-audit --no-fund && npm run dist
+      - uses: actions/upload-artifact@v4
+        if: ${{ inputs.installers && matrix.installers }}
+        with:
+          name: artifacts-${{ matrix.key }}
+          # the installers only: the folder also holds the unpacked apps
+          path: |
+            dist-desktop/*.dmg
+            dist-desktop/*Setup*.exe
+          if-no-files-found: error
+          compression-level: 0
+
+      - name: Pack the platform and main packages
+        run: |
+          node npm/scripts/pack.js platform --key "${{ matrix.key }}" \
+            --server-dir dist-server/kanban-mcp-stdio --ui ui/dist --drawio dist-drawio
+          node npm/scripts/pack.js main
+      # Installs the two tarballs the way a user gets them and starts the board and the stdio server from there
+      - name: Smoke test the packed packages
+        run: |
+          mkdir -p npm/tarballs npm/smoke
+          (cd "npm/dist/${{ matrix.key }}" && npm pack --silent --pack-destination ../../tarballs)
+          (cd npm/dist/main && npm pack --silent --pack-destination ../../tarballs)
+          cd npm/smoke
+          npm init -y >/dev/null
+          npm install --omit=optional --no-audit --no-fund ../tarballs/*.tgz
+          node ../scripts/smoke.js .
+      # a tar keeps the programs' executable bit, which an artifact drops
+      - name: Pack for publishing
+        run: tar -cf npm-package.tar -C npm/dist "${{ matrix.key }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: npm-${{ matrix.key }}
+          path: npm-package.tar
+          if-no-files-found: error
+          compression-level: 1

@@ -44,9 +44,8 @@ if [[ "$(uname -s)" == "Darwin" && "${MACOS_UNIVERSAL:-}" == "1" ]]; then
     echo ""
     echo "--- Building arm64 and x86_64, joining them with lipo ---"
     rustup target add aarch64-apple-darwin x86_64-apple-darwin
-    for triple in aarch64-apple-darwin x86_64-apple-darwin; do
-        cargo build --release --locked "${PACKAGES[@]}" --target "$triple"
-    done
+    # one command for both: the build scripts and macros are compiled once, and no core waits for the first one to end
+    cargo build --release --locked "${PACKAGES[@]}" --target aarch64-apple-darwin --target x86_64-apple-darwin
     for name in kanban-server kanban-mcp-stdio; do
         lipo -create -output "$BUNDLE_DIR/$name" \
             "$TARGET_DIR/aarch64-apple-darwin/release/$name" "$TARGET_DIR/x86_64-apple-darwin/release/$name"

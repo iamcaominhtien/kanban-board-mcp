@@ -287,7 +287,7 @@ Legend: `[ ]` not started, `[~]` in progress, `[x]` done and verified.
   as a child and waits: try a real MCP client on Windows before the release). Still to try: a size-optimised release
   profile and one copy of the embedded assets.
 - Before this work already: the x64 macOS dmg carries an arm64 server (the build uses the host architecture only).
-  `MACOS_UNIVERSAL=1` in `build-server.sh` builds both and joins them; the workflows do not set it yet.
+  `MACOS_UNIVERSAL=1` in `build-server.sh` builds both and joins them; the release build (`build-apps.yml`) sets it.
 - `kb_base::secrets` has no test backend for the keychain: the two tests of `test_ai_keychain.py` are not ported.
 - Carried over from Python unchanged, to review after the switch: the screenshot helper's local server lists
   directories, and its host check lets decimal and hexadecimal IP hosts through.

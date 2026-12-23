@@ -92,6 +92,8 @@ debug = false
 
 [profile.release]
 opt-level = 3
-lto = "thin"
-codegen-units = 4
+# LTO ran on the whole program at every release, and no cache helps it: about half the build. Without it the answers
+# are 1 to 2 ms slower at most (a list of 150 tickets: 7.4 ms to 8.8 ms) and the server is 15% larger.
+lto = "off"
+codegen-units = 16
 strip = true
