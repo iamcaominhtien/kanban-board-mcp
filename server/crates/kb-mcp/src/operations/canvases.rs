@@ -15,7 +15,7 @@ use kb_draw::canvases::boards::{AddBoard, PutContent, add_board, board_source, p
 use kb_draw::canvases::content::{Files, prepare_files};
 use kb_draw::canvases::rows::{NewCanvas, Size, browse_canvases, create_canvas, get_canvas, get_row, list_for_project};
 use kb_draw::canvases::save::{SaveArgs, save};
-use kb_draw::canvases::{self, board_dir, board_of, embed_line, file_in, new_id, read_doc};
+use kb_draw::canvases::{self, board_dir, board_of, earlier, embed_line, file_in, new_id, read_doc};
 use kb_draw::{Error as DrawFailure, canvas_comments, canvas_design, sketches, visual_guides};
 use kb_files::pathlib;
 use serde_json::{Map, Value, json};
@@ -297,7 +297,7 @@ pub async fn read_canvas(canvas_id: &str, board_id: Option<&str>, path: Option<&
                 .map(|list| list.iter().map(|f| f["path"].clone()).collect())
                 .unwrap_or_default();
             let locked_by = locks.iter().find(|lk| lk["board_id"] == b["id"]).map(|lk| lk["holder"].clone());
-            json!({
+            let mut shown = json!({
                 "id": b["id"],
                 "page": b["page"],
                 "name": b["name"],
@@ -311,7 +311,12 @@ pub async fn read_canvas(canvas_id: &str, board_id: Option<&str>, path: Option<&
                 "entry": content.and_then(|c| c.get("entry")).cloned().unwrap_or(Value::Null),
                 "files": files,
                 "locked_by": locked_by.unwrap_or(Value::Null),
-            })
+            });
+            // so an AI knows before it saves over the frame that it replaces somebody's own work
+            if let Some(person) = earlier::person_who_saved(canvas_id, b) {
+                shown["edited_by_person"] = json!(person);
+            }
+            shown
         })
         .collect();
     let comments: Vec<Value> = threads
@@ -392,6 +397,9 @@ pub async fn read_canvas(canvas_id: &str, board_id: Option<&str>, path: Option<&
         shown.insert("kind".into(), board["kind"].clone());
         shown.insert("content_rev".into(), src.get("rev").cloned().unwrap_or(Value::Null));
         shown.insert("entry".into(), src.get("entry").cloned().unwrap_or(Value::Null));
+        if let Some(person) = earlier::person_who_saved(canvas_id, &board) {
+            shown.insert("edited_by_person".into(), json!(person));
+        }
         if let Some(path) = path.filter(|p| !p.is_empty()) {
             let root = ai_folder(path, true)?;
             let mut written: Vec<Value> = Vec::new();
@@ -1004,6 +1012,7 @@ pub async fn create_canvas_from_files(
                     x: f.x,
                     y: f.y,
                     fit: f.fit,
+                    ai_team: Some(ai_team_name()),
                     ..AddBoard::default()
                 },
             )
@@ -1032,6 +1041,11 @@ pub async fn create_canvas_from_files(
         Ok(Value::Object(out))
     })
     .await
+}
+
+/// The name a frame saved through MCP carries: the board AI member's in its run, else "AI".
+fn ai_team_name() -> String {
+    kb_ai::guard::current().map(|run| run.member_name).unwrap_or_else(|| "AI".to_string())
 }
 
 /// Change an HTML frame from a folder; the board changes at once (History gets no version; the earlier files stay in
@@ -1071,7 +1085,7 @@ pub async fn update_canvas_frame(canvas_id: &str, board_id: &str, path: &str, no
                 None => merged.push((name.clone(), data.clone())),
             }
         }
-        let team = kb_ai::guard::current().map(|run| run.member_name).unwrap_or_else(|| "AI".to_string());
+        let team = ai_team_name();
         let entry = content.get("entry").and_then(Value::as_str).map(str::to_string);
         let out = put_board_content(
             &session,

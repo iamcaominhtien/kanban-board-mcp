@@ -271,6 +271,10 @@ fn uploaded(root: &Path, skip: &[String]) -> Vec<Value> {
     let mut rows: Vec<(String, String)> = Vec::new();
     for path in paths {
         let rel = path.strip_prefix(root).expect("below the root").to_string_lossy().into_owned();
+        // who saved each revision of a frame, and when: a time of its own in every run (tests/test_earlier.rs)
+        if path.parent().and_then(Path::parent).is_some_and(|d| d.ends_with("boards")) && rel.ends_with(".json") {
+            continue;
+        }
         // the copies of a picture a browser drew
         if skip.iter().any(|m| m.contains(rel.rsplit('/').next().unwrap_or(&rel))) || rel.starts_with("scenario-pic") {
             continue;

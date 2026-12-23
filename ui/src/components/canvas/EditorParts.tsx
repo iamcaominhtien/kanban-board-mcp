@@ -106,11 +106,13 @@ interface MenuProps {
   animated: 'yes' | 'no' | 'unknown';
   onImage: () => void;
   onCopyLink: () => void;
+  onEarlier: () => void;
   onDelete: () => void;
 }
 
 /**
- * The board menu: Edit (takes the lock), Rename, Size, Duplicate, Replace content, Download, Copy link, Delete.
+ * The board menu: Edit (takes the lock), Rename, Size, Duplicate, Replace content, Download, Copy link,
+ * Earlier versions of a page or empty frame, Delete.
  * @param props - The board and what each item does.
  */
 export function BoardMenu(p: MenuProps) {
@@ -261,6 +263,20 @@ export function BoardMenu(p: MenuProps) {
       <button type="button" role="menuitem" className={styles.menuItem} onClick={p.onCopyLink}>
         <CanvasIcon name="link" size={14} /> Copy link to board
       </button>
+      {p.canEdit && editable && (
+        <>
+          <div className={styles.menuSep} />
+          <button
+            type="button"
+            role="menuitem"
+            className={styles.menuItem}
+            onClick={p.onEarlier}
+            data-testid="canvas-menu-earlier"
+          >
+            <CanvasIcon name="history" size={14} /> Earlier versions of this frame
+          </button>
+        </>
+      )}
       {p.canEdit && (
         <>
           <div className={styles.menuSep} />

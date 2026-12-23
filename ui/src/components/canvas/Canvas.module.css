@@ -454,14 +454,21 @@
 }
 .header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
-  padding: 0 16px;
-  height: 52px;
+  gap: 6px 10px;
+  padding: 6px 16px;
+  min-height: 52px;
   box-sizing: border-box;
   border-bottom: 1px solid var(--cv-line);
   background: #fff;
   flex-shrink: 0;
+}
+.headerEnd {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
 }
 .title {
   font: 700 15px var(--font-body);

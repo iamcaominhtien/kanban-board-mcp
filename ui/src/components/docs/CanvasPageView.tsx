@@ -35,7 +35,15 @@ export function CanvasPageView({ page, projectId, projectName, onAction, onOpenP
   const canvasId = /canvas:(cv_[0-9a-f]{8})/.exec(page.markdown)?.[1];
   return (
     <div
-      style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: '18px 24px', flex: 1, minHeight: 0 }}
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 12,
+        padding: '18px 24px',
+        flex: 1,
+        minWidth: 0,
+        minHeight: 0,
+      }}
       data-testid="canvas-page"
     >
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, justifyContent: 'space-between' }}>
