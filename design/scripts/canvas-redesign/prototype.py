@@ -30,9 +30,36 @@ html,body{margin:0;height:100%;overflow:hidden}
 .cv button.tool{font-size:var(--text-xs);font-weight:600}
 .cv button.tool.insert{font-size:var(--text-m);font-weight:700}
 .aistatus{display:flex;align-items:center;gap:6px;font-size:var(--text-s);font-weight:700;border-radius:999px;padding:3px 10px;background:var(--info-soft);color:var(--info-text)}
-.bar .count{min-width:18px;border-radius:9px;padding:0 5px;background:var(--comment);color:var(--on-comment);font-size:var(--text-xs);font-weight:800;line-height:18px;text-align:center}
+.bar .count{font-weight:700}
 .menu{overflow-y:auto}
 .menu .row{padding:2px 8px}
+.cv button.row{width:100%;border:0;background:transparent;text-align:left;cursor:pointer;flex:none}
+.cv button.row.on{background:var(--accent-soft)}
+.frow{min-height:44px;height:auto;gap:6px;padding:2px 4px}
+.cv .menu button.frow{height:auto;padding:2px 4px}
+.frow .num{width:16px;flex:none;text-align:right;font-size:11px;font-weight:800;color:var(--text-muted)}
+.thumb{position:relative;width:44px;height:34px;flex:none;overflow:hidden;border-radius:4px;background:#ffffff;box-shadow:0 0 0 1px var(--border);color:#1c2620;pointer-events:none}
+.thumb>span{position:absolute;display:block;transform-origin:0 0;text-align:left;font-weight:400;line-height:1.4;white-space:normal}
+.frow .meta2{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.3}
+.frow .meta2 .name{flex:none}
+.frow .size{display:flex;gap:4px;align-items:center;font-size:11px;font-weight:500;color:var(--text-muted)}
+.frow .ncom{display:inline-flex;align-items:center;gap:3px;color:var(--comment);font-weight:700;font-size:var(--text-s)}
+.frame.byai{outline:2px solid #3f9b5a;outline-offset:2px}
+.fname .fnum{flex:none;min-width:16px;text-align:center;border-radius:4px;background:var(--panel);font-size:11px;font-weight:800}
+.aichip{flex:none;display:inline-flex;gap:3px;align-items:center;padding:0 7px;border-radius:999px;background:var(--info-soft);color:var(--info-text);font-size:11px;font-weight:800}
+.composer{border:1px solid var(--border);border-radius:var(--radius-s);background:var(--panel);flex:none}
+.composer:focus-within{border-color:var(--accent)}
+.chead{display:flex;align-items:center;gap:2px;padding:3px 6px;border-bottom:1px solid var(--border)}
+.cv .composer button.ctab,.cv .composer button.mdb{border:0;background:transparent;border-radius:6px;padding:2px 4px;font-size:11px;cursor:pointer}
+.cv .composer button.ctab{color:var(--text-muted);font-weight:600}
+.cv .composer button.ctab.on{background:var(--accent-soft);color:var(--text);font-weight:800}
+.cv .composer button.mdb:hover{background:var(--panel-2)}
+.cv .composer button.attach{display:inline-flex;gap:3px;align-items:center;font-weight:700}
+.cv .composer textarea.field{border:0;background:transparent;height:58px;outline:none}
+.composer .preview{min-height:58px;padding:8px 10px;font-size:13px;line-height:1.5;overflow-wrap:anywhere}
+.cfoot{display:flex;align-items:center;gap:6px;padding:0 6px 6px}
+.cfoot span{flex:1;font-size:11px;color:var(--text-muted);white-space:nowrap}
+.cv .cfoot .btn{height:28px;padding:0 10px;font-size:12px}
 .plane.commenttool{cursor:crosshair}
 .frame.live [data-el]{cursor:default}
 .edit{outline:2px solid #2e6f40;outline-offset:2px;user-select:text;cursor:text;min-width:20px;display:inline-block}
@@ -40,7 +67,6 @@ html,body{margin:0;height:100%;overflow:hidden}
 .framehint button{margin-top:10px;font:700 13px var(--font);border:1px solid #2e6f40;background:#ffffff;color:#2e6f40;border-radius:10px;padding:8px 14px;cursor:pointer}
 input.field{width:100%;min-width:0}
 textarea.field{width:100%;resize:none;display:block;padding:8px 10px;white-space:pre-wrap;overflow:auto}
-textarea.field[data-reply]{height:54px;flex:none}
 select.field{width:100%}
 .presentwrap{flex:1;display:flex;flex-direction:column;min-height:0;position:relative;background:var(--plane)}
 .pbody{flex:1;min-height:0;overflow:auto;display:flex;align-items:safe center;justify-content:safe center;gap:24px;padding:16px}

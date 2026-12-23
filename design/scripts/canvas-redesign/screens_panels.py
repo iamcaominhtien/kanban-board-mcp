@@ -2,7 +2,7 @@
 
 import kit
 from kit import Board, btn, esc, field, icon, row, section, select
-from screens_edit import NOTE_COLOURS, composer, paged, svg
+from screens_edit import NOTE_COLOURS, composer, left_panel, order_badge, paged, svg
 
 LONG = "Quên mật khẩu trên điện thoại màn hình rất nhỏ, dành cho người dùng lớn tuổi (bản thử lần hai)"
 
@@ -68,9 +68,10 @@ def plus_btn(state=""):
     return small("plus", state)
 
 
-def frow(name, state="", comments=0, extra="", n=None):
+def frow(name, state="", comments=0, extra="", n=None, size=None):
     """A frame row: order number, live thumbnail, name, kind icon and size, open-comment count."""
     kind, size_ = KINDS.get(name, ("Page", "390 × 844"))
+    size_ = size or size_
     n = n or (FRAME_ORDER.index(name) + 1 if name in FRAME_ORDER else 1)
     c = (f'<span class="meta" style="display:inline-flex;align-items:center;gap:3px;color:var(--comment);font-weight:700">{icon("chat", 13)}{comments}</span>'
          if comments else "")
@@ -1314,9 +1315,9 @@ def history_board():
 
     def preview(l):
         def win(toolbar):
-            left = kit.left_panel(deleted=None, layers=None)
+            left = left_panel(deleted=None, layers=None)
             frames = (kit.frame(30, 90, 250, 300, kit.signin(button="#2e6f40"), "Sign in", "", 0.68)
-                      + kit.frame(310, 90, 250, 300, kit.signin(title="Sai mật khẩu"), "Wrong password", "", 0.68))
+                      + kit.frame(310, 90, 250, 300, kit.signin(title="Sai mật khẩu"), "Wrong password", "", 0.68) + order_badge(30, 90, 1) + order_badge(310, 90, 2))
             ban = f'<div style="position:absolute;left:12px;top:12px">{kit.banner("You are looking at version 4. Nothing is changed.", ["Back to now"])}</div>'
             planeh = kit.plane(frames + ban, tools=False, zoom=0, mini=False)
             rp = (f'<div class="right">{hist_head()}<div class="pane">' + vrow(8, "5 minutes ago", "Minh Tiến", "Done")

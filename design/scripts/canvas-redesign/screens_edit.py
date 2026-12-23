@@ -6,7 +6,7 @@ from kit import Board, btn, cursor, esc, frame, hover_box, icon, sel_box, tool_b
 NAME = "Sign in"
 BAR = ("Colour", "Edit text", "Duplicate", "Delete")
 NO_WORDS = ("Colour", "Duplicate", "Delete")  # the toolbar of a picture, a container or several things
-FRAME_BAR = ("Open", "Try it", "Change size", "Duplicate", "Comment")
+FRAME_BAR = ("Open", "Comment", "Duplicate", "Delete")
 
 
 # ---------------------------------------------------------------- helpers
@@ -121,6 +121,23 @@ def composer(value="", tab="write", send="Send", cancel=True, chips=(), placehol
             + "</div></div>")
 
 
+def left_panel(pages=(("Sign in", "on"), ("Reset password", "")), frames=(("Sign in", "on"), ("Wrong password", ""), ("Phone", "")), **kw):
+    """The pinned left panel, its frame rows as on the Frames board: number, thumbnail, name, kind and size."""
+    import screens_panels as panels  # here, not above: it imports from this module
+    out = kit.left_panel(pages=pages, frames=frames, **kw)
+    for n, (name, state) in enumerate(frames, 1):
+        plain = kit.row(name, "frame", 0, state)
+        assert plain in out, name
+        out = out.replace(plain, panels.frow(name, state, n=n, size="360 × 440"), 1)
+    return out
+
+
+def order_badge(x, y, n):
+    """The frame's place in the frames list, beside its top left corner."""
+    return (f'<span style="position:absolute;left:{x - 26}px;top:{y}px;z-index:4;width:22px;height:22px;border-radius:50%;background:var(--text);'
+            f'color:var(--panel);display:grid;place-items:center;font-size:11px;font-weight:800">{n}</span>')
+
+
 def ai_frame(x, y, w, h, name, who, content, scale):
     """A frame an AI saved last: a green outline and the AI's name beside the frame's name."""
     chip = (f'<span style="padding:0 7px;border-radius:999px;background:var(--info-soft);color:var(--info-text);font-size:11px;font-weight:800;'
@@ -151,7 +168,7 @@ def window(look, content, *, selected=(), tools_kw=None, zoom=100, overlay="", h
     """A full window inside a frame: layers on the left, a plane, the right panel."""
     kw = dict(inside_frame=True)
     kw.update(tools_kw or {})
-    body = (kit.left_panel(frames=(("Sign in", "on"), ("Wrong password", ""), ("Phone", "")), layers=layers(selected))
+    body = (left_panel(frames=(("Sign in", "on"), ("Wrong password", ""), ("Phone", "")), layers=layers(selected))
             + kit.plane((dimmed(600, 92, 1.0) if other else "") + content, zoom=zoom, mini=False, **kw)
             + (right or button_panel()))
     return kit.window(look, body, kit.top_bar(look), h=h, overlay=overlay)
@@ -296,8 +313,8 @@ def select_board():
         card_ = ('<div class="card on"><div class="hstack"><span class="avatar">HM</span><b>Hoa Mai</b><span class="hint">2 h</span></div>'
                  '<div>Nút này nên to hơn một chút.</div></div>' + composer(send="Reply", cancel=False, focus=False, placeholder="Reply…"))
         right = f'<div class="right">{kit.tabs("Comments", ("Comments",))}<div class="pane">{card_}</div></div>'
-        content = (screen(x, y, s) + hover_box(x, y, 360, 440) + kit.pin(x + 318, y + 232, 1) + cursor(x + 180, y + 205) + tip(x + 110, y + 456, "Double click to present"))
-        body = (kit.left_panel(deleted=None) + kit.plane(content, mini=False, readonly=True) + right)
+        content = (screen(x, y, s) + order_badge(x, y, 1) + hover_box(x, y, 360, 440) + kit.pin(x + 318, y + 232, 1) + cursor(x + 180, y + 205) + tip(x + 110, y + 456, "Double click to present"))
+        body = (left_panel(deleted=None) + kit.plane(content, mini=False, readonly=True) + right)
         return kit.window(l, body, kit.top_bar(l, readonly=True, saved="View only"))
 
     more.add("A person who can only look", viewer, states=[
@@ -961,23 +978,25 @@ def plane_boards():
         small = lambda x, y, n: frame(x, y, 144, 176, kit.signin(), n, "", 0.4)
         a = (small(40, 60, "Sign in") + small(232, 92, "Wrong password") + sel_box(40, 60, 144, 176) + sel_box(232, 92, 144, 176, handles=False)
              + small(232, 92, "Wrong password").replace("", "") )
-        drag = (small(40, 60, "Sign in") + small(222, 60, "Wrong password") + sel_box(222, 60, 144, 176)
+        a += order_badge(40, 60, 1) + order_badge(232, 92, 2)
+        drag = (small(40, 60, "Sign in") + small(222, 60, "Wrong password") + sel_box(222, 60, 144, 176) + order_badge(40, 60, 1) + order_badge(222, 60, 2)
                 + '<div class="guide-h" style="left:20px;top:60px;width:366px"></div>' + badge(188, 140, "38") + cursor(290, 140, "grab"))
-        resize = (frame(70, 60, 240, 240, kit.signin(), "Sign in", "600 × 600", 0.4) + sel_box(70, 60, 240, 240)
+        resize = (order_badge(70, 60, 1) + frame(70, 60, 240, 240, kit.signin(), "Sign in", "600 × 600", 0.4) + sel_box(70, 60, 240, 240)
                   + badge(150, 310, "600 × 600") + cursor(298, 288, "resize"))
         sel_ = (small(120, 90, "Sign in") + sel_box(120, 90, 144, 176)
-                + small_bar(8, 8, FRAME_BAR) + cursor(192, 170))
+                + small_bar(8, 8, FRAME_BAR) + order_badge(120, 90, 1) + cursor(192, 170))
         return crops(l, crop("Selected frame", sel_, 500, 340), crop("Dragging: snaps to other frames", drag, 359, 340),
                      crop("Resizing: width × height", resize, 359, 340))
 
     b.add("Frames on the plane", frames, states=[
-        ("Frame", "Selected", "Click it or its name", "Handles and a small toolbar above it: Open, Try it, Change size, Duplicate, Comment. Right click has the same actions, “Comment” included"),
+        ("Frame", "Selected", "Click it or its name", "Handles and a small toolbar above it: Open, Comment, Duplicate, Delete. Right click has these and the rest, “Try it” and “Change size” among them"),
+        ("Order number", "Beside the frame", "The frames list is open", "The frame’s place in that list"),
         ("Frame", "Dragged", "Drag", "Guides line it up with other frames and notes; no change inside the frame"),
         ("Frame", "Resized", "Drag a handle", "Width is never under 320; the page inside lays itself out again"),
         ("Frame name", "Renaming", "Double click the name, or F2", "A field in place; Enter keeps, Escape cancels; while an input method is composing, both belong to it"),
         ("“Comment” on a frame", "Resting", "Click it in the small toolbar or the right-click menu", "A comment box opens on the middle of the frame"),
         ("Frames, notes, labels", "Several selected", "Shift + click, or drag a rubber band on the empty plane", "Move, duplicate and delete together"),
-        ("Try it", "Running", "I, or “Try it”", "The frame takes clicks and keys; a “Stop” chip; Escape or a click on the plane ends it"),
+        ("Try it", "Running", "I, or “Try it” in the right-click menu", "The frame takes clicks and keys; a “Stop” chip; Escape or a click on the plane ends it"),
     ])
 
     def more_frames(l):
@@ -1015,8 +1034,9 @@ def plane_boards():
             return frame(x, y, 90, 110, kit.signin(title=title), n, "", 0.25)
 
         content = (live(250, 190, "Sign in") + live(380, 190, "Wrong password", "Sai mật khẩu") + live(510, 190, "Phone") + hover_box(250, 190, 90, 110)
-                   + cursor(295, 250) + tip(220, 312, "Double click to open"))
-        body = kit.left_panel() + kit.plane(content, zoom=25)
+                   + cursor(295, 250) + tip(220, 312, "Double click to open")
+                   + "".join(order_badge(x, 190, n) for n, x in enumerate((250, 380, 510), 1)))
+        body = left_panel() + kit.plane(content, zoom=25)
         return kit.window(l, body, kit.top_bar(l), h=520)
 
     b.add("Zoomed far out: frames stay live pages", small_zoom, states=[

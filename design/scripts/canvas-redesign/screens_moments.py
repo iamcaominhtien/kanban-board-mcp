@@ -1,8 +1,11 @@
 """The moments around editing: canvas states, safety messages, earlier versions, menus, dialogs, Present and links."""
 
+import re
+
 import kit
+import screens_panels as panels
 from kit import Board, btn, esc, icon
-from screens_edit import ai_frame, composer, paged
+from screens_edit import ai_frame, composer, left_panel, order_badge, paged
 
 # ---------------------------------------------------------------- helpers
 
@@ -19,7 +22,7 @@ def bar_msg(text, buttons=(), kind="", ic="info", x=12, y=12, w=460):
             f'color:var(--{fg});box-shadow:var(--shadow);font-weight:600;line-height:1.45">{icon(ic, 16)}<div style="min-width:0"><div>{esc(text)}</div>{row}</div></div>')
 
 
-def toast(text, actions=("Undo",), x=110, bottom=92, w=540):
+def toast(text, actions=("Undo",), x=110, bottom=152, w=540):
     """A message near the tool bar that wraps. actions: button labels."""
     a = "".join(btn(t, style="background:var(--panel);color:var(--text);border-color:var(--panel)") for t in actions)
     return (f'<div style="position:absolute;left:{x}px;bottom:{bottom}px;width:{w}px;z-index:6;display:flex;align-items:center;gap:12px;background:var(--text);'
@@ -37,7 +40,7 @@ def two_frames(a="Sign in", b="Wrong password"):
 
 
 def left(deleted=2, **kw):
-    return kit.left_panel(deleted=deleted, **kw)
+    return left_panel(deleted=deleted, **kw)
 
 
 def props(text):
@@ -48,6 +51,9 @@ def props(text):
 def editor(look, plane, bar=None, side=None, right=None, overlay="", h=600, **kw):
     kw.setdefault("mini", False)
     kw.setdefault("zoom", 75)  # scr() draws a 360 × 440 frame at 270 × 330
+    # the frames list is open, so each frame on the plane carries its place in it
+    for n, (x, y) in enumerate(re.findall(r'class="frame" style="left:(\d+)px;top:(\d+)px;width:270px;height:330px', plane), 1):
+        plane += order_badge(int(x), int(y), n)
     body = (side if side is not None else left()) + kit.plane(plane, **kw) + (right or "")
     return kit.window(look, body, bar if bar is not None else kit.top_bar(look), h=h, overlay=overlay)
 
@@ -135,7 +141,7 @@ def inside(look, plane, right=None, selected="", overlay="", h=720, zoom=90):
     """A window inside one frame: Layers on the left, the “All frames” chip, no plane-only tools."""
     layers = [(n, i, d, "on" if n == selected else "") for n, i, d in _LAYERS]
     chip = f'<div class="float" style="left:12px;top:12px">{btn("All frames", "chevron-left", variant="ghost")}</div>'
-    body = (kit.left_panel(layers=layers, deleted=None) + kit.plane(plane + chip, mini=False, inside_frame=True, zoom=zoom)
+    body = (left_panel(layers=layers, deleted=None) + kit.plane(plane + chip, mini=False, inside_frame=True, zoom=zoom)
             + (right if right is not None else frame_props("Sign in", buttons=False)))
     return kit.window(look, body, kit.top_bar(look), h=h, overlay=overlay)
 
@@ -264,7 +270,7 @@ def b_access():
 
     def viewer(l):
         side = (f'<div class="left">{kit.section("Pages")}{kit.row("Sign in", "page", 0, "on")}{kit.row("Reset password", "page")}'
-                f'{kit.section("Frames", icon("search", 14))}{kit.row("Sign in", "frame", 0, "on")}{kit.row("Wrong password", "frame")}{kit.row("Phone", "frame")}</div>')
+                f'{kit.section("Frames", icon("search", 14))}{"".join(panels.frow(f, "on" if i == 1 else "", n=i, size="360 × 440") for i, f in enumerate(("Sign in", "Wrong password", "Phone"), 1))}</div>')
         card = ('<div class="card on"><div class="hstack"><span class="avatar">HM</span><b>Hoa Mai</b><span class="hint">2 h</span></div>'
                 '<div>Nút này nên to hơn một chút.</div></div>' + reply_box())
         right = f'<div class="right">{kit.tabs("Comments", ("Comments",))}<div class="pane">{card}</div></div>'
@@ -392,11 +398,12 @@ def b_busy():
                         f'<div style="width:360px;height:440px;transform:scale(.128);transform-origin:0 0;position:relative">{kit.signin()}</div></div>'
                         f'<div class="fname" style="left:{20 + (i % 16) * 58}px;top:{24 + (i // 16) * 92}px;max-width:46px"><span style="overflow:hidden;text-overflow:ellipsis">Màn {i + 1}</span></div>'
                         for i in range(80))
+        cells += "".join(f'<span style="position:absolute;left:{14 + (i % 16) * 58}px;top:{40 + (i // 16) * 92 - 2}px;z-index:4;min-width:13px;height:13px;border-radius:7px;background:var(--text);color:var(--panel);font-size:8px;font-weight:800;display:grid;place-items:center">{i + 1}</span>' for i in range(80))
         dots = "".join(f'<b style="left:{8 + 8 * (i % 16)}px;top:{10 + 13 * (i // 16)}px;width:6px;height:9px"></b>' for i in range(80))
         names = tuple((f"Màn {i + 1}: đăng nhập trên điện thoại", "") for i in range(11))
         pages = (("Sign in", "on"), ("Reset password", ""), ("Cài đặt tài khoản", ""), ("Onboarding", ""), ("14 pages in all", ""))
         plane = cells + f'<div class="minimap">{dots}<em style="left:6px;top:8px;width:92px;height:72px"></em></div>'
-        return kit.window(l, kit.left_panel(pages=pages, frames=names) + kit.plane(plane, zoom=13, mini=False), kit.top_bar(l))
+        return kit.window(l, left_panel(pages=pages, frames=names) + kit.plane(plane, zoom=13, mini=False), kit.top_bar(l))
 
     b.add("A big canvas: 80 frames on the plane and the map, 14 pages", big, stack=True, states=[
         ("Frames", "Live at every zoom", "Zoomed far out", "Each frame is still the real page; names are cut and shown whole on hover"),
@@ -1153,7 +1160,7 @@ def b_present_tools():
         return editor(l, two_frames() + f'<div class="sel" style="left:40px;top:80px;width:270px;height:330px"></div>' + chipb + kit.cursor(180, 270, "hand"), right=frame_props("Sign in"), h=640)
 
     b.add("“Try it” in the editor", tryit, states=[
-        ("Try it", "Running", "Button beside a selected frame, or I", "The frame reacts to clicks and typing; nothing is saved"),
+        ("Try it", "Running", "“Try it” in the right-click menu or the right panel, or I", "The frame reacts to clicks and typing; nothing is saved"),
         ("Wheel over the frame", "Scrolls the page", "While Try it runs; otherwise the wheel moves or zooms the plane", "Ctrl/⌘ + wheel still zooms the plane"),
         ("Stop", "Ends it", "Stop, Escape or a click on the plane", "The frame returns to how it looks when opened"),
         ("In Present", "No “Try it” button", "Frames there are always live", "One button fewer"),

@@ -642,13 +642,14 @@ Source: [CanvasRedoEditPlane.dc.html](../source/CanvasRedoEditPlane.dc.html). Wh
 
 | Control or element | State | What causes it | What happens next |
 |---|---|---|---|
-| Frame | Selected | Click it or its name | Handles and a small toolbar above it: Open, Try it, Change size, Duplicate, Comment. Right click has the same actions, “Comment” included |
+| Frame | Selected | Click it or its name | Handles and a small toolbar above it: Open, Comment, Duplicate, Delete. Right click has these and the rest, “Try it” and “Change size” among them |
+| Order number | Beside the frame | The frames list is open | The frame’s place in that list |
 | Frame | Dragged | Drag | Guides line it up with other frames and notes; no change inside the frame |
 | Frame | Resized | Drag a handle | Width is never under 320; the page inside lays itself out again |
 | Frame name | Renaming | Double click the name, or F2 | A field in place; Enter keeps, Escape cancels; while an input method is composing, both belong to it |
 | “Comment” on a frame | Resting | Click it in the small toolbar or the right-click menu | A comment box opens on the middle of the frame |
 | Frames, notes, labels | Several selected | Shift + click, or drag a rubber band on the empty plane | Move, duplicate and delete together |
-| Try it | Running | I, or “Try it” | The frame takes clicks and keys; a “Stop” chip; Escape or a click on the plane ends it |
+| Try it | Running | I, or “Try it” in the right-click menu | The frame takes clicks and keys; a “Stop” chip; Escape or a click on the plane ends it |
 
 ### Renaming, Try it, a big canvas
 
@@ -2204,7 +2205,7 @@ Source: [CanvasRedoMomentPresentTools2.dc.html](../source/CanvasRedoMomentPresen
 
 | Control or element | State | What causes it | What happens next |
 |---|---|---|---|
-| Try it | Running | Button beside a selected frame, or I | The frame reacts to clicks and typing; nothing is saved |
+| Try it | Running | “Try it” in the right-click menu or the right panel, or I | The frame reacts to clicks and typing; nothing is saved |
 | Wheel over the frame | Scrolls the page | While Try it runs; otherwise the wheel moves or zooms the plane | Ctrl/⌘ + wheel still zooms the plane |
 | Stop | Ends it | Stop, Escape or a click on the plane | The frame returns to how it looks when opened |
 | In Present | No “Try it” button | Frames there are always live | One button fewer |
