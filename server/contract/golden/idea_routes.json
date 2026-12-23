@@ -9231,7 +9231,12 @@
             "id": "<uuid:3>",
             "label": "Status changed: draft → in_review (looks fine)",
             "at": "<time>",
-            "author": "user"
+            "author": "user",
+            "kind": "stage",
+            "meta": {
+              "from": "inbox",
+              "to": "exploring"
+            }
           }
         ],
         "microthoughts": [],
@@ -9312,13 +9317,23 @@
             "id": "<uuid:3>",
             "label": "Status changed: draft → in_review (looks fine)",
             "at": "<time>",
-            "author": "user"
+            "author": "user",
+            "kind": "stage",
+            "meta": {
+              "from": "inbox",
+              "to": "exploring"
+            }
           },
           {
             "id": "<uuid:4>",
-            "label": "Status changed: in_review → approved",
+            "label": "Status changed: in_review → approved without the checks",
             "at": "<time>",
-            "author": "user"
+            "author": "user",
+            "kind": "stage",
+            "meta": {
+              "from": "exploring",
+              "to": "ready"
+            }
           }
         ],
         "microthoughts": [],
@@ -9406,19 +9421,34 @@
             "id": "<uuid:3>",
             "label": "Status changed: draft → in_review (looks fine)",
             "at": "<time>",
-            "author": "user"
+            "author": "user",
+            "kind": "stage",
+            "meta": {
+              "from": "inbox",
+              "to": "exploring"
+            }
           },
           {
             "id": "<uuid:4>",
-            "label": "Status changed: in_review → approved",
+            "label": "Status changed: in_review → approved without the checks",
             "at": "<time>",
-            "author": "user"
+            "author": "user",
+            "kind": "stage",
+            "meta": {
+              "from": "exploring",
+              "to": "ready"
+            }
           },
           {
             "id": "<uuid:5>",
             "label": "Status changed: approved → dropped (no)",
             "at": "<time>",
-            "author": "user"
+            "author": "user",
+            "kind": "stage",
+            "meta": {
+              "from": "ready",
+              "to": "archived"
+            }
           }
         ],
         "microthoughts": [],
@@ -9499,25 +9529,45 @@
             "id": "<uuid:3>",
             "label": "Status changed: draft → in_review (looks fine)",
             "at": "<time>",
-            "author": "user"
+            "author": "user",
+            "kind": "stage",
+            "meta": {
+              "from": "inbox",
+              "to": "exploring"
+            }
           },
           {
             "id": "<uuid:4>",
-            "label": "Status changed: in_review → approved",
+            "label": "Status changed: in_review → approved without the checks",
             "at": "<time>",
-            "author": "user"
+            "author": "user",
+            "kind": "stage",
+            "meta": {
+              "from": "exploring",
+              "to": "ready"
+            }
           },
           {
             "id": "<uuid:5>",
             "label": "Status changed: approved → dropped (no)",
             "at": "<time>",
-            "author": "user"
+            "author": "user",
+            "kind": "stage",
+            "meta": {
+              "from": "ready",
+              "to": "archived"
+            }
           },
           {
             "id": "<uuid:6>",
             "label": "Status changed: dropped → draft",
             "at": "<time>",
-            "author": "user"
+            "author": "user",
+            "kind": "stage",
+            "meta": {
+              "from": "archived",
+              "to": "exploring"
+            }
           }
         ],
         "microthoughts": [],
@@ -9629,25 +9679,45 @@
             "id": "<uuid:4>",
             "label": "Status changed: draft → in_review (looks fine)",
             "at": "<time>",
-            "author": "user"
+            "author": "user",
+            "kind": "stage",
+            "meta": {
+              "from": "inbox",
+              "to": "exploring"
+            }
           },
           {
             "id": "<uuid:5>",
-            "label": "Status changed: in_review → approved",
+            "label": "Status changed: in_review → approved without the checks",
             "at": "<time>",
-            "author": "user"
+            "author": "user",
+            "kind": "stage",
+            "meta": {
+              "from": "exploring",
+              "to": "ready"
+            }
           },
           {
             "id": "<uuid:6>",
             "label": "Status changed: approved → dropped (no)",
             "at": "<time>",
-            "author": "user"
+            "author": "user",
+            "kind": "stage",
+            "meta": {
+              "from": "ready",
+              "to": "archived"
+            }
           },
           {
             "id": "<uuid:7>",
             "label": "Status changed: dropped → draft",
             "at": "<time>",
-            "author": "user"
+            "author": "user",
+            "kind": "stage",
+            "meta": {
+              "from": "archived",
+              "to": "exploring"
+            }
           },
           {
             "id": "<uuid:8>",
@@ -9762,25 +9832,45 @@
             "id": "<uuid:4>",
             "label": "Status changed: draft → in_review (looks fine)",
             "at": "<time>",
-            "author": "user"
+            "author": "user",
+            "kind": "stage",
+            "meta": {
+              "from": "inbox",
+              "to": "exploring"
+            }
           },
           {
             "id": "<uuid:5>",
-            "label": "Status changed: in_review → approved",
+            "label": "Status changed: in_review → approved without the checks",
             "at": "<time>",
-            "author": "user"
+            "author": "user",
+            "kind": "stage",
+            "meta": {
+              "from": "exploring",
+              "to": "ready"
+            }
           },
           {
             "id": "<uuid:6>",
             "label": "Status changed: approved → dropped (no)",
             "at": "<time>",
-            "author": "user"
+            "author": "user",
+            "kind": "stage",
+            "meta": {
+              "from": "ready",
+              "to": "archived"
+            }
           },
           {
             "id": "<uuid:7>",
             "label": "Status changed: dropped → draft",
             "at": "<time>",
-            "author": "user"
+            "author": "user",
+            "kind": "stage",
+            "meta": {
+              "from": "archived",
+              "to": "exploring"
+            }
           },
           {
             "id": "<uuid:8>",
@@ -9955,25 +10045,45 @@
             "id": "<uuid:4>",
             "label": "Status changed: draft → in_review (looks fine)",
             "at": "<time>",
-            "author": "user"
+            "author": "user",
+            "kind": "stage",
+            "meta": {
+              "from": "inbox",
+              "to": "exploring"
+            }
           },
           {
             "id": "<uuid:5>",
-            "label": "Status changed: in_review → approved",
+            "label": "Status changed: in_review → approved without the checks",
             "at": "<time>",
-            "author": "user"
+            "author": "user",
+            "kind": "stage",
+            "meta": {
+              "from": "exploring",
+              "to": "ready"
+            }
           },
           {
             "id": "<uuid:6>",
             "label": "Status changed: approved → dropped (no)",
             "at": "<time>",
-            "author": "user"
+            "author": "user",
+            "kind": "stage",
+            "meta": {
+              "from": "ready",
+              "to": "archived"
+            }
           },
           {
             "id": "<uuid:7>",
             "label": "Status changed: dropped → draft",
             "at": "<time>",
-            "author": "user"
+            "author": "user",
+            "kind": "stage",
+            "meta": {
+              "from": "archived",
+              "to": "exploring"
+            }
           },
           {
             "id": "<uuid:8>",
@@ -10123,25 +10233,45 @@
             "id": "<uuid:4>",
             "label": "Status changed: draft → in_review (looks fine)",
             "at": "<time>",
-            "author": "user"
+            "author": "user",
+            "kind": "stage",
+            "meta": {
+              "from": "inbox",
+              "to": "exploring"
+            }
           },
           {
             "id": "<uuid:5>",
-            "label": "Status changed: in_review → approved",
+            "label": "Status changed: in_review → approved without the checks",
             "at": "<time>",
-            "author": "user"
+            "author": "user",
+            "kind": "stage",
+            "meta": {
+              "from": "exploring",
+              "to": "ready"
+            }
           },
           {
             "id": "<uuid:6>",
             "label": "Status changed: approved → dropped (no)",
             "at": "<time>",
-            "author": "user"
+            "author": "user",
+            "kind": "stage",
+            "meta": {
+              "from": "ready",
+              "to": "archived"
+            }
           },
           {
             "id": "<uuid:7>",
             "label": "Status changed: dropped → draft",
             "at": "<time>",
-            "author": "user"
+            "author": "user",
+            "kind": "stage",
+            "meta": {
+              "from": "archived",
+              "to": "exploring"
+            }
           },
           {
             "id": "<uuid:8>",
@@ -10304,25 +10434,45 @@
             "id": "<uuid:4>",
             "label": "Status changed: draft → in_review (looks fine)",
             "at": "<time>",
-            "author": "user"
+            "author": "user",
+            "kind": "stage",
+            "meta": {
+              "from": "inbox",
+              "to": "exploring"
+            }
           },
           {
             "id": "<uuid:5>",
-            "label": "Status changed: in_review → approved",
+            "label": "Status changed: in_review → approved without the checks",
             "at": "<time>",
-            "author": "user"
+            "author": "user",
+            "kind": "stage",
+            "meta": {
+              "from": "exploring",
+              "to": "ready"
+            }
           },
           {
             "id": "<uuid:6>",
             "label": "Status changed: approved → dropped (no)",
             "at": "<time>",
-            "author": "user"
+            "author": "user",
+            "kind": "stage",
+            "meta": {
+              "from": "ready",
+              "to": "archived"
+            }
           },
           {
             "id": "<uuid:7>",
             "label": "Status changed: dropped → draft",
             "at": "<time>",
-            "author": "user"
+            "author": "user",
+            "kind": "stage",
+            "meta": {
+              "from": "archived",
+              "to": "exploring"
+            }
           },
           {
             "id": "<uuid:8>",
@@ -10498,25 +10648,45 @@
             "id": "<uuid:4>",
             "label": "Status changed: draft → in_review (looks fine)",
             "at": "<time>",
-            "author": "user"
+            "author": "user",
+            "kind": "stage",
+            "meta": {
+              "from": "inbox",
+              "to": "exploring"
+            }
           },
           {
             "id": "<uuid:5>",
-            "label": "Status changed: in_review → approved",
+            "label": "Status changed: in_review → approved without the checks",
             "at": "<time>",
-            "author": "user"
+            "author": "user",
+            "kind": "stage",
+            "meta": {
+              "from": "exploring",
+              "to": "ready"
+            }
           },
           {
             "id": "<uuid:6>",
             "label": "Status changed: approved → dropped (no)",
             "at": "<time>",
-            "author": "user"
+            "author": "user",
+            "kind": "stage",
+            "meta": {
+              "from": "ready",
+              "to": "archived"
+            }
           },
           {
             "id": "<uuid:7>",
             "label": "Status changed: dropped → draft",
             "at": "<time>",
-            "author": "user"
+            "author": "user",
+            "kind": "stage",
+            "meta": {
+              "from": "archived",
+              "to": "exploring"
+            }
           },
           {
             "id": "<uuid:8>",
@@ -10731,25 +10901,45 @@
             "id": "<uuid:4>",
             "label": "Status changed: draft → in_review (looks fine)",
             "at": "<time>",
-            "author": "user"
+            "author": "user",
+            "kind": "stage",
+            "meta": {
+              "from": "inbox",
+              "to": "exploring"
+            }
           },
           {
             "id": "<uuid:5>",
-            "label": "Status changed: in_review → approved",
+            "label": "Status changed: in_review → approved without the checks",
             "at": "<time>",
-            "author": "user"
+            "author": "user",
+            "kind": "stage",
+            "meta": {
+              "from": "exploring",
+              "to": "ready"
+            }
           },
           {
             "id": "<uuid:6>",
             "label": "Status changed: approved → dropped (no)",
             "at": "<time>",
-            "author": "user"
+            "author": "user",
+            "kind": "stage",
+            "meta": {
+              "from": "ready",
+              "to": "archived"
+            }
           },
           {
             "id": "<uuid:7>",
             "label": "Status changed: dropped → draft",
             "at": "<time>",
-            "author": "user"
+            "author": "user",
+            "kind": "stage",
+            "meta": {
+              "from": "archived",
+              "to": "exploring"
+            }
           },
           {
             "id": "<uuid:8>",
@@ -10976,25 +11166,45 @@
             "id": "<uuid:4>",
             "label": "Status changed: draft → in_review (looks fine)",
             "at": "<time>",
-            "author": "user"
+            "author": "user",
+            "kind": "stage",
+            "meta": {
+              "from": "inbox",
+              "to": "exploring"
+            }
           },
           {
             "id": "<uuid:5>",
-            "label": "Status changed: in_review → approved",
+            "label": "Status changed: in_review → approved without the checks",
             "at": "<time>",
-            "author": "user"
+            "author": "user",
+            "kind": "stage",
+            "meta": {
+              "from": "exploring",
+              "to": "ready"
+            }
           },
           {
             "id": "<uuid:6>",
             "label": "Status changed: approved → dropped (no)",
             "at": "<time>",
-            "author": "user"
+            "author": "user",
+            "kind": "stage",
+            "meta": {
+              "from": "ready",
+              "to": "archived"
+            }
           },
           {
             "id": "<uuid:7>",
             "label": "Status changed: dropped → draft",
             "at": "<time>",
-            "author": "user"
+            "author": "user",
+            "kind": "stage",
+            "meta": {
+              "from": "archived",
+              "to": "exploring"
+            }
           },
           {
             "id": "<uuid:8>",
@@ -11202,25 +11412,45 @@
             "id": "<uuid:4>",
             "label": "Status changed: draft → in_review (looks fine)",
             "at": "<time>",
-            "author": "user"
+            "author": "user",
+            "kind": "stage",
+            "meta": {
+              "from": "inbox",
+              "to": "exploring"
+            }
           },
           {
             "id": "<uuid:5>",
-            "label": "Status changed: in_review → approved",
+            "label": "Status changed: in_review → approved without the checks",
             "at": "<time>",
-            "author": "user"
+            "author": "user",
+            "kind": "stage",
+            "meta": {
+              "from": "exploring",
+              "to": "ready"
+            }
           },
           {
             "id": "<uuid:6>",
             "label": "Status changed: approved → dropped (no)",
             "at": "<time>",
-            "author": "user"
+            "author": "user",
+            "kind": "stage",
+            "meta": {
+              "from": "ready",
+              "to": "archived"
+            }
           },
           {
             "id": "<uuid:7>",
             "label": "Status changed: dropped → draft",
             "at": "<time>",
-            "author": "user"
+            "author": "user",
+            "kind": "stage",
+            "meta": {
+              "from": "archived",
+              "to": "exploring"
+            }
           },
           {
             "id": "<uuid:8>",

@@ -558,7 +558,7 @@
 .is-row:focus-visible {
   outline: none;
 }
-/* a search shows what was archived among the live ideas: it has to look set aside, not live */
+/* the reason an idea was archived, on its row */
 .is-archive-note {
   display: inline-block;
   /* a flex chip cannot cut its text with "…", so the line height centres it instead */
@@ -569,6 +569,7 @@
   white-space: nowrap;
   vertical-align: middle;
 }
+/* a search shows what was archived among the live ideas: it has to look set aside, not live */
 .is-row-archived td {
   background: var(--color-bg);
 }

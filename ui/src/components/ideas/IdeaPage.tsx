@@ -911,7 +911,6 @@ function ticketHint(ticket: NonNullable<Idea['ticket']>): string | undefined {
   return [ticket.title, ticket.status && statusLabel(ticket.status)].filter(Boolean).join(' · ') || undefined;
 }
 
-/** "in-progress" → "In progress". */
 /** The page itself: the Docs editor on the idea's markdown body, saved as you type. */
 function PageTab({
   idea,

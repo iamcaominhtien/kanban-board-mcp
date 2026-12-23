@@ -319,8 +319,9 @@ function setDates(server, ideas, ages, history) {
     byClaude: history.byClaude,
     // evidence and comments, newest first
     spread: [2 * HOUR, 5 * HOUR, DAY, DAY + HOUR, 2 * DAY].map(stamp),
-    // activity: how the idea started days ago, the test and its status today, the rest yesterday
-    activity: { older: stamp(4 * DAY), yesterday: stamp(DAY), today: [stamp(3 * HOUR), stamp(2 * HOUR)] },
+    // activity: how the idea started days ago (a minute before its first log entry, so Created is always the oldest),
+    // the test and its status today, the rest yesterday
+    activity: { older: stamp(4 * DAY + 60_000), yesterday: stamp(DAY), today: [stamp(3 * HOUR), stamp(2 * HOUR)] },
     voice: [ideas.voice.id, inDays(-1), stamp(30 * DAY)],
   };
   const script = `
