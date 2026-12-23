@@ -15892,6 +15892,200 @@
     }
    }
   },
+  "/canvases/{canvas_id}/boards/{board_id}/earlier": {
+   "get": {
+    "tags": [
+     "canvases"
+    ],
+    "summary": "Get Earlier",
+    "description": "The earlier versions of one frame, newest first.",
+    "operationId": "get_earlier_canvases__canvas_id__boards__board_id__earlier_get",
+    "parameters": [
+     {
+      "name": "canvas_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Canvas Id"
+      }
+     },
+     {
+      "name": "board_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Board Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Get Earlier"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/canvases/{canvas_id}/boards/{board_id}/earlier/{rev}/restore": {
+   "post": {
+    "tags": [
+     "canvases"
+    ],
+    "summary": "Post Restore Earlier",
+    "description": "Bring back one earlier version of one frame (423 `board_locked` while somebody else edits it).",
+    "operationId": "post_restore_earlier_canvases__canvas_id__boards__board_id__earlier__rev__restore_post",
+    "parameters": [
+     {
+      "name": "canvas_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Canvas Id"
+      }
+     },
+     {
+      "name": "board_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Board Id"
+      }
+     },
+     {
+      "name": "rev",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "integer",
+       "title": "Rev"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "base_content_rev": {
+          "anyOf": [
+           {
+            "type": "integer"
+           },
+           {
+            "type": "null"
+           }
+          ],
+          "title": "Base Content Rev"
+         }
+        },
+        "title": "RestoreEarlierBody"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Post Restore Earlier"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/canvases/{canvas_id}/boards/{board_id}/ai-notice": {
+   "delete": {
+    "tags": [
+     "canvases"
+    ],
+    "summary": "Del Ai Notice",
+    "description": "Take the \"AI changed this frame\" mark off.",
+    "operationId": "del_ai_notice_canvases__canvas_id__boards__board_id__ai_notice_delete",
+    "parameters": [
+     {
+      "name": "canvas_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Canvas Id"
+      }
+     },
+     {
+      "name": "board_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Board Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Del Ai Notice"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/canvases/{canvas_id}/boards/{board_id}/snapshot.png": {
    "get": {
     "tags": [

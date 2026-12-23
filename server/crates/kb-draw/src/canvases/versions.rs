@@ -337,6 +337,10 @@ pub async fn restore_version(session: &Session, canvas_id: &str, n: i32) -> Resu
     let new_rev = c.rev + 1;
     // a frame whose content the restore changes is no longer the work of whoever wrote it first
     for b in list_mut(&mut doc, "boards") {
+        // the person who restores has chosen what the frames show: no AI change is left to point out
+        if let Some(m) = b.as_object_mut() {
+            m.shift_remove("ai_changed");
+        }
         let id = b.get("id").and_then(Value::as_str).unwrap_or("").to_string();
         let now = find(list(&current, "boards"), &id).map(|at| &list(&current, "boards")[at]);
         if let Some(content) = b.get_mut("content").and_then(Value::as_object_mut) {

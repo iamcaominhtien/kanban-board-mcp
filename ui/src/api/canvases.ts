@@ -47,6 +47,8 @@ export interface CanvasBoard {
   createdBy?: string;
   /** The AI team that saved this board last (a person saving it clears this). */
   aiSavedBy?: string;
+  /** AI changed what a person had saved: the revision it replaced. Gone once dismissed or saved by a person. */
+  aiChanged?: { beforeRev: number };
 }
 export interface CanvasNote {
   id: string;
@@ -562,6 +564,48 @@ export async function sourceDiff(id: string, boardId: string, a: number, b: numb
       params: { a, b },
     })
   ).data;
+}
+
+// earlier versions of one frame
+/** One line of "Earlier versions of this frame". */
+export interface EarlierEntry {
+  rev: number;
+  kind: 'now' | 'edits' | 'before_hand_edit' | 'ai' | 'added';
+  why: 'add' | 'edit' | 'bring_back';
+  /** Who saved it (for `before_hand_edit`, who then edited by hand); empty when not known. */
+  by: string;
+  ai: boolean;
+  /** When the newest save of the line was made. */
+  at: string;
+  /** When the oldest save of the line was made. */
+  from: string;
+  /** How many saves the line stands for. */
+  changes: number;
+  /** The main page of that revision. */
+  entry: string;
+}
+export interface EarlierList {
+  boardId: string;
+  /** The revision the frame shows now. */
+  contentRev: number | null;
+  /** Newest first; the current content leads. */
+  entries: EarlierEntry[];
+}
+/** The earlier versions of one frame. */
+export async function fetchEarlier(id: string, boardId: string): Promise<EarlierList> {
+  return (await client.get<EarlierList>(`/canvases/${id}/boards/${boardId}/earlier`)).data;
+}
+/** Bring one version of one frame back as a new save (423 while somebody else edits it). */
+export async function bringBack(id: string, boardId: string, rev: number, baseContentRev?: number | null) {
+  return (
+    await client.post<{ board: CanvasBoard; rev: number }>(`/canvases/${id}/boards/${boardId}/earlier/${rev}/restore`, {
+      baseContentRev,
+    })
+  ).data;
+}
+/** Take "AI changed this frame" off a frame; its content stays. */
+export async function dismissAiNotice(id: string, boardId: string) {
+  return (await client.delete<{ board: CanvasBoard; rev: number }>(`/canvases/${id}/boards/${boardId}/ai-notice`)).data;
 }
 
 // comments

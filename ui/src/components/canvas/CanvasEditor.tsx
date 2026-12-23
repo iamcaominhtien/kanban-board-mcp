@@ -5,10 +5,12 @@ import {
   fetchDeleted,
   addBoard,
   addThread,
+  bringBack,
   canvasDownloadUrl,
   canvasFailure,
   canvasKeys,
   canvasMarkdown,
+  dismissAiNotice,
   duplicateBoard,
   importFiles,
   replaceBoard,
@@ -17,6 +19,7 @@ import {
   type CanvasDelivery,
   type CanvasNote,
   type CanvasThread,
+  type EarlierEntry,
   type PinAnchor,
   type NoteColor,
   type Restored,
@@ -61,7 +64,12 @@ import {
   type View,
 } from './planeMath';
 import { useCanvasEditor } from './useCanvasEditor';
+import { AiChanges } from './safety/AiChanges';
+import { AiNotice } from './safety/AiNotice';
 import { AskDialog } from './safety/AskDialog';
+import { EarlierVersions } from './safety/EarlierVersions';
+import { entryTitle } from './safety/earlierWords';
+import { refusalWords } from './safety/refusalWords';
 import { CanvasMessage, type Message } from './safety/CanvasMessage';
 import { RecentlyDeleted } from './safety/RecentlyDeleted';
 import { askWords } from './safety/askWords';
@@ -224,6 +232,9 @@ export function CanvasEditor({
   const [message, setMessage] = useState<Message | null>(null);
   const [showDeleted, setShowDeleted] = useState(false);
   const [askDelete, setAskDelete] = useState<string | null>(null);
+  // "Earlier versions of this frame" and "See what AI changed", each open for one frame
+  const [earlierFor, setEarlierFor] = useState<string | null>(null);
+  const [comparing, setComparing] = useState<string | null>(null);
   const messages = useRef(0);
   const say = useCallback((text: string, action?: Message['action']) => {
     messages.current += 1;
@@ -886,6 +897,38 @@ export function CanvasEditor({
     });
     // once for each thing brought back, when the plane holds it
   }, [restored, doc]); // eslint-disable-line react-hooks/exhaustive-deps
+  // ---- earlier versions of one frame ----
+  const bringFrameBack = async (boardId: string, entry: EarlierEntry, base: number | null) => {
+    await ed.saveNow();
+    const name = boardById(boardId)?.name ?? 'the frame';
+    const out = await bringBack(canvasId, boardId, entry.rev, base);
+    ed.ownSave(out.board);
+    setEarlierFor(null);
+    setComparing(null);
+    await reload();
+    const now = out.board.content?.rev;
+    say(
+      `Brought back “${entryTitle(entry, me)}” in “${name}”. No other frame changed.`,
+      base && now && base !== now
+        ? {
+            label: 'Undo',
+            run: () => {
+              hideMessage();
+              void bringBack(canvasId, boardId, base, now)
+                .then((back) => {
+                  ed.ownSave(back.board);
+                  return reload();
+                })
+                .catch((e: unknown) => toast.error('Could not undo', refusalWords(canvasFailure(e))));
+            },
+          }
+        : undefined,
+    );
+  };
+  const dismissNotice = (boardId: string) =>
+    void dismissAiNotice(canvasId, boardId)
+      .then(() => reload())
+      .catch((e: unknown) => fail('Could not dismiss the notice', e));
   const duplicateSelected = async () => {
     if (!canEdit) return;
     for (const b of selectedBoards) {
@@ -2035,6 +2078,11 @@ export function CanvasEditor({
                                 setMenuFor(null);
                                 copy(canvasMarkdown(canvas, b.id));
                               }}
+                              onEarlier={() => {
+                                setMenuFor(null);
+                                setSel([b.id]);
+                                setEarlierFor(b.id);
+                              }}
                               onDelete={() => {
                                 setMenuFor(null);
                                 setSel([b.id]);
@@ -2073,6 +2121,26 @@ export function CanvasEditor({
                   </div>
                 );
               })}
+              {canEdit &&
+                pageBoards.map((b) => {
+                  if (!b.aiChanged) return null;
+                  const left = sx(b.x);
+                  const top = sy(b.y);
+                  const bottom = top + b.h * z;
+                  if (left > win.w || left + b.w * z < 0 || top > win.h || bottom < 0) return null;
+                  // under its frame, but never outside the plane or behind the tool bar
+                  return (
+                    <AiNotice
+                      key={b.id}
+                      style={{
+                        left: Math.max(8, Math.min(left, win.w - 320)),
+                        top: Math.max(8, Math.min(bottom + 8, win.h - 172)),
+                      }}
+                      onSee={() => setComparing(b.id)}
+                      onDismiss={() => dismissNotice(b.id)}
+                    />
+                  );
+                })}
               {threads
                 .filter((t) => !t.boardId && (t.page === pageId || !t.page))
                 .map((t) => (
@@ -2773,6 +2841,32 @@ export function CanvasEditor({
         />
       )}
       {keys && <KeysList onClose={() => setKeys(false)} />}
+      {earlierFor && (
+        <EarlierVersions
+          canvasId={canvasId}
+          board={boardById(earlierFor)}
+          me={me}
+          onBringBack={(entry, base) => bringFrameBack(earlierFor, entry, base)}
+          onClose={() => setEarlierFor(null)}
+        />
+      )}
+      {comparing && boardById(comparing) && (
+        <AiChanges
+          canvasId={canvasId}
+          board={boardById(comparing)!}
+          me={me}
+          onBringBack={(entry, base) => bringFrameBack(comparing, entry, base)}
+          onKeep={() => {
+            setComparing(null);
+            dismissNotice(comparing);
+          }}
+          onAll={() => {
+            setComparing(null);
+            dismissNotice(comparing);
+            setEarlierFor(comparing);
+          }}
+        />
+      )}
       {message && <CanvasMessage message={message} onGone={hideMessage} />}
       {askDelete &&
         (() => {

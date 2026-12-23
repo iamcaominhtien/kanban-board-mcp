@@ -276,6 +276,270 @@
   font-weight: 600;
   line-height: 1.5;
 }
+.btn.quiet {
+  border-color: transparent;
+  background: transparent;
+}
+.btn.quiet:hover:not(:disabled) {
+  background: var(--panel-2);
+}
+
+/* ---- Earlier versions of one frame (board CanvasRedoMomentVersions) ---- */
+.versions {
+  position: fixed;
+  inset: 0;
+  z-index: 9500;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+}
+.verBar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  min-height: 52px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border);
+}
+.verBar h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 800;
+}
+.verBar span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.verBody {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.verPlane {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  overflow: hidden;
+  padding: 20px 24px;
+  background-color: #d2d6cb;
+  background-image: radial-gradient(#b7bcae 1px, transparent 1px);
+  background-size: 20px 20px;
+  text-align: center;
+}
+.verCaption {
+  max-width: 100%;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.verFrame {
+  flex: none;
+  background: #fff;
+  box-shadow: var(--shadow);
+}
+.verHint {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+.verSide {
+  width: 360px;
+  flex: none;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--border);
+  background: var(--panel);
+}
+.verRows {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px;
+  overflow: auto;
+}
+.verRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  min-height: 52px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.verRow:hover {
+  background: var(--panel-2);
+}
+.verRow[aria-selected='true'] {
+  background: #dff3e4;
+}
+.verRow:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.verRow svg {
+  flex: none;
+  color: var(--text-muted);
+}
+.verRow span {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.verRow b {
+  font-weight: 700;
+}
+.verRow small {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.verSkeleton {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  gap: 6px;
+  min-height: 52px;
+  justify-content: center;
+  padding: 4px 8px;
+}
+.verSkeleton span {
+  height: 10px;
+  border-radius: 4px;
+  background: var(--panel-3);
+  width: 60%;
+}
+.verSkeleton span + span {
+  width: 40%;
+  height: 8px;
+}
+.verNothing {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 40px 24px;
+  line-height: 1.55;
+  text-align: center;
+}
+.verFoot {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  gap: 8px;
+  padding: 12px;
+  border-top: 1px solid var(--border);
+}
+.verFoot .btn {
+  width: 100%;
+}
+.refused {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #fff3cf;
+  color: #5c4300;
+  box-shadow: var(--shadow);
+  font-weight: 600;
+  line-height: 1.45;
+}
+.refused svg {
+  flex: none;
+  margin-top: 2px;
+}
+.gone {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 420px;
+  padding: 10px 10px 10px 16px;
+  border-radius: 12px;
+  background: var(--text);
+  color: var(--panel);
+  box-shadow: var(--shadow);
+  font-weight: 600;
+  text-align: left;
+}
+.gone .btn {
+  border-color: var(--panel);
+}
+@media (max-width: 700px) {
+  .verBody {
+    flex-direction: column;
+  }
+  .verSide {
+    width: 100%;
+    height: 50%;
+    border-left: 0;
+    border-top: 1px solid var(--border);
+  }
+}
+
+/* ---- "AI changed this frame" (boards CanvasRedoMomentBusy2 and CanvasRedoMomentVersions) ---- */
+.aiNotice {
+  position: absolute;
+  z-index: 9;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 312px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #e5eefb;
+  color: #1d3f73;
+  box-shadow: var(--shadow);
+  font-weight: 600;
+  pointer-events: auto;
+}
+.aiNotice > svg {
+  flex: none;
+  margin-top: 2px;
+}
+.aiNoticeButtons {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+.dialog.compare {
+  width: 668px;
+}
+.aiSides {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+}
+.aiSide {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 260px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.aiPreview {
+  max-width: 100%;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: #fff;
+}
 @media (prefers-reduced-motion: reduce) {
   .toast,
   .list {

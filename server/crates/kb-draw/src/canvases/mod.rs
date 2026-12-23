@@ -39,6 +39,7 @@ pub mod content;
 pub mod deleted;
 pub mod design_system;
 pub mod docs;
+pub mod earlier;
 pub mod rows;
 pub mod save;
 pub mod textdiff;

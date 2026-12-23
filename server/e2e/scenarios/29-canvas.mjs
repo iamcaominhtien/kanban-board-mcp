@@ -4,9 +4,10 @@ import { makeFixtures, cleanFixtures } from '../lib/fixtures.mjs';
 import { ensureProject, createTicket, openTicket, addMember, closeTicket, openDocs } from '../lib/ui.mjs';
 
 // Canvases: the editor (tabs, zoom, map, keys, notes, labels, arrows, boards panel, board menu), comments with
-// mentions, history, the source editor, the large view and Present, embeds, Move to Docs, a canvas page in Docs and
-// "Open on a canvas". Left out: everything that needs an AI run (a team saving a board or answering a mention, the
-// AI chips and the "Written by AI" filter have no data here) and drawing a diagram or a sketch (scenarios 30, 31).
+// mentions, history, the source editor, the large view and Present, embeds, Move to Docs, a canvas page in Docs,
+// "Open on a canvas", the earlier versions of one frame and the notice after AI (through MCP) changed it. Left out:
+// everything that needs an AI run (a team answering a mention, the "Written by AI" filter have no data here) and
+// drawing a diagram or a sketch (scenarios 30, 31).
 export default {
   name: 'Canvas: editor, comments, history, source, viewer, Docs page',
   async run(s) {
@@ -1453,6 +1454,107 @@ export default {
         await ed().getByTestId('canvas-done').click();
         await ed().waitFor({ state: 'detached' });
       }, { expectConsole: true });
+      // ---- earlier versions of one frame, and AI changes (the AI works through MCP) ----
+      let ai = '';
+      const aiPage = (title) => `<!doctype html><html><body style="font-family:sans-serif;margin:40px"><h1>${title}</h1></body></html>`;
+      const mcpWrite = async (args) => {
+        const r = await p.request.fetch(new URL('/mcp/', s.server.base).href, {
+          method: 'POST',
+          headers: { accept: 'application/json, text/event-stream', 'content-type': 'application/json' },
+          data: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'docs_write', arguments: args } },
+        });
+        const text = await r.text();
+        if (!r.ok() || /"isError":\s*true/.test(text)) throw new Error(`MCP ${args.action}: ${r.status()} ${text.slice(0, 300)}`);
+        return text;
+      };
+      const frameOfAi = async (name) => (await (await api('GET', `/canvases/${ai}`, 'user')).json()).doc.boards.find((b) => b.name === name);
+      const bytesOf = async (name) => {
+        const b = await frameOfAi(name);
+        return (await api('GET', `/canvases/${ai}/boards/${b.id}/r/${b.content.rev}/${b.content.entry}`, 'user')).text();
+      };
+      const handEdit = async (name, html) => {
+        const b = await frameOfAi(name);
+        const r = await api('PUT', `/canvases/${ai}/boards/${b.id}/content`, 'user', { files: [{ path: b.content.entry, text: html }], base_content_rev: b.content.rev });
+        if (!r.ok()) throw new Error('hand edit: ' + r.status() + ' ' + (await r.text()));
+      };
+      const aiEdit = async (name, html) => {
+        const b = await frameOfAi(name);
+        const folder = fs.mkdtempSync(path.join(fx.dir, 'ai-edit-'));
+        fs.writeFileSync(path.join(folder, b.content.entry), html);
+        await mcpWrite({ action: 'canvas_update', canvas_id: ai, board_id: b.id, path: folder });
+      };
+      const aiCanvas = () => p.getByRole('dialog', { name: 'Canvas AI screens' });
+      const openAi = async () => {
+        const u = new URL(p.url());
+        u.searchParams.set('canvas', ai);
+        u.searchParams.delete('canvasPage');
+        await p.goto(u.href);
+        await aiCanvas().waitFor({ timeout: 20000 });
+        await p.locator('#kb-splash').waitFor({ state: 'detached', timeout: 20000 });
+        await aiCanvas().getByTestId('canvas-board').nth(1).waitFor();
+      };
+      const notice = () => aiCanvas().getByTestId('canvas-ai-notice');
+      await s.step('AI makes two frames and changes one of them: no notice, the AI chip only', async () => {
+        const folder = fs.mkdtempSync(path.join(fx.dir, 'ai-new-'));
+        // a sub-folder with a page is one frame, named after the folder
+        for (const [name, title] of [['signin', 'Sign in, first'], ['wrong', 'Wrong password']]) {
+          fs.mkdirSync(path.join(folder, name));
+          fs.writeFileSync(path.join(folder, name, 'index.html'), aiPage(title));
+        }
+        const made = await mcpWrite({ action: 'canvas_create', owner_kind: 'ticket', owner_id: 'ALP-1', title: 'AI screens', path: folder });
+        ai = /cv_[0-9a-f]{8}/.exec(made)[0];
+        await aiEdit('signin', aiPage('Sign in, by AI'));
+        await openAi();
+        await aiCanvas().getByTestId('canvas-ai-chip').first().waitFor();
+        if (await notice().count()) throw new Error('a notice for a frame only AI has saved');
+      });
+      await s.step('earlier versions: after a reload, the one from before the hand edit comes back byte for byte', async () => {
+        const original = await bytesOf('signin');
+        const other = await bytesOf('wrong');
+        const otherRev = (await frameOfAi('wrong')).content.rev;
+        await handEdit('signin', aiPage('Sign in, by hand'));
+        await openAi();
+        await boardLabel('signin').click();
+        await aiCanvas().getByTestId('canvas-board-menu-btn').click();
+        await p.getByTestId('canvas-menu-earlier').click();
+        const view = p.getByTestId('canvas-earlier');
+        const rows = view.getByTestId('canvas-earlier-row');
+        await rows.filter({ hasText: 'Before you edited by hand' }).click();
+        const preview = view.getByTestId('canvas-earlier-preview');
+        await preview.frameLocator('iframe').getByText('Sign in, by AI').waitFor();
+        await view.getByText('A preview. Only this frame changes if you bring it back.').waitFor();
+        await view.getByRole('button', { name: 'Bring back this version' }).click();
+        await view.waitFor({ state: 'detached' });
+        const message = aiCanvas().getByTestId('canvas-message');
+        await message.getByText('Brought back “Before you edited by hand” in “signin”. No other frame changed.').waitFor();
+        if ((await bytesOf('signin')) !== original) throw new Error('not the original bytes: ' + (await bytesOf('signin')));
+        if ((await bytesOf('wrong')) !== other || (await frameOfAi('wrong')).content.rev !== otherRev) throw new Error('the other frame changed');
+        await message.getByRole('button', { name: 'Undo' }).click();
+        await until(async () => (await bytesOf('signin')) === aiPage('Sign in, by hand'), 'Undo gives the hand edit back');
+      });
+      await s.step('AI changes what a person saved: the notice, See the earlier one, Bring back my version', async () => {
+        const mine = await bytesOf('signin');
+        await aiEdit('signin', aiPage('Sign in, changed again by AI'));
+        await notice().getByText('AI changed this frame').waitFor();
+        await notice().getByRole('button', { name: 'See the earlier one' }).click();
+        const d = p.getByTestId('canvas-ai-changes');
+        await d.getByRole('heading', { name: 'See what AI changed' }).waitFor();
+        await d.getByText('Your version').waitFor();
+        await d.frameLocator('iframe').first().getByText('Sign in, by hand').waitFor();
+        await d.frameLocator('iframe').nth(1).getByText('Sign in, changed again by AI').waitFor();
+        await d.getByRole('button', { name: 'Bring back my version' }).click();
+        await d.waitFor({ state: 'detached' });
+        await until(async () => (await bytesOf('signin')) === mine, 'my version is back');
+        await notice().waitFor({ state: 'detached' });
+      });
+      await s.step('AI changes it once more: Dismiss ends the notice, and a reload does not bring it back', async () => {
+        await aiEdit('signin', aiPage('Sign in, AI again'));
+        await notice().getByRole('button', { name: 'Dismiss' }).click();
+        await notice().waitFor({ state: 'detached' });
+        await openAi();
+        if (await notice().count()) throw new Error('the notice came back');
+        if ((await bytesOf('signin')) !== aiPage('Sign in, AI again')) throw new Error('Dismiss changed the frame');
+      });
     } finally {
       cleanFixtures(fx);
     }

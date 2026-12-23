@@ -53,6 +53,9 @@ pub fn routes() -> Routes {
         .post("/canvases/{canvas_id}/boards/{board_id}/heartbeat", post_heartbeat)
         .add("DELETE", "/canvases/{canvas_id}/boards/{board_id}/lock", delete(del_lock))
         .get("/canvases/{canvas_id}/boards/{board_id}/r/{rev}/{path:path}", get_board_file)
+        .get("/canvases/{canvas_id}/boards/{board_id}/earlier", get_earlier)
+        .add("POST", "/canvases/{canvas_id}/boards/{board_id}/earlier/{rev}/restore", post(post_restore_earlier))
+        .add("DELETE", "/canvases/{canvas_id}/boards/{board_id}/ai-notice", delete(del_ai_notice))
         .get("/canvases/{canvas_id}/design-system", get_design_system)
         .add("PUT", "/canvases/{canvas_id}/design-system", put(put_design_system).layer(unlimited()))
         .get("/canvases/{canvas_id}/design-system.css", get_design_system_css)
@@ -456,6 +459,7 @@ async fn post_board(
             x,
             y,
             fit: false,
+            ai_team: None,
         },
     )
     .await
@@ -610,6 +614,49 @@ async fn post_heartbeat(headers: HeaderMap, Path((canvas_id, board_id)): Path<(S
 async fn del_lock(headers: HeaderMap, Path((canvas_id, board_id)): Path<(String, String)>) -> Reply {
     let session = kb_db::session();
     let out = boards::unlock_board(&session, &canvas_id, &board_id).await.map_err(|e| docs_error(&headers, e))?;
+    changed().await;
+    Ok(json(out))
+}
+
+/// The earlier versions of one frame, newest first.
+async fn get_earlier(headers: HeaderMap, Path((canvas_id, board_id)): Path<(String, String)>) -> Reply {
+    let session = kb_db::session();
+    Ok(json(svc::earlier::list_earlier(&session, &canvas_id, &board_id).await.map_err(|e| docs_error(&headers, e))?))
+}
+
+/// What the person saw the frame show when they chose a version.
+#[derive(Debug, Default, Deserialize)]
+struct RestoreEarlierBody {
+    #[serde(default)]
+    base_content_rev: Option<i64>,
+}
+
+/// Bring back one earlier version of one frame (423 `board_locked` while somebody else edits it).
+async fn post_restore_earlier(
+    headers: HeaderMap,
+    Path((canvas_id, board_id, rev)): Path<(String, String, i64)>,
+    bytes: axum::body::Bytes,
+) -> Reply {
+    // no body at all means no expectation about what the frame shows now
+    let body: RestoreEarlierBody = if bytes.is_empty() {
+        RestoreEarlierBody::default()
+    } else {
+        serde_json::from_slice(&bytes)
+            .map_err(|e| ApiError::validation(&["body"], format!("JSON decode error: {e}"), "json_invalid"))?
+    };
+    let session = kb_db::session();
+    let out = svc::earlier::restore_earlier(&session, &canvas_id, &board_id, rev, body.base_content_rev)
+        .await
+        .map_err(|e| docs_error(&headers, e))?;
+    changed().await;
+    Ok(json(out))
+}
+
+/// Take the "AI changed this frame" mark off.
+async fn del_ai_notice(headers: HeaderMap, Path((canvas_id, board_id)): Path<(String, String)>) -> Reply {
+    let session = kb_db::session();
+    let out =
+        svc::earlier::dismiss_ai_notice(&session, &canvas_id, &board_id).await.map_err(|e| docs_error(&headers, e))?;
     changed().await;
     Ok(json(out))
 }

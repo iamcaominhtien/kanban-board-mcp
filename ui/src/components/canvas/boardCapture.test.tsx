@@ -81,6 +81,7 @@ const menu = (b: CanvasBoard, animated: 'yes' | 'no' | 'unknown', onDownloadAs =
       onDownloadAs={onDownloadAs}
       onImage={noop}
       onCopyLink={noop}
+      onEarlier={noop}
       onDelete={noop}
     />,
   );

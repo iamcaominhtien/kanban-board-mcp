@@ -492,3 +492,154 @@ test('restoring a version while somebody edits a frame says who, and changes not
   expect(ask.textContent).toContain('Nothing was changed. Hoa Mai is editing “Wrong password”.');
   expect(restored).not.toHaveBeenCalled();
 });
+
+// ---- earlier versions of one frame, and AI changes --------------------------------------------------------
+
+const BOARD = '/canvases/cv_12345678/boards/b_aaaaaaaa';
+const line = (rev: number, kind: string, by: string, ai = false, changes = 1) => ({
+  rev,
+  kind,
+  why: kind === 'added' ? 'add' : 'edit',
+  by,
+  ai,
+  at: '2026-03-02T10:18:00+00:00',
+  from: '2026-03-02T10:02:00+00:00',
+  changes,
+  entry: 'index.html',
+});
+const earlier = (entries: unknown[]) => reply({ boardId: 'b_aaaaaaaa', contentRev: 2, entries });
+const LINES = [line(2, 'now', 'AI', true), line(1, 'edits', 'user', false, 14), line(0, 'edits', 'Hoa Mai')];
+const restored = () => reply({ board: { ...DOC.boards[0], content: { ...DOC.boards[0].content!, rev: 7 } }, rev: 6 });
+const posts = () => calls.filter((c) => c.method === 'POST');
+
+async function openEarlier() {
+  const view = await open();
+  view.key('Tab');
+  fireEvent.click(await screen.findByTestId('canvas-board-menu-btn'));
+  fireEvent.click(screen.getByTestId('canvas-menu-earlier'));
+  await screen.findByTestId('canvas-earlier');
+  return view;
+}
+const rows = () => screen.getAllByTestId('canvas-earlier-row');
+const bringButton = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Bring back this version' });
+
+test('earlier versions: the list, the choice with the arrow keys, bringing one back and its Undo', async () => {
+  handlers[`GET ${BOARD}/earlier`] = () => earlier(LINES);
+  handlers[`POST ${BOARD}/earlier/1/restore`] = restored;
+  handlers[`POST ${BOARD}/earlier/2/restore`] = restored;
+  await openEarlier();
+  await waitFor(() => expect(rows()).toHaveLength(3));
+  expect(rows().map((r) => r.querySelector('b')?.textContent)).toEqual(['Now', 'Your edits', "Hoa Mai's edits"]);
+  expect(rows()[1].textContent).toContain('14 changes');
+  expect(rows()[2].textContent).not.toContain('changes');
+  // the newest earlier one is picked; the current one cannot be brought back
+  expect(rows()[1].getAttribute('aria-selected')).toBe('true');
+  expect(screen.getByTestId('canvas-earlier-preview').dataset.rev).toBe('1');
+  fireEvent.keyDown(window, { key: 'ArrowUp' });
+  expect(rows()[0].getAttribute('aria-selected')).toBe('true');
+  expect(bringButton().disabled).toBe(true);
+  fireEvent.keyDown(window, { key: 'ArrowDown' });
+  fireEvent.click(bringButton());
+  await waitFor(() => expect(screen.queryByTestId('canvas-earlier')).toBeNull());
+  expect(posts()[0]).toMatchObject({ url: `${BOARD}/earlier/1/restore`, body: { baseContentRev: 2 } });
+  const message = await screen.findByTestId('canvas-message');
+  expect(message.textContent).toContain('Brought back “Your edits” in “Sign in”. No other frame changed.');
+  fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+  await waitFor(() => expect(posts()).toHaveLength(2));
+  expect(posts()[1]).toMatchObject({ url: `${BOARD}/earlier/2/restore`, body: { baseContentRev: 7 } });
+});
+
+test('earlier versions: refused while somebody else edits, and the list stays', async () => {
+  handlers[`GET ${BOARD}/earlier`] = () => earlier(LINES);
+  handlers[`POST ${BOARD}/earlier/1/restore`] = () =>
+    reject(423, { code: 'board_locked', message: 'held', holder: 'Hoa Mai' });
+  await openEarlier();
+  await waitFor(() => expect(rows()).toHaveLength(3));
+  fireEvent.click(bringButton());
+  expect((await screen.findByRole('alert')).textContent).toBe(
+    'Someone is editing a frame. Try again when they finish.',
+  );
+  expect(screen.getByTestId('canvas-earlier')).toBeTruthy();
+  fireEvent.keyDown(window, { key: 'Escape' });
+  expect(screen.queryByTestId('canvas-earlier')).toBeNull();
+});
+
+test('earlier versions: could not load, try again, and a frame that was never changed', async () => {
+  let fails = true;
+  handlers[`GET ${BOARD}/earlier`] = () =>
+    fails ? reject(500, { code: 'boom', message: 'boom' }) : earlier([line(2, 'now', 'user')]);
+  await openEarlier();
+  expect((await screen.findByTestId('canvas-earlier')).textContent).toContain(
+    'Could not load the earlier versions. Nothing was changed.',
+  );
+  fails = false;
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  await waitFor(() =>
+    expect(screen.getByTestId('canvas-earlier').textContent).toContain(
+      'No earlier versions yet. One is kept each time this frame is changed.',
+    ),
+  );
+  expect(screen.queryByRole('button', { name: 'Bring back this version' })).toBeNull();
+});
+
+test('earlier versions: a frame deleted while the list is open', async () => {
+  handlers[`GET ${BOARD}/earlier`] = () => earlier(LINES);
+  await openEarlier();
+  await waitFor(() => expect(rows()).toHaveLength(3));
+  server = { ...server, rev: server.rev + 1, doc: { ...DOC, boards: DOC.boards.slice(1), arrows: [] } };
+  await wait(4100);
+  expect(screen.getByRole('alert').textContent).toContain(
+    'This frame was deleted. Bring it back from Recently deleted first.',
+  );
+});
+
+const marked = () => {
+  server = {
+    ...CANVAS,
+    doc: { ...DOC, boards: [{ ...DOC.boards[0], aiChanged: { beforeRev: 1 } }, ...DOC.boards.slice(1)] },
+  };
+};
+const deletes = () => calls.filter((c) => c.method === 'DELETE').map((c) => c.url);
+
+test('AI changed a frame: the notice, and Dismiss takes it away', async () => {
+  marked();
+  handlers[`DELETE ${BOARD}/ai-notice`] = () => {
+    server = { ...CANVAS, rev: CANVAS.rev + 1 };
+    return reply({ board: DOC.boards[0], rev: server.rev });
+  };
+  await open();
+  expect(screen.getByTestId('canvas-ai-notice').textContent).toContain('AI changed this frame');
+  fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+  await waitFor(() => expect(screen.queryByTestId('canvas-ai-notice')).toBeNull());
+  expect(deletes()).toEqual([`${BOARD}/ai-notice`]);
+});
+
+test('AI changed a frame: seeing the earlier one and bringing my version back', async () => {
+  marked();
+  handlers[`GET ${BOARD}/earlier`] = () => earlier(LINES);
+  handlers[`POST ${BOARD}/earlier/1/restore`] = restored;
+  await open();
+  fireEvent.click(screen.getByRole('button', { name: 'See the earlier one' }));
+  const dialog = await screen.findByTestId('canvas-ai-changes');
+  await waitFor(() => expect(dialog.textContent).toContain('Your version'));
+  expect(dialog.textContent).toContain('Changed by AI, ');
+  const mine = screen.getByRole('button', { name: 'Bring back my version' });
+  await waitFor(() => expect(document.activeElement).toBe(mine));
+  fireEvent.click(mine);
+  await waitFor(() => expect(screen.queryByTestId('canvas-ai-changes')).toBeNull());
+  expect(posts()[0]).toMatchObject({ url: `${BOARD}/earlier/1/restore`, body: { baseContentRev: 2 } });
+});
+
+test('AI changed a frame: keeping it, or opening all versions, also ends the notice', async () => {
+  marked();
+  handlers[`GET ${BOARD}/earlier`] = () => earlier(LINES);
+  await open();
+  fireEvent.click(screen.getByRole('button', { name: 'See the earlier one' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Keep what is here now' }));
+  expect(screen.queryByTestId('canvas-ai-changes')).toBeNull();
+  expect(deletes()).toEqual([`${BOARD}/ai-notice`]);
+  fireEvent.click(screen.getByRole('button', { name: 'See the earlier one' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'All earlier versions' }));
+  expect(await screen.findByTestId('canvas-earlier')).toBeTruthy();
+  expect(deletes()).toHaveLength(2);
+});

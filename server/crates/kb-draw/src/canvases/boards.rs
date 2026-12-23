@@ -14,7 +14,7 @@ use serde_json::{Map, Value, json};
 use super::content::{self, Files};
 use super::rows::{Size, get_canvas, get_row, member_role, persist, touch};
 use super::*;
-use super::{deleted, versions};
+use super::{deleted, earlier, versions};
 use crate::{Result, canvas_locks, canvas_png, sketches};
 
 /// What `add_board` is told.
@@ -40,6 +40,8 @@ pub struct AddBoard {
     pub y: Option<f64>,
     /// Make the height fit the page: the editor measures the page once and sets the height.
     pub fit: bool,
+    /// The AI team that makes the frame; it then counts as the last one to save it (`ai_saved_by`).
+    pub ai_team: Option<String>,
 }
 
 impl Default for AddBoard {
@@ -55,6 +57,7 @@ impl Default for AddBoard {
             x: None,
             y: None,
             fit: false,
+            ai_team: None,
         }
     }
 }
@@ -147,6 +150,14 @@ pub async fn add_board(session: &Session, canvas_id: &str, args: AddBoard) -> Re
     if let Some(info) = content.as_mut() {
         info.insert("rev".into(), json!(new_rev));
     }
+    let ai_team = args.ai_team.as_deref().filter(|t| !t.is_empty() && kind == "html");
+    // the page a record of this first save names; only a page frame has earlier versions
+    let shown = content
+        .as_ref()
+        .filter(|_| kind == "html")
+        .and_then(|c| c.get("entry"))
+        .and_then(Value::as_str)
+        .map(str::to_string);
     let (px, py) = content::free_spot(&doc, &page, w as f64, h as f64);
     let actor = activity::current_actor();
     let n_same = list(&doc, "boards").iter().filter(|b| b.get("page") == Some(&page)).count();
@@ -177,8 +188,14 @@ pub async fn add_board(session: &Session, canvas_id: &str, args: AddBoard) -> Re
     if args.fit && kind == "html" {
         board.insert("fit".into(), json!(true));
     }
+    if let Some(team) = ai_team {
+        board.insert("ai_saved_by".into(), json!(team.chars().take(80).collect::<String>()));
+    }
     if !written.is_empty() {
         content::write_revision(&c.id, &board_id, new_rev, &written)?;
+    }
+    if let Some(entry) = &shown {
+        earlier::stamp(&c.id, &board_id, new_rev, &earlier::Stamp::now(earlier::Why::Add, entry, ai_team))?;
     }
     list_mut(&mut doc, "boards").push(Value::Object(board.clone()));
     c.rev = (new_rev - 1) as i32;
@@ -186,6 +203,9 @@ pub async fn add_board(session: &Session, canvas_id: &str, args: AddBoard) -> Re
     write_doc(&c.id, &doc)?;
     c = persist(session, &read, &c).await?;
     session.commit().await?;
+    if shown.is_some() {
+        earlier::settle(&c.id, &board_id, new_rev);
+    }
     rows::reindex(session, &c).await?;
     let mut out = Map::new();
     out.insert("board".into(), Value::Object(board));
@@ -265,6 +285,18 @@ pub async fn put_board_content(
     opts: PutContent<'_>,
 ) -> Result<Map<String, Value>> {
     let _guard = serial(canvas_id).await;
+    save_content(session, canvas_id, board_id, files, opts, earlier::Why::Edit).await
+}
+
+/// `put_board_content` for a caller that already holds the canvas (`serial`); `why` goes on the revision's record.
+pub(super) async fn save_content(
+    session: &Session,
+    canvas_id: &str,
+    board_id: &str,
+    files: &Files,
+    opts: PutContent<'_>,
+    why: earlier::Why,
+) -> Result<Map<String, Value>> {
     let mut c = get_row(session, canvas_id, false).await?;
     let read = c.clone();
     member_role(session, &c).await?;
@@ -314,25 +346,26 @@ pub async fn put_board_content(
         info.insert("rev".into(), json!(new_rev));
         // who wrote this content, to say whose work a later save would replace
         info.insert("by".into(), json!(actor));
+        // the revision being replaced stays listed once the canvas no longer points at it
+        if let Some(rev) = cur_rev {
+            earlier::settle(&c.id, board_id, as_int(rev));
+        }
+        let shown = info.get("entry").and_then(Value::as_str).unwrap_or_default().to_string();
         content::write_revision(&c.id, board_id, new_rev, &written)?;
+        earlier::stamp(&c.id, board_id, new_rev, &earlier::Stamp::now(why, &shown, opts.ai_team))?;
         if let Value::Object(b) = &mut list_mut(&mut doc, "boards")[bi] {
+            // before the content changes: the mark depends on who saved what is being replaced
+            earlier::mark_saver(&c.id, &board, b, opts.ai_team);
             b.insert("kind".into(), json!("html"));
             b.insert("content".into(), Value::Object(info));
             b.insert("rev".into(), json!(new_rev));
-            match opts.ai_team.filter(|t| !t.is_empty()) {
-                Some(team) => {
-                    b.insert("ai_saved_by".into(), json!(team.chars().take(80).collect::<String>()));
-                }
-                None => {
-                    b.shift_remove("ai_saved_by");
-                }
-            }
         }
         c.rev = (new_rev - 1) as i32;
         touch(&mut c, &doc);
         write_doc(&c.id, &doc)?;
         c = persist(session, &read, &c).await?;
         session.commit().await?;
+        earlier::settle(&c.id, board_id, new_rev);
         versions::auto_version(session, &mut c).await?;
         Ok(())
     }
@@ -423,6 +456,8 @@ pub async fn duplicate_board(session: &Session, canvas_id: &str, board_id: &str)
     copy.insert("created_by".into(), json!(activity::current_actor()));
     // a person's copy is not the team's change
     copy.shift_remove("ai_saved_by");
+    copy.shift_remove("ai_changed");
+    let mut shown = None;
     if let Some(src_content) = src.get("content").filter(|v| pyjson::truthy(v)) {
         let old = board_dir(&c.id, board_id, src_content.get("rev").map_or(0, as_int))?;
         let files = content::read_tree(&old)?;
@@ -430,6 +465,10 @@ pub async fn duplicate_board(session: &Session, canvas_id: &str, board_id: &str)
             cc.insert("rev".into(), json!(new_rev));
         }
         content::write_revision(&c.id, &new_board_id, new_rev, &files)?;
+        if let Some(entry) = src_content.get("entry").and_then(Value::as_str) {
+            earlier::stamp(&c.id, &new_board_id, new_rev, &earlier::Stamp::now(earlier::Why::Add, entry, None))?;
+            shown = Some(());
+        }
     }
     list_mut(&mut doc, "boards").push(Value::Object(copy.clone()));
     c.rev = (new_rev - 1) as i32;
@@ -437,6 +476,9 @@ pub async fn duplicate_board(session: &Session, canvas_id: &str, board_id: &str)
     write_doc(&c.id, &doc)?;
     c = persist(session, &read, &c).await?;
     session.commit().await?;
+    if shown.is_some() {
+        earlier::settle(&c.id, &new_board_id, new_rev);
+    }
     rows::reindex(session, &c).await?;
     let mut out = Map::new();
     out.insert("board".into(), Value::Object(copy));
@@ -495,6 +537,7 @@ pub async fn copy_canvas(session: &Session, canvas_id: &str, title: Option<&str>
         if let Value::Object(m) = b {
             // the copy is a person's, the team's mark stays on the original
             m.shift_remove("ai_saved_by");
+            m.shift_remove("ai_changed");
             if let Some(Value::Object(content)) = m.get_mut("content").filter(|v| pyjson::truthy(v)) {
                 content.insert("rev".into(), json!(1));
             }
@@ -507,7 +550,12 @@ pub async fn copy_canvas(session: &Session, canvas_id: &str, title: Option<&str>
             let sid = sb.get("id").and_then(Value::as_str).unwrap_or("");
             let root = board_dir(&src.id, sid, content.get("rev").map_or(0, as_int))?;
             let files = content::read_tree(&root)?;
-            content::write_revision(&new_id, b.get("id").and_then(Value::as_str).unwrap_or(""), 1, &files)?;
+            let bid = b.get("id").and_then(Value::as_str).unwrap_or("");
+            content::write_revision(&new_id, bid, 1, &files)?;
+            if let Some(entry) = content.get("entry").and_then(Value::as_str) {
+                let record = earlier::Stamp::now(earlier::Why::Add, entry, None);
+                earlier::stamp(&new_id, bid, 1, &earlier::Stamp { done: true, ..record })?;
+            }
         }
     }
     let (count, bytes) = rows::totals(&doc);
