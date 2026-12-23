@@ -110,6 +110,18 @@ export default {
       await p.keyboard.press('Enter');
       await p.getByText('Added IDEA-1 to the Inbox').waitFor();
       await audit('idea-space');
+      await p.getByRole('tab', { name: 'Stages' }).click();
+      await p.getByRole('list', { name: 'Stages' }).waitFor();
+      await audit('idea-space-stages');
+      const made = await p.request.post(new URL('/api/idea-tickets/IDEA-1/assumption-records', p.url()).href, { data: { text: 'People want it', impact: 'high' } });
+      if (!made.ok()) throw new Error('assumption: ' + made.status());
+      await p.getByRole('tab', { name: 'Matrix' }).click();
+      const dot = p.getByTestId('matrix-dot').first();
+      await dot.waitFor();
+      await dot.focus();
+      await p.keyboard.press('Enter');
+      await p.getByRole('complementary', { name: 'Selected assumption' }).getByText('People want it').waitFor();
+      await audit('idea-space-matrix');
     });
     await s.step('axe: board', async () => {
       await home(s);

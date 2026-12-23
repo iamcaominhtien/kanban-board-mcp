@@ -35,6 +35,10 @@
   font-size: 12px;
 }
 
+.is-nowrap {
+  white-space: nowrap;
+}
+
 .is-kbd {
   display: inline-block;
   min-width: 18px;
@@ -125,19 +129,38 @@
 .is-seg-validated {
   background: #2e6f40;
 }
-.is-seg-testing {
-  background: #e8b93a;
-}
 .is-seg-disproved {
   background: #c4432a;
 }
-.is-seg-untested {
-  background: #e3e8e5;
+/* Black & white turns the green and the red into the same grey: disproved is hatched there instead */
+html[data-theme='bw'] .is-seg-disproved,
+html[data-theme='bw'] .is-dot-disproved {
+  background: repeating-linear-gradient(135deg, #1e2a22 0 1.5px, #fff 1.5px 3.5px);
+}
+html[data-theme='bw'] .is-bar > .is-seg-disproved,
+html[data-theme='bw'] .is-legend .is-seg-disproved,
+html[data-theme='bw'] .is-dot-disproved:not(.is-dot-sel, :hover) {
+  box-shadow: inset 0 0 0 1px #1e2a22;
 }
 .is-legend {
   display: flex;
-  gap: 16px;
-  padding: 10px 4px 0;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+}
+.is-legend-open {
+  background: #c7d2cb;
+}
+.is-readiness > .is-muted {
+  font-size: 12px;
+}
+/* the line under the list: the legend on the left, the count on the right */
+.is-foot {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin: 0 -24px;
+  padding: 14px 24px;
   font-size: 12px;
   color: var(--color-text-sec);
 }
@@ -152,13 +175,17 @@
   height: 8px;
   border-radius: 50%;
 }
-.is-count-pill-amber {
-  background: #fef6e7;
-  color: #7a5a06;
+.is-badge-amber {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #e8b93a;
+  color: #253d2c;
+  font: 700 11px/1.4 var(--font-mono);
 }
 .is-readiness-n {
-  font-size: 12px;
-  color: var(--color-text-sec);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #3a4a3e;
   white-space: nowrap;
 }
 
@@ -195,16 +222,17 @@
   align-items: center;
 }
 .is-demand > * + * {
-  margin-left: -3px;
+  margin-left: -6px;
 }
 .is-demand > span:not(.is-more) {
   border: 2px solid #fff;
   box-sizing: content-box;
 }
 .is-demand .is-more {
-  margin-left: 4px;
-  font-size: 11.5px;
-  color: var(--color-text-sec);
+  margin-left: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #3a4a3e;
 }
 
 .is-tag {
@@ -214,6 +242,11 @@
   background: var(--is-grey-bg);
   color: var(--color-text-sec);
   font-size: 11.5px;
+}
+.is-assign {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 .is-warn {
   display: inline-flex;
@@ -361,34 +394,57 @@
 
 /* ── space header ── */
 
+/* The header keeps one row: it measures itself, and gives up words before it gives up a control. Two rows are the last
+   resort (a phone, or a laptop with the Board AI open). */
 .is-head {
+  container: is-head / inline-size;
+  position: relative;
+  z-index: 20;
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 14px 22px 10px;
   flex-wrap: wrap;
+  gap: 12px;
+  padding: 14px 24px;
+  border-bottom: 1px solid var(--color-border);
+  background: #fbfcfb;
 }
-.is-title {
-  font-size: 20px;
-  font-weight: 800;
-  letter-spacing: -0.01em;
-  display: flex;
+.is-head > *,
+.is-triage-head > * {
+  flex-shrink: 0;
+}
+.is-head-bulb {
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  margin: 0;
+  border-radius: 9px;
+  background: #e6f2ea;
+  color: #2e6f40;
+}
+.is-head .is-btn {
+  height: 34px;
+}
+.is-head > .is-tabs {
+  margin-left: 6px;
 }
 .is-tabs {
   display: inline-flex;
   padding: 3px;
-  border-radius: 9px;
+  border-radius: 8px;
   background: var(--is-grey-bg);
   gap: 2px;
 }
 .is-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   border: none;
   background: none;
-  padding: 5px 13px;
-  border-radius: 7px;
-  font-size: 13px;
+  padding: 5px 11px;
+  border-radius: 6px;
+  font-size: 12.5px;
   font-weight: 600;
   color: var(--color-text-sec);
   cursor: pointer;
@@ -397,45 +453,248 @@
 .is-tab[aria-selected='true'] {
   background: #fff;
   color: var(--color-text-pri);
-  box-shadow: 0 1px 3px rgba(30, 42, 34, 0.12);
+  box-shadow: 0 1px 2px rgba(30, 42, 34, 0.1);
 }
 .is-grow {
   flex: 1;
 }
+.is-head > .is-grow {
+  flex: 1 1 0;
+}
 .is-search {
   position: relative;
-  width: 240px;
+  flex: 0 1 240px;
+  min-width: 110px;
+}
+/* starts narrow and grows, so that a tight header narrows it instead of wrapping */
+.is-head > .is-search {
+  flex: 240 1 110px;
+  max-width: 240px;
+}
+.is-search > svg {
+  position: absolute;
+  left: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--color-text-sec);
+  pointer-events: none;
 }
 .is-search .is-input {
-  padding-right: 28px;
+  height: 34px;
+  padding: 0 32px;
+  border-color: #c7d2cb;
+  text-overflow: ellipsis;
 }
 .is-search .is-kbd {
   position: absolute;
-  right: 7px;
-  top: 6px;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
 }
-.is-count-pill {
-  display: inline-block;
-  min-width: 18px;
-  padding: 0 6px;
-  border-radius: 9999px;
-  background: var(--color-forest);
-  color: #fff;
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 18px;
-  text-align: center;
+.is-head .is-kbd {
+  border: 1px solid #dce6df;
+  border-radius: 4px;
+  background: #f6faf7;
+  font-weight: 500;
 }
-.is-count-pill-muted {
-  background: #cfd8d2;
+.is-btn-toggle[aria-pressed='true'].is-btn {
+  border-color: #2e6f40;
+  background: #f1f8f3;
   color: var(--color-text-pri);
+}
+.is-hd-n {
+  font-weight: 700;
+}
+.is-switch-name {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 700;
+}
+/* What gives way first: the key cap, then the word of Ask, then the words of the views you are not in. The search
+   narrows before any of them. Stages holds one control more than the List, and Matrix a wider one. */
+@container is-head (max-width: 1052px) {
+  .is-head-list .is-hd-kbd {
+    display: none;
+  }
+  .is-head-list .is-switch-name {
+    max-width: 110px;
+  }
+}
+@container is-head (max-width: 992px) {
+  .is-head-list .is-hd-opt {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .is-head-list .is-switch-name {
+    max-width: 110px;
+  }
+}
+@container is-head (max-width: 962px) {
+  .is-head-list .is-tab:not([aria-selected='true']) .is-tab-t {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+@container is-head (max-width: 1182px) {
+  .is-head-stages .is-hd-kbd {
+    display: none;
+  }
+}
+@container is-head (max-width: 1152px) {
+  .is-head-stages .is-hd-opt {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .is-head-stages .is-switch-name {
+    max-width: 110px;
+  }
+}
+@container is-head (max-width: 1062px) {
+  .is-head-stages .is-tab:not([aria-selected='true']) .is-tab-t {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+@container is-head (max-width: 1212px) {
+  .is-head-matrix .is-hd-kbd {
+    display: none;
+  }
+}
+@container is-head (max-width: 1162px) {
+  .is-head-matrix .is-hd-opt {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .is-head-matrix .is-switch-name {
+    max-width: 110px;
+  }
+}
+@container is-head (max-width: 1082px) {
+  .is-head-matrix .is-tab:not([aria-selected='true']) .is-tab-t {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+@container is-head (max-width: 1015px) {
+  .is-head > * {
+    margin-left: -4px;
+  }
+  .is-hd-opt2 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+@container is-head (max-width: 940px) {
+  .is-switch-name {
+    max-width: 96px;
+  }
+  .is-fsel-head > select {
+    max-width: 116px;
+  }
+  .is-tab .is-tab-t {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+/* the triage header carries more: the hint and the progress bar go first, the count last */
+.is-triage-progress.is-bar {
+  width: 160px;
+}
+@container is-triage-head (max-width: 1640px) {
+  .is-triage-sub {
+    display: none;
+  }
+}
+@container is-triage-head (max-width: 1326px) {
+  .is-triage-progress.is-bar {
+    width: 80px;
+  }
+  .is-switch-name {
+    max-width: 110px;
+  }
+}
+@container is-triage-head (max-width: 1246px) {
+  .is-hd-kbd {
+    display: none;
+  }
+}
+@container is-triage-head (max-width: 1218px) {
+  .is-triage-progress.is-bar {
+    display: none;
+  }
+}
+@container is-triage-head (max-width: 1180px) {
+  .is-tab .is-tab-t,
+  .is-hd-opt {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+@container is-triage-head (max-width: 1000px) {
+  .is-advice-switch > .is-muted {
+    display: none;
+  }
+}
+@container is-triage-head (max-width: 840px) {
+  .is-triage-count {
+    display: none;
+  }
 }
 
 .is-body {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 0 22px 22px;
+  padding: 14px 24px 22px;
+  background: #fbfcfb;
+}
+.is-body-stages,
+.is-body-matrix {
+  padding-top: 20px;
+}
+.is-body-list {
+  container: is-list / inline-size;
+  padding-bottom: 0;
+}
+.is-body-matrix {
+  display: flex;
+  flex-direction: column;
 }
 
 /* ── project switcher ── */
@@ -448,7 +707,9 @@
   z-index: 30;
   top: 38px;
   left: 0;
-  min-width: 250px;
+  width: 300px;
+  max-height: min(70vh, 520px);
+  overflow-y: auto;
   padding: 6px;
   border: 1px solid var(--color-border);
   border-radius: 12px;
@@ -470,14 +731,23 @@
 }
 .is-switch-item:hover,
 .is-switch-item[aria-checked='true'] {
-  background: var(--color-mint);
+  background: #f1f8f3;
+}
+.is-switch-item .is-grow {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.is-switch-item > svg:last-child:not(:first-child) {
+  color: #2e6f40;
 }
 .is-switch-item .is-grow {
   flex: 1;
 }
 .is-dot {
-  width: 9px;
-  height: 9px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
   flex-shrink: 0;
 }
@@ -492,7 +762,7 @@
 .is-filters {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   flex-wrap: wrap;
   margin-bottom: 12px;
 }
@@ -511,16 +781,64 @@
   color: var(--color-text-body);
 }
 .is-chip[aria-pressed='true'] {
-  background: var(--color-ink);
-  border-color: var(--color-ink);
-  color: #fff;
+  border-color: #2e6f40;
+  background: #f1f8f3;
+  color: var(--color-text-pri);
 }
-.is-chip small {
-  font-size: 11px;
-  opacity: 0.75;
+.is-chip b {
+  font-weight: 700;
+}
+.is-filter-group {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+}
+/* a dropdown with its name beside it and its icon inside */
+.is-fsel {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--color-text-sec);
+}
+.is-fsel-box {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.is-fsel-box > svg {
+  position: absolute;
+  left: 10px;
+  color: var(--color-text-sec);
+  pointer-events: none;
+}
+.is-fsel-box > select {
+  /* as wide as the value picked, where the browser can; never wider than a long tag needs */
+  field-sizing: content;
+  max-width: 150px;
+  min-height: 28px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--color-border);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text-pri);
+}
+.is-fsel-box > select.is-fsel-icon {
+  padding-left: 29px;
+}
+.is-fsel-head > select {
+  height: 34px;
+  max-width: 170px;
+  border-color: #c7d2cb;
+  font-size: 13px;
+  font-weight: 500;
 }
 .is-table {
   width: 100%;
+  table-layout: fixed;
   border-collapse: separate;
   border-spacing: 0;
   background: #fff;
@@ -528,21 +846,111 @@
   border-radius: 12px;
   overflow: hidden;
 }
+.is-th-stage {
+  width: 130px;
+}
+.is-th-ready {
+  width: 208px;
+}
+.is-th-demand {
+  width: 124px;
+}
+.is-th-ticket {
+  width: 150px;
+}
+.is-th-updated {
+  width: 116px;
+}
+.is-th-project {
+  width: 202px;
+}
+/* the other columns give way, so that a title keeps room to be read */
+@container is-list (max-width: 1060px) {
+  .is-th-stage {
+    width: 110px;
+  }
+  .is-th-ready {
+    /* "No assumptions" beside its bar */
+    width: 180px;
+  }
+  .is-th-demand {
+    width: 104px;
+  }
+  .is-th-ticket {
+    width: 98px;
+  }
+  .is-th-updated {
+    width: 104px;
+  }
+  .is-th-project {
+    width: 190px;
+  }
+  .is-table .is-bar {
+    width: 64px;
+  }
+  .is-table th.is-th-ready {
+    white-space: normal;
+  }
+}
 .is-table th {
-  padding: 9px 12px;
+  padding: 9px 6px;
   border-bottom: 1px solid var(--color-border);
   background: #fbfcfb;
   text-align: left;
   font-size: 11px;
   font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.06em;
   color: var(--color-text-sec);
+  white-space: nowrap;
 }
 .is-table td {
-  padding: 10px 12px;
+  padding: 11px 6px;
   border-bottom: 1px solid #eef2ef;
   vertical-align: middle;
+}
+.is-table th:first-child,
+.is-table td:first-child {
+  padding-left: 16px;
+}
+.is-table th:last-child,
+.is-table td:last-child {
+  padding-right: 16px;
+  text-align: right;
+}
+.is-td-updated {
+  font-size: 12px;
+  white-space: nowrap;
+}
+.is-table .is-demand > span:not(.is-more) {
+  font-size: 9px !important; /* over the avatar's own inline size: two letters have to fit where they overlap */
+}
+/* tags in the list and on the cards are small square labels */
+.is-table .is-tag,
+.is-card .is-tag {
+  padding: 0 7px;
+  border-radius: 5px;
+  background: #f1f5f2;
+  color: #3a4a3e;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 19px;
+}
+.is-table .is-ticket-chip {
+  height: 20px;
+}
+.is-row-project {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  font-weight: 500;
+}
+.is-row-project > span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .is-table tr:last-child td {
   border-bottom: none;
@@ -553,10 +961,14 @@
 .is-row:hover td,
 .is-row:focus-visible td,
 .is-row[aria-selected='true'] td {
-  background: #f3f9f5;
+  background: #f1f8f3;
 }
 .is-row:focus-visible {
   outline: none;
+}
+.is-row:focus-visible td:first-child,
+.is-row[aria-selected='true'] td:first-child {
+  box-shadow: inset 3px 0 0 #2e6f40;
 }
 /* the reason an idea was archived, on its row */
 .is-archive-note {
@@ -585,6 +997,10 @@
   font-size: 13.5px;
   font-weight: 700;
   color: var(--color-text-pri);
+  overflow-wrap: anywhere;
+}
+.is-row-title > span:first-child {
+  min-width: 0;
 }
 .is-row-who {
   display: inline-flex;
@@ -596,9 +1012,9 @@
 .is-row-sub {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   flex-wrap: wrap;
-  margin-top: 3px;
+  margin-top: 5px;
   font-size: 12px;
   color: var(--color-text-sec);
 }
@@ -745,7 +1161,8 @@
 .is-stages {
   display: grid;
   grid-auto-flow: column;
-  grid-auto-columns: minmax(250px, 1fr);
+  /* five columns fit from about 1050 px of window; below that the board scrolls sideways */
+  grid-auto-columns: minmax(176px, 1fr);
   gap: 12px;
   align-items: start;
   overflow-x: auto;
@@ -778,7 +1195,8 @@
   flex-shrink: 0;
 }
 .is-col-hint {
-  padding: 0 4px;
+  padding: 0 0 0 4px;
+  letter-spacing: -0.01em;
   font-size: 11.5px;
   color: var(--color-text-sec);
 }
@@ -809,6 +1227,7 @@
   outline: none;
 }
 .is-card-title {
+  overflow-wrap: anywhere;
   font-size: 13px;
   font-weight: 700;
   line-height: 1.35;
@@ -824,8 +1243,17 @@
 .is-card-foot {
   display: flex;
   align-items: center;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 4px 8px;
   min-height: 24px;
+}
+.is-card .is-bar {
+  width: 70px;
+}
+.is-card-back {
+  font-size: 12px;
+  color: var(--color-text-sec);
+  white-space: nowrap;
 }
 .is-card-votes {
   display: inline-flex;
@@ -837,6 +1265,7 @@
 }
 .is-card-key {
   font-size: 10.5px;
+  white-space: nowrap;
 }
 .is-ticket-chip {
   display: inline-flex;
@@ -856,34 +1285,20 @@
 
 .is-matrix-wrap {
   display: grid;
-  grid-template-columns: 1fr 280px;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 330px);
   gap: 16px;
-  align-items: start;
 }
 .is-matrix {
   position: relative;
-  height: 480px;
+  min-height: 600px;
   margin: 0 0 26px 26px;
   isolation: isolate;
   border: 1px solid #e3e8e5;
   border-radius: 10px;
-  background:
-    linear-gradient(
-      to right,
-      transparent calc(50% - 0.5px),
-      #e3e8e5 calc(50% - 0.5px),
-      #e3e8e5 calc(50% + 0.5px),
-      transparent calc(50% + 0.5px)
-    ),
-    linear-gradient(
-      to top,
-      transparent calc(50% - 0.5px),
-      #e3e8e5 calc(50% - 0.5px),
-      #e3e8e5 calc(50% + 0.5px),
-      transparent calc(50% + 0.5px)
-    );
 }
 .is-quad {
+  box-sizing: border-box;
   position: absolute;
   z-index: -1;
   width: 50%;
@@ -899,6 +1314,8 @@
 .is-quad-tl {
   top: 0;
   left: 0;
+  border-right: 1px solid #e3e8e5;
+  border-bottom: 1px solid #e3e8e5;
   border-top-left-radius: 10px;
   background: #fef6e7;
   color: #7a5a06;
@@ -910,6 +1327,7 @@
 .is-quad-tr {
   top: 0;
   right: 0;
+  border-bottom: 1px solid #e3e8e5;
   border-top-right-radius: 10px;
   background: #f1f8f3;
   color: #1f5a31;
@@ -921,6 +1339,7 @@
 .is-quad-bl {
   bottom: 0;
   left: 0;
+  border-right: 1px solid #e3e8e5;
   border-bottom-left-radius: 10px;
   background: #fbfcfb;
   color: #5b6b60;
@@ -940,28 +1359,25 @@
   right: 12px;
   bottom: 10px;
 }
-.is-dot-at {
-  position: absolute;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  transform: translate(-8px, 50%);
-}
-.is-dot-at-left {
-  flex-direction: row-reverse;
-  transform: translate(calc(-100% + 8px), 50%);
-}
 .is-dot-btn {
-  flex-shrink: 0;
-  width: 16px;
-  height: 16px;
+  position: absolute;
+  width: 14px;
+  height: 14px;
   padding: 0;
   border: 2px solid #fff;
   border-radius: 50%;
-  box-shadow: 0 1px 4px rgba(30, 42, 34, 0.35);
+  transform: translate(-50%, 50%);
   cursor: pointer;
 }
+/* easier to hit than the dot is big */
+.is-dot-btn::after {
+  content: '';
+  position: absolute;
+  inset: -5px;
+  border-radius: 50%;
+}
 .is-dot-label {
+  position: absolute;
   max-width: 240px;
   padding: 1px 5px;
   border: none;
@@ -973,21 +1389,33 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  transform: translate(13px, 50%);
   cursor: pointer;
+}
+.is-dot-label-left {
+  transform: translate(calc(-100% - 13px), 50%);
 }
 .is-dot-label-sel {
   background: #fff;
-  box-shadow: 0 0 0 1px #2e6f40;
+  font-weight: 700;
 }
-.is-dot-sel {
-  outline: 3px solid var(--color-ink);
-  outline-offset: 1px;
+/* the label of a dot that had no room for one: over its neighbours while it is picked or pointed at */
+.is-dot-label-top {
+  z-index: 2;
+  /* a dot under it can still be picked */
+  pointer-events: none;
+  background: #fff;
+  box-shadow: 0 1px 6px rgba(30, 42, 34, 0.25);
 }
-.is-dot-disproved {
-  border-radius: 3px;
+.is-dot-sel,
+.is-dot-btn:hover {
+  z-index: 3;
+  box-shadow: 0 0 0 4px rgba(46, 111, 64, 0.18);
 }
-.is-dot-validated {
-  box-shadow: 0 0 0 2px var(--color-sage);
+.is-dot-btn:focus-visible {
+  z-index: 3;
+  outline: 2px solid #1e2a22;
+  outline-offset: 2px;
 }
 .is-axis-y,
 .is-axis-x {
@@ -1008,25 +1436,64 @@
   left: 50%;
   transform: translateX(-50%);
 }
-.is-matrix-test {
-  margin-top: 12px;
-  padding: 10px;
-  border-radius: 8px;
-  background: #f6faf7;
-  font-size: 12.5px;
-  line-height: 1.5;
-  color: #3a4a3e;
-}
 .is-matrix-side {
-  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
   border: 1px solid var(--color-border);
-  border-radius: 12px;
+  border-radius: 10px;
   background: #fff;
 }
 .is-matrix-text {
-  margin: 6px 0 10px;
-  font-weight: 600;
-  line-height: 1.45;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.is-astatus {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.is-btn-wide {
+  justify-content: center;
+  height: 34px;
+}
+/* a ticket as a small card (the matrix panel, the assumptions) */
+.is-tcard {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: #f6faf7;
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: #3a4a3e;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+button.is-tcard {
+  cursor: pointer;
+}
+button.is-tcard:disabled {
+  cursor: default;
+}
+button.is-tcard:hover:not(:disabled),
+button.is-tcard:focus-visible {
+  border-color: #2e6f40;
+}
+.is-tcard .is-ticket-chip {
+  height: 20px;
+  vertical-align: 1px;
+}
+.is-tcard-sub {
+  font-size: 12px;
+  color: var(--color-text-sec);
 }
 .is-dl {
   display: grid;
@@ -1045,24 +1512,15 @@
   align-items: center;
   min-height: 30px;
 }
+.is-matrix-side .is-dl {
+  gap: 8px 10px;
+  grid-template-columns: 98px 1fr;
+}
 .is-matrix-side .is-dl dt,
 .is-matrix-side .is-dl dd {
   padding-top: 0;
   min-height: 0;
 }
-.is-side-actions {
-  display: flex;
-  gap: 8px;
-  margin-top: 14px;
-  flex-wrap: wrap;
-}
-.is-matrix-side .is-side-actions {
-  flex-direction: column;
-}
-.is-matrix-side .is-side-actions .is-btn {
-  justify-content: center;
-}
-
 /* ── triage ── */
 
 .is-triage-root {
@@ -1073,8 +1531,12 @@
   background: #fff;
 }
 .is-triage-head {
+  container: is-triage-head / inline-size;
+  position: relative;
+  z-index: 20;
   display: flex;
   align-items: center;
+  /* beside an open Ask panel it may be too narrow even for its icons */
   flex-wrap: wrap;
   gap: 12px;
   padding: 12px 22px;
@@ -1086,12 +1548,6 @@
   font-size: 20px;
   font-weight: 800;
 }
-.is-triage-head {
-  flex-wrap: nowrap;
-}
-.is-triage-head > * {
-  flex-shrink: 0;
-}
 .is-triage-head > .is-triage-sub {
   flex-shrink: 1;
   min-width: 0;
@@ -1102,9 +1558,6 @@
 }
 .is-triage-head > .is-grow {
   flex-shrink: 1;
-}
-.is-triage-progress.is-bar {
-  width: 160px;
 }
 .is-focus > .is-link {
   align-self: flex-start;
@@ -2027,7 +2480,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.is-head .is-btn[aria-pressed='true'],
+.is-head .is-btn:not(.is-btn-toggle)[aria-pressed='true'],
 .is-triage-head .is-btn[aria-pressed='true'] {
   border-color: #cfc8f3;
   background: #efe8fb;

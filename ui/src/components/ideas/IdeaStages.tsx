@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { IdeaRow, IdeaStage } from '../../types/idea';
 import { STAGE_LABELS } from '../../types/idea';
-import { AiChip, Demand, ReadinessBar, StateCard, shortDate } from './ideaShared';
+import { AiChip, ReadinessBar, StateCard, backDate } from './ideaShared';
 import { IdeaIcon } from './ideaIcons';
 import { WarningChip } from './IdeaList';
 
@@ -18,12 +18,13 @@ const STAGE_DOTS: Record<IdeaStage, string> = {
 /** Columns an idea cannot be dropped into by hand: Building comes from Promote, Shipped from the ticket. */
 const NO_DROP_HINT: IdeaStage[] = ['building', 'shipped'];
 
-const COLUMNS: { stage: IdeaStage; hint: string }[] = [
-  { stage: 'exploring', hint: 'Learning what must be true.' },
+/** Only the columns whose name does not say how an idea gets there explain themselves. */
+const COLUMNS: { stage: IdeaStage; hint?: string }[] = [
+  { stage: 'exploring' },
   { stage: 'ready', hint: 'Everything that matters has been tested.' },
   { stage: 'building', hint: 'Promoted. Follows the ticket.' },
-  { stage: 'parked', hint: 'Back on a date.' },
-  { stage: 'shipped', hint: 'The ticket is Done.' },
+  { stage: 'parked' },
+  { stage: 'shipped' },
 ];
 
 interface Props {
@@ -75,7 +76,7 @@ export function IdeaStages({ ideas, showArchived, onOpen, onMove }: Props) {
               <b>{STAGE_LABELS[stage]}</b>
               <span className="is-muted">{items.length}</span>
             </header>
-            <div className="is-col-hint">{hint}</div>
+            {hint && <div className="is-col-hint">{hint}</div>}
             {items.map((idea) => (
               <article
                 key={idea.id}
@@ -96,7 +97,7 @@ export function IdeaStages({ ideas, showArchived, onOpen, onMove }: Props) {
                 </div>
                 {idea.warnings.slice(0, 1).map((w) => (
                   <span key={w} className="is-card-chip">
-                    <WarningChip warning={w} />
+                    <WarningChip warning={w} plain />
                   </span>
                 ))}
                 {idea.tags.length > 0 && (
@@ -110,18 +111,17 @@ export function IdeaStages({ ideas, showArchived, onOpen, onMove }: Props) {
                 )}
                 <ReadinessBar idea={idea} />
                 <div className="is-card-foot">
-                  <span className="is-card-votes">
+                  <span
+                    className="is-card-votes"
+                    title={idea.voters.length ? `Wanted by ${idea.voters.join(', ')}` : 'Nobody has asked for this yet'}
+                  >
                     <IdeaIcon name="thumb" size={13} color="#5B6B60" />
-                    {idea.voters.length ? (
-                      <Demand voters={idea.voters} max={2} title={`Wanted by ${idea.voters.join(', ')}`} />
-                    ) : (
-                      <span title="Nobody has asked for this yet">0</span>
-                    )}
+                    {idea.voters.length}
                   </span>
                   <span className="is-mono is-muted is-card-key">{idea.id}</span>
                   <span className="is-grow" />
                   {idea.stage === 'parked' && idea.parkUntil && (
-                    <span className="is-muted">Back {shortDate(idea.parkUntil)}</span>
+                    <span className="is-card-back">Back {backDate(idea.parkUntil)}</span>
                   )}
                   {idea.ticket && (
                     <span

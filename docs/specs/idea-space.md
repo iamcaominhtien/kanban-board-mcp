@@ -23,6 +23,12 @@ The stage follows readiness between two stages only: an Exploring idea that beco
 
 "Active" is Exploring, Ready, Building and Parked. A search matches the reason and note of an archived idea too, and the List shows archived matches after the others under Active; Stages, Matrix and the Ready filter show no archived idea.
 
+## The views
+
+- **Header**: one row for all four views: the project switcher, the view tabs, search, and the actions. List shows the filter chips, the Source and Tag filters and the sort; Stages and Matrix show only what they use.
+- **Switcher**: this project, All projects or No project, with their counts. All projects and No project are remembered while the sidebar's project stays the same; picking another project in the sidebar goes back to that project (and to its board).
+- **Readiness bar**: validated is green, disproved is red (hatched in Black & white), untested and testing are grey. The legend is under the List.
+
 ### The conversion of existing ideas
 
 Migration `f4a6b8c0d2e4` converts the old ideas once, after saving a copy of the database next to it (`kanban.before-idea-space-<date>.db`, only when there are ideas). See [the migration table](../../design/screens/idea-promote-migration.md) and its "As shipped" notes. Nothing is deleted: the old columns stay.
@@ -61,7 +67,9 @@ They use the project's Board AI member, so its limits, permissions and cost disp
 ## Where it differs from the boards
 
 - **Shape with AI** is its own docked panel on the idea page (drafts with Add buttons, an AI chip until a person edits), not the shared ticket chat dock.
-- **Matrix**: the vertical axis is the impact; the horizontal axis is a simple strength from the status plus a little for each piece of evidence (`evidenceStrength`).
+- **Matrix**: the vertical axis is the impact. The horizontal axis follows the status first: untested and testing stay left of the middle, validated and disproved right of it; each piece of evidence moves a dot a little further right on its own side (`evidenceStrength`). Dots that would cover each other move aside inside their quarter, and one whose label has no room shows it on hover, focus or when selected. A disproved dot is red and is the first to get a label where there is room; the other colours come from the idea's key, so a search does not change them. After opening a test ticket, Idea Space reopens on the matrix of that project with the dot selected.
+- **All projects and No project lists** show the project instead of Demand and Ticket; a promoted idea keeps its ticket chip beside the title.
+- **Archived ideas in Stages** open from an "Archived" button in the header, not from the filter chips, because Stages has none.
 - **Promote** carries evidence into the description as an "Attachments from the idea" list (pictures show, links link, sketches and diagrams keep their own markdown line) rather than as separate attachment records.
 - **Weekly grooming** is not a ticket schedule: AI Schedules run an AI member on a ticket, so the digest has its own hourly check instead; it still shows in the Idea Space home and the Inbox, and nobody is notified.
 - **Open questions** of the design: Quick add is `Alt+N`; "Ready" needs every high-impact assumption validated; the workspace folder follows the retention you pick (default: while open, then 30 days after it is closed); costs shown for AI actions are examples until the first real call, then the metered cost.

@@ -176,9 +176,9 @@ export default {
       await m.getByRole('button', { name: /^People work on trains/ }).click();
       const side = p.getByRole('complementary', { name: 'Selected assumption' });
       await side.getByText('People work on trains without signal').first().waitFor();
-      await side.getByText('Offline mode', { exact: true }).waitFor();
+      await side.getByText('Idea: Offline mode', { exact: true }).waitFor();
       await side.getByText('High', { exact: true }).waitFor();
-      await side.getByText('1 piece', { exact: true }).waitFor();
+      await side.getByText('1 link', { exact: true }).waitFor();
       await side.getByText('Untested', { exact: true }).waitFor();
       await side.getByText('No test yet').waitFor();
       await side.getByRole('button', { name: 'Mark validated' }).click();
@@ -186,6 +186,64 @@ export default {
       await side.getByText('Validated', { exact: true }).waitFor();
       await side.getByRole('button', { name: 'Mark validated' }).waitFor({ state: 'detached' });
       await m.getByRole('button', { name: /People work on trains.*validated/ }).waitFor();
+    });
+    await s.step('Matrix: what is open stays left of the middle, what is settled is right of it, disproved is red', async () => {
+      const m = p.getByRole('group', { name: 'Assumptions by impact and evidence' });
+      const box = await m.boundingBox();
+      const middle = box.x + box.width / 2;
+      const centre = async (text) => { const b = await m.getByRole('button', { name: new RegExp('^' + text) }).boundingBox(); return b.x + b.width / 2; };
+      if (!((await centre('People work on trains')) > middle)) throw new Error('a validated assumption should sit right of the middle');
+      for (const open of ['Most users prefer dark', 'Sync conflicts are rare']) {
+        if (!((await centre(open)) < middle)) throw new Error(`"${open}" is not tested yet and should sit left of the middle`);
+      }
+      const api = async (method, path, data) => {
+        const res = await p.request.fetch(new URL(path, p.url()).href, { method, data });
+        if (!res.ok()) throw new Error(`${method} ${path}: ${res.status()}`);
+        return res.json();
+      };
+      const conflicts = (await api('GET', '/api/idea-tickets/IDEA-1')).assumptions.find((a) => a.text.startsWith('Sync conflicts'));
+      // a lot of evidence does not make a test finished
+      for (let i = 0; i < 6; i++) await api('POST', '/api/idea-tickets/IDEA-1/evidence', { assumption_ids: [conflicts.id], kind: 'note', ref: `n${i}`, title: `Note ${i}` });
+      await api('PATCH', `/api/idea-tickets/IDEA-1/assumption-records/${conflicts.id}`, { status: 'testing' });
+      await m.getByRole('button', { name: /^Sync conflicts.*testing/ }).waitFor();
+      if (!((await centre('Sync conflicts')) < middle)) throw new Error('a Testing assumption with much evidence should stay left');
+      await api('PATCH', `/api/idea-tickets/IDEA-1/assumption-records/${conflicts.id}`, { status: 'disproved' });
+      const dot = m.getByRole('button', { name: /^Sync conflicts.*disproved/ });
+      await dot.waitFor();
+      if (!((await centre('Sync conflicts')) > middle)) throw new Error('a disproved assumption should sit right of the middle');
+      const color = await dot.evaluate((e) => getComputedStyle(e).backgroundColor);
+      if (color !== 'rgb(196, 67, 42)') throw new Error('a disproved dot is not red: ' + color);
+      await api('PATCH', `/api/idea-tickets/IDEA-1/assumption-records/${conflicts.id}`, { status: 'untested' });
+    });
+    await s.step('Matrix: the search and "All open ideas" narrow the dots; the way back is on the screen', async () => {
+      const dots = p.getByTestId('matrix-dot');
+      const pick = p.getByRole('combobox', { name: 'Ideas in the matrix' });
+      await pick.selectOption({ label: 'Shipped ideas' });
+      await p.getByRole('heading', { name: 'No idea matches' }).waitFor();
+      await p.getByRole('button', { name: 'Clear search and filters' }).click();
+      await dots.nth(2).waitFor();
+      await p.getByRole('textbox', { name: 'Search ideas' }).fill('Dark theme');
+      await p.waitForFunction(() => document.querySelectorAll('[data-testid="matrix-dot"]').length === 1);
+      await p.getByRole('textbox', { name: 'Search ideas' }).fill('');
+      await dots.nth(2).waitFor();
+    });
+    await s.step('Matrix: the test ticket of an assumption shows its title and status, and opens', async () => {
+      const m = p.getByRole('group', { name: 'Assumptions by impact and evidence' });
+      const idea = await (await p.request.get(new URL('/api/idea-tickets/IDEA-3', p.url()).href)).json();
+      const res = await p.request.post(new URL(`/api/idea-tickets/IDEA-3/assumption-records/${idea.assumptions[0].id}/test-ticket`, p.url()).href, { data: { title: 'Ask five members' } });
+      if (!res.ok()) throw new Error('test ticket: ' + res.status());
+      await m.getByRole('button', { name: /^Most users prefer dark/ }).click();
+      const ticket = p.getByRole('complementary', { name: 'Selected assumption' }).getByTestId('ticket-card');
+      await ticket.getByText('Ask five members').waitFor();
+      await ticket.getByText(/^(Backlog|To do) · Unassigned$/).waitFor();
+      await ticket.click();
+      await p.getByRole('dialog', { name: /^Ticket / }).waitFor();
+      await p.getByRole('dialog', { name: /^Ticket / }).getByRole('button', { name: 'Close', exact: true }).click();
+      await p.getByRole('dialog', { name: /^Ticket / }).waitFor({ state: 'detached' });
+      await p.getByRole('button', { name: 'Idea Space' }).click();
+      // the ticket opened on its board; Idea Space is where it was left, with the dot still picked
+      await m.locator('[aria-pressed="true"][aria-label^="Most users prefer dark"]').waitFor();
+      await m.getByRole('button', { name: /^People work on trains/ }).click();
     });
     await s.step('Matrix: Open the idea goes to its page', async () => {
       await p.getByRole('complementary', { name: 'Selected assumption' }).getByRole('button', { name: 'Open the idea' }).click();
