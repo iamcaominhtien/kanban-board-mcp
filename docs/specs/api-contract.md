@@ -90,7 +90,7 @@ An access request writes a CommentEvent `{kind: "access_request", page_id: null,
 | DELETE | /tickets/{id}/test-cases/{tcId} | — | TicketRead |
 
 ### Docs comments
-Comments belong to a Docs page (not a version) and follow it through history and restore; a page in the Recycle Bin hides its comments, and purging it deletes them. The caller is the `X-Actor` header (default `user`, the board owner = admin; `agent` = member; any other name is looked up among the project's members by name, and an unknown name is read-only).
+Comments belong to a Docs page (not a version) and follow it through history and restore; a page in the Recycle Bin hides its comments, and purging it deletes them. The caller is the `X-Actor` header (default `user`, the board owner = admin; `agent` = member; any other name is looked up among the project's members by name, and an unknown name is read-only). A name that is not printable ASCII is sent as `UTF-8''` followed by its percent-encoded UTF-8 (RFC 8187, prefix case-sensitive); the server decodes it.
 
 | Method | Path | Body | Response | Status |
 |---|---|---|---|---|

@@ -14,7 +14,8 @@ use kb_base::{Routes, activity, ctx, events};
 use kb_db::database;
 
 /// The app's actor middleware (`kb-app/src/middleware.rs`), as far as the tools need it: each request has a
-/// context of its own, acting as the board's user, or as `X-Actor` when the header is sent.
+/// context of its own, acting as the board's user, or as `X-Actor` when the header is sent. It does not decode a
+/// `UTF-8''` name: no test here sends one.
 async fn record_activity_actor(request: Request, next: Next) -> Response {
     // read the headers first: a borrow of the request must not live across the await
     let (actor, origin) = {
