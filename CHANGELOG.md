@@ -9,11 +9,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/). Version
 ## [Unreleased]
 
 ### Fixed
+- The window that signs an AI account in could miss a part of what the CLI printed, such as the sign-in link, when it opened at the moment the CLI printed it.
 - **AI team, project scan**: the packages of a repository are read in the order of their names. They were read in the order the disk lists the folders, so the same repository could get other test and build commands, and with more than twelve packages other packages, on another computer.
 - **AI team, CLI path**: a path that is a link made by a version manager (mise, Volta) starts Claude; the board started the file behind the link, which is the manager itself.
 - **Ticket branches**: the dates of commits have one form (`+00:00`) whatever git the computer has; a newer git writes a UTC date with `Z`.
 - Docs: **Discard** or **Reload** pressed while the editor was saving could leave the discarded draft on the page.
 - Accessibility: the comment marks of a Docs page have a role, a Docs page is no longer a second "main" landmark, and the Comments button of the large canvas view has a name.
+
+### Internal
+- The Rust tests run several test programs at a time (`server/scripts/test.py`): 424 s to about 160 s on 4 cores for everything but the database tests. The CI jobs that use it are still switched off.
 
 ## [5.10.0] - 2026-12-23
 

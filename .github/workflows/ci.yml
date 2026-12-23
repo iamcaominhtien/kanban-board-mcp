@@ -124,12 +124,31 @@ jobs:
 
   # The Rust tests. Some read server/ (the Python reference) and ui/, so those come along.
   backend-tests:
-    name: Backend tests
+    name: Backend tests (${{ matrix.part }})
     needs: changes
     # DISABLED: tests are turned off in CI. To turn them back on, restore the `if:` line below to the changes-based condition.
     # if: ${{ needs.changes.outputs.backend == 'true' }}
     if: false
     runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: mcp
+            packages: -p kb-mcp -p kb-ai-api -p kb-skills
+          - part: board
+            packages: -p kb-board -p kb-docs -p kb-draw -p kb-doctext -p kb-ideas
+          # every other crate, so a new one is tested without a change here (kb-db and kb-dbkit: the databases job)
+          - part: rest
+            packages: >-
+              --workspace --exclude kb-db --exclude kb-dbkit
+              --exclude kb-mcp --exclude kb-ai-api --exclude kb-skills
+              --exclude kb-board --exclude kb-docs --exclude kb-draw --exclude kb-doctext --exclude kb-ideas
+    env:
+      PACKAGES: ${{ matrix.packages }}
+      # the programs the tests start; in the test command too, so both commands choose the same features
+      PROGRAMS: ${{ matrix.part != 'rest' && '-p kanban-server -p kanban-mcp-stdio -p fake-claude' || '' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -143,17 +162,25 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
-      - uses: actions/cache@v4
+      # the libraries are more than half of the build. Saved from main only: every pull request can read main's cache,
+      # while one saved by a pull request is of no use to another and pushes main's out of the 10 GB
+      - uses: Swatinem/rust-cache@v2
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            ${{ env.SERVER_DIR }}/target
-          key: cargo-test-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-${{ hashFiles(format('{0}/Cargo.lock', env.SERVER_DIR)) }}
-          restore-keys: cargo-test-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-
+          workspaces: ${{ env.SERVER_DIR }}
+          shared-key: test-${{ matrix.part }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # with the programs: the tests that go through HTTP or MCP start target/debug/kanban-server, and skip without it
+      - name: Build
+        working-directory: ${{ env.SERVER_DIR }}
+        run: cargo build --all-targets $PACKAGES $PROGRAMS
+      # several test programs at a time: most of them wait more than they compute
       - name: Tests
         working-directory: ${{ env.SERVER_DIR }}
-        run: cargo test --workspace
+        run: python3 scripts/test.py $PACKAGES $PROGRAMS
+      - name: Doc tests
+        if: ${{ !cancelled() && matrix.part == 'rest' }}
+        working-directory: ${{ env.SERVER_DIR }}
+        run: cargo test --doc --workspace
 
   # The check that keeps its old name for branch protection: green when lint and the checks on every system passed
   backend:
@@ -205,14 +232,11 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
-      - uses: actions/cache@v4
+      - uses: Swatinem/rust-cache@v2
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            ${{ env.SERVER_DIR }}/target
-          key: cargo-test-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-${{ hashFiles(format('{0}/Cargo.lock', env.SERVER_DIR)) }}
-          restore-keys: cargo-test-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-
+          workspaces: ${{ env.SERVER_DIR }}
+          shared-key: databases
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       # the tests make and drop their own databases: on MariaDB the test user may create those named kanban_dbkit_*
       # (as server/scripts/dev-databases.sh grants); the PostgreSQL user owns its server
       - name: Let the test user make its databases on MariaDB
