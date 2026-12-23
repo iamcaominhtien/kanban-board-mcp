@@ -265,7 +265,7 @@ The likely cause of the gap is that screens were built from the design HTML and 
 **Criteria:**
 - `cd server && cargo test -p kb-ideas -p kb-mcp` exits 0 with a test per server row that failed before the fix. `cargo fmt --all --check` and `cargo clippy --workspace --all-targets -- -D warnings` in `server/` exit 0.
 - `cd ui && npx vitest run src/components/ideas && npx tsc --noEmit -p . && npx eslint <touched files> && npx prettier --check <touched files>` exits 0.
-- Screen states (design-check name → design image): list → design/images/idea-space-views/04, activity → design/images/idea-research-log-workspace-activity/08. The pull request shows each app screenshot next to its image, plus one dark-theme screenshot per screen. Every row of the table is visibly fixed; a row may be left only if the user agreed to it in the issue. A tester who did not build the piece makes the comparison by opening both images.
+- Screen states (design-check name → design image): list → design/images/idea-space-views/04, activity → design/images/idea-research-log-workspace-activity/08. The pull request shows each app screenshot next to its image, plus one Black & white screenshot per screen (`--theme bw`). Every row of the table is visibly fixed; a row may be left only if the user agreed to it in the issue. A tester who did not build the piece makes the comparison by opening both images.
 - The Example count shows.
 - `cd server/e2e && node run.mjs --target rust --only 08,21,33` passes, with new steps for the behaviour this piece adds.
 
@@ -275,7 +275,7 @@ The likely cause of the gap is that screens were built from the design HTML and 
 **Interface (what the user sees or types):** At 1368 px Stages shows all five column headers without horizontal scroll.
 
 **Dev tests (builder):** a unit or component test per behaviour row, a crate test per server row that fails before the fix; input kinds:
-- 0 ideas; 200 ideas; a 120-character title; no projects; a search with no match; dark theme.
+- 0 ideas; 200 ideas; a 120-character title; no projects; a search with no match; Black & white theme.
 
 **Acceptance (tester):**
 **Who:** a member who knows the design and expects the screen to look and act like it.
@@ -302,7 +302,7 @@ The likely cause of the gap is that screens were built from the design HTML and 
 
 **Criteria:**
 - `cd ui && npx vitest run src/components/ideas && npx tsc --noEmit -p . && npx eslint <touched files> && npx prettier --check <touched files>` exits 0.
-- Screen states (design-check name → design image): list, switcher, list-all, search-empty, archived → design/images/idea-space-views/04, 06; stages → design/images/idea-space-views/08; matrix → design/images/idea-space-views/10. The pull request shows each app screenshot next to its image, plus one dark-theme screenshot per screen. Every row of the table is visibly fixed; a row may be left only if the user agreed to it in the issue. A tester who did not build the piece makes the comparison by opening both images.
+- Screen states (design-check name → design image): list, switcher, list-all, search-empty, archived → design/images/idea-space-views/04, 06; stages → design/images/idea-space-views/08; matrix → design/images/idea-space-views/10. The pull request shows each app screenshot next to its image, plus one Black & white screenshot per screen (`--theme bw`). Every row of the table is visibly fixed; a row may be left only if the user agreed to it in the issue. A tester who did not build the piece makes the comparison by opening both images.
 - `cd server/e2e && node run.mjs --target rust --only 08,21,33,42,43` passes, with new steps for the behaviour this piece adds.
 
 ## P8 · Idea page layout, side rail and states
@@ -311,7 +311,7 @@ The likely cause of the gap is that screens were built from the design HTML and 
 **Interface (what the user sees or types):** Close the test ticket, open the idea: "KAN-x was closed. Did the test show that ...?"; Yes marks the assumption validated.
 
 **Dev tests (builder):** a unit or component test per behaviour row, a crate test per server row that fails before the fix; input kinds:
-- Very long page; page with sketch and draw.io diagram; shipped (read only); viewer; 1000 px; dark theme.
+- Very long page; page with sketch and draw.io diagram; shipped (read only); viewer; 1000 px; Black & white theme.
 
 **Acceptance (tester):**
 **Who:** a member who knows the design and expects the screen to look and act like it.
@@ -339,7 +339,7 @@ The likely cause of the gap is that screens were built from the design HTML and 
 **Criteria:**
 - `cd ui && npx vitest run src/components/ideas src/components/docs && npx tsc --noEmit -p . && npx eslint <touched files> && npx prettier --check <touched files>` exits 0.
 - `cd server && cargo test -p kb-ideas -p kb-assist` exits 0 with a test per server row that failed before the fix. `cargo fmt --all --check` and `cargo clippy --workspace --all-targets -- -D warnings` in `server/` exit 0.
-- Screen states (design-check name → design image): page, page-embeds → design/images/idea-page/02, 10; page-no-assumptions, page-stale, page-disproved, page-test-closed, page-shipped, page-no-project, page-viewer → design/images/idea-page/08. The pull request shows each app screenshot next to its image, plus one dark-theme screenshot per screen. Every row of the table is visibly fixed; a row may be left only if the user agreed to it in the issue. A tester who did not build the piece makes the comparison by opening both images.
+- Screen states (design-check name → design image): page, page-embeds → design/images/idea-page/02, 10; page-no-assumptions, page-stale, page-disproved, page-test-closed, page-shipped, page-no-project, page-viewer → design/images/idea-page/08. The pull request shows each app screenshot next to its image, plus one Black & white screenshot per screen (`--theme bw`). Every row of the table is visibly fixed; a row may be left only if the user agreed to it in the issue. A tester who did not build the piece makes the comparison by opening both images.
 - `cd server/e2e && node run.mjs --target rust --only 18,32,33,42,43` passes, with new steps for the behaviour this piece adds.
 
 ## P9 · Assumptions, Evidence and Comments tabs
@@ -374,7 +374,7 @@ The likely cause of the gap is that screens were built from the design HTML and 
 **Criteria:**
 - `cd ui && npx vitest run src/components/ideas && npx tsc --noEmit -p . && npx eslint <touched files> && npx prettier --check <touched files>` exits 0.
 - `cd server && cargo test -p kb-ideas` exits 0 with a test per server row that failed before the fix. `cargo fmt --all --check` and `cargo clippy --workspace --all-targets -- -D warnings` in `server/` exit 0.
-- Screen states (design-check name → design image): assumptions, assumption-open, evidence, comments → design/images/idea-page/04. The pull request shows each app screenshot next to its image, plus one dark-theme screenshot per screen. Every row of the table is visibly fixed; a row may be left only if the user agreed to it in the issue. A tester who did not build the piece makes the comparison by opening both images.
+- Screen states (design-check name → design image): assumptions, assumption-open, evidence, comments → design/images/idea-page/04. The pull request shows each app screenshot next to its image, plus one Black & white screenshot per screen (`--theme bw`). Every row of the table is visibly fixed; a row may be left only if the user agreed to it in the issue. A tester who did not build the piece makes the comparison by opening both images.
 - `cd server/e2e && node run.mjs --target rust --only 32,33,43` passes, with new steps for the behaviour this piece adds.
 
 ## P10 · Capture, sources and similar ideas
@@ -410,7 +410,7 @@ The likely cause of the gap is that screens were built from the design HTML and 
 **Criteria:**
 - `cd ui && npx vitest run src/components/ideas src/components/ai src/components/docs src/components/comments && npx tsc --noEmit -p . && npx eslint <touched files> && npx prettier --check <touched files>` exits 0.
 - `cd server && cargo test -p kb-ideas` exits 0 with a test per server row that failed before the fix. `cargo fmt --all --check` and `cargo clippy --workspace --all-targets -- -D warnings` in `server/` exit 0.
-- Screen states (design-check name → design image): quick-add, quick-similar, make-idea → design/images/idea-capture-triage/02. The pull request shows each app screenshot next to its image, plus one dark-theme screenshot per screen. Every row of the table is visibly fixed; a row may be left only if the user agreed to it in the issue. A tester who did not build the piece makes the comparison by opening both images.
+- Screen states (design-check name → design image): quick-add, quick-similar, make-idea → design/images/idea-capture-triage/02. The pull request shows each app screenshot next to its image, plus one Black & white screenshot per screen (`--theme bw`). Every row of the table is visibly fixed; a row may be left only if the user agreed to it in the issue. A tester who did not build the piece makes the comparison by opening both images.
 - The Example works.
 - `cd server/e2e && node run.mjs --target rust --only 08,15,21,28` passes, with new steps for the behaviour this piece adds.
 
@@ -447,7 +447,7 @@ The likely cause of the gap is that screens were built from the design HTML and 
 **Criteria:**
 - `cd ui && npx vitest run src/components/ideas && npx tsc --noEmit -p . && npx eslint <touched files> && npx prettier --check <touched files>` exits 0.
 - `cd server && cargo test -p kb-ideas` exits 0 with a test per server row that failed before the fix. `cargo fmt --all --check` and `cargo clippy --workspace --all-targets -- -D warnings` in `server/` exit 0.
-- Screen states (design-check name → design image): triage → design/images/idea-capture-triage/04; triage-keep, triage-park, triage-merge, triage-archive → design/images/idea-capture-triage/06; triage-empty, triage-back-from-parked, triage-viewer → design/images/idea-capture-triage/08. The pull request shows each app screenshot next to its image, plus one dark-theme screenshot per screen. Every row of the table is visibly fixed; a row may be left only if the user agreed to it in the issue. A tester who did not build the piece makes the comparison by opening both images.
+- Screen states (design-check name → design image): triage → design/images/idea-capture-triage/04; triage-keep, triage-park, triage-merge, triage-archive → design/images/idea-capture-triage/06; triage-empty, triage-back-from-parked, triage-viewer → design/images/idea-capture-triage/08. The pull request shows each app screenshot next to its image, plus one Black & white screenshot per screen (`--theme bw`). Every row of the table is visibly fixed; a row may be left only if the user agreed to it in the issue. A tester who did not build the piece makes the comparison by opening both images.
 - The Example works.
 - `cd server/e2e && node run.mjs --target rust --only 08,21,42,43` passes, with new steps for the behaviour this piece adds.
 
@@ -484,7 +484,7 @@ The likely cause of the gap is that screens were built from the design HTML and 
 **Criteria:**
 - `cd ui && npx vitest run src/components/ideas && npx tsc --noEmit -p . && npx eslint <touched files> && npx prettier --check <touched files>` exits 0.
 - `cd server && cargo test -p kb-ideas -p kb-board` exits 0 with a test per server row that failed before the fix. `cargo fmt --all --check` and `cargo clippy --workspace --all-targets -- -D warnings` in `server/` exit 0.
-- Screen states (design-check name → design image): promote, promote-not-ready → design/images/idea-promote-migration/02, 14. The pull request shows each app screenshot next to its image, plus one dark-theme screenshot per screen. Every row of the table is visibly fixed; a row may be left only if the user agreed to it in the issue. A tester who did not build the piece makes the comparison by opening both images.
+- Screen states (design-check name → design image): promote, promote-not-ready → design/images/idea-promote-migration/02, 14. The pull request shows each app screenshot next to its image, plus one Black & white screenshot per screen (`--theme bw`). Every row of the table is visibly fixed; a row may be left only if the user agreed to it in the issue. A tester who did not build the piece makes the comparison by opening both images.
 - The Example holds.
 - `cd server/e2e && node run.mjs --target rust --only 04,33` passes, with new steps for the behaviour this piece adds.
 
@@ -494,7 +494,7 @@ The likely cause of the gap is that screens were built from the design HTML and 
 **Interface (what the user sees or types):** The promoted ticket shows "4 people wanted this · 2 of 4 assumptions checked first".
 
 **Dev tests (builder):** a unit or component test per behaviour row, a crate test per server row that fails before the fix; input kinds:
-- Idea with nothing to show: no empty card; test ticket in another project; ticket with many sub-tickets; 1000 px; dark theme.
+- Idea with nothing to show: no empty card; test ticket in another project; ticket with many sub-tickets; 1000 px; Black & white theme.
 
 **Acceptance (tester):**
 **Who:** a member who knows the design and expects the screen to look and act like it.
@@ -520,7 +520,7 @@ The likely cause of the gap is that screens were built from the design HTML and 
 **Criteria:**
 - `cd ui && npx vitest run src/components/ideas src/components/FilterBar.activity.test.tsx src/components/Column.loadingCount.test.tsx && npx tsc --noEmit -p .`, eslint and prettier on touched files exit 0.
 - `cd server && cargo test -p kb-ideas` exits 0 with a test per server row that failed before the fix. `cargo fmt --all --check` and `cargo clippy --workspace --all-targets -- -D warnings` in `server/` exit 0.
-- Screen states (design-check name → design image): promoted → design/images/idea-promote-migration/04; board → design/images/idea-promote-migration/06; ticket → design/images/idea-promote-migration/08. The pull request shows each app screenshot next to its image, plus one dark-theme screenshot per screen. Every row of the table is visibly fixed; a row may be left only if the user agreed to it in the issue. A tester who did not build the piece makes the comparison by opening both images.
+- Screen states (design-check name → design image): promoted → design/images/idea-promote-migration/04; board → design/images/idea-promote-migration/06; ticket → design/images/idea-promote-migration/08. The pull request shows each app screenshot next to its image, plus one Black & white screenshot per screen (`--theme bw`). Every row of the table is visibly fixed; a row may be left only if the user agreed to it in the issue. A tester who did not build the piece makes the comparison by opening both images.
 - `cd server/e2e && node run.mjs --target rust --only 03,13,14,15,23,33` passes, with new steps for the behaviour this piece adds.
 
 ## P14 · Research log, Workspace and Activity
@@ -556,7 +556,7 @@ The likely cause of the gap is that screens were built from the design HTML and 
 **Criteria:**
 - `cd ui && npx vitest run src/components/ideas && npx tsc --noEmit -p . && npx eslint <touched files> && npx prettier --check <touched files>` exits 0. Also `npx vitest run src/components/WorkspaceSection.move.test.tsx`.
 - `cd server && cargo test -p kb-ideas -p kb-board` exits 0 with a test per server row that failed before the fix. `cargo fmt --all --check` and `cargo clippy --workspace --all-targets -- -D warnings` in `server/` exit 0.
-- Screen states (design-check name → design image): log → design/images/idea-research-log-workspace-activity/04; workspace → design/images/idea-research-log-workspace-activity/06; activity → design/images/idea-research-log-workspace-activity/08 (states design/images/idea-research-log-workspace-activity/10). The pull request shows each app screenshot next to its image, plus one dark-theme screenshot per screen. Every row of the table is visibly fixed; a row may be left only if the user agreed to it in the issue. A tester who did not build the piece makes the comparison by opening both images.
+- Screen states (design-check name → design image): log → design/images/idea-research-log-workspace-activity/04; workspace → design/images/idea-research-log-workspace-activity/06; activity → design/images/idea-research-log-workspace-activity/08 (states design/images/idea-research-log-workspace-activity/10). The pull request shows each app screenshot next to its image, plus one Black & white screenshot per screen (`--theme bw`). Every row of the table is visibly fixed; a row may be left only if the user agreed to it in the issue. A tester who did not build the piece makes the comparison by opening both images.
 - `cd server/e2e && node run.mjs --target rust --only 25,32` passes, with new steps for the behaviour this piece adds.
 
 ## P15 · Weekly digest
@@ -590,7 +590,7 @@ The likely cause of the gap is that screens were built from the design HTML and 
 **Criteria:**
 - `cd ui && npx vitest run src/components/ideas && npx tsc --noEmit -p . && npx eslint <touched files> && npx prettier --check <touched files>` exits 0.
 - `cd server && cargo test -p kb-assist -p kb-app -p kb-db` exits 0 with a test per server row that failed before the fix. `cargo fmt --all --check` and `cargo clippy --workspace --all-targets -- -D warnings` in `server/` exit 0.
-- Screen states (design-check name → design image): digest → design/images/idea-ai-help/05; settings → design/images/idea-ai-help/06. The pull request shows each app screenshot next to its image, plus one dark-theme screenshot per screen. Every row of the table is visibly fixed; a row may be left only if the user agreed to it in the issue. A tester who did not build the piece makes the comparison by opening both images.
+- Screen states (design-check name → design image): digest → design/images/idea-ai-help/05; settings → design/images/idea-ai-help/06. The pull request shows each app screenshot next to its image, plus one Black & white screenshot per screen (`--theme bw`). Every row of the table is visibly fixed; a row may be left only if the user agreed to it in the issue. A tester who did not build the piece makes the comparison by opening both images.
 - The Example holds in a test with an injected clock.
 - `cd server/e2e && node run.mjs --target rust --only 34` passes, with new steps for the behaviour this piece adds.
 
@@ -626,7 +626,7 @@ The likely cause of the gap is that screens were built from the design HTML and 
 **Criteria:**
 - `cd ui && npx vitest run src/components/ideas && npx tsc --noEmit -p . && npx eslint <touched files> && npx prettier --check <touched files>` exits 0.
 - `cd server && cargo test -p kb-assist` exits 0 with a test per server row that failed before the fix. `cargo fmt --all --check` and `cargo clippy --workspace --all-targets -- -D warnings` in `server/` exit 0.
-- Screen states (design-check name → design image): triage-advice → design/images/idea-ai-help/03; ask, ask-answer → design/images/idea-ai-help/04. The pull request shows each app screenshot next to its image, plus one dark-theme screenshot per screen. Every row of the table is visibly fixed; a row may be left only if the user agreed to it in the issue. A tester who did not build the piece makes the comparison by opening both images.
+- Screen states (design-check name → design image): triage-advice → design/images/idea-ai-help/03; ask, ask-answer → design/images/idea-ai-help/04. The pull request shows each app screenshot next to its image, plus one Black & white screenshot per screen (`--theme bw`). Every row of the table is visibly fixed; a row may be left only if the user agreed to it in the issue. A tester who did not build the piece makes the comparison by opening both images.
 - The Example holds.
 - `cd server/e2e && node run.mjs --target rust --only 34` passes, with new steps for the behaviour this piece adds.
 
@@ -662,7 +662,7 @@ The likely cause of the gap is that screens were built from the design HTML and 
 **Criteria:**
 - `cd ui && npx vitest run src/components/ideas && npx tsc --noEmit -p . && npx eslint <touched files> && npx prettier --check <touched files>` exits 0.
 - `cd server && cargo test -p kb-assist` exits 0 with a test per server row that failed before the fix. `cargo fmt --all --check` and `cargo clippy --workspace --all-targets -- -D warnings` in `server/` exit 0.
-- Screen states (design-check name → design image): shape → design/images/idea-page/06. The pull request shows each app screenshot next to its image, plus one dark-theme screenshot per screen. Every row of the table is visibly fixed; a row may be left only if the user agreed to it in the issue. A tester who did not build the piece makes the comparison by opening both images.
+- Screen states (design-check name → design image): shape → design/images/idea-page/06. The pull request shows each app screenshot next to its image, plus one Black & white screenshot per screen (`--theme bw`). Every row of the table is visibly fixed; a row may be left only if the user agreed to it in the issue. A tester who did not build the piece makes the comparison by opening both images.
 - The Example holds.
 - `cd server/e2e && node run.mjs --target rust --only 32,34,42` passes, with new steps for the behaviour this piece adds.
 

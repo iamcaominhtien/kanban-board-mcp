@@ -239,3 +239,7 @@ Not checked: a real Claude CLI (AI screens ran on fake-claude), draw.io editing 
 - V-29: No gap: the AI chip on assumptions exists until edited.
 - V-32: Covered by A-5, A-6, A-19 (Alt+N works).
 - V-38: Covered by A-20, A-21, A-22.
+
+## Found while building P1 (not in the counts above)
+
+- LOG-RAW (bug, piece P14): the "Pinned finding" banner and the Activity line of a log entry show the raw markdown of the entry (`**5 of 8 members**`, `*after*`). The board shows plain text.

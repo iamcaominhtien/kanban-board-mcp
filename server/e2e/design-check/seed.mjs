@@ -2,6 +2,7 @@
 // the run-cost idea with its page, assumptions, evidence, comments and log, and the dates the boards show.
 // Only `run.mjs` calls it, on a server started by `lib/servers.mjs` (own temporary folders and database).
 import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
 
 const DAY = 864e5;
@@ -59,9 +60,26 @@ export async function seed(server, { picture }) {
     if (status !== 'untested') await api('PATCH', url(key, `/assumption-records/${a.id}`), { status });
     return a;
   }
-  /** `n` assumptions of high impact, the first `validated` of them validated. */
-  async function assumptions(key, n, validated, label) {
-    for (let i = 0; i < n; i++) await assume(key, `${label} check ${i + 1}`, 'high', i < validated ? 'validated' : 'untested');
+  async function find(key, start) {
+    const r = await api('GET', url(key));
+    const a = (r.assumptions || []).find((x) => x.text.startsWith(start));
+    if (!a) throw new Error(`seed: no assumption "${start}" on ${key}`);
+    return a;
+  }
+  /** `n` assumptions, the first `validated` of them validated; only the first one is of high impact. */
+  const FILLER = [
+    'People will use it weekly', 'The data is already there', 'It fits the current layout', 'No new setting is needed',
+    'Members ask for it often', 'It works on a small screen', 'The API can return it', 'One release is enough',
+    'It does not slow the board', 'Viewers can do without it', 'The docs need one page', 'Old tickets still open',
+    'Search finds it', 'Export keeps it', 'It needs no migration', 'The shortcut is free',
+  ];
+  let filled = 0;
+  async function assumptions(key, n, validated) {
+    for (let i = 0; i < n; i++) {
+      const text = FILLER[filled % FILLER.length] + (filled >= FILLER.length ? ' too' : '');
+      filled += 1;
+      await assume(key, text, ['high', 'medium', 'low', 'low'][i], i < validated ? 'validated' : 'untested');
+    }
   }
   const vote = async (key, voters) => { for (const voter of voters) await api('POST', url(key, '/vote'), { voter, on: true }); };
   const promote = async (key, ticketStatus) => {
@@ -73,7 +91,7 @@ export async function seed(server, { picture }) {
   async function exploring(key, opts, { total = 0, validated = 0, voters = [] } = {}) {
     await idea(key, opts);
     await stage(key, { to: 'exploring' });
-    if (total) await assumptions(key, total, validated, opts.title);
+    if (total) await assumptions(key, total, validated);
     if (voters.length) await vote(key, voters);
   }
 
@@ -81,7 +99,7 @@ export async function seed(server, { picture }) {
 
   // ---- Ready (3)
   await exploring('triage', { title: 'Keyboard-only triage mode', tags: ['ux'], age: DAY }, { voters: [LP, HM, TV, ME, 'Ann Le', 'Bo Tran'] });
-  for (const t of ['Triage keys are learned fast', 'People sort with the keyboard', 'Four decisions are enough', 'Undo is needed']) await assume('triage', t, 'high', 'validated');
+  for (const t of ['Triage keys are learned fast', 'People sort with the keyboard', 'Four decisions are enough', 'Undo is needed']) await assume('triage', t, t.startsWith('Triage') ? 'high' : 'low', 'validated');
   await api('PATCH', url('triage', '/page'), { owner: LP });
   await exploring('filters', { title: 'Saved filters on the board', tags: ['ux'], age: 4 * DAY }, { total: 2, validated: 2, voters: [HM] });
   await exploring('sketchTicket', { title: 'Attach a sketch from the ticket page', tags: ['sketch'], age: 6 * DAY }, { total: 2, validated: 2 });
@@ -92,7 +110,7 @@ export async function seed(server, { picture }) {
     title: 'Import tickets from Linear', tags: ['import'], source: 'comment',
     source_ref: { kind: 'comment', id: migration.id, label: migration.id }, author: HM, age: 3 * DAY,
   }, { voters: [HM, TV, ME] });
-  for (const t of ['Linear export is complete', 'People want to move once', 'Ids can be kept']) await assume('linear', t, 'high', 'validated');
+  for (const t of ['Linear export is complete', 'People want to move once', 'Ids can be kept']) await assume('linear', t, t.startsWith('Linear') ? 'high' : 'medium', 'validated');
   await promote('linear', 'in-progress');
   await exploring('darkdocs', { title: 'Dark mode for Docs', tags: ['docs'], author: TV, age: 5 * DAY }, { voters: [ME, TV] });
   await assume('darkdocs', 'People write at night', 'high', 'validated');
@@ -112,25 +130,48 @@ export async function seed(server, { picture }) {
     effort_guess: 'Small',
     body: `## Problem\n\nPeople ask what an AI run cost *before* they start it, and again when it finishes. Today the cost is only on the Members page, after the fact.\n\n## Idea\n\nShow an estimated cost on the run card, and the real cost when it ends. Draft of how it could look:\n\n![Run card](sketch:${sketch.id})\n\nHow the estimate is made and then replaced by the real cost:\n\n[Estimate, then real cost](diagram:${diagram.id})\n\nThe estimate uses the token price table from AI limits. Related ticket: ${runCards.id}.\n`,
   });
-  await assume('cost', 'A cost badge fits on the card without making it taller.', 'medium', 'validated');
-  await assume('cost', 'Estimates are close enough to real cost.', 'low', 'validated');
+  await assume('cost', 'A cost badge fits on the card without making it taller.', 'low', 'validated');
+  await assume('cost', 'Estimates are close enough to real cost.', 'medium', 'validated');
   const byPrice = await assume('cost', 'People choose a model by price', 'high');
   await assume('cost', 'The price table can be kept up to date', 'high');
-  await api('POST', url('cost', `/assumption-records/${byPrice.id}/test-ticket`), { title: 'Ask 3 members which model they chose', assignee: members[TV].id });
   await api('PATCH', url('cost', `/assumption-records/${byPrice.id}`), { status: 'testing' });
-  const evidence = (body, actor) => api('POST', url('cost', '/evidence'), { assumption_ids: [byPrice.id], ...body }, actor);
-  await evidence({ kind: 'comment', ref: 'c-1', title: 'I picked the cheaper one for drafts' }, HM);
-  await evidence({ kind: 'comment', ref: 'c-2', title: 'Price first, then quality' }, TV);
-  await evidence({ kind: 'sketch', ref: sketch.id, title: 'Run card' });
+  const [fits, close] = [await find('cost', 'A cost badge fits'), await find('cost', 'Estimates are close')];
+  const test = await api('POST', url('cost', `/assumption-records/${byPrice.id}/test-ticket`), { title: 'Ask 3 members which model they chose', assignee: members[TV].id });
+  const testId = test?.ticket?.id || test?.ticket_id || test?.id;
+  await api('PATCH', `/tickets/${testId}`, { status: 'in-progress', due_date: nextFriday() });
+  const evidence = (on, body, actor) => api('POST', url('cost', '/evidence'), { assumption_ids: [on.id], ...body }, actor);
+  await evidence(byPrice, { kind: 'comment', ref: 'c-1', title: `“I always check the bill after” · ${ME} in ${runCards.id}` }, ME);
+  await evidence(byPrice, { kind: 'comment', ref: 'c-2', title: `“Price first, then quality” · ${HM}` }, HM);
+  await evidence(byPrice, { kind: 'file', ref: 'mockups/run-cost-sheet.png', title: 'run-cost-sheet.png' }, TV);
+  await evidence(fits, { kind: 'sketch', ref: `![Run card](sketch:${sketch.id})`, title: 'Run card' }, TV);
+  await evidence(close, { kind: 'note', ref: '2 runs compared', title: '2 runs compared' }, LP);
   await api('POST', url('cost', '/comments'), { body: 'Can we show it before the run starts too?' }, HM);
   await api('POST', url('cost', '/comments'), { body: 'The price table changes often. Who keeps it?' }, TV);
   await api('POST', url('cost', '/comments'), { body: 'I want this for reviews.' }, ME);
-  const log = (kind, body, actor, extra = {}) => api('POST', url('cost', '/log'), { kind, body, ...extra }, actor);
-  await log('research', 'Other tools show an estimate before the run and the real number after.', LP);
-  await log('interview', 'Asked 3 members: two look at price first.', HM, { assumption_id: byPrice.id });
-  const finding = await log('finding', 'Estimates within 15% are good enough.', TV);
+  /** The log of the research board, oldest first, each with how long ago it was written. */
+  const logAges = [];
+  const log = async (ago, kind, body, actor, extra = {}) => {
+    const entry = await api('POST', url('cost', '/log'), { kind, body, ...extra }, actor);
+    logAges.push([entry.id, ago]);
+    return entry;
+  };
+  const file = (name) => ({ name, url: `${base}/tickets/${ideas.cost.id}/workspace/file?path=${encodeURIComponent(name)}` });
+  await log(4 * DAY, 'decision', 'Keep it small: show the estimate on the card, real cost at the end. No history chart in the first version.', LP);
+  // only members may write, so the AI's entry is written by the owner here and credited to Claude Code in setDates
+  const research = await log(2 * DAY, 'research', 'Looked at how two other tools show run cost. Both show it only after the run ends. The price table is a public page on the provider\u2019s site.', LP, {
+    ai: true,
+    attachments: [{ name: 'provider price page', url: 'https://example.com/pricing' }, file('research/prior-art.md')],
+  });
+  await log(DAY, 'experiment', 'Added the badge to a local copy of the run card for 3 people for one day. Screenshot attached; no one mentioned a taller card.', TV, {
+    attachments: [file('mockups/badge-on-card.png')],
+    ticket_id: testId,
+  });
+  const finding = await log(3 * HOUR, 'finding', 'In last week\u2019s runs, **5 of 8 members** checked the cost *after* the run and said they would have picked a cheaper model if they had seen it before. Raw answers are attached.', ME, {
+    assumption_id: byPrice.id,
+    attachments: [file('research/interview-notes.md')],
+  });
   await api('PATCH', url('cost', `/log/${finding.id}`), { pinned: true });
-  await log('decision', 'Show the estimate, mark it as an estimate.', LP);
+  await writeWorkspace(api, ideas.cost.id, picture);
   await vote('cost', [LP, HM, TV, ME]);
 
   await exploring('digest', { title: 'Weekly digest of stale tickets', tags: ['notify'], source: 'ai', author: 'Board assistant', age: 38 * DAY }, { voters: [LP, 'Ann Le'] });
@@ -148,7 +189,7 @@ export async function seed(server, { picture }) {
   // ---- Parked (3)
   await exploring('crdt', { title: 'Offline-first sync with CRDTs', tags: ['platform'], age: 21 * DAY }, { voters: [TV] });
   await assume('crdt', 'CRDT merge is affordable', 'medium', 'disproved');
-  for (const t of ['People work offline', 'Conflicts are rare', 'The schema allows it', 'Sync is fast enough']) await assume('crdt', t, 'high');
+  for (const t of ['People work offline', 'Conflicts are rare', 'The schema allows it', 'Sync is fast enough']) await assume('crdt', t, 'low');
   await stage('crdt', { to: 'parked', park_until: inDays(21), park_note: 'After the Rust migration', force: true });
   await exploring('bulk', { title: 'Bulk edit on mobile', tags: ['mobile'], age: 24 * DAY }, { voters: [TV] });
   await stage('bulk', { to: 'parked', park_until: inDays(14), force: true });
@@ -199,7 +240,7 @@ export async function seed(server, { picture }) {
     source_ref: { kind: 'comment', id: runCards.id, label: runCards.id }, author: TV, age: DAY,
   });
   await exploring('voice', { title: 'Voice notes on tickets', age: 4 * HOUR });
-  await stage('voice', { to: 'parked', park_until: inDays(1), force: true });
+  await stage('voice', { to: 'parked', park_until: inDays(1), park_note: 'wait for the mobile app', force: true });
   await idea('split', {
     title: 'Split the long ticket-card renderer', source: 'ai', author: 'Claude Code',
     source_ref: { by: 'Claude Code', id: runCards.id }, age: 2 * HOUR,
@@ -210,7 +251,7 @@ export async function seed(server, { picture }) {
     source_ref: { kind: 'doc', id: doc.id, label: 'AI limits', quote }, description: quote, age: 12 * 60e3,
   });
 
-  setDates(server, ideas, ages);
+  setDates(server, ideas, ages, { log: logAges, sketch: sketch.id, byClaude: research.id });
 
   return { projects, members, ideas, tickets: { runCards, migration }, doc };
 }
@@ -229,6 +270,27 @@ async function uploadSketch(base, ideaId, picture) {
   return res.json();
 }
 
+/** The next Friday after today, as the test ticket of the board is due. */
+const nextFriday = () => inDays(((12 - new Date().getUTCDay()) % 7) || 7);
+
+/** The idea's scratch folder of the workspace board: three folders, four files, with the ages the board shows. */
+async function writeWorkspace(api, ideaId, picture) {
+  const { path: root } = await api('POST', `/tickets/${ideaId}/workspace/init`);
+  for (const [name, content, ago] of [
+    ['research/prior-art.md', `# Prior art\n\n${'Both tools show the cost only after the run ends.\n'.repeat(60)}`, 2 * DAY],
+    ['research/interview-notes.md', `# Interview notes\n\n${'5 of 8 would have picked a cheaper model.\n'.repeat(120)}`, 3 * HOUR],
+    ['mockups/badge-on-card.png', Buffer.concat([picture, Buffer.alloc(Math.max(0, 212 * 1024 - picture.length))]), DAY],
+    ['spike/cost-estimate.test.ts', `// spike: how close is the estimate to the real cost\n${'// run compared\n'.repeat(600)}`, 4 * HOUR],
+  ]) {
+    const file = path.join(root, name);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, content);
+    const when = new Date(Date.now() - ago);
+    fs.utimesSync(file, when, when);
+    fs.utimesSync(path.dirname(file), when, when);
+  }
+}
+
 const STEPS = ['Token price table', 'Estimate on the card', 'Real cost at the end'];
 const DIAGRAM_XML = `<mxfile><diagram name="Page-1"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>${STEPS.map(
   (label, i) => `<mxCell id="n${i}" value="${label}" style="rounded=1;" vertex="1" parent="1"><mxGeometry x="${i * 210}" y="0" width="160" height="50" as="geometry"/></mxCell>`,
@@ -238,15 +300,29 @@ const DIAGRAM_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 580 50
 ).join('')}</svg>`;
 
 /**
- * Writes the dates the boards show straight into the sandbox database (the API stamps "now"), and moves the park date
- * of the voice-notes idea to yesterday so it is back in the Inbox.
+ * Writes the dates the boards show straight into the sandbox database (the API stamps "now"): the age of each idea, the
+ * history of the run-cost idea (log, evidence, comments, sketch, activity) and the park of the voice-notes idea, which
+ * was parked a month ago and is due again.
  */
-function setDates(server, ideas, ages) {
-  const rows = Object.entries(ages).map(([key, ago]) => [ideas[key].id, new Date(Date.now() - ago).toISOString()]);
+function setDates(server, ideas, ages, history) {
+  const stamp = (ago) => new Date(Date.now() - ago).toISOString();
+  const input = {
+    db: path.join(server.dirs.root, 'data/kanban.db'),
+    ideas: Object.entries(ages).map(([key, ago]) => [ideas[key].id, stamp(ago)]),
+    log: history.log.map(([id, ago]) => [id, stamp(ago)]),
+    sketch: [history.sketch, stamp(DAY)],
+    cost: ideas.cost.id,
+    byClaude: history.byClaude,
+    // evidence and comments, newest first
+    spread: [2 * HOUR, 5 * HOUR, DAY, DAY + HOUR, 2 * DAY].map(stamp),
+    // activity: how the idea started days ago, the test and its status today, the rest yesterday
+    activity: { older: stamp(4 * DAY), yesterday: stamp(DAY), today: [stamp(3 * HOUR), stamp(2 * HOUR)] },
+    voice: [ideas.voice.id, inDays(-1), stamp(30 * DAY)],
+  };
   const script = `
 import json, sqlite3, sys
-db, rows, voice, yesterday = sys.argv[1], json.loads(sys.argv[2]), sys.argv[3], sys.argv[4]
-c = sqlite3.connect(db, timeout=30)
+d = json.loads(sys.argv[1])
+c = sqlite3.connect(d['db'], timeout=30)
 like = c.execute("select updated_at from idea_ticket limit 1").fetchone()[0]
 def stamp(iso):
     text = iso.replace('Z', '+00:00')
@@ -255,16 +331,47 @@ def stamp(iso):
     if '+' not in like and not like.endswith('Z'):
         text = text.split('+')[0]
     return text
-for idea_id, iso in rows:
+def one(sql, *args):
+    if c.execute(sql, args).rowcount != 1:
+        sys.exit('seed dates: no row for ' + sql + ' ' + str(args[-1]))
+for idea_id, iso in d['ideas']:
     when = stamp(iso)
-    done = c.execute("update idea_ticket set created_at=?, updated_at=?, last_touched_at=?, stage_changed_at=? where id=?",
-                     (when, when, when, when, idea_id)).rowcount
-    if done != 1:
-        sys.exit('no row for ' + idea_id)
-if c.execute("update idea_ticket set park_until=? where id=?", (yesterday, voice)).rowcount != 1:
-    sys.exit('no row for the parked idea')
+    one("update idea_ticket set created_at=?, updated_at=?, last_touched_at=?, stage_changed_at=? where id=?",
+        when, when, when, when, idea_id)
+one("update idea_log_entry set author='Claude Code' where id=?", d['byClaude'])
+for entry_id, iso in d['log']:
+    one("update idea_log_entry set created_at=? where id=?", stamp(iso), entry_id)
+one("update sketch set created_at=?, updated_at=? where id=?", stamp(d['sketch'][1]), stamp(d['sketch'][1]), d['sketch'][0])
+for table, where in (('idea_evidence', 'assumption_id in (select id from idea_assumption where idea_id=?)'), ('idea_comment', 'idea_id=?')):
+    ids = [r[0] for r in c.execute(f"select id from {table} where {where} order by created_at desc", (d['cost'],))]
+    if not ids:
+        sys.exit('seed dates: nothing in ' + table)
+    for i, row_id in enumerate(ids):
+        one(f"update {table} set created_at=? where id=?", stamp(d['spread'][i % len(d['spread'])]), row_id)
+
+def read_trail(idea_id):
+    return json.loads(c.execute("select activity_trail from idea_ticket where id=?", (idea_id,)).fetchone()[0])
+
+def write_trail(idea_id, entries):
+    one("update idea_ticket set activity_trail=? where id=?", json.dumps(entries), idea_id)
+
+a = d['activity']
+# the list is oldest first; the test ticket and the change to Testing go to its end
+entries = read_trail(d['cost'])
+last = [next(e for e in entries if e['label'].startswith(t)) for t in ('Test ticket', 'Assumption marked as testing')]
+entries = [e for e in entries if e not in last]
+for i, entry in enumerate(entries):
+    entry['at'] = stamp(a['older'] if i < 2 else a['yesterday'])
+for entry, when in zip(last, a['today']):
+    entry['at'] = stamp(when)
+write_trail(d['cost'], entries + last)
+voice, yesterday, parked = d['voice']
+entries = read_trail(voice)
+for entry in entries:
+    entry['at'] = stamp(parked)
+write_trail(voice, entries)
+one("update idea_ticket set park_until=?, stage_changed_at=? where id=?", yesterday, stamp(parked), voice)
 c.commit()
 `;
-  const db = path.join(server.dirs.root, 'data/kanban.db');
-  execFileSync('python3', ['-I', '-c', script, db, JSON.stringify(rows), ideas.voice.id, inDays(-1)], { stdio: ['ignore', 'inherit', 'inherit'] });
+  execFileSync('python3', ['-I', '-c', script, JSON.stringify(input)], { stdio: ['ignore', 'inherit', 'inherit'] });
 }

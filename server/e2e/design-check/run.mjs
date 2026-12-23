@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { spawnSync } from 'node:child_process';
 import { startServer, stopAll, rustBinary, REPO } from '../lib/servers.mjs';
 import { seed } from './seed.mjs';
 import { STATES, VIEWPORT, AI_ANSWERS } from './states.mjs';
@@ -45,7 +46,9 @@ for (const from of ['playwright', ...(process.env.NODE_PATH || '').split(path.de
 }
 if (!chromium) usage('playwright is not resolvable; install it globally or set NODE_PATH');
 if (!fs.existsSync(path.join(process.env.E2E_UI_DIST || path.join(REPO, 'ui/dist'), 'index.html'))) usage('ui/dist is missing: cd ui && npm ci && npm run build');
-if (!fs.existsSync(rustBinary())) usage(`server binary missing: ${rustBinary()} (cd server && cargo build -p kanban-server -p fake-claude)`);
+const fake = path.join(REPO, 'server/target/debug/fake-claude');
+if (!fs.existsSync(rustBinary()) || !fs.existsSync(fake)) usage(`server or fake-claude binary missing (cd server && cargo build -p kanban-server -p fake-claude)`);
+if (spawnSync('python3', ['-c', 'import sqlite3']).status !== 0) usage('python3 with sqlite3 is needed to set the dates of the seed');
 
 // Read-only states first: the ones that ask the AI leave advice and a digest behind.
 const chosen = STATES.filter((s) => !opts.only || opts.only.includes(s.name)).sort((a, b) => Number(!!a.writes) - Number(!!b.writes));
@@ -79,6 +82,8 @@ try {
       // the sidebar opens on hover: leave the pointer in the bottom right corner so it is at rest in every picture
       await page.mouse.move(VIEWPORT.width - 1, VIEWPORT.height - 1);
       await settle(page);
+      // a click can scroll a row that does not fit sideways: every picture starts at the left edge
+      await page.evaluate(() => document.querySelectorAll('*').forEach((e) => e.scrollLeft && (e.scrollLeft = 0)));
       if (errors.length) throw new Error('page error: ' + errors[0]);
       await page.screenshot({ path: path.join(opts.out, `${state.name}.png`) });
       console.log(`ok    ${state.name}  (design/images/${state.board})`);
@@ -111,6 +116,8 @@ async function openIdeaSpace(page, server, data) {
   await page.getByRole('button', { name: /Kanban Board KAN/ }).first().click();
   await page.getByRole('button', { name: 'Idea Space' }).click();
   await page.getByTestId('idea-space').waitFor();
+  // the sidebar stays open while it holds the focus: let it go, as if the person clicked into the page
+  await page.evaluate(() => document.activeElement?.blur());
   await page.getByText('Keyboard-only triage mode', { exact: true }).first().waitFor();
 }
 

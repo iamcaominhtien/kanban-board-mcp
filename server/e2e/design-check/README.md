@@ -15,7 +15,7 @@ node server/e2e/design-check/run.mjs --out /tmp/idea-shots            # every st
 node server/e2e/design-check/run.mjs --only list,matrix --theme bw     # some states, Black & white
 ```
 
-Playwright must be installed globally or found through `NODE_PATH`. The server is a sandbox: its own temporary
+Playwright must be installed globally or found through `NODE_PATH`; `python3` is needed to set the seed's dates. The server is a sandbox: its own temporary
 folders and database (`../lib/servers.mjs`), and `fake-claude` for the AI screens. It never reads `~/.kanban-board`.
 
 - `--only a,b`: these states only. An unknown name exits 2 and lists the names.
@@ -32,9 +32,9 @@ Pictures are 1368x880, with the sidebar at rest; a long screen shows its top (`p
 |---|---|---|---|
 | `list` | `idea-space-views/04` | `quick-add` | `idea-capture-triage/02` |
 | `switcher`, `list-all` | `idea-space-views/06` | `quick-similar` | `idea-capture-triage/02` |
-| `stages` | `idea-space-views/08` | `triage`, `triage-back-from-parked` | `idea-capture-triage/04` |
+| `stages` | `idea-space-views/08` | `triage` | `idea-capture-triage/04` |
 | `matrix` | `idea-space-views/10` | `triage-keep`, `-park`, `-merge`, `-archive` | `idea-capture-triage/06` |
-| `archived`, `search-empty` | `idea-space-views/04` | `triage-empty` | `idea-capture-triage/08` |
+| `archived`, `search-empty` | `idea-space-views/04` | `triage-empty`, `triage-back-from-parked` | `idea-capture-triage/08` |
 | `page` | `idea-page/02` | `promote` | `idea-promote-migration/02` |
 | `page-embeds` | `idea-page/10` | `promote-not-ready` | `idea-promote-migration/14` |
 | `page-no-assumptions`, `-stale`, `-disproved`, `-shipped`, `-no-project` | `idea-page/08` | `promoted` | `idea-promote-migration/04` |
@@ -48,5 +48,9 @@ Pictures are 1368x880, with the sidebar at rest; a long screen shows its top (`p
 Screens the boards draw that the app does not have yet (for example "Make idea" from a selection, the viewer's page
 and triage, a closed test ticket's question) have no state; the change that builds one adds it to `states.mjs`.
 
-The data is in `seed.mjs`, with every date relative to the moment of the run, so stale and parked ideas look the same
-next month.
+The data is in `seed.mjs`. Ages are relative to the moment of the run (ideas, and the run-cost idea's log, evidence,
+comments and activity), so stale and parked ideas look the same next month. Shortly after midnight UTC an entry "2 hours
+ago" falls under Yesterday in the activity list.
+
+Two things differ from the boards by design: the stand-in AI gives every Inbox idea the same advice (Park), and
+relative ages read "1m ago" for rows the boards do not show. Do not compare pictures byte by byte.
