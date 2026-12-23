@@ -579,7 +579,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -730,7 +730,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--resume",
@@ -876,7 +876,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--resume",
@@ -1024,7 +1024,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--resume",
@@ -1178,7 +1178,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--resume",
@@ -1381,7 +1381,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--resume",
@@ -1534,7 +1534,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--resume",
@@ -1682,7 +1682,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--resume",
@@ -1848,7 +1848,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--resume",
@@ -2002,7 +2002,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--resume",
@@ -2189,7 +2189,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--resume",
@@ -2354,7 +2354,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--resume",
@@ -2509,7 +2509,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--resume",
@@ -2661,7 +2661,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -2834,7 +2834,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--resume",
@@ -3465,7 +3465,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -3673,7 +3673,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -3862,7 +3862,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--resume",
@@ -4049,7 +4049,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -4231,7 +4231,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -4426,7 +4426,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--resume",
@@ -4570,7 +4570,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--resume",
@@ -5167,7 +5167,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -5341,7 +5341,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--resume",
@@ -5513,7 +5513,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--resume",
@@ -5700,7 +5700,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--resume",
@@ -5884,7 +5884,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--resume",
@@ -6048,7 +6048,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -6219,7 +6219,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--resume",
@@ -6374,7 +6374,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--resume",
@@ -7912,7 +7912,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -10060,7 +10060,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -10242,7 +10242,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -16180,7 +16180,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -16280,7 +16280,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--resume",
@@ -16454,7 +16454,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -16615,7 +16615,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -16770,7 +16770,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -16870,7 +16870,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--resume",
@@ -16968,7 +16968,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--resume",
@@ -17182,7 +17182,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -17323,7 +17323,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -17464,7 +17464,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -17605,7 +17605,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -17756,7 +17756,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -17856,7 +17856,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--resume",
@@ -18150,7 +18150,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -21404,8 +21404,8 @@
         "type": "object"
        },
        "system": {
-        "sha256": "73c619ba120a335bc972e5b5944b0bc624696a3c58e719d7b714f98cd631e491",
-        "chars": 1822
+        "sha256": "efd35d24a89a068216af6c00aa82c8f54b990d8a64b041a7215737e8ea92a562",
+        "chars": 1936
        },
        "sub_system": "You help the board's assistant with one sub-task: do it and answer concretely.",
        "resumed": false
@@ -21503,8 +21503,8 @@
         "type": "object"
        },
        "system": {
-        "sha256": "73c619ba120a335bc972e5b5944b0bc624696a3c58e719d7b714f98cd631e491",
-        "chars": 1822
+        "sha256": "efd35d24a89a068216af6c00aa82c8f54b990d8a64b041a7215737e8ea92a562",
+        "chars": 1936
        },
        "sub_system": "You help the board's assistant with one sub-task: do it and answer concretely.",
        "resumed": false
@@ -21603,8 +21603,8 @@
         "type": "object"
        },
        "system": {
-        "sha256": "73c619ba120a335bc972e5b5944b0bc624696a3c58e719d7b714f98cd631e491",
-        "chars": 1822
+        "sha256": "efd35d24a89a068216af6c00aa82c8f54b990d8a64b041a7215737e8ea92a562",
+        "chars": 1936
        },
        "sub_system": "You help the board's assistant with one sub-task: do it and answer concretely.",
        "resumed": false
@@ -21699,8 +21699,8 @@
         "type": "object"
        },
        "system": {
-        "sha256": "a3da73ba856279556d101ffa7cf19b1bb9110bc8e96d8c6c52a1ca95fe0ed245",
-        "chars": 1846
+        "sha256": "868bcef26c81c83cf9d6c40e5e96d75edd32e9e11aa8175982d1e50bc122eda4",
+        "chars": 1960
        },
        "sub_system": "You help the board's assistant with one sub-task: do it and answer concretely.",
        "resumed": false
@@ -21799,8 +21799,8 @@
         "type": "object"
        },
        "system": {
-        "sha256": "a3da73ba856279556d101ffa7cf19b1bb9110bc8e96d8c6c52a1ca95fe0ed245",
-        "chars": 1846
+        "sha256": "868bcef26c81c83cf9d6c40e5e96d75edd32e9e11aa8175982d1e50bc122eda4",
+        "chars": 1960
        },
        "sub_system": "You help the board's assistant with one sub-task: do it and answer concretely.",
        "resumed": false
@@ -21900,8 +21900,8 @@
         "type": "object"
        },
        "system": {
-        "sha256": "a3da73ba856279556d101ffa7cf19b1bb9110bc8e96d8c6c52a1ca95fe0ed245",
-        "chars": 1846
+        "sha256": "868bcef26c81c83cf9d6c40e5e96d75edd32e9e11aa8175982d1e50bc122eda4",
+        "chars": 1960
        },
        "sub_system": "You help the board's assistant with one sub-task: do it and answer concretely.",
        "resumed": false
@@ -22001,8 +22001,8 @@
         "type": "object"
        },
        "system": {
-        "sha256": "a3da73ba856279556d101ffa7cf19b1bb9110bc8e96d8c6c52a1ca95fe0ed245",
-        "chars": 1846
+        "sha256": "868bcef26c81c83cf9d6c40e5e96d75edd32e9e11aa8175982d1e50bc122eda4",
+        "chars": 1960
        },
        "sub_system": "You help the board's assistant with one sub-task: do it and answer concretely.",
        "resumed": false
@@ -22097,8 +22097,8 @@
         "type": "object"
        },
        "system": {
-        "sha256": "73c619ba120a335bc972e5b5944b0bc624696a3c58e719d7b714f98cd631e491",
-        "chars": 1822
+        "sha256": "efd35d24a89a068216af6c00aa82c8f54b990d8a64b041a7215737e8ea92a562",
+        "chars": 1936
        },
        "sub_system": "You help the board's assistant with one sub-task: do it and answer concretely.",
        "resumed": false
@@ -22193,8 +22193,8 @@
         "type": "object"
        },
        "system": {
-        "sha256": "73c619ba120a335bc972e5b5944b0bc624696a3c58e719d7b714f98cd631e491",
-        "chars": 1822
+        "sha256": "efd35d24a89a068216af6c00aa82c8f54b990d8a64b041a7215737e8ea92a562",
+        "chars": 1936
        },
        "sub_system": "You help the board's assistant with one sub-task: do it and answer concretely.",
        "resumed": false
@@ -22311,8 +22311,8 @@
         "type": "object"
        },
        "system": {
-        "sha256": "73c619ba120a335bc972e5b5944b0bc624696a3c58e719d7b714f98cd631e491",
-        "chars": 1822
+        "sha256": "efd35d24a89a068216af6c00aa82c8f54b990d8a64b041a7215737e8ea92a562",
+        "chars": 1936
        },
        "sub_system": "You help the board's assistant with one sub-task: do it and answer concretely.",
        "resumed": false
@@ -23827,8 +23827,8 @@
         "type": "object"
        },
        "system": {
-        "sha256": "03488710db52014798b6cdb857a0ad52c22eb5e0071863e22162706a7405ccec",
-        "chars": 1825
+        "sha256": "b521874db24bf4685a12e6a43266e712b6bee8d39f8af5f3b3769c61af9b5626",
+        "chars": 1939
        },
        "sub_system": "You help the board's assistant with one sub-task: do it and answer concretely.",
        "resumed": false

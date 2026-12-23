@@ -308,3 +308,30 @@ describe('Shape with AI: the panel says only what the AI is given (gh-395)', () 
     expect(screen.getByTestId('shape-reading').textContent).not.toContain('related Docs and tickets');
   });
 });
+
+describe('Shape with AI: a follow-up question', () => {
+  it('carries what was asked and answered before it', async () => {
+    http.post.mockImplementation((_url: string, body: { question?: string }) =>
+      ok({ kind: 'ask', ai: true, member: 'An', cost: 0, model: 'm', answer: `answer to ${body.question}` }),
+    );
+    wrap(
+      <ShapePanel
+        idea={idea({ stage: 'exploring' })}
+        onClose={() => {}}
+        onOpenIdea={() => {}}
+        onOpenTicket={() => {}}
+      />,
+    );
+    const ask = async (text: string) => {
+      fireEvent.change(await screen.findByLabelText('Ask about this idea'), { target: { value: text } });
+      fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+      await screen.findByText(`answer to ${text}`);
+    };
+
+    await ask('What is riskiest?');
+    await ask('How would I test that?');
+
+    const sent = http.post.mock.calls.filter((c) => c[0] === '/api/idea-ai/shape').map((c) => c[1].earlier);
+    expect(sent).toEqual([[], [{ question: 'What is riskiest?', answer: 'answer to What is riskiest?' }]]);
+  });
+});

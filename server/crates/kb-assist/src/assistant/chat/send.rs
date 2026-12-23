@@ -259,7 +259,7 @@ async fn answer(message_id: &str, by: &str, files: Vec<(String, Vec<u8>)>, stop:
     if let Some(idea_id) = chat.scope_id.as_deref().filter(|_| chat.scope == "idea") {
         let question = inputs.get("question").and_then(Value::as_str).unwrap_or("").to_string();
         let mut seen = sessions::Seen::Docs;
-        match ideas::chat_turn(&session, idea_id, &question, &also_read, &files).await {
+        match ideas::chat_turn(&session, idea_id, &question, &also_read, &files, by).await {
             Ok(turn) => (project_id, feature, inputs, seen) = (turn.project_id, turn.feature, turn.inputs, turn.seen),
             Err(ideas::Error::Idea(exc)) => refused = Some(json!({"code": exc.code, "message": exc.message})),
             Err(err) => {

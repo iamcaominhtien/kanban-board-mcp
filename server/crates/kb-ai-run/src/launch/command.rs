@@ -216,7 +216,8 @@ pub fn args_for(a: &ArgsFor<'_>) -> Vec<String> {
         // no settings file is read (the person's, the repository's, the local one): nothing of them leaks into a run,
         // and the configuration goes by flags (--settings, --plugin-dir, --mcp-config). Measured with CLI 2.1.316
         // (haiku): an empty value still loads the repository's CLAUDE.md and the --plugin-dir skills, while the
-        // repository's hooks and "env" no longer apply. Sign-in does not come from settings.
+        // repository's hooks and "env" no longer apply. CLI 2.1.357 no longer loads that CLAUDE.md (measured with a
+        // local stub API). Sign-in does not come from settings.
         "--setting-sources",
         "",
     ]);

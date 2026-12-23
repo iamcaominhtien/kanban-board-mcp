@@ -119,7 +119,7 @@ async fn test_shape_ask_prepare_and_digest() {
     }))
     .await;
     let s = database::session();
-    let shaped = ideas::shape(&s, &a, "assumptions", None, BY).await.expect("shape");
+    let shaped = ideas::shape(&s, &a, "assumptions", None, &[], BY).await.expect("shape");
     assert!(
         shaped["kind"] == "assumptions"
             && shaped["ai"] == true
@@ -127,8 +127,8 @@ async fn test_shape_ask_prepare_and_digest() {
             && shaped["assumptions"][0]["impact"] == "high"
     );
     // `POST /shape` answers 400 for an `ask` with no question and 404 for an idea that is not there
-    assert!(matches!(ideas::shape(&s, &a, "ask", None, BY).await, Err(ideas::Error::Value(_))));
-    match ideas::shape(&s, "nope", "problem", None, BY).await {
+    assert!(matches!(ideas::shape(&s, &a, "ask", None, &[], BY).await, Err(ideas::Error::Value(_))));
+    match ideas::shape(&s, "nope", "problem", None, &[], BY).await {
         Err(ideas::Error::Idea(e)) => assert_eq!(e.code, "not_found"),
         other => panic!("{other:?}"),
     }

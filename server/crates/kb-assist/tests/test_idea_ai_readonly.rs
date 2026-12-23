@@ -10,7 +10,10 @@ use kb_assist::assistant::chat::{self, SendOpts};
 use kb_assist::assistant::engine::OLD_CLI;
 use kb_assist::assistant::ideas;
 use kb_db::database;
-use kb_db::entities::{ai_project_settings, ai_team, ai_usage, idea_comment, idea_log_entry, idea_ticket, project};
+use kb_db::entities::{
+    ai_project_settings, ai_team, ai_usage, docs_page, docs_version, idea_comment, idea_log_entry, idea_ticket, member,
+    project,
+};
 use kb_db::sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, Set};
 use serde_json::{Map, Value, json};
 
@@ -109,9 +112,9 @@ async fn every_idea_turn_is_read_only_and_carries_the_idea() {
     let (pid, id) = setup().await;
     let record = record();
     let s = database::session();
-    ideas::shape(&s, &id, "assumptions", None, BY).await.expect("shape");
-    ideas::shape(&s, &id, "effort", None, BY).await.expect("effort");
-    ideas::shape(&s, &id, "exists", None, BY).await.expect("exists");
+    ideas::shape(&s, &id, "assumptions", None, &[], BY).await.expect("shape");
+    ideas::shape(&s, &id, "effort", None, &[], BY).await.expect("effort");
+    ideas::shape(&s, &id, "exists", None, &[], BY).await.expect("exists");
     ideas::advise(&s, &id, BY).await.expect("advise");
     ideas::ask(&s, "Offline mode?", Some(&pid), "project", BY).await.expect("ask");
     ideas::prepare_ticket(&s, &id, BY).await.expect("prepare");
@@ -139,24 +142,24 @@ async fn the_read_switches_decide_what_the_ai_is_given() {
     let switch = |docs: bool, repo: bool| map(json!({"read_docs": docs, "read_repo": repo}));
 
     ideas::update_settings(&s, Some(&pid), &switch(false, true)).await.expect("no docs");
-    ideas::shape(&s, &id, "exists", None, BY).await.expect("exists");
+    ideas::shape(&s, &id, "exists", None, &[], BY).await.expect("exists");
     ideas::ask(&s, "Offline mode?", Some(&pid), "project", BY).await.expect("ask");
     for turn in common::prompts(&record) {
         assert!(!prompt_of(&turn).contains("MARK-TICKET"), "{}", prompt_of(&turn));
     }
 
     ideas::update_settings(&s, Some(&pid), &switch(true, false)).await.expect("no repo");
-    ideas::shape(&s, &id, "exists", None, BY).await.expect("exists");
+    ideas::shape(&s, &id, "exists", None, &[], BY).await.expect("exists");
     let last = common::prompts(&record).pop().expect("a turn");
     assert!(prompt_of(&last).contains("MARK-TICKET"), "{}", prompt_of(&last));
     assert_read_only(&last, "");
-    let (code, message) = code_of(ideas::shape(&s, &id, "effort", None, BY).await);
+    let (code, message) = code_of(ideas::shape(&s, &id, "effort", None, &[], BY).await);
     assert!(code == "no_repo" && message.contains("Read the linked repository"), "{code}: {message}");
     assert_eq!(common::prompts(&record).len(), 3, "a refused effort guess starts no CLI");
 
     ideas::update_settings(&s, Some(&pid), &switch(true, true)).await.expect("on");
     let loose = idea(None).await;
-    let (code, message) = code_of(ideas::shape(&s, &loose, "effort", None, BY).await);
+    let (code, message) = code_of(ideas::shape(&s, &loose, "effort", None, &[], BY).await);
     assert!(code == "no_repo" && message.contains("no project"), "{code}: {message}");
 }
 
@@ -172,11 +175,11 @@ async fn pause_and_a_project_s_own_cap_stop_its_ideas_only() {
     for project in [Some(pid.as_str()), Some(other.as_str()), None] {
         ideas::update_settings(&s, project, &map(json!({"daily_cap": 0.01}))).await.expect("cap");
     }
-    ideas::shape(&s, &id, "problem", None, BY).await.expect("first");
-    assert_eq!(code_of(ideas::shape(&s, &id, "problem", None, BY).await).0, "cap");
-    ideas::shape(&s, &theirs, "problem", None, BY).await.expect("another project is not over its cap");
-    ideas::shape(&s, &loose, "problem", None, BY).await.expect("ideas with no project have their own total");
-    assert_eq!(code_of(ideas::shape(&s, &loose, "problem", None, BY).await).0, "cap");
+    ideas::shape(&s, &id, "problem", None, &[], BY).await.expect("first");
+    assert_eq!(code_of(ideas::shape(&s, &id, "problem", None, &[], BY).await).0, "cap");
+    ideas::shape(&s, &theirs, "problem", None, &[], BY).await.expect("another project is not over its cap");
+    ideas::shape(&s, &loose, "problem", None, &[], BY).await.expect("ideas with no project have their own total");
+    assert_eq!(code_of(ideas::shape(&s, &loose, "problem", None, &[], BY).await).0, "cap");
     assert_eq!(ideas::status(&s, Some(&pid)).await.expect("status")["spent_today"], 0.02);
     assert_eq!(ideas::status(&s, None).await.expect("status")["spent_today"], 0.02);
 
@@ -193,7 +196,7 @@ async fn pause_and_a_project_s_own_cap_stop_its_ideas_only() {
         settings.insert(&s).await.expect("pause");
     }
     s.commit().await.expect("commit");
-    let (code, message) = code_of(ideas::shape(&s, &id, "problem", None, BY).await);
+    let (code, message) = code_of(ideas::shape(&s, &id, "problem", None, &[], BY).await);
     assert!(code == "paused" && message.contains("All AI is paused"), "{code}: {message}");
     let row = ai_project_settings::Entity::find_by_id(pid.as_str()).one(&s).await.expect("settings").expect("row");
     let mut row = kb_db::edit(row);
@@ -206,8 +209,10 @@ async fn pause_and_a_project_s_own_cap_stop_its_ideas_only() {
         team.update(&s).await.expect("pause the team");
     }
     s.commit().await.expect("commit");
-    let (code, message) = code_of(ideas::shape(&s, &id, "problem", None, BY).await);
+    let (code, message) = code_of(ideas::shape(&s, &id, "problem", None, &[], BY).await);
     assert!(code == "paused" && message.contains("Claude Code · Backend"), "{code}: {message}");
+    // not "there is no repository folder", which would send the person to the team's settings
+    assert_eq!(code_of(ideas::shape(&s, &id, "effort", None, &[], BY).await).0, "paused");
     assert_eq!(common::prompts(&record).len(), turns, "a refused turn starts no CLI");
     let _ = project::Entity::find_by_id(other.as_str()).one(&s).await.expect("project");
 }
@@ -274,7 +279,7 @@ async fn a_cli_without_the_tool_limit_fails_the_turn_and_is_not_tried_again() {
         team.update(&s).await.expect("the old CLI");
     }
     s.commit().await.expect("commit");
-    let (code, message) = code_of(ideas::shape(&s, &id, "problem", None, BY).await);
+    let (code, message) = code_of(ideas::shape(&s, &id, "problem", None, &[], BY).await);
     assert_eq!((code.as_str(), message.as_str()), ("old_cli", OLD_CLI));
     assert_eq!(std::fs::read_to_string(&log).expect("one start"), "start\n");
 
@@ -286,4 +291,88 @@ async fn a_cli_without_the_tool_limit_fails_the_turn_and_is_not_tried_again() {
         team.update(&s).await.expect("the usual CLI");
     }
     s.commit().await.expect("commit");
+}
+
+/// A published Docs page of `project_id` that looks like the idea of the tests, with `mark` in its text.
+async fn page(project_id: &str, mark: &str) -> String {
+    let s = database::session();
+    let mut row = docs_page::new();
+    row.project_id = Set(project_id.to_string());
+    row.title = Set("Offline mode".into());
+    row.slug = Set(format!("offline-{}", &kb_base::time::uuid4_hex()[..8]));
+    row.status = Set("published".into());
+    row.version = Set(1);
+    let id = row.insert(&s).await.expect("page").id;
+    let mut version = docs_version::new();
+    version.page_id = Set(id.clone());
+    version.version = Set(1);
+    version.title = Set("Offline mode".into());
+    version.markdown = Set(format!("Offline mode {mark}"));
+    version.insert(&s).await.expect("version");
+    s.commit().await.expect("commit");
+    id
+}
+
+/// A project that has no members, so only the board's user and the agent may read its Docs.
+async fn closed_project() -> String {
+    let (pid, _an) = common::project().await;
+    let s = database::session();
+    member::Entity::delete_many().filter(member::Column::ProjectId.eq(pid.as_str())).exec(&s).await.expect("remove");
+    s.commit().await.expect("commit");
+    pid
+}
+
+#[tokio::test]
+async fn docs_a_person_may_not_read_never_reach_their_prompt() {
+    let _guard = common::init().await;
+    let (pid, id) = setup().await;
+    let secret = page(&closed_project().await, "MARK-SECRET").await;
+    let open = page(&pid, "MARK-OPEN").await;
+    let loose = idea(None).await;
+    let record = record();
+    let s = database::session();
+
+    // an idea with no project searches every project's Docs: only the ones this person may read are used
+    ideas::ask(&s, "Offline mode?", None, "all", BY).await.expect("ask");
+    ideas::shape(&s, &loose, "problem", None, &[], BY).await.expect("shape");
+    for turn in common::prompts(&record) {
+        assert!(prompt_of(&turn).contains("MARK-OPEN"), "{}", prompt_of(&turn));
+        assert!(!prompt_of(&turn).contains("MARK-SECRET"), "{}", prompt_of(&turn));
+    }
+
+    // the chat of an idea finds related work too, and says which added page it did not read
+    let c = chat::scope_chat(&s, "idea", &id, BY, false).await.expect("chat");
+    let opts = SendOpts { doc_ids: vec![secret.clone(), open.clone()], ..SendOpts::default() };
+    let sent = chat::send(&s, &c.id, BY, "Is there a ticket for this?", opts).await.expect("send");
+    let message = sent["ai"]["id"].as_str().expect("id").to_string();
+    common::until("the answer's task to end", 10.0, || !chat::is_answering(&message)).await;
+    let last = common::prompts(&record).pop().expect("the chat turn");
+    let prompt = prompt_of(&last);
+    assert!(prompt.contains("MARK-OPEN") && prompt.contains("MARK-TICKET"), "{prompt}");
+    assert!(!prompt.contains("MARK-SECRET"), "{prompt}");
+    assert!(prompt.contains("may not read them"), "{prompt}");
+
+    // Docs turned off for the project: its pages are nobody's to read
+    let row = project::Entity::find_by_id(pid.as_str()).one(&s).await.expect("project").expect("row");
+    let mut row = kb_db::edit(row);
+    row.docs_enabled = Set(false);
+    row.update(&s).await.expect("docs off");
+    s.commit().await.expect("commit");
+    ideas::shape(&s, &id, "problem", None, &[], BY).await.expect("shape");
+    let last = common::prompts(&record).pop().expect("a turn");
+    assert!(!prompt_of(&last).contains("MARK-OPEN"), "{}", prompt_of(&last));
+}
+
+#[tokio::test]
+async fn a_follow_up_question_is_read_with_what_was_said_before() {
+    let _guard = common::init().await;
+    let (_pid, id) = setup().await;
+    let record = record();
+    let s = database::session();
+    let earlier = [ideas::Earlier { question: "What is riskiest?".into(), answer: "MARK-EARLIER sync".into() }];
+    ideas::shape(&s, &id, "ask", Some("How would I test that one?"), &earlier, BY).await.expect("follow-up");
+    ideas::shape(&s, &id, "problem", None, &earlier, BY).await.expect("a draft");
+    let turns = common::prompts(&record);
+    assert!(prompt_of(&turns[0]).contains("MARK-EARLIER"), "{}", prompt_of(&turns[0]));
+    assert!(!prompt_of(&turns[1]).contains("MARK-EARLIER"), "{}", prompt_of(&turns[1]));
 }

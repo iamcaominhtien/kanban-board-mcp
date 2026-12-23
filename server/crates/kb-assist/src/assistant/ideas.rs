@@ -20,6 +20,8 @@ use kb_db::sea_orm::sea_query::{Expr, Func, SimpleExpr};
 use kb_db::sea_orm::{
     ActiveModelTrait, ColumnTrait, DbErr, EntityTrait, ModelTrait, QueryFilter, QueryOrder, QuerySelect,
 };
+use kb_doctext::docs_access::{has_access, members_of};
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use tokio::task::AbortHandle;
 
@@ -425,31 +427,60 @@ pub(crate) async fn content(session: &Session, i: &idea_ticket::Model) -> Result
     }))
 }
 
+/// Whether `person` may read the Docs of a project, by the rule of the Docs screens: Docs are on there, and the person
+/// is the board's user, the agent or a member. `known` keeps the answers of this request.
+async fn reads_docs_of(
+    session: &Session,
+    project_id: &str,
+    person: &str,
+    known: &mut HashMap<String, bool>,
+) -> Result<bool, Error> {
+    if let Some(answer) = known.get(project_id) {
+        return Ok(*answer);
+    }
+    let answer = match project::Entity::find_by_id(project_id).one(session).await? {
+        Some(found) => found.docs_enabled && has_access(&members_of(session, &found.id).await?, person),
+        None => false,
+    };
+    known.insert(project_id.to_string(), answer);
+    Ok(answer)
+}
+
+/// The text of a Docs page as it is now.
+async fn page_text(session: &Session, page: &docs_page::Model) -> Result<String, Error> {
+    let version = docs_version::Entity::find()
+        .filter(docs_version::Column::PageId.eq(page.id.as_str()))
+        .filter(docs_version::Column::Version.eq(page.version))
+        .one(session)
+        .await?;
+    Ok(version.map(|v| v.markdown).unwrap_or_default())
+}
+
 /// The tickets and Docs pages that look like `text`, with the start of each: what "Read Docs and tickets" lets the
-/// AI see. `project_id`: only that project's (None: every project's).
-async fn related(session: &Session, text: &str, project_id: Option<&str>) -> Result<Value, Error> {
+/// AI see. `project_id`: only that project's (None: every project's). A Docs page `person` may not read is left out.
+async fn related(session: &Session, text: &str, project_id: Option<&str>, person: &str) -> Result<Value, Error> {
     let kinds = ["ticket", "doc"];
     let text = clip(text, 4000);
-    let found = find_similar(session, &text, None, project_id, &kinds, RELATED_MAX, MIN_SCORE)
+    // every match: the pages left out must not take the places of the ones the person may read
+    let found = find_similar(session, &text, None, project_id, &kinds, usize::MAX, MIN_SCORE)
         .await
         .map_err(|e| Error::Other(e.to_string()))?;
     let mut out = Vec::new();
+    let mut readable = HashMap::new();
     for item in found {
+        if out.len() == RELATED_MAX {
+            break;
+        }
         let id = item.get("id").and_then(Value::as_str).unwrap_or("");
         let kind = item.get("kind").and_then(Value::as_str).unwrap_or("");
         let text = if kind == "ticket" {
             ticket::Entity::find_by_id(id).one(session).await?.map(|t| t.description)
         } else {
-            let page = docs_page::Entity::find_by_id(id).one(session).await?;
-            match page {
-                Some(page) => docs_version::Entity::find()
-                    .filter(docs_version::Column::PageId.eq(page.id.as_str()))
-                    .filter(docs_version::Column::Version.eq(page.version))
-                    .one(session)
-                    .await?
-                    .map(|v| v.markdown),
-                None => None,
+            let Some(page) = docs_page::Entity::find_by_id(id).one(session).await? else { continue };
+            if !reads_docs_of(session, &page.project_id, person, &mut readable).await? {
+                continue;
             }
+            Some(page_text(session, &page).await?)
         };
         out.push(json!({
             "kind": kind,
@@ -467,9 +498,10 @@ async fn add_related(
     inputs: &mut Map<String, Value>,
     text: &str,
     project_id: Option<&str>,
+    person: &str,
 ) -> Result<(), Error> {
     if get_settings(session, project_id).await?.read_docs {
-        inputs.insert("related".into(), related(session, text, project_id).await?);
+        inputs.insert("related".into(), related(session, text, project_id, person).await?);
     }
     Ok(())
 }
@@ -680,7 +712,7 @@ pub async fn ask(
     inputs.insert("question".into(), json!(question));
     inputs.insert("scope".into(), json!(scope));
     inputs.insert("ideas".into(), Value::Array(found.iter().map(|i| brief(i, None)).collect()));
-    add_related(session, &mut inputs, question, project_id).await?;
+    add_related(session, &mut inputs, question, project_id, person).await?;
     let name = format!("idea-ask:{}", project_id.filter(|p| !p.is_empty()).unwrap_or("all"));
     let out = turn(&booking, project_id, &name, "idea-ask", inputs, person, false).await?;
     let data = out.data();
@@ -753,12 +785,27 @@ async fn check_repo(session: &Session, project_id: Option<&str>) -> Result<(), E
     Err(IdeaAiError::new("no_repo", why).into())
 }
 
-/// Draft the problem, assumptions, cheapest tests, an effort guess, what already exists, or an answer.
+/// One question this person asked on the idea before, and the answer given: a follow-up is read with them.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Earlier {
+    /// What was asked.
+    pub question: String,
+    /// What was answered.
+    pub answer: String,
+}
+
+/// How many earlier questions a follow-up carries, and how much of each text.
+const EARLIER_MAX: usize = 6;
+const EARLIER_TEXT_MAX: usize = 4000;
+
+/// Draft the problem, assumptions, cheapest tests, an effort guess, what already exists, or an answer. `earlier`: what
+/// the person asked in the same panel before, oldest first (read for `ask`; only the newest few are kept).
 pub async fn shape(
     session: &Session,
     idea_id: &str,
     kind: &str,
     question: Option<&str>,
+    earlier: &[Earlier],
     person: &str,
 ) -> Result<Map<String, Value>, Error> {
     if !SHAPE_KINDS.contains(&kind) {
@@ -771,20 +818,28 @@ pub async fn shape(
         return Err(IdeaAiError::new("not_found", "Idea not found.").into());
     };
     let of = idea.project_id.as_deref();
+    // pause and caps first: with every team paused, "no repository folder" would send the person the wrong way
+    let project_id = require(session, of, None).await?;
     if kind == "effort" {
         check_repo(session, of).await?;
     }
-    let project_id = require(session, of, None).await?;
     let list_files = matches!(kind, "effort" | "exists") && of.is_some() && get_settings(session, of).await?.read_repo;
     let mut inputs = Map::new();
     inputs.insert("kind".into(), json!(kind));
     inputs.insert("question".into(), json!(question));
     inputs.insert("idea".into(), content(session, &idea).await?);
+    if kind == "ask" && !earlier.is_empty() {
+        let newest = &earlier[earlier.len().saturating_sub(EARLIER_MAX)..];
+        let kept = newest.iter().map(
+            |e| json!({"question": cut(&e.question, EARLIER_TEXT_MAX), "answer": cut(&e.answer, EARLIER_TEXT_MAX)}),
+        );
+        inputs.insert("earlier".into(), Value::Array(kept.collect()));
+    }
     let text = match question {
         Some(question) if kind == "ask" => format!("{question} {}", words_of(&idea)),
         _ => words_of(&idea),
     };
-    add_related(session, &mut inputs, &text, of).await?;
+    add_related(session, &mut inputs, &text, of, person).await?;
     let name = sessions::idea_name(&idea.id);
     let out = turn(&project_id, of, &name, "idea-shape", inputs, person, list_files).await?;
     let mut data = out.data();
@@ -863,7 +918,7 @@ pub async fn prepare_ticket(session: &Session, idea_id: &str, person: &str) -> R
     let project_id = require(session, of, None).await?;
     let mut inputs = Map::new();
     inputs.insert("idea".into(), content(session, &idea).await?);
-    add_related(session, &mut inputs, &words_of(&idea), of).await?;
+    add_related(session, &mut inputs, &words_of(&idea), of, person).await?;
     let name = sessions::idea_name(&idea.id);
     let out = turn(&project_id, of, &name, "idea-prepare-ticket", inputs, person, false).await?;
     let data = out.data();
@@ -899,14 +954,15 @@ pub(crate) struct ChatTurn {
 }
 
 /// The inputs of one answer in the chat of an idea, after the same switches, cap and limits as the other helpers.
-/// `pages`: ids of the Docs pages added to the chat (read only when the project lets the AI read Docs); `files`: what
-/// was attached to the message, of which only text can be read.
+/// `pages`: ids of the Docs pages added to the chat (read only when the project lets the AI read Docs, and `person`
+/// may read them); `files`: what was attached to the message, of which only text can be read.
 pub(crate) async fn chat_turn(
     session: &Session,
     idea_id: &str,
     question: &str,
     pages: &[Value],
     files: &[(String, Vec<u8>)],
+    person: &str,
 ) -> Result<ChatTurn, Error> {
     let Some(idea) = idea_ticket::Entity::find_by_id(idea_id).one(session).await? else {
         return Err(IdeaAiError::new("not_found", "Idea not found.").into());
@@ -924,24 +980,34 @@ pub(crate) async fn chat_turn(
         inputs.insert("related_ideas".into(), Value::Array(near.collect()));
     }
     let read_docs = get_settings(session, of).await?.read_docs;
-    if read_docs {
-        let mut added = Vec::new();
-        for id in pages.iter().filter_map(Value::as_str) {
-            let Some(page) = docs_page::Entity::find_by_id(id).one(session).await? else { continue };
-            if page.deleted_at.is_some() {
-                continue;
-            }
-            let version = docs_version::Entity::find()
-                .filter(docs_version::Column::PageId.eq(page.id.as_str()))
-                .filter(docs_version::Column::Version.eq(page.version))
-                .one(session)
-                .await?;
-            let text = version.map(|v| v.markdown).unwrap_or_default();
-            added.push(json!({"id": page.id, "title": page.title, "text": cut(&text, PAGE_MAX)}));
+    add_related(session, &mut inputs, &format!("{question} {}", words_of(&idea)), of, person).await?;
+    let pages: Vec<&str> = pages.iter().filter_map(Value::as_str).collect();
+    let mut added = Vec::new();
+    let mut readable = HashMap::new();
+    let mut refused = 0;
+    for id in pages.iter().filter(|_| read_docs) {
+        let Some(page) = docs_page::Entity::find_by_id(*id).one(session).await? else { continue };
+        if page.deleted_at.is_some() {
+            continue;
         }
-        if !added.is_empty() {
-            inputs.insert("also_read".into(), Value::Array(added));
+        if !reads_docs_of(session, &page.project_id, person, &mut readable).await? {
+            refused += 1;
+            continue;
         }
+        let text = page_text(session, &page).await?;
+        added.push(json!({"id": page.id, "title": page.title, "text": cut(&text, PAGE_MAX)}));
+    }
+    if !added.is_empty() {
+        inputs.insert("also_read".into(), Value::Array(added));
+    }
+    // said, so that the answer does not read as if no page had been added
+    let not_read = match (read_docs, pages.len(), refused) {
+        (false, n @ 1.., _) => Some(format!("{n} added page(s): reading Docs is off in Settings › Idea Space.")),
+        (true, _, n @ 1..) => Some(format!("{n} added page(s): the person may not read them.")),
+        _ => None,
+    };
+    if let Some(why) = not_read {
+        inputs.insert("pages_not_read".into(), json!(why));
     }
     let attached: Vec<Value> = files
         .iter()

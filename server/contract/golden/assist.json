@@ -224,7 +224,7 @@
     "session-summary",
     "sketch-ask"
    ],
-   "version": "53b422ba2f0e",
+   "version": "5eb9c5ce4d09",
    "texts": {
     "board-ask": {
      "sha256": "163a002dfa2759b8f642bf396d8e20dcc65071c0e8678cecce984bbfbce9274f",
@@ -299,8 +299,8 @@
      "chars": 986
     },
     "idea-chat": {
-     "sha256": "181b0b514f53241a6bfc3abc42a68332270ff29282e00d9d42212e5f48ebe163",
-     "chars": 1113
+     "sha256": "045972369c71b41453ee56bc8c703181c20b5e4e1deb6ceddd77473f120d355c",
+     "chars": 1272
     },
     "idea-digest": {
      "sha256": "713f448b8da38c6c52f4ad5ef7e4166cecfe291e44891b045100c6ca0535f4cf",
@@ -311,8 +311,8 @@
      "chars": 1163
     },
     "idea-shape": {
-     "sha256": "9357ba1ba01831c12d8ba9f3ced045db527cb6861b5862c81cc243754e95ef72",
-     "chars": 1539
+     "sha256": "525588cf73d406307110f491c3ac58232c8bd71d8845c9f98547209f9f3659e1",
+     "chars": 1653
     },
     "idea-triage": {
      "sha256": "c9ce352a743d53eb06147869cc1769344a028117b19931a5730ed6330b96e44e",
@@ -465,7 +465,7 @@
      "{\"type\": \"object\", \"properties\": {\"text\": {\"type\": \"string\"}}, \"required\": [\"text\"]}"
     ]
    ],
-   "plugin_dir": "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+   "plugin_dir": "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
    "plugin_files": {
     ".claude-plugin/plugin.json": {
      "sha256": "79d67126f90c7ff7f58daed1aa9981ef9b81ab16be8b2ef7bf699536b7a33598",
@@ -548,8 +548,8 @@
      "bytes": 986
     },
     "skills/idea-chat/SKILL.md": {
-     "sha256": "181b0b514f53241a6bfc3abc42a68332270ff29282e00d9d42212e5f48ebe163",
-     "bytes": 1113
+     "sha256": "045972369c71b41453ee56bc8c703181c20b5e4e1deb6ceddd77473f120d355c",
+     "bytes": 1272
     },
     "skills/idea-digest/SKILL.md": {
      "sha256": "713f448b8da38c6c52f4ad5ef7e4166cecfe291e44891b045100c6ca0535f4cf",
@@ -560,8 +560,8 @@
      "bytes": 1163
     },
     "skills/idea-shape/SKILL.md": {
-     "sha256": "9357ba1ba01831c12d8ba9f3ced045db527cb6861b5862c81cc243754e95ef72",
-     "bytes": 1551
+     "sha256": "525588cf73d406307110f491c3ac58232c8bd71d8845c9f98547209f9f3659e1",
+     "bytes": 1665
     },
     "skills/idea-triage/SKILL.md": {
      "sha256": "c9ce352a743d53eb06147869cc1769344a028117b19931a5730ed6330b96e44e",
@@ -6682,7 +6682,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -7011,7 +7011,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--resume",
@@ -7476,7 +7476,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -7973,7 +7973,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -8425,7 +8425,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -8902,7 +8902,7 @@
        "args": [
         "<ROOT>/tools/recorder",
         "-p",
-        "An Nguyen is asking.\n\nTask: `kanban-assistant:idea-chat` (its instructions are in your system prompt).\n\nquestion: Challenge this idea: the weakest assumptions first.\nidea:\n{\n \"id\": \"IDEA-7\",\n \"title\": \"Offline mode\",\n \"stage\": \"inbox\",\n \"page\": \"Long body Long body Long body Long body Long body \",\n \"description\": \"Work without a network.\",\n \"problem_statement\": \"People lose work.\",\n \"tags\": [\n  \"mobile\",\n  \"sync\"\n ],\n \"effort_guess\": \"M\",\n \"assumptions\": [],\n \"comments\": [],\n \"research_log\": []\n}",
+        "An Nguyen is asking.\n\nTask: `kanban-assistant:idea-chat` (its instructions are in your system prompt).\n\nquestion: Challenge this idea: the weakest assumptions first.\nidea:\n{\n \"id\": \"IDEA-7\",\n \"title\": \"Offline mode\",\n \"stage\": \"inbox\",\n \"page\": \"Long body Long body Long body Long body Long body \",\n \"description\": \"Work without a network.\",\n \"problem_statement\": \"People lose work.\",\n \"tags\": [\n  \"mobile\",\n  \"sync\"\n ],\n \"effort_guess\": \"M\",\n \"assumptions\": [],\n \"comments\": [],\n \"research_log\": []\n}\nrelated:\n[]",
         "--output-format",
         "stream-json",
         "--verbose",
@@ -8966,8 +8966,8 @@
        },
        "schema": null,
        "system": {
-        "sha256": "76147abf3351fce1d06881d69df19e95b0ef914a4569114a22047da59545e77d",
-        "chars": 1439
+        "sha256": "bb43c15bfabb03f2913240efa94c93751ae2a66b0293518a745a46db4eb689b5",
+        "chars": 1598
        },
        "sub_system": "You help the board's assistant with one sub-task: do it and answer concretely.",
        "resumed": false
@@ -9377,7 +9377,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -9890,7 +9890,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -10522,7 +10522,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -10961,7 +10961,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -11236,7 +11236,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--resume",
@@ -11591,7 +11591,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -11904,7 +11904,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -12178,7 +12178,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -12462,7 +12462,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -12631,7 +12631,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -12937,7 +12937,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -13113,7 +13113,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--resume",
@@ -13289,7 +13289,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -13571,7 +13571,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -13857,7 +13857,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -14157,7 +14157,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -14335,7 +14335,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--resume",
@@ -14615,7 +14615,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -14881,7 +14881,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -15145,7 +15145,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -15399,7 +15399,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -15658,7 +15658,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -15937,7 +15937,7 @@
          "chars": 357
         },
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--disallowedTools",
         "Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch,Task,Agent",
         "--session-id",
@@ -16072,7 +16072,7 @@
         "--json-schema",
         "{\"type\": \"object\", \"properties\": {\"title\": {\"type\": \"string\"}, \"summary\": {\"type\": \"string\"}}, \"required\": [\"title\", \"summary\"]}",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/53b422ba2f0e",
+        "<ROOT>/data/ai-v2/assistant-skills/5eb9c5ce4d09",
         "--disallowedTools",
         "Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch,Task,Agent",
         "--session-id",

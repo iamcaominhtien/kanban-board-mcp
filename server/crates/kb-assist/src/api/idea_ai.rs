@@ -332,6 +332,9 @@ struct ShapeBody {
     kind: String,
     #[serde(default)]
     question: Option<String>,
+    /// What was asked in the same panel before, for a follow-up.
+    #[serde(default)]
+    earlier: Vec<idea_ai::Earlier>,
     #[serde(default)]
     request_id: Option<String>,
 }
@@ -359,9 +362,10 @@ async fn post_shape(Body(body): Body<ShapeBody>) -> Res<Json<Value>> {
     need_member(&session, idea.project_id.as_deref()).await?;
     let person = activity::current_actor();
     let (idea_id, kind, question) = (body.idea_id.clone(), body.kind.clone(), body.question.clone());
+    let earlier = body.earlier.clone();
     let run = async move {
         let session = kb_db::session();
-        idea_ai::shape(&session, &idea_id, &kind, question.as_deref(), &person).await
+        idea_ai::shape(&session, &idea_id, &kind, question.as_deref(), &earlier, &person).await
     };
     match idea_ai::run_stoppable(body.request_id.as_deref(), run).await {
         Ok(out) => obj(out),

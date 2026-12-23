@@ -32,6 +32,13 @@ import { appendToPage } from './usePageSave';
 
 const money = (n: number) => (n < 0.01 ? `$${n.toFixed(3)}` : `$${n.toFixed(2)}`);
 
+/** What an answer said, without the fields about who gave it: an earlier turn as a follow-up carries it. */
+function saidBy(result: ShapeResult): string {
+  const { kind: _kind, ai: _ai, member: _member, memberId: _id, cost: _cost, model: _model, ...said } = result;
+  const text = 'answer' in said && typeof said.answer === 'string' ? said.answer : JSON.stringify(said);
+  return text.slice(0, 4000);
+}
+
 /**
  * Why AI help is not available, in the words of the design ("AI help is off", "AI help is not available right now", "paused until
  * tomorrow"); null when it is on.
@@ -182,8 +189,16 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
         ? t.map((x) => (x.id === id ? { ...x, error: undefined, result: undefined, stopped: false, requestId } : x))
         : [...t, { id, title, kind, question: q, requestId }],
     );
+    // a follow-up is read with what was said before it: each request is a conversation of its own for the AI
+    const earlier =
+      kind === 'ask'
+        ? turns
+            .filter((t) => t.result && t.id !== id)
+            .slice(-6)
+            .map((t) => ({ question: t.question ?? t.title, answer: saidBy(t.result!) }))
+        : undefined;
     try {
-      const result = await shape.mutateAsync({ ideaId: idea.id, kind, question: q, requestId });
+      const result = await shape.mutateAsync({ ideaId: idea.id, kind, question: q, earlier, requestId });
       setTurns((t) => t.map((x) => (x.id === id ? { ...x, result } : x)));
     } catch (e) {
       const rule = ideaRuleError(e);

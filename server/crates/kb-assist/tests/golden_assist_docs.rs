@@ -821,7 +821,7 @@ async fn ideas_call(call: &Value) -> Value {
             }
             "advice_state" => ideas::set_advice_state(&session, id(1), id(2)).await.map(|a| json!(a.state)),
             "ask" => ideas::ask(&session, id(1), s(2), id(3), "An Nguyen").await.map(Value::Object),
-            "shape" => ideas::shape(&session, id(1), id(2), s(3), "An Nguyen").await.map(Value::Object),
+            "shape" => ideas::shape(&session, id(1), id(2), s(3), &[], "An Nguyen").await.map(Value::Object),
             "prepare" => ideas::prepare_ticket(&session, id(1), "An Nguyen").await.map(Value::Object),
             "groom" => ideas::groom(&session, s(1), "An Nguyen").await.map(|d| Value::Object(ideas::digest_out(&d))),
             "latest" => ideas::latest_digest(&session, s(1))
