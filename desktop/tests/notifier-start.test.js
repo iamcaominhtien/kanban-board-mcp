@@ -322,6 +322,25 @@ test("setActor sends the new actor and asks from the head again; same or blank n
   );
 });
 
+test("a name a header cannot hold is sent percent-encoded, to the feed and to the stream", async (t) => {
+  const h = await setup(t);
+  await ready(h);
+  for (const [name, sent] of [
+    ["Nguyễn Văn Ánh", "UTF-8''Nguy%E1%BB%85n%20V%C4%83n%20%C3%81nh"],
+    ["王小明", "UTF-8''%E7%8E%8B%E5%B0%8F%E6%98%8E"],
+  ]) {
+    const feeds = h.b.count("/notifications/feed");
+    h.n.setActor(name);
+    await waitFor(() => h.b.count("/notifications/feed") > feeds);
+    const last = h.b.requests.filter((r) => r.path === "/notifications/feed").at(-1);
+    assert.strictEqual(last.headers["x-actor"], sent);
+    const streams = h.b.count("/events");
+    for (const c of h.b.sse.splice(0)) c.end();
+    await waitFor(() => h.b.count("/events") > streams && h.b.sse.length === 1, 6000);
+    assert.strictEqual(h.b.requests.filter((r) => r.path === "/events").at(-1).headers["x-actor"], sent);
+  }
+});
+
 test("no secret header without a secret; setPort starts a notifier created without a port and follows a new server", async (t) => {
   const h = await setup(t, { port: null, apiSecret: "" });
   assert.strictEqual(h.b.requests.length, 0);

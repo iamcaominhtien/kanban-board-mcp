@@ -82,7 +82,8 @@ pub async fn require_the_apps_secret(request: Request, next: Next) -> Response {
 /// (RFC 8187), the percent-encoded name the app sends when a browser would refuse the name itself in a header.
 fn actor_name(value: &str) -> String {
     let name = match value.strip_prefix("UTF-8''") {
-        Some(encoded) => percent_decoded(encoded),
+        // a header cannot carry a control character as it is, so an encoded name may not bring one in
+        Some(encoded) => percent_decoded(encoded).chars().filter(|c| !c.is_control()).collect(),
         None => value.to_string(),
     };
     kb_base::pytext::strip(&name).chars().take(80).collect()
@@ -178,6 +179,7 @@ mod tests {
             assert_eq!(actor_name(plain), plain);
         }
         assert_eq!(actor_name("UTF-8''%20Bao%20"), "Bao");
+        assert_eq!(actor_name("UTF-8''Ba%00%0Ao"), "Bao");
     }
 
     #[test]
