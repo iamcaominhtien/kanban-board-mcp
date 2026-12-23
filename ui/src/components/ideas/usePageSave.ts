@@ -25,6 +25,10 @@ export interface PageClash {
 export interface PageDraft {
   text: string;
   base: string;
+  /** Where it is stored: one place per window, so two windows never write over each other. */
+  slot?: string;
+  /** When it was written, to offer the newest first. */
+  at?: number;
 }
 
 /** `offer`: text left over from before waits for an answer. */
@@ -43,41 +47,76 @@ interface Session {
   status: PageStatus;
   /** Texts sent whose answer never came: the server may hold one of them. */
   unsure: string[];
+  /** Blocks this window added under the page ("Add to the page"), merged into its own typing instead of asked about. */
+  added: string[];
+  /** When a key last changed the page. */
+  typedAt: number;
+  /** "Take theirs" is under way: typing waits, or it would be replaced unseen. */
+  taking: boolean;
+  /** The last save failed because the server could not be reached. */
+  retry: boolean;
   notify: () => void;
 }
 
 /** Saves that are not finished, kept when the editor goes away. */
 const sessions = new Map<string, Session>();
 
-const keyOf = (ideaId: string) => `${ideaId}:${currentActor().toLowerCase()}`;
-const storeKey = (key: string) => `idea-draft:${key}`;
+/** How often a save that could not reach the server is tried again. */
+export const RETRY_MS = 10_000;
 
-function readDraft(key: string): PageDraft | null {
+// encoded, so one name can never read as the start of another
+const keyOf = (ideaId: string) => `${ideaId}:${encodeURIComponent(currentActor().toLowerCase())}`;
+const storePrefix = (key: string) => `idea-draft:${key}:`;
+/** Tells this load of the app from another window or an earlier visit. */
+const windowId = Math.random().toString(36).slice(2, 10);
+const ownSlot = (key: string) => storePrefix(key) + windowId;
+
+/** `body` with `block` added under it. */
+const under = (body: string, block: string) => (body ? `${body}\n\n${block}` : block);
+
+function readSlot(slot: string): PageDraft | null {
   try {
-    const found = JSON.parse(localStorage.getItem(storeKey(key)) ?? 'null') as PageDraft | null;
-    return found && typeof found.text === 'string' && typeof found.base === 'string' ? found : null;
+    const found = JSON.parse(localStorage.getItem(slot) ?? 'null') as PageDraft | null;
+    return found && typeof found.text === 'string' && typeof found.base === 'string' ? { ...found, slot } : null;
   } catch {
     return null;
   }
 }
 
-function keepDraft(key: string, draft: PageDraft) {
+/** The newest left-over text of this idea and person, from any window, that the page does not already hold. */
+function nextDraft(key: string, body: string): PageDraft | null {
+  let slots: string[] = [];
   try {
-    localStorage.setItem(storeKey(key), JSON.stringify(draft));
+    slots = Object.keys(localStorage).filter((k) => k.startsWith(storePrefix(key)));
+  } catch {
+    return null;
+  }
+  const drafts = slots.map(readSlot).filter((d): d is PageDraft => !!d);
+  for (const d of drafts) if (d.text === body) dropSlot(d.slot!);
+  return drafts.filter((d) => d.text !== body).sort((a, b) => (b.at ?? 0) - (a.at ?? 0))[0] ?? null;
+}
+
+/** Stores this window's unsent text. */
+function keepDraft(key: string, { text, base }: PageDraft) {
+  try {
+    localStorage.setItem(ownSlot(key), JSON.stringify({ text, base, at: Date.now() }));
   } catch {
     // a full or blocked store: the text still lives in the open app
   }
 }
 
-/** Removes the stored draft, only if it still holds `text` when that is given. */
-function dropDraft(key: string, text?: string) {
-  if (text !== undefined && readDraft(key)?.text !== text) return;
+/** Removes a stored draft, only if it still holds `text` when that is given. */
+function dropSlot(slot: string, text?: string) {
+  if (text !== undefined && readSlot(slot)?.text !== text) return;
   try {
-    localStorage.removeItem(storeKey(key));
+    localStorage.removeItem(slot);
   } catch {
     // nothing to do
   }
 }
+
+/** Removes this window's draft, only if it still holds `text` when that is given. */
+const dropDraft = (key: string, text?: string) => dropSlot(ownSlot(key), text);
 
 /** Forgets every unfinished save (tests). */
 export function forgetPageSessions() {
@@ -97,9 +136,11 @@ export async function appendToPage(
   block: string,
 ) {
   let { body, bodyRev: rev } = idea;
+  // an open page may hold typing the server has not seen: it takes the block under that typing too
+  sessions.get(keyOf(idea.id))?.added.push(block);
   for (let attempt = 0; ; attempt++) {
     try {
-      await send({ id: idea.id, body: body ? `${body}\n\n${block}` : block, baseRev: rev, ai: true });
+      await send({ id: idea.id, body: under(body, block), baseRev: rev, ai: true });
       return;
     } catch (e) {
       const error = ideaRuleError(e);
@@ -120,6 +161,10 @@ const fresh = (idea: Idea): Session => ({
   offer: null,
   status: 'saved',
   unsure: [],
+  added: [],
+  typedAt: 0,
+  taking: false,
+  retry: false,
   notify: () => {},
 });
 
@@ -136,6 +181,8 @@ export function usePageSave(idea: Idea, flush?: () => void) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const key = keyOf(idea.id);
   const id = idea.id;
+  const flushRef = useRef(flush);
+  flushRef.current = flush;
 
   const [session] = useState(() => {
     let found = sessions.get(key);
@@ -147,8 +194,11 @@ export function usePageSave(idea: Idea, flush?: () => void) {
     }
     if (!found) {
       found = fresh(idea);
-      found.offer = left ?? readDraft(key);
+      found.offer = left ?? nextDraft(key, idea.body);
       sessions.set(key, found);
+    } else if (!found.busy && !found.clash && !found.offer && found.value === found.saved && found.aside === null) {
+      // another window may have left text behind since this page was last open
+      found.offer = nextDraft(key, idea.body);
     }
     return found;
   });
@@ -177,7 +227,7 @@ export function usePageSave(idea: Idea, flush?: () => void) {
     try {
       while (session.value !== session.saved || session.aside !== null) {
         const text = session.value;
-        set({ status: 'saving' });
+        set({ status: 'saving', retry: false });
         try {
           const setAside = session.aside ?? undefined;
           const data = await mutateAsync({ id, body: text, baseRev: session.rev, setAside });
@@ -191,7 +241,7 @@ export function usePageSave(idea: Idea, flush?: () => void) {
           const error = ideaRuleError(e);
           if (error.code !== 'page_conflict') {
             session.unsure.push(text);
-            set({ status: 'error' });
+            set({ status: 'error', retry: error.status === 0 || error.status >= 500 });
             return;
           }
           const theirs: PageClash = {
@@ -207,6 +257,17 @@ export function usePageSave(idea: Idea, flush?: () => void) {
             session.rev = theirs.rev;
             continue;
           }
+          // the page only gained a block this window added: it goes under the typing too, nothing to choose
+          flushRef.current?.();
+          const block = session.added.find((b) => theirs.body === under(session.saved, b));
+          if (block !== undefined) {
+            session.added.splice(session.added.indexOf(block), 1);
+            session.saved = theirs.body;
+            session.rev = theirs.rev;
+            set({ value: under(session.value, block) });
+            keepDraft(key, { text: session.value, base: theirs.body });
+            continue;
+          }
           set({ clash: theirs, aside: null, status: 'clash' });
           return;
         }
@@ -219,8 +280,6 @@ export function usePageSave(idea: Idea, flush?: () => void) {
     }
   }, [id, key, mutateAsync, session, set]);
 
-  const flushRef = useRef(flush);
-  flushRef.current = flush;
   const dirty = session.value !== session.saved;
   const { busy, clash, aside } = session;
 
@@ -229,9 +288,10 @@ export function usePageSave(idea: Idea, flush?: () => void) {
     // the editor reports typing a moment late: ask for it first, or the new text would replace it unseen
     if (idea.body !== session.saved) flushRef.current?.();
     if (session.clash) {
-      // the choice offered is between my text and the page as it is now
+      // the choice offered is between my text and the page as it is now, whoever wrote it last
       if (idea.bodyRev > session.clash.rev) {
-        set({ clash: { rev: idea.bodyRev, body: idea.body, by: session.clash.by } });
+        const same = idea.body === session.clash.body;
+        set({ clash: { rev: idea.bodyRev, body: idea.body, by: same ? session.clash.by : null } });
       }
       return;
     }
@@ -242,10 +302,23 @@ export function usePageSave(idea: Idea, flush?: () => void) {
 
   useEffect(() => {
     if (offer && offer.text === idea.body) {
-      dropDraft(key, offer.text);
-      set({ offer: null });
+      if (offer.slot) dropSlot(offer.slot, offer.text);
+      set({ offer: nextDraft(key, idea.body) });
     }
   }, [offer, idea.body, key, set]);
+
+  // a save that never reached the server is tried again, without waiting for more typing
+  const { status, retry } = session;
+  useEffect(() => {
+    if (status !== 'error' || !retry) return;
+    const again = () => void push();
+    const every = setInterval(again, RETRY_MS);
+    window.addEventListener('online', again);
+    return () => {
+      clearInterval(every);
+      window.removeEventListener('online', again);
+    };
+  }, [status, retry, push]);
 
   // leaving the page sends what is waiting for the pause
   useEffect(
@@ -259,20 +332,36 @@ export function usePageSave(idea: Idea, flush?: () => void) {
     [push],
   );
 
+  /** Saves once nothing has been typed for a while. */
+  const wait = useCallback(() => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      timer.current = null;
+      flushRef.current?.();
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = null;
+      void push();
+    }, AUTOSAVE_MS);
+  }, [push]);
+
   const change = useCallback(
     (text: string) => {
       if (text === session.value) return;
       set({ value: text });
       if (text === session.saved && session.aside === null) dropDraft(key);
       else keepDraft(key, { text, base: session.saved });
-      if (timer.current) clearTimeout(timer.current);
-      timer.current = setTimeout(() => {
-        timer.current = null;
-        void push();
-      }, AUTOSAVE_MS);
+      wait();
     },
-    [key, push, session, set],
+    [key, session, set, wait],
   );
+
+  /** A key changed the page; its text comes later, through `change`. */
+  const typing = useCallback(() => {
+    session.typedAt = Date.now();
+    if (session.clash) return;
+    if (session.status === 'saved') set({ status: 'saving' });
+    wait();
+  }, [session, set, wait]);
 
   /** Keeps the text on screen; the server's version is recorded in the activity. */
   const keepMine = useCallback(() => {
@@ -288,8 +377,14 @@ export function usePageSave(idea: Idea, flush?: () => void) {
   const takeTheirs = useCallback(async () => {
     const theirs = session.clash;
     if (!theirs) return;
+    flushRef.current?.();
     const mine = session.value;
-    await mutateAsync({ id, setAside: mine });
+    set({ taking: true });
+    try {
+      await mutateAsync({ id, setAside: mine });
+    } finally {
+      set({ taking: false });
+    }
     dropDraft(key, mine);
     set({ clash: null, value: theirs.body, saved: theirs.body, rev: theirs.rev, status: 'saved' });
   }, [id, key, mutateAsync, session, set]);
@@ -298,6 +393,9 @@ export function usePageSave(idea: Idea, flush?: () => void) {
   const takeOffer = useCallback(() => {
     const left = session.offer;
     if (!left) return;
+    // from here on it is this window's text
+    if (left.slot) dropSlot(left.slot);
+    keepDraft(key, left);
     if (idea.body !== left.base) {
       set({
         offer: null,
@@ -314,16 +412,24 @@ export function usePageSave(idea: Idea, flush?: () => void) {
   }, [idea.body, idea.bodyRev, key, push, session, set]);
 
   const discardOffer = useCallback(() => {
-    dropDraft(key, session.offer?.text);
-    set({ offer: null });
-  }, [key, session, set]);
+    const left = session.offer;
+    if (!left) return;
+    dropSlot(left.slot ?? ownSlot(key), left.text);
+    set({ offer: nextDraft(key, idea.body) });
+  }, [idea.body, key, session, set]);
+
+  const lastTyped = useCallback(() => session.typedAt, [session]);
 
   return {
     value: session.value,
     status: offer ? ('offer' as const) : session.status,
     clash,
     offer,
+    taking: session.taking,
     change,
+    typing,
+    lastTyped,
+    retryNow: push,
     keepMine,
     takeTheirs,
     takeOffer,

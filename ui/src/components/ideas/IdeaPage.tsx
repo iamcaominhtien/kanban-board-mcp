@@ -173,6 +173,7 @@ export function IdeaPage({
         {tab === 'page' && saveState && (
           <span
             className={`is-muted is-head-saved ${saveState === 'refused' ? 'is-head-saved-full' : ''}`}
+            data-testid="page-save-state"
             aria-live="polite"
           >
             {saveState === 'offer'
@@ -186,7 +187,7 @@ export function IdeaPage({
                     : saveState === 'saving'
                       ? 'Saving…'
                       : saveState === 'error'
-                        ? 'Could not save. Your text is kept here; keep typing to retry.'
+                        ? 'Could not save'
                         : 'Saved'}
           </span>
         )}
@@ -958,10 +959,24 @@ function PageTab({
           onDiscard={page.discardOffer}
         />
       )}
+      {page.status === 'error' && (
+        <div className="is-banner is-banner-warn" style={{ marginBottom: 10 }} data-testid="page-save-failed">
+          <div style={{ flex: 1 }}>
+            <b>Could not save.</b> Your text is kept here.
+          </div>
+          {!readOnly && (
+            <button type="button" className="is-btn is-btn-sm" onClick={() => void page.retryNow()}>
+              Try again
+            </button>
+          )}
+        </div>
+      )}
       {page.clash && (
         <PageClashDialog
           clash={page.clash}
           mine={page.value}
+          readOnly={readOnly}
+          lastTyped={page.lastTyped}
           onKeepMine={page.keepMine}
           onTakeTheirs={page.takeTheirs}
         />
@@ -977,9 +992,10 @@ function PageTab({
         pageTitle={idea.title}
         toc={null}
         // typing waits until the left-over text is used or dropped, so neither can replace the other unseen
-        readOnly={readOnly || !!page.offer}
+        readOnly={readOnly || !!page.offer || page.taking}
         onOpenTicket={onOpenTicket}
         onChange={page.change}
+        onTyping={page.typing}
       />
     </div>
   );

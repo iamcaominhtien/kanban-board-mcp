@@ -2,13 +2,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import type { Idea } from '../../types/idea';
-import { AUTOSAVE_MS, appendToPage, forgetPageSessions, usePageSave } from './usePageSave';
+import { AUTOSAVE_MS, RETRY_MS, appendToPage, forgetPageSessions, usePageSave } from './usePageSave';
 
 const send = vi.fn();
 
 vi.mock('../../api/ideas', () => ({
   useEditIdeaPage: () => ({ mutateAsync: send }),
-  ideaRuleError: (e: { code?: string; extra?: object }) => ({ code: e.code ?? 'error', extra: e.extra ?? {} }),
+  ideaRuleError: (e: { code?: string; extra?: object; status?: number }) => ({
+    code: e.code ?? 'error',
+    extra: e.extra ?? {},
+    status: e.status ?? 0,
+  }),
 }));
 
 const idea = (body: string, bodyRev: number) => ({ id: 'IDEA-1', body, bodyRev }) as unknown as Idea;
@@ -114,7 +118,7 @@ describe('usePageSave', () => {
 
     const again = open();
 
-    expect(again.result.current.offer).toEqual({ text: 'never sent', base: 'base' });
+    expect(again.result.current.offer).toMatchObject({ text: 'never sent', base: 'base' });
     expect(again.result.current.value).toBe('base');
     await pause();
     expect(send).toHaveBeenCalledTimes(calls);
@@ -157,12 +161,12 @@ describe('usePageSave', () => {
   });
 
   it('keeps the offer until it is answered, however often the page is left', async () => {
-    localStorage.setItem('idea-draft:IDEA-1:user', JSON.stringify({ text: 'never sent', base: 'base' }));
+    localStorage.setItem('idea-draft:IDEA-1:user:earlier', JSON.stringify({ text: 'never sent', base: 'base' }));
     open().unmount();
 
     const again = open();
 
-    expect(again.result.current.offer).toEqual({ text: 'never sent', base: 'base' });
+    expect(again.result.current.offer).toMatchObject({ text: 'never sent', base: 'base' });
     expect(again.result.current.status).toBe('offer');
   });
 
@@ -208,7 +212,8 @@ describe('usePageSave', () => {
     await pause();
 
     page.rerender(idea('theirs, longer', 6));
-    expect(page.result.current.clash).toMatchObject({ body: 'theirs, longer', rev: 6, by: 'Mia' });
+    // whoever wrote the newer text is not known, so nobody is named for it
+    expect(page.result.current.clash).toMatchObject({ body: 'theirs, longer', rev: 6, by: null });
     await act(() => page.result.current.takeTheirs());
 
     expect(page.result.current.value).toBe('theirs, longer');
@@ -224,6 +229,121 @@ describe('usePageSave', () => {
     page.rerender(idea('theirs again', 2));
 
     expect(page.result.current.value).toBe('theirs and mine');
+  });
+});
+
+describe('two windows and unfinished saves', () => {
+  const draft = (slot: string, text: string, at: number) =>
+    localStorage.setItem(`idea-draft:IDEA-1:user:${slot}`, JSON.stringify({ text, base: 'base', at }));
+
+  it('leaves another window’s unsent text alone, and offers it when the page is opened again', async () => {
+    send.mockResolvedValue({ bodyRev: 1 });
+    const page = open();
+    draft('second-window', 'their unsent words', 1);
+    act(() => page.result.current.change('mine'));
+    await pause();
+    page.unmount();
+
+    const again = open(idea('mine', 1));
+
+    expect(again.result.current.offer).toMatchObject({ text: 'their unsent words' });
+  });
+
+  it('offers each left-over text in turn, the newest first', () => {
+    draft('one', 'older', 1);
+    draft('two', 'newer', 2);
+    const page = open();
+    expect(page.result.current.offer?.text).toBe('newer');
+
+    act(() => page.result.current.discardOffer());
+
+    expect(page.result.current.offer?.text).toBe('older');
+    act(() => page.result.current.discardOffer());
+    expect(page.result.current.offer).toBeNull();
+    expect(localStorage.length).toBe(0);
+  });
+
+  it('puts what this window added under its own typing instead of asking', async () => {
+    const page = open();
+    act(() => page.result.current.change('base and more'));
+    send.mockResolvedValueOnce({});
+    await appendToPage(send, idea('base', 0), 'from the AI');
+    send.mockRejectedValueOnce(clash('base\n\nfrom the AI', 1, 'user'));
+    send.mockResolvedValue({ bodyRev: 2 });
+
+    await pause();
+
+    expect(page.result.current.clash).toBeNull();
+    expect(send.mock.calls[2][0]).toMatchObject({ body: 'base and more\n\nfrom the AI', baseRev: 1 });
+    expect(page.result.current.value).toBe('base and more\n\nfrom the AI');
+  });
+
+  it('waits for the typing to stop before it saves', async () => {
+    send.mockResolvedValue({ bodyRev: 1 });
+    const page = open();
+    act(() => page.result.current.change('one'));
+    for (let i = 0; i < 4; i++) {
+      await act(() => vi.advanceTimersByTimeAsync(AUTOSAVE_MS / 2));
+      act(() => page.result.current.typing());
+    }
+    expect(send).not.toHaveBeenCalled();
+    expect(page.result.current.status).toBe('saving');
+
+    await pause();
+
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(page.result.current.status).toBe('saved');
+  });
+
+  it('tries again by itself when the server could not be reached', async () => {
+    send.mockRejectedValueOnce(new Error('offline'));
+    send.mockResolvedValue({ bodyRev: 1 });
+    const page = open();
+    act(() => page.result.current.change('one'));
+    await pause();
+    expect(page.result.current.status).toBe('error');
+
+    await act(() => vi.advanceTimersByTimeAsync(RETRY_MS));
+
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(page.result.current.status).toBe('saved');
+  });
+
+  it('tries again as soon as the browser is back online, but never after a refusal', async () => {
+    send.mockRejectedValueOnce({ status: 400 });
+    send.mockResolvedValue({ bodyRev: 1 });
+    const page = open();
+    act(() => page.result.current.change('one'));
+    await pause();
+    await act(async () => void window.dispatchEvent(new Event('online')));
+    expect(send).toHaveBeenCalledTimes(1);
+
+    send.mockRejectedValueOnce(new Error('offline'));
+    act(() => page.result.current.change('one two'));
+    await pause();
+    await act(async () => void window.dispatchEvent(new Event('online')));
+
+    expect(send).toHaveBeenCalledTimes(3);
+    expect(page.result.current.status).toBe('saved');
+  });
+
+  it('says typing has to wait while their text is being taken', async () => {
+    send.mockRejectedValueOnce(clash('theirs', 4));
+    const page = open();
+    act(() => page.result.current.change('mine'));
+    await pause();
+    let done: () => void = () => {};
+    send.mockImplementationOnce(() => new Promise<void>((resolve) => (done = resolve)));
+
+    let taking: Promise<void> = Promise.resolve();
+    act(() => void (taking = page.result.current.takeTheirs()));
+    expect(page.result.current.taking).toBe(true);
+
+    await act(async () => {
+      done();
+      await taking;
+    });
+    expect(page.result.current.taking).toBe(false);
   });
 });
 

@@ -607,8 +607,8 @@ function Diff({ entry }: { entry: IdeaActivityEntry }) {
       <div>
         <button type="button" className="is-link" onClick={() => setOpen(!open)}>
           {open ? 'Hide the text' : 'Show the text'}
-        </button>{' '}
-        <button type="button" className="is-link" onClick={() => copy(aside)}>
+        </button>
+        <button type="button" className="is-link" style={{ marginLeft: 12 }} onClick={() => copy(aside)}>
           Copy the text
         </button>
         {open && <pre className="is-diff">{aside}</pre>}

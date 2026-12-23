@@ -112,6 +112,41 @@ export default {
       if (!activity.includes('their words') || !activity.includes(' again')) throw new Error('a text that lost is not in the activity');
     }, { expectConsole: true }); // the refused saves are 409s
 
+    await s.step('the choice waits for the typing to stop: no key is lost to the dialog', async () => {
+      const editor = p.getByTestId('idea-editor').locator('.ProseMirror');
+      const path = '/api/idea-tickets/IDEA-1';
+      await editor.click();
+      await p.keyboard.press('End');
+      // someone else saves while this person is in the middle of a long sentence
+      const theirs = new Promise((done) => setTimeout(() => done(send('PATCH', `${path}/page`, { body: 'their third words' })), 1500));
+      const long = ' one two three four five six seven eight nine ten';
+      await p.keyboard.type(long, { delay: 80 });
+      await theirs;
+      await p.getByTestId('page-clash').waitFor();
+      const mine = await p.getByTestId('page-clash').getByRole('region', { name: 'Your text' }).or(p.getByTestId('page-clash').getByLabel('Your text')).first().innerText();
+      if (!mine.includes(long.trim())) throw new Error(`typing was cut off: ${mine}`);
+      // Tab stays in the dialog
+      for (let i = 0; i < 8; i++) await p.keyboard.press('Tab');
+      if (!(await p.evaluate(() => !!document.activeElement?.closest('[data-testid="page-clash"]')))) throw new Error('focus left the dialog');
+      await p.getByTestId('page-clash').getByRole('button', { name: 'Take theirs' }).click();
+      await editor.getByText('their third words').waitFor();
+    }, { expectConsole: true });
+
+    await s.step('a save that cannot reach the server is shown, and goes through by itself', async () => {
+      const editor = p.getByTestId('idea-editor').locator('.ProseMirror');
+      const path = '/api/idea-tickets/IDEA-1';
+      const url = `**${path}/page`;
+      await p.route(url, (route) => route.abort());
+      await editor.click();
+      await p.keyboard.press('End');
+      await p.keyboard.type(' offline words');
+      await p.getByTestId('page-save-failed').waitFor();
+      await p.unroute(url);
+      await p.evaluate(() => window.dispatchEvent(new Event('online')));
+      await p.getByTestId('page-save-failed').waitFor({ state: 'detached' });
+      if (!(await get(path)).body.includes('offline words')) throw new Error('the text never arrived');
+    }, { expectConsole: true });
+
     // ---- comments
     await s.step('Comments tab starts empty', async () => {
       await openTab(/^Comments/, 'comments-tab');

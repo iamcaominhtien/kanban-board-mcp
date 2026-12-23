@@ -5,7 +5,7 @@ import { currentActor } from '../notifications/notificationUi';
 import { ModalShell, Spacer } from '../docs/docsShared';
 import { useToast } from '../Toast';
 import { ideaRuleError } from '../../api/ideas';
-import type { PageClash, PageDraft } from './usePageSave';
+import { AUTOSAVE_MS, type PageClash, type PageDraft } from './usePageSave';
 
 /** Copies `text`, and says whether it worked. */
 export function useCopy() {
@@ -53,21 +53,51 @@ function changedBy(by: string | null) {
 }
 
 /**
+ * True once nothing has been typed for as long as an autosave waits, so a dialog that opens then takes no keys meant for
+ * the page.
+ * @param lastTyped - When a key last changed the page.
+ */
+function useTypingPaused(lastTyped: () => number) {
+  const left = () => lastTyped() + AUTOSAVE_MS - Date.now();
+  const [paused, setPaused] = useState(() => left() <= 0);
+  useEffect(() => {
+    if (paused) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const check = () => {
+      if (left() <= 0) setPaused(true);
+      else timer = setTimeout(check, left());
+    };
+    check();
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paused]);
+  return paused;
+}
+
+/**
  * Two people changed one page: choose which text stays. Nothing is saved until one of them is chosen, and closing the
- * dialog only puts the choice off.
+ * dialog only puts the choice off. It opens by itself once the person stops typing.
  */
 export function PageClashDialog({
   clash,
   mine,
+  readOnly,
+  lastTyped,
   onKeepMine,
   onTakeTheirs,
 }: {
   clash: PageClash;
   mine: string;
+  /** The page can no longer be changed, so "Keep mine" is not offered. */
+  readOnly: boolean;
+  lastTyped: () => number;
   onKeepMine: () => void;
   onTakeTheirs: () => Promise<void>;
 }) {
-  const [open, setOpen] = useState(true);
+  // "later" after Escape or the close button, "now" after "Choose a version"
+  const [asked, setAsked] = useState<'auto' | 'later' | 'now'>('auto');
+  const paused = useTypingPaused(lastTyped);
+  const open = asked === 'now' || (asked === 'auto' && paused);
   const [busy, setBusy] = useState(false);
   const toast = useToast();
   const copy = useCopy();
@@ -84,7 +114,7 @@ export function PageClashDialog({
         <div style={{ flex: 1 }}>
           <b>Your text is not saved.</b> {who.title}. Choose which version to keep.
         </div>
-        <button type="button" className="is-btn is-btn-sm" onClick={() => setOpen(true)}>
+        <button type="button" className="is-btn is-btn-sm" onClick={() => setAsked('now')}>
           Choose a version
         </button>
       </div>
@@ -96,7 +126,8 @@ export function PageClashDialog({
       ariaLabel="Choose which page text to keep"
       title={<span style={{ overflowWrap: 'anywhere' }}>{who.title}</span>}
       subtitle="Lines that differ are highlighted. The version you do not keep stays in the Activity of this idea."
-      onClose={() => setOpen(false)}
+      onClose={() => setAsked('later')}
+      trapFocus
       testId="page-clash"
       bodyStyle={{ padding: '16px 22px' }}
       footer={
@@ -119,9 +150,11 @@ export function PageClashDialog({
           >
             Take theirs
           </button>
-          <button type="button" className="is-btn is-btn-primary" disabled={busy} onClick={onKeepMine}>
-            Keep mine
-          </button>
+          {!readOnly && (
+            <button type="button" className="is-btn is-btn-primary" disabled={busy} onClick={onKeepMine}>
+              Keep mine
+            </button>
+          )}
         </>
       }
     >

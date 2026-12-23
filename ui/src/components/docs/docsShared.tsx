@@ -181,6 +181,8 @@ interface ModalShellProps {
    * that dialogs outside Docs still use.
    */
   boardFrame?: boolean;
+  /** Keeps Tab and Shift+Tab inside the dialog. */
+  trapFocus?: boolean;
 }
 
 /**
@@ -196,6 +198,7 @@ interface ModalShellProps {
  * @param props.bodyStyle - Style overrides for the body.
  * @param props.zIndex - Stacking order of the scrim.
  * @param props.testId - `data-testid` of the dialog.
+ * @param props.trapFocus - Keep Tab inside the dialog.
  * @param props.boardFrame - Draw the Tree board's dialog frame (see `ModalShellProps.boardFrame`).
  */
 export function ModalShell({
@@ -212,11 +215,12 @@ export function ModalShell({
   zIndex = 1100,
   testId,
   boardFrame = false,
+  trapFocus = false,
 }: ModalShellProps) {
   const b = boardFrame;
   useEscape(onClose);
   const dialogRef = useRef<HTMLDivElement>(null);
-  useDialogFocus(dialogRef);
+  useDialogFocus(dialogRef, undefined, undefined, trapFocus);
   return (
     <div
       className="docs-root"
