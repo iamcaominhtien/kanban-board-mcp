@@ -927,10 +927,18 @@ export function CanvasEditor({
     if (await ed.saveNow()) return;
     toast.error('Not everything is saved yet', 'You are seeing the canvas as it was last saved.');
   };
-  const download = (url: string) => (e?: { preventDefault: () => void }) => {
-    e?.preventDefault();
-    void settle().then(() => window.location.assign(url));
-  };
+  /** `name`: the file name, when the server does not give one; a link with it never leaves the canvas. */
+  const download =
+    (url: string, name = '') =>
+    (e?: { preventDefault: () => void }) => {
+      e?.preventDefault();
+      void settle().then(() => {
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = name;
+        a.click();
+      });
+    };
   const changedBy = (ask: NonNullable<typeof ed.ask>) => {
     const { list, id } = ask.changed[0];
     // new content names its writer; for a move or a rename, whoever saved the canvas when it was noticed
@@ -1371,7 +1379,7 @@ export function CanvasEditor({
                   style={{ textDecoration: 'none' }}
                   onClick={(e) => {
                     setExportMenu(false);
-                    download(e.currentTarget.href)(e);
+                    download(e.currentTarget.href, `${canvas.title}.png`)(e);
                   }}
                 >
                   <CanvasIcon name="grid" size={14} /> Overview as image <small>PNG of this page tab</small>
@@ -2525,6 +2533,16 @@ export function CanvasEditor({
               frameName={(id) => boardById(id)?.name ?? 'a frame'}
             />
           )}
+          {showDeleted && (
+            <RecentlyDeleted
+              canvasId={canvasId}
+              me={me}
+              canEdit={canEdit}
+              settle={ed.saveNow}
+              onRestored={onRestored}
+              onClose={() => setShowDeleted(false)}
+            />
+          )}
         </div>
         {!focus && (
           <div className={styles.side} hidden={!side}>
@@ -2745,16 +2763,6 @@ export function CanvasEditor({
       )}
       {keys && <KeysList onClose={() => setKeys(false)} />}
       {message && <CanvasMessage message={message} onGone={hideMessage} />}
-      {showDeleted && (
-        <RecentlyDeleted
-          canvasId={canvasId}
-          me={me}
-          canEdit={canEdit}
-          settle={ed.saveNow}
-          onRestored={onRestored}
-          onClose={() => setShowDeleted(false)}
-        />
-      )}
       {askDelete &&
         (() => {
           const page = doc.pages.find((p) => p.id === askDelete);

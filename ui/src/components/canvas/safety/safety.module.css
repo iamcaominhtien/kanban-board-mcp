@@ -46,6 +46,7 @@
   background: var(--panel-2);
 }
 .btn:focus-visible,
+.btn[data-focus]:focus,
 .icon:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;

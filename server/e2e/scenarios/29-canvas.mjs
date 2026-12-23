@@ -18,13 +18,16 @@ export default {
     fx.extra = path.join(fx.dir, 'extra.html');
     fs.writeFileSync(fx.extra, '<!doctype html><html><body><h1>Extra page</h1></body></html>');
     fx.pricing2 = path.join(fx.dir, 'pricing2.html');
-    fs.writeFileSync(fx.pricing2, '<!doctype html><html><head><style>@keyframes fade{from{opacity:.3}to{opacity:1}}h1{animation:fade 1s infinite alternate}</style></head><body><h1>Pricing page v2</h1></body></html>');
+    fs.writeFileSync(fx.pricing2, '<!doctype html><html><head><meta name="viewport" content="width=device-width"><style>@media (max-width:600px){h1{font-size:20px}}@keyframes fade{from{opacity:.3}to{opacity:1}}h1{animation:fade 1s infinite alternate}</style></head><body><h1>Pricing page v2</h1></body></html>');
     fs.writeFileSync(fx.pricing, '<!doctype html><html><body><h1>Pricing page</h1><p>Plans and prices.</p></body></html>');
     const dlg = () => p.getByRole('dialog', { name: /^Ticket / });
     const plane = () => p.getByTestId('canvas-plane');
     const zoom = async () => parseInt(await p.getByTestId('canvas-zoom').innerText(), 10);
-    // the label strip above a board (its name and size): clicking it selects the board
-    const boardLabel = (name) => plane().locator('[data-kind="board"]').filter({ hasText: new RegExp(`^${name}\\d{2,4} x \\d`) }).first();
+    // the label strip above a board: clicking it selects the board. It names the frame; the size is written beside the
+    // name only while the frame is at least 240 px wide on screen
+    const boardLabel = (name) => plane().locator('[data-kind="board"]').filter({ hasText: new RegExp(`^${name}(\\d{2,4} x \\d+)?$`) }).first();
+    // zooms to the selected frame, so that it is wide enough for its size to be written
+    const zoomToSelected = async () => { await plane().focus(); await p.keyboard.press('2'); };
     // Polls a condition on the page (for a position or a count that changes without an event to wait for).
     const until = async (fn, what, ms = 8000) => {
       const t0 = Date.now();
@@ -55,6 +58,26 @@ export default {
       if (!r.ok()) throw new Error('Ada save: ' + r.status() + ' ' + (await r.text()));
     };
     const ed = () => p.getByRole('dialog', { name: /^Canvas / });
+    // the page button of the tool bar names the page and counts its frames: "Page 1 (3)"
+    const boards = (n, root = ed()) => root.getByTestId('canvas-page-menu-btn').filter({ hasText: new RegExp(`\\(${n}\\)$`) }).waitFor();
+    const onPage = (name, n) => ed().getByTestId('canvas-page-menu-btn').filter({ hasText: new RegExp(`^${name}\\s*\\(${n}\\)$`) }).waitFor();
+    const pages = () => ed().getByTestId('canvas-page-menu');
+    const openPages = async () => { if (!(await pages().count())) await ed().getByTestId('canvas-page-menu-btn').click(); await pages().waitFor(); };
+    // the menu is closed with its button (Escape would also reach the editor under it, see the page menu step)
+    const closePages = async () => { if (await pages().count()) await ed().getByTestId('canvas-page-menu-btn').click(); await pages().waitFor({ state: 'detached' }); };
+    const goPage = async (name) => { await openPages(); await pages().getByRole('menuitemradio', { name: new RegExp(`^${name}`) }).click(); await pages().waitFor({ state: 'detached' }); };
+    // the large view: the header names the board shown (its title says which of how many), the dock counts it
+    const shownAt = async (v, n, name = '') => {
+      await v.getByTitle(new RegExp(`^${n} of \\d+ · ${name}`)).waitFor();
+      await v.getByTestId('viewer-dock').getByText(new RegExp(`^${n}/\\d+$`)).waitFor();
+    };
+    // the filmstrip is hidden until its button in the dock is used
+    const film = async (v) => {
+      if (!(await v.getByTestId('canvas-filmstrip').count())) await v.getByTestId('viewer-filmstrip-toggle').click();
+      return v.getByTestId('canvas-filmstrip');
+    };
+    // the source editor opens on the Visual view: the text is in the Split view
+    const splitView = async (src) => { await src.getByTestId('source-mode-split').click(); await src.getByRole('textbox', { name: /^Source of / }).waitFor(); };
     // The session turns every text/html answer to a fetch() into a 404 (the Rust server's SPA fallback). A board's page is
     // fetched once before it is drawn (BoardFrame) and is text/html, so it would always read "could not be drawn": let
     // those requests through untouched.
@@ -93,7 +116,7 @@ export default {
         await d.getByRole('button', { name: 'Choose files' }).waitFor();
         await d.getByRole('button', { name: 'Create canvas' }).click();
         await p.getByRole('dialog', { name: 'Canvas Launch map' }).waitFor();
-        await ed().getByText('3 boards').waitFor();
+        await onPage('Page 1', 3);
       });
       await s.step('rename the canvas in its header', async () => {
         await ed().getByRole('textbox', { name: 'Canvas name' }).fill('Launch plan');
@@ -101,36 +124,51 @@ export default {
         await p.getByRole('dialog', { name: 'Canvas Launch plan' }).waitFor();
         await ed().getByText('in ALP-1 description').waitFor();
       });
-      await s.step('page tabs: add one, rename it with a double click, cancel and confirm a delete', async () => {
-        await ed().getByRole('button', { name: 'Add a page tab' }).click();
-        await ed().getByRole('tab', { name: 'Page 2', selected: true }).waitFor();
-        await ed().getByText('0 boards').waitFor();
-        await ed().getByRole('tab', { name: 'Page 2' }).dblclick();
-        await ed().locator('input[class*="tabInput"]').fill('Ideas');
+      await s.step('page menu: add a page, rename it, cancel and confirm a delete', async () => {
+        // APP FAULTS, so the menu is not used this way here: Escape with the menu open and nothing selected closes the
+        // whole canvas, and a double click on a page name cannot rename it (the first click closes the menu)
+        s.note('app fault', 'page menu: Escape closes the canvas; double-click rename is unreachable');
+        await openPages();
+        await ed().getByTestId('canvas-page-add').click();
+        await onPage('Page 2', 0);
+        await openPages();
+        await pages().getByRole('menuitemradio', { name: /^Page 2/, checked: true }).waitFor();
+        await pages().getByRole('button', { name: 'Rename Page 2' }).click();
+        await pages().locator('input').fill('Ideas');
         await p.keyboard.press('Enter');
-        await ed().getByRole('tab', { name: 'Ideas', selected: true }).waitFor();
-        await ed().getByRole('button', { name: 'Add a page tab' }).click();
-        await ed().getByRole('tab', { name: 'Page 3', selected: true }).waitFor();
-        // Cancel on the confirm keeps the tab
-        let msg = '';
-        p.once('dialog', (d) => { msg = d.message(); void d.dismiss(); });
-        await ed().getByRole('button', { name: 'Delete this page tab' }).click();
-        if (!/Page 3/.test(msg)) throw new Error('confirm text: ' + msg);
-        await ed().getByRole('tab', { name: 'Page 3' }).waitFor();
-        p.once('dialog', (d) => void d.accept());
-        await ed().getByRole('button', { name: 'Delete this page tab' }).click();
-        await ed().getByRole('tab', { name: 'Page 3' }).waitFor({ state: 'detached' });
-        await ed().getByRole('tab', { name: 'Ideas' }).waitFor();
-        await ed().getByRole('tab', { name: 'Page 1' }).click();
-        await ed().getByText('3 boards').waitFor();
+        await pages().getByRole('menuitemradio', { name: /^Ideas/, checked: true }).waitFor();
+        await onPage('Ideas', 0);
+        await pages().getByTestId('canvas-page-add').click();
+        await onPage('Page 3', 0);
+        // the dialog asks first (it replaced the browser's confirm); Cancel keeps the page
+        await openPages();
+        await pages().getByRole('button', { name: 'Delete Page 3' }).click();
+        const ask = p.getByTestId('canvas-delete-page');
+        await ask.getByRole('heading', { name: 'Delete the page “Page 3”?' }).waitFor();
+        await ask.getByRole('button', { name: 'Cancel' }).click();
+        await ask.waitFor({ state: 'detached' });
+        await openPages();
+        await pages().getByRole('menuitemradio', { name: /^Page 3/ }).waitFor();
+        await pages().getByRole('button', { name: 'Delete Page 3' }).click();
+        await ask.getByRole('button', { name: 'Delete page' }).click();
+        await ask.waitFor({ state: 'detached' });
+        await ed().getByTestId('canvas-message').getByText('Deleted the page “Page 3”.').waitFor();
+        await openPages();
+        await pages().getByRole('menuitemradio', { name: /^Page 3/ }).waitFor({ state: 'detached' });
+        await pages().getByRole('menuitemradio', { name: /^Ideas/ }).waitFor();
+        await closePages();
+        await goPage('Ideas');
+        await onPage('Ideas', 0);
+        await goPage('Page 1');
+        await onPage('Page 1', 3);
       });
-      await s.step('zoom: out below 40% draws pictures, in draws the live pages, Fit and the map', async () => {
+      await s.step('zoom: out below 40% the pages stay live, in again, Fit and the map', async () => {
         const z0 = await zoom();
         await ed().getByRole('button', { name: 'Zoom out' }).click();
-        await p.waitForFunction((n) => parseInt(document.querySelector('[data-testid="canvas-zoom"]').innerText, 10) < n, z0);
-        // under 40% a board is a picture of its last state, not a live page
-        await plane().locator('img[src*="snapshot.png"]').first().waitFor();
-        if (await plane().locator('[data-testid="board-iframe"]').count()) throw new Error('live pages below 40%');
+        await until(async () => (await zoom()) < Math.min(z0, 40), 'zoomed out below 40%');
+        // a frame is drawn live at every zoom (it used to become a picture of its last state under 40%)
+        await plane().frameLocator('iframe[title="landing"]').getByText('Landing page').waitFor();
+        if (await plane().locator('img[src*="snapshot.png"]').count()) throw new Error('a picture stands for a live page');
         await ed().getByRole('button', { name: 'Zoom in' }).click();
         await ed().getByRole('button', { name: 'Zoom in' }).click();
         await plane().locator('[data-testid="board-iframe"]').first().waitFor();
@@ -153,7 +191,7 @@ export default {
         await ed().getByRole('button', { name: 'Keys' }).click();
         const k = p.getByRole('dialog', { name: 'Keys' });
         await k.getByText('Select the next / previous board in order').waitFor();
-        await k.getByText('Undo / redo layout changes (not source edits)').waitFor();
+        await k.getByText('Undo / redo changes on the canvas').waitFor();
         await p.keyboard.press('Escape');
         await k.waitFor({ state: 'detached' });
         await ed().waitFor();
@@ -269,13 +307,13 @@ export default {
         await p.mouse.down();
         await p.mouse.move(hb.x - 60, hb.y - 40, { steps: 8 });
         await p.mouse.up();
-        await until(async () => !/1280 x 800/.test(await lab.innerText()), 'the board was resized');
+        await until(async () => { const t = await lab.innerText(); return /\d+ x \d+/.test(t) && !/1280 x 800/.test(t); }, 'the board was resized');
         const pb = await plane().boundingBox();
         await p.mouse.move(pb.x + 5, pb.y + 5);
         await p.mouse.down();
         await p.mouse.move(pb.x + pb.width - 5, pb.y + pb.height - 70, { steps: 8 });
         await p.mouse.up();
-        await ed().getByText('3 boards').waitFor();
+        await boards(3);
         await p.keyboard.press('Shift+ArrowRight');
         await p.keyboard.press('Escape');
         await ed().getByRole('button', { name: 'Fit' }).click();
@@ -313,22 +351,26 @@ export default {
         await menu().getByRole('menuitem', { name: /^Size/ }).click();
         for (const m of ['Desktop 1280 x 800', 'Laptop 1440 x 900', 'Wide 1920 x 1080', 'Tablet 820 x 1180']) await menu().getByRole('menuitem', { name: m }).waitFor();
         await menu().getByRole('menuitem', { name: 'Phone 390 x 844' }).click();
+        await zoomToSelected();
         await boardLabel('Pricing v1').filter({ hasText: '390 x 844' }).waitFor();
         await open();
         await menu().getByRole('menuitem', { name: /^Size/ }).click();
         await menu().getByRole('menuitem', { name: /^Fit height to content/ }).click();
-        await until(async () => !/390 x 844/.test(await boardLabel('Pricing v1').innerText()), 'the height fits the page');
+        await until(async () => { const t = await boardLabel('Pricing v1').innerText(); return /390 x \d+/.test(t) && !/390 x 844/.test(t); }, 'the height fits the page');
         await open();
         await menu().getByRole('menuitem', { name: /^Size/ }).click();
         const asked = [];
         p.on('dialog', async function h(d) { asked.push(d.message()); await d.accept(asked.length === 1 ? '900' : '500'); if (asked.length === 2) p.off('dialog', h); });
         await menu().getByRole('menuitem', { name: /^Custom/ }).click();
+        await zoomToSelected();
         await boardLabel('Pricing v1').filter({ hasText: '900 x 500' }).waitFor();
         if (!/Width/.test(asked[0])) throw new Error('prompt: ' + asked[0]);
         await open();
         await menu().getByRole('menuitem', { name: /^Size/ }).click();
         await menu().getByRole('menuitem', { name: 'Desktop 1280 x 800' }).click();
+        await zoomToSelected();
         await boardLabel('Pricing v1').filter({ hasText: '1280 x 800' }).waitFor();
+        await ed().getByRole('button', { name: 'Fit' }).click();
       });
       await s.step('board menu: replace the content of a board with another page', async () => {
         await ed().getByTestId('canvas-board-menu-btn').click();
@@ -343,7 +385,7 @@ export default {
       await s.step('board menu: duplicate, copy the link, copy as an image, delete the copy', async () => {
         await menuOf('Pricing v1');
         await p.getByRole('menuitem', { name: /^Duplicate/ }).click();
-        await ed().getByText('4 boards').waitFor();
+        await boards(4);
         // the copy is placed to the right of the others, out of view: Fit first (clicking it where it is would scroll the plane)
         await ed().getByRole('button', { name: 'Fit' }).click();
         await menuOf('Pricing v1 copy');
@@ -356,7 +398,8 @@ export default {
         await p.getByText(/on the clipboard as a picture|Could not copy the picture/).first().waitFor();
         await menuOf('Pricing v1 copy');
         await p.getByTestId('canvas-menu-delete').click();
-        await ed().getByText('3 boards').waitFor();
+        await boards(3);
+        await ed().getByTestId('canvas-message').getByText('Deleted “Pricing v1 copy”.').waitFor();
       });
       await s.step('board menu: download the files, a picture, an SVG and a GIF of a board', async () => {
         await boardLabel('Pricing v1').click();
@@ -427,7 +470,7 @@ export default {
         await emb.hover();
         await emb.getByTestId('canvas-view').click();
         const v = p.getByRole('dialog', { name: 'Launch plan' });
-        await v.getByText(/\d of \d · pattern/).waitFor();
+        await v.getByTitle(/^\d of \d · pattern$/).waitFor();
         await v.getByTestId('canvas-viewer-close').click();
         await v.waitFor({ state: 'detached' });
       });
@@ -449,7 +492,8 @@ export default {
         if (!/\.zip$/.test(d.suggestedFilename())) throw new Error('download: ' + d.suggestedFilename());
         await emb.getByTestId('canvas-edit').click();
         await p.getByRole('dialog', { name: 'Canvas Launch plan' }).waitFor();
-        await ed().getByText('Launch checklist v2').or(ed().getByText(/boards$/)).first().waitFor();
+        await plane().getByTestId('canvas-label').filter({ hasText: 'Launch checklist v2' }).waitFor();
+        await boards(3);
       });
       await s.step('comment: the board tool opens the pin box; typing @ offers the people', async () => {
         await boardLabel('landing').click();
@@ -467,7 +511,8 @@ export default {
         const panel = ed().getByTestId('canvas-comments');
         const th = panel.getByTestId('canvas-thread').first();
         await th.getByText('Check the hero text with').waitFor();
-        await th.locator('span[class*="mention"]').filter({ hasText: '@Ada' }).waitFor();
+        // the mention is its own chip, not part of the sentence's text
+        await th.getByText('@Ada', { exact: true }).waitFor();
         await th.getByText('“landing”').waitFor();
         await ed().getByTestId('canvas-comments-btn').filter({ hasText: '1' }).waitFor();
       });
@@ -537,6 +582,9 @@ export default {
         await boardLabel('landing').click();
         await plane().locator('[data-tools-for]').getByRole('button', { name: 'Edit' }).click();
         const src = p.getByRole('dialog', { name: 'Edit landing' });
+        // it opens on the Visual view (the preview alone); Split shows the text beside it
+        await src.getByTestId('source-mode-visual').and(p.locator('[aria-pressed="true"]')).waitFor();
+        await splitView(src);
         // opening the editor only reads the source: the board is locked at the first edit, so an AI can still
         // change it while someone just looks
         await src.getByTestId('canvas-not-locked').waitFor();
@@ -548,14 +596,15 @@ export default {
         const frame = src.getByTestId('canvas-source-preview');
         await src.frameLocator('iframe[title="Live preview"]').getByText('Landing page').waitFor();
         const width = async () => frame.evaluate((e) => e.style.width);
-        const group = src.getByRole('group', { name: 'Preview width' });
-                await group.getByRole('button', { name: 'Phone' }).click();
-        await group.getByRole('button', { name: 'Phone', pressed: true }).waitFor();
-        await until(async () => (await width()) === '390px', 'the preview is 390 wide');
-        await group.getByRole('button', { name: 'Tablet' }).click();
-        await until(async () => (await width()) === '768px', 'the preview is 768 wide');
-        await group.getByRole('button', { name: 'Desktop' }).click();
-        await until(async () => (await width()) === '100%', 'the preview is full width again');
+        const group = src.getByRole('group', { name: 'Viewport category' });
+        for (const [cat, w] of [['phone', '390px'], ['tablet', '820px'], ['desktop', '1280px']]) {
+          await group.getByTestId(`viewport-cat-${cat}`).click();
+          await group.getByTestId(`viewport-cat-${cat}`).and(p.locator('[aria-pressed="true"]')).waitFor();
+          await until(async () => (await width()) === w, `the preview is ${w} wide`);
+        }
+        await src.getByTestId('viewport-presets-btn').click();
+        await p.getByTestId('viewport-presets-menu').getByRole('button', { name: /Full \(100%\)/ }).click();
+        await until(async () => (await width()) === '100%', 'the preview is full width');
         await text.click();
         await p.keyboard.press('Control+End');
         await p.keyboard.type('\n<p>Edited in the source editor</p>');
@@ -583,6 +632,7 @@ export default {
         await src.waitFor({ state: 'detached' });
         await plane().locator('[data-tools-for]').getByRole('button', { name: 'Edit' }).click();
         await src.getByText('Draft kept on this computer').first().waitFor();
+        await splitView(src);
         await src.getByRole('tab', { name: 'style.css' }).waitFor();
         await src.getByRole('textbox', { name: /^Source of / }).click();
         await p.keyboard.press('Control+s');
@@ -604,11 +654,13 @@ export default {
         if (!(await edit.isDisabled())) throw new Error('Edit should be off while Ada has the lock');
         await plane().focus();
         await p.keyboard.press('Delete');
-        await p.getByText('A board is being edited').first().waitFor();
+        await p.getByText('A frame is being edited').first().waitFor();
+        await p.getByText('Someone is editing a frame. Try again when they finish.').first().waitFor();
         // the key still opens the source to read; the first edit says who has it
         await p.keyboard.press('e');
         const look = p.getByRole('dialog', { name: 'Edit landing' });
         await look.getByTestId('canvas-not-locked').waitFor();
+        await splitView(look);
         await look.getByRole('textbox', { name: /^Source of / }).click();
         await p.keyboard.type(' ');
         const blocked = p.getByRole('alertdialog', { name: 'Someone else is editing' });
@@ -623,6 +675,7 @@ export default {
         const board = await boardOf('landing');
         await plane().locator('[data-tools-for]').getByRole('button', { name: 'Edit' }).click();
         const src = p.getByRole('dialog', { name: 'Edit landing' });
+        await splitView(src);
         // the lock is taken by the first edit
         await src.getByRole('textbox', { name: /^Source of / }).click();
         await p.keyboard.press('Control+End');
@@ -644,7 +697,7 @@ export default {
         await lost.getByRole('button', { name: 'Copied' }).waitFor();
         await lost.getByRole('button', { name: 'Save as new board' }).click();
         await src.waitFor({ state: 'detached' });
-        await ed().getByText('4 boards').waitFor();
+        await boards(4);
         await ed().getByRole('button', { name: 'Fit' }).click();
         await boardLabel('landing \\(mine\\)').waitFor();
         await api('DELETE', `/canvases/${canvasId}/boards/${board.id}/lock`, 'Ada');
@@ -654,6 +707,7 @@ export default {
         await boardLabel('landing').click();
         await plane().locator('[data-tools-for]').getByRole('button', { name: 'Edit' }).click();
         const src = p.getByRole('dialog', { name: 'Edit landing' });
+        await splitView(src);
         // the lock is taken by the first edit
         await src.getByRole('textbox', { name: /^Source of / }).click();
         await p.keyboard.press('Control+End');
@@ -674,7 +728,7 @@ export default {
         await err.getByText('Ada saved a newer version', { exact: true }).waitFor();
         await err.getByRole('button', { name: 'Save as new board' }).click();
         await src.waitFor({ state: 'detached' });
-        await ed().getByText('5 boards').waitFor();
+        await boards(5);
         await ed().getByRole('button', { name: 'Fit' }).click();
       }, { expectConsole: true });
       await s.step('conflict: Ada saves the same note first, the card offers Load theirs', async () => {
@@ -767,30 +821,36 @@ export default {
         await emb.hover();
         await emb.getByTestId('canvas-view').click();
         const v = p.getByRole('dialog', { name: 'Launch plan' });
-        await v.getByText(/^1 of \d+ · /).waitFor();
-        await v.getByRole('button', { name: 'Next board' }).click();
-        await v.getByText(/^2 of \d+ · /).waitFor();
-        await v.getByRole('button', { name: 'Previous board' }).click();
-        await v.getByText(/^1 of \d+ · /).waitFor();
+        const dock = v.getByTestId('viewer-dock');
+        await shownAt(v, 1);
+        await dock.getByRole('button', { name: 'Next board' }).click();
+        await shownAt(v, 2);
+        await dock.getByRole('button', { name: 'Previous board' }).click();
+        await shownAt(v, 1);
         await p.keyboard.press('ArrowRight');
-        await v.getByText(/^2 of \d+ · /).waitFor();
+        await shownAt(v, 2);
         await p.keyboard.press('Space');
-        await v.getByText(/^3 of \d+ · /).waitFor();
+        await shownAt(v, 3);
         await p.keyboard.press('ArrowLeft');
-        await v.getByText(/^2 of \d+ · /).waitFor();
-        await v.getByTestId('viewer-filmstrip-toggle').click();
-        await v.getByTestId('canvas-filmstrip').getByRole('button', { name: 'pattern' }).click();
-        await v.getByText('pattern').first().waitFor();
+        await shownAt(v, 2);
+        await (await film(v)).getByRole('button', { name: 'pattern' }).click();
+        await v.getByTitle(/^\d of \d+ · pattern$/).waitFor();
       });
       await s.step('large view: page width, all boards (G), page menu', async () => {
         const v = p.getByRole('dialog', { name: 'Launch plan' });
-        await v.getByTestId('canvas-filmstrip').getByRole('button', { name: 'landing', exact: true }).click();
         const w = v.getByRole('group', { name: 'Viewport category' });
-        for (const cat of ['phone', 'tablet', 'desktop']) {
+        // a page with no width media query is a fixed frame: its size is written, there is nothing to switch
+        await (await film(v)).getByRole('button', { name: 'landing', exact: true }).click();
+        await v.getByTitle('Fixed-width frame').filter({ hasText: '1280 × 800' }).waitFor();
+        if (await w.count()) throw new Error('viewport buttons on a fixed frame');
+        // a responsive page (viewport tag and a width media query) can be seen at each width
+        await (await film(v)).getByRole('button', { name: 'Pricing v1', exact: true }).click();
+        for (const [cat, px] of [['phone', 390], ['tablet', 820], ['desktop', 1280]]) {
           await w.getByTestId(`viewport-cat-${cat}`).click();
-          await w.getByTestId(`viewport-cat-${cat}`).getAttribute('aria-pressed');
+          await w.getByTestId(`viewport-cat-${cat}`).and(p.locator('[aria-pressed="true"]')).waitFor();
+          await until(async () => (await v.getByTestId('canvas-viewer-board').locator('iframe').evaluate((e) => e.style.width)) === `${px}px`, `the page is ${px} wide`);
         }
-        await v.getByRole('button', { name: 'All' }).click();
+        await v.getByTestId('viewer-dock').getByRole('button', { name: 'All boards grid' }).click();
         const grid = v.getByTestId('canvas-grid');
         await grid.getByRole('button', { name: /landing/ }).first().waitFor();
         await p.keyboard.press('g');
@@ -799,29 +859,34 @@ export default {
         await grid.getByRole('button', { name: /pattern/ }).click();
         await grid.waitFor({ state: 'detached' });
         await v.getByTestId('viewer-page-menu-btn').click();
-        await v.getByTestId('viewer-page-menu').getByRole('menuitemradio', { name: /Ideas/ }).click();
+        await p.getByTestId('viewer-page-menu').getByRole('menuitemradio', { name: /Ideas/ }).click();
         await v.getByText('This page has no frames yet.').waitFor();
-        await v.getByRole('button', { name: 'Page 1' }).click();
+        await v.getByTestId('viewer-page-menu-btn').click();
+        await p.getByTestId('viewer-page-menu').getByRole('menuitemradio', { name: /^Page 1/ }).click();
         await v.getByTestId('canvas-viewer-board').waitFor();
       });
       await s.step('large view: Try it on the page, and Comments with a new comment and a mention', async () => {
         const v = p.getByRole('dialog', { name: 'Launch plan' });
-        await v.getByTestId('canvas-filmstrip').getByRole('button', { name: 'landing', exact: true }).click();
+        await (await film(v)).getByRole('button', { name: 'landing', exact: true }).click();
         const tryIt = v.getByTestId('canvas-interact');
         await tryIt.click();
         await v.getByTestId('canvas-interact').and(v.locator('[aria-pressed="true"]')).waitFor();
         await tryIt.click();
-        await v.getByRole('button', { name: 'Comments' }).click();
+        // the comments button of the header is an icon and the number of open comments, with no name of its own
+        s.note('viewer comments button', 'no accessible name or title: only its count');
+        await v.getByTestId('viewer-header').getByRole('button', { name: '1', exact: true }).click();
         const side = v.getByTestId('canvas-viewer-comments');
         const group = side.getByRole('group', { name: 'Filter comments' });
         for (const f of ['Open', 'Resolved', 'Only this board']) await group.getByRole('button', { name: f }).waitFor();
         if (await group.getByRole('button', { name: 'Only mine' }).count()) throw new Error('the large view has no Only mine filter');
         await side.getByTestId('canvas-new-comment').waitFor();
-        await side.getByPlaceholder(/^Comment on “landing”… Type @ to mention a person or a team$/).fill('Seen in the large view @Ad');
+        await side.getByRole('textbox', { name: /^Comment on “landing”… .*@mention/ }).fill('Seen in the large view @Ad');
         await p.getByRole('listbox', { name: 'Mention a member' }).getByRole('option', { name: /Ada/ }).click();
         await side.getByRole('button', { name: 'Comment', exact: true }).click();
         await side.getByTestId('canvas-thread').filter({ hasText: 'Seen in the large view' }).waitFor();
-        await v.getByTestId('canvas-viewer-pin').first().waitFor();
+        // both comments of this board have their pin on the page
+        const pins = v.getByTestId('canvas-viewer-board').getByRole('button', { name: /^Comment \d+$/ });
+        await until(async () => (await pins.count()) === 2, 'two pins on the board');
         await group.getByRole('button', { name: 'Only this board' }).click();
         await side.getByTestId('canvas-thread').filter({ hasText: 'Seen in the large view' }).waitFor();
         await group.getByRole('button', { name: 'Resolved' }).click();
@@ -859,7 +924,7 @@ export default {
         await emb.hover();
         await emb.getByTestId('canvas-view').click();
         const v = p.getByTestId('canvas-viewer');
-        await v.getByTestId('canvas-filmstrip').getByRole('button', { name: 'landing', exact: true }).click();
+        await (await film(v)).getByRole('button', { name: 'landing', exact: true }).click();
         await v.getByTestId('canvas-open-editor').click();
         await ed().waitFor();
         await v.waitFor({ state: 'detached' });
@@ -911,7 +976,7 @@ export default {
         await plane().dispatchEvent('drop', { dataTransfer: dt });
         await ed().getByRole('button', { name: 'Fit' }).click();
         await boardLabel('dropped').waitFor();
-        await ed().getByText('6 boards').waitFor();
+        await boards(6);
       });
       await s.step('Done, then the card menu: Save as copy makes a second canvas', async () => {
         await ed().getByTestId('canvas-done').click();
@@ -991,7 +1056,7 @@ export default {
         await d.getByPlaceholder('Login redesign').fill('Whiteboard');
         await d.getByRole('button', { name: 'Create canvas' }).click();
         await p.getByRole('dialog', { name: 'Canvas Whiteboard' }).waitFor();
-        await ed().getByText('1 board', { exact: true }).waitFor();
+        await boards(1);
         await plane().getByTestId('board-empty-label').waitFor();
         await boardLabel('Frame 1').or(plane().locator('div[class*="boardLabel"]').first()).first().click();
         await p.keyboard.press('Delete');
@@ -1074,7 +1139,7 @@ export default {
         const page = p.getByTestId('canvas-page');
         const crumbs = page.getByRole('navigation', { name: 'Breadcrumb' });
         await crumbs.getByText('Launch plan board').waitFor();
-        await page.getByTestId('canvas-editor').getByText('6 boards').or(page.getByTestId('canvas-editor').getByText(/^\d+ boards$/)).first().waitFor();
+        await boards(6, page.getByTestId('canvas-editor'));
         await crumbs.getByRole('button', { name: 'Plans' }).click();
         await p.getByTestId('canvas-page').waitFor({ state: 'detached' });
         await p.getByRole('textbox', { name: 'Page title' }).or(p.getByRole('heading', { name: 'Plans' })).first().waitFor();
@@ -1093,14 +1158,14 @@ export default {
         await page.waitFor();
         await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('button', { name: 'Plans' }).waitFor();
         // a new canvas page starts with one empty frame; files and empty boards are added from the Board tool
-        await page.getByText('1 board', { exact: true }).waitFor();
+        await boards(1, page);
         await page.getByTestId('canvas-tool-board').click();
         const [chooser] = await Promise.all([p.waitForEvent('filechooser'), page.getByTestId('canvas-add-file').click()]);
         await chooser.setFiles([fx.landing, fx.png]);
-        await page.getByText('3 boards').waitFor();
+        await boards(3, page);
         await page.getByTestId('canvas-tool-board').click();
         await page.getByTestId('canvas-add-empty').click();
-        await page.getByText('4 boards').waitFor();
+        await boards(4, page);
       });
       await s.step('the ticket lists the canvas pages under Linked docs and opens one in the large view', async () => {
         // the board's view switch ("Board" also names a canvas tool), as a person would click it
@@ -1111,10 +1176,283 @@ export default {
         await docs.getByText('Launch plan board').first().waitFor();
         await docs.getByText('Whiteboard page').first().waitFor();
         await docs.getByText('Launch plan board').first().click();
-        await p.getByTestId('canvas-viewer').getByText(/^1 of \d+ · /).waitFor();
+        await p.getByTestId('canvas-viewer').getByTitle(/^1 of \d+ · /).waitFor();
         await p.getByTestId('canvas-viewer-close').click();
         await p.getByTestId('canvas-viewer').waitFor({ state: 'detached' });
       });
+      // ---- nothing is removed or written over without a way back (on a canvas of its own, with two frames) ----
+      let safe = '';
+      const canvasNow = async () => (await api('GET', `/canvases/${safe}`, 'user')).json();
+      const frameNow = async (id) => (await canvasNow()).doc.boards.find((b) => b.id === id);
+      const arrowsNow = async () => (await canvasNow()).doc.arrows.length;
+      const message = () => ed().getByTestId('canvas-message');
+      const arrow = () => plane().locator('line[data-kind="arrow"]');
+      const pin = () => plane().getByRole('button', { name: 'Comment 1' });
+      const ctrlZ = async () => { await plane().focus(); await p.keyboard.press('Control+z'); };
+      // drags a frame down by its label and waits until the server has the new place; returns the old and new `y`
+      const moveDown = async (name, id) => {
+        const from = (await frameNow(id)).y;
+        const lb = await boardLabel(name).boundingBox();
+        await p.mouse.move(lb.x + 20, lb.y + 8);
+        await p.mouse.down();
+        await p.mouse.move(lb.x + 20, lb.y + 68, { steps: 8 });
+        await p.mouse.up();
+        await until(async () => (await frameNow(id)).y !== from, `the move of ${name} is saved`);
+        return { from, to: (await frameNow(id)).y };
+      };
+      let landingId = '';
+      let pricingId = '';
+      const deletePricing = async () => {
+        await boardLabel('pricing').click();
+        await p.keyboard.press('Delete');
+        await message().getByText('Deleted “pricing”, with its comments and arrows.').waitFor();
+        await message().getByRole('button', { name: 'Undo' }).waitFor();
+        await boardLabel('pricing').waitFor({ state: 'detached' });
+        await arrow().waitFor({ state: 'detached' });
+        await until(async () => !(await frameNow(pricingId)) && (await arrowsNow()) === 0, 'the delete is saved');
+      };
+      const pricingIsBack = async () => {
+        await boardLabel('pricing').waitFor();
+        await arrow().waitFor({ state: 'attached' });
+        await pin().waitFor();
+        await until(async () => !!(await frameNow(pricingId)) && (await arrowsNow()) === 1, 'the frame and its arrow are saved again');
+      };
+      await s.step('delete safety: a new canvas with two frames, an arrow between them and a comment', async () => {
+        await dlg().getByText('Boards for this ticket:').click();
+        await dlg().getByRole('button', { name: 'Canvas', exact: true }).click();
+        const d = p.getByRole('dialog', { name: 'New canvas' });
+        await d.getByPlaceholder('Login redesign').fill('Safety');
+        const [chooser] = await Promise.all([p.waitForEvent('filechooser'), d.getByRole('radio', { name: /From files/ }).click()]);
+        await chooser.setFiles([fx.landing, fx.pricing]);
+        await d.getByRole('button', { name: 'Create canvas' }).click();
+        await p.getByRole('dialog', { name: 'Canvas Safety' }).waitFor();
+        await boards(2);
+        safe = new URL(p.url()).searchParams.get('canvas');
+        const doc = (await canvasNow()).doc;
+        landingId = doc.boards.find((b) => b.name === 'landing').id;
+        pricingId = doc.boards.find((b) => b.name === 'pricing').id;
+        await ed().getByRole('button', { name: 'Arrow', exact: true }).click();
+        for (const i of [0, 1]) {
+          const bb = await plane().locator('[data-testid="canvas-board"]').nth(i).boundingBox();
+          await p.mouse.click(bb.x + bb.width / 2, bb.y + bb.height / 2);
+        }
+        await arrow().waitFor({ state: 'attached' });
+        await until(async () => (await arrowsNow()) === 1, 'the arrow is saved');
+        await boardLabel('pricing').click();
+        await plane().locator('[data-tools-for]').getByRole('button', { name: 'Comment' }).click();
+        const draft = ed().getByTestId('canvas-pin-draft');
+        await draft.getByTestId('canvas-pin-input').fill('Check the prices');
+        await ed().getByTestId('canvas-pin-input-submit').click();
+        await draft.waitFor({ state: 'detached' });
+        await pin().waitFor();
+      });
+      await s.step('delete a frame: the message offers Undo; Ctrl+Z after it has gone brings the frame, arrow and comment back', async () => {
+        await deletePricing();
+        await message().waitFor({ state: 'detached', timeout: 15000 });
+        await ctrlZ();
+        await pricingIsBack();
+        await plane().frameLocator('iframe[title="pricing"]').getByText('Pricing page').waitFor();
+        await deletePricing();
+        await message().getByRole('button', { name: 'Undo' }).click();
+        await pricingIsBack();
+      });
+      await s.step('delete a frame, reload the page: Recently deleted brings it back with its comment', async () => {
+        await deletePricing();
+        await p.reload();
+        // the address names the open canvas, so it opens again by itself
+        await p.getByRole('dialog', { name: 'Canvas Safety' }).waitFor({ timeout: 20000 });
+        await boards(1);
+        await openPages();
+        await pages().getByTestId('canvas-recently-deleted').click();
+        const list = p.getByRole('dialog', { name: 'Recently deleted' });
+        const entry = list.getByTestId('canvas-deleted-entry').filter({ hasText: 'pricing' });
+        await entry.getByText('You · just now').waitFor();
+        await list.getByText('Things deleted before this update are not listed here.').waitFor();
+        await entry.getByRole('button', { name: 'Bring back' }).click();
+        await message().getByText('Brought back “pricing”.').waitFor();
+        await list.getByText(/^Nothing has been deleted\./).waitFor();
+        await list.getByRole('button', { name: 'Back to the canvas' }).click();
+        await list.waitFor({ state: 'detached' });
+        await boards(2);
+        await pricingIsBack();
+        await boardLabel('pricing').click();
+        await ed().getByTestId('canvas-comments-btn').click();
+        await ed().getByTestId('canvas-comments').getByText('Check the prices').waitFor();
+        await ed().getByRole('button', { name: 'Close panel' }).click();
+        await ed().getByRole('button', { name: 'Fit' }).click();
+      });
+      await s.step('delete a page with a frame: it asks first, and Undo in the message brings the page back', async () => {
+        await openPages();
+        await pages().getByTestId('canvas-page-add').click();
+        await onPage('Page 2', 0);
+        // APP FAULT: a board added before the new page is saved (0.7 s after it is made) is put on the first page, as the
+        // server does not know the new page yet. So wait for the save.
+        s.note('app fault', 'a board added within 0.7 s of "New page" lands on the first page');
+        await until(async () => (await canvasNow()).doc.pages.length === 2, 'the new page is saved');
+        await ed().getByTestId('canvas-tool-board').click();
+        await ed().getByTestId('canvas-add-empty').click();
+        await onPage('Page 2', 1);
+        await openPages();
+        await pages().getByRole('button', { name: 'Delete Page 2' }).click();
+        const ask = p.getByTestId('canvas-delete-page');
+        await ask.getByRole('heading', { name: 'Delete the page “Page 2”?' }).waitFor();
+        await ask.getByText('Its 1 frame, its notes and comments leave the canvas with it.').waitFor();
+        await ask.getByText('You can bring the whole page back from Recently deleted.').waitFor();
+        await ask.getByRole('button', { name: 'Cancel' }).waitFor();
+        await ask.getByRole('button', { name: 'Delete page' }).click();
+        await ask.waitFor({ state: 'detached' });
+        await message().getByText('Deleted the page “Page 2” and its 1 frame.').waitFor();
+        await onPage('Page 1', 2);
+        await until(async () => (await canvasNow()).doc.pages.length === 1, 'the page delete is saved');
+        await message().getByRole('button', { name: 'Undo' }).click();
+        await onPage('Page 2', 1);
+        await until(async () => { const d = (await canvasNow()).doc; return d.pages.length === 2 && d.boards.length === 3; }, 'the page and its frame are saved again');
+        await goPage('Page 1');
+        await onPage('Page 1', 2);
+        await ed().getByRole('button', { name: 'Fit' }).click();
+      });
+      await s.step('undo: a move can still be undone after the canvas was renamed and a frame was added', async () => {
+        const moved = await moveDown('landing', landingId);
+        await ed().getByRole('textbox', { name: 'Canvas name' }).fill('Safety net');
+        await p.keyboard.press('Tab');
+        await p.getByRole('dialog', { name: 'Canvas Safety net' }).waitFor();
+        await ed().getByTestId('canvas-tool-board').click();
+        await ed().getByTestId('canvas-add-empty').click();
+        await boards(3);
+        await ctrlZ();
+        await until(async () => (await frameNow(landingId)).y === moved.from, 'the move was undone');
+        // and only the move: the name and the new frame stay
+        await boards(3);
+        if ((await canvasNow()).title !== 'Safety net') throw new Error('the name was undone too');
+        await ed().getByRole('button', { name: 'Fit' }).click();
+      });
+      // Ada changes the frame on the server; the editor picks it up by itself (it looks every 4 s while idle), which
+      // `shows` waits for
+      const adaChanges = async (id, change, shows) => {
+        const cur = await (await api('GET', `/canvases/${safe}`, 'Ada')).json();
+        const board = cur.doc.boards.find((b) => b.id === id);
+        const r = await api('PATCH', `/canvases/${safe}`, 'Ada', { base_rev: cur.rev, upsert: { boards: [{ ...board, ...change(board) }] } });
+        if (!r.ok()) throw new Error('Ada save: ' + r.status() + ' ' + (await r.text()));
+        await until(shows, 'the editor shows what Ada did', 15000);
+      };
+      const adaMoves = async (name, id) => {
+        const at = (await boardLabel(name).boundingBox()).y;
+        await adaChanges(id, (b) => ({ y: b.y + 300 }), async () => (await boardLabel(name).boundingBox()).y > at + 20);
+        return (await frameNow(id)).y;
+      };
+      await s.step('undo after another person changed the frame: it asks; Keep their change, or Undo anyway', async () => {
+        const ask = p.getByTestId('canvas-undo-ask');
+        // Ada moves the frame this person moved: undoing would replace Ada's place
+        await moveDown('landing', landingId);
+        const theirs = await adaMoves('landing', landingId);
+        await ctrlZ();
+        await ask.getByRole('heading', { name: 'Ada changed “landing” after your step' }).waitFor();
+        await ask.getByText(/the frame goes back to how it was before your step, and their change to it is replaced/).waitFor();
+        await ask.getByRole('button', { name: 'Undo anyway' }).waitFor();
+        await ask.getByRole('button', { name: 'Keep their change' }).click();
+        await ask.waitFor({ state: 'detached' });
+        if ((await frameNow(landingId)).y !== theirs) throw new Error('Keep their change moved the frame');
+        await ed().getByRole('button', { name: 'Fit' }).click();
+        const second = await moveDown('landing', landingId);
+        await adaMoves('landing', landingId);
+        await ctrlZ();
+        await ask.getByRole('button', { name: 'Undo anyway' }).click();
+        await ask.waitFor({ state: 'detached' });
+        await until(async () => (await frameNow(landingId)).y === second.from, 'the frame is where it was before the step');
+        await ed().getByRole('button', { name: 'Fit' }).click();
+        // Ada renames it instead (another field than the move): the move can be undone and the name stays
+        const third = await moveDown('landing', landingId);
+        await adaChanges(landingId, () => ({ name: 'Ada frame' }), async () => (await boardLabel('Ada frame').count()) === 1);
+        await ctrlZ();
+        await ask.getByRole('heading', { name: 'Ada changed “Ada frame” after your step' }).waitFor();
+        await ask.getByText('If you undo anyway, only what your step changed goes back. Their change stays.').waitFor();
+        await ask.getByRole('button', { name: 'Undo anyway' }).click();
+        await ask.waitFor({ state: 'detached' });
+        await until(async () => { const f = await frameNow(landingId); return f.name === 'Ada frame' && f.y === third.from; }, 'the move is undone and the name stays');
+        await boardLabel('Ada frame').waitFor();
+        await ed().getByRole('button', { name: 'Fit' }).click();
+      });
+      await s.step('source editor in two tabs: the second Save asks which to keep (Keep this one, Use the other)', async () => {
+        const other = await s.newPage();
+        await other.goto(p.url());
+        await other.getByRole('dialog', { name: 'Canvas Safety net' }).waitFor({ timeout: 20000 });
+        const openIn = async (page) => {
+          await page.getByTestId('canvas-plane').locator('[data-kind="board"]').filter({ hasText: /^pricing/ }).first().click();
+          await page.getByTestId('canvas-plane').locator('[data-tools-for]').getByRole('button', { name: 'Edit' }).click();
+          const src = page.getByRole('dialog', { name: 'Edit pricing' });
+          await src.getByTestId('canvas-not-locked').waitFor();
+          await splitView(src);
+          return src;
+        };
+        const type = async (src, words) => {
+          await src.getByRole('textbox', { name: /^Source of / }).fill(`<h1>${words}</h1>`);
+          await src.getByTestId('canvas-locked-for-you').waitFor();
+        };
+        const save = (src) => src.getByTestId('canvas-source-save').click();
+        const onServer = async () => (await (await api('GET', `/canvases/${safe}/boards/${pricingId}/source`, 'user')).json()).files[0].text;
+        let a = await openIn(p);
+        let b = await openIn(other);
+        await type(a, 'First tab');
+        await type(b, 'Second tab');
+        await save(a);
+        await a.waitFor({ state: 'detached' });
+        await save(b);
+        let ask = other.getByTestId('canvas-two-tabs');
+        await ask.getByRole('heading', { name: 'You also changed this in another tab' }).waitFor();
+        await ask.getByRole('button', { name: 'Use the other' }).waitFor();
+        if ((await onServer()) !== '<h1>First tab</h1>') throw new Error('written over before the choice: ' + (await onServer()));
+        await ask.getByRole('button', { name: 'Keep this one' }).click();
+        await b.waitFor({ state: 'detached' });
+        await until(async () => (await onServer()) === '<h1>Second tab</h1>', 'this tab was kept');
+        a = await openIn(p);
+        b = await openIn(other);
+        await type(a, 'First tab again');
+        await type(b, 'Second tab again');
+        await save(b);
+        await b.waitFor({ state: 'detached' });
+        await save(a);
+        ask = p.getByTestId('canvas-two-tabs');
+        await ask.getByRole('button', { name: 'Use the other' }).click();
+        await ask.waitFor({ state: 'detached' });
+        const text = a.getByRole('textbox', { name: /^Source of / });
+        await until(async () => (await text.inputValue()) === '<h1>Second tab again</h1>', 'the other one is shown');
+        await until(async () => (await onServer()) === '<h1>Second tab again</h1>', 'the other one is saved');
+        await a.getByTestId('canvas-message').getByText('Showing the other one.').waitFor();
+        await a.getByTestId('canvas-message').getByRole('button', { name: 'Undo' }).click();
+        await until(async () => (await text.inputValue()) === '<h1>First tab again</h1>', 'this tab is back in the editor');
+        await a.getByTestId('canvas-source-cancel').click();
+        await a.waitFor({ state: 'detached' });
+        await other.close();
+      }, { expectConsole: true });
+      await s.step('restoring a version while another person holds a frame: it says who; Try again restores', async () => {
+        const lock = await api('POST', `/canvases/${safe}/boards/${pricingId}/lock`, 'Ada');
+        if (!lock.ok()) throw new Error('lock: ' + lock.status());
+        await ed().getByTestId('canvas-history-btn').click();
+        const h = p.getByRole('dialog', { name: 'History' });
+        const vs = h.getByTestId('canvas-version');
+        await until(async () => (await vs.count()) >= 2, 'two versions');
+        const before = await vs.count();
+        const n = /Version (\d+)/.exec(await vs.last().innerText())[1];
+        await vs.last().click();
+        await h.getByTestId('canvas-restore').click();
+        const held = p.getByTestId('canvas-restore-held');
+        await held.getByRole('heading', { name: `Cannot restore version ${n} now` }).waitFor();
+        await held.getByText(/Nothing was changed\. Ada is editing “pricing”\./).waitFor();
+        await held.getByRole('button', { name: 'Close' }).click();
+        await held.waitFor({ state: 'detached' });
+        if ((await vs.count()) !== before) throw new Error('a refused restore made a version');
+        await h.getByTestId('canvas-restore').click();
+        await held.waitFor();
+        await api('DELETE', `/canvases/${safe}/boards/${pricingId}/lock`, 'Ada');
+        await held.getByRole('button', { name: 'Try again' }).click();
+        await held.waitFor({ state: 'detached' });
+        await p.getByText(new RegExp(`Version ${n} is now version \\d+`)).first().waitFor();
+        await until(async () => (await vs.count()) > before, 'the restore made a new version');
+        await h.getByRole('button', { name: 'Close', exact: true }).click();
+        await h.waitFor({ state: 'detached' });
+        await ed().getByTestId('canvas-done').click();
+        await ed().waitFor({ state: 'detached' });
+      }, { expectConsole: true });
     } finally {
       cleanFixtures(fx);
     }

@@ -202,6 +202,8 @@ test('a page is deleted only after the question, and its message offers Undo', a
   fireEvent.keyDown(window, { key: 'Escape' });
   expect(screen.queryByTestId('canvas-delete-page')).toBeNull();
 
+  // the menu closed when the question came up
+  fireEvent.click(screen.getByTestId('canvas-page-menu-btn'));
   fireEvent.click(screen.getByRole('button', { name: 'Delete Reset password' }));
   fireEvent.click(screen.getByRole('button', { name: 'Delete page' }));
   expect(screen.getByTestId('canvas-message').textContent).toContain(

@@ -321,6 +321,8 @@ export function PageMenu({
                           onClick={(e) => {
                             e.stopPropagation();
                             if (pages.length <= 1) return;
+                            // the question that follows stands on its own
+                            setOpen(false);
                             onDelete(p.id);
                           }}
                           style={{
