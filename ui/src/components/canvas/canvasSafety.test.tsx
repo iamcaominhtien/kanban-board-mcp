@@ -266,6 +266,19 @@ test('undo of a step on a frame somebody else changed asks first, and "Keep thei
   expect(patches()).toHaveLength(0);
 });
 
+test('Present right after a change saves it first', async () => {
+  const { key } = await open();
+  let savedWhenShown = -1;
+  vi.mocked(api.present).mockImplementation(() => void (savedWhenShown = patches().length));
+  calls.length = 0;
+  key('Tab');
+  key('ArrowRight');
+  // at once, before the save's own delay is over
+  key('p');
+  await wait(100);
+  expect(savedWhenShown).toBe(1);
+});
+
 test('a save refused over an arrow to something just removed drops the arrow and goes through', async () => {
   const { key } = await open();
   key('Tab');
