@@ -165,15 +165,17 @@ async fn test_postgresql_databases() {
     assert_eq!((&report["ok"], &report["state"]), (&json!(false), &json!("newer")));
 
     // a user that may not create tables
-    conn.execute_unprepared(
+    let password = kb_base::time::uuid4_hex();
+    conn.execute_unprepared(&format!(
         "DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'kanban_dbkit_reader') THEN \
-         CREATE ROLE kanban_dbkit_reader LOGIN PASSWORD 'reader'; END IF; END $$",
-    )
+         CREATE ROLE kanban_dbkit_reader LOGIN; END IF; \
+         ALTER ROLE kanban_dbkit_reader PASSWORD '{password}'; END $$"
+    ))
     .await
     .expect("role");
     let _ = conn.close().await;
     wipe(&own).await;
-    let report = test_url(&s, &signed_in_as(&own, "kanban_dbkit_reader", "reader")).await;
+    let report = test_url(&s, &signed_in_as(&own, "kanban_dbkit_reader", &password)).await;
     assert_eq!(
         findings(&report)[4],
         finding(
@@ -209,7 +211,7 @@ async fn test_postgresql_databases() {
     );
 
     // a user the server does not know
-    let report = test_url(&s, &signed_in_as(&own, "kanban_dbkit_nobody", "nobody")).await;
+    let report = test_url(&s, &signed_in_as(&own, "kanban_dbkit_nobody", &kb_base::time::uuid4_hex())).await;
     assert_eq!(
         findings(&report),
         json!([
@@ -293,7 +295,7 @@ async fn test_mysql_databases() {
         finding("reach", "ok", &format!("Reached the server · {place}"), "", ""),
         finding("signin", "error", "Cannot sign in · as kanban", SIGNIN_DETAIL, ""),
     ]);
-    let report = test_url(&s, &signed_in_as(&own, "kanban", "wrong")).await;
+    let report = test_url(&s, &signed_in_as(&own, "kanban", &kb_base::time::uuid4_hex())).await;
     assert_eq!(findings(&report), refused);
     assert_eq!((&report["ok"], &report["reached"]), (&json!(false), &json!(false)));
     let report = test_url(&s, &with_database(&my, "another_database")).await;
