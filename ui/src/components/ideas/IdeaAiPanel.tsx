@@ -39,6 +39,12 @@ function saidBy(result: ShapeResult): string {
   return text.slice(0, 4000);
 }
 
+/** A failed helper's own words, then what to do, without saying again what those words already say. */
+export function failureText(error: string): string {
+  if (/nothing was (run|changed)/i.test(error)) return error;
+  return `${error} Nothing was changed.${/try again/i.test(error) ? '' : ' Try again, or sort by hand.'}`;
+}
+
 /**
  * Why AI help is not available, in the words of the design ("AI help is off", "AI help is not available right now", "paused until
  * tomorrow"); null when it is on.
@@ -160,6 +166,8 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
       kind: ShapeResult['kind'];
       question?: string;
       requestId?: string;
+      /** What the AI could read when it was asked, to know which answers may be sent again. */
+      reads?: { docs: boolean; repo: boolean };
     }[]
   >([]);
   const [question, setQuestion] = useState('');
@@ -184,16 +192,22 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
   async function run(kind: ShapeResult['kind'], title: string, q?: string, retryId?: number) {
     const id = retryId ?? Date.now();
     const requestId = newRequestId();
+    const reads = { docs: !!status?.settings.readDocs, repo: !!status?.settings.readRepo };
     setTurns((t) =>
       retryId
-        ? t.map((x) => (x.id === id ? { ...x, error: undefined, result: undefined, stopped: false, requestId } : x))
-        : [...t, { id, title, kind, question: q, requestId }],
+        ? t.map((x) =>
+            x.id === id ? { ...x, error: undefined, result: undefined, stopped: false, requestId, reads } : x,
+          )
+        : [...t, { id, title, kind, question: q, requestId, reads }],
     );
-    // a follow-up is read with what was said before it: each request is a conversation of its own for the AI
+    // a follow-up is read with what was said before it: each request is a conversation of its own for the AI. An answer
+    // that may rest on something switched off since is not sent again.
+    const at = turns.findIndex((t) => t.id === id);
     const earlier =
       kind === 'ask'
-        ? turns
-            .filter((t) => t.result && t.id !== id)
+        ? (at < 0 ? turns : turns.slice(0, at))
+            .filter((t) => t.result && (reads.docs || t.reads?.docs === false))
+            .filter((t) => reads.repo || t.reads?.repo === false)
             .slice(-6)
             .map((t) => ({ question: t.question ?? t.title, answer: saidBy(t.result!) }))
         : undefined;
@@ -538,7 +552,7 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
             ) : t.error ? (
               <div className="is-banner is-banner-risk" role="alert">
                 <div style={{ flex: 1 }}>
-                  <b>Idea AI did not answer.</b> {t.error} Nothing was changed. Try again, or sort by hand.
+                  <b>Idea AI did not answer.</b> {failureText(t.error)}
                 </div>
                 <button
                   type="button"
@@ -584,19 +598,22 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
         >
           {turns.length === 0 && (
             <div className="is-starter-chips">
-              {STARTERS.filter((s) => s.kind !== 'effort' || (!status?.limited && status?.settings.readRepo)).map(
-                (s) => (
-                  <button
-                    key={s.kind}
-                    type="button"
-                    className="is-starter-chip"
-                    title={s.label}
-                    onClick={() => run(s.kind, s.label)}
-                  >
-                    {s.label}
-                  </button>
-                ),
-              )}
+              {STARTERS.filter(
+                (s) =>
+                  (s.kind !== 'effort' || (!status?.limited && status?.settings.readRepo)) &&
+                  // with both read switches off there is nothing to check against
+                  (s.kind !== 'exists' || status?.settings.readDocs || status?.settings.readRepo),
+              ).map((s) => (
+                <button
+                  key={s.kind}
+                  type="button"
+                  className="is-starter-chip"
+                  title={s.label}
+                  onClick={() => run(s.kind, s.label)}
+                >
+                  {s.label}
+                </button>
+              ))}
               {idea.assumptions.some((a) => a.state !== 'validated') && (
                 <button
                   type="button"

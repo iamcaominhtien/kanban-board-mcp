@@ -435,3 +435,41 @@ async fn the_ai_in_an_idea_page_obeys_the_idea_space_settings() {
     assert!(again["status"] == "failed" && again["result"]["error"]["code"] == "off", "{again:?}");
     assert_eq!(common::prompts(&record).len(), 1);
 }
+
+#[tokio::test]
+async fn the_digest_is_told_what_is_new_and_the_page_is_sent_once() {
+    let _guard = common::init().await;
+    let (pid, id) = setup().await;
+    let record = record();
+    let s = database::session();
+    let mut vote = kb_db::entities::idea_vote::new();
+    vote.idea_id = Set(id.clone());
+    vote.voter = Set(BY.into());
+    vote.insert(&s).await.expect("vote");
+    // the page editor keeps the description equal to the page
+    let row = idea_ticket::Entity::find_by_id(id.as_str()).one(&s).await.expect("idea").expect("row");
+    let body = row.body.clone();
+    let mut row = kb_db::edit(row);
+    row.description = Set(body);
+    row.update(&s).await.expect("description");
+    s.commit().await.expect("commit");
+    ideas::groom(&s, Some(&pid), BY).await.expect("groom");
+    ideas::shape(&s, &id, "problem", None, &[], BY).await.expect("shape");
+    let turns = common::prompts(&record);
+    let digest = prompt_of(&turns[0]);
+    for field in ["\"votes\": 1", "\"new_votes\": 1", "\"new_comments\": 1"] {
+        assert!(digest.contains(field), "{field}: {digest}");
+    }
+    assert_eq!(prompt_of(&turns[1]).matches("MARK-PAGE").count(), 1, "{}", prompt_of(&turns[1]));
+}
+
+#[tokio::test]
+async fn the_chat_s_reading_row_names_docs_and_tickets_only_when_they_are_read() {
+    let _guard = common::init().await;
+    let (pid, id) = setup().await;
+    let s = database::session();
+    let labels = |state: Map<String, Value>| state["scope"]["reading"].to_string();
+    assert!(labels(chat::scope_state(&s, "idea", &id, BY).await.expect("state")).contains("Related tickets and Docs"));
+    ideas::update_settings(&s, Some(&pid), &map(json!({"read_docs": false}))).await.expect("docs off");
+    assert!(!labels(chat::scope_state(&s, "idea", &id, BY).await.expect("state")).contains("tickets and Docs"));
+}

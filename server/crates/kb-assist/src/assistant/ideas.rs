@@ -13,7 +13,7 @@ use kb_base::{ctx, pyjson, pytext, time};
 use kb_db::Session;
 use kb_db::entities::{
     ai_project_settings, ai_usage, docs_page, docs_version, idea_advice, idea_ai_settings, idea_assumption,
-    idea_comment, idea_digest, idea_evidence, idea_log_entry, idea_ticket, member, project, ticket,
+    idea_comment, idea_digest, idea_evidence, idea_log_entry, idea_ticket, idea_vote, member, project, ticket,
 };
 use kb_db::sea_orm::ActiveValue::Set;
 use kb_db::sea_orm::sea_query::{Expr, Func, SimpleExpr};
@@ -418,8 +418,9 @@ pub(crate) async fn content(session: &Session, i: &idea_ticket::Model) -> Result
         "id": i.id,
         "title": i.title,
         "stage": i.stage,
-        "page": cut(&i.body, PAGE_MAX),
-        "description": cut(&i.description, PAGE_MAX),
+        "page": cut(if i.body.trim().is_empty() { &i.description } else { &i.body }, PAGE_MAX),
+        // an idea from before the page editor keeps a description of its own
+        "description": cut(if i.body.trim().is_empty() || i.description == i.body { "" } else { &i.description }, PAGE_MAX),
         "problem_statement": i.problem_statement,
         "tags": loads(Some(tags), json!([])),
         "effort_guess": i.effort_guess,
@@ -1055,6 +1056,29 @@ pub async fn latest_digest(session: &Session, project_id: Option<&str>) -> Resul
         .await
 }
 
+/// The ideas of a digest, each with its votes and what is new in the last seven days: the turn cannot look it up.
+async fn with_news(session: &Session, found: &[idea_ticket::Model]) -> Result<Vec<Value>, DbErr> {
+    let ids: Vec<&str> = found.iter().map(|i| i.id.as_str()).collect();
+    let since = time::iso(&(Utc::now() - chrono::Duration::days(7)));
+    let votes = idea_vote::Entity::find().filter(idea_vote::Column::IdeaId.is_in(ids.clone())).all(session).await?;
+    let comments = idea_comment::Entity::find()
+        .filter(idea_comment::Column::IdeaId.is_in(ids))
+        .filter(idea_comment::Column::CreatedAt.gte(since.as_str()))
+        .all(session)
+        .await?;
+    Ok(found
+        .iter()
+        .map(|i| {
+            let mut out = brief(i, None);
+            let mine = || votes.iter().filter(|v| v.idea_id == i.id);
+            out["votes"] = json!(mine().count());
+            out["new_votes"] = json!(mine().filter(|v| v.created_at >= since).count());
+            out["new_comments"] = json!(comments.iter().filter(|c| c.idea_id == i.id).count());
+            out
+        })
+        .collect())
+}
+
 /// Write the digest now.
 pub async fn groom(session: &Session, project_id: Option<&str>, person: &str) -> Result<idea_digest::Model, Error> {
     let booking = require(session, project_id, Some("weekly_grooming")).await?;
@@ -1062,7 +1086,7 @@ pub async fn groom(session: &Session, project_id: Option<&str>, person: &str) ->
     let found = ideas(session, project_id, if project.is_some() { "project" } else { "none" }, 80).await?;
     let mut inputs = Map::new();
     inputs.insert("project_id".into(), json!(project_id));
-    inputs.insert("ideas".into(), Value::Array(found.iter().map(|i| brief(i, None)).collect()));
+    inputs.insert("ideas".into(), Value::Array(with_news(session, &found).await?));
     let name = format!("idea-digest:{}", project.unwrap_or("all"));
     let out = turn(&booking, project, &name, "idea-digest", inputs, person, false).await?;
     let data = out.data();

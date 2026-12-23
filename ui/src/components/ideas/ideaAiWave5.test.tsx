@@ -11,7 +11,9 @@ import type { IdeaAdvice, IdeaAiStatus } from '../../api/ideaAi';
 import type { Idea } from '../../types/idea';
 import { ToastProvider } from '../Toast';
 import { AdviceBar, AskPanel, RowAdvice } from './IdeaAiExtras';
-import { ShapePanel } from './IdeaAiPanel';
+import { failureText, ShapePanel } from './IdeaAiPanel';
+
+import { IdeaSpaceSettings } from './IdeaSpaceSettings';
 import { KeepDialog } from './TriageDialogs';
 
 const ok = (data: unknown) => Promise.resolve({ data });
@@ -301,6 +303,13 @@ describe('Shape with AI: the panel says only what the AI is given (gh-395)', () 
     expect(screen.queryByText(/No effort guess/)).toBeNull();
   });
 
+  it('with both read switches off it does not offer to check what exists', async () => {
+    settings(false, false);
+    panel();
+    await screen.findByRole('button', { name: 'Draft the problem and the idea' });
+    expect(screen.queryByRole('button', { name: 'Check what already exists' })).toBeNull();
+  });
+
   it('with Docs and tickets off it does not say they are read', async () => {
     settings(false, true);
     panel();
@@ -333,5 +342,84 @@ describe('Shape with AI: a follow-up question', () => {
 
     const sent = http.post.mock.calls.filter((c) => c[0] === '/api/idea-ai/shape').map((c) => c[1].earlier);
     expect(sent).toEqual([[], [{ question: 'What is riskiest?', answer: 'answer to What is riskiest?' }]]);
+  });
+});
+
+describe('Shape with AI: what is sent again', () => {
+  it('leaves out answers that may rest on something switched off since, and later turns on a retry', async () => {
+    let docs = true;
+    http.get.mockImplementation((url: string) =>
+      url.endsWith('/status') ? ok({ ...status(), settings: { ...status().settings, readDocs: docs } }) : ok([]),
+    );
+    let n = 0;
+    http.post.mockImplementation((_url: string, body: { question?: string }) => {
+      n += 1;
+      return n === 1
+        ? Promise.reject(new Error('down'))
+        : ok({ kind: 'ask', ai: true, member: 'An', cost: 0, model: 'm', answer: `answer to ${body.question}` });
+    });
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <ToastProvider>
+          <ShapePanel
+            idea={idea({ stage: 'exploring' })}
+            onClose={() => {}}
+            onOpenIdea={() => {}}
+            onOpenTicket={() => {}}
+          />
+        </ToastProvider>
+      </QueryClientProvider>,
+    );
+    const ask = async (text: string) => {
+      fireEvent.change(await screen.findByLabelText('Ask about this idea'), { target: { value: text } });
+      fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    };
+    const sent = () => http.post.mock.calls.filter((c) => c[0] === '/api/idea-ai/shape').map((c) => c[1].earlier);
+
+    await ask('first');
+    await screen.findByText('Idea AI did not answer.');
+    await ask('second');
+    await screen.findByText('answer to second');
+    // trying the first one again does not send what was said after it
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await screen.findByText('answer to first');
+    expect(sent()[2]).toEqual([]);
+
+    docs = false;
+    await qc.invalidateQueries();
+    await waitFor(() => expect(screen.getByTestId('shape-reading').textContent).not.toContain('Docs and tickets'));
+    await ask('third');
+    await screen.findByText('answer to third');
+    expect(sent()[3]).toEqual([]);
+  });
+});
+
+describe('A failed helper', () => {
+  it('does not repeat what the server already said', () => {
+    expect(failureText('The model is busy.')).toBe(
+      'The model is busy. Nothing was changed. Try again, or sort by hand.',
+    );
+    expect(failureText('A team is paused. Resume it, then try again.')).toBe(
+      'A team is paused. Resume it, then try again. Nothing was changed.',
+    );
+    const old = 'It does not accept --tools, so nothing was run. Update Claude Code and try again.';
+    expect(failureText(old)).toBe(old);
+  });
+});
+
+describe('Settings › Idea Space: ideas with no project', () => {
+  it('shows their own cap and saves it with no project', async () => {
+    http.get.mockImplementation((url: string, cfg?: { params?: { project_id?: string } }) =>
+      url.endsWith('/status') ? ok({ ...status(), cap: cfg?.params?.project_id ? 1 : 0.01 }) : ok([]),
+    );
+    http.put.mockImplementation(() => ok(status()));
+    wrap(<IdeaSpaceSettings projectId="p1" />);
+    const cap = await screen.findByLabelText('Daily cap for ideas with no project');
+    fireEvent.change(cap, { target: { value: '2.5' } });
+    fireEvent.blur(cap);
+    await waitFor(() => expect(http.put).toHaveBeenCalled());
+    expect(http.put.mock.calls[0][1]).toEqual({ dailyCap: 2.5 });
+    expect(http.put.mock.calls[0][2].params.project_id).toBeUndefined();
   });
 });
