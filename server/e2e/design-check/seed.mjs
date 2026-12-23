@@ -98,7 +98,7 @@ export async function seed(server, { picture }) {
   const [LP, HM, TV, ME] = ['Linh Pham', 'Hoang Minh', 'Tuan Vo', 'Hoa Mai'];
 
   // ---- Ready (3)
-  await exploring('triage', { title: 'Keyboard-only triage mode', tags: ['ux'], age: DAY }, { voters: [LP, HM, TV, ME, 'Ann Le', 'Bo Tran'] });
+  await exploring('triage', { title: 'Keyboard-only triage mode', tags: ['ux'], age: DAY }, { voters: [LP, HM, TV, ME, 'Vy Ngo', 'Yen Do'] });
   for (const t of ['Triage keys are learned fast', 'People sort with the keyboard', 'Four decisions are enough', 'Undo is needed']) await assume('triage', t, t.startsWith('Triage') ? 'high' : 'low', 'validated');
   await api('PATCH', url('triage', '/page'), { owner: LP });
   await exploring('filters', { title: 'Saved filters on the board', tags: ['ux'], age: 4 * DAY }, { total: 2, validated: 2, voters: [HM] });
@@ -124,11 +124,11 @@ export async function seed(server, { picture }) {
   });
   await stage('cost', { to: 'exploring' });
   const sketch = await uploadSketch(base, ideas.cost.id, picture);
-  const diagram = await api('POST', `/projects/${projects.KAN.id}/diagrams`, { label: 'Estimate, then real cost', source: DIAGRAM_XML, svg: DIAGRAM_SVG });
+  const diagram = await api('POST', `/projects/${projects.KAN.id}/diagrams`, { label: 'Cost estimate flow', source: DIAGRAM_XML, svg: DIAGRAM_SVG });
   await api('PATCH', url('cost', '/page'), {
     owner: LP,
     effort_guess: 'Small',
-    body: `## Problem\n\nPeople ask what an AI run cost *before* they start it, and again when it finishes. Today the cost is only on the Members page, after the fact.\n\n## Idea\n\nShow an estimated cost on the run card, and the real cost when it ends. Draft of how it could look:\n\n![Run card](sketch:${sketch.id})\n\nHow the estimate is made and then replaced by the real cost:\n\n[Estimate, then real cost](diagram:${diagram.id})\n\nThe estimate uses the token price table from AI limits. Related ticket: ${runCards.id}.\n`,
+    body: `## Problem\n\nPeople ask what an AI run cost *before* they start it, and again when it finishes. Today the cost is only on the Members page, after the fact.\n\n## Idea\n\nShow an estimated cost on the run card, and the real cost when it ends. Draft of how it could look:\n\n![Run card with cost](sketch:${sketch.id})\n\nHow the estimate is made and then replaced by the real cost:\n\n[Cost estimate flow](diagram:${diagram.id})\n\nThe estimate uses the token price table from [[AI limits]]. Related ticket: ${runCards.id}.\n`,
   });
   await assume('cost', 'A cost badge fits on the card without making it taller.', 'low', 'validated');
   await assume('cost', 'Estimates are close enough to real cost.', 'medium', 'validated');
@@ -143,7 +143,7 @@ export async function seed(server, { picture }) {
   await evidence(byPrice, { kind: 'comment', ref: 'c-1', title: `“I always check the bill after” · ${ME} in ${runCards.id}` }, ME);
   await evidence(byPrice, { kind: 'comment', ref: 'c-2', title: `“Price first, then quality” · ${HM}` }, HM);
   await evidence(byPrice, { kind: 'file', ref: 'mockups/run-cost-sheet.png', title: 'run-cost-sheet.png' }, TV);
-  await evidence(fits, { kind: 'sketch', ref: `![Run card](sketch:${sketch.id})`, title: 'Run card' }, TV);
+  await evidence(fits, { kind: 'sketch', ref: `![Run card with cost](sketch:${sketch.id})`, title: 'Run card with cost' }, TV);
   await evidence(close, { kind: 'note', ref: '2 runs compared', title: '2 runs compared' }, LP);
   await api('POST', url('cost', '/comments'), { body: 'Can we show it before the run starts too?' }, HM);
   await api('POST', url('cost', '/comments'), { body: 'The price table changes often. Who keeps it?' }, TV);
@@ -174,11 +174,11 @@ export async function seed(server, { picture }) {
   await writeWorkspace(api, ideas.cost.id, picture);
   await vote('cost', [LP, HM, TV, ME]);
 
-  await exploring('digest', { title: 'Weekly digest of stale tickets', tags: ['notify'], source: 'ai', author: 'Board assistant', age: 38 * DAY }, { voters: [LP, 'Ann Le'] });
+  await exploring('digest', { title: 'Weekly digest of stale tickets', tags: ['notify'], source: 'ai', author: 'Board assistant', age: 38 * DAY }, { voters: [LP, 'Vy Ngo'] });
   await assume('digest', 'Readers open a weekly digest', 'high', 'untested');
   await assume('digest', 'Stale means 14 days', 'medium', 'validated');
   await assume('digest', 'One email is enough', 'low', 'untested');
-  await exploring('budget', { title: 'Per-ticket time budget for AI members', tags: ['ai'], author: TV, age: 7 * DAY }, { voters: [HM, TV, 'Ann Le'] });
+  await exploring('budget', { title: 'Per-ticket time budget for AI members', tags: ['ai'], author: TV, age: 7 * DAY }, { voters: [HM, TV, 'Vy Ngo'] });
   await assume('budget', 'AI work fits a time budget', 'high', 'disproved');
   await assume('budget', 'People know the budget up front', 'medium', 'validated');
   await assume('budget', 'Users want custom emojis', 'low', 'untested');
@@ -198,7 +198,7 @@ export async function seed(server, { picture }) {
 
   // ---- Shipped (6): promoted, then the ticket is done
   for (const [key, title, tag, voters, total] of [
-    ['link', 'Public read-only board link', 'sharing', [LP, HM, TV, ME, 'Ann Le'], 3],
+    ['link', 'Public read-only board link', 'sharing', [LP, HM, TV, ME, 'Vy Ngo'], 3],
     ['csv', 'Export board as CSV', 'export', [LP, HM], 2],
     ['shortcuts', 'Keyboard shortcut cheat sheet', 'ux', [], 1],
     ['copylink', 'Copy a ticket link', 'ux', [], 1],
@@ -211,10 +211,12 @@ export async function seed(server, { picture }) {
   }
 
   // ---- Archived (9)
+  const ARCHIVED_WHY = [['wrong_direction', 'Cards use the type colour'], ['not_now', 'Wait until teams ask'], ['too_big', 'Needs its own story'], ['already_exists', 'The filters already do it']];
   const archived = ['Custom card colours', 'Emoji reactions on tickets', 'Gantt view', 'Voting budget per member', 'Card cover images', 'Sprint burndown', 'Per-column colours', 'Ticket watchers', 'Board background photos'];
   for (const [i, title] of archived.entries()) {
     await idea(`arch${i}`, { title, tags: ['ux'], age: (40 + i) * DAY });
-    await stage(`arch${i}`, { to: 'archived', archive_reason: 'wrong_direction', archive_note: 'Cards use the type colour', force: true });
+    const [archive_reason, archive_note] = ARCHIVED_WHY[i % ARCHIVED_WHY.length];
+    await stage(`arch${i}`, { to: 'archived', archive_reason, archive_note, force: true });
   }
 
   // ---- The other projects and no project: MOB 6, MKT 3, no project 3 active ideas
@@ -262,7 +264,7 @@ async function uploadSketch(base, ideaId, picture) {
   // the server checks that the size written in the source is the size in the PNG header
   const source = { format: 'kanban-sketch', version: 1, width: picture.readUInt32BE(16), height: picture.readUInt32BE(20), layers: [{ id: 'l1', name: 'Layer 1', objects: [] }] };
   form.append('source', new Blob([JSON.stringify(source)], { type: 'application/json' }), 'drawing.sketch.json');
-  form.append('title', 'Run card');
+  form.append('title', 'Run card with cost');
   form.append('owner_kind', 'idea');
   form.append('owner_id', ideaId);
   const res = await fetch(`${base}/sketches`, { method: 'POST', body: form });

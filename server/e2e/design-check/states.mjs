@@ -56,16 +56,43 @@ async function promoteDialog(p, title, filter) {
   await see(p.getByTestId('create-ticket'));
 }
 
-/** Opens the ticket the Linear idea was promoted to, from the idea page. */
-async function openPromotedTicket(p) {
-  await openIdea(p, 'Import tickets from Linear');
+/**
+ * Promotes the run-cost idea as the boards after promotion draw it (in progress, Tuan Vo), once per run, and reloads.
+ * It changes what every list shows, so only `writes` states use it and they run last.
+ */
+async function ensurePromoted(p, data) {
+  const origin = new URL(p.url()).origin;
+  const idea = `${origin}/api/idea-tickets/${data.ideas.cost.id}`;
+  const current = await (await p.request.get(idea)).json();
+  if (current.promoted_to_ticket_id) return;
+  const res = await p.request.post(`${idea}/promote`, { data: { acknowledge_not_ready: true, status: 'in-progress', workspace: 'move' } });
+  if (!res.ok()) throw new Error(`promote: ${res.status()} ${(await res.text()).slice(0, 200)}`);
+  const id = (await (await p.request.get(idea)).json()).promoted_to_ticket_id;
+  const member = data.members['Tuan Vo'].id;
+  const patched = await p.request.patch(`${origin}/tickets/${id}`, { data: { assignee: member } });
+  if (!patched.ok()) throw new Error(`assign: ${patched.status()}`);
+  await p.reload();
+  await p.getByTestId('idea-space').or(p.getByRole('button', { name: 'Idea Space' })).first().waitFor();
+  if (!(await p.getByTestId('idea-space').count())) await p.getByRole('button', { name: 'Idea Space' }).click();
+  await p.getByTestId('idea-space').waitFor();
+}
+
+async function openBuildingIdea(p, data) {
+  await ensurePromoted(p, data);
+  await openFromFilter(p, 'Building', COST);
+  await see(p.getByTestId('promoted-card'));
+}
+
+/** Opens the ticket the run-cost idea was promoted to, from the idea page. */
+async function openPromotedTicket(p, data) {
+  await openBuildingIdea(p, data);
   await p.getByRole('button', { name: /Open ticket/ }).first().click();
   await see(p.getByRole('dialog', { name: /^Ticket KAN-/ }));
 }
 
 /**
  * name: the state (also the PNG name). board: the design picture it is compared with, under design/images/.
- * go: how to get there. writes: the state changes the seeded data, so it
+ * go: how to get there, with what `seed` returned. writes: the state changes the seeded data, so it
  * runs after every read-only state.
  */
 export const STATES = [
@@ -73,12 +100,12 @@ export const STATES = [
   { name: 'switcher', board: 'idea-space-views/06', go: async (p) => { await p.getByTestId('idea-switcher').click(); await see(p.getByRole('menuitemradio', { name: /^All projects/ })); } },
   { name: 'list-all', board: 'idea-space-views/06', go: async (p) => { await switchScope(p, 'All projects'); await see(p.getByText('Offline sync for the mobile app', { exact: true })); } },
   { name: 'stages', board: 'idea-space-views/08', go: async (p) => { await view(p, 'Stages').click(); await see(p.getByText('Promoted. Follows the ticket.')); } },
-  { name: 'matrix', board: 'idea-space-views/10', go: async (p) => { await view(p, 'Matrix').click(); await see(p.getByTestId('matrix-dot')); } },
+  { name: 'matrix', board: 'idea-space-views/10', go: async (p) => { await view(p, 'Matrix').click(); await see(p.getByTestId('matrix-dot')); await p.getByRole('button', { name: /People choose a model by price/ }).first().click(); await see(p.getByRole('button', { name: /Open the idea/ })); } },
   { name: 'archived', board: 'idea-space-views/04', go: async (p) => { await p.getByRole('button', { name: /^Archived/ }).first().click(); await see(p.getByText('Custom card colours', { exact: true })); } },
   { name: 'search-empty', board: 'idea-space-views/04', go: async (p) => { await p.getByRole('textbox', { name: 'Search ideas' }).fill('zzzz'); await see(p.getByText('No idea matches')); } },
 
-  { name: 'page', board: 'idea-page/02', go: async (p) => { await openIdea(p, COST); await see(p.getByText('Estimate, then real cost')); } },
-  { name: 'page-embeds', board: 'idea-page/10', go: async (p) => { await openIdea(p, COST); await see(p.getByRole('img', { name: /Estimate, then real cost/ })); await see(p.getByRole('img', { name: /Run card/ })); await p.getByRole('img', { name: /Estimate, then real cost/ }).first().evaluate((e) => e.scrollIntoView({ block: 'center' })); } },
+  { name: 'page', board: 'idea-page/02', go: async (p) => { await openIdea(p, COST); await see(p.getByText('Cost estimate flow')); } },
+  { name: 'page-embeds', board: 'idea-page/10', go: async (p) => { await openIdea(p, COST); await see(p.getByRole('img', { name: /Cost estimate flow/ })); await see(p.getByRole('img', { name: /Run card/ })); await p.getByRole('img', { name: /Cost estimate flow/ }).first().evaluate((e) => e.scrollIntoView({ block: 'center' })); } },
   { name: 'page-no-assumptions', board: 'idea-page/08', go: async (p) => { await openIdea(p, 'Reorder columns by drag'); await see(p.getByTestId('readiness-card')); await see(p.getByText('Write what must be true for this to work')); } },
   { name: 'page-stale', board: 'idea-page/08', go: async (p) => { await openIdea(p, 'Weekly digest of stale tickets'); await see(p.getByText('Not touched for 38 days')); } },
   { name: 'page-disproved', board: 'idea-page/08', go: async (p) => { await openIdea(p, 'Per-ticket time budget for AI members'); await see(p.getByText('A key assumption was disproved')); } },
@@ -100,11 +127,8 @@ export const STATES = [
   { name: 'triage-empty', board: 'idea-capture-triage/08', go: async (p) => { await switchScope(p, 'Marketing Site'); await p.getByTestId('inbox-button').click(); await see(p.getByTestId('inbox-empty')); } },
   { name: 'triage-back-from-parked', board: 'idea-capture-triage/08', go: async (p) => { await openTriage(p); await p.getByRole('complementary', { name: 'Inbox' }).getByRole('button', { name: /Voice notes on tickets/ }).click(); await see(p.getByRole('region', { name: 'Idea in focus' }).getByRole('heading', { name: 'Voice notes on tickets' })); await see(p.getByRole('region', { name: 'Idea in focus' }).getByText('Back from parked')); } },
 
-  { name: 'promote', board: 'idea-promote-migration/02', go: async (p) => promoteDialog(p, 'Keyboard-only triage mode') },
-  { name: 'promote-not-ready', board: 'idea-promote-migration/14', go: async (p) => { await promoteDialog(p, COST); await see(p.getByTestId('not-ready')); } },
-  { name: 'promoted', board: 'idea-promote-migration/04', go: async (p) => { await openIdea(p, 'Import tickets from Linear'); await see(p.getByTestId('promoted-card')); } },
-  { name: 'ticket', board: 'idea-promote-migration/08', go: async (p) => { await openPromotedTicket(p); await see(p.getByRole('dialog').getByTestId('started-as-idea')); } },
-  { name: 'board', board: 'idea-promote-migration/06', go: async (p) => { await openPromotedTicket(p); await p.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click(); await p.getByRole('dialog').waitFor({ state: 'detached' }); await see(p.getByRole('button', { name: 'New Ticket' })); await see(p.getByText('Import tickets from Linear')); } },
+  { name: 'promote', board: 'idea-promote-migration/02', go: async (p) => { await promoteDialog(p, COST); await see(p.getByTestId('not-ready')); } },
+  { name: 'promote-not-ready', board: 'idea-promote-migration/14', go: async (p) => { await promoteDialog(p, COST); await p.getByTestId('not-ready').waitFor(); await p.getByRole('checkbox', { name: /I understand, promote anyway/ }).check(); await p.locator('[data-testid="create-ticket"]:enabled').waitFor(); } },
 
   { name: 'log', board: 'idea-research-log-workspace-activity/04', go: async (p) => { await ideaTab(p, 'log'); await see(p.getByTestId('pinned-entry')); } },
   { name: 'workspace', board: 'idea-research-log-workspace-activity/06', go: async (p) => { await ideaTab(p, 'workspace'); await see(p.getByTestId('workspace-tab')); await see(p.getByText('cost-estimate.test.ts')); } },
@@ -116,8 +140,13 @@ export const STATES = [
 
   // These ask the stand-in AI, which writes advice, an answer and a digest into the data.
   { name: 'ask-answer', board: 'idea-ai-help/04', writes: true, go: async (p) => { await p.getByTestId('ask-button').click(); await p.getByTestId('ask-panel').getByText('What should we test next?').click(); await see(p.getByText('Start with the price question.')); } },
-  { name: 'triage-advice', board: 'idea-ai-help/03', writes: true, go: async (p) => { await openTriage(p); await p.getByTestId('advice-bar').getByRole('button', { name: /Get advice|Ask again/ }).click(); await see(p.getByTestId('advice-card')); } },
+  { name: 'triage-advice', board: 'idea-ai-help/03', writes: true, go: async (p) => { await openTriage(p); await p.getByTestId('advice-bar').getByRole('button', { name: /Get advice|Ask again/ }).click(); await see(p.getByTestId('advice-card')); await p.locator('output').first().waitFor(); await p.locator('output').first().waitFor({ state: 'detached', timeout: 15000 }); } },
   { name: 'digest', board: 'idea-ai-help/05', writes: true, go: async (p) => { await p.getByRole('button', { name: 'Write it now' }).click(); await see(p.getByTestId('digest-card').getByText('Weekly digest of stale tickets has not moved for 38 days.')); } },
+
+  // These promote the run-cost idea, so they come after every state that counts it as Exploring.
+  { name: 'promoted', board: 'idea-promote-migration/04', writes: true, go: async (p, data) => openBuildingIdea(p, data) },
+  { name: 'ticket', board: 'idea-promote-migration/08', writes: true, go: async (p, data) => { await openPromotedTicket(p, data); await see(p.getByRole('dialog').getByTestId('started-as-idea')); } },
+  { name: 'board', board: 'idea-promote-migration/06', writes: true, go: async (p, data) => { await openPromotedTicket(p, data); await p.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click(); await p.getByRole('dialog').waitFor({ state: 'detached' }); await see(p.getByRole('button', { name: 'New Ticket' })); await see(p.getByText(COST)); } },
 ];
 
 /** What the stand-in AI answers, by skill. */

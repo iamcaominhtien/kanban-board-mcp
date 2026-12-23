@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
+import { stripVTControlCharacters } from 'node:util';
 import { startServer, stopAll, rustBinary, REPO } from '../lib/servers.mjs';
 import { seed } from './seed.mjs';
 import { STATES, VIEWPORT, AI_ANSWERS } from './states.mjs';
@@ -27,7 +28,7 @@ for (let i = 0; i < args.length; i++) {
   const [flag, value] = [args[i], args[i + 1]];
   if (flag === '--help' || flag === '-h') usage();
   if (!['--only', '--out', '--theme'].includes(flag)) usage(`unknown argument: ${flag}`);
-  if (value === undefined || value.startsWith('--')) usage(`${flag} needs a value`);
+  if (value === undefined || value === '' || value.startsWith('--')) usage(`${flag} needs a value`);
   if (flag === '--only') opts.only = value.split(',').filter(Boolean);
   if (flag === '--out') opts.out = path.resolve(value);
   if (flag === '--theme') opts.theme = value;
@@ -58,7 +59,11 @@ try {
   usage(`--out must be a folder that can be written: ${e.message}`);
 }
 // An old picture of a state asked for now must not be mistaken for this run's.
-for (const s of chosen) fs.rmSync(path.join(opts.out, `${s.name}.png`), { force: true });
+for (const s of chosen) {
+  const file = path.join(opts.out, `${s.name}.png`);
+  if (fs.existsSync(file) && !fs.statSync(file).isFile()) usage(`--out holds something that is not a file: ${file}`);
+  fs.rmSync(file, { force: true });
+}
 
 process.on('SIGHUP', () => process.exit(129));
 let failed = 0;
@@ -78,7 +83,7 @@ try {
     page.on('pageerror', (e) => errors.push(e.message));
     try {
       await openIdeaSpace(page, server, data);
-      await state.go(page);
+      await state.go(page, data);
       // the sidebar opens on hover: leave the pointer in the bottom right corner so it is at rest in every picture
       await page.mouse.move(VIEWPORT.width - 1, VIEWPORT.height - 1);
       await settle(page);
@@ -89,14 +94,15 @@ try {
       console.log(`ok    ${state.name}  (design/images/${state.board})`);
     } catch (e) {
       failed += 1;
-      console.log(`FAIL  ${state.name}: ${e.message.split('\n')[0]}`);
+      const expected = e.message.split('\n').find((line) => line.includes('waiting for'));
+      console.log(`FAIL  ${state.name}: ${e.message.split('\n')[0]}${expected ? ` (${stripVTControlCharacters(expected).replace(/^[\s-]+/, '')})` : ''}`);
     }
     await context.close();
   }
   console.log(`${chosen.length - failed} of ${chosen.length} states written to ${opts.out}`);
 } catch (e) {
   failed += 1;
-  console.error(e.stack || e.message);
+  console.error(`the set-up failed: ${e.message}`);
 } finally {
   await browser?.close().catch(() => {});
   stopAll();

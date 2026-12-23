@@ -52,5 +52,13 @@ The data is in `seed.mjs`. Ages are relative to the moment of the run (ideas, an
 comments and activity), so stale and parked ideas look the same next month. Shortly after midnight UTC an entry "2 hours
 ago" falls under Yesterday in the activity list.
 
-Two things differ from the boards by design: the stand-in AI gives every Inbox idea the same advice (Park), and
-relative ages read "1m ago" for rows the boards do not show. Do not compare pictures byte by byte.
+Where the pictures differ from the boards because of the data, not the app:
+
+- `quick-similar` names the Inbox copy of the idea, which the board's quick add had not created yet.
+- `shape` shows the panel before the first message; the board shows a conversation.
+- The stand-in AI gives every Inbox idea the same advice (Park).
+- The matrix holds more dots than the board: the list boards need those assumptions for their readiness counts.
+- Ticket keys and idea numbers are the sandbox's own.
+
+`promoted`, `ticket` and `board` promote the run-cost idea, so they run after the states that show it as Exploring.
+Do not compare pictures byte by byte.

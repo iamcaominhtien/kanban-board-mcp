@@ -5,6 +5,7 @@ App: built from the same commit, run in a sandbox server seeded like the design 
 The earlier audit (docs/ui-audit/2026-11-design-audit) marked most of its findings fixed; this pass checked the boards again from scratch.
 
 How each item was found: V = side-by-side screenshots; A, B = behaviour pass (HTTP, browser or code reading; B marks "[R]" reproduced and "[S]" code only).
+Board column: the board (Views, Page, Capture, Promote, Work = research log, workspace and activity, AI) and the letter of its section, as in the file name `design/images/idea-…/NN-<letter>-….png`.
 Path prefixes in A and B rows: UI/ = ui/src/components/ (A rows: ui/src/components/ideas/), SRV/ = server/crates/ (A rows: server/crates/kb-ideas/src/), AST/ = server/crates/kb-assist/src/.
 
 139 open items: 52 different, 41 partly, 25 missing, 20 bug, 1 extra. 7 items closed without work.
@@ -243,3 +244,4 @@ Not checked: a real Claude CLI (AI screens ran on fake-claude), draw.io editing 
 ## Found while building P1 (not in the counts above)
 
 - LOG-RAW (bug, piece P14): the "Pinned finding" banner and the Activity line of a log entry show the raw markdown of the entry (`**5 of 8 members**`, `*after*`). The board shows plain text.
+- PROMOTED-WHO (bug, piece P13): the "Promoted to KAN-n" card of the idea page shows the assignee's member id (a UUID), not their name (`ui/src/components/ideas/IdeaPage.tsx:772`).
