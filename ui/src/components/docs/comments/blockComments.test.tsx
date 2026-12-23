@@ -7,6 +7,7 @@ vi.mock('../../../api/docsComments', () => ({
   useThreadAiActions: () => ({ summarise: { isPending: false } }),
   sentWords: () => '',
 }));
+vi.mock('../../../api/commentStreams', () => ({ useCommentStream: () => ({ data: undefined }) }));
 vi.mock('./CommentText', () => ({ CommentText: ({ text }: { text: string }) => <p>{text}</p> }));
 vi.mock('./CommentBox', () => ({ CommentBox: () => null }));
 vi.mock('./SendToAi', () => ({ ThreadSendButton: () => null }));

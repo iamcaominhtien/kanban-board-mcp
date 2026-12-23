@@ -6,6 +6,8 @@ import { CommentBox } from './CommentBox';
 import { CommentText } from './CommentText';
 import { personOf, threadLink, type CommentPerson } from './people';
 import { useThreadAiActions, type useCommentActions } from '../../../api/docsComments';
+import { useCommentStream } from '../../../api/commentStreams';
+import { AiWaiting } from '../../workspace/AiWaiting';
 import type { SuggestMember } from '../RefSuggester';
 import { aiCostLabel, aiReplyKind, canSummarise, thinking } from '../../../utils/docsThreadAiRules';
 import { LineIcon } from '../../ui/LineIcon';
@@ -231,6 +233,7 @@ export function ThreadCard({
   const ai = useThreadAiActions(thread.pageId);
   const replyMembers = useMemo(() => threadMembers(thread, suggestMembers), [thread, suggestMembers]);
   const working = thinking(thread);
+  const { data: stream } = useCommentStream('doc', thread.pageId);
   const blockGone = place?.state === 'blockDeleted';
   const quoteEdited = place?.state === 'quoteEdited';
   const orphaned = thread.anchor?.state === 'orphaned' || blockGone;
@@ -678,6 +681,7 @@ export function ThreadCard({
           </div>
         </div>
       ))}
+      {!resolved && <AiWaiting stream={stream} threadId={thread.id} testId="doc-ai-waiting" />}
       {orphaned && !resolved && (
         <div className="dc-orphan" data-testid="orphan-notice">
           <p data-testid={blockGone ? 'thread-block-deleted' : undefined}>
