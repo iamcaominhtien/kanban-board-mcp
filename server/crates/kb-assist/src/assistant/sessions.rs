@@ -41,6 +41,23 @@ pub fn idea_name(idea_id: &str) -> String {
     format!("idea:{idea_id}")
 }
 
+/// What a conversation of an idea's chat may have been given; one that saw Docs is not resumed once they are off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Seen {
+    /// Docs pages added to the chat may be in it.
+    Docs,
+    /// It was only ever run with "Read Docs and tickets" off.
+    NoDocs,
+}
+
+/// The name the CLI session of an idea's chat is kept under: the chat's answers are read-only.
+pub fn read_only_chat_name(chat_id: &str, seen: Seen) -> String {
+    match seen {
+        Seen::Docs => format!("chat:{chat_id}:read"),
+        Seen::NoDocs => format!("chat:{chat_id}:read-no-docs"),
+    }
+}
+
 /// The conversation of a sketch.
 pub fn sketch_name(sketch_id: &str) -> String {
     format!("sketch:{sketch_id}")

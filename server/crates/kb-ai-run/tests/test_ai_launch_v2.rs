@@ -201,6 +201,7 @@ fn args(edit: impl FnOnce(&mut ArgsFor<'static>)) -> Vec<String> {
         schema: Some(&*launch::REPORT_SCHEMA),
         plugin_dirs: &PLUGINS,
         permission_mode: "bypass",
+        tools: None,
         disallowed: &[],
         session_id: "11111111-2222-3333-4444-555555555555",
         resume: false,

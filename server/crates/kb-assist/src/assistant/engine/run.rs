@@ -14,7 +14,8 @@ use serde_json::{Map, Value, json};
 
 use super::writer::StepWriter;
 use super::{
-    BOARD_SKILLS, Schema, Turn, cancelled, child_env, first_chars, procs, render_inputs, set_env, system_prompt,
+    Access, BOARD_SKILLS, OLD_CLI, Schema, Turn, cancelled, child_env, first_chars, procs, read_only_prompt, render,
+    render_inputs, set_env, system_prompt,
 };
 use crate::assistant::{sessions, skills};
 use crate::seams;
@@ -36,6 +37,8 @@ pub(super) struct RunArgs<'a> {
     pub config_dir: Option<&'a str>,
     pub project_name: &'a str,
     pub member_name: &'a str,
+    pub access: Access,
+    pub session_key: &'a str,
 }
 
 /// `Path(fname).name`: the last part of a POSIX path (`.` parts and empty parts are not parts).
@@ -75,11 +78,15 @@ pub(super) async fn run(run: &ai_run::Model, out: &mut Turn, args: RunArgs<'_>) 
         config_dir,
         project_name,
         member_name,
+        access,
+        session_key,
     } = args;
+    let read_only = matches!(access, Access::ReadOnly { .. });
     let folder = launch::run_dir(&run.id, true).map_err(said)?;
     let text_path = |name: &str| folder.join(name).to_string_lossy().into_owned();
     let mut saved: Vec<String> = Vec::new();
-    for (fname, data) in &files {
+    // a read-only turn cannot open a file: its caller puts what matters into the inputs
+    for (fname, data) in files.iter().filter(|_| !read_only) {
         let target = folder.join(file_name(fname));
         std::fs::write(&target, data).map_err(said)?;
         saved.push(target.to_string_lossy().into_owned());
@@ -88,20 +95,27 @@ pub(super) async fn run(run: &ai_run::Model, out: &mut Turn, args: RunArgs<'_>) 
         inputs.insert("files".into(), json!(saved));
         out.files = saved.clone();
     }
-    let known = if fresh { None } else { sessions::lookup(name, config_dir).await.map_err(said)? };
+    let known = if fresh { None } else { sessions::lookup(session_key, config_dir).await.map_err(said)? };
     let resume = known.is_some();
     let session_id = known.filter(|s| !s.is_empty()).unwrap_or_else(time::uuid4);
     let system_file = text_path("system.md");
-    std::fs::write(&system_file, system_prompt(member_name, by, project_name, skill)).map_err(said)?;
+    let system = match access {
+        Access::Board => system_prompt(member_name, by, project_name, skill),
+        Access::ReadOnly { list_files } => read_only_prompt(member_name, by, project_name, skill, list_files),
+    };
+    std::fs::write(&system_file, system).map_err(said)?;
     let sub_file = text_path("subagent-system.md");
     std::fs::write(&sub_file, "You help the board's assistant with one sub-task: do it and answer concretely.")
         .map_err(said)?;
-    let mut plugin_dirs = vec![launch::board_plugin_dir().map_err(said)?, skills::plugin_dir().map_err(said)?];
-    let board: Vec<String> = BOARD_SKILLS.iter().map(|s| s.to_string()).collect();
-    match board_skills::plugin_dir(Some(&board)) {
-        Ok(dir) => plugin_dirs.push(dir),
-        // the board's skills are a convenience
-        Err(err) => tracing::debug!(target: "kanban.assistant", "board skills plugin not built: {err}"),
+    let mut plugin_dirs = Vec::new();
+    if !read_only {
+        plugin_dirs = vec![launch::board_plugin_dir().map_err(said)?, skills::plugin_dir().map_err(said)?];
+        let board: Vec<String> = BOARD_SKILLS.iter().map(|s| s.to_string()).collect();
+        match board_skills::plugin_dir(Some(&board)) {
+            Ok(dir) => plugin_dirs.push(dir),
+            // the board's skills are a convenience
+            Err(err) => tracing::debug!(target: "kanban.assistant", "board skills plugin not built: {err}"),
+        }
     }
     // read-only: the board's URL
     let board_url = seams::board_url();
@@ -110,9 +124,14 @@ pub(super) async fn run(run: &ai_run::Model, out: &mut Turn, args: RunArgs<'_>) 
         Schema::Plain => None,
         Schema::Given(given) => Some(given).filter(pyjson::truthy),
     };
-    let prompt = render_inputs(skill, &inputs, by);
-    // pictures the prompt names (/uploads/…), copied where the CLI may read them (hotfix 3.37.2)
-    let (prompt, pictures_dir) = pictures::stage(&prompt, &format!("assistant_{}", run.id)).map_err(said)?;
+    let (prompt, pictures_dir) = if read_only {
+        let first = format!("Task: `{}:{skill}` (its instructions are in your system prompt).", skills::PLUGIN);
+        (render(&first, &inputs, by), None)
+    } else {
+        // pictures the prompt names (/uploads/…), copied where the CLI may read them (hotfix 3.37.2)
+        let prompt = render_inputs(skill, &inputs, by);
+        pictures::stage(&prompt, &format!("assistant_{}", run.id)).map_err(said)?
+    };
     let deny: Vec<String> = launch::DEFAULT_DENY.iter().map(|rule| rule.to_string()).collect();
     let debug_file = text_path("debug.log");
     let add_dirs: Vec<String> = [(!saved.is_empty()).then(|| folder.to_string_lossy().into_owned()), pictures_dir]
@@ -127,11 +146,21 @@ pub(super) async fn run(run: &ai_run::Model, out: &mut Turn, args: RunArgs<'_>) 
         system_file: &system_file,
         sub_system_file: &sub_file,
         agents_file: None,
-        mcp: launch::mcp_config(&Map::new(), token, Some(cwd), config_dir, &board_url),
+        mcp: if read_only {
+            json!({"mcpServers": {}})
+        } else {
+            launch::mcp_config(&Map::new(), token, Some(cwd), config_dir, &board_url)
+        },
         settings: launch::settings_json(&deny),
         schema: use_schema.as_ref(),
         plugin_dirs: &plugin_dirs,
-        permission_mode: "bypass",
+        // dontAsk, so that listing file names stops at the working folder
+        permission_mode: if read_only { "dontAsk" } else { "bypass" },
+        tools: match access {
+            Access::Board => None,
+            Access::ReadOnly { list_files: true } => Some("Glob"),
+            Access::ReadOnly { list_files: false } => Some(""),
+        },
         disallowed: &[],
         session_id: &session_id,
         resume,
@@ -145,10 +174,12 @@ pub(super) async fn run(run: &ai_run::Model, out: &mut Turn, args: RunArgs<'_>) 
         Some(account) => accounts::env_for(account, &child_env()).await.map_err(said)?,
         None => child_env(),
     };
-    set_env(&mut env, "KANBAN_URL", &board_url);
-    set_env(&mut env, "KANBAN_RUN_TOKEN", token);
-    set_env(&mut env, "KANBAN_RUN_ID", &run.id);
-    set_env(&mut env, "KANBAN_WORKTREE", cwd);
+    if !read_only {
+        set_env(&mut env, "KANBAN_URL", &board_url);
+        set_env(&mut env, "KANBAN_RUN_TOKEN", token);
+        set_env(&mut env, "KANBAN_RUN_ID", &run.id);
+        set_env(&mut env, "KANBAN_WORKTREE", cwd);
+    }
     let proc = Arc::new(cli::CliProcess::new(command, cwd, Some(env), true, None));
     let writer = StepWriter::new(&run.id);
     let mut fields = Map::new();
@@ -224,6 +255,13 @@ pub(super) async fn run(run: &ai_run::Model, out: &mut Turn, args: RunArgs<'_>) 
     }
     let Some(result) = result else {
         let tail = proc.stderr_tail();
+        // never run it again without the limit: say that the CLI is too old
+        let refused = |flag: &str| tail.iter().any(|line| line.contains(flag));
+        if read_only && (refused("'--tools'") || refused("argument 'dontAsk' is invalid")) {
+            out.state = "failed".to_string();
+            out.error = Some(OLD_CLI.to_string());
+            return Ok(());
+        }
         let tail = tail[tail.len().saturating_sub(3)..].join(" · ");
         out.state = "failed".to_string();
         out.error = Some(format!(
@@ -245,6 +283,6 @@ pub(super) async fn run(run: &ai_run::Model, out: &mut Turn, args: RunArgs<'_>) 
     }
     out.text = text_of(&result, "text").unwrap_or_default();
     out.structured = result.get("structured").and_then(Value::as_object).cloned();
-    sessions::remember(name, &run.project_id, &session_id).await.map_err(said)?;
+    sessions::remember(session_key, &run.project_id, &session_id).await.map_err(said)?;
     Ok(())
 }

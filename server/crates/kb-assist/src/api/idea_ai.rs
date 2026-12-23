@@ -234,7 +234,8 @@ async fn post_advice(Body(body): Body<AdviceBody>) -> Res<Json<Value>> {
             Ok(Some(_)) => {}
             Ok(None) => none.push(json!(idea_id)),
             Err(Error::Idea(exc)) => {
-                if ["off", "no_member", "unavailable", "cap"].contains(&exc.code.as_str()) {
+                if ["off", "no_member", "unavailable", "cap", "paused", "limit", "old_cli"].contains(&exc.code.as_str())
+                {
                     // nothing else can work either
                     return Err(ai_error(&exc));
                 }

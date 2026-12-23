@@ -195,6 +195,7 @@ fn args_of(kw: &Value) -> Vec<String> {
         schema: schema.as_ref(),
         plugin_dirs: &plugin_dirs,
         permission_mode: kw["permission_mode"].as_str().expect("mode"),
+        tools: None,
         disallowed: &disallowed,
         session_id: kw["session_id"].as_str().expect("session"),
         resume: kw["resume"].as_bool().expect("resume"),

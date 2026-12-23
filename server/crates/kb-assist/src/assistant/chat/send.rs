@@ -16,10 +16,10 @@ use tokio::sync::Notify;
 
 use super::{ACTIVE, MAX_TEXT, SERIAL, chat_of, dict, msg_out, runs, tasks, team_note, ticket_team};
 use crate::assistant::drafts::{self, NewDraft};
-use crate::assistant::engine::{self, Schema, Turn, TurnOpts};
+use crate::assistant::engine::{self, Access, Schema, Turn, TurnOpts};
 use crate::assistant::errors::{AssistError, Error};
 use crate::assistant::settings::{self as svc_settings, round_to};
-use crate::assistant::{receipt, sessions};
+use crate::assistant::{ideas, receipt, sessions};
 use crate::seams;
 
 /// The keyword arguments of `send`.
@@ -241,17 +241,49 @@ async fn answer(message_id: &str, by: &str, files: Vec<(String, Vec<u8>)>, stop:
     inputs.insert("page_id".into(), json!(chat.doc_id));
     inputs.insert("idea_id".into(), json!(chat.scope_id.as_ref().filter(|_| chat.scope == "idea")));
     inputs.insert("sketch_id".into(), json!(chat.scope_id.as_ref().filter(|_| chat.scope == "sketch")));
-    inputs.insert("also_read_pages".into(), if also_read.is_empty() { Value::Null } else { Value::Array(also_read) });
+    inputs.insert(
+        "also_read_pages".into(),
+        if also_read.is_empty() { Value::Null } else { Value::Array(also_read.clone()) },
+    );
     if let Value::Object(extra) = &extra {
         inputs.extend(extra.clone());
     }
-    let (project_id, chat_id, ticket_id) = (chat.project_id.clone(), chat.id.clone(), chat.ticket_id.clone());
+    let (mut project_id, chat_id, mut ticket_id) = (chat.project_id.clone(), chat.id.clone(), chat.ticket_id.clone());
+    // the chat of one idea is read-only: what the answer may know goes into the prompt, and it gets no tool
+    let mut skill = skill;
+    let mut feature = if skill == "sketch-ask" { "sketch" } else { "chat" };
+    let mut access = Access::Board;
+    let mut files = files;
+    let mut session_key = None;
+    let mut refused = None;
+    if let Some(idea_id) = chat.scope_id.as_deref().filter(|_| chat.scope == "idea") {
+        let question = inputs.get("question").and_then(Value::as_str).unwrap_or("").to_string();
+        let mut seen = sessions::Seen::Docs;
+        match ideas::chat_turn(&session, idea_id, &question, &also_read, &files).await {
+            Ok(turn) => (project_id, feature, inputs, seen) = (turn.project_id, turn.feature, turn.inputs, turn.seen),
+            Err(ideas::Error::Idea(exc)) => refused = Some(json!({"code": exc.code, "message": exc.message})),
+            Err(err) => {
+                tracing::error!(target: "kanban.assistant.chat", "chat answer {message_id} failed: {err}");
+                refused = Some(json!({"code": "error", "message": "Couldn't answer."}));
+            }
+        }
+        skill = "idea-chat".to_string();
+        access = Access::ReadOnly { list_files: false };
+        files = Vec::new();
+        ticket_id = None;
+        // a session of its own: one started with the board's tools is never resumed
+        session_key = Some(sessions::read_only_chat_name(&chat_id, seen));
+    }
     drop(session);
     let started = now_iso();
     let name = sessions::chat_name(&chat_id);
-    let ended = {
+    let ended = if let Some(error) = refused {
+        Ended::Failed(error)
+    } else {
         let mut opts = TurnOpts::new(&name, &skill, inputs, by);
-        opts.feature = if skill == "sketch-ask" { "sketch" } else { "chat" };
+        opts.access = access;
+        opts.session_key = session_key.as_deref();
+        opts.feature = feature;
         opts.schema = if skill == "sketch-ask" { Schema::Skill } else { Schema::Plain };
         opts.ticket_id = ticket_id.as_deref();
         opts.files = files;

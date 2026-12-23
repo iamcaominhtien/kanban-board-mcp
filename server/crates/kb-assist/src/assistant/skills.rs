@@ -14,7 +14,7 @@ use sha1::{Digest, Sha1};
 pub const PLUGIN: &str = "kanban-assistant";
 
 /// `SOURCE`: every feature skill and its SKILL.md, by name (the order `sorted()` gives the folder names).
-const SOURCE: [(&str, &str); 25] = [
+const SOURCE: [(&str, &str); 26] = [
     ("board-ask", include_str!("../../assets/skills/board-ask/SKILL.md")),
     ("board-health", include_str!("../../assets/skills/board-health/SKILL.md")),
     ("db-fix", include_str!("../../assets/skills/db-fix/SKILL.md")),
@@ -33,6 +33,7 @@ const SOURCE: [(&str, &str); 25] = [
     ("docs-write", include_str!("../../assets/skills/docs-write/SKILL.md")),
     ("editor-write", include_str!("../../assets/skills/editor-write/SKILL.md")),
     ("idea-ask", include_str!("../../assets/skills/idea-ask/SKILL.md")),
+    ("idea-chat", include_str!("../../assets/skills/idea-chat/SKILL.md")),
     ("idea-digest", include_str!("../../assets/skills/idea-digest/SKILL.md")),
     ("idea-prepare-ticket", include_str!("../../assets/skills/idea-prepare-ticket/SKILL.md")),
     ("idea-shape", include_str!("../../assets/skills/idea-shape/SKILL.md")),

@@ -468,8 +468,9 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
       {status?.limited && open && (
         <div className="is-banner" role="status">
           <div>
-            <b>AI help is limited.</b> This idea has no project: it can read ideas and workspace Docs, but there is no
-            repository to look at, so no effort guess. Choose a project to get the full help.
+            <b>AI help is limited.</b> This idea has no project: it can read ideas
+            {status.settings.readDocs ? ' and workspace Docs' : ''}, but there is no repository to look at, so no effort
+            guess. Choose a project to get the full help.
           </div>
         </div>
       )}
@@ -486,9 +487,11 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
                 {idea.commentCount === 1 ? 'comment' : 'comments'}
               </span>
             )}
-            <span className="is-read-chip">
-              <IdeaIcon name="doc" size={11} /> related Docs and tickets
-            </span>
+            {status?.settings.readDocs && (
+              <span className="is-read-chip">
+                <IdeaIcon name="doc" size={11} /> related Docs and tickets
+              </span>
+            )}
             {status?.settings.readRepo && !status.limited && (
               <span className="is-read-chip">
                 <IdeaIcon name="branch" size={11} /> repo (read only)
@@ -602,6 +605,11 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
               <LineIcon name="send" size={15} />
             </button>
           </div>
+          {status && !status.limited && !status.settings.readRepo && (
+            <div className="is-muted" style={{ fontSize: 11.5 }}>
+              No effort guess: “Read the linked repository” is off in Settings › Idea Space.
+            </div>
+          )}
           <div className="is-muted" style={{ fontSize: 11.5 }}>
             Suggestions are drafts · Enter sends
           </div>

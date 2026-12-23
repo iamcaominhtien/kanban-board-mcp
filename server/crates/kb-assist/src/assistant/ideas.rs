@@ -1,6 +1,6 @@
 //! The AI helpers of the Idea Space on the assistant engine (AI v2): triage advice, Shape with AI, Ask, Prepare a
-//! ticket and the grooming digest. Each is one turn with a skill; the ideas are given to the skill (the board's tools
-//! do not read ideas). Nothing is applied for the person: the results come back as suggestions
+//! ticket and the grooming digest. Each is one read-only turn with a skill: what the skill may know is put into its
+//! prompt, and it has no board tool, so nothing is applied for the person: the results come back as suggestions
 //! (`services/assistant/ideas.py`, lines 1 to 555).
 
 use std::collections::{HashMap, HashSet};
@@ -11,7 +11,10 @@ use chrono::Utc;
 use kb_ai::store::loads;
 use kb_base::{ctx, pyjson, pytext, time};
 use kb_db::Session;
-use kb_db::entities::{ai_usage, idea_advice, idea_ai_settings, idea_assumption, idea_digest, idea_ticket, project};
+use kb_db::entities::{
+    ai_project_settings, ai_usage, docs_page, docs_version, idea_advice, idea_ai_settings, idea_assumption,
+    idea_comment, idea_digest, idea_evidence, idea_log_entry, idea_ticket, member, project, ticket,
+};
 use kb_db::sea_orm::ActiveValue::Set;
 use kb_db::sea_orm::sea_query::{Expr, Func, SimpleExpr};
 use kb_db::sea_orm::{
@@ -20,13 +23,16 @@ use kb_db::sea_orm::{
 use serde_json::{Map, Value, json};
 use tokio::task::AbortHandle;
 
-use super::engine::{self, Turn, TurnOpts};
+use super::engine::{self, Access, Turn, TurnOpts};
 use super::errors::{AssistError, Error as AssistFailure};
-use super::sessions;
-use super::settings::round_to;
+use super::sessions::{self, Seen};
+use super::settings::{self as svc_settings, round_to};
+use kb_ideas::idea_similarity::{MIN_SCORE, find_similar};
 
-/// The feature the Idea Space's turns are metered as.
+/// The feature the turns of a project's ideas are metered as.
 pub const FEATURE: &str = "ideas";
+/// The feature the turns of ideas with no project are metered as: they have a total of their own.
+pub const LOOSE_FEATURE: &str = "ideas-none";
 /// The stages an idea has left (it is not open any more).
 pub const OPEN_STAGES_OFF: [&str; 3] = ["archived", "shipped", "merged"];
 /// The switches of a project's ideas.
@@ -155,21 +161,25 @@ pub async fn update_settings(
     Ok(row)
 }
 
-/// What the Idea Space's AI helpers cost today.
-pub async fn spent_today(session: &Session) -> Result<f64, DbErr> {
+/// The feature a turn about ideas of `project_id` is metered as.
+pub fn feature_of(project_id: Option<&str>) -> &'static str {
+    if project_id.is_some_and(|p| !p.is_empty()) { FEATURE } else { LOOSE_FEATURE }
+}
+
+/// What the AI helpers cost today for the ideas of a project (None: the ideas with no project).
+pub async fn spent_today(session: &Session, project_id: Option<&str>) -> Result<f64, DbErr> {
     let midnight = Utc::now().date_naive().and_hms_opt(0, 0, 0).map(|t| t.and_utc());
     let start = midnight.map_or_else(time::now_iso, |m| time::iso(&m));
     let sum: Expr = Func::sum(Expr::col(ai_usage::Column::Cost)).into();
     let total: SimpleExpr = Func::coalesce([sum, Expr::val(0.0)]).into();
-    let value: Option<kb_db::Float> = ai_usage::Entity::find()
-        .filter(ai_usage::Column::Feature.eq(FEATURE))
-        .filter(ai_usage::Column::CreatedAt.gte(start))
-        .select_only()
-        .expr_as(total, "total")
-        .into_tuple::<Option<kb_db::Float>>()
-        .one(session)
-        .await?
-        .flatten();
+    let mut stmt = ai_usage::Entity::find()
+        .filter(ai_usage::Column::Feature.eq(feature_of(project_id)))
+        .filter(ai_usage::Column::CreatedAt.gte(start));
+    if let Some(id) = project_id.filter(|p| !p.is_empty()) {
+        stmt = stmt.filter(ai_usage::Column::ProjectId.eq(id));
+    }
+    let value: Option<kb_db::Float> =
+        stmt.select_only().expr_as(total, "total").into_tuple::<Option<kb_db::Float>>().one(session).await?.flatten();
     Ok(round_to(value.map_or(0.0, kb_db::Float::get), 4))
 }
 
@@ -185,7 +195,7 @@ async fn booking_project(session: &Session, project_id: Option<&str>) -> Result<
 /// Whether AI help is available for the project (or for ideas with no project), and why not.
 pub async fn status(session: &Session, project_id: Option<&str>) -> Result<Map<String, Value>, Error> {
     let row = get_settings(session, project_id).await?;
-    let spent = spent_today(session).await?;
+    let spent = spent_today(session, project_id).await?;
     let booking = booking_project(session, project_id).await?;
     let info = match &booking {
         Some(booking) => engine::ready(booking, "chat").await?,
@@ -245,7 +255,44 @@ async fn require(session: &Session, project_id: Option<&str>, switch: Option<&st
             return Err(IdeaAiError::new("off", "This helper is off for these ideas.").into());
         }
     }
-    Ok(booking_project(session, project_id).await?.unwrap_or_default())
+    let booking = booking_project(session, project_id).await?.unwrap_or_default();
+    check_limits(session, &booking).await?;
+    Ok(booking)
+}
+
+/// The team's and the board's limits on AI work, which hold for ideas too. A project with no AI team has only the
+/// Idea Space cap.
+async fn check_limits(session: &Session, project_id: &str) -> Result<(), Error> {
+    let settings = ai_project_settings::Entity::find_by_id(project_id).one(session).await?;
+    if settings.as_ref().is_some_and(|s| s.paused_all) {
+        let message = "All AI is paused for this project. Resume it in Members, then try again.";
+        return Err(IdeaAiError::new("paused", message).into());
+    }
+    match svc_settings::answering_team(session, project_id, FEATURE).await? {
+        Some((team, profile)) => {
+            // no settings row yet: nothing is set on the board
+            let Some(settings) = settings else { return Ok(()) };
+            let hit = kb_ai::budget::blocked_detail(session, &profile, &settings, Some("person")).await?;
+            if let Some(hit) = hit {
+                let reason = hit.get("reason").and_then(Value::as_str).unwrap_or("A limit was reached.");
+                return Err(IdeaAiError::new("limit", format!("{}: {reason}", team.name)).into());
+            }
+        }
+        None => {
+            // `answering_team` passes over paused teams: with every team paused there is one, and it may not work
+            let teams = member::Entity::find()
+                .filter(member::Column::ProjectId.eq(project_id))
+                .filter(member::Column::Kind.eq("ai"))
+                .order_by_asc(member::Column::Name)
+                .all(session)
+                .await?;
+            if let Some(team) = teams.first() {
+                let message = format!("{} is paused. Resume it in Members, then try again.", team.name);
+                return Err(IdeaAiError::new("paused", message).into());
+            }
+        }
+    }
+    Ok(())
 }
 
 /// `text[:n]`.
@@ -291,14 +338,146 @@ pub fn brief(i: &idea_ticket::Model, assumptions: Option<&[idea_assumption::Mode
     Value::Object(out)
 }
 
-/// `brief(idea, full=True)`.
-async fn brief_full(session: &Session, i: &idea_ticket::Model) -> Result<Value, DbErr> {
+/// The longest page text given to a turn, in characters.
+const PAGE_MAX: usize = 40_000;
+/// The longest comment, log entry or evidence title given to a turn, in characters.
+const NOTE_MAX: usize = 2_000;
+/// How many comments and research log entries a turn is given (the newest).
+const NOTES_MAX: usize = 40;
+/// The longest excerpt of a related ticket or page, in characters.
+const EXCERPT_MAX: usize = 800;
+/// How many related tickets and pages a turn is given.
+const RELATED_MAX: usize = 8;
+
+/// `text`, cut to `n` characters with a line that says so.
+pub(crate) fn cut(text: &str, n: usize) -> String {
+    let rest = text.chars().count().saturating_sub(n);
+    if rest == 0 {
+        text.to_string()
+    } else {
+        format!("{}\n[cut: {rest} more characters are not included]", clip(text, n))
+    }
+}
+
+/// The newest `NOTES_MAX` of `rows` (given oldest first), with a note of how many are left out.
+fn newest(rows: Vec<Value>) -> Value {
+    let left = rows.len().saturating_sub(NOTES_MAX);
+    let mut kept: Vec<Value> = Vec::new();
+    if left > 0 {
+        kept.push(json!(format!("[{left} older ones are not included]")));
+    }
+    kept.extend(rows.into_iter().skip(left));
+    Value::Array(kept)
+}
+
+/// Everything a read-only turn knows about one idea: its page, assumptions with their evidence, comments and
+/// research log.
+pub(crate) async fn content(session: &Session, i: &idea_ticket::Model) -> Result<Value, DbErr> {
     let rows = idea_assumption::Entity::find()
         .filter(idea_assumption::Column::IdeaId.eq(i.id.as_str()))
         .order_by_asc(idea_assumption::Column::Position)
         .all(session)
         .await?;
-    Ok(brief(i, Some(&rows)))
+    let ids: Vec<&str> = rows.iter().map(|a| a.id.as_str()).collect();
+    let evidence = idea_evidence::Entity::find()
+        .filter(idea_evidence::Column::AssumptionId.is_in(ids))
+        .order_by_asc(idea_evidence::Column::CreatedAt)
+        .all(session)
+        .await?;
+    let assumptions: Vec<Value> = rows
+        .iter()
+        .map(|a| {
+            let proof: Vec<Value> = evidence
+                .iter()
+                .filter(|e| e.assumption_id == a.id)
+                .map(|e| json!({"kind": e.kind, "title": cut(&e.title, NOTE_MAX), "ref": cut(&e.r#ref, NOTE_MAX)}))
+                .collect();
+            json!({"id": a.id, "text": a.text, "impact": a.impact, "status": a.status, "evidence": proof})
+        })
+        .collect();
+    let comments = idea_comment::Entity::find()
+        .filter(idea_comment::Column::IdeaId.eq(i.id.as_str()))
+        .order_by_asc(idea_comment::Column::CreatedAt)
+        .all(session)
+        .await?;
+    let log = idea_log_entry::Entity::find()
+        .filter(idea_log_entry::Column::IdeaId.eq(i.id.as_str()))
+        .order_by_asc(idea_log_entry::Column::CreatedAt)
+        .all(session)
+        .await?;
+    let tags = if i.tags.is_empty() { "[]" } else { i.tags.as_str() };
+    Ok(json!({
+        "id": i.id,
+        "title": i.title,
+        "stage": i.stage,
+        "page": cut(&i.body, PAGE_MAX),
+        "description": cut(&i.description, PAGE_MAX),
+        "problem_statement": i.problem_statement,
+        "tags": loads(Some(tags), json!([])),
+        "effort_guess": i.effort_guess,
+        "assumptions": assumptions,
+        "comments": newest(
+            comments.iter().map(|c| json!({"author": c.author, "text": cut(&c.body, NOTE_MAX)})).collect(),
+        ),
+        "research_log": newest(
+            log.iter().map(|e| json!({"kind": e.kind, "author": e.author, "text": cut(&e.body, NOTE_MAX)})).collect(),
+        ),
+    }))
+}
+
+/// The tickets and Docs pages that look like `text`, with the start of each: what "Read Docs and tickets" lets the
+/// AI see. `project_id`: only that project's (None: every project's).
+async fn related(session: &Session, text: &str, project_id: Option<&str>) -> Result<Value, Error> {
+    let kinds = ["ticket", "doc"];
+    let text = clip(text, 4000);
+    let found = find_similar(session, &text, None, project_id, &kinds, RELATED_MAX, MIN_SCORE)
+        .await
+        .map_err(|e| Error::Other(e.to_string()))?;
+    let mut out = Vec::new();
+    for item in found {
+        let id = item.get("id").and_then(Value::as_str).unwrap_or("");
+        let kind = item.get("kind").and_then(Value::as_str).unwrap_or("");
+        let text = if kind == "ticket" {
+            ticket::Entity::find_by_id(id).one(session).await?.map(|t| t.description)
+        } else {
+            let page = docs_page::Entity::find_by_id(id).one(session).await?;
+            match page {
+                Some(page) => docs_version::Entity::find()
+                    .filter(docs_version::Column::PageId.eq(page.id.as_str()))
+                    .filter(docs_version::Column::Version.eq(page.version))
+                    .one(session)
+                    .await?
+                    .map(|v| v.markdown),
+                None => None,
+            }
+        };
+        out.push(json!({
+            "kind": kind,
+            "id": id,
+            "title": item.get("title"),
+            "excerpt": cut(&text.unwrap_or_default(), EXCERPT_MAX),
+        }));
+    }
+    Ok(Value::Array(out))
+}
+
+/// Puts `related` into the inputs, when the ideas of `project_id` let the AI read Docs and tickets.
+async fn add_related(
+    session: &Session,
+    inputs: &mut Map<String, Value>,
+    text: &str,
+    project_id: Option<&str>,
+) -> Result<(), Error> {
+    if get_settings(session, project_id).await?.read_docs {
+        inputs.insert("related".into(), related(session, text, project_id).await?);
+    }
+    Ok(())
+}
+
+/// The words of an idea that related work is looked up by.
+fn words_of(i: &idea_ticket::Model) -> String {
+    let page = if i.body.is_empty() { &i.description } else { &i.body };
+    format!("{} {} {}", i.title, i.title, page)
 }
 
 /// `_ideas`: the ideas still open, newest change first.
@@ -317,16 +496,22 @@ async fn ideas(
     stmt.order_by_desc(idea_ticket::Column::UpdatedAt).limit(limit).all(session).await
 }
 
-/// `_turn`: one turn of the Idea AI, or why it failed.
+/// `_turn`: one read-only turn of the Idea AI, or why it failed. `project_id` is where it is booked, `of` the
+/// project of the ideas it is about; `list_files` lets it list the file names of the team's folder.
 async fn turn(
     project_id: &str,
+    of: Option<&str>,
     name: &str,
     skill: &str,
     inputs: Map<String, Value>,
     person: &str,
+    list_files: bool,
 ) -> Result<Turn, Error> {
     let mut opts = TurnOpts::new(name, skill, inputs, person);
-    opts.feature = FEATURE;
+    opts.feature = feature_of(of);
+    opts.access = Access::ReadOnly { list_files };
+    // the request carries all it needs, so nothing of an earlier turn (read under other switches) comes along
+    opts.fresh = true;
     opts.timeout_s = 300.0;
     let out = engine::turn(project_id, opts).await?;
     if out.state == "cancelled" {
@@ -338,7 +523,8 @@ async fn turn(
             .clone()
             .filter(|e| !e.is_empty())
             .unwrap_or_else(|| "The AI could not answer. Try again.".to_string());
-        return Err(IdeaAiError::new("failed", message).into());
+        let code = if message == engine::OLD_CLI { "old_cli" } else { "failed" };
+        return Err(IdeaAiError::new(code, message).into());
     }
     Ok(out)
 }
@@ -373,9 +559,11 @@ pub async fn advise(session: &Session, idea_id: &str, person: &str) -> Result<Op
         .collect();
     let stamp = idea.updated_at.clone();
     let mut inputs = Map::new();
-    inputs.insert("idea".into(), brief_full(session, &idea).await?);
+    inputs.insert("idea".into(), content(session, &idea).await?);
     inputs.insert("others".into(), Value::Array(others.clone()));
-    let out = turn(&project_id, &sessions::idea_name(&idea.id), "idea-triage", inputs, person).await?;
+    let name = sessions::idea_name(&idea.id);
+    let of = idea.project_id.as_deref();
+    let out = turn(&project_id, of, &name, "idea-triage", inputs, person, false).await?;
     let data = out.data();
     let mut action = data.get("action").and_then(Value::as_str).unwrap_or("").to_string();
     if !matches!(action.as_str(), "keep" | "park" | "merge" | "archive" | "none") {
@@ -492,8 +680,9 @@ pub async fn ask(
     inputs.insert("question".into(), json!(question));
     inputs.insert("scope".into(), json!(scope));
     inputs.insert("ideas".into(), Value::Array(found.iter().map(|i| brief(i, None)).collect()));
+    add_related(session, &mut inputs, question, project_id).await?;
     let name = format!("idea-ask:{}", project_id.filter(|p| !p.is_empty()).unwrap_or("all"));
-    let out = turn(&booking, &name, "idea-ask", inputs, person).await?;
+    let out = turn(&booking, project_id, &name, "idea-ask", inputs, person, false).await?;
     let data = out.data();
     let known: HashMap<&str, &str> = found.iter().map(|i| (i.id.as_str(), i.title.as_str())).collect();
     let mut actions = Vec::new();
@@ -548,6 +737,22 @@ fn kept_keys(kind: &str) -> &'static [&'static str] {
     }
 }
 
+/// An effort guess rests on the repository: it is refused, with what to change, when there is none to look at.
+async fn check_repo(session: &Session, project_id: Option<&str>) -> Result<(), Error> {
+    let why = match project_id.filter(|p| !p.is_empty()) {
+        None => "This idea has no project, so there is no repository to look at. Choose a project for it first.",
+        Some(id) if !get_settings(session, Some(id)).await?.read_repo => {
+            "\"Read the linked repository\" is off, so there is no effort guess. Turn it on in Settings › Idea Space."
+        }
+        Some(id) if engine::linked_folder(session, id, FEATURE).await?.is_none() => {
+            "There is no repository folder to look at: the AI team has none, or it was not found. Set the team's \
+             folder in Members."
+        }
+        Some(_) => return Ok(()),
+    };
+    Err(IdeaAiError::new("no_repo", why).into())
+}
+
 /// Draft the problem, assumptions, cheapest tests, an effort guess, what already exists, or an answer.
 pub async fn shape(
     session: &Session,
@@ -565,12 +770,23 @@ pub async fn shape(
     let Some(idea) = idea_ticket::Entity::find_by_id(idea_id).one(session).await? else {
         return Err(IdeaAiError::new("not_found", "Idea not found.").into());
     };
-    let project_id = require(session, idea.project_id.as_deref(), None).await?;
+    let of = idea.project_id.as_deref();
+    if kind == "effort" {
+        check_repo(session, of).await?;
+    }
+    let project_id = require(session, of, None).await?;
+    let list_files = matches!(kind, "effort" | "exists") && of.is_some() && get_settings(session, of).await?.read_repo;
     let mut inputs = Map::new();
     inputs.insert("kind".into(), json!(kind));
     inputs.insert("question".into(), json!(question));
-    inputs.insert("idea".into(), brief_full(session, &idea).await?);
-    let out = turn(&project_id, &sessions::idea_name(&idea.id), "idea-shape", inputs, person).await?;
+    inputs.insert("idea".into(), content(session, &idea).await?);
+    let text = match question {
+        Some(question) if kind == "ask" => format!("{question} {}", words_of(&idea)),
+        _ => words_of(&idea),
+    };
+    add_related(session, &mut inputs, &text, of).await?;
+    let name = sessions::idea_name(&idea.id);
+    let out = turn(&project_id, of, &name, "idea-shape", inputs, person, list_files).await?;
     let mut data = out.data();
     if data.is_empty() {
         if kind != "ask" || out.text.is_empty() {
@@ -643,10 +859,13 @@ pub async fn prepare_ticket(session: &Session, idea_id: &str, person: &str) -> R
     let Some(idea) = idea_ticket::Entity::find_by_id(idea_id).one(session).await? else {
         return Err(IdeaAiError::new("not_found", "Idea not found.").into());
     };
-    let project_id = require(session, idea.project_id.as_deref(), None).await?;
+    let of = idea.project_id.as_deref();
+    let project_id = require(session, of, None).await?;
     let mut inputs = Map::new();
-    inputs.insert("idea".into(), brief_full(session, &idea).await?);
-    let out = turn(&project_id, &sessions::idea_name(&idea.id), "idea-prepare-ticket", inputs, person).await?;
+    inputs.insert("idea".into(), content(session, &idea).await?);
+    add_related(session, &mut inputs, &words_of(&idea), of).await?;
+    let name = sessions::idea_name(&idea.id);
+    let out = turn(&project_id, of, &name, "idea-prepare-ticket", inputs, person, false).await?;
     let data = out.data();
     if !data.get("title").is_some_and(pyjson::truthy) {
         return Err(IdeaAiError::new("bad_answer", "The AI gave an answer that could not be used.").into());
@@ -663,6 +882,79 @@ pub async fn prepare_ticket(session: &Session, idea_id: &str, person: &str) -> R
     result.insert("member".into(), json!(out.member));
     result.insert("cost".into(), json!(out.cost));
     Ok(result)
+}
+
+// --------------------------------------------------------------------------- the chat of one idea
+
+/// What an answer in the chat of one idea is run with.
+pub(crate) struct ChatTurn {
+    /// The project the answer is booked on: the idea's own, else the first project of the board.
+    pub project_id: String,
+    /// The feature it is metered as.
+    pub feature: &'static str,
+    /// What the skill is given.
+    pub inputs: Map<String, Value>,
+    /// Which of the chat's conversations the answer goes on in.
+    pub seen: Seen,
+}
+
+/// The inputs of one answer in the chat of an idea, after the same switches, cap and limits as the other helpers.
+/// `pages`: ids of the Docs pages added to the chat (read only when the project lets the AI read Docs); `files`: what
+/// was attached to the message, of which only text can be read.
+pub(crate) async fn chat_turn(
+    session: &Session,
+    idea_id: &str,
+    question: &str,
+    pages: &[Value],
+    files: &[(String, Vec<u8>)],
+) -> Result<ChatTurn, Error> {
+    let Some(idea) = idea_ticket::Entity::find_by_id(idea_id).one(session).await? else {
+        return Err(IdeaAiError::new("not_found", "Idea not found.").into());
+    };
+    let of = idea.project_id.as_deref();
+    let project_id = require(session, of, None).await?;
+    let mut inputs = Map::new();
+    inputs.insert("question".into(), json!(question));
+    inputs.insert("idea".into(), content(session, &idea).await?);
+    let near = find_similar(session, &words_of(&idea), Some(idea.id.as_str()), None, &["idea"], 5, MIN_SCORE)
+        .await
+        .map_err(|e| Error::Other(e.to_string()))?;
+    if !near.is_empty() {
+        let near = near.iter().map(|i| json!({"id": i.get("id"), "title": i.get("title"), "stage": i.get("stage")}));
+        inputs.insert("related_ideas".into(), Value::Array(near.collect()));
+    }
+    let read_docs = get_settings(session, of).await?.read_docs;
+    if read_docs {
+        let mut added = Vec::new();
+        for id in pages.iter().filter_map(Value::as_str) {
+            let Some(page) = docs_page::Entity::find_by_id(id).one(session).await? else { continue };
+            if page.deleted_at.is_some() {
+                continue;
+            }
+            let version = docs_version::Entity::find()
+                .filter(docs_version::Column::PageId.eq(page.id.as_str()))
+                .filter(docs_version::Column::Version.eq(page.version))
+                .one(session)
+                .await?;
+            let text = version.map(|v| v.markdown).unwrap_or_default();
+            added.push(json!({"id": page.id, "title": page.title, "text": cut(&text, PAGE_MAX)}));
+        }
+        if !added.is_empty() {
+            inputs.insert("also_read".into(), Value::Array(added));
+        }
+    }
+    let attached: Vec<Value> = files
+        .iter()
+        .map(|(name, data)| match std::str::from_utf8(data) {
+            Ok(text) => json!({"name": name, "text": cut(text, PAGE_MAX)}),
+            Err(_) => json!({"name": name, "text": "[not a text file: it cannot be opened here]"}),
+        })
+        .collect();
+    if !attached.is_empty() {
+        inputs.insert("files".into(), Value::Array(attached));
+    }
+    let seen = if read_docs { Seen::Docs } else { Seen::NoDocs };
+    Ok(ChatTurn { project_id, feature: feature_of(of), inputs, seen })
 }
 
 // --------------------------------------------------------------------------- the grooming digest
@@ -700,7 +992,7 @@ pub async fn groom(session: &Session, project_id: Option<&str>, person: &str) ->
     inputs.insert("project_id".into(), json!(project_id));
     inputs.insert("ideas".into(), Value::Array(found.iter().map(|i| brief(i, None)).collect()));
     let name = format!("idea-digest:{}", project.unwrap_or("all"));
-    let out = turn(&booking, &name, "idea-digest", inputs, person).await?;
+    let out = turn(&booking, project, &name, "idea-digest", inputs, person, false).await?;
     let data = out.data();
     let known: HashSet<&str> = found.iter().map(|i| i.id.as_str()).collect();
     let mut digest_items = Vec::new();

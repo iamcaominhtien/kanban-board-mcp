@@ -270,3 +270,41 @@ describe('Ask about ideas: answer actions (IAI-3)', () => {
     expect(screen.queryByTestId('ask-actions')).toBeNull();
   });
 });
+
+describe('Shape with AI: the panel says only what the AI is given (gh-395)', () => {
+  const panel = () =>
+    wrap(
+      <ShapePanel
+        idea={idea({ stage: 'exploring' })}
+        onClose={() => {}}
+        onOpenIdea={() => {}}
+        onOpenTicket={() => {}}
+      />,
+    );
+  const settings = (readDocs: boolean, readRepo: boolean) =>
+    http.get.mockImplementation((url: string) =>
+      url.endsWith('/status') ? ok({ ...status(), settings: { ...status().settings, readDocs, readRepo } }) : ok([]),
+    );
+
+  it('with the repository switch off it says why there is no effort guess', async () => {
+    settings(true, false);
+    panel();
+    expect(await screen.findByText(/No effort guess: “Read the linked repository” is off/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Guess the effort from the code' })).toBeNull();
+    expect(screen.getByTestId('shape-reading').textContent).toContain('related Docs and tickets');
+  });
+
+  it('with both switches on it offers the effort guess and no explanation', async () => {
+    settings(true, true);
+    panel();
+    expect(await screen.findByRole('button', { name: 'Guess the effort from the code' })).toBeTruthy();
+    expect(screen.queryByText(/No effort guess/)).toBeNull();
+  });
+
+  it('with Docs and tickets off it does not say they are read', async () => {
+    settings(false, true);
+    panel();
+    await screen.findByRole('button', { name: 'Guess the effort from the code' });
+    expect(screen.getByTestId('shape-reading').textContent).not.toContain('related Docs and tickets');
+  });
+});
