@@ -415,7 +415,7 @@ describe('Settings › Idea Space: ideas with no project', () => {
     );
     http.put.mockImplementation(() => ok(status()));
     wrap(<IdeaSpaceSettings projectId="p1" />);
-    const cap = await screen.findByLabelText('Daily cap for ideas with no project');
+    const cap = await screen.findByLabelText('Cap for ideas with no project');
     fireEvent.change(cap, { target: { value: '2.5' } });
     fireEvent.blur(cap);
     await waitFor(() => expect(http.put).toHaveBeenCalled());

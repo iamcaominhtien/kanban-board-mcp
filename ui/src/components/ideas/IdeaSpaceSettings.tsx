@@ -195,7 +195,7 @@ export function IdeaSpaceSettings({ projectId, onManageAi }: { projectId: string
             <CapRow
               label="Daily cap for ideas with no project ($)"
               hint="One cap for all of them, the same from every project’s settings."
-              name="Daily cap for ideas with no project"
+              name="Cap for ideas with no project"
               value={loose.settings.dailyCap}
               onSave={(dailyCap) => {
                 setError(null);
