@@ -617,7 +617,7 @@ export default {
         await p.setViewportSize(size);
       }
     });
-    await s.step('Ask the team on a selection: one purple button; the verbs, Change tone, Translate, Format this as…, the Ask line', async () => {
+    await s.step('Ask the team on a selection, a row under More: the verbs, Change tone, Translate, Format this as…, the Ask line', async () => {
       const para = p.getByTestId('page-body').locator('.dk-rich p').first();
       await para.scrollIntoViewIfNeeded();
       const box = await para.boundingBox();
@@ -625,6 +625,7 @@ export default {
       await p.mouse.down();
       await p.mouse.move(box.x + 80, box.y + box.height / 2, { steps: 6 });
       await p.mouse.up();
+      await p.getByTestId('selection-more').click();
       const btn = await p.getByTestId('ask-team').evaluate((el) => ({ bg: getComputedStyle(el).backgroundColor, h: el.getBoundingClientRect().height }));
       await p.getByTestId('ask-team').click();
       const m = p.getByTestId('ask-team-menu');
@@ -636,7 +637,7 @@ export default {
       await m.getByRole('textbox', { name: 'Ask the team to…' }).waitFor();
       await m.getByText('This page is set to suggest first').waitFor();
       s.note('ask the team menu', await m.innerText());
-      // the board's numbers (RichDocsAi2 frames 28-29): a light purple button, a 260 px menu of 34 px rows
+      // the board's numbers (RichDocsAi2 frames 28-29, Reader 96): a plain 34 px row under More, a 260 px menu of 34 px rows
       const look = await m.evaluate((el) => {
         const row = el.querySelector('.sg-ask-item').getBoundingClientRect();
         return { width: el.getBoundingClientRect().width, row: row.height, radius: getComputedStyle(el).borderRadius };
@@ -644,7 +645,7 @@ export default {
       look.btn = btn.bg;
       look.btnHeight = btn.h;
       s.note('ask the team look', JSON.stringify(look));
-      if (look.width !== 260 || look.row !== 34 || look.btn !== 'rgb(239, 232, 251)' || look.radius !== '12px') throw new Error('Ask the team look: ' + JSON.stringify(look));
+      if (look.width !== 260 || look.row !== 34 || look.btn !== 'rgba(0, 0, 0, 0)' || look.btnHeight !== 34 || look.radius !== '12px') throw new Error('Ask the team look: ' + JSON.stringify(look));
       await m.getByTestId('ask-team-format').click();
       for (const t of ['Heading 2', 'Pull quote', 'Callout', 'Bulleted list', 'Numbered list', 'Task list', 'Two columns']) await m.getByRole('menuitem', { name: t, exact: true }).waitFor();
       await m.getByRole('menuitem', { name: '‹ Back' }).click();

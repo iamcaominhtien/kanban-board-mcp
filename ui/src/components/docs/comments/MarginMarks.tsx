@@ -171,7 +171,7 @@ export function MarginMarks({
 
   const edge = layout !== 'desktop';
   return (
-    <div className={`dc-marks${edge ? ' dc-marks-edge' : ''}`} data-nocomment aria-label="Comment marks">
+    <div className={`dc-marks${edge ? ' dc-marks-edge' : ''}`} data-nocomment role="group" aria-label="Comment marks">
       {marks.map((m) => {
         const extra = m.threadIds.length - 1;
         return (
