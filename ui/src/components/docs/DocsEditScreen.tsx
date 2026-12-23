@@ -260,6 +260,9 @@ export function DocsEditScreen({
   latest.current = { content, markdown, title, baseVersion };
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const dirty = useRef(Boolean(localDraft));
+  // the draft saves still on their way, and whether the draft is being discarded (then nothing is saved again)
+  const saving = useRef<Promise<unknown>>(Promise.resolve());
+  const discarding = useRef(false);
 
   const keepLocal = useCallback(() => {
     writeLocalDraft(page.id, { content: latest.current.content, title: latest.current.title });
@@ -278,16 +281,18 @@ export function DocsEditScreen({
   const flush = useCallback(async () => {
     if (timer.current) clearTimeout(timer.current);
     editor.current?.flushContent();
-    if (!dirty.current) return true;
+    if (!dirty.current || discarding.current) return true;
     setSaveState('saving');
     try {
       const sent = latest.current.content;
-      const saved = await saveDraft.mutateAsync({
+      const request = saveDraft.mutateAsync({
         pageId: page.id,
         content: sent,
         title: latest.current.title,
         baseVersion: latest.current.baseVersion,
       });
+      saving.current = Promise.allSettled([saving.current, request]);
+      const saved = await request;
       // what the server cleaned out of HTML embeds is said on each embed ("Saved. N things were removed…")
       reportSavedEmbeds(sent, (saved as DocsPage | undefined)?.draft?.content);
       savedDoc.current = sent;
@@ -536,13 +541,18 @@ export function DocsEditScreen({
   }
 
   async function doDiscard() {
+    // a save that reaches the server after the delete would bring the draft back: send no more, wait for the rest
+    discarding.current = true;
+    if (timer.current) clearTimeout(timer.current);
     try {
+      await saving.current;
       await discard.mutateAsync(page.id);
       dirty.current = false;
       clearLocalDraft(page.id);
       setDiscardOpen(false);
       onExit();
     } catch (err) {
+      discarding.current = false;
       setError(extractError(err));
       setDiscardOpen(false);
     }

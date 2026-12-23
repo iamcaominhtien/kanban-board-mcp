@@ -584,6 +584,8 @@ export function CanvasViewer({ request, mode, me, onClose, onEdit }: Props) {
             className={`${styles.btn} ${styles.btnSm} ${side ? styles.btnOn : ''}`}
             aria-pressed={side}
             onClick={() => setSide((v) => !v)}
+            title="Comments"
+            aria-label="Comments"
             style={{ flexShrink: 0 }}
           >
             <CanvasIcon name="comment" size={13} />

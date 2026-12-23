@@ -8,6 +8,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/). Version
 
 ## [Unreleased]
 
+### Fixed
+- Docs: **Discard** or **Reload** pressed while the editor was saving could leave the discarded draft on the page.
+- Accessibility: the comment marks of a Docs page have a role, a Docs page is no longer a second "main" landmark, and the Comments button of the large canvas view has a name.
+
 ## [5.10.0] - 2026-12-23
 
 ### Added

@@ -533,28 +533,19 @@ export default {
       await a.getByText('Edit typed offline.').waitFor({ state: 'detached' });
     });
 
-    await s.step('Open Docs in its own window: the board says Docs is in another window', async () => {
+    await s.step('Open Docs in its own window: a workspace window opens on the same page, the board keeps Docs', async () => {
       const [popup] = await Promise.all([a.waitForEvent('popup'), a.getByRole('button', { name: 'Open Docs in its own window' }).click()]);
       s.popup = popup;
-      await popup.getByTestId('docs-window').waitFor({ timeout: 15000 });
-      await popup.getByRole('heading', { name: PAGE, level: 1 }).first().waitFor();
-      await a.getByTestId('docs-popped-out').waitFor();
-      await a.getByText('Docs is open in its own window').waitFor();
+      await popup.getByRole('heading', { name: PAGE, level: 1 }).first().waitFor({ timeout: 15000 });
+      if (!/[?&]workspaceWindow=1/.test(popup.url())) throw new Error('not a workspace window: ' + popup.url());
+      await a.getByRole('heading', { name: PAGE, level: 1 }).first().waitFor();
     });
 
-    await s.step('the window shows the page with its comments; Show the window brings it forward', async () => {
+    await s.step('the window shows the page with its comments; closing it leaves the board as it was', async () => {
       const w = s.popup;
-      await w.getByRole('heading', { name: PAGE, level: 1 }).first().waitFor();
       await openPanel(w);
       await thread(w, 'deploy checklist now').waitFor();
-      await a.getByTestId('docs-show-window').click();
-      await w.getByTestId('docs-window').waitFor();
-    });
-
-    await s.step('Dock back here closes the window and Docs returns to the board on the same page', async () => {
-      const w = s.popup;
-      await Promise.all([w.waitForEvent('close'), a.getByTestId('docs-dock-here').click()]);
-      await a.getByTestId('docs-popped-out').waitFor({ state: 'detached' });
+      await w.close();
       await a.getByRole('heading', { name: PAGE, level: 1 }).first().waitFor();
     });
 
