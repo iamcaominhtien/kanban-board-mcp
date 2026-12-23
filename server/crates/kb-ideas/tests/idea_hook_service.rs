@@ -90,6 +90,9 @@ async fn scenario() {
         (Some(ticket_id.as_str()), None)
     );
     let args = Promote { acknowledge_not_ready: true, ..Default::default() };
+    let asked = promote(&session, &idea_id, &args).await.expect_err("the dropped ticket can still be restored");
+    assert_eq!(asked.to_string(), format!("{ticket_id} can still be restored. Create a second ticket anyway?"));
+    let args = Promote { second_ticket: true, ..args };
     promote(&session, &idea_id, &args).await.expect("promoted again");
 
     // a deleted ticket sends its idea back to Ready, and an assumption it tested loses the link

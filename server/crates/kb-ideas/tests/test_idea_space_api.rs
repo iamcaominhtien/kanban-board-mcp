@@ -523,7 +523,9 @@ async fn test_the_idea_follows_its_ticket_done_wont_do_reopen_and_delete() {
     let archive_while_done = stage(&c, &shipped, "exploring", json!({})).await; // reopen the idea by hand
     c.patch(&format!("/tickets/{t2}"), json!({"status": "wont_do", "wont_do_reason": "no"})).await;
     let wont = c.get(&format!("{API}/{dropped}")).await.json();
-    let again = c.post(&format!("{API}/{dropped}/promote"), json!({"acknowledge_not_ready": true})).await;
+    let asked = c.post(&format!("{API}/{dropped}/promote"), json!({"acknowledge_not_ready": true})).await;
+    let yes = json!({"acknowledge_not_ready": true, "second_ticket": true});
+    let again = c.post(&format!("{API}/{dropped}/promote"), yes).await;
     c.delete(&format!("/tickets/{t3}")).await;
     let gone = c.get(&format!("{API}/{deleted}")).await.json();
 
@@ -532,6 +534,7 @@ async fn test_the_idea_follows_its_ticket_done_wont_do_reopen_and_delete() {
     assert_eq!(archive_while_done.status, 200);
     assert!(wont["stage"] == "exploring" && wont["ticket"].is_null());
     assert_eq!(wont["former_ticket_id"], t2.as_str());
+    assert_eq!((asked.status, asked.json()["detail"]["code"].clone()), (409, json!("second_ticket")));
     assert_eq!(again.status, 201, "an idea whose ticket was dropped can be promoted again");
     assert!(gone["stage"] == "ready" && gone["former_ticket_id"] == t3.as_str());
 }
@@ -678,6 +681,13 @@ async fn test_a_closed_idea_workspace_expires_after_thirty_days_unless_kept() {
     stage(&c, &closed, "archived", json!({"archive_reason": "other"})).await;
     stage(&c, &kept, "archived", json!({"archive_reason": "other"})).await;
     c.patch(&format!("{API}/{kept}/page"), json!({"workspace_retention": "forever"})).await;
+    // archived today: the thirty days count from that day, not from the last file change
+    let early = c.post("/workspace/sweep", json!({"dry_run": true})).await.json();
+    assert_eq!(early["removed"], json!([]));
+    let day = (Utc::now() - Duration::days(40)).to_rfc3339();
+    for i in [&closed, &kept] {
+        exec(&s, "UPDATE idea_ticket SET stage_changed_at = ? WHERE id = ?", &[json!(day), json!(i)]).await;
+    }
     let swept = c.post("/workspace/sweep", json!({"dry_run": false})).await.json();
 
     let removed: std::collections::BTreeSet<String> = swept["removed"]

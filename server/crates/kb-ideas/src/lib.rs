@@ -10,6 +10,7 @@ pub mod api;
 pub mod error;
 pub mod hooks;
 pub mod idea_promote;
+pub mod idea_promoted;
 pub mod idea_similarity;
 pub mod idea_space;
 pub mod idea_tickets;

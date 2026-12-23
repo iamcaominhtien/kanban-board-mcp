@@ -31464,6 +31464,11 @@
       ],
       "title": "Workspace",
       "default": "leave"
+     },
+     "second_ticket": {
+      "type": "boolean",
+      "title": "Second Ticket",
+      "default": false
      }
     },
     "type": "object",

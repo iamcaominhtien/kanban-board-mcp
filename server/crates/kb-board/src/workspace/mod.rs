@@ -24,7 +24,7 @@ pub use files::{
     read_text_preview_async, resolve_file, save_upload, save_upload_limited,
 };
 pub use sweep::{SWEEP_INTERVAL_SECONDS, sweep_expired, sweep_loop};
-pub use transfer::{move_to_ticket, transfer_workspace};
+pub use transfer::{keep_copy, move_to_ticket, transfer_workspace};
 
 /// What a function of this module fails with.
 #[derive(Debug)]
@@ -208,6 +208,18 @@ impl Owner {
             }
             Owner::Ticket(ticket) => CLOSED_STATUSES.contains(&ticket.status.as_str()),
         }
+    }
+
+    /// When retention starts counting, in seconds since the epoch: the last change to a file (`latest`), or for a
+    /// closed idea the day it was archived or shipped when that is later.
+    pub fn retention_start(&self, latest: f64) -> f64 {
+        let closed_at = match self {
+            Owner::Idea(idea) if IDEA_CLOSED_STAGES.contains(&idea.stage.as_str()) => {
+                idea.stage_changed_at.as_deref().and_then(time::parse_iso)
+            }
+            _ => None,
+        };
+        closed_at.map_or(latest, |at| latest.max(at.utc().timestamp_micros() as f64 / 1e6))
     }
 
     /// Days a closed owner's workspace is kept; None keeps it forever.
@@ -394,7 +406,7 @@ pub async fn get_ticket_workspace(session: &Session, ticket_id: &str) -> Result<
     let sweep_eligible = owner.is_closed();
     let mut expires_at = Value::Null;
     if let (true, Some(days), Some(last)) = (exists, retention_days.filter(|d| *d != 0), last_activity) {
-        expires_at = json!(fromtimestamp_iso(last + days as f64 * 86400.0));
+        expires_at = json!(fromtimestamp_iso(owner.retention_start(last) + days as f64 * 86400.0));
     }
     let retention_override = match &owner {
         Owner::Idea(idea) => json!(idea.workspace_retention),

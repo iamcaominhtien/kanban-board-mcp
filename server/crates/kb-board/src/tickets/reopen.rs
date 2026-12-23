@@ -203,7 +203,9 @@ pub async fn reopen_ticket(
             }));
             parent.activity_log = dumps(&parent_act);
             parent.updated_at = now_iso.clone();
-            save(session, &parent_stored, parent).await?;
+            let parent = save(session, &parent_stored, parent).await?;
+            // the parent left Done or Won't do too: its idea follows
+            sync_idea(session, &parent, &parent_prev).await?;
         }
     }
 

@@ -113,7 +113,7 @@ pub fn ai_runs() -> Option<&'static dyn AiRunsHook> {
     AI_RUNS.get().map(|hook| hook.as_ref())
 }
 
-/// Idea promotion (`services/idea_promote.py`), as far as the ticket code calls it. Neither function commits.
+/// Idea promotion (`services/idea_promote.py`), as far as the ticket code calls it. No function commits.
 #[async_trait]
 pub trait IdeaPromoteHook: Send + Sync {
     /// `idea_promote.on_ticket_status_change(session, ticket, previous_status)`: the idea promoted to this ticket
@@ -127,6 +127,10 @@ pub trait IdeaPromoteHook: Send + Sync {
 
     /// `idea_promote.on_ticket_deleted(session, ticket)`: the ticket's idea goes back to Ready with the link cleared.
     async fn on_ticket_deleted(&self, session: &Session, ticket: &ticket::Model) -> Result<(), DbErr>;
+
+    /// Copies the Workspace files of a ticket that is being dropped or deleted back to the idea that was promoted to
+    /// it, when they came from there. `Err` is the reason in words for a person: the ticket's folder must then stay.
+    async fn keep_ticket_files(&self, session: &Session, ticket: &ticket::Model) -> Result<(), String>;
 }
 
 static IDEA_PROMOTE: OnceLock<Box<dyn IdeaPromoteHook>> = OnceLock::new();

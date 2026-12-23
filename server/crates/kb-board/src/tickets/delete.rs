@@ -17,6 +17,10 @@ pub async fn delete_ticket(session: &Session, ticket_id: &str) -> Result<bool, E
         return Ok(false);
     };
     if let Some(ideas) = hooks::idea_promote() {
+        // first, while nothing has changed yet: files that cannot be saved stop the delete
+        if let Err(reason) = ideas.keep_ticket_files(session, &ticket).await {
+            return Err(Error::Value(format!("{ticket_id} was not deleted: {reason}")));
+        }
         ideas.on_ticket_deleted(session, &ticket).await?;
     }
 

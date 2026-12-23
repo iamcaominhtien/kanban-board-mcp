@@ -1,10 +1,10 @@
 //! Moving or copying a ticket's workspace folder to another ticket of the same project (a split ticket, an idea that
 //! became a ticket).
 
-use std::io;
+use std::io::{self, Read};
 use std::path::Path;
 
-use kb_base::{activity, pytext};
+use kb_base::{activity, pytext, time};
 use kb_db::Session;
 use kb_db::entities::ticket;
 use kb_db::sea_orm::ActiveValue::Set;
@@ -113,6 +113,123 @@ pub async fn transfer_workspace(session: &Session, from_id: &str, to_id: &str, m
     })
     .await?;
     Ok(done.to_string())
+}
+
+/// Copies the files of one workspace folder into another and never replaces one (an idea takes back what went to its
+/// ticket). A file already there with the same content is skipped; with other content the copy is named
+/// `name-from-{label}.ext`. Returns how many files were written. Works while Workspace is switched off too, because a
+/// deleted ticket loses its folder then as well.
+///
+/// # Errors
+/// When a file cannot be read or written; the message names the path. What was copied before it stays.
+pub async fn keep_copy(session: &Session, from_id: &str, to_id: &str, label: &str) -> Result<usize, Error> {
+    let settings = get_workspace_settings(session).await?;
+    let src = folder_for(&settings.root_path, from_id).await?;
+    let dst = folder_for(&settings.root_path, to_id).await?;
+    if !src.is_dir() {
+        return Ok(0);
+    }
+    let label = label.to_string();
+    Ok(to_thread(move || copy_kept(&src, &dst, &label)).await?)
+}
+
+/// `error` with the path it happened on, which `std::io` leaves out.
+fn at(path: &Path) -> impl Fn(io::Error) -> io::Error + '_ {
+    move |error| io::Error::new(error.kind(), format!("{}: {error}", path.display()))
+}
+
+fn copy_kept(src: &Path, dst: &Path, label: &str) -> io::Result<usize> {
+    let mut written = 0;
+    for entry in std::fs::read_dir(src).map_err(at(src))? {
+        let entry = entry.map_err(at(src))?;
+        let from = entry.path();
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let kind = entry.file_type().map_err(at(&from))?;
+        std::fs::create_dir_all(dst).map_err(at(dst))?;
+        if kind.is_dir() {
+            written += copy_kept(&from, &free_folder(dst, &name, label), label)?;
+            continue;
+        }
+        if !kind.is_file() && !kind.is_symlink() {
+            return Err(at(&from)(io::Error::other("not a file, a folder or a link, so it cannot be copied")));
+        }
+        for candidate in candidates(&name, label, true) {
+            let to = dst.join(candidate);
+            match std::fs::symlink_metadata(&to) {
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                    copy_new(&from, &to, kind.is_symlink()).map_err(at(&to))?;
+                    written += 1;
+                    break;
+                }
+                Err(error) => return Err(at(&to)(error)),
+                Ok(there) => {
+                    let same = if kind.is_symlink() {
+                        there.file_type().is_symlink() && std::fs::read_link(&to)? == std::fs::read_link(&from)?
+                    } else {
+                        there.is_file() && same_content(&from, &to)?
+                    };
+                    if same {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    Ok(written)
+}
+
+/// `name`, then `name-from-{label}`, `name-from-{label}-2`, …: before the extension for a file (`split`).
+fn candidates(name: &str, label: &str, split: bool) -> impl Iterator<Item = String> {
+    let path = Path::new(name);
+    let (stem, ext) = match (split, path.file_stem(), path.extension()) {
+        (true, Some(stem), Some(ext)) => (stem.to_string_lossy().into_owned(), format!(".{}", ext.to_string_lossy())),
+        _ => (name.to_string(), String::new()),
+    };
+    let label = label.to_string();
+    std::iter::once(name.to_string()).chain((1..).map(move |n| match n {
+        1 => format!("{stem}-from-{label}{ext}"),
+        n => format!("{stem}-from-{label}-{n}{ext}"),
+    }))
+}
+
+/// The folder to copy `name` into: the first candidate that is a real folder or not there yet.
+fn free_folder(dst: &Path, name: &str, label: &str) -> std::path::PathBuf {
+    let free = |path: &std::path::PathBuf| std::fs::symlink_metadata(path).map_or(true, |m| m.is_dir());
+    candidates(name, label, false).map(|c| dst.join(c)).find(free).unwrap_or_else(|| dst.join(name))
+}
+
+/// Creates `to` from `from`, whole or not at all: the bytes go to a temporary name first.
+fn copy_new(from: &Path, to: &Path, link: bool) -> io::Result<()> {
+    if link {
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(std::fs::read_link(from)?, to)?;
+        return Ok(());
+    }
+    let partial = to.with_file_name(format!(".{}.partial", time::uuid4()));
+    let copied = std::fs::copy(from, &partial).and_then(|_| std::fs::rename(&partial, to));
+    if copied.is_err() {
+        let _ = std::fs::remove_file(&partial);
+    }
+    copied
+}
+
+/// Whether two files hold the same bytes.
+fn same_content(a: &Path, b: &Path) -> io::Result<bool> {
+    let (mut a, mut b) = (std::fs::File::open(a)?, std::fs::File::open(b)?);
+    if a.metadata()?.len() != b.metadata()?.len() {
+        return Ok(false);
+    }
+    let (mut left, mut right) = (vec![0; 64 * 1024], vec![0; 64 * 1024]);
+    loop {
+        let n = a.read(&mut left)?;
+        if n == 0 {
+            return Ok(true);
+        }
+        b.read_exact(&mut right[..n])?;
+        if left[..n] != right[..n] {
+            return Ok(false);
+        }
+    }
 }
 
 /// `shutil.copytree(src, dst, symlinks=True, dirs_exist_ok=True)`: links stay links, files keep their times, a file
