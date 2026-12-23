@@ -71,13 +71,20 @@ async fn need_member(session: &Session, project_id: Option<&str>) -> Res<()> {
     Ok(())
 }
 
+/// Only the board's user and project admins change the AI settings: an admin of this project, or of any project for
+/// the settings of ideas with no project, which belong to all of them.
 async fn need_admin(session: &Session, project_id: Option<&str>) -> Res<()> {
     let actor = activity::current_actor();
-    let Some(project_id) = project_id else { return Ok(()) };
     if actor == HUMAN_ACTOR {
         return Ok(());
     }
-    let rows = member::Entity::find().filter(member::Column::ProjectId.eq(project_id)).all(session).await?;
+    let members = member::Entity::find();
+    let rows = match project_id {
+        Some(project_id) => members.filter(member::Column::ProjectId.eq(project_id)),
+        None => members.filter(member::Column::Role.eq("admin")),
+    }
+    .all(session)
+    .await?;
     if role_in(&rows, &actor) != "admin" {
         return Err(fail(403, "read_only", "Only project admins change the AI settings."));
     }

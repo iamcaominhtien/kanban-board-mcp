@@ -437,6 +437,34 @@ async fn the_ai_in_an_idea_page_obeys_the_idea_space_settings() {
 }
 
 #[tokio::test]
+async fn the_ai_in_an_idea_page_needs_an_idea_that_exists() {
+    let _guard = common::init().await;
+    let (pid, id) = setup().await;
+    let record = record();
+    let s = database::session();
+    let mut unnamed = draft_body(&id);
+    unnamed.remove("idea_id");
+    for body in [unnamed, draft_body(""), draft_body("IDEA-unknown")] {
+        match editor::start(&s, &pid, &body, BY).await {
+            Err(AssistFailure::Assist(e)) => assert_eq!(e.code, "not_found", "{body:?}"),
+            other => panic!("{body:?}: {other:?}"),
+        }
+    }
+    assert!(common::prompts(&record).is_empty());
+
+    // "Try again" after the idea was deleted starts nothing either
+    let draft = editor::start(&s, &pid, &draft_body(&id), BY).await.expect("start");
+    let draft_id = draft["id"].as_str().expect("id").to_string();
+    written(&draft_id).await;
+    idea_ticket::Entity::delete_by_id(id.as_str()).exec(&s).await.expect("delete");
+    s.commit().await.expect("commit");
+    editor::again(&draft_id, BY, false).await.expect("again");
+    let again = written(&draft_id).await;
+    assert!(again["status"] == "failed" && again["result"]["error"]["code"] == "not_found", "{again:?}");
+    assert_eq!(common::prompts(&record).len(), 1);
+}
+
+#[tokio::test]
 async fn the_digest_is_told_what_is_new_and_the_page_is_sent_once() {
     let _guard = common::init().await;
     let (pid, id) = setup().await;

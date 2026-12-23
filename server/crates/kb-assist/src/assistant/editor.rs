@@ -134,6 +134,11 @@ async fn idea_of(
     }
 }
 
+/// What a request of the idea editor that names no existing idea is told.
+fn no_idea() -> AssistError {
+    AssistError::new("not_found", "Idea not found.")
+}
+
 /// The project an idea's page text is written for, or why the Idea Space does not let the AI help now.
 async fn idea_gate(session: &Session, idea: &idea_ticket::Model) -> Result<String, Error> {
     match ideas::require(session, idea.project_id.as_deref(), None).await {
@@ -305,8 +310,12 @@ pub async fn start(
         let message = ready.get("message").map(|m| m.as_str().map_or_else(|| pyjson::py_str(m), str::to_string));
         return Err(AssistError::new("not_configured", message.unwrap_or_default()).into());
     }
-    let idea_id = body.get("idea_id").and_then(Value::as_str);
-    if let Some(idea) = idea_of(session, &surface_name, idea_id).await? {
+    if surface_name == IDEA_SURFACE {
+        // no idea, no settings to follow: such a turn is refused, not run without them
+        let idea_id = body.get("idea_id").and_then(Value::as_str);
+        let Some(idea) = idea_of(session, &surface_name, idea_id).await? else {
+            return Err(no_idea().into());
+        };
         idea_gate(session, &idea).await?;
     }
     let ticket_id = body.get("ticket_id").filter(|v| pyjson::truthy(v)).and_then(Value::as_str);
@@ -398,23 +407,29 @@ async fn write_inner(draft_id: &str, feature: &'static str, continue_from: &str)
         }
         let session = kb_db::session();
         let idea_id = body.get("idea_id").and_then(Value::as_str);
-        if let Some(idea) = idea_of(&session, &surface_name, idea_id).await? {
-            match idea_gate(&session, &idea).await {
-                Ok(booking) => project_id = booking,
-                Err(Error::Assist(e)) => {
-                    let _ = drafts::edit(draft_id, |d| {
-                        d.insert("status".into(), json!("failed"));
-                        d.insert("result".into(), json!({"error": {"code": e.code, "message": e.message}}));
-                    });
-                    events::publish(events::INVALIDATE, &[]).await;
-                    return Ok(());
-                }
-                Err(other) => return Err(other),
+        // the idea can be gone, or its settings changed, since the draft was asked for
+        let allowed = match idea_of(&session, &surface_name, idea_id).await? {
+            Some(idea) => idea_gate(&session, &idea).await.map(|booking| (idea, booking)),
+            None => Err(no_idea().into()),
+        };
+        let idea = match allowed {
+            Ok((idea, booking)) => {
+                project_id = booking;
+                idea
             }
-            feature = ideas::feature_of(idea.project_id.as_deref());
-            if included(&include, "page") {
-                inputs.insert("idea".into(), ideas::content(&session, &idea).await?);
+            Err(Error::Assist(e)) => {
+                let _ = drafts::edit(draft_id, |d| {
+                    d.insert("status".into(), json!("failed"));
+                    d.insert("result".into(), json!({"error": {"code": e.code, "message": e.message}}));
+                });
+                events::publish(events::INVALIDATE, &[]).await;
+                return Ok(());
             }
+            Err(other) => return Err(other),
+        };
+        feature = ideas::feature_of(idea.project_id.as_deref());
+        if included(&include, "page") {
+            inputs.insert("idea".into(), ideas::content(&session, &idea).await?);
         }
     }
     let mut opts = TurnOpts::new(&name, skill, inputs, &owner);
