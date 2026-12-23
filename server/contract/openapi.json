@@ -16038,7 +16038,7 @@
      "canvases"
     ],
     "summary": "Del Ai Notice",
-    "description": "Take the \"AI changed this frame\" mark off.",
+    "description": "Take the \"AI changed this frame\" mark off. `?before_rev=` is the mark the person saw; a newer one stays.",
     "operationId": "del_ai_notice_canvases__canvas_id__boards__board_id__ai_notice_delete",
     "parameters": [
      {
@@ -16057,6 +16057,22 @@
       "schema": {
        "type": "string",
        "title": "Board Id"
+      }
+     },
+     {
+      "name": "before_rev",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Before Rev"
       }
      }
     ],

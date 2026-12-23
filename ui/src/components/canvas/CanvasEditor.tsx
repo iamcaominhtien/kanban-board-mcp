@@ -907,7 +907,8 @@ export function CanvasEditor({
     ed.ownSave(out.board);
     setEarlierFor(null);
     setComparing(null);
-    await reload();
+    // the save worked: say so and offer Undo even if reading the canvas again fails
+    void reload();
     const now = out.board.content?.rev;
     say(
       `Brought back “${entryTitle(entry, me)}” in “${name}”. No other frame changed.`,
@@ -927,10 +928,13 @@ export function CanvasEditor({
         : undefined,
     );
   };
-  const dismissNotice = (boardId: string) =>
-    void dismissAiNotice(canvasId, boardId)
+  const dismissNotice = (boardId: string) => {
+    const seen = boardById(boardId)?.aiChanged?.beforeRev;
+    if (seen === undefined) return;
+    void dismissAiNotice(canvasId, boardId, seen)
       .then(() => reload())
       .catch((e: unknown) => fail('Could not dismiss the notice', e));
+  };
   const duplicateSelected = async () => {
     if (!canEdit) return;
     for (const b of selectedBoards) {
@@ -1516,7 +1520,8 @@ export function CanvasEditor({
               Share
             </button>
           ) : (
-            <>
+            // kept together and at the right when the bar wraps
+            <span className={styles.headerEnd}>
               <button
                 type="button"
                 className={`${styles.iconBtn}`}
@@ -1541,7 +1546,7 @@ export function CanvasEditor({
                   Close
                 </button>
               )}
-            </>
+            </span>
           )}
         </div>
       )}
@@ -2866,6 +2871,11 @@ export function CanvasEditor({
           onAll={() => {
             setComparing(null);
             dismissNotice(comparing);
+            setEarlierFor(comparing);
+          }}
+          onUnavailable={() => {
+            // nothing was seen yet, so the notice stays
+            setComparing(null);
             setEarlierFor(comparing);
           }}
         />

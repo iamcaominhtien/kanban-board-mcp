@@ -350,7 +350,8 @@ pub(super) async fn save_content(
         earlier::keep(&c.id, &board);
         let shown = info.get("entry").and_then(Value::as_str).unwrap_or_default().to_string();
         content::write_revision(&c.id, board_id, new_rev, &written)?;
-        earlier::stamp(&c.id, board_id, new_rev, &earlier::Stamp::now(why, &shown, opts.ai_team))?;
+        let record = earlier::Stamp::now(why, &shown, opts.ai_team);
+        earlier::stamp(&c.id, board_id, new_rev, &earlier::Stamp { over: cur_rev.map(as_int), ..record })?;
         if let Value::Object(b) = &mut list_mut(&mut doc, "boards")[bi] {
             // before the content changes: the mark depends on who saved what is being replaced
             earlier::mark_saver(&c.id, &board, b, opts.ai_team);

@@ -6,7 +6,7 @@
 //! and the database change and set to `done: true` after the commit: a folder a failed save left behind is not listed.
 //! Revisions saved before these records exist are read from the folder's time and from the stored canvas versions.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use kb_base::{activity, pyjson, time};
 use kb_db::Session;
@@ -50,6 +50,10 @@ pub struct Stamp {
     pub why: Why,
     /// The page the frame showed.
     pub entry: String,
+    /// The revision the frame showed when this one replaced it: not the one before it in number when the canvas was
+    /// restored from History in between. `None` for a first save and for records made for older revisions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub over: Option<i64>,
     /// Whether the save went through.
     #[serde(default)]
     pub done: bool,
@@ -65,6 +69,7 @@ impl Stamp {
             ai: team.is_some(),
             why,
             entry: entry.to_string(),
+            over: None,
             done: false,
         }
     }
@@ -116,6 +121,7 @@ pub(super) fn keep(canvas_id: &str, board: &Value) {
         ai,
         why: if revs.first() == Some(&rev) { Why::Add } else { Why::Edit },
         entry: content.and_then(|c| text_of(c.get("entry"))).unwrap_or_default().to_string(),
+        over: None,
         done: true,
     };
     // without it the revision is still listed, only with less said about it
@@ -246,6 +252,8 @@ struct Saved {
     ai: bool,
     why: Why,
     entry: String,
+    /// The revision it replaced, when its record says.
+    over: Option<i64>,
 }
 
 impl Saved {
@@ -254,11 +262,14 @@ impl Saved {
         !self.ai && self.why == Why::Edit && !self.by.is_empty()
     }
 
-    /// Whether `next`, saved right after, belongs to the same sitting.
+    /// Whether `next`, saved right after, belongs to the same sitting. Bringing a version back starts a new one, so that
+    /// what it replaced stays listed, and so does a save made over some other revision than this one.
     fn same_sitting(&self, next: &Saved) -> bool {
         let person = |s: &Saved| !s.ai && s.why != Why::Add;
         let seconds = |s: &Saved| time::parse_iso(&s.at).map(|p| p.utc().timestamp());
-        person(self)
+        next.why == Why::Edit
+            && next.over.is_none_or(|over| over == self.rev)
+            && person(self)
             && person(next)
             && self.by == next.by
             && matches!((seconds(self), seconds(next)), (Some(a), Some(b)) if (b - a).abs() <= SAME_SITTING_SECONDS)
@@ -291,7 +302,7 @@ fn saved_revisions(canvas_id: &str, canvas_rev: i64, board: &Value, said: &HashM
             continue;
         };
         let saved = match record {
-            Some(r) => Saved { rev, at: r.at.clone(), by: r.by.clone(), ai: r.ai, why: r.why, entry },
+            Some(r) => Saved { rev, at: r.at.clone(), by: r.by.clone(), ai: r.ai, why: r.why, entry, over: r.over },
             None => {
                 let ai = referred.and_then(|s| s.ai.clone());
                 let by = referred.and_then(|s| s.by.clone());
@@ -303,6 +314,7 @@ fn saved_revisions(canvas_id: &str, canvas_rev: i64, board: &Value, said: &HashM
                     by: ai.or(by).or_else(|| sole_ai.then(|| "AI".to_string())).unwrap_or_default(),
                     why: if out.is_empty() { Why::Add } else { Why::Edit },
                     entry,
+                    over: None,
                 }
             }
         };
@@ -350,12 +362,20 @@ fn entry_out(kind: &str, of: &Saved) -> Map<String, Value> {
 }
 
 /// The list a person reads, newest first: "now", then one entry per AI change and per sitting of a person, with the
-/// content from just before the first hand edit set apart.
-fn entries(saved: &[Saved], current: Option<i64>) -> Vec<Value> {
+/// content from just before the first hand edit set apart. A revision the frame was showing when it was saved over out
+/// of turn, and the one `marked` as replaced by AI, is always listed itself.
+fn entries(saved: &[Saved], current: Option<i64>, marked: Option<i64>) -> Vec<Value> {
+    let out_of_turn = saved.windows(2).filter_map(|pair| pair[1].over.filter(|over| *over != pair[0].rev));
+    let kept: HashSet<i64> = out_of_turn.chain(marked).collect();
     let first_hand = saved.iter().position(Saved::by_hand);
     // an old save over earlier content that names nobody may itself have been a hand edit, so it is not "before" one
     let unknown = |s: &Saved| !s.ai && s.why == Why::Edit && s.by.is_empty();
-    let before_hand = first_hand.and_then(|at| at.checked_sub(1)).filter(|at| !unknown(&saved[*at]));
+    let before_hand = first_hand
+        .and_then(|at| match saved[at].over {
+            Some(over) => saved.iter().position(|s| s.rev == over),
+            None => at.checked_sub(1),
+        })
+        .filter(|at| !unknown(&saved[*at]));
     let mut now = None;
     let mut out: Vec<Map<String, Value>> = Vec::new();
     // the index in `saved` of the newest revision of the last entry, while a next one may still join it
@@ -364,15 +384,16 @@ fn entries(saved: &[Saved], current: Option<i64>) -> Vec<Value> {
         if Some(one.rev) == current {
             now = Some(entry_out("now", one));
             open = None;
-        } else if Some(at) == before_hand {
-            let hand = &saved[at + 1];
+        } else if let Some(hand) = first_hand.filter(|_| Some(at) == before_hand).map(|first| &saved[first]) {
             let mut entry = entry_out("before_hand_edit", one);
             entry.insert("by".into(), json!(hand.by));
             entry.insert("at".into(), json!(hand.at));
             entry.insert("from".into(), json!(hand.at));
             out.push(entry);
             open = None;
-        } else if let (Some(last), Some(entry)) = (open.filter(|last| saved[*last].same_sitting(one)), out.last_mut()) {
+        } else if let (Some(last), Some(entry)) =
+            (open.filter(|last| !kept.contains(&saved[*last].rev) && saved[*last].same_sitting(one)), out.last_mut())
+        {
             let changes = entry.get("changes").map_or(1, as_int) + 1;
             let from = entry.get("from").cloned().unwrap_or_else(|| json!(saved[last].at));
             *entry = entry_out("edits", one);
@@ -416,10 +437,11 @@ pub async fn list_earlier(session: &Session, canvas_id: &str, board_id: &str) ->
     let board = page_frame(&read_doc(&c.id)?, board_id)?;
     let said = said_about(session, &c.id, &board).await?;
     let saved = saved_revisions(&c.id, i64::from(c.rev), &board, &said)?;
+    let marked = board.get("ai_changed").and_then(|m| m.get("before_rev")).map(as_int);
     let mut out = Map::new();
     out.insert("board_id".into(), json!(board_id));
     out.insert("content_rev".into(), json!(content_rev(&board)));
-    out.insert("entries".into(), Value::Array(entries(&saved, content_rev(&board))));
+    out.insert("entries".into(), Value::Array(entries(&saved, content_rev(&board), marked)));
     Ok(out)
 }
 
@@ -464,11 +486,17 @@ pub async fn restore_earlier(
     boards::save_content(session, canvas_id, board_id, &files, opts, Why::BringBack).await
 }
 
-/// Take the "AI changed this frame" mark off a frame; its content stays. Returns `{board, rev}`.
+/// Take the "AI changed this frame" mark off a frame; its content stays. `before_rev` is the mark the person was looking
+/// at: a newer mark, over another revision, stays. Returns `{board, rev}`.
 ///
 /// # Errors
 /// 404 `board_not_found`, and 403 for viewers.
-pub async fn dismiss_ai_notice(session: &Session, canvas_id: &str, board_id: &str) -> Result<Map<String, Value>> {
+pub async fn dismiss_ai_notice(
+    session: &Session,
+    canvas_id: &str,
+    board_id: &str,
+    before_rev: Option<i64>,
+) -> Result<Map<String, Value>> {
     let _guard = serial(canvas_id).await;
     let mut c = get_row(session, canvas_id, false).await?;
     let read = c.clone();
@@ -476,7 +504,14 @@ pub async fn dismiss_ai_notice(session: &Session, canvas_id: &str, board_id: &st
     let mut doc = read_doc(&c.id)?;
     let at = board_of(&doc, board_id)?;
     let marked = match &mut list_mut(&mut doc, "boards")[at] {
-        Value::Object(board) => board.shift_remove("ai_changed").is_some(),
+        Value::Object(board) => {
+            let seen = board
+                .get("ai_changed")
+                .and_then(|m| m.get("before_rev"))
+                .map(as_int)
+                .is_some_and(|rev| before_rev.is_none_or(|seen| seen == rev));
+            seen && board.shift_remove("ai_changed").is_some()
+        }
         _ => false,
     };
     if marked {
@@ -498,7 +533,11 @@ mod tests {
 
     fn saved(rev: i64, minute: i64, by: &str, ai: bool, why: Why) -> Saved {
         let at = format!("2026-03-02T10:{minute:02}:00+00:00");
-        Saved { rev, at, by: by.to_string(), ai, why, entry: "index.html".to_string() }
+        Saved { rev, at, by: by.to_string(), ai, why, entry: "index.html".to_string(), over: None }
+    }
+
+    fn over(one: Saved, rev: i64) -> Saved {
+        Saved { over: Some(rev), ..one }
     }
 
     /// `(rev, kind, changes)` of each listed entry.
@@ -523,7 +562,7 @@ mod tests {
             saved(6, 25, "AI", true, Why::Edit),
             saved(7, 26, "user", false, Why::Edit),
         ];
-        let list = entries(&all, Some(7));
+        let list = entries(&all, Some(7), None);
         assert_eq!(
             shape(&list),
             of(&[(7, "now", 1), (6, "ai", 1), (5, "edits", 1), (4, "edits", 3), (1, "before_hand_edit", 1)])
@@ -546,7 +585,7 @@ mod tests {
             saved(5, 2, "AI", true, Why::Edit),
             saved(6, 3, "user", false, Why::Edit),
         ];
-        let list = entries(&all, Some(6));
+        let list = entries(&all, Some(6), None);
         assert_eq!(
             shape(&list),
             of(&[
@@ -571,7 +610,7 @@ mod tests {
             saved(4, 3, "user", false, Why::Edit),
         ];
         assert_eq!(
-            shape(&entries(&all, Some(4))),
+            shape(&entries(&all, Some(4), None)),
             of(&[(4, "now", 1), (3, "ai", 1), (2, "edits", 1), (1, "before_hand_edit", 1)])
         );
     }
@@ -579,10 +618,10 @@ mod tests {
     #[test]
     fn a_frame_never_saved_over_lists_only_now() {
         let all = [saved(1, 0, "AI", true, Why::Add)];
-        assert_eq!(shape(&entries(&all, Some(1))), of(&[(1, "now", 1)]));
+        assert_eq!(shape(&entries(&all, Some(1), None)), of(&[(1, "now", 1)]));
         // no known hand edit: nothing is claimed about old revisions that do not say who saved them
         let old = [saved(1, 0, "", false, Why::Add), saved(2, 1, "", false, Why::Edit)];
-        assert_eq!(shape(&entries(&old, Some(2))), of(&[(2, "now", 1), (1, "added", 1)]));
+        assert_eq!(shape(&entries(&old, Some(2), None)), of(&[(2, "now", 1), (1, "added", 1)]));
     }
 
     #[test]
@@ -592,6 +631,49 @@ mod tests {
             saved(2, 1, "", false, Why::Edit),
             saved(3, 30, "user", false, Why::Edit),
         ];
-        assert_eq!(shape(&entries(&old, Some(3))), of(&[(3, "now", 1), (2, "edits", 1), (1, "added", 1)]));
+        assert_eq!(shape(&entries(&old, Some(3), None)), of(&[(3, "now", 1), (2, "edits", 1), (1, "added", 1)]));
+    }
+
+    #[test]
+    fn bringing_a_version_back_never_folds_away_what_it_replaced() {
+        let all = [
+            saved(1, 0, "AI", true, Why::Add),
+            over(saved(2, 1, "user", false, Why::Edit), 1),
+            over(saved(3, 2, "user", false, Why::BringBack), 2),
+            over(saved(4, 3, "user", false, Why::Edit), 3),
+        ];
+        assert_eq!(
+            shape(&entries(&all, Some(4), None)),
+            of(&[(4, "now", 1), (3, "edits", 1), (2, "edits", 1), (1, "before_hand_edit", 1)])
+        );
+    }
+
+    #[test]
+    fn a_revision_the_frame_showed_again_is_listed_itself() {
+        // after revision 3 the canvas was restored from History to 2, and the AI saved over that
+        let all = [
+            saved(1, 0, "AI", true, Why::Add),
+            over(saved(2, 1, "user", false, Why::Edit), 1),
+            over(saved(3, 2, "user", false, Why::Edit), 2),
+            over(saved(5, 3, "AI", true, Why::Edit), 2),
+        ];
+        assert_eq!(
+            shape(&entries(&all, Some(5), Some(2))),
+            of(&[(5, "now", 1), (3, "edits", 1), (2, "edits", 1), (1, "before_hand_edit", 1)])
+        );
+    }
+
+    #[test]
+    fn the_content_before_a_hand_edit_is_what_the_person_edited() {
+        // the canvas was restored from History to revision 1, then edited: 2 is not what the edit replaced
+        let all = [
+            saved(1, 0, "AI", true, Why::Add),
+            over(saved(2, 1, "AI", true, Why::Edit), 1),
+            over(saved(3, 2, "user", false, Why::Edit), 1),
+        ];
+        assert_eq!(
+            shape(&entries(&all, Some(3), None)),
+            of(&[(3, "now", 1), (2, "ai", 1), (1, "before_hand_edit", 1)])
+        );
     }
 }

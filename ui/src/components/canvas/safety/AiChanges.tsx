@@ -20,20 +20,22 @@ interface Props {
   onBringBack: (entry: EarlierEntry, baseContentRev: number | null) => Promise<void>;
   /** Keep what is there now: the notice goes. */
   onKeep: () => void;
-  /** Open the whole list instead (also when the two versions cannot be read). */
+  /** The person asked for the whole list. */
   onAll: () => void;
+  /** The two versions cannot be read or the earlier one is not listed: show the list, the notice stays. */
+  onUnavailable: () => void;
 }
 
 const WIDTH = 270;
 const HEIGHT = 330;
 
 /** "See what AI changed": the version AI replaced beside what is there now. */
-export function AiChanges({ canvasId, board, me, onBringBack, onKeep, onAll }: Props) {
+export function AiChanges({ canvasId, board, me, onBringBack, onKeep, onAll, onUnavailable }: Props) {
   const [list, setList] = useState<EarlierList | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const all = useRef(onAll);
-  all.current = onAll;
+  const unavailable = useRef(onUnavailable);
+  unavailable.current = onUnavailable;
   const beforeRev = board.aiChanged?.beforeRev;
   const contentRev = board.content?.rev;
   useEffect(() => {
@@ -42,9 +44,9 @@ export function AiChanges({ canvasId, board, me, onBringBack, onKeep, onAll }: P
       .then((out) => {
         if (off) return;
         if (out.entries.some((e) => e.rev === beforeRev)) setList(out);
-        else all.current();
+        else unavailable.current();
       })
-      .catch(() => !off && all.current());
+      .catch(() => !off && unavailable.current());
     return () => {
       off = true;
     };

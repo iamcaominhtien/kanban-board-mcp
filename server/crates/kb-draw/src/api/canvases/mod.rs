@@ -652,11 +652,18 @@ async fn post_restore_earlier(
     Ok(json(out))
 }
 
-/// Take the "AI changed this frame" mark off.
-async fn del_ai_notice(headers: HeaderMap, Path((canvas_id, board_id)): Path<(String, String)>) -> Reply {
+/// Take the "AI changed this frame" mark off. `?before_rev=` is the mark the person saw; a newer one stays.
+async fn del_ai_notice(
+    headers: HeaderMap,
+    Path((canvas_id, board_id)): Path<(String, String)>,
+    RawQuery(query): RawQuery,
+) -> Reply {
+    let pairs = query_pairs(query.as_deref());
+    let before_rev = pairs.iter().rev().find(|(n, _)| n == "before_rev").and_then(|(_, v)| v.parse().ok());
     let session = kb_db::session();
-    let out =
-        svc::earlier::dismiss_ai_notice(&session, &canvas_id, &board_id).await.map_err(|e| docs_error(&headers, e))?;
+    let out = svc::earlier::dismiss_ai_notice(&session, &canvas_id, &board_id, before_rev)
+        .await
+        .map_err(|e| docs_error(&headers, e))?;
     changed().await;
     Ok(json(out))
 }

@@ -342,3 +342,42 @@ async fn test_a_frame_an_ai_made_before_the_records_is_still_the_ai_s_when_it_up
     assert_eq!(kinds(&list), ["now", "added"]);
     assert_eq!(list[1]["ai"], json!(true));
 }
+
+#[tokio::test]
+async fn test_a_hand_edit_stays_listed_after_bringing_back_and_editing_again() {
+    let b = start!("test_a_hand_edit_stays_listed_after_bringing_back_and_editing_again");
+    let mine = b.hand_edit(&b.c, "Sign in", "<h1>My work</h1>").await;
+    let list = b.earlier(&mine).await;
+    b.restore(&mine, &list[1]["rev"]).await.assert_status(200);
+    let again = b.hand_edit(&b.c, "Sign in", "<h1>One more</h1>").await;
+
+    let list = b.earlier(&again).await;
+    assert!(list.iter().any(|e| e["rev"] == mine["content"]["rev"]), "{list:?}");
+    b.restore(&again, &mine["content"]["rev"]).await.assert_status(200);
+    assert_eq!(b.files(&b.frame("Sign in").await).await[0].1, "<h1>My work</h1>");
+}
+
+#[tokio::test]
+async fn test_what_an_ai_replaced_after_a_history_restore_is_listed_and_only_that_mark_is_dismissed() {
+    let b = start!("test_what_an_ai_replaced_after_a_history_restore_is_listed_and_only_that_mark_is_dismissed");
+    let first = b.hand_edit(&b.c, "Sign in", "<h1>A</h1>").await;
+    let versions = format!("/canvases/{}/versions", b.canvas);
+    let kept = b.c.post(&versions, json!({"name": "with A"})).await;
+    kept.assert_status(201);
+    b.hand_edit(&b.c, "Sign in", "<h1>B</h1>").await;
+    let restore = format!("{versions}/{}/restore", kept.json()["version"]);
+    b.c.post(&restore, json!({"base_rev": b.canvas().await["rev"]})).await.assert_status(200);
+
+    let updated = b.ai_update("Sign in", "<h1>AI</h1>").await;
+    assert_eq!(updated["ai_changed"]["before_rev"], first["content"]["rev"]);
+    let list = b.earlier(&updated).await;
+    assert!(list.iter().any(|e| e["rev"] == first["content"]["rev"]), "{list:?}");
+
+    // a mark the person has not seen stays
+    let stale = b.url(&updated, "ai-notice?before_rev=1");
+    b.c.delete(&stale).await.assert_status(200);
+    assert_eq!(b.frame("Sign in").await["ai_changed"], updated["ai_changed"]);
+    let seen = b.url(&updated, &format!("ai-notice?before_rev={}", first["content"]["rev"]));
+    b.c.delete(&seen).await.assert_status(200);
+    assert_eq!(b.frame("Sign in").await["ai_changed"], Value::Null);
+}

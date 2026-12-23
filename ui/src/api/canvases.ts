@@ -604,8 +604,9 @@ export async function bringBack(id: string, boardId: string, rev: number, baseCo
   ).data;
 }
 /** Take "AI changed this frame" off a frame; its content stays. */
-export async function dismissAiNotice(id: string, boardId: string) {
-  return (await client.delete<{ board: CanvasBoard; rev: number }>(`/canvases/${id}/boards/${boardId}/ai-notice`)).data;
+export async function dismissAiNotice(id: string, boardId: string, beforeRev: number) {
+  const url = `/canvases/${id}/boards/${boardId}/ai-notice?before_rev=${beforeRev}`;
+  return (await client.delete<{ board: CanvasBoard; rev: number }>(url)).data;
 }
 
 // comments

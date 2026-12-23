@@ -600,10 +600,11 @@ const marked = () => {
   };
 };
 const deletes = () => calls.filter((c) => c.method === 'DELETE').map((c) => c.url);
+const DISMISS = `${BOARD}/ai-notice?before_rev=1`;
 
 test('AI changed a frame: the notice, and Dismiss takes it away', async () => {
   marked();
-  handlers[`DELETE ${BOARD}/ai-notice`] = () => {
+  handlers[`DELETE ${DISMISS}`] = () => {
     server = { ...CANVAS, rev: CANVAS.rev + 1 };
     return reply({ board: DOC.boards[0], rev: server.rev });
   };
@@ -611,7 +612,7 @@ test('AI changed a frame: the notice, and Dismiss takes it away', async () => {
   expect(screen.getByTestId('canvas-ai-notice').textContent).toContain('AI changed this frame');
   fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
   await waitFor(() => expect(screen.queryByTestId('canvas-ai-notice')).toBeNull());
-  expect(deletes()).toEqual([`${BOARD}/ai-notice`]);
+  expect(deletes()).toEqual([DISMISS]);
 });
 
 test('AI changed a frame: seeing the earlier one and bringing my version back', async () => {
@@ -637,9 +638,19 @@ test('AI changed a frame: keeping it, or opening all versions, also ends the not
   fireEvent.click(screen.getByRole('button', { name: 'See the earlier one' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Keep what is here now' }));
   expect(screen.queryByTestId('canvas-ai-changes')).toBeNull();
-  expect(deletes()).toEqual([`${BOARD}/ai-notice`]);
+  expect(deletes()).toEqual([DISMISS]);
   fireEvent.click(screen.getByRole('button', { name: 'See the earlier one' }));
   fireEvent.click(await screen.findByRole('button', { name: 'All earlier versions' }));
   expect(await screen.findByTestId('canvas-earlier')).toBeTruthy();
   expect(deletes()).toHaveLength(2);
+});
+
+test('AI changed a frame: when the two versions cannot be read, the list opens and the notice stays', async () => {
+  marked();
+  handlers[`GET ${BOARD}/earlier`] = () => reject(500, { code: 'boom', message: 'boom' });
+  await open();
+  fireEvent.click(screen.getByRole('button', { name: 'See the earlier one' }));
+  expect(await screen.findByTestId('canvas-earlier')).toBeTruthy();
+  expect(screen.queryByTestId('canvas-ai-changes')).toBeNull();
+  expect(deletes()).toEqual([]);
 });

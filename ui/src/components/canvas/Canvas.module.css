@@ -464,6 +464,12 @@
   background: #fff;
   flex-shrink: 0;
 }
+.headerEnd {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+}
 .title {
   font: 700 15px var(--font-body);
   white-space: nowrap;
