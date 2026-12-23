@@ -1224,7 +1224,7 @@ CREATE TABLE "idea_ticket" (
 	source_ref VARCHAR DEFAULT '{}' NOT NULL, 
 	prev_state VARCHAR DEFAULT '{}' NOT NULL, 
 	merge_undo VARCHAR DEFAULT '{}' NOT NULL, 
-	workspace_retention VARCHAR DEFAULT 'open_then_30' NOT NULL, 
+	workspace_retention VARCHAR DEFAULT 'open_then_30' NOT NULL, body_rev INTEGER DEFAULT 0 NOT NULL, body_by VARCHAR, 
 	PRIMARY KEY (id), 
 	CONSTRAINT uq_idea_ticket_promoted_to_ticket_id UNIQUE (promoted_to_ticket_id), 
 	FOREIGN KEY(project_id) REFERENCES project (id)

@@ -599,6 +599,17 @@ function Diff({ entry }: { entry: IdeaActivityEntry }) {
   const [open, setOpen] = useState(false);
   const from = String(entry.meta?.from ?? '');
   const to = String(entry.meta?.to ?? '');
+  const aside = entry.kind === 'page' ? String(entry.meta?.text ?? '') : '';
+  if (aside) {
+    return (
+      <div>
+        <button type="button" className="is-link" onClick={() => setOpen(!open)}>
+          {open ? 'Hide the text' : 'Show the text'}
+        </button>
+        {open && <pre className="is-diff">{aside}</pre>}
+      </div>
+    );
+  }
   if (entry.kind !== 'page' || (!from && !to)) return null;
   const { added, removed } = lineDiffCounts(from, to);
   return (

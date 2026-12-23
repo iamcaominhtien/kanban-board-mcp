@@ -457,7 +457,10 @@ pub async fn update_idea_ticket(
     }
 
     if changed_field_names.iter().any(|f| *f == "description" || *f == "problem_statement") {
-        idea.row.body = page_body(idea.row.problem_statement.as_deref(), &idea.row.description);
+        let text = page_body(idea.row.problem_statement.as_deref(), &idea.row.description);
+        if text != idea.row.body {
+            crate::idea_space::write_body(&mut idea.row, text, author);
+        }
     }
     if !changed_field_names.is_empty() {
         let label = format!("Fields updated: {}", changed_field_names.join(", "));

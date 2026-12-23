@@ -103,6 +103,8 @@ export interface Idea {
   outcomeNote: string | null;
   effortGuess: string | null;
   workspaceRetention: 'open_then_30' | '30_days' | 'forever';
+  /** The version of `body`, raised by every write of it. */
+  bodyRev: number;
   formerTicketId: string | null;
   commentCount: number;
   logCount: number;

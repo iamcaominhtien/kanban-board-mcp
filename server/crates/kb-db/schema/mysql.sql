@@ -1432,6 +1432,8 @@ CREATE TABLE idea_ticket (
 	assumptions LONGTEXT NOT NULL, 
 	created_at LONGTEXT NOT NULL, 
 	updated_at LONGTEXT NOT NULL, 
+	body_rev INTEGER NOT NULL, 
+	body_by LONGTEXT, 
 	PRIMARY KEY (id)
 )ENGINE=InnoDB CHARSET=utf8mb4 COLLATE utf8mb4_bin;
 

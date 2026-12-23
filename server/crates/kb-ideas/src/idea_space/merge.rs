@@ -9,7 +9,7 @@ use kb_doctext::pystr::rstrip;
 use serde_json::{Map, Value, json};
 
 use super::stages::{close_advice, snapshot};
-use super::{get, get_or_raise, json_or, legacy_status_for_stage, now, save};
+use super::{get, get_or_raise, json_or, legacy_status_for_stage, now, save, write_body};
 use crate::error::{Error, rule_error, value_error};
 use crate::idea_tickets::{add_trail, reload};
 use crate::model::Idea;
@@ -58,7 +58,8 @@ pub async fn merge(session: &Session, source_id: &str, target_id: &str, author: 
             piece.push_str(&format!("\n\n> {}", pyjson::py_str(quote)));
         }
     }
-    target.row.body = pytext::strip(&format!("{}{piece}", target.row.body)).to_string();
+    let merged = pytext::strip(&format!("{}{piece}", target.row.body)).to_string();
+    write_body(&mut target.row, merged, author);
     for voter in &added {
         let mut vote = idea_vote::new();
         vote.idea_id = Set(target.row.id.clone());
@@ -119,7 +120,8 @@ pub async fn undo_merge(session: &Session, target_id: &str, author: Option<&str>
     let key = |name: &str| -> Result<&Value, Error> {
         undo.get(name).ok_or_else(|| Error::Other(format!("KeyError: '{name}'")))
     };
-    target.row.body = key("target_body")?.as_str().unwrap_or("").to_string();
+    let restored = key("target_body")?.as_str().unwrap_or("").to_string();
+    write_body(&mut target.row, restored, author);
     let voters: Vec<&str> =
         key("votes")?.as_array().map(|v| v.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
     for vote in target.vote_records.clone() {

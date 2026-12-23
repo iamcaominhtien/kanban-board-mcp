@@ -78,6 +78,40 @@ export default {
       await openIdea('Offline mode');
     });
 
+    // ---- the page, written by two people
+    await s.step('two people on one page: the second to save is asked, and neither text is lost', async () => {
+      const editor = p.getByTestId('idea-editor').locator('.ProseMirror');
+      const path = '/api/idea-tickets/IDEA-1';
+      const stored = async () => (await get(path)).body;
+      const becomes = async (what, test) => {
+        for (let i = 0; i < 50 && !test(await stored()); i++) await p.waitForTimeout(100);
+        if (!test(await stored())) throw new Error(`${what}: the page holds ${JSON.stringify(await stored())}`);
+      };
+      await editor.click();
+      await p.keyboard.type('mine first');
+      await becomes('the first save', (b) => b.includes('mine first'));
+      // someone else writes while our next save is still waiting for the pause in typing
+      await p.keyboard.type(' and more');
+      await send('PATCH', `${path}/page`, { body: 'their words' });
+      await p.getByTestId('page-clash').getByText('their words').waitFor();
+      if ((await stored()) !== 'their words') throw new Error('saved without asking');
+      await p.keyboard.press('Escape');
+      await p.getByTestId('page-clash-banner').getByRole('button', { name: 'Choose a version' }).click();
+      await p.getByTestId('page-clash').getByRole('button', { name: 'Keep mine' }).click();
+      await becomes('keep mine', (b) => b.includes('mine first and more'));
+      await editor.click();
+      await p.keyboard.press('End');
+      await p.keyboard.type(' again');
+      await send('PATCH', `${path}/page`, { body: 'their second words' });
+      await p.getByTestId('page-clash').getByRole('button', { name: 'Take theirs' }).click();
+      await editor.getByText('their second words').waitFor();
+      await p.getByTestId('page-clash').waitFor({ state: 'detached' });
+      await p.waitForTimeout(1200);
+      if ((await stored()) !== 'their second words') throw new Error('my text overwrote theirs after all');
+      const activity = JSON.stringify(await get(`${path}/activity`));
+      if (!activity.includes('their words') || !activity.includes(' again')) throw new Error('a text that lost is not in the activity');
+    }, { expectConsole: true }); // the refused saves are 409s
+
     // ---- comments
     await s.step('Comments tab starts empty', async () => {
       await openTab(/^Comments/, 'comments-tab');

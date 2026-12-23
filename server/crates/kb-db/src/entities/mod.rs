@@ -5275,6 +5275,22 @@ pub const META: &[TableMeta] = &[
                 foreign_key: None,
             },
             ColumnMeta {
+                name: "body_rev",
+                kind: "int",
+                nullable: false,
+                primary_key: false,
+                long_text: false,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "body_by",
+                kind: "str",
+                nullable: true,
+                primary_key: false,
+                long_text: true,
+                foreign_key: None,
+            },
+            ColumnMeta {
                 name: "body",
                 kind: "str",
                 nullable: false,

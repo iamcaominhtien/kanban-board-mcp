@@ -100,6 +100,13 @@ pub async fn get_or_raise(session: &Session, idea_id: &str) -> Result<Idea, Erro
     }
 }
 
+/// Writes the page text of an idea: every write raises its version, which a page save is checked against.
+pub(crate) fn write_body(row: &mut kb_db::entities::idea_ticket::Model, text: String, author: Option<&str>) {
+    row.body = text;
+    row.body_rev += 1;
+    row.body_by = author.map(str::to_string);
+}
+
 /// `_save(session, idea)`: touch the idea, save it and read it again.
 pub(crate) async fn save(session: &Session, idea: &mut Idea) -> Result<Idea, Error> {
     let now = now();

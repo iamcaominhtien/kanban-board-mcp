@@ -577,9 +577,24 @@ async fn patch_page(Path(idea_id): Path<String>, Body(body): Body<PageBody>) -> 
         || body.title.is_some()
         || body.tags.is_some()
         || body.owner.is_some()
-        || body.effort_guess.is_some();
+        || body.effort_guess.is_some()
+        || body.set_aside.is_some();
     if changes_page {
         need_open(&idea)?;
+    }
+    if let (Some(base), Some(text)) = (body.base_rev, body.body.as_deref()) {
+        // read under the write lock, so of two saves made on one version only one gets through
+        if let Some(current) = session.read_for_edit::<idea_ticket::Entity, _>(idea_id.as_str()).await?
+            && current.body_rev != base
+            && current.body != text
+        {
+            let mut extra = Map::new();
+            extra.insert("rev".into(), json!(current.body_rev));
+            extra.insert("body".into(), json!(current.body));
+            extra.insert("by".into(), json!(current.body_by));
+            let message = "The page was changed while you were writing";
+            return Err(fail(409, "page_conflict", message, &extra));
+        }
     }
     let author = actor();
     let tags: Option<Vec<Value>> = body.tags.as_ref().map(|t| t.iter().map(|t| json!(t)).collect());
@@ -591,6 +606,7 @@ async fn patch_page(Path(idea_id): Path<String>, Body(body): Body<PageBody>) -> 
     }
     let changes = PageChanges {
         body: body.body.as_deref(),
+        set_aside: body.set_aside.as_deref(),
         details: body.details.as_deref(),
         owner: sent(&body.owner),
         effort_guess: sent(&body.effort_guess),

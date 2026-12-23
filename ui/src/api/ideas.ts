@@ -333,6 +333,10 @@ export interface PagePatch {
   effortGuess?: string | null;
   workspaceRetention?: 'open_then_30' | '30_days' | 'forever';
   ai?: boolean;
+  /** The `bodyRev` that `body` was written on: the server refuses the save if the page moved on. */
+  baseRev?: number;
+  /** A version of the page text that was not kept, recorded in the activity. */
+  setAside?: string;
 }
 
 /** Mutation: edit the page text, title, tags, owner, effort guess or workspace retention of an idea. */

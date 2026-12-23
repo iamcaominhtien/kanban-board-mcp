@@ -126,7 +126,7 @@ pub async fn idea(server: &Server, idea_id: &str, extra: Value) {
     let mut columns = json!({
         "id": idea_id, "title": "an idea", "description": "", "idea_status": "draft", "stage": "inbox",
         "source": "manual", "source_ref": "{}", "prev_state": "{}", "merge_undo": "{}",
-        "workspace_retention": "open_then_30", "body": "", "details": "", "idea_color": "yellow",
+        "workspace_retention": "open_then_30", "body_rev": 0, "body": "", "details": "", "idea_color": "yellow",
         "idea_emoji": "💡", "tags": "[]", "ice_impact": 3, "ice_effort": 3, "ice_confidence": 3,
         "activity_trail": "[]", "microthoughts": "[]", "assumptions": "[]", "created_at": NOW, "updated_at": NOW,
     });

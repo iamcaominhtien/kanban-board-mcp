@@ -1,0 +1,170 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, renderHook } from '@testing-library/react';
+import type { Idea } from '../../types/idea';
+import { AUTOSAVE_MS, forgetPageSessions, usePageSave } from './usePageSave';
+
+const send = vi.fn();
+
+vi.mock('../../api/ideas', () => ({
+  useEditIdeaPage: () => ({ mutateAsync: send }),
+  ideaRuleError: (e: { code?: string; extra?: object }) => ({ code: e.code ?? 'error', extra: e.extra ?? {} }),
+}));
+
+const idea = (body: string, bodyRev: number) => ({ id: 'IDEA-1', body, bodyRev }) as unknown as Idea;
+const clash = (body: string, rev: number, by = 'Mia') => ({ code: 'page_conflict', extra: { body, rev, by } });
+const pause = () => act(() => vi.advanceTimersByTimeAsync(AUTOSAVE_MS + 10));
+const open = (start = idea('base', 0)) => renderHook((i: Idea) => usePageSave(i), { initialProps: start });
+
+beforeEach(() => vi.useFakeTimers());
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  send.mockReset();
+  localStorage.clear();
+  forgetPageSessions();
+});
+
+describe('usePageSave', () => {
+  it('saves after a pause, saying which version the text was written on', async () => {
+    send.mockResolvedValue({ bodyRev: 1 });
+    const page = open();
+    act(() => page.result.current.change('mine'));
+
+    await pause();
+
+    expect(send).toHaveBeenCalledWith({ id: 'IDEA-1', body: 'mine', baseRev: 0, setAside: undefined });
+    expect(page.result.current.status).toBe('saved');
+    expect(localStorage.length).toBe(0);
+  });
+
+  it('sends one save at a time, so a slow answer is never a clash with itself', async () => {
+    let answer: (v: { bodyRev: number }) => void = () => {};
+    send.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    send.mockResolvedValue({ bodyRev: 2 });
+    const page = open();
+    act(() => page.result.current.change('one'));
+    await pause();
+    act(() => page.result.current.change('one two'));
+    await pause();
+    expect(send).toHaveBeenCalledTimes(1);
+
+    await act(async () => answer({ bodyRev: 1 }));
+
+    expect(send.mock.calls[1][0]).toMatchObject({ body: 'one two', baseRev: 1 });
+    expect(page.result.current.clash).toBeNull();
+  });
+
+  it('stops at a clash, writes nothing more, and keeps mine only when asked', async () => {
+    send.mockRejectedValueOnce(clash('theirs', 4));
+    send.mockResolvedValue({ bodyRev: 5 });
+    const page = open();
+    act(() => page.result.current.change('mine'));
+    await pause();
+    expect(page.result.current.clash).toMatchObject({ body: 'theirs', by: 'Mia' });
+    act(() => page.result.current.change('mine, still typing'));
+    await pause();
+    expect(send).toHaveBeenCalledTimes(1);
+
+    await act(async () => page.result.current.keepMine());
+
+    expect(send.mock.calls[1][0]).toMatchObject({ body: 'mine, still typing', baseRev: 4, setAside: 'theirs' });
+    expect(page.result.current.status).toBe('saved');
+  });
+
+  it('records my text before taking theirs, and keeps the choice open when that fails', async () => {
+    send.mockRejectedValueOnce(clash('theirs', 4));
+    const page = open();
+    act(() => page.result.current.change('mine'));
+    await pause();
+    send.mockRejectedValueOnce(new Error('offline'));
+    await act(() => page.result.current.takeTheirs().catch(() => {}));
+    expect(page.result.current.value).toBe('mine');
+
+    send.mockResolvedValue({ bodyRev: 4 });
+    await act(() => page.result.current.takeTheirs());
+
+    expect(send.mock.calls[2][0]).toEqual({ id: 'IDEA-1', setAside: 'mine' });
+    expect(page.result.current.value).toBe('theirs');
+    expect(page.result.current.clash).toBeNull();
+  });
+
+  it('does not ask about its own save whose answer was lost', async () => {
+    send.mockRejectedValueOnce(new Error('connection reset'));
+    const page = open();
+    act(() => page.result.current.change('one'));
+    await pause();
+    send.mockRejectedValueOnce(clash('one', 1, 'me'));
+    send.mockResolvedValue({ bodyRev: 2 });
+
+    act(() => page.result.current.change('one two'));
+    await pause();
+
+    expect(page.result.current.clash).toBeNull();
+    expect(send.mock.calls[2][0]).toMatchObject({ body: 'one two', baseRev: 1 });
+  });
+
+  it('offers text that never reached the server when the page is opened again, and sends nothing unasked', async () => {
+    send.mockRejectedValue(new Error('offline'));
+    const first = open();
+    act(() => first.result.current.change('never sent'));
+    await pause();
+    first.unmount();
+    const calls = send.mock.calls.length;
+
+    const again = open();
+
+    expect(again.result.current.offer).toEqual({ text: 'never sent', base: 'base' });
+    expect(again.result.current.value).toBe('base');
+    await pause();
+    expect(send).toHaveBeenCalledTimes(calls);
+  });
+
+  it('keeps the offer over a reload, and asks which to keep when the page moved on since', async () => {
+    send.mockRejectedValue(new Error('offline'));
+    const first = open();
+    act(() => first.result.current.change('never sent'));
+    await pause();
+    first.unmount();
+    forgetPageSessions();
+
+    const again = open(idea('newer', 7));
+    act(() => again.result.current.takeOffer());
+
+    expect(again.result.current.clash).toMatchObject({ body: 'newer', rev: 7 });
+    expect(again.result.current.value).toBe('never sent');
+  });
+
+  it('asks the editor for unreported typing before showing a change made elsewhere', async () => {
+    send.mockRejectedValueOnce(clash('theirs', 1));
+    let typed = false;
+    const page = renderHook(
+      (i: Idea) => {
+        const save = usePageSave(i, () => {
+          if (typed) save.change('typed just now');
+        });
+        return save;
+      },
+      { initialProps: idea('base', 0) },
+    );
+    typed = true;
+
+    page.rerender(idea('theirs', 1));
+
+    expect(page.result.current.value).toBe('typed just now');
+    await pause();
+    expect(page.result.current.clash).toMatchObject({ body: 'theirs' });
+  });
+
+  it('shows a change made elsewhere only while there is nothing unsaved', async () => {
+    send.mockRejectedValue(new Error('offline'));
+    const page = open();
+    page.rerender(idea('theirs', 1));
+    expect(page.result.current.value).toBe('theirs');
+    act(() => page.result.current.change('theirs and mine'));
+
+    page.rerender(idea('theirs again', 2));
+
+    expect(page.result.current.value).toBe('theirs and mine');
+  });
+});

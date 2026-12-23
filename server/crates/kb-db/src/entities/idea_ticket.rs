@@ -42,6 +42,10 @@ pub struct Model {
     pub former_ticket_id: Option<String>,
     pub effort_guess: Option<String>,
     pub workspace_retention: String,
+    /// raised by every write of `body`; a save made on an older one is refused
+    pub body_rev: i32,
+    /// who wrote `body` last
+    pub body_by: Option<String>,
     /// the idea page, markdown as for Docs
     pub body: String,
     pub details: String,
@@ -103,6 +107,8 @@ pub fn new() -> ActiveModel {
         former_ticket_id: Set(None),
         effort_guess: Set(None),
         workspace_retention: Set("open_then_30".to_string()),
+        body_rev: Set(0),
+        body_by: Set(None),
         body: Set("".to_string()),
         details: Set("".to_string()),
         idea_color: Set("yellow".to_string()),
