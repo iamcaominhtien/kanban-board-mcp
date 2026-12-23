@@ -57,7 +57,7 @@ class Features(unittest.TestCase):
     """Every choice of crates must want the libraries as the cached build made them."""
 
     def libraries(self, *chosen):
-        command = ["cargo", "tree", "--locked", "-e", "normal,build,dev", "-f", "{p}|{f}", "--prefix", "none", *chosen]
+        command = ["cargo", "--color", "never", "tree", "--locked", "-e", "normal,build,dev", "-f", "{p}|{f}", "--prefix", "none", *chosen]
         found = {}
         for line in subprocess.run(command, cwd=ci.SERVER, check=True, stdout=subprocess.PIPE, text=True).stdout.splitlines():
             package, _, features = line.replace(" (*)", "").partition("|")

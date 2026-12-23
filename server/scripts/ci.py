@@ -29,6 +29,8 @@ PROGRAMS = ("kanban-server", "kanban-mcp-stdio", "fake-claude")
 MACHINES = 8
 # test programs one machine builds and runs; a small change does not need four machines
 PROGRAMS_PER_MACHINE = 25
+# crates with a test of 20 to 50 seconds: as much work as this many more test programs
+LONG_TESTS = {"kb-ai-api": 40, "kb-fuzzy": 15, "kb-richdoc": 15, "kb-notify": 15, "kb-db": 15}
 # files no test reads
 NO_TEST = re.compile(r"(README|PORTING)\.md$|^e2e/|^scripts/|^\.gitignore$|^rustfmt\.toml$")
 LONG_AGO = 1_000_000_000
@@ -86,14 +88,15 @@ def affected(changed, workspace):
 
 
 def split(chosen, workspace, machines=MACHINES):
-    """The crates over as few machines as they need, evenly by their number of test programs; each has PROGRAMS too."""
+    """The crates over as few machines as they need, evenly by their work; each has PROGRAMS too."""
     if not chosen:
         return []
     chosen = set(chosen) - set(PROGRAMS)
-    total = sum(workspace[name]["programs"] for name in chosen)
+    work = lambda name: workspace[name]["programs"] + LONG_TESTS.get(name, 0)
+    total = sum(map(work, chosen))
     parts = [[] for _ in range(max(1, min(machines, -(-total // PROGRAMS_PER_MACHINE))))]
-    size = lambda part: sum(workspace[name]["programs"] for name in part)
-    for name in sorted(chosen, key=lambda name: (-workspace[name]["programs"], name)):
+    size = lambda part: sum(map(work, part))
+    for name in sorted(chosen, key=lambda name: (-work(name), name)):
         min(parts, key=size).append(name)
     return [[*part, *PROGRAMS] for part in parts]
 
