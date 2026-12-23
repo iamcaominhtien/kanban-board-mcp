@@ -13,9 +13,10 @@ import {
   useResolveAssumption,
   useVote,
 } from '../../api/ideas';
+import { useTicket } from '../../api/tickets';
 import { keptKey, useIdeaAiStatus, type KeptTurn } from '../../api/ideaAi';
 import type { Project } from '../../types';
-import type { Idea, IdeaAssumption, IdeaStage } from '../../types/idea';
+import type { Idea, IdeaStage } from '../../types/idea';
 import { STAGE_LABELS } from '../../types/idea';
 import { relativeTime } from '../../utils/relativeTime';
 import { DocsEditor, type DocsEditorHandle } from '../docs/editor/DocsEditor';
@@ -616,7 +617,7 @@ export function IdeaPage({
                       onClick={() => onOpenTicket(a.testTicketId!)}
                       title={a.text}
                     >
-                      <span className="is-dot" style={{ background: testDot(a, idea) }} />
+                      <TestDot ticketId={a.testTicketId!} />
                       {a.testTicketId}
                     </button>
                     <span className="is-muted">test</span>
@@ -1008,9 +1009,11 @@ function Banners({
   );
 }
 
-/** The dot of a test ticket under Linked: green once it is closed and the answer is asked for. */
-function testDot(a: IdeaAssumption, idea: Idea): string {
-  return idea.closedTests?.some((c) => c.assumptionId === a.id) ? '#2E6F40' : '#E8B93A';
+/** The dot of a test ticket under Linked: green once the ticket is closed, yellow while the test is on. */
+function TestDot({ ticketId }: { ticketId: string }) {
+  const status = useTicket(ticketId).data?.status;
+  const closed = status === 'done' || status === 'wont_do';
+  return <span className="is-dot" style={{ background: closed ? '#2E6F40' : '#E8B93A' }} />;
 }
 
 const ANSWERS = [

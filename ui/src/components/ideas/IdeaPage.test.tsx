@@ -22,6 +22,10 @@ vi.mock('../../api/ideas', async (original) => ({
   useResolveAssumption: () => ({ mutate: h.resolve, isPending: false }),
   useSetIdeaProject: () => ({ mutateAsync: h.setProject, isPending: false }),
 }));
+vi.mock('../../api/tickets', async (original) => ({
+  ...(await original<typeof import('../../api/tickets')>()),
+  useTicket: (id: string) => ({ data: { id, status: id === 'KAN-6' ? 'done' : 'in_progress' } }),
+}));
 vi.mock('../../api/projects', () => ({ useProjects: () => ({ data: PROJECTS }) }));
 vi.mock('../../api/docs', async (original) => ({
   ...(await original<typeof import('../../api/docs')>()),
@@ -298,6 +302,12 @@ describe('the idea page: the side rail', () => {
     ]);
     const { ticketProject } = h.editor.mock.lastCall![0];
     expect([ticketProject('KAN-1'), ticketProject('UTF-8')]).toEqual(['p1', undefined]);
+  });
+
+  it('marks a test ticket under Linked as closed by its status, also after the answer', () => {
+    show({ assumptions: ['KAN-5', 'KAN-6'].map((testTicketId, i) => assumption({ id: `a${i}`, testTicketId })) });
+    const dot = (name: string) => button(name).querySelector<HTMLElement>('.is-dot')!.style.background;
+    expect([dot('KAN-5'), dot('KAN-6')]).toEqual(['rgb(232, 185, 58)', 'rgb(46, 111, 64)']);
   });
 
   it('cuts a long list of related tickets, and shows the rest when asked', () => {
