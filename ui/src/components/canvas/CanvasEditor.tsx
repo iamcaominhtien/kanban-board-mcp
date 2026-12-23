@@ -2140,10 +2140,7 @@ export function CanvasEditor({
                   return (
                     <AiNotice
                       key={b.id}
-                      style={{
-                        left: at.left,
-                        top: at.top,
-                      }}
+                      style={at}
                       onSee={() => setComparing(b.id)}
                       onDismiss={() => dismissNotice(b.id)}
                     />

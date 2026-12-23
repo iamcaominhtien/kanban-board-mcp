@@ -377,7 +377,9 @@ fn entry_out(kind: &str, of: &Saved) -> Map<String, Value> {
 /// is left out once something replaces it, but only while the revision it copies has a row of its own.
 fn entries(saved: &[Saved], current: Option<i64>, marked: Option<i64>) -> Vec<Value> {
     let out_of_turn = saved.windows(2).filter_map(|pair| pair[1].over.filter(|over| *over != pair[0].rev));
-    let kept: HashSet<i64> = out_of_turn.chain(marked).collect();
+    // what somebody chose to bring back keeps its own row, whatever is saved on top of the copy
+    let copied = saved.iter().filter_map(|s| s.of);
+    let kept: HashSet<i64> = out_of_turn.chain(copied).chain(marked).collect();
     let first_hand = saved.iter().position(Saved::by_hand);
     // an old save over earlier content that names nobody may itself have been a hand edit, so it is not "before" one
     let unknown = |s: &Saved| !s.ai && s.why == Why::Edit && s.by.is_empty();
@@ -517,7 +519,8 @@ pub async fn restore_earlier(
     // the record says what was copied, so the list can leave the copy out; without it the copy stays listed
     if let Some(new_rev) = out.get("board").and_then(content_rev) {
         if let Some(record) = read_stamp(&c.id, board_id, new_rev) {
-            stamp(&c.id, board_id, new_rev, &Stamp { of: Some(source), ..record })?;
+            // the save has worked, so a record that cannot be rewritten is not a failure
+            let _ = stamp(&c.id, board_id, new_rev, &Stamp { of: Some(source), ..record });
         }
     }
     Ok(out)
@@ -693,7 +696,7 @@ mod tests {
     }
 
     #[test]
-    fn a_copy_stays_listed_when_what_it_copies_has_no_row_of_its_own() {
+    fn what_was_brought_back_keeps_a_row_of_its_own() {
         // three saves in one sitting, the second brought back through History, then the first and the original
         let all = [
             saved(1, 0, "user", false, Why::Add),
@@ -704,8 +707,8 @@ mod tests {
             copy_of(over(saved(6, 5, "user", false, Why::BringBack), 5), 1),
         ];
         let listed: Vec<i64> = entries(&all, Some(6), None).iter().map(|e| as_int(&e["rev"])).collect();
-        // revision 2 is folded into the row of revision 3, so its copy (5) is the only way back to it
-        assert_eq!(listed, vec![6, 5, 4, 3, 1]);
+        // revision 2 would fold into the row of revision 3; having been brought back, it keeps a row of its own
+        assert_eq!(listed, vec![6, 4, 3, 2, 1]);
     }
 
     #[test]
