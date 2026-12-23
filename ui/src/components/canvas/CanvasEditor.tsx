@@ -1298,7 +1298,9 @@ export function CanvasEditor({
   const backToWords = (where: string) =>
     void window.setTimeout(() => {
       const fields = rootRef.current?.querySelectorAll<HTMLTextAreaElement>(`[data-testid="${where}"] textarea`);
-      [...(fields ?? [])].find((f) => f.value.trim())?.focus();
+      const words = [...(fields ?? [])].filter((f) => f.value.trim()).pop(); // the reply is under the comments
+      words?.focus();
+      words?.setSelectionRange(words.value.length, words.value.length); // a field drawn anew starts at its first letter
     }, 0);
   const writeOn = () => {
     setDiscard(null);

@@ -1006,9 +1006,9 @@ test('the button of a message asks first when a comment was begun after the mess
   expect(closed).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Keep writing' }));
   await wait(50);
-  expect((document.activeElement as HTMLTextAreaElement).value, 'typing goes on where it stopped').toBe(
-    'half a thought',
-  );
+  const words = document.activeElement as HTMLTextAreaElement;
+  expect(words.value).toBe('half a thought');
+  expect(words.selectionStart, 'typing goes on where it stopped').toBe(words.value.length);
 });
 
 test('a size over the most a frame can be is refused in words', async () => {
