@@ -62,6 +62,12 @@ const SOURCES: [IdeaSource, string][] = [
 /** What the matrix can be narrowed to: every stage but Archived. */
 const MATRIX_STAGES: IdeaStage[] = ['inbox', 'exploring', 'ready', 'building', 'parked', 'shipped'];
 
+/**
+ * The matrix dot whose test ticket was opened. The ticket opens on its board, so Idea Space is gone by then; the next
+ * time it opens, it is where you left it.
+ */
+let leftFromDot: string | null = null;
+
 /** The counts of a project with no ideas at all: the server leaves it out. */
 const NO_IDEAS: IdeaBucketCounts = {
   stages: { inbox: 0, exploring: 0, ready: 0, building: 0, parked: 0, shipped: 0, archived: 0 },
@@ -235,7 +241,11 @@ export function IdeaSpace({
 }: Props) {
   const capture = useIdeaCapture();
   const [scope, setScope] = useState<ScopeState>(() => loadScope(currentProjectId));
-  const [view, setView] = useState<View>('list');
+  const [view, setView] = useState<View>(() => (leftFromDot ? 'matrix' : 'list'));
+  const [initialDot] = useState(() => leftFromDot);
+  useEffect(() => {
+    leftFromDot = null;
+  }, []);
   // each view has its own filters, shown only there, so nothing is narrowed by a control that cannot be seen
   const [stage, setStage] = useState<StageFilter>('active');
   const [showArchived, setShowArchived] = useState(false);
@@ -606,10 +616,14 @@ export function IdeaSpace({
               <IdeaMatrix
                 ideas={ideas}
                 stage={matrixStage || null}
+                initialDot={initialDot}
                 filtered={!!debounced || !!matrixStage}
                 onClear={clearFilters}
                 onOpen={setOpenId}
-                onOpenTicket={onOpenTicket}
+                onOpenTicket={(id, dot) => {
+                  leftFromDot = dot;
+                  onOpenTicket(id);
+                }}
               />
             )}
             {inList && bucket && (

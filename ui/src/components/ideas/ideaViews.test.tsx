@@ -61,6 +61,29 @@ describe('spreadDots (matrix labels)', () => {
     expect(out.some((d) => d.crowded)).toBe(true);
   });
 
+  it('keeps the label of what is settled on the settled side, or hides it', () => {
+    const out = spreadDots(
+      Array.from({ length: 40 }, (_, i) => dot(0.58 + (i % 9) / 100, 0.82, 'People know the budget up front')),
+      PLOT,
+    );
+    const width = 'People know the budget up front'.length * 6.6 + 12;
+    const left = out.filter((d) => d.labelLeft && !d.crowded);
+    left.forEach((d) => expect(d.x * PLOT.width - 13 - width).toBeGreaterThanOrEqual(PLOT.width / 2));
+    expect(out.filter((d) => !d.crowded).length).toBeGreaterThan(8);
+  });
+
+  it('labels a dot of a free quarter although the quarter beside it is full', () => {
+    const open = Array.from({ length: 200 }, () => dot(0.1, 0.82, 'Something that must be true for this'));
+    const out = spreadDots([...open, dot(0.6, 0.82, 'Settled')], PLOT);
+    expect(out.find((d) => d.label === 'Settled')?.crowded).toBe(false);
+  });
+
+  it('finds room first for the label that must show', () => {
+    const many = Array.from({ length: 60 }, () => dot(0.6, 0.82, 'People know the budget up front'));
+    const out = spreadDots([...many, { ...dot(0.6, 0.8, 'It pays off (disproved)'), first: true }], PLOT);
+    expect(out.find((d) => d.label.endsWith('(disproved)'))?.crowded).toBe(false);
+  });
+
   it('never leaves a dot on a label that shows', () => {
     const out = spreadDots(
       Array.from({ length: 160 }, (_, i) => dot(0.1 + (i % 9) / 100, 0.82, `Extra idea ${i}`)),

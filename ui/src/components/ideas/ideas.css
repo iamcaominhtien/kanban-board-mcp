@@ -139,7 +139,7 @@ html[data-theme='bw'] .is-dot-disproved {
 }
 html[data-theme='bw'] .is-bar > .is-seg-disproved,
 html[data-theme='bw'] .is-legend .is-seg-disproved,
-html[data-theme='bw'] .is-dot-disproved {
+html[data-theme='bw'] .is-dot-disproved:not(.is-dot-sel, :hover) {
   box-shadow: inset 0 0 0 1px #1e2a22;
 }
 .is-legend {
@@ -389,13 +389,15 @@ html[data-theme='bw'] .is-dot-disproved {
 
 /* ── space header ── */
 
-/* The header keeps one row: it measures itself, and gives up words before it gives up a control. */
+/* The header keeps one row: it measures itself, and gives up words before it gives up a control. Two rows are the last
+   resort (a phone, or a laptop with the Board AI open). */
 .is-head {
   container: is-head / inline-size;
   position: relative;
   z-index: 20;
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 12px;
   padding: 14px 24px;
   border-bottom: 1px solid var(--color-border);
@@ -459,8 +461,10 @@ html[data-theme='bw'] .is-dot-disproved {
   flex: 0 1 240px;
   min-width: 110px;
 }
+/* starts narrow and grows, so that a tight header narrows it instead of wrapping */
 .is-head > .is-search {
-  flex-shrink: 1;
+  flex: 240 1 110px;
+  max-width: 240px;
 }
 .is-search > svg {
   position: absolute;
@@ -495,12 +499,6 @@ html[data-theme='bw'] .is-dot-disproved {
 }
 .is-hd-n {
   font-weight: 700;
-}
-/* a phone-sized window: two rows are better than a control off the screen */
-@media (max-width: 860px) {
-  .is-head {
-    flex-wrap: wrap;
-  }
 }
 /* what gives way first: the key cap, then the words of controls that keep their icon, then the gaps */
 @container is-head (max-width: 1240px) {
@@ -1283,6 +1281,13 @@ html[data-theme='bw'] .is-dot-disproved {
   border-radius: 50%;
   transform: translate(-50%, 50%);
   cursor: pointer;
+}
+/* easier to hit than the dot is big */
+.is-dot-btn::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
 }
 .is-dot-label {
   position: absolute;

@@ -253,6 +253,36 @@ describe('the matrix', () => {
     await within(side).findByText('In progress · Tuan Vo');
     fireEvent.click(within(side).getByRole('button', { name: /KAN-5 Ask 3 members/ }));
     expect(onOpenTicket).toHaveBeenCalledWith('KAN-5');
+    // the ticket opened on its board; Idea Space opens again where it was left, once
+    cleanup();
+    open();
+    expect((await screen.findByRole('button', { name: /^They pay/ })).getAttribute('aria-pressed')).toBe('true');
+    cleanup();
+    open();
+    expect(screen.getByRole('tab', { name: 'List' }).getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('keeps the colour and the place of an idea when a search leaves out the ideas before it', async () => {
+    open();
+    tab('Matrix');
+    const look = async () => {
+      const { left, backgroundColor } = (await screen.findByRole('button', { name: /^It ships/ })).style;
+      return { left, backgroundColor };
+    };
+    const before = await look();
+    rows = rows.slice(1);
+    fireEvent.change(screen.getByRole('textbox', { name: 'Search ideas' }), { target: { value: 'ships' } });
+    await waitFor(() => expect(screen.getAllByTestId('matrix-dot')).toHaveLength(1));
+    expect(await look()).toEqual(before);
+  });
+
+  it('says so when the ideas that match have no assumptions', async () => {
+    open();
+    tab('Matrix');
+    await screen.findAllByTestId('matrix-dot');
+    rows = [row(5, 'exploring')];
+    fireEvent.change(screen.getByRole('textbox', { name: 'Search ideas' }), { target: { value: 'reorder' } });
+    expect(await screen.findByText('The ideas that match have no assumptions yet.')).toBeTruthy();
   });
 
   it('shows only the key of a ticket that cannot be read', async () => {

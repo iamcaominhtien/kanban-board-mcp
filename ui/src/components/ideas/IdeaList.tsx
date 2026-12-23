@@ -203,6 +203,11 @@ export function IdeaList({
     return () => window.removeEventListener('keydown', onKey);
   }, [ideas, selectedId, onSelect, onOpen]);
 
+  // the row the arrow keys reach may be below the fold
+  useEffect(() => {
+    bodyRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest' });
+  }, [selectedId]);
+
   async function assign(idea: IdeaRow, projectId: string | null) {
     setAssigning(null);
     if (!projectId) return;

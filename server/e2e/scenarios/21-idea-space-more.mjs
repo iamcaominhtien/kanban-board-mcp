@@ -241,7 +241,8 @@ export default {
       await p.getByRole('dialog', { name: /^Ticket / }).getByRole('button', { name: 'Close', exact: true }).click();
       await p.getByRole('dialog', { name: /^Ticket / }).waitFor({ state: 'detached' });
       await p.getByRole('button', { name: 'Idea Space' }).click();
-      await view('Matrix').click();
+      // the ticket opened on its board; Idea Space is where it was left, with the dot still picked
+      await m.locator('[aria-pressed="true"][aria-label^="Most users prefer dark"]').waitFor();
       await m.getByRole('button', { name: /^People work on trains/ }).click();
     });
     await s.step('Matrix: Open the idea goes to its page', async () => {

@@ -317,6 +317,18 @@ export default {
               },
             });
           }
+          // the Board AI beside it takes a third of the window: every control stays in what is left
+          if (size.width >= 1024) {
+            const ai = p.getByRole('complementary', { name: 'Board AI' });
+            await p.keyboard.press('Control+j');
+            await ai.waitFor();
+            const root = p.getByTestId('idea-space');
+            for (const id of ['idea-switcher', 'inbox-button', 'new-idea']) await reachable(p.getByTestId(id), `Idea Space beside the Board AI @${tag}: ${id}`);
+            const cut = await root.evaluate((el) => [...el.querySelectorAll('.is-head > *')].filter((c) => c.getBoundingClientRect().right > el.getBoundingClientRect().right + 1).map((c) => c.className));
+            if (cut.length) throw new Error(`the header is cut off beside the Board AI @${tag}: ${cut.join(', ')}`);
+            await p.keyboard.press('Control+j');
+            await ai.waitFor({ state: 'detached' });
+          }
           await p.getByTestId('inbox-button').click();
           await p.getByRole('heading', { name: 'Triage' }).waitFor();
           await record('triage', theme, size, { controls: { 'New idea': p.getByTestId('new-idea'), Notifications: bell() } });

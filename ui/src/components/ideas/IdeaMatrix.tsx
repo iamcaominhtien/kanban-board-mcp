@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ideaRuleError, useEditAssumption } from '../../api/ideas';
 import type { AssumptionImpact, AssumptionState, IdeaAssumption, IdeaRow, IdeaStage } from '../../types/idea';
 import { useToast } from '../Toast';
@@ -19,7 +19,12 @@ interface Dot {
   y: number;
   color: string;
   label: string;
+  /** A disproved assumption: its label says so, and must not be the one without room. */
+  first: boolean;
 }
+
+/** The number in an idea's key (`IDEA-14` is 14). */
+const ideaNumber = (id: string) => Number(/\d+$/.exec(id)?.[0] ?? 0);
 
 /** The plot in px until it is measured: its smallest height, and its width in a laptop window. */
 const PLOT = { width: 880, height: 600 };
@@ -45,29 +50,34 @@ const hits = (a: Box, b: Box) =>
   a.left < b.right && b.left < a.right && Math.abs(a.y - b.y) < (a.height + b.height) / 2;
 
 /** How far a dot may be moved sideways to make room, as shares of the plot, nearest first. */
-const SHIFTS = [0, 0.02, -0.02, 0.04, -0.04, 0.07, -0.07, 0.1, 0.14];
-/** After this many dots without room for a label, a half counts as full and the rest are not tried. */
+const SHIFTS = [0, 0.02, -0.02, 0.04, -0.04, 0.07, -0.07, 0.1, 0.14, 0.18, 0.22, 0.26];
+/** After this many dots without room for a label, a quarter counts as full and the rest are not tried. */
 const FULL = 4;
 
 /**
  * Finds room for every dot and its label, so that no label covers another label or a dot. A dot moves as little as
  * possible and never leaves its quarter of the plot: the quarter says how much the assumption matters and whether it is
- * settled. The label runs right of its dot, or left of it (`labelLeft`) where the right has no room. When a half is
- * full, the dot is `crowded`: it is drawn without its label.
- * @param dots - Where each dot belongs, as shares of the plot (0 to 1, from the bottom left), and its label's text.
+ * settled. The label runs right of its dot, or left of it (`labelLeft`) where the right has no room; what is settled
+ * keeps such a label on its own side, or it would read as something to test. When a quarter is full, the dot is
+ * `crowded`: it is drawn without its label.
+ * @param dots - Where each dot belongs, as shares of the plot (0 to 1, from the bottom left), its label's text, and
+ *   whether it gets its place and its label before the others (`first`).
  * @param plot - The size of the plot in px.
  */
-export function spreadDots<T extends { x: number; y: number; label: string }>(
+export function spreadDots<T extends { x: number; y: number; label: string; first?: boolean }>(
   dots: T[],
   plot: { width: number; height: number } = PLOT,
 ): (T & { labelLeft: boolean; crowded: boolean })[] {
   const taken: { dot: Box; label: Box | null; placed: T & { labelLeft: boolean; crowded: boolean } }[] = [];
   const middle = plot.height / 2;
-  const noRoom = { top: 0, bottom: 0 };
+  /** Dots without room for a label so far, by quarter. */
+  const noRoom: Record<string, number> = {};
   return [...dots]
-    .sort((a, b) => b.y - a.y || a.x - b.x)
+    .sort((a, b) => Number(b.first ?? false) - Number(a.first ?? false) || b.y - a.y || a.x - b.x)
     .map((d) => {
       const half = d.y >= 0.5 ? 'top' : 'bottom';
+      const quarter = `${half} ${d.x < 0.5 ? 'open' : 'settled'}`;
+      const full = (noRoom[quarter] ?? 0) >= FULL;
       const [low, high] =
         half === 'top' ? [middle + LABEL_HEIGHT / 2 + 2, plot.height - EDGE] : [EDGE, middle - LABEL_HEIGHT / 2 - 2];
       const [minX, maxX] = d.x < 0.5 ? [0.02, 0.47] : [0.53, 0.98];
@@ -92,20 +102,21 @@ export function spreadDots<T extends { x: number; y: number; label: string }>(
         }
         return null;
       };
+      const firstLeft = d.x < 0.5 ? 0 : plot.width / 2;
       const withLabel = (left: boolean) =>
         nearest((x, y) => {
           const box = labelAt(x, y, left);
-          return box.left >= 0 && box.right <= plot.width && free(dotAt(x, y)) && free(box);
+          return box.left >= firstLeft && box.right <= plot.width && free(dotAt(x, y)) && free(box);
         });
       let labelLeft = false;
-      let place = noRoom[half] < FULL ? withLabel(false) : null;
-      if (!place && noRoom[half] < FULL) {
+      let place = full ? null : withLabel(false);
+      if (!place && !full) {
         place = withLabel(true);
         labelLeft = place !== null;
       }
       const crowded = place === null;
       if (!place) {
-        noRoom[half] += 1;
+        noRoom[quarter] = (noRoom[quarter] ?? 0) + 1;
         labelLeft = d.x * plot.width + LABEL_GAP + width > plot.width;
         place = nearest((x, y) => free(dotAt(x, y))) ??
           nearest((x, y) => free(dotAt(x, y), false)) ?? { x: d.x * plot.width, y: wanted };
@@ -140,18 +151,22 @@ interface MatrixProps {
   ideas: IdeaRow[];
   /** Only the ideas of this stage; every open idea when null. */
   stage: IdeaStage | null;
+  /** The dot that is picked when the matrix opens (you come back from its test ticket). */
+  initialDot?: string | null;
   /** A search or a stage narrows what is shown: say "no match" instead of "nothing yet". */
   filtered: boolean;
   onClear: () => void;
   onOpen: (id: string) => void;
-  onOpenTicket: (ticketId: string) => void;
+  /** The test ticket of the picked dot was clicked. */
+  onOpenTicket: (ticketId: string, dot: string) => void;
 }
 
 /** Matrix: each dot is one assumption of an open idea. Top-left is where the risk is. */
-export function IdeaMatrix({ ideas, stage, filtered, onClear, onOpen, onOpenTicket }: MatrixProps) {
+export function IdeaMatrix({ ideas, stage, initialDot, filtered, onClear, onOpen, onOpenTicket }: MatrixProps) {
   const toast = useToast();
   const edit = useEditAssumption();
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(initialDot ?? null);
+  const openRef = useRef<HTMLButtonElement>(null);
   // a dot with no room for its label shows it while it is pointed at or focused
   const [hovered, setHovered] = useState<string | null>(null);
 
@@ -166,7 +181,9 @@ export function IdeaMatrix({ ideas, stage, filtered, onClear, onOpen, onOpenTick
 
   const dots = useMemo(() => {
     const out: Dot[] = [];
-    ideas.forEach((idea, n) => {
+    ideas.forEach((idea) => {
+      // from the key, not the place in the list: a search or a new order must not recolour or move an idea
+      const n = ideaNumber(idea.id);
       if (stage && idea.stage !== stage) return;
       idea.assumptions.forEach((a, k) => {
         // a small fixed offset keeps dots of the same position apart without moving them between renders
@@ -179,6 +196,7 @@ export function IdeaMatrix({ ideas, stage, filtered, onClear, onOpen, onOpenTick
           y: IMPACT_Y[a.impact] + offset / 2,
           color: PALETTE[n % PALETTE.length],
           label: a.state === 'disproved' ? `${a.text} (disproved)` : a.text,
+          first: a.state === 'disproved',
         });
       });
     });
@@ -188,11 +206,20 @@ export function IdeaMatrix({ ideas, stage, filtered, onClear, onOpen, onOpenTick
   const current = dots.find((d) => d.key === selected) ?? null;
 
   if (dots.length === 0) {
-    if (filtered) return <NoMatch onClear={onClear} />;
+    if (filtered && ideas.every((i) => stage && i.stage !== stage)) return <NoMatch onClear={onClear} />;
     return (
       <div className="is-empty">
         <h3 aria-level={2}>No assumptions to plot</h3>
-        <div>Write what must be true for an idea to work. Each assumption becomes a dot here.</div>
+        <div>
+          {filtered
+            ? 'The ideas that match have no assumptions yet.'
+            : 'Write what must be true for an idea to work. Each assumption becomes a dot here.'}
+        </div>
+        {filtered && (
+          <button type="button" className="is-btn" style={{ marginTop: 14 }} onClick={onClear}>
+            Clear search and filters
+          </button>
+        )}
       </div>
     );
   }
@@ -200,6 +227,8 @@ export function IdeaMatrix({ ideas, stage, filtered, onClear, onOpen, onOpenTick
   async function setState(d: Dot, status: AssumptionState) {
     try {
       await edit.mutateAsync({ id: d.idea.id, assumptionId: d.assumption.id, status });
+      // the button that was pressed goes away: keep the keyboard in the panel
+      openRef.current?.focus();
       toast.success(status === 'validated' ? 'Marked validated' : 'Marked disproved');
     } catch (e) {
       toast.error('Could not change the assumption', ideaRuleError(e).message);
@@ -283,11 +312,20 @@ export function IdeaMatrix({ ideas, stage, filtered, onClear, onOpen, onOpenTick
               </dd>
             </dl>
             {current.assumption.testTicketId ? (
-              <TicketMiniCard ticketId={current.assumption.testTicketId} lead="Test:" onOpen={onOpenTicket} />
+              <TicketMiniCard
+                ticketId={current.assumption.testTicketId}
+                lead="Test:"
+                onOpen={(id) => onOpenTicket(id, current.key)}
+              />
             ) : (
               <div className="is-tcard is-muted">No test yet</div>
             )}
-            <button type="button" className="is-btn is-btn-primary is-btn-wide" onClick={() => onOpen(current.idea.id)}>
+            <button
+              ref={openRef}
+              type="button"
+              className="is-btn is-btn-primary is-btn-wide"
+              onClick={() => onOpen(current.idea.id)}
+            >
               <IdeaIcon name="arrowUpRight" size={14} />
               Open the idea
             </button>
@@ -300,8 +338,8 @@ export function IdeaMatrix({ ideas, stage, filtered, onClear, onOpen, onOpenTick
           </>
         ) : (
           <div className="is-muted">
-            Pick a dot to see what the assumption is, how it is being tested and which idea it belongs to. Colour shows
-            the idea; red is disproved.
+            Pick a dot to see what the assumption is, how it is being tested and which idea it belongs to. The dots of
+            one idea share a colour; a red one is disproved.
           </div>
         )}
       </aside>
