@@ -334,6 +334,13 @@ export default {
       const r = row(i.id);
       await r.waitFor();
       await r.getByRole('button', { name: 'Assign' }).click();
+      // the arrow keys only look for a project: nothing moves before Enter or Move
+      const menu = r.getByLabel('Project', { exact: true });
+      await menu.press('ArrowDown');
+      await r.getByRole('button', { name: 'Move', exact: true }).waitFor();
+      expect((await idea(i.id)).project_id === null, 'an arrow key must not move the idea');
+      await menu.press('Escape');
+      await r.getByRole('button', { name: 'Assign' }).click();
       await r.getByLabel('Project', { exact: true }).selectOption({ label: 'Beta Project (BET)' });
       await r.getByText('Beta Project', { exact: true }).waitFor();
       await r.getByRole('button', { name: 'Assign' }).waitFor({ state: 'detached' });

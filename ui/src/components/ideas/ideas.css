@@ -243,6 +243,11 @@ html[data-theme='bw'] .is-dot-disproved:not(.is-dot-sel, :hover) {
   color: var(--color-text-sec);
   font-size: 11.5px;
 }
+.is-assign {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
 .is-warn {
   display: inline-flex;
   align-items: center;
@@ -500,15 +505,24 @@ html[data-theme='bw'] .is-dot-disproved:not(.is-dot-sel, :hover) {
 .is-hd-n {
   font-weight: 700;
 }
-/* what gives way first: the key cap, then the words of controls that keep their icon, then the gaps */
-@container is-head (max-width: 1240px) {
-  .is-hd-kbd {
+.is-switch-name {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 700;
+}
+/* What gives way first: the key cap, then the word of Ask, then the words of the views you are not in. The search
+   narrows before any of them. Stages holds one control more than the List, and Matrix a wider one. */
+@container is-head (max-width: 1052px) {
+  .is-head-list .is-hd-kbd {
     display: none;
   }
+  .is-head-list .is-switch-name {
+    max-width: 110px;
+  }
 }
-@container is-head (max-width: 1130px) {
-  .is-tab:not([aria-selected='true']) .is-tab-t,
-  .is-hd-opt {
+@container is-head (max-width: 992px) {
+  .is-head-list .is-hd-opt {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -516,8 +530,74 @@ html[data-theme='bw'] .is-dot-disproved:not(.is-dot-sel, :hover) {
     clip-path: inset(50%);
     white-space: nowrap;
   }
-  .is-switch-name {
-    max-width: 130px;
+  .is-head-list .is-switch-name {
+    max-width: 110px;
+  }
+}
+@container is-head (max-width: 962px) {
+  .is-head-list .is-tab:not([aria-selected='true']) .is-tab-t {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+@container is-head (max-width: 1182px) {
+  .is-head-stages .is-hd-kbd {
+    display: none;
+  }
+}
+@container is-head (max-width: 1152px) {
+  .is-head-stages .is-hd-opt {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .is-head-stages .is-switch-name {
+    max-width: 110px;
+  }
+}
+@container is-head (max-width: 1062px) {
+  .is-head-stages .is-tab:not([aria-selected='true']) .is-tab-t {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+@container is-head (max-width: 1212px) {
+  .is-head-matrix .is-hd-kbd {
+    display: none;
+  }
+}
+@container is-head (max-width: 1162px) {
+  .is-head-matrix .is-hd-opt {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .is-head-matrix .is-switch-name {
+    max-width: 110px;
+  }
+}
+@container is-head (max-width: 1082px) {
+  .is-head-matrix .is-tab:not([aria-selected='true']) .is-tab-t {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }
 @container is-head (max-width: 1015px) {
@@ -549,14 +629,29 @@ html[data-theme='bw'] .is-dot-disproved:not(.is-dot-sel, :hover) {
   }
 }
 /* the triage header carries more: the hint and the progress bar go first, the count last */
+.is-triage-progress.is-bar {
+  width: 160px;
+}
 @container is-triage-head (max-width: 1640px) {
   .is-triage-sub {
     display: none;
   }
 }
-@container is-triage-head (max-width: 1350px) {
-  .is-triage-progress.is-bar,
+@container is-triage-head (max-width: 1326px) {
+  .is-triage-progress.is-bar {
+    width: 80px;
+  }
+  .is-switch-name {
+    max-width: 110px;
+  }
+}
+@container is-triage-head (max-width: 1246px) {
   .is-hd-kbd {
+    display: none;
+  }
+}
+@container is-triage-head (max-width: 1218px) {
+  .is-triage-progress.is-bar {
     display: none;
   }
 }
@@ -569,9 +664,6 @@ html[data-theme='bw'] .is-dot-disproved:not(.is-dot-sel, :hover) {
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
-  }
-  .is-switch-name {
-    max-width: 130px;
   }
 }
 @container is-triage-head (max-width: 1000px) {
@@ -609,12 +701,6 @@ html[data-theme='bw'] .is-dot-disproved:not(.is-dot-sel, :hover) {
 
 .is-switch {
   position: relative;
-}
-.is-switch-name {
-  max-width: 220px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-weight: 700;
 }
 .is-switch-menu {
   position: absolute;
@@ -784,7 +870,8 @@ html[data-theme='bw'] .is-dot-disproved:not(.is-dot-sel, :hover) {
     width: 110px;
   }
   .is-th-ready {
-    width: 154px;
+    /* "No assumptions" beside its bar */
+    width: 180px;
   }
   .is-th-demand {
     width: 104px;
@@ -1469,9 +1556,6 @@ button.is-tcard:focus-visible {
 }
 .is-triage-head > .is-grow {
   flex-shrink: 1;
-}
-.is-triage-progress.is-bar {
-  width: 160px;
 }
 .is-focus > .is-link {
   align-self: flex-start;

@@ -443,7 +443,7 @@ export function IdeaSpace({
   return (
     <div className="is-root" data-testid="idea-space">
       {!triage && (
-        <div className="is-head">
+        <div className={`is-head is-head-${view}`}>
           <h1 className="is-head-bulb" title="Idea Space">
             <BulbIcon size={18} />
             <span className="is-sr">Idea Space</span>

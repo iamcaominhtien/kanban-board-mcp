@@ -145,6 +145,36 @@ function IdeaSub({ idea }: { idea: IdeaRow }) {
   );
 }
 
+/**
+ * The project menu of an idea that has none. A project picked in the open menu is taken at once. On a closed menu the
+ * arrow keys and letters change the value while they look for a project, so there it waits for Enter or "Move".
+ */
+function AssignProject({ onAssign, onCancel }: { onAssign: (id: string | null) => void; onCancel: () => void }) {
+  const [picked, setPicked] = useState<string | null>(null);
+  const looking = useRef(false);
+  return (
+    <span
+      className="is-assign"
+      onPointerDown={() => (looking.current = false)}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') onCancel();
+        else if (e.key === 'Enter' && picked && (e.target as HTMLElement).tagName === 'SELECT') {
+          e.preventDefault();
+          e.stopPropagation();
+          onAssign(picked);
+        } else looking.current = e.key.length === 1 ? e.key !== ' ' : /^(Arrow|Home|End|Page)/.test(e.key) && !e.altKey;
+      }}
+    >
+      <ProjectSelect autoFocus value={picked} onChange={(id) => (looking.current ? setPicked(id) : onAssign(id))} />
+      {picked && (
+        <button type="button" className="is-btn is-btn-sm is-btn-primary" onClick={() => onAssign(picked)}>
+          Move
+        </button>
+      )}
+    </span>
+  );
+}
+
 interface ListProps {
   ideas: IdeaRow[];
   scope: IdeaScope;
@@ -211,9 +241,19 @@ export function IdeaList({
   async function assign(idea: IdeaRow, projectId: string | null) {
     setAssigning(null);
     if (!projectId) return;
+    const undo = async () => {
+      try {
+        await setProject.mutateAsync({ id: idea.id, projectId: null });
+      } catch (e) {
+        toast.error('Could not undo the move', ideaRuleError(e).message);
+      }
+    };
     try {
       await setProject.mutateAsync({ id: idea.id, projectId });
-      toast.success(`Moved to ${projectName.get(projectId)?.name ?? 'the project'}`, idea.title);
+      toast.success(`Moved to ${projectName.get(projectId)?.name ?? 'the project'}`, idea.title, undefined, {
+        label: 'Undo',
+        onClick: () => void undo(),
+      });
     } catch (e) {
       toast.error('Could not move the idea', ideaRuleError(e).message);
     }
@@ -270,9 +310,7 @@ export function IdeaList({
                       <span className="is-dot" style={{ background: project.color }} /> <span>{project.name}</span>
                     </span>
                   ) : assigning === idea.id ? (
-                    <span onKeyDown={(e) => e.key === 'Escape' && setAssigning(null)}>
-                      <ProjectSelect autoFocus value={null} onChange={(id) => void assign(idea, id)} />
-                    </span>
+                    <AssignProject onAssign={(id) => void assign(idea, id)} onCancel={() => setAssigning(null)} />
                   ) : (
                     <span className="is-row-project">
                       <span className="is-warn">No project</span>

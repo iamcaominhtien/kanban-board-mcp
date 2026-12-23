@@ -162,6 +162,27 @@ describe('the list', () => {
     fireEvent.change(within(first).getByRole('combobox', { name: 'Project' }), { target: { value: 'p2' } });
     await waitFor(() => expect(http.put).toHaveBeenCalledWith(expect.any(String), { projectId: 'p2' }));
     await screen.findByText(/^Moved to Mobile App/);
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(http.put).toHaveBeenLastCalledWith(expect.any(String), { projectId: null }));
+  });
+
+  it('does not move an idea while the arrow keys look for a project', async () => {
+    rows = [row(1, 'exploring', { projectId: null })];
+    http.put.mockImplementation(() => ok({}));
+    open();
+    pickScope(/^No project/);
+    const first = await screen.findByTestId('idea-row-IDEA-1');
+    fireEvent.click(within(first).getByRole('button', { name: 'Assign' }));
+    await within(first).findByRole('option', { name: 'Mobile App (MOB)' });
+    const menu = within(first).getByRole('combobox', { name: 'Project' });
+    for (const id of ['p1', 'p2']) {
+      fireEvent.keyDown(menu, { key: 'ArrowDown' });
+      fireEvent.change(menu, { target: { value: id } });
+    }
+    expect(http.put).not.toHaveBeenCalled();
+    expect(within(first).getByRole('button', { name: 'Move' })).toBeTruthy();
+    fireEvent.keyDown(menu, { key: 'Enter' });
+    await waitFor(() => expect(http.put).toHaveBeenCalledWith(expect.any(String), { projectId: 'p2' }));
   });
 });
 
