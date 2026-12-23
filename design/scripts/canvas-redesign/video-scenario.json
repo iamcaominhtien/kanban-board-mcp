@@ -1,0 +1,809 @@
+{
+ "name": "canvas-redesign",
+ "voice": "vi-VN-HoaiMyNeural",
+ "tempo": 1.08,
+ "bpm": 76,
+ "ready": "text:This canvas is empty",
+ "intro": {
+  "title": "Canvas mới",
+  "subtitle": "Bản bấm thử của thiết kế, chưa phải sản phẩm",
+  "chips": [
+   "Dựng màn hình bằng tay",
+   "Sửa frame do AI làm",
+   "Bình luận",
+   "Trình chiếu"
+  ],
+  "say": "Đây là thiết kế mới của Canvas, chạy trên một bản bấm thử. Mình đi qua năm việc thường làm."
+ },
+ "scenes": [
+  {
+   "kind": "app",
+   "cap": "1. Canvas trống: chỉ có một việc rõ ràng để làm",
+   "say": "Việc thứ nhất. Canvas trống nói rõ cần làm gì, và bày sẵn ba cách bắt đầu.",
+   "steps": [
+    {
+     "do": "spot",
+     "target": "css:.empty"
+    },
+    {
+     "do": "until",
+     "frac": 0.75
+    },
+    {
+     "do": "spot"
+    },
+    {
+     "do": "click",
+     "target": "css:[data-act=\"newframe\"]",
+     "settle": 1.0
+    }
+   ]
+  },
+  {
+   "kind": "app",
+   "cap": "2. Dựng màn hình: bấm Insert, chọn thứ cần thêm",
+   "say": "Việc thứ hai, tự dựng một màn hình. Bấm Insert rồi chọn tiêu đề, nút bấm và hai ô nhập.",
+   "steps": [
+    {
+     "do": "click",
+     "target": "css:[data-act=\"insert\"]"
+    },
+    {
+     "do": "click",
+     "target": "css:[data-act=\"add:Text\"]",
+     "settle": 0.5
+    },
+    {
+     "do": "click",
+     "target": "css:[data-act=\"style:Heading\"]",
+     "settle": 0.4
+    },
+    {
+     "do": "click",
+     "target": "css:[data-act=\"insert\"]",
+     "settle": 0.4
+    },
+    {
+     "do": "click",
+     "target": "css:[data-act=\"add:Button\"]",
+     "settle": 0.5
+    },
+    {
+     "do": "click",
+     "target": "css:[data-act=\"insert\"]",
+     "settle": 0.4
+    },
+    {
+     "do": "click",
+     "target": "css:[data-act=\"add:Input\"]",
+     "settle": 0.5
+    },
+    {
+     "do": "click",
+     "target": "css:[data-act=\"insert\"]",
+     "settle": 0.4
+    },
+    {
+     "do": "click",
+     "target": "css:[data-act=\"add:Input\"]",
+     "settle": 0.5
+    }
+   ]
+  },
+  {
+   "kind": "app",
+   "cap": "Kéo nút xuống dưới hai ô nhập",
+   "say": "Nút đang nằm trên, mình kéo nó xuống dưới hai ô nhập. Vạch cam cho biết nó sẽ rơi vào đâu.",
+   "steps": [
+    {
+     "do": "drag",
+     "target": "css:.live [data-el]:nth-child(2)",
+     "dx": 0,
+     "dy": 330,
+     "ms": 1800
+    }
+   ]
+  },
+  {
+   "kind": "app",
+   "cap": "Đổi màu nút, rồi Undo",
+   "say": "Chọn nút rồi đổi màu ở bảng bên phải. Không ưng thì bấm Undo, màu cũ trở lại.",
+   "steps": [
+    {
+     "do": "click",
+     "target": "css:.right [aria-label=\"Violet\"]"
+    },
+    {
+     "do": "wait",
+     "seconds": 1.2
+    },
+    {
+     "do": "click",
+     "target": "css:[data-act=\"undo\"]"
+    }
+   ]
+  },
+  {
+   "kind": "app",
+   "cap": "Sửa chữ ngay trên màn hình",
+   "say": "Muốn đổi chữ thì chọn tiêu đề, bấm Text và gõ thẳng lên đó, gõ tiếng Việt bình thường.",
+   "steps": [
+    {
+     "do": "click",
+     "target": "css:.live [data-el]:nth-child(1)",
+     "settle": 0.6
+    },
+    {
+     "do": "click",
+     "target": "css:#overlay [data-act=\"text\"]",
+     "settle": 0.5
+    },
+    {
+     "do": "type",
+     "text": "Chào mừng trở lại"
+    },
+    {
+     "do": "key",
+     "key": "Enter"
+    }
+   ]
+  },
+  {
+   "kind": "app",
+   "cap": "Hai giao diện: giấy sáng và studio đêm",
+   "say": "Nút này đổi giữa giao diện sáng và tối lúc nào cũng được, cho đỡ mỏi mắt. Màn hình bạn vẽ không đổi màu.",
+   "steps": [
+    {
+     "do": "click",
+     "target": "css:[data-act=\"look\"]",
+     "settle": 1.6
+    },
+    {
+     "do": "cam",
+     "target": "css:.bar [data-act=\"look\"]",
+     "scale": 1.6
+    },
+    {
+     "do": "wait",
+     "seconds": 0.8
+    },
+    {
+     "do": "cam"
+    }
+   ]
+  },
+  {
+   "kind": "app",
+   "cap": "3. Sửa một frame do AI làm",
+   "say": "Việc thứ ba, sửa một frame AI đã làm. Frame này có biểu đồ đang chuyển động.",
+   "steps": [
+    {
+     "do": "click",
+     "target": "css:[data-act=\"flow:ai\"]"
+    },
+    {
+     "do": "click",
+     "target": "css:[data-fr]",
+     "settle": 0.5
+    },
+    {
+     "do": "key",
+     "key": "Enter"
+    },
+    {
+     "do": "wait",
+     "seconds": 0.8
+    }
+   ]
+  },
+  {
+   "kind": "app",
+   "cap": "Trước khi mất thứ gì, Canvas nói bằng một câu dễ hiểu",
+   "say": "Đổi màu thì biểu đồ vẫn chạy. Chỉ khi kéo dời nó ra chỗ khác, Canvas mới hỏi trước, nói rõ sẽ mất gì. Mình đồng ý.",
+   "steps": [
+    {
+     "do": "click",
+     "target": "css:.live [data-el]:has(.grow)",
+     "settle": 0.6
+    },
+    {
+     "do": "click",
+     "target": "css:.right [aria-label=\"Violet\"]",
+     "settle": 1.2
+    },
+    {
+     "do": "click",
+     "target": "css:.right [data-act=\"free\"]",
+     "settle": 0.8
+    },
+    {
+     "do": "spot",
+     "target": "css:.dialog"
+    },
+    {
+     "do": "until",
+     "frac": 0.85
+    },
+    {
+     "do": "spot"
+    },
+    {
+     "do": "click",
+     "target": "css:[data-act=\"dlg:yes\"]",
+     "settle": 1.0
+    }
+   ]
+  },
+  {
+   "kind": "app",
+   "cap": "AI sửa sau bạn: có thông báo, và lấy lại được bản cũ",
+   "say": "Nếu sau đó AI sửa frame này, bạn thấy thông báo. Mở các bản cũ, bấm Bring back, biểu đồ lại chuyển động.",
+   "steps": [
+    {
+     "do": "click",
+     "target": "css:.pretend"
+    },
+    {
+     "do": "click",
+     "target": "css:[data-act=\"seeversions\"]"
+    },
+    {
+     "do": "click",
+     "target": "css:.card:has-text(\"Before you edited\") button"
+    },
+    {
+     "do": "wait",
+     "seconds": 1.0
+    }
+   ]
+  },
+  {
+   "kind": "app",
+   "cap": "4. Bình luận: bấm vào đâu, viết ngay ở đó",
+   "say": "Việc thứ tư, góp ý. Chọn công cụ bình luận, thanh nhỏ phía trên cho bốn cách đánh dấu. Cách đầu là ghim: bấm vào chỗ cần nói, hộp viết mở ngay bên cạnh.",
+   "steps": [
+    {
+     "do": "click",
+     "target": "css:[data-act=\"flow:review\"]"
+    },
+    {
+     "do": "click",
+     "target": "css:[data-act=\"tool:Comment\"]",
+     "settle": 0.4
+    },
+    {
+     "do": "spot",
+     "target": "css:.ways"
+    },
+    {
+     "do": "wait",
+     "seconds": 1.6
+    },
+    {
+     "do": "spot"
+    },
+    {
+     "do": "click",
+     "target": "css:#stage [data-el]:has-text(\"Chào\")",
+     "settle": 0.6
+    },
+    {
+     "do": "spot",
+     "target": "css:.cpop"
+    },
+    {
+     "do": "wait",
+     "seconds": 1.2
+    },
+    {
+     "do": "spot"
+    }
+   ]
+  },
+  {
+   "kind": "app",
+   "cap": "Gõ @ để nhắc một người hoặc AI",
+   "say": "Gõ a còng để gọi đúng người, hoặc gọi AI. Chọn tên trong danh sách, viết tiếp, rồi bấm Control Enter để gửi. Enter không thì chỉ xuống dòng.",
+   "steps": [
+    {
+     "do": "type",
+     "text": "Nhờ @",
+     "target": "css:[data-draft]"
+    },
+    {
+     "do": "cam",
+     "target": "css:.cpop",
+     "scale": 1.6
+    },
+    {
+     "do": "wait",
+     "seconds": 1.0
+    },
+    {
+     "do": "click",
+     "target": "css:[data-mention=\"0\"]",
+     "settle": 0.5
+    },
+    {
+     "do": "type",
+     "text": "xem giúp dòng chào này"
+    },
+    {
+     "do": "wait",
+     "seconds": 0.8
+    },
+    {
+     "do": "key",
+     "key": "Control+Enter"
+    },
+    {
+     "do": "wait",
+     "seconds": 0.6
+    },
+    {
+     "do": "cam"
+    }
+   ]
+  },
+  {
+   "kind": "app",
+   "cap": "Gắn vào một phần tử: ghim đi theo nó",
+   "say": "Cách thứ hai, chọn đúng một phần tử, ví dụ nút Đăng nhập. Nó được viền lại, và ghim sẽ đi theo nút dù sau này nút đổi chỗ.",
+   "steps": [
+    {
+     "do": "click",
+     "target": "css:[data-act=\"tool:Comment\"]",
+     "settle": 0.4
+    },
+    {
+     "do": "click",
+     "target": "css:[data-act=\"way:element\"]",
+     "settle": 0.4
+    },
+    {
+     "do": "click",
+     "target": "css:#stage [data-el]:has-text(\"Đăng nhập\")",
+     "settle": 0.6
+    },
+    {
+     "do": "type",
+     "text": "Nút này nên màu **xanh lá**",
+     "target": "css:[data-draft]"
+    },
+    {
+     "do": "cam",
+     "target": "css:.cpop",
+     "scale": 1.6
+    },
+    {
+     "do": "click",
+     "target": "css:[data-act=\"ctab:Preview:draft\"]",
+     "settle": 1.2
+    },
+    {
+     "do": "cam"
+    },
+    {
+     "do": "click",
+     "target": "css:[data-act=\"send\"]",
+     "settle": 0.8
+    },
+    {
+     "do": "spot",
+     "target": "css:[data-mark=\"element\"]"
+    },
+    {
+     "do": "wait",
+     "seconds": 1.0
+    },
+    {
+     "do": "spot"
+    }
+   ]
+  },
+  {
+   "kind": "app",
+   "cap": "Khoanh một vùng, hoặc vẽ tay",
+   "say": "Cần nói về cả một vùng thì kéo một khung quanh nó. Muốn chỉ nhanh một chỗ thì vẽ tay luôn lên màn hình.",
+   "steps": [
+    {
+     "do": "click",
+     "target": "css:[data-act=\"tool:Comment\"]",
+     "settle": 0.4
+    },
+    {
+     "do": "click",
+     "target": "css:[data-act=\"way:box\"]",
+     "settle": 0.4
+    },
+    {
+     "do": "drag",
+     "target": "css:#stage [data-el]:has-text(\"Email\")",
+     "dx": 120,
+     "dy": 62,
+     "ms": 1100
+    },
+    {
+     "do": "type",
+     "text": "Hai ô này sát nhau quá",
+     "target": "css:[data-draft]"
+    },
+    {
+     "do": "key",
+     "key": "Control+Enter"
+    },
+    {
+     "do": "wait",
+     "seconds": 0.6
+    },
+    {
+     "do": "click",
+     "target": "css:[data-act=\"tool:Comment\"]",
+     "settle": 0.4
+    },
+    {
+     "do": "click",
+     "target": "css:[data-act=\"way:draw\"]",
+     "settle": 0.4
+    },
+    {
+     "do": "drag",
+     "target": "css:#stage [data-fr]",
+     "dx": 90,
+     "dy": 70,
+     "ms": 1100
+    },
+    {
+     "do": "type",
+     "text": "Chỗ này trống quá",
+     "target": "css:[data-draft]"
+    }
+   ]
+  },
+  {
+   "kind": "app",
+   "cap": "Đính kèm ảnh cho dễ hiểu",
+   "say": "Có thể kèm một tấm ảnh. Ảnh tải lên xong hiện thành hình nhỏ, rồi mới gửi đi.",
+   "steps": [
+    {
+     "do": "click",
+     "target": "css:[data-act=\"attach:draft\"]",
+     "settle": 1.4
+    },
+    {
+     "do": "spot",
+     "target": "css:.cpop .chips"
+    },
+    {
+     "do": "wait",
+     "seconds": 1.4
+    },
+    {
+     "do": "spot"
+    },
+    {
+     "do": "click",
+     "target": "css:[data-act=\"send\"]",
+     "settle": 0.8
+    }
+   ]
+  },
+  {
+   "kind": "app",
+   "cap": "Bấm vào ghim để đọc và trả lời",
+   "say": "Mỗi bình luận là một ghim có số. Bấm vào ghim số hai, cuộc trao đổi mở ra ngay trên mặt bàn, còn bên phải là danh sách đầy đủ. Mình trả lời thêm một câu.",
+   "steps": [
+    {
+     "do": "click",
+     "target": "css:#overlay .pin[aria-label^=\"Comment 2\"]",
+     "settle": 1.0
+    },
+    {
+     "do": "spot",
+     "target": "css:.right"
+    },
+    {
+     "do": "wait",
+     "seconds": 1.2
+    },
+    {
+     "do": "spot"
+    },
+    {
+     "do": "type",
+     "text": "Đồng ý nhé @Lan",
+     "target": "css:.thread [data-reply]"
+    },
+    {
+     "do": "key",
+     "key": "Escape"
+    },
+    {
+     "do": "click",
+     "target": "css:.thread [data-act^=\"reply:\"]",
+     "settle": 0.8
+    }
+   ]
+  },
+  {
+   "kind": "app",
+   "cap": "Sửa lời mình viết, hoặc tạo việc từ bình luận",
+   "say": "Lời của mình thì sửa lại được. Và nếu góp ý này thành một việc phải làm, bấm Create ticket, bảng công việc có ngay một thẻ mới.",
+   "steps": [
+    {
+     "do": "click",
+     "target": "css:.thread [data-act^=\"editmsg:\"] >> nth=1",
+     "settle": 0.6
+    },
+    {
+     "do": "type",
+     "text": " Làm luôn nha."
+    },
+    {
+     "do": "click",
+     "target": "css:[data-act=\"saveedit\"]",
+     "settle": 0.8
+    },
+    {
+     "do": "click",
+     "target": "css:.thread [data-act^=\"ticket:\"]",
+     "settle": 0.8
+    },
+    {
+     "do": "spot",
+     "target": "css:.thread .ticket"
+    },
+    {
+     "do": "wait",
+     "seconds": 1.4
+    },
+    {
+     "do": "spot"
+    },
+    {
+     "do": "click",
+     "target": "css:[data-act=\"closethread\"] >> nth=0",
+     "settle": 0.5
+    }
+   ]
+  },
+  {
+   "kind": "app",
+   "cap": "Gửi một lượt cho AI",
+   "say": "Bốn góp ý đang chờ. Mình có thể để mỗi câu gửi đi ngay, hoặc gom lại rồi gửi một lượt. Bấm gửi bốn bình luận cho AI, AI bắt đầu làm.",
+   "steps": [
+    {
+     "do": "spot",
+     "target": "css:.aicard"
+    },
+    {
+     "do": "wait",
+     "seconds": 2.0
+    },
+    {
+     "do": "spot"
+    },
+    {
+     "do": "click",
+     "target": "css:[data-act=\"sendai\"]",
+     "settle": 0.6
+    },
+    {
+     "do": "spot",
+     "target": "css:.bar .aistatus"
+    },
+    {
+     "do": "wait",
+     "seconds": 1.0
+    },
+    {
+     "do": "wait",
+     "seconds": 0.8
+    },
+    {
+     "do": "spot"
+    }
+   ]
+  },
+  {
+   "kind": "app",
+   "cap": "AI làm xong: màn hình đổi đúng như đã nhờ",
+   "say": "Vài giây sau AI trả lời trong từng bình luận, và màn hình đổi theo: nút sang màu xanh lá, hai ô giãn ra, chỗ trống có thêm một dòng.",
+   "steps": [
+    {
+     "do": "wait",
+     "seconds": 3.0
+    },
+    {
+     "do": "spot",
+     "target": "css:#stage [data-fr]"
+    },
+    {
+     "do": "wait",
+     "seconds": 2.0
+    },
+    {
+     "do": "spot"
+    },
+    {
+     "do": "click",
+     "target": "css:#overlay .pin[aria-label^=\"Comment 2\"]",
+     "settle": 0.8
+    },
+    {
+     "do": "spot",
+     "target": "css:.thread .tbody"
+    },
+    {
+     "do": "wait",
+     "seconds": 2.0
+    },
+    {
+     "do": "spot"
+    }
+   ]
+  },
+  {
+   "kind": "app",
+   "cap": "Ưng rồi thì Resolve, cần lại thì Reopen",
+   "say": "Ưng rồi thì bấm Resolve, ghim biến mất cho đỡ rối. Muốn xem lại, mở mục đã xong và bấm Reopen. AI không bao giờ tự đóng bình luận của bạn.",
+   "steps": [
+    {
+     "do": "click",
+     "target": "css:.thread [data-act^=\"resolve:\"]",
+     "settle": 1.0
+    },
+    {
+     "do": "click",
+     "target": "css:[data-act=\"show:resolved\"]",
+     "settle": 1.0
+    },
+    {
+     "do": "spot",
+     "target": "css:.thcard"
+    },
+    {
+     "do": "wait",
+     "seconds": 1.0
+    },
+    {
+     "do": "spot"
+    },
+    {
+     "do": "click",
+     "target": "css:.thcard [data-act^=\"reopen:\"]",
+     "settle": 1.0
+    }
+   ]
+  },
+  {
+   "kind": "app",
+   "cap": "5. Trình chiếu: nút đã nối thì bấm là sang màn kia",
+   "say": "Việc thứ năm, trình chiếu. Bấm Present, rồi bấm nút đã được nối, Canvas chuyển sang màn tiếp theo.",
+   "steps": [
+    {
+     "do": "click",
+     "target": "css:[data-act=\"flow:present\"]",
+     "settle": 1.0
+    },
+    {
+     "do": "click",
+     "target": "css:[data-act=\"present\"]",
+     "settle": 1.6
+    },
+    {
+     "do": "click",
+     "target": "css:.presentwrap [data-el]:has-text(\"Đăng nhập\")",
+     "settle": 1.6
+    },
+    {
+     "do": "until",
+     "frac": 0.9
+    }
+   ]
+  },
+  {
+   "kind": "app",
+   "cap": "Xem như trên điện thoại, máy tính bảng",
+   "say": "Thanh dưới chọn cỡ máy. Bật Phone là thấy ngay trong khung điện thoại, chuyển sang Tablet cũng vậy.",
+   "steps": [
+    {
+     "do": "key",
+     "key": "ArrowLeft"
+    },
+    {
+     "do": "click",
+     "target": "css:[data-act=\"pkind:phone\"]",
+     "settle": 2.6
+    },
+    {
+     "do": "click",
+     "target": "css:[data-act=\"pkind:tablet\"]",
+     "settle": 2.0
+    },
+    {
+     "do": "click",
+     "target": "css:[data-act=\"pkind:desktop\"]",
+     "settle": 1.6
+    }
+   ]
+  },
+  {
+   "kind": "app",
+   "cap": "Tất cả màn hình trong một lưới",
+   "say": "All frames bày hết các màn, bấm vào màn nào là tới màn đó.",
+   "steps": [
+    {
+     "do": "click",
+     "target": "css:[data-act=\"pall\"]",
+     "settle": 2.4
+    },
+    {
+     "do": "click",
+     "target": "css:.gcard >> nth=5",
+     "settle": 1.6
+    }
+   ]
+  },
+  {
+   "kind": "app",
+   "cap": "Dải màn nhỏ, ghi chú và Focus",
+   "say": "Cần thì mở dải màn nhỏ ở dưới, hoặc Focus để giấu thanh trên.",
+   "steps": [
+    {
+     "do": "click",
+     "target": "css:[data-act=\"pstrip\"]",
+     "settle": 1.6
+    },
+    {
+     "do": "click",
+     "target": "css:[data-act=\"pstrip\"]",
+     "settle": 0.6
+    },
+    {
+     "do": "click",
+     "target": "css:[data-act=\"pfocus\"]",
+     "settle": 1.6
+    },
+    {
+     "do": "click",
+     "target": "css:.pshowbar [data-act=\"pfocus\"]",
+     "settle": 1.0
+    },
+    {
+     "do": "key",
+     "key": "Escape"
+    }
+   ]
+  },
+  {
+   "kind": "app",
+   "cap": "Tải về, chuyển sang Docs, xem mã",
+   "say": "Những việc của bản cũ vẫn còn đủ, nằm trong nút ba chấm trên cùng.",
+   "steps": [
+    {
+     "do": "click",
+     "target": "css:[data-act=\"more\"]",
+     "settle": 2.8
+    },
+    {
+     "do": "key",
+     "key": "Escape"
+    }
+   ]
+  },
+  {
+   "kind": "outro",
+   "cap": "Chờ bạn duyệt",
+   "say": "Bạn bấm thử, rồi cho biết chỗ nào cần sửa, hoặc duyệt thiết kế.",
+   "steps": []
+  }
+ ],
+ "outro": {
+  "title": "Canvas mới",
+  "tagline": "Chờ bạn duyệt thiết kế",
+  "say": "Bạn bấm thử, rồi cho biết chỗ nào cần sửa, hoặc duyệt thiết kế.",
+  "caption": "Chờ bạn duyệt thiết kế",
+  "steps": []
+ }
+}
