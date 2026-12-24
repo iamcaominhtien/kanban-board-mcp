@@ -79,11 +79,21 @@ describe('replaceProse', () => {
 describe('what follows the project, and what an AI draft replaces', () => {
   const made = (notes: string) => `Words.${notes}\n\n_From idea \`IDEA-1\`_`;
 
-  it('swaps, adds and removes the notes section only', () => {
-    const notes = (text: string) => `\n\n### Notes and comments from the idea\n\n- ${text}`;
-    expect(withNotesOf(made(notes('old')), made(notes('new')))).toBe(made(notes('new')));
-    expect(withNotesOf(made(notes('old')), made(''))).toBe(made(''));
-    expect(withNotesOf(made(''), made(notes('new')))).toBe(made(notes('new')));
+  const notes = (text: string) => `\n\n### Notes and comments from the idea\n\n- ${text}`;
+  const swap = (text: string, was: string, now: string, moved = false) =>
+    withNotesOf(text, made(was), made(now), moved);
+
+  it('swaps, adds and removes the notes section, keeping what was typed around it', () => {
+    const typed = made(`${notes('old')}\n\nMy closing words.\n\n## Plan\n\nSoon.`);
+    expect(swap(typed, notes('old'), notes('new')).text).toBe(typed.replace('- old', '- new'));
+    expect(swap(typed, notes('old'), '').text).toBe(typed.replace(notes('old'), ''));
+    expect(swap(made(''), '', notes('new')).text).toBe(made(notes('new')));
+  });
+
+  it('leaves an edited section alone until the project changes, and then says it was rebuilt', () => {
+    const edited = made(notes('my version'));
+    expect(swap(edited, notes('old'), notes('new'))).toEqual({ text: edited, rebuilt: false });
+    expect(swap(edited, notes('old'), notes('new'), true)).toEqual({ text: made(notes('new')), rebuilt: true });
   });
 
   it('cuts only a trailing list of criteria, not what the page says under that heading', () => {

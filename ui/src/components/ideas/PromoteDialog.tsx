@@ -128,14 +128,21 @@ export function PromoteDialog({ idea, projects, onClose, onOpenTicket, onPromote
   });
 
   // the preview fills in the description, and again for another project; an edited text only gets the new notes
-  const generated = useRef<string | null>(null);
+  const generated = useRef<{ text: string; project: string | null } | null>(null);
   useEffect(() => {
     if (!p || preview.isPlaceholderData) return;
-    const fresh = p.draft.description;
+    const fresh = { text: p.draft.description, project: p.projectId ?? null };
     const before = generated.current;
-    if (fresh === before) return;
     generated.current = fresh;
-    setDescription((old) => (old === null || old === before ? fresh : withNotesOf(old, fresh)));
+    if (before === null || description === null || description === before.text) {
+      setDescription(fresh.text);
+      return;
+    }
+    const next = withNotesOf(description, before.text, fresh.text, fresh.project !== before.project);
+    setDescription(next.text);
+    if (next.rebuilt) setAiNote('The notes and comments were rebuilt for the new project.');
+    // only a new preview changes the text: the edits are read, not followed
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [p, preview.isPlaceholderData]);
 
   const target = projectId ?? p?.projectId ?? null;

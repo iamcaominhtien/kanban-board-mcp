@@ -26,18 +26,42 @@ export interface DescriptionParts {
 
 const NOTES = /(?:\n\n)?^### Notes and comments from the idea\n[\s\S]*?(?=\n\n(?:### |_From idea `)|(?![\s\S]))/m;
 
+function notesOf(text: string): string {
+  return (NOTES.exec(text)?.[0] ?? '').trim();
+}
+
+function beforeFooter(text: string, section: string): string {
+  if (!section) return text;
+  const footer = text.search(/\n\n_From idea `/);
+  const at = footer < 0 ? text.length : footer;
+  return `${text.slice(0, at)}\n\n${section}${text.slice(at)}`;
+}
+
 /**
- * `text` with its "Notes and comments from the idea" replaced by the one of `fresh`. The server writes that section for
- * the project the ticket goes to (a ticket's comment must not reach another), so it follows the project even when the
- * rest of the text was edited.
+ * An edited `text` with the new "Notes and comments from the idea" of the preview. The server writes that section for
+ * the project the ticket goes to (a ticket's comment must not reach another).
+ *
+ * `before` and `fresh` are the generated descriptions of the last and of this preview. A section that still stands as
+ * generated is swapped, and whatever was typed around it stays. One that was edited is left alone unless the ticket
+ * `moved` to another project: then it is rebuilt, and `rebuilt` says so.
  */
-export function withNotesOf(text: string, fresh: string): string {
-  const notes = (NOTES.exec(fresh)?.[0] ?? '').trim();
-  const bare = text.replace(NOTES, '');
-  if (!notes) return bare;
-  const footer = bare.search(/\n\n_From idea `/);
-  const at = footer < 0 ? bare.length : footer;
-  return `${bare.slice(0, at)}\n\n${notes}${bare.slice(at)}`;
+export function withNotesOf(
+  text: string,
+  before: string,
+  fresh: string,
+  moved: boolean,
+): { text: string; rebuilt: boolean } {
+  const was = notesOf(before);
+  const now = notesOf(fresh);
+  const same = { text, rebuilt: false };
+  if (was === now) return same;
+  if (!was) return { text: beforeFooter(text, now), rebuilt: false };
+  if (text.includes(was)) {
+    const swapped = now ? text.replace(was, () => now) : text.replace(`\n\n${was}`, '').replace(was, '');
+    return { text: swapped, rebuilt: false };
+  }
+  if (!moved) return same;
+  return { text: beforeFooter(text.replace(NOTES, ''), now), rebuilt: true };
 }
 
 /** The text without the list of acceptance criteria an earlier draft put at its end. */

@@ -166,10 +166,12 @@ describe('Promote dialog', () => {
     const { again } = open();
     fireEvent.click(screen.getByTestId('description-preview'));
     const box = () => screen.getByRole('textbox', { name: 'Ticket description' }) as HTMLTextAreaElement;
-    fireEvent.change(box(), { target: { value: box().value.replace('Prose.', 'My own words.') } });
-    preview = { ...preview, draft: { ...draft, description: made('cut title') } };
+    const typed = (text: string) =>
+      text.replace('Prose.', 'My own words.').replace('\n\n_From', '\n\nTyped after.\n\n_From');
+    fireEvent.change(box(), { target: { value: typed(box().value) } });
+    preview = { ...preview, projectId: 'p2', draft: { ...draft, description: made('cut title') } };
     again();
-    expect(box().value).toBe(made('cut title').replace('Prose.', 'My own words.'));
+    expect(box().value).toBe(typed(made('cut title')));
   });
 
   it('tells someone who may no longer promote', async () => {
