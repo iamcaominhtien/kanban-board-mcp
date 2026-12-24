@@ -13,6 +13,10 @@ import { insertBeside, readPage, remove, setAttribute, textOf, applyEdits } from
 
 export const COMPONENT = 'data-kb-component';
 export const SYNC = 'data-kb-sync';
+/** Names one element of a component, the same in the component and in every copy of it. */
+export const PART = 'data-kb-part';
+/** A stamp of the words an element was last given by its component: any other words are the person's. */
+const WAS = 'data-kb-was';
 
 /** The server cuts a longer component short, so a selection that does not fit is refused. */
 export const MAX_COMPONENT_HTML = 60_000;
@@ -90,14 +94,18 @@ function runs(el: Node, into: Text[] = []): Text[] {
 /** The runs of words of an element. */
 export const wordsOf = (el: Element): string[] => runs(el).map((t) => t.data);
 
-/** What an element looks like, its words and its place aside. */
-export function formOf(el: Element): string {
+/** What a person fills in: it is the copy's own, like its words. */
+const CONTENT = ['href', 'src', 'alt', 'value', 'placeholder'];
+
+/** An element written the one way, its words, its place and the editor's marks aside. */
+function shape(el: Element, without: string[]): string {
   const copy = parsed(el.outerHTML);
   if (!copy) return '';
   for (const t of runs(copy)) t.data = '·';
   for (const p of PLACED) copy.style?.removeProperty(p);
   for (const x of [copy, ...Array.from(copy.querySelectorAll<HTMLElement>('*'))]) {
-    for (const a of Array.from(x.attributes)) if (a.name.startsWith('data-kb-')) x.removeAttribute(a.name);
+    for (const a of Array.from(x.attributes))
+      if (a.name.startsWith('data-kb-') || without.includes(a.name)) x.removeAttribute(a.name);
     // written the one way, whoever wrote it last
     const style = x.style?.cssText;
     if (style) x.setAttribute('style', style);
@@ -106,7 +114,45 @@ export function formOf(el: Element): string {
   return hash(copy.outerHTML);
 }
 
-const syncOf = (c: DesignComponent, el: Element) => `${stampOf(c)}:${formOf(el)}`;
+/** What an element holds apart from its words and its place: its look and what was filled in. */
+export const formOf = (el: Element): string => shape(el, []);
+
+/** What an element looks like: what was filled in does not count. */
+const lookOf = (el: Element): string => shape(el, CONTENT);
+
+const syncOf = (c: DesignComponent, el: Element) => `${stampOf(c)}:${lookOf(el)}:${formOf(el)}`;
+
+/** The words written directly in an element, those of the elements in it aside. */
+const said = (el: Element): string =>
+  Array.from(el.childNodes, (n) => (n.nodeType === 3 ? (n.textContent ?? '') : ''))
+    .join('')
+    .trim();
+
+const all = (root: Element): Element[] => [root, ...Array.from(root.querySelectorAll('*'))];
+
+/** Whether an element holds words its component did not give it. */
+const wrote = (el: Element): boolean => said(el) !== '' && el.getAttribute(WAS) !== hash(said(el));
+
+/** Note on every element the words it has now. */
+function note(el: Element) {
+  if (said(el)) el.setAttribute(WAS, hash(said(el)));
+}
+
+/** Give every element of a component a name of its own; a name it already has stays. */
+function nameParts(root: Element) {
+  const taken = new Set<string>();
+  const walk = (x: Element) => {
+    if (x !== root) {
+      let part = x.getAttribute(PART) ?? '';
+      while (!part || taken.has(part)) part = Math.random().toString(36).slice(2, 8);
+      taken.add(part);
+      x.setAttribute(PART, part);
+    }
+    // a drawing is one thing, however many shapes it has
+    if (x.localName !== 'svg') for (const child of Array.from(x.children)) walk(child);
+  };
+  walk(root);
+}
 
 /** A component's markup with the given words; a run without one keeps the component's. */
 function filled(c: DesignComponent, words: string[]): HTMLElement | null {
@@ -115,9 +161,10 @@ function filled(c: DesignComponent, words: string[]): HTMLElement | null {
   const slots = [...(el.matches('slot') ? [el] : []), ...Array.from(el.querySelectorAll('slot'))];
   slots.forEach((slot, i) => {
     const n = /^t(\d+)$/.exec(slot.getAttribute('name') ?? '');
-    const said = words[n ? Number(n[1]) - 1 : i];
-    slot.replaceWith(said ?? slot.textContent ?? '');
+    const given = words[n ? Number(n[1]) - 1 : i];
+    slot.replaceWith(given ?? slot.textContent ?? '');
   });
+  all(el).forEach(note);
   return el;
 }
 
@@ -242,7 +289,9 @@ export async function componentFrom(el: Element, vars: string, tag: string, name
     const v = look?.shared[p] ?? look?.seen[p];
     if (v) root.style.setProperty(p, v);
   }
-  for (const a of [COMPONENT, SYNC, ...OWN]) root.removeAttribute(a);
+  for (const x of all(root)) x.removeAttribute(WAS);
+  for (const a of [COMPONENT, SYNC, PART, ...OWN]) root.removeAttribute(a);
+  nameParts(root);
   const inner = toComponent(root, tag, '').component.html;
   if (inner.length > MAX_COMPONENT_HTML)
     return { problem: 'This is too big to be a component. Select something smaller, or use smaller pictures.' };
@@ -289,9 +338,10 @@ const writtenAt = (source: string, id: number) => parsed(textOf(source, id));
 export function stateOf(source: string, id: number, c: DesignComponent): 'same' | 'changed' | 'behind' {
   const el = writtenAt(source, id);
   if (!el) return 'same';
-  const [stamp, form] = (el.getAttribute(SYNC) ?? '').split(':');
-  if (form !== formOf(el)) return 'changed';
-  return stamp === stampOf(c) ? 'same' : 'behind';
+  const [stamp, look, form] = (el.getAttribute(SYNC) ?? '').split(':');
+  if (look !== lookOf(el)) return 'changed';
+  if (stamp !== stampOf(c)) return 'behind';
+  return form === formOf(el) ? 'same' : 'changed';
 }
 
 /** Put other markup where an element is. */
@@ -299,9 +349,6 @@ function swap(source: string, id: number, markup: string): string {
   const added = applyEdits(source, insertBeside(source, id, 'after', markup).edits);
   return applyEdits(added, remove(added, id).edits);
 }
-
-/** What a person fills in: it is the copy's own, like its words. */
-const CONTENT = ['href', 'src', 'alt', 'value', 'placeholder'];
 
 /** Where an element stands inside a component: the tags, each with its number among its like, from the top down. */
 function pathOf(root: Element, el: Element): string {
@@ -314,63 +361,88 @@ function pathOf(root: Element, el: Element): string {
   return steps.join('/');
 }
 
-/** The runs of words of an element, each named by where it stands. */
-function placed(root: Element): Map<string, Text> {
-  const at = new Map<string, Text>();
+/** What each element of a component or a copy is called: its name, or where it stands when it has none of its own. */
+function keysOf(root: Element): Map<Element, string> {
+  const keys = new Map<Element, string>();
+  const taken = new Set<string>();
+  for (const x of all(root)) {
+    const part = x.getAttribute(PART);
+    keys.set(x, x === root ? '' : part && !taken.has(part) ? part : `?${pathOf(root, x)}`);
+    if (part) taken.add(part);
+  }
+  return keys;
+}
+
+interface Run {
+  text: Text;
+  /** The element the words are written in, and what it is called. */
+  el: Element;
+  key: string;
+  /** What that element and every one around it are called. */
+  within: Set<string>;
+}
+
+/** The runs of words of an element, each named by the element it is written in. */
+function placed(root: Element, keys: Map<Element, string>): Map<string, Run> {
+  const at = new Map<string, Run>();
   const seen = new Map<string, number>();
-  for (const t of runs(root)) {
-    const path = pathOf(root, t.parentElement!);
-    const n = seen.get(path) ?? 0;
-    seen.set(path, n + 1);
-    at.set(`${path}#${n}`, t);
+  for (const text of runs(root)) {
+    const el = text.parentElement!;
+    const key = keys.get(el)!;
+    const n = seen.get(key) ?? 0;
+    seen.set(key, n + 1);
+    const within = new Set<string>();
+    for (let x: Element | null = el; x && keys.has(x); x = x.parentElement) within.add(keys.get(x)!);
+    at.set(`${key}#${n}`, { text, el, key, within });
   }
   return at;
 }
 
-/** The places for words under one element. */
-const under = (at: Map<string, Text>, path: string): string =>
-  [...at.keys()]
-    .filter((k) => !path || k.startsWith(`${path}#`) || k.startsWith(`${path}/`))
+/** The places for words in an element and in what it holds. */
+const under = (at: Map<string, Run>, key: string): string =>
+  [...at]
+    .filter(([, run]) => run.within.has(key))
+    .map(([place]) => place)
     .sort()
     .join();
 
 /**
- * A copy made equal to its component. Its words stay where they stood, wherever the new look has the same place for
- * them; `null` when words the person wrote have no such place, so that the copy is better left as it is.
- * @param old - The component as it was, which tells the words the person wrote from the component's own.
+ * A copy made equal to its component. Its words, links and pictures stay with their own element, wherever the new look
+ * has it; `null` when words the person wrote have no place there, so that the copy is better left as it is.
  */
-function remade(was: HTMLElement, c: DesignComponent, old: DesignComponent): HTMLElement | null {
+function remade(was: HTMLElement, c: DesignComponent): HTMLElement | null {
   const next = filled(c, []);
-  const before = filled(old, []);
-  if (!next || !before) return null;
-  const mine = placed(was);
-  const fresh = placed(next);
-  const prior = placed(before);
+  if (!next) return null;
+  const mineKeys = keysOf(was);
+  const freshKeys = keysOf(next);
+  const mine = placed(was, mineKeys);
+  const fresh = placed(next, freshKeys);
   const alike = under(mine, '') === under(fresh, '');
-  const wrote = (k: string) => mine.get(k)!.data.trim() !== prior.get(k)?.data.trim();
+  // taken before any word moves
+  const own = new Set([...mine.values()].filter((run) => wrote(run.el)).map((run) => run.key));
   if (!alike)
-    for (const k of mine.keys()) {
-      const path = k.slice(0, k.indexOf('#'));
-      if (wrote(k) && (!fresh.has(k) || under(mine, path) !== under(fresh, path))) return null;
-    }
-  for (const [k, run] of fresh) {
-    const own = mine.get(k);
-    if (own && (alike || wrote(k))) run.data = own.data;
+    for (const [place, run] of mine)
+      if (own.has(run.key) && (!fresh.has(place) || under(mine, run.key) !== under(fresh, run.key))) return null;
+  for (const [place, run] of fresh) {
+    const had = mine.get(place);
+    if (had && (alike || own.has(had.key))) run.text.data = had.text.data;
   }
-  const at = new Map([was, ...Array.from(was.querySelectorAll('*'))].map((x) => [pathOf(was, x), x]));
-  for (const x of [next, ...Array.from(next.querySelectorAll('*'))]) {
-    const own = at.get(pathOf(next, x));
-    if (own?.localName !== x.localName) continue;
-    for (const a of CONTENT) if (own.hasAttribute(a)) x.setAttribute(a, own.getAttribute(a)!);
+  const at = new Map([...mineKeys].map(([el, key]) => [key, el]));
+  for (const [x, key] of freshKeys) {
+    const had = at.get(key);
+    if (had?.localName !== x.localName) continue;
+    for (const a of CONTENT) if (had.hasAttribute(a)) x.setAttribute(a, had.getAttribute(a)!);
+    // words that came from the component stay the component's
+    if (!own.has(key)) note(x);
   }
   return next;
 }
 
 /** The page with one copy made equal to its component; its words, its place and its layer name stay. */
-function renewed(source: string, id: number, c: DesignComponent, old: DesignComponent): string {
+function renewed(source: string, id: number, c: DesignComponent): string {
   const was = writtenAt(source, id);
   if (!was) return source;
-  const next = remade(was, c, old);
+  const next = remade(was, c);
   if (!next) return source;
   for (const p of PLACED) {
     const v = was.style.getPropertyValue(p);
@@ -382,31 +454,65 @@ function renewed(source: string, id: number, c: DesignComponent, old: DesignComp
   return swap(source, id, next.outerHTML);
 }
 
-/** The page with every copy of a component equal to it, those `leftAlone` aside. */
-export function updated(source: string, c: DesignComponent, old: DesignComponent = c): string {
+/** Which copies an update is for: every one, or those nobody changed whose component moved on. */
+export type Which = 'every' | 'behind';
+
+const chosen = (source: string, c: DesignComponent, which: Which) =>
+  copiesIn(source, c.tag).filter((id) => which === 'every' || stateOf(source, id, c) === 'behind');
+
+/** The page with those copies of a component equal to it, those `leftAlone` aside. */
+export function updated(source: string, c: DesignComponent, which: Which = 'every'): string {
   // from the last one: replacing an element leaves the numbers of those before it
-  return copiesIn(source, c.tag)
+  return chosen(source, c, which)
     .reverse()
-    .reduce((page, id) => renewed(page, id, c, old), source);
+    .reduce((page, id) => renewed(page, id, c), source);
 }
 
-/** How many copies of a page hold words that the new look has no place for. */
-export function leftAlone(source: string, c: DesignComponent, old: DesignComponent = c): number {
-  return copiesIn(source, c.tag).filter((id) => {
+/** How many of those copies of a page hold words that the new look has no place for. */
+export function leftAlone(source: string, c: DesignComponent, which: Which = 'every'): number {
+  return chosen(source, c, which).filter((id) => {
     const was = writtenAt(source, id);
-    return !!was && !remade(was, c, old);
+    return !!was && !remade(was, c);
   }).length;
 }
 
-/** Whether a copy was not changed by hand and the component moved on since: it is the one to follow. */
+/** How many copies an update would change. */
+export const reached = (source: string, c: DesignComponent, which: Which = 'every'): number =>
+  chosen(source, c, which).length - leftAlone(source, c, which);
+
+/** Whether a copy's look was not changed by hand and the component moved on since: it is the one to follow. */
 export function isBehind(el: Element, c: DesignComponent): boolean {
-  const [stamp, form] = (el.getAttribute(SYNC) ?? '').split(':');
-  return form === formOf(el) && stamp !== stampOf(c);
+  const [stamp, look] = (el.getAttribute(SYNC) ?? '').split(':');
+  return look === lookOf(el) && stamp !== stampOf(c);
 }
 
 /** The page with an element marked as a copy that is equal to the component: the selection it was made from. */
 export function marked(source: string, id: number, c: DesignComponent): string {
-  const tagged = applyEdits(source, setAttribute(source, id, COMPONENT, c.tag).edits);
+  const like = filled(c, []);
+  if (!like) return source;
+  // the selection takes the names the component's elements have, each by where it stands
+  const names = new Map(all(like).map((x) => [pathOf(like, x), x]));
+  const page = readPage(source);
+  const wanted: { id: number; name: string; value: string }[] = [];
+  const walk = (node: (typeof page.elements)[number], path: string) => {
+    const made = names.get(path);
+    const at = page.ids.get(node);
+    if (made?.localName === node.tagName && at !== undefined)
+      for (const name of [PART, WAS]) {
+        const value = made.getAttribute(name);
+        if (value !== null) wanted.push({ id: at, name, value });
+      }
+    const seen = new Map<string, number>();
+    for (const child of node.childNodes) {
+      if (!('tagName' in child)) continue;
+      const n = seen.get(child.tagName) ?? 0;
+      seen.set(child.tagName, n + 1);
+      walk(child, `${path && `${path}/`}${child.tagName}:${n}`);
+    }
+  };
+  if (page.elements[id]) walk(page.elements[id], '');
+  wanted.push({ id, name: COMPONENT, value: c.tag });
+  const tagged = wanted.reduce((s, w) => applyEdits(s, setAttribute(s, w.id, w.name, w.value).edits), source);
   const el = writtenAt(tagged, id);
   return el ? applyEdits(tagged, setAttribute(tagged, id, SYNC, syncOf(c, el)).edits) : source;
 }
@@ -416,6 +522,7 @@ function written(source: string, id: number, c: DesignComponent): string {
   const use = writtenAt(source, id);
   const el = parsed(c.html);
   if (!use || !el) return source;
+  for (const x of all(el)) x.removeAttribute(PART);
   const holder = use.ownerDocument.createElement('div');
   holder.innerHTML = el.outerHTML;
   for (const slot of Array.from(holder.querySelectorAll('slot'))) {
@@ -442,9 +549,20 @@ function written(source: string, id: number, c: DesignComponent): string {
 
 /** The page with no tie left to a component that is deleted: its copies stay, as ordinary elements. */
 export function loosened(source: string, c: DesignComponent): string {
+  const marks = [COMPONENT, SYNC, PART, WAS];
   let page = copiesIn(source, c.tag).reduce((s, id) => {
-    const a = applyEdits(s, setAttribute(s, id, COMPONENT, null).edits);
-    return applyEdits(a, setAttribute(a, id, SYNC, null).edits);
+    const copy = readPage(s).elements[id];
+    const within: number[] = [];
+    const walk = (node: typeof copy) => {
+      const at = readPage(s).ids.get(node);
+      if (at !== undefined) within.push(at);
+      for (const child of node.childNodes) if ('tagName' in child) walk(child);
+    };
+    walk(copy);
+    return within.reduce(
+      (page, at) => marks.reduce((p, name) => applyEdits(p, setAttribute(p, at, name, null).edits), page),
+      s,
+    );
   }, source);
   for (const id of usesIn(page, c.tag).reverse()) page = written(page, id, c);
   return page;

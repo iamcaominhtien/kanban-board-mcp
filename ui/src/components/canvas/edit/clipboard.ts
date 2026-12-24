@@ -120,7 +120,8 @@ export function clean(el: Element): string {
   const copy = el.cloneNode(true) as Element;
   for (const x of all(copy)) {
     for (const a of Array.from(x.attributes))
-      if (/^data-kb-(?!name$|locked$|hidden$|group$)/.test(a.name) || /^on/i.test(a.name)) x.removeAttribute(a.name);
+      if (/^data-kb-(?!name$|locked$|hidden$|group$|part$|was$)/.test(a.name) || /^on/i.test(a.name))
+        x.removeAttribute(a.name);
     if (x.matches('script, [data-kb-ghost]')) x.remove();
   }
   return copy.outerHTML;

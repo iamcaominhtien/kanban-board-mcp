@@ -417,6 +417,11 @@ export function DesignSystemPanel({
           {library.fought ? 'Not saved yet' : saving ? 'Saving…' : statusMsg}
         </p>
       )}
+      {statusMsg === 'Not saved yet' && !saving && !failed && !library.fought && (
+        <button type="button" className={`${styles.btn} ${styles.small}`} onClick={persist} data-testid="ds-save-now">
+          Save now
+        </button>
+      )}
       {failed && (
         <div className={comments.problem} role="alert">
           Could not save. Your changes are still here.
@@ -710,26 +715,28 @@ export function DesignSystemPanel({
                     >
                       <ShellIcon name="plus" size={14} /> Insert
                     </button>
-                    {!theirs && (
-                      <button
-                        type="button"
-                        className={`${styles.btn} ${styles.small}`}
-                        disabled={!stale || !isMadeHere(comp)}
-                        data-hint={
-                          !isMadeHere(comp)
-                            ? 'Its copies follow it on their own.'
+                    <button
+                      type="button"
+                      className={`${styles.btn} ${styles.small}`}
+                      disabled={!(theirs ? known?.behind : stale) || !isMadeHere(comp)}
+                      data-hint={
+                        !isMadeHere(comp)
+                          ? 'Its copies follow it on their own.'
+                          : theirs
+                            ? known?.behind
+                              ? undefined
+                              : 'Its copies here are up to date.'
                             : stale
                               ? undefined
                               : selection?.copyOf === comp.tag
                                 ? 'All copies look like this one.'
                                 : 'Select a copy of it on a frame first.'
-                        }
-                        onClick={() => onUpdateCopies(comp.tag)}
-                        data-testid={`ds-comp-update-${comp.tag}`}
-                      >
-                        Update copies
-                      </button>
-                    )}
+                      }
+                      onClick={() => onUpdateCopies(comp.tag)}
+                      data-testid={`ds-comp-update-${comp.tag}`}
+                    >
+                      Update copies
+                    </button>
                   </div>
                 )}
               </div>

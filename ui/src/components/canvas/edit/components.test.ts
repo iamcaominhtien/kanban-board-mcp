@@ -80,32 +80,92 @@ const shown = (source: string) => wordsOf(new DOMParser().parseFromString(source
 test('words stay with their own element when the component gains or loses one', () => {
   const mine = written('Pro plan', 'For teams');
   const badge = card(`<span>${slot(1, 'New')}</span><h3>${slot(2, 'Title')}</h3><p>${slot(3, 'Desc')}</p>`);
-  expect(shown(updated(mine, badge, oldCard))).toEqual(['New', 'Pro plan', 'For teams']);
+  expect(shown(updated(mine, badge))).toEqual(['New', 'Pro plan', 'For teams']);
   const noTitle = card(`<p>${slot(1, 'Desc')}</p>`);
   // a title the person never wrote goes with its element
-  expect(shown(updated(written('Title', 'For teams'), noTitle, oldCard))).toEqual(['For teams']);
-  expect(leftAlone(written('Title', 'For teams'), noTitle, oldCard)).toBe(0);
+  expect(shown(updated(written('Title', 'For teams'), noTitle))).toEqual(['For teams']);
+  expect(leftAlone(written('Title', 'For teams'), noTitle)).toBe(0);
 });
 
 test('a copy whose words have no place in the new look is left as it is', () => {
   const mine = written('Pro plan', 'For teams');
   const noTitle = card(`<p>${slot(1, 'Desc')}</p>`);
-  expect(leftAlone(mine, noTitle, oldCard)).toBe(1);
-  expect(updated(mine, noTitle, oldCard)).toBe(mine);
+  expect(leftAlone(mine, noTitle)).toBe(1);
+  expect(updated(mine, noTitle)).toBe(mine);
   // one word of the description made bold: the sentence the person wrote cannot be split for them
   const bold = card(`<h3>${slot(1, 'Title')}</h3><p>${slot(2, 'De')}<b>${slot(3, 'sc')}</b></p>`);
-  expect(updated(mine, bold, oldCard)).toBe(mine);
-  expect(shown(updated(written('Title', 'Desc'), bold, oldCard))).toEqual(['Title', 'De', 'sc']);
+  expect(updated(mine, bold)).toBe(mine);
+  expect(shown(updated(written('Title', 'Desc'), bold))).toEqual(['Title', 'De', 'sc']);
 });
 
 test('a copy keeps its own link and picture, and takes the new look around them', () => {
   const old = card('<a href="/a" style="color: red">Go</a><img src="a.png" alt="A">');
   const mine = page(copyMarkup(old).replace('/a', '/b').replace('a.png', 'b.png').replace('"A"', '"B"'));
-  const after = updated(mine, card('<a href="/a" style="color: blue">Go</a><img src="a.png" alt="A">'), old);
+  const after = updated(mine, card('<a href="/a" style="color: blue">Go</a><img src="a.png" alt="A">'));
   expect(after).toContain('href="/b"');
   expect(after).toContain('src="b.png"');
   expect(after).toContain('alt="B"');
   expect(after).toContain('color: blue');
+});
+
+const part = (id: string, n: number, words: string) => `<p data-kb-part="${id}">${slot(n, words)}</p>`;
+const person = card(part('name', 1, 'Name') + part('role', 2, 'Role'));
+const lan = (name: string, role: string) =>
+  page(copyMarkup(person).replace('>Name<', `>${name}<`).replace('>Role<', `>${role}<`));
+
+test('words stay with their own element among others of the same kind', () => {
+  const added = card(part('new', 1, 'New') + part('name', 2, 'Name') + part('role', 3, 'Role'));
+  expect(shown(updated(lan('Lan', 'Designer'), added))).toEqual(['New', 'Lan', 'Designer']);
+  const moved = card(part('role', 1, 'Role') + part('name', 2, 'Name'));
+  expect(shown(updated(lan('Lan', 'Designer'), moved))).toEqual(['Designer', 'Lan']);
+  // the name line is taken away: a copy that never wrote one keeps its role where it belongs
+  const roleOnly = card(part('role', 1, 'Role'));
+  expect(shown(updated(lan('Name', 'Designer'), roleOnly))).toEqual(['Designer']);
+  expect(updated(lan('Lan', 'Role'), roleOnly)).toBe(lan('Lan', 'Role'));
+});
+
+test('a picture stays with its own element when another of its kind is put before it', () => {
+  const photo = '<img data-kb-part="photo" src="photo.png">';
+  const mine = page(copyMarkup(card(photo)).replace('photo.png', 'mine.png'));
+  const after = updated(mine, card(`<img data-kb-part="icon" src="icon.png">${photo}`));
+  const pictures = new DOMParser().parseFromString(after, 'text/html').querySelectorAll('img');
+  expect(Array.from(pictures, (i) => i.getAttribute('src'))).toEqual(['icon.png', 'mine.png']);
+});
+
+test('a copy that fell behind stays behind with its own link, and loses only words it never wrote', () => {
+  const link = (color: string) => card(`<a data-kb-part="a" href="/a" style="color: ${color}">Go</a>`);
+  const mine = parse(copyMarkup(link('red')).replace('/a', '/b'));
+  expect(isBehind(mine, link('blue'))).toBe(true);
+  // the component lost its name line since this copy was made
+  const stale = lan('Name', 'Designer');
+  const roleOnly = card(part('role', 1, 'Role'));
+  expect(leftAlone(stale, roleOnly, 'behind')).toBe(0);
+  expect(shown(updated(stale, roleOnly, 'behind'))).toEqual(['Designer']);
+});
+
+test('catching up leaves a copy somebody restyled', () => {
+  const red = card('<b data-kb-part="b" style="color: red">Go</b>');
+  const blue = card('<b data-kb-part="b" style="color: blue">Go</b>');
+  const source = page(copyMarkup(red) + copyMarkup(red).replace('color: red', 'color: green'));
+  const after = updated(source, blue, 'behind');
+  expect(after).toContain('color: blue');
+  expect(after).toContain('color: green');
+  expect(after).not.toContain('color: red');
+});
+
+test('the selection takes the names its component gave its elements, and a deleted component takes them away', async () => {
+  const body = '<div><p>Name</p><p>Role</p></div>';
+  document.body.innerHTML = body;
+  const made = await componentFrom(document.body.firstElementChild!, '', 'ds-person', 'Person');
+  if (!('component' in made)) throw new Error(made.problem);
+  const source = page(body);
+  const id = readPage(source).elements.findIndex((e) => e.tagName === 'div');
+  const after = marked(source, id, made.component);
+  const names = (markup: string) => markup.match(/data-kb-part="[^"]*"/g) ?? [];
+  expect(names(after)).toEqual(names(made.component.html));
+  expect(names(after)).toHaveLength(2);
+  expect(stateOf(after, id, made.component)).toBe('same');
+  expect(loosened(after, made.component)).not.toContain('data-kb-');
 });
 
 test('an unchanged copy of a component that moved on is behind, one restyled by hand is not', () => {
@@ -154,7 +214,8 @@ test('a component made from an element has its words as slots and no place of it
   if (!('component' in made)) throw new Error(made.problem);
   expect(made.component.slots).toEqual(['t1', 't2']);
   expect(made.component.html).toContain('<slot name="t2">now</slot>');
-  expect(made.component.html).not.toContain('data-kb-');
+  // each element is given a name of its own, so that a copy's words stay with it; nothing else of the editor's
+  expect(made.component.html.match(/data-kb-[a-z]+/g)).toEqual(['data-kb-part']);
   expect(made.component.html).not.toContain('absolute');
   expect(document.querySelector('iframe')).toBeNull();
 });

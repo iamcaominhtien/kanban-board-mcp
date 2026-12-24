@@ -71,7 +71,7 @@ import { layerName } from './edit/tree';
 import { useShared } from './props/useShared';
 import { useCopies, useLibrary } from './props/useLibrary';
 import { FoughtDialog, SaveComponentDialog, UpdateCopiesDialog } from './props/ComponentDialogs';
-import type { Frames } from './props/library';
+import { ownPart, type Frames } from './props/library';
 import { COMPONENT, isBehind, isMadeHere } from './edit/components';
 import { LABEL_SIZES, type FrameActions } from './props/PlanePanel';
 import { LayersTree } from './shell/LayersTree';
@@ -1740,7 +1740,15 @@ export function CanvasEditor({
   );
   const [componentAsk, setComponentAsk] = useState<
     | { kind: 'save'; element: Element; boardId: string }
-    | { kind: 'update'; element: Element; tag: string; name: string; count: number; follows: boolean }
+    | {
+        kind: 'update';
+        element: Element | null;
+        tag: string;
+        name: string;
+        count: number;
+        follows: boolean;
+        borrowed: boolean;
+      }
     | null
   >(null);
   const askSave = () => {
@@ -1750,10 +1758,14 @@ export function CanvasEditor({
   };
   const askUpdate = (tag: string) => {
     const component = components.find((c) => c.tag === tag);
-    if (!copyRoot || !component) return;
-    const count = copies.get(tag)?.count ?? 0;
-    const follows = isBehind(copyRoot, component);
-    setComponentAsk({ kind: 'update', element: copyRoot, tag, name: component.name, count, follows });
+    if (!component) return;
+    // a component from another canvas is not changed here: its copies can only catch up with it
+    const borrowed = !!effective && !ownPart(effective).components.some((c) => c.tag === tag);
+    const element = borrowed ? null : copyRoot;
+    if (!borrowed && !element) return;
+    const count = (borrowed ? copies.get(tag)?.behind : copies.get(tag)?.count) ?? 0;
+    const follows = !element || isBehind(element, component);
+    setComponentAsk({ kind: 'update', element, tag, name: component.name, count, follows, borrowed });
   };
   /** A component to put into a frame as soon as that frame is open. */
   const coming = useRef<{ thing: `component:${string}`; boardId: string } | null>(null);
@@ -4270,6 +4282,7 @@ export function CanvasEditor({
             name={componentAsk.name}
             count={componentAsk.count}
             follows={componentAsk.follows}
+            borrowed={componentAsk.borrowed}
             onUpdate={() => {
               setComponentAsk(null);
               void library.updateCopies(componentAsk.tag, componentAsk.element);

@@ -63,6 +63,7 @@ export function UpdateCopiesDialog({
   name,
   count,
   follows,
+  borrowed,
   onUpdate,
   onClose,
 }: {
@@ -70,6 +71,8 @@ export function UpdateCopiesDialog({
   count: number;
   /** The selected copy was not changed and the component was: the copies take the component's look. */
   follows?: boolean;
+  /** The component is from another canvas: only the copies here that lack its new look are updated. */
+  borrowed?: boolean;
   onUpdate: () => void;
   onClose: () => void;
 }) {
@@ -77,7 +80,7 @@ export function UpdateCopiesDialog({
   return (
     <AskDialog
       testId="ds-update-copies"
-      title={count === 1 ? 'Update the copy?' : `Update all ${count} copies?`}
+      title={count === 1 ? 'Update the copy?' : `Update ${borrowed ? '' : 'all '}${count} copies?`}
       onDismiss={onClose}
       choices={[
         { label: 'Cancel', run: onClose, tone: 'quiet' },

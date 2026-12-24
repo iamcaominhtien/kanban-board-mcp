@@ -333,6 +333,19 @@ export default {
         same(await accent(), '#c2410c', 'mine was dropped');
         yes((await names()).includes('--color-second'), 'theirs is there');
         await until(async () => (await field().inputValue()).toLowerCase() === '#c2410c', 'and shown');
+
+        const third = await styles();
+        await p.route(hold, (r) => (r.request().method() === 'GET' ? r.fulfill({ json: third }) : r.continue()));
+        await theirs('--color-third');
+        await field().fill('#7e22ce');
+        await p.unroute(hold);
+        await ask.waitFor();
+        await p.keyboard.press('Escape');
+        await ask.waitFor({ state: 'detached' });
+        same(await accent(), '#c2410c', 'nothing is saved without an answer');
+        await t('ds-save-now').click();
+        await ask.getByRole('button', { name: 'Keep mine' }).click();
+        await until(async () => (await accent()) === '#7e22ce', '"Save now" saves it');
       });
 
       await s.step('a frame with copies is deleted, then the component: the count follows and the copies stay', async () => {
@@ -353,6 +366,45 @@ export default {
         await plane().focus();
         await p.keyboard.press('Control+z');
         await until(async () => (await styles()).components.length === 1 && (await copiesIn('signin')) === 1, 'Undo brings both back');
+      });
+
+      await s.step('a component from another canvas: its copies here catch up with it and it is not changed from here', async () => {
+        const from = cv;
+        const made = await mcp({ action: 'canvas_create', owner_kind: 'ticket', owner_id: 'ALP-1', title: 'Screens', path: folder });
+        cv = /cv_[0-9a-f]{8}/.exec(made)[0];
+        const now = await (await api('GET', `/canvases/${cv}`)).json();
+        const order = Object.keys(FRAMES);
+        const boards = now.doc.boards.map((b) => ({ ...b, x: order.indexOf(b.name) * 440, y: 0, w: 390, h: 480 }));
+        for (const b of boards) idOf[b.name] = b.id;
+        yes((await api('PATCH', `/canvases/${cv}`, { base_rev: now.rev, upsert: { boards } })).ok(), 'sizes');
+        yes((await api('PUT', `/canvases/${cv}/design-system`, { ...STYLES, tokens: [], source_canvas_id: from })).ok(), 'linked');
+        const openHere = async () => {
+          await p.goto(new URL(`/?canvas=${cv}`, s.server.base).href);
+          await plane().waitFor();
+          await p.locator('#kb-splash').waitFor({ state: 'detached' });
+          await open('reset');
+          await components();
+        };
+        await openHere();
+        await t(`ds-comp-insert-${TAG}`).click();
+        await until(async () => (await looks()).length === 1, 'the insert');
+        await leave();
+        await until(async () => (await copiesIn('reset')) === 1, 'the copy on the server');
+
+        const master = await (await api('GET', `/canvases/${from}/design-system`)).json();
+        const changed = master.components.map((c) => ({ ...c, html: c.html.replace(/style="([^"]*)"/, 'style="$1 border-radius: 21px;"') }));
+        yes((await api('PUT', `/canvases/${from}/design-system`, { ...master, components: changed })).ok(), 'changed there');
+
+        await openHere();
+        await until(async () => !(await t(`ds-comp-update-${TAG}`).isDisabled()), 'something to catch up with');
+        await t(`ds-comp-update-${TAG}`).click();
+        await t('ds-update-copies').getByRole('button', { name: 'Update 1 copy' }).click();
+        await p.getByText('1 copy updated').waitFor();
+        await until(async () => /<button[^>]*border-radius: 21px/.test(await bytesOf('reset')), 'the copy caught up');
+        same(((await styles()).local?.components ?? []).length, 0, 'the component stays the other canvas\'s own');
+        await components();
+        await until(async () => await t(`ds-comp-update-${TAG}`).isDisabled(), 'nothing left to catch up with');
+        cv = from;
       });
 
       await s.step('the panel is whole at the widths the editor is used at', async () => {

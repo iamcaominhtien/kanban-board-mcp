@@ -441,12 +441,15 @@ export function useCanvasEditor(canvasId: string) {
         void frames.library(next, dir, force).then((done) => {
           const queue = waiting.current ?? [];
           waiting.current = null;
+          const at = { ...now, doc: docRef.current ?? cur };
           if (h.next(dir) === next) {
-            const at = { ...now, doc: docRef.current ?? cur };
             if (done === 'done') {
               if (dir === 'undo') h.undo(at, true, next);
               else h.redo(at, true);
             } else if (done === 'changed') setAsk({ dir, step: next, changed: [{ list: 'library', id: 'library' }] });
+          } else if (done === 'done') {
+            // something was done while it was being saved: the step is over and is not offered again
+            h.drop(next);
           }
           setSteps((n) => n + 1);
           queue.forEach((f) => f());

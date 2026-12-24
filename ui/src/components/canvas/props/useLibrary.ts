@@ -9,6 +9,7 @@ import {
   isBehind,
   isMadeHere,
   leftAlone,
+  reached,
   loosened,
   marked,
   stateOf,
@@ -42,6 +43,8 @@ export interface Copies {
   count: number;
   /** Some copy does not look like the component: there is something to update. */
   differs: boolean;
+  /** How many were not changed by hand and lack what the component has become since. */
+  behind: number;
 }
 
 type Say = (text: string, action?: { label: string; run: () => void }) => unknown;
@@ -206,7 +209,15 @@ export function useLibrary(
       trying(async () => {
         const id = el.getAttribute('data-kb-id');
         const file = now.current.frames.store().get(boardId);
-        const was = file && id !== null ? textOf(file.text, Number(id)) : null;
+        // a part tangled with its neighbours cannot be read on its own: the component is saved all the same
+        const writtenAs = (page: string) => {
+          try {
+            return textOf(page, Number(id));
+          } catch {
+            return null;
+          }
+        };
+        const was = file && id !== null ? writtenAs(file.text) : null;
         const ds = await known();
         const vars = ds.tokens.map((t) => `${t.name}: ${t.value};`).join(' ');
         const made = await componentFrom(
@@ -229,7 +240,7 @@ export function useLibrary(
           if (page !== undefined && id !== null)
             try {
               // only while it still is the element that was selected
-              if (textOf(page, Number(id)) === was) next.set(boardId, marked(page, Number(id), made.component));
+              if (was !== null && writtenAs(page) === was) next.set(boardId, marked(page, Number(id), made.component));
             } catch {
               // the part is not written in the page (a script draws it): the component is saved, the part stays as it is
             }
@@ -243,15 +254,19 @@ export function useLibrary(
   /**
    * Make every copy of a component look like `el`, which is one of them. A copy nobody changed by hand whose component
    * has changed since is not the one to follow: then every copy takes the component's look.
+   *
+   * A component from another canvas is not changed here (`el` is `null`): its copies nobody changed take its look.
    */
   const updateCopies = useCallback(
-    (tag: string, el: Element) =>
+    (tag: string, el: Element | null) =>
       trying(async () => {
         const ds = await known();
         const old = ds.components.find((c) => c.tag === tag);
         if (!old || !isMadeHere(old)) return;
+        const borrowed = !ownPart(ds).components.some((c) => c.tag === tag);
+        const which = borrowed ? 'behind' : 'every';
         let component = old;
-        if (!isBehind(el, old)) {
+        if (!borrowed && el && !isBehind(el, old)) {
           const vars = ds.tokens.map((t) => `${t.name}: ${t.value};`).join(' ');
           const made = await componentFrom(el, vars, tag, old.name);
           if ('problem' in made) return void now.current.say(made.problem);
@@ -264,14 +279,13 @@ export function useLibrary(
           where.map((p) => p.board.id),
           (fresh, pages) => {
             const own = ownPart(fresh);
-            left = [...pages.values()].reduce((n, page) => n + leftAlone(page, component, old), 0);
-            count = [...pages.values()].reduce((n, page) => n + countIn(page, tag), 0) - left;
-            const components = own.components.some((c) => c.tag === tag)
-              ? own.components.map((c) => (c.tag === tag ? component : c))
-              : [...own.components, component];
+            count = [...pages.values()].reduce((n, page) => n + reached(page, component, which), 0);
+            left = [...pages.values()].reduce((n, page) => n + leftAlone(page, component, which), 0);
             return {
-              library: { ...own, components },
-              pages: new Map([...pages].map(([id, page]) => [id, updated(page, component, old)])),
+              library: borrowed
+                ? own
+                : { ...own, components: own.components.map((c) => (c.tag === tag ? component : c)) },
+              pages: new Map([...pages].map(([id, page]) => [id, updated(page, component, which)])),
             };
           },
         );
@@ -404,12 +418,15 @@ export function useCopies(
               now.current.components.map((c) => {
                 let count = 0;
                 let differs = false;
+                let behind = 0;
                 for (const { text } of pages) {
                   count += countIn(text, c.tag);
                   if (!differs && text.includes(COMPONENT))
                     differs = copiesIn(text, c.tag).some((id) => stateOf(text, id, c) !== 'same');
+                  if (text.includes(COMPONENT))
+                    behind += copiesIn(text, c.tag).filter((id) => stateOf(text, id, c) === 'behind').length;
                 }
-                return [c.tag, { count, differs }];
+                return [c.tag, { count, differs, behind }];
               }),
             ),
           );
