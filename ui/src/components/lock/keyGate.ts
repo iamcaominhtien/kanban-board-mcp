@@ -16,11 +16,20 @@ let swallowing: string | null = null;
 let moving = false;
 /** A mouse or finger went down on the lock screen: one held from before must not unlock when released. */
 let pressed = false;
-/** When a click unlocked: the rest of a double click must not act on what was under the screen. */
-let clickUnlockedAt = -Infinity;
+/** The click that unlocked: the rest of a double click must not act on what was under the screen. */
+let clickUnlocked = { at: -Infinity, x: 0, y: 0 };
+/** True between the swallowed second press and its release. */
+let swallowingPointer = false;
+/** When the screen locked. */
+let lockedAt = -Infinity;
+/** Sees input first while unlocked; it may stop the event. */
+let watcher: ((event: Event) => void) | null = null;
+/** A second press this soon and this near after an unlocking click is the rest of a double click. */
+const SECOND_PRESS = { ms: 500, px: 8 };
 const DOUBLE_CLICK_MS = 1000;
 const SECOND_CLICK = new Set(['mousedown', 'mouseup', 'click', 'dblclick']);
 
+const ACTIVITY = new Set(['pointermove', 'pointerdown', 'keydown', 'wheel', 'touchstart']);
 const MODIFIERS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'AltGraph', 'CapsLock', 'Fn']);
 const KEYS = ['keydown', 'keypress', 'keyup'];
 const FOCUS = ['focus', 'blur', 'focusin', 'focusout'];
@@ -56,6 +65,37 @@ const OTHERS = [
 /** Whether the lock screen is up. */
 export const isLocked = () => locked !== null;
 
+/**
+ * Hands input to `watch` before any listener of the app, while unlocked (the idle timer: the input that wakes a slept
+ * machine must not act).
+ * @returns Stops watching.
+ */
+export function watchInput(watch: (event: Event) => void): () => void {
+  watcher = watch;
+  return () => {
+    if (watcher === watch) watcher = null;
+  };
+}
+
+function see(event: Event): void {
+  if (watcher && ACTIVITY.has(event.type)) watcher(event);
+}
+
+/** The press and release after the unlocking click: pointer events carry no click count, so time and place tell. */
+function isSecondPress(event: Event): boolean {
+  if (event.type === 'pointerup') {
+    const was = swallowingPointer;
+    swallowingPointer = false;
+    return was;
+  }
+  if (event.type !== 'pointerdown') return false;
+  const { clientX, clientY } = event as PointerEvent;
+  swallowingPointer =
+    performance.now() - clickUnlocked.at < SECOND_PRESS.ms &&
+    Math.hypot(clientX - clickUnlocked.x, clientY - clickUnlocked.y) <= SECOND_PRESS.px;
+  return swallowingPointer;
+}
+
 function unlock(): void {
   const current = locked;
   locked = null;
@@ -76,7 +116,10 @@ function onKey(event: Event): void {
       return;
     }
   }
-  if (!locked) return;
+  if (!locked) {
+    see(event);
+    return;
+  }
   e.stopImmediatePropagation();
   // Ctrl and Meta combos stay the browser's own (reload, switch tab): the app does not see them and nothing unlocks
   if (e.ctrlKey || e.metaKey) return;
@@ -104,10 +147,12 @@ function onFocus(event: Event): void {
 function onOther(event: Event): void {
   const clicks = (event as MouseEvent).detail;
   if (!locked) {
-    if (clicks > 1 && SECOND_CLICK.has(event.type) && performance.now() - clickUnlockedAt < DOUBLE_CLICK_MS) {
+    const secondClick =
+      clicks > 1 && SECOND_CLICK.has(event.type) && performance.now() - clickUnlocked.at < DOUBLE_CLICK_MS;
+    if (secondClick || isSecondPress(event)) {
       event.preventDefault();
       event.stopImmediatePropagation();
-    }
+    } else see(event);
     return;
   }
   event.stopImmediatePropagation();
@@ -117,8 +162,9 @@ function onOther(event: Event): void {
     // a counted click with no press here is the release of a button held while locking
     if (clicks > 0 && !pressed) return;
     // the second click of a double click on the Lock button must not unlock at once
-    if (clicks > 1) return;
-    clickUnlockedAt = performance.now();
+    if (clicks > 1 && performance.now() - lockedAt < SECOND_PRESS.ms) return;
+    const { clientX: x, clientY: y } = event as MouseEvent;
+    clickUnlocked = { at: performance.now(), x, y };
     unlock();
   } else if (event.type !== 'pointerdown' && event.type !== 'touchstart' && event.type !== 'touchend') {
     // the three left alone keep the click that unlocks coming
@@ -162,6 +208,7 @@ export function engageLock(overlay: HTMLElement, onUnlock: () => void): () => vo
     overlay.focus({ preventScroll: true });
   });
   locked = { overlay, onUnlock };
+  lockedAt = performance.now();
   pressed = false;
 
   return () => {

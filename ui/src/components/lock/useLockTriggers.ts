@@ -1,5 +1,6 @@
 /** What locks the screen on its own: Alt+L, and a set time without input. */
 import { useEffect, useRef } from 'react';
+import { watchInput } from './keyGate';
 
 /** Whether typing goes into the element: there Alt+L belongs to the field (on some layouts it types a letter). */
 export function isTextEntry(target: EventTarget | null): boolean {
@@ -19,8 +20,6 @@ function awayCannotBeTold(): boolean {
   if (document.activeElement instanceof HTMLIFrameElement || document.fullscreenElement) return true;
   return Array.from(document.querySelectorAll('video')).some((v) => !v.paused && !v.ended);
 }
-
-const ACTIVITY = ['pointermove', 'pointerdown', 'keydown', 'wheel', 'touchstart'];
 
 /**
  * Calls `onLock` after `minutes` without input (0 = never) and on Alt+L. While `locked` nothing runs; unlocking
@@ -64,10 +63,11 @@ export function useLockTriggers(minutes: number, locked: boolean, onLock: () => 
       }
       last = Date.now();
     };
-    for (const type of ACTIVITY) window.addEventListener(type, active, true);
+    // through the gate: its listeners were there before any open editor or viewer added its own
+    const stopWatching = watchInput(active);
     const timer = window.setInterval(check, 1000);
     return () => {
-      for (const type of ACTIVITY) window.removeEventListener(type, active, true);
+      stopWatching();
       window.clearInterval(timer);
     };
   }, [minutes, locked]);

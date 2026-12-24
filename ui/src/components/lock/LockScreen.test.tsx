@@ -128,6 +128,35 @@ describe('LockScreen', () => {
     expect(dialog()).toBeNull();
   });
 
+  it('keeps the second press of a double click from the app, but not a press elsewhere', () => {
+    render(<Page />);
+    lock();
+    fireEvent.mouseDown(dialog()!);
+    fireEvent.click(dialog()!, { detail: 1, clientX: 40, clientY: 40 });
+    const pressed = vi.fn();
+    window.addEventListener('pointerdown', pressed);
+    const press = (x: number) =>
+      fireEvent(document.body, new MouseEvent('pointerdown', { bubbles: true, clientX: x, clientY: 40 }));
+    press(42);
+    expect(pressed).not.toHaveBeenCalled();
+    press(300);
+    expect(pressed).toHaveBeenCalledTimes(1);
+    window.removeEventListener('pointerdown', pressed);
+  });
+
+  it('unlocks for someone who keeps clicking', () => {
+    vi.useFakeTimers({ toFake: ['performance'] });
+    render(<Page />);
+    lock();
+    fireEvent.mouseDown(dialog()!);
+    fireEvent.click(dialog()!, { detail: 2 });
+    expect(dialog()).toBeTruthy();
+    vi.advanceTimersByTime(600);
+    fireEvent.click(dialog()!, { detail: 3 });
+    expect(dialog()).toBeNull();
+    vi.useRealTimers();
+  });
+
   it('gives back the focus and the caret, without a blur the field could save on', () => {
     render(<Page />);
     const input = editTitle();

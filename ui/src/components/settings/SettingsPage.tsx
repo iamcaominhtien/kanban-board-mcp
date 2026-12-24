@@ -162,8 +162,9 @@ export function SettingsPage({
   function go(id: SettingsPageId, setting?: string) {
     setPage(id);
     setPendingSetting(setting ?? null);
-    // only a page the app has goes into storage
-    if (isSettingsPageId(id)) localStorage.setItem(LAST_PAGE_KEY, id);
+    // what is stored comes from the app's own list, never from the caller's string
+    const known = SETTINGS_PAGES.find((p) => p.id === id);
+    if (known) localStorage.setItem(LAST_PAGE_KEY, known.id);
     syncUrl(id);
     if (!setting) contentRef.current?.scrollTo({ top: 0 });
   }

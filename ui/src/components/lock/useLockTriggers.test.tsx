@@ -20,6 +20,17 @@ describe('useLockTriggers', () => {
     vi.useRealTimers();
   });
 
+  it('keeps the waking key from a layer that was listening before', () => {
+    const layer = vi.fn();
+    window.addEventListener('keydown', layer, true);
+    mount(5);
+    vi.setSystemTime(Date.now() + MINUTE * 30);
+    fireEvent.keyDown(document.body, { code: 'Delete', key: 'Delete' });
+    window.removeEventListener('keydown', layer, true);
+    expect(onLock).toHaveBeenCalled();
+    expect(layer).not.toHaveBeenCalled();
+  });
+
   it('locks after the minutes without input, not a second before', () => {
     mount(1);
     vi.advanceTimersByTime(MINUTE - 1000);

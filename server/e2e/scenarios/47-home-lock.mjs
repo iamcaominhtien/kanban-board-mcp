@@ -178,7 +178,8 @@ export default {
       const caret = () => p.evaluate(() => window.getSelection().anchorOffset);
       await until(async () => {
         await p.keyboard.press('Home');
-        for (const _ of 'alpha') await p.keyboard.press('ArrowRight');
+        let moved = 0;
+        while (moved++ < 'alpha'.length) await p.keyboard.press('ArrowRight');
         await p.waitForTimeout(300);
         return (await caret()) === 'alpha'.length;
       }, 'the caret after "alpha"');

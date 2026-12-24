@@ -366,9 +366,14 @@ function GanttChart({ tickets, onCardClick }: GanttProps) {
       }, 0);
     }
 
+    // the release will never come (the screen locked, the browser took the pointer): nothing is saved
+    const handlePointerCancel = () => setDragResize(null);
+
     window.addEventListener('pointermove', handlePointerMove);
     window.addEventListener('pointerup', handlePointerUp);
+    window.addEventListener('pointercancel', handlePointerCancel);
     return () => {
+      window.removeEventListener('pointercancel', handlePointerCancel);
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerup', handlePointerUp);
     };
