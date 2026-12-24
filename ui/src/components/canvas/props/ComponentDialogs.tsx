@@ -89,8 +89,8 @@ export function UpdateCopiesDialog({
     >
       <p>
         {count === 1 ? 'The copy' : `The ${count} copies`} of “{name}” {count === 1 ? 'takes' : 'take'}{' '}
-        {follows ? 'the new look of the component' : 'the look of the one you selected'}. Words, links and pictures you
-        changed on a copy stay.
+        {follows ? 'the new look of the component' : 'the look of the one you selected'}. Words you changed on a copy
+        stay.
       </p>
     </AskDialog>
   );
