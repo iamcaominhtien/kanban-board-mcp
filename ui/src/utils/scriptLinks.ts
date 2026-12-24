@@ -14,7 +14,7 @@ const ADDRESSES = new Set(['href', 'url', 'src', 'poster']);
 /** Whether the address runs a script; a browser ignores control characters and spaces in the scheme. */
 function runsScript(address: string, isLink: boolean): boolean {
   // eslint-disable-next-line no-control-regex -- these are what the browser drops
-  const start = address.slice(0, 200).replace(/[\u0000-\u0020]/g, '');
+  const start = address.replace(/[\u0000-\u0020]/g, '');
   return (
     /^(?:javascript|vbscript):/i.test(start) || (isLink ? /^data:/i : /^data:(?!image\/|video\/|audio\/)/i).test(start)
   );

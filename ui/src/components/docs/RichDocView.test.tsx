@@ -439,6 +439,7 @@ describe('RichDocView: an address that would run a script', () => {
     'java\nscript:alert(1)',
     '\u0001javascript:alert(1)',
     'vbscript:x',
+    `${' '.repeat(300)}javascript:alert(1)`,
     'data:text/html,<script>alert(1)</script>',
     'javascript:alert(1)//uploads/a.png',
   ])('is not a link, and its text stays: %j', (href) => {
@@ -449,12 +450,15 @@ describe('RichDocView: an address that would run a script', () => {
         { type: 'image', attrs: { src: '/uploads/a.png', href } },
         { type: 'linkEmbed', attrs: { url: href, title: 'Card' } },
         { type: 'video', attrs: { src: href, provider: 'youtube' } },
+        { type: 'htmlEmbed', attrs: { src: href, runScripts: true } },
       ],
     } as RichDoc);
     expect(container.textContent).toContain('read me');
     expect(container.querySelector('img')).toBeTruthy();
     for (const a of container.querySelectorAll('a')) expect(a.getAttribute('href')).not.toMatch(/script:|^data:text/i);
     expect(container.querySelector('p a')).toBeNull();
+    for (const f of container.querySelectorAll('iframe'))
+      expect(f.getAttribute('src') ?? '').not.toMatch(/script:|^data:text/i);
   });
 
   it.each(['https://a.com/?q=javascript:1', 'mailto:a@b.co', 'tel:123', 'vscode://file/a'])(
