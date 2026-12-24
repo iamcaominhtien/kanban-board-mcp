@@ -219,7 +219,8 @@ async fn advice_keeps_its_reasons_what_it_read_and_the_target() {
     row.stage = Set("archived".to_string());
     row.update(&s).await.expect("archive");
     s.commit().await.expect("commit");
-    assert_eq!(advice_of(&b, BY).await[0]["stale"], true);
+    let after = advice_of(&b, BY).await.remove(0);
+    assert_eq!((after["stale"].as_bool(), after["target_gone"].as_bool()), (Some(true), Some(true)));
 }
 
 #[tokio::test]
@@ -242,7 +243,27 @@ async fn reasons_made_from_a_doc_are_not_shown_to_a_person_who_cannot_read_it() 
     assert_eq!((member["docs_read"].as_u64(), member["reasons"].clone()), (Some(1), json!(["The Doc says so."])));
     let outsider = advice_of(&a, "A Stranger").await.remove(0);
     assert_eq!((outsider["reason"].as_str(), outsider["reasons"].clone()), (Some(""), json!([])));
-    assert_eq!(outsider["action"], "park");
+    assert_eq!((outsider["action"].as_str(), outsider["hidden"].as_bool()), (Some("park"), Some(true)));
+}
+
+#[tokio::test]
+async fn reasons_made_from_a_ticket_are_not_shown_to_a_person_outside_its_project() {
+    let _guard = common::init().await;
+    let (pid, a, _b) = ideas_in_project(json!({})).await;
+    let ticket = common::ticket(&pid, "Dark mode", "backlog").await;
+    let park = json!({"action": "park", "reason": "A ticket covers it.", "confidence": "high",
+        "reasons": ["The ticket says so."]});
+    let record = common::record_file();
+    common::fake(&[("FAKE_CLAUDE_PROMPTS", &record), ("FAKE_CLAUDE_ASSISTANT_JSON", &park.to_string())]);
+    ideas::advise(&database::session(), &a, "An Nguyen").await.expect("advise").expect("advice");
+    let prompt = common::prompts(&record).pop().expect("a turn")["prompt"].as_str().expect("prompt").to_string();
+    assert!(prompt.contains(&ticket.id), "the ticket was not given to the turn: {prompt}");
+    let member = advice_of(&a, "An Nguyen").await.remove(0);
+    assert_eq!(member["reasons"], json!(["The ticket says so."]));
+    assert_eq!(member.get("hidden"), None);
+    let outsider = advice_of(&a, "A Stranger").await.remove(0);
+    assert_eq!((outsider["reason"].as_str(), outsider["reasons"].clone()), (Some(""), json!([])));
+    assert_eq!(outsider["hidden"], true);
 }
 
 #[tokio::test]

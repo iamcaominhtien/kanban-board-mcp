@@ -266,6 +266,8 @@ export function AdviceBar({
   const open = read.filter((a) => a.action !== 'none');
   const bulkItems = open.filter((a) => BULK.includes(a.action) && !a.stale && (a.action !== 'merge' || a.targetId));
   const member = status.member ?? 'Idea AI';
+  // an idea sorted since the request failed is not paid for again
+  const toRetry = failure?.ids.filter((id) => ideaIds.includes(id)) ?? [];
 
   async function ask(ids: string[]) {
     if (asking.current) return;
@@ -333,12 +335,12 @@ export function AdviceBar({
           {bulk && <BulkAcceptDialog items={bulkItems} titles={titles} onClose={() => setBulk(false)} />}
         </div>
       )}
-      {failure && (
+      {failure && toRetry.length > 0 && (
         <NoAnswer
           member={status.member}
           {...failure}
           busy={request.isPending}
-          onRetry={on ? () => void ask(failure.ids) : undefined}
+          onRetry={on ? () => void ask(toRetry) : undefined}
         />
       )}
     </>
@@ -525,11 +527,15 @@ export function AdviceCard({
           {advice.action === 'park' && advice.parkDays ? ` for ${advice.parkDays} days` : ''}
         </b>
       </div>
-      <ul className="is-advice-why">
-        {reasons.map((r) => (
-          <li key={r}>{r}</li>
-        ))}
-      </ul>
+      {advice.hidden ? (
+        <div className="is-advice-why is-muted">The reasons come from something you cannot open.</div>
+      ) : (
+        <ul className="is-advice-why">
+          {reasons.map((r) => (
+            <li key={r}>{r}</li>
+          ))}
+        </ul>
+      )}
       {merge && advice.targetId && advice.targetTitle && (
         <div className="is-advice-target">
           <div className="is-grow">
@@ -546,7 +552,14 @@ export function AdviceCard({
       {!readOnly && advice.stale && (
         <div className="is-banner is-banner-warn">
           <div style={{ flex: 1 }}>
-            <b>This idea changed since the advice.</b> The idea was edited after {status.member ?? 'Idea AI'} read it.
+            {advice.targetGone ? (
+              <b>The idea it would merge into is no longer open.</b>
+            ) : (
+              <>
+                <b>This idea changed since the advice.</b> The idea was edited after {status.member ?? 'Idea AI'} read
+                it.
+              </>
+            )}{' '}
             Ask again before accepting.
           </div>
           {on && (

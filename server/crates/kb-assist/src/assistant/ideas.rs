@@ -499,11 +499,11 @@ async fn sees_tickets_of(
     Ok(answer)
 }
 
-/// The ids of the Docs pages among the `related` of a turn's inputs.
-fn docs_given(inputs: &Map<String, Value>) -> Vec<String> {
+/// The ids of the entries of `kind` ("ticket" or "doc") among the `related` of a turn's inputs.
+fn related_given(inputs: &Map<String, Value>, kind: &str) -> Vec<String> {
     let related = inputs.get("related").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
-    let docs = related.iter().filter(|r| r["kind"] == "doc");
-    docs.filter_map(|r| r["id"].as_str().map(str::to_string)).collect()
+    let of_kind = related.iter().filter(|r| r["kind"] == kind);
+    of_kind.filter_map(|r| r["id"].as_str().map(str::to_string)).collect()
 }
 
 /// The text of a Docs page as it is now.
@@ -697,7 +697,8 @@ pub async fn advise(session: &Session, idea_id: &str, person: &str) -> Result<Op
     inputs.insert("idea".into(), card);
     inputs.insert("others".into(), Value::Array(others.clone()));
     add_related(session, &mut inputs, &words_of(&idea), idea.project_id.as_deref(), person).await?;
-    let docs = docs_given(&inputs);
+    let docs = related_given(&inputs, "doc");
+    let tickets = related_given(&inputs, "ticket");
     let name = sessions::idea_name(&idea.id);
     let of = idea.project_id.as_deref();
     let out = turn(&project_id, of, &name, "idea-triage", inputs, person, false).await?;
@@ -730,7 +731,13 @@ pub async fn advise(session: &Session, idea_id: &str, person: &str) -> Result<Op
         Some(target) => similarity_to(session, &idea, target).await?,
         None => None,
     };
-    let facts = json!({"reasons": reasons, "ideas_read": others.len() + 1, "docs": docs, "similarity": similarity});
+    let facts = json!({
+        "reasons": reasons,
+        "ideas_read": others.len() + 1,
+        "docs": docs,
+        "tickets": tickets,
+        "similarity": similarity,
+    });
     let open = idea_advice::Entity::find()
         .filter(idea_advice::Column::IdeaId.eq(idea.id.as_str()))
         .filter(idea_advice::Column::State.eq("open"))
@@ -792,9 +799,25 @@ async fn reads_all(
     Ok(true)
 }
 
+/// Whether `person` belongs to the project of every one of these tickets.
+async fn sees_all_tickets(
+    session: &Session,
+    tickets: &[Value],
+    person: &str,
+    known: &mut HashMap<String, bool>,
+) -> Result<bool, DbErr> {
+    for id in tickets.iter().filter_map(Value::as_str) {
+        let Some(found) = ticket::Entity::find_by_id(id).one(session).await? else { return Ok(false) };
+        if !sees_tickets_of(session, &found.project_id, person, known).await? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 /// Open advice for the ideas as `person` may see it, each marked `stale` when the idea changed after the AI read it
-/// or the idea to merge into has left the open stages. The reasons of advice made from a Docs page the person may not
-/// read are left out.
+/// or the idea to merge into has left the open stages (then also `target_gone`). The reasons of advice made from a
+/// Docs page the person may not read, or from a ticket of a project they are not in, are left out (`hidden`).
 pub async fn advice_for(
     session: &Session,
     idea_ids: &[String],
@@ -812,6 +835,7 @@ pub async fn advice_for(
         .await?;
     let mut out = Vec::new();
     let mut readable = HashMap::new();
+    let mut inside = HashMap::new();
     for a in rows {
         if a.action == "none" && !include_none {
             continue;
@@ -831,9 +855,11 @@ pub async fn advice_for(
         };
         let facts = a.facts.as_deref().and_then(|f| serde_json::from_str::<Value>(f).ok()).unwrap_or(Value::Null);
         let docs = facts["docs"].as_array().map_or(&[][..], Vec::as_slice);
-        let shown = reads_all(session, docs, person, &mut readable).await?;
+        let tickets = facts["tickets"].as_array().map_or(&[][..], Vec::as_slice);
+        let shown = reads_all(session, docs, person, &mut readable).await?
+            && sees_all_tickets(session, tickets, person, &mut inside).await?;
         let reasons = if shown { facts["reasons"].as_array().cloned().unwrap_or_default() } else { Vec::new() };
-        out.push(json!({
+        let mut entry = json!({
             "id": a.id,
             "idea_id": a.idea_id,
             "action": a.action,
@@ -852,7 +878,14 @@ pub async fn advice_for(
             "cost": a.cost,
             "created_at": a.created_at,
             "stale": stale,
-        }));
+        });
+        if gone {
+            entry["target_gone"] = json!(true);
+        }
+        if !shown {
+            entry["hidden"] = json!(true);
+        }
+        out.push(entry);
     }
     Ok(out)
 }

@@ -66,6 +66,24 @@ async fn the_cap_of_ideas_with_no_project_is_changed_by_admins_only() {
 }
 
 #[tokio::test]
+async fn advice_read_before_the_cap_is_reached_is_returned_with_what_was_not_read() {
+    let Some((f, pid, a, b)) = ideas("advice_read_before_the_cap", json!({})).await else { return };
+    let c = &f.c;
+    let cap = c.put(&format!("{BASE}/settings?project_id={pid}"), json!({"daily_cap": 0.01})).await;
+    cap.assert_status(200);
+    f.answer_json(&json!({"action": "keep", "reason": "Worth it.", "confidence": "high"}));
+    let r = c.post(&format!("{BASE}/advice"), json!({"idea_ids": [a, b]})).await;
+    r.assert_status(200);
+    let out = r.json();
+    assert_eq!(out["advice"].as_array().map(Vec::len), Some(1), "{out}");
+    assert_eq!(out["advice"][0]["idea_id"], a.as_str());
+    assert_eq!((out["stopped"]["code"].as_str(), out["unread"].clone()), (Some("cap"), json!([b])), "{out}");
+    // with nothing read, the request is refused as before
+    let r = c.post(&format!("{BASE}/advice"), json!({"idea_ids": [b]})).await;
+    assert!(r.status == 409 && r.json()["detail"]["code"] == "cap", "{}", r.text());
+}
+
+#[tokio::test]
 async fn test_triage_advice() {
     let Some((f, pid, a, b)) = ideas("test_triage_advice", json!({})).await else { return };
     let c = &f.c;

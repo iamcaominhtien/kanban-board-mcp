@@ -231,7 +231,7 @@ function answers(data, more = {}) {
 async function adviseAsBoard(p, data) {
   const { cost, cost2, voice, guests, split } = data.ideas;
   const advice = [
-    [cost2, { action: 'merge', target_id: cost.id, confidence: 'high', reason: 'Both ask for cost on the run card.', reasons: ['Same goal: show cost on the run card.', 'Same source: both come from questions about the cost of a run.', 'The older idea already has 1 of 4 assumptions tested; this one adds a new quote.'] }],
+    [cost2, { action: 'merge', target_id: cost.id, confidence: 'high', reason: 'Both ask for cost on the run card.', reasons: ['Same goal: show cost on the run card.', 'Same source: both come from questions about the cost of a run.', 'The older idea already has 2 of 4 assumptions tested; this one adds a new quote.'] }],
     [voice, { action: 'park', park_days: 90, confidence: 'medium', reason: 'You parked this before for \u201cwait for the mobile app\u201d, and mobile voice is not started.' }],
     [guests, { action: 'archive', archive_reason: 'done', confidence: 'high', reason: 'Guests can already comment through a shared link, so this is covered.' }],
     [split, { action: 'none', confidence: 'low', reason: 'Too little to judge.' }],

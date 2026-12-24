@@ -43,6 +43,10 @@ export interface IdeaAdvice {
   createdAt: string;
   /** The idea changed after the AI read it, or the idea to merge into is not open any more. */
   stale: boolean;
+  /** Set when the idea to merge into has left the open ideas (then `stale` too). */
+  targetGone?: boolean;
+  /** Set when the reasons were left out because this person cannot open what they were made from. */
+  hidden?: boolean;
   /** The short points behind the action; empty for older advice and for a person who may not read its sources. */
   reasons?: string[];
   /** How many ideas and Docs pages the AI was given; no count for older advice. */
@@ -228,12 +232,20 @@ export function useRequestAdvice() {
         const ideaIds = v.ids.slice(at, at + ADVICE_CHUNK);
         v.onProgress?.(at);
         try {
-          const res = (await client.post<Omit<AdviceOutcome, 'left' | 'stopped'>>(`${BASE}/advice`, { ideaIds })).data;
+          const res = (
+            await client.post<Omit<AdviceOutcome, 'left'> & { unread?: string[] }>(`${BASE}/advice`, { ideaIds })
+          ).data;
           out.advice.push(...res.advice);
           out.none.push(...res.none);
           out.errors.push(...res.errors);
           out.left.push(...res.errors.map((e) => e.ideaId));
           refresh();
+          // the server stopped part way: what it had read is here, the rest is left
+          if (res.stopped) {
+            out.stopped = res.stopped;
+            out.left.push(...(res.unread ?? []), ...v.ids.slice(at + ADVICE_CHUNK));
+            break;
+          }
         } catch (e) {
           out.stopped = ideaRuleError(e);
           out.left.push(...v.ids.slice(at));

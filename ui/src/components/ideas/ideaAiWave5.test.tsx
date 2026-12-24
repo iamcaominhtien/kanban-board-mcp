@@ -511,6 +511,51 @@ describe('Triage advice: failures, many ideas and the cap (gh-406)', () => {
     expect(banner.textContent).toContain('35 of 65 ideas got no advice.');
   });
 
+  it('when the server stops part way, what was read counts and only the unread ideas are asked again', async () => {
+    http.post.mockImplementation(() =>
+      ok({
+        advice: [advice({ action: 'park', parkDays: 30 })],
+        none: [],
+        errors: [],
+        stopped: { code: 'limit', message: 'The limit is reached.' },
+        unread: ['IDEA-2', 'IDEA-3'],
+      }),
+    );
+    wrap(<AdviceBar projectId="p1" ideaIds={ids(3)} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Get advice' }));
+    const banner = await screen.findByTestId('no-answer');
+    expect(banner.textContent).toContain('The limit is reached.');
+    expect(banner.textContent).toContain('2 of 3 ideas got no advice.');
+    fireEvent.click(within(banner).getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(posted('/advice')).toHaveLength(2));
+    expect(posted('/advice')[1]).toEqual({ ideaIds: ['IDEA-2', 'IDEA-3'] });
+  });
+
+  it('Try again leaves out an idea that was sorted meanwhile', async () => {
+    http.post.mockImplementation(() =>
+      ok({
+        advice: [],
+        none: [],
+        errors: ids(2).map((ideaId) => ({ ideaId, code: 'failed', message: 'x' })),
+      }),
+    );
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const view = (left: string[]) => (
+      <QueryClientProvider client={client}>
+        <ToastProvider>
+          <AdviceBar projectId="p1" ideaIds={left} />
+        </ToastProvider>
+      </QueryClientProvider>
+    );
+    const { rerender } = render(view(ids(2)));
+    fireEvent.click(await screen.findByRole('button', { name: 'Get advice' }));
+    await screen.findByTestId('no-answer');
+    rerender(view(['IDEA-2']));
+    fireEvent.click(within(screen.getByTestId('no-answer')).getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(posted('/advice')).toHaveLength(2));
+    expect(posted('/advice')[1]).toEqual({ ideaIds: ['IDEA-2'] });
+  });
+
   it('at the cap the advice already made stays, with nothing that would start a paid turn', async () => {
     aiState = 'cap';
     adviceRows = [advice({ action: 'park', parkDays: 30 })];
@@ -559,6 +604,25 @@ describe('Triage advice: failures, many ideas and the cap (gh-406)', () => {
     expect(within(card).getByRole('button', { name: 'Merge into it' })).toBeTruthy();
     fireEvent.click(within(card).getByRole('button', { name: 'Open' }));
     expect(open).toHaveBeenCalledWith('IDEA-9');
+  });
+
+  it('the card says why its reasons are missing and why it is out of date', async () => {
+    adviceRows = [
+      advice({
+        action: 'merge',
+        targetId: 'IDEA-9',
+        reason: '',
+        reasons: [],
+        hidden: true,
+        stale: true,
+        targetGone: true,
+      }),
+    ];
+    wrap(<AdviceCard projectId="p1" ideaId="IDEA-1" onAccept={() => {}} onOpenIdea={() => {}} />);
+    const card = await screen.findByTestId('advice-card');
+    expect(card.textContent).toContain('something you cannot open');
+    expect(card.textContent).toContain('The idea it would merge into is no longer open.');
+    expect(card.textContent).not.toContain('was edited');
   });
 
   it('the card says when the AI had no suggestion', async () => {

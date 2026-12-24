@@ -673,6 +673,8 @@ export function IdeaSpace({
         )}
         {askOpen && (
           <AskPanel
+            // a new scope starts a new conversation: answers of one project do not sit under another
+            key={scope.scope === 'project' ? scope.projectId : scope.scope}
             projectId={scope.scope === 'project' ? scope.projectId : undefined}
             scope={scope.scope}
             onClose={() => {
