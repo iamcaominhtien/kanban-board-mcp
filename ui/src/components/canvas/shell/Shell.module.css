@@ -746,6 +746,10 @@ input.field:focus {
   .map {
     bottom: 80px;
   }
+  /* and above a message, which stands over the tool bar */
+  .shell:has(> [data-message]) :is(.zoom, .map) {
+    bottom: 152px;
+  }
 }
 .showRight {
   position: absolute;

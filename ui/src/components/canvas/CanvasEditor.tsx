@@ -2904,6 +2904,7 @@ export function CanvasEditor({
             host={() => planeRef.current?.querySelector<HTMLElement>(`[data-copy-host="${insideBoard.id}"]`) ?? null}
             record={ed.recordFrame}
             merge={ed.mergeFrame}
+            settle={ed.settleFrame}
             undoTo={(tag) => {
               hideMessage();
               ed.undoFrameTo(insideBoard.id, tag);
@@ -2924,8 +2925,6 @@ export function CanvasEditor({
             onInserting={(open, press) => (open ? setInserting(true) : closeInsert(press))}
             onBlank={setBlankFrame}
             onGlide={glideBy}
-            dropStep={ed.dropFrame}
-            dropGone={ed.dropGone}
             texts={() => ed.frameTexts(insideBoard.id)}
             onComment={
               canComment

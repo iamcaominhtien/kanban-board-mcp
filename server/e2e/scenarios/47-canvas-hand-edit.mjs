@@ -765,6 +765,110 @@ export default {
         await leave();
         await until(async () => (await bytesOf('still')) === was, 'the first bytes');
       });
+      await s.step('each of several pictures on their way comes to its own box, whatever is undone or taken out meanwhile', async () => {
+        await open('still');
+        const was = await bytesOf('still');
+        const inner = () => look((d) => d.body.innerHTML).catch(() => null);
+        await until(async () => !!(await inner()), 'the frame');
+        const start = await inner();
+        // what stands in the page, a picture by its file
+        const row = () => look((d) => [...d.body.children].map((e) => (e.localName === 'img' ? (e.getAttribute('src') ?? 'empty').replace('added-pictures/', '') : e.localName)).join(' ')).catch(() => 'a new copy');
+        const is = (want, what) => until(async () => (await row()) === want, `${what}: ${want}`).catch(async (e) => {
+          throw new Error(`${e.message}, not ${await row()}`);
+        });
+        const plain = await row();
+        const go = {};
+        const refused = new Set();
+        await p.route('**/files', async (r) => {
+          const name = /filename="([^"]+)"/.exec(r.request().postDataBuffer().toString('latin1'))[1];
+          await new Promise((done) => (go[name] = done));
+          await (refused.has(name) ? r.abort() : r.continue()).catch(() => {});
+        });
+        const let_ = async (name) => {
+          await until(async () => !!go[name], `${name} is sent`);
+          go[name]();
+          delete go[name];
+        };
+        const two = async () => {
+          await drop(png('a.png'));
+          await is(`${plain} empty`, 'the first box');
+          await drop(png('b.png'));
+          await is(`${plain} empty empty`, 'the second box');
+        };
+        const show_ = (sel) => until(() => look((d, q) => (d.querySelector(q).scrollIntoView(), true), sel).catch(() => false), sel);
+        const take = async (sel) => {
+          await show_(sel);
+          await p.waitForTimeout(150); // the marks follow the scrolling
+          await pick(sel);
+          await p.keyboard.press('Delete');
+        };
+        const untitled = plain.replace('h1 ', '');
+        const end = async () => {
+          await undoAll();
+          await until(async () => (await inner()) === start, 'all of it undone');
+          same(await p.getByRole('alertdialog').count(), 0, 'nothing is asked');
+        };
+
+        await two();
+        await take('h1');
+        await is(`${untitled} empty empty`, 'no title');
+        await let_('a.png');
+        await is(`${untitled} a.png empty`, 'the first arrived');
+        await p.keyboard.press('Control+z');
+        await is(`${plain} a.png empty`, 'the title is back');
+        await let_('b.png');
+        await is(`${plain} a.png b.png`, 'the second came to its own box');
+        await p.keyboard.press('Control+z');
+        await is(`${plain} a.png`, 'the second undone');
+        await end();
+
+        // the first is refused: what stood before the second box is another thing then
+        await two();
+        await insert('button');
+        await take('h1');
+        refused.add('a.png');
+        await let_('a.png');
+        await is(`${untitled} empty button`, 'only one box left');
+        await p.keyboard.press('Control+z');
+        await is(`${plain} empty button`, 'the title is back');
+        await let_('b.png');
+        await is(`${plain} b.png button`, 'the second came to its own box');
+        refused.clear();
+        await end();
+
+        // the first is taken out by hand
+        await two();
+        await take('img');
+        await is(`${plain} empty`, 'one box');
+        await let_('b.png');
+        await is(`${plain} b.png`, 'the second arrived');
+        await p.keyboard.press('Control+z');
+        await is(plain, 'one press takes it back');
+        await end();
+
+        // another picture for one that is there: Undo gives it up and keeps the old one
+        delete go['a.png']; // the one that was given up
+        await drop(png('a.png'));
+        await let_('a.png');
+        await is(`${plain} a.png`, 'a picture');
+        await p.keyboard.press('Escape');
+        await show_('img');
+        await p.waitForTimeout(150);
+        await pick('img');
+        await p.evaluate((b64) => {
+          const d = new DataTransfer();
+          d.items.add(new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], 'b.png', { type: 'image/png' }));
+          document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true }));
+        }, DOT.toString('base64'));
+        await p.getByTestId('frame-uploading').waitFor();
+        await p.keyboard.press('Control+z');
+        await p.getByTestId('frame-uploading').waitFor({ state: 'detached' });
+        await is(`${plain} a.png`, 'the old picture');
+        await end();
+        await p.unroute('**/files');
+        await leave();
+        await until(async () => (await bytesOf('still')) === was, 'the first bytes');
+      });
       await s.step('a picture given up on its way leaves nothing to undo or redo, and closing the page meanwhile asks', async () => {
         await open('still');
         const was = await bytesOf('still');
@@ -775,6 +879,11 @@ export default {
         await until(() => look((d) => d.images.length === 0), 'no place');
         for (const name of [/^Undo/, /^Redo/])
           same(await p.getByRole('button', { name }).first().isEnabled(), false, `${name}`);
+        await drop(png('never.png'));
+        await until(() => look((d) => d.images.length === 1), 'its place');
+        await p.keyboard.press('Delete');
+        await until(() => look((d) => d.images.length === 0), 'deleted');
+        same(await p.getByRole('button', { name: /^Undo/ }).first().isEnabled(), false, 'Undo after Delete');
         await drop(png('never.png'));
         await until(() => look((d) => d.images.length === 1), 'its place again');
         same(await p.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }))), true, 'closing asks');

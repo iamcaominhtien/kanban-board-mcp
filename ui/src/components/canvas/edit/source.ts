@@ -49,6 +49,11 @@ const element = (n: Node): n is Element => 'tagName' in n;
 const textNode = (n: Node): n is TextNode => n.nodeName === '#text';
 const childrenOf = (n: Node): Node[] => ('childNodes' in n ? n.childNodes : []);
 
+/**
+ * A picture box that waits for its file carries this, with a name no other box has. It finds the box again in every page
+ * the history holds and in every copy, wherever it was moved and however many boxes look the same.
+ */
+export const COMING = 'data-kb-coming';
 /** The page read once: the elements that are written in the text, by id. */
 export interface Page {
   source: string;
@@ -697,6 +702,8 @@ export function duplicate(source: string, id: number): Change {
     )
   )
     text = text.slice(0, loc.startOffset - c.start - 1) + text.slice(loc.endOffset - c.start);
+  // a picture on its way comes to the first one
+  text = text.replace(new RegExp(`\\s${COMING}="[^"]*"`, 'g'), '');
   const space = /\s*$/.exec(source.slice(0, c.start))![0];
   const index = parent.childNodes.filter(element).indexOf(el) + 1;
   return insert(source, at, index, text + space);

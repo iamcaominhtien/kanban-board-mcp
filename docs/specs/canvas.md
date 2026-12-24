@@ -254,6 +254,7 @@ the file changes and Undo gives back the same bytes.
   when room is short. A picture that does not get in says why and leaves no step behind,
   whatever was done since. Leaving waits for one on its way
   (or leaves it out, when asked to), and stays when it is refused; one that was given up is in no undo or redo.
+  While one is on its way its box carries `data-kb-coming`, by which the box is found again in every undo step.
 * **A frame an earlier editor changed** (`<style data-kb-edits>`): its rules move onto their elements with the first change, as a
   step of its own.
 * **A frame that draws itself** is asked about before the first change (`edit/rules.ts`). **Edit** saves the page as it looks now

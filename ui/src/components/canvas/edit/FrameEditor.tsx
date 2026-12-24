@@ -45,9 +45,11 @@ import { nameOf } from './names';
 import { freeSpot, holdOn, snap, type Guide, type Named } from './place';
 import { preview, restore, sizeTo, startSize, type Resized, type Start } from './resize';
 import { runIn, type Run, type Typing } from './runs';
-import { FrameSession, idOf, type Make } from './session';
+import { FrameSession, idOf, type Make, type SettleStep } from './session';
 import { placeOf } from './sizes';
 import {
+  COMING,
+  elementsWith,
   EditError,
   applyEdits,
   duplicate,
@@ -108,7 +110,9 @@ interface Props {
   entering: boolean;
   host: () => HTMLElement | null;
   record: (step: FrameStep) => void;
-  merge: (tag: number, after: string, before: string) => 'last' | 'older' | null;
+  merge: (tag: number, after: string) => boolean;
+  /** Write the box of a picture anew in every page Undo and Redo can bring back. */
+  settle: SettleStep;
   /** Undo everything back to before this step. */
   undoTo: (tag: number) => void;
   /** A press inside the frame. `false` when something else has to be answered first. */
@@ -125,10 +129,6 @@ interface Props {
   onBlank: (blank: boolean) => void;
   /** Move the plane by so many screen pixels, in a moment. `lost`: the person moved it elsewhere meanwhile. */
   onGlide: (dx: number, dy: number, lost?: (back: () => void) => void) => void;
-  /** Take back this step as if it was never made; gives the page text without it. `last`: nothing was done since. */
-  dropStep: (tag: number) => { text: string; last: boolean } | null;
-  /** The thing this step put in is gone again: Undo and Redo pass over it. `false` when they cannot. */
-  dropGone: (tag: number) => boolean;
   /** The page texts of this frame that undo can bring back. */
   texts: () => string[];
   onLeave: () => void;
@@ -183,8 +183,12 @@ interface Upload {
   /** How much of it has gone, 0 to 1. */
   part: number;
   stop: AbortController;
-  /** The step that made its empty box. */
-  tag?: number;
+  /** Names its box in the page. */
+  mark: string;
+  /** The step that made the box, or gave it that mark. */
+  tag: number;
+  /** The box was made for it, so it goes when the picture does not come. */
+  made: boolean;
   /** Given up with the button of the message that waits for it: its box goes too. */
   leftOut?: boolean;
   /** `false` when it was refused, and that was said. */
@@ -205,6 +209,42 @@ const PANEL = 322 + 24;
 
 const isPictureBox = (el: Element | null | undefined): el is HTMLImageElement => el?.localName === 'img';
 const isBlank = (el: Element | null | undefined) => isPictureBox(el) && !el.getAttribute('src');
+let marks = 0;
+/** A name for the box of a picture, also apart from one an earlier visit left in the page. */
+const newMark = () => `${Date.now().toString(36)}-${(marks += 1)}`;
+/**
+ * The page with a picture shown in its box.
+ * @param el - The box, on screen or read from `page`.
+ */
+const pictured = (page: string, id: number, el: HTMLElement, src: string, alt: string) => {
+  const { style } = el;
+  // the look of the empty box goes, a size somebody gave it stays
+  const looks: Record<string, string | null> = {};
+  if (isBlank(el)) {
+    looks.background = looks['border-radius'] = null;
+    if (style.height === '76px') looks.height = 'auto';
+    else looks['object-fit'] = 'cover';
+    if (style.width === '100%') looks.width = null;
+    if (style.flexBasis === '120px') looks.flex = null;
+    looks['max-width'] = '100%';
+    looks['align-self'] = 'flex-start';
+  }
+  // words somebody wrote about the picture stay; those made from the name of the old file do not
+  const own = el.getAttribute('alt')?.trim();
+  const fromFile = own && (el.getAttribute('src') ?? '').includes(`/${plainWords(own)}`);
+  const set = (name: string, value: string | null) => (x: string) => setAttribute(x, id, name, value);
+  return together(page, [
+    set('src', src),
+    set(COMING, null),
+    ...(own && !fromFile ? [] : [set('alt', alt)]),
+    ...['srcset', 'sizes'].filter((a) => el.hasAttribute(a)).map((a) => set(a, null)),
+    ...Object.entries(looks).map(
+      ([name, v]) =>
+        (x: string) =>
+          setStyle(x, id, name, v),
+    ),
+  ]);
+};
 /** Whether the page shows nothing at all. */
 const isEmptyPage = (doc: Document) =>
   !!doc.body &&
@@ -359,7 +399,8 @@ export function FrameEditor(props: Props) {
         layoutSaid.current = null;
         now.current.record(step);
       },
-      merge: (tag, after, before) => now.current.merge(tag, after, before),
+      merge: (tag, after) => now.current.merge(tag, after),
+      settle: (tag, mark, to) => now.current.settle(tag, mark, to),
     });
     session.current = s;
     let off = false;
@@ -697,7 +738,11 @@ export function FrameEditor(props: Props) {
       if (!mine) return;
       setSel(null);
       setHover(null);
-      session.current!.commit((src) => remove(src, idOf(mine)));
+      // a picture on its way is given up, and with it the box that was made for it
+      const job = jobs.current.find((j) => j.el === mine && !j.stop.signal.aborted);
+      job?.stop.abort();
+      if (job) void takeOut(job);
+      if (!job?.made) session.current!.commit((src) => remove(src, idOf(mine)));
     });
 
   /** Let a side follow what is inside again. */
@@ -848,14 +893,29 @@ export function FrameEditor(props: Props) {
   };
   const WRONG_KIND = 'This kind of file cannot go inside a frame.';
 
+  /** Whether its box is still on screen, waiting for it. */
+  const waits = (j: Upload) => !!j.el?.isConnected && j.el.getAttribute(COMING) === j.mark;
+
   /**
    * Send a picture and show it in `el`.
-   * @param tag - The step that made its empty box: taken back when the picture is refused.
+   * @param made - The step that made its empty box, and the mark it has. Without it the box was there before, and gets
+   *   its mark as a step of its own: the one the picture then belongs to.
    */
-  const send = (file: File, el: HTMLElement, tag?: number) => {
+  const send = (file: File, el: HTMLElement, made?: { tag: number; mark: string }) => {
     const s = session.current!;
     const p = now.current;
-    const job: Upload = { el, tag, part: 0, stop: new AbortController(), done: Promise.resolve(true) };
+    const mark = made?.mark ?? newMark();
+    const tag = made?.tag ?? s.commit((src) => setAttribute(src, idOf(el), COMING, mark));
+    if (tag === null) return;
+    const job: Upload = {
+      el,
+      mark,
+      tag,
+      made: !!made,
+      part: 0,
+      stop: new AbortController(),
+      done: Promise.resolve(true),
+    };
     jobs.current.push(job);
     s.tracked.add(job);
     const sent = p.store.addPicture(boardId, file, {
@@ -866,23 +926,29 @@ export function FrameEditor(props: Props) {
         draw();
       },
     });
+    /** Resolves once the copy is whole: `false` when the picture is not wanted any more. */
     const rested = async () => {
       while (s.making) await new Promise((r) => setTimeout(r, 50));
-      return !job.stop.signal.aborted && !!job.el?.isConnected;
+      if (job.stop.signal.aborted) return false;
+      if (waits(job)) return true;
+      job.stop.abort();
+      await takeOut(job);
+      return false;
     };
     job.done = sent
       .then(
         async ({ src, placed }) => {
-          if (await rested()) safely(() => showPicture(job.el!, src, altOf(file.name), tag));
+          if (await rested()) safely(() => showPicture(job, src, altOf(file.name)));
           placed();
           return true;
         },
         async (e: unknown) => {
           // taking its box out makes the copy again: not under the hands of somebody typing or dragging
-          while (typingNow.current || act.current) await new Promise((r) => setTimeout(r, 100));
-          if (job.leftOut && here(job.el)) await takeOut(job.el as HTMLElement, tag);
+          while (session.current === s && (typingNow.current || act.current))
+            await new Promise((r) => setTimeout(r, 100));
+          if (job.leftOut) await takeOut(job);
           if (!(await rested())) return true;
-          await notAdded(e, file, job.el!, tag);
+          await notAdded(e, file, job);
           return false;
         },
       )
@@ -893,58 +959,48 @@ export function FrameEditor(props: Props) {
       });
     draw();
   };
-  const showPicture = (el: HTMLElement, src: string, alt: string, tag?: number) => {
+  const showPicture = (job: Upload, src: string, alt: string) => {
     const s = session.current!;
+    const el = job.el!;
     s.rebase();
-    const { style } = el;
-    // the look of the empty box goes, a size somebody gave it stays
-    const looks: Record<string, string | null> = {};
-    if (isBlank(el)) {
-      looks.background = looks['border-radius'] = null;
-      if (style.height === '76px') looks.height = 'auto';
-      else looks['object-fit'] = 'cover';
-      if (style.width === '100%') looks.width = null;
-      if (style.flexBasis === '120px') looks.flex = null;
-      looks['max-width'] = '100%';
-      looks['align-self'] = 'flex-start';
-    }
     el.addEventListener('load', () => here(el) && selRef.current === el && showPart(el), { once: true });
-    // words somebody wrote about the picture stay; those made from the name of the old file do not
-    const own = el.getAttribute('alt')?.trim();
-    const fromFile = own && (el.getAttribute('src') ?? '').includes(`/${plainWords(own)}`);
-    s.commit((page) => {
-      const id = idOf(el);
-      const set = (name: string, value: string | null) => (x: string) => setAttribute(x, id, name, value);
-      return together(page, [
-        set('src', src),
-        ...(own && !fromFile ? [] : [set('alt', alt)]),
-        ...['srcset', 'sizes'].filter((a) => el.hasAttribute(a)).map((a) => set(a, null)),
-        ...Object.entries(looks).map(
-          ([name, v]) =>
-            (x: string) =>
-              setStyle(x, id, name, v),
-        ),
-      ]);
-    }, tag);
+    s.commit((page) => pictured(page, idOf(el), el, src, alt), job.tag, {
+      mark: job.mark,
+      to: (tag) => {
+        const box = new DOMParser().parseFromString(tag, 'text/html').body.firstElementChild as HTMLElement;
+        return applyEdits(tag, pictured(tag, elementsWith(tag, COMING).get(job.mark)!, box, src, alt).edits);
+      },
+    });
   };
-  /** Take the empty box of a picture that does not come out again, as if it was never put in. */
-  const takeOut = async (el: HTMLElement, tag?: number) => {
-    if (tag === undefined) return;
-    const s = session.current!;
+  /** The picture does not come: no page keeps the box that was made for it, or the mark of one that was there. */
+  const takeOut = async (job: Upload) => {
+    const s = session.current;
     const p = now.current;
-    if (selRef.current === el) setSel(null);
-    const was = p.dropStep(tag);
-    if (was === null) safely(() => s.commit((src) => remove(src, idOf(el))));
-    else {
-      p.store.set(boardId, was.text);
-      if (!was.last) el.remove();
-      await again(() => (was.last ? s.travelled(tag, 'undo') : s.rebuild()));
-    }
+    const { el } = job;
+    if (!s || !p.store.get(boardId)) return;
+    const there = waits(job) && here(el);
+    if (there && job.made && selRef.current === el) setSel(null);
+    const was = p.settle(job.tag, job.mark, (tag) =>
+      job.made
+        ? null
+        : applyEdits(tag, setAttribute(tag, elementsWith(tag, COMING).get(job.mark)!, COMING, null).edits),
+    );
+    if (!there || !was?.last) s.forgetSteps();
+    if (!there) return;
+    if (!was)
+      return safely(() =>
+        s.commit((src) => (job.made ? remove(src, idOf(el!)) : setAttribute(src, idOf(el!), COMING, null))),
+      );
+    p.store.set(boardId, was.text);
+    if (!job.made) return el!.removeAttribute(COMING);
+    if (!was.last) el!.remove();
+    await again(() => (was.last ? s.travelled(job.tag, 'undo') : s.rebuild()));
   };
-  const notAdded = async (e: unknown, file: File, el: HTMLElement, tag?: number) => {
+  const notAdded = async (e: unknown, file: File, job: Upload) => {
     const p = now.current;
+    const el = job.el!;
     const place = { parent: el.parentElement!, before: el.nextElementSibling };
-    await takeOut(el, tag);
+    await takeOut(job);
     const f = canvasFailure(e);
     if (f.status === 413 && f.limitBytes && f.sizeBytes)
       return refuse(tooBigWords(f.limitBytes - (f.sizeBytes - file.size)));
@@ -963,7 +1019,7 @@ export function FrameEditor(props: Props) {
         run: () => {
           close();
           if (!open()) return;
-          if (tag === undefined && here(el)) send(file, el);
+          if (!job.made && here(el)) replacePicture(file, el);
           else addPictures([file], here(place.parent) ? place : landing(selRef.current, session.current!.doc!));
         },
       },
@@ -985,12 +1041,15 @@ export function FrameEditor(props: Props) {
           [place.parent, place.before],
           ([parent, before]) => {
             for (const file of parent ? good : []) {
-              const made = write({ parent: parent!, before }, (room) => markup('image', room));
+              const mark = newMark();
+              const made = write({ parent: parent!, before }, (room) =>
+                markup('image', room).replace('<img', `<img ${COMING}="${mark}"`),
+              );
               if (!made) continue;
               setSel(made.el);
               lastAdded.current = made.el;
               showPart(made.el);
-              send(file, made.el, made.tag);
+              send(file, made.el, { tag: made.tag, mark });
             }
           },
           [place.parent],
@@ -1016,10 +1075,9 @@ export function FrameEditor(props: Props) {
     const s = session.current;
     if (!s || s.making) return;
     for (const j of jobs.current) {
-      if (j.el?.isConnected || j.stop.signal.aborted) continue;
+      if (waits(j) || j.stop.signal.aborted) continue;
       j.stop.abort();
-      // and neither Undo nor Redo brings its empty box back
-      if (j.tag !== undefined && now.current.dropGone(j.tag)) s.forgetSteps();
+      void takeOut(j);
     }
   });
   // Closing the page would lose it: the browser asks first

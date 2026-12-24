@@ -26,6 +26,7 @@ export function CanvasMessage({ message, onGone }: { message: Message; onGone: (
       className={`${styles.look} ${styles.toast}`}
       role="status"
       data-ui
+      data-message
       data-testid="canvas-message"
       onMouseEnter={() => setHeld(true)}
       onMouseLeave={() => setHeld(false)}

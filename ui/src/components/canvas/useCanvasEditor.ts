@@ -10,7 +10,15 @@ import {
   type CanvasDoc,
 } from '../../api/canvases';
 import { cloneDoc, differingIds, mergeAfterSave, rebaseRevs } from './docMerge';
-import { CanvasHistory, diffDocs, type Changed, type FrameStep, type Item, type Step } from './edit/history';
+import {
+  CanvasHistory,
+  diffDocs,
+  type Changed,
+  type FrameStep,
+  type Item,
+  type Settle,
+  type Step,
+} from './edit/history';
 import { layoutChanges } from './planeMath';
 
 export type SaveState = 'idle' | 'saving' | 'error' | 'offline';
@@ -443,22 +451,13 @@ export function useCanvasEditor(canvasId: string) {
     history.current.record(step);
     setSteps((n) => n + 1);
   }, []);
-  /** Fold a hand edit into the step `tag`; `null` when what was done since does not allow it. */
-  const mergeFrame = useCallback(
-    (tag: number, after: string, before?: string) => history.current.mergeFrame(tag, after, before),
-    [],
-  );
-  /** Take back the hand edit `tag`, as if it was never made. */
-  const dropFrame = useCallback((tag: number) => {
-    const was = history.current.dropFrame(tag);
+  /** Fold a hand edit into the step `tag`; `false` when another was made since. */
+  const mergeFrame = useCallback((tag: number, after: string) => history.current.mergeFrame(tag, after), []);
+  /** The picture the box `mark` waited for is there, or does not come: no step shows the box as it was. */
+  const settleFrame = useCallback((tag: number, mark: string, to: Settle) => {
+    const was = history.current.settleFrame(tag, mark, to);
     if (was) setSteps((n) => n + 1);
     return was;
-  }, []);
-  /** What the hand edit `tag` put in is gone again: no step brings it back. */
-  const dropGone = useCallback((tag: number) => {
-    const dropped = history.current.dropGone(tag);
-    if (dropped) setSteps((n) => n + 1);
-    return dropped;
   }, []);
   /** Undo back to before the hand edit `tag`, whatever was done in the frame since. */
   const undoFrameTo = useCallback((boardId: string, tag: number) => {
@@ -572,8 +571,7 @@ export function useCanvasEditor(canvasId: string) {
     recordFrame,
     mergeFrame,
     undoFrameTo,
-    dropFrame,
-    dropGone,
+    settleFrame,
     /** Every page text of a frame that undo and redo can bring back. */
     frameTexts: (id: string) => history.current.textsOf(id),
     /** Whether the server still has a frame, as far as this editor was told. */

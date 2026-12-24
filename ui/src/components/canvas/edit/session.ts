@@ -2,7 +2,7 @@
  * One frame being edited by hand: its page text (in the store), its edit copy on screen, and what each step changed in
  * that copy, so that undo needs no reload.
  */
-import type { FrameStep } from './history';
+import type { FrameStep, Settle } from './history';
 import { drawnPage, makeCopy } from './editCopy';
 import { UNREAD } from './freeze';
 import type { FrameStore, OpenFile } from './frameStore';
@@ -10,7 +10,17 @@ import { moveKbEdits } from './kbEdits';
 import { applyTracked, byId } from './live';
 import { makesContent, mustAsk, rearranged, written } from './rules';
 import { SIZES, followParts, sizedParts, sizeAt, withSize, placeOf } from './sizes';
-import { EditError, applyEdits, headBlock, readHeadBlock, setStyle, together, type Change, type Live } from './source';
+import {
+  COMING,
+  EditError,
+  applyEdits,
+  headBlock,
+  readHeadBlock,
+  setStyle,
+  together,
+  type Change,
+  type Live,
+} from './source';
 
 let tags = 0;
 /** A name for a step no other step has. */
@@ -29,7 +39,8 @@ export interface SessionDeps {
   /** The most a frame may hold. */
   limitBytes: number;
   record: (step: FrameStep) => void;
-  merge: (tag: number, after: string, before: string) => 'last' | 'older' | null;
+  merge: (tag: number, after: string) => boolean;
+  settle: SettleStep;
 }
 
 interface Back {
@@ -39,6 +50,9 @@ interface Back {
 }
 
 export type Make = (source: string) => Change;
+
+/** `CanvasHistory.settleFrame` of the canvas the frame is on. */
+export type SettleStep = (tag: number, mark: string, to: Settle) => { text: string; last: boolean } | null;
 
 /** The number of an element in the page text. Throws an `EditError` for one that a script made. */
 export const idOf = (el: Element) => {
@@ -69,7 +83,7 @@ export class FrameSession {
   private pending = 0;
   private closed = false;
   /** Parts somebody waits on (a picture on its way): each is found again when the copy is made anew. */
-  readonly tracked = new Set<{ el: HTMLElement | null }>();
+  readonly tracked = new Set<{ el: HTMLElement | null; mark: string }>();
 
   constructor(private readonly deps: SessionDeps) {}
 
@@ -134,10 +148,7 @@ export class FrameSession {
     style.textContent = EMPTY_CSS;
     doc.head.appendChild(style);
     const old = this.frame;
-    for (const t of this.tracked) {
-      const place = t.el?.isConnected ? placeOf(t.el) : null;
-      t.el = place === null ? null : doc.querySelector<HTMLElement>(place);
-    }
+    for (const t of this.tracked) t.el = doc.querySelector<HTMLElement>(`[${COMING}="${t.mark}"]`);
     old?.contentDocument?.querySelectorAll('[data-kb-id]').forEach((el) => {
       if (!el.scrollTop && !el.scrollLeft) return;
       const same = doc.querySelector(`[data-kb-id="${el.getAttribute('data-kb-id')}"]`);
@@ -186,9 +197,10 @@ export class FrameSession {
    * Make a change in the page and show it, as one undo step.
    * @param make - Makes it on the page as it is then; read element numbers inside, not before.
    * @param into - Fold it into this step when that can be done.
+   * @param box - The change writes this box of a picture anew: every page of the history gets it, not only this one.
    * @returns The step's tag, or `null` when nothing changed.
    */
-  commit(make: Make, into?: number): number | null {
+  commit(make: Make, into?: number, box?: { mark: string; to: Settle }): number | null {
     const doc = this.doc;
     if (!doc) return null;
     if (/<style data-kb-edits>/.test(this.file.text)) {
@@ -205,10 +217,10 @@ export class FrameSession {
         this.apply(doc, moved);
       }
     }
-    return this.apply(doc, make(this.file.text), into);
+    return this.apply(doc, make(this.file.text), into, box);
   }
 
-  private apply(doc: Document, change: Change, into?: number): number | null {
+  private apply(doc: Document, change: Change, into?: number, box?: { mark: string; to: Settle }): number | null {
     if (!change.edits.length) return null;
     const file = this.file;
     const before = file.text;
@@ -234,8 +246,14 @@ export class FrameSession {
     this.markEmpty();
     this.deps.store.set(this.deps.boardId, after);
     const old = into === undefined ? undefined : this.backs.get(into);
-    const merged = into === undefined ? null : this.deps.merge(into, after, before);
-    if (into !== undefined && merged === 'last' && old?.doc === doc) {
+    let merged = false;
+    let last = true;
+    if (into !== undefined && box) {
+      const was = this.deps.settle(into, box.mark, box.to);
+      merged = !!was;
+      last = !!was?.last;
+    } else if (into !== undefined) merged = this.deps.merge(into, after);
+    if (into !== undefined && merged && last && old?.doc === doc) {
       const [first, second] = [old.back, back];
       this.backs.set(into, {
         doc,

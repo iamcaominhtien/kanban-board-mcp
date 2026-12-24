@@ -6,6 +6,7 @@
  * says so; the caller asks, then either forces the step or drops it.
  */
 import type { CanvasBoard, CanvasDoc } from '../../../api/canvases';
+import { COMING } from './source';
 
 const LISTS = ['pages', 'boards', 'notes', 'arrows', 'labels'] as const;
 /** The lists of the canvas file. */
@@ -62,29 +63,14 @@ export type Outcome =
 
 const LIMIT = 100;
 
-/** What a step put into the page, or `''` when it did something else. */
-function addedText({ before, after }: FrameStep): string {
-  let i = 0;
-  while (i < before.length && before[i] === after[i]) i++;
-  const added = after.slice(i, i + Math.max(0, after.length - before.length));
-  return before.slice(0, i) + added + before.slice(i) === after ? added : '';
-}
+/** Writes a box that waits anew, from its tag. `null` takes it out. */
+export type Settle = (tag: string) => string | null;
 
-/** The one tag that differs between two pages, before and after, and which of its kind it is on the page. */
-function changedTag(before: string, after: string): { from: string; to: string; nth: number } | null {
-  if (before === after) return null;
-  const least = Math.min(before.length, after.length);
-  let head = 0;
-  while (head < least && before[head] === after[head]) head++;
-  let tail = 0;
-  while (tail < least - head && before[before.length - 1 - tail] === after[after.length - 1 - tail]) tail++;
-  const start = before.lastIndexOf('<', head);
-  const close = before.indexOf('>', before.length - tail);
-  if (start < 0 || close < 0) return null;
-  const from = before.slice(start, close + 1);
-  let nth = 0;
-  for (let i = before.indexOf(from); i >= 0 && i < start; i = before.indexOf(from, i + 1)) nth++;
-  return { from, to: after.slice(start, close + 1 + after.length - before.length), nth };
+/** The tag of the box `mark` in a page. */
+function boxIn(page: string, mark: string): string | undefined {
+  if (!page.includes(`${COMING}="${mark}"`)) return undefined;
+  const rest = `(?:"[^"]*"|'[^']*'|[^"'>])*`;
+  return new RegExp(`<img\\b${rest}?\\s${COMING}="${mark}"${rest}>`, 'i').exec(page)?.[0];
 }
 
 /** The same item, whatever order its keys came in and whatever revision it carries. */
@@ -176,87 +162,49 @@ export class CanvasHistory {
   }
 
   /**
-   * Fold one more hand edit into the step `tag` (arrow keys pressed in a row, a picture that arrived).
-   * @param before - The page before this edit. With it an older step can take the edit too, when every page made since
-   *   still holds what was changed.
-   * @returns `'last'` when the step was the last one made, `'older'` when it was not, `null` when it could not be done.
+   * Fold one more hand edit into the step `tag` (arrow keys pressed in a row).
+   * @returns Whether the step was the last one made, so that it could be done.
    */
-  mergeFrame(tag: number, after: string, before?: string): 'last' | 'older' | null {
+  mergeFrame(tag: number, after: string): boolean {
     const step = this.done[this.done.length - 1];
-    if (step?.kind === 'frame' && step.tag === tag && (before === undefined || !this.undone.length)) {
-      step.after = after;
-      this.undone = [];
-      return 'last';
-    }
-    const at = this.done.findIndex((s) => s.kind === 'frame' && s.tag === tag);
-    if (before === undefined || at < 0) return null;
-    const change = changedTag(before, after);
-    return change && this.rewrite(at, change.from, change.to, change.nth, after) ? 'older' : null;
-  }
-
-  /** Put `to` for the piece `from` in the step `at` and all pages made after it, or change nothing. */
-  private rewrite(at: number, from: string, to: string, nth: number, now?: string): boolean {
-    const first = this.done[at] as FrameStep;
-    const mine = (s: Step): s is FrameStep => s.kind === 'frame' && s.boardId === first.boardId;
-    const later = [...this.done.slice(at + 1), ...this.undone].filter(mine);
-    const swap = (text: string): string | null => {
-      let i = -1;
-      for (let n = 0; n <= nth; n++) if ((i = text.indexOf(from, i + 1)) < 0) return null;
-      return text.slice(0, i) + to + text.slice(i + from.length);
-    };
-    const start = swap(first.after);
-    const made = later.map((s) => [swap(s.before), swap(s.after)] as const);
-    if (start === null || made.some(([b, a]) => b === null || a === null)) return false;
-    const last = this.done.slice(at + 1).filter(mine).length;
-    if (now !== undefined && (last ? made[last - 1][1] : start) !== now) return false;
-    first.after = start;
-    later.forEach((s, i) => ([s.before, s.after] = made[i] as [string, string]));
+    if (step?.kind !== 'frame' || step.tag !== tag) return false;
+    step.after = after;
+    this.undone = [];
     return true;
   }
 
   /**
-   * Take back a hand edit that came to nothing (a picture that was refused), as if it was never made: the page without
-   * it. `null` when what was done since does not allow that.
+   * Write the box `mark` of a picture anew in every page undo and redo can bring back: its picture arrived, or it does
+   * not come. A step that then does nothing is forgotten.
+   * @param tag - The step that made the box, or gave it its mark.
+   * @returns The page as it is then, and whether nothing was done in the frame since; `null` when the step is gone.
    */
-  dropFrame(tag: number): { boardId: string; text: string; last: boolean } | null {
-    const at = this.done.findIndex((s) => s.kind === 'frame' && s.tag === tag);
-    const step = this.done[at];
-    if (step?.kind !== 'frame') return null;
-    const { boardId, before } = step;
-    const same = (s: Step) => s.kind === 'frame' && s.boardId === boardId;
-    if (![...this.done.slice(at + 1), ...this.undone].some(same)) {
-      this.done.splice(at, 1);
-      return { boardId, text: before, last: true };
-    }
-    const added = addedText(step);
-    if (!added || !this.rewrite(at, added, '', 0)) return null;
-    this.done.splice(at, 1);
-    const now = this.done.filter(same).pop();
-    const made = this.done.slice(at).some(same);
-    return { boardId, text: made && now?.kind === 'frame' ? now.after : before, last: false };
-  }
-
-  /**
-   * What the hand edit `tag` put in was taken out again before it was whole (a picture given up on its way): no undo or
-   * redo shows it any more. `false` when nothing was changed.
-   */
-  dropGone(tag: number): boolean {
+  settleFrame(tag: number, mark: string, to: Settle): { boardId: string; text: string; last: boolean } | null {
     const all = [...this.done, ...[...this.undone].reverse()];
     const at = all.findIndex((s) => s.kind === 'frame' && s.tag === tag);
     const step = all[at];
-    if (step?.kind !== 'frame') return false;
-    const added = addedText(step);
-    if (!added) return false;
-    const without = (text: string) => {
-      const i = text.indexOf(added);
-      return i < 0 ? text : text.slice(0, i) + text.slice(i + added.length);
+    if (step?.kind !== 'frame') return null;
+    const { boardId } = step;
+    // a box taken out goes with the line it came in
+    const made = boxIn(step.after, mark);
+    const line = !!made && step.after.replace(`${made}\n`, '') === step.before;
+    const settled = (page: string) => {
+      const tag = boxIn(page, mark);
+      if (!tag) return page;
+      const now = to(tag);
+      const old = now === null && line && page.includes(`${tag}\n`) ? `${tag}\n` : tag;
+      return page.replace(old, () => now ?? '');
     };
-    for (const s of all.slice(at + 1))
-      if (s.kind === 'frame' && s.boardId === step.boardId) [s.before, s.after] = [without(s.before), without(s.after)];
-    this.drop(step);
-    this.done = this.done.filter((s) => !noop(s) || s.kind === 'plane');
-    this.undone = this.undone.filter((s) => !noop(s) || s.kind === 'plane');
-    return true;
+    const mine = (s: Step): s is FrameStep => s.kind === 'frame' && s.boardId === boardId;
+    const last = !all.slice(at + 1).some(mine) && this.done.includes(step);
+    const next = all.slice(this.done.length).find(mine);
+    const was = this.done.filter(mine).pop();
+    for (const s of all.slice(at).filter(mine)) [s.before, s.after] = [settled(s.before), settled(s.after)];
+    const text = was?.after ?? next!.before;
+    const does = (s: Step) => !mine(s) || !noop(s);
+    this.done = this.done.filter(does);
+    this.undone = this.undone.filter(does);
+    return { boardId, text, last };
   }
 
   /** Every page text of a frame that undo and redo can bring back. */
