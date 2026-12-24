@@ -273,6 +273,11 @@ input.name:focus {
 .chrome > * {
   pointer-events: auto;
 }
+/* a selected frame has its bar over its name: what was not saved is said at the bottom then */
+.chromeLow > [role='alert'] {
+  top: auto;
+  bottom: 92px;
+}
 .chromeSide {
   right: 288px;
 }

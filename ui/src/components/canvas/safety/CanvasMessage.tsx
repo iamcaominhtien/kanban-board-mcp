@@ -14,7 +14,16 @@ export interface Message {
 }
 
 /** The dark line above the tool bar that says what just happened, with its way back. */
-export function CanvasMessage({ message, onGone }: { message: Message; onGone: () => void }) {
+export function CanvasMessage({
+  message,
+  onGone,
+  aside = 0,
+}: {
+  message: Message;
+  onGone: () => void;
+  /** The width a panel on the right covers: the line stands beside it, not over it. */
+  aside?: number;
+}) {
   const [held, setHeld] = useState(false);
   useEffect(() => {
     if (held || message.stay) return;
@@ -28,6 +37,7 @@ export function CanvasMessage({ message, onGone }: { message: Message; onGone: (
       data-ui
       data-message
       data-testid="canvas-message"
+      style={aside ? { left: `calc(50% - ${aside / 2}px)`, maxWidth: `calc(100% - ${aside + 32}px)` } : undefined}
       onMouseEnter={() => setHeld(true)}
       onMouseLeave={() => setHeld(false)}
       onFocus={() => setHeld(true)}

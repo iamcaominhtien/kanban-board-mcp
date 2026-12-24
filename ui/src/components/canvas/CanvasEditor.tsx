@@ -146,6 +146,9 @@ const PROPS_AFTER = 300;
 const FLY_COVERS = 248;
 /** Under this width of free plane the map and the zoom sit above the tool bar. */
 const NARROW_PLANE = 780;
+/** How far down and across the plane the buttons at its top left (“All frames”) reach, in screen pixels. */
+const CHIPS_BELOW = 60;
+const CHIPS_WIDE = 160;
 /** The least a frame can be. */
 const LEAST = { w: 320, h: 120 };
 /** A frame is never edited smaller than this: its words could not be read. */
@@ -1299,6 +1302,8 @@ export function CanvasEditor({
       v.zoom >= EDIT_ZOOM &&
       (b.x - v.x) * v.zoom >= listCovers &&
       (b.y - v.y) * v.zoom >= 22 &&
+      // nor with its name under “All frames”
+      ((b.y - v.y) * v.zoom >= CHIPS_BELOW + 22 || (b.x - v.x) * v.zoom >= CHIPS_WIDE) &&
       (b.x + b.w - v.x) * v.zoom <= freeWithOne &&
       (b.y + b.h - v.y) * v.zoom <= win.h;
     if (seen) return true;
@@ -1309,6 +1314,8 @@ export function CanvasEditor({
       to.x = b.x + b.w / 2 - (freeWithOne + listCovers) / 2 / EDIT_ZOOM;
       to.y = b.y - 68 / EDIT_ZOOM;
     }
+    // the name of the frame stands clear of “All frames”, which shows once inside
+    if ((b.x - to.x) * to.zoom < CHIPS_WIDE) to.y -= Math.max(0, CHIPS_BELOW + 22 - (b.y - to.y) * to.zoom) / to.zoom;
     setEntering(true);
     glideTo(to, () => setEntering(false));
     return true;
@@ -4148,7 +4155,7 @@ export function CanvasEditor({
               />
             )}
             <div
-              className={`${shell.chrome} ${rightOpen ? shell.chromeSide : ''} ${troubled || ed.conflict || ed.save === 'error' || ed.save === 'offline' ? shell.chromeOver : ''}`}
+              className={`${shell.chrome} ${rightOpen ? shell.chromeSide : ''} ${troubled || ed.conflict || ed.save === 'error' || ed.save === 'offline' ? shell.chromeOver : ''} ${!inside && sel.length === 1 ? shell.chromeLow : ''}`}
             >
               {focus ? (
                 <div ref={chips} className={shell.chips} data-ui>
@@ -4417,7 +4424,7 @@ export function CanvasEditor({
             }}
           />
         )}
-        {message && <CanvasMessage message={message} onGone={hideMessage} />}
+        {message && <CanvasMessage message={message} onGone={hideMessage} aside={rightOpen ? RIGHT_WIDTH : 0} />}
         {componentAsk?.kind === 'save' && (
           <SaveComponentDialog
             element={componentAsk.element}
