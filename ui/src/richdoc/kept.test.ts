@@ -248,6 +248,7 @@ describe('kept Markdown: edited outside the editor', () => {
     ],
     ['a page with the address on the next line', '[1]:\nhttp://x.com/a\n\n<!-- align=center -->\nT\n\nsee [d][1]'],
     ['the lines under a task', '- [ ] a\n\n  see [d][1]\n\n[1]: http://x.com/a'],
+    ['a page whose name is __proto__', 'see [d][__proto__]\n\n<!-- align=center -->\nT\n\n[__proto__]: http://x.com/a'],
     ['a tag', '<!-- align=center -->\n<u>see [d][1]</u>\n\n[1]: http://x.com/a'],
   ])('finds the address of a link in %s', (_name, md) => {
     const saved = write(keptToDoc(md));

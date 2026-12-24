@@ -14,6 +14,8 @@ import type { IdeaRow, IdeaScope } from '../../types/idea';
 import type { IdeaAdvice } from '../../api/ideaAi';
 import { relativeTime } from '../../utils/relativeTime';
 import { useToast } from '../Toast';
+import { keptToDoc } from '../../richdoc/kept';
+import { RichDocView } from '../docs/RichDocView';
 import { plural } from '../docs/docsShared';
 import { AiChip, Kbd, StagePill, StateCard, archivedLine, dateIn, demandLine, sourceLine } from './ideaShared';
 import { openIdeaSource, sourceLinkLabel } from './ideaSource';
@@ -346,7 +348,7 @@ export function Triage({
               </div>
             </div>
           )}
-          {focusText && <FocusBody text={focusText} />}
+          {focusText && <FocusBody text={focusText} projectId={current.projectId ?? ''} />}
 
           {dup && (
             <div className="is-dup" data-testid="duplicate">
@@ -535,15 +537,17 @@ function textBesideQuote(text: string, quote: string | undefined): string {
   ).trim();
 }
 
-/** The marks a formatted page keeps in its text (richdoc/kept.ts). */
-const FORMATTED = /^(?:<!-- |&nbsp;$)|<\/(?:u|sup|sub|b|i|s|mark|span)>/m;
+/** What a formatted page keeps in its text (richdoc/kept.ts): comment lines, tags, a callout's kind, a formula. */
+const FORMATTED =
+  /^(?:<!-- (?:.* )?-->|&nbsp;|> \[!\w+\].*|\$\$.*)\s*$|<(u|sup|sub|b|i|s|mark|span)(?: data-[^>]*)?>[^]*?<\/\1>|\$[^\s$](?:[^$\n]*[^\s$])?\$(?!\d)/m;
 
-/** What the idea says. A text with pictures, drawings, links or formats shows them instead of their Markdown. */
-function FocusBody({ text }: { text: string }) {
-  if (pageEvidence(text).length === 0 && !FORMATTED.test(text)) return <p className="is-focus-body">{text}</p>;
+/** What the idea says. A formatted page is drawn as its own page draws it; a text with pictures or links shows them. */
+function FocusBody({ text, projectId }: { text: string; projectId: string }) {
+  const page = useMemo(() => (FORMATTED.test(text) ? keptToDoc(text) : null), [text]);
+  if (!page && pageEvidence(text).length === 0) return <p className="is-focus-body">{text}</p>;
   return (
     <div className="is-focus-body is-focus-body-rich" data-testid="focus-body">
-      <MarkdownRenderer>{text}</MarkdownRenderer>
+      {page ? <RichDocView doc={page} projectId={projectId} /> : <MarkdownRenderer>{text}</MarkdownRenderer>}
     </div>
   );
 }

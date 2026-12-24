@@ -97,6 +97,27 @@ describe('Triage: where the text is from and what already exists (gh-400)', () =
     expect(screen.getByTestId('focus-body').textContent?.trim()).toBe('Water is H2O');
   });
 
+  it('draws a callout and formulas, not the signs they are stored with', async () => {
+    show([], {
+      source: 'you',
+      sourceRef: {},
+      body: '> [!INFO] Watch out\n>\n> Budget is capped\n\nArea $x^2$\n\n$$\ny\n$$',
+    });
+    const body = await screen.findByTestId('focus-body');
+    expect(body.textContent).toContain('Watch out');
+    expect(body.textContent).toContain('Budget is capped');
+    expect(body.textContent).not.toMatch(/\[!INFO\]|\$/);
+    await waitFor(() => expect(body.querySelectorAll('.katex').length).toBeGreaterThan(1));
+  });
+
+  it.each(['<!-- unclosed note\ncode text', 'if a </b> then <title> x', 'costs $5 or $10'])(
+    'shows typed text as it is: %s',
+    async (body) => {
+      show([], { source: 'you', sourceRef: {}, body });
+      expect(await screen.findByText((_, el) => el?.tagName === 'P' && el.textContent === body)).toBeTruthy();
+    },
+  );
+
   it.each(['> ', ''])('shows what was added to a highlight, and the highlight once (%s)', async (mark) => {
     show([], { body: mark + 'Every run stops at the cap.\n\nAlso weekly.\n\n![shot.png](/uploads/a.png)' });
     expect(await screen.findByAltText('shot.png')).toBeTruthy();

@@ -723,7 +723,7 @@ export function keptToDoc(text: string): JSONContent {
   try {
     let content = readBlocks(lines);
     // the first definition of a name counts, as in one piece of Markdown
-    const all: Links = Object.assign({}, ...found.reverse());
+    const all: Links = Object.assign(Object.create(null), ...found.reverse());
     found = null;
     if (Object.keys(all).length) {
       links = all;
