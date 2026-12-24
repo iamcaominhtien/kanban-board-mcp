@@ -313,6 +313,9 @@ export default {
         const url = (u) => u.pathname.endsWith('/design-system');
         await s.context.route(url, slow);
         await p.keyboard.press('Control+z');
+        // Undo selects what it takes back; the person goes on with the title
+        await until(async () => (await styleOf('a', 'color')) === 'rgb(46, 111, 64)', 'taken back in the frame');
+        await pick('h1');
         await setTo('props-font-size', 40);
         await until(async () => (await accent()) === '#2e6f40', 'the shared colour as before');
         await p.waitForTimeout(400);

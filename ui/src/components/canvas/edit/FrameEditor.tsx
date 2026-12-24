@@ -2248,7 +2248,9 @@ export function FrameEditor(props: Props) {
     // the outermost ones: what is inside them came with them
     const top = parts.filter((el) => !parts.some((other) => other !== el && other.contains(el)));
     if (!top.length) return;
-    setMany(top);
+    // all of it is selected already: the others stay selected with it
+    const selected = chosen();
+    if (!top.every((el) => (selected as Element[]).includes(el))) setMany(top);
     showPart(top[0]);
     draw();
   };
