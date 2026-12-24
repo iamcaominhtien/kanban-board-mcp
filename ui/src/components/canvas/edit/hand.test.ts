@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { applyTracked } from './live';
 import { backInLine, dropAt, movedFreely, stepPlace, writtenIndex } from './drop';
 import { nameOf } from './names';
+import { kindWords } from './tree';
 import { holdOn, snap } from './place';
 import { runIn, typeOver } from './runs';
 import { SIZES, followParts, placeOf, sizeAt, sizedParts, withSize } from './sizes';
@@ -155,8 +156,10 @@ it('names a part in words a person uses', () => {
     'Container',
     'Text',
   ]);
-  // a box with words of its own is text, an empty one a shape unless it is made to hold things
-  expect([q('#card'), q('#shape'), q('#row')]).toEqual(['Text', 'Rectangle', 'Container']);
+  // a box with parts in it is a container, an empty one a shape unless it is made to hold things
+  expect([q('#card'), q('#shape'), q('#row')]).toEqual(['Container', 'Rectangle', 'Container']);
+  // and the layers and the panel call the card with words what the canvas does
+  expect(kindWords(document.querySelector('#card')!).name).toBe('Container');
 });
 
 describe('typing in place', () => {

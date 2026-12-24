@@ -125,6 +125,8 @@ export function kindWords(el: Element): { name: string; icon: ShellIconName } {
   const kind = kindOf(el);
   if (isGroup(el)) return { name: 'Group', icon: 'group' };
   if (kind === 'other') return { name: nameOf(el), icon: 'rectangle' };
+  // a box with words and other parts in it is what the canvas calls it: a container
+  if (kind === 'text' && el.localName === 'div' && el.children.length) return { ...KINDS.text, name: 'Container' };
   if (kind === 'text' && /^(td|th)$/.test(el.localName)) return { name: 'Cell', icon: 'words' };
   if (kind === 'text' && el.localName === 'li') return { name: 'List item', icon: 'words' };
   if (kind === 'icon' && el.querySelectorAll('*').length > 6) return { name: 'Drawing', icon: 'star' };
