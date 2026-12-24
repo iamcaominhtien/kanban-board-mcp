@@ -136,7 +136,7 @@ export function NumberField({
         autoComplete="off"
         disabled={off}
         aria-invalid={bad || undefined}
-        aria-describedby={bad ? `${id}-bad` : undefined}
+        aria-describedby={bad && !onBad ? `${id}-bad` : undefined}
         onFocus={(e) => {
           step.current = {};
           e.currentTarget.select();
@@ -286,13 +286,15 @@ export function WordsField({
 /** A field that is chosen from a list. A value the list has not is shown as it is. */
 export function PickField({
   label,
+  hideLabel,
   value,
   choices,
   onSet,
   off,
   testId,
 }: {
-  label?: string;
+  label: string;
+  hideLabel?: boolean;
   value: Shown;
   choices: { id: string; label: string }[];
   onSet: (id: string) => void;
@@ -305,7 +307,7 @@ export function PickField({
     <span className={styles.pick}>
       <select
         id={id}
-        aria-label={label ? undefined : testId}
+        aria-label={hideLabel ? label : undefined}
         className={`${styles.field} ${value === MIXED ? styles.mixed : ''}`}
         value={value === MIXED ? '\u0000mixed' : (value ?? '')}
         disabled={off}
@@ -327,7 +329,7 @@ export function PickField({
       <ShellIcon name="down" size={14} />
     </span>
   );
-  if (!label) return field;
+  if (hideLabel) return field;
   return (
     <div className={styles.label}>
       <label htmlFor={id}>{label}</label>

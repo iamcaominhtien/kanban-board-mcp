@@ -116,3 +116,18 @@ test('shortcuts are named as on the keyboard, and only those the person can use 
   expect(screen.queryByText('Changing')).toBeNull();
   expect(screen.getByText('Fit everything')).toBeTruthy();
 });
+
+test('Delete and the shortcuts are about the row the keys are on', () => {
+  const a = api();
+  show(viewOf([el(2)], a));
+  fireEvent.keyDown(rows()[1], { key: 'Delete' });
+  expect(a.select).not.toHaveBeenCalled();
+  fireEvent.keyDown(rows()[1], { key: 'ArrowDown' });
+  fireEvent.keyDown(rows()[2], { key: 'Delete' });
+  expect(a.select).toHaveBeenLastCalledWith([el(3)]);
+  fireEvent.keyDown(rows()[3], { key: 'd', ctrlKey: true });
+  expect(a.select).toHaveBeenLastCalledWith([el(4)]);
+  // undo is about the last step, not about a row
+  fireEvent.keyDown(rows()[4], { key: 'z', ctrlKey: true });
+  expect(a.select).toHaveBeenCalledTimes(2);
+});

@@ -21,6 +21,7 @@ import {
   type Step,
 } from './edit/history';
 import { layoutChanges } from './planeMath';
+import type { SharedDone } from './props/useShared';
 
 export type SaveState = 'idle' | 'saving' | 'error' | 'offline';
 
@@ -45,8 +46,11 @@ export interface FramePages {
   load: (boardId: string) => Promise<unknown>;
   /** Put a page back (or forward) as a step says. */
   apply: (frame: { boardId: string; path: string; text: string; tag?: number }, dir: 'undo' | 'redo') => void;
-  /** Give a shared style the value a step says, in every frame. */
-  shared: (name: string, value: string) => void;
+  /**
+   * Give a shared style the value a step says, in every frame.
+   * @param from - The value it must still have; `null` replaces whatever it is.
+   */
+  shared: (name: string, value: string, from: string | null) => Promise<SharedDone>;
   /** The frame of a step is not on the canvas any more, or its page could not be read. */
   lost: () => void;
 }
@@ -391,8 +395,14 @@ export function useCanvasEditor(canvasId: string) {
     setTick((t) => t + 1);
   }, [apply]);
 
+  /** What waits for the undo of a shared style to be saved; `null` while there is none. */
+  const waiting = useRef<(() => void)[] | null>(null);
   const travel = useCallback(
     (dir: 'undo' | 'redo', force = false, only?: Step) => {
+      if (waiting.current) {
+        waiting.current.push(() => travelRef.current(dir, force, only));
+        return true;
+      }
       const cur = docRef.current;
       if (!cur) return false;
       const h = history.current;
@@ -418,15 +428,39 @@ export function useCanvasEditor(canvasId: string) {
         }
       }
       const now = { doc: cur, frameText: (id: string, path: string) => frames?.text(id, path) };
+      if (next?.kind === 'shared' && frames) {
+        const changed = force ? [] : h.clash(next, dir, now);
+        if (changed.length) {
+          setAsk({ dir, step: next, changed });
+          return false;
+        }
+        // the step moves only once the server has it: when it cannot be saved, nothing was undone
+        const [from, to] = dir === 'undo' ? [next.after, next.before] : [next.before, next.after];
+        waiting.current = [];
+        void frames.shared(next.name, to, force ? null : from).then((done) => {
+          const queue = waiting.current ?? [];
+          waiting.current = null;
+          if (done.kind === 'changed') setAsk({ dir, step: next, changed: [{ list: 'shared', id: next.name }] });
+          if (done.kind !== 'saved' || !docRef.current) return;
+          const then = { ...now, doc: docRef.current, shared: done.before };
+          const out = dir === 'undo' ? h.undo(then, true, next) : h.redo(then, true, next);
+          // something was done meanwhile, so there is nothing to redo: this is a step of its own
+          if (out.kind === 'none')
+            h.record({ kind: 'shared', name: next.name, before: done.before, after: done.after });
+          if (out.kind === 'done' && out.frame) frames.apply(out.frame, dir);
+          setSteps((n) => n + 1);
+          queue.forEach((f) => f());
+        });
+        return true;
+      }
       const out = dir === 'undo' ? h.undo(now, force, only) : h.redo(now, force);
       if (out.kind === 'none') return false;
       if (out.kind === 'conflict') {
         setAsk({ dir, step: out.step, changed: out.changed });
         return false;
       }
-      if (out.shared) frames?.shared(out.shared.name, out.shared.value);
-      if (out.frame) frames?.apply(out.frame, dir);
-      if (out.frame || out.shared) {
+      if (out.frame) {
+        frames?.apply(out.frame, dir);
         setSteps((n) => n + 1);
         return true;
       }

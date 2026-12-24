@@ -54,11 +54,14 @@ export interface Now {
   doc: CanvasDoc;
   /** The text of a frame's file now; needed only for frame steps. */
   frameText?: (boardId: string, path: string) => string | undefined;
+  /** What the shared style of the step was a moment ago, when that is known. */
+  shared?: string;
 }
 
 /** Something a step would replace although it was changed since the step was made. */
 export interface Changed {
-  list: ListName | 'frame';
+  /** `shared`: a shared style, `id` being its name in the page. */
+  list: ListName | 'frame' | 'shared';
   id: string;
   /** Their change is in other fields than the step's, so it stays even when the step is forced. */
   stays?: boolean;
@@ -165,8 +168,10 @@ export function diffDocs(before: CanvasDoc, after: CanvasDoc): ItemChange[] {
   return out;
 }
 
-const noop = (step: Step) =>
-  step.kind !== 'plane' ? step.before === step.after : step.changes.every((c) => sameItem(c.before, c.after));
+const noop = (step: Step): boolean => {
+  if (step.kind === 'plane') return step.changes.every((c) => sameItem(c.before, c.after));
+  return step.before === step.after && (step.kind === 'frame' || !step.frame || noop(step.frame));
+};
 
 /** The hand edit in a step, if it has one. */
 const own = (step: Step): FrameStep | undefined =>
@@ -212,9 +217,9 @@ export class CanvasHistory {
    */
   settleFrame(tag: number, mark: string, to: Settle): { boardId: string; text: string; last: boolean } | null {
     const all = [...this.done, ...[...this.undone].reverse()];
-    const at = all.findIndex((s) => s.kind === 'frame' && s.tag === tag);
-    const step = all[at];
-    if (step?.kind !== 'frame') return null;
+    const at = all.findIndex((s) => own(s)?.tag === tag);
+    const step = at < 0 ? undefined : own(all[at]);
+    if (!step) return null;
     const { boardId } = step;
     // a box taken out goes with the line it came in
     const made = boxIn(step.after, mark);
@@ -226,12 +231,15 @@ export class CanvasHistory {
       const old = now === null && line && page.includes(`${tag}\n`) ? `${tag}\n` : tag;
       return page.replace(old, () => now ?? '');
     };
-    const mine = (s: Step): s is FrameStep => s.kind === 'frame' && s.boardId === boardId;
-    const last = !all.slice(at + 1).some(mine) && this.done.includes(step);
+    const mine = (s: Step) => own(s)?.boardId === boardId;
+    const last = !all.slice(at + 1).some(mine) && at < this.done.length;
     const next = all.slice(this.done.length).find(mine);
     const was = this.done.filter(mine).pop();
-    for (const s of all.slice(at).filter(mine)) [s.before, s.after] = [settled(s.before), settled(s.after)];
-    const text = was?.after ?? next!.before;
+    for (const s of all.slice(at).filter(mine)) {
+      const f = own(s)!;
+      [f.before, f.after] = [settled(f.before), settled(f.after)];
+    }
+    const text = was ? own(was)!.after : own(next!)!.before;
     const does = (s: Step) => !mine(s) || !noop(s);
     this.done = this.done.filter(does);
     this.undone = this.undone.filter(does);
@@ -355,8 +363,15 @@ export class CanvasHistory {
   }
 
   /** Make the last undone step again. */
-  redo(now: Now, force = false): Outcome {
-    return this.move(this.undone, this.done, 'after', 'before', now, force);
+  redo(now: Now, force = false, only?: Step): Outcome {
+    return this.move(this.undone, this.done, 'after', 'before', now, force, only);
+  }
+
+  /** What the hand edit in a step would replace that was changed since; nothing is done. */
+  clash(step: Step, dir: 'undo' | 'redo', now: Now): Changed[] {
+    const frame = own(step);
+    if (!frame || now.frameText?.(frame.boardId, frame.path) === frame[dir === 'undo' ? 'after' : 'before']) return [];
+    return [{ list: 'frame', id: frame.boardId }];
   }
 
   /** "Keep their change": drop the step that could not be undone (or redone); earlier steps stay. */
@@ -383,12 +398,11 @@ export class CanvasHistory {
       const frame = own(step);
       const shared = step.kind === 'shared' ? { shared: { name: step.name, value: step[target] } } : {};
       const current = frame && now.frameText?.(frame.boardId, frame.path);
-      if (frame && current !== frame[expected] && !force) {
-        return { kind: 'conflict', step, changed: [{ list: 'frame', id: frame.boardId }] };
-      }
+      const changed = force ? [] : this.clash(step, target === 'before' ? 'undo' : 'redo', now);
+      if (changed.length) return { kind: 'conflict', step, changed };
       const made = frame && { ...frame, [expected]: current ?? frame[expected] };
       from.splice(at, 1);
-      to.push(step.kind === 'shared' ? { ...step, frame: made } : made!);
+      to.push(step.kind === 'shared' ? { ...step, [expected]: now.shared ?? step[expected], frame: made } : made!);
       return {
         kind: 'done',
         doc: now.doc,

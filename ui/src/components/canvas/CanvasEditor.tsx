@@ -66,7 +66,7 @@ import { clipboard } from './edit/clipboard';
 import { written } from './edit/rules';
 import { PropertiesTab, type Target } from './props/PropertiesTab';
 import { useShared } from './props/useShared';
-import type { FrameActions } from './props/PlanePanel';
+import { LABEL_SIZES, type FrameActions } from './props/PlanePanel';
 import { LayersTree } from './shell/LayersTree';
 import { AiChanges } from './safety/AiChanges';
 import { AiNotice } from './safety/AiNotice';
@@ -396,11 +396,12 @@ export function CanvasEditor({
       void store.leave(boardId);
       say(`${dir === 'undo' ? 'Undone' : 'Done again'} in “${boardById(boardId)?.name ?? 'a frame'}”.`);
     },
-    shared: (name, value) =>
-      void shared.change(name, value).then((ok) => {
-        setStylesKey((n) => n + 1);
-        if (!ok) say('Could not save the shared style. Try again when the connection is back.');
-      }),
+    shared: async (name, value, from) => {
+      const done = await shared.change(name, (was) => (from === null || was === from || was === value ? value : null));
+      if (done.kind === 'saved') setStylesKey((n) => n + 1);
+      if (done.kind === 'failed') say('Could not save the shared style. Try again when the connection is back.');
+      return done;
+    },
     lost: () => say('That change was in a frame that is not here any more, so it was left out.'),
   };
   /** Wait for the pictures that are still on their way into the open frame. `false` when one was refused. */
@@ -515,7 +516,10 @@ export function CanvasEditor({
     t = window.setTimeout(look, PROPS_AFTER);
     return () => window.clearTimeout(t);
   }, [targeted, inside]);
-  const propsWait = parked === 'props' || (bodyW < PROPS_WIDTH && !propsAsked);
+  // the panel was hidden while another tab was open: it stays hidden until something else is selected
+  const [hidWith, setHidWith] = useState<string | null>(null);
+  const hid = !!sel.length && hidWith === sel.join(' ');
+  const propsWait = parked === 'props' || hid || (bodyW < PROPS_WIDTH && !propsAsked);
   const props = targeted && (propsReady || !!inside || propsAsked) && !propsWait;
   // shared styles are for who may edit
   const tab = openedTab === 'design' && !canEdit ? 'comments' : (openedTab ?? (props ? 'props' : null));
@@ -531,6 +535,7 @@ export function CanvasEditor({
       setHistory(false);
       setVersion(null);
       setTab(next);
+      setHidWith(null);
       setParked('none');
     },
     [setParked],
@@ -541,10 +546,11 @@ export function CanvasEditor({
     setVersion(null);
     setTab(null);
     setPropsAsked(true);
+    setHidWith(null);
     setParked('none');
   }, [setParked]);
   const hiddenTab =
-    targeted && propsWait
+    targeted && propsWait && !hid
       ? 'props'
       : parked === 'design' && canEdit
         ? 'design'
@@ -895,7 +901,7 @@ export function CanvasEditor({
           x: Math.round(p.x),
           y: Math.round(p.y),
           text: 'Label',
-          size: 20,
+          size: 24,
           rev: undefined as unknown as number,
         });
       });
@@ -1668,6 +1674,7 @@ export function CanvasEditor({
   };
   const changedBy = (ask: NonNullable<typeof ed.ask>) => {
     const { list, id } = ask.changed[0];
+    if (list === 'shared') return '';
     // new content names its writer; for a move or a rename, whoever saved the canvas when it was noticed
     if (list === 'boards' && ask.step.kind === 'plane') {
       const then = ask.step.changes.find((c) => c.list === list && c.id === id);
@@ -2097,16 +2104,14 @@ export function CanvasEditor({
     value: (was: string) => string;
     tag: number | undefined;
   }) => {
-    const before = shared.tokens.find((t) => t.name === name)?.value;
-    if (before === undefined) return null;
-    const after = value(before);
-    if (!(await shared.change(name, after))) {
+    const done = await shared.change(name, value);
+    if (done.kind !== 'saved') {
       if (tag !== undefined && insideRef.current) ed.undoFrameTo(insideRef.current, tag);
       say('Could not change the shared style. Try again when the connection is back.');
       return null;
     }
-    const step = ed.recordShared({ kind: 'shared', name, before, after }, tag);
-    return () => void ed.undo(step);
+    const step = ed.recordShared({ kind: 'shared', name, before: done.before, after: done.after }, tag);
+    return { undo: () => void ed.undo(step), last: () => ed.isLast(step) };
   };
   const shareColour = async (label: string, css: string) => {
     const name = await shared.add(label, css);
@@ -2130,18 +2135,29 @@ export function CanvasEditor({
   useEffect(() => {
     if (layersOver) clearOf.current();
   }, [layersOver]);
-  const underPanel = useRef(() => {});
-  underPanel.current = () => {
+  /** `seen`: how wide the plane was until now. */
+  const underPanel = useRef<(seen: number) => void>(() => {});
+  underPanel.current = (seen) => {
     const b = boardById(inside ?? '');
     const v = viewRef.current;
-    if (!b) return;
+    if (!b) {
+      // a note or words just put at the edge: they are typed in there
+      const it = target?.kind === 'note' || target?.kind === 'label' ? target.item : null;
+      const put = it && { x: it.x, w: 'size' in it ? Math.max(80, it.text.length * it.size * 0.6) : it.w };
+      const over = put ? (put.x + put.w - v.x) * v.zoom + 24 - freeW : 0;
+      if (put && over > 0 && (put.x - v.x) * v.zoom < seen) setView({ ...v, x: v.x + over / v.zoom });
+      return;
+    }
     const right = (b.x + b.w - v.x) * v.zoom;
     // one that was seen whole and now lies under the panel; somebody who looks at a part of it stays there
-    if (right > freeW && right <= win.w && b.x >= v.x) glideTo(viewFor([b.id]), () => undefined);
+    if (right > freeW && right <= seen && b.x >= v.x) glideTo(viewFor([b.id]), () => undefined);
   };
+  const wide = useRef(win.w);
   useEffect(() => {
-    if (rightOpen) underPanel.current();
-  }, [rightOpen]);
+    const seen = Math.max(wide.current, win.w);
+    wide.current = win.w;
+    if (rightOpen) underPanel.current(seen);
+  }, [rightOpen, win.w]);
   const openLayer = (id: number | null) => {
     const b = oneBoard;
     if (!b || !canEnter(b)) return;
@@ -2254,7 +2270,7 @@ export function CanvasEditor({
       // a field that has its own use for Escape keeps it; one that has not lets it through
       // in a field where nothing is half typed, Undo is the editor's: the field has nothing to take back
       const undoes = (e.ctrlKey || e.metaKey) && !e.altKey && /^[zy]$/i.test(e.key);
-      if (typing && e.key !== 'Escape' && !(undoes && t.matches('select, [data-untyped]'))) return;
+      if (typing && e.key !== 'Escape' && !(undoes && t.matches('select, [type="checkbox"], [data-untyped]'))) return;
       // another canvas layer (the source editor, a dialog) is on top: its keys are its own
       if (Array.from(document.querySelectorAll('[data-canvas-layer]')).some((el) => el !== rootRef.current)) return;
       if (document.querySelector('[data-sketch-layer], [data-diagram-layer]')) return;
@@ -3391,12 +3407,12 @@ export function CanvasEditor({
           room={freeW}
           label="Text size"
         >
-          {[14, 20, 32, 48].map((s) => (
+          {LABEL_SIZES.map(({ id, label, size: s }) => (
             <button
-              key={s}
+              key={id}
               type="button"
               className={`${shell.btn} ${shell.small} ${oneLabel.size === s ? shell.on : ''}`}
-              aria-label={`Text size ${s}`}
+              aria-label={`Text size ${label.toLowerCase()}`}
               aria-pressed={oneLabel.size === s}
               onClick={() =>
                 ed.mutate((d) => {
@@ -3405,7 +3421,7 @@ export function CanvasEditor({
                 })
               }
             >
-              {s}
+              {label}
             </button>
           ))}
         </FloatBar>
@@ -3604,6 +3620,7 @@ export function CanvasEditor({
               data-hint="Hide panel"
               onClick={() => {
                 setParked(tab ?? 'comments');
+                setHidWith(tab === 'props' ? null : sel.join(' '));
                 setPropsAsked(false);
                 setTab(null);
               }}
@@ -3651,15 +3668,7 @@ export function CanvasEditor({
                     doc.boards.some((b) => b.page === p.id),
                 )}
                 onOpenSpecPage={showStyleFrames}
-                onLiveTokens={(tokens) => {
-                  planeRef.current?.querySelectorAll('iframe').forEach((f) => {
-                    try {
-                      f.contentWindow?.postMessage({ type: 'kb-ds-tokens', tokens }, '*');
-                    } catch {
-                      /* ignore */
-                    }
-                  });
-                }}
+                onLiveTokens={shared.show}
                 onSaved={(_ds, needsReload) => {
                   if (needsReload) setReloadKey((k) => k + 1);
                 }}

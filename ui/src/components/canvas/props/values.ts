@@ -1,6 +1,6 @@
 /** What the Properties tab reads from the parts that are selected, and how a typed value is written on them. */
 import { putAt, type Decls } from '../edit/arrange';
-import { originOf, sharedIn, type Rule } from '../edit/cascade';
+import { originOf, sharedColourIn, type Rule } from '../edit/cascade';
 import { isFree, sideBySide } from '../edit/drop';
 import { freeSpot } from '../edit/place';
 import { restore, sizeTo, startSize } from '../edit/resize';
@@ -150,7 +150,7 @@ export function fillTo(el: HTMLElement, css: string): Decls {
 
 /** The colour of a property, and the shared one it is taken from. */
 export function colourAt(el: HTMLElement, prop: string, rules: Rule[], names: Set<string>) {
-  const name = sharedIn(originOf(el, prop, rules)?.value);
+  const name = sharedColourIn(originOf(el, prop, rules)?.value);
   const picture = prop === 'background-color' && cssOf(el).backgroundImage !== 'none';
   return {
     seen: picture ? ('other' as const) : cssOf(el).getPropertyValue(prop),

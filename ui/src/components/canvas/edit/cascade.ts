@@ -151,9 +151,27 @@ export function originOf(el: Element, prop: string, rules: Rule[]): Origin | nul
   return best && { value: best.value, own: false };
 }
 
-/** The shared style a value is taken from: the first name in its `var()`. */
-export const sharedIn = (value: string | null | undefined): string | null =>
-  /var\(\s*(--[\w-]+)/.exec(value ?? '')?.[1] ?? null;
+/** The shared style that is the whole of a value (with or without what stands in for it), or `null`. */
+export function sharedIn(value: string | null | undefined): string | null {
+  const m = /^var\(\s*(--[\w-]+)\s*(,.*)?\)$/s.exec(value?.trim() ?? '');
+  if (!m) return null;
+  let depth = 0;
+  for (const c of m[2] ?? '') {
+    if (c === '(') depth++;
+    else if (c === ')' && --depth < 0) return null; // another one stands behind it
+  }
+  return m[1];
+}
+
+/** The shared colour of a value that says more than a colour, such as `1px solid var(--line)`, if it has just one. */
+export function sharedColourIn(value: string | null | undefined): string | null {
+  const parts = words(value?.trim() ?? '');
+  const held = parts.filter((p) => p.includes('var('));
+  return held.length === 1 ? sharedIn(held[0]) : null;
+}
+
+/** A value cut at its own spaces, those in brackets aside. */
+const words = (value: string) => value.match(/(?:[^\s()]|\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\))+/g) ?? [];
 
 /** The properties a colour stands in. */
 export const COLOUR_PROPS = ['background-color', 'color', 'border-top-color', 'fill', 'stroke'];

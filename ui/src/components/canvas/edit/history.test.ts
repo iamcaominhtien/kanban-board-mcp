@@ -271,6 +271,20 @@ describe('one history, item by item', () => {
     expect(h.undo({ doc: a }).kind).toBe('none');
   });
 
+  test('a picture that arrives is also in a step a shared style was changed in', () => {
+    const box = '<img data-kb-coming="m">';
+    const h = new CanvasHistory();
+    h.record({ kind: 'frame', boardId: 'b_1', path: 'index.html', before: '', after: box, tag: 1 });
+    h.record({ kind: 'frame', boardId: 'b_1', path: 'index.html', before: box, after: `${box}x`, tag: 2 });
+    h.share({ kind: 'shared', name: '--a', before: '1', after: '2' }, 2);
+    expect(h.settleFrame(1, 'm', () => '<img src="a.png">')).toEqual({
+      boardId: 'b_1',
+      text: '<img src="a.png">x',
+      last: false,
+    });
+    expect(h.textsOf('b_1').join()).not.toContain('coming');
+  });
+
   test('a shared style changed for a part is one step with what the part gave up', () => {
     const h = new CanvasHistory();
     const now = { doc: doc([board('b_1', 0)]), frameText: () => 'own gone' };
@@ -287,6 +301,12 @@ describe('one history, item by item', () => {
     });
     expect(h.canUndo()).toBe(false);
     expect(h.redo({ ...now, frameText: () => 'own' })).toMatchObject({ shared: { value: '#222222' } });
+    // somebody else had given it a value: going back the other way brings theirs
+    expect(h.undo({ ...now, shared: '#333333' }, true)).toMatchObject({ kind: 'done' });
+    expect(h.redo({ ...now, frameText: () => 'own' })).toMatchObject({ shared: { value: '#333333' } });
+    expect(h.clash(h.next('undo')!, 'undo', { ...now, frameText: () => 'typed since' })).toEqual([
+      { list: 'frame', id: 'b_1' },
+    ]);
     // another step was made since: they stay two
     const other = new CanvasHistory();
     other.record({ kind: 'frame', boardId: 'b_1', path: 'index.html', before: 'a', after: 'b', tag: 8 });

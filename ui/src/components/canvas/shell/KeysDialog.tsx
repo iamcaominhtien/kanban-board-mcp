@@ -50,7 +50,7 @@ const GROUPS: { name: string; rows: Row[] }[] = [
       ['Hide / Lock', 'Ctrl Shift H / L', 'edit'],
       ['Group / ungroup', 'Ctrl G / Ctrl Shift G', 'edit'],
       ['Align left, centre, right', 'Alt A / H / D', 'edit'],
-      ['Rename a frame', 'F2', 'edit'],
+      ['Rename a frame or a layer', 'F2', 'edit'],
     ],
   },
   {

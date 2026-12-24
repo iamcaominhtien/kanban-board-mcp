@@ -28,6 +28,8 @@ export type Live =
   | { kind: 'attribute'; id: number; name: string; value: string | null }
   | { kind: 'text'; id: number; child: number | null; text: string }
   | { kind: 'insert'; parent: number; before: number | null; html: string; ids: Renumbering }
+  /** The same beside the element `by`, whose parent may be one the browser made. */
+  | { kind: 'beside'; by: number; after: boolean; html: string; ids: Renumbering }
   | { kind: 'move'; id: number; parent: number; before: number | null; ids: Renumbering }
   /** The elements `slots`, which stand in a row, change places among themselves into the order `order`. */
   | { kind: 'order'; slots: number[]; order: number[]; ids: Renumbering }
@@ -401,7 +403,8 @@ function attributeEdit(
   make: (raw: string | null) => AttributeEdit,
 ): Edit | null {
   const loc = el.sourceCodeLocation!;
-  const found = loc.attrs?.[name];
+  // a drawing's `viewBox` is kept under its small letters
+  const found = loc.attrs?.[name.toLowerCase()];
   if (found) {
     const raw = page.source.slice(found.startOffset, found.endOffset);
     const made = make(raw);
@@ -431,12 +434,13 @@ function rememberAttribute(page: Page, el: Element, name: string, value: string 
 
   const loc = el.sourceCodeLocation!;
   const attrs = (loc.attrs ??= {});
+  const key = name.toLowerCase();
   const space = edit.insert.length - edit.insert.trimStart().length;
   if (value === null) {
-    delete attrs[name];
+    delete attrs[key];
     el.attrs = el.attrs.filter((a) => a.name !== name);
   } else {
-    attrs[name] = {
+    attrs[key] = {
       ...loc.startTag!,
       startOffset: edit.at + space,
       endOffset: edit.at + edit.insert.length,
@@ -462,8 +466,9 @@ function checkStartTag(page: Page, el: Element, changed: string, value: string |
     const probe = parseFragment(`<x-probe${t.slice(name.length)}`).childNodes[0] as Element | undefined;
     return probe?.tagName === 'x-probe' ? probe.attrs : null;
   };
+  const small = changed.toLowerCase();
   const others = (attrs: Element['attrs']) =>
-    JSON.stringify(attrs.filter((a) => a.name !== changed).map((a) => [a.name, a.value]));
+    JSON.stringify(attrs.filter((a) => a.name !== small).map((a) => [a.name, a.value]));
   const before = read(was);
   const after = read(tag);
   const same =
@@ -473,7 +478,7 @@ function checkStartTag(page: Page, el: Element, changed: string, value: string |
     before &&
     after &&
     others(before) === others(after) &&
-    (after.find((a) => a.name === changed)?.value ?? null) === value;
+    (after.find((a) => a.name === small)?.value ?? null) === value;
   if (!same) throw new EditError('this element is written in a way that cannot be changed safely');
 }
 
@@ -552,8 +557,45 @@ export function insert(source: string, parent: number, index: number, markup: st
   const s = m.byId[parent];
   const spot = before === null ? s.kids.length : s.kids.indexOf(m.byId[before]);
   s.kids.splice(spot, 0, ...made.kids);
-  const next = applyEdits(source, [edit]);
-  sameElsewhere(m.root, next);
+  const { html, ids } = putIn(page, m.root, edit);
+  return { edits: [edit], live: [{ kind: 'insert', parent, before, html, ids }] };
+}
+
+/**
+ * Put new markup right before or after an element, also where its parent is not written in the page (the body the
+ * browser gives a table).
+ */
+export function insertBeside(source: string, id: number, side: 'before' | 'after', markup: string): Change {
+  const page = readPage(source);
+  const el = get(page, id);
+  const { start, end } = range(page, el);
+  const after = side === 'after';
+  const edit = { at: after ? end : start, remove: '', insert: markup };
+  const m = model(page);
+  const s = m.byId[id];
+  const kids = m.parents.get(s)!.kids;
+  const made = shape(parseFragment<DefaultTreeAdapterMap>(el.parentNode as Element, markup, {}));
+  kids.splice(kids.indexOf(s) + (after ? 1 : 0), 0, ...made.kids);
+  const { html, ids } = putIn(page, m.root, edit);
+  return { edits: [edit], live: [{ kind: 'beside', by: id, after, html, ids }] };
+}
+
+/**
+ * Change the words an element holds beside other elements, also when they were all deleted before.
+ * @param child - Which of its runs of words, as for `setText`.
+ * @param place - Before which of its elements new words go when that run is not there.
+ */
+export function putWords(source: string, id: number, words: string, child: number | null, place: number): Change {
+  const el = get(readPage(source), id);
+  if (child === null || el.childNodes.filter(textNode)[child]) return setText(source, id, words, child);
+  return words ? insert(source, id, place, escapeText(words)) : { edits: [], live: [] };
+}
+
+/** Check that putting something in changes nothing else; gives it as the edit copy gets it, and the new numbers. */
+function putIn(page: Page, expected: Shape, edit: Edit): { html: string; ids: Renumbering } {
+  const { at, insert: markup } = edit;
+  const next = applyEdits(page.source, [edit]);
+  sameElsewhere(expected, next);
   const after = readPage(next);
   const ids = renumbering(page, after, (o) => (o >= at ? o + markup.length : o));
   // The new markup as the edit copy gets it, with the ids its elements have in the page now
@@ -567,7 +609,7 @@ export function insert(source: string, parent: number, index: number, markup: st
     from = here;
   });
   numbered += next.slice(from, at + markup.length);
-  return { edits: [edit], live: [{ kind: 'insert', parent, before, html: numbered, ids }] };
+  return { html: numbered, ids };
 }
 
 const FIXED = new Set(['html', 'head', 'body']);

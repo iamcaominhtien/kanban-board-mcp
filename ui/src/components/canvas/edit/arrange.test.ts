@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { describe, expect, test } from 'vitest';
 import { aligned, around, spread } from './arrange';
-import { originOf, pageRules, sharedIn, usersOf, weightOf } from './cascade';
+import { clip, dressed } from './clipboard';
+import { originOf, pageRules, sharedColourIn, sharedIn, usersOf, weightOf } from './cascade';
 import { landing, pasting } from './landing';
 import { annotate, applyEdits, following, move, remove, textOf, unwrap, wrap } from './source';
 import { automaticName, kindOf, layerName, layersOf, outermost, rowAbove, underLock } from './tree';
@@ -65,6 +66,33 @@ describe('where a value comes from', () => {
     // another name that begins the same is another one
     expect(usersOf(doc, '--color-acc', ['background-color'], rules)).toHaveLength(0);
   });
+});
+
+test('a value is taken from a shared style only when that style is all of it', () => {
+  for (const v of ['var(--a)', ' var( --a , 4px )', 'var(--a, var(--b))']) expect(sharedIn(v)).toBe('--a');
+  for (const v of ['var(--a) var(--b)', 'calc(var(--a) * 2)', 'color-mix(in srgb, var(--a) 20%, white)', '4px', null])
+    expect(sharedIn(v)).toBeNull();
+  // a border or a background may say more than its colour
+  expect(sharedColourIn('1px solid var(--line, rgb(1, 2, 3))')).toBe('--line');
+  expect(sharedColourIn('linear-gradient(var(--a), var(--b))')).toBeNull();
+  expect(sharedColourIn('var(--width) solid var(--line)')).toBeNull();
+});
+
+test('a part pasted into another frame leaves its own rules behind, and names in it stay apart', () => {
+  const from = read(page('<div id="w"><style>h1{color:red}</style><b>Hi</b></div><table><tr><td>1</td></tr></table>'));
+  const to = read(page('<svg id="g"></svg><section></section>'));
+  // these pages are not on screen: only what is written counts here
+  const see = (d: Document) => Object.defineProperty(d, 'defaultView', { value: window, configurable: true });
+  [from, to].forEach(see);
+  const paste = (q: string) => {
+    const [c] = clip([from.querySelector(q)!], '', async () => null);
+    return dressed(c, to.querySelector('section')!, null, new Map());
+  };
+  expect(paste('#w')).toMatch(/^<div id="w"[^>]*><b[^>]*>Hi<\/b><\/div>$/);
+  expect(paste('tr')).toMatch(/^<tr[^>]*><td[^>]*>1<\/td><\/tr>$/);
+  from.querySelector('#w')!.innerHTML = '<i id="g"></i><u fill="url(#g)" style="mask: url(#g)"></u>';
+  from.querySelector('#w')!.id = 'g';
+  expect(paste('#g')).toContain('fill="url(#g-2)"');
 });
 
 describe('the rows of a frame', () => {

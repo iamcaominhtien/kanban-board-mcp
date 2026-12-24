@@ -3,6 +3,7 @@ import {
   EditError,
   following,
   insert,
+  insertBeside,
   remove,
   reorder,
   setAttribute,
@@ -117,13 +118,8 @@ export function addRow(table: Element, row: HTMLTableRowElement | null): Make {
   );
   const open = likeIt(like, '').replace(/<\/tr>$/i, '');
   const text = `${open}${cells.join('')}</tr>`;
-  const box = like.parentElement!;
-  const at = heading ? 0 : placeOf(after) + 1;
-  return (s) => {
-    if (box.localName === 'tbody' && !box.hasAttribute('data-kb-id'))
-      return insert(s, idOf(table), rows.indexOf(after) + 1, text);
-    return insert(s, idOf(box), at, `${at ? '\n' : ''}${text}`);
-  };
+  return (s) =>
+    heading ? insertBeside(s, idOf(like), 'before', text) : insertBeside(s, idOf(after), 'after', `\n${text}`);
 }
 /** One more column after number `after`. */
 export function addColumn(table: Element, after: number): Make {

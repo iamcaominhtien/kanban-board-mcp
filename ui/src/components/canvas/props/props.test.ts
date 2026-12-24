@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { describe, expect, test } from 'vitest';
-import { annotate, applyEdits, type Change } from '../edit/source';
+import { annotate, applyEdits, putWords, type Change } from '../edit/source';
 import { colourNumber, fromHsv, readColour, sameColour, toHsv, writeColour } from './colour';
+import { findIcons } from './icons';
 import {
   addColumn,
   addLike,
@@ -10,6 +11,7 @@ import {
   choose,
   chosenIn,
   putTo,
+  redraw,
   removeColumn,
   retag,
   rewrite,
@@ -51,6 +53,40 @@ describe('lists, dropdowns and tables', () => {
     expect(done('<ul></ul>', (d) => addLike(q(d, 'ul'), null, 'li', 'A'))).toBe('<ul><li>A</li></ul>');
     expect(done(list, (d) => putTo(q(d, '#one'), 1))).toMatch(/B<\/li>[\s\S]*id="one"/);
     expect(done(list, (d) => rewrite(q(d, '#one'), 'Mới'))).toContain('id="one">Mới</li>');
+  });
+
+  test('a row goes into a table whose body is not written, and into the body under a heading', () => {
+    const plain = '<table><tr><th>A</th></tr><tr><td>1</td></tr></table>';
+    const rows = (d: Document) => Array.from(d.querySelectorAll('tr'));
+    const last = done(plain, (d) => addRow(q(d, 'table'), rows(d)[1]));
+    expect(last).toBe('<table><tr><th>A</th></tr><tr><td>1</td></tr>\n<tr><td>Cell</td></tr></table>');
+    expect(done(plain, (d) => addRow(q(d, 'table'), rows(d)[0]))).toMatch(
+      /<\/th><\/tr>\s*<tr><td>Cell<\/td><\/tr><tr>/,
+    );
+    const headed = '<table><thead><tr><th>A</th></tr></thead><tr><td>1</td></tr></table>';
+    expect(done(headed, (d) => addRow(q(d, 'table'), rows(d)[0]))).toMatch(/<\/thead><tr><td>Cell<\/td><\/tr><tr>/);
+  });
+
+  test('words that were all deleted can be typed again beside an icon', () => {
+    const id = (d: Document) => Number(q(d, 'button').getAttribute('data-kb-id'));
+    const type = (body: string, w: string) => done(body, (d) => (s) => putWords(s, id(d), w, 0, 1));
+    const none = type('<button><svg></svg>Save</button>', '');
+    expect(none).toBe('<button><svg></svg></button>');
+    expect(type(none, '')).toBe(none);
+    expect(type(none, 'Lưu <')).toBe('<button><svg></svg>Lưu &lt;</button>');
+  });
+
+  test('an icon gets another drawing, whatever box it was drawn in', () => {
+    const star = findIcons('star')[0];
+    for (const box of ['0 0 24 24', '0 0 16 16']) {
+      const out = done(`<b><svg viewBox="${box}" stroke="red" fill="none"><path d="M5 12h14"/></svg></b>`, (d) => {
+        Object.defineProperty(d, 'defaultView', { value: window });
+        return redraw(q(d, 'svg'), star, 'red');
+      });
+      expect(out).toContain(`d="${star.path}"`);
+      expect(out.match(/viewbox/gi)).toHaveLength(1);
+      expect(out).toContain('viewBox="0 0 24 24"');
+    }
   });
 
   test('one choice is chosen, or none', () => {

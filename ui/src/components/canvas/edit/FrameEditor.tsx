@@ -1146,9 +1146,11 @@ export function FrameEditor(props: Props) {
   const hide = (els: Element[], on: boolean) => {
     const parts = els.filter((el) => here(el) && !whole(el) && isHidden(el) !== on) as HTMLElement[];
     if (!parts.length || !open()) return;
-    const s = session.current!;
     holding(() =>
       safely(() => {
+        // the page may be a newer one by now, where the same numbers are of other parts
+        if (!parts.every(here)) return draw();
+        const s = session.current!;
         const [drawn, written] = [parts.filter((el) => s.drawn([el])), parts.filter((el) => !s.drawn([el]))];
         const tag = s.commit((src) =>
           together(
@@ -1412,7 +1414,7 @@ export function FrameEditor(props: Props) {
     const tag = s.commit((src) => {
       const made = insert(src, idOf(p.parent), index ?? 0, `${text}\n`);
       const live = made.live[0];
-      id = (live.kind === 'insert' && /data-kb-id="(\d+)"/.exec(live.html)?.[1]) || '';
+      id = ((live.kind === 'insert' || live.kind === 'beside') && /data-kb-id="(\d+)"/.exec(live.html)?.[1]) || '';
       return made;
     });
     const el = s.doc?.querySelector<HTMLElement>(`[data-kb-id="${id}"]`);
@@ -2181,7 +2183,7 @@ export function FrameEditor(props: Props) {
   const stops = (): Element[] => {
     const body = session.current?.doc?.body;
     return Array.from(body?.querySelectorAll('*') ?? []).filter((el) => {
-      if (el.matches(NOT_SEEN) || outOf(el) !== el) return false;
+      if (el.matches(NOT_SEEN) || outOf(el) !== el || underLock(el)) return false;
       const r = el.getBoundingClientRect();
       return r.width > 0 && r.height > 0;
     });

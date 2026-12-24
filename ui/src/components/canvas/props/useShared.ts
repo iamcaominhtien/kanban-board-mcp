@@ -15,6 +15,9 @@ import { withTags } from '../edit/editCopy';
 const NONE: DesignToken[] = [];
 const MARK = 'data-kb-shared-now';
 
+/** How a change of a shared style went; `changed` when somebody else had given it another value. */
+export type SharedDone = { kind: 'saved'; before: string; after: string } | { kind: 'changed' } | { kind: 'failed' };
+
 /** A page and the text it was made from. */
 type Page = ReturnType<typeof pageRules>;
 
@@ -43,16 +46,17 @@ export function useShared(
   const qc = useQueryClient();
   const query = useDesignSystem(canEdit ? canvasId : null);
   const tokens = query.data?.tokens ?? NONE;
-  // what was changed since the canvas was opened: a page opened for editing later may not have it yet
+  // what is shown before the server has it
   const now = useRef<Record<string, string>>({});
   const [turn, setTurn] = useState(0);
-  const ways = useRef({ boards, textOf, frames, editing });
-  ways.current = { boards, textOf, frames, editing };
+  const ways = useRef({ boards, textOf, frames, editing, tokens });
+  ways.current = { boards, textOf, frames, editing, tokens };
 
   const tell = useCallback((doc: Document | null) => {
     if (!doc?.head) return;
     let style = doc.head.querySelector<HTMLStyleElement>(`style[${MARK}]`);
-    const text = Object.entries(now.current)
+    const all = { ...Object.fromEntries(ways.current.tokens.map((t) => [t.name, t.value])), ...now.current };
+    const text = Object.entries(all)
       .map(([name, value]) => `${name}: ${value};`)
       .join(' ');
     if (!style && !text) return;
@@ -60,11 +64,18 @@ export function useShared(
       style = doc.createElement('style');
       style.setAttribute('data-kb-still', '');
       style.setAttribute(MARK, '');
-      doc.head.append(style);
+      // where the frame's own shared styles stand, so that what the frame says after them still wins
+      const served = Array.from(doc.head.querySelectorAll('[data-kb-ds]')).pop();
+      if (served) served.after(style);
+      else doc.head.append(style);
     }
     style.textContent = `:root { ${text} }`;
   }, []);
-  useEffect(() => tell(editing), [editing, tell]);
+  useEffect(() => {
+    now.current = {};
+    tell(editing);
+  }, [editing, tell, tokens]);
+  /** Show values in every frame before they are saved. */
   const show = useCallback(
     (changed: Record<string, string>) => {
       now.current = { ...now.current, ...changed };
@@ -106,14 +117,25 @@ export function useShared(
     [canvasId, qc],
   );
 
-  /** Give a shared style another value in every frame. `false` when it could not be saved; nothing has changed then. */
+  /**
+   * Give a shared style another value in every frame.
+   * @param make - The new value, from the one it has on the server; `null` when that is not one to replace.
+   */
   const change = useCallback(
-    async (name: string, value: string): Promise<boolean> => {
+    async (name: string, make: (was: string) => string | null): Promise<SharedDone> => {
       let before: string | undefined;
+      let changed = false;
       try {
         const saved = await save((was) => {
           const token = was.tokens.find((t) => t.name === name);
           if (!token) return null;
+          const value = make(token.value);
+          if (value === null) {
+            changed = true;
+            // what they made of it is not on this screen yet
+            qc.setQueryData(['canvas-design-system', canvasId], was);
+            return null;
+          }
           before = token.value;
           show({ [name]: value });
           const mine = (was.local ?? was).tokens;
@@ -121,13 +143,15 @@ export function useShared(
             ? mine.map((t) => (t.name === name ? { ...t, value } : t))
             : [...mine, { ...token, value }];
         });
-        return !!saved;
+        const after = saved?.tokens.find((t) => t.name === name)?.value;
+        if (before !== undefined && after !== undefined) return { kind: 'saved', before, after };
+        return { kind: changed ? 'changed' : 'failed' };
       } catch {
         if (before !== undefined) show({ [name]: before });
-        return false;
+        return { kind: 'failed' };
       }
     },
-    [save, show],
+    [canvasId, qc, save, show],
   );
 
   /** Keep a colour as a shared one. Gives its name in the page, or `null` when it could not be saved. */
@@ -194,5 +218,5 @@ export function useShared(
     [canvasId, css],
   );
 
-  return { tokens, change, add, elsewhere, turn };
+  return { tokens, change, add, elsewhere, show, turn };
 }

@@ -77,6 +77,8 @@ export function LayersTree({
   const list = useRef<HTMLUListElement>(null);
   const stop = useRef<(() => void) | null>(null);
   const wasDrag = useRef(false);
+  /** The selected row is still to be brought into sight. */
+  const seek = useRef(false);
   useEffect(() => () => stop.current?.(), []);
 
   const body = doc?.body ?? null;
@@ -96,11 +98,15 @@ export function LayersTree({
       opened.set(up, true);
     }
     if (changed) redraw((n) => n + 1);
-    const t = window.setTimeout(() =>
-      list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest' }),
-    );
-    return () => window.clearTimeout(t);
+    seek.current = true;
   }, [first, opened, turn]);
+  // its row may only be there after the ones above it were opened
+  useEffect(() => {
+    const row = seek.current && list.current?.querySelector('[aria-selected="true"]');
+    if (!row) return;
+    seek.current = false;
+    row.scrollIntoView?.({ block: 'nearest' });
+  });
 
   const rows: Row[] = [];
   const walk = (el: Element, level: number, dim: boolean) => {
@@ -245,6 +251,9 @@ export function LayersTree({
     const all = Array.from(list.current?.querySelectorAll<HTMLElement>('[role="treeitem"]') ?? []);
     const go = (n: number) => all[Math.min(all.length - 1, Math.max(0, n))]?.focus();
     const shut = r.kids > 0 && !isOpen(r.el, r.level);
+    // what goes on to the editor is about what is selected: the row the keys are on
+    const about = e.ctrlKey || e.metaKey ? /^[cxvdghl]$/i.test(e.key) : /^(Delete|Backspace)$/.test(e.key);
+    if (about && !e.altKey && api && !sel.has(r.el)) api.select([r.el]);
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === 'ArrowDown') go(i + 1);
     else if (e.key === 'ArrowUp') go(i - 1);

@@ -283,6 +283,54 @@ export default {
         await back('signin');
       });
 
+      await s.step('a shared colour somebody else changed is not undone unasked, nor half when it cannot be saved', async () => {
+        const link = () => styleOf('a', 'color');
+        const give = async (value) => {
+          const was = await (await api('GET', `/canvases/${cv}/design-system`)).json();
+          const tokens = was.tokens.map((x) => (x.name === '--color-accent' ? { ...x, value } : x));
+          const r = await api('PUT', `/canvases/${cv}/design-system`, { ...STYLES, tokens });
+          if (!r.ok()) throw new Error(`design system: ${r.status()}`);
+        };
+        await open('signin');
+        await pick('.cta');
+        await paint('props-background-color', '#C2410C');
+        await t('change-all-button').click();
+        await t('changed-all').waitFor();
+        await give('#1d4ed8');
+        await p.keyboard.press('Control+z');
+        const ask = t('canvas-undo-ask');
+        await ask.getByText('The shared style “Accent” was changed after your step').waitFor();
+        same(await accent(), '#1d4ed8', 'their colour, before the answer');
+        await ask.getByRole('button', { name: 'Undo anyway' }).click();
+        await until(async () => (await accent()) === '#2e6f40', 'the colour from before the step');
+        await until(async () => (await link()) === 'rgb(46, 111, 64)', 'the link as before');
+        // the way back brings theirs
+        await p.keyboard.press('Control+Shift+z');
+        await until(async () => (await accent()) === '#1d4ed8', 'their colour again');
+        await until(async () => (await link()) === 'rgb(29, 78, 216)', 'the link in their colour');
+        // the server does not answer: nothing is undone, and the next press tries again
+        const cut = (u) => /\/design-system$/.test(u.pathname);
+        const drop = (r) => (r.request().method() === 'PUT' ? r.abort() : r.fallback());
+        await s.context.route(cut, drop);
+        await p.keyboard.press('Control+z');
+        await p.getByText('Could not save the shared style.').waitFor();
+        await until(async () => (await link()) === 'rgb(29, 78, 216)', 'the link unchanged');
+        await s.context.unroute(cut, drop);
+        await p.keyboard.press('Control+z');
+        await until(async () => (await accent()) === '#2e6f40', 'the colour from before the step');
+        await undo();
+        // after another change the card is not about the last step any more
+        await paint('props-background-color', '#C2410C');
+        await t('change-all-button').click();
+        await t('changed-all').waitFor();
+        await setTo('props-height', 60);
+        await t('changed-all').waitFor({ state: 'detached' });
+        for (let i = 0; i < 2; i++) await undo();
+        await undo();
+        await until(async () => (await accent()) === '#2e6f40', 'the shared colour as before');
+        await back('signin');
+      });
+
       await s.step('layers: rename, move into a container, not into itself, hide, lock and group', async () => {
         await open('signin');
         await layers();

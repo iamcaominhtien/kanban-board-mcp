@@ -118,6 +118,11 @@ export function ItemsPart({ box, kind, api }: { box: HTMLElement; kind: 'choices
                   defaultValue={own(r)}
                   autoFocus
                   aria-label={`${word} ${i + 1}`}
+                  data-untyped
+                  onInput={(e) => {
+                    const field = e.currentTarget;
+                    field.toggleAttribute('data-untyped', field.value === field.defaultValue);
+                  }}
                   onFocus={(e) => e.currentTarget.select()}
                   onBlur={(e) => editing === i && done(i, e.currentTarget.value)}
                   onKeyDown={(e) => {

@@ -87,6 +87,8 @@ const MARGINS = /^margin-/;
 const SHARED = /^var\(--[\w-]+\)$/;
 
 const all = (el: Element): Element[] => [el, ...Array.from(el.querySelectorAll('*'))];
+/** What a copied part does not bring along: it would change the page it is pasted into. */
+const LEFT = 'script, style, link, meta, base, [data-kb-ghost]';
 const view = (el: Element) => el.ownerDocument.defaultView!;
 
 function lookOf(el: Element, rules: Rule[]): Look {
@@ -157,7 +159,7 @@ export function clip(
       text,
       html,
       looks: all(el)
-        .filter((x) => !x.matches('script'))
+        .filter((x) => !x.closest(LEFT))
         .map((x) => lookOf(x, rules)),
       free: isFree(el),
       pictures,
@@ -172,9 +174,11 @@ export function clip(
  */
 export function dressed(clip: Clip, parent: Element, before: Element | null, srcs: Map<string, string>): string {
   const doc = parent.ownerDocument;
-  const holder = doc.createElement('div');
+  // a row or a cell can stand by itself in a template only
+  const holder = doc.createElement('template');
   holder.innerHTML = clip.html;
-  const el = holder.firstElementChild as HTMLElement | null;
+  holder.content.querySelectorAll(LEFT).forEach((x) => x.remove());
+  const el = holder.content.firstElementChild as HTMLElement | null;
   if (!el) return clip.html;
   const parts = all(el);
   for (const x of parts) {
@@ -218,10 +222,16 @@ function freeId(x: Element, parts: Element[]): void {
   let n = 2;
   while (doc.getElementById(`${old}-${n}`)) n++;
   x.id = `${old}-${n}`;
-  for (const p of parts)
+  for (const p of parts) {
+    for (const a of Array.from(p.attributes))
+      if (a.value.includes('url(')) p.setAttribute(a.name, a.value.replace(pointer(old), `$1${x.id}$2`));
     for (const a of ['for', 'aria-labelledby', 'aria-describedby', 'href'])
       if (p.getAttribute(a) === (a === 'href' ? `#${old}` : old)) p.setAttribute(a, a === 'href' ? `#${x.id}` : x.id);
+  }
 }
+const literal = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** Where a style or a drawing points to an element by its name: `url(#name)`. */
+const pointer = (id: string) => new RegExp(`(url\\(\\s*["']?#)${literal(id)}(["']?\\s*\\))`, 'g');
 
 /** A copied part for its own page, as it was written there; names that must be the only ones are changed. */
 export function sameText(clip: Clip, doc: Document): string {
@@ -232,11 +242,15 @@ export function sameText(clip: Clip, doc: Document): string {
     if (!doc.getElementById(id)) continue;
     let n = 2;
     while (doc.getElementById(`${id}-${n}`)) n++;
-    const name = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    out = out.replace(
-      new RegExp(`(\\s(?:id|for|aria-labelledby|aria-describedby)=["'])${name}(["'])`, 'g'),
-      `$1${id}-${n}$2`,
-    );
+    out = out
+      .replace(
+        new RegExp(
+          `(\\s(?:(?:id|for|aria-labelledby|aria-describedby)=["']|(?:xlink:)?href=["']#))${literal(id)}(["'])`,
+          'g',
+        ),
+        `$1${id}-${n}$2`,
+      )
+      .replace(pointer(id), `$1${id}-${n}$2`);
   }
   return out;
 }

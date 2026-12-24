@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { DesignToken } from '../../../api/canvases';
-import { COLOUR_PROPS, originOf, rulesIn, sharedIn, usersOf } from '../edit/cascade';
+import { COLOUR_PROPS, originOf, rulesIn, sharedColourIn, sharedIn, usersOf } from '../edit/cascade';
 import type { Decls } from '../edit/arrange';
 import { isFree } from '../edit/drop';
 import { runIn, type Run } from '../edit/runs';
-import { setAttribute, setText, together } from '../edit/source';
+import { putWords, setAttribute, together } from '../edit/source';
 import { idOf } from '../edit/session';
 import type { OneStep, PartsView } from '../edit/parts';
 import { kindOf, kindWords, layerName, type PartKind } from '../edit/tree';
@@ -41,6 +41,13 @@ import {
 import shell from '../shell/Shell.module.css';
 import styles from './Props.module.css';
 
+/** A shared style that was changed. */
+export interface ChangedAll {
+  undo: () => void;
+  /** Whether nothing was done since, so that the undo is about this change. */
+  last: () => boolean;
+}
+
 /** What a change of a shared style needs to be made, and to be taken back. */
 export interface ShareChange {
   name: string;
@@ -56,7 +63,7 @@ export interface PanelDeps {
   /** How often other frames take one of `props` from a shared style. */
   elsewhere: (name: string, props: string[]) => Promise<{ uses: number; frames: number }>;
   /** Change a shared style everywhere. Gives the way to undo it, or `null` when it could not be saved. */
-  onChangeAll: (change: ShareChange) => Promise<(() => void) | null>;
+  onChangeAll: (change: ShareChange) => Promise<ChangedAll | null>;
   /** Keep a colour as a shared one; gives its name in the page. */
   onShare: (label: string, css: string) => Promise<string | null>;
   onCode: () => void;
@@ -110,6 +117,15 @@ const wordsIn = (el: HTMLElement): Run | null => {
   return null;
 };
 
+/** A card that comes up below the edge of the panel is brought into sight once. */
+const inSight = (card: HTMLElement | null) => card?.scrollIntoView?.({ block: 'nearest' });
+
+/** How many elements stand before a node in its parent. */
+const elementsBefore = (node: Node) =>
+  Array.from(node.parentNode!.childNodes)
+    .slice(0, Array.from(node.parentNode!.childNodes).indexOf(node as ChildNode))
+    .filter((n) => n.nodeType === 1).length;
+
 /** The Properties tab for the elements selected in the open frame, or for the frame itself (`body`). */
 export function ElementPanel({ view, tokens, elsewhere, onChangeAll, onShare, onCode, askColour }: PanelDeps) {
   const { api, sel: els, doc, fight, turn } = view;
@@ -128,9 +144,11 @@ export function ElementPanel({ view, tokens, elsewhere, onChangeAll, onShare, on
   // two changes can come before the next drawing (Enter, then leaving the field)
   const offered = useRef<Offer | null>(null);
   const setOffer = (next: Offer | null) => drawOffer((offered.current = next));
-  const [changed, setChanged] = useState<{ prop: string; name: string; uses: number; undo: () => void } | null>(null);
+  const [changed, setChanged] = useState<{ prop: string; name: string; uses: number; made: ChangedAll } | null>(null);
   const [busy, setBusy] = useState(false);
   const asked = useRef(0);
+  /** Where the words of the part are, or were before they were emptied. */
+  const lastRun = useRef<{ on: Element; at: number; child: number | null; place: number } | null>(null);
   useEffect(() => {
     if (!askColour || asked.current === askColour) return;
     asked.current = askColour;
@@ -159,9 +177,10 @@ export function ElementPanel({ view, tokens, elsewhere, onChangeAll, onShare, on
     if (prop && next) {
       if (offered.current?.prop === prop) setOffer({ ...offered.current, value: next });
       else {
-        const from = new Set(els.map((x) => sharedIn(originOf(x, prop, rules)?.value)));
-        const [name] = from;
         const colour = COLOUR_PROPS.includes(prop);
+        const nameIn = colour ? sharedColourIn : sharedIn;
+        const from = new Set(els.map((x) => nameIn(originOf(x, prop, rules)?.value)));
+        const [name] = from;
         const props = colour ? COLOUR_PROPS : [prop];
         if (from.size === 1 && name && names.has(name)) {
           const made: Offer = {
@@ -192,10 +211,10 @@ export function ElementPanel({ view, tokens, elsewhere, onChangeAll, onShare, on
       // their own value goes: they show the shared one again, which is then the new one
       api.mark([]);
       if (!(await api.look(mine, (x) => before.get(x) ?? {}, step))) return;
-      const undo = await onChangeAll({ name, value, tag: step.tag });
-      if (!undo) return;
+      const made = await onChangeAll({ name, value, tag: step.tag });
+      if (!made) return;
       setOffer(null);
-      setChanged({ prop, name, uses: users.length + (other?.uses ?? 0), undo });
+      setChanged({ prop, name, uses: users.length + (other?.uses ?? 0), made });
     } finally {
       setBusy(false);
     }
@@ -208,11 +227,11 @@ export function ElementPanel({ view, tokens, elsewhere, onChangeAll, onShare, on
   const about = (mine: RegExp): ReactNode => {
     if (fight && Object.keys(fight.decls).some((p) => mine.test(p)))
       return fight.state === 'never' ? (
-        <div className={`${styles.card} ${styles.never}`} role="status" data-testid="value-never">
+        <div ref={inSight} className={`${styles.card} ${styles.never}`} role="status" data-testid="value-never">
           Your value cannot be used here. Change it in the code view, under “Advanced”.
         </div>
       ) : (
-        <div className={`${styles.card} ${styles.warn}`} role="status" data-testid="value-lost">
+        <div ref={inSight} className={`${styles.card} ${styles.warn}`} role="status" data-testid="value-lost">
           {fight.state === 'lost' ? 'This frame’s own style overrides this.' : 'Your value is used.'}
           <Small
             icon={fight.state === 'won' ? 'undo' : undefined}
@@ -230,7 +249,7 @@ export function ElementPanel({ view, tokens, elsewhere, onChangeAll, onShare, on
         ? ` ${offer.other.uses} of them ${offer.other.uses === 1 ? 'is' : 'are'} on ${offer.other.frames} other ${offer.other.frames === 1 ? 'frame' : 'frames'}.`
         : '';
       return (
-        <div className={`${styles.card} ${styles.info}`} role="status" data-testid="change-all">
+        <div ref={inSight} className={`${styles.card} ${styles.info}`} role="status" data-testid="change-all">
           <span>
             {uses} elements use the shared {offer.colour ? 'colour' : 'style'} “{label(offer.name)}”,{' '}
             {many ? 'these' : 'this one'} included.{far}
@@ -248,9 +267,9 @@ export function ElementPanel({ view, tokens, elsewhere, onChangeAll, onShare, on
         </div>
       );
     }
-    if (changed && mine.test(changed.prop))
+    if (changed?.made.last() && mine.test(changed.prop))
       return (
-        <div className={`${styles.card} ${styles.info}`} role="status" data-testid="changed-all">
+        <div ref={inSight} className={`${styles.card} ${styles.info}`} role="status" data-testid="changed-all">
           <span>
             “{label(changed.name)}” changed. {changed.uses} elements follow it.
           </span>
@@ -258,7 +277,7 @@ export function ElementPanel({ view, tokens, elsewhere, onChangeAll, onShare, on
             icon="undo"
             onClick={() => {
               setChanged(null);
-              changed.undo();
+              changed.made.undo();
             }}
           >
             Undo
@@ -635,6 +654,8 @@ export function ElementPanel({ view, tokens, elsewhere, onChangeAll, onShare, on
     return (
       <Group name="Shadow">
         <PickField
+          label="Shadow"
+          hideLabel
           value={value}
           choices={[...SHADOWS, ...shared, ...(value === 'other' ? [{ id: 'other', label: 'Its own' }] : [])]}
           onSet={(v) => v !== 'other' && set({ 'box-shadow': v })}
@@ -862,20 +883,33 @@ export function ElementPanel({ view, tokens, elsewhere, onChangeAll, onShare, on
         />
       );
     const run = wordsIn(on);
-    if (!run) return null;
-    const at = [on, ...Array.from(on.querySelectorAll<HTMLElement>('*'))].indexOf(run.el);
-    const { child } = run;
+    // emptied words leave no run behind: the field stays, and what is typed next goes where they were
+    if (run)
+      lastRun.current = {
+        on,
+        at: [on, ...Array.from(on.querySelectorAll<HTMLElement>('*'))].indexOf(run.el),
+        child: run.child,
+        place: run.node ? elementsBefore(run.node) : 0,
+      };
+    else if (lastRun.current?.on !== on)
+      lastRun.current = {
+        on,
+        at: 0,
+        child: on.children.length ? on.childNodes.length : null,
+        place: on.children.length,
+      };
+    const { at, child, place } = lastRun.current;
     return (
       <WordsField
         label={name}
-        value={(run.node?.data ?? '').replace(/\s+/g, ' ').trim()}
+        value={(run?.node?.data ?? '').replace(/\s+/g, ' ').trim()}
         live
         onSet={(w, step) =>
           api.write(
             [on],
             ([x]) =>
               (s) =>
-                setText(s, idOf(at ? x.querySelectorAll('*')[at - 1] : x), w, child),
+                putWords(s, idOf(at ? x.querySelectorAll('*')[at - 1] : x), w, child, place),
             step,
           )
         }
@@ -886,7 +920,7 @@ export function ElementPanel({ view, tokens, elsewhere, onChangeAll, onShare, on
   const box = el as HTMLInputElement;
   const labelField = () => {
     const own = box.labels?.[0];
-    if (own && !own.contains(el) && wordsIn(own)) return wordsField('Label', own);
+    if (own && !own.contains(el)) return wordsField('Label', own);
     return (
       <WordsField
         label="Label"
@@ -959,13 +993,15 @@ export function ElementPanel({ view, tokens, elsewhere, onChangeAll, onShare, on
                   <Small icon="gaps" off={api.why('gaps')} onClick={() => api.gaps(false)}>
                     Space down
                   </Small>
-                  <Small icon="group" off={api.why('group')} onClick={() => api.group()}>
-                    Group
-                  </Small>
-                  <Small icon="copy" onClick={() => api.duplicate()}>
-                    Duplicate
-                  </Small>
                 </div>
+              </div>
+              <div className={styles.two}>
+                <Small icon="group" off={api.why('group')} onClick={() => api.group()}>
+                  Group
+                </Small>
+                <Small icon="copy" onClick={() => api.duplicate()}>
+                  Duplicate
+                </Small>
               </div>
             </Group>
             {position()}

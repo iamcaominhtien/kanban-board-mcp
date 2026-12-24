@@ -93,6 +93,13 @@ export function applyLive(doc: Document, changes: Live[]): void {
       el.remove();
       parent?.normalize();
       renumber(doc, c.ids);
+    } else if (c.kind === 'beside') {
+      const by = byId(doc, c.by);
+      renumber(doc, c.ids);
+      const range = doc.createRange();
+      range.selectNodeContents(by.parentElement!);
+      by[c.after ? 'after' : 'before'](range.createContextualFragment(c.html));
+      by.parentElement!.normalize();
     } else {
       const parent = byId(doc, c.parent);
       const before = c.before === null ? null : byId(doc, c.before);
@@ -156,6 +163,7 @@ function remember(doc: Document, c: Live): () => void {
     back.push(() => applyLive(doc, [{ ...c, css, ids: null }]));
   } else if (c.kind === 'text') kidsOf(byId(doc, c.id));
   else if (c.kind === 'insert') kidsOf(byId(doc, c.parent));
+  else if (c.kind === 'beside') kidsOf(byId(doc, c.by).parentNode);
   else if (c.kind === 'order') kidsOf(byId(doc, c.slots[0]).parentNode);
   else {
     kidsOf(byId(doc, c.id).parentNode);
