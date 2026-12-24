@@ -605,6 +605,30 @@ export default {
         await undoAll();
         await until(async () => (await bytesOf('held')) === FRAMES.held, 'the first bytes');
       });
+      await s.step('two presses of Ctrl+Z at once after a version was brought back take two steps back, and ask nothing', async () => {
+        const before = await bytesOf('still');
+        await open('still');
+        await p.mouse.dblclick(...mid(await at('h1')));
+        await p.keyboard.press('Control+a');
+        await p.keyboard.type('Hai lần');
+        await p.keyboard.press('Enter');
+        await leave();
+        await until(async () => (await bytesOf('still')).includes('<h1>Hai lần</h1>'), 'the new title is saved');
+        await goTo('still');
+        await p.getByTestId('canvas-board-menu-btn').click();
+        await p.getByTestId('canvas-menu-earlier').click();
+        await p.getByTestId('canvas-earlier-row').first().waitFor();
+        await p.getByRole('button', { name: 'Bring back this version' }).click();
+        await until(async () => !(await bytesOf('still')).includes('Hai lần'), 'the version from before');
+        await open('still');
+        await p.keyboard.press('Control+z');
+        await p.keyboard.press('Control+z');
+        // the first gives the title back, the second takes the typing of it back
+        await p.waitForTimeout(1500);
+        same(await p.getByText('was changed after your step').count(), 0, 'nothing is asked');
+        await leave();
+        await until(async () => (await bytesOf('still')) === before, 'both steps taken back');
+      });
       await s.step('what could not be saved is told about when the canvas is opened again', async () => {
         const content = (u) => u.pathname.endsWith('/content');
         await open('covered');
