@@ -65,6 +65,17 @@ const PATHS = {
   lock: 'M6 11h12v9H6zM8 11V8a4 4 0 018 0v3',
   unlock: 'M6 11h12v9H6zM8 11V8a4 4 0 017-2.6',
   hide: 'M3 3l18 18M10 5.2A10 10 0 0112 5c6 0 10 7 10 7a17 17 0 01-3 3.6M6 6.6A17 17 0 002 12s4 7 10 7a10 10 0 004-.8',
+  // what Present's tool bar offers
+  desktop: 'M3 5h18v11H3zM8 20h8M12 16v4',
+  tablet: 'M6 3h12v18H6zM11 18h2',
+  phone: 'M8 3h8v18H8zM11 18h2',
+  rotate: 'M20 12a8 8 0 11-2.3-5.6M20 4v4h-4',
+  outline: 'M4 4h16v16H4zM8 8h8v8H8z',
+  fitScreen: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',
+  fitWidth: 'M4 4v16M20 4v16M8 12h8M10 9l-3 3 3 3M14 9l3 3-3 3',
+  frames: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
+  strip: 'M4 5h16v8H4zM4 16h4v3H4zM10 16h4v3h-4zM16 16h4v3h-4z',
+  focus: 'M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7',
   more: '',
 } as const;
 

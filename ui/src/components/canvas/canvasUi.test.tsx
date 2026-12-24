@@ -6,8 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Canvas, CanvasBoard, CanvasDoc } from '../../api/canvases';
 import { ToastProvider } from '../Toast';
 import { BoardFrame } from './BoardFrame';
-import { CanvasContext, useCanvas, type CanvasApi } from './CanvasContext';
-import { CanvasProvider } from './CanvasProvider';
+import { CanvasContext, type CanvasApi } from './CanvasContext';
 import { CanvasEmbed } from './CanvasEmbed';
 import { CanvasEditor } from './CanvasEditor';
 import { SourceEditor } from './SourceEditor';
@@ -106,7 +105,6 @@ function wrap(children: ReactNode, api?: Partial<CanvasApi>) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const canvasApi: CanvasApi = {
     openCanvas: vi.fn(() => Promise.resolve(null)),
-    openViewer: vi.fn(),
     present: vi.fn(),
     available: true,
     ...api,
@@ -144,67 +142,10 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-// ---- Present and the large view, through the real provider ----
-
-function OpenViewer() {
-  const api = useCanvas();
-  return (
-    <button type="button" onClick={() => api.openViewer({ id: 'cv_12345678' })}>
-      open the large view
-    </button>
-  );
-}
-function withProvider() {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return (
-    <QueryClientProvider client={qc}>
-      <ToastProvider>
-        <CanvasProvider>
-          <OpenViewer />
-        </CanvasProvider>
-      </ToastProvider>
-    </QueryClientProvider>
-  );
-}
-
-test('Present in the large view really presents (the viewer is replaced, not closed)', async () => {
-  render(withProvider());
-  fireEvent.click(screen.getByText('open the large view'));
-  await screen.findByTestId('canvas-viewer');
-  fireEvent.click(await screen.findByTitle('Present (P)'));
-  await screen.findByTestId('canvas-present');
-  expect(screen.queryByTestId('canvas-viewer')).toBeNull();
-  // leaving Present closes it
-  fireEvent.click(screen.getByTestId('present-exit'));
-  await waitFor(() => expect(screen.queryByTestId('canvas-present')).toBeNull());
-});
-
-test('the large view names each board under its picture in the filmstrip, the current one marked', async () => {
-  render(withProvider());
-  fireEvent.click(screen.getByText('open the large view'));
-  fireEvent.click(await screen.findByTestId('viewer-filmstrip-toggle'));
-  const strip = await screen.findByTestId('canvas-filmstrip');
-  const items = Array.from(strip.querySelectorAll('button'));
-  expect(items.map((b) => b.textContent)).toEqual(['Sign in', 'Sign in: phone']);
-  expect(items[0].getAttribute('aria-current')).toBe('true');
-  fireEvent.click(items[1]);
-  await waitFor(() => expect(items[1].getAttribute('aria-current')).toBe('true'));
-});
-
-test('the P key in the large view presents too', async () => {
-  render(withProvider());
-  fireEvent.click(screen.getByText('open the large view'));
-  await screen.findByTestId('canvas-viewer');
-  await screen.findByTitle('Present (P)');
-  fireEvent.keyDown(document.body, { key: 'p' });
-  await screen.findByTestId('canvas-present');
-  expect(screen.queryByTestId('canvas-viewer')).toBeNull();
-});
-
 // ---- the card in a text ----
 
 test('the embed shows the boards, the footer and the hover actions', async () => {
-  const api: Partial<CanvasApi> = { openViewer: vi.fn() };
+  const api: Partial<CanvasApi> = { present: vi.fn() };
   render(wrap(<CanvasEmbed id="cv_12345678" label="Login redesign" />, api));
   await screen.findByTestId('canvas-embed');
   expect(await screen.findByText('Login redesign')).toBeTruthy();
@@ -216,22 +157,22 @@ test('the embed shows the boards, the footer and the hover actions', async () =>
   expect(toolbar.textContent).toContain('Download');
   expect((screen.getByTestId('canvas-download') as HTMLAnchorElement).href).toContain('/canvases/cv_12345678/download');
   fireEvent.click(screen.getByTestId('canvas-view'));
-  expect(api.openViewer).toHaveBeenCalledWith({ id: 'cv_12345678', boardId: undefined, pageId: undefined });
+  expect(api.present).toHaveBeenCalledWith({ id: 'cv_12345678', boardId: undefined, pageId: undefined });
   fireEvent.click(screen.getByTestId('canvas-copy-link'));
   await waitFor(() =>
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith('![Login redesign](canvas:cv_12345678)'),
   );
 });
 
-test('one frame in a text is a working page: it takes the clicks, and View full size opens the large view', async () => {
-  const api: Partial<CanvasApi> = { openViewer: vi.fn() };
+test('one frame in a text is a working page: it takes the clicks, and View full size opens Present', async () => {
+  const api: Partial<CanvasApi> = { present: vi.fn() };
   render(wrap(<CanvasEmbed id="cv_12345678" label="Login redesign" boardId="b_aaaaaaaa" />, api));
   const stage = await screen.findByTestId('canvas-embed-stage');
   expect(stage.getAttribute('data-interactive')).toBe('true');
   fireEvent.click(stage);
-  expect(api.openViewer).not.toHaveBeenCalled();
+  expect(api.present).not.toHaveBeenCalled();
   fireEvent.click(screen.getByTestId('canvas-view'));
-  expect(api.openViewer).toHaveBeenCalledWith({ id: 'cv_12345678', boardId: 'b_aaaaaaaa', pageId: undefined });
+  expect(api.present).toHaveBeenCalledWith({ id: 'cv_12345678', boardId: 'b_aaaaaaaa', pageId: undefined });
 });
 
 test('the embed hides Edit for people who cannot edit and says when the canvas or one board is gone', async () => {

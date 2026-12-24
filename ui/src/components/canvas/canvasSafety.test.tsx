@@ -102,7 +102,7 @@ function save(body: Patch) {
 }
 const patches = () => calls.filter((c) => c.method === 'PATCH').map((c) => c.body as Patch);
 
-const api: CanvasApi = { openCanvas: vi.fn(), openViewer: vi.fn(), present: vi.fn(), available: true };
+const api: CanvasApi = { openCanvas: vi.fn(), present: vi.fn(), available: true };
 const wrap = (children: React.ReactNode) => (
   <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
     <ToastProvider>

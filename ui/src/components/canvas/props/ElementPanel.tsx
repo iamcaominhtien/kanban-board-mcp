@@ -14,6 +14,8 @@ import { ColourField, type SharedColour } from './ColourPicker';
 import { Group, MIXED, NumberField, Pair, PickField, Segments, Small, Switch, WordsField, type Shown } from './Fields';
 import { IconPart, ItemsPart, LinePart, PicturePart, TablePart } from './ElementParts';
 import { retag } from './parts';
+import { LinkSection, WEB, type LinkDeps } from './LinkSection';
+import { linkOf } from '../links';
 import {
   EDGES,
   SHADOWS,
@@ -76,6 +78,8 @@ export interface PanelDeps {
   onCode: () => void;
   /** Counts up when the colour of what is selected is asked for. */
   askColour: number;
+  /** What "When clicked" needs; without it the section is not shown. */
+  links?: LinkDeps;
 }
 
 const tokenLabel = (t: DesignToken) =>
@@ -142,6 +146,7 @@ export function ElementPanel({
   onShare,
   onCode,
   askColour,
+  links,
 }: PanelDeps) {
   const { api, sel: els, doc, fight, turn } = view;
   const [el] = els;
@@ -1053,6 +1058,9 @@ export function ElementPanel({
   );
 
   const what = many ? { name: 'Several', icon: 'group' as const } : kindWords(el);
+  const when = links && !many && kind !== 'frame' && (
+    <LinkSection el={el} boardId={view.boardId} api={api} links={links} />
+  );
   const inner = (): ReactNode => {
     switch (kind) {
       case 'frame':
@@ -1134,6 +1142,7 @@ export function ElementPanel({
         return (
           <>
             {wordsField('Words')}
+            {when}
             {position()}
             {size()}
             {layout(el.localName === 'input' ? 'padding' : 'all')}
@@ -1150,20 +1159,27 @@ export function ElementPanel({
         return (
           <>
             {wordsField('Words')}
-            <WordsField
-              label="Web address"
-              value={to === '#' ? '' : to}
-              empty="https://"
-              check={(w) =>
-                !w.trim() ||
-                /^(https?:\/\/[^\s/.]+\.[^\s]+|https?:\/\/localhost\S*|mailto:\S+@\S+|tel:[+\d\s()-]+)$/i.test(w.trim())
-                  ? null
-                  : 'Type a web address, such as https://example.com.'
-              }
-              after="Opens in Present."
-              onSet={(w) => attr('href', w.trim() || '#')}
-              testId="props-href"
-            />
+            {when}
+            {linkOf(el) && !WEB.test(to) ? (
+              <p className={styles.muted}>A link goes to one place; choose “Do nothing” to type an address again.</p>
+            ) : (
+              <WordsField
+                label="Web address"
+                value={to === '#' ? '' : to}
+                empty="https://"
+                check={(w) =>
+                  !w.trim() ||
+                  /^(https?:\/\/[^\s/.]+\.[^\s]+|https?:\/\/localhost\S*|mailto:\S+@\S+|tel:[+\d\s()-]+)$/i.test(
+                    w.trim(),
+                  )
+                    ? null
+                    : 'Type a web address, such as https://example.com.'
+                }
+                after="Opens in Present."
+                onSet={(w) => attr('href', w.trim() || '#')}
+                testId="props-href"
+              />
+            )}
             {position()}
             {size()}
             {spacing()}
@@ -1301,6 +1317,7 @@ export function ElementPanel({
         return (
           <>
             {el !== tick && wordsField('Words')}
+            {when}
             <Switch
               label="Ticked at start"
               value={tick.hasAttribute('checked')}
@@ -1422,6 +1439,7 @@ export function ElementPanel({
           <span className={styles.muted}>{what.name === 'Picture' ? 'Image' : what.name}</span>
         </div>
       )}
+      {!['button', 'link', 'checkbox'].includes(kind) && when}
       {inner()}
       {advanced()}
     </div>

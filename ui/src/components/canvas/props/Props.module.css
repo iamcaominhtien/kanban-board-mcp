@@ -543,3 +543,36 @@ select.field:focus-visible {
 .words {
   display: contents;
 }
+
+/* "When clicked" (boards MomentLinks, MomentLinks2). */
+.section {
+  margin: 8px 0 6px;
+  color: var(--lk-text-muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+button.choose {
+  justify-content: space-between;
+}
+.chosen {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+button.field.broken {
+  border-color: var(--lk-danger);
+}
+p.warn {
+  margin: 0;
+  color: var(--lk-danger);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

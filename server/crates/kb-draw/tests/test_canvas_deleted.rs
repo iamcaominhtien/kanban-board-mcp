@@ -148,6 +148,9 @@ async fn test_a_deleted_page_comes_back_with_its_frames_notes_and_labels() {
     patch(&c, &cid, json!({"remove": [page]})).await;
     let list = deleted(&c, &cid).await;
     assert_eq!((list.len(), list[0]["kind"].clone(), list[0]["frames"].clone()), (1, json!("page"), json!(1)));
+    // the frames that left with the page are named, so that a link to one can say what happened to it
+    assert_eq!(list[0]["inside"].as_array().map(Vec::len), Some(1));
+    assert_eq!(list[0]["inside"][0]["id"], json!(board));
     c.post(&format!("/canvases/{cid}/deleted/{}/restore", s(&list[0]["id"])), json!({})).await.assert_status(200);
     let now = read(&c, &cid).await;
     assert!(named(&now, "pages", &page).is_some() && named(&now, "boards", &board).is_some());

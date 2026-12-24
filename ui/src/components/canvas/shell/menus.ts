@@ -118,8 +118,6 @@ export interface FrameActions {
   live: boolean;
   /** Edit the page where it stands; left out for a frame that has none. */
   enter?: () => void;
-  /** The large view. */
-  open: () => void;
   edit: () => void;
   tryIt: () => void;
   comment: () => void;
@@ -161,7 +159,6 @@ export function frameEntries(b: CanvasBoard, a: FrameActions): Entries {
       run: a.enter,
       testId: 'canvas-menu-enter',
     }),
-    { label: 'Large view', icon: 'eye', run: a.open, testId: 'canvas-menu-open' },
     ...say(a.canEdit && !!editWords, {
       label: editWords ?? '',
       icon: 'pencil',

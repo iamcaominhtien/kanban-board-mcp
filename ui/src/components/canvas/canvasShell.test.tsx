@@ -104,7 +104,7 @@ function save(body: Patch) {
   return { rev, version: 3, saved: 1, doc };
 }
 
-const api: CanvasApi = { openCanvas: vi.fn(), openViewer: vi.fn(), present: vi.fn(), available: true };
+const api: CanvasApi = { openCanvas: vi.fn(), present: vi.fn(), available: true };
 const wrap = (children: React.ReactNode) => (
   <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
     <ToastProvider>
@@ -323,7 +323,6 @@ test('the frame menu keeps every action of the old one', async () => {
   frameMenu();
   for (const id of [
     'enter',
-    'open',
     'comment',
     'rename',
     'size',
@@ -339,10 +338,10 @@ test('the frame menu keeps every action of the old one', async () => {
   ])
     expect(there(`canvas-menu-${id}`), id).toBe(true);
   expect(there('canvas-board-try')).toBe(true);
-  // what was changed by hand in a frame is saved first, so that the large view shows it
-  click('canvas-menu-open');
+  // one way to view: Present, from the frame it was asked on; what was changed by hand is saved first
+  click('canvas-menu-present');
   await wait(50);
-  expect(api.openViewer).toHaveBeenCalledWith(expect.objectContaining({ boardId: 'b_aaaaaaaa' }));
+  expect(api.present).toHaveBeenCalledWith(expect.objectContaining({ boardId: 'b_aaaaaaaa' }));
 
   frameMenu('canvas-menu-rename');
   const field = screen.getByDisplayValue('Sign in');
@@ -390,7 +389,7 @@ test('each other entry of the frame menu does what it did', async () => {
   expect(png).toHaveBeenCalledTimes(1);
   frameMenu('canvas-menu-present');
   await wait(100);
-  expect(api.present).toHaveBeenLastCalledWith(expect.objectContaining({ boardId: 'b_aaaaaaaa', pageId: 'p_1' }));
+  expect(api.present).toHaveBeenLastCalledWith(expect.objectContaining({ boardId: 'b_aaaaaaaa' }));
   frameMenu('canvas-menu-earlier');
   expect(await screen.findByRole('dialog', { name: /Earlier versions/ })).toBeTruthy();
   key('Escape');

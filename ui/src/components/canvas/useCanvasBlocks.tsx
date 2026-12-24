@@ -96,7 +96,7 @@ export function useCanvasBlocks(o: Options) {
         }
       } else if (target.closest('[data-canvas-show]')) {
         if (!readOnly) void fetchCanvas(id).then((canvas) => setSettings({ block, canvas }));
-      } else api.openViewer({ id, boardId });
+      } else api.present({ id, boardId });
       return true;
     },
     [api, root, readOnly, sync, o.ownerKind, o.ownerId, o.projectId, o.ownerLabel],

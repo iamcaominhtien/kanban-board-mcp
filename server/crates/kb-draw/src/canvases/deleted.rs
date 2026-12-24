@@ -301,12 +301,18 @@ fn summary_of(e: &Value) -> Map<String, Value> {
     out.insert("name".into(), json!(str_of(&item, "name")));
     out.insert("by".into(), json!(str_of(e, "by")));
     out.insert("at".into(), json!(str_of(e, "at")));
-    let frames = e.get("boards").and_then(Value::as_array).map_or(0, Vec::len);
-    out.insert("frames".into(), json!(frames));
+    let frames = e.get("boards").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
+    out.insert("frames".into(), json!(frames.len()));
+    // a link can lead to a frame that left with its page, so a page says which frames it holds
+    if str_of(e, "kind") == "page" {
+        let inside: Vec<Value> = frames.iter().map(|b| json!({"id": id_of(b), "name": str_of(b, "name")})).collect();
+        out.insert("inside".into(), json!(inside));
+    }
     out
 }
 
-/// What was deleted from a canvas, the newest first: `[{id, kind, item_id, name, by, at, frames}]`.
+/// What was deleted from a canvas, the newest first: `[{id, kind, item_id, name, by, at, frames}]`, and for a page
+/// also `inside: [{id, name}]`, the frames that left with it.
 pub async fn list_deleted(session: &Session, canvas_id: &str) -> Result<Vec<Map<String, Value>>> {
     let c = get_row(session, canvas_id, false).await?;
     let doc = read_doc(&c.id)?;
