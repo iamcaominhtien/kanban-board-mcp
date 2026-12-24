@@ -285,6 +285,10 @@ function useIdeaMutation<V, R>(fn: (v: V) => Promise<R>, networkMode: 'online' |
       qc.invalidateQueries({ queryKey: ['tickets'] });
       qc.invalidateQueries({ queryKey: ['ticket'] });
     },
+    onError: (e) => {
+      // somebody was faster: show what they did
+      if (ideaRuleError(e).code === 'moved_since') qc.invalidateQueries({ queryKey: ideaKeys.all });
+    },
   });
 }
 
@@ -307,6 +311,8 @@ export function useCreateIdea() {
 export interface StageMove {
   id: string;
   to: IdeaStage;
+  /** The stage the decision was made in: the server refuses it when the idea has left that stage since. */
+  from?: IdeaStage;
   parkUntil?: string;
   parkNote?: string;
   archiveReason?: ArchiveReason;
@@ -314,6 +320,8 @@ export interface StageMove {
   force?: boolean;
   via?: string;
   projectId?: string;
+  /** Takes the idea out of its project ("No project"). */
+  clearProject?: boolean;
   tags?: string[];
 }
 
@@ -343,10 +351,13 @@ export function useUndoIdeaMoves() {
   });
 }
 
-/** Mutation: park several ideas until the same date. */
+/**
+ * Mutation: park several ideas until the same date; answers with the ones it parked.
+ * @param from - The stage they were in: one that has left it since is left alone.
+ */
 export function useParkMany() {
   return useIdeaMutation(
-    async (v: { ids: string[]; parkUntil: string; parkNote?: string }) =>
+    async (v: { ids: string[]; from?: IdeaStage; parkUntil: string; parkNote?: string }) =>
       (await client.post<Idea[]>(`${BASE}/park-many`, v)).data,
   );
 }

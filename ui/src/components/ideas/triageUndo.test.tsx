@@ -44,7 +44,7 @@ const make = (id: string, title: string, days: number, over: object = {}) => ({
 
 let ideas: Row[] = [];
 /** What the next undo answers with instead of doing it. */
-let refuse: { status: number; data: unknown } | null = null;
+let refuse: { status: number; data: unknown; only?: string } | null = null;
 const find = (id: string) => ideas.find((i) => i.id === id)!;
 const calls = (part: string) => http.post.mock.calls.filter(([url]) => String(url).includes(part));
 
@@ -73,7 +73,7 @@ function serve() {
   );
   http.post.mockImplementation(async (url: string, body: { to: string; ids: string[]; intoId: string }, o) => {
     const [, id, what] = /idea-tickets\/(?:([^/]+)\/)?([^/]+)$/.exec(url)!;
-    if (what.startsWith('undo') && refuse) {
+    if (what.startsWith('undo') && refuse && (refuse.only ?? id) === id) {
       const response = refuse;
       throw Object.assign(new Error('refused'), { response });
     }
@@ -100,9 +100,15 @@ const visit = () =>
 const press = (key: string) =>
   act(async () => void fireEvent.keyDown(document.activeElement ?? document.body, { key }));
 const focus = (title: string) => screen.findByRole('heading', { name: title });
+// where the focus is, as a browser does it: Enter clicks a button unless its key was handled
+const pressEnter = (repeat = false) =>
+  act(async () => {
+    const at = document.activeElement ?? document.body;
+    if (fireEvent.keyDown(at, { key: 'Enter', repeat }) && at instanceof HTMLButtonElement) fireEvent.click(at);
+  });
 const enter = async (name: string) => {
-  const dialog = await screen.findByRole('dialog', { name });
-  await act(async () => void fireEvent.keyDown(dialog.querySelector('.is-decide')!, { key: 'Enter' }));
+  await screen.findByRole('dialog', { name });
+  await pressEnter();
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 };
 const mergeInto = async (title: string) => {
@@ -197,6 +203,21 @@ describe('Triage: every decision can be undone (gh-401)', () => {
     expect(await screen.findByText('0 of 3 sorted')).toBeTruthy();
   });
 
+  it('asks again only for the ideas that did not come back', async () => {
+    ideas = [make('IDEA-1', 'One', 1), make('IDEA-2', 'Two', 15), make('IDEA-3', 'Three', 40)];
+    visit();
+    fireEvent.click(await screen.findByRole('button', { name: 'Park all for a month' }));
+    await screen.findByText('2 of 3 sorted');
+    refuse = { status: 500, data: {}, only: 'IDEA-3' };
+    await press('z');
+    expect(await screen.findByText('Not all of them could be undone')).toBeTruthy();
+    expect(screen.getByText('1 of 3 sorted')).toBeTruthy();
+    refuse = null;
+    await press('z');
+    expect(await screen.findByText('0 of 3 sorted')).toBeTruthy();
+    expect(calls('/undo').map(([url]) => url.split('/').at(-2))).toEqual(['IDEA-2', 'IDEA-3', 'IDEA-3']);
+  });
+
   it('offers Undo merge for ten minutes, also after leaving Triage', async () => {
     const first = visit();
     await focus('One');
@@ -244,6 +265,41 @@ describe('Triage: keys and dialogs (gh-401)', () => {
     expect(http.post).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     expect(screen.getByRole('heading', { name: 'One' })).toBeTruthy();
+  });
+
+  it('decides nothing with an Enter that is still held down from opening the dialog', async () => {
+    visit();
+    await focus('One');
+    await press('x');
+    const dialog = await screen.findByRole('dialog', { name: 'Archive this idea' });
+    await pressEnter(true);
+    within(dialog).getByRole('radio', { checked: true }).focus();
+    await pressEnter(true);
+    expect(calls('/stage')).toHaveLength(0);
+    await enter('Archive this idea');
+    expect(calls('/stage')).toHaveLength(1);
+  });
+
+  it('keeps an idea without a project when "No project" is picked, and says where it was decided', async () => {
+    visit();
+    await focus('One');
+    await press('k');
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Project' }), { target: { value: '' } });
+    await enter('Keep this idea');
+    expect(calls('/stage')[0][1]).toMatchObject({ from: 'inbox', to: 'exploring', clearProject: true });
+  });
+
+  it.each([
+    ['k', 'Keep this idea', 'button', 'Keep'],
+    ['p', 'Park this idea', 'button', 'Park'],
+    ['m', 'Merge into another idea', 'textbox', 'Search ideas'],
+    ['x', 'Archive this idea', 'button', 'Archive'],
+  ])('opens %s ready for Enter', async (key, name, role, focused) => {
+    visit();
+    await focus('One');
+    await press(key);
+    const dialog = await screen.findByRole('dialog', { name });
+    expect(document.activeElement).toBe(within(dialog).getByRole(role, { name: focused }));
   });
 
   it('lists the newest in the Inbox first: one that returned from Parked is new again', async () => {

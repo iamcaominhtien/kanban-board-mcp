@@ -1,6 +1,7 @@
 .toastContainer {
   position: fixed;
-  bottom: 24px;
+  /* a screen with something to press in this corner lifts them (Triage) */
+  bottom: var(--toast-bottom, 24px);
   right: 24px;
   display: flex;
   flex-direction: column;

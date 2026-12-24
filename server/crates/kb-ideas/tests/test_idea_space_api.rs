@@ -299,6 +299,75 @@ async fn test_merge_adds_text_and_votes_and_can_be_undone() {
 }
 
 #[tokio::test]
+async fn a_vote_two_merges_brought_goes_with_the_last_of_them() {
+    guard!("a_vote_two_merges_brought_goes_with_the_last_of_them");
+    let s = Server::start().await;
+    let c = s.client();
+    let p = create_project(&c).await;
+    for first_undone in [0, 1] {
+        let mut ideas = Vec::new();
+        for title in ["Target", "One", "Two"] {
+            ideas.push(id(&create_idea(&c, &id(&p), json!({"title": title, "description": title})).await));
+        }
+        let (target, sources) = (&ideas[0], &ideas[1..]);
+        for source in sources {
+            c.post(&format!("{API}/{source}/vote"), json!({"voter": "Hoa"})).await;
+            c.post(&format!("{API}/{source}/merge"), json!({"into_id": target})).await;
+        }
+        let undo = |n: usize| format!("{API}/{target}/undo-merge?source={}", sources[n]);
+
+        let one_left = c.post_empty(&undo(first_undone)).await.json();
+        assert_eq!(one_left["votes"], 2, "Hoa and the person who merged: {}", one_left["voters"]);
+        assert_eq!(c.post_empty(&undo(1 - first_undone)).await.json()["votes"], 0);
+    }
+}
+
+#[tokio::test]
+async fn a_decision_does_not_replace_one_somebody_else_made_first() {
+    guard!("a_decision_does_not_replace_one_somebody_else_made_first");
+    let s = Server::start().await;
+    let c = s.client();
+    let p = create_project(&c).await;
+    let mut ideas = Vec::new();
+    for title in ["Theirs", "Parked", "Waiting"] {
+        ideas.push(id(&create_idea(&c, &id(&p), json!({"title": title, "tags": ["old"]})).await));
+    }
+    let path = format!("{API}/{}", ideas[0]);
+    let theirs = c.post(&format!("{path}/stage"), json!({"to": "archived", "archive_reason": "too_big"})).await.json();
+    let keep = json!({"to": "exploring", "from": "inbox", "tags": ["mine"], "clear_project": true});
+    let archive = json!({"to": "archived", "from": "inbox", "archive_reason": "other"});
+    for body in [keep, archive] {
+        let refused = c.post(&format!("{path}/stage"), body).await;
+        assert_eq!((refused.status, code(&refused)), (409, json!("moved_since")), "{}", refused.text());
+        assert!(refused.text().contains("moved to Archived"), "{}", refused.text());
+    }
+    let after = c.get(&path).await.json();
+    for field in ["stage", "archive_reason", "stage_changed_at", "tags", "project_id"] {
+        assert_eq!(after[field], theirs[field], "{field}");
+    }
+
+    let park = json!({"to": "parked", "park_until": "2999-01-01"});
+    c.post(&format!("{API}/{}/stage", ideas[1]), park).await;
+    let all = json!({"ids": ideas, "park_until": "2998-01-01", "from": "inbox"});
+    let parked = c.post(&format!("{API}/park-many"), all).await;
+    assert_eq!(ids(&parked.json()), [ideas[2].clone()], "{}", parked.text());
+    assert_eq!(c.get(&format!("{API}/{}", ideas[1])).await.json()["park_until"], "2999-01-01");
+}
+
+#[tokio::test]
+async fn keep_can_take_an_idea_out_of_its_project_and_undo_puts_it_back() {
+    guard!("keep_can_take_an_idea_out_of_its_project_and_undo_puts_it_back");
+    let s = Server::start().await;
+    let c = s.client();
+    let p = create_project(&c).await;
+    let path = format!("{API}/{}", id(&create_idea(&c, &id(&p), json!({"title": "For everyone"})).await));
+    let kept = c.post(&format!("{path}/stage"), json!({"to": "exploring", "clear_project": true})).await.json();
+    assert_eq!((kept["stage"].clone(), kept["project_id"].clone()), (json!("exploring"), Value::Null));
+    let undone = c.post_empty(&format!("{path}/undo")).await.json();
+    assert_eq!((undone["stage"].clone(), undone["project_id"].clone()), (json!("inbox"), p["id"].clone()));
+}
+
+#[tokio::test]
 async fn a_building_idea_takes_a_merge_in_but_is_not_merged_away() {
     guard!("a_building_idea_takes_a_merge_in_but_is_not_merged_away");
     let s = Server::start().await;

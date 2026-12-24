@@ -589,6 +589,9 @@ pub struct IdeaStatusUpdateBody {
 #[derive(Debug, Clone, Deserialize)]
 pub struct StageBody {
     pub to: Stage,
+    /// The stage the decision was made in; the move is refused when the idea has left it since.
+    #[serde(default)]
+    pub from: Option<Stage>,
     #[serde(default)]
     pub park_until: Option<String>,
     #[serde(default, deserialize_with = "opt_max_chars::<_, 500>")]
@@ -603,6 +606,9 @@ pub struct StageBody {
     pub via: Option<String>,
     #[serde(default)]
     pub project_id: Option<String>,
+    /// Take the idea out of its project ("No project"); a null `project_id` leaves the project as it is.
+    #[serde(default)]
+    pub clear_project: bool,
     #[serde(default)]
     pub tags: Option<Vec<String>>,
 }
@@ -631,6 +637,9 @@ where
 pub struct ParkManyBody {
     #[serde(deserialize_with = "list_between::<_, String, 1, 200>")]
     pub ids: Vec<String>,
+    /// The stage they were in when it was decided; an idea that has left it since is left alone.
+    #[serde(default)]
+    pub from: Option<Stage>,
     pub park_until: String,
     #[serde(default, deserialize_with = "opt_max_chars::<_, 500>")]
     pub park_note: Option<String>,

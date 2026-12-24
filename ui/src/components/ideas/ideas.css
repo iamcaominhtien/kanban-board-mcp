@@ -1868,6 +1868,10 @@ button.is-tcard:focus-visible {
   gap: 12px;
   padding: 8px 28px 20px;
 }
+/* messages stand above the decisions, not on them */
+:root:has(.is-focus-foot) {
+  --toast-bottom: 208px;
+}
 /* in a low window what the idea says is cut by the decisions: a line says it goes on under them */
 @media (max-height: 760px) {
   .is-focus-foot {

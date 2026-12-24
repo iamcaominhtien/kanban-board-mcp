@@ -57,6 +57,17 @@ pub async fn merge(session: &Session, source_id: &str, target_id: &str, author: 
     undo.insert("source_snapshot".into(), Value::Object(source_snapshot.clone()));
     undo.insert("target_body".into(), json!(target.row.body));
     undo.insert("votes".into(), json!(added));
+    // who came with this merge but had a vote here already: with several merges open, their vote may be an earlier one's
+    let also: Vec<&str> = source
+        .vote_records
+        .iter()
+        .map(|v| v.voter.as_str())
+        .chain(author.filter(|a| !a.is_empty() && !source.vote_records.iter().any(|v| v.voter == *a)))
+        .filter(|voter| !added.iter().any(|a| a == voter))
+        .collect();
+    if !also.is_empty() {
+        undo.insert("votes_also".into(), json!(also));
+    }
     undo.insert("at".into(), json!(now));
     let text = if source.row.body.is_empty() { &source.row.description } else { &source.row.body };
     let mut piece =
@@ -206,16 +217,29 @@ fn without_self_links(text: Vec<(usize, char)>) -> Vec<(usize, char)> {
     out
 }
 
-/// `body` without the `piece` a merge added to it, or None when the piece is not there as it was written: the two are
-/// compared by what they say (`said`). The piece has to fill whole lines: words typed into it or at the end of it make
-/// it another text.
-fn without_piece(body: &str, piece: &str) -> Option<String> {
-    let wanted: Vec<char> = said(piece).into_iter().map(|(_, c)| c).collect();
-    let have = said(body);
+/// Where `wanted` stands in `have`, both as `said` gives them: the position of each place in `have`.
+fn places(have: &[(usize, char)], wanted: &[(usize, char)]) -> Vec<usize> {
     if wanted.is_empty() {
-        return None;
+        return Vec::new();
     }
-    let at = have.windows(wanted.len()).rposition(|part| part.iter().map(|(_, c)| c).eq(&wanted))?;
+    let same = |part: &[(usize, char)]| part.iter().map(|(_, c)| c).eq(wanted.iter().map(|(_, c)| c));
+    have.windows(wanted.len()).enumerate().filter(|(_, part)| same(part)).map(|(at, _)| at).collect()
+}
+
+/// `body` without the `piece` a merge added to it, and the text that was taken out; None when the piece is not there as
+/// it was written: the two are compared by what they say (`said`). The piece has to fill whole lines: words typed into
+/// it or at the end of it make it another text. A copy inside one of the `others`, the pieces of the merges that stay,
+/// is theirs.
+fn without_piece(body: &str, piece: &str, others: &[&str]) -> Option<(String, String)> {
+    let wanted = said(piece);
+    let have = said(body);
+    let theirs: Vec<_> = others
+        .iter()
+        .map(|other| said(other))
+        .filter(|other| other.len() > wanted.len())
+        .flat_map(|other| places(&have, &other).into_iter().map(move |at| at..at + other.len()))
+        .collect();
+    let at = places(&have, &wanted).into_iter().rfind(|at| !theirs.iter().any(|range| range.contains(at)))?;
     let start = body[..have[at].0].rfind('\n').map_or(0, |line| line + 1);
     let end = have[at + wanted.len() - 1].0;
     let end = body[end..].find('\n').map_or(body.len(), |line| end + line + 1);
@@ -228,11 +252,34 @@ fn without_piece(body: &str, piece: &str) -> Option<String> {
     let before = body[..start].trim_end();
     let before = before.strip_suffix("---").filter(|b| b.is_empty() || b.ends_with('\n')).unwrap_or(before).trim_end();
     let rest = body[end..].trim_start_matches(['\n', '\r']);
-    Some(match (before.is_empty(), rest.trim().is_empty()) {
+    let left = match (before.is_empty(), rest.trim().is_empty()) {
         (_, true) => before.to_string(),
         (true, false) => rest.to_string(),
         (false, false) => format!("{before}\n\n{rest}"),
-    })
+    };
+    Some((left, body[start..end].trim_end().to_string()))
+}
+
+/// Whether the text taken out is the `piece` as it was written, but for spaces, line breaks and escapes. When it is
+/// not, what differs can be the page editor's layout or somebody's small edit (a `*` in a command).
+fn is_as_written(taken: &str, piece: &str) -> bool {
+    let bare = |text: &str| -> String { text.chars().filter(|c| !c.is_whitespace() && *c != '\\').collect() };
+    bare(taken).trim_start_matches('-') == bare(piece).trim_start_matches('-')
+}
+
+/// Leaves a vote to another merge in `records` that brought the same voter, which then takes it back when it is undone.
+/// False when no other merge brought them.
+fn hand_over_vote(records: &mut [Value], voter: &str) -> bool {
+    for record in records.iter_mut().filter_map(Value::as_object_mut) {
+        let Some(Value::Array(also)) = record.get_mut("votes_also") else { continue };
+        let Some(at) = also.iter().position(|v| v.as_str() == Some(voter)) else { continue };
+        let vote = also.remove(at);
+        if let Some(Value::Array(votes)) = record.get_mut("votes") {
+            votes.push(vote);
+        }
+        return true;
+    }
+    false
 }
 
 /// Undo a merge into `target_id`, within `MERGE_UNDO_MINUTES` of it: the last one, or the one of `source_id` when it is
@@ -283,18 +330,26 @@ pub async fn undo_merge(
     let mut source = get_for_edit(session, &source_id).await?;
 
     let as_merged = undo.get("rev").and_then(Value::as_i64) == Some(i64::from(target.row.body_rev));
+    let piece = get(&undo, "piece").as_str().unwrap_or("");
     let restored = match get(&undo, "target_body").as_str().filter(|_| as_merged) {
-        Some(body) => Some(body.to_string()),
-        None => get(&undo, "piece").as_str().and_then(|piece| without_piece(&target.row.body, piece)),
+        Some(body) => Some((body.to_string(), None)),
+        None => {
+            let others: Vec<&str> = records.iter().filter_map(|record| get(record, "piece").as_str()).collect();
+            without_piece(&target.row.body, piece, &others)
+                .map(|(body, taken)| (body, (!is_as_written(&taken, piece)).then_some(taken)))
+        }
     };
     let stays = restored.is_none() && target.row.body.contains(&format!("Merged from {source_id}:"));
-    if let Some(body) = restored {
+    if let Some((body, taken)) = restored {
+        if let Some(taken) = taken {
+            super::record_set_aside(&mut target.row, &taken, &now, author);
+        }
         write_body(&mut target.row, body, author);
     }
     let voters: Vec<&str> =
         key("votes")?.as_array().map(|v| v.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
     for vote in target.vote_records.clone() {
-        if voters.contains(&vote.voter.as_str()) {
+        if voters.contains(&vote.voter.as_str()) && !hand_over_vote(&mut records, &vote.voter) {
             vote.delete(session).await?;
         }
     }
@@ -375,7 +430,11 @@ pub async fn vote(session: &Session, idea_id: &str, voter: &str, on: bool) -> Re
 
 #[cfg(test)]
 mod tests {
-    use super::without_piece;
+    use super::is_as_written;
+
+    fn without_piece(body: &str, piece: &str) -> Option<String> {
+        super::without_piece(body, piece, &[]).map(|(left, _)| left)
+    }
 
     const PIECE: &str = "---\n**Merged from IDEA-2: snake_case “ghi chú”**\n\none\ntwo\n\nSource: added by An";
 
@@ -413,5 +472,20 @@ mod tests {
             assert_eq!(without_piece(&page, PIECE), None, "{page}");
         }
         assert_eq!(without_piece("mine", ""), None);
+    }
+
+    #[test]
+    fn a_copy_inside_another_merge_is_left_to_it() {
+        let other = format!("---\n**Merged from IDEA-3: Three**\n\nfirst\n\n{PIECE}");
+        let page = format!("mine\n\n{PIECE}\n\n{other}");
+        let (left, taken) = super::without_piece(&page, PIECE, &[&other]).expect("its own copy");
+        assert_eq!((left, taken), (format!("mine\n\n{other}"), PIECE.trim_start_matches("---\n").to_string()));
+        assert_eq!(super::without_piece(&other, PIECE, &[&other]), None);
+    }
+
+    #[test]
+    fn a_small_edit_is_told_from_the_text_as_it_was_written() {
+        assert!(is_as_written(&PIECE.replace("one\ntwo", "one two").replace("e_c", "e\\_c"), PIECE));
+        assert!(!is_as_written("run rm .log and 53", "run rm *.log and 5*3"));
     }
 }

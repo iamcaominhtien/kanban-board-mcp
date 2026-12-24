@@ -51,6 +51,7 @@ function DecisionDialog({
   icon,
   danger,
   disabled,
+  ownFocus,
   error,
   onSubmit,
   onClose,
@@ -63,6 +64,8 @@ function DecisionDialog({
   icon?: IdeaIconName;
   danger?: boolean;
   disabled: boolean;
+  /** The dialog has a field that takes the focus when it opens; otherwise the deciding button does, so Enter decides. */
+  ownFocus?: boolean;
   error: string | null;
   onSubmit: () => void;
   onClose: () => void;
@@ -87,7 +90,10 @@ function DecisionDialog({
             type="button"
             className={`is-btn is-btn-md ${danger ? 'is-btn-danger-solid' : 'is-btn-primary'}`}
             onClick={onSubmit}
+            // the Enter that opened the dialog, still held down, must not decide too
+            onKeyDown={(e) => e.repeat && e.preventDefault()}
             disabled={disabled}
+            autoFocus={!ownFocus}
           >
             {icon && <IdeaIcon name={icon} size={13} strokeWidth={2} />}
             {action}
@@ -101,7 +107,7 @@ function DecisionDialog({
           const t = e.target as HTMLElement;
           // a pill already picked has nothing left to do with Enter
           const picked = t.getAttribute('aria-pressed') === 'true' || t.getAttribute('aria-checked') === 'true';
-          if (e.key !== 'Enter' || e.defaultPrevented || e.nativeEvent.isComposing) return;
+          if (e.key !== 'Enter' || e.defaultPrevented || e.nativeEvent.isComposing || e.repeat) return;
           if (/^(TEXTAREA|SELECT)$/.test(t.tagName) || (t.tagName === 'BUTTON' && !picked)) return;
           e.preventDefault();
           if (!disabled) onSubmit();
@@ -449,9 +455,11 @@ export function KeepDialog({ idea, onClose, onDone }: DialogProps) {
     try {
       const kept = await move.mutateAsync({
         id: idea.id,
+        from: idea.stage,
         to: 'exploring',
         via: 'Keep',
         projectId: projectId && projectId !== idea.projectId ? projectId : undefined,
+        clearProject: (!projectId && !!idea.projectId) || undefined,
         tags: tags.join() === idea.tags.join() ? undefined : tags,
       });
       onDone(moved(`Kept “${idea.title}”`, idea, kept));
@@ -525,6 +533,7 @@ export function ParkDialog({ idea, days = PARK_MONTH, onClose, onDone }: DialogP
     try {
       const parked = await move.mutateAsync({
         id: idea.id,
+        from: idea.stage,
         to: 'parked',
         parkUntil: date,
         parkNote: note.trim() || undefined,
@@ -620,6 +629,7 @@ export function ArchiveDialog({ idea, onClose, onDone }: DialogProps) {
     try {
       const archived = await move.mutateAsync({
         id: idea.id,
+        from: idea.stage,
         to: 'archived',
         archiveReason: reason,
         archiveNote: note.trim() || undefined,
@@ -740,6 +750,7 @@ export function MergeDialog({ idea, onClose, onDone }: DialogProps) {
       action="Merge"
       icon="merge"
       disabled={!target || stale || merge.isPending}
+      ownFocus
       error={error}
       onSubmit={submit}
       onClose={onClose}

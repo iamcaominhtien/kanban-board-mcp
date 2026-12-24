@@ -31494,6 +31494,26 @@
       "minItems": 1,
       "title": "Ids"
      },
+     "from": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "inbox",
+         "exploring",
+         "ready",
+         "building",
+         "parked",
+         "shipped",
+         "archived"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "From"
+     },
      "park_until": {
       "type": "string",
       "title": "Park Until"
@@ -32882,6 +32902,26 @@
       ],
       "title": "To"
      },
+     "from": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "inbox",
+         "exploring",
+         "ready",
+         "building",
+         "parked",
+         "shipped",
+         "archived"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "From"
+     },
      "park_until": {
       "anyOf": [
        {
@@ -32962,6 +33002,11 @@
        }
       ],
       "title": "Project Id"
+     },
+     "clear_project": {
+      "type": "boolean",
+      "title": "Clear Project",
+      "default": false
      },
      "tags": {
       "anyOf": [

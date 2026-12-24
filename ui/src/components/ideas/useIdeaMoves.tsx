@@ -30,13 +30,16 @@ interface Options {
 }
 
 /**
- * How an undo ended: how many ideas came back, and whether pressing Undo again can still help (the server did not
- * answer) or not (it refused).
+ * How an undo ended: how many ideas came back, and what is left that pressing Undo again can still take back (the
+ * server did not answer), without the ideas that came back or that it refused.
  */
 export interface UndoResult {
   undone: number;
-  retry: boolean;
+  left: Undoable | null;
 }
+
+/** Whether a request that failed with this status is worth sending again. */
+const canRetry = (status: number) => status < 400 || status >= 500;
 
 /**
  * The one place that turns "move this idea to that stage" into the right dialog or request.
@@ -58,10 +61,6 @@ export function useIdeaMoves({ onPromote, onChanged, ownUndo }: Options) {
   const undo = useCallback(
     async (done: Undoable): Promise<UndoResult> => {
       const back = done.ideas.length === 1 ? `“${done.ideas[0].title}”` : plural(done.ideas.length, 'idea');
-      const failed = (message: string, status: number, undone = 0): UndoResult => {
-        toast.error(undone ? 'Not all of them could be undone' : 'Could not undo', message);
-        return { undone, retry: status < 400 || status >= 500 };
-      };
       if (done.kind === 'merge') {
         const sourceId = done.ideas[0].id;
         try {
@@ -75,23 +74,27 @@ export function useIdeaMoves({ onPromote, onChanged, ownUndo }: Options) {
               { label: 'OK', onClick: () => {} },
             );
           else toast.info(`Undone: ${back} is back`);
-          return { undone: 1, retry: false };
+          return { undone: 1, left: null };
         } catch (e) {
           const { message, status } = ideaRuleError(e);
-          const result = failed(message, status);
-          if (!result.retry) forgetMerge(done);
-          return result;
+          toast.error('Could not undo', message);
+          if (canRetry(status)) return { undone: 0, left: done };
+          forgetMerge(done);
+          return { undone: 0, left: null };
         }
       }
       const { undone, refused } = await undoMoves.mutateAsync(done.ideas);
       if (refused.length === 0) {
         toast.info(`Undone: ${back} ${done.ideas.length === 1 ? 'is' : 'are'} back`);
-        return { undone, retry: false };
+        return { undone, left: null };
       }
       const why = refused[0].message;
       const which = done.ideas.find((i) => i.id === refused[0].id)?.title ?? refused[0].id;
       const message = undone ? `${undone} of ${done.ideas.length} are back. “${which}”: ${why}` : why;
-      return failed(message, refused[0].status, undone);
+      toast.error(undone ? 'Not all of them could be undone' : 'Could not undo', message);
+      const again = refused.filter((r) => canRetry(r.status)).map((r) => r.id);
+      const left = { ...done, ideas: done.ideas.filter((i) => again.includes(i.id)) };
+      return { undone, left: left.ideas.length ? left : null };
     },
     [toast, undoMerge, undoMoves],
   );
@@ -108,10 +111,12 @@ export function useIdeaMoves({ onPromote, onChanged, ownUndo }: Options) {
   const parkAll = useCallback(
     async (ideas: Pick<Idea, 'id' | 'title'>[]) => {
       try {
-        const parked = await parkMany.mutateAsync({ ids: ideas.map((i) => i.id), parkUntil: dateIn(PARK_MONTH) });
+        const ids = ideas.map((i) => i.id);
+        const parked = await parkMany.mutateAsync({ ids, from: 'inbox', parkUntil: dateIn(PARK_MONTH) });
+        if (parked.length === 0) return toast.info('Nothing left to park', 'Somebody has just sorted these ideas.');
         done({
           kind: 'move',
-          message: `Parked ${plural(ideas.length, 'idea')} for a month`,
+          message: `Parked ${plural(parked.length, 'idea')} for a month`,
           ideas: parked.map((i) => ({ id: i.id, title: i.title, at: i.stageChangedAt })),
           when: Date.now(),
         });
@@ -143,7 +148,7 @@ export function useIdeaMoves({ onPromote, onChanged, ownUndo }: Options) {
       }
       if (to === 'exploring' && idea.stage === 'inbox') return setDialog({ kind: 'keep', idea });
       try {
-        const { stageChangedAt: at } = await move.mutateAsync({ id: idea.id, to, via: 'Drag' });
+        const { stageChangedAt: at } = await move.mutateAsync({ id: idea.id, from: idea.stage, to, via: 'Drag' });
         done({
           kind: 'move',
           message: `Moved “${idea.title}” to ${STAGE_LABELS[to]}`,
@@ -196,7 +201,13 @@ export function useIdeaMoves({ onPromote, onChanged, ownUndo }: Options) {
                 className="is-btn is-btn-primary"
                 onClick={async () => {
                   try {
-                    const moved = await move.mutateAsync({ id: idea.id, to: 'ready', force: true, via: 'Drag' });
+                    const moved = await move.mutateAsync({
+                      id: idea.id,
+                      from: idea.stage,
+                      to: 'ready',
+                      force: true,
+                      via: 'Drag',
+                    });
                     finished()({
                       kind: 'move',
                       message: `Moved “${idea.title}” to Ready`,

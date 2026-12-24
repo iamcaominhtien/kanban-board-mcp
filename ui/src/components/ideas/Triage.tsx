@@ -124,8 +124,8 @@ export function Triage({
       decided.current = decided.current.filter((d) => d !== what);
       setLast((shown) => (shown === what ? null : shown));
       undoing.current = undoing.current.then(async () => {
-        const { undone, retry } = await undo(what);
-        if (retry && mine) decided.current.push(what);
+        const { undone, left } = await undo(what);
+        if (left && mine) decided.current.push(left);
         if (undone === 0) return;
         if (mine) setSorted((n) => Math.max(0, n - undone));
         setSelectedId(what.ideas[0].id);

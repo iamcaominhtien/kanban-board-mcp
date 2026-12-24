@@ -190,6 +190,8 @@ pub struct PageBefore {
 pub struct MoveStage<'a> {
     /// Who decided.
     pub author: Option<&'a str>,
+    /// The stage the decision was made in: when the idea has left it since, nothing is changed.
+    pub from: Option<&'a str>,
     /// Date (YYYY-MM-DD) the idea returns to the Inbox; required for Parked.
     pub park_until: Option<&'a str>,
     /// Why it was parked.
@@ -210,6 +212,7 @@ impl Default for MoveStage<'_> {
     fn default() -> Self {
         Self {
             author: Some(DEFAULT_AUTHOR),
+            from: None,
             park_until: None,
             park_note: None,
             archive_reason: None,
@@ -221,16 +224,29 @@ impl Default for MoveStage<'_> {
     }
 }
 
+/// Refuses a decision that was made while the idea was in another stage (`from`), so it cannot replace somebody else's.
+///
+/// # Errors
+/// `moved_since`, naming the stage the idea is in now.
+pub fn expect_stage(stage: &str, from: Option<&str>) -> Result<(), Error> {
+    if from.is_none_or(|from| from == stage) {
+        return Ok(());
+    }
+    let (first, rest) = stage.split_at(1);
+    rule_error("moved_since", format!("It has been moved to {}{rest} in the meantime", first.to_uppercase()))
+}
+
 /// Move an idea to another stage by a person's decision (Keep, Park, Archive, Restore, drag).
 ///
 /// `to_stage`: Building and Shipped are never reached this way: Promote and the ticket do that. Fails with
-/// `IdeaRuleError` (code building_locked, not_allowed, not_ready, park_needs_date, park_date_past,
+/// `IdeaRuleError` (code moved_since, building_locked, not_allowed, not_ready, park_needs_date, park_date_past,
 /// archive_needs_reason or use_promote) and with `ValueError` if the idea or stage does not exist.
 pub async fn move_stage(session: &Session, idea_id: &str, to_stage: &str, args: &MoveStage<'_>) -> Result<Idea, Error> {
     if !IDEA_STAGES.contains(&to_stage) {
         return value_error(format!("Unknown stage '{to_stage}'"));
     }
     let mut idea = get_for_edit(session, idea_id).await?;
+    expect_stage(&idea.row.stage, args.from)?;
     if idea.row.stage == to_stage {
         return Ok(idea);
     }
@@ -381,24 +397,37 @@ pub async fn undo_last_move(
 }
 
 /// Park several ideas in one step ("Park all for a month"). When one of them cannot be parked, none is.
+///
+/// `from`: the stage they were in when it was decided; an idea that has left it since is left alone and is not in the
+/// answer. Without it, an idea that is parked already is answered as it is.
 pub async fn park_many(
     session: &Session,
     idea_ids: &[String],
     park_until: &str,
     author: Option<&str>,
     park_note: Option<&str>,
+    from: Option<&str>,
 ) -> Result<Vec<Idea>, Error> {
     for id in idea_ids {
         let stage = super::get_or_raise(session, id).await?.row.stage;
-        if stage != "parked" && !moves(&stage).contains(&"parked") {
+        if expect_stage(&stage, from).is_ok() && stage != "parked" && !moves(&stage).contains(&"parked") {
             return rule_error("not_allowed", format!("{id} is {stage} and cannot be parked"));
         }
     }
     let mut out = Vec::new();
     for id in idea_ids {
-        let args =
-            MoveStage { author, park_until: Some(park_until), park_note, via: Some("Park all"), ..Default::default() };
-        out.push(move_stage(session, id, "parked", &args).await?);
+        let args = MoveStage {
+            author,
+            from,
+            park_until: Some(park_until),
+            park_note,
+            via: Some("Park all"),
+            ..Default::default()
+        };
+        match move_stage(session, id, "parked", &args).await {
+            Err(Error::Rule(rule)) if rule.code == "moved_since" => {}
+            moved => out.push(moved?),
+        }
     }
     Ok(out)
 }

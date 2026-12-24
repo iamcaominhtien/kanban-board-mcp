@@ -198,6 +198,24 @@ async fn undoing_a_merge_takes_out_only_its_own_text() {
 }
 
 #[tokio::test]
+async fn an_edit_that_undoing_a_merge_cannot_tell_from_layout_is_kept_in_the_activity() {
+    guard!("an_edit_that_undoing_a_merge_cannot_tell_from_layout_is_kept_in_the_activity");
+    let s = Server::start().await;
+    let c = s.client();
+    let project = id(&create_project(&c).await);
+    let target = id(&create_idea(&c, &project, json!({"title": "Target", "description": "before"})).await);
+    let source = id(&create_idea(&c, &project, json!({"title": "One", "description": "run rm *.log"})).await);
+    c.post(&format!("{API}/{source}/merge"), json!({"into_id": target})).await;
+    let body = page(&c, &target).await["body"].as_str().expect("body").replace("*.log", ".log");
+    c.patch(&format!("{API}/{target}/page"), json!({"body": body})).await;
+
+    let undone = c.post_empty(&format!("{API}/{target}/undo-merge")).await.json();
+    assert_eq!(undone["body"], "before");
+    let kept = set_aside(&c, &target).await;
+    assert!(kept.len() == 1 && kept[0].contains("run rm .log"), "{kept:?}");
+}
+
+#[tokio::test]
 async fn undoing_a_merge_whose_idea_is_gone_or_back_changes_nothing_it_should_not() {
     guard!("undoing_a_merge_whose_idea_is_gone_or_back_changes_nothing_it_should_not");
     let s = Server::start().await;
