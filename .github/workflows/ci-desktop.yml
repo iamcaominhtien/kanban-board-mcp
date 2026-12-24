@@ -1,0 +1,49 @@
+name: CI desktop
+
+# The desktop app's own tests (16 s, so always all of them); every night too, as some read the UI's files.
+
+on:
+  pull_request:
+    paths: &paths
+      - 'desktop/**'
+      - '.github/workflows/ci-desktop.yml'
+  push:
+    branches: [main]
+    paths: *paths
+  schedule:
+    - cron: "33 18 * * *" # 01:33 in Vietnam (UTC+7)
+  workflow_dispatch: # everything, as at night
+
+concurrency:
+  group: ci-desktop-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: desktop
+
+jobs:
+  tests:
+    name: Desktop tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+          sparse-checkout: |
+            desktop
+            ui
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      # --ignore-scripts: the tests need no Electron binary, so skip its download (ui/ is checked out because some
+      # tests read the UI's shortcuts and notification sound)
+      - run: npm ci --ignore-scripts
+      - name: Tests
+        run: npm test

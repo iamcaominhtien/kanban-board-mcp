@@ -1,141 +1,124 @@
 name: CI
 
-# The fast gate a pull request waits for: lint, types, build and the tests, with no coverage and no SonarQube.
-# Coverage (which doubles the backend's time) and the SonarQube Cloud analysis run once a night on main instead,
-# in nightly-quality.yml, which also files what SonarQube found in a GitHub issue.
+# The server (Rust). Aim: an ordinary change waits under two minutes, on a pull request and on main.
 #
-# Every part runs side by side: the backend (Rust: rustfmt and clippy, plus a type check on macOS and Windows), the UI's
-# tests in 3, the UI's checks (prettier, eslint, tsc, build) in one job whose caches make an unchanged file cost
-# nothing. The repository is public, so the extra jobs
-# cost no Actions minutes. Each job checks out only the folders it needs (docs/ and design/ alone are 300 MB).
+# - A pull request and a merge test the crates the change can break (server/scripts/ci.py), on Linux.
+# - Every night main gets every crate. The databases, Windows and macOS, and the saved build have files of their own
+#   (ci-databases.yml, ci-systems.yml, ci-cache.yml), so a pull request does not list them as skipped.
+# - Our own crates come out of the cache too, not only the libraries: `ci.py fresh` lets cargo see which files are
+#   as they were, and incremental builds redo only what changed in the others. ci-cache.yml saves that cache.
+#
+# The UI and the desktop app have their own files (ci-ui.yml, ci-desktop.yml), so a change here does not start them.
 
 on:
   pull_request:
+    paths: &paths
+      - 'server/**'
+      - '!server/e2e/**'
+      - '!server/README.md'
+      - '!server/PORTING.md'
+      - '.github/workflows/ci.yml'
   push:
     branches: [main]
+    paths: *paths
+  schedule:
+    - cron: "13 18 * * *" # 01:13 in Vietnam (UTC+7)
+  workflow_dispatch: # everything, as at night
 
 env:
-  # The Rust workspace that holds the server. The one place this file names it: change this line when the folder is
-  # renamed (the paths below read it; only the `changes` filter and the docs of the file repeat the name).
-  SERVER_DIR: server
-  # Keep equal to rust-version in <SERVER_DIR>/Cargo.toml
+  # Keep equal to rust-version in server/Cargo.toml
   RUST_TOOLCHAIN: "1.94"
+  CARGO_INCREMENTAL: "1"
+  CACHED: |
+    ~/.cargo/registry
+    ~/.cargo/git
+    server/target
 
+# a new push to a pull request replaces the run before it; on main every commit is tested
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 permissions:
   contents: read
-  pull-requests: read # the list of changed files, read from the API instead of from a full clone
+
+defaults:
+  run:
+    working-directory: server
 
 jobs:
-  # Which parts a change touches, so a docs- or design-only change runs no tests. A job that is skipped this way
-  # still counts as passed for a required check. A change to this workflow runs everything.
-  changes:
-    name: What changed
+  plan:
+    name: What to test
     runs-on: ubuntu-latest
     outputs:
-      backend: ${{ steps.diff.outputs.backend }}
-      frontend: ${{ steps.diff.outputs.frontend }}
-      desktop: ${{ steps.diff.outputs.desktop }}
+      tests: ${{ steps.plan.outputs.tests }}
     steps:
-      # a pull request's files come from the API; a push to main compares with the commit before it, from git
       - uses: actions/checkout@v4
-        if: github.event_name == 'push'
         with:
-          fetch-depth: 2
-      - id: diff
-        uses: dorny/paths-filter@v3
-        with:
-          filters: |
-            backend:
-              - '${{ env.SERVER_DIR }}/**'
-              - '.github/workflows/ci.yml'
-            frontend:
-              - 'ui/**'
-              - 'CHANGELOG.md'
-              - '.github/workflows/ci.yml'
-            desktop:
-              - 'desktop/**'
-              - '.github/workflows/ci.yml'
+          fetch-depth: 2 # with the commit before: main's, for a pull request's merge commit
+          filter: blob:none
+          sparse-checkout: |
+            server
+      - run: python3 -m unittest discover -s scripts -p 'test_*.py'
+      # a change to how CI works runs everything
+      - id: plan
+        run: |
+          since='HEAD^'; ci=false
+          git diff --quiet HEAD^ HEAD -- ../.github/workflows/ci.yml scripts || ci=true
+          case "$GITHUB_EVENT_NAME" in pull_request|push) ;; *) since=--all ;; esac
+          [ $ci = false ] || since=--all
+          python3 scripts/ci.py plan "$since" | tee -a "$GITHUB_OUTPUT"
 
-  backend-lint:
-    name: Backend lint (rustfmt, clippy)
-    needs: changes
-    if: ${{ needs.changes.outputs.backend == 'true' }}
+  lint:
+    name: Lint (rustfmt, clippy)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           filter: blob:none
           sparse-checkout: |
-            ${{ env.SERVER_DIR }}
+            server
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           components: rustfmt, clippy
-      - uses: actions/cache@v4
+      - run: cargo fmt --all --check
+      - uses: actions/cache/restore@v4
+        id: cache
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            ${{ env.SERVER_DIR }}/target
-          key: cargo-lint-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-${{ hashFiles(format('{0}/Cargo.lock', env.SERVER_DIR)) }}
-          restore-keys: cargo-lint-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-
-      - name: Format
-        working-directory: ${{ env.SERVER_DIR }}
-        run: cargo fmt --all --check
-      - name: Lint
-        working-directory: ${{ env.SERVER_DIR }}
-        run: cargo clippy --workspace --all-targets -- -D warnings
+          path: ${{ env.CACHED }}
+          key: server-lint-${{ env.RUST_TOOLCHAIN }}-${{ github.sha }}
+          restore-keys: server-lint-${{ env.RUST_TOOLCHAIN }}-
+      - run: python3 scripts/ci.py fresh
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      # here, as it needs the libraries' manifests
+      - name: The cached build fits every choice of crates
+        run: python3 -m unittest discover -s scripts -p 'test_ci.py' -k Features
+        env:
+          CI_FEATURES: "1"
+      - run: python3 scripts/ci.py trim --keep-programs
+      - uses: actions/cache/save@v4
+        if: github.event_name != 'pull_request' || !steps.cache.outputs.cache-matched-key
+        with:
+          path: ${{ env.CACHED }}
+          key: server-lint-${{ env.RUST_TOOLCHAIN }}-${{ github.sha }}
 
-  # The Rust code has branches that only compile on one system (the keychain, process handling, paths), so a type
-  # check runs on macOS and Windows too. Only `cargo check`: no linking, no tests.
-  backend-check:
-    name: Backend check (${{ matrix.os }})
-    needs: changes
-    if: ${{ needs.changes.outputs.backend == 'true' }}
-    runs-on: ${{ matrix.os }}
+  tests:
+    name: Tests ${{ matrix.part }}
+    needs: plan
+    if: needs.plan.outputs.tests != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        include: ${{ fromJSON(needs.plan.outputs.tests) }}
     steps:
+      # some tests read ui/, desktop/ and .claude/
       - uses: actions/checkout@v4
         with:
           filter: blob:none
           sparse-checkout: |
-            ${{ env.SERVER_DIR }}
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          toolchain: ${{ env.RUST_TOOLCHAIN }}
-      - uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            ${{ env.SERVER_DIR }}/target
-          key: cargo-check-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-${{ hashFiles(format('{0}/Cargo.lock', env.SERVER_DIR)) }}
-          restore-keys: cargo-check-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-
-      - name: Check
-        working-directory: ${{ env.SERVER_DIR }}
-        run: cargo check --workspace --all-targets
-
-  # The Rust tests. Some read server/ (the Python reference) and ui/, so those come along.
-  backend-tests:
-    name: Backend tests
-    needs: changes
-    # DISABLED: tests are turned off in CI. To turn them back on, restore the `if:` line below to the changes-based condition.
-    # if: ${{ needs.changes.outputs.backend == 'true' }}
-    if: false
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          filter: blob:none
-          sparse-checkout: |
-            ${{ env.SERVER_DIR }}
             server
             ui
             desktop
@@ -143,195 +126,15 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
+        id: cache
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            ${{ env.SERVER_DIR }}/target
-          key: cargo-test-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-${{ hashFiles(format('{0}/Cargo.lock', env.SERVER_DIR)) }}
-          restore-keys: cargo-test-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-
+          path: ${{ env.CACHED }}
+          key: server-test-${{ env.RUST_TOOLCHAIN }}-${{ github.sha }}
+          restore-keys: server-test-${{ env.RUST_TOOLCHAIN }}-
+      - run: python3 scripts/ci.py fresh
+      # the programs the tests start: without target/debug/kanban-server the tests that go through HTTP or MCP skip
+      - name: Build the server
+        run: cargo build -p kanban-server -p kanban-mcp-stdio -p fake-claude
       - name: Tests
-        working-directory: ${{ env.SERVER_DIR }}
-        run: cargo test --workspace
-
-  # The check that keeps its old name for branch protection: green when lint and the checks on every system passed
-  backend:
-    name: Backend (rustfmt, clippy)
-    needs: [changes, backend-lint, backend-check, backend-tests]
-    if: ${{ !cancelled() && needs.changes.outputs.backend == 'true' }}
-    runs-on: ubuntu-latest
-    steps:
-      # backend-tests is disabled (skipped), so only lint and the checks are required; add a backend-tests line when tests return
-      - name: Lint and checks passed
-        run: |
-          test "${{ needs.backend-lint.result }}" = success
-          test "${{ needs.backend-check.result }}" = success
-
-  # The board on PostgreSQL and MySQL/MariaDB: the data layer's tests (kb-db, kb-dbkit) run against a PostgreSQL and a
-  # MariaDB container. They skip a server whose URL variable is not set.
-  databases:
-    name: Databases (PostgreSQL, MariaDB)
-    needs: changes
-    # DISABLED: tests are turned off in CI. To turn them back on, restore the `if:` line below to the changes-based condition.
-    # if: ${{ needs.changes.outputs.backend == 'true' }}
-    if: false
-    runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_USER: kanban
-          # a throwaway password made per run (the containers live for this job only)
-          POSTGRES_PASSWORD: ${{ github.run_id }}-db
-          POSTGRES_DB: kanban
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U kanban" --health-interval 5s --health-timeout 5s --health-retries 10
-      mariadb:
-        image: mariadb:10.11
-        env:
-          MARIADB_USER: kanban
-          MARIADB_PASSWORD: ${{ github.run_id }}-db
-          MARIADB_DATABASE: kanban
-          MARIADB_ROOT_PASSWORD: ${{ github.run_id }}-root
-        ports: ["3306:3306"]
-        options: >-
-          --health-cmd "healthcheck.sh --connect --innodb_initialized" --health-interval 5s --health-timeout 5s
-          --health-retries 10
-    steps:
-      # server/ (the Python reference) comes along for the tests that compare with it
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          toolchain: ${{ env.RUST_TOOLCHAIN }}
-      - uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            ${{ env.SERVER_DIR }}/target
-          key: cargo-test-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-${{ hashFiles(format('{0}/Cargo.lock', env.SERVER_DIR)) }}
-          restore-keys: cargo-test-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-
-      # the tests make and drop their own databases: on MariaDB the test user may create those named kanban_dbkit_*
-      # (as server/scripts/dev-databases.sh grants); the PostgreSQL user owns its server
-      - name: Let the test user make its databases on MariaDB
-        run: |
-          mysql -h 127.0.0.1 -P 3306 -uroot -p"${{ github.run_id }}-root" -e \
-            "GRANT ALL ON \`kanban\\_dbkit\\_%\`.* TO 'kanban'@'%'; FLUSH PRIVILEGES;"
-      - name: Data layer tests on PostgreSQL and MariaDB
-        working-directory: ${{ env.SERVER_DIR }}
-        env:
-          KANBAN_TEST_POSTGRES_URL: postgresql://kanban:${{ github.run_id }}-db@127.0.0.1:5432/kanban
-          KANBAN_TEST_MYSQL_URL: mysql://kanban:${{ github.run_id }}-db@127.0.0.1:3306/kanban
-        run: cargo test -p kb-db -p kb-dbkit
-
-  # prettier, eslint and tsc keep their caches between runs (keyed by commit, restored from the newest one this
-  # branch or main made): a file that did not change is not checked again. prettier and eslint cache by content, so
-  # a fresh checkout's new timestamps do not count as changes; tsc's own incremental build info does the same.
-  frontend-checks:
-    name: Frontend checks (prettier, eslint, tsc, build)
-    needs: changes
-    if: ${{ needs.changes.outputs.frontend == 'true' }}
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: ui
-    env:
-      CACHE_DIR: ${{ github.workspace }}/.ui-ci-cache
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          filter: blob:none
-          sparse-checkout: |
-            ui
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: ui/package-lock.json
-      - uses: actions/cache@v4
-        with:
-          path: .ui-ci-cache
-          key: ui-checks-${{ hashFiles('ui/package-lock.json') }}-${{ github.sha }}
-          restore-keys: ui-checks-${{ hashFiles('ui/package-lock.json') }}-
-      - run: npm ci && mkdir -p "$CACHE_DIR"
-      - name: Format
-        run: npx prettier --check src --cache --cache-strategy content --cache-location "$CACHE_DIR/prettier"
-      - name: Lint (includes the JSDoc rule)
-        run: >-
-          npx eslint src --max-warnings=40
-          --cache --cache-strategy content --cache-location "$CACHE_DIR/eslint"
-      - name: Typecheck
-        run: npx tsc -p . --incremental --tsBuildInfoFile "$CACHE_DIR/tsbuildinfo"
-      - name: Build
-        run: npx vite build
-
-  frontend-tests:
-    name: Frontend tests (${{ matrix.shard }}/3)
-    needs: changes
-    # DISABLED: tests are turned off in CI. To turn them back on, restore the `if:` line below to the changes-based condition.
-    # if: ${{ needs.changes.outputs.frontend == 'true' }}
-    if: false
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3]
-    defaults:
-      run:
-        working-directory: ui
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          filter: blob:none
-          sparse-checkout: |
-            ui
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: ui/package-lock.json
-      - run: npm ci
-      - name: Unit tests
-        run: npx vitest run --shard=${{ matrix.shard }}/3
-
-  # The check that keeps its old name for branch protection
-  frontend:
-    name: Frontend (prettier, eslint, tsc, build)
-    needs: [changes, frontend-checks, frontend-tests]
-    if: ${{ !cancelled() && needs.changes.outputs.frontend == 'true' }}
-    runs-on: ubuntu-latest
-    steps:
-      # frontend-tests is disabled (skipped), so only the checks are required; re-add the frontend-tests line when tests return
-      - name: Checks passed
-        run: |
-          test "${{ needs.frontend-checks.result }}" = success
-
-  desktop:
-    name: Desktop (node tests)
-    needs: changes
-    # DISABLED: tests are turned off in CI. To turn them back on, restore the `if:` line below to the changes-based condition.
-    # if: ${{ needs.changes.outputs.desktop == 'true' }}
-    if: false
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: desktop
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          filter: blob:none
-          sparse-checkout: |
-            desktop
-            ui
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: desktop/package-lock.json
-      # --ignore-scripts: the tests need no Electron binary, so skip its download (ui/ is checked out because some
-      # tests read the UI's shortcuts and notification sound)
-      - run: npm ci --ignore-scripts
-      - name: Tests
-        run: npm test
+        run: python3 scripts/test.py ${{ matrix.packages }}

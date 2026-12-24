@@ -1,0 +1,70 @@
+name: CI cache
+
+# Saves the build of main that ci.yml and ci-databases.yml start from. Nobody waits for it. On a pull request only
+# when it changed itself.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'server/**'
+      - '.github/workflows/ci-cache.yml'
+  pull_request:
+    paths:
+      - 'server/scripts/ci.py'
+      - '.github/workflows/ci-cache.yml'
+  schedule:
+    - cron: "3 18 * * *" # 01:03 in Vietnam (UTC+7), before the night's tests
+  workflow_dispatch:
+
+env:
+  # Keep equal to rust-version in server/Cargo.toml
+  RUST_TOOLCHAIN: "1.94"
+  # Keep both equal to ci.yml: its jobs share this build
+  CARGO_INCREMENTAL: "1"
+  CACHED: |
+    ~/.cargo/registry
+    ~/.cargo/git
+    server/target
+
+concurrency:
+  group: ci-cache-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: server
+
+jobs:
+  # The build the test jobs of the next runs start from. Nobody waits for it.
+  cache:
+    name: Save the build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+          sparse-checkout: |
+            server
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - uses: actions/cache/restore@v4
+        id: cache
+        with:
+          path: ${{ env.CACHED }}
+          key: server-test-${{ env.RUST_TOOLCHAIN }}-${{ github.sha }}
+          restore-keys: server-test-${{ env.RUST_TOOLCHAIN }}-
+      - run: python3 scripts/ci.py fresh
+      # the libraries only the tests use come along when there is no cache to start from, and every night
+      - run: cargo build --workspace ${{ (github.event_name == 'schedule' || !steps.cache.outputs.cache-matched-key) && '--all-targets' || '' }}
+      - run: python3 scripts/ci.py trim && du -sh target
+      - uses: actions/cache/save@v4
+        if: success()
+        with:
+          path: ${{ env.CACHED }}
+          key: server-test-${{ env.RUST_TOOLCHAIN }}-${{ github.sha }}

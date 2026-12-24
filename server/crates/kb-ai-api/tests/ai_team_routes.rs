@@ -122,8 +122,11 @@ async fn team_routes() {
     // remove
     rec.check("GET removal-impact: not found", &c.get("/ai/teams/nope/removal-impact").await);
     let t1 = ticket(c, &pid, "Fix add()", "todo").await;
+    // paused, so the runner does not take the run out of the queue before the answer shows it there
+    c.post(&format!("{one}/pause"), json!({})).await.assert_status(200);
     c.patch(&format!("/tickets/{t1}"), json!({"assignee": tid})).await.assert_status(200);
     rec.check("GET removal-impact", &c.get(&format!("{one}/removal-impact")).await);
+    c.post_empty(&format!("{one}/resume")).await.assert_status(200);
     rec.check("POST remove: not found", &c.post("/ai/teams/nope/remove", json!({})).await);
     rec.check("POST remove: bad tickets", &c.post(&format!("{one}/remove"), json!({"tickets": "drop"})).await);
     rec.check(
@@ -493,10 +496,13 @@ async fn page_routes() {
     );
     rec.check("GET resources: no such project", &c.get("/projects/nope/ai/resources").await);
     // "Today" is the UTC date: in the first hour after midnight UTC the runs made up to 50 minutes ago belong to
-    // yesterday, so the counts of today are left out of the comparison then
+    // yesterday, so the counts of today, and the run a team last worked on today, are left out of the comparison then
     let after_midnight = chrono::Utc::now().time().signed_duration_since(chrono::NaiveTime::MIN);
-    let today: &[&str] =
-        if after_midnight < chrono::Duration::minutes(60) { &["day", "runs_today", "steps_today"] } else { &["day"] };
+    let today: &[&str] = if after_midnight < chrono::Duration::minutes(60) {
+        &["day", "runs_today", "steps_today", "last_worked", "run_id"]
+    } else {
+        &["day"]
+    };
     rec.check_hiding("GET project activity", &c.get(&format!("/projects/{pid}/ai/team/activity")).await, today);
     rec.check("GET project activity: no such project", &c.get("/projects/nope/ai/team/activity").await);
     rec.check_hiding("GET team activity", &c.get(&format!("/ai/teams/{team_id}/activity")).await, today);
