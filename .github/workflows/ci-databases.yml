@@ -1,7 +1,7 @@
 name: CI databases
 
-# The data layer on a real PostgreSQL and MariaDB: every night, and before a merge only when it changed itself (6
-# minutes). A file of its own, so other pull requests do not show it as skipped.
+# The data layer on a real PostgreSQL and MariaDB: every night, and before a merge only when it changed itself.
+# A file of its own, so other pull requests do not show it as skipped.
 
 on:
   pull_request:
@@ -52,8 +52,9 @@ jobs:
           POSTGRES_PASSWORD: ${{ github.run_id }}-db
           POSTGRES_DB: kanban
         ports: ["5432:5432"]
+        # the data in memory: it is thrown away after the run
         options: >-
-          --health-cmd "pg_isready -U kanban" --health-interval 5s --health-timeout 5s --health-retries 10
+          --tmpfs /var/lib/postgresql/data --health-cmd "pg_isready -U kanban" --health-interval 5s --health-timeout 5s --health-retries 10
       mariadb:
         image: mariadb:10.11
         env:
@@ -63,7 +64,7 @@ jobs:
           MARIADB_ROOT_PASSWORD: ${{ github.run_id }}-root
         ports: ["3306:3306"]
         options: >-
-          --health-cmd "healthcheck.sh --connect --innodb_initialized" --health-interval 5s --health-timeout 5s
+          --tmpfs /var/lib/mysql --health-cmd "healthcheck.sh --connect --innodb_initialized" --health-interval 5s --health-timeout 5s
           --health-retries 10
     steps:
       - uses: actions/checkout@v4
@@ -95,4 +96,6 @@ jobs:
         env:
           KANBAN_TEST_POSTGRES_URL: postgresql://kanban:${{ github.run_id }}-db@127.0.0.1:5432/kanban
           KANBAN_TEST_MYSQL_URL: mysql://kanban:${{ github.run_id }}-db@127.0.0.1:3306/kanban
-        run: cargo test -p kb-db -p kb-dbkit
+        # each file works in a database of its own, so several run at a time; the three programs are named so that
+        # the libraries keep the features of the cached build (see scripts/ci.py)
+        run: python3 scripts/test.py -p kb-db -p kb-dbkit -p kanban-server -p kanban-mcp-stdio -p fake-claude
