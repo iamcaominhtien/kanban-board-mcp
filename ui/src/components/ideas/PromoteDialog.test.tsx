@@ -108,6 +108,8 @@ describe('Promote dialog', () => {
     expect(failed.textContent).toContain('Could not create the ticket');
     expect(failed.textContent).toContain('Nothing was changed. Your edits in the dialog are kept.');
     expect(failed.textContent).not.toContain('boom');
+    // the keyboard stays in the dialog, on the way to try again
+    await vi.waitFor(() => expect(document.activeElement).toBe(button('Try again')));
     fireEvent.click(button('Try again'));
     await vi.waitFor(() => expect(onPromoted).toHaveBeenCalledWith('KAN-9'));
     expect(promote.mock.calls[1][0]).toMatchObject({ title: 'Edited', acknowledgeNotReady: true });
@@ -132,7 +134,18 @@ describe('Promote dialog', () => {
     expect(refetch).toHaveBeenCalled();
     fireEvent.click(button('Open KAN-4'));
     expect(onOpenTicket).toHaveBeenCalledWith('KAN-4');
-    expect(button('Create ticket')).toHaveProperty('disabled', true);
+    expect(screen.queryByTestId('create-ticket')).toBeNull();
+    expect(screen.queryByText('Nothing is created until you press Create.', { exact: false })).toBeNull();
+  });
+
+  it('keeps the focus on a row when the one under it is removed', async () => {
+    open();
+    fireEvent.click(button('Ticket with sub-tickets'));
+    fireEvent.click(button('+ Add a sub-ticket'));
+    const remove = button('Remove sub-ticket 2');
+    remove.focus();
+    fireEvent.click(remove);
+    await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Sub-ticket 1' })));
   });
 
   it('tells someone who may no longer promote', async () => {
@@ -141,6 +154,7 @@ describe('Promote dialog', () => {
     tick();
     fireEvent.click(button('Create ticket'));
     expect(await screen.findByText('Only members can promote')).toBeTruthy();
+    expect(screen.queryByTestId('create-ticket')).toBeNull();
   });
 
   it('starts a split with one empty row, under the parent', () => {

@@ -583,6 +583,14 @@ export default {
     // ---- Promote
     await s.step('Promote from the idea page: carried items, the not-fully-tested check, one ticket with two sub-tickets', async () => {
       await p.getByRole('tab', { name: 'Page', exact: true }).click().catch(() => {});
+      // the AI of this step is a stand-in answer; 34 drives the real route with the fake CLI
+      await p.route('**/api/idea-ai/status*', async (r) => {
+        const res = await r.fetch();
+        await r.fulfill({ response: res, json: { ...(await res.json()), state: 'on', member: 'Idea AI' } });
+      });
+      await p.route('**/api/idea-ai/prepare-ticket', (r) => r.fulfill({ json: {
+        title: '', description: '', acceptance_criteria: [], sub_tickets: ['Profile the board', 'Cache the images'], member: 'Idea AI',
+      } }));
       await p.getByTestId('promote').click();
       const d = dialog('Promote to ticket');
       await d.waitFor();
@@ -606,9 +614,16 @@ export default {
       await d.getByText('Tick this to turn on Create ticket.').waitFor();
       await d.getByRole('button', { name: 'Ticket with sub-tickets' }).click();
       expect(await create.isDisabled(), 'a split needs a sub-ticket title');
-      await d.getByRole('textbox', { name: 'Sub-ticket 1' }).fill('Profile the board');
+      // one empty row until the AI suggests a split
+      expect((await d.getByRole('textbox', { name: /^Sub-ticket \d/ }).count()) === 1, 'one empty row');
+      await d.getByTestId('draft-with-ai').click();
+      await d.getByText('Drafted by Idea AI. Edit what you want before Create.').waitFor();
+      expect((await d.getByRole('textbox', { name: 'Sub-ticket 1' }).inputValue()) === 'Profile the board', 'suggested split 1');
+      expect((await d.getByRole('textbox', { name: 'Sub-ticket 2' }).inputValue()) === 'Cache the images', 'suggested split 2');
+      // a removed row leaves the keyboard in the dialog
       await d.getByRole('button', { name: '+ Add a sub-ticket' }).click();
-      await d.getByRole('textbox', { name: 'Sub-ticket 2' }).fill('Cache the images');
+      await d.getByRole('button', { name: 'Remove sub-ticket 3' }).press('Enter');
+      await p.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Sub-ticket 2');
       await d.getByRole('textbox', { name: 'Ticket title' }).fill('Make the board fast');
       await d.locator('.is-promote-row select').nth(0).selectOption('bug');
       await d.locator('.is-promote-row select').nth(1).selectOption('high');
@@ -629,7 +644,9 @@ export default {
       await failed.getByText('Could not create the ticket').waitFor();
       await failed.getByText(/Nothing was changed\. Your edits in the dialog are kept\./).waitFor();
       expect((await d.getByRole('textbox', { name: 'Sub-ticket 2' }).inputValue()) === 'Cache the images', 'the edits are kept');
-      await failed.getByRole('button', { name: 'Try again' }).click();
+      // the keyboard is on the way to try again, not behind the dialog
+      await p.waitForFunction(() => document.activeElement?.textContent?.trim() === 'Try again');
+      await p.keyboard.press('Enter');
       await p.getByText('Created ALP-2').waitFor();
       await d.waitFor({ state: 'detached' });
       const t = (await api('GET', '/tickets/ALP-2')).body;
@@ -641,6 +658,8 @@ export default {
       expect(i.stage === 'building', 'the idea is Building: ' + i.stage);
       await toastClose();
       await p.getByTestId('promoted-card').getByText('ALP-2', { exact: true }).waitFor();
+      await p.unroute('**/api/idea-ai/status*');
+      await p.unroute('**/api/idea-ai/prepare-ticket');
     }, { expectConsole: true }); // the 500 answered on purpose
     await s.step('the idea is shown on its ticket: "Started as an idea" in the modal, and the bulb on the card', async () => {
       await p.getByTestId('promoted-card').getByRole('button', { name: 'Open ticket' }).click();
@@ -747,6 +766,7 @@ export default {
       const open = p.getByTestId('shipped-assumptions');
       await open.getByRole('group', { name: 'People share a canvas' }).getByRole('button', { name: 'Validated', exact: true }).click();
       await open.waitFor({ state: 'detached' });
+      await p.getByText(/Validated: People share a canvas/).waitFor();
       expect((await idea('IDEA-3')).assumptions[0].state === 'validated', 'the answer updated the assumption');
       const i = await idea('IDEA-3');
       expect(i.outcome === 'partly', 'outcome: ' + i.outcome);

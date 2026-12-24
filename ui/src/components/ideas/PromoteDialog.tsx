@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ideaRuleError, useIdea, usePromoteIdea, usePromotePreview } from '../../api/ideas';
 import { useIdeaAiStatus, usePrepareTicket } from '../../api/ideaAi';
 import { useTicketWorkspace } from '../../api/tickets';
@@ -113,6 +113,17 @@ export function PromoteDialog({ idea, projects, onClose, onOpenTicket, onPromote
     return () => clearTimeout(timer);
   }, [second]);
 
+  const retryRef = useRef<HTMLButtonElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (failure && !promote.isPending) retryRef.current?.focus();
+  }, [failure, promote.isPending]);
+  // a control that is disabled or removed under the focus would leave Tab walking the page behind the dialog
+  useEffect(() => {
+    const at = document.activeElement;
+    if (at === document.body || (at as HTMLButtonElement | null)?.disabled) cancelRef.current?.focus();
+  });
+
   // the first preview fills in the description; the person may then edit it
   useEffect(() => {
     if (p && description === null) setDescription(p.draft.description);
@@ -224,6 +235,8 @@ export function PromoteDialog({ idea, projects, onClose, onOpenTicket, onPromote
     placed.some((e) => e.kind === 'picture' || e.kind === 'link');
   const written = pieces.some((e) => e.kind === 'comment' || e.kind === 'note' || e.kind === 'ticket');
   const openAlready = p?.alreadyPromotedTicket?.id ?? became;
+  // nothing can be created any more: only the card that says why is left
+  const closed = (openAlready !== null && openAlready !== undefined) || refused;
   const column = COLUMNS.find((c) => c.id === status)?.label;
   const parts = splitDescription(description ?? '');
   const markdown = (text: string) => (
@@ -393,7 +406,15 @@ export function PromoteDialog({ idea, projects, onClose, onOpenTicket, onPromote
                     type="button"
                     className="is-btn is-btn-sm is-btn-ghost"
                     aria-label={`Remove sub-ticket ${i + 1}`}
-                    onClick={() => setSubs(subs.length > 1 ? subs.filter((_, k) => k !== i) : [''])}
+                    onClick={(e) => {
+                      const list = e.currentTarget.closest('[data-testid="split"]');
+                      setSubs(subs.length > 1 ? subs.filter((_, k) => k !== i) : ['']);
+                      // the row the focus was in is gone: go to the one that took its place
+                      setTimeout(() => {
+                        const rows = list?.querySelectorAll<HTMLInputElement>('.is-split-row input');
+                        rows?.[Math.min(i, rows.length - 1)]?.focus();
+                      });
+                    }}
                   >
                     <LineIcon name="close" size={12} />
                   </button>
@@ -619,6 +640,7 @@ export function PromoteDialog({ idea, projects, onClose, onOpenTicket, onPromote
               title={failure.kind === 'lost' ? 'No answer from the server' : 'Could not create the ticket'}
               actions={
                 <button
+                  ref={retryRef}
                   type="button"
                   className="is-btn is-btn-sm"
                   disabled={!canCreate || promote.isPending}
@@ -652,13 +674,13 @@ export function PromoteDialog({ idea, projects, onClose, onOpenTicket, onPromote
       mark={<IdeaIcon name="rocket" size={20} />}
       ariaLabel="Promote to ticket"
       title="Promote to ticket"
-      subtitle="Preview. Nothing is created until you press Create."
+      subtitle={closed ? undefined : 'Preview. Nothing is created until you press Create.'}
       onClose={onClose}
       zIndex={1250}
       testId="promote-dialog"
       footer={
         <>
-          {second ? (
+          {closed ? null : second ? (
             <FooterNote>
               <span role="alert" data-testid="second-ticket">
                 <b>{second.question}</b>
@@ -675,19 +697,21 @@ export function PromoteDialog({ idea, projects, onClose, onOpenTicket, onPromote
             </FooterNote>
           )}
           <Spacer />
-          <button type="button" className="is-btn" onClick={second ? () => setSecond(null) : onClose}>
-            Cancel
+          <button ref={cancelRef} type="button" className="is-btn" onClick={second ? () => setSecond(null) : onClose}>
+            {closed ? 'Close' : 'Cancel'}
           </button>
-          <button
-            type="button"
-            className="is-btn is-btn-primary is-promote-create"
-            disabled={!canCreate || promote.isPending || (!!second && !armed)}
-            onClick={() => create(!!second)}
-            data-testid="create-ticket"
-          >
-            <IdeaIcon name="rocket" size={14} />
-            {second ? 'Create second ticket' : 'Create ticket'}
-          </button>
+          {!closed && (
+            <button
+              type="button"
+              className="is-btn is-btn-primary is-promote-create"
+              disabled={!canCreate || promote.isPending || (!!second && !armed)}
+              onClick={() => create(!!second)}
+              data-testid="create-ticket"
+            >
+              <IdeaIcon name="rocket" size={14} />
+              {second ? 'Create second ticket' : 'Create ticket'}
+            </button>
+          )}
         </>
       }
     >

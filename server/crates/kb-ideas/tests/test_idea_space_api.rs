@@ -1383,7 +1383,12 @@ async fn test_promote_carries_every_piece_of_evidence_and_links_evidence_tickets
     c.patch(&format!("{API}/{i}/page"), json!({"body": "Words\n\n![Shot](/uploads/shot.png)"})).await;
     let a = assumption(&c, &i, "They pay", "high").await;
     let (near_id, far_id) = (id(&near), id(&far));
+    // files of the idea's workspace, by the address the app serves them at
+    let kept = format!("/tickets/{i}/workspace/file?path=research/prior art.md");
+    let seen = format!("/tickets/{i}/workspace/file?path=shots/a.png");
     for (kind, reference, title) in [
+        ("file", kept.as_str(), "Prior art"),
+        ("file", seen.as_str(), "Seen"),
         ("file", "/uploads/shot.png", "Shot"),
         ("file", "/uploads/files/x/report.pdf", "report [v2].pdf"),
         ("file", "mockups/a sheet.png", "a sheet.png"),
@@ -1405,7 +1410,8 @@ async fn test_promote_carries_every_piece_of_evidence_and_links_evidence_tickets
 
     let preview = c.get(&format!("{API}/{i}/promote/preview")).await.json();
     let text = preview["draft"]["description"].as_str().expect("description").to_string();
-    let made = c.post(&format!("{API}/{i}/promote"), json!({"acknowledge_not_ready": true})).await.json();
+    let made =
+        c.post(&format!("{API}/{i}/promote"), json!({"acknowledge_not_ready": true, "workspace": "move"})).await.json();
     let ticket = c.get(&format!("/tickets/{}", id(&made["ticket"]))).await.json();
     let other = c.get(&format!("/tickets/{near_id}")).await.json();
     let outside = c.get(&format!("/tickets/{far_id}")).await.json();
@@ -1413,6 +1419,8 @@ async fn test_promote_carries_every_piece_of_evidence_and_links_evidence_tickets
     for line in [
         "- [report (v2).pdf](/uploads/files/x/report.pdf)",
         "- a sheet.png (workspace file `mockups/a sheet.png`)",
+        &format!("- [Prior art](/tickets/{i}/workspace/file?path=research/prior%20art.md)"),
+        &format!("- ![Seen](/tickets/{i}/workspace/file?path=shots/a.png)"),
         "- [A page](https://example.com/a%20%28b%29)",
         "### Notes and comments from the idea",
         "- 2 runs compared",
@@ -1424,7 +1432,10 @@ async fn test_promote_carries_every_piece_of_evidence_and_links_evidence_tickets
         assert!(text.contains(line), "missing {line:?} in {text}");
     }
     assert_eq!(text.matches("/uploads/shot.png").count(), 1, "the page already shows it: {text}");
-    assert_eq!(made["ticket"]["description"], json!(text));
+    // the files moved to the ticket, so their addresses name it
+    let moved = text.replace(&format!("/tickets/{i}/"), &format!("/tickets/{}/", id(&made["ticket"])));
+    assert_ne!(moved, text);
+    assert_eq!(made["ticket"]["description"], json!(moved));
     let targets = |t: &Value| -> Vec<Value> {
         t["links"].as_array().expect("links").iter().map(|l| l["target_id"].clone()).collect()
     };

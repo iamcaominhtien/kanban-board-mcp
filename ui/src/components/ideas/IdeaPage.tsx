@@ -849,7 +849,11 @@ function ShippedAssumptions({ idea }: { idea: Idea }) {
               onClick={() =>
                 resolve.mutate(
                   { id: idea.id, assumptionId: a.id, outcome },
-                  { onError: (e) => toast.error('Could not save the answer', ideaRuleError(e).message) },
+                  {
+                    // the row goes away: say what happened to the answer
+                    onSuccess: () => toast.success('Saved on the idea', `${label}: ${a.text}`),
+                    onError: (e) => toast.error('Could not save the answer', ideaRuleError(e).message),
+                  },
                 )
               }
             >

@@ -96,7 +96,10 @@ fn attachment_line(e: &Map<String, Value>) -> String {
         return format!("- {}", pytext::strip(reference));
     }
     let lower = reference.to_lowercase();
+    // the address of a file in a workspace, as the app serves it
+    let workspace = lower.starts_with("/tickets/") && lower.contains("/workspace/file?");
     if kind == "file"
+        && !workspace
         && !lower.starts_with("/uploads/")
         && !lower.starts_with("http://")
         && !lower.starts_with("https://")
@@ -105,7 +108,10 @@ fn attachment_line(e: &Map<String, Value>) -> String {
     }
     // an address with a space or a bracket would end the link early
     let address = reference.replace(' ', "%20").replace('(', "%28").replace(')', "%29");
-    let path = lower.split(['?', '#']).next().unwrap_or("");
+    let path = match lower.split_once("/workspace/file?path=") {
+        Some((_, file)) if workspace => file.split(['&', '#']).next().unwrap_or(""),
+        _ => lower.split(['?', '#']).next().unwrap_or(""),
+    };
     let picture = IMAGE_EXTENSIONS.iter().any(|ext| path.ends_with(ext))
         || (kind == "file" && IMAGE_EXTENSIONS.iter().any(|ext| own.to_lowercase().ends_with(ext)));
     if picture {
@@ -472,6 +478,11 @@ async fn promote_in_one_transaction(
     let mut linked = kb_db::edit(created.clone());
     linked.from_idea_id = Set(Some(idea.row.id.clone()));
     linked.sub_tasks = Set(dumps(&checklist));
+    if args.workspace != "leave" {
+        // the files go to the new ticket, so an address of one of them follows
+        let address = |id: &str| format!("/tickets/{id}/workspace/file?");
+        linked.description = Set(created.description.replace(&address(&idea.row.id), &address(&created.id)));
+    }
     let mut parent = linked.update(session).await?;
     link_evidence_tickets(session, &idea, &parent).await?;
     if let Some(stored) = ticket::Entity::find_by_id(parent.id.as_str()).one(session).await? {
