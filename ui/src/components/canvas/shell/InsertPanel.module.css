@@ -92,6 +92,12 @@
   outline: 2px solid var(--lk-focus);
   outline-offset: 1px;
 }
+.tileName {
+  max-width: 100%;
+  padding: 0 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .chip {
   position: absolute;
   z-index: 60;

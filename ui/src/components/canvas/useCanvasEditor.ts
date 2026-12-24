@@ -17,6 +17,7 @@ import {
   type FrameStep,
   type Item,
   type Settle,
+  type LibraryStep,
   type SharedStep,
   type Step,
 } from './edit/history';
@@ -53,6 +54,11 @@ export interface FramePages {
    * @param from - The value it must still have; `null` replaces whatever it is.
    */
   shared: (name: string, value: string, from: string | null) => Promise<SharedDone>;
+  /**
+   * Take a change of "Shared styles" back or make it again. `changed` when somebody changed what it would replace and
+   * `force` is not set; `failed` when nothing could be written (the caller says why).
+   */
+  library: (step: LibraryStep, dir: 'undo' | 'redo', force: boolean) => Promise<'done' | 'changed' | 'failed'>;
   /** The frame of a step is not on the canvas any more, or its page could not be read. */
   lost: () => void;
 }
@@ -430,6 +436,26 @@ export function useCanvasEditor(canvasId: string) {
         }
       }
       const now = { doc: cur, frameText: (id: string, path: string) => frames?.text(id, path) };
+      if (next?.kind === 'library' && frames) {
+        waiting.current = [];
+        void frames.library(next, dir, force).then((done) => {
+          const queue = waiting.current ?? [];
+          waiting.current = null;
+          const at = { ...now, doc: docRef.current ?? cur };
+          if (h.next(dir) === next) {
+            if (done === 'done') {
+              if (dir === 'undo') h.undo(at, true, next);
+              else h.redo(at, true);
+            } else if (done === 'changed') setAsk({ dir, step: next, changed: [{ list: 'library', id: 'library' }] });
+          } else if (done === 'done') {
+            // something was done while it was being saved: the step is over and is not offered again
+            h.drop(next);
+          }
+          setSteps((n) => n + 1);
+          queue.forEach((f) => f());
+        });
+        return true;
+      }
       if (next?.kind === 'shared' && frames) {
         const changed = force ? [] : h.clash(next, dir, now);
         if (changed.length) {
@@ -537,6 +563,11 @@ export function useCanvasEditor(canvasId: string) {
   /** A hand edit was made inside a frame: one step of the same history. */
   const recordFrame = useCallback((step: FrameStep) => {
     history.current.record(step);
+    setSteps((n) => n + 1);
+  }, []);
+  /** Something under "Shared styles" was changed: one step of the same history. */
+  const recordLibrary = useCallback((step: LibraryStep, join = false) => {
+    if (!(join && history.current.joinLibrary(step))) history.current.record(step);
     setSteps((n) => n + 1);
   }, []);
   /** A shared style was changed, with the hand edit `tag` made for it as one step. */
@@ -668,6 +699,7 @@ export function useCanvasEditor(canvasId: string) {
     isLast: (step: Step | null) => history.current.isLast(step),
     recordFrame,
     recordShared,
+    recordLibrary,
     mergeFrame,
     undoFrameTo,
     settleFrame,

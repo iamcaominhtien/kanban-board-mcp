@@ -1712,9 +1712,9 @@
    [
     "canvas-design",
     {
-     "sha256": "0ccc71699e082cd0486ffa9c9c0501bb32f83a285a7c83364e1f3c558cd488b9",
-     "chars": 16717,
-     "bytes": 16727
+     "sha256": "13eedaba6e69d5571772c3a784e6c87ad410f3115830d6c1524d4c8dd0e5d21f",
+     "chars": 16849,
+     "bytes": 16859
     }
    ],
    [
@@ -2199,8 +2199,8 @@
     ],
     [
      "skills/canvas-design/SKILL.md",
-     "0ccc71699e082cd0486ffa9c9c0501bb32f83a285a7c83364e1f3c558cd488b9",
-     16727
+     "13eedaba6e69d5571772c3a784e6c87ad410f3115830d6c1524d4c8dd0e5d21f",
+     16859
     ],
     [
      "skills/canvas-design/craft.md",
@@ -2859,8 +2859,8 @@
      ],
      [
       "skills/canvas-design/SKILL.md",
-      "0ccc71699e082cd0486ffa9c9c0501bb32f83a285a7c83364e1f3c558cd488b9",
-      16727
+      "13eedaba6e69d5571772c3a784e6c87ad410f3115830d6c1524d4c8dd0e5d21f",
+      16859
      ],
      [
       "skills/canvas-design/craft.md",

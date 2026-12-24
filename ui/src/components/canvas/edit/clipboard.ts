@@ -11,7 +11,12 @@ interface Look {
   written: Record<string, string>;
   /** Values taken from a shared style. */
   shared: Record<string, string>;
+  /** A shared text style that is the whole of the font. */
+  font?: string;
 }
+
+/** What a `font` value says at once. */
+export const FONT = ['font-family', 'font-size', 'font-weight', 'font-style', 'line-height'];
 
 /** One copied part. */
 export interface Clip {
@@ -27,6 +32,7 @@ export interface Clip {
 
 /** What was copied last, in any frame of this window. */
 export interface Clipboard {
+  canvasId: string;
   boardId: string;
   clips: Clip[];
   words: string;
@@ -102,6 +108,13 @@ function lookOf(el: Element, rules: Rule[]): Look {
     const from = originOf(el, p, rules)?.value;
     if (from && SHARED.test(from)) look.shared[p] = from;
   }
+  const whole = originOf(el, 'font', rules)?.value;
+  if (whole && SHARED.test(whole)) {
+    const apart = FONT.some((p) => (originOf(el, p, rules)?.value ?? whole) !== whole);
+    // the style's name stands for the whole font only: for one part of it, it would be nothing
+    for (const p of FONT) if (look.shared[p] === whole) delete look.shared[p];
+    if (!apart) look.font = whole;
+  }
   for (const p of Object.keys(WRITTEN)) {
     if (MARGINS.test(p)) look.written[p] = css.getPropertyValue(p);
     const from = originOf(el, p, rules)?.value;
@@ -120,7 +133,12 @@ export function clean(el: Element): string {
   const copy = el.cloneNode(true) as Element;
   for (const x of all(copy)) {
     for (const a of Array.from(x.attributes))
-      if (/^data-kb-(?!name$|locked$|hidden$|group$)/.test(a.name) || /^on/i.test(a.name)) x.removeAttribute(a.name);
+      // a copy of a component stays one, wherever it is pasted
+      if (
+        /^data-kb-(?!name$|locked$|hidden$|group$|component$|sync$|part$|was$|given$)/.test(a.name) ||
+        /^on/i.test(a.name)
+      )
+        x.removeAttribute(a.name);
     if (x.matches('script, [data-kb-ghost]')) x.remove();
   }
   return copy.outerHTML;
@@ -197,6 +215,10 @@ export function dressed(clip: Clip, parent: Element, before: Element | null, src
       const { style } = x as HTMLElement;
       const look = clip.looks[i];
       const css = view(x).getComputedStyle(x);
+      if (look.font) {
+        style.setProperty('font', look.font);
+        if (FONT.some((p) => css.getPropertyValue(p) !== look.seen[p])) style.removeProperty('font');
+      }
       const differs = Object.entries(look.seen).filter(([p, v]) => css.getPropertyValue(p) !== v);
       for (const [p, v] of differs) {
         if (css.getPropertyValue(p) === v) continue; // set right by one before it

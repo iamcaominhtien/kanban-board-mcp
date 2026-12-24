@@ -322,16 +322,63 @@ fn merge_with_master(
     out
 }
 
+/// Who is saving a Design System, so that a refused save can say who changed it first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SavedBy {
+    /// The editor, or anything else that uses the HTTP route.
+    Person,
+    /// An agent, through MCP.
+    Ai,
+}
+
+/// The canvas.json key that holds the local `rev` an agent wrote last. It is beside `designSystem`, not inside it, so
+/// that no reader of the Design System sees it.
+const AI_REV: &str = "designSystemAiRev";
+
+/// Refuses the save when `payload.base_rev` is not the revision a reader would see now.
+async fn check_base(session: &Session, canvas_id: &str, doc: &Doc, payload: &Value) -> Result<()> {
+    let base = match payload.get("base_rev") {
+        None | Some(Value::Null) => return Ok(()),
+        Some(v) => v
+            .as_i64()
+            .ok_or_else(|| DocsError::new(422, "invalid_design_system", "base_rev must be a whole number."))?,
+    };
+    let now = resolve_from_doc(session, canvas_id, doc).await?.get("rev").and_then(Value::as_i64).unwrap_or(0);
+    if base == now {
+        return Ok(());
+    }
+    let local = raw_from_doc(doc).and_then(|m| m.get("rev")).and_then(Value::as_i64);
+    let by_ai = local.is_some() && doc.get(AI_REV).and_then(Value::as_i64) == local;
+    Err(DocsError::new(
+        409,
+        "design_system_changed",
+        "The shared styles were changed since you read them. Nothing was saved.",
+    )
+    .with("rev", now)
+    .with("by_ai", by_ai)
+    .into())
+}
+
 /// Update a canvas's Design System and persist `canvas.json`. Returns the resolved Design System object.
 ///
+/// `payload` may carry `base_rev`, the `rev` the caller read: the save is then refused when somebody saved since.
+/// Without it the last write wins.
+///
 /// # Errors
-/// Fails with 403 for viewers, 404 if canvas or `source_canvas_id` does not exist, or 422 on invalid payload.
-pub async fn put_design_system(session: &Session, canvas_id: &str, payload: &Value) -> Result<Map<String, Value>> {
+/// Fails with 403 for viewers, 404 if canvas or `source_canvas_id` does not exist, 409 `design_system_changed` on a
+/// stale `base_rev`, or 422 on invalid payload.
+pub async fn put_design_system(
+    session: &Session,
+    canvas_id: &str,
+    payload: &Value,
+    by: SavedBy,
+) -> Result<Map<String, Value>> {
     let _guard = serial(canvas_id).await;
     let mut c = get_row(session, canvas_id, false).await?;
     let read = c.clone();
     member_role(session, &c).await?;
     let mut doc = read_doc(&c.id)?;
+    check_base(session, &c.id, &doc, payload).await?;
     let prev_rev = raw_from_doc(&doc).and_then(|m| m.get("rev")).and_then(Value::as_i64).unwrap_or(0);
     let cleaned = clean_design_system(payload, &c.id, prev_rev)?;
     if let Some(src) = cleaned.get("source_canvas_id").and_then(Value::as_str) {
@@ -346,6 +393,9 @@ pub async fn put_design_system(session: &Session, canvas_id: &str, payload: &Val
             )
             .into());
         }
+    }
+    if by == SavedBy::Ai {
+        doc.insert(AI_REV.into(), json!(prev_rev.max(0) + 1));
     }
     doc.insert("designSystem".into(), Value::Object(cleaned));
     write_doc(&c.id, &doc)?;

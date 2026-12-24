@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { DesignComponent } from '../../../api/canvases';
 import { best, entryOf, find, type Entry, type Kind } from '../edit/elements';
 import { ShellIcon } from './ShellIcon';
 import shell from './Shell.module.css';
@@ -8,26 +9,35 @@ const GROUPS = ['Layout', 'Content', 'Form'] as const;
 /** How far the pointer goes before a press on an entry becomes a drag. */
 const DRAG_FROM = 4;
 
+/** A thing that can be put in: one of the list, or a component of the canvas, named by its tag. */
+export type Thing = Kind | `component:${string}`;
+
+/** The component a thing stands for, or `undefined` for a thing of the list. */
+export const componentOf = (thing: Thing, all: DesignComponent[]) =>
+  thing.startsWith('component:') ? all.find((c) => thing === `component:${c.tag}`) : undefined;
+
 interface Props {
+  /** The components of the canvas, listed after the other things. */
+  components: DesignComponent[];
   /** Where a new thing goes, in words. */
   foot: string;
   /** Where it stands on the plane, and how high it may be. */
   at: { left: number; top: number; maxHeight: number };
   /** Point at the place for an entry; `null` when none is pointed at. */
-  onPoint: (kind: Kind | null) => void;
-  onPick: (kind: Kind) => void;
+  onPoint: (kind: Thing | null) => void;
+  onPick: (kind: Thing) => void;
   /** An entry is dragged to a place on the screen. */
-  onDrag: (kind: Kind, at: { clientX: number; clientY: number }) => void;
+  onDrag: (kind: Thing, at: { clientX: number; clientY: number }) => void;
   /** It is let go there, or not at all (`null`). */
-  onDrop: (kind: Kind, at: { clientX: number; clientY: number } | null) => void;
+  onDrop: (kind: Thing, at: { clientX: number; clientY: number } | null) => void;
   /** @param press - The press somewhere else that closed it, when that is how. */
   onClose: (press?: PointerEvent) => void;
 }
 
 /** What can be put into a frame: a list to look through, to search, and to click or drag from (board EditInsert). */
-export function InsertPanel({ foot, at, onPoint, onPick, onDrag, onDrop, onClose }: Props) {
+export function InsertPanel({ components, foot, at, onPoint, onPick, onDrag, onDrop, onClose }: Props) {
   const [words, setWords] = useState('');
-  const [chip, setChip] = useState<{ kind: Kind; x: number; y: number } | null>(null);
+  const [chip, setChip] = useState<{ kind: Thing; x: number; y: number } | null>(null);
   const panel = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
   const now = useRef({ onDrag, onDrop, onClose, onPoint });
@@ -53,7 +63,7 @@ export function InsertPanel({ foot, at, onPoint, onPick, onDrag, onDrop, onClose
   const held = useRef<(() => void) | null>(null);
   useEffect(() => () => held.current?.(), []);
   const dragged = useRef(false);
-  const press = (e: React.PointerEvent, kind: Kind) => {
+  const press = (e: React.PointerEvent, kind: Thing) => {
     dragged.current = false;
     if (e.button !== 0) return;
     const from = { x: e.clientX, y: e.clientY };
@@ -162,6 +172,15 @@ export function InsertPanel({ foot, at, onPoint, onPick, onDrag, onDrop, onClose
       {e.name}
     </button>
   );
+  const plain = (s: string) =>
+    s
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/đ/gi, 'd')
+      .toLowerCase();
+  const mine = components.filter((c) => plain(c.name).includes(plain(words.trim())));
+  const nameOf = (thing: Thing) => componentOf(thing, components)?.name ?? entryOf(thing as Kind).name;
+  const iconOf = (thing: Thing) => (componentOf(thing, components) ? 'component' : entryOf(thing as Kind).icon);
 
   return (
     <>
@@ -199,7 +218,41 @@ export function InsertPanel({ foot, at, onPoint, onPick, onDrag, onDrop, onClose
               </div>
             ) : null;
           })}
-          {!found.length && (
+          {(!words.trim() || mine.length > 0) && (
+            <div role="group" aria-label="Components" className={styles.group}>
+              <h4>Components</h4>
+              <div className={styles.tiles}>
+                {mine.map((c) => {
+                  const thing: Thing = `component:${c.tag}`;
+                  return (
+                    <button
+                      key={c.tag}
+                      type="button"
+                      className={styles.tile}
+                      data-insert-kind={thing}
+                      title={c.name}
+                      onPointerDown={(p) => press(p, thing)}
+                      onPointerEnter={() => onPoint(thing)}
+                      onPointerLeave={() => onPoint(ready ?? null)}
+                      onFocus={() => onPoint(thing)}
+                      onBlur={() => onPoint(null)}
+                      onClick={() => (dragged.current ? undefined : onPick(thing))}
+                      data-testid={`canvas-insert-component-${c.tag}`}
+                    >
+                      <ShellIcon name="component" size={18} />
+                      <span className={styles.tileName}>{c.name}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              {!components.length && (
+                <p className={styles.nothing}>
+                  No components yet. Select something, right click and choose “Save as component”.
+                </p>
+              )}
+            </div>
+          )}
+          {!found.length && !mine.length && (
             <p className={styles.nothing} role="status">
               Nothing is called “{words.trim()}”. Try “text”, “button” or “image”.
             </p>
@@ -214,8 +267,8 @@ export function InsertPanel({ foot, at, onPoint, onPick, onDrag, onDrop, onClose
       </div>
       {chip && (
         <div className={styles.chip} style={{ left: chip.x + 8, top: chip.y + 8 }} data-testid="canvas-insert-chip">
-          <ShellIcon name={entryOf(chip.kind).icon} size={18} />
-          {entryOf(chip.kind).name}
+          <ShellIcon name={iconOf(chip.kind)} size={18} />
+          {nameOf(chip.kind)}
         </div>
       )}
     </>

@@ -46,6 +46,7 @@ async function changedAll() {
     load: () => Promise.resolve(),
     busy: () => busy,
     lost: () => undefined,
+    library: async () => 'done' as const,
     apply: (f) => void (page = f.text),
     shared: async (_name, value, from): Promise<SharedDone> => {
       await gate;

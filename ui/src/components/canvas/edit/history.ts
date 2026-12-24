@@ -5,7 +5,7 @@
  * thing a step is about to put back was changed since (by somebody else, an AI, or another tab), undo does nothing and
  * says so; the caller asks, then either forces the step or drops it.
  */
-import type { CanvasBoard, CanvasDoc } from '../../../api/canvases';
+import type { CanvasBoard, CanvasDoc, DesignComponent, DesignToken } from '../../../api/canvases';
 import { COMING } from './source';
 
 const LISTS = ['pages', 'boards', 'notes', 'arrows', 'labels'] as const;
@@ -47,7 +47,21 @@ export interface SharedStep {
   /** In the frame it was changed from, the element gave up its own value in the same step. */
   frame?: FrameStep;
 }
-export type Step = PlaneStep | FrameStep | SharedStep;
+/** What of the design system is this canvas's own. */
+export interface Library {
+  source_canvas_id: string | null;
+  tokens: DesignToken[];
+  shared_css: string;
+  components: DesignComponent[];
+}
+/** A change made under "Shared styles": the styles and components before and after, and the frames written with it. */
+export interface LibraryStep {
+  kind: 'library';
+  before: Library;
+  after: Library;
+  frames: FrameStep[];
+}
+export type Step = PlaneStep | FrameStep | SharedStep | LibraryStep;
 
 /** What is on the canvas at the moment of an undo or a redo. */
 export interface Now {
@@ -61,7 +75,7 @@ export interface Now {
 /** Something a step would replace although it was changed since the step was made. */
 export interface Changed {
   /** `shared`: a shared style, `id` being its name in the page. */
-  list: ListName | 'frame' | 'shared';
+  list: ListName | 'frame' | 'shared' | 'library';
   id: string;
   /** Their change is in other fields than the step's, so it stays even when the step is forced. */
   stays?: boolean;
@@ -170,6 +184,7 @@ export function diffDocs(before: CanvasDoc, after: CanvasDoc): ItemChange[] {
 
 const noop = (step: Step): boolean => {
   if (step.kind === 'plane') return step.changes.every((c) => sameItem(c.before, c.after));
+  if (step.kind === 'library') return !step.frames.length && JSON.stringify(step.before) === JSON.stringify(step.after);
   return step.before === step.after && (step.kind === 'frame' || !step.frame || noop(step.frame));
 };
 
@@ -258,11 +273,23 @@ export class CanvasHistory {
     return made;
   }
 
+  /**
+   * Fold a change of the shared styles into the step before it, when both are only styles and one follows the other.
+   */
+  joinLibrary(step: LibraryStep): boolean {
+    const last = this.done[this.done.length - 1];
+    if (last?.kind !== 'library' || last.frames.length || step.frames.length) return false;
+    if (JSON.stringify(last.after) !== JSON.stringify(step.before)) return false;
+    last.after = step.after;
+    this.undone = [];
+    return true;
+  }
+
   /** Every page text of a frame that undo and redo can bring back. */
   textsOf(boardId: string): string[] {
-    return [...this.done, ...this.undone].flatMap((s) =>
-      own(s)?.boardId === boardId ? [own(s)!.before, own(s)!.after] : [],
-    );
+    return [...this.done, ...this.undone]
+      .flatMap((s) => (s.kind === 'library' ? s.frames : [own(s)]))
+      .flatMap((f) => (f?.boardId === boardId ? [f.before, f.after] : []));
   }
 
   /** Take back the step being made (a drag that was cancelled): the plane as it was, and nothing to redo. */
@@ -411,6 +438,13 @@ export class CanvasHistory {
     const step = only ?? from[from.length - 1];
     const at = step ? from.lastIndexOf(step) : -1;
     if (!step || at < 0) return { kind: 'none' };
+
+    // its styles and frames are written by the caller, which has looked for changes of others first
+    if (step.kind === 'library') {
+      from.splice(at, 1);
+      to.push(step);
+      return { kind: 'done', doc: now.doc };
+    }
 
     if (step.kind !== 'plane') {
       const frame = own(step);

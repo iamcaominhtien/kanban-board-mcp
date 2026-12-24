@@ -55,6 +55,8 @@ const PATHS = {
   dropdown: 'M4 8h16v8H4zM14 11l2 2 2-2',
   // arranging, and the list of layers
   group: 'M4 4h6v6H4zM14 14h6v6h-6zM14 4h6M20 4v6M4 14v6h6',
+  component:
+    'M12 3l3.5 3.5L12 10 8.5 6.5zM6.5 8.5L10 12l-3.5 3.5L3 12zM17.5 8.5L21 12l-3.5 3.5L14 12zM12 14l3.5 3.5L12 21l-3.5-3.5z',
   alignLeft: 'M4 4v16M8 8h10M8 14h6',
   alignCentre: 'M12 4v16M6 8h12M8 14h8',
   alignRight: 'M20 4v16M6 8h10M10 14h6',

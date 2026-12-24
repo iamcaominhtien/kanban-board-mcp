@@ -1181,7 +1181,8 @@ pub async fn read_canvas_design_system(canvas_id: &str, section: Option<&str>) -
 }
 
 /// Create or update a canvas's Design System (`data`: JSON string or object with `tokens`, `shared_css`, `components`,
-/// and/or `source_canvas_id`). Returns the resolved Design System with its new `rev`.
+/// and/or `source_canvas_id`; an optional `base_rev` refuses the write when the `rev` moved on since it was read).
+/// Returns the resolved Design System with its new `rev`.
 pub async fn write_canvas_design_system(canvas_id: &str, data: &Value) -> ToolResult {
     notify_on_success(async {
         let session = common::async_session();
@@ -1192,7 +1193,9 @@ pub async fn write_canvas_design_system(canvas_id: &str, data: &Value) -> ToolRe
                 .map_err(|e| ToolError::Value(format!("canvas_design_system data must be valid JSON: {e}")))?,
             other => other.clone(),
         };
-        let ds = canvases::design_system::put_design_system(&session, &c.id, &parsed).await.map_err(canvas_error)?;
+        let by = canvases::design_system::SavedBy::Ai;
+        let ds =
+            canvases::design_system::put_design_system(&session, &c.id, &parsed, by).await.map_err(canvas_error)?;
         Ok(Value::Object(ds))
     })
     .await

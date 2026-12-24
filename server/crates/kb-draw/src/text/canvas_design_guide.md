@@ -193,4 +193,5 @@ returned `markdown` line on its own line in that ticket or page (`manage_ticket`
   `rev` has not changed). Always reuse existing `var(--token)` CSS variables and `<ds-...>` custom elements instead of
   hardcoding hex colors or duplicating markup. When creating a new reusable component or updating Foundation tokens,
   update the Design System at the source via `docs_write(action="canvas_design_system", canvas_id=..., data=...)` so
-  every board on the canvas updates automatically.
+  every board on the canvas updates automatically. Put the `rev` you read in `data` as `base_rev`: the save is then
+  refused, instead of replacing it, when someone else saved since.

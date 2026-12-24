@@ -770,7 +770,7 @@ async fn get_design_system(headers: HeaderMap, Path(canvas_id): Path<String>) ->
 /// Update a canvas's Design System (tokens, shared_css, components, source_canvas_id).
 async fn put_design_system(headers: HeaderMap, Path(canvas_id): Path<String>, Json(body): Json<Value>) -> Reply {
     let session = kb_db::session();
-    let ds = svc::design_system::put_design_system(&session, &canvas_id, &body)
+    let ds = svc::design_system::put_design_system(&session, &canvas_id, &body, svc::design_system::SavedBy::Person)
         .await
         .map_err(|e| docs_error(&headers, e))?;
     changed().await;

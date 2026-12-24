@@ -14,11 +14,11 @@ import {
   type ReactNode,
   type Ref,
 } from 'react';
-import { boardFileUrl, canvasFailure, type CanvasBoard } from '../../../api/canvases';
+import { boardFileUrl, canvasFailure, type CanvasBoard, type DesignComponent } from '../../../api/canvases';
 import { AskDialog } from '../safety/AskDialog';
 import { FloatBar } from '../shell/PlaneBits';
 import { menuAt, menuAtPoint, type Entries, type MenuAt } from '../shell/PopMenu';
-import { InsertPanel } from '../shell/InsertPanel';
+import { componentOf, InsertPanel, type Thing } from '../shell/InsertPanel';
 import insertStyles from '../shell/InsertPanel.module.css';
 import { ShellIcon } from '../shell/ShellIcon';
 import shell from '../shell/Shell.module.css';
@@ -36,9 +36,11 @@ import {
   signIn,
   tooBigWords,
   type Kind,
+  marginOf,
   type Room,
 } from './elements';
 import type { FrameStore } from './frameStore';
+import { copyMarkup, untied } from './components';
 import { detachStyle, type Box } from './geometry';
 import { liftGhost, type Ghost } from './ghost';
 import type { FrameStep } from './history';
@@ -94,7 +96,11 @@ export interface FrameEditorHandle {
   /** Undo or redo put another page text in the store. */
   travelled: (tag: number | undefined, dir: 'undo' | 'redo') => void;
   /** Put a new thing in, where the insert list would. */
-  insert: (kind: Kind) => void;
+  insert: (kind: Thing) => void;
+  /** A new thing is dragged over a place of the screen (`null`: not any more). */
+  dragThing: (thing: Thing, at: { clientX: number; clientY: number } | null) => void;
+  /** It is let go there, or not at all (`null`). */
+  dropThing: (thing: Thing, at: { clientX: number; clientY: number } | null) => void;
   /** Files are held over a place of the screen (`null`: not any more). `false` when that is not in the frame. */
   over: (at: { clientX: number; clientY: number } | null) => boolean;
   /** Files are let go there. `false` when that is not in the frame. */
@@ -139,6 +145,10 @@ interface Props {
   /** Start a comment at a place of the frame (0 to 1 each way); without it nobody may comment. */
   onComment?: (x: number, y: number) => void;
   /** The insert list is open. */
+  /** The components of the canvas, to be put into the frame. */
+  components: DesignComponent[];
+  /** "Save as component" was picked for the selected part. */
+  onSaveComponent: () => void;
   inserting: boolean;
   onInserting: (open: boolean, press?: PointerEvent) => void;
   /** The frame is empty and its owner wants it so: the tool bar says how to go on. */
@@ -1287,7 +1297,12 @@ export function FrameEditor(props: Props) {
         .then((r) => (r.ok ? r.blob() : null))
         .then((b) => b && new File([b], name, { type: b.type }))
         .catch(() => null);
-    const next: Clipboard = { boardId, clips: clip(els, s.file.text, read), words: called(els) };
+    const next: Clipboard = {
+      canvasId: now.current.canvasId,
+      boardId,
+      clips: clip(els, s.file.text, read),
+      words: called(els),
+    };
     hold(next);
     copies.current = { of: next, els: new WeakSet(els) };
     // a picture copied elsewhere before is not what Ctrl V means now
@@ -1348,6 +1363,8 @@ export function FrameEditor(props: Props) {
               .map((c) =>
                 same && c.text !== null ? sameText(c, parent.ownerDocument) : dressed(c, parent, before, srcs),
               )
+              // another canvas may have a component of the same name that is not this one
+              .map((t) => (held.canvasId === now.current.canvasId ? t : untied(t)))
               .map(unmarked);
             const made = write1({ parent, before }, text.join('\n'));
             if (!made) return;
@@ -1409,10 +1426,10 @@ export function FrameEditor(props: Props) {
     sizeTimer.current = window.setTimeout(() => selRef.current === el && setShownOnce(el), 1000);
   };
   /** Something was picked while the frame was still being opened. */
-  const waiting = useRef<Kind | null>(null);
+  const waiting = useRef<Thing | null>(null);
 
   /** Bring a part into view: in the frame, then the frame on the plane. */
-  const showPart = (el: Element, added?: Kind) => {
+  const showPart = (el: Element, added?: Thing) => {
     reveal(el);
     const { at: where, zoom: z, room: r, onGlide, say } = now.current;
     const b = el.getBoundingClientRect();
@@ -1423,7 +1440,7 @@ export function FrameEditor(props: Props) {
     if (!dx && !dy) return;
     onGlide(dx, dy, (back) => {
       if (!added) return;
-      const name = entryOf(added).name.toLowerCase();
+      const name = componentOf(added, now.current.components) ? 'component' : entryOf(added as Kind).name.toLowerCase();
       const close = say(
         `Added ${/^[aeiou]/.test(name) ? 'an' : 'a'} ${name} ${dy > 0 ? 'above' : 'below'} what you see.`,
         {
@@ -1470,12 +1487,17 @@ export function FrameEditor(props: Props) {
     });
   };
 
-  const put = (kind: Kind, place: Place) =>
+  /** The page text of a thing for a place. */
+  const written = (thing: Thing, room: Room) => {
+    const component = componentOf(thing, now.current.components);
+    return component ? copyMarkup(component, marginOf(room)) : markup(thing as Kind, room);
+  };
+  const put = (kind: Thing, place: Place) =>
     holding(() =>
       change(
         [place.parent, place.before],
         ([parent, before]) => {
-          const made = parent && writeAt({ parent, before }, (room) => markup(kind, room));
+          const made = parent && writeAt({ parent, before }, (room) => written(kind, room));
           if (!made) return;
           setRing(null);
           setHover(null);
@@ -1491,7 +1513,7 @@ export function FrameEditor(props: Props) {
       ),
     );
   /** Put a new thing where the insert list says it goes. */
-  const insertKind = (kind: Kind) => {
+  const insertKind = (kind: Thing) => {
     now.current.onInserting(false);
     setAimed(null);
     if (!ready) waiting.current = kind;
@@ -2304,6 +2326,13 @@ export function FrameEditor(props: Props) {
     if (run) type(run);
   };
 
+  const dragThing = (_: Thing, where: { clientX: number; clientY: number } | null) =>
+    setAimed((where && placeAt(where)?.aim) || null);
+  const dropThing = (thing: Thing, where: { clientX: number; clientY: number } | null) => {
+    const to = where && placeAt(where);
+    setAimed(null);
+    if (to) put(thing, { parent: to.parent, before: to.before });
+  };
   useImperativeHandle(handle, () => ({
     key: (e) => {
       if (typing || act.current) return true;
@@ -2423,6 +2452,8 @@ export function FrameEditor(props: Props) {
       void again(() => session.current?.travelled(tag, dir) ?? Promise.resolve(false));
     },
     insert: insertKind,
+    dragThing,
+    dropThing,
     menu: () => void menuOfSelection(),
     over: (where) => {
       const to = where && placeAt(where);
@@ -2554,6 +2585,13 @@ export function FrameEditor(props: Props) {
               off: why('ungroup'),
               run: ungroup,
               testId: 'frame-menu-ungroup',
+            },
+            {
+              label: 'Save as component',
+              icon: 'component',
+              off: many ? 'Group them first' : undefined,
+              run: () => now.current.onSaveComponent(),
+              testId: 'frame-menu-component',
             },
             'sep',
             {
@@ -2831,11 +2869,12 @@ export function FrameEditor(props: Props) {
     if (lack > 0 && spare >= lack) props.onGlide(panelLeft ? lack : -lack, 0);
   }, [props.inserting, entering]); // eslint-disable-line react-hooks/exhaustive-deps
   const newPlace = props.inserting && doc ? landing(live, doc) : null;
-  const aim = (kind: Kind | null) => {
+  const aim = (kind: Thing | null) => {
     const d = session.current?.doc;
     if (!kind || !d || !open()) return setAimed(null);
     const place = landing(selRef.current, d);
-    setAimed({ words: `${entryOf(kind).name} goes here`, mark: markAt(place), under: false });
+    const name = componentOf(kind, now.current.components)?.name ?? entryOf(kind as Kind).name;
+    setAimed({ words: `${name} goes here`, mark: markAt(place), under: false });
   };
   const sending = jobs.current.filter((j) => here(j.el));
   const blanks = doc ? Array.from(doc.querySelectorAll('img[data-kb-id]:not([src])')) : [];
@@ -3118,6 +3157,7 @@ export function FrameEditor(props: Props) {
       />
       {props.inserting && !passive && (
         <InsertPanel
+          components={props.components}
           at={{
             left: panelLeft ? 12 : Math.max(12, room.w - PANEL + 12),
             top: panelTop,
@@ -3127,12 +3167,10 @@ export function FrameEditor(props: Props) {
           foot={newPlace ? placeWords(newPlace) : 'The frame is being opened…'}
           onPoint={aim}
           onPick={insertKind}
-          onDrag={(_, e) => setAimed(placeAt(e)?.aim ?? null)}
+          onDrag={dragThing}
           onDrop={(kind, e) => {
-            const to = e && placeAt(e);
-            setAimed(null);
             props.onInserting(false);
-            if (to) put(kind, { parent: to.parent, before: to.before });
+            dropThing(kind, e);
           }}
           onClose={(press) => {
             setAimed(null);

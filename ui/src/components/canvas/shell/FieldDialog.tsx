@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import safety from '../safety/safety.module.css';
 import { useDialogKeys } from './useDialogKeys';
@@ -13,7 +13,7 @@ export interface AskedField {
 
 /**
  * Asks for one or more words or numbers, in place of the browser's own box.
- * @param props.problem - Says what is wrong with what was typed, or null: the button is off while it says something.
+ * @param props.problem - Says what is wrong with what was typed, or null: the button is off while it is not null; an empty text shows nothing.
  * @param props.onDone - Called with what was typed, in the order of `fields`.
  */
 export function FieldDialog({
@@ -24,7 +24,10 @@ export function FieldDialog({
   onDone,
   onClose,
   testId,
+  children,
 }: {
+  /** Shown above the fields: a preview of what is named. */
+  children?: ReactNode;
   title: string;
   fields: AskedField[];
   submit: string;
@@ -57,10 +60,11 @@ export function FieldDialog({
         data-testid={testId}
         onSubmit={(e) => {
           e.preventDefault();
-          if (!wrong) onDone(values);
+          if (wrong === null) onDone(values);
         }}
       >
         <h3>{title}</h3>
+        {children}
         {fields.map((f, i) => (
           <label key={f.label} style={{ display: 'flex', flexDirection: 'column', gap: 4, fontWeight: 600 }}>
             {f.label}
@@ -83,7 +87,7 @@ export function FieldDialog({
           <button type="button" className={safety.btn} onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className={`${safety.btn} ${safety.primary}`} disabled={!!wrong}>
+          <button type="submit" className={`${safety.btn} ${safety.primary}`} disabled={wrong !== null}>
             {submit}
           </button>
         </div>

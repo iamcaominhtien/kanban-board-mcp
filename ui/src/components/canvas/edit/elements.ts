@@ -95,7 +95,8 @@ const STAR = 'M12 4l2.5 5 5.5.8-4 3.9 1 5.5-5-2.6-5 2.6 1-5.5-4-3.9 5.5-.8z';
 export const BLANK_PICTURE = { height: '76px', background: '#e6eae6', 'border-radius': '8px' };
 
 const px = (n = 0) => (n ? `${n}px` : '0');
-const marginOf = ({ space: s = {} }: Room) =>
+/** The margin a place asks of what is put in it. */
+export const marginOf = ({ space: s = {} }: Room) =>
   s.top || s.bottom || s.left || s.right
     ? `${px(s.top)} ${px(s.right)} ${px(s.bottom)} ${px(s.left)}`.replace(/^(\S+) (\S+) \1 \2$/, '$1 $2')
     : '';
