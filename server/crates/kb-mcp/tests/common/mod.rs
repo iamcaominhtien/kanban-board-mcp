@@ -173,6 +173,9 @@ pub fn golden_path(name: &str) -> String {
 /// Compare what a server answered (`got`: `{case: reply}`) with the golden file recorded from the Python server.
 /// `PARITY_TARGET=python KANBAN_WRITE_GOLDEN=1` writes the file first.
 pub fn check_golden(name: &str, got: &Map<String, Value>) {
+    // on macOS the real path of a temporary folder starts with /private, on Linux it does not
+    let text = json!(got).to_string().replace("/private<", "<");
+    let got: &Map<String, Value> = &serde_json::from_str(&text).expect("json");
     let path = golden_path(name);
     if std::env::var("KANBAN_WRITE_GOLDEN").is_ok_and(|v| v == "1") {
         // Since 5.0 the Rust server is the contract (the Python one is gone): a deliberate change of an answer is

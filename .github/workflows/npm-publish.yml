@@ -3,10 +3,12 @@ name: Publish to npm
 # Publishes @iamcaominhtien1905/kanban-board-mcp: a small main package plus one package per platform that holds the
 # prebuilt kanban-server, kanban-mcp-stdio, the built UI and the draw.io editor (see npm/README or CHANGELOG).
 #
-# - release.yml calls this after it creates the GitHub release, so npm and the release carry the same version.
+# - release.yml calls this for a new version, beside the GitHub release.
+# - macOS has jobs of its own: GitHub is often slow to give a macOS machine, and Windows and Linux do not wait for it.
+#   Until its package is there, the main package gives a Mac the newest one before it (npm/scripts/pack.js).
 # - Run it by hand (Actions > Publish to npm) to publish a version that is already tagged, or to try a build:
 #   with `publish` off it builds, packs and smoke-tests, and publishes nothing.
-# - A pull request that touches npm/ runs the node tests only.
+# - A pull request that touches npm/ runs the node tests in ci-npm.yml.
 #
 # Needs the repository secret NPM_TOKEN (an npm automation token that may publish under @iamcaominhtien1905).
 
@@ -25,10 +27,6 @@ on:
         description: "Publish to npm (off = build and test only)"
         type: boolean
         default: false
-  pull_request:
-    paths:
-      - npm/**
-      - .github/workflows/npm-publish.yml
 
 env:
   NODE_VERSION: '20'
@@ -52,18 +50,17 @@ jobs:
 
   build:
     name: Build (${{ matrix.key }})
-    if: github.event_name != 'pull_request'
     needs: test
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { os: macos-latest, key: darwin }
           - { os: windows-latest, key: win32-x64 }
           # the oldest hosted Ubuntu: a program built there also runs on newer glibc
           - { os: ubuntu-22.04, key: linux-x64 }
-    steps:
+    steps: &build
       - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
@@ -124,16 +121,32 @@ jobs:
           path: npm/dist/${{ matrix.key }}
           if-no-files-found: error
 
+  build-macos:
+    name: Build (${{ matrix.key }})
+    needs: test
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      matrix:
+        include:
+          - { os: macos-latest, key: darwin }
+    steps: *build
+
   publish:
     name: Publish
-    needs: build
+    needs: [test, build]
     # a manual run publishes only when asked; a call from release.yml publishes unless it says otherwise
-    if: ${{ github.event_name != 'pull_request' && inputs.publish }}
+    # also when one of the two builds failed: the other is published
+    if: ${{ !cancelled() && needs.test.result == 'success' && inputs.publish }}
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - { artifacts: "npm-{win32,linux}-*", main: true }
     permissions:
       contents: read
       id-token: write # npm provenance
-    steps:
+    steps: &publish
       - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
@@ -143,18 +156,20 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          pattern: npm-*
+          pattern: ${{ matrix.artifacts }}
           path: npm/dist
-          # npm-darwin -> npm/dist/npm-darwin: moved to npm/dist/darwin below
 
       - name: Lay out the packages
         run: |
+          shopt -s nullglob
+          # npm-linux-x64 -> linux-x64
           for dir in npm/dist/npm-*; do mv "$dir" "npm/dist/${dir#npm/dist/npm-}"; done
-          node npm/scripts/pack.js main
+          if [ -z "$(ls npm/dist 2>/dev/null)" ]; then echo "No platform was built" >&2; exit 1; fi
+          if [ "${{ matrix.main }}" = true ]; then node npm/scripts/pack.js main; fi
           ls npm/dist
 
-      # Platform packages first: the main package depends on them by exact version. A version that is already on npm
-      # is skipped, so a failed run can be started again.
+      # Platform packages first, then the main package that picks one of them. A version that is already on npm is
+      # skipped, so a failed run can be started again.
       - name: Publish
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
@@ -162,6 +177,7 @@ jobs:
           set -euo pipefail
           if [ -z "${NODE_AUTH_TOKEN:-}" ]; then echo "NPM_TOKEN is not set" >&2; exit 1; fi
           for dir in npm/dist/darwin npm/dist/win32-x64 npm/dist/linux-x64 npm/dist/main; do
+            if [ ! -d "$dir" ]; then continue; fi
             name=$(node -p "require('./$dir/package.json').name")
             version=$(node -p "require('./$dir/package.json').version")
             if npm view "$name@$version" version >/dev/null 2>&1; then
@@ -171,3 +187,17 @@ jobs:
             echo "Publishing $name@$version"
             (cd "$dir" && npm publish --access public --provenance)
           done
+
+  publish-macos:
+    name: Publish (darwin)
+    needs: build-macos
+    if: ${{ inputs.publish }}
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - { artifacts: "npm-darwin", main: false }
+    permissions:
+      contents: read
+      id-token: write # npm provenance
+    steps: *publish

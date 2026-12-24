@@ -671,6 +671,15 @@ fn short(hash: &str) -> String {
     hash.chars().take(7).collect()
 }
 
+/// A date of git's `%aI` or `%cI` with its offset written out: a newer git ends a UTC date with `Z`, an older one with
+/// `+00:00`, and the board gives one form whatever git the computer has.
+fn strict_iso(date: &str) -> String {
+    match date.strip_suffix('Z') {
+        Some(date) => format!("{date}+00:00"),
+        None => date.to_string(),
+    }
+}
+
 /// The words of a git output as owned strings (`out.split()`).
 fn words(text: &str) -> Vec<String> {
     pytext::split(text).into_iter().map(str::to_string).collect()
@@ -766,7 +775,7 @@ pub async fn commit_graph(
         commit.insert("short".into(), json!(short(h)));
         commit.insert("parents".into(), json!(parents));
         commit.insert("author".into(), json!(author));
-        commit.insert("date".into(), json!(date));
+        commit.insert("date".into(), json!(strict_iso(date)));
         commit.insert("subject".into(), json!(subject));
         commit.insert("refs".into(), Value::Array(parse_refs(decoration)));
         commits.push(commit);
@@ -957,9 +966,9 @@ pub async fn commit_detail(repo: &Repo, rev: &str, max_files: usize) -> Result<M
     out.insert("parents".into(), json!(words(parents)));
     out.insert("author".into(), json!(an));
     out.insert("author_email".into(), json!(ae));
-    out.insert("date".into(), json!(adate));
+    out.insert("date".into(), json!(strict_iso(adate)));
     out.insert("committer".into(), json!(cn));
-    out.insert("committer_date".into(), json!(cdate));
+    out.insert("committer_date".into(), json!(strict_iso(cdate)));
     out.insert("subject".into(), json!(subject));
     out.insert("body".into(), json!(body.trim_matches('\n')));
     out.insert("files".into(), Value::Array(listed));

@@ -34,7 +34,15 @@ async fn test_creating_a_team_and_running_it_leave_audit_entries() {
     let r = c.post(&format!("/tickets/{tid}/ai/run"), json!({})).await;
     assert!(r.status == 200 || r.status == 201, "{}", r.text());
     wait_run(c, &tid, &["finished", "failed"]).await;
-    let rows = entries(&f, &pid).await;
+    // the run shows its end a moment before the audit row of it is written: wait for the row, up to 10 s
+    let mut rows = entries(&f, &pid).await;
+    for _ in 0..100 {
+        if rows.iter().any(|r| matches!(r["action"].as_str(), Some("run_finished" | "run_failed"))) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        rows = entries(&f, &pid).await;
+    }
     let actions: Vec<&str> = rows.iter().filter_map(|r| r["action"].as_str()).collect();
     assert_eq!(actions[0], "team_created");
     assert!(rows[0]["member_id"] == team["id"] && rows[0]["member_name"] == team["name"]);

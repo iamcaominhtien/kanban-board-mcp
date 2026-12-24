@@ -32,6 +32,8 @@ export function StreamPill({ targetKind, targetId }: Props) {
   const mode: StreamDeliveryMode = data?.mode ?? 'batch';
   const pendingCount = data?.pendingCount ?? 0;
   const working = subs.some((s) => s.status === 'working');
+  // sent to an AI that has no call open: it reads them when it listens again
+  const unread = Math.max(0, ...subs.filter((s) => !s.waiting).map((s) => s.queuedCount ?? 0));
 
   const changeMode = async (next: StreamDeliveryMode) => {
     if (next === mode || busy) return;
@@ -49,13 +51,20 @@ export function StreamPill({ targetKind, targetId }: Props) {
   const flush = async () => {
     if (busy || pendingCount === 0) return;
     setBusy(true);
+    // an AI with no call open (working, or gone without saying) reads nothing until it listens again
+    const reading = subs.some((s) => s.waiting);
     try {
       const res = await flushCommentStream(targetKind, targetId);
       stream.refresh();
-      toast.success(
-        `Sent ${res.delivered} ${res.delivered === 1 ? 'comment' : 'comments'} to AI`,
-        res.subscribers > 1 ? `Delivered to ${res.subscribers} watching AIs.` : undefined,
-      );
+      const comments = `${res.delivered} ${res.delivered === 1 ? 'comment' : 'comments'}`;
+      if (!reading) {
+        toast.success(`Queued ${comments} for the AI`, 'It gets them when it listens again.');
+      } else {
+        toast.success(
+          `Sent ${comments} to AI`,
+          res.subscribers > 1 ? `Delivered to ${res.subscribers} watching AIs.` : undefined,
+        );
+      }
     } catch {
       toast.error('Could not send comments to AI');
     } finally {
@@ -78,7 +87,7 @@ export function StreamPill({ targetKind, targetId }: Props) {
 
   const copySnippet = () => {
     const cmd = streamSubscribeSnippet(targetKind, targetId);
-    void navigator.clipboard?.writeText(cmd).then(() => toast.success('Copied AI stream subscribe command'));
+    void navigator.clipboard?.writeText(cmd).then(() => toast.success('Copied. Paste it into your AI chat.'));
   };
 
   if (subs.length === 0) {
@@ -92,20 +101,25 @@ export function StreamPill({ targetKind, targetId }: Props) {
           title="No AI watching yet — click to copy subscribe command"
         >
           <span className={styles.dot} />
-          AI Stream
+          {pendingCount > 0 ? `AI Stream · ${pendingCount} waiting` : 'AI Stream'}
         </button>
       </div>
     );
   }
 
+  // a long name is cut so the header stays on one line; the tooltip has it in full
+  const short = (name: string) => (name.length > 28 ? `${name.slice(0, 27).trimEnd()}…` : name);
+  // "Listening" would be false beside comments nobody has a call open to read
+  const idle = unread > 0 && !subs.some((s) => s.waiting) ? 'Not listening' : 'Listening';
   const label =
     subs.length === 1
-      ? `${subs[0].agentName} · ${subs[0].status === 'working' ? 'Working' : 'Listening'}`
-      : `${subs.length} AIs · ${working ? 'Working' : 'Listening'}`;
+      ? `${short(subs[0].agentName)} · ${subs[0].status === 'working' ? 'Working' : idle}`
+      : `${subs.length} AIs · ${working ? 'Working' : idle}`;
 
   return (
     <div className={styles.wrap} data-testid="comment-stream-pill">
-      {mode === 'batch' && pendingCount > 0 && (
+      {/* realtime queues too: a comment an AI that stopped listening may still hold */}
+      {pendingCount > 0 && (
         <button
           type="button"
           className={styles.sendBtn}
@@ -116,6 +130,11 @@ export function StreamPill({ targetKind, targetId }: Props) {
         >
           Send {pendingCount} to AI
         </button>
+      )}
+      {unread > 0 && (
+        <span className={styles.pill} title="The AI gets these when it listens again" data-testid="stream-unread">
+          {unread} not read yet
+        </span>
       )}
       <div className={styles.modeBar} role="group" aria-label="Stream delivery mode">
         <button
@@ -153,7 +172,7 @@ export function StreamPill({ targetKind, targetId }: Props) {
           className={styles.kickBtn}
           disabled={busy}
           onClick={() => void kickAll()}
-          title="Disconnect watching AI"
+          title="Stop listening. The AI listens again when you next ask it to change this."
           aria-label="Disconnect watching AI"
         >
           ×

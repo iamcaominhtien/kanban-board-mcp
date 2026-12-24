@@ -4,10 +4,9 @@
 //! they are read, the AI's prompt and a job's document.
 //!
 //! A layout is described as data, so each test recreates the folder (files in the listed order, links, `git init`).
-//! `Path.rglob` keeps the first twelve `package.json` in the order the system lists the folders, so a layout with
-//! manifests in several folders is compared exactly when this machine lists every folder as it was listed when the
-//! vectors were made (the same file system: the usual case), and in a normalised order (packages sorted, suggestions not
-//! compared) otherwise.
+//! The scan takes the entries of a folder by name, so a layout is compared exactly on every file system. (Python took
+//! them as the system listed them; the six layouts whose answer hung on that order were recorded again from the Rust server
+//! when it stopped doing so.)
 
 mod common;
 
@@ -64,33 +63,6 @@ fn build(root: &Path, spec: &Value) {
     }
 }
 
-/// Whether every folder of the layout is listed here in the order it was listed when the vectors were made.
-fn same_order(root: &Path, case: &Value) -> bool {
-    case["dir_order"].as_object().expect("dir_order").iter().all(|(rel, names)| {
-        let dir = if rel.is_empty() { root.to_path_buf() } else { root.join(rel) };
-        let listed: Vec<String> = std::fs::read_dir(&dir)
-            .map(|rd| rd.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect())
-            .unwrap_or_default();
-        names.as_array().expect("names").iter().map(|n| n.as_str().expect("name").to_string()).collect::<Vec<_>>()
-            == listed
-    })
-}
-
-/// `found` with what depends on the order of the folders put in a fixed order.
-fn normalised(found: &Value) -> Value {
-    let mut out = found.clone();
-    let map = out.as_object_mut().expect("an object");
-    for key in ["frameworks", "languages"] {
-        if let Some(Value::Array(items)) = map.get_mut(key) {
-            items.sort_by_key(|v| v.as_str().unwrap_or("").to_string());
-        }
-    }
-    if let Some(Value::Array(items)) = map.get_mut("packages") {
-        items.sort_by_key(|p| format!("{}|{}", p["kind"].as_str().unwrap_or(""), p["path"].as_str().unwrap_or("")));
-    }
-    out
-}
-
 fn error_of(expected: &Value) -> Option<String> {
     expected.get("error").map(|e| e[1].as_str().expect("message").to_string())
 }
@@ -108,7 +80,6 @@ async fn scan_of_every_layout() {
         let name = case["name"].as_str().expect("name");
         let root = tmp(name);
         build(&root, case);
-        let exact = !case["order_free"].as_bool().expect("flag") || same_order(&root, case);
         let got = kb_ai_scan::scan(&root.to_string_lossy()).await;
         let want = &case["scan"];
         match (&got, error_of(want)) {
@@ -116,14 +87,7 @@ async fn scan_of_every_layout() {
             (Ok(found), None) => {
                 let mut want = want.clone();
                 want["folder"] = json!(root.to_string_lossy());
-                if exact {
-                    assert_same(name, found, &want);
-                } else {
-                    eprintln!("{name}: the folders are listed in another order here, compared in a normalised order");
-                    // the folders are listed in another order here: the packages, the languages and the frameworks
-                    // are what they are in a different order
-                    assert_same(name, &normalised(found), &normalised(&want));
-                }
+                assert_same(name, found, &want);
             }
             (got, want) => panic!("{name}: got {got:?}, wanted {want:?}"),
         }
@@ -140,9 +104,6 @@ async fn suggest_of_every_layout() {
         let name = case["name"].as_str().expect("name");
         let root = tmp(name);
         build(&root, case);
-        if case["order_free"].as_bool().expect("flag") && !same_order(&root, case) {
-            continue;
-        }
         let Ok(found) = kb_ai_scan::scan(&root.to_string_lossy()).await else {
             assert!(error_of(&case["scan"]).is_some(), "{name}");
             continue;

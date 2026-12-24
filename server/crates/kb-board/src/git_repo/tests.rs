@@ -520,6 +520,14 @@ async fn test_default_base_prefers_main() {
     assert_eq!(resolve_base(&repo, None).await, "main");
 }
 
+/// The golden file covers this only on a computer whose git writes `Z` (2.56 does, 2.43 does not).
+#[test]
+fn a_utc_date_has_one_form_whatever_git_wrote_it() {
+    assert_eq!(strict_iso("2026-01-02T03:00:31Z"), "2026-01-02T03:00:31+00:00");
+    assert_eq!(strict_iso("2026-01-02T03:00:31+00:00"), "2026-01-02T03:00:31+00:00");
+    assert_eq!(strict_iso("2026-01-02T10:00:31+07:00"), "2026-01-02T10:00:31+07:00");
+}
+
 #[test]
 fn a_git_command_error_reads_as_gitpython_wrote_it() {
     let exc = GitCommandError {

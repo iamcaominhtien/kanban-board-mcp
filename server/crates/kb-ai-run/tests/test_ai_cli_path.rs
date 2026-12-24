@@ -62,6 +62,31 @@ async fn test_a_refused_or_unusable_configured_path_is_not_replaced_by_the_one_o
     );
 }
 
+/// Not in the Python file: a version manager (mise, Volta) installs `claude` as a link to a program of its own that looks
+/// at the name it was started by, so the CLI is started by the configured name, not by the file the link leads to.
+#[tokio::test]
+async fn a_configured_link_is_started_by_its_own_name() {
+    let _lock = common::init().await;
+    let tmp_path = common::tmp_path("cli-link");
+    let manager = common::script(&tmp_path.join("manager"), "shim-manager", "echo \"${0##*/}\"", true);
+    let link = |folder: &Path| {
+        std::fs::create_dir_all(folder).expect("a folder for the link");
+        let link = folder.join("claude");
+        std::os::unix::fs::symlink(&manager, &link).expect("a link");
+        link.to_string_lossy().into_owned()
+    };
+    let shim = link(&tmp_path.join("shims"));
+    let found = cli::find_cli("claude", Some(&shim)).await.0.expect("a CLI");
+    let out = std::process::Command::new(&found).output().expect("it runs");
+    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "claude", "started as {found}");
+    assert_eq!(found, shim);
+
+    // the link itself is outside the allowed folders: only the file it leads to was allowed, so that is what runs
+    let elsewhere = tempfile::tempdir().expect("a folder outside the allowed ones");
+    let outside = link(elsewhere.path());
+    assert_eq!(cli::find_cli("claude", Some(&outside)).await.0, Some(manager.to_string_lossy().into_owned()));
+}
+
 /// Not in the Python file: without a `claude` on PATH the usual install folders are looked at, in their order.
 #[tokio::test]
 async fn a_cli_that_is_not_on_path_is_looked_for_in_the_usual_install_folders() {

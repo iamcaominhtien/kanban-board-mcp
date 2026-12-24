@@ -27,25 +27,6 @@
 "links": [],
 "git": null,
 "note": "",
-"order_free": false,
-"dir_order": {
-"": [
-"src",
-"README.md",
-"tests",
-"pyproject.toml",
-"uv.lock"
-],
-"src": [
-"s"
-],
-"src/s": [
-"__init__.py"
-],
-"tests": [
-"test_s.py"
-]
-},
 "scan": {
 "folder": "<root>",
 "languages": [
@@ -154,18 +135,6 @@
 "links": [],
 "git": null,
 "note": "",
-"order_free": false,
-"dir_order": {
-"": [
-"requirements.txt",
-"tox.ini",
-"tests",
-"app.py"
-],
-"tests": [
-"test_a.py"
-]
-},
 "scan": {
 "folder": "<root>",
 "languages": [],
@@ -255,17 +224,6 @@
 "links": [],
 "git": null,
 "note": "",
-"order_free": false,
-"dir_order": {
-"": [
-"poetry.lock",
-"test",
-"pyproject.toml"
-],
-"test": [
-"test_a.py"
-]
-},
 "scan": {
 "folder": "<root>",
 "languages": [
@@ -364,16 +322,6 @@
 "links": [],
 "git": null,
 "note": "",
-"order_free": false,
-"dir_order": {
-"": [
-"tests",
-"pyproject.toml"
-],
-"tests": [
-"test_calc.py"
-]
-},
 "scan": {
 "folder": "<root>",
 "languages": [
@@ -484,22 +432,6 @@
 "links": [],
 "git": null,
 "note": "",
-"order_free": false,
-"dir_order": {
-"": [
-"src",
-"index.html",
-"package-lock.json",
-"tests",
-"package.json"
-],
-"src": [
-"main.tsx"
-],
-"tests": [
-"a.test.ts"
-]
-},
 "scan": {
 "folder": "<root>",
 "languages": [
@@ -635,17 +567,6 @@
 "links": [],
 "git": null,
 "note": "",
-"order_free": false,
-"dir_order": {
-"": [
-"__tests__",
-"pnpm-lock.yaml",
-"package.json"
-],
-"__tests__": [
-"a.test.js"
-]
-},
 "scan": {
 "folder": "<root>",
 "languages": [
@@ -769,13 +690,6 @@
 "links": [],
 "git": null,
 "note": "",
-"order_free": false,
-"dir_order": {
-"": [
-"yarn.lock",
-"package.json"
-]
-},
 "scan": {
 "folder": "<root>",
 "languages": [
@@ -902,20 +816,6 @@
 "links": [],
 "git": null,
 "note": "",
-"order_free": false,
-"dir_order": {
-"": [
-"svelte",
-"package.json",
-"electron-app"
-],
-"svelte": [
-"package.json"
-],
-"electron-app": [
-"package.json"
-]
-},
 "scan": {
 "folder": "<root>",
 "languages": [
@@ -923,8 +823,8 @@
 ],
 "frameworks": [
 "vitest",
-"svelte",
-"electron"
+"electron",
+"svelte"
 ],
 "packages": [
 {
@@ -936,20 +836,20 @@
 }
 },
 {
+"path": "electron-app",
+"kind": "node",
+"name": "el",
+"scripts": {
+"test": "echo vitest"
+}
+},
+{
 "path": "svelte",
 "kind": "node",
 "name": "sv",
 "scripts": {
 "test": "vitest run --coverage",
 "lint": "eslint ."
-}
-},
-{
-"path": "electron-app",
-"kind": "node",
-"name": "el",
-"scripts": {
-"test": "echo vitest"
 }
 }
 ],
@@ -969,11 +869,11 @@
 },
 "suggest": {
 "commands": {
-"test": "npm test -- --run && npm --prefix svelte test",
+"test": "npm test -- --run && npm --prefix electron-app test -- --run",
 "lint": "npm --prefix svelte run lint",
 "build": ""
 },
-"prepare": "npm ci && npm --prefix svelte ci && npm --prefix electron-app ci",
+"prepare": "npm ci && npm --prefix electron-app ci && npm --prefix svelte ci",
 "base_port": 5180,
 "team": [
 {
@@ -1080,67 +980,6 @@
 "links": [],
 "git": null,
 "note": "",
-"order_free": true,
-"dir_order": {
-"": [
-"packages",
-".github",
-"node_modules",
-"package.json",
-"apps",
-".claude"
-],
-"packages": [
-"b",
-"a"
-],
-"packages/b": [
-"package.json"
-],
-"packages/a": [
-"package.json"
-],
-".github": [
-"skills"
-],
-".github/skills": [
-"x"
-],
-".github/skills/x": [
-"scripts"
-],
-".github/skills/x/scripts": [
-"package.json"
-],
-"node_modules": [
-"dep"
-],
-"node_modules/dep": [
-"package.json"
-],
-"apps": [
-"web"
-],
-"apps/web": [
-"node_modules",
-"package.json"
-],
-"apps/web/node_modules": [
-"y"
-],
-"apps/web/node_modules/y": [
-"package.json"
-],
-".claude": [
-"worktrees"
-],
-".claude/worktrees": [
-"w"
-],
-".claude/worktrees/w": [
-"package.json"
-]
-},
 "scan": {
 "folder": "<root>",
 "languages": [
@@ -1148,8 +987,8 @@
 ],
 "frameworks": [
 "react",
-"jest",
-"next"
+"next",
+"jest"
 ],
 "packages": [
 {
@@ -1161,11 +1000,12 @@
 }
 },
 {
-"path": "packages/b",
+"path": "apps/web",
 "kind": "node",
-"name": "b",
+"name": "web",
 "scripts": {
-"lint": "eslint ."
+"build": "next build",
+"test": "playwright test"
 }
 },
 {
@@ -1178,12 +1018,11 @@
 }
 },
 {
-"path": "apps/web",
+"path": "packages/b",
 "kind": "node",
-"name": "web",
+"name": "b",
 "scripts": {
-"build": "next build",
-"test": "playwright test"
+"lint": "eslint ."
 }
 }
 ],
@@ -1205,11 +1044,11 @@
 },
 "suggest": {
 "commands": {
-"test": "npm test && npm --prefix packages/a test",
+"test": "npm test && npm --prefix apps/web test",
 "lint": "npm --prefix packages/b run lint",
-"build": "npm --prefix packages/a run build && npm --prefix apps/web run build"
+"build": "npm --prefix apps/web run build && npm --prefix packages/a run build"
 },
-"prepare": "npm ci && npm --prefix packages/b ci && npm --prefix packages/a ci && npm --prefix apps/web ci",
+"prepare": "npm ci && npm --prefix apps/web ci && npm --prefix packages/a ci && npm --prefix packages/b ci",
 "base_port": 5180,
 "team": [
 {
@@ -1296,20 +1135,6 @@
 "links": [],
 "git": null,
 "note": "",
-"order_free": false,
-"dir_order": {
-"": [
-"src",
-"Cargo.toml",
-"tests"
-],
-"src": [
-"main.rs"
-],
-"tests": [
-"it.rs"
-]
-},
 "scan": {
 "folder": "<root>",
 "languages": [
@@ -1401,14 +1226,6 @@
 "links": [],
 "git": null,
 "note": "",
-"order_free": false,
-"dir_order": {
-"": [
-"go.mod",
-"main_test.go",
-"main.go"
-]
-},
 "scan": {
 "folder": "<root>",
 "languages": [
@@ -1494,22 +1311,6 @@
 "links": [],
 "git": null,
 "note": "",
-"order_free": false,
-"dir_order": {
-"": [
-"src",
-"pom.xml"
-],
-"src": [
-"test"
-],
-"src/test": [
-"java"
-],
-"src/test/java": [
-"ATest.java"
-]
-},
 "scan": {
 "folder": "<root>",
 "languages": [
@@ -1601,23 +1402,6 @@
 "links": [],
 "git": null,
 "note": "",
-"order_free": false,
-"dir_order": {
-"": [
-"build.gradle",
-"src",
-"settings.gradle"
-],
-"src": [
-"test"
-],
-"src/test": [
-"java"
-],
-"src/test/java": [
-"ATest.java"
-]
-},
 "scan": {
 "folder": "<root>",
 "languages": [
@@ -1709,20 +1493,6 @@
 "links": [],
 "git": null,
 "note": "",
-"order_free": false,
-"dir_order": {
-"": [
-"App.sln",
-"App",
-"App.Tests"
-],
-"App": [
-"App.csproj"
-],
-"App.Tests": [
-"App.Tests.csproj"
-]
-},
 "scan": {
 "folder": "<root>",
 "languages": [],
@@ -1806,16 +1576,6 @@
 "links": [],
 "git": null,
 "note": "",
-"order_free": false,
-"dir_order": {
-"": [
-"composer.json",
-"tests"
-],
-"tests": [
-"ExampleTest.php"
-]
-},
 "scan": {
 "folder": "<root>",
 "languages": [],
@@ -1905,17 +1665,6 @@
 "links": [],
 "git": null,
 "note": "",
-"order_free": false,
-"dir_order": {
-"": [
-"Gemfile",
-"Gemfile.lock",
-"test"
-],
-"test": [
-"a_test.rb"
-]
-},
 "scan": {
 "folder": "<root>",
 "languages": [
@@ -2003,13 +1752,6 @@
 "links": [],
 "git": null,
 "note": "",
-"order_free": false,
-"dir_order": {
-"": [
-"Makefile",
-"main.c"
-]
-},
 "scan": {
 "folder": "<root>",
 "languages": [],
@@ -2096,12 +1838,6 @@
 "links": [],
 "git": null,
 "note": "",
-"order_free": false,
-"dir_order": {
-"": [
-"Makefile"
-]
-},
 "scan": {
 "folder": "<root>",
 "languages": [],
@@ -2210,14 +1946,6 @@
 "links": [],
 "git": null,
 "note": "",
-"order_free": false,
-"dir_order": {
-"": [
-"docker-compose.yml",
-"compose.yaml",
-"Dockerfile"
-]
-},
 "scan": {
 "folder": "<root>",
 "languages": [],
@@ -2297,12 +2025,6 @@
 "links": [],
 "git": null,
 "note": "",
-"order_free": false,
-"dir_order": {
-"": [
-"docker-compose.yml"
-]
-},
 "scan": {
 "folder": "<root>",
 "languages": [],
@@ -2402,26 +2124,6 @@
 "links": [],
 "git": null,
 "note": "",
-"order_free": false,
-"dir_order": {
-"": [
-".github",
-"package.json"
-],
-".github": [
-"workflows"
-],
-".github/workflows": [
-"odd.yxml",
-"ci.yml",
-"release.yaml",
-"sub.yml",
-"notes.txt"
-],
-".github/workflows/sub.yml": [
-"inner.yml"
-]
-},
 "scan": {
 "folder": "<root>",
 "languages": [
@@ -2526,18 +2228,6 @@
 "links": [],
 "git": null,
 "note": "",
-"order_free": false,
-"dir_order": {
-"": [
-".github"
-],
-".github": [
-"workflows"
-],
-".github/workflows": [
-"many.yml"
-]
-},
 "scan": {
 "folder": "<root>",
 "languages": [],
@@ -2642,19 +2332,6 @@
 "links": [],
 "git": null,
 "note": "",
-"order_free": false,
-"dir_order": {
-"": [
-".github"
-],
-".github": [
-"workflows"
-],
-".github/workflows": [
-"b.yml",
-"crlf.yml"
-]
-},
 "scan": {
 "folder": "<root>",
 "languages": [],
@@ -2759,13 +2436,6 @@
 "links": [],
 "git": null,
 "note": "",
-"order_free": false,
-"dir_order": {
-"": [
-".gitlab-ci.yml",
-"pyproject.toml"
-]
-},
 "scan": {
 "folder": "<root>",
 "languages": [
@@ -2861,16 +2531,6 @@
 "links": [],
 "git": null,
 "note": "",
-"order_free": false,
-"dir_order": {
-"": [
-".circleci",
-"package.json"
-],
-".circleci": [
-"config.yml"
-]
-},
 "scan": {
 "folder": "<root>",
 "languages": [
@@ -2969,17 +2629,6 @@
 "links": [],
 "git": null,
 "note": "",
-"order_free": false,
-"dir_order": {
-"": [
-"README.md",
-"data",
-"notes.txt"
-],
-"data": [
-"blob.bin"
-]
-},
 "scan": {
 "folder": "<root>",
 "languages": [],
@@ -3054,10 +2703,6 @@
 "links": [],
 "git": null,
 "note": "",
-"order_free": false,
-"dir_order": {
-"": []
-},
 "scan": {
 "folder": "<root>",
 "languages": [],
@@ -3141,22 +2786,6 @@
 "links": [],
 "git": null,
 "note": "",
-"order_free": false,
-"dir_order": {
-"": [
-"b",
-"a"
-],
-"b": [
-"c"
-],
-"b/c": [
-".keep"
-],
-"a": [
-".keep"
-]
-},
 "scan": {
 "folder": "<root>",
 "languages": [],
@@ -3252,19 +2881,6 @@
 "links": [],
 "git": null,
 "note": "",
-"order_free": false,
-"dir_order": {
-"": [
-"CLAUDE.md",
-"package.json",
-"AGENTS.md",
-".mcp.json",
-".claude"
-],
-".claude": [
-"settings.json"
-]
-},
 "scan": {
 "folder": "<root>",
 "languages": [
@@ -3389,22 +3005,6 @@
 "links": [],
 "git": null,
 "note": "",
-"order_free": false,
-"dir_order": {
-"": [
-"README.md",
-".claude"
-],
-".claude": [
-"skills"
-],
-".claude/skills": [
-"x"
-],
-".claude/skills/x": [
-"SKILL.md"
-]
-},
 "scan": {
 "folder": "<root>",
 "languages": [],
@@ -3498,24 +3098,6 @@
 "links": [],
 "git": null,
 "note": "",
-"order_free": true,
-"dir_order": {
-"": [
-"ui",
-"api",
-"package.json",
-"lib"
-],
-"ui": [
-"package.json"
-],
-"api": [
-"package.json"
-],
-"lib": [
-"package.json"
-]
-},
 "scan": {
 "folder": "<root>",
 "languages": [
@@ -3527,12 +3109,6 @@
 "packages": [
 {
 "path": ".",
-"kind": "node",
-"name": null,
-"scripts": {}
-},
-{
-"path": "ui",
 "kind": "node",
 "name": null,
 "scripts": {}
@@ -3550,6 +3126,12 @@
 "scripts": {
 "test": "mocha"
 }
+},
+{
+"path": "ui",
+"kind": "node",
+"name": null,
+"scripts": {}
 }
 ],
 "scripts": {},
@@ -3572,7 +3154,7 @@
 "lint": "",
 "build": ""
 },
-"prepare": "npm ci && npm --prefix ui ci && npm --prefix api ci && npm --prefix lib ci",
+"prepare": "npm ci && npm --prefix api ci && npm --prefix lib ci && npm --prefix ui ci",
 "base_port": 5180,
 "team": [
 {
@@ -3671,21 +3253,6 @@
 "links": [],
 "git": null,
 "note": "",
-"order_free": false,
-"dir_order": {
-"": [
-"Makefile",
-".github",
-"README.md",
-"pyproject.toml"
-],
-".github": [
-"workflows"
-],
-".github/workflows": [
-"ci.yml"
-]
-},
 "scan": {
 "folder": "<root>",
 "languages": [
@@ -3806,26 +3373,6 @@
 ],
 "git": null,
 "note": "",
-"order_free": true,
-"dir_order": {
-"": [
-"broken",
-"ui",
-"real",
-"linked",
-"package.json"
-],
-"ui": [
-"package.json",
-"pyproject.toml"
-],
-"real": [
-"package.json"
-],
-"package.json": [
-"inner.txt"
-]
-},
 "scan": {
 "folder": "<root>",
 "languages": [
@@ -3843,15 +3390,15 @@
 "scripts": {}
 },
 {
-"path": "ui",
-"kind": "node",
-"name": "ui",
-"scripts": {}
-},
-{
 "path": "real",
 "kind": "node",
 "name": "real",
+"scripts": {}
+},
+{
+"path": "ui",
+"kind": "node",
+"name": "ui",
 "scripts": {}
 },
 {
@@ -3882,7 +3429,7 @@
 "lint": "",
 "build": ""
 },
-"prepare": "npm ci && npm --prefix ui ci && npm --prefix real ci",
+"prepare": "npm ci && npm --prefix real ci && npm --prefix ui ci",
 "base_port": 5180,
 "team": [
 {
@@ -3978,22 +3525,6 @@
 ],
 "git": null,
 "note": "",
-"order_free": true,
-"dir_order": {
-"": [
-"testlink",
-"alias",
-"real",
-"loop"
-],
-"real": [
-"tests",
-"package.json"
-],
-"real/tests": [
-"t.txt"
-]
-},
 "scan": {
 "folder": "<root>",
 "languages": [
@@ -4116,13 +3647,6 @@
 "links": [],
 "git": null,
 "note": "",
-"order_free": false,
-"dir_order": {
-"": [
-"README.md",
-"package.json"
-]
-},
 "scan": {
 "error": [
 "AttributeError",
@@ -4144,12 +3668,6 @@
 "links": [],
 "git": null,
 "note": "",
-"order_free": false,
-"dir_order": {
-"": [
-"package.json"
-]
-},
 "scan": {
 "error": [
 "AttributeError",
@@ -4171,12 +3689,6 @@
 "links": [],
 "git": null,
 "note": "",
-"order_free": false,
-"dir_order": {
-"": [
-"package.json"
-]
-},
 "scan": {
 "error": [
 "AttributeError",
@@ -4198,12 +3710,6 @@
 "links": [],
 "git": null,
 "note": "",
-"order_free": false,
-"dir_order": {
-"": [
-"package.json"
-]
-},
 "scan": {
 "error": [
 "AttributeError",
@@ -4225,12 +3731,6 @@
 "links": [],
 "git": null,
 "note": "",
-"order_free": false,
-"dir_order": {
-"": [
-"package.json"
-]
-},
 "scan": {
 "error": [
 "TypeError",
@@ -4252,12 +3752,6 @@
 "links": [],
 "git": null,
 "note": "",
-"order_free": false,
-"dir_order": {
-"": [
-"package.json"
-]
-},
 "scan": {
 "error": [
 "TypeError",
@@ -4279,12 +3773,6 @@
 "links": [],
 "git": null,
 "note": "",
-"order_free": false,
-"dir_order": {
-"": [
-"package.json"
-]
-},
 "scan": {
 "folder": "<root>",
 "languages": [
@@ -4373,12 +3861,6 @@
 "links": [],
 "git": null,
 "note": "",
-"order_free": false,
-"dir_order": {
-"": [
-"package.json"
-]
-},
 "scan": {
 "folder": "<root>",
 "languages": [
@@ -4523,168 +4005,6 @@
 "links": [],
 "git": null,
 "note": "",
-"order_free": false,
-"dir_order": {
-"": [
-"x",
-"Test",
-"tests",
-"a",
-"d"
-],
-"x": [
-"x"
-],
-"x/x": [
-"x"
-],
-"x/x/x": [
-"x"
-],
-"x/x/x/x": [
-"x"
-],
-"x/x/x/x/x": [
-"x"
-],
-"x/x/x/x/x/x": [
-"x"
-],
-"x/x/x/x/x/x/x": [
-"x"
-],
-"x/x/x/x/x/x/x/x": [
-"x"
-],
-"x/x/x/x/x/x/x/x/x": [
-"x"
-],
-"x/x/x/x/x/x/x/x/x/x": [
-"x"
-],
-"x/x/x/x/x/x/x/x/x/x/x": [
-"x"
-],
-"x/x/x/x/x/x/x/x/x/x/x/x": [
-"x"
-],
-"x/x/x/x/x/x/x/x/x/x/x/x/x": [
-"x"
-],
-"x/x/x/x/x/x/x/x/x/x/x/x/x/x": [
-"x"
-],
-"x/x/x/x/x/x/x/x/x/x/x/x/x/x/x": [
-"x"
-],
-"x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x": [
-"x"
-],
-"x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x": [
-"x"
-],
-"x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x": [
-"x"
-],
-"x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x": [
-"x"
-],
-"x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x": [
-"x"
-],
-"x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x": [
-"x"
-],
-"x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x": [
-"x"
-],
-"x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x": [
-"x"
-],
-"x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x": [
-"x"
-],
-"x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x": [
-"x"
-],
-"x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x": [
-"x"
-],
-"x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x": [
-"x"
-],
-"x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x": [
-"x"
-],
-"x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x": [
-"x"
-],
-"x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x": [
-"tests"
-],
-"x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/tests": [
-"t.py"
-],
-"Test": [
-"upper.txt"
-],
-"a": [
-"b"
-],
-"a/b": [
-"c",
-"tests"
-],
-"a/b/c": [
-"test_one",
-"testing"
-],
-"a/b/c/test_one": [
-"x"
-],
-"a/b/c/testing": [
-"x"
-],
-"a/b/tests": [
-"x"
-],
-"d": [
-"d"
-],
-"d/d": [
-"d"
-],
-"d/d/d": [
-"d"
-],
-"d/d/d/d": [
-"d"
-],
-"d/d/d/d/d": [
-"d"
-],
-"d/d/d/d/d/d": [
-"d"
-],
-"d/d/d/d/d/d/d": [
-"d"
-],
-"d/d/d/d/d/d/d/d": [
-"d"
-],
-"d/d/d/d/d/d/d/d/d": [
-"d"
-],
-"d/d/d/d/d/d/d/d/d/d": [
-"d"
-],
-"d/d/d/d/d/d/d/d/d/d/d": [
-"d"
-],
-"d/d/d/d/d/d/d/d/d/d/d/d": [
-"package.json"
-]
-},
 "scan": {
 "folder": "<root>",
 "languages": [
@@ -4871,124 +4191,6 @@
 "links": [],
 "git": null,
 "note": "",
-"order_free": false,
-"dir_order": {
-"": [
-"t07",
-".hidden",
-"t13",
-"t04",
-"t01",
-"t00",
-"test",
-"t02",
-"tests",
-"t06",
-"t05",
-"t11",
-"t10",
-"t12",
-"t09",
-"t08",
-"t03"
-],
-"t07": [
-"test07"
-],
-"t07/test07": [
-"x"
-],
-".hidden": [
-"tests"
-],
-".hidden/tests": [
-"x"
-],
-"t13": [
-"test13"
-],
-"t13/test13": [
-"x"
-],
-"t04": [
-"test04"
-],
-"t04/test04": [
-"x"
-],
-"t01": [
-"test01"
-],
-"t01/test01": [
-"x"
-],
-"t00": [
-"test00"
-],
-"t00/test00": [
-"x"
-],
-"test": [
-"x"
-],
-"t02": [
-"test02"
-],
-"t02/test02": [
-"x"
-],
-"tests": [
-"x"
-],
-"t06": [
-"test06"
-],
-"t06/test06": [
-"x"
-],
-"t05": [
-"test05"
-],
-"t05/test05": [
-"x"
-],
-"t11": [
-"test11"
-],
-"t11/test11": [
-"x"
-],
-"t10": [
-"test10"
-],
-"t10/test10": [
-"x"
-],
-"t12": [
-"test12"
-],
-"t12/test12": [
-"x"
-],
-"t09": [
-"test09"
-],
-"t09/test09": [
-"x"
-],
-"t08": [
-"test08"
-],
-"t08/test08": [
-"x"
-],
-"t03": [
-"test03"
-],
-"t03/test03": [
-"x"
-]
-},
 "scan": {
 "folder": "<root>",
 "languages": [],
@@ -5099,59 +4301,6 @@
 "links": [],
 "git": null,
 "note": "",
-"order_free": false,
-"dir_order": {
-"": [
-"src",
-"dist",
-"node_modules",
-"build",
-".git-like",
-".venv"
-],
-"src": [
-"tests"
-],
-"src/tests": [
-"x"
-],
-"dist": [
-"tests"
-],
-"dist/tests": [
-"x"
-],
-"node_modules": [
-"pkg"
-],
-"node_modules/pkg": [
-"test"
-],
-"node_modules/pkg/test": [
-"x"
-],
-"build": [
-"test"
-],
-"build/test": [
-"x"
-],
-".git-like": [
-"test"
-],
-".git-like/test": [
-"x"
-],
-".venv": [
-"lib"
-],
-".venv/lib": [
-"tests"
-],
-".venv/lib/tests": [
-"x"
-]
-},
 "scan": {
 "folder": "<root>",
 "languages": [],
@@ -5271,22 +4420,6 @@
 "links": [],
 "git": null,
 "note": "",
-"order_free": false,
-"dir_order": {
-"": [
-"Makefile",
-".github",
-"README.md",
-"package.json",
-"pyproject.toml"
-],
-".github": [
-"workflows"
-],
-".github/workflows": [
-"ci.yml"
-]
-},
 "scan": {
 "folder": "<root>",
 "languages": [
@@ -5387,12 +4520,6 @@
 "links": [],
 "git": null,
 "note": "",
-"order_free": false,
-"dir_order": {
-"": [
-"package.json"
-]
-},
 "scan": {
 "folder": "<root>",
 "languages": [
@@ -5579,111 +4706,6 @@
 "links": [],
 "git": null,
 "note": "",
-"order_free": true,
-"dir_order": {
-"": [
-"py09",
-"pkg05",
-"py06",
-"pkg13",
-"py04",
-"pkg02",
-"pkg03",
-"pkg07",
-"pkg11",
-"pkg04",
-"pkg08",
-"py08",
-"pkg10",
-"py05",
-"py01",
-"py03",
-"pkg00",
-"py00",
-"pkg09",
-"pkg14",
-"pkg01",
-"py07",
-"pkg12",
-"py02",
-"pkg06"
-],
-"py09": [
-"pyproject.toml"
-],
-"pkg05": [
-"package.json"
-],
-"py06": [
-"pyproject.toml"
-],
-"pkg13": [
-"package.json"
-],
-"py04": [
-"pyproject.toml"
-],
-"pkg02": [
-"package.json"
-],
-"pkg03": [
-"package.json"
-],
-"pkg07": [
-"package.json"
-],
-"pkg11": [
-"package.json"
-],
-"pkg04": [
-"package.json"
-],
-"pkg08": [
-"package.json"
-],
-"py08": [
-"pyproject.toml"
-],
-"pkg10": [
-"package.json"
-],
-"py05": [
-"pyproject.toml"
-],
-"py01": [
-"pyproject.toml"
-],
-"py03": [
-"pyproject.toml"
-],
-"pkg00": [
-"package.json"
-],
-"py00": [
-"pyproject.toml"
-],
-"pkg09": [
-"package.json"
-],
-"pkg14": [
-"package.json"
-],
-"pkg01": [
-"package.json"
-],
-"py07": [
-"pyproject.toml"
-],
-"pkg12": [
-"package.json"
-],
-"py02": [
-"pyproject.toml"
-],
-"pkg06": [
-"package.json"
-]
-},
 "scan": {
 "folder": "<root>",
 "languages": [
@@ -5695,17 +4717,17 @@
 ],
 "packages": [
 {
-"path": "pkg05",
+"path": "pkg00",
 "kind": "node",
-"name": "p5",
+"name": "p0",
 "scripts": {
 "test": "jest"
 }
 },
 {
-"path": "pkg13",
+"path": "pkg01",
 "kind": "node",
-"name": "p13",
+"name": "p1",
 "scripts": {
 "test": "jest"
 }
@@ -5727,25 +4749,33 @@
 }
 },
 {
-"path": "pkg07",
-"kind": "node",
-"name": "p7",
-"scripts": {
-"test": "jest"
-}
-},
-{
-"path": "pkg11",
-"kind": "node",
-"name": "p11",
-"scripts": {
-"test": "jest"
-}
-},
-{
 "path": "pkg04",
 "kind": "node",
 "name": "p4",
+"scripts": {
+"test": "jest"
+}
+},
+{
+"path": "pkg05",
+"kind": "node",
+"name": "p5",
+"scripts": {
+"test": "jest"
+}
+},
+{
+"path": "pkg06",
+"kind": "node",
+"name": "p6",
+"scripts": {
+"test": "jest"
+}
+},
+{
+"path": "pkg07",
+"kind": "node",
+"name": "p7",
 "scripts": {
 "test": "jest"
 }
@@ -5759,22 +4789,6 @@
 }
 },
 {
-"path": "pkg10",
-"kind": "node",
-"name": "p10",
-"scripts": {
-"test": "jest"
-}
-},
-{
-"path": "pkg00",
-"kind": "node",
-"name": "p0",
-"scripts": {
-"test": "jest"
-}
-},
-{
 "path": "pkg09",
 "kind": "node",
 "name": "p9",
@@ -5783,43 +4797,23 @@
 }
 },
 {
-"path": "pkg14",
+"path": "pkg10",
 "kind": "node",
-"name": "p14",
+"name": "p10",
 "scripts": {
 "test": "jest"
 }
 },
 {
-"path": "py09",
-"kind": "python",
-"manager": "pip",
-"pytest": true,
-"ruff": false
+"path": "pkg11",
+"kind": "node",
+"name": "p11",
+"scripts": {
+"test": "jest"
+}
 },
 {
-"path": "py06",
-"kind": "python",
-"manager": "pip",
-"pytest": true,
-"ruff": false
-},
-{
-"path": "py04",
-"kind": "python",
-"manager": "pip",
-"pytest": true,
-"ruff": false
-},
-{
-"path": "py08",
-"kind": "python",
-"manager": "pip",
-"pytest": true,
-"ruff": false
-},
-{
-"path": "py05",
+"path": "py00",
 "kind": "python",
 "manager": "pip",
 "pytest": true,
@@ -5833,6 +4827,13 @@
 "ruff": false
 },
 {
+"path": "py02",
+"kind": "python",
+"manager": "pip",
+"pytest": true,
+"ruff": false
+},
+{
 "path": "py03",
 "kind": "python",
 "manager": "pip",
@@ -5840,7 +4841,28 @@
 "ruff": false
 },
 {
-"path": "py00",
+"path": "py04",
+"kind": "python",
+"manager": "pip",
+"pytest": true,
+"ruff": false
+},
+{
+"path": "py05",
+"kind": "python",
+"manager": "pip",
+"pytest": true,
+"ruff": false
+},
+{
+"path": "py06",
+"kind": "python",
+"manager": "pip",
+"pytest": true,
+"ruff": false
+},
+{
+"path": "py07",
 "kind": "python",
 "manager": "pip",
 "pytest": true,
@@ -5863,11 +4885,11 @@
 },
 "suggest": {
 "commands": {
-"test": "npm --prefix pkg05 test && npm --prefix pkg13 test",
+"test": "npm --prefix pkg00 test && npm --prefix pkg01 test",
 "lint": "",
 "build": ""
 },
-"prepare": "npm --prefix pkg05 ci && npm --prefix pkg13 ci && npm --prefix pkg02 ci && npm --prefix pkg03 ci && npm --prefix pkg07 ci && npm --prefix pkg11 ci && npm --prefix pkg04 ci && npm --prefix pkg08 ci && npm --prefix pkg10 ci && npm --prefix pkg00 ci && npm --prefix pkg09 ci && npm --prefix pkg14 ci",
+"prepare": "npm --prefix pkg00 ci && npm --prefix pkg01 ci && npm --prefix pkg02 ci && npm --prefix pkg03 ci && npm --prefix pkg04 ci && npm --prefix pkg05 ci && npm --prefix pkg06 ci && npm --prefix pkg07 ci && npm --prefix pkg08 ci && npm --prefix pkg09 ci && npm --prefix pkg10 ci && npm --prefix pkg11 ci",
 "base_port": 5180,
 "team": [
 {
@@ -6877,431 +5899,6 @@
 "links": [],
 "git": null,
 "note": "",
-"order_free": false,
-"dir_order": {
-"": [
-"d01",
-"d34",
-"d26",
-"d09",
-"d41",
-"d54",
-"d11",
-"d00",
-"d52",
-"d08",
-"d20",
-"d04",
-"d05",
-"d18",
-"d33",
-"d30",
-"d36",
-"d25",
-"d59",
-"d19",
-"d07",
-"d13",
-"d22",
-"d27",
-"d03",
-"d37",
-"d31",
-"d02",
-"d51",
-"d21",
-"d40",
-"d23",
-"d47",
-"d58",
-"d17",
-"d32",
-"d35",
-"d10",
-"d28",
-"d45",
-"d49",
-"d44",
-"d48",
-"d56",
-"d50",
-"d15",
-"d16",
-"d24",
-"d38",
-"d57",
-"d14",
-"d42",
-"d12",
-"d55",
-"d39",
-"d29",
-"d53",
-"d06",
-"d43",
-"d46"
-],
-"d01": [
-"go.mod",
-"Gemfile",
-"Makefile",
-"Cargo.toml"
-],
-"d34": [
-"go.mod",
-"Gemfile",
-"Makefile",
-"Cargo.toml"
-],
-"d26": [
-"go.mod",
-"Gemfile",
-"Makefile",
-"Cargo.toml"
-],
-"d09": [
-"go.mod",
-"Gemfile",
-"Makefile",
-"Cargo.toml"
-],
-"d41": [
-"go.mod",
-"Gemfile",
-"Makefile",
-"Cargo.toml"
-],
-"d54": [
-"go.mod",
-"Gemfile",
-"Makefile",
-"Cargo.toml"
-],
-"d11": [
-"go.mod",
-"Gemfile",
-"Makefile",
-"Cargo.toml"
-],
-"d00": [
-"go.mod",
-"Gemfile",
-"Makefile",
-"Cargo.toml"
-],
-"d52": [
-"go.mod",
-"Gemfile",
-"Makefile",
-"Cargo.toml"
-],
-"d08": [
-"go.mod",
-"Gemfile",
-"Makefile",
-"Cargo.toml"
-],
-"d20": [
-"go.mod",
-"Gemfile",
-"Makefile",
-"Cargo.toml"
-],
-"d04": [
-"go.mod",
-"Gemfile",
-"Makefile",
-"Cargo.toml"
-],
-"d05": [
-"go.mod",
-"Gemfile",
-"Makefile",
-"Cargo.toml"
-],
-"d18": [
-"go.mod",
-"Gemfile",
-"Makefile",
-"Cargo.toml"
-],
-"d33": [
-"go.mod",
-"Gemfile",
-"Makefile",
-"Cargo.toml"
-],
-"d30": [
-"go.mod",
-"Gemfile",
-"Makefile",
-"Cargo.toml"
-],
-"d36": [
-"go.mod",
-"Gemfile",
-"Makefile",
-"Cargo.toml"
-],
-"d25": [
-"go.mod",
-"Gemfile",
-"Makefile",
-"Cargo.toml"
-],
-"d59": [
-"go.mod",
-"Gemfile",
-"Makefile",
-"Cargo.toml"
-],
-"d19": [
-"go.mod",
-"Gemfile",
-"Makefile",
-"Cargo.toml"
-],
-"d07": [
-"go.mod",
-"Gemfile",
-"Makefile",
-"Cargo.toml"
-],
-"d13": [
-"go.mod",
-"Gemfile",
-"Makefile",
-"Cargo.toml"
-],
-"d22": [
-"go.mod",
-"Gemfile",
-"Makefile",
-"Cargo.toml"
-],
-"d27": [
-"go.mod",
-"Gemfile",
-"Makefile",
-"Cargo.toml"
-],
-"d03": [
-"go.mod",
-"Gemfile",
-"Makefile",
-"Cargo.toml"
-],
-"d37": [
-"go.mod",
-"Gemfile",
-"Makefile",
-"Cargo.toml"
-],
-"d31": [
-"go.mod",
-"Gemfile",
-"Makefile",
-"Cargo.toml"
-],
-"d02": [
-"go.mod",
-"Gemfile",
-"Makefile",
-"Cargo.toml"
-],
-"d51": [
-"go.mod",
-"Gemfile",
-"Makefile",
-"Cargo.toml"
-],
-"d21": [
-"go.mod",
-"Gemfile",
-"Makefile",
-"Cargo.toml"
-],
-"d40": [
-"go.mod",
-"Gemfile",
-"Makefile",
-"Cargo.toml"
-],
-"d23": [
-"go.mod",
-"Gemfile",
-"Makefile",
-"Cargo.toml"
-],
-"d47": [
-"go.mod",
-"Gemfile",
-"Makefile",
-"Cargo.toml"
-],
-"d58": [
-"go.mod",
-"Gemfile",
-"Makefile",
-"Cargo.toml"
-],
-"d17": [
-"go.mod",
-"Gemfile",
-"Makefile",
-"Cargo.toml"
-],
-"d32": [
-"go.mod",
-"Gemfile",
-"Makefile",
-"Cargo.toml"
-],
-"d35": [
-"go.mod",
-"Gemfile",
-"Makefile",
-"Cargo.toml"
-],
-"d10": [
-"go.mod",
-"Gemfile",
-"Makefile",
-"Cargo.toml"
-],
-"d28": [
-"go.mod",
-"Gemfile",
-"Makefile",
-"Cargo.toml"
-],
-"d45": [
-"go.mod",
-"Gemfile",
-"Makefile",
-"Cargo.toml"
-],
-"d49": [
-"go.mod",
-"Gemfile",
-"Makefile",
-"Cargo.toml"
-],
-"d44": [
-"go.mod",
-"Gemfile",
-"Makefile",
-"Cargo.toml"
-],
-"d48": [
-"go.mod",
-"Gemfile",
-"Makefile",
-"Cargo.toml"
-],
-"d56": [
-"go.mod",
-"Gemfile",
-"Makefile",
-"Cargo.toml"
-],
-"d50": [
-"go.mod",
-"Gemfile",
-"Makefile",
-"Cargo.toml"
-],
-"d15": [
-"go.mod",
-"Gemfile",
-"Makefile",
-"Cargo.toml"
-],
-"d16": [
-"go.mod",
-"Gemfile",
-"Makefile",
-"Cargo.toml"
-],
-"d24": [
-"go.mod",
-"Gemfile",
-"Makefile",
-"Cargo.toml"
-],
-"d38": [
-"go.mod",
-"Gemfile",
-"Makefile",
-"Cargo.toml"
-],
-"d57": [
-"go.mod",
-"Gemfile",
-"Makefile",
-"Cargo.toml"
-],
-"d14": [
-"go.mod",
-"Gemfile",
-"Makefile",
-"Cargo.toml"
-],
-"d42": [
-"go.mod",
-"Gemfile",
-"Makefile",
-"Cargo.toml"
-],
-"d12": [
-"go.mod",
-"Gemfile",
-"Makefile",
-"Cargo.toml"
-],
-"d55": [
-"go.mod",
-"Gemfile",
-"Makefile",
-"Cargo.toml"
-],
-"d39": [
-"go.mod",
-"Gemfile",
-"Makefile",
-"Cargo.toml"
-],
-"d29": [
-"go.mod",
-"Gemfile",
-"Makefile",
-"Cargo.toml"
-],
-"d53": [
-"go.mod",
-"Gemfile",
-"Makefile",
-"Cargo.toml"
-],
-"d06": [
-"go.mod",
-"Gemfile",
-"Makefile",
-"Cargo.toml"
-],
-"d43": [
-"go.mod",
-"Gemfile",
-"Makefile",
-"Cargo.toml"
-],
-"d46": [
-"go.mod",
-"Gemfile",
-"Makefile",
-"Cargo.toml"
-]
-},
 "scan": {
 "folder": "<root>",
 "languages": [],
@@ -7401,38 +5998,6 @@
 "links": [],
 "git": null,
 "note": "",
-"order_free": true,
-"dir_order": {
-"": [
-"ứng dụng",
-"test dir",
-"thử nghiệm",
-"apps",
-"srv"
-],
-"ứng dụng": [
-"package.json"
-],
-"test dir": [
-"x"
-],
-"thử nghiệm": [
-"x"
-],
-"apps": [
-"my app"
-],
-"apps/my app": [
-"package.json"
-],
-"srv": [
-"server code"
-],
-"srv/server code": [
-"pyproject.toml",
-"uv.lock"
-]
-},
 "scan": {
 "folder": "<root>",
 "languages": [
@@ -7579,14 +6144,6 @@
 "links": [],
 "git": null,
 "note": "",
-"order_free": false,
-"dir_order": {
-"": [
-"Makefile",
-"README.md",
-"pyproject.toml"
-]
-},
 "scan": {
 "folder": "<root>",
 "languages": [
@@ -7695,25 +6252,6 @@
 "links": [],
 "git": null,
 "note": "",
-"order_free": true,
-"dir_order": {
-"": [
-"b",
-"c",
-"a"
-],
-"b": [
-"pyproject.toml",
-"uv.lock"
-],
-"c": [
-"pyproject.toml",
-"uv.lock"
-],
-"a": [
-"pyproject.toml"
-]
-},
 "scan": {
 "folder": "<root>",
 "languages": [
@@ -7726,6 +6264,13 @@
 ],
 "packages": [
 {
+"path": "a",
+"kind": "python",
+"manager": "pip",
+"pytest": false,
+"ruff": false
+},
+{
 "path": "b",
 "kind": "python",
 "manager": "uv",
@@ -7736,13 +6281,6 @@
 "path": "c",
 "kind": "python",
 "manager": "uv",
-"pytest": false,
-"ruff": false
-},
-{
-"path": "a",
-"kind": "python",
-"manager": "pip",
 "pytest": false,
 "ruff": false
 }
@@ -7851,34 +6389,6 @@
 ]
 },
 "note": "",
-"order_free": true,
-"dir_order": {
-"": [
-"server",
-"ui",
-"untracked",
-".git",
-".gitignore",
-"package.json",
-"vendor"
-],
-"server": [
-"pyproject.toml",
-"uv.lock"
-],
-"ui": [
-"package.json"
-],
-"untracked": [
-"package.json"
-],
-"vendor": [
-"tool"
-],
-"vendor/tool": [
-"package.json"
-]
-},
 "scan": {
 "folder": "<root>",
 "languages": [
@@ -8023,13 +6533,6 @@
 "remote": "git@gitlab.com:o/r.git"
 },
 "note": "",
-"order_free": false,
-"dir_order": {
-"": [
-"go.mod",
-".git"
-]
-},
 "scan": {
 "folder": "<root>",
 "languages": [
@@ -8116,13 +6619,6 @@
 "remote": "git@github.com:o/r.git"
 },
 "note": "",
-"order_free": false,
-"dir_order": {
-"": [
-"Cargo.toml",
-".git"
-]
-},
 "scan": {
 "folder": "<root>",
 "languages": [
@@ -8140,7 +6636,7 @@
 "tests": [],
 "ui": false,
 "git": true,
-"remote": "https://github.com/o/r.git",
+"remote": "git@github.com:o/r.git",
 "files": 1,
 "fingerprint": "762d74ffefbff4627e4f228b2ff3aefd243bc90bb55ca03bea579bcdc0cb30a3"
 },
@@ -8209,13 +6705,6 @@
 "remote": "https://oauth2:abc@gitlab.example.com/o/r.git"
 },
 "note": "",
-"order_free": false,
-"dir_order": {
-"": [
-"go.mod",
-".git"
-]
-},
 "scan": {
 "folder": "<root>",
 "languages": [
@@ -8302,13 +6791,6 @@
 "remote": null
 },
 "note": "",
-"order_free": false,
-"dir_order": {
-"": [
-".git",
-"package.json"
-]
-},
 "scan": {
 "folder": "<root>",
 "languages": [
@@ -8429,13 +6911,6 @@
 "remote": null
 },
 "note": "",
-"order_free": false,
-"dir_order": {
-"": [
-".git",
-"package.json"
-]
-},
 "scan": {
 "folder": "<root>",
 "languages": [
@@ -8531,13 +7006,6 @@
 "remote": "//@//x"
 },
 "note": "",
-"order_free": false,
-"dir_order": {
-"": [
-"go.mod",
-".git"
-]
-},
 "scan": {
 "folder": "<root>",
 "languages": [

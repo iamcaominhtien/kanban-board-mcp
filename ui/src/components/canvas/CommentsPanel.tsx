@@ -15,6 +15,7 @@ import {
   type CanvasThread,
 } from '../../api/canvases';
 import { useCommentStream } from '../../api/commentStreams';
+import { AiWaiting } from '../workspace/AiWaiting';
 import { actorInitials, actorName, relativeTime } from '../../utils/relativeTime';
 import { toFriendly } from '../../utils/mentionText';
 import { MarkdownRenderer } from '../MarkdownRenderer';
@@ -380,20 +381,7 @@ export function CommentsPanel(props: Props) {
               </div>
             </div>
           ))}
-          {(() => {
-            const workingOn = (stream?.subscribers ?? []).filter((s) => s.activeThreadIds?.includes(t.id));
-            if (workingOn.length === 0) return null;
-            return (
-              <div className={styles.aiWaiting} data-testid="canvas-ai-waiting">
-                <span className={styles.aiWaitingDots} aria-hidden="true">
-                  <span />
-                  <span />
-                  <span />
-                </span>
-                <span>{workingOn.map((s) => s.agentName).join(', ')} received · waiting for reply…</span>
-              </div>
-            );
-          })()}
+          <AiWaiting stream={stream} threadId={t.id} testId="canvas-ai-waiting" />
           {canComment && t.status === 'open' && (
             <div onClick={(e) => e.stopPropagation()} style={{ marginTop: 6 }}>
               {replyOpen[t.id] || (reply[t.id] ?? '').length > 0 ? (

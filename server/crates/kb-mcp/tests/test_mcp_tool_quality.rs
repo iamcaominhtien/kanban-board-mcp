@@ -168,6 +168,16 @@ async fn test_schemas_carry_no_redundant_titles() {
 }
 
 #[tokio::test]
+async fn test_docs_write_says_to_listen_at_the_top() {
+    let board = common::start().await;
+    let tools = tools(&board.mcp()).await;
+    let text = tools["docs_write"]["description"].as_str().expect("docs_write has a description");
+    // near the top: a client may cut a long description off (Claude Code does past 2,048 characters)
+    let at = text.find("run `watch.command` in the background").expect("the instruction to listen");
+    assert!(at < 500, "the instruction starts at character {at}");
+}
+
+#[tokio::test]
 async fn test_the_tool_list_stays_compact() {
     fn size(tools: &Map<String, Value>) -> usize {
         tools
@@ -199,9 +209,11 @@ async fn test_the_tool_list_stays_compact() {
     // KBM-41 (`response` on the three write tools, `fields` on get_ticket): about +710 characters (52,251 measured).
     // KBM-43 (`notes_files`, `test_data_files`, `expected_files` and `files` on the test_case actions): +951 characters
     // (53,202 measured), then `append_files` on update (about +130).
+    // docs_write then says to run a result's `watch.command` in the background (+about 175): a real agent ignored the
+    // same instruction when it was only in the result's `note`: 53,574 measured.
     // The bounds leave some room; raise them on purpose, with what was added, never by reflex.
-    assert!(default < 53_450, "default tool list is {default} characters (about {} tokens)", default / 4);
-    assert!(full < 56_300, "full tool list is {full} characters (about {} tokens)", full / 4);
+    assert!(default < 53_700, "default tool list is {default} characters (about {} tokens)", default / 4);
+    assert!(full < 56_550, "full tool list is {full} characters (about {} tokens)", full / 4);
     if target() == Target::Python {
         assert!(default < full);
         // the measure is the Python test's: the numbers of its comment, within the bounds
