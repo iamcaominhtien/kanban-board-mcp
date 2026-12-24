@@ -429,7 +429,24 @@ pub fn render_css(ds: &Map<String, Value>) -> String {
         out.push_str(&shared.replace("</style", "<\\/style"));
         out.push('\n');
     }
+    for c in ds.get("components").and_then(Value::as_array).into_iter().flatten() {
+        if let Some(rules) = state_rules(c) {
+            out.push('\n');
+            out.push_str(&rules.replace("</style", "<\\/style"));
+            out.push('\n');
+        }
+    }
     out
+}
+
+/// Returns the hover, focus and press rules of a component made from a selection, which the editor keeps after a mark
+/// in the component's `css`; its copies are ordinary elements of a frame, so these rules go to every frame.
+fn state_rules(component: &Value) -> Option<&str> {
+    let css = component.get("css")?.as_str()?;
+    if !css.starts_with("/*kb*/") {
+        return None;
+    }
+    css.split_once("/*kb-states*/").map(|(_, rules)| rules.trim()).filter(|rules| !rules.is_empty())
 }
 
 /// Render the Design System's reusable custom-element definitions and live token `postMessage` listener.
@@ -693,6 +710,26 @@ mod tests {
             lint_hardcoded_tokens(&ds, &vec![("index.html".into(), b"<div style='color:#2e6f40'>x</div>".to_vec())]);
         assert_eq!(hints.len(), 1);
         assert!(hints[0].contains("--color-primary"));
+    }
+
+    #[test]
+    fn a_component_made_from_a_selection_takes_its_hover_rules_to_every_frame() {
+        let made =
+            "/*kb*/:host{display:block}\n/*kb-states*/\n[data-kb-component=\"ds-go\"]:hover{color:red!important}";
+        let ds = clean_design_system(
+            &json!({ "components": [
+                { "tag": "ds-go", "name": "Go", "html": "<button>Go</button>", "css": made },
+                // an AI's component keeps its rules to itself
+                { "tag": "ds-own", "name": "Own", "html": "<b></b>", "css": "b{}\n/*kb-states*/\nb:hover{color:blue}" }
+            ] }),
+            "cv_12345678",
+            0,
+        )
+        .unwrap();
+        let css = render_css(&ds);
+        assert!(css.contains("[data-kb-component=\"ds-go\"]:hover{color:red!important}"));
+        assert!(!css.contains(":host"));
+        assert!(!css.contains("color:blue"));
     }
 
     #[test]

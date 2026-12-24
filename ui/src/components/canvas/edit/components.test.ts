@@ -1,11 +1,15 @@
 // @vitest-environment jsdom
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import type { DesignComponent } from '../../../api/canvases';
 import { keepMine } from '../props/library';
 import { clean } from './clipboard';
 import {
   componentFrom,
+  stampOf,
+  isMadeHere,
+  retaken,
   copiesIn,
+  copyWritten,
   copyMarkup,
   countIn,
   freed,
@@ -22,6 +26,7 @@ import {
 } from './components';
 import { CanvasHistory, type Library, type LibraryStep } from './history';
 import { readPage } from './source';
+import { mergeStates, STATES, statesOf } from './states';
 
 const button: DesignComponent = {
   tag: 'ds-button',
@@ -100,6 +105,27 @@ test('a copy whose words have no place in the new look is left as it is', () => 
   const bold = card(`<h3>${slot(1, 'Title')}</h3><p>${slot(2, 'De')}<b>${slot(3, 'sc')}</b></p>`);
   expect(updated(mine, bold)).toBe(mine);
   expect(shown(updated(written('Title', 'Desc'), bold))).toEqual(['Title', 'De', 'sc']);
+});
+
+test('a copy named to be skipped stays as it is, and is not counted', () => {
+  const mine = written('Pro plan', 'For teams');
+  const badge = card(`<span>${slot(1, 'New')}</span><h3>${slot(2, 'Title')}</h3><p>${slot(3, 'Desc')}</p>`);
+  const skip = new Set(copiesIn(mine, 'ds-card'));
+  expect(updated(mine, badge, 'every', undefined, skip)).toBe(mine);
+  expect(reached(mine, badge, 'every', undefined, skip)).toBe(0);
+  expect(reached(mine, badge)).toBe(1);
+});
+
+test('a copy is found again after something is put before it, and not once it was edited', () => {
+  const mine = written('Pro plan', 'For teams');
+  const [was] = copiesIn(mine, 'ds-card');
+  const markup = mine.slice(mine.indexOf('<div'), mine.lastIndexOf('</div>') + '</div>'.length);
+  const moved = mine.replace('<div', '<h1>New heading</h1><div');
+  const [now] = copiesIn(moved, 'ds-card');
+  expect(now).not.toBe(was);
+  expect(copyWritten(mine, 'ds-card', markup, was)).toBe(was);
+  expect(copyWritten(moved, 'ds-card', markup, was)).toBe(now);
+  expect(copyWritten(moved.replace('For teams', 'For all'), 'ds-card', markup, was)).toBeUndefined();
 });
 
 test('a copy keeps its own link and picture, and takes the new look around them', () => {
@@ -390,4 +416,152 @@ test('where an element goes is not part of a component made from it', async () =
   const made = await componentFrom(document.body.firstElementChild!, '', 'ds-go', 'Go');
   if (!('component' in made)) throw new Error(made.problem);
   expect(made.component.html).not.toContain('data-kb-link');
+});
+
+test('the hover, focus and press rules of the selection go with the component, over the look written on a copy', async () => {
+  document.head.innerHTML = `<style>
+    .cta { background: green; transition: background 0.2s; }
+    .cta:hover { background: #111; color: var(--accent); }
+    .card:hover .cta b { text-decoration: underline; }
+    .cta:focus-visible { outline: 2px solid red !important; }
+    .outside:hover .cta { color: blue; }
+    .cta:hover ~ p, .cta:not(:hover) { color: pink; }
+    .cta:active { background-image: url(press.png); border-color: var(--mine, black); }
+  </style>`;
+  document.body.innerHTML =
+    '<div class="outside"><div class="card"><button class="cta">Go <b>now</b></button></div></div>';
+  const made = await componentFrom(document.querySelector('button')!, '--accent: red;', 'ds-go', 'Go');
+  if (!('component' in made)) throw new Error(made.problem);
+  const css = statesOf(made.component.css);
+  const root = '[data-kb-component="ds-go"]';
+  expect(isMadeHere(made.component)).toBe(true);
+  // a shared value stays shared: every frame has it
+  expect(css).toMatch(/\[data-kb-component="ds-go"\]:hover\{[^}]*color:var\(--accent\)!important/);
+  expect(css).toContain(`${root}:focus-visible{`);
+  expect(css).toContain(`${root}:active{`);
+  // what needs an element outside the selection, a neighbour, or the absence of a state does not go
+  expect(css).not.toMatch(/blue|pink|press\.png/);
+  // the rule of an outer element is the outer element's to keep
+  expect(css).not.toContain('underline');
+  // taken anew from a copy whose frame has no rules of its own, the component keeps them
+  const bare = { ...made.component, css: made.component.css.slice(0, made.component.css.indexOf('\n')) };
+  expect(statesOf(retaken(made.component, bare).css)).toBe(css);
+  expect(stampOf(retaken(made.component, bare))).toBe(stampOf(made.component));
+  document.head.innerHTML = '';
+});
+
+test('a rule of the selection for one of its parts names that part', async () => {
+  document.head.innerHTML = '<style>.row:hover .hint { opacity: 1 }</style>';
+  document.body.innerHTML = '<div class="row"><span>Name</span><span class="hint">Edit</span></div>';
+  const made = await componentFrom(document.querySelector('.row')!, '', 'ds-row', 'Row');
+  if (!('component' in made)) throw new Error(made.problem);
+  const hint = parse(made.component.html).querySelectorAll('span')[1].getAttribute('data-kb-part');
+  expect(statesOf(made.component.css)).toContain(
+    `[data-kb-component="ds-row"]:hover [data-kb-part="${hint}"]{opacity:1!important}`,
+  );
+  document.head.innerHTML = '';
+});
+
+test('updating from a copy in a frame with other rules keeps the hover the component had', async () => {
+  document.head.innerHTML = '<style>.cta:hover { background: #111 }</style>';
+  document.body.innerHTML = '<button class="cta">Go</button>';
+  const first = await componentFrom(document.body.firstElementChild!, '', 'ds-go', 'Go');
+  if (!('component' in first)) throw new Error(first.problem);
+  // another frame: its own rule for every button that has the focus, and one that says something else of hover
+  document.head.innerHTML = '<style>:focus-visible { outline: 2px solid blue } button:hover { opacity: 0.9 }</style>';
+  document.body.innerHTML = copyMarkup(first.component);
+  const second = await componentFrom(document.body.firstElementChild!, '', 'ds-go', 'Go');
+  if (!('component' in second)) throw new Error(second.problem);
+  const css = retaken(first.component, second.component).css;
+  expect(css).toMatch(/:hover\{[^}]*background(-color)?:[^;}]*!important/);
+  expect(css).toContain('opacity:0.9!important');
+  expect(css).toContain(':focus-visible{');
+  expect(css.split(STATES)).toHaveLength(2);
+  document.head.innerHTML = '';
+});
+
+test('a state rule that never shows on the selection is not carried over, and the heavier one comes last', async () => {
+  document.head.innerHTML = `<style>
+    .nav .cta.p { background: blue } .cta:hover { background: red; color: white }
+    .nav .cta:hover { text-decoration: underline } .cta:hover { text-decoration: overline }
+  </style>`;
+  document.body.innerHTML = '<div class="nav"><button class="cta p" style="color: black">Go</button></div>';
+  const made = await componentFrom(document.querySelector('button')!, '', 'ds-go', 'Go');
+  if (!('component' in made)) throw new Error(made.problem);
+  const css = statesOf(made.component.css);
+  expect(css).not.toContain('red');
+  expect(css).not.toContain('white');
+  expect(css.indexOf('overline')).toBeLessThan(css.indexOf('underline'));
+  document.head.innerHTML = '';
+});
+
+test('rules too long for the server are left out whole', () => {
+  const block = `/*kb*/\n${STATES}\n[a]:hover{color:red!important}\n[a]:focus{background:url(data:${'x'.repeat(100)})!important}`;
+  expect(mergeStates(block, '', 80)).toBe(`\n${STATES}\n[a]:hover{color:red!important}`);
+});
+
+/** The state rules a component made from the first element of `body` takes from a frame with these rules. */
+async function taken(css: string, body: string, at = 'button') {
+  document.head.innerHTML = `<style>${css}</style>`;
+  document.body.innerHTML = body;
+  const made = await componentFrom(document.querySelector(at)!, '', 'ds-go', 'Go');
+  document.head.innerHTML = '';
+  if (!('component' in made)) throw new Error(made.problem);
+  return statesOf(made.component.css);
+}
+/** The value a property has last in a block: every line of it has one weight, so the last one wins. */
+const last = (css: string, property: string) =>
+  [...css.matchAll(new RegExp(`[{;]${property}:([^;}]*?)!important`, 'g'))].pop()?.[1];
+const go = '<div class="nav"><button class="cta">Go</button></div>';
+
+test('a forced state rule wins over a heavier one, as it does in the frame', async () => {
+  const css = await taken('.cta:hover { color: red !important } .nav .cta:hover { color: blue }', go);
+  expect(last(css, 'color')).toBe('red');
+});
+
+test('a property that only shares a name does not take a state rule away', async () => {
+  const focus = await taken(':focus-visible { outline: 2px solid blue } .cta { outline-offset: 2px }', go);
+  expect(focus).toContain(':focus-visible{outline');
+  const moved = await taken(
+    '.cta:hover { transform: scale(1.1) }',
+    '<button class="cta" style="transform-origin: center top">Go</button>',
+  );
+  expect(moved).toContain('transform:scale(1.1)!important');
+});
+
+test('a part of a shorthand that wins in the frame is said again after it', async () => {
+  const css = await taken(
+    '.cta:hover { padding: 4px } .nav .cta { padding-left: 9px }',
+    '<div class="nav"><button class="cta">Go</button></div>',
+  );
+  expect(last(css, 'padding')).toBe('4px');
+  expect(css.indexOf('padding-left:9px')).toBeGreaterThan(css.indexOf('padding:4px'));
+});
+
+test('a rule too long for the server does not take the ones after it', () => {
+  const long = `[a]:hover{background:url(data:${'x'.repeat(100)})!important}`;
+  const block = `/*kb*/\n${STATES}\n${long}\n[a]:focus{color:red!important}`;
+  expect(mergeStates(block, '', 80)).toBe(`\n${STATES}\n[a]:focus{color:red!important}`);
+});
+
+test('taken anew, the rules stand in the order the frame has them now', () => {
+  const block = (...lines: string[]) => `/*kb*/\n${STATES}\n${lines.join('\n')}`;
+  const hover = '[a]:hover{color:red!important}';
+  const focus = '[a]:focus{color:blue!important}';
+  const merged = mergeStates(block(hover, focus, '[a]:active{color:tan!important}'), block(focus, hover));
+  expect(merged).toBe(`\n${STATES}\n[a]:active{color:tan!important}\n${focus}\n${hover}`);
+});
+
+test('a state rule does not wipe a picture of the frame that the element keeps under it', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => ({ blob: async () => new Blob(['picture'], { type: 'image/png' }) })),
+  );
+  const css = await taken(
+    '.cta:hover { background: #111; color: red }',
+    '<button class="cta" style="background-image: url(hero.png)">Go</button>',
+  );
+  expect(css).not.toContain('background');
+  expect(css).toContain('color:red!important');
+  vi.unstubAllGlobals();
 });

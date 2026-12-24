@@ -255,6 +255,36 @@ test('"Recently deleted" lists what is gone and brings it back', async () => {
   expect((await screen.findByTestId('canvas-deleted-entry')).textContent).toContain('Wrong password');
 });
 
+test('the open "Recently deleted" list is read once, not again on every render of the editor', async () => {
+  const at = new Date().toISOString();
+  const entry = { id: 'd_1', kind: 'board', itemId: 'b_dddddddd', name: 'Wrong password', by: 'user', frames: 0, at };
+  handlers['GET /canvases/cv_12345678/deleted'] = () => reply([entry]);
+  await open();
+  await wait(1300);
+  fireEvent.click(screen.getByTestId('canvas-recently-deleted'));
+  await screen.findByTestId('canvas-deleted-entry');
+  await wait(1000);
+  calls.length = 0;
+  await wait(3000);
+  expect(calls.filter((c) => c.url === '/canvases/cv_12345678/deleted')).toHaveLength(0);
+});
+
+test('the message about a change that never reached the server goes once it has', async () => {
+  const kept = 'kanban-canvas-hand:cv_12345678:b_aaaaaaaa';
+  const page = (text: string) => [{ path: 'index.html', text }];
+  localStorage.setItem(kept, JSON.stringify({ rev: 2, entry: 'index.html', files: page('<p>mine</p>') }));
+  handlers['GET /canvases/cv_12345678/boards/b_aaaaaaaa/source'] = () =>
+    reply({ boardId: 'b_aaaaaaaa', rev: 2, entry: 'index.html', files: page('<p>old</p>') });
+  const { key } = await open();
+  const said = () => screen.queryByTestId('canvas-message')?.textContent ?? '';
+  await wait(1000);
+  await waitFor(() => expect(said()).toContain('Changes to “Sign in” were not saved.'));
+  localStorage.removeItem(kept); // the save went through
+  key('Tab');
+  await act(async () => {});
+  expect(said()).not.toContain('were not saved');
+});
+
 test('undo of a step on a frame somebody else changed asks first, and "Keep their change" leaves it', async () => {
   const { key } = await open();
   key('Tab');

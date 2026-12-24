@@ -166,6 +166,37 @@ export default {
         await present().waitFor({ state: 'detached' });
         await plane().waitFor();
       });
+      await s.step('Present from inside an open frame: the frame is where it was when Present closes', async () => {
+        await openFrame('home');
+        await pick('#go');
+        // a tab the person chose stays open whatever room there is, also while the editor is not drawn
+        await p.getByTestId('canvas-tab-properties').click();
+        const seen = async () => `${await p.getByTestId('canvas-zoom').innerText()} ${JSON.stringify(await copy().first().boundingBox())}`;
+        let was = '';
+        await until(async () => { const b = await seen(); const still = b === was; was = b; return still; }, 'the panel is open');
+        await p.getByTestId('canvas-present-btn').click();
+        await named('home');
+        await inFrame('h1').waitFor();
+        await closePresent();
+        await copy().first().waitFor();
+        await p.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+        const now = await seen();
+        if (now !== was) throw new Error(`the plane moved while Present was open: ${was} -> ${now}`);
+        // also one the person has moved partly under the panel stays where they put it
+        const open = await copy().first().boundingBox();
+        await p.mouse.move(open.x + open.width / 2, open.y - 60);
+        await p.mouse.wheel(-320, 0);
+        await until(async () => { const b = await seen(); const still = b === was; was = b; return still && b !== now; }, 'the plane was moved');
+        await p.getByTestId('canvas-present-btn').click();
+        await named('home');
+        await inFrame('h1').waitFor();
+        await closePresent();
+        await copy().first().waitFor();
+        await p.waitForTimeout(800);
+        const after = await seen();
+        if (after !== was) throw new Error(`the plane moved on the way back: ${was} -> ${after}`);
+        await leaveFrame();
+      });
       await s.step('the menus of the bar open beside their buttons and nothing scrolls away', async () => {
         await presentFrom('home');
         for (const [button, menu] of [['present-comment', 'present-menu-comment'], ['present-size', 'present-menu-size']]) {

@@ -11,6 +11,7 @@ import { clip, dressed, FONT } from './clipboard';
 import { toComponent } from './component';
 import { LINK, linkOf } from '../links';
 import { insertBeside, readPage, remove, setAttribute, textOf, applyEdits } from './source';
+import { mergeStates, statesFrom, statesOf } from './states';
 
 export const COMPONENT = 'data-kb-component';
 export const SYNC = 'data-kb-sync';
@@ -326,6 +327,8 @@ export async function componentFrom(el: Element, vars: string, tag: string, name
     return { problem: 'This is too big to be a component. Select something smaller, or use smaller pictures.' };
   const display = /^(block|flex|grid|table|list-item)$/.test(css.display) ? 'block' : 'inline-block';
   const slots = Array.from({ length: runs(root).length }, (_, i) => `t${i + 1}`);
+  const shared = new Set(Array.from(vars.matchAll(/(--[\w-]+)\s*:/g), (m) => m[1]));
+  const states = statesFrom(el, root, tag, shared);
   return {
     component: {
       tag,
@@ -334,8 +337,24 @@ export async function componentFrom(el: Element, vars: string, tag: string, name
       props: [],
       slots,
       html: inner,
-      css: `${MADE}:host{display:${display}}`,
+      css: `${MADE}:host{display:${display}}${states}`,
     },
+  };
+}
+
+/**
+ * A component taken anew from one of its copies. The frame of that copy may have no rules of its own, or only some,
+ * for how it looks when pointed at: the component keeps the rest.
+ */
+export function retaken(old: DesignComponent, made: DesignComponent): DesignComponent {
+  const rest = statesOf(made.css);
+  const look = made.css.slice(0, made.css.length - rest.length).trimEnd();
+  return {
+    ...old,
+    ...made,
+    css: `${look}${mergeStates(old.css, made.css)}`,
+    name: old.name,
+    description: old.description,
   };
 }
 
@@ -362,6 +381,20 @@ export const countIn = (source: string, tag: string): number =>
   copiesIn(source, tag).length + usesIn(source, tag).length;
 
 const writtenAt = (source: string, id: number) => parsed(textOf(source, id));
+
+/**
+ * Where a copy written exactly like this is now in a page, `undefined` when none is. What is put before a copy changes
+ * its id, so `was` (the id it had) is only tried first.
+ */
+export function copyWritten(source: string, tag: string, written: string, was: number): number | undefined {
+  return [was, ...copiesIn(source, tag)].find((id) => {
+    try {
+      return textOf(source, id) === written;
+    } catch {
+      return false;
+    }
+  });
+}
 
 /** How a copy stands to its component: equal, changed by hand since it was made equal, or the component moved on. */
 export function stateOf(source: string, id: number, c: DesignComponent): 'same' | 'changed' | 'behind' {
@@ -513,16 +546,23 @@ function renewed(source: string, id: number, c: DesignComponent): string {
 /** Which copies an update is for: every one, or those nobody changed whose component moved on. */
 export type Which = 'every' | 'behind';
 
-const chosen = (source: string, c: DesignComponent, which: Which) =>
-  copiesIn(source, c.tag).filter((id) => which === 'every' || stateOf(source, id, c) === 'behind');
+const chosen = (source: string, c: DesignComponent, which: Which, skip?: ReadonlySet<number>) =>
+  copiesIn(source, c.tag).filter((id) => !skip?.has(id) && (which === 'every' || stateOf(source, id, c) === 'behind'));
 
 /**
  * The page with those copies of a component equal to it, those `leftAlone` aside.
  * @param model - The copy the component's look was taken from: it has that look already, so it is only noted as such.
+ * @param skip - Copies to leave exactly as they are, by id.
  */
-export function updated(source: string, c: DesignComponent, which: Which = 'every', model?: number): string {
+export function updated(
+  source: string,
+  c: DesignComponent,
+  which: Which = 'every',
+  model?: number,
+  skip?: ReadonlySet<number>,
+): string {
   // from the last one: replacing an element leaves the numbers of those before it
-  return chosen(source, c, which)
+  return chosen(source, c, which, skip)
     .reverse()
     .reduce((page, id) => (id === model ? marked(page, id, c) : renewed(page, id, c)), source);
 }
@@ -531,16 +571,27 @@ export function updated(source: string, c: DesignComponent, which: Which = 'ever
  * How many of those copies of a page hold something of the person's that the new look has no place for. The `model`
  * copy is never one of them: the look is its own.
  */
-export function leftAlone(source: string, c: DesignComponent, which: Which = 'every', model?: number): number {
-  return chosen(source, c, which).filter((id) => {
+export function leftAlone(
+  source: string,
+  c: DesignComponent,
+  which: Which = 'every',
+  model?: number,
+  skip?: ReadonlySet<number>,
+): number {
+  return chosen(source, c, which, skip).filter((id) => {
     const was = id === model ? null : writtenAt(source, id);
     return !!was && !remade(was, c);
   }).length;
 }
 
 /** How many copies an update would change. */
-export const reached = (source: string, c: DesignComponent, which: Which = 'every', model?: number): number =>
-  chosen(source, c, which).length - leftAlone(source, c, which, model);
+export const reached = (
+  source: string,
+  c: DesignComponent,
+  which: Which = 'every',
+  model?: number,
+  skip?: ReadonlySet<number>,
+): number => chosen(source, c, which, skip).length - leftAlone(source, c, which, model, skip);
 
 /** Whether a copy's look was not changed by hand and the component moved on since: it is the one to follow. */
 export function isBehind(el: Element, c: DesignComponent): boolean {

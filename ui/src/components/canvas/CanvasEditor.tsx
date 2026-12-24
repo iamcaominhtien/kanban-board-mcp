@@ -75,6 +75,7 @@ import { useCopies, useLibrary } from './props/useLibrary';
 import { FoughtDialog, SaveComponentDialog, UpdateCopiesDialog } from './props/ComponentDialogs';
 import { ownPart, type Frames } from './props/library';
 import { COMPONENT, isBehind, isMadeHere } from './edit/components';
+import { statesOf } from './edit/states';
 import { LABEL_SIZES, type FrameActions } from './props/PlanePanel';
 import { LayersTree } from './shell/LayersTree';
 import { AiChanges } from './safety/AiChanges';
@@ -420,7 +421,11 @@ export function CanvasEditor({
     if (changed.length) shared.show(Object.fromEntries(changed.map((t) => [t.name, t.value])));
     // what a frame is served with; a copy made here is in the page itself
     const served = (d: CanvasDesignSystem) =>
-      JSON.stringify([d.source_canvas_id, d.shared_css, d.components.filter((c) => !isMadeHere(c))]);
+      JSON.stringify([
+        d.source_canvas_id,
+        d.shared_css,
+        d.components.map((c) => (isMadeHere(c) ? statesOf(c.css) : c)).filter(Boolean),
+      ]);
     const gone = was.tokens.some((t) => !now.tokens.some((n) => n.name === t.name));
     if (gone || served(was) !== served(now)) setReloadKey((k) => k + 1);
   };
@@ -1352,6 +1357,8 @@ export function CanvasEditor({
     else setAskFrame(false);
   }, [inside]);
   const looked = useRef(false);
+  /** The message about frames whose changes were left on this computer, while it may still be up. */
+  const leftSaid = useRef<{ ids: string[]; close: () => boolean } | null>(null);
   const here = useRef<OpenHere | null>(null);
   useEffect(() => {
     const mine = openHere(canvasId);
@@ -1384,8 +1391,16 @@ export function CanvasEditor({
         },
         true,
       );
+      leftSaid.current = { ids: left.map((b) => b.id), close };
     })();
   }, [doc, canEdit, canvasId, store, say]);
+  // it goes once nothing it names is left: the frame was opened, or what was kept of it has reached the server
+  useEffect(() => {
+    const said = leftSaid.current;
+    if (!said || said.ids.some((id) => id !== inside && readDraft(canvasId, id))) return;
+    leftSaid.current = null;
+    said.close();
+  });
   /** Take the edit copy away once the frame itself shows what was made in it. */
   const retire = (id: string) => {
     const host = planeRef.current?.querySelector(`[data-copy-host="${id}"]`);
@@ -2340,11 +2355,15 @@ export function CanvasEditor({
     if (right > freeW && right <= seen && b.x >= v.x) glideTo(viewFor([b.id]), () => undefined);
   };
   const wide = useRef(win.w);
+  const panelWas = useRef(rightOpen);
   useEffect(() => {
+    // Present covers the editor: it is not drawn, and nothing changed when it is drawn again as it was
+    if (!measured || (win.w === wide.current && rightOpen === panelWas.current)) return;
     const seen = Math.max(wide.current, win.w);
     wide.current = win.w;
+    panelWas.current = rightOpen;
     if (rightOpen) underPanel.current(seen);
-  }, [rightOpen, win.w]);
+  }, [rightOpen, win.w, measured]);
   const openLayer = (id: number | null) => {
     const b = oneBoard;
     if (!b || !canEnter(b)) return;
@@ -4272,10 +4291,10 @@ export function CanvasEditor({
             e.target.value = '';
             const id = replaceFor.current;
             if (!id || !f.length) return;
-            void replaceBoard(canvasId, id, f, boardById(id)?.content?.rev ?? 0)
-              .then((out) => {
+            void ed
+              .changeContent(async () => {
+                const out = await replaceBoard(canvasId, id, f, boardById(id)?.content?.rev ?? 0);
                 ed.ownSave(out.board);
-                return reload();
               })
               .catch((err: unknown) => fail('Could not replace what is in the frame', err));
           }}

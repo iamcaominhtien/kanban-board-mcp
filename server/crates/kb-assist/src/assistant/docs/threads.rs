@@ -191,6 +191,12 @@ pub fn docs_route_job(job: docs_ai_job::Model) -> HandlerFuture {
     })
 }
 
+/// Fails when the project's assistant cannot take a job now: Docs AI is off, or it has no account that is signed in.
+pub async fn ready_for_job(session: &Session, project_id: &str) -> Result<(), Error> {
+    svc_settings::require_enabled(session, project_id).await?;
+    ready_or_raise(project_id).await
+}
+
 /// Start an assistant job on a comment thread.
 pub async fn start_thread_job(
     session: &Session,
@@ -201,8 +207,7 @@ pub async fn start_thread_job(
 ) -> Result<docs_ai_job::Model, Error> {
     let thread = kb_docs::docs_comments::get_thread(session, thread_id).await?;
     let page = kb_docs::docs::get_page(session, &text_of(&get(&thread, "page_id")), false, false).await?;
-    svc_settings::require_enabled(session, &page.project_id).await?;
-    ready_or_raise(&page.project_id).await?;
+    ready_for_job(session, &page.project_id).await?;
     Ok(jobs::start(
         session,
         NewJob {
