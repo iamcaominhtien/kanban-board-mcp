@@ -31,11 +31,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      # all commits, so Sonar knows what is new; the old files themselves are left out
+      # all commits, so Sonar knows what is new. The old contents of the files come too: the scanner reads them to tell
+      # who wrote each line, and cannot fetch them itself (a large pull request fails with "Missing blob" without them)
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          filter: blob:none
           sparse-checkout: |
             server
             ui
