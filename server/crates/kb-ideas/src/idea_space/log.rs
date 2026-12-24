@@ -1,10 +1,11 @@
 //! `services/idea_space.py`, lines 1034-1139: the research log of an idea: what was found, tried or decided.
 
 use kb_base::{pyjson, pytext};
+use kb_board::unused_upload;
 use kb_db::Session;
 use kb_db::entities::idea_log_entry;
 use kb_db::sea_orm::{ActiveModelTrait, ActiveValue::Set, ColumnTrait, EntityTrait, ModelTrait, QueryFilter};
-use serde_json::Value;
+use serde_json::{Map, Value, json};
 
 use super::{CLOSED_STAGES, add_evidence, get_for_edit, neg, now, save};
 use crate::error::{Error, rule_error, value_error};
@@ -78,6 +79,8 @@ pub struct LogChanges<'a> {
     pub pinned: Option<bool>,
     /// The new kind.
     pub kind: Option<&'a str>,
+    /// The attachments the entry is to have. A file taken off stays on disk.
+    pub attachments: Option<&'a [Value]>,
 }
 
 /// Edit a log entry's text or kind, or pin it.
@@ -104,12 +107,16 @@ pub async fn update_log_entry(
     if let Some(pinned) = changes.pinned {
         changed.pinned = pinned;
     }
+    if let Some(attachments) = changes.attachments {
+        changed.attachments = pyjson::dumps(&attachments);
+    }
     let saved = save_model(session, &entry, changed).await?;
     session.commit().await?;
     Ok(saved)
 }
 
-/// Delete a log entry (it stays in Activity as "entry deleted").
+/// Delete a log entry (it stays in Activity as "entry deleted") and the uploaded files attached to it that nothing
+/// else on the board names.
 pub async fn delete_log_entry(
     session: &Session,
     idea_id: &str,
@@ -119,8 +126,31 @@ pub async fn delete_log_entry(
     let entry = find(session, idea_id, entry_id).await?;
     let mut idea = get_for_edit(session, idea_id).await?;
     let label = format!("Log entry deleted ({})", entry.kind);
+    let attachments = entry.attachments.clone();
     entry.delete(session).await?;
     add_trail(&mut idea.row, &label, &now(), author, Some("log"), None, false);
+    save(session, &mut idea).await?;
+    // only now, with the entry gone, is it known whether anything else still uses a file
+    let attachments: Vec<Value> = serde_json::from_str(&attachments).unwrap_or_default();
+    for url in attachments.iter().filter_map(|file| file["url"].as_str()) {
+        unused_upload::remove_if_unused(session, url).await;
+    }
+    Ok(())
+}
+
+/// Records in the activity that a file was saved into the idea's workspace, and by whom.
+pub async fn record_saved_file(
+    session: &Session,
+    idea_id: &str,
+    path: &str,
+    author: &str,
+    ai: bool,
+) -> Result<(), Error> {
+    let mut idea = get_for_edit(session, idea_id).await?;
+    let mut meta = Map::new();
+    meta.insert("path".into(), json!(path));
+    let label = format!("Saved to the workspace: {path}");
+    add_trail(&mut idea.row, &label, &now(), Some(author), Some("workspace"), Some(meta), ai);
     save(session, &mut idea).await?;
     Ok(())
 }

@@ -123,6 +123,8 @@ interface Props {
   onOpenTicket: (ticketId: string) => void;
   /** Open Settings › Idea Space (from the AI states). */
   onOpenSettings?: () => void;
+  /** Open Settings › Storage, where the workspace feature is switched on. */
+  onOpenWorkspaceSettings?: () => void;
 }
 
 /** The project switcher: one project, all projects, or ideas that belong to none. */
@@ -240,6 +242,7 @@ export function IdeaSpace({
   onRequestHandled,
   onOpenTicket,
   onOpenSettings,
+  onOpenWorkspaceSettings,
 }: Props) {
   const capture = useIdeaCapture();
   const [scope, setScope] = useState<ScopeState>(() => loadScope(currentProjectId));
@@ -394,6 +397,7 @@ export function IdeaSpace({
           onOpenTicket={onOpenTicket}
           onPromote={(i) => setPromoting(i as IdeaRow)}
           onOpenSettings={onOpenSettings}
+          onOpenWorkspaceSettings={onOpenWorkspaceSettings}
         />
         {promoting && (
           <PromoteDialog

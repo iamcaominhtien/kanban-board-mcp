@@ -160,12 +160,12 @@ export async function seed(server, { picture }) {
     logAges.push([entry.id, ago]);
     return entry;
   };
-  const file = (name) => ({ name, url: `${base}/tickets/${ideas.cost.id}/workspace/file?path=${encodeURIComponent(name)}` });
+  const file = (name, label = name.split('/').pop()) => ({ name: label, url: `${base}/tickets/${ideas.cost.id}/workspace/file?path=${encodeURIComponent(name)}` });
   await log(4 * DAY, 'decision', 'Keep it small: show the estimate on the card, real cost at the end. No history chart in the first version.', LP);
   // only members may write, so the AI's entry is written by the owner here and credited to Claude Code in setDates
   const research = await log(2 * DAY, 'research', 'Looked at how two other tools show run cost. Both show it only after the run ends. The price table is a public page on the provider\u2019s site.', LP, {
     ai: true,
-    attachments: [{ name: 'provider price page', url: 'https://example.com/pricing' }, file('research/prior-art.md')],
+    attachments: [{ name: 'provider price page', url: 'https://example.com/pricing' }, file('research/prior-art.md', 'workspace/research/prior-art.md')],
   });
   await log(DAY, 'experiment', 'Added the badge to a local copy of the run card for 3 people for one day. Screenshot attached; no one mentioned a taller card.', TV, {
     attachments: [file('mockups/badge-on-card.png')],
@@ -332,7 +332,7 @@ function setDates(server, ideas, ages, history) {
     spread: [2 * HOUR, 5 * HOUR, DAY, DAY + HOUR, 2 * DAY].map(stamp),
     // activity: how the idea started days ago (a minute before its first log entry, so Created is always the oldest),
     // the test and its status today, the rest yesterday
-    activity: { older: stamp(4 * DAY + 60_000), yesterday: stamp(DAY), today: [stamp(3 * HOUR), stamp(2 * HOUR)] },
+    activity: { older: stamp(4 * DAY + 60_000), yesterday: stamp(DAY), today: [stamp(3 * HOUR), stamp(2 * HOUR)], saved: stamp(2 * DAY - 60_000) },
     voice: [ideas.voice.id, stamp(4 * HOUR), stamp(30 * DAY)],
   };
   const script = `
@@ -387,6 +387,9 @@ for entry, (_, iso) in zip(logged, d['log']):
     entry['at'] = stamp(iso)
 # the board shows the effort as an AI estimate
 next(e for e in entries if e['label'].startswith('Effort guess'))['ai'] = True
+# the AI saved the prior-art note from the chat: the workspace says so beside the file
+entries.append({'label': 'Saved to the workspace: research/prior-art.md', 'at': stamp(a['saved']), 'author': 'Claude Code',
+                'kind': 'workspace', 'ai': True, 'meta': {'path': 'research/prior-art.md'}})
 write_trail(d['cost'], sorted(entries + last, key=lambda e: e['at']))
 voice, back, parked = d['voice']
 entries = read_trail(voice)

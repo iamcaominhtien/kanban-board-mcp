@@ -21303,7 +21303,17 @@
             "kind": "page",
             "meta": {
               "from": "T",
-              "to": "new text"
+              "to": "new text",
+              "lines": [
+                [
+                  "-",
+                  "T"
+                ],
+                [
+                  "+",
+                  "new text"
+                ]
+              ]
             },
             "ai": true
           }
@@ -21420,7 +21430,17 @@
             "kind": "page",
             "meta": {
               "from": "T",
-              "to": "new text"
+              "to": "new text",
+              "lines": [
+                [
+                  "-",
+                  "T"
+                ],
+                [
+                  "+",
+                  "new text"
+                ]
+              ]
             },
             "ai": true
           }
@@ -21539,7 +21559,17 @@
             "kind": "page",
             "meta": {
               "from": "T",
-              "to": "new text"
+              "to": "new text",
+              "lines": [
+                [
+                  "-",
+                  "T"
+                ],
+                [
+                  "+",
+                  "new text"
+                ]
+              ]
             },
             "ai": true
           },
@@ -21686,7 +21716,17 @@
             "kind": "page",
             "meta": {
               "from": "T",
-              "to": "new text"
+              "to": "new text",
+              "lines": [
+                [
+                  "-",
+                  "T"
+                ],
+                [
+                  "+",
+                  "new text"
+                ]
+              ]
             },
             "ai": true
           },
@@ -21847,7 +21887,17 @@
             "kind": "page",
             "meta": {
               "from": "T",
-              "to": "new text"
+              "to": "new text",
+              "lines": [
+                [
+                  "-",
+                  "T"
+                ],
+                [
+                  "+",
+                  "new text"
+                ]
+              ]
             },
             "ai": true
           },
@@ -22015,7 +22065,17 @@
             "kind": "page",
             "meta": {
               "from": "T",
-              "to": "new text"
+              "to": "new text",
+              "lines": [
+                [
+                  "-",
+                  "T"
+                ],
+                [
+                  "+",
+                  "new text"
+                ]
+              ]
             },
             "ai": true
           },
@@ -22195,7 +22255,17 @@
             "kind": "page",
             "meta": {
               "from": "T",
-              "to": "new text"
+              "to": "new text",
+              "lines": [
+                [
+                  "-",
+                  "T"
+                ],
+                [
+                  "+",
+                  "new text"
+                ]
+              ]
             },
             "ai": true
           },
@@ -22411,7 +22481,17 @@
             "kind": "page",
             "meta": {
               "from": "T",
-              "to": "new text"
+              "to": "new text",
+              "lines": [
+                [
+                  "-",
+                  "T"
+                ],
+                [
+                  "+",
+                  "new text"
+                ]
+              ]
             },
             "ai": true
           },
@@ -22589,7 +22669,17 @@
             "kind": "page",
             "meta": {
               "from": "T",
-              "to": "new text"
+              "to": "new text",
+              "lines": [
+                [
+                  "-",
+                  "T"
+                ],
+                [
+                  "+",
+                  "new text"
+                ]
+              ]
             },
             "ai": true
           },
@@ -22770,7 +22860,17 @@
             "kind": "page",
             "meta": {
               "from": "T",
-              "to": "new text"
+              "to": "new text",
+              "lines": [
+                [
+                  "-",
+                  "T"
+                ],
+                [
+                  "+",
+                  "new text"
+                ]
+              ]
             },
             "ai": true
           },
@@ -22951,7 +23051,17 @@
             "kind": "page",
             "meta": {
               "from": "T",
-              "to": "new text"
+              "to": "new text",
+              "lines": [
+                [
+                  "-",
+                  "T"
+                ],
+                [
+                  "+",
+                  "new text"
+                ]
+              ]
             },
             "ai": true
           },
@@ -23145,7 +23255,17 @@
             "kind": "page",
             "meta": {
               "from": "T",
-              "to": "new text"
+              "to": "new text",
+              "lines": [
+                [
+                  "-",
+                  "T"
+                ],
+                [
+                  "+",
+                  "new text"
+                ]
+              ]
             },
             "ai": true
           },
@@ -23349,7 +23469,17 @@
             "kind": "page",
             "meta": {
               "from": "T",
-              "to": "new text"
+              "to": "new text",
+              "lines": [
+                [
+                  "-",
+                  "T"
+                ],
+                [
+                  "+",
+                  "new text"
+                ]
+              ]
             },
             "ai": true
           },
@@ -30884,7 +31014,17 @@
               "kind": "page",
               "meta": {
                 "from": "T",
-                "to": "new text"
+                "to": "new text",
+                "lines": [
+                  [
+                    "-",
+                    "T"
+                  ],
+                  [
+                    "+",
+                    "new text"
+                  ]
+                ]
               },
               "ai": true
             },
@@ -33178,7 +33318,17 @@
               "kind": "page",
               "meta": {
                 "from": "T",
-                "to": "new text"
+                "to": "new text",
+                "lines": [
+                  [
+                    "-",
+                    "T"
+                  ],
+                  [
+                    "+",
+                    "new text"
+                  ]
+                ]
               },
               "ai": true
             },

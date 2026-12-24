@@ -556,3 +556,178 @@
   color: var(--color-text-sec);
   white-space: nowrap;
 }
+
+/* An idea's workspace (board "Workspace: a scratch folder for the idea") */
+.idea {
+  max-width: 980px;
+}
+
+.ideaPath {
+  border: none;
+  border-radius: 6px;
+  padding: 7px 10px;
+  background: #f1f8f3;
+  color: var(--color-forest);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12.5px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+
+.ideaChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid #e3e8e5;
+  background: #ffffff;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--color-text-sec);
+}
+
+.ideaTotals {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--color-text-pri);
+}
+
+.ideaHead,
+.idea .wsRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 100px 140px;
+  align-items: center;
+  column-gap: 8px;
+}
+
+.ideaHead {
+  padding: 9px 14px;
+  background: #fbfcfb;
+  border-bottom: 1px solid #e3e8e5;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-text-sec);
+}
+
+.idea .wsRow {
+  position: relative;
+  min-height: 40px;
+}
+
+/* The row's name cell: the chevron and the folder button, or the file button, share the first column */
+.idea .wsRow > .chevronBtn {
+  position: absolute;
+  opacity: 0;
+  margin-left: -20px;
+}
+
+.idea .wsRow:hover > .chevronBtn,
+.idea .wsRow > .chevronBtn:focus-visible,
+.idea .wsRow > .chevronBtn[aria-expanded='false'] {
+  opacity: 1;
+}
+
+.idea .wsRow > .chevronBtn + .dirToggle {
+  font-weight: 700;
+}
+
+.idea .wsRow .dirToggle {
+  grid-column: 1;
+  min-width: 0;
+}
+
+/* the "by <AI>" chip follows the name, it is not pushed to the end of the column */
+.idea .wsRow .fileName {
+  flex-grow: 0;
+}
+
+.idea .wsRow .fileSize,
+.idea .wsRow .fileTime {
+  font-size: 13px;
+}
+
+.idea .wsRow .chevronSpacer {
+  display: none;
+}
+
+.idea .wsRow .fileSize {
+  grid-column: 2;
+  text-align: left;
+}
+
+.idea .wsRow .fileTime {
+  grid-column: 3;
+  text-align: left;
+}
+
+.idea .wsRow .rowActions {
+  position: absolute;
+  right: 8px;
+  opacity: 0;
+  background: #f6faf7;
+  border-radius: 6px;
+}
+
+.idea .wsRow:hover .rowActions,
+.idea .wsRow:focus-within .rowActions {
+  opacity: 1;
+}
+
+.aiChip {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #efe8fb;
+  color: #5b3aa6;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.ideaEmpty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 18px 16px;
+  font-size: 13px;
+  color: var(--color-text-sec);
+}
+
+.ideaEmptyHint {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #efe8fb;
+  color: #5b3aa6;
+}
+
+.ideaFoot {
+  max-width: 740px;
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--color-text-sec);
+}
+
+.retentionMenuText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.retentionMenuSub {
+  font-size: 11px;
+  color: var(--color-text-sec);
+}

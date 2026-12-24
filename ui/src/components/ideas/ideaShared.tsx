@@ -1,3 +1,4 @@
+import { relativeTime } from '../../utils/relativeTime';
 import type { ReactNode } from 'react';
 import type { Idea, IdeaActivityEntry, IdeaAssumption, IdeaReadiness, IdeaStage, SimilarItem } from '../../types/idea';
 import { ARCHIVE_REASON_LABELS, READINESS_LABELS, STAGE_LABELS } from '../../types/idea';
@@ -339,6 +340,26 @@ export function BulbIcon({ size = 16 }: { size?: number }) {
 /** What a viewer is told where the log and the workspace take writes. */
 export const VIEWER_WRITE_NOTE =
   'Only members can add to the log or put files in the workspace. Everyone who can see the idea can read the log and activity.';
+
+/** How long ago something happened, as the log and the workspace tell it: "3h ago", "yesterday", "2 days ago". */
+export function storyTime(iso: string): string {
+  const then = new Date(iso);
+  if (Date.now() - then.getTime() < 86400000) return relativeTime(iso);
+  const days = Math.round((new Date().setHours(0, 0, 0, 0) - then.setHours(0, 0, 0, 0)) / 86400000);
+  if (days <= 1) return 'yesterday';
+  return days < 7 ? `${days} days ago` : relativeTime(iso);
+}
+
+/** Bars where a list is about to be, so that a list still loading never reads as an empty one. */
+export function Skeleton({ label }: { label: string }) {
+  return (
+    <div className="is-skeleton" role="status" aria-label={label}>
+      <span />
+      <span />
+      <span />
+    </div>
+  );
+}
 
 /** Keyboard key cap. */
 export function Kbd({ children }: { children: ReactNode }) {

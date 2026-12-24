@@ -1157,11 +1157,11 @@ export function useRemoveTicketLink(projectId: string) {
 }
 
 /** Query a ticket's workspace. */
-export function useTicketWorkspace(ticketId: string) {
+export function useTicketWorkspace(ticketId: string, enabled = true) {
   return useQuery({
     queryKey: ['ticket_workspace', ticketId],
     queryFn: () => getTicketWorkspace(ticketId),
-    enabled: !!ticketId,
+    enabled: enabled && !!ticketId,
   });
 }
 

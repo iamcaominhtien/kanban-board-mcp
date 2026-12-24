@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { assistApi, assistKeys } from '../../api/assist';
 import { extractError } from '../../api/extractError';
@@ -16,6 +16,8 @@ const SLOW_AFTER_S = 30;
 export interface AnswerPanel {
   /** "Post as comment": resolves when the comment exists. Only offered when given. */
   onPostComment?: (msg: ChatMessage) => Promise<void>;
+  /** The chat's own actions under a finished answer (an idea: save it to the folder, the log or the comments). */
+  actions?: (msg: ChatMessage, authorName: string | undefined) => ReactNode;
 }
 
 function Steps({ steps, live }: { steps: ChatMessage['steps']; live: boolean }) {
@@ -311,6 +313,7 @@ export function AnswerBlock({
             </button>
           </div>
         )}
+        {panel?.actions && msg.text && panel.actions(msg, answerer?.name)}
         {ctxInfo.injections && ctxInfo.injections.length > 0 && (
           <div className="as-tile as-tile-slate" style={{ marginTop: 8 }} data-testid="answer-injection">
             <div className="ai-hint">

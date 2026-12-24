@@ -1,0 +1,745 @@
+import { useRef, useState } from 'react';
+import { extractError } from '../../api/extractError';
+import {
+  ideaRuleError,
+  useAddLogEntry,
+  useDeleteLogEntry,
+  useEditLogEntry,
+  useIdeaLog,
+  useLogAsEvidence,
+} from '../../api/ideas';
+import { useMembers } from '../../api/members';
+import { uploadAnyFile } from '../../api/tickets';
+import type { Idea, IdeaLogEntry, LogKind } from '../../types/idea';
+import { LOG_KIND_LABELS } from '../../types/idea';
+import { absoluteTime, actorName } from '../../utils/relativeTime';
+import { MarkdownEditor } from '../MarkdownEditor';
+import { MarkdownRenderer } from '../MarkdownRenderer';
+import { Avatar, plural } from '../docs/docsShared';
+import { useToast } from '../Toast';
+import { MenuSelect } from '../ui/MenuSelect';
+import { LineIcon } from '../ui/LineIcon';
+import { RowMenu } from './RowMenu';
+import { AiChip, Skeleton, StateCard, VIEWER_WRITE_NOTE, storyTime } from './ideaShared';
+import { IdeaIcon, type IdeaIconName } from './ideaIcons';
+import { attachmentLink, plainText } from './logText';
+import { useMayChangeWords } from './ideaRights';
+import { readDraft, useDraft } from './useDraft';
+
+const LOG_KINDS: LogKind[] = ['research', 'interview', 'experiment', 'finding', 'decision', 'note'];
+
+/** Each kind's icon and colours, as the design draws the composer chips, the timeline dots and the entry chips. */
+const LOG_STYLE: Record<LogKind, { icon: IdeaIconName; dot: string; ink: string }> = {
+  research: { icon: 'search', dot: '#2F6FB0', ink: '#244E78' },
+  interview: { icon: 'comment', dot: '#7C5CD6', ink: '#5B3AA6' },
+  experiment: { icon: 'flask', dot: '#E8861A', ink: '#8A4B08' },
+  finding: { icon: 'target', dot: '#2E6F40', ink: '#1F5A31' },
+  decision: { icon: 'flag', dot: '#B8860B', ink: '#7A5A06' },
+  note: { icon: 'edit', dot: '#9AA8A0', ink: '#5B6B60' },
+};
+
+/** A log kind as a coloured chip with its icon. */
+function KindChip({ kind }: { kind: LogKind }) {
+  const st = LOG_STYLE[kind] ?? LOG_STYLE.note;
+  return (
+    <span className="is-kind-chip" style={{ background: `${st.dot}1F`, color: st.ink }}>
+      <IdeaIcon name={st.icon} size={12} strokeWidth={2} />
+      {LOG_KIND_LABELS[kind]}
+    </span>
+  );
+}
+
+/** The kind buttons of the composer and of an entry being edited. */
+function KindChoices({ kind, onChange }: { kind: LogKind; onChange: (kind: LogKind) => void }) {
+  return (
+    <div className="is-composer-kinds" role="group" aria-label="Kind of entry">
+      {LOG_KINDS.map((k) => {
+        const st = LOG_STYLE[k];
+        return (
+          <button
+            key={k}
+            type="button"
+            className="is-kind-chip is-kind-choice"
+            aria-pressed={kind === k}
+            style={{ background: `${st.dot}1F`, color: st.ink, borderColor: kind === k ? st.dot : 'transparent' }}
+            onClick={() => onChange(k)}
+          >
+            <IdeaIcon name={st.icon} size={12} strokeWidth={2} />
+            {LOG_KIND_LABELS[k]}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+type Attached = { name: string; url: string };
+
+/** The editor of a log entry: the ticket editor (Sketch, Diagram, Canvas, AI) with its toolbar under the text. */
+function LogEditor({
+  idea,
+  projectId,
+  value,
+  onChange,
+  onSubmit,
+  label,
+  startFocused,
+  footer,
+  actions,
+}: {
+  idea: Idea;
+  /** The project drawings and AI belong to; an idea with none borrows one, as its page does. */
+  projectId: string | undefined;
+  value: string;
+  onChange: (value: string) => void;
+  onSubmit: () => void;
+  label: string;
+  startFocused: boolean;
+  footer: React.ReactNode;
+  /** The buttons that end the toolbar. */
+  actions: React.ReactNode;
+}) {
+  const upload = async (file: File) => {
+    const up = await uploadAnyFile(file);
+    return { markdown: up.markdown ?? `[${up.name || file.name}](${up.url})`, url: up.url, name: up.name };
+  };
+  return (
+    <div>
+      <MarkdownEditor
+        ariaLabel={label}
+        value={value}
+        onChange={onChange}
+        onSubmit={onSubmit}
+        startInEditMode
+        focusOnMount={startFocused}
+        disableClickOutside
+        compact
+        placeholderText="Write what you found, tried or decided… (markdown)"
+        onUploadImage={upload}
+        onUploadFile={upload}
+        docsProjectId={projectId}
+        diagramProjectId={projectId}
+        diagramSaveTo={`${idea.id} research log`}
+        diagramItem={{ kind: 'idea', id: idea.id }}
+        ai={projectId ? { surface: 'idea', projectId, ideaId: idea.id } : undefined}
+        composerFooter={footer}
+        composerEnd={actions}
+      />
+    </div>
+  );
+}
+
+/** An entry while it is being edited. */
+interface EntryDraft {
+  body: string;
+  kind: LogKind;
+  attachments: Attached[];
+}
+
+const NO_META = JSON.stringify({ kind: 'note', assumptionId: '', attachments: [] });
+
+/** The box a new entry is written in. What is in it is kept while the app is open, whatever tab is looked at. */
+function Composer({ idea, projectId }: { idea: Idea; projectId: string | undefined }) {
+  const add = useAddLogEntry();
+  const [body, setBody, clearBody] = useDraft(`log:${idea.id}`);
+  const [meta, setMeta, clearMeta] = useDraft(`log-meta:${idea.id}`, NO_META);
+  const { kind, assumptionId, attachments } = JSON.parse(meta) as {
+    kind: LogKind;
+    assumptionId: string;
+    attachments: Attached[];
+  };
+  const [error, setError] = useState<string | null>(null);
+  // the editor keeps what it shows while it has the focus, so an emptied box is a new editor
+  const [round, setRound] = useState(0);
+  const set = (next: Partial<{ kind: LogKind; assumptionId: string; attachments: Attached[] }>) =>
+    setMeta(JSON.stringify({ kind, assumptionId, attachments, ...next }));
+
+  const clear = () => {
+    clearBody();
+    clearMeta();
+    setError(null);
+    setRound((n) => n + 1);
+  };
+
+  async function submit() {
+    if (!body.trim() || add.isPending) return;
+    try {
+      await add.mutateAsync({
+        id: idea.id,
+        kind,
+        body,
+        assumptionId: assumptionId || null,
+        attachments: attachments.length ? attachments : undefined,
+      });
+      clear();
+    } catch (e) {
+      setError(ideaRuleError(e).message);
+    }
+  }
+
+  async function attach(file: File) {
+    try {
+      const up = await uploadAnyFile(file);
+      // read again: the box may have changed while the file was on its way
+      const now = JSON.parse(readDraft(`log-meta:${idea.id}`) || NO_META) as { attachments: Attached[] };
+      set({ attachments: [...now.attachments, { name: up.name || file.name, url: up.url }] });
+    } catch (e) {
+      setError(extractError(e));
+    }
+  }
+
+  return (
+    <div className="is-log-form is-composer" data-testid="log-composer">
+      <KindChoices kind={kind} onChange={(k) => set({ kind: k })} />
+      <RemovableFiles files={attachments} onChange={(next) => set({ attachments: next })} />
+      <LogEditor
+        key={round}
+        idea={idea}
+        projectId={projectId}
+        value={body}
+        onChange={setBody}
+        onSubmit={submit}
+        label="Log entry"
+        startFocused={false}
+        footer={
+          <>
+            <AttachButton onPick={(f) => void attach(f)} testId="log-attach-input" />
+            {idea.assumptions.length > 0 && (
+              <MenuSelect
+                value={assumptionId}
+                options={[
+                  // with nothing linked the button itself reads "Link to assumption"
+                  ...(assumptionId ? [{ value: '', label: 'No assumption' }] : []),
+                  ...idea.assumptions.map((a) => ({ value: a.id, label: a.text.slice(0, 80) })),
+                ]}
+                onChange={(id) => set({ assumptionId: id })}
+                label="Link to assumption"
+                variant="button"
+                icon={<IdeaIcon name="target" size={13} />}
+                placeholder="Link to assumption"
+                testId="log-link-assumption"
+                menuWidth={320}
+                className="is-composer-link"
+              />
+            )}
+          </>
+        }
+        actions={
+          <>
+            {error && (
+              <span className="is-muted" role="alert">
+                {error}
+              </span>
+            )}
+            <button
+              type="button"
+              className="is-btn is-btn-sm"
+              disabled={!body && meta === NO_META}
+              onClick={clear}
+              data-testid="log-cancel"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="is-btn is-btn-sm is-btn-primary"
+              onClick={submit}
+              disabled={!body.trim() || add.isPending}
+            >
+              Add to log
+            </button>
+          </>
+        }
+      />
+    </div>
+  );
+}
+
+/** The files the box holds, each with a button that takes it off. */
+function RemovableFiles({ files, onChange }: { files: Attached[]; onChange: (files: Attached[]) => void }) {
+  if (!files.length) return null;
+  return (
+    <div className="is-entry-chips">
+      {files.map((f) => (
+        <span key={f.url} className="is-entry-chip">
+          <IdeaIcon name="attach" size={12} />
+          {f.name}
+          <button
+            type="button"
+            className="is-x"
+            aria-label={`Remove ${f.name}`}
+            onClick={() => onChange(files.filter((y) => y.url !== f.url))}
+          >
+            <LineIcon name="close" size={11} />
+          </button>
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/** "Attach" in the editor's toolbar. */
+function AttachButton({ onPick, testId }: { onPick: (file: File) => void; testId: string }) {
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <input
+        ref={input}
+        type="file"
+        hidden
+        data-testid={testId}
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) onPick(f);
+          e.target.value = '';
+        }}
+      />
+      <span className="is-head-sep" aria-hidden="true" />
+      <button type="button" className="is-btn is-btn-sm is-btn-ghost" onClick={() => input.current?.click()}>
+        <IdeaIcon name="attach" size={13} />
+        Attach
+      </button>
+    </>
+  );
+}
+
+/** "Delete this entry?": the app's own question, which names the files that go with the entry. */
+function DeleteEntryDialog({
+  entry,
+  onDelete,
+  onKeep,
+}: {
+  entry: IdeaLogEntry;
+  onDelete: () => void;
+  onKeep: () => void;
+}) {
+  const files = entry.attachments.filter((f) => f.url.startsWith('/uploads/'));
+  return (
+    <div
+      className="is-overlay"
+      onMouseDown={(e) => e.target === e.currentTarget && onKeep()}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') {
+          e.stopPropagation();
+          onKeep();
+        }
+        if (e.key === 'Tab') {
+          // the two buttons are all there is to reach while the question is open
+          e.preventDefault();
+          const buttons = [...e.currentTarget.querySelectorAll('button')];
+          const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
+          buttons[(at + 1) % buttons.length]?.focus();
+        }
+      }}
+    >
+      <div className="is-delete-entry" role="alertdialog" aria-modal="true" aria-label="Delete this entry?">
+        <p>
+          <b>Delete this entry?</b> Its attachments are removed too. It stays in Activity as “entry deleted”.
+        </p>
+        <p className="is-muted">
+          {LOG_KIND_LABELS[entry.kind]} by {actorName(entry.author ?? 'user')}: {plainText(entry.body).slice(0, 80)}
+        </p>
+        {files.length > 0 && (
+          <>
+            <ul>
+              {files.map((f) => (
+                <li key={f.url}>{f.name}</li>
+              ))}
+            </ul>
+            <p className="is-muted">A file that is also used somewhere else is kept.</p>
+          </>
+        )}
+        <div className="is-delete-entry-actions">
+          <button type="button" className="is-btn is-btn-sm is-btn-danger" onClick={onDelete}>
+            Delete
+          </button>
+          <button type="button" className="is-btn is-btn-sm" onClick={onKeep} autoFocus>
+            Keep
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** A file or link of an entry. An address that could run something is shown as text, never as a link. */
+function AttachmentChip({ file }: { file: Attached }) {
+  const { href, icon } = attachmentLink(file);
+  const content = (
+    <>
+      <IdeaIcon name={icon} size={12} />
+      <span className="is-entry-chip-text">{file.name}</span>
+    </>
+  );
+  return href ? (
+    <a className="is-entry-chip" href={href} title={file.name} target="_blank" rel="noreferrer noopener">
+      {content}
+    </a>
+  ) : (
+    <span className="is-entry-chip" title={file.name}>
+      {content}
+    </span>
+  );
+}
+
+function Entry({
+  idea,
+  entry: e,
+  projectId,
+  role,
+  canWrite,
+  mayChange,
+}: {
+  idea: Idea;
+  entry: IdeaLogEntry;
+  projectId: string | undefined;
+  /** "Owner" or "Admin" after the author's name. */
+  role: string | null;
+  canWrite: boolean;
+  mayChange: boolean;
+}) {
+  const toast = useToast();
+  const edit = useEditLogEntry();
+  const del = useDeleteLogEntry();
+  const asEvidence = useLogAsEvidence();
+  // an edit is a draft too: it is still there after a look at another tab. Empty when the entry is not being edited.
+  const draftKey = `log-edit:${idea.id}:${e.id}`;
+  const [draft, setDraft, clearDraft] = useDraft(draftKey);
+  const editing = canWrite && mayChange && draft ? (JSON.parse(draft) as EntryDraft) : null;
+  const [asking, setAsking] = useState(false);
+  const menu = useRef<HTMLDivElement>(null);
+  const supports = idea.assumptions.find((a) => a.id === e.assumptionId);
+  const st = LOG_STYLE[e.kind] ?? LOG_STYLE.note;
+  const author = actorName(e.author ?? 'user');
+
+  const save = () => {
+    if (!editing || !editing.body.trim()) return;
+    // only what was changed is sent, so words nobody touched are never written again
+    const changes = {
+      body: editing.body === e.body ? undefined : editing.body,
+      kind: editing.kind === e.kind ? undefined : editing.kind,
+      attachments:
+        JSON.stringify(editing.attachments) === JSON.stringify(e.attachments) ? undefined : editing.attachments,
+    };
+    if (Object.values(changes).every((v) => v === undefined)) return clearDraft();
+    edit.mutate(
+      { id: idea.id, entryId: e.id, ...changes },
+      {
+        onSuccess: () => clearDraft(),
+        // the text stays in the box, so nothing typed is lost
+        onError: (err) => toast.error('Could not save the entry', ideaRuleError(err).message),
+      },
+    );
+  };
+
+  async function attach(file: File) {
+    try {
+      const up = await uploadAnyFile(file);
+      // read again: the box may have changed while the file was on its way
+      const now = readDraft(draftKey);
+      if (!now) return;
+      const next = JSON.parse(now) as EntryDraft;
+      setDraft(
+        JSON.stringify({ ...next, attachments: [...next.attachments, { name: up.name || file.name, url: up.url }] }),
+      );
+    } catch (err) {
+      toast.error('Could not attach the file', extractError(err));
+    }
+  }
+
+  const items = [
+    {
+      label: e.pinned ? 'Unpin' : 'Pin',
+      onSelect: () => edit.mutate({ id: idea.id, entryId: e.id, pinned: !e.pinned }),
+    },
+    ...(mayChange
+      ? [
+          {
+            label: 'Edit',
+            onSelect: () => setDraft(JSON.stringify({ body: e.body, kind: e.kind, attachments: e.attachments })),
+          },
+          { label: 'Delete', onSelect: () => setAsking(true), danger: true },
+        ]
+      : []),
+  ];
+
+  return (
+    <article className={`is-log-entry ${e.pinned ? 'is-log-pinned' : ''}`} data-testid="log-entry">
+      <span className="is-log-dot" style={{ background: st.dot }} aria-hidden="true" />
+      <div className="is-log-head">
+        <KindChip kind={e.kind} />
+        {e.pinned && (
+          <span className="is-log-pin" title="Pinned">
+            <IdeaIcon name="pin" size={13} />
+            <span className="is-sr">Pinned</span>
+          </span>
+        )}
+        <span className="is-grow" />
+        {e.ai ? (
+          <span className="is-log-ai-avatar" aria-hidden="true">
+            <IdeaIcon name="sparkle" size={12} />
+          </span>
+        ) : (
+          <Avatar name={e.author ?? '?'} size={22} />
+        )}
+        <b>{author}</b>
+        {e.ai && <AiChip />}
+        <span className="is-muted" title={absoluteTime(e.createdAt)}>
+          {role ? `${role} · ` : ''}
+          {storyTime(e.createdAt)}
+        </span>
+        <div ref={menu}>{canWrite && <RowMenu label={`Actions for the entry by ${author}`} items={items} />}</div>
+      </div>
+      <div className="is-log-body">
+        {editing ? (
+          <div className="is-log-form is-composer">
+            <KindChoices kind={editing.kind} onChange={(kind) => setDraft(JSON.stringify({ ...editing, kind }))} />
+            <RemovableFiles
+              files={editing.attachments}
+              onChange={(attachments) => setDraft(JSON.stringify({ ...editing, attachments }))}
+            />
+            <LogEditor
+              idea={idea}
+              projectId={projectId}
+              value={editing.body}
+              onChange={(body) => setDraft(JSON.stringify({ ...editing, body }))}
+              onSubmit={save}
+              label="Edit log entry"
+              startFocused
+              footer={<AttachButton onPick={(f) => void attach(f)} testId="log-edit-attach-input" />}
+              actions={
+                <>
+                  <button type="button" className="is-btn is-btn-sm" onClick={() => clearDraft()}>
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    className="is-btn is-btn-sm is-btn-primary"
+                    disabled={!editing.body.trim() || edit.isPending}
+                    onClick={save}
+                  >
+                    Save
+                  </button>
+                </>
+              }
+            />
+          </div>
+        ) : (
+          <MarkdownRenderer docs={projectId ? { projectId } : undefined}>{e.body}</MarkdownRenderer>
+        )}
+      </div>
+      {!editing && (
+        <div className="is-entry-chips">
+          {e.attachments.map((f) => (
+            <AttachmentChip key={f.url} file={f} />
+          ))}
+          {supports && (
+            <span className="is-entry-chip" title={supports.text}>
+              <IdeaIcon name="target" size={12} />
+              <span className="is-entry-chip-text">Supports: {supports.text}</span>
+            </span>
+          )}
+          {e.ticketId && (
+            <span className="is-entry-chip">
+              <IdeaIcon name="flask" size={12} />
+              Test ticket {e.ticketId}
+            </span>
+          )}
+          {canWrite && e.kind === 'finding' && idea.assumptions.length > 0 && (
+            <MenuSelect<string>
+              value={null}
+              options={idea.assumptions.map((a) => ({ value: a.id, label: a.text.slice(0, 80) }))}
+              onChange={(id) =>
+                asEvidence.mutate(
+                  { id: idea.id, entryId: e.id, assumptionId: id },
+                  {
+                    onSuccess: () => toast.success('Added as evidence'),
+                    onError: (err) => toast.error('Could not add', ideaRuleError(err).message),
+                  },
+                )
+              }
+              label="Use as evidence"
+              variant="button"
+              icon={<IdeaIcon name="check" size={13} />}
+              placeholder="Use as evidence"
+              testId={`use-as-evidence-${e.id}`}
+              menuWidth={320}
+            />
+          )}
+        </div>
+      )}
+      {asking && (
+        <DeleteEntryDialog
+          entry={e}
+          onKeep={() => {
+            setAsking(false);
+            menu.current?.querySelector('button')?.focus();
+          }}
+          onDelete={() => {
+            setAsking(false);
+            del.mutate(
+              { id: idea.id, entryId: e.id },
+              {
+                onSuccess: () => clearDraft(),
+                onError: (err) => toast.error('Could not delete the entry', ideaRuleError(err).message),
+              },
+            );
+          }}
+        />
+      )}
+    </article>
+  );
+}
+
+/** The research log: what was found, tried and decided, as a timeline. */
+export function IdeaLog({
+  idea,
+  fallbackProjectId,
+  readOnly,
+  closed,
+}: {
+  idea: Idea;
+  /** The project an idea with none borrows for drawings. */
+  fallbackProjectId?: string;
+  /** The person may only read. */
+  readOnly: boolean;
+  closed: boolean;
+}) {
+  const list = useIdeaLog(idea.id);
+  const members = useMembers(idea.projectId ?? '').data;
+  const mayChange = useMayChangeWords(idea);
+  const [filter, setFilter] = useState<LogKind | 'all'>('all');
+  const [newestFirst, setNewestFirst] = useState(true);
+  const top = useRef<HTMLDivElement>(null);
+  const projectId = idea.projectId ?? fallbackProjectId;
+  const all = list.data ?? [];
+  const counts = all.reduce<Record<string, number>>((m, e) => ({ ...m, [e.kind]: (m[e.kind] ?? 0) + 1 }), {});
+  // a kind whose last entry went away is not a filter any more
+  const shown = filter === 'all' || counts[filter] ? filter : 'all';
+  const filtered = all.filter((e) => shown === 'all' || e.kind === shown);
+  // the server sends the pinned entries first, then the newest; "Oldest first" sorts by time alone
+  const entries = newestFirst ? filtered : [...filtered].sort((x, y) => x.createdAt.localeCompare(y.createdAt));
+  const pinned = all.find((e) => e.pinned);
+  const canWrite = !readOnly && !closed;
+  const role = (author: string | null) =>
+    !author
+      ? null
+      : author === idea.owner
+        ? 'Owner'
+        : members?.some((m) => m.name === author && m.role === 'admin')
+          ? 'Admin'
+          : null;
+  const write = () => {
+    const box = top.current?.querySelector<HTMLElement>('[data-testid="log-composer"] [contenteditable="true"]');
+    box?.scrollIntoView({ block: 'center' });
+    box?.focus();
+  };
+  const logButton = canWrite && (
+    <button type="button" className="is-btn is-btn-sm is-btn-primary" onClick={write}>
+      <IdeaIcon name="plus" size={13} />
+      Log entry
+    </button>
+  );
+
+  return (
+    <div data-testid="log-tab" ref={top}>
+      <div className="is-tool-title">
+        <h3>Research log</h3>
+        {!list.isLoading && (
+          <span className="is-muted">
+            {plural(all.length, 'entry', 'entries')} · {idea.id}
+          </span>
+        )}
+        <span className="is-grow" />
+        {logButton}
+      </div>
+
+      {all.length > 0 && (
+        <div className="is-filters">
+          <button type="button" className="is-chip" aria-pressed={shown === 'all'} onClick={() => setFilter('all')}>
+            All <small>{all.length}</small>
+          </button>
+          {(['finding', 'experiment', 'interview', 'research', 'decision', 'note'] as LogKind[])
+            .filter((k) => counts[k])
+            .map((k) => (
+              <button key={k} type="button" className="is-chip" aria-pressed={shown === k} onClick={() => setFilter(k)}>
+                {LOG_KIND_LABELS[k]} <small>{counts[k]}</small>
+              </button>
+            ))}
+          <span className="is-grow" />
+          <button
+            type="button"
+            className="is-btn is-btn-sm"
+            onClick={() => setNewestFirst(!newestFirst)}
+            data-testid="log-order"
+          >
+            <IdeaIcon name="sort" size={13} />
+            {newestFirst ? 'Newest first' : 'Oldest first'}
+          </button>
+        </div>
+      )}
+
+      {pinned && (
+        <div className="is-pinned-strip" data-testid="pinned-entry">
+          <IdeaIcon name="pin" size={14} />
+          <span className="is-pinned-text">
+            <b>Pinned {LOG_KIND_LABELS[pinned.kind].toLowerCase()}</b> · {plainText(pinned.body)}
+          </span>
+          <span className="is-muted">
+            {actorName(pinned.author ?? 'user')} · {storyTime(pinned.createdAt)}
+          </span>
+        </div>
+      )}
+
+      {closed ? (
+        <div className="is-tool-state">
+          <StateCard icon="archive" title="This idea is closed">
+            The log, workspace and activity stay readable. Adding entries and files is turned off; reopening the idea
+            turns them back on.
+          </StateCard>
+        </div>
+      ) : readOnly ? (
+        <div className="is-tool-state">
+          <StateCard icon="lock" title="You can read, not write">
+            {VIEWER_WRITE_NOTE}
+          </StateCard>
+        </div>
+      ) : (
+        <Composer key={idea.id} idea={idea} projectId={projectId} />
+      )}
+
+      {list.isLoading && <Skeleton label="Loading the log" />}
+      {list.isError && (
+        <div className="is-empty" role="alert">
+          <h3>Could not load the log</h3>
+          <button type="button" className="is-btn is-btn-sm" onClick={() => list.refetch()}>
+            Try again
+          </button>
+        </div>
+      )}
+      {list.isSuccess && all.length === 0 && (
+        <div className="is-empty">
+          <h3>Nothing logged yet</h3>
+          <div>
+            Write down what you find, try or decide while you explore. It is the memory of how the idea got here.
+          </div>
+          {logButton && <div style={{ marginTop: 10 }}>{logButton}</div>}
+        </div>
+      )}
+
+      <div className="is-timeline is-log-rail">
+        {entries.map((e) => (
+          <Entry
+            key={e.id}
+            idea={idea}
+            entry={e}
+            projectId={projectId}
+            role={role(e.author)}
+            canWrite={canWrite}
+            mayChange={mayChange(e.author)}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}

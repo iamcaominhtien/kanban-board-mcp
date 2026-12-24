@@ -304,6 +304,8 @@ export interface TicketWorkspaceInfo {
   fileCount: number;
   totalBytes: number;
   truncated: boolean;
+  /** An idea's folder only: it has existed, so a missing one was removed outside the app. */
+  made?: boolean;
 }
 
 export interface WorkspaceFilePreview {

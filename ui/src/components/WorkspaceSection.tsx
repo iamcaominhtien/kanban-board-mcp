@@ -18,6 +18,7 @@ import {
   baseName,
   depthOf,
   formatBytes,
+  formatBytesWhole,
   formatTimeAgo,
   formatTimeLeft,
   previewKind,
@@ -28,6 +29,9 @@ import type { PreviewItem } from './preview/types';
 import { getFileTypeMeta } from '../utils/fileIcons';
 import styles from './WorkspaceSection.module.css';
 import { LineIcon } from './ui/LineIcon';
+import { StateCard, storyTime } from './ideas/ideaShared';
+import { RowMenu } from './ideas/RowMenu';
+import { plural } from './docs/docsShared';
 
 /** An idea keeps its folder under its own key; its retention is "while open, then 30 days", 30 days or forever. */
 export interface IdeaRetentionControl {
@@ -40,8 +44,17 @@ interface WorkspaceSectionProps {
   readOnly?: boolean;
   /** Someone who may only read: "Open folder" is off too, because the server refuses it. */
   viewOnly?: boolean;
-  /** Set when the folder belongs to an idea: the retention controls then speak about the idea. */
-  ideaRetention?: IdeaRetentionControl;
+  /** Set when the folder belongs to an idea: it then looks and speaks as the idea's workspace board does. */
+  idea?: IdeaWorkspaceProps;
+}
+
+/** What an idea's workspace shows beyond a ticket's. */
+export interface IdeaWorkspaceProps {
+  retention: IdeaRetentionControl;
+  /** Files an AI saved from the chat: path to who and when. */
+  writtenByAi: Map<string, { by: string; at: string }>;
+  /** Opens the settings where the workspace feature is switched on. */
+  onOpenSettings?: () => void;
 }
 
 function Icon({ d, color = 'currentColor', size = 13 }: { d: string | string[]; color?: string; size?: number }) {
@@ -77,6 +90,7 @@ const CHEVRON = 'M9 6L15 12L9 18';
 const REFRESH = ['M4 4V10H10', 'M4 10L8 6.5A8 8 0 1 1 4 14'];
 const UPLOAD = ['M12 16V5', 'M7 9L12 4L17 9', 'M5 20H19'];
 const FOLDER_PLUS = [FOLDER, 'M12 10V16', 'M9 13H15'];
+const IMAGE = ['M3 5H21V19H3Z', 'M21 15L16 10L5 19', 'M9 10.5A1 1 0 1 0 9 8.5A1 1 0 0 0 9 10.5Z'];
 
 /** `/root/kanban-workspace/KAN-1` as `~/kanban-workspace/KAN-1` (the title and Copy keep the real path). */
 function tildePath(path: string): string {
@@ -117,12 +131,8 @@ function FileIcon({ entry }: { entry: WorkspaceFile }) {
  * Ticket's workspace folder: browse, upload, preview and delete files.
  * @param props.readOnly - Hide upload, folder creation and delete actions.
  */
-export function WorkspaceSection({
-  ticketId,
-  readOnly = false,
-  viewOnly = false,
-  ideaRetention,
-}: WorkspaceSectionProps) {
+export function WorkspaceSection({ ticketId, readOnly = false, viewOnly = false, idea }: WorkspaceSectionProps) {
+  const ideaRetention = idea?.retention;
   const { data: ws, isLoading, refetch, isFetching } = useTicketWorkspace(ticketId);
   const setRetention = useSetTicketWorkspaceRetention();
   const initMut = useWorkspaceAction<void>(ticketId, () => initTicketWorkspace(ticketId));
@@ -228,7 +238,33 @@ export function WorkspaceSection({
     });
   }
 
+  /** "✦ by <name>" for a file an AI saved, unless somebody has changed the file since. */
+  function savedBy(file: WorkspaceFile): string | undefined {
+    const save = idea?.writtenByAi.get(file.name);
+    return save && Date.parse(file.modifiedAt) <= Date.parse(save.at) + 5000 ? save.by : undefined;
+  }
+
   if (isLoading) return <div className={styles.emptyState}>Loading workspace...</div>;
+
+  if (idea && ws && !ws.enabled)
+    return (
+      <StateCard
+        icon="folder"
+        title="Workspace is not set up yet"
+        testId="workspace-not-set-up"
+        actions={
+          idea.onOpenSettings && (
+            <button type="button" className={styles.actionBtn} onClick={idea.onOpenSettings}>
+              Open Settings
+            </button>
+          )
+        }
+      >
+        Turn it on in Settings and choose a folder. Every idea and ticket then gets its own subfolder.
+      </StateCard>
+    );
+  const gone = !!idea && !!ws && !ws.exists && !!ws.made;
+  const folderTotal = files.filter((f) => f.isDir).length;
 
   const override = ws?.retentionOverride ?? null;
   const days = ws?.retentionDays ?? 0;
@@ -239,7 +275,7 @@ export function WorkspaceSection({
       ideaRetention.value === 'forever'
         ? { text: 'Kept forever', forever: true }
         : ideaRetention.value === '30_days'
-          ? { text: 'Auto-delete after 30 days idle', forever: false }
+          ? { text: 'Auto-delete after 30 days', forever: false }
           : { text: 'Keeps while the idea is open', forever: false };
   } else if (!days) retentionChip = { text: 'Kept forever', forever: true };
   else if (!ws?.sweepEligible) retentionChip = { text: `Auto-delete ${days}d after Done / Won't do`, forever: false };
@@ -248,7 +284,7 @@ export function WorkspaceSection({
 
   return (
     <div
-      className={`${styles.container} ${dragging ? styles.dropActive : ''}`}
+      className={`${styles.container} ${idea ? styles.idea : ''} ${dragging ? styles.dropActive : ''}`}
       onDragOver={(e) => {
         if (readOnly || !ws?.exists || !e.dataTransfer.types.includes('Files')) return;
         e.preventDefault();
@@ -265,27 +301,64 @@ export function WorkspaceSection({
       }}
     >
       <div className={styles.topBar}>
-        <div className={styles.wsPathBar}>
-          <Icon d={FOLDER} color="#9AA8A0" size={12} />
-          <span className={styles.pathText} title={displayPath}>
-            {tildePath(displayPath)}
-          </span>
-          <button
-            type="button"
-            className={styles.copyBtn}
-            onClick={copyPath}
-            title={copied ? 'Copied!' : 'Copy path'}
-            aria-label="Copy path"
-          >
-            {copied ? (
-              <Icon d="M20 6L9 17L4 12" color="#2E6F40" size={10} />
+        {idea ? (
+          <div className={styles.topActions}>
+            <button
+              type="button"
+              className={styles.ideaPath}
+              onClick={copyPath}
+              title={copied ? 'Copied!' : `Copy path: ${displayPath}`}
+            >
+              {copied ? 'Copied!' : tildePath(displayPath)}
+            </button>
+            {readOnly ? (
+              <span className={styles.ideaChip} data-testid="retention-chip">
+                <LineIcon name="clock" size={13} />
+                {retentionChip.text}
+              </span>
             ) : (
-              <Icon d={['M9 9H21V21H9Z', 'M5 15H4A2 2 0 0 1 2 13V4A2 2 0 0 1 4 2H13A2 2 0 0 1 15 4V5']} size={10} />
+              <RetentionMenu
+                plain
+                chipText={retentionChip.text}
+                forever={false}
+                heading="This idea's retention"
+                options={[
+                  {
+                    value: 'open_then_30',
+                    label: 'Keep while the idea is open',
+                    sub: 'Then 30 days after it is archived',
+                  },
+                  { value: '30_days', label: 'Auto-delete after 30 days' },
+                  { value: 'forever', label: 'Keep forever' },
+                ]}
+                value={idea.retention.value}
+                onChange={(v) => idea.retention.onChange(v as IdeaRetentionControl['value'])}
+              />
             )}
-          </button>
-        </div>
+          </div>
+        ) : (
+          <div className={styles.wsPathBar}>
+            <Icon d={FOLDER} color="#9AA8A0" size={12} />
+            <span className={styles.pathText} title={displayPath}>
+              {tildePath(displayPath)}
+            </span>
+            <button
+              type="button"
+              className={styles.copyBtn}
+              onClick={copyPath}
+              title={copied ? 'Copied!' : 'Copy path'}
+              aria-label="Copy path"
+            >
+              {copied ? (
+                <Icon d="M20 6L9 17L4 12" color="#2E6F40" size={10} />
+              ) : (
+                <Icon d={['M9 9H21V21H9Z', 'M5 15H4A2 2 0 0 1 2 13V4A2 2 0 0 1 4 2H13A2 2 0 0 1 15 4V5']} size={10} />
+              )}
+            </button>
+          </div>
+        )}
         <div className={styles.topActions}>
-          {readOnly ? (
+          {idea ? null : readOnly ? (
             <span
               className={`${styles.retentionChip} ${retentionChip.forever ? styles.retentionChipForever : ''}`}
               data-testid="retention-chip"
@@ -296,36 +369,22 @@ export function WorkspaceSection({
             <RetentionMenu
               chipText={retentionChip.text}
               forever={retentionChip.forever}
-              heading={ideaRetention ? "This idea's retention" : "This task's retention"}
-              hint={
-                ideaRetention
-                  ? 'A plain folder on this computer. It moves to the ticket when the idea is promoted, if you choose so.'
-                  : "Defaults to whatever's set in Settings — override per task here. Once the ticket is Done or Won't do, the folder is deleted after it has been idle this long; open tickets are never cleaned."
+              heading="This task's retention"
+              hint="Defaults to whatever's set in Settings — override per task here. Once the ticket is Done or Won't do, the folder is deleted after it has been idle this long; open tickets are never cleaned."
+              options={[
+                { value: 'inherit', label: 'Use the workspace default' },
+                { value: '7', label: 'Auto-delete after 7 days' },
+                { value: '14', label: 'Auto-delete after 14 days' },
+                { value: '30', label: 'Auto-delete after 30 days' },
+                { value: '0', label: 'Keep forever' },
+              ]}
+              value={override === null ? 'inherit' : String(override)}
+              onChange={(v) =>
+                setRetention.mutate(
+                  { ticketId, retentionDays: v === 'inherit' ? null : Number.parseInt(v, 10) },
+                  { onError: fail },
+                )
               }
-              options={
-                ideaRetention
-                  ? [
-                      { value: 'open_then_30', label: 'Keep while the idea is open, then 30 days' },
-                      { value: '30_days', label: 'Auto-delete after 30 days' },
-                      { value: 'forever', label: 'Keep forever' },
-                    ]
-                  : [
-                      { value: 'inherit', label: 'Use the workspace default' },
-                      { value: '7', label: 'Auto-delete after 7 days' },
-                      { value: '14', label: 'Auto-delete after 14 days' },
-                      { value: '30', label: 'Auto-delete after 30 days' },
-                      { value: '0', label: 'Keep forever' },
-                    ]
-              }
-              value={ideaRetention ? ideaRetention.value : override === null ? 'inherit' : String(override)}
-              onChange={(v) => {
-                if (ideaRetention) ideaRetention.onChange(v as IdeaRetentionControl['value']);
-                else
-                  setRetention.mutate(
-                    { ticketId, retentionDays: v === 'inherit' ? null : Number.parseInt(v, 10) },
-                    { onError: fail },
-                  );
-              }}
             />
           )}
           <button
@@ -334,7 +393,11 @@ export function WorkspaceSection({
             onClick={openFolder}
             disabled={viewOnly || (!ws?.exists && readOnly)}
           >
-            <Icon d={[FOLDER, 'M12 11V16', 'M9.5 13.5L12 11L14.5 13.5']} />
+            {idea ? (
+              <LineIcon name="external" size={14} />
+            ) : (
+              <Icon d={[FOLDER, 'M12 11V16', 'M9.5 13.5L12 11L14.5 13.5']} />
+            )}
             Open folder
           </button>
         </div>
@@ -349,7 +412,28 @@ export function WorkspaceSection({
         </div>
       )}
 
-      {!ws?.exists ? (
+      {gone ? (
+        <StateCard
+          tone="warn"
+          icon="folder"
+          title="The folder is gone"
+          testId="workspace-gone"
+          actions={
+            !readOnly && (
+              <button
+                type="button"
+                className={styles.actionBtn}
+                onClick={() => initMut.mutate(undefined, { onError: fail })}
+                disabled={initMut.isPending}
+              >
+                Create it again
+              </button>
+            )
+          }
+        >
+          <code>{tildePath(displayPath)}</code> was moved or deleted outside the app. Nothing in the log is affected.
+        </StateCard>
+      ) : !ws?.exists ? (
         <div className={styles.tableContainer}>
           <div className={styles.emptyState}>
             <div>This {ideaRetention ? 'idea' : 'ticket'} has no workspace folder yet.</div>
@@ -372,8 +456,10 @@ export function WorkspaceSection({
       ) : (
         <>
           <div className={styles.metaRow}>
-            <span className={styles.tcLabel}>
-              {ws.fileCount} {ws.fileCount === 1 ? 'FILE' : 'FILES'} · {formatBytes(ws.totalBytes)}
+            <span className={idea ? styles.ideaTotals : styles.tcLabel}>
+              {idea
+                ? `${plural(folderTotal, 'folder')} · ${plural(ws.fileCount, 'file')} · ${formatBytesWhole(ws.totalBytes)}`
+                : `${ws.fileCount} ${ws.fileCount === 1 ? 'FILE' : 'FILES'} · ${formatBytes(ws.totalBytes)}`}
               {selectedDir && (
                 <button
                   type="button"
@@ -386,7 +472,7 @@ export function WorkspaceSection({
               )}
             </span>
             <div className={styles.topActions}>
-              {!readOnly && (
+              {!readOnly && !idea && (
                 <>
                   {!ideaRetention && (
                     <button
@@ -412,23 +498,36 @@ export function WorkspaceSection({
                     <Icon d={UPLOAD} size={12} />
                     {uploadMut.isPending ? 'Uploading…' : 'Upload'}
                   </button>
-                  <input
-                    ref={fileInput}
-                    type="file"
-                    multiple
-                    hidden
-                    data-testid="workspace-upload-input"
-                    onChange={(e) => {
-                      if (e.target.files) uploadFiles(e.target.files);
-                      e.target.value = '';
-                    }}
-                  />
                 </>
               )}
+              {!readOnly && (
+                <input
+                  ref={fileInput}
+                  type="file"
+                  multiple
+                  hidden
+                  data-testid="workspace-upload-input"
+                  onChange={(e) => {
+                    if (e.target.files) uploadFiles(e.target.files);
+                    e.target.value = '';
+                  }}
+                />
+              )}
               <button type="button" className={styles.actionBtn} onClick={() => refetch()} disabled={isFetching}>
-                <Icon d={REFRESH} size={11} />
+                {idea ? <LineIcon name="refresh" size={14} /> : <Icon d={REFRESH} size={11} />}
                 Refresh
               </button>
+              {!readOnly && idea && (
+                <span className="is-menu-always">
+                  <RowMenu
+                    label="Add to the folder"
+                    items={[
+                      { label: 'Upload files', onSelect: () => fileInput.current?.click() },
+                      { label: 'New folder', onSelect: () => setNewFolderOpen(true) },
+                    ]}
+                  />
+                </span>
+              )}
             </div>
           </div>
 
@@ -521,7 +620,24 @@ export function WorkspaceSection({
           )}
 
           <div className={styles.tableContainer}>
-            {rows.length === 0 ? (
+            {idea && rows.length > 0 && (
+              <div className={styles.ideaHead} aria-hidden="true">
+                <span>Name</span>
+                <span>Size</span>
+                <span>Changed</span>
+              </div>
+            )}
+            {rows.length === 0 && idea ? (
+              <div className={styles.ideaEmpty}>
+                <span>Empty. The folder exists; nothing has been put in it yet.</span>
+                <span className={styles.ideaEmptyHint}>
+                  <LineIcon name="sparkle" size={14} />
+                  <span>
+                    Answers in the AI chat have a <strong>Save to workspace</strong> button.
+                  </span>
+                </span>
+              </div>
+            ) : rows.length === 0 ? (
               <div className={`${styles.emptyState} ${styles.emptyDashed}`}>
                 <span className={styles.emptyFolderIcon} aria-hidden="true">
                   <LineIcon name="folder" size={20} />
@@ -560,9 +676,10 @@ export function WorkspaceSection({
                         aria-pressed={selectedDir === file.name}
                         title="Select as the target for Upload / New folder"
                       >
-                        <FileIcon entry={file} />
+                        {idea ? <LineIcon name="folder" size={15} /> : <FileIcon entry={file} />}
                         <span className={styles.fileName} title={file.name}>
                           {baseName(file.name)}
+                          {idea && '/'}
                         </span>
                       </button>
                     </>
@@ -574,16 +691,30 @@ export function WorkspaceSection({
                       aria-label={`Preview ${file.name}`}
                     >
                       <span className={styles.chevronSpacer} />
-                      <FileIcon entry={file} />
+                      {idea ? (
+                        previewKind(file.name) === 'image' ? (
+                          <Icon d={IMAGE} size={15} />
+                        ) : (
+                          <Icon d={FILE} size={15} />
+                        )
+                      ) : (
+                        <FileIcon entry={file} />
+                      )}
                       <span className={styles.fileName} title={file.name}>
                         {baseName(file.name)}
                       </span>
+                      {savedBy(file) && (
+                        <span className={styles.aiChip}>
+                          <LineIcon name="sparkle" size={12} />
+                          by {savedBy(file)}
+                        </span>
+                      )}
                     </button>
                   )}
                   <span className={styles.fileSize}>
-                    {file.isDir ? folderCount(files, file.name) : formatBytes(file.size)}
+                    {file.isDir ? folderCount(files, file.name) : (idea ? formatBytesWhole : formatBytes)(file.size)}
                   </span>
-                  <span className={styles.fileTime}>{formatTimeAgo(file.modifiedAt)}</span>
+                  <span className={styles.fileTime}>{(idea ? storyTime : formatTimeAgo)(file.modifiedAt)}</span>
                   <span className={styles.rowActions}>
                     {!file.isDir && (
                       <>
@@ -624,6 +755,12 @@ export function WorkspaceSection({
             )}
           </div>
           {ws.truncated && <div className={styles.retentionHint}>Showing the first 2000 entries only.</div>}
+          {idea && rows.length > 0 && (
+            <p className={styles.ideaFoot}>
+              A plain folder on this computer. Anything put there by hand, by a script, or saved from the AI chat shows
+              up on refresh. This panel only lists it; nothing is stored in the database.
+            </p>
+          )}
         </>
       )}
 
@@ -677,12 +814,15 @@ function RetentionMenu({
   options,
   value,
   onChange,
+  plain = false,
 }: Readonly<{
   chipText: string;
   forever: boolean;
+  /** The quiet chip of the idea's board: a clock, no visible heading. */
+  plain?: boolean;
   heading: string;
-  hint: string;
-  options: { value: string; label: string }[];
+  hint?: string;
+  options: { value: string; label: string; sub?: string }[];
   value: string;
   onChange: (value: string) => void;
 }>) {
@@ -724,15 +864,20 @@ function RetentionMenu({
       <button
         ref={btnRef}
         type="button"
-        className={`${styles.retentionChip} ${styles.retentionChipBtn} ${forever ? styles.retentionChipForever : ''}`}
+        className={
+          plain
+            ? `${styles.ideaChip} ${styles.retentionChipBtn}`
+            : `${styles.retentionChip} ${styles.retentionChipBtn} ${forever ? styles.retentionChipForever : ''}`
+        }
         data-testid="retention-chip"
         aria-haspopup="menu"
         aria-expanded={open}
         title="Change how long this folder is kept"
         onClick={() => setOpen((o) => !o)}
       >
+        {plain && <LineIcon name="clock" size={13} />}
         {chipText}
-        <LineIcon name="chevronDown" size={11} strokeWidth={2.2} />
+        {!plain && <LineIcon name="chevronDown" size={11} strokeWidth={2.2} />}
       </button>
       {open &&
         createPortal(
@@ -751,7 +896,7 @@ function RetentionMenu({
               items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus();
             }}
           >
-            <div className={styles.retentionMenuHead}>{heading}</div>
+            {!plain && <div className={styles.retentionMenuHead}>{heading}</div>}
             <div className={styles.retentionMenuList}>
               {options.map((o) => {
                 const on = o.value === value;
@@ -773,12 +918,15 @@ function RetentionMenu({
                     ) : (
                       <span style={{ width: 13, flexShrink: 0 }} />
                     )}
-                    {o.label}
+                    <span className={styles.retentionMenuText}>
+                      <span>{o.label}</span>
+                      {o.sub && <span className={styles.retentionMenuSub}>{o.sub}</span>}
+                    </span>
                   </button>
                 );
               })}
             </div>
-            <div className={styles.retentionMenuHint}>{hint}</div>
+            {hint && <div className={styles.retentionMenuHint}>{hint}</div>}
           </div>,
           document.body,
         )}

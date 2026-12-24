@@ -724,3 +724,52 @@
   right: -5px;
   cursor: ew-resize;
 }
+
+/* The log composer: the text first, the toolbar under it; the box around draws the border */
+.composer,
+.composer:focus-within {
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.composer .toolbarHeader {
+  order: 2;
+  border-bottom: none;
+  border-top: 1px solid #eef3ef;
+  border-radius: 0;
+  background: #fbfcfb;
+}
+
+.composer .toolsGroup {
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.composerAi {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 5px;
+  background: none;
+  color: #5b3aa6;
+  font: 700 12px var(--font-sans, inherit);
+  cursor: pointer;
+}
+
+.composerAi:hover {
+  background: #f4f1fd;
+}
+
+.composerEnd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-left: auto;
+}

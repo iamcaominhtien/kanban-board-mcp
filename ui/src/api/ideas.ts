@@ -166,8 +166,9 @@ export function useIdeaComments(id: string) {
 }
 
 /** Query: the research log of an idea. */
-export function useIdeaLog(id: string) {
+export function useIdeaLog(id: string, enabled = true) {
   return useQuery({
+    enabled,
     queryKey: ideaKeys.log(id),
     queryFn: async () => (await client.get<IdeaLogEntry[]>(`${BASE}/${id}/log`)).data,
   });
@@ -182,8 +183,9 @@ export function useIdeaEvidence(id: string) {
 }
 
 /** Query: who changed what on an idea, optionally filtered by kind of change. */
-export function useIdeaActivity(id: string, filter?: string) {
+export function useIdeaActivity(id: string, filter?: string, enabled = true) {
   return useQuery({
+    enabled,
     queryKey: ideaKeys.activity(id, filter),
     queryFn: async () => (await client.get<IdeaActivity>(`${BASE}/${id}/activity`, { params: { filter } })).data,
   });
@@ -572,9 +574,24 @@ export function useAddLogEntry() {
       attachments?: { name: string; url: string }[];
       ticketId?: string | null;
       ai?: boolean;
+      /** The AI that wrote it, when `ai` is true: the entry is then in its name. */
+      aiMember?: string;
     }) => {
       const { id, ...body } = v;
       return (await client.post<IdeaLogEntry>(`${BASE}/${id}/log`, body)).data;
+    },
+  );
+}
+
+/**
+ * Mutation: write a text as a file in the idea's workspace folder. A file that is already there is kept (409
+ * `file_exists`) unless `overwrite` is set.
+ */
+export function useSaveToWorkspace() {
+  return useIdeaMutation(
+    async (v: { id: string; path: string; content: string; overwrite?: boolean; aiMember?: string }) => {
+      const { id, ...body } = v;
+      return (await client.post<{ path: string; size: number }>(`${BASE}/${id}/workspace/save`, body)).data;
     },
   );
 }
@@ -592,6 +609,8 @@ export function useEditLogEntry() {
       body?: string;
       kind?: LogKind;
       pinned?: boolean;
+      /** The attachments the entry is to have. */
+      attachments?: { name: string; url: string }[];
     }) => (await client.patch<IdeaLogEntry>(`${BASE}/${id}/log/${entryId}`, body)).data,
   );
 }

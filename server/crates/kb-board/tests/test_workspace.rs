@@ -568,7 +568,7 @@ async fn an_idea_has_a_workspace_too() {
     let base = |retention: Value, eligible: bool, override_text: &str| {
         json!({"enabled": true, "path": shown, "exists": false, "retention_days": retention,
                "retention_override": override_text, "sweep_eligible": eligible, "expires_at": null, "files": [],
-               "file_count": 0, "total_bytes": 0, "truncated": false})
+               "file_count": 0, "total_bytes": 0, "truncated": false, "made": false})
     };
     assert_eq!(c.get("/tickets/IDEA-7/workspace").await.json(), base(json!(30), false, "open_then_30"));
     common::exec(&s, "UPDATE idea_ticket SET workspace_retention = 'forever' WHERE id = 'IDEA-7'", &[]).await;

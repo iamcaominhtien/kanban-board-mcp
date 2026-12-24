@@ -7,6 +7,7 @@ use kb_db::entities::{idea_ticket, project};
 use kb_db::sea_orm::EntityTrait;
 use serde_json::{Map, Value, json};
 
+use super::line_diff::changed_lines;
 use super::stages::close_advice;
 use super::{get_for_edit, now, record_set_aside, save, write_body};
 use crate::error::{Error, value_error};
@@ -142,6 +143,8 @@ pub async fn update_page(session: &Session, idea_id: &str, changes: &PageChanges
         let mut meta = Map::new();
         meta.insert("from".into(), json!(head(&old, 600)));
         meta.insert("to".into(), json!(head(body, 600)));
+        // `from` and `to` are only the start of each text: the changed lines are kept whole, for the diff
+        meta.insert("lines".into(), Value::Array(changed_lines(&old, body)));
         add_trail(&mut idea.row, &label, &now, author, Some("page"), Some(meta), ai);
     }
     // the text that lost a clash of two saves is kept whole, so nobody's words disappear

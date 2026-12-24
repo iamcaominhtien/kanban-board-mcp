@@ -7273,6 +7273,61 @@
     }
    }
   },
+  "/api/idea-tickets/{idea_id}/workspace/save": {
+   "post": {
+    "tags": [
+     "idea-space"
+    ],
+    "summary": "Post Workspace Save",
+    "description": "Save text the AI wrote as a file in the idea's workspace folder (409 `file_exists` unless `overwrite`).",
+    "operationId": "post_workspace_save_api_idea_tickets__idea_id__workspace_save_post",
+    "parameters": [
+     {
+      "name": "idea_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Idea Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/WorkspaceSaveBody"
+       }
+      }
+     }
+    },
+    "responses": {
+     "201": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Post Log Api Idea Tickets  Idea Id  Log Post"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/idea-tickets/{idea_id}/activity": {
    "get": {
     "tags": [
@@ -30617,6 +30672,17 @@
       "type": "boolean",
       "title": "Ai",
       "default": false
+     },
+     "ai_member": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Ai Member"
      }
     },
     "type": "object",
@@ -30683,6 +30749,24 @@
        }
       ],
       "title": "Pinned"
+     },
+     "attachments": {
+      "anyOf": [
+       {
+        "items": {
+         "additionalProperties": {
+          "type": "string"
+         },
+         "type": "object"
+        },
+        "type": "array",
+        "maxItems": 20
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Attachments"
      }
     },
     "type": "object",
@@ -36440,6 +36524,45 @@
     ],
     "title": "MoveBody",
     "description": "Move or copy a ticket's workspace to another ticket."
+   },
+   "WorkspaceSaveBody": {
+    "properties": {
+     "path": {
+      "type": "string",
+      "maxLength": 400,
+      "minLength": 1,
+      "title": "Path"
+     },
+     "content": {
+      "type": "string",
+      "maxLength": 200000,
+      "minLength": 1,
+      "title": "Content"
+     },
+     "overwrite": {
+      "type": "boolean",
+      "title": "Overwrite",
+      "default": false
+     },
+     "ai_member": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Ai Member"
+     }
+    },
+    "type": "object",
+    "required": [
+     "path",
+     "content"
+    ],
+    "title": "WorkspaceSaveBody",
+    "description": "Save text the AI wrote as a file in the idea's workspace folder."
    }
   }
  }

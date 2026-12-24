@@ -8,6 +8,11 @@ export function formatBytes(bytes: number): string {
   return `${Number.parseFloat((bytes / Math.pow(1024, i)).toFixed(1))} ${sizes[i]}`;
 }
 
+/** As `formatBytes`, with whole kilobytes ("229 KB"), as the idea workspace board shows sizes. */
+export function formatBytesWhole(bytes: number): string {
+  return bytes >= 1024 && bytes < 1024 * 1024 ? `${Math.round(bytes / 1024)} KB` : formatBytes(bytes);
+}
+
 /**
  * Format a past time as a short "ago" text.
  * @param iso - ISO timestamp in the past.

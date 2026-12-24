@@ -82,13 +82,22 @@ interface Props {
   diagramProjectId?: string;
   /** Where diagrams drawn here are saved to, shown in the editor header. */
   diagramSaveTo?: string;
-  /** The ticket or comment the diagrams belong to. */
-  diagramItem?: { kind: 'ticket' | 'comment'; id?: string };
+  /** The ticket, comment or idea the diagrams belong to. */
+  diagramItem?: { kind: 'ticket' | 'comment' | 'idea'; id?: string };
   /**
    * AI in this field (/ai, Ctrl+J, the selection bar). `surface` says what kind of text it is; the server decides what
    * each kind offers. Left out, the field has no AI.
    */
-  ai?: { surface: EditorSurface; projectId?: string; ticketId?: string | null };
+  ai?: { surface: EditorSurface; projectId?: string; ticketId?: string | null; ideaId?: string };
+  /**
+   * The editor of a log composer: the text first and a short toolbar under it (bold, italic, code, link, Diagram,
+   * Sketch, Canvas, then these controls, then AI). The box around it draws the border.
+   */
+  composerFooter?: React.ReactNode;
+  /** Composer only: what ends the toolbar, at the right (Cancel, "Add to log"). */
+  composerEnd?: React.ReactNode;
+  /** Accessible name of the text box, for a page that holds more than one. */
+  ariaLabel?: string;
 }
 
 /**
@@ -132,7 +141,11 @@ export function MarkdownEditor({
   diagramSaveTo,
   diagramItem,
   ai: aiProp,
+  composerFooter,
+  composerEnd,
+  ariaLabel,
 }: Props) {
+  const composer = composerFooter !== undefined;
   const docsRefs = useDocsRefs();
   const diagrams = useDiagrams();
   const [diagramMenuOpen, setDiagramMenuOpen] = useState(false);
@@ -161,6 +174,7 @@ export function MarkdownEditor({
     surface: aiProp?.surface ?? 'ticket_description',
     projectId: aiProp?.projectId ?? docsProjectIdProp ?? docsRefs?.projectId,
     ticketId: aiProp?.ticketId,
+    ideaId: aiProp?.ideaId,
     adapter: aiAdapter,
     enabled: !!aiProp && isEditing && !readOnly,
   });
@@ -989,63 +1003,69 @@ export function MarkdownEditor({
     <div ref={containerRef} style={{ width: '100%' }}>
       {editorAi.layer}
       {aiProp && <EditorAiSelectionBar ai={editorAi} adapter={aiAdapter} />}
-      <div className={`${styles.editContainer} ${compact ? styles.editContainerCompact : ''}`}>
+      <div
+        className={`${styles.editContainer} ${compact ? styles.editContainerCompact : ''} ${composer ? styles.composer : ''}`}
+      >
         {/* Toolbar Header (no Write/Preview tabs in Approach B) */}
         <div className={`${styles.toolbarHeader} ${compact ? styles.toolbarHeaderCompact : ''}`}>
           <div className={styles.toolsGroup}>
-            {/* Undo (Hoàn tác) */}
-            <button
-              type="button"
-              className={styles.toolbarBtn}
-              aria-label="Undo"
-              title="Undo (⌘Z / Ctrl+Z)"
-              onMouseDown={(e) => {
-                e.preventDefault();
-                handleUndo();
-              }}
-            >
-              <svg
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M3 7v6h6" />
-                <path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13" />
-              </svg>
-            </button>
+            {!composer && (
+              <>
+                {/* Undo (Hoàn tác) */}
+                <button
+                  type="button"
+                  className={styles.toolbarBtn}
+                  aria-label="Undo"
+                  title="Undo (⌘Z / Ctrl+Z)"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    handleUndo();
+                  }}
+                >
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d="M3 7v6h6" />
+                    <path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13" />
+                  </svg>
+                </button>
 
-            {/* Redo (Làm lại) */}
-            <button
-              type="button"
-              className={styles.toolbarBtn}
-              aria-label="Redo"
-              title="Redo (⌘⇧Z / Ctrl+Y)"
-              onMouseDown={(e) => {
-                e.preventDefault();
-                handleRedo();
-              }}
-            >
-              <svg
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M21 7v6h-6" />
-                <path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3L21 13" />
-              </svg>
-            </button>
+                {/* Redo (Làm lại) */}
+                <button
+                  type="button"
+                  className={styles.toolbarBtn}
+                  aria-label="Redo"
+                  title="Redo (⌘⇧Z / Ctrl+Y)"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    handleRedo();
+                  }}
+                >
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d="M21 7v6h-6" />
+                    <path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3L21 13" />
+                  </svg>
+                </button>
 
-            <span className={styles.divider} />
+                <span className={styles.divider} />
+              </>
+            )}
 
             {/* Bold */}
             <button
@@ -1075,102 +1095,106 @@ export function MarkdownEditor({
               <span style={{ fontSize: 14, fontStyle: 'italic', fontWeight: 600 }}>i</span>
             </button>
 
-            {/* Highlight */}
-            <button
-              type="button"
-              className={styles.toolbarBtn}
-              aria-label="Highlight"
-              title="Highlight"
-              onMouseDown={(e) => {
-                e.preventDefault();
-                handleHighlight();
-              }}
-            >
-              <svg
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M9 11L15 5L19 9L13 15" />
-                <path d="M9 11L13 15L7 19H3V15L9 11Z" />
-              </svg>
-            </button>
+            {!composer && (
+              <>
+                {/* Highlight */}
+                <button
+                  type="button"
+                  className={styles.toolbarBtn}
+                  aria-label="Highlight"
+                  title="Highlight"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    handleHighlight();
+                  }}
+                >
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d="M9 11L15 5L19 9L13 15" />
+                    <path d="M9 11L13 15L7 19H3V15L9 11Z" />
+                  </svg>
+                </button>
 
-            <span className={styles.divider} />
+                <span className={styles.divider} />
 
-            {/* Heading H2 */}
-            <button
-              type="button"
-              className={styles.toolbarBtn}
-              aria-label="Heading"
-              title="Heading 2"
-              onMouseDown={(e) => {
-                e.preventDefault();
-                executeFormat('formatBlock', '<h2>');
-              }}
-            >
-              <span style={{ fontSize: 12, fontWeight: 700 }}>H2</span>
-            </button>
+                {/* Heading H2 */}
+                <button
+                  type="button"
+                  className={styles.toolbarBtn}
+                  aria-label="Heading"
+                  title="Heading 2"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    executeFormat('formatBlock', '<h2>');
+                  }}
+                >
+                  <span style={{ fontSize: 12, fontWeight: 700 }}>H2</span>
+                </button>
 
-            {/* Bulleted list */}
-            <button
-              type="button"
-              className={`${styles.toolbarBtn} ${isList ? styles.toolbarBtnActive : ''}`}
-              aria-label="Bulleted list"
-              title="Bulleted list"
-              onMouseDown={(e) => {
-                e.preventDefault();
-                executeFormat('insertUnorderedList');
-              }}
-            >
-              <svg
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-              >
-                <circle cx="4.5" cy="6" r="1" />
-                <circle cx="4.5" cy="12" r="1" />
-                <circle cx="4.5" cy="18" r="1" />
-                <path d="M9 6H20" />
-                <path d="M9 12H20" />
-                <path d="M9 18H20" />
-              </svg>
-            </button>
+                {/* Bulleted list */}
+                <button
+                  type="button"
+                  className={`${styles.toolbarBtn} ${isList ? styles.toolbarBtnActive : ''}`}
+                  aria-label="Bulleted list"
+                  title="Bulleted list"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    executeFormat('insertUnorderedList');
+                  }}
+                >
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                  >
+                    <circle cx="4.5" cy="6" r="1" />
+                    <circle cx="4.5" cy="12" r="1" />
+                    <circle cx="4.5" cy="18" r="1" />
+                    <path d="M9 6H20" />
+                    <path d="M9 12H20" />
+                    <path d="M9 18H20" />
+                  </svg>
+                </button>
 
-            {/* Quote */}
-            <button
-              type="button"
-              className={styles.toolbarBtn}
-              aria-label="Quote"
-              title="Quote"
-              onMouseDown={(e) => {
-                e.preventDefault();
-                executeFormat('formatBlock', '<blockquote>');
-              }}
-            >
-              <svg
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M7 15C9 15 10 13.5 10 11.5C10 9.5 8.5 8 6.5 8C4.5 8 3 9.5 3 11.5C3 14.5 5 17 8 18" />
-                <path d="M17 15C19 15 20 13.5 20 11.5C20 9.5 18.5 8 16.5 8C14.5 8 13 9.5 13 11.5C13 14.5 15 17 18 18" />
-              </svg>
-            </button>
+                {/* Quote */}
+                <button
+                  type="button"
+                  className={styles.toolbarBtn}
+                  aria-label="Quote"
+                  title="Quote"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    executeFormat('formatBlock', '<blockquote>');
+                  }}
+                >
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d="M7 15C9 15 10 13.5 10 11.5C10 9.5 8.5 8 6.5 8C4.5 8 3 9.5 3 11.5C3 14.5 5 17 8 18" />
+                    <path d="M17 15C19 15 20 13.5 20 11.5C20 9.5 18.5 8 16.5 8C14.5 8 13 9.5 13 11.5C13 14.5 15 17 18 18" />
+                  </svg>
+                </button>
+              </>
+            )}
 
             {/* Code */}
             <button
@@ -1199,7 +1223,7 @@ export function MarkdownEditor({
             </button>
 
             {/* [[ ]]: link a doc, section or ticket */}
-            {docsProjectId && (
+            {docsProjectId && !composer && (
               <button
                 type="button"
                 className={styles.toolbarBtn}
@@ -1254,7 +1278,7 @@ export function MarkdownEditor({
             </button>
 
             {/* Attach Any File */}
-            {(onUploadFile || onUploadImage) && (
+            {(onUploadFile || onUploadImage) && !composer && (
               <>
                 <button
                   type="button"
@@ -1399,7 +1423,7 @@ export function MarkdownEditor({
             {canvas.settingsPanel}
 
             {/* Image upload */}
-            {(onUploadImage || onUploadFile) && (
+            {(onUploadImage || onUploadFile) && !composer && (
               <>
                 <button
                   type="button"
@@ -1452,88 +1476,111 @@ export function MarkdownEditor({
               </>
             )}
 
-            <span className={styles.divider} />
+            {composer ? (
+              <>
+                {composerFooter}
+                {editorAi.available && !readOnly && (
+                  <button
+                    type="button"
+                    className={styles.composerAi}
+                    title="Ask AI to write or change the text (/ai)"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      wysiwygRef.current?.focus();
+                      editorAi.openMenu();
+                    }}
+                  >
+                    ✦ AI
+                  </button>
+                )}
+                {composerEnd && <span className={styles.composerEnd}>{composerEnd}</span>}
+              </>
+            ) : (
+              <>
+                <span className={styles.divider} />
 
-            {/* Align left */}
-            <button
-              type="button"
-              className={`${styles.toolbarBtn} ${align === 'left' ? styles.toolbarBtnActive : ''}`}
-              aria-label="Align left"
-              title="Align left"
-              onMouseDown={(e) => {
-                e.preventDefault();
-                executeFormat('justifyLeft');
-              }}
-            >
-              <svg
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-              >
-                <path d="M3 6H21" />
-                <path d="M3 12H15" />
-                <path d="M3 18H18" />
-              </svg>
-            </button>
+                {/* Align left */}
+                <button
+                  type="button"
+                  className={`${styles.toolbarBtn} ${align === 'left' ? styles.toolbarBtnActive : ''}`}
+                  aria-label="Align left"
+                  title="Align left"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    executeFormat('justifyLeft');
+                  }}
+                >
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                  >
+                    <path d="M3 6H21" />
+                    <path d="M3 12H15" />
+                    <path d="M3 18H18" />
+                  </svg>
+                </button>
 
-            {/* Align center */}
-            <button
-              type="button"
-              className={`${styles.toolbarBtn} ${align === 'center' ? styles.toolbarBtnActive : ''}`}
-              aria-label="Align center"
-              title="Align center"
-              onMouseDown={(e) => {
-                e.preventDefault();
-                executeFormat('justifyCenter');
-              }}
-            >
-              <svg
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-              >
-                <path d="M3 6H21" />
-                <path d="M6 12H18" />
-                <path d="M4.5 18H19.5" />
-              </svg>
-            </button>
+                {/* Align center */}
+                <button
+                  type="button"
+                  className={`${styles.toolbarBtn} ${align === 'center' ? styles.toolbarBtnActive : ''}`}
+                  aria-label="Align center"
+                  title="Align center"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    executeFormat('justifyCenter');
+                  }}
+                >
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                  >
+                    <path d="M3 6H21" />
+                    <path d="M6 12H18" />
+                    <path d="M4.5 18H19.5" />
+                  </svg>
+                </button>
 
-            {/* Align right */}
-            <button
-              type="button"
-              className={`${styles.toolbarBtn} ${align === 'right' ? styles.toolbarBtnActive : ''}`}
-              aria-label="Align right"
-              title="Align right"
-              onMouseDown={(e) => {
-                e.preventDefault();
-                executeFormat('justifyRight');
-              }}
-            >
-              <svg
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-              >
-                <path d="M3 6H21" />
-                <path d="M9 12H21" />
-                <path d="M6 18H21" />
-              </svg>
-            </button>
+                {/* Align right */}
+                <button
+                  type="button"
+                  className={`${styles.toolbarBtn} ${align === 'right' ? styles.toolbarBtnActive : ''}`}
+                  aria-label="Align right"
+                  title="Align right"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    executeFormat('justifyRight');
+                  }}
+                >
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                  >
+                    <path d="M3 6H21" />
+                    <path d="M9 12H21" />
+                    <path d="M6 18H21" />
+                  </svg>
+                </button>
+              </>
+            )}
           </div>
           {/* The compact box names its format on the right of the toolbar (NewTicket description) */}
-          {compact && (
+          {compact && !composer && (
             <span className={styles.formatLabel} aria-hidden="true">
               Markdown
             </span>
@@ -1616,6 +1663,9 @@ export function MarkdownEditor({
         <div
           ref={wysiwygRef}
           contentEditable={!readOnly}
+          role={ariaLabel ? 'textbox' : undefined}
+          aria-multiline={ariaLabel ? true : undefined}
+          aria-label={ariaLabel}
           suppressContentEditableWarning
           className={`${styles.wysiwygArea} ${compact ? styles.wysiwygAreaCompact : ''}`}
           data-placeholder={placeholderText}
