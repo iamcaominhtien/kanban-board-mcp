@@ -535,9 +535,12 @@ function textBesideQuote(text: string, quote: string | undefined): string {
   ).trim();
 }
 
-/** What the idea says. A text with pictures, drawings or links shows them instead of their Markdown. */
+/** The marks a formatted page keeps in its text (richdoc/kept.ts). */
+const FORMATTED = /^(?:<!-- |&nbsp;$)|<\/(?:u|sup|sub|b|i|s|mark|span)>/m;
+
+/** What the idea says. A text with pictures, drawings, links or formats shows them instead of their Markdown. */
 function FocusBody({ text }: { text: string }) {
-  if (pageEvidence(text).length === 0) return <p className="is-focus-body">{text}</p>;
+  if (pageEvidence(text).length === 0 && !FORMATTED.test(text)) return <p className="is-focus-body">{text}</p>;
   return (
     <div className="is-focus-body is-focus-body-rich" data-testid="focus-body">
       <MarkdownRenderer>{text}</MarkdownRenderer>

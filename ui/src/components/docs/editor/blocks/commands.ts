@@ -481,7 +481,7 @@ export function insertDivider(editor: Editor, style: RuleStyle = 'line', range?:
 export function insertPullQuote(editor: Editor, range?: Range): boolean {
   const chain = editor.chain().focus();
   if (range) chain.deleteRange(range);
-  return chain.setNode('pullQuote').run();
+  return chain.setNode('pullQuote', { textAlign: 'center' }).run();
 }
 
 /** Inserts a callout of `kind` (wrapping the line), or in place of `range`. */

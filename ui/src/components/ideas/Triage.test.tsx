@@ -91,6 +91,12 @@ describe('Triage: where the text is from and what already exists (gh-400)', () =
     expect(screen.queryByText(/!\[/)).toBeNull();
   });
 
+  it('shows a formatted page as text, without the marks it is stored with', async () => {
+    show([], { source: 'you', sourceRef: {}, body: '<!-- align=center -->\nWater is H<sub>2</sub>O' });
+    expect((await screen.findByText('2')).tagName).toBe('SUB');
+    expect(screen.getByTestId('focus-body').textContent?.trim()).toBe('Water is H2O');
+  });
+
   it.each(['> ', ''])('shows what was added to a highlight, and the highlight once (%s)', async (mark) => {
     show([], { body: mark + 'Every run stops at the cap.\n\nAlso weekly.\n\n![shot.png](/uploads/a.png)' });
     expect(await screen.findByAltText('shot.png')).toBeTruthy();
