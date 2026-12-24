@@ -633,7 +633,7 @@ test('earlier versions: refused while somebody else edits, and the list stays', 
   await waitFor(() => expect(rows()).toHaveLength(3));
   fireEvent.click(bringButton());
   expect((await screen.findByRole('alert')).textContent).toBe(
-    'Someone is editing a frame. Try again when they finish.',
+    'Hoa Mai is editing this frame. Try again when they finish.',
   );
   expect(screen.getByTestId('canvas-earlier')).toBeTruthy();
   fireEvent.keyDown(window, { key: 'Escape' });

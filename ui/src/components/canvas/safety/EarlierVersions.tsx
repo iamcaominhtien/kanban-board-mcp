@@ -245,7 +245,9 @@ export function EarlierVersions({ canvasId, board, me, onBringBack, onClose }: P
             selected &&
             frame && (
               <>
-                <div className={styles.verCaption}>{entryCaption(selected, me, Date.now(), alike.has(selected.rev))}</div>
+                <div className={styles.verCaption}>
+                  {entryCaption(selected, me, Date.now(), alike.has(selected.rev))}
+                </div>
                 <div className={styles.verFrame} data-testid="canvas-earlier-preview" data-rev={selected.rev}>
                   <VersionPreview
                     canvasId={canvasId}

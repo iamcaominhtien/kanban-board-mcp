@@ -134,10 +134,12 @@ export async function hold(frames: Frames, ids: string[]): Promise<Held> {
     for (const id of taken.splice(0)) if (frames.inside() !== id) await store.leave(id);
   };
   const pages: Held['pages'] = new Map();
+  let at = 'a frame'; // the one being taken, for the words of a refusal
   try {
     for (const id of ids) {
       const board = frames.boards().find((b) => b.id === id);
       if (!board) continue;
+      at = `“${board.name}”`;
       if (frames.busy(id)) throw new Error('Finish what you are doing in the frame first.');
       const file = await store.load(id, contentRev(board));
       taken.push(id);
@@ -147,7 +149,8 @@ export async function hold(frames: Frames, ids: string[]): Promise<Held> {
   } catch (e) {
     await release();
     const failure = canvasFailure(e);
-    if (failure.status === 423 || failure.holder) throw new Error(SOMEBODY);
+    if (failure.status === 423 || failure.holder)
+      throw new Error(failure.holder ? `${failure.holder} is editing ${at}. Try again when they finish.` : SOMEBODY);
     if (e instanceof Error && !failure.status) throw e;
     throw new Error('A frame could not be read. Nothing was changed. Try again.');
   }
