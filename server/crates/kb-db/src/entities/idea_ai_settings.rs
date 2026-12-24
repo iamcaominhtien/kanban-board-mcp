@@ -24,7 +24,7 @@ pub struct Model {
     #[sea_orm(column_type = "Double")]
     pub daily_cap: Float,
     pub updated_at: String,
-    /// when weekly grooming was last turned on: a Monday before it is not "missed"
+    /// since when the weekly run is on (grooming and AI help both): a Monday before it is not "missed"
     pub weekly_grooming_at: Option<String>,
 }
 

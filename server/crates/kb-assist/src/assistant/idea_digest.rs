@@ -3,7 +3,7 @@
 //! turned weekly grooming on. A digest is not a notification: nobody is pinged.
 
 use std::collections::{HashMap, HashSet};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Datelike, Days, Local, NaiveDate, NaiveTime, TimeZone, Utc};
 use kb_ai::store::loads;
@@ -17,7 +17,7 @@ use kb_ideas::idea_space::{ListFilter, STALE_DAYS, WAITING_DAYS, list_ideas, war
 use kb_ideas::model::Idea;
 use serde_json::{Map, Value, json};
 
-use super::ideas::{Error, OPEN_STAGES_OFF, require_for, turn};
+use super::ideas::{Error, OPEN_STAGES_OFF, get_settings, require_for, turn};
 
 /// The hour of Monday, local time, from which the week's digest is written.
 const HOUR: u32 = 9;
@@ -233,24 +233,22 @@ async fn write<Tz: TimeZone>(
     if found.is_empty() {
         return Ok(row);
     }
-    match sentence(session, project_id, &found, person, run_kind).await {
-        Ok((note, cost)) => {
-            let mut changed = kb_db::edit(row);
-            changed.cost = Set(cost.into());
-            if let Some(note) = note {
-                changed.ai = Set(true);
-                changed.text = Set(format!("{text}\n\n{note}"));
-            }
-            let row = changed.update(session).await?;
-            session.commit().await?;
-            Ok(row)
-        }
-        Err(Error::Db(err)) => Err(Error::Db(err)),
+    let (note, cost) = match sentence(session, project_id, &found, person, run_kind).await {
+        Ok(said) => said,
         Err(err) => {
             tracing::info!(target: "kanban.ai.ideas", "The weekly digest has no AI sentence: {err}");
-            Ok(row)
+            return Ok(row);
         }
+    };
+    let mut changed = kb_db::edit(row);
+    changed.cost = Set(cost.into());
+    if let Some(note) = note {
+        changed.ai = Set(true);
+        changed.text = Set(format!("{text}\n\n{note}"));
     }
+    let row = changed.update(session).await?;
+    session.commit().await?;
+    Ok(row)
 }
 
 /// Write the digest now, because `person` asked for it.
@@ -291,7 +289,7 @@ fn next_check<Tz: TimeZone>(now: &DateTime<Tz>) -> Duration {
 /// one from before grooming was turned on is not. Returns how many were written.
 pub async fn run_due_digests<Tz: TimeZone>(now: DateTime<Tz>) -> Result<usize, Error> {
     let Some(due) = last_due(&now) else { return Ok(0) };
-    let (from, until) = (time::iso(&due.with_timezone(&Utc)), time::iso(&now.with_timezone(&Utc)));
+    let started = Instant::now();
     let session = kb_db::session();
     let settings = idea_ai_settings::Entity::find()
         .filter(idea_ai_settings::Column::Enabled.eq(true))
@@ -301,11 +299,10 @@ pub async fn run_due_digests<Tz: TimeZone>(now: DateTime<Tz>) -> Result<usize, E
         .await?;
     let mut written = 0;
     for row in settings {
-        if row.weekly_grooming_at.as_deref().is_some_and(|since| since > from.as_str()) {
-            continue;
-        }
+        // the turns of the projects before this one took their time, and somebody may have used it
+        let passed = chrono::Duration::from_std(started.elapsed()).unwrap_or_default();
         let project_id = Some(row.project_id.as_str()).filter(|p| !p.is_empty());
-        match write_due(project_id, &now, &due, (&from, &until)).await {
+        match write_due(project_id, &(now.clone() + passed), &due).await {
             Ok(true) => {
                 written += 1;
                 events::publish(events::INVALIDATE, &[]).await;
@@ -320,15 +317,20 @@ pub async fn run_due_digests<Tz: TimeZone>(now: DateTime<Tz>) -> Result<usize, E
     Ok(written)
 }
 
-/// Writes the digest a project is due since `due`, unless it has one from between the two stamps of `week`. False
-/// when there was nothing to write.
+/// Writes the digest a project is due since `due`, unless it has one from between `due` and `now` or its weekly run is
+/// not on since before `due`. False when there was nothing to write.
 async fn write_due<Tz: TimeZone>(
     project_id: Option<&str>,
     now: &DateTime<Tz>,
     due: &DateTime<Tz>,
-    week: (&str, &str),
 ) -> Result<bool, Error> {
     let session = kb_db::session();
+    let (from, until) = (time::iso(&due.with_timezone(&Utc)), time::iso(&now.with_timezone(&Utc)));
+    let settings = get_settings(&session, project_id).await?;
+    let on = settings.enabled && settings.weekly_grooming;
+    if !on || settings.weekly_grooming_at.is_some_and(|since| since > from) {
+        return Ok(false);
+    }
     if let Some(id) = project_id
         && project::Entity::find_by_id(id).one(&session).await?.is_none()
     {
@@ -338,7 +340,7 @@ async fn write_due<Tz: TimeZone>(
     let id = format!("weekly-{}-{}", due.date_naive(), project_id.unwrap_or("none"));
     let of_this_week = idea_digest::Entity::find()
         .filter(idea_digest::Column::ProjectId.eq(project_id.unwrap_or("")))
-        .filter(idea_digest::Column::CreatedAt.between(week.0, week.1))
+        .filter(idea_digest::Column::CreatedAt.between(from, until))
         .limit(1)
         .one(&session)
         .await?;

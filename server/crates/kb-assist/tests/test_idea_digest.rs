@@ -100,7 +100,7 @@ async fn one_digest_on_monday_and_none_an_hour_later() {
     }
     let mine = digests(&pid).await;
     assert_eq!(mine.len(), 1);
-    assert_eq!(mine[0].created_at, "2030-01-07T02:05:00+00:00");
+    assert!(mine[0].created_at.starts_with("2030-01-07T02:05:00"), "{}", mine[0].created_at);
     assert_eq!((mine[0].ai, mine[0].cost.get()), (true, 0.02));
     assert!(mine[0].text.ends_with(&format!("\n\n{NOTE}")), "{}", mine[0].text);
     assert_eq!(common::prompts(&record).len(), 1);
@@ -275,4 +275,58 @@ async fn two_projects_and_the_ideas_with_none_get_their_own() {
     assert!(texts(&mine)[0].starts_with("200 ideas are stale") && texts(&mine)[0].ends_with(" and 194 more."));
     assert_eq!(digests(&other).await[0].items, "[]");
     assert_eq!(texts(&digests("").await[0]).len(), 1);
+}
+
+#[tokio::test]
+async fn one_written_by_hand_while_another_project_s_turn_runs_counts() {
+    let _guard = common::init().await;
+    let (pid, record) = setup().await;
+    let (other, _) = common::project().await;
+    common::team_of(&other, "Claude Code · Other", json!({})).await;
+    for project in [&pid, &other] {
+        idea(Some(project), "Gamified onboarding", "exploring", 40).await;
+        groomed(Some(project)).await;
+    }
+    // the projects are done in the order of their ids; the first one's turn takes two seconds
+    let last = pid.clone().max(other.clone());
+    let answer = json!({"text": NOTE}).to_string();
+    common::fake(&[
+        ("FAKE_CLAUDE_PROMPTS", &record),
+        ("FAKE_CLAUDE_ASSISTANT_JSON", &answer),
+        ("FAKE_CLAUDE_ASSISTANT_WAIT", "2"),
+    ]);
+    let by_hand = async {
+        tokio::time::sleep(std::time::Duration::from_millis(700)).await;
+        let s = database::session();
+        let mut row = digest_row::new();
+        row.project_id = Set(last.clone());
+        row.created_at = Set("2030-01-07T02:05:01+00:00".into());
+        row.insert(&s).await.expect("digest");
+        s.commit().await.expect("commit");
+    };
+    let (written, ()) = tokio::join!(run("2030-01-07T09:05"), by_hand);
+    assert_eq!(written, 1);
+    assert_eq!(digests(&last).await.len(), 1);
+    assert_eq!(common::prompts(&record).len(), 1);
+}
+
+#[tokio::test]
+async fn turning_ai_help_back_on_does_not_make_up_for_a_past_monday() {
+    let _guard = common::init().await;
+    let (pid, _) = setup().await;
+    groomed(Some(&pid)).await;
+    let s = database::session();
+    let row = ideas::get_settings(&s, Some(&pid)).await.expect("settings");
+    let mut row = kb_db::edit(row);
+    row.weekly_grooming_at = Set(Some("2020-01-01T00:00:00+00:00".into()));
+    row.update(&s).await.expect("update");
+    s.commit().await.expect("commit");
+    let since = || async {
+        let row = ideas::get_settings(&database::session(), Some(&pid)).await.expect("settings");
+        row.weekly_grooming_at.expect("a time")
+    };
+    switch(Some(&pid), json!({"enabled": false})).await;
+    assert!(since().await.starts_with("2020"));
+    switch(Some(&pid), json!({"enabled": true})).await;
+    assert!(!since().await.starts_with("2020"));
 }

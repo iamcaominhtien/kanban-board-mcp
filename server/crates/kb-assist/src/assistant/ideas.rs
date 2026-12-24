@@ -138,7 +138,8 @@ pub async fn update_settings(
     values: &Map<String, Value>,
 ) -> Result<idea_ai_settings::Model, DbErr> {
     let row = get_settings(session, project_id).await?;
-    let was_grooming = row.weekly_grooming;
+    let ran = row.enabled && row.weekly_grooming;
+    let (mut enabled, mut grooming) = (row.enabled, row.weekly_grooming);
     let mut changed = kb_db::edit(row);
     for (k, v) in values {
         if !SETTING_KEYS.contains(&k.as_str()) || v.is_null() {
@@ -146,12 +147,13 @@ pub async fn update_settings(
         }
         let on = pyjson::truthy(v);
         match k.as_str() {
-            "enabled" => changed.enabled = Set(on),
+            "enabled" => {
+                enabled = on;
+                changed.enabled = Set(on);
+            }
             "triage_advice" => changed.triage_advice = Set(on),
             "weekly_grooming" => {
-                if on && !was_grooming {
-                    changed.weekly_grooming_at = Set(Some(time::now_iso()));
-                }
+                grooming = on;
                 changed.weekly_grooming = Set(on);
             }
             "ask" => changed.ask = Set(on),
@@ -163,6 +165,9 @@ pub async fn update_settings(
                 }
             }
         }
+    }
+    if enabled && grooming && !ran {
+        changed.weekly_grooming_at = Set(Some(time::now_iso()));
     }
     changed.updated_at = Set(time::now_iso());
     let row = changed.update(session).await?;
