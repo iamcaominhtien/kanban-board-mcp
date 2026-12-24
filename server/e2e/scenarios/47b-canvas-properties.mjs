@@ -36,8 +36,8 @@ const FRAMES = {
   odd: '<!doctype html><title>x</title><style>body{padding:24px;font-family:system-ui} #turned{width:160px;height:48px;transform:rotate(10deg);background:hsl(120 50% 50% / .5)} #sides{margin-top:50px;height:40px;border-top:4px solid #369;border-left:1px dashed red} #send{margin-top:24px;height:44px;background:#235;color:#fff}</style>\n<div id="turned">Nghiêng</div>\n<div id="sides">Hai cạnh</div>\n<button id="send"><svg width="24" height="24" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="currentColor"></circle></svg> Gửi lại</button>\n',
   // a shared text style that is more than a size, a box that is moved freely, and layers eight deep
   type: page(
-    'h2{font:var(--type-big);margin:0 0 12px} #chip{width:120px;height:30px;background:#dfe}',
-    `<h2>Tiêu đề</h2>\n<h2>Phụ đề</h2>\n<div id="chip">Nhãn</div>\n<button id="two"><span>Tên</span><span>Phụ</span></button>\n<p>Dòng cuối</p>\n${'<div class="deep">'.repeat(8)}<b data-kb-name="Đáy sâu">Đáy</b>${'</div>'.repeat(8)}`,
+    'h2{font:var(--type-big);margin:0 0 12px} #chip{width:120px;height:30px;background:#dfe} #pad{padding:var(--space)} #gap{display:flex;gap:var(--space)}',
+    `<h2>Tiêu đề</h2>\n<h2>Phụ đề</h2>\n<div id="chip">Nhãn</div>\n<button id="two"><span>Tên</span><span>Phụ</span></button>\n<p>Dòng cuối</p>\n${'<div class="deep">'.repeat(8)}<b data-kb-name="Đáy sâu">Đáy</b>${'</div>'.repeat(8)}\n<div id="pad"><i>Đệm</i></div>\n<div id="gap"><i>Một</i><i>Hai</i></div>`,
   ),
 };
 const STYLES = {
@@ -48,6 +48,7 @@ const STYLES = {
     { name: '--color-accent', value: '#2e6f40', group: 'color', label: 'Accent' },
     { name: '--color-ink', value: '#1c2620', group: 'color', label: 'Ink' },
     { name: '--type-big', value: '700 22px/1.8 Georgia, serif', group: 'typography', label: 'Big title' },
+    { name: '--space', value: '16px', group: 'spacing', label: 'Space' },
   ],
 };
 
@@ -317,6 +318,9 @@ export default {
         await p.waitForTimeout(400);
         await s.context.unroute(url, slow);
         same(await styleOf('h1', 'font-size'), '40px', 'the size typed meanwhile');
+        await undo();
+        same([await styleOf('h1', 'font-size'), await accent()], ['24px', '#2e6f40'], 'Undo takes back the size, not the shared colour');
+        same([await styleOf('.cta', 'background-color'), await styleOf('a', 'color')], ['rgb(194, 65, 12)', 'rgb(46, 111, 64)'], 'the button has its own colour again, the link the shared one');
         for (let i = 0; i < 4 && (await styleOf('h1', 'font-size')) !== '24px'; i++) {
           await p.keyboard.press('Control+z');
           await p.waitForTimeout(400);
@@ -601,6 +605,7 @@ export default {
         await t('props-words').fill('Gửi nữa');
         await t('props-words').press('Enter');
         await until(async () => (await text()).includes('</svg> Gửi nữa</button>'), 'the room beside the icon to stay');
+        same(await t('props-words').inputValue(), 'Gửi nữa', 'the field after Enter');
         await leave();
         await until(async () => (await bytesOf('odd')).includes('Gửi nữa'), 'it to be saved');
         await open('odd');
@@ -629,6 +634,15 @@ export default {
         await undo();
         same(await text(), first, 'as before');
         await until(async () => (await (await api('GET', `/canvases/${cv}/design-system`)).json()).tokens.find((x) => x.name === '--type-big').value.startsWith('700 22px'), 'the shared style as before');
+        // a shared size is offered from every field it stands in, for all that use it
+        for (const [part, field] of [['#pad', 'props-padding-top'], ['#gap', 'props-gap']]) {
+          await pick(`${part} i`);
+          await p.keyboard.press('Escape');
+          await setTo(field, 30);
+          await t('change-all').getByText('2 elements use the shared style “Space”').waitFor();
+          await undo();
+          same(await text(), first, `${field}, undone`);
+        }
         // words that are emptied stay the ones the field is about
         await pick('#two');
         await p.keyboard.press('Escape'); // from one of its words to the button

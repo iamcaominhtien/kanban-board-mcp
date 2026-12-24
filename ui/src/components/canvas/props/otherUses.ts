@@ -30,7 +30,8 @@ export async function usesIn(
   frame.srcdoc = withTags(page.source.slice(0, cut) + base.outerHTML + page.source.slice(cut), page.tags);
   document.body.appendChild(frame);
   try {
-    await Promise.race([loaded, wait(4000)]);
+    const inTime = await Promise.race([loaded.then(() => true), wait(4000)]);
+    if (!inTime) throw new Error('the page took too long');
     const doc = frame.contentDocument;
     if (!doc?.body) return [];
     return usersOf(doc, name, props, rulesIn(doc))

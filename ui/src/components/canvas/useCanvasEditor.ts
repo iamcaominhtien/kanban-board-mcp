@@ -434,31 +434,39 @@ export function useCanvasEditor(canvasId: string) {
           setAsk({ dir, step: next, changed });
           return false;
         }
-        // the step moves only once the server has it: when it cannot be saved, nothing was undone
         const [from, to] = dir === 'undo' ? [next.after, next.before] : [next.before, next.after];
-        waiting.current = [];
+        const go = (way: 'undo' | 'redo', at: typeof now, shared: string, step: Step) => {
+          const out = way === 'undo' ? h.undo({ ...at, shared }, true, step) : h.redo({ ...at, shared }, true, step);
+          if (out.kind === 'done' && out.frame) frames.apply(out.frame, way);
+          setSteps((n) => n + 1);
+          return out.kind === 'done';
+        };
+        const back = dir === 'undo' ? 'redo' : 'undo';
+        // the frame's part at once, so that what is done in it while the rest is being saved comes after it
+        if (!go(dir, now, from, next)) return false;
+        const moved = h.next(back);
         const text = page && frames.text(page.boardId, page.path);
+        waiting.current = [];
         void frames.shared(next.name, to, force ? null : from).then((done) => {
           const queue = waiting.current ?? [];
           waiting.current = null;
-          if (done.kind === 'changed') setAsk({ dir, step: next, changed: [{ list: 'shared', id: next.name }] });
-          if (done.kind !== 'saved' || !docRef.current) return;
-          // somebody typed or moved something in the frame while it was being saved: that stays
-          if (page && frames.text(page.boardId, page.path) !== text) {
-            if (dir === 'undo') h.split(next);
-            h.record({ kind: 'shared', name: next.name, before: done.before, after: done.after });
+          if (!docRef.current) return;
+          if (done.kind === 'saved') {
+            // over somebody's value: that is the one to come back to
+            if (moved?.kind === 'shared' && done.before !== from)
+              h.replace(moved, { ...moved, [dir === 'undo' ? 'after' : 'before']: done.before });
             setSteps((n) => n + 1);
             queue.forEach((f) => f());
             return;
           }
-          const then = { ...now, doc: docRef.current, shared: done.before };
-          const out = dir === 'undo' ? h.undo(then, true, next) : h.redo(then, true, next);
-          // something was done meanwhile, so there is nothing to redo: this is a step of its own
-          if (out.kind === 'none')
-            h.record({ kind: 'shared', name: next.name, before: done.before, after: done.after });
-          if (out.kind === 'done' && out.frame) frames.apply(out.frame, dir);
+          // nothing was saved, so nothing was undone, unless the frame was changed again since
+          const then = { ...now, doc: docRef.current };
+          const same = !page || frames.text(page.boardId, page.path) === text;
+          if (!(moved && h.next(back) === moved && same && go(back, then, to, moved)) && dir === 'undo')
+            h.record({ kind: 'shared', name: next.name, before: next.before, after: next.after });
           setSteps((n) => n + 1);
-          queue.forEach((f) => f());
+          const step = h.next(dir);
+          if (done.kind === 'changed' && step) setAsk({ dir, step, changed: [{ list: 'shared', id: next.name }] });
         });
         return true;
       }

@@ -76,6 +76,11 @@ describe('lists, dropdowns and tables', () => {
     expect(none).toBe('<button><svg></svg></button>');
     expect(type(none, '')).toBe(none);
     expect(type(none, 'Lưu <')).toBe('<button><svg></svg>Lưu &lt;</button>');
+    // other words after it are not taken for those that were deleted
+    const first = (body: string, w: string) => done(body, (d) => (s) => putWords(s, id(d), w, 0, 0));
+    const left = first('<button>Save <kbd>S</kbd> now</button>', '');
+    expect(left).toBe('<button><kbd>S</kbd> now</button>');
+    expect(first(left, 'N')).toBe('<button>N<kbd>S</kbd> now</button>');
   });
 
   test('an icon gets another drawing, whatever box it was drawn in', () => {

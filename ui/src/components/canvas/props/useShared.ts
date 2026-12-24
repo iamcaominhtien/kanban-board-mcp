@@ -247,10 +247,12 @@ export function useShared(
           const page = await coming;
           if (!page || !b.content || !usersOf(page.doc, name, props, page.rules).length) continue;
           const id = [b.id, key, b.h, name, tags].join('\n');
-          let boxes = found.current.get(id);
+          let boxes: Box[] | null | undefined = found.current.get(id);
           if (!boxes) {
             const url = boardFileUrl(canvasId, b.id, b.content.rev, b.content.entry);
-            boxes = await usesIn({ source: page.source, url, tags, w: b.w, h: b.h }, name, props).catch(() => []);
+            boxes = await usesIn({ source: page.source, url, tags, w: b.w, h: b.h }, name, props).catch(() => null);
+            // one that did not come in time is tried again
+            if (!boxes) continue;
             if (found.current.size > 100) found.current.clear();
             found.current.set(id, boxes);
           }

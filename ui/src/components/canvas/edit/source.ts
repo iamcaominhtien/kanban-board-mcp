@@ -583,11 +583,15 @@ export function insertBeside(source: string, id: number, side: 'before' | 'after
 /**
  * Change the words an element holds beside other elements, also when they were all deleted before.
  * @param child - Which of its runs of words, as for `setText`.
- * @param place - Before which of its elements new words go when that run is not there.
+ * @param place - How many of its elements stand before that run; new words go there when it is gone.
  */
 export function putWords(source: string, id: number, words: string, child: number | null, place: number): Change {
   const el = get(readPage(source), id);
-  if (child === null || el.childNodes.filter(textNode)[child]) return setText(source, id, words, child);
+  if (child === null) return setText(source, id, words, child);
+  const run = el.childNodes.filter(textNode)[child];
+  // when the run was emptied, the next one has its number: it stands after other elements
+  const before = run && el.childNodes.slice(0, el.childNodes.indexOf(run)).filter((n) => 'tagName' in n).length;
+  if (before === place) return setText(source, id, words, child);
   return words ? insert(source, id, place, escapeText(words)) : { edits: [], live: [] };
 }
 

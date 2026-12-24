@@ -380,9 +380,10 @@ export class CanvasHistory {
     this.undone = this.undone.filter((s) => s !== step);
   }
 
-  /** The shared part of a step was undone by itself: its hand edit stays, as a step of its own. */
-  split(step: SharedStep): void {
-    this.done = this.done.flatMap((s) => (s === step ? (step.frame ? [step.frame] : []) : [s]));
+  /** Put another step in the place of one that is still there. */
+  replace(step: Step, by: Step): void {
+    this.done = this.done.map((s) => (s === step ? by : s));
+    this.undone = this.undone.map((s) => (s === step ? by : s));
   }
 
   private move(

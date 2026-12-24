@@ -310,7 +310,7 @@ export function ElementPanel({
     }
     if (changed?.made.last() && mine.test(changed.prop))
       return (
-        <div ref={inSight} className={`${styles.card} ${styles.info}`} role="status" data-testid="changed-all">
+        <div ref={inSight} className={styles.told} role="status" data-testid="changed-all">
           <span>
             “{label(changed.name)}” changed. {changed.uses} elements follow it.
           </span>
@@ -521,7 +521,7 @@ export function ElementPanel({
                   label="Gap"
                   value={common(els, (x) => px(x, flow === 'column' ? 'row-gap' : 'column-gap'))}
                   least={0}
-                  onSet={(n, step) => set({ gap: `${n}px` }, { step })}
+                  onSet={(n, step) => set({ gap: `${n}px` }, { prop: 'column-gap', next: () => `${n}px`, step })}
                   testId="props-gap"
                 />
               </>
@@ -567,7 +567,7 @@ export function ElementPanel({
             </div>
           </div>
         )}
-        {about(/^(display|gap|padding.*|flex-direction|flex-wrap|justify-content|align-items)$/)}
+        {about(/^(display|(column-)?gap|padding.*|flex-direction|flex-wrap|justify-content|align-items)$/)}
       </Group>
     );
   };
@@ -986,13 +986,16 @@ export function ElementPanel({
         room: ['', ''],
       };
     const { at, child, place, room } = lastRun.current!;
-    const there = held && (at ? on.querySelectorAll('*')[at - 1] : on)?.childNodes[child ?? 0];
-    const words = held ? (there?.nodeType === 3 ? there.nodeValue : '') : run?.node?.data;
+    const texts = held
+      ? Array.from((at ? on.querySelectorAll('*')[at - 1] : on)?.childNodes ?? []).filter((n) => n.nodeType === 3)
+      : [];
+    const there = texts[child ?? 0];
+    const words = held ? there && elementsBefore(there) === place && there.nodeValue : run?.node?.data;
     return (
       <div className={styles.words} onFocus={() => (typing.current = true)} onBlur={() => (typing.current = false)}>
         <WordsField
           label={name}
-          value={(words ?? '').replace(/\s+/g, ' ').trim()}
+          value={(words || '').replace(/\s+/g, ' ').trim()}
           live={asYouType(on)}
           onSet={(w, step) =>
             api.write(
@@ -1367,11 +1370,13 @@ export function ElementPanel({
       case 'line':
         return (
           <>
-            <LinePart
-              el={el}
-              set={set}
-              colour={(prop) => colour(prop, 'Colour', undefined, { clear: false, key: 'line' })}
-            />
+            <Group name="Line">
+              <LinePart
+                el={el}
+                set={set}
+                colour={(prop) => colour(prop, 'Colour', undefined, { clear: false, key: 'line' })}
+              />
+            </Group>
             {about(/^(background.*|border.*|width|height)$/)}
             {position()}
             {spacing()}
@@ -1411,7 +1416,7 @@ export function ElementPanel({
         <div className={styles.head}>
           <ShellIcon name={what.icon} />
           <strong data-testid="props-name">{many ? `${els.length} elements` : layerName(el)}</strong>
-          <span className={styles.muted}>{what.name}</span>
+          <span className={styles.muted}>{what.name === 'Picture' ? 'Image' : what.name}</span>
         </div>
       )}
       {inner()}

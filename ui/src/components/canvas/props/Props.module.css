@@ -324,12 +324,21 @@ select.field:focus-visible {
   overflow-wrap: anywhere;
 }
 .card button {
-  width: 100%;
+  max-width: 100%;
   height: auto;
   min-height: 30px;
   padding: 4px 10px;
   font-size: 12px;
   white-space: normal;
+}
+.told {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  color: var(--lk-text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 .info {
   background: var(--lk-info-soft);

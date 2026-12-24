@@ -72,6 +72,9 @@ describe('where a value comes from', () => {
       400,
     );
     expect(usersOf(doc, '--space', [], rules).map((x) => x.localName)).toEqual(['p', 'div', 'b']);
+    const of = (el: string, prop: string) => sharedIn(originOf(doc.querySelector(el)!, prop, rules)?.value);
+    for (const side of ['top', 'right', 'bottom', 'left']) expect(of('p', `padding-${side}`)).toBe('--space');
+    expect(of('div', 'column-gap')).toBe('--space');
   });
 });
 
