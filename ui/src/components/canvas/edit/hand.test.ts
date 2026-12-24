@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { applyTracked } from './live';
-import { backInLine, dropAt, stepPlace, writtenIndex } from './drop';
+import { backInLine, dropAt, movedFreely, stepPlace, writtenIndex } from './drop';
 import { nameOf } from './names';
 import { holdOn, snap } from './place';
 import { runIn, typeOver } from './runs';
@@ -265,4 +265,14 @@ it('keeps one number for each written element after every kind of change', () =>
   const text = after(CARDS, duplicate(CARDS, ids(CARDS, 'c1')));
   const doc = load(text);
   expect(doc.querySelectorAll('[data-kb-id]')).toHaveLength(readPage(text).elements.length);
+});
+
+describe('a part is “Moved freely” only when its own style says where it is', () => {
+  it('not for one its page’s rules place, also after a resize', () => {
+    document.body.innerHTML = '<style>b { position: absolute }</style><b></b><i style="position: absolute"></i>';
+    const page = document.querySelector('b')!;
+    page.style.width = '80px';
+    expect(movedFreely(page)).toBe(false);
+    expect(movedFreely(document.querySelector('i')!)).toBe(true);
+  });
 });

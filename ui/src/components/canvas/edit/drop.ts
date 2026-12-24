@@ -26,6 +26,11 @@ const HTML = 'http://www.w3.org/1999/xhtml';
 const css = (el: Element) => el.ownerDocument.defaultView!.getComputedStyle(el);
 /** Whether a part is placed freely, out of the row or column around it. */
 export const isFree = (el: Element) => /absolute|fixed/.test(css(el).position);
+/**
+ * Whether a part was placed freely by hand or in its own style; a part that only its page's rules place was never
+ * moved, however often it is resized.
+ */
+export const movedFreely = (el: Element) => isFree(el) && !!(el as HTMLElement).style.position;
 /** Whether a box holds loose words of its own. */
 export const hasWords = (el: Element) =>
   Array.from(el.childNodes).some((n) => n.nodeType === 3 && !!n.nodeValue && !!n.nodeValue.trim());

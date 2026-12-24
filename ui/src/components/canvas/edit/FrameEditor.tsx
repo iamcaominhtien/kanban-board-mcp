@@ -24,7 +24,7 @@ import { ShellIcon } from '../shell/ShellIcon';
 import shell from '../shell/Shell.module.css';
 import { aligned, around, groupTag, placed, putAt, spread, type Decls, type Side as Edge } from './arrange';
 import { clip, clipboard, dressed, hold, sameText, type Clipboard } from './clipboard';
-import { axisOf, backInLine, dropAt, isFree, stepPlace, writtenIndex, type Drop } from './drop';
+import { axisOf, backInLine, dropAt, isFree, movedFreely, stepPlace, writtenIndex, type Drop } from './drop';
 import { servedTags } from './editCopy';
 import {
   PICTURE_TYPES,
@@ -3062,7 +3062,7 @@ export function FrameEditor(props: Props) {
                         ? 'Whole frame'
                         : keyed
                           ? `${nameOf(live)} · selected`
-                          : `${isFree(live) ? 'Moved freely' : nameOf(live)} · ${sizeWords((live as HTMLElement).offsetWidth === undefined ? boxOf(live) : tilted(live as HTMLElement))}`)}
+                          : `${movedFreely(live) ? 'Moved freely' : nameOf(live)} · ${sizeWords((live as HTMLElement).offsetWidth === undefined ? boxOf(live) : tilted(live as HTMLElement))}`)}
             </span>
           )}
         {selBox &&
