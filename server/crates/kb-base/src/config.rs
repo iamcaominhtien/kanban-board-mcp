@@ -43,6 +43,26 @@ fn config_file() -> PathBuf {
     CONFIG_DIR.join("config.json")
 }
 
+fn live_file() -> PathBuf {
+    CONFIG_DIR.join("server.json")
+}
+
+/// Records the address the running board answers on (`http://127.0.0.1:<port>`), for the processes started apart
+/// from it, such as the stdio MCP server. The port saved for the next start can differ: `--port`, or a taken port.
+///
+/// # Errors
+/// The config folder cannot be written.
+pub fn set_live_url(url: &str) -> std::io::Result<()> {
+    std::fs::create_dir_all(&*CONFIG_DIR)?;
+    std::fs::write(live_file(), serde_json::json!({ "url": url }).to_string())
+}
+
+/// The address the board last started on; it may have stopped since, so ask it before relying on it.
+pub fn live_url() -> Option<String> {
+    let text = std::fs::read_to_string(live_file()).ok()?;
+    serde_json::from_str::<Value>(&text).ok()?.get("url")?.as_str().map(str::to_string)
+}
+
 fn load() -> Map<String, Value> {
     let text = match std::fs::read_to_string(config_file()) {
         Ok(text) => text,

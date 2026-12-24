@@ -7,6 +7,7 @@ export default {
   async run(s) {
     const a = s.page;
     let b;
+    let pageId;
     const PAGE = 'Runbook';
     const FIRST = 'Deploys ship every Tuesday morning.';
     const SECOND = 'Rollbacks restore the tagged build.';
@@ -88,7 +89,8 @@ export default {
     await s.step('post an inline comment: the panel opens on the new thread with its quote', async () => {
       const d = await startComment(a, FIRST);
       await d.getByPlaceholder('Write a comment…').fill('Who owns the deploy checklist?');
-      await Promise.all([posted(a, 'POST', /\/comments$/), a.keyboard.press('Enter')]);
+      const [made] = await Promise.all([posted(a, 'POST', /\/comments$/), a.keyboard.press('Enter')]);
+      pageId = new URL(made.url()).pathname.split('/').at(-2);
       await d.waitFor({ state: 'detached' });
       await panel().waitFor();
       const c = thread(a, 'Who owns the deploy checklist?');
@@ -211,6 +213,44 @@ export default {
       s.note('activity', (await list.innerText()).split('\n').slice(0, 6));
       await panel().getByTestId('comments-activity-toggle').click();
       await list.waitFor({ state: 'detached' });
+    });
+
+    await s.step('a connected AI: Send marks the thread as waiting until the AI replies, and × lets it go', async () => {
+      const base = new URL(s.server.base).origin;
+      const listen = () => a.request.get(`${base}/comment-streams/doc/${pageId}/listen?agent=Claude&session=e2e&timeout=30`).then((r) => r.json());
+      const heard = listen();
+      const pill = a.getByTestId('comment-stream-pill');
+      await pill.getByText('Claude · Listening').waitFor();
+      // the unanswered thread was waiting for an AI: nothing goes out before Send
+      await pill.getByTestId('stream-send-btn').click();
+      const { events } = await heard;
+      if (events.length !== 1) throw new Error('expected one comment, heard ' + JSON.stringify(events));
+      const c = thread(a, 'deploy checklist now');
+      await c.getByTestId('doc-ai-waiting').getByText('Claude received · waiting for reply…').waitFor();
+      await pill.getByText('Claude · Working').waitFor();
+      const r = await a.request.fetch(`${base}/mcp/`, {
+        method: 'POST',
+        headers: { accept: 'application/json, text/event-stream', 'content-type': 'application/json' },
+        data: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'docs_write', arguments: { action: 'reply', thread_id: events[0].thread_id, body: 'The on-call engineer owns it.' } } },
+      });
+      if (!r.ok()) throw new Error('docs_write reply: ' + r.status() + ' ' + (await r.text()));
+      await c.getByText('The on-call engineer owns it.').waitFor();
+      await c.getByTestId('doc-ai-waiting').waitFor({ state: 'detached' });
+      await pill.getByText('Claude · Listening').waitFor();
+      await pill.getByRole('button', { name: 'Disconnect watching AI' }).click();
+      await pill.getByRole('button', { name: 'AI Stream' }).waitFor();
+    });
+
+    await s.step('the editor has the AI stream button too', async () => {
+      await a.getByRole('button', { name: 'Edit', exact: true }).first().click();
+      await a.getByRole('textbox', { name: 'Page title' }).waitFor();
+      await a.getByTestId('comment-stream-pill').getByRole('button', { name: 'AI Stream' }).waitFor();
+      // nothing was typed: Discard only leaves the editor
+      await a.getByRole('button', { name: 'Discard' }).click();
+      await a.getByRole('button', { name: 'Discard draft' }).click();
+      const read = a.getByRole('button', { name: 'Edit', exact: true }).first();
+      await read.waitFor();
+      await openPanel(a);
     });
 
     await s.step('the server refuses a reply: Not posted, the text is kept, Retry posts it once the server answers', async () => {
@@ -493,28 +533,19 @@ export default {
       await a.getByText('Edit typed offline.').waitFor({ state: 'detached' });
     });
 
-    await s.step('Open Docs in its own window: the board says Docs is in another window', async () => {
+    await s.step('Open Docs in its own window: a workspace window opens on the same page, the board keeps Docs', async () => {
       const [popup] = await Promise.all([a.waitForEvent('popup'), a.getByRole('button', { name: 'Open Docs in its own window' }).click()]);
       s.popup = popup;
-      await popup.getByTestId('docs-window').waitFor({ timeout: 15000 });
-      await popup.getByRole('heading', { name: PAGE, level: 1 }).first().waitFor();
-      await a.getByTestId('docs-popped-out').waitFor();
-      await a.getByText('Docs is open in its own window').waitFor();
+      await popup.getByRole('heading', { name: PAGE, level: 1 }).first().waitFor({ timeout: 15000 });
+      if (!/[?&]workspaceWindow=1/.test(popup.url())) throw new Error('not a workspace window: ' + popup.url());
+      await a.getByRole('heading', { name: PAGE, level: 1 }).first().waitFor();
     });
 
-    await s.step('the window shows the page with its comments; Show the window brings it forward', async () => {
+    await s.step('the window shows the page with its comments; closing it leaves the board as it was', async () => {
       const w = s.popup;
-      await w.getByRole('heading', { name: PAGE, level: 1 }).first().waitFor();
       await openPanel(w);
       await thread(w, 'deploy checklist now').waitFor();
-      await a.getByTestId('docs-show-window').click();
-      await w.getByTestId('docs-window').waitFor();
-    });
-
-    await s.step('Dock back here closes the window and Docs returns to the board on the same page', async () => {
-      const w = s.popup;
-      await Promise.all([w.waitForEvent('close'), a.getByTestId('docs-dock-here').click()]);
-      await a.getByTestId('docs-popped-out').waitFor({ state: 'detached' });
+      await w.close();
       await a.getByRole('heading', { name: PAGE, level: 1 }).first().waitFor();
     });
 

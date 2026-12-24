@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use common::rec::Rec;
-use common::{Fixture, exec, insert, project, start, ticket, tmp};
+use common::{Fixture, exec, insert, project, start_without_file_manager, ticket, tmp};
 use serde_json::json;
 
 /// `git` in a folder, which must succeed.
@@ -55,7 +55,7 @@ async fn make_worktree(f: &Fixture, repo: &Path, pid: &str, ticket_id: &str, por
 #[tokio::test]
 async fn worktree_routes() {
     let name = "worktree_routes";
-    let Some(f) = start(name, true, &[]).await else { return };
+    let Some(f) = start_without_file_manager(name).await else { return };
     let c = &f.c;
     let mut rec = Rec::new("ai_code_routes", name, &[&tmp(&f), f.server.dir()]);
     let (pid, _an) = project(c).await;

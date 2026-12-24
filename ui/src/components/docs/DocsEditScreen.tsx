@@ -12,6 +12,7 @@ import { docsErrorDetail, useDiscardDraft, useMarkDocsSeen, usePublishPage, useS
 import { extractError } from '../../api/extractError';
 import { resolveOrigin } from '../../api/resolveOrigin';
 import type { DocsPage, DocsTreeNode, RichDoc } from '../../types/docs';
+import { StreamPill } from '../workspace/StreamPill';
 import { reportSavedEmbeds } from './embeds/cleanedHtml';
 import { docToMarkdown, markdownToDoc } from '../../richdoc';
 import { clearLocalDraft, editableDoc, readLocalDraft, writeLocalDraft } from './richPage';
@@ -259,6 +260,9 @@ export function DocsEditScreen({
   latest.current = { content, markdown, title, baseVersion };
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const dirty = useRef(Boolean(localDraft));
+  // the draft saves still on their way, and whether the draft is being discarded (then nothing is saved again)
+  const saving = useRef<Promise<unknown>>(Promise.resolve());
+  const discarding = useRef(false);
 
   const keepLocal = useCallback(() => {
     writeLocalDraft(page.id, { content: latest.current.content, title: latest.current.title });
@@ -277,16 +281,18 @@ export function DocsEditScreen({
   const flush = useCallback(async () => {
     if (timer.current) clearTimeout(timer.current);
     editor.current?.flushContent();
-    if (!dirty.current) return true;
+    if (!dirty.current || discarding.current) return true;
     setSaveState('saving');
     try {
       const sent = latest.current.content;
-      const saved = await saveDraft.mutateAsync({
+      const request = saveDraft.mutateAsync({
         pageId: page.id,
         content: sent,
         title: latest.current.title,
         baseVersion: latest.current.baseVersion,
       });
+      saving.current = Promise.allSettled([saving.current, request]);
+      const saved = await request;
       // what the server cleaned out of HTML embeds is said on each embed ("Saved. N things were removed…")
       reportSavedEmbeds(sent, (saved as DocsPage | undefined)?.draft?.content);
       savedDoc.current = sent;
@@ -535,13 +541,18 @@ export function DocsEditScreen({
   }
 
   async function doDiscard() {
+    // a save that reaches the server after the delete would bring the draft back: send no more, wait for the rest
+    discarding.current = true;
+    if (timer.current) clearTimeout(timer.current);
     try {
+      await saving.current;
       await discard.mutateAsync(page.id);
       dirty.current = false;
       clearLocalDraft(page.id);
       setDiscardOpen(false);
       onExit();
     } catch (err) {
+      discarding.current = false;
       setError(extractError(err));
       setDiscardOpen(false);
     }
@@ -850,114 +861,142 @@ export function DocsEditScreen({
             style={{
               display: 'flex',
               alignItems: 'center',
-              gap: 12,
-              height: 56,
-              padding: '0 20px',
+              // the buttons go to a second line rather than off the screen (the AI stream controls are wide)
+              flexWrap: 'wrap',
+              columnGap: 12,
+              rowGap: 6,
+              minHeight: 56,
+              boxSizing: 'border-box',
+              padding: '8px 20px',
               borderBottom: '1px solid #F0F3F1',
               background: '#FFFFFF',
               flexShrink: 0,
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0, overflow: 'hidden' }}>
-              <Icon name="folder" size={14} strokeWidth={1.7} style={{ color: '#7A8A80', flexShrink: 0 }} />
-              {projectName && (
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, whiteSpace: 'nowrap' }}>
-                  <span style={{ fontSize: 13, color: '#5B6B60' }}>{projectName}</span>
-                  <Icon name="i05" size={11} strokeWidth={2} style={{ color: '#9AA8A0' }} />
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0, flex: '1 1 260px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0, overflow: 'hidden' }}>
+                <Icon name="folder" size={14} strokeWidth={1.7} style={{ color: '#7A8A80', flexShrink: 0 }} />
+                {projectName && (
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, whiteSpace: 'nowrap' }}>
+                    <span style={{ fontSize: 13, color: '#5B6B60' }}>{projectName}</span>
+                    <Icon name="i05" size={11} strokeWidth={2} style={{ color: '#9AA8A0' }} />
+                  </span>
+                )}
+                {page.path.map((p) => (
+                  <span
+                    key={p.id}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 7, whiteSpace: 'nowrap' }}
+                  >
+                    <span style={{ fontSize: 13, color: '#5B6B60' }}>{p.title}</span>
+                    <Icon name="i05" size={11} strokeWidth={2} style={{ color: '#9AA8A0' }} />
+                  </span>
+                ))}
+                <span
+                  style={{
+                    fontSize: 13,
+                    fontWeight: 700,
+                    color: '#1E2A22',
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                  }}
+                >
+                  {title || 'Untitled'}
                 </span>
-              )}
-              {page.path.map((p) => (
-                <span key={p.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 7, whiteSpace: 'nowrap' }}>
-                  <span style={{ fontSize: 13, color: '#5B6B60' }}>{p.title}</span>
-                  <Icon name="i05" size={11} strokeWidth={2} style={{ color: '#9AA8A0' }} />
-                </span>
-              ))}
+              </div>
               <span
+                className="mc-chip"
                 style={{
-                  fontSize: 13,
-                  fontWeight: 700,
-                  color: '#1E2A22',
-                  whiteSpace: 'nowrap',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
+                  flexShrink: 0,
+                  height: 24,
+                  padding: '0 10px',
+                  fontSize: 11.5,
+                  background: '#FDF3E3',
+                  color: '#8A5A00',
                 }}
               >
-                {title || 'Untitled'}
+                <span className="mc-dot" style={{ width: 6, height: 6, background: '#8A5A00' }} />
+                {page.version === 0 ? 'Draft' : `Draft · based on v${baseVersion}`}
               </span>
             </div>
-            <span
-              className="mc-chip"
-              style={{ height: 24, padding: '0 10px', fontSize: 11.5, background: '#FDF3E3', color: '#8A5A00' }}
+            <div
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                justifyContent: 'flex-end',
+                columnGap: 12,
+                rowGap: 6,
+                marginLeft: 'auto',
+              }}
             >
-              <span className="mc-dot" style={{ width: 6, height: 6, background: '#8A5A00' }} />
-              {page.version === 0 ? 'Draft' : `Draft · based on v${baseVersion}`}
-            </span>
-            <div style={{ flex: 1 }} />
-            {saveStatus}
-            <button
-              type="button"
-              className="st-btn"
-              aria-pressed={cc.open}
-              data-testid="comments-button"
-              title={`${commentsData?.counts.all ?? 0} inline · ${commentsData?.counts.page ?? 0} on the page`}
-              onClick={() => cc.setOpen((v) => !v)}
-            >
-              <Icon name="comment" size={13} strokeWidth={1.9} />
-              Comments
-              <span className="dc-btn-count" data-testid="comments-count">
-                {commentTotal}
-              </span>
-            </button>
-            <button
-              type="button"
-              className="st-btn"
-              aria-pressed={linksOpen}
-              data-testid="check-links"
-              onClick={() => setLinksOpen((v) => !v)}
-            >
-              <Icon name="link" size={13} strokeWidth={1.9} />
-              Check links
-            </button>
-            {onOpenSettings && (
+              {saveStatus}
+              {!phone && online && <StreamPill targetKind="doc" targetId={page.id} />}
               <button
                 type="button"
-                className="dk-icobtn dk-bar-ico"
-                aria-label="Page settings"
-                title="Page settings"
-                data-testid="edit-page-settings"
-                onClick={onOpenSettings}
+                className="st-btn"
+                aria-pressed={cc.open}
+                data-testid="comments-button"
+                title={`${commentsData?.counts.all ?? 0} inline · ${commentsData?.counts.page ?? 0} on the page`}
+                onClick={() => cc.setOpen((v) => !v)}
               >
-                <Icon name="i42" size={16} strokeWidth={1.8} />
+                <Icon name="comment" size={13} strokeWidth={1.9} />
+                Comments
+                <span className="dc-btn-count" data-testid="comments-count">
+                  {commentTotal}
+                </span>
               </button>
-            )}
-            <button
-              type="button"
-              className="st-btn"
-              aria-pressed={!!preview}
-              data-testid="preview-toggle"
-              onClick={togglePreview}
-            >
-              <Icon name="eye" size={13} strokeWidth={1.9} />
-              Preview
-            </button>
-            <button
-              type="button"
-              className="st-btn st-btn-danger-outline"
-              onClick={() => setDiscardOpen(true)}
-              data-testid="discard"
-            >
-              Discard
-            </button>
-            <button
-              type="button"
-              className="st-btn st-btn-primary"
-              disabled={Boolean(conflict) || !online || sync?.kind === 'merging'}
-              onClick={openPublish}
-              data-testid="publish"
-            >
-              <Icon name="i46" size={13} />
-              Publish
-            </button>
+              <button
+                type="button"
+                className="st-btn"
+                aria-pressed={linksOpen}
+                data-testid="check-links"
+                onClick={() => setLinksOpen((v) => !v)}
+              >
+                <Icon name="link" size={13} strokeWidth={1.9} />
+                Check links
+              </button>
+              {onOpenSettings && (
+                <button
+                  type="button"
+                  className="dk-icobtn dk-bar-ico"
+                  aria-label="Page settings"
+                  title="Page settings"
+                  data-testid="edit-page-settings"
+                  onClick={onOpenSettings}
+                >
+                  <Icon name="i42" size={16} strokeWidth={1.8} />
+                </button>
+              )}
+              <button
+                type="button"
+                className="st-btn"
+                aria-pressed={!!preview}
+                data-testid="preview-toggle"
+                onClick={togglePreview}
+              >
+                <Icon name="eye" size={13} strokeWidth={1.9} />
+                Preview
+              </button>
+              <button
+                type="button"
+                className="st-btn st-btn-danger-outline"
+                onClick={() => setDiscardOpen(true)}
+                data-testid="discard"
+              >
+                Discard
+              </button>
+              <button
+                type="button"
+                className="st-btn st-btn-primary"
+                disabled={Boolean(conflict) || !online || sync?.kind === 'merging'}
+                onClick={openPublish}
+                data-testid="publish"
+              >
+                <Icon name="i46" size={13} />
+                Publish
+              </button>
+            </div>
           </header>
         )}
 

@@ -90,7 +90,9 @@ pub async fn create_thread(
     mark_read_of(session, &created.id, &actor).await?;
     session.commit().await?;
     if ai.is_some() {
-        kb_draw::comment_streams::mark_replied("doc", &page.id, &created.id);
+        if kb_draw::comment_streams::mark_replied("doc", &page.id, &created.id) {
+            kb_base::events::publish("invalidate", &[]).await;
+        }
     } else if kb_draw::comment_streams::on_comment(kb_draw::comment_streams::StreamCommentEvent {
         id: kb_base::time::uuid4_hex(),
         target_kind: "doc".into(),
@@ -168,7 +170,9 @@ pub async fn add_reply_as(
     mark_read_of(session, &row.id, &actor).await?;
     session.commit().await?;
     if ai.is_some() {
-        kb_draw::comment_streams::mark_replied("doc", &page.id, &row.id);
+        if kb_draw::comment_streams::mark_replied("doc", &page.id, &row.id) {
+            kb_base::events::publish("invalidate", &[]).await;
+        }
     } else if kb_draw::comment_streams::on_comment(kb_draw::comment_streams::StreamCommentEvent {
         id: kb_base::time::uuid4_hex(),
         target_kind: "doc".into(),
@@ -311,6 +315,9 @@ pub async fn set_status(session: &Session, thread_id: &str, status: &str) -> Res
     )
     .await?;
     session.commit().await?;
+    if status == "open" {
+        kb_draw::api::streams::thread_reopened("doc", &page.id, &row.id).await;
+    }
     announce(&event);
     one(session, &row).await
 }

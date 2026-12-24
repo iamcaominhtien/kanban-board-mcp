@@ -116,7 +116,9 @@ pub async fn init_with(extra: &[(&str, &str)]) -> MutexGuard<'static, ()> {
 /// A project with one person (`An Nguyen`), as `_project(c)` made through the routes: (project id, member id).
 pub async fn project() -> (String, String) {
     let session = database::session();
-    let prefix = format!("K{}", kb_base::time::uuid4_hex()[..4].to_uppercase());
+    // counted, not random: a prefix belongs to one project, and four random digits came out the same twice
+    static PROJECTS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
+    let prefix = format!("K{:04X}", PROJECTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
     let mut row = project::new();
     row.name = Set("Kanban Board".into());
     row.prefix = Set(prefix);
@@ -474,18 +476,18 @@ pub async fn insert_rows(table: &str, rows: &[serde_json::Value]) {
     }
 }
 
-/// A golden case's rows with the times that are relative to now (`<T-80h>`: eighty hours ago) replaced by this
-/// process's own now.
+/// A golden case's rows with the times that are relative to now (`<T-80h>`: eighty hours ago), also those inside a
+/// stored JSON text (a ticket's activity log), replaced by this process's own now.
 pub fn fill_times(value: &serde_json::Value) -> serde_json::Value {
     use serde_json::Value;
     match value {
         Value::String(s) => {
-            match s.strip_prefix("<T-").and_then(|r| r.strip_suffix("h>")).and_then(|h| h.parse::<i64>().ok()) {
-                Some(hours) => {
-                    Value::String(kb_base::time::iso(&(chrono::Utc::now() - chrono::Duration::hours(hours))))
-                }
-                None => value.clone(),
-            }
+            let relative = regex::Regex::new(r"<T-(\d+)h>").expect("a valid pattern");
+            let filled = relative.replace_all(s, |found: &regex::Captures| {
+                let hours = found[1].parse().expect("a number of hours");
+                kb_base::time::iso(&(chrono::Utc::now() - chrono::Duration::hours(hours)))
+            });
+            Value::String(filled.into_owned())
         }
         Value::Array(items) => Value::Array(items.iter().map(fill_times).collect()),
         Value::Object(map) => Value::Object(map.iter().map(|(k, v)| (k.clone(), fill_times(v))).collect()),

@@ -1712,9 +1712,9 @@
    [
     "canvas-design",
     {
-     "sha256": "dd1a68017d453721d1a686343307d56c769a1c90c2c2b14d9f168f7a2de0b9f6",
-     "chars": 15992,
-     "bytes": 16002
+     "sha256": "0ccc71699e082cd0486ffa9c9c0501bb32f83a285a7c83364e1f3c558cd488b9",
+     "chars": 16717,
+     "bytes": 16727
     }
    ],
    [
@@ -1736,9 +1736,9 @@
    [
     "docs-pages",
     {
-     "sha256": "8cddd64268c243afe0a238dc112959bd9cfd8b80cbec33ea188b563aab346564",
-     "chars": 23863,
-     "bytes": 23896
+     "sha256": "cb41d2cd2d656ff20d045b73945b58c2c8a7cd04db590b34c14c407dea787948",
+     "chars": 24401,
+     "bytes": 24434
     }
    ],
    [
@@ -1752,9 +1752,9 @@
    [
     "working-with-tickets",
     {
-     "sha256": "235f5fbe4630853c46861b36ad2323eb340edf022e521598164e77281b19d782",
-     "chars": 10375,
-     "bytes": 10394
+     "sha256": "07f08e9a9e1a4fcbca6c95fc09080bd3eeefc895c944b0cffdc24583f9b56866",
+     "chars": 10892,
+     "bytes": 10911
     }
    ],
    [
@@ -2199,8 +2199,8 @@
     ],
     [
      "skills/canvas-design/SKILL.md",
-     "dd1a68017d453721d1a686343307d56c769a1c90c2c2b14d9f168f7a2de0b9f6",
-     16002
+     "0ccc71699e082cd0486ffa9c9c0501bb32f83a285a7c83364e1f3c558cd488b9",
+     16727
     ],
     [
      "skills/canvas-design/craft.md",
@@ -2309,8 +2309,8 @@
     ],
     [
      "skills/docs-pages/SKILL.md",
-     "8cddd64268c243afe0a238dc112959bd9cfd8b80cbec33ea188b563aab346564",
-     23896
+     "cb41d2cd2d656ff20d045b73945b58c2c8a7cd04db590b34c14c407dea787948",
+     24434
     ],
     [
      "skills/drawio-diagrams/SKILL.md",
@@ -2839,8 +2839,8 @@
     ],
     [
      "skills/working-with-tickets/SKILL.md",
-     "235f5fbe4630853c46861b36ad2323eb340edf022e521598164e77281b19d782",
-     10394
+     "07f08e9a9e1a4fcbca6c95fc09080bd3eeefc895c944b0cffdc24583f9b56866",
+     10911
     ]
    ]
   },
@@ -2859,8 +2859,8 @@
      ],
      [
       "skills/canvas-design/SKILL.md",
-      "dd1a68017d453721d1a686343307d56c769a1c90c2c2b14d9f168f7a2de0b9f6",
-      16002
+      "0ccc71699e082cd0486ffa9c9c0501bb32f83a285a7c83364e1f3c558cd488b9",
+      16727
      ],
      [
       "skills/canvas-design/craft.md",
@@ -3297,8 +3297,8 @@
      ],
      [
       "skills/docs-pages/SKILL.md",
-      "8cddd64268c243afe0a238dc112959bd9cfd8b80cbec33ea188b563aab346564",
-      23896
+      "cb41d2cd2d656ff20d045b73945b58c2c8a7cd04db590b34c14c407dea787948",
+      24434
      ],
      [
       "skills/role-ba/SKILL.md",
