@@ -29,6 +29,7 @@ use super::engine::{self, Access, Turn, TurnOpts};
 use super::errors::{AssistError, Error as AssistFailure};
 use super::sessions::{self, Seen};
 use super::settings::{self as svc_settings, round_to};
+use kb_base::kept::{page_markdown, page_words};
 use kb_ideas::idea_similarity::{MIN_SCORE, find_similar};
 
 /// The feature the turns of a project's ideas are metered as.
@@ -320,14 +321,14 @@ pub fn brief(i: &idea_ticket::Model, assumptions: Option<&[idea_assumption::Mode
     out.insert("id".into(), json!(i.id));
     out.insert("title".into(), json!(i.title));
     out.insert("stage".into(), json!(i.stage));
-    let summary = first_text(&[&i.description, i.problem_statement.as_deref().unwrap_or(""), &i.body]);
+    let summary = first_text(&[&i.description, i.problem_statement.as_deref().unwrap_or(""), &page_markdown(&i.body)]);
     out.insert("summary".into(), json!(clip(&summary, 300)));
     out.insert(
         "last_touched_at".into(),
         json!(i.last_touched_at.clone().filter(|t| !t.is_empty()).unwrap_or_else(|| i.updated_at.clone())),
     );
     if let Some(assumptions) = assumptions {
-        out.insert("body".into(), json!(clip(&i.body, 12000)));
+        out.insert("body".into(), json!(clip(&page_markdown(&i.body), 12000)));
         out.insert("description".into(), json!(clip(&i.description, 4000)));
         out.insert("problem_statement".into(), json!(i.problem_statement));
         let tags = if i.tags.is_empty() { "[]" } else { i.tags.as_str() };
@@ -418,7 +419,7 @@ pub(crate) async fn content(session: &Session, i: &idea_ticket::Model) -> Result
         "id": i.id,
         "title": i.title,
         "stage": i.stage,
-        "page": cut(if i.body.trim().is_empty() { &i.description } else { &i.body }, PAGE_MAX),
+        "page": cut(&page_markdown(if i.body.trim().is_empty() { &i.description } else { &i.body }), PAGE_MAX),
         // an idea from before the page editor keeps a description of its own
         "description": cut(if i.body.trim().is_empty() || i.description == i.body { "" } else { &i.description }, PAGE_MAX),
         "problem_statement": i.problem_statement,
@@ -516,7 +517,7 @@ async fn add_related(
 /// The words of an idea that related work is looked up by.
 fn words_of(i: &idea_ticket::Model) -> String {
     let page = if i.body.is_empty() { &i.description } else { &i.body };
-    format!("{} {} {}", i.title, i.title, page)
+    format!("{} {} {}", i.title, i.title, page_words(page))
 }
 
 /// `_ideas`: the ideas still open, newest change first.

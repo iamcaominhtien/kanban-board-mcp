@@ -263,6 +263,42 @@ export function markHighlights(tree: MdNode): void {
   walk(tree);
 }
 
+/** The tags an idea's page keeps formatting in (richdoc/kept.ts); a colour's `<span>` has no look here. */
+const TEXT_TAGS = new Set(['b', 'i', 's', 'u', 'sup', 'sub', 'mark']);
+
+/**
+ * Remark plugin: draw `H<sub>2</sub>O`, `<u>text</u>` and the other tags of {@link TEXT_TAGS} that open and close in
+ * one paragraph; any other HTML stays dropped. A `<sub>` around a whole paragraph is small print, not a subscript,
+ * and is left to the caller.
+ */
+export function remarkTextTags() {
+  return (tree: MdNode) => {
+    const walk = (node: MdNode) => {
+      node.children?.forEach(walk);
+      if (!node.children?.some((c) => c.type === 'html')) return;
+      const out: MdNode[] = [];
+      const open: { tag: string; at: number }[] = [];
+      for (const child of node.children) {
+        const m = child.type === 'html' ? /^<(\/?)([a-z]+)(?:\s[^<>]*)?>$/.exec(child.value ?? '') : null;
+        if (m && !m[1] && TEXT_TAGS.has(m[2])) open.push({ tag: m[2], at: out.length });
+        const from = m?.[1] ? open.map((o) => o.tag).lastIndexOf(m[2]) : -1;
+        if (from < 0) {
+          out.push(child);
+          continue;
+        }
+        const { tag, at } = open[from];
+        open.length = from;
+        const whole = tag === 'sub' && at === 0 && child === node.children[node.children.length - 1];
+        const [start, ...inner] = out.splice(at);
+        if (whole) out.push(start, ...inner, child);
+        else out.push({ type: 'textTag', data: { hName: tag }, children: inner });
+      }
+      node.children = out;
+    };
+    walk(tree);
+  };
+}
+
 /** Where a piece of a page starts numbering its heading ids, and where it tells how far it got (DocsMarkdown). */
 export interface RemarkDocsOptions {
   /** How many times each heading slug was used before this piece; a repeated one goes on with `-2`, `-3`… */

@@ -92,7 +92,9 @@ pub fn build_description(idea: &Idea) -> Result<String, Error> {
         .into_iter()
         .find(|t| !t.is_empty())
         .unwrap_or("");
-    let mut parts = vec![pytext::strip(first).to_string()];
+    // a ticket's description has no place for the page editor's own marks
+    let first = kb_base::kept::page_markdown(first);
+    let mut parts = vec![pytext::strip(&first).to_string()];
     if !groups.validated.is_empty() {
         let lines: Vec<String> = groups.validated.iter().map(|a| format!("- ✓ {}", a.row.text)).collect();
         parts.push(format!("### Already confirmed\n\n{}", lines.join("\n")));

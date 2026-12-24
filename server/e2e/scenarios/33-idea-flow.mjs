@@ -1093,5 +1093,70 @@ export default {
       await lost.getByText(`${second} was deleted`).waitFor();
       await lost.getByRole('button', { name: 'Promote again' }).waitFor();
     });
+    await s.step('idea page: formatted text, columns, a pull quote, a callout and a formula are there after a reload', async () => {
+      const r = await api('POST', '/api/idea-tickets', { title: 'Formatted page', project_id: await projectId('ALP') });
+      const id = r.body.id;
+      expect((await api('POST', `/api/idea-tickets/${id}/stage`, { to: 'exploring' })).status < 300, 'exploring');
+      await openPage(id);
+      // the text is selected in the editor itself: arrow keys can be pressed faster than it follows them
+      const select = (word, at = 0) => sheet().evaluate((e, [w, n]) => {
+        const from = e.editor.state.doc.textContent.indexOf(w) + 1 + n;
+        e.editor.chain().focus().setTextSelection({ from, to: n ? from + 1 : from + w.length }).run();
+      }, [word, at]);
+      const slash = async (query, option) => {
+        await sheet().evaluate((e) => e.editor.commands.focus('end'));
+        await p.keyboard.press('Enter');
+        await p.keyboard.type(`/${query}`);
+        await p.getByRole('option', { name: option }).first().click();
+      };
+      await sheet().click();
+      await p.keyboard.type('H2O and x2 underlined');
+      await select('H2O', 1);
+      await p.getByRole('button', { name: 'More formatting' }).click();
+      await p.getByRole('menuitem', { name: 'Subscript' }).click();
+      await select('x2', 1);
+      await p.getByRole('button', { name: 'More formatting' }).click();
+      await p.getByRole('menuitem', { name: 'Superscript' }).click();
+      await select('underlined');
+      await p.keyboard.press('Control+u');
+      await p.keyboard.press('Control+Shift+E');
+      await slash('pull', /Pull quote/);
+      await p.keyboard.type('Ship small');
+      await slash('custom', /Callout: Custom/);
+      await p.keyboard.type('Budget is capped');
+      await p.keyboard.press('Enter');
+      await p.keyboard.press('Enter');
+      await p.keyboard.type('/formula');
+      await p.getByRole('option', { name: /Formula/ }).first().click();
+      const latex = p.getByRole('textbox', { name: 'LaTeX formula' });
+      await latex.fill('\\frac{a}{b}');
+      await latex.press('Control+Enter');
+      await sheet().locator('> p').last().click();
+      await slash('columns', /Two side by side/);
+      await p.keyboard.type('left text');
+      let saved = '';
+      for (let n = 0; n < 40 && !(saved.includes('left text') && saved.includes('frac')); n += 1) {
+        await p.waitForTimeout(250);
+        saved = (await idea(id)).body;
+      }
+      expect(saved.includes('H<sub>2</sub>O and x<sup>2</sup> <u>underlined</u>'), 'readable: ' + JSON.stringify(saved));
+      await reload();
+      await openPage(id);
+      const seen = await sheet().evaluate((e) => ({
+        sub: e.querySelector('sub')?.textContent,
+        sup: e.querySelector('sup')?.textContent,
+        u: e.querySelector('u')?.textContent,
+        align: getComputedStyle(e.querySelector('sub').closest('p')).textAlign,
+        text: e.innerText,
+        nodes: e.editor.getJSON().content.map((n) => n.type),
+        latex: e.editor.getJSON().content.find((n) => n.type === 'mathBlock')?.attrs.latex,
+        kind: e.editor.getJSON().content.find((n) => n.type === 'callout')?.attrs.kind,
+      }));
+      expect(seen.sub === '2' && seen.sup === '2' && seen.u === 'underlined' && seen.align === 'center', JSON.stringify(seen));
+      expect(['pullQuote', 'callout', 'mathBlock', 'columns'].every((t) => seen.nodes.includes(t)), JSON.stringify(seen));
+      expect(seen.latex === '\\frac{a}{b}' && seen.kind === 'custom', JSON.stringify(seen));
+      expect(['Ship small', 'Budget is capped', 'left text'].every((t) => seen.text.includes(t)), JSON.stringify(seen));
+      expect((await idea(id)).body === saved, 'opening the page does not change it');
+    });
   },
 };

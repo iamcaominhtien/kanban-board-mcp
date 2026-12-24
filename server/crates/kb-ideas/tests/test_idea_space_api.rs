@@ -578,6 +578,29 @@ async fn test_promote_preview_then_create_builds_the_ticket_from_the_idea() {
     assert_eq!(read["ticket"]["assignee_name"], "Dev An", "{read}");
 }
 
+/// The page editor keeps formats as comment lines and tags; readers of the text do not get them.
+#[tokio::test]
+async fn a_formatted_page_is_searched_and_promoted_by_its_text() {
+    guard!("a_formatted_page_is_searched_and_promoted_by_its_text");
+    let s = Server::start().await;
+    let c = s.client();
+    let p = create_project(&c).await;
+    let i = id(&create_idea(&c, &id(&p), json!({"title": "Water"})).await);
+    let body = "<!-- align=center -->\nH<sub>2</sub>O boils\n\n<!-- block lines=1 hash=1 {\"type\":\"bulletList\"} -->\n- kettle\n<!-- /block -->";
+    let saved = c.patch(&format!("{API}/{i}/page"), json!({"body": body})).await;
+
+    let search = async |q: &str| ids(&c.get(&format!("{API}/space?project_id={}&q={q}", id(&p))).await.json());
+    let by_text = search("h2o").await;
+    let by_marker = search("bulletlist").await;
+    let preview = c.get(&format!("{API}/{i}/promote/preview")).await.json();
+
+    assert_eq!(saved.json()["body"], body, "stored and returned as written");
+    assert_eq!(by_text, [i.as_str()]);
+    assert!(by_marker.is_empty(), "{by_marker:?}");
+    let description = preview["draft"]["description"].as_str().expect("text");
+    assert!(description.starts_with("H<sub>2</sub>O boils\n\n- kettle\n"), "{description}");
+}
+
 #[tokio::test]
 async fn test_promote_can_split_into_sub_tickets_and_assigns_a_project() {
     guard!("test_promote_can_split_into_sub_tickets_and_assigns_a_project");

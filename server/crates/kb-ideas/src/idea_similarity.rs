@@ -48,7 +48,7 @@ pub const MIN_SCORE: f64 = 0.2;
 
 /// The words of a text that carry meaning: lowercase, at least 3 letters, no common words.
 pub fn words(text: &str) -> Vec<String> {
-    let lower = text.to_lowercase();
+    let lower = kb_base::kept::page_words(text).to_lowercase();
     let mut out = Vec::new();
     let mut run = String::new();
     let flush = |run: &mut String, out: &mut Vec<String>| {

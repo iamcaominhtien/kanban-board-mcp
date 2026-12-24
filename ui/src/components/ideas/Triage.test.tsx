@@ -91,6 +91,48 @@ describe('Triage: where the text is from and what already exists (gh-400)', () =
     expect(screen.queryByText(/!\[/)).toBeNull();
   });
 
+  it('shows a formatted page as text, without the marks it is stored with', async () => {
+    show([], { source: 'you', sourceRef: {}, body: '<!-- align=center -->\nWater is H<sub>2</sub>O' });
+    expect((await screen.findByText('2')).tagName).toBe('SUB');
+    expect(screen.getByTestId('focus-body').textContent?.trim()).toBe('Water is H2O');
+  });
+
+  it('draws a callout and formulas, not the signs they are stored with', async () => {
+    show([], {
+      source: 'you',
+      sourceRef: {},
+      body: '> [!INFO] Watch out\n>\n> Budget is capped\n\nArea $x^2$\n\n$$\ny\n$$',
+    });
+    const body = await screen.findByTestId('focus-body');
+    expect(body.textContent).toContain('Watch out');
+    expect(body.textContent).toContain('Budget is capped');
+    expect(body.textContent).not.toMatch(/\[!INFO\]|\$/);
+    await waitFor(() => expect(body.querySelectorAll('.katex').length).toBeGreaterThan(1));
+  });
+
+  it('draws no link that runs a script', async () => {
+    show([], { source: 'you', sourceRef: {}, body: '<u>a</u> [x](javascript:alert(1)) [y](https://a.com)' });
+    const links = [...(await screen.findByTestId('focus-body')).querySelectorAll('a')].map((a) => a.href);
+    expect(links).toEqual(['https://a.com/']);
+  });
+
+  it('shows an embed whose title is not text', async () => {
+    const body =
+      '&nbsp;\n\n<!-- block lines=1 hash=811c9dc5 {"type":"htmlEmbed","attrs":{"title":{"toString":1}}} -->\n\n<!-- /block -->';
+    show([], { source: 'you', sourceRef: {}, body });
+    expect((await screen.findByTestId('focus-body')).textContent).toBe('HTML embed (open the page to see it)');
+  });
+
+  it.each([
+    '<!-- unclosed note\ncode text',
+    'if a </b> then <title> x',
+    'costs $5 or $10',
+    '<span data-'.repeat(20000),
+  ])('shows typed text as it is: %s', async (body) => {
+    show([], { source: 'you', sourceRef: {}, body });
+    expect(await screen.findByText((_, el) => el?.tagName === 'P' && el.textContent === body)).toBeTruthy();
+  });
+
   it.each(['> ', ''])('shows what was added to a highlight, and the highlight once (%s)', async (mark) => {
     show([], { body: mark + 'Every run stops at the cap.\n\nAlso weekly.\n\n![shot.png](/uploads/a.png)' });
     expect(await screen.findByAltText('shot.png')).toBeTruthy();

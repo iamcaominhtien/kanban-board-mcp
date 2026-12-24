@@ -1,3 +1,4 @@
+import type { JSONContent } from '@tiptap/core';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   ideaRuleError,
@@ -14,6 +15,8 @@ import type { IdeaRow, IdeaScope } from '../../types/idea';
 import type { IdeaAdvice } from '../../api/ideaAi';
 import { relativeTime } from '../../utils/relativeTime';
 import { useToast } from '../Toast';
+import { keptToDoc } from '../../richdoc/kept';
+import { RichDocView } from '../docs/RichDocView';
 import { plural } from '../docs/docsShared';
 import { AiChip, Kbd, StagePill, StateCard, archivedLine, dateIn, demandLine, sourceLine } from './ideaShared';
 import { openIdeaSource, sourceLinkLabel } from './ideaSource';
@@ -346,7 +349,7 @@ export function Triage({
               </div>
             </div>
           )}
-          {focusText && <FocusBody text={focusText} />}
+          {focusText && <FocusBody text={focusText} projectId={current.projectId ?? ''} />}
 
           {dup && (
             <div className="is-dup" data-testid="duplicate">
@@ -535,12 +538,34 @@ function textBesideQuote(text: string, quote: string | undefined): string {
   ).trim();
 }
 
-/** What the idea says. A text with pictures, drawings or links shows them instead of their Markdown. */
-function FocusBody({ text }: { text: string }) {
-  if (pageEvidence(text).length === 0) return <p className="is-focus-body">{text}</p>;
+const FORMATTED_LINE = /^(?:<!-- (?:.* )?-->|&nbsp;|> \[!\w+\].*|\$\$.*)\s*$|\$[^\s$](?:[^$\n]*[^\s$])?\$(?!\d)/m;
+const TAG = /<(u|sup|sub|b|i|s|mark|span)(?: data-[^<>]*)?>/g;
+
+/** Whether the text has what a formatted page keeps: comment lines, tags, a callout's kind, a formula (kept.ts). */
+function isFormatted(text: string): boolean {
+  if (FORMATTED_LINE.test(text)) return true;
+  const names = new Map<string, number>();
+  for (const m of text.matchAll(TAG)) if (!names.has(m[1])) names.set(m[1], m.index);
+  return [...names].some(([name, at]) => text.lastIndexOf(`</${name}>`) > at);
+}
+
+/** An embed can run scripts, and triage shows ideas nobody chose to open: a line of text stands in its place. */
+function withoutEmbeds(node: JSONContent): JSONContent {
+  if (node.type === 'htmlEmbed') {
+    const title: unknown = node.attrs?.title;
+    const text = `HTML embed${title && typeof title === 'string' ? `: ${title}` : ''} (open the page to see it)`;
+    return { type: 'paragraph', content: [{ type: 'text', text }] };
+  }
+  return node.content ? { ...node, content: node.content.map(withoutEmbeds) } : node;
+}
+
+/** What the idea says. A formatted page is drawn as its own page draws it; a text with pictures or links shows them. */
+function FocusBody({ text, projectId }: { text: string; projectId: string }) {
+  const page = useMemo(() => (isFormatted(text) ? withoutEmbeds(keptToDoc(text)) : null), [text]);
+  if (!page && pageEvidence(text).length === 0) return <p className="is-focus-body">{text}</p>;
   return (
     <div className="is-focus-body is-focus-body-rich" data-testid="focus-body">
-      <MarkdownRenderer>{text}</MarkdownRenderer>
+      {page ? <RichDocView doc={page} projectId={projectId} /> : <MarkdownRenderer>{text}</MarkdownRenderer>}
     </div>
   );
 }
