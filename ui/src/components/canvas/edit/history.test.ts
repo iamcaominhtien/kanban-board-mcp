@@ -171,6 +171,18 @@ describe('one history, item by item', () => {
     expect(undone.boards[0]).toMatchObject({ x: 0, content: { rev: 2 } });
   });
 
+  test("saving a frame an AI made takes its marks off, which is nobody else's change", () => {
+    const h = new CanvasHistory();
+    const marks = { aiSavedBy: 'Ada', aiChanged: { beforeRev: 1 } };
+    h.record(step(doc([board('b_1', 0, marks)]), doc([board('b_1', 100, marks)])));
+    // the server's answer to the person's own save: a new content, and no mark of an AI
+    const saved = board('b_1', 100, { content: { rev: 2 }, rev: 2 });
+    h.saved(saved as unknown as CanvasDoc['boards'][number]);
+    const undone = done(h.undo({ doc: doc([saved]) }));
+    expect(undone.boards[0]).toMatchObject({ x: 0, content: { rev: 2 } });
+    expect(undone.boards[0]).not.toHaveProperty('aiSavedBy');
+  });
+
   test('an arrow whose frame is gone by now is not put back', () => {
     const h = new CanvasHistory();
     const full = doc([board('b_1', 0), board('b_2', 500)]);

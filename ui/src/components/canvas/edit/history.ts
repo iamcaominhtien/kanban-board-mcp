@@ -161,7 +161,7 @@ function patched(current: Item, from: Item, to: Item): Item {
 function withContent(item: Item, board: CanvasBoard): Item {
   const out: Item = { ...item };
   const now = board as unknown as Item;
-  for (const k of ['kind', 'content', 'ai_saved_by']) {
+  for (const k of ['kind', 'content', 'aiSavedBy', 'aiChanged']) {
     if (now[k] === undefined) delete out[k];
     else out[k] = now[k];
   }

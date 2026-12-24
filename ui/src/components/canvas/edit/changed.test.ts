@@ -54,4 +54,10 @@ describe('changedSince', () => {
     const anew = page(BODY.replace('Welcome', 'Hello'));
     expect(changedSince(before, anew)).toEqual([anew.querySelector('p')]);
   });
+
+  it('does not take what only moved up for what changed, in a copy made anew', () => {
+    const before = pictureOf(page(BODY));
+    const anew = page('<main><p data-kb-id="1">Welcome</p></main>');
+    expect(changedSince(before, anew)).toEqual([]);
+  });
 });

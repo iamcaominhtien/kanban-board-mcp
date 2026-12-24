@@ -57,23 +57,40 @@ export function pictureOf(doc: Document): Picture {
 }
 
 /**
+ * In a copy made anew nothing is the same element, and what is added or taken out moves everything after it to another
+ * place: a part is as it was when one written the same was there, at its place or elsewhere.
+ */
+function notThere(before: Picture, now: Element[]): Element[] {
+  const places = new Map(before.seen.map((s) => [placeOf(s.el), s.own]));
+  const left = new Map<string, number>();
+  for (const s of before.seen) left.set(s.own, (left.get(s.own) ?? 0) + 1);
+  const take = (own: string) => {
+    const n = left.get(own) ?? 0;
+    if (n) left.set(own, n - 1);
+    return n > 0;
+  };
+  // those still at their place first, so that of two written alike the one that did not move is the one that was
+  const rest = now.filter((el) => !(places.get(placeOf(el)) === ownOf(el) && take(ownOf(el))));
+  return rest.filter((el) => !take(ownOf(el)));
+}
+
+/**
  * The parts that are not as they were in `before`: written differently, new, or put somewhere else.
- * @param doc - The copy now; it may be the one of `before`, or one made anew, in which parts are matched by place.
+ * @param doc - The copy now; it may be the one of `before`, or one made anew, in which parts are matched by how they
+ * are written.
  * @returns The changed parts in the order of the page, without the page itself. Empty when nothing can be shown, such
  * as after something was only taken out.
  */
 export function changedSince(before: Picture, doc: Document): Element[] {
   const same = before.doc === doc;
-  const key = (el: Element): Element | string => (same ? el : placeOf(el));
-  const was = new Map(before.seen.map((s) => [key(s.el), s]));
   const now = partsOf(doc);
-  const known = now.map((el) => was.get(key(el)));
-  const changed = now.filter((el, i) => {
-    const old = known[i];
-    if (!old) return true;
-    if (old.own !== ownOf(el)) return true;
-    return same && old.parent !== el.parentElement;
-  });
+  const was = new Map(before.seen.map((s) => [s.el, s]));
+  const changed = same
+    ? now.filter((el) => {
+        const old = was.get(el);
+        return !old || old.own !== ownOf(el) || old.parent !== el.parentElement;
+      })
+    : notThere(before, now);
   if (!changed.length && same) {
     // nothing is written differently: things changed places
     for (const old of before.seen) {

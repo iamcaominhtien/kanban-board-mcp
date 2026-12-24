@@ -1860,12 +1860,14 @@ export function FrameEditor(props: Props) {
     const mine = all.length > 1 ? all.find((x) => x.contains(hit)) : undefined;
     // the empty part of the page, or of a box that fills it: a frame is drawn around things from here. A drag on the
     // empty part of any other box moves that box, selected or not
-    if (!mine && !cur?.contains(hit) && (whole(hit) || (layersOf(hit).length > 0 && fillsScreen(hit))))
+    // (a box that fills the screen, once clicked, does not take the drags on what is in it either)
+    const held = cur && !fillsScreen(cur) ? cur : null;
+    if (!mine && !held?.contains(hit) && (whole(hit) || (layersOf(hit).length > 0 && fillsScreen(hit))))
       return band(e, hit, all);
     if (!mine && whole(hit) && (!cur || whole(cur))) return band(e, hit, all);
     // What is selected is what a drag moves, also when it lies under something; a click takes what is on top
-    const within = cur && !whole(cur) && (cur.contains(hit) || stackAt(d, p.x, p.y).some((x) => outOf(x) === cur));
-    const el = mine ?? (within ? cur : hit);
+    const within = held && !whole(held) && (held.contains(hit) || stackAt(d, p.x, p.y).some((x) => outOf(x) === held));
+    const el = mine ?? (within ? held : hit);
     if (!within && !mine) setSel(hit);
     layer.current?.setPointerCapture(e.pointerId);
     act.current = {
