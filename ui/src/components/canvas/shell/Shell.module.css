@@ -586,7 +586,8 @@ input.field:focus {
 .tabs {
   display: flex;
   align-items: center;
-  gap: 10px;
+  /* three tabs, a count and the hide button fit the panel's width */
+  gap: 7px;
   flex: none;
   height: 41px;
   padding: 0 6px 0 12px;

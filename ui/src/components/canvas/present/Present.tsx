@@ -230,7 +230,7 @@ export function Present({ request, me, onClose, onEdit }: Props) {
     const state = linkState(c.doc, to, deleted);
     setWarn(
       state.kind === 'deleted'
-        ? `This link goes nowhere: the frame “${state.name}” was deleted by ${actorName(state.by)} ${whenWords(state.at)}. You can bring it back from Recently deleted.`
+        ? `This link goes nowhere: the frame “${state.name}” was deleted by ${state.by === 'user' ? 'you' : actorName(state.by)} ${whenWords(state.at)}. You can bring it back from Recently deleted.`
         : 'This link goes nowhere: its frame is not on this canvas.',
     );
   };
@@ -351,7 +351,8 @@ export function Present({ request, me, onClose, onEdit }: Props) {
     if (document.querySelector('[role="alertdialog"], [data-testid="canvas-image-lightbox"]')) return;
     if (rootRef.current?.querySelector('[role="menu"]')) return;
     const t = e.target as HTMLElement | null;
-    if (t?.closest?.('input, textarea, select, [contenteditable=true]')) return;
+    // a field of Present keeps its keys; from a field of the frame only Escape gets here, and it leaves
+    if (t?.ownerDocument === document && t.closest('input, textarea, select, [contenteditable=true]')) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const k = e.key;
     const taken = () => {

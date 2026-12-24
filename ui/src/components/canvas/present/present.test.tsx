@@ -323,6 +323,15 @@ describe('links', () => {
     });
     expect(here()).toBe('b_bbbbbbbb');
   });
+
+  test('Escape leaves Present also from a field of the frame', async () => {
+    await open();
+    const doc = load('<input />');
+    await act(async () => {
+      doc.querySelector('input')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    expect(screen.queryByTestId('canvas-present')).toBeNull();
+  });
 });
 
 describe('comments', () => {
