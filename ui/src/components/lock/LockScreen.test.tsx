@@ -157,6 +157,33 @@ describe('LockScreen', () => {
     vi.useRealTimers();
   });
 
+  it('lets the release of a press held while locking reach the app, and nothing else', () => {
+    render(<Page />);
+    const seen: string[] = [];
+    const listen = (e: Event) => seen.push(e.type);
+    const types = ['mouseup', 'mousemove', 'pointerup'];
+    for (const type of types) window.addEventListener(type, listen);
+    const pointer = (type: string, target: Element) => {
+      const event = new MouseEvent(type, { bubbles: true });
+      Object.defineProperty(event, 'pointerId', { value: 1 });
+      fireEvent(target, event);
+    };
+    pointer('pointerdown', document.body);
+    fireEvent.mouseDown(document.body);
+    lock();
+    fireEvent.mouseMove(dialog()!);
+    pointer('pointerup', dialog()!);
+    fireEvent.mouseUp(dialog()!);
+    expect(seen).toEqual(['pointerup', 'mouseup']);
+    // a press made on the lock screen stays there
+    pointer('pointerdown', dialog()!);
+    pointer('pointerup', dialog()!);
+    fireEvent.mouseUp(dialog()!);
+    expect(seen).toEqual(['pointerup', 'mouseup']);
+    expect(dialog()).toBeTruthy();
+    for (const type of types) window.removeEventListener(type, listen);
+  });
+
   it('gives back the focus and the caret, without a blur the field could save on', () => {
     render(<Page />);
     const input = editTitle();

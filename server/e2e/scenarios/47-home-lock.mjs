@@ -167,6 +167,32 @@ export default {
       await dialog.waitFor({ state: 'detached' });
     });
 
+    // an editor that captured the pointer (sketch, canvas) must see the release, or it goes on drawing after unlocking
+    await s.step('a drag held while locking is released to whoever held it', async () => {
+      await p.evaluate(() => {
+        const pad = document.body.appendChild(document.createElement('div'));
+        pad.id = 'drag-pad';
+        pad.style.cssText = 'position:fixed;left:300px;top:300px;width:200px;height:200px;z-index:100000';
+        window.dragLog = [];
+        pad.addEventListener('pointerdown', (e) => pad.setPointerCapture(e.pointerId));
+        for (const type of ['pointerdown', 'pointerup', 'lostpointercapture']) {
+          pad.addEventListener(type, () => window.dragLog.push(type));
+        }
+      });
+      await p.mouse.move(350, 350);
+      await p.mouse.down();
+      await p.keyboard.press('Alt+l');
+      await lockScreen().waitFor();
+      await p.mouse.up();
+      await p.waitForTimeout(100);
+      const log = await p.evaluate(() => window.dragLog.join());
+      expect(log === 'pointerdown,pointerup,lostpointercapture', `the release at the drag's owner, got ${log}`);
+      expect(await lockScreen().isVisible(), 'releasing does not unlock');
+      await p.keyboard.press('a');
+      await lockScreen().waitFor({ state: 'detached' });
+      await p.evaluate(() => document.getElementById('drag-pad').remove());
+    });
+
     await s.step('typed Docs text and the caret survive locking with the button; nothing is pasted or saved', async () => {
       await openDocs(s);
       await newDocPage(s, 'Lock test');

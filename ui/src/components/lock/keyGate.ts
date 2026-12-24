@@ -24,6 +24,10 @@ let swallowingPointer = false;
 let lockedAt = -Infinity;
 /** Sees input first while unlocked; it may stop the event. */
 let watcher: ((event: Event) => void) | null = null;
+/** Presses seen while unlocked and not yet released: `mouse`, `touch` and one per pointer. */
+const held = new Set<string>();
+/** Those of them that were held when the screen locked: their release still has to reach the app. */
+let awaited = new Set<string>();
 /** A second press this soon and this near after an unlocking click is the rest of a double click. */
 const SECOND_PRESS = { ms: 500, px: 8 };
 const DOUBLE_CLICK_MS = 1000;
@@ -79,6 +83,18 @@ export function watchInput(watch: (event: Event) => void): () => void {
 
 function see(event: Event): void {
   if (watcher && ACTIVITY.has(event.type)) watcher(event);
+}
+
+/** Which press an event starts or ends, if it does either. */
+function pressOf(event: Event): { key: string; down: boolean } | null {
+  if (event.type === 'mousedown' || event.type === 'mouseup') return { key: 'mouse', down: event.type === 'mousedown' };
+  if (event.type === 'touchstart' || event.type === 'touchend')
+    return { key: 'touch', down: event.type === 'touchstart' };
+  const { pointerId } = event as PointerEvent;
+  if (typeof pointerId !== 'number') return null;
+  if (event.type === 'pointerdown') return { key: `pointer ${pointerId}`, down: true };
+  if (event.type !== 'pointerup' && event.type !== 'pointercancel') return null;
+  return { key: `pointer ${pointerId}`, down: false };
 }
 
 /** The press and release after the unlocking click: pointer events carry no click count, so time and place tell. */
@@ -146,7 +162,12 @@ function onFocus(event: Event): void {
 
 function onOther(event: Event): void {
   const clicks = (event as MouseEvent).detail;
+  const press = pressOf(event);
+  if (press && !press.down) held.delete(press.key);
+  // a drag begun before the lock ends as it always does; without its release an editor goes on drawing or moving
+  if (press && !press.down && awaited.delete(press.key)) return;
   if (!locked) {
+    if (press?.down) held.add(press.key);
     const secondClick =
       clicks > 1 && SECOND_CLICK.has(event.type) && performance.now() - clickUnlocked.at < DOUBLE_CLICK_MS;
     if (secondClick || isSecondPress(event)) {
@@ -208,6 +229,7 @@ export function engageLock(overlay: HTMLElement, onUnlock: () => void): () => vo
     overlay.focus({ preventScroll: true });
   });
   locked = { overlay, onUnlock };
+  awaited = new Set(held);
   lockedAt = performance.now();
   pressed = false;
 
