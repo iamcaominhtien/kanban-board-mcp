@@ -532,16 +532,23 @@ function renewed(source: string, id: number, c: DesignComponent): string {
 /** Which copies an update is for: every one, or those nobody changed whose component moved on. */
 export type Which = 'every' | 'behind';
 
-const chosen = (source: string, c: DesignComponent, which: Which) =>
-  copiesIn(source, c.tag).filter((id) => which === 'every' || stateOf(source, id, c) === 'behind');
+const chosen = (source: string, c: DesignComponent, which: Which, skip?: ReadonlySet<number>) =>
+  copiesIn(source, c.tag).filter((id) => !skip?.has(id) && (which === 'every' || stateOf(source, id, c) === 'behind'));
 
 /**
  * The page with those copies of a component equal to it, those `leftAlone` aside.
  * @param model - The copy the component's look was taken from: it has that look already, so it is only noted as such.
+ * @param skip - Copies to leave exactly as they are, by id.
  */
-export function updated(source: string, c: DesignComponent, which: Which = 'every', model?: number): string {
+export function updated(
+  source: string,
+  c: DesignComponent,
+  which: Which = 'every',
+  model?: number,
+  skip?: ReadonlySet<number>,
+): string {
   // from the last one: replacing an element leaves the numbers of those before it
-  return chosen(source, c, which)
+  return chosen(source, c, which, skip)
     .reverse()
     .reduce((page, id) => (id === model ? marked(page, id, c) : renewed(page, id, c)), source);
 }
@@ -550,16 +557,27 @@ export function updated(source: string, c: DesignComponent, which: Which = 'ever
  * How many of those copies of a page hold something of the person's that the new look has no place for. The `model`
  * copy is never one of them: the look is its own.
  */
-export function leftAlone(source: string, c: DesignComponent, which: Which = 'every', model?: number): number {
-  return chosen(source, c, which).filter((id) => {
+export function leftAlone(
+  source: string,
+  c: DesignComponent,
+  which: Which = 'every',
+  model?: number,
+  skip?: ReadonlySet<number>,
+): number {
+  return chosen(source, c, which, skip).filter((id) => {
     const was = id === model ? null : writtenAt(source, id);
     return !!was && !remade(was, c);
   }).length;
 }
 
 /** How many copies an update would change. */
-export const reached = (source: string, c: DesignComponent, which: Which = 'every', model?: number): number =>
-  chosen(source, c, which).length - leftAlone(source, c, which, model);
+export const reached = (
+  source: string,
+  c: DesignComponent,
+  which: Which = 'every',
+  model?: number,
+  skip?: ReadonlySet<number>,
+): number => chosen(source, c, which, skip).length - leftAlone(source, c, which, model, skip);
 
 /** Whether a copy's look was not changed by hand and the component moved on since: it is the one to follow. */
 export function isBehind(el: Element, c: DesignComponent): boolean {

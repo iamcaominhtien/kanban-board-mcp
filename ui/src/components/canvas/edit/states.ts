@@ -235,7 +235,9 @@ export function statesFrom(el: Element, made: Element, tag: string, shared: Set<
             .filter((d) => d.forced === forced)
             .flatMap((d) => {
               const parts = overruled(subject, d, weight, order, rules);
-              return parts ? [d, ...parts].flatMap(written) : [];
+              const said = parts ? [d, ...parts].map(written) : [];
+              // a part that cannot be said (a file of this frame) would be lost under the rest: all of it stays behind
+              return said.every((w) => w.length) ? said.flat() : [];
             })
             .join(';');
           if (!body) continue;

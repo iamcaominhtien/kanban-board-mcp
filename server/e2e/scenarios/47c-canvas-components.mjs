@@ -440,7 +440,7 @@ export default {
         same(await ask.count(), 0, 'the older look is not offered');
         yes(!(await has(6)), 'and no copy takes it');
 
-        // put off, and ANOTHER copy edited by hand meanwhile: that one is not written over either
+        // put off, and ANOTHER copy edited by hand meanwhile: the rest are updated, that one stays
         await putOff('12', '--color-own');
         await open('reset');
         await pick('button');
@@ -451,11 +451,30 @@ export default {
         await t('ds-subtab-tokens').click();
         await t('ds-tile---color-accent').click();
         await field().fill('#475569');
-        await keeping(() => p.getByText('The update you put off was not made').isVisible(), 'told it was not made');
-        same(await ask.count(), 0, 'the update is not offered over the hand edit');
+        await keeping(() => p.getByText('left as it is: edited since you asked').isVisible(), 'the rest updated');
         await leave();
-        await until(async () => has(21), 'the hand edit stays');
-        yes(!(await has(12)), 'and no copy takes the put-off look');
+        await until(async () => has(12), 'the other copy takes the put-off look');
+        yes(await has(21), 'and the hand edit stays');
+
+        // put off, and the component changed by somebody else while the question is open: checked again
+        await putOff('13', '--color-seventh');
+        await t('ds-subtab-tokens').click();
+        await t('ds-tile---color-accent').click();
+        await field().fill('#1d4ed8');
+        await until(async () => {
+          const shown = await keep.isVisible();
+          if (shown && (await accent()) === '#1d4ed8') return true;
+          if (shown) await keep.click();
+          return false;
+        }, 'the put-off update is asked about');
+        const now = await styles();
+        const components = now.components.map((c) => (c.tag === TAG ? { ...c, css: `${c.css}\n:host { outline: 1px solid red }` } : c));
+        yes((await mcp({ action: 'canvas_design_system', canvas_id: cv, data: { tokens: now.tokens, components } })).includes('rev'), 'somebody else changes the component');
+        await p.waitForTimeout(2000);
+        await keep.click();
+        await p.getByText('The update you put off was not made').waitFor();
+        yes((await styles()).components.find((c) => c.tag === TAG).css.includes('outline: 1px solid red'), 'what they wrote stays');
+        yes(!(await has(13)), 'and no copy takes the look that is old now');
 
         // asked for anew: the new look is made, and nothing older is offered after it
         await putOff('8', '--color-sixth');

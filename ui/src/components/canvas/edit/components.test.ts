@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import type { DesignComponent } from '../../../api/canvases';
 import { keepMine } from '../props/library';
 import { clean } from './clipboard';
@@ -104,6 +104,15 @@ test('a copy whose words have no place in the new look is left as it is', () => 
   const bold = card(`<h3>${slot(1, 'Title')}</h3><p>${slot(2, 'De')}<b>${slot(3, 'sc')}</b></p>`);
   expect(updated(mine, bold)).toBe(mine);
   expect(shown(updated(written('Title', 'Desc'), bold))).toEqual(['Title', 'De', 'sc']);
+});
+
+test('a copy named to be skipped stays as it is, and is not counted', () => {
+  const mine = written('Pro plan', 'For teams');
+  const badge = card(`<span>${slot(1, 'New')}</span><h3>${slot(2, 'Title')}</h3><p>${slot(3, 'Desc')}</p>`);
+  const skip = new Set(copiesIn(mine, 'ds-card'));
+  expect(updated(mine, badge, 'every', undefined, skip)).toBe(mine);
+  expect(reached(mine, badge, 'every', undefined, skip)).toBe(0);
+  expect(reached(mine, badge)).toBe(1);
 });
 
 test('a copy keeps its own link and picture, and takes the new look around them', () => {
@@ -528,4 +537,18 @@ test('taken anew, the rules stand in the order the frame has them now', () => {
   const focus = '[a]:focus{color:blue!important}';
   const merged = mergeStates(block(hover, focus, '[a]:active{color:tan!important}'), block(focus, hover));
   expect(merged).toBe(`\n${STATES}\n[a]:active{color:tan!important}\n${focus}\n${hover}`);
+});
+
+test('a state rule does not wipe a picture of the frame that the element keeps under it', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => ({ blob: async () => new Blob(['picture'], { type: 'image/png' }) })),
+  );
+  const css = await taken(
+    '.cta:hover { background: #111; color: red }',
+    '<button class="cta" style="background-image: url(hero.png)">Go</button>',
+  );
+  expect(css).not.toContain('background');
+  expect(css).toContain('color:red!important');
+  vi.unstubAllGlobals();
 });

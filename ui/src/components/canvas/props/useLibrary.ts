@@ -311,18 +311,15 @@ export function useLibrary(
           if ('problem' in made) return void now.current.say(made.problem);
           component = retaken(old, made.component);
         }
-        /** Every copy of the component as it is written now, frame by frame. */
-        const written = (pages: Awaited<ReturnType<typeof using>>) =>
-          JSON.stringify(
-            pages
-              .map((p) => [p.board.id, ...copiesIn(p.text, tag).map((id) => writtenIn(p.text, id))])
-              .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
-          );
-        const apply = async () => {
+        const stamped = (frame: string, page: string, id: number) => `${frame}\n${writtenIn(page, id)}`;
+        /** @param asked - Every copy as it was when a change that was put off was asked for. */
+        const apply = async (asked?: ReadonlySet<string>) => {
           const where = await using(tag);
-          const asOf = written(where);
+          const asAsked =
+            asked ?? new Set(where.flatMap((p) => copiesIn(p.text, tag).map((n) => stamped(p.board.id, p.text, n))));
           let count = 0;
           let left = 0;
+          let newer = 0;
           const done = await together(
             where.map((p) => p.board.id),
             (fresh, pages) => {
@@ -330,34 +327,49 @@ export function useLibrary(
               // the selected copy, only while it still is as it was when the look was taken
               const kept = (id: string, page: string) =>
                 model && id === boardId && writtenIn(page, model.id) === model.written ? model.id : undefined;
+              // made late: a copy edited since it was asked for is not written over
+              const skip = new Map(
+                [...pages].map(([id, page]) => [
+                  id,
+                  new Set(asked ? copiesIn(page, tag).filter((n) => !asked.has(stamped(id, page, n))) : []),
+                ]),
+              );
               const sum = (counted: typeof reached) =>
-                [...pages].reduce((n, [id, page]) => n + counted(page, component, which, kept(id, page)), 0);
+                [...pages].reduce(
+                  (n, [id, page]) => n + counted(page, component, which, kept(id, page), skip.get(id)),
+                  0,
+                );
               count = sum(reached);
               left = sum(leftAlone);
+              newer = [...skip.values()].reduce((n, ids) => n + ids.size, 0);
               return {
                 library: borrowed
                   ? own
                   : { ...own, components: own.components.map((c) => (c.tag === tag ? component : c)) },
-                pages: new Map([...pages].map(([id, page]) => [id, updated(page, component, which, kept(id, page))])),
+                pages: new Map(
+                  [...pages].map(([id, page]) => [id, updated(page, component, which, kept(id, page), skip.get(id))]),
+                ),
               };
             },
             // nothing of it needs the frame to be open still
             {
-              redo: () => trying(apply, undefined),
-              // the component is as it was, and so is every copy: one edited by hand since would be written over
+              redo: () => trying(() => apply(asAsked), undefined),
+              // the component is as it was, and so is the copy its new look was taken from: else that look is old
               still: () =>
                 trying(async () => {
                   const same = (await known()).components.find((c) => c.tag === tag);
                   if (!same || stampOf(same) !== stampOf(old)) return false;
-                  return written(await using(tag)) === asOf;
+                  if (!model) return true;
+                  const page = (await using(tag)).find((p) => p.board.id === boardId)?.text;
+                  return page !== undefined && writtenIn(page, model.id) === model.written;
                 }, false),
             },
           );
           // a frame that could not be saved says so itself
           if (!done?.all) return;
-          const rest = left
-            ? ` ${left} left as ${left === 1 ? 'it is' : 'they are'}: no place for what you changed.`
-            : '';
+          const stayed = (n: number, why: string) =>
+            n ? ` ${n} left as ${n === 1 ? 'it is' : 'they are'}: ${why}.` : '';
+          const rest = stayed(left, 'no place for what you changed') + stayed(newer, 'edited since you asked');
           now.current.say(
             `${count} ${count === 1 ? 'copy' : 'copies'} updated.${rest}`.replace(/updated\.$/, 'updated'),
             {
