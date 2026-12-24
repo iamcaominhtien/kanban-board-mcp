@@ -65,6 +65,8 @@ export interface IdeaListParams {
   source?: IdeaSource;
   tag?: string;
   sort?: 'readiness' | 'updated' | 'created' | 'votes' | 'title';
+  /** Also say of each idea whether another one looks the same (`IdeaRow.similar`). */
+  similar?: boolean;
 }
 
 /** Keys of the Idea Space queries; every mutation refreshes the whole `ideas` family. */
@@ -98,6 +100,7 @@ export function useIdeaList(params: IdeaListParams, enabled = true) {
           source: params.source,
           tag: params.tag,
           sort: params.sort,
+          similar: params.similar || undefined,
         },
         paramsSerializer: { indexes: null },
       });
@@ -214,17 +217,27 @@ export function useIdeaForTicket(ticketId: string) {
  * @param text - Title and text typed so far; nothing is searched below 4 characters.
  * @param opts.exclude - An idea to leave out.
  * @param opts.projectId - Project whose tickets and Docs are searched.
+ * @param opts.limit - How many matches of all kinds together (5 when not given, at most 20).
  */
-export function useSimilar(text: string, opts: { exclude?: string; projectId?: string | null; kinds?: string[] } = {}) {
+export function useSimilar(
+  text: string,
+  opts: { exclude?: string; projectId?: string | null; kinds?: string[]; limit?: number } = {},
+) {
   const q = text.trim();
   return useQuery({
-    queryKey: ['ideas', 'similar', q, opts.exclude ?? '', opts.projectId ?? '', opts.kinds ?? []],
+    queryKey: ['ideas', 'similar', q, opts.exclude ?? '', opts.projectId ?? '', opts.kinds ?? [], opts.limit ?? 0],
     enabled: q.length >= 4,
     placeholderData: keepPreviousData,
     queryFn: async () =>
       (
         await client.get<SimilarItem[]>(`${BASE}/similar`, {
-          params: { text: q, exclude: opts.exclude, project_id: opts.projectId ?? undefined, kinds: opts.kinds },
+          params: {
+            text: q,
+            exclude: opts.exclude,
+            project_id: opts.projectId ?? undefined,
+            kinds: opts.kinds,
+            limit: opts.limit,
+          },
           paramsSerializer: { indexes: null },
         })
       ).data,

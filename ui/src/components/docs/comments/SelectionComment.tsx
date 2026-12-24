@@ -80,6 +80,7 @@ export function SelectionToolbar({
   hideComment,
   lead,
   card = false,
+  makeIdea,
 }: {
   root: HTMLElement | null;
   label: string;
@@ -96,6 +97,8 @@ export function SelectionToolbar({
    * More (`extra`, opened under the card), and who will see it at the foot.
    */
   card?: boolean;
+  /** "Make idea" (ideas/MakeIdea.tsx), after Comment. `close` hides the bar. */
+  makeIdea?: (close: () => void) => ReactNode;
 }) {
   const [pick, setPick] = useState<Pick | null>(null);
   const [more, setMore] = useState(false);
@@ -188,6 +191,7 @@ export function SelectionToolbar({
               },
               'selection-comment',
             )}
+          {makeIdea?.(close)}
           {pick.anchor.blockId &&
             act(
               'link',
@@ -228,7 +232,8 @@ export function SelectionToolbar({
           <kbd>{SHORTCUT_LABEL}</kbd>
         </button>
       )}
-      {!hideComment && extra && <span className="dc-selbar-sep" aria-hidden="true" />}
+      {makeIdea?.(close)}
+      {(!hideComment || makeIdea) && extra && <span className="dc-selbar-sep" aria-hidden="true" />}
       {extra?.(pick, close)}
     </div>
   );

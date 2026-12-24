@@ -5,10 +5,11 @@ import { useSketch } from '../sketch/SketchContext';
 import { sketchPngUrl } from '../../api/sketches';
 import { extractError } from '../../api/extractError';
 import { useAddEvidence, useDeleteEvidence, useIdeaEvidence } from '../../api/ideas';
-import { uploadAnyFile } from '../../api/tickets';
+import { uploadAnyFile, uploadUrl } from '../../api/tickets';
 import type { EvidenceKind, Idea } from '../../types/idea';
 import { relativeTime } from '../../utils/relativeTime';
 import { IdeaIcon, type IdeaIconName } from './ideaIcons';
+import { unusedPageEvidence, type PageEvidence } from './pageEvidence';
 
 type FormKind = Exclude<EvidenceKind, 'comment'>;
 const KIND_LABEL: Record<FormKind, string> = {
@@ -241,14 +242,23 @@ const KIND_NAMES: Record<EvidenceKind, string> = {
   note: 'Note',
 };
 
-/** The sketches and diagrams drawn in the page: they are evidence too, even before they support an assumption. */
-function pageDrawings(body: string): { kind: 'sketch' | 'diagram'; id: string; title: string }[] {
-  const out: { kind: 'sketch' | 'diagram'; id: string; title: string }[] = [];
-  for (const m of body.matchAll(/!?\[([^\]\n]*)\]\(sketch:(sk_[0-9a-f]{8})\)/g))
-    out.push({ kind: 'sketch', id: m[2], title: m[1] || 'Untitled sketch' });
-  for (const m of body.matchAll(/!\[([^\]\n]*)\]\(canvas:(cv_[0-9a-f]{8})[^)]*\)/g))
-    out.push({ kind: 'diagram', id: m[2], title: m[1] || 'Untitled diagram' });
-  return out;
+const PAGE_KINDS: Record<PageEvidence['kind'], { icon: IdeaIconName; name: string }> = {
+  sketch: { icon: 'brush', name: 'Sketch' },
+  canvas: { icon: 'frame', name: 'Canvas' },
+  diagram: { icon: 'shapes', name: 'Diagram' },
+  picture: { icon: 'image', name: 'Picture' },
+  link: { icon: 'link', name: 'Link' },
+};
+
+/** A picture of the page in the evidence list; a click shows it full size. */
+function PictureThumb({ url, title }: { url: string; title: string }) {
+  const src = uploadUrl(url) || url;
+  return (
+    <a href={src} target="_blank" rel="noreferrer noopener" className="is-ev-picture" title="View full size">
+      <img src={src} alt={title} />
+      <span className="is-muted">{title}</span>
+    </a>
+  );
 }
 
 /** Evidence tab: each piece once as a card, with the assumptions it supports; the page's drawings are listed too. */
@@ -257,12 +267,11 @@ export function IdeaEvidenceTab({ idea, readOnly }: { idea: Idea; readOnly: bool
   const add = useAddEvidence();
   const remove = useDeleteEvidence();
   const items = list.data ?? [];
-  const inEvidence = new Set(items.map((e) => e.ref));
-  const drawings = pageDrawings(idea.body ?? '').filter((d) => ![...inEvidence].some((r) => r.includes(d.id)));
+  const onPage = unusedPageEvidence(idea);
 
   return (
     <div data-testid="evidence-tab">
-      {items.length === 0 && drawings.length === 0 ? (
+      {items.length === 0 && onPage.length === 0 ? (
         <div className="is-empty">
           <h3>No evidence yet</h3>
           <div>Evidence is the proof for an assumption: a link, a file, a ticket, a note, a sketch or a diagram.</div>
@@ -313,25 +322,31 @@ export function IdeaEvidenceTab({ idea, readOnly }: { idea: Idea; readOnly: bool
               )}
             </div>
           ))}
-          {drawings.map((d) => (
-            <div key={d.id} className="is-ev-item" role="listitem" data-testid={`page-drawing-${d.id}`}>
+          {onPage.map((d) => (
+            <div key={d.ref} className="is-ev-item" role="listitem" data-testid={`page-drawing-${d.ref}`}>
               <span className="is-ev-icon">
-                <IdeaIcon name={d.kind === 'sketch' ? 'brush' : 'frame'} size={16} />
+                <IdeaIcon name={PAGE_KINDS[d.kind].icon} size={16} />
               </span>
               <div className="is-grow is-ev-main">
                 {d.kind === 'sketch' ? (
                   <SketchThumb
-                    sketchId={d.id}
+                    sketchId={d.ref}
                     title={d.title}
                     ideaId={idea.id}
                     projectId={idea.projectId ?? undefined}
                     readOnly={readOnly}
                   />
+                ) : d.kind === 'picture' ? (
+                  <PictureThumb url={d.ref} title={d.title} />
+                ) : d.kind === 'link' ? (
+                  <a href={d.ref} target="_blank" rel="noreferrer noopener" className="is-ev-name is-ev-link">
+                    {d.title}
+                  </a>
                 ) : (
                   <span className="is-ev-name">{d.title}</span>
                 )}
                 <span className="is-muted is-ev-meta">
-                  {d.kind === 'sketch' ? 'Sketch' : 'Diagram'} · in the page · not used by an assumption yet
+                  {PAGE_KINDS[d.kind].name} · in the page · not used by an assumption yet
                 </span>
               </div>
             </div>

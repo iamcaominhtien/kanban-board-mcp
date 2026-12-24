@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { ensureProject, createTicket, openTicket, closeTicket, addMember } from '../lib/ui.mjs';
+import { ensureProject, createTicket, openTicket, closeTicket, addMember, makeIdea, openIdeaAndGoBack } from '../lib/ui.mjs';
 
 export default {
   name: 'Ticket items: criteria, sub-tasks, test cases, work log, links, activity',
@@ -126,8 +126,8 @@ export default {
       await tool({ action: 'record_run', role: 'tester', status: 'pass', proof: 'screen checked', files: [log] });
       // the tab refreshes on its own (live sync); open the first case's details
       await dlg().getByRole('button', { name: 'Expand details' }).first().click();
-      const shotChip = dlg().getByRole('link', { name: /evidence-shot\.png/ });
-      const logChip = dlg().getByRole('link', { name: /run-output\.log/ });
+      const shotChip = dlg().getByRole('link', { name: /^evidence-shot\.png/ });
+      const logChip = dlg().getByRole('link', { name: /^run-output\.log/ });
       await shotChip.waitFor();
       await logChip.waitFor();
       for (const [chip, want] of [[shotChip, shot], [logChip, log]]) {
@@ -241,6 +241,38 @@ export default {
     await s.step('back and close', async () => {
       await back('ALP-1');
       await closeTicket(s);
+    });
+
+    // ---- Make idea on highlighted text
+    const call = async (method, path, data) => {
+      const res = await p.request.fetch(new URL(path, p.url()).href, { method, data });
+      if (!res.ok()) throw new Error(`${method} ${path}: ${res.status()}`);
+      return res.json();
+    };
+    await s.step('highlight a sentence in the description: "Make idea" quotes it, and its source leads back there', async () => {
+      const text = 'Guests cannot see why a board is locked.';
+      await call('PATCH', '/tickets/ALP-2', { description: `First paragraph.\n\n${text}\n\n${'More to read.\n\n'.repeat(30)}` });
+      await openTicket(s, 'ALP-2');
+      const id = await makeIdea(p, dlg().getByText(text));
+      const made = await call('GET', `/api/idea-tickets/${id}`);
+      if (made.description !== `> ${text}` || made.source !== 'ticket' || made.source_ref.id !== 'ALP-2') throw new Error(`idea of the description: ${JSON.stringify([made.description, made.source, made.source_ref])}`);
+      await openIdeaAndGoBack(p, text);
+      await p.getByRole('dialog', { name: 'Ticket ALP-2' }).waitFor();
+      // the highlight did not open the description for editing
+      if (await dlg().locator('[contenteditable="true"]').filter({ hasText: text }).count()) throw new Error('the description opened for editing');
+    });
+    await s.step('an idea of an old comment leads back to that comment, although older ones are folded', async () => {
+      const text = 'The lock icon should say who locked it.';
+      await call('POST', '/tickets/ALP-2/comments', { author: 'user', text: 'The first comment.' });
+      await call('POST', '/tickets/ALP-2/comments', { author: 'user', text });
+      for (let i = 0; i < 9; i += 1) await call('POST', '/tickets/ALP-2/comments', { author: 'user', text: `Later comment ${i}` });
+      await closeTicket(s);
+      await openTicket(s, 'ALP-2');
+      await dlg().getByTestId('comments-show-older').click();
+      const id = await makeIdea(p, dlg().getByText(text));
+      const ref = (await call('GET', `/api/idea-tickets/${id}`)).source_ref;
+      if (!/^comment-/.test(ref.anchor ?? '')) throw new Error(`the idea does not know its comment: ${JSON.stringify(ref)}`);
+      await openIdeaAndGoBack(p, text);
     });
   },
 };

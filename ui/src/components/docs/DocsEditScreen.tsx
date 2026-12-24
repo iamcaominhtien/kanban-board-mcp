@@ -23,6 +23,7 @@ import { previewOrphans } from '../../api/docsComments';
 import { getAvatarColors } from '../MemberAvatar';
 import { CommentsPanel } from './comments/CommentsPanel';
 import { OrphanWarning } from './comments/OrphanWarning';
+import { ideaPlace } from '../ideas/ideaSource';
 import { ComposePopover, type Pick } from './comments/SelectionComment';
 import { personOf } from './comments/people';
 import { useCommentsController } from './comments/useCommentsController';
@@ -1078,7 +1079,10 @@ export function DocsEditScreen({
         )}
 
         <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
-          <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+          <div
+            style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}
+            {...ideaPlace({ source: 'doc', id: page.id, label: page.title, projectId })}
+          >
             <EditorTeamHost page={page} projectId={projectId} layout={layout} onOpenTicket={onOpenTicket}>
               <DocsEditor
                 ref={editor}

@@ -916,6 +916,9 @@ export function MarkdownEditor({
         onClick={(e) => {
           // a click on a doc / ticket pill opens it; it must not switch the field to edit mode
           if ((e.target as HTMLElement).closest('.dk-chip')) return;
+          // the end of a drag over the text: the highlight stays, to copy it or make an idea of it
+          const sel = window.getSelection();
+          if (sel && !sel.isCollapsed && e.currentTarget.contains(sel.anchorNode)) return;
           startEditing();
         }}
         role="button"

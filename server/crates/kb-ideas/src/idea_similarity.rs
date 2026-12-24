@@ -15,7 +15,10 @@ use kb_doctext::pystr::is_word;
 use serde_json::{Map, Value, json};
 
 use crate::error::Error;
-use crate::model::load_many;
+use crate::model::{Idea, idea_readiness, load_many};
+
+/// Score from which two ideas are called a possible duplicate: Triage shows the card, and its rows the "Similar" chip.
+pub const DUPLICATE_SCORE: f64 = 0.4;
 
 /// The words that carry no meaning (`_STOP`).
 const STOP: &str = "the and for are but not you all can her was one our out has have had this that with from they will \
@@ -122,11 +125,15 @@ pub struct Candidate {
 
 /// The cosine score of every candidate against the query, unrounded and unfiltered, in the order of `candidates`.
 pub fn scores(query: &str, candidates: &[Candidate]) -> Vec<f64> {
-    let q_tokens = words(query);
     let docs: Vec<Vec<String>> = candidates.iter().map(|c| words(&c.text)).collect();
+    scores_of_words(&words(query), &docs.iter().collect::<Vec<_>>())
+}
+
+/// `scores` for texts that are already cut into words (see `words`), in the order of `docs`.
+fn scores_of_words(q_tokens: &Vec<String>, docs: &[&Vec<String>]) -> Vec<f64> {
     let n = docs.len() + 1;
     let mut df: HashMap<&str, u64> = HashMap::new();
-    for tokens in std::iter::once(&q_tokens).chain(docs.iter()) {
+    for tokens in std::iter::once(q_tokens).chain(docs.iter().copied()) {
         let unique: HashSet<&str> = tokens.iter().map(String::as_str).collect();
         for w in unique {
             *df.entry(w).or_insert(0) += 1;
@@ -134,7 +141,7 @@ pub fn scores(query: &str, candidates: &[Candidate]) -> Vec<f64> {
     }
     let idf: HashMap<String, f64> =
         df.iter().map(|(w, c)| ((*w).to_string(), (1.0 + n as f64 / *c as f64).ln())).collect();
-    let qv = vector(&q_tokens, &idf);
+    let qv = vector(q_tokens, &idf);
     docs.iter().map(|tokens| cosine(&qv, &vector(tokens, &idf))).collect()
 }
 
@@ -166,12 +173,56 @@ fn select_tickets(session: &Session) -> Select<ticket::Entity> {
     }
 }
 
+/// The text of an idea's page: its body, or the description of an idea that has no body yet.
+fn page_text(idea: &Idea) -> &str {
+    if idea.row.body.is_empty() { &idea.row.description } else { &idea.row.body }
+}
+
+/// The text an idea is found by: the title (twice, so it weighs more), the page and the assumptions.
+fn searched_text(idea: &Idea) -> String {
+    let assumptions: Vec<&str> = idea.assumptions().map(|a| a.text.as_str()).collect();
+    format!("{} {} {} {}", idea.row.title, idea.row.title, page_text(idea), assumptions.join(" "))
+}
+
+/// Whether an idea lives on in another one, so it is no match of its own.
+fn is_merged(idea: &Idea) -> bool {
+    idea.row.merged_into_id.as_deref().is_some_and(|m| !m.is_empty())
+}
+
+/// The ids of those of `ideas` that look like another idea of any project, at `DUPLICATE_SCORE` or above: the rows
+/// that Triage marks "Similar". The score is the one `find_similar` gives for the idea's title and page.
+pub async fn ideas_with_a_duplicate(session: &Session, ideas: &[Idea]) -> Result<HashSet<String>, Error> {
+    if ideas.is_empty() {
+        return Ok(HashSet::new());
+    }
+    let rows = crate::idea_tickets::select_ideas(session).all(session).await?;
+    let others: Vec<(String, Vec<String>)> = load_many(session, rows)
+        .await?
+        .iter()
+        .filter(|other| !is_merged(other))
+        .map(|other| (other.row.id.clone(), words(&searched_text(other))))
+        .collect();
+    let queries: Vec<(String, Vec<String>)> = ideas
+        .iter()
+        .map(|idea| (idea.row.id.clone(), words(&format!("{} {}", idea.row.title, page_text(idea)))))
+        .collect();
+    let found = tokio::task::spawn_blocking(move || {
+        let looks_like_another = |(id, tokens): &(String, Vec<String>)| {
+            let docs: Vec<&Vec<String>> = others.iter().filter(|(other, _)| other != id).map(|(_, w)| w).collect();
+            scores_of_words(tokens, &docs).into_iter().any(|score| round2(score) >= DUPLICATE_SCORE)
+        };
+        queries.iter().filter(|query| looks_like_another(query)).map(|(id, _)| id.clone()).collect()
+    });
+    found.await.map_err(|e| Error::Other(e.to_string()))
+}
+
 /// Ideas, tickets and Docs that look like `text`.
 ///
 /// `exclude_idea_id`: an idea to leave out (the one being looked at). `project_id`: look at this project's tickets
 /// and Docs (ideas are searched in every project). `kinds`: which of "idea", "ticket" and "doc" to search. `limit`:
 /// how many results to return. `min_score`: lowest score (0 to 1) worth showing. Returns `[{kind, id, title, score,
-/// stage? (ideas), status? (tickets), project_id}]` best first.
+/// stage? (ideas), status? (tickets), project_id}]` best first. An idea also carries `votes`, `assumptions_total` and
+/// `assumptions_tested` (validated or disproved), and an archived one `archive_reason` and `archive_note`.
 pub async fn find_similar(
     session: &Session,
     text: &str,
@@ -189,13 +240,11 @@ pub async fn find_similar(
     if kinds.contains(&"idea") {
         let rows = crate::idea_tickets::select_ideas(session).all(session).await?;
         for idea in load_many(session, rows).await? {
-            if Some(idea.row.id.as_str()) == exclude_idea_id
-                || idea.row.merged_into_id.as_deref().is_some_and(|m| !m.is_empty())
-            {
+            if Some(idea.row.id.as_str()) == exclude_idea_id || is_merged(&idea) {
                 continue;
             }
-            let page = if idea.row.body.is_empty() { &idea.row.description } else { &idea.row.body };
-            let assumptions: Vec<&str> = idea.assumptions().map(|a| a.text.as_str()).collect();
+            let readiness = idea_readiness(idea.assumptions());
+            let tested = |state: &str| readiness[state].as_u64().unwrap_or(0);
             let mut fields = Map::new();
             fields.insert("kind".into(), json!("idea"));
             fields.insert("id".into(), json!(idea.row.id));
@@ -203,10 +252,13 @@ pub async fn find_similar(
             fields.insert("stage".into(), json!(idea.row.stage));
             fields.insert("project_id".into(), json!(idea.row.project_id));
             fields.insert("votes".into(), json!(idea.vote_records.len()));
-            candidates.push(Candidate {
-                text: format!("{} {} {} {}", idea.row.title, idea.row.title, page, assumptions.join(" ")),
-                fields,
-            });
+            fields.insert("assumptions_total".into(), readiness["total"].clone());
+            fields.insert("assumptions_tested".into(), json!(tested("validated") + tested("disproved")));
+            if idea.row.stage == "archived" {
+                fields.insert("archive_reason".into(), json!(idea.row.archive_reason));
+                fields.insert("archive_note".into(), json!(idea.row.archive_note));
+            }
+            candidates.push(Candidate { text: searched_text(&idea), fields });
         }
     }
     if kinds.contains(&"ticket") {

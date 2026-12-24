@@ -1,0 +1,46 @@
+/* "Make idea" on a highlighted text (design/images/idea-capture-triage/02, 2) */
+.is-make-idea {
+  position: fixed;
+  z-index: 1400;
+  display: inline-flex;
+  padding: 4px;
+  border-radius: 9px;
+  background: #1e2a22;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+}
+/* twice the class: it sits in bars that style their own buttons */
+.is-make-idea-btn.is-make-idea-btn.is-make-idea-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: auto;
+  padding: 5px 9px;
+  border: none;
+  border-radius: 6px;
+  background: #2e6f40;
+  color: #fff;
+  font: 600 12px var(--font-body, inherit);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.is-make-idea-btn.is-make-idea-btn.is-make-idea-btn:hover {
+  background: #24592f;
+}
+.is-make-idea-btn.is-make-idea-btn.is-make-idea-btn:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: -3px;
+}
+/* in the reader's card of a Docs page it is a tile beside Copy, Comment, Link and More */
+.dc-selbar.dc-selcard:has(.is-make-idea-btn) {
+  width: 336px;
+}
+.dc-selcard-acts .is-make-idea-btn.is-make-idea-btn.is-make-idea-btn {
+  flex: 1.2;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  min-height: 50px;
+  padding: 0;
+  border-radius: 8px;
+  font-size: 11px;
+}

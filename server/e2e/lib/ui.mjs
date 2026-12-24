@@ -162,3 +162,38 @@ export async function home(s) {
   await p.getByRole('button', { name: 'Board', exact: true }).click({ timeout: 3000 }).catch(() => {});
   await p.waitForTimeout(500);
 }
+
+/** Drags the mouse over the whole text of an element, the way a person highlights it. */
+export async function highlight(p, el) {
+  await el.scrollIntoViewIfNeeded();
+  const at = await el.evaluate((node) => {
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const lines = [...range.getClientRects()].filter((r) => r.width > 2);
+    const [a, z] = [lines[0], lines[lines.length - 1]];
+    return { x1: a.left + 1, y1: a.top + a.height / 2, x2: z.right - 1, y2: z.top + z.height / 2 };
+  });
+  await p.mouse.move(at.x1, at.y1);
+  await p.mouse.down();
+  await p.mouse.move((at.x1 + at.x2) / 2, (at.y1 + at.y2) / 2, { steps: 4 });
+  await p.mouse.move(at.x2, at.y2, { steps: 4 });
+  await p.mouse.up();
+}
+
+/** Makes an idea of the text of an element with "Make idea" and returns its key. */
+export async function makeIdea(p, el) {
+  await highlight(p, el);
+  await p.getByTestId('make-idea').click();
+  const quick = p.getByTestId('quick-add');
+  await quick.getByRole('button', { name: 'Add to Inbox' }).click();
+  const said = await p.getByText(/^Added IDEA-\d+ to the Inbox/).first().textContent();
+  await quick.waitFor({ state: 'detached' });
+  return said.match(/IDEA-\d+/)[0];
+}
+
+/** From the toast of a new idea to its page, and from there back to the place its text came from. */
+export async function openIdeaAndGoBack(p, text) {
+  await p.getByRole('alert').getByRole('button', { name: 'Open', exact: true }).first().click();
+  await p.getByTestId('open-source').click();
+  await p.locator('.dk-link-arrive').filter({ hasText: text }).waitFor();
+}

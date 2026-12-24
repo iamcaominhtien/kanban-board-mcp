@@ -53,6 +53,12 @@ export interface IdeaSourceRef {
   label?: string;
   quote?: string;
   url?: string;
+  /** "doc" for a comment on a Docs page; absent for one on a ticket. */
+  place?: 'doc';
+  /** `comment-<id>`: the comment or thread the text is in. */
+  anchor?: string;
+  /** The comment is in the side panel of its Doc. */
+  panel?: boolean;
   by?: string;
   why?: string;
 }
@@ -132,6 +138,8 @@ export interface Idea {
 export interface IdeaRow extends Idea {
   /** stale:<days>, waiting:<days> or at_risk */
   warnings: string[];
+  /** Another idea looks the same; only when the list was asked for it. */
+  similar?: boolean;
 }
 
 export interface IdeaBucketCounts {
@@ -196,6 +204,12 @@ export interface SimilarItem {
   status?: string;
   projectId?: string | null;
   votes?: number;
+  /** Ideas only: how many assumptions it has, and how many were validated or disproved. */
+  assumptionsTotal?: number;
+  assumptionsTested?: number;
+  /** Archived ideas only. */
+  archiveReason?: ArchiveReason | null;
+  archiveNote?: string | null;
 }
 
 export interface PromotePreview {

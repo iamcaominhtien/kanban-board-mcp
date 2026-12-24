@@ -193,6 +193,9 @@ export function ProjectPill({
   );
 }
 
+/** How many suggested tags fit on the one line of Quick idea. */
+const BARE_HINTS = 3;
+
 /** Tag editor: a row of chips with an input that adds on Enter or comma. */
 export function TagInput({
   tags,
@@ -203,7 +206,7 @@ export function TagInput({
   tags: string[];
   onChange: (tags: string[]) => void;
   suggestions?: string[];
-  /** Chips and "+ tag" on the line, without the field's box (Quick idea). */
+  /** Chips, a few suggested ones and "+ tag" on one line, without the field's box (Quick idea). */
   bare?: boolean;
 }) {
   const [draft, setDraft] = useState('');
@@ -212,6 +215,20 @@ export function TagInput({
     if (t && !tags.includes(t)) onChange([...tags, t]);
     setDraft('');
   };
+  const hinted = suggestions
+    .filter((s) => !tags.includes(s))
+    .slice(0, bare ? BARE_HINTS : undefined)
+    .map((s) => (
+      <button
+        key={s}
+        type="button"
+        className="is-tag is-tag-btn"
+        title={bare ? 'Suggested tag' : undefined}
+        onClick={() => onChange([...tags, s])}
+      >
+        + {s}
+      </button>
+    ));
   return (
     <div>
       <div className={`is-tagbox ${bare ? 'is-tagbox-bare' : ''}`}>
@@ -228,10 +245,11 @@ export function TagInput({
             </button>
           </span>
         ))}
+        {bare && hinted}
         <input
           className="is-tagin"
           value={draft}
-          placeholder={tags.length ? '' : '+ tag'}
+          placeholder={tags.length && !bare ? '' : '+ tag'}
           aria-label="Add a tag"
           onChange={(e) => {
             if (e.target.value.endsWith(',')) add(e.target.value.slice(0, -1));
@@ -248,16 +266,10 @@ export function TagInput({
           onBlur={() => draft.trim() && add(draft)}
         />
       </div>
-      {suggestions.filter((s) => !tags.includes(s)).length > 0 && (
+      {!bare && hinted.length > 0 && (
         <div className="is-suggest-tags">
           <span className="is-muted">Suggested tags</span>
-          {suggestions
-            .filter((s) => !tags.includes(s))
-            .map((s) => (
-              <button key={s} type="button" className="is-tag is-tag-btn" onClick={() => onChange([...tags, s])}>
-                + {s}
-              </button>
-            ))}
+          {hinted}
         </div>
       )}
     </div>

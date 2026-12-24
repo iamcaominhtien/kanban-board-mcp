@@ -877,3 +877,170 @@ async fn test_attachments_and_the_viewer_flag_come_with_the_idea() {
     assert!(text.contains("![Run card](sketch:abc)"));
     assert!(as_member["can_edit"] == true && as_viewer["can_edit"] == false);
 }
+
+// ── similar ideas, where an idea came from, what it brings along (gh-400) ───
+
+/// The matches of `kind` for a text.
+async fn matches(c: &testkit::Client, text: &str, kind: &str) -> Vec<Value> {
+    let found = c.get_query(&format!("{API}/similar"), &[("text", text), ("kinds", kind)]).await.json();
+    found.as_array().expect("list").clone()
+}
+
+#[tokio::test]
+async fn a_similar_idea_says_how_far_it_is_and_why_it_was_archived() {
+    guard!("a_similar_idea_says_how_far_it_is_and_why_it_was_archived");
+    let s = Server::start().await;
+    let c = s.client();
+    let p = id(&create_project(&c).await);
+    let open = id(&create_idea(&c, &p, json!({"title": "Show cost on every run card"})).await);
+    for (text, status) in
+        [("They ask", "validated"), ("It is cheap", "disproved"), ("They pay", "testing"), ("They stay", "untested")]
+    {
+        let record = assumption(&c, &open, text, "high").await;
+        let path = format!("{API}/{open}/assumption-records/{}", id(&record));
+        assert_eq!(c.patch(&path, json!({"status": status})).await.status, 200);
+    }
+    let gone = id(&create_idea(&c, &p, json!({"title": "Sound when a robot finishes"})).await);
+    let why = json!({"archive_reason": "not_now", "archive_note": "wait for v5"});
+    assert_eq!(stage(&c, &gone, "archived", why).await.status, 200);
+
+    let found = matches(&c, "Show cost on the run card", "idea").await;
+    assert_eq!(found[0]["id"], open);
+    assert_eq!((found[0]["assumptions_tested"].as_i64(), found[0]["assumptions_total"].as_i64()), (Some(2), Some(4)));
+    assert!(found[0].get("archive_reason").is_none(), "only an archived idea has a reason: {}", found[0]);
+
+    let found = matches(&c, "Sound when a robot finishes", "idea").await;
+    assert_eq!(found[0]["id"], gone);
+    assert_eq!((&found[0]["archive_reason"], &found[0]["archive_note"]), (&json!("not_now"), &json!("wait for v5")));
+}
+
+#[tokio::test]
+async fn a_doc_is_a_match_for_the_people_of_its_project_only() {
+    guard!("a_doc_is_a_match_for_the_people_of_its_project_only");
+    let s = Server::start().await;
+    let c = s.client();
+    let p = id(&create_project(&c).await);
+    let page = c.post(&format!("/projects/{p}/docs/pages"), json!({"title": "Token price table"})).await;
+    assert_eq!(page.status, 201, "{}", page.text());
+    add_member(&c, &p, "Mia", "member").await;
+
+    let as_member = matches(&c.clone().header("X-Actor", "Mia"), "Token price table", "doc").await;
+    let as_stranger = matches(&c.clone().header("X-Actor", "Sam"), "Token price table", "doc").await;
+
+    assert_eq!(as_member.iter().map(id).collect::<Vec<_>>(), [id(&page.json())]);
+    assert_eq!(as_stranger, Vec::<Value>::new());
+}
+
+#[tokio::test]
+async fn the_list_marks_ideas_that_look_like_another_one_when_asked() {
+    guard!("the_list_marks_ideas_that_look_like_another_one_when_asked");
+    let s = Server::start().await;
+    let c = s.client();
+    let p = id(&create_project(&c).await);
+    let twin = id(&create_idea(&c, &p, json!({"title": "Offline mode for the board"})).await);
+    let alone = id(&create_idea(&c, &p, json!({"title": "Voice notes everywhere"})).await);
+    let other = id(&c.post(API, json!({"title": "Offline mode for the whole board"})).await.json());
+
+    let rows = |query: Vec<(&'static str, String)>| {
+        let c = c.clone();
+        async move {
+            let query: Vec<(&str, &str)> = query.iter().map(|(k, v)| (*k, v.as_str())).collect();
+            c.get_query(&format!("{API}/space"), &query).await.json().as_array().expect("list").clone()
+        }
+    };
+    let of = |rows: &[Value], i: &str| rows.iter().find(|r| id(r) == i).expect("the idea")["similar"].clone();
+    let asked = rows(vec![("scope", "all".into()), ("similar", "true".into())]).await;
+    let in_project = rows(vec![("project_id", p.clone()), ("similar", "true".into())]).await;
+    let plain = rows(vec![("scope", "all".into())]).await;
+
+    assert_eq!((of(&asked, &twin), of(&asked, &alone), of(&asked, &other)), (json!(true), json!(false), json!(true)));
+    assert_eq!(of(&in_project, &twin), json!(true), "ideas of every project count");
+    assert_eq!(of(&plain, &twin), Value::Null, "the list is as before without the question");
+}
+
+#[tokio::test]
+async fn a_merge_adds_where_the_text_came_from() {
+    guard!("a_merge_adds_where_the_text_came_from");
+    let s = Server::start().await;
+    let c = s.client();
+    let p = id(&create_project(&c).await);
+    let page = id(&c.post(&format!("/projects/{p}/docs/pages"), json!({"title": "AI limits"})).await.json());
+    let quote = "People ask what a run costs";
+    let from = |kind: &str, i: &str, more: Value| {
+        let mut reference = json!({"kind": kind, "id": i, "label": "AI [limits]", "quote": quote});
+        reference.as_object_mut().expect("object").extend(more.as_object().expect("object").clone());
+        json!({"title": "From a place", "description": format!("> {quote}"), "source": kind, "source_ref": reference})
+    };
+    let linh = c.clone().header("X-Actor", "Linh Pham");
+    let cases = [
+        (from("doc", &page, json!({})), format!("Source: from Doc “[AI \\[limits\\]](/?proj={p}&docs={page})”")),
+        (
+            from("comment", &page, json!({"place": "doc", "anchor": "comment-t1"})),
+            format!("Source: from a comment in [AI \\[limits\\]](/?proj={p}&docs={page}#comment-t1)"),
+        ),
+        (from("ticket", "GONE-1", json!({})), "Source: from AI \\[limits\\]".to_string()),
+        (json!({"title": "Typed"}), "Source: added by Linh Pham".to_string()),
+    ];
+    for (idea, line) in cases {
+        let target = id(&create_idea(&c, &p, json!({"title": "Target", "description": "T"})).await);
+        let made = linh.post(API, idea.clone()).await.json();
+        let merged = c.post(&format!("{API}/{}/merge", id(&made)), json!({"into_id": target})).await.json();
+        let body = merged["body"].as_str().expect("body").to_string();
+        assert!(body.contains(&line), "{line} is not in: {body}");
+        assert!(body.ends_with("added by Linh Pham"), "{body}");
+        assert!(body.matches(quote).count() <= 1, "the quote is there once: {body}");
+        let undone = c.post_empty(&format!("{API}/{target}/undo-merge")).await.json();
+        assert_eq!(undone["body"], "T");
+    }
+}
+
+#[tokio::test]
+async fn drawings_made_in_quick_add_belong_to_the_idea_they_came_with() {
+    guard!("drawings_made_in_quick_add_belong_to_the_idea_they_came_with");
+    let s = Server::start().await;
+    let c = s.client();
+    let p = id(&create_project(&c).await);
+    let draw = |i: &'static str, owner: &'static str| {
+        let s = &s;
+        async move {
+            let sql = "INSERT INTO sketch (id, owner_kind, owner_id, title, width, height, layer_count, version, \
+                       png_bytes, source_bytes, created_by, created_at, updated_by, updated_at) \
+                       VALUES (?, 'idea', ?, 'S', 8, 6, 1, 1, 1, 1, 'user', '2026-12-01', 'user', '2026-12-01')";
+            exec(s, sql, &[json!(i), json!(owner)]).await;
+        }
+    };
+    for (i, owner) in [
+        ("sk_00000001", "new-idea"),
+        ("sk_00000002", "new-idea"),
+        ("sk_00000003", "IDEA-99"),
+        ("sk_00000004", "new-idea"),
+    ] {
+        draw(i, owner).await;
+    }
+    let sql = "INSERT INTO canvas (id, owner_kind, owner_id, title, rev, version, board_count, total_bytes, \
+               created_by, created_at, updated_by, updated_at) \
+               VALUES ('cv_00000001', 'idea', 'new-idea', 'C', 1, 1, 0, 0, 'user', '2026-12-01', 'user', '2026-12-01')";
+    exec(&s, sql, &[]).await;
+
+    let text = "![S](sketch:sk_00000001)\n\n![C](canvas:cv_00000001 \"x\")\n\n![Other](sketch:sk_00000003)";
+    let idea = id(&create_idea(&c, &p, json!({"description": text})).await);
+    let old = id(&create_idea(&c, &p, json!({"title": "Older"})).await);
+    let said = c.post(&format!("{API}/{old}/comments"), json!({"body": "![S](sketch:sk_00000004)"})).await;
+    assert_eq!(said.status, 201);
+
+    let owner = |table: &'static str, i: &'static str| {
+        let s = &s;
+        async move { text_of(s, table, i).await }
+    };
+    assert_eq!(owner("sketch", "sk_00000001").await, format!("{idea} {p}"));
+    assert_eq!(owner("canvas", "cv_00000001").await, format!("{idea} {p}"));
+    assert_eq!(owner("sketch", "sk_00000002").await, "new-idea -", "not placed by this idea");
+    assert_eq!(owner("sketch", "sk_00000003").await, "IDEA-99 -", "it belongs to another idea");
+    assert_eq!(owner("sketch", "sk_00000004").await, format!("{old} {p}"), "\"Add to it instead\" brings it along");
+}
+
+/// The owner and the project of a drawing.
+async fn text_of(s: &Server, table: &str, i: &str) -> String {
+    let sql = format!("SELECT owner_id || ' ' || COALESCE(project_id, '-') FROM {table} WHERE id = ?");
+    text(s, &sql, &[json!(i)]).await.expect("the drawing")
+}

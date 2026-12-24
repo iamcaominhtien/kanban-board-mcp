@@ -52,6 +52,20 @@ export default {
       await p.getByRole('button', { name: 'Exploring' }).click();
       await p.getByText('Offline mode for the board').first().waitFor();
     });
+    await s.step('Quick add names an archived idea that is the same, with the reason, and restores it instead of making a second one', async () => {
+      await p.getByTestId('new-idea').click();
+      const box = p.getByTestId('quick-add');
+      await box.getByRole('textbox', { name: 'Idea title' }).fill('Keyboard shortcuts cheat sheet');
+      await box.getByText('Archived: Not now. “Maybe next quarter”').waitFor();
+      if (await box.getByRole('button', { name: 'Add to it instead' }).count()) throw new Error('an archived idea takes no text before it is restored');
+      await box.getByRole('button', { name: 'Restore it instead' }).click();
+      await p.getByText('Restored IDEA-2 to Exploring').waitFor();
+      const get = async (path) => (await p.request.get(new URL(path, p.url()).href)).json();
+      if ((await get('/api/idea-tickets/IDEA-2')).stage !== 'exploring') throw new Error('IDEA-2 should be back in Exploring');
+      if ((await get('/api/idea-tickets/IDEA-2/comments')).length !== 1) throw new Error('the typed text should be a comment on IDEA-2');
+      if ((await get('/api/idea-tickets/space?scope=all')).length !== 2) throw new Error('restoring must not make a second idea');
+      await p.getByRole('button', { name: 'Close notification' }).first().click();
+    });
     await s.step('Stages view shows the idea in a column', async () => {
       await p.getByRole('tab', { name: 'Stages' }).click();
       await p.getByText('Offline mode for the board').first().waitFor();
@@ -176,7 +190,8 @@ export default {
       if (await p.getByRole('button', { name: 'Mark validated' }).count()) throw new Error('a viewer is offered Mark validated');
       await p.getByTestId('new-idea').click();
       await p.getByRole('dialog').waitFor();
-      await p.getByRole('button', { name: 'Add details or paste a picture' }).waitFor();
+      await p.getByRole('button', { name: 'Paste a picture' }).click();
+      await p.getByRole('button', { name: 'Details', exact: true }).waitFor();
       for (const tool of ['quick-add-sketch', 'quick-add-canvas']) {
         if (await p.getByTestId(tool).count()) throw new Error(`a viewer is offered ${tool}`);
       }

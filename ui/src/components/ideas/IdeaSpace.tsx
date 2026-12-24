@@ -4,7 +4,7 @@ import { useIdeaCounts, useIdeaList, type IdeaListParams } from '../../api/ideas
 import type { Project } from '../../types';
 import { STAGE_LABELS } from '../../types/idea';
 import type { IdeaBucketCounts, IdeaRow, IdeaScope, IdeaSource, IdeaStage } from '../../types/idea';
-import { useIdeaCapture } from './IdeaCapture';
+import { useIdeaCapture } from './captureContext';
 import { useAppCommand } from '../../utils/appCommands';
 import { IdeaList, NoMatch, ReadinessLegend, StageChips, type StageFilter } from './IdeaList';
 import { IdeaMatrix } from './IdeaMatrix';

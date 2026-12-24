@@ -4,6 +4,7 @@ import { Board } from './components/Board';
 import { IdeaSpace } from './components/ideas/IdeaSpace';
 import { IdeaCaptureProvider } from './components/ideas/IdeaCapture';
 import { IdeaLinksProvider } from './components/ideas/ideaLinks';
+import { OPEN_SOURCE_EVENT, revealSource } from './components/ideas/ideaSource';
 import { useIdeaCounts } from './api/ideas';
 import { MembersPanel } from './components/MembersPanel';
 import { ProjectSidebar } from './components/ProjectSidebar';
@@ -60,6 +61,9 @@ import { AiPausedBanner, PauseAllButton } from './components/ai/AiDialogs';
 import { DragConfirm } from './components/ai/DragConfirm';
 import { AiHoverHost } from './components/ai/MentionPill';
 import type { BoardRun } from './types/ai';
+import type { DocsPage } from './types/docs';
+import type { IdeaSourceRef } from './types/idea';
+import { client } from './api/client';
 import { AssistProvider, useAssist, useAssistShortcut } from './components/assist/AssistContext';
 import { AssistDock } from './components/assist/AssistDock';
 import { AskAiButton, BoardHealthChip } from './components/assist/AssistEntry';
@@ -563,6 +567,51 @@ export default function App() {
     };
     window.addEventListener(OPEN_DOC_EVENT, open);
     return () => window.removeEventListener(OPEN_DOC_EVENT, open);
+  }, []);
+
+  /** Show the place an idea was made from: its Doc, ticket or comment, at the text that was highlighted. */
+  async function showIdeaSource(ref: IdeaSourceRef) {
+    if (!ref.id) return;
+    const onDoc = ref.kind === 'doc' || ref.place === 'doc';
+    const what = onDoc ? `The Doc “${ref.label ?? ref.id}”` : `The ticket ${ref.id}`;
+    let project: string;
+    try {
+      project = onDoc
+        ? (await client.get<DocsPage>(`/docs/pages/${ref.id}`)).data.projectId
+        : (await getTicket(ref.id)).projectId;
+    } catch (err) {
+      const status = (err as { response?: { status?: number } }).response?.status;
+      if (status === 404 || status === 410)
+        toast.warning(`${what} is not there any more`, 'It was deleted. The idea keeps the text you highlighted.');
+      else toast.error('Could not open the source', extractError(err));
+      return;
+    }
+    // the ticket's comments and the Doc's comment panel open the comment the address names
+    const wantsHash = !!ref.anchor && (!onDoc || ref.panel);
+    const setHash = (hash: string) => {
+      const url = new URL(window.location.href);
+      url.hash = hash;
+      window.history.replaceState({}, '', url.toString());
+    };
+    if (wantsHash) setHash(ref.anchor!);
+    if (onDoc) {
+      switchToProject(project);
+      setActiveBoard('main');
+      openDocsPage(ref.id);
+    } else await openTicketFromIdeas(ref.id);
+    const found = await revealSource(ref);
+    if (wantsHash && window.location.hash === `#${ref.anchor}`) setHash('');
+    if (found === 'none' && ref.kind === 'comment')
+      toast.warning('That comment is not there any more', 'The idea keeps the text you highlighted.');
+    else if (found === 'place' && ref.quote)
+      toast.warning('The text has changed since', `This is where it was. The idea keeps the text you highlighted.`);
+  }
+  const showIdeaSourceRef = useRef(showIdeaSource);
+  showIdeaSourceRef.current = showIdeaSource;
+  useEffect(() => {
+    const open = (e: Event) => void showIdeaSourceRef.current((e as CustomEvent<IdeaSourceRef>).detail);
+    window.addEventListener(OPEN_SOURCE_EVENT, open);
+    return () => window.removeEventListener(OPEN_SOURCE_EVENT, open);
   }, []);
 
   function openTicketModal(ticketId: string) {
