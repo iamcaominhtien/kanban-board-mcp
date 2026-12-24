@@ -187,7 +187,8 @@ impl Nrow {
         }
     }
 
-    pub async fn insert(&self, pool: &SqlitePool) {
+    /// Insert it, through the pool or in a transaction.
+    pub async fn insert(&self, pool: impl sqlx::SqliteExecutor<'_>) {
         sqlx::query(
             "INSERT INTO notification (id, recipient, event_id, last_event_id, project_id, kind, needs, group_key, count, \
              items, target_kind, target_id, ticket_id, page_id, member_id, actor, title, body, data, inapp, desktop, \

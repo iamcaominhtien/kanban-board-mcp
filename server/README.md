@@ -111,6 +111,7 @@ cd server
 cargo build -p kanban-server -p kanban-mcp-stdio -p fake-claude     # the tests that go through HTTP or MCP start this build
 cargo test -p kb-docs                                               # one crate
 cargo test -p kb-docs --test test_docs                              # one test file
+python3 scripts/test.py -p kb-docs -p kb-mcp                        # several test programs at a time (what CI runs)
 ```
 
 Run the crates you changed, not the whole workspace. Tests that go through HTTP or MCP use `testkit`: it starts
