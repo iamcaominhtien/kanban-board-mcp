@@ -284,7 +284,8 @@ export function drawNightLake(ctx: CanvasRenderingContext2D, w: number, h: numbe
   for (let i = 0; i < state.fireflies; i++) {
     const left = i % 3 !== 2;
     const cx = (left ? 0.04 + fly() * 0.38 : 0.68 + fly() * 0.3) * w;
-    const cy = water - h * 0.02 - fly() * h * 0.2;
+    // low over the shore and the water, where the cards above do not reach
+    const cy = water + h * 0.04 - fly() * h * 0.12;
     const phase = fly() * 6;
     const x = cx + Math.sin(t * 0.35 + phase) * unit * 3;
     const y = cy + Math.sin(t * 0.6 + phase * 2) * unit * 1.6;

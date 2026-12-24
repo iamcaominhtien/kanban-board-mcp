@@ -171,13 +171,13 @@
 }
 
 /* a narrow card: the reason goes under the title, which keeps the width */
-@container (max-width: 340px) {
+@container (max-width: 300px) {
   .row {
     flex-wrap: wrap;
   }
 
   .title {
-    flex-basis: 60%;
+    flex-basis: 9em;
   }
 
   .reason {
