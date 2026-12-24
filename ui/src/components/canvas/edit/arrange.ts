@@ -50,6 +50,14 @@ export function aligned(boxes: Box[], side: Side, all: Box = around(boxes)): { x
   });
 }
 
+/** Whether moving each box to its new place would lay two of them over each other that are apart now. */
+export function stacks(boxes: Box[], to: { x: number; y: number }[]): boolean {
+  const over = (a: Box, b: Box) =>
+    a.x < b.x + b.width - 1 && b.x < a.x + a.width - 1 && a.y < b.y + b.height - 1 && b.y < a.y + a.height - 1;
+  const moved = boxes.map((b, i) => ({ ...b, x: to[i].x, y: to[i].y }));
+  return moved.some((a, i) => moved.some((b, j) => j > i && over(a, b) && !over(boxes[i], boxes[j])));
+}
+
 /** Where each box goes so that the spaces between them are equal. The first and the last stay. */
 export function spread(boxes: Box[], across: boolean): { x: number; y: number }[] {
   const start = (b: Box) => (across ? b.x : b.y);

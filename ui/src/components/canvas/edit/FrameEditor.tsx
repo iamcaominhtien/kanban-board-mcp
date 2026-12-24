@@ -22,9 +22,20 @@ import { componentOf, InsertPanel, type Thing } from '../shell/InsertPanel';
 import insertStyles from '../shell/InsertPanel.module.css';
 import { ShellIcon } from '../shell/ShellIcon';
 import shell from '../shell/Shell.module.css';
-import { aligned, around, groupTag, placed, putAt, spread, type Decls, type Side as Edge } from './arrange';
+import { aligned, around, groupTag, placed, putAt, spread, stacks, type Decls, type Side as Edge } from './arrange';
 import { clip, clipboard, dressed, hold, sameText, type Clipboard } from './clipboard';
-import { axisOf, backInLine, dropAt, isFree, movedFreely, stepPlace, writtenIndex, type Drop } from './drop';
+import {
+  axisOf,
+  backInLine,
+  dropAt,
+  isFree,
+  movedFreely,
+  noDropWords,
+  stepPlace,
+  withEmptied,
+  writtenIndex,
+  type Drop,
+} from './drop';
 import { servedTags } from './editCopy';
 import {
   PICTURE_TYPES,
@@ -431,6 +442,9 @@ export function FrameEditor(props: Props) {
   /** Counts the changes of the page, for the panels. */
   const [turn, turned] = useReducer((n: number) => n + 1, 0);
   const [hover, setHover] = useState<Element | null>(null);
+  /** The selected part whose label the pointer is on. */
+  const [underPointer, setUnderPointer] = useState<Element | null>(null);
+  const badge = useRef<HTMLSpanElement>(null);
   const [ring, setRing] = useState<Element | null>(null);
   /** The part that was selected with Enter: the keyboard's ring stays around it while it is the selected one. */
   const [byKey, setByKey] = useState<Element | null>(null);
@@ -583,10 +597,10 @@ export function FrameEditor(props: Props) {
   }, []);
 
   const tellTimer = useRef<number | undefined>(undefined);
-  const tell = (words: string) => {
+  const tell = (words: string, ms = 1200) => {
     setTold(words);
     window.clearTimeout(tellTimer.current);
-    tellTimer.current = window.setTimeout(() => setTold(null), 1200);
+    tellTimer.current = window.setTimeout(() => setTold(null), ms);
   };
   useEffect(() => () => window.clearTimeout(tellTimer.current), []);
 
@@ -895,7 +909,7 @@ export function FrameEditor(props: Props) {
       setSel(null);
       setHover(null);
       // a picture on its way is given up, and with it the box that was made for it
-      const stay = mine.filter((el) => {
+      const stay = withEmptied(mine).filter((el) => {
         const job = jobs.current.find((j) => j.el === el && !j.stop.signal.aborted);
         job?.stop.abort();
         if (job) void takeOut(job);
@@ -984,6 +998,23 @@ export function FrameEditor(props: Props) {
     );
     turned();
     return tag;
+  };
+  /** Where a part would stand if nothing of the frame's own style were in the way of these declarations. */
+  const unheld = (el: HTMLElement, decls: Record<string, string>) => {
+    const old = el.getAttribute('style');
+    preview(el, old, forced(decls));
+    const box = boxOf(el);
+    restore(el, old);
+    return box;
+  };
+  const sayIfHeld = (el: HTMLElement, wanted: Box) => {
+    if (shiftedBy(el, wanted) > 1.5) tell('The frame’s own style holds it there', 4000);
+  };
+  /** Set what a drag made, and say so when the frame's own style puts the part back. */
+  const dragged = (el: HTMLElement, decls: Record<string, string>) => {
+    const wanted = unheld(el, decls);
+    lookNow([el], decls);
+    sayIfHeld(el, wanted);
   };
   const stepped = (step: OneStep | undefined, tag: number | null) => {
     if (step && tag !== null) step.tag = tag;
@@ -1084,7 +1115,10 @@ export function FrameEditor(props: Props) {
     holding(() =>
       change(els, (parts) => {
         const mine = only(parts);
-        const decls = placed(mine, to(mine.map(boxOf), mine));
+        const were = mine.map(boxOf);
+        const spots = to(were, mine);
+        if (!mine.every(isFree) && stacks(were, spots)) return tell('That would put them on top of each other', 4000);
+        const decls = placed(mine, spots);
         if (lookNow(mine, (el) => decls[mine.indexOf(el)]) === null) tell('Already there');
       }),
     );
@@ -2139,6 +2173,11 @@ export function FrameEditor(props: Props) {
       const p = pointOf(e);
       const hit = pick(p.x, p.y);
       if (hit !== hover) setHover(hit);
+      // the label gives way to what the pointer wants to see under it
+      const r = badge.current?.getBoundingClientRect();
+      const on =
+        !!r?.width && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+      setUnderPointer(on && !(hit && sel?.contains(hit)) ? sel : null);
       const top = stackAt(session.current!.doc!, p.x, p.y)[0];
       const shut = top && underLock(top) ? top.closest(`[${LOCKED}]`) : null;
       if (shut !== lockedAt.current) {
@@ -2213,8 +2252,10 @@ export function FrameEditor(props: Props) {
     if (a.kind === 'resize') {
       const { el, decls, drawn, out } = a;
       // pulled against the side of the box it is in, or back to where it began
-      if (!decls || !out || !here(el) || a.kept) return;
-      return safely(() => void (drawn ? session.current!.sizeDrawn(el, decls) : styleBy(el, decls)));
+      if (!decls || !out || !here(el)) return;
+      // it did not get another size at all: the handle was brought back, or the frame's own style holds it
+      if (a.kept) return void (drawn || sayIfHeld(el, unheld(el, decls)));
+      return safely(() => void (drawn ? session.current!.sizeDrawn(el, decls) : dragged(el, decls)));
     }
     if (a.free) {
       const { to, spot } = a;
@@ -2239,7 +2280,7 @@ export function FrameEditor(props: Props) {
         const old = el.getAttribute('style');
         const decls = putAt(el, old, {}, to.x, to.y, spot);
         restore(el, old);
-        styleBy(el, decls);
+        dragged(el, decls);
       });
     }
     if (a.drop && a.group) return placeAll(a.group, a.drop.parent, a.drop.before);
@@ -2926,6 +2967,9 @@ export function FrameEditor(props: Props) {
   const picked =
     live && isBlank(live) && !sending.some((j) => j.el === live) && !dragging && !props.inserting && !aimed;
   const pictureTop = selBox && picked ? at.top + selBox.top - 8 - 116 : 0;
+  // as one line in the empty box or beside the frame it covers nothing; without room for either, over the box
+  const within = picked && !!selBox && selBox.width >= 540 && selBox.height >= 44;
+  const beside = frameR + 316 <= room.w ? frameR + 8 : frameL >= 316 ? frameL - 308 : null;
   const mark = aimed?.mark;
   const aimBox = mark?.line ?? mark?.box;
   const lastAt = dropping && layer.current ? pointOf({ clientX: dropping.last.x, clientY: dropping.last.y }) : null;
@@ -2951,6 +2995,7 @@ export function FrameEditor(props: Props) {
         onPointerCancel={release}
         onPointerLeave={() => {
           setHover(null);
+          setUnderPointer(null);
           setLockSaid(null);
           lockedAt.current = null;
           window.clearTimeout(lockTimer.current);
@@ -3050,7 +3095,12 @@ export function FrameEditor(props: Props) {
           !guided &&
           !aimed &&
           (live !== shownOnce || told || keyed) && (
-            <span className={styles.badge} style={badgeAt(selBox)} data-testid="frame-badge">
+            <span
+              ref={badge}
+              className={styles.badge}
+              style={{ ...badgeAt(selBox), visibility: !told && underPointer === live ? 'hidden' : undefined }}
+              data-testid="frame-badge"
+            >
               {told ??
                 (many
                   ? `${all.length} selected`
@@ -3107,7 +3157,7 @@ export function FrameEditor(props: Props) {
             style={{ left: lastAt.x * zoom + 14, top: lastAt.y * zoom + 18 }}
             data-testid="frame-no-drop"
           >
-            Cannot drop here
+            {noDropWords(dropping.el, lastAt.x < 0 || lastAt.y < 0 || lastAt.x > board.w || lastAt.y > board.h)}
           </span>
         )}
         {blanks.map((el) => (
@@ -3264,11 +3314,26 @@ export function FrameEditor(props: Props) {
       {picked && selBox && !typing && !ask && (
         <div
           className={insertStyles.picture}
-          style={{
-            left: Math.min(Math.max(8, at.left + selBox.left), Math.max(8, room.w - 308)),
-            // over the box; where the plane begins, under it and its badge
-            top: pictureTop >= 60 ? pictureTop : Math.min(at.top + selBox.top + selBox.height + 40, room.h - 200),
-          }}
+          style={
+            within
+              ? {
+                  left: at.left + selBox.left + selBox.width / 2,
+                  top: at.top + selBox.top + selBox.height / 2,
+                  transform: 'translate(-50%, -50%)',
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  width: 'max-content',
+                  padding: '4px 10px',
+                }
+              : beside === null
+                ? {
+                    left: Math.min(Math.max(8, at.left + selBox.left), Math.max(8, room.w - 308)),
+                    // over the box; where the plane begins, under it and its badge
+                    top:
+                      pictureTop >= 60 ? pictureTop : Math.min(at.top + selBox.top + selBox.height + 40, room.h - 200),
+                  }
+                : { left: beside, top: Math.max(60, Math.min(at.top + selBox.top, room.h - 200)) }
+          }
           data-ui
           data-testid="frame-picture-card"
         >

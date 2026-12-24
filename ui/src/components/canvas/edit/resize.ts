@@ -113,7 +113,9 @@ export function sizeTo(
     const d: Record<string, string> = { ...base, ...start.also };
     if ('!' in d) {
       delete d['!'];
-      for (const p of ['width', 'height']) if (d[p]) d[p] += ' !important';
+      // the most and the least too: a rule may force those as well
+      for (const p of ['width', 'height', 'max-width', 'min-width', 'max-height', 'min-height'])
+        if (d[p]) d[p] += ' !important';
     }
     return d;
   };

@@ -213,6 +213,29 @@ export function placeIn(box: HTMLElement, el: Element, point: { x: number; y: nu
   return { parent: box, before, same, line: same ? null : line, box: mine ? null : whole };
 }
 
+/** The parts to delete, with a table section in place of its rows when no row would be left in it. */
+export function withEmptied(els: HTMLElement[]): HTMLElement[] {
+  const out = els.map((el) => {
+    const section = el.localName === 'tr' ? el.parentElement : null;
+    const goes =
+      !!section?.matches('thead[data-kb-id], tbody[data-kb-id], tfoot[data-kb-id]') &&
+      Array.from(section.children).every((row) => els.includes(row as HTMLElement));
+    return goes ? section! : el;
+  });
+  return [...new Set(out)];
+}
+
+/**
+ * What is said beside the pointer when nothing under it can take a dragged part.
+ * @param outside - Whether the pointer is past the edge of the frame.
+ */
+export function noDropWords(el: Element, outside: boolean): string {
+  if (outside) return 'Cannot drop here: outside the frame';
+  if (el.localName === 'li') return 'Cannot drop here: a list item stays in a list';
+  if (/^(tr|td|th)$/.test(el.localName)) return 'Cannot drop here: it stays in its table';
+  return 'Cannot drop here: nothing there can hold it';
+}
+
 /** Which way arrow keys move a part in its box: `x` for a row, `y` for a column, both for a wrapped row or a grid. */
 export function axisOf(el: Element): { across: boolean; wraps: boolean } {
   const parent = el.parentElement!;

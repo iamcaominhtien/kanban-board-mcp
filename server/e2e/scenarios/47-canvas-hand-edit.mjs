@@ -82,6 +82,11 @@ const FRAMES = {
   draw();
 </script>`,
   ),
+  // rules of the page that are marked important: the most a box may be wide, and the place of another
+  held: page(
+    '.held{max-width:160px !important;height:60px;background:#dfe6dc} .pinned{position:absolute;left:40px !important;top:200px;width:120px;height:40px;background:#dfe6dc}',
+    '<h1>Giữ</h1>\n<div class="held">Khối</div>\n<div class="pinned">Ghim</div>',
+  ),
 };
 
 export default {
@@ -568,6 +573,38 @@ export default {
         if (Math.abs(box.y - card.y) > 9 || Math.abs(box.height - card.h) > 9) throw new Error(`what is selected: ${JSON.stringify([box, card])}`);
         await leave();
       });
+      await s.step('a part carried out of the frame says why it cannot be dropped there', async () => {
+        await open('still');
+        const [card, frame] = [await at('#c1'), await copy().first().boundingBox()];
+        await drag(await edge('#c1'), [frame.x - 30, card.y + 20], async () =>
+          same(await p.getByTestId('frame-no-drop').innerText(), 'Cannot drop here: outside the frame', 'the reason'),
+        );
+        // the label under the selected part gives way when the text below it is pointed at
+        await pick('#c1 b');
+        const badge = p.getByTestId('frame-badge');
+        await badge.waitFor();
+        const label = await badge.boundingBox();
+        await p.mouse.move(label.x + label.width - 4, label.y + label.height / 2);
+        await badge.waitFor({ state: 'hidden' });
+        await p.mouse.move(...mid(await at('#c1 b')));
+        await badge.waitFor();
+        await leave();
+      });
+      await s.step('a size the page caps still grows; a place the page holds says so', async () => {
+        await open('held');
+        await pick('.held');
+        const was = await at('.held');
+        const e = await p.locator('[data-side="e"]').boundingBox();
+        await drag([e.x + e.width / 2, e.y + e.height / 2], [e.x + 100, e.y + e.height / 2]);
+        await until(async () => (await at('.held')).w > was.w + 60, 'wider than the page let it be');
+        await p.keyboard.press('Escape');
+        const pinned = await at('.pinned');
+        await drag(mid(pinned), [mid(pinned)[0] + 90, mid(pinned)[1]]);
+        await p.getByTestId('frame-badge').filter({ hasText: 'The frame’s own style holds it there' }).waitFor();
+        await leave();
+        await undoAll();
+        await until(async () => (await bytesOf('held')) === FRAMES.held, 'the first bytes');
+      });
       await s.step('what could not be saved is told about when the canvas is opened again', async () => {
         const content = (u) => u.pathname.endsWith('/content');
         await open('covered');
@@ -739,6 +776,14 @@ export default {
         const [window] = await Promise.all([p.waitForEvent('filechooser'), insert('image')]);
         await window.setFiles(png('ảnh bìa.png'));
         await until(() => look((d) => d.images[0]?.getAttribute('src') === 'added-pictures/anh-bia.png' && d.images[0].naturalWidth > 0), 'the picture');
+        // the card of a box that waits for its picture covers nothing above the box
+        await Promise.all([p.waitForEvent('filechooser'), insert('image')]);
+        const asks = await p.getByTestId('frame-picture-card').boundingBox();
+        const [shown, empty] = [await copy().first().boundingBox(), await at('img:not([src])')];
+        const beside = asks.x >= shown.x + shown.width || shown.x >= asks.x + asks.width;
+        if (!beside && asks.y < empty.y - 1) throw new Error(`the card covers what is above the box: ${JSON.stringify([asks, empty])}`);
+        await p.keyboard.press('Control+z');
+        await until(() => look((d) => d.images.length === 1), 'the empty box is gone');
         await leave();
         await until(async () => (await bytesOf(made)).includes('anh-bia.png'), 'the server has it');
         const now = await bytesOf(made);
