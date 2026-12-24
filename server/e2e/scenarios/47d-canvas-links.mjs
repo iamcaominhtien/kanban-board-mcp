@@ -251,6 +251,11 @@ export default {
         await closePresent();
       });
       await s.step('on a phone the links still work, with Back', async () => {
+        const b = (await canvas()).doc.boards.find((x) => x.id === idOf.next);
+        const dead = fs.mkdtempSync(path.join(folder, 'dead-'));
+        const html = (await bytesOf('next')).replace('</body>', '<button id="nowhere" data-kb-link="zzgone">Nowhere</button></body>');
+        fs.writeFileSync(path.join(dead, b.content.entry), html);
+        await mcpWrite({ action: 'canvas_update', canvas_id: cv, board_id: idOf.next, path: dead });
         await p.setViewportSize({ width: 390, height: 844 });
         await p.goto(new URL(`/?canvas=${cv}`, s.server.base).href);
         await p.locator('#kb-splash').waitFor({ state: 'detached', timeout: 20000 });
@@ -266,6 +271,15 @@ export default {
         }, 'the name and the read only line hug the frame');
         await inFrame('#go').click();
         await present().getByText('next', { exact: true }).first().waitFor();
+        // the way back stays on the screen, so a warning has to stand above it, not under it
+        await inFrame('#nowhere').click();
+        const warn = present().getByTestId('present-warning');
+        await until(async () => {
+          const above = await warn.boundingBox();
+          const below = await present().getByTestId('present-message').boundingBox();
+          return above.y + above.height <= below.y;
+        }, 'the warning stands above the way back');
+        await warn.getByRole('button', { name: 'OK' }).click();
         await present().getByTestId('present-message').getByRole('button', { name: 'Back' }).click();
         await present().getByText('home', { exact: true }).first().waitFor();
       });

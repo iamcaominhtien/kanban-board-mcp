@@ -690,10 +690,6 @@ p.bad {
 .phoneStage .held {
   margin: 0 auto auto;
 }
-.phoneStage .warn,
-.phoneStage .toast {
-  bottom: 12px;
-}
 .readOnly {
   width: 0;
   min-width: 100%;

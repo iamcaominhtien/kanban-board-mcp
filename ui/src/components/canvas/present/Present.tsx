@@ -703,7 +703,8 @@ export function Present({ request, me, onClose, onEdit }: Props) {
             <div className={styles.stage} ref={stage}>
               <div className={styles.inner}>{content}</div>
             </div>
-            {messages}
+            {/* one above the other, as on a computer: the way back of a link stays and must not cover a warning */}
+            <div className={styles.dock}>{messages}</div>
           </div>
         </PresentPhone>
       ) : (
