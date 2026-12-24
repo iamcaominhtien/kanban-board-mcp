@@ -194,7 +194,7 @@ export function Present({ request, me, onClose, onEdit }: Props) {
   useEffect(() => {
     if (!message) return;
     // a phone has no Backspace: the way back of a link stays until the person moves on
-    if (phone && message.action) return;
+    if (phone && message.action?.label === 'Back') return;
     const timer = window.setTimeout(() => setMessage(null), 6000);
     return () => window.clearTimeout(timer);
   }, [message, phone]);

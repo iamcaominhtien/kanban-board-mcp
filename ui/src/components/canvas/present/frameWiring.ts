@@ -136,6 +136,8 @@ export function wireFrame(doc: Document, hooks: () => FrameHooks, accent: string
       const linked = linkedFrom(el);
       if (e.key === 'Enter' && linked && linked === el && !linked.matches(HAS_ENTER)) {
         e.preventDefault();
+        // a key handler of the frame's own would click it, and follow it a second time
+        e.stopPropagation();
         hooks().follow(linkOf(linked));
         return;
       }

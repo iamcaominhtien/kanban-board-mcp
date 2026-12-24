@@ -229,10 +229,18 @@ test('Pages: the list is on the left, and in the name of the page in the top bar
   await wait(1000);
   const added = calls.find((c) => c.method === 'PATCH')?.body as Patch;
   expect(added.upsert?.pages).toHaveLength(1);
-  // Present from the new, empty page is asked for that page
+  // Present from the new, empty page is asked for that page, also with a note of it selected
+  plane().focus();
+  key('n');
+  fireEvent.pointerDown(plane(), { button: 0, clientX: 300, clientY: 200 });
+  fireEvent.pointerUp(window, { button: 0, clientX: 300, clientY: 200 });
+  await wait(100);
+  expect(document.querySelectorAll('[data-kind="note"]')).toHaveLength(1);
   click('canvas-present-btn');
   await wait(1000);
-  expect(api.present).toHaveBeenLastCalledWith(expect.objectContaining({ pageId: added.upsert?.pages?.[0].id }));
+  expect(api.present).toHaveBeenLastCalledWith(
+    expect.objectContaining({ boardId: undefined, pageId: added.upsert?.pages?.[0].id }),
+  );
 });
 
 test('Undo, Redo, look, History, Comments, Present and Done are in the top bar', async () => {

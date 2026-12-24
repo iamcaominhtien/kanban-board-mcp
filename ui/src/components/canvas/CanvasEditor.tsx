@@ -1846,7 +1846,9 @@ export function CanvasEditor({
     // the frame that is selected, else the first one by frame order
     // on a page with no frames Present says so instead of showing another page
     const empty = !!pageId && !doc?.boards.some((b) => b.page === pageId);
-    api.present({ id: canvas.id, boardId: from ?? oneBoard?.id ?? sel[0], pageId: empty ? pageId : undefined });
+    // (a selected note there is not a frame to start from)
+    const boardId = from ?? (empty ? undefined : (oneBoard?.id ?? sel[0]));
+    api.present({ id: canvas.id, boardId, pageId: empty ? pageId : undefined });
   };
   /** Whether leaving would lose a change of the shared styles that could not be saved; then it is said first. */
   const stylesUnsaved = (leaveAnyway: () => void) => {

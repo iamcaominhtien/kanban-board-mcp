@@ -530,6 +530,23 @@ describe('on a phone', () => {
     vi.useRealTimers();
   });
 
+  test('any other message goes by itself, as on a computer', async () => {
+    threads = [thread('t1', 1, 'b_aaaaaaaa', 'bigger button')];
+    await open();
+    const pin = await waitFor(() => {
+      const found = screen.getByTestId('present-board').querySelector<HTMLElement>('button');
+      expect(found).toBeTruthy();
+      return found!;
+    });
+    fireEvent.click(pin);
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Resolve' })));
+    expect(screen.getByTestId('present-message').textContent).toContain('Comment resolved');
+    act(() => void vi.advanceTimersByTime(20000));
+    expect(screen.queryByTestId('present-message')).toBeNull();
+    vi.useRealTimers();
+  });
+
   test('one frame at a time within its page, with the pages in a sheet', async () => {
     await open();
     expect(screen.getByText('Read only on a phone. Edit on a computer.')).toBeTruthy();
@@ -649,6 +666,14 @@ test('Enter follows a linked element the browser would not click, whatever role 
   wireFrame(doc, () => hooks, '#123456');
   for (const el of doc.querySelectorAll('[data-kb-link]'))
     el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  // a handler of the frame's own on the same key does not hear it: it would click the element again
+  const own = vi.fn();
+  doc.querySelector('[data-kb-link="b_role"]')!.addEventListener('keydown', own);
+  doc
+    .querySelector('[data-kb-link="b_role"]')!
+    .dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  expect(own).not.toHaveBeenCalled();
+  hooks.follow.mock.calls.pop();
   // the button and the field are the browser's to press
   expect(hooks.follow.mock.calls).toEqual([['b_menu'], ['b_role']]);
 });
