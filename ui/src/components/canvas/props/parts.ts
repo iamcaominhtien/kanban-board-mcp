@@ -168,7 +168,10 @@ const written = (el: Element, from: Element) => el.hasAttribute('data-kb-id') ||
 /** Give an icon another drawing. Its size, colour and place stay. */
 export function redraw(svg: Element, icon: IconChoice, colour: string): Make {
   const kids = Array.from(svg.children).filter((k) => written(k, svg));
-  const only = kids.length === 1 && kids[0].localName === 'path' ? kids[0] : null;
+  // a path with a look of its own would not take that of the icon
+  const own = ['fill', 'stroke', 'style', 'transform'];
+  const only =
+    kids.length === 1 && kids[0].localName === 'path' && !own.some((a) => kids[0].hasAttribute(a)) ? kids[0] : null;
   const css = svg.ownerDocument.defaultView!.getComputedStyle(svg);
   const lines = css.stroke !== 'none' && css.fill === 'none';
   return (s) =>

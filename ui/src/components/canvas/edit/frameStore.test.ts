@@ -69,6 +69,22 @@ describe('the pages of the frames changed by hand', () => {
     expect(events.saved).toHaveBeenCalledTimes(1);
   });
 
+  it('gives back the page of an author who wrote no body tag, once everything is undone', async () => {
+    const page = '<!doctype html><title>x</title>\n<p>one</p>\n';
+    api.fetchBoardSource.mockResolvedValue({ files: [{ path: 'index.html', text: page }], entry: 'index.html', rev });
+    const { text } = await store.load('b_1', 3);
+    expect(text).toContain('<body>');
+    const sent = () => api.saveBoardContent.mock.lastCall![2].files[0].text;
+    store.set('b_1', text.replace('one', 'two'));
+    await flush();
+    expect(sent()).toBe(text.replace('one', 'two'));
+    store.set('b_1', text);
+    await flush();
+    expect(sent()).toBe(page);
+    expect(store.state()).toBe('saved');
+    expect(store.get('b_1')!.text).toBe(text);
+  });
+
   it('adds a picture over the newest revision, and names the pictures that are still in use', async () => {
     await store.load('b_1', 3);
     store.set('b_1', '<img src="added-pictures/old.png">');

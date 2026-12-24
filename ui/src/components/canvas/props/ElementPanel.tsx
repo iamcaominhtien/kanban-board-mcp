@@ -11,17 +11,20 @@ import { kindOf, kindWords, layerName, type PartKind } from '../edit/tree';
 import { ShellIcon } from '../shell/ShellIcon';
 import { WEIGHT_CHOICES, readTextStyle, writeTextStyle, type TextStyle } from '../textStyle';
 import { ColourField, type SharedColour } from './ColourPicker';
-import { Group, MIXED, NumberField, Pair, PickField, Segments, Small, Switch, WordsField } from './Fields';
+import { Group, MIXED, NumberField, Pair, PickField, Segments, Small, Switch, WordsField, type Shown } from './Fields';
 import { IconPart, ItemsPart, LinePart, PicturePart, TablePart } from './ElementParts';
 import { retag } from './parts';
 import {
+  EDGES,
   SHADOWS,
   arrangeOn,
+  borderTo,
   colourAt,
   common,
   cornerOf,
   cornerTo,
   cssOf,
+  edgesOf,
   extraOf,
   extraTo,
   fillTo,
@@ -29,9 +32,11 @@ import {
   flowOf,
   flowTo,
   placeAt,
+  paintOf,
   px,
   shadowOf,
   sizeOf,
+  sizeSeen,
   spotOf,
   wayOf,
   wayTo,
@@ -99,7 +104,6 @@ const WAYS = [
   { id: 'fill', label: 'Fill' },
   { id: 'fit', label: 'Fit content' },
 ];
-const EDGES = ['top', 'right', 'bottom', 'left'] as const;
 const CORNERS = [
   ['top-left', 'Top left'],
   ['top-right', 'Top right'],
@@ -148,7 +152,14 @@ export function ElementPanel({ view, tokens, elsewhere, onChangeAll, onShare, on
   const [busy, setBusy] = useState(false);
   const asked = useRef(0);
   /** Where the words of the part are, or were before they were emptied. */
-  const lastRun = useRef<{ on: Element; at: number; child: number | null; place: number } | null>(null);
+  const lastRun = useRef<{
+    on: Element;
+    at: number;
+    child: number | null;
+    place: number;
+    /** The space before and after the words, which is not shown and stays. */
+    room: [string, string];
+  } | null>(null);
   useEffect(() => {
     if (!askColour || asked.current === askColour) return;
     asked.current = askColour;
@@ -294,10 +305,12 @@ export function ElementPanel({ view, tokens, elsewhere, onChangeAll, onShare, on
     prop: string,
     name: string | undefined,
     to: (x: HTMLElement, css: string) => Decls = (_, css) => ({ [prop]: css }),
-    opts: { none?: string; clear?: boolean; on?: HTMLElement[]; key?: string } = {},
+    opts: { none?: string; clear?: boolean; on?: HTMLElement[]; key?: string; of?: (x: HTMLElement) => string[] } = {},
   ) => {
     const on = opts.on ?? els;
-    const seen = common(on, (x) => JSON.stringify(colourAt(x, prop, rules, names)));
+    const of = opts.of ?? (() => [prop]);
+    const all = new Set(on.flatMap((x) => of(x).map((p) => JSON.stringify(colourAt(x, p, rules, names)))));
+    const [seen] = all.size > 1 ? [MIXED] : all;
     return (
       <ColourField
         label={name}
@@ -318,7 +331,7 @@ export function ElementPanel({ view, tokens, elsewhere, onChangeAll, onShare, on
         }
         onSet={(css) => {
           if (opts.on) return api.look(on, (x) => to(x, css));
-          set((x) => to(x, css), /^var\(|^transparent$/.test(css) ? {} : { prop, next: () => css });
+          set((x) => to(x, css), /^var\(|^transparent$/.test(css) ? {} : { prop: of(el)[0], next: () => css });
         }}
         onShare={(words, css) =>
           void onShare(words, css).then((made) => {
@@ -405,7 +418,7 @@ export function ElementPanel({ view, tokens, elsewhere, onChangeAll, onShare, on
             <NumberField
               key={side}
               label={cap(side)}
-              value={common(els, (x) => Math.round(x.getBoundingClientRect()[side]))}
+              value={common(els, (x) => sizeSeen(x)[side])}
               least={1}
               onBad={onBad}
               onSet={(n, step) => set((x) => sizeOf(x, { [side]: n }), { step })}
@@ -525,6 +538,11 @@ export function ElementPanel({ view, tokens, elsewhere, onChangeAll, onShare, on
     </Group>
   );
   const edged = common(els, (x) => EDGES.some((e) => px(x, `border-${e}-width`) > 0));
+  /** What every side with a border has. */
+  const edge = <T extends string | number>(read: (x: HTMLElement, e: string) => T): Shown<T> => {
+    const all = new Set(els.flatMap((x) => edgesOf(x).map((e) => read(x, e))));
+    return all.size > 1 ? MIXED : [...all][0];
+  };
   const border = () => (
     <Group
       name="Border"
@@ -547,20 +565,23 @@ export function ElementPanel({ view, tokens, elsewhere, onChangeAll, onShare, on
         )
       }
     >
-      {colour('border-top-color', 'Colour', (_, css) => ({ 'border-color': css }), { clear: false })}
+      {colour('border-top-color', 'Colour', (x, css) => borderTo(x, 'color', css), {
+        clear: false,
+        of: (x) => edgesOf(x).map((e) => `border-${e}-color`),
+      })}
       <Pair>
         {(onBad) => (
           <>
             <NumberField
               label="Width"
-              value={common(els, (x) => px(x, 'border-top-width'))}
+              value={edge((x, e) => px(x, `border-${e}-width`))}
               least={0}
               onBad={onBad}
               onSet={(n, step) =>
                 set(
                   (x) => ({
-                    'border-width': `${n}px`,
-                    ...(cssOf(x).borderTopStyle === 'none' ? { 'border-style': 'solid' } : {}),
+                    ...borderTo(x, 'width', `${n}px`),
+                    ...(edged === false && cssOf(x).borderTopStyle === 'none' ? { 'border-style': 'solid' } : {}),
                   }),
                   { step },
                 )
@@ -569,15 +590,15 @@ export function ElementPanel({ view, tokens, elsewhere, onChangeAll, onShare, on
             />
             <PickField
               label="Style"
-              value={common(els, (x) => cssOf(x).borderTopStyle)}
+              value={edge((x, e) => cssOf(x).getPropertyValue(`border-${e}-style`))}
               choices={[...STYLES, ...(edged ? [] : [{ id: 'none', label: 'None' }])]}
-              onSet={(v) => set({ 'border-style': v })}
+              onSet={(v) => set((x) => borderTo(x, 'style', v))}
               testId="props-border-style"
             />
           </>
         )}
       </Pair>
-      {about(/^border(-(width|style|color|top-color))?$/)}
+      {about(/^border(-(top|right|bottom|left))?(-(width|style|color))?$/)}
     </Group>
   );
   const radius = (x: HTMLElement, c: string) => {
@@ -871,6 +892,14 @@ export function ElementPanel({ view, tokens, elsewhere, onChangeAll, onShare, on
           setAttribute(s, idOf(x), name, value),
       step,
     );
+  const iconColour = () => {
+    const { on, prop } = paintOf(el);
+    return colour(prop, 'Colour', undefined, {
+      clear: false,
+      ...(on[0] === el ? {} : { on: on as HTMLElement[] }),
+      key: 'icon-colour',
+    });
+  };
   const wordsField = (name: string, on: HTMLElement = el) => {
     if (on.localName === 'input')
       return (
@@ -890,6 +919,7 @@ export function ElementPanel({ view, tokens, elsewhere, onChangeAll, onShare, on
         at: [on, ...Array.from(on.querySelectorAll<HTMLElement>('*'))].indexOf(run.el),
         child: run.child,
         place: run.node ? elementsBefore(run.node) : 0,
+        room: [/^\s*/.exec(run.node?.data ?? '')![0], /\S(\s*)$/.exec(run.node?.data ?? '')?.[1] ?? ''],
       };
     else if (lastRun.current?.on !== on)
       lastRun.current = {
@@ -897,8 +927,9 @@ export function ElementPanel({ view, tokens, elsewhere, onChangeAll, onShare, on
         at: 0,
         child: on.children.length ? on.childNodes.length : null,
         place: on.children.length,
+        room: ['', ''],
       };
-    const { at, child, place } = lastRun.current;
+    const { at, child, place, room } = lastRun.current;
     return (
       <WordsField
         label={name}
@@ -909,7 +940,13 @@ export function ElementPanel({ view, tokens, elsewhere, onChangeAll, onShare, on
             [on],
             ([x]) =>
               (s) =>
-                putWords(s, idOf(at ? x.querySelectorAll('*')[at - 1] : x), w, child, place),
+                putWords(
+                  s,
+                  idOf(at ? x.querySelectorAll('*')[at - 1] : x),
+                  w.trim() && room[0] + w.trim() + room[1],
+                  child,
+                  place,
+                ),
             step,
           )
         }
@@ -1074,13 +1111,13 @@ export function ElementPanel({ view, tokens, elsewhere, onChangeAll, onShare, on
             <IconPart svg={el} api={api} />
             <NumberField
               label="Size"
-              value={Math.round(el.getBoundingClientRect().width)}
+              value={Math.round(px(el, 'width')) || sizeSeen(el).width}
               least={1}
               onSet={(n, step) => set({ width: `${n}px`, height: `${n}px` }, { step })}
               testId="props-icon-size"
             />
-            {colour(cssOf(el).stroke !== 'none' ? 'stroke' : 'fill', 'Colour', undefined, { clear: false })}
-            {about(/^(stroke|fill|width|height)$/)}
+            {iconColour()}
+            {about(/^(stroke|fill|color|width|height)$/)}
             <WordsField
               label="Description (read aloud)"
               value={el.getAttribute('aria-label') ?? ''}

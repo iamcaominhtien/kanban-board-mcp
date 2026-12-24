@@ -32,6 +32,8 @@ const FRAMES = {
   document.querySelector('button').onclick = (e) => { e.target.textContent = 'Bấm ' + (++n); };
 </script>`,
   ),
+  // no body tag, a turned box, a border on two sides, an icon in the colour of the words beside it
+  odd: '<!doctype html><title>x</title><style>body{padding:24px;font-family:system-ui} #turned{width:160px;height:48px;transform:rotate(10deg);background:hsl(120 50% 50% / .5)} #sides{margin-top:50px;height:40px;border-top:4px solid #369;border-left:1px dashed red} #send{margin-top:24px;height:44px;background:#235;color:#fff}</style>\n<div id="turned">Nghiêng</div>\n<div id="sides">Hai cạnh</div>\n<button id="send"><svg width="24" height="24" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="currentColor"></circle></svg> Gửi lại</button>\n',
 };
 const STYLES = {
   source_canvas_id: null,
@@ -480,6 +482,50 @@ export default {
         await leave();
         await p.keyboard.press('Control+z');
         await until(async () => (await bytesOf('rules')) === FRAMES.rules, 'the first bytes');
+      });
+
+      await s.step('a turned box, a border on two sides and an icon in the words’ colour show and take what is typed', async () => {
+        const undone = async (before) => {
+          for (let i = 0; i < 4 && (await text()) !== before; i++) {
+            await p.keyboard.press('Control+z');
+            await p.waitForTimeout(250);
+          }
+          same(await text(), before, 'as before');
+        };
+        await open('odd');
+        const first = await text();
+        await pick('#turned');
+        same([await t('props-width').inputValue(), await t('props-height').inputValue()], ['160', '48'], 'its own size');
+        same(await t('props-background-color').innerText(), '#40BF40 · 50%', 'the colour lets half through');
+        await setTo('props-height', 80);
+        same([await t('props-width').inputValue(), await t('props-height').inputValue()], ['160', '80'], 'what was typed');
+        await undone(first);
+
+        await pick('#sides');
+        same(await t('props-border-width').getAttribute('placeholder'), 'Mixed', 'two widths');
+        await setTo('props-border-width', 8);
+        const edges = () => look((d) => { const c = d.defaultView.getComputedStyle(d.querySelector('#sides')); return ['top', 'right', 'bottom', 'left'].map((e) => c.getPropertyValue(`border-${e}-width`)); });
+        same(await edges(), ['8px', '0px', '0px', '8px'], 'only the sides that have one');
+        await undone(first);
+
+        await pick('#send svg', { key: 'Control' });
+        same(await t('props-icon-colour').innerText(), '#FFFFFF', 'the colour it is seen in');
+        await paint('props-icon-colour', '#FF0000');
+        await until(async () => (await styleOf('#send circle', 'fill')) === 'rgb(255, 0, 0)', 'the icon to be red');
+        same(await styleOf('#send', 'color'), 'rgb(255, 255, 255)', 'the words');
+        await undone(first);
+
+        await p.keyboard.press('Escape');
+        await t('props-words').fill('');
+        await t('props-words').fill('Gửi nữa');
+        await t('props-words').press('Enter');
+        await until(async () => (await text()).includes('</svg> Gửi nữa</button>'), 'the room beside the icon to stay');
+        await leave();
+        await until(async () => (await bytesOf('odd')).includes('Gửi nữa'), 'it to be saved');
+        await open('odd');
+        await undone(first);
+        await leave();
+        await until(async () => (await bytesOf('odd')) === FRAMES.odd, 'the first bytes, without a body tag');
       });
 
       await s.step('a colour of a part the frame draws itself asks nothing, and the part still answers', async () => {

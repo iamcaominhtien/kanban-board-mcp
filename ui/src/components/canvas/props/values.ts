@@ -21,6 +21,37 @@ const round = (n: number) => Math.round(n * 100) / 100;
 /** A length in pixels as the browser gives it; `0` for `auto` and `normal`. */
 export const px = (el: Element, prop: string) => round(parseFloat(cssOf(el).getPropertyValue(prop)) || 0);
 
+/** The size of a part on its own, in whole pixels: not that of the room it takes when it is turned or zoomed. */
+export function sizeSeen(el: HTMLElement): { width: number; height: number } {
+  const r = el.getBoundingClientRect();
+  const straight =
+    el.offsetWidth === undefined ||
+    (Math.abs(r.width - el.offsetWidth) < 1 && Math.abs(r.height - el.offsetHeight) < 1);
+  const { width, height } = straight ? r : { width: el.offsetWidth, height: el.offsetHeight };
+  return { width: Math.round(width), height: Math.round(height) };
+}
+
+export const EDGES = ['top', 'right', 'bottom', 'left'] as const;
+/** The sides of a part that have a border; all four when none has. */
+export function edgesOf(el: HTMLElement): (typeof EDGES)[number][] {
+  const has = (test: (e: string) => boolean) => EDGES.filter(test);
+  const on = has((e) => px(el, `border-${e}-width`) > 0);
+  if (on.length) return on;
+  // made 0 wide a moment ago
+  const styled = has((e) => !/none|hidden/.test(cssOf(el).getPropertyValue(`border-${e}-style`)));
+  return styled.length ? styled : [...EDGES];
+}
+/** The declarations that change the border of a part on the sides that have one, and leave the other sides alone. */
+export function borderTo(el: HTMLElement, what: 'width' | 'style' | 'color', value: string): Decls {
+  const edges = edgesOf(el);
+  if (edges.length < 4) return Object.fromEntries(edges.map((e) => [`border-${e}-${what}`, value]));
+  const own = el.style.getPropertyValue(`border-${what}`)
+    ? []
+    : edges.filter((e) => el.style.getPropertyValue(`border-${e}-${what}`));
+  // a side set by itself would win over the one for all
+  return { ...Object.fromEntries(own.map((e) => [`border-${e}-${what}`, null])), [`border-${what}`]: value };
+}
+
 /** Where a part is, in what holds it. */
 export function spotOf(el: HTMLElement): { x: number; y: number } {
   if (isFree(el)) {
@@ -156,6 +187,22 @@ export function colourAt(el: HTMLElement, prop: string, rules: Rule[], names: Se
     seen: picture ? ('other' as const) : cssOf(el).getPropertyValue(prop),
     shared: name && names.has(name) && !picture ? name : null,
   };
+}
+
+/** The shapes an icon is drawn with. */
+export const SHAPES = 'path,circle,ellipse,rect,line,polyline,polygon';
+/** What gives an icon its colour: which parts, which property of them, and whether it is drawn in lines. */
+export function paintOf(svg: Element): { on: Element[]; prop: 'fill' | 'stroke' | 'color'; lines: boolean } {
+  const shapes = Array.from(svg.querySelectorAll(SHAPES)).filter((s) => !s.closest('defs,clipPath,mask'));
+  const first = shapes[0] ?? svg;
+  const prop = cssOf(first).stroke !== 'none' ? 'stroke' : 'fill';
+  const lines = prop === 'stroke';
+  const seen = (x: Element) => cssOf(x).getPropertyValue(prop);
+  const own = (x: Element) => (x as SVGElement).style.getPropertyValue(prop) || x.getAttribute(prop);
+  if (first === svg || (!own(first) && seen(first) === seen(svg))) return { on: [svg], prop, lines };
+  // it takes the colour of the words around it
+  if (/^currentcolor$/i.test(own(first) ?? '')) return { on: [svg], prop: 'color', lines };
+  return { on: shapes.filter((s) => seen(s) === seen(first)), prop, lines };
 }
 
 export const SHADOWS = [

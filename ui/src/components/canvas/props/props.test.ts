@@ -2,6 +2,7 @@
 import { describe, expect, test } from 'vitest';
 import { annotate, applyEdits, putWords, type Change } from '../edit/source';
 import { colourNumber, fromHsv, readColour, sameColour, toHsv, writeColour } from './colour';
+import { colourWords } from './ColourPicker';
 import { findIcons } from './icons';
 import {
   addColumn,
@@ -17,6 +18,7 @@ import {
   rewrite,
   shapeOf,
 } from './parts';
+import { borderTo } from './values';
 
 describe('colours', () => {
   test('what a person may type', () => {
@@ -121,5 +123,24 @@ describe('lists, dropdowns and tables', () => {
       '<table><thead><tr><th>Số</th></tr></thead><tbody><tr><td>3</td></tr></tbody></table>',
     );
     expect(done('<ul>\n<li>A</li>\n</ul>', (d) => retag([q(d, 'ul')], 'ol'))).toContain('<ol>\n<li>A</li>\n</ol>');
+  });
+});
+
+describe('what the panel reads', () => {
+  const part = (style: string) => {
+    document.body.innerHTML = `<p style="${style}">x</p>`;
+    return document.querySelector<HTMLElement>('p')!;
+  };
+  test('a border is changed only on the sides that have one', () => {
+    const two = part('border-top:4px solid red;border-left:1px dashed blue');
+    expect(borderTo(two, 'width', '8px')).toEqual({ 'border-top-width': '8px', 'border-left-width': '8px' });
+    expect(borderTo(part('border-bottom:0 solid red'), 'width', '2px')).toEqual({ 'border-bottom-width': '2px' });
+    expect(borderTo(part('border:1px solid red'), 'color', 'blue')).toEqual({ 'border-color': 'blue' });
+    expect(borderTo(part('color:red'), 'width', '1px')).toEqual({ 'border-width': '1px' });
+  });
+
+  test('a colour that lets through says so', () => {
+    expect(colourWords({ seen: 'rgba(64, 191, 64, 0.5)', shared: null }, [])).toBe('#40BF40 · 50%');
+    expect(colourWords({ seen: 'rgb(64, 191, 64)', shared: null }, [])).toBe('#40BF40');
   });
 });

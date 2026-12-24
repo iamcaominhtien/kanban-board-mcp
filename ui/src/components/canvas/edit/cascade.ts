@@ -97,6 +97,9 @@ const WIDER: Record<string, string[]> = {
   'background-color': ['background'],
   'background-image': ['background'],
   'border-top-color': ['border-color', 'border-top', 'border'],
+  'border-right-color': ['border-color', 'border-right', 'border'],
+  'border-bottom-color': ['border-color', 'border-bottom', 'border'],
+  'border-left-color': ['border-color', 'border-left', 'border'],
   'border-top-width': ['border-width', 'border-top', 'border'],
   'border-top-style': ['border-style', 'border-top', 'border'],
   'border-top-left-radius': ['border-radius'],
@@ -174,7 +177,16 @@ export function sharedColourIn(value: string | null | undefined): string | null 
 const words = (value: string) => value.match(/(?:[^\s()]|\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\))+/g) ?? [];
 
 /** The properties a colour stands in. */
-export const COLOUR_PROPS = ['background-color', 'color', 'border-top-color', 'fill', 'stroke'];
+export const COLOUR_PROPS = [
+  'background-color',
+  'color',
+  'border-top-color',
+  'border-right-color',
+  'border-bottom-color',
+  'border-left-color',
+  'fill',
+  'stroke',
+];
 
 /** The elements of a page that take a value from the shared style `name`, in one of `props`. */
 export function usersOf(doc: Document, name: string, props: string[], rules: Rule[]): Element[] {

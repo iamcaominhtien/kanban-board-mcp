@@ -1,5 +1,5 @@
 /** Fields that only one kind of element has. */
-import { useEffect, useRef, useState } from 'react';
+import { createElement, useEffect, useRef, useState } from 'react';
 import type { Decls } from '../edit/arrange';
 import type { OneStep, PartsApi } from '../edit/parts';
 import { idOf } from '../edit/session';
@@ -23,7 +23,7 @@ import {
   shapeOf,
   takeOut,
 } from './parts';
-import { cssOf, lineOf, lineTo, type Line } from './values';
+import { SHAPES, cssOf, lineOf, lineTo, paintOf, type Line } from './values';
 import shell from '../shell/Shell.module.css';
 import styles from './Props.module.css';
 
@@ -305,13 +305,14 @@ export function PicturePart({ el, api }: { el: HTMLElement; api: PartsApi }) {
   );
 }
 
+const GEOMETRY = 'd cx cy r rx ry x y width height x1 y1 x2 y2 points'.split(' ');
+
 /** The drawing of an icon. */
 export function IconPart({ svg, api }: { svg: HTMLElement; api: PartsApi }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
-  const css = cssOf(svg);
-  const lines = css.stroke !== 'none';
-  const colour = lines ? css.stroke : css.fill;
+  const { on, prop, lines } = paintOf(svg);
+  const colour = prop === 'color' ? 'currentColor' : cssOf(on[0]).getPropertyValue(prop);
   const paths = svg.querySelectorAll('path');
   return (
     <div ref={ref} className={styles.row} tabIndex={-1}>
@@ -326,9 +327,12 @@ export function IconPart({ svg, api }: { svg: HTMLElement; api: PartsApi }) {
           strokeLinejoin="round"
           aria-hidden="true"
         >
-          {Array.from(paths).map((p, i) => (
-            <path key={i} d={p.getAttribute('d') ?? ''} />
-          ))}
+          {Array.from(svg.querySelectorAll(SHAPES)).map((s, i) =>
+            createElement(s.localName, {
+              key: i,
+              ...Object.fromEntries(GEOMETRY.flatMap((a) => (s.hasAttribute(a) ? [[a, s.getAttribute(a)!]] : []))),
+            }),
+          )}
         </svg>
       </span>
       <Small onClick={() => setOpen(!open)} testId="props-icon">

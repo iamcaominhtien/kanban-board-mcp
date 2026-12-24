@@ -63,6 +63,8 @@ export interface OpenFile {
   coming: Set<string>;
   /** The answer to a picture never came, so the server may be one revision on. `page`: what went along with it. */
   unsure: { page: string } | null;
+  /** The page as its author wrote it, without a `<body>` tag, and as it is edited, with one. */
+  bare: { page: string; edited: string } | null;
 }
 
 export type StoreState = 'saved' | 'saving' | 'failed';
@@ -127,7 +129,9 @@ export class FrameStore {
         if (text === undefined) throw new Error('This frame has no page to edit');
         // Changed here while the newer page was on its way: that change stays, and saving it asks whose to keep
         if (had && this.open.get(boardId) === had && (had.saver.dirty || busy())) return had;
-        return this.put(boardId, src.entry, src.files, text, src.rev ?? 0);
+        const file = this.put(boardId, src.entry, src.files, text, src.rev ?? 0);
+        if (withBody(page!) !== page) file.bare = { page: page!, edited: text };
+        return file;
       })
       .finally(() => this.loading.delete(boardId));
     this.loading.set(boardId, next);
@@ -145,6 +149,7 @@ export class FrameStore {
       failure: null,
       coming: new Set(),
       unsure: null,
+      bare: null,
       saver: new FrameSaver(
         {
           lock: () => lockBoard(this.canvasId, boardId),
@@ -154,7 +159,8 @@ export class FrameStore {
             this.events.changed();
             const save = (over: number) =>
               saveBoardContent(this.canvasId, boardId, {
-                files: this.filesOf(file, now),
+                // with everything undone, the page is its author's again to the last letter
+                files: this.filesOf(file, now === file.bare?.edited ? file.bare.page : now),
                 entry,
                 baseContentRev: over,
                 // the frame is still open: the lock goes when it is left

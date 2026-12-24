@@ -33,7 +33,8 @@ export function colourWords(value: Shown<ColourValue>, colours: SharedColour[], 
   if (value.seen === 'auto') return 'Automatic';
   if (clear(value.seen)) return none;
   const c = readColour(value.seen);
-  return c ? colourNumber(c) : value.seen;
+  if (!c) return value.seen;
+  return c.a < 0.995 ? `${colourNumber(c)} · ${Math.round(c.a * 100)}%` : colourNumber(c);
 }
 
 /** A field that shows a colour and opens the picker. */
