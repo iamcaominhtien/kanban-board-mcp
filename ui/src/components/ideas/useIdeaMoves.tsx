@@ -1,10 +1,12 @@
 import { useCallback, useState, type ReactNode } from 'react';
-import { ideaRuleError, useMoveIdea, useUndoIdeaMove, useUndoMerge } from '../../api/ideas';
+import { ideaRuleError, useMoveIdea, useParkMany, useUndoIdeaMoves, useUndoMerge } from '../../api/ideas';
 import type { Idea, IdeaStage } from '../../types/idea';
 import { STAGE_LABELS } from '../../types/idea';
-import { FooterNote, ModalShell, Spacer } from '../docs/docsShared';
+import { FooterNote, ModalShell, Spacer, plural } from '../docs/docsShared';
 import { useToast } from '../Toast';
-import { ArchiveDialog, KeepDialog, MergeDialog, ParkDialog } from './TriageDialogs';
+import { ArchiveDialog, KeepDialog, MergeDialog, PARK_MONTH, ParkDialog } from './TriageDialogs';
+import { dateIn } from './ideaShared';
+import { forgetMerge, rememberMerge, type Undoable } from './ideaUndo';
 
 type Subject = Pick<Idea, 'id' | 'title' | 'projectId' | 'tags' | 'body' | 'description' | 'stage'>;
 
@@ -21,47 +23,110 @@ export interface FromAdvice {
 interface Options {
   /** Promote was asked for (the Building stage is reached through Promote only). */
   onPromote: (idea: Subject) => void;
-  /** Called after any change, e.g. to advance a triage list to the next idea. */
-  onChanged?: (ideaId: string, decision: string) => void;
+  /** Called after any change with what undoes it, e.g. to advance a triage list to the next idea. */
+  onChanged?: (done: Undoable) => void;
+  /** The caller shows the decision and its Undo itself, so no toast does. */
+  ownUndo?: boolean;
 }
+
+/**
+ * How an undo ended: how many ideas came back, and what is left that pressing Undo again can still take back (the
+ * server did not answer), without the ideas that came back or that it refused.
+ */
+export interface UndoResult {
+  undone: number;
+  left: Undoable | null;
+}
+
+/** Whether a request that failed with this status is worth sending again. */
+const canRetry = (status: number) => status < 400 || status >= 500;
 
 /**
  * The one place that turns "move this idea to that stage" into the right dialog or request.
  * Keep, Park, Merge and Archive open their small dialogs; a move that skips the readiness checks asks first; every
- * accepted move shows a toast with Undo.
- * @returns `request(idea, to)` and `decide(idea, decision)` to call, and `dialogs` to render.
+ * accepted move shows a toast with Undo, and an undo that fails says so.
+ * @returns `request(idea, to)`, `decide(idea, decision)` and `parkAll(ideas)` to call, `undo(done)` to take a decision
+ * back, `parking` while ideas are being parked, and `dialogs` to render.
  */
-export function useIdeaMoves({ onPromote, onChanged }: Options) {
+export function useIdeaMoves({ onPromote, onChanged, ownUndo }: Options) {
   const toast = useToast();
   const move = useMoveIdea();
-  const undoMove = useUndoIdeaMove();
+  const parkMany = useParkMany();
+  const undoMoves = useUndoIdeaMoves();
   const undoMerge = useUndoMerge();
   const [dialog, setDialog] = useState<{ kind: Decision | 'skip-checks'; idea: Subject; advice?: FromAdvice } | null>(
     null,
   );
 
-  const done = useCallback(
-    (message: string, undo?: 'move' | 'merge', targetId?: string, ideaId?: string) => {
-      toast.success(
-        message,
-        undefined,
-        9000,
-        undo
-          ? {
-              label: 'Undo',
-              onClick: () => {
-                if (undo === 'merge' && targetId) undoMerge.mutate(targetId);
-                // the idea may have moved again since, by itself too, and then there is nothing to take back
-                else if (ideaId)
-                  undoMove.mutate(ideaId, {
-                    onError: (e) => toast.error('Could not undo', ideaRuleError(e).message),
-                  });
-              },
-            }
-          : undefined,
-      );
+  const undo = useCallback(
+    async (done: Undoable): Promise<UndoResult> => {
+      const back = done.ideas.length === 1 ? `“${done.ideas[0].title}”` : plural(done.ideas.length, 'idea');
+      if (done.kind === 'merge') {
+        const sourceId = done.ideas[0].id;
+        try {
+          const target = await undoMerge.mutateAsync({ targetId: done.targetId, sourceId });
+          forgetMerge(done);
+          const undoing = [...target.activityTrail].reverse().find((e) => e.meta?.undo && e.meta.source === sourceId);
+          if (undoing?.label.endsWith('so it stays'))
+            toast.info(
+              `Merge undone: ${back} is back`,
+              `Its text was changed in “${target.title}” since the merge, so it stays there too.`,
+              9000,
+              { label: 'OK', onClick: () => {} },
+            );
+          else toast.info(`Merge undone: ${back} is back`);
+          return { undone: 1, left: null };
+        } catch (e) {
+          const { message, status } = ideaRuleError(e);
+          toast.error('Could not undo', `${back}: ${message}`);
+          if (canRetry(status)) return { undone: 0, left: done };
+          forgetMerge(done);
+          return { undone: 0, left: null };
+        }
+      }
+      const { undone, refused } = await undoMoves.mutateAsync(done.ideas);
+      if (refused.length === 0) {
+        toast.info(`${done.did} undone: ${back} ${done.ideas.length === 1 ? 'is' : 'are'} back`);
+        return { undone, left: null };
+      }
+      const why = refused[0].message;
+      const which = done.ideas.find((i) => i.id === refused[0].id)?.title ?? refused[0].id;
+      const message = `${undone ? `${undone} of ${done.ideas.length} are back. ` : ''}“${which}”: ${why}`;
+      toast.error(undone ? 'Not all of them could be undone' : 'Could not undo', message);
+      const again = refused.filter((r) => canRetry(r.status)).map((r) => r.id);
+      const left = { ...done, ideas: done.ideas.filter((i) => again.includes(i.id)) };
+      return { undone, left: left.ideas.length ? left : null };
     },
-    [toast, undoMerge, undoMove],
+    [toast, undoMerge, undoMoves],
+  );
+
+  const done = useCallback(
+    (what: Undoable) => {
+      if (what.kind === 'merge') rememberMerge(what);
+      if (!ownUndo) toast.success(what.message, undefined, 9000, { label: 'Undo', onClick: () => void undo(what) });
+      onChanged?.(what);
+    },
+    [toast, undo, onChanged, ownUndo],
+  );
+
+  const parkAll = useCallback(
+    async (ideas: Pick<Idea, 'id' | 'title'>[]) => {
+      try {
+        const ids = ideas.map((i) => i.id);
+        const parked = await parkMany.mutateAsync({ ids, from: 'inbox', parkUntil: dateIn(PARK_MONTH) });
+        if (parked.length === 0) return toast.info('Nothing left to park', 'Somebody has just sorted these ideas.');
+        done({
+          kind: 'move',
+          did: 'Park all',
+          message: `Parked ${plural(parked.length, 'idea')} for a month`,
+          ideas: parked.map((i) => ({ id: i.id, title: i.title, at: i.stageChangedAt })),
+          when: Date.now(),
+        });
+      } catch (e) {
+        toast.error('Could not park them', ideaRuleError(e).message);
+      }
+    },
+    [parkMany, done, toast],
   );
 
   const decide = useCallback(
@@ -85,45 +150,40 @@ export function useIdeaMoves({ onPromote, onChanged }: Options) {
       }
       if (to === 'exploring' && idea.stage === 'inbox') return setDialog({ kind: 'keep', idea });
       try {
-        await move.mutateAsync({ id: idea.id, to, via: 'Drag' });
-        done(`Moved “${idea.title}” to ${STAGE_LABELS[to]}`, 'move', undefined, idea.id);
-        onChanged?.(idea.id, to);
+        const { stageChangedAt: at } = await move.mutateAsync({ id: idea.id, from: idea.stage, to, via: 'Drag' });
+        done({
+          kind: 'move',
+          did: 'Move',
+          message: `Moved “${idea.title}” to ${STAGE_LABELS[to]}`,
+          ideas: [{ id: idea.id, title: idea.title, at }],
+          when: Date.now(),
+        });
       } catch (e) {
         const rule = ideaRuleError(e);
         if (rule.code === 'not_ready') setDialog({ kind: 'skip-checks', idea });
         else toast.error('Could not move the idea', rule.message);
       }
     },
-    [move, toast, done, onPromote, onChanged],
+    [move, toast, done, onPromote],
   );
 
   const close = () => setDialog(null);
-  const finished =
-    (idea: Subject, decision: string, advice?: FromAdvice) =>
-    (message: string, undo?: 'move' | 'merge', targetId?: string) => {
-      close();
-      advice?.onAccepted?.();
-      done(message, undo, targetId, idea.id);
-      onChanged?.(idea.id, decision);
-    };
+  const finished = (advice?: FromAdvice) => (what: Undoable) => {
+    close();
+    advice?.onAccepted?.();
+    done(what);
+  };
 
   let dialogs: ReactNode = null;
   if (dialog) {
     const { kind, idea, advice } = dialog;
-    if (kind === 'keep') dialogs = <KeepDialog idea={idea} onClose={close} onDone={finished(idea, 'keep', advice)} />;
+    if (kind === 'keep') dialogs = <KeepDialog idea={idea} onClose={close} onDone={finished(advice)} />;
     else if (kind === 'park')
       dialogs = (
-        <ParkDialog
-          idea={idea}
-          days={advice?.parkDays ?? undefined}
-          onClose={close}
-          onDone={finished(idea, 'park', advice)}
-        />
+        <ParkDialog idea={idea} days={advice?.parkDays ?? undefined} onClose={close} onDone={finished(advice)} />
       );
-    else if (kind === 'archive')
-      dialogs = <ArchiveDialog idea={idea} onClose={close} onDone={finished(idea, 'archive', advice)} />;
-    else if (kind === 'merge')
-      dialogs = <MergeDialog idea={idea} onClose={close} onDone={finished(idea, 'merge', advice)} />;
+    else if (kind === 'archive') dialogs = <ArchiveDialog idea={idea} onClose={close} onDone={finished(advice)} />;
+    else if (kind === 'merge') dialogs = <MergeDialog idea={idea} onClose={close} onDone={finished(advice)} />;
     else
       dialogs = (
         <ModalShell
@@ -144,8 +204,20 @@ export function useIdeaMoves({ onPromote, onChanged }: Options) {
                 className="is-btn is-btn-primary"
                 onClick={async () => {
                   try {
-                    await move.mutateAsync({ id: idea.id, to: 'ready', force: true, via: 'Drag' });
-                    finished(idea, 'ready')(`Moved “${idea.title}” to Ready`, 'move');
+                    const moved = await move.mutateAsync({
+                      id: idea.id,
+                      from: idea.stage,
+                      to: 'ready',
+                      force: true,
+                      via: 'Drag',
+                    });
+                    finished()({
+                      kind: 'move',
+                      did: 'Move',
+                      message: `Moved “${idea.title}” to Ready`,
+                      ideas: [{ id: idea.id, title: idea.title, at: moved.stageChangedAt }],
+                      when: Date.now(),
+                    });
                   } catch (e) {
                     close();
                     toast.error('Could not move the idea', ideaRuleError(e).message);
@@ -165,5 +237,5 @@ export function useIdeaMoves({ onPromote, onChanged }: Options) {
       );
   }
 
-  return { request, decide, dialogs };
+  return { request, decide, parkAll, parking: parkMany.isPending, undo, dialogs };
 }

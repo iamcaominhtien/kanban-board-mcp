@@ -79,7 +79,7 @@ export default {
         await p.getByRole('dialog', { name: 'Keep this idea' }).waitFor({ state: 'detached' });
         await s.settle();
       }
-      await p.getByRole('button', { name: 'Back to the list' }).click().catch(() => {});
+      await p.getByTestId('triage-back').click();
       await view('List').click();
       await p.getByRole('button', { name: 'Exploring' }).click();
       for (const t of ['Offline mode', 'Shortcut cheat sheet', 'Dark theme']) await p.getByText(t, { exact: true }).first().waitFor();

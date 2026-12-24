@@ -62,6 +62,18 @@ fn age_days(now: chrono::DateTime<Utc>, text: &str) -> i64 {
     }
 }
 
+/// When an Inbox idea came into the Inbox: the day it was added, or the day it came back from Parked or Archived.
+pub fn inbox_since(row: &kb_db::entities::idea_ticket::Model) -> String {
+    let changed = row.stage_changed_at.clone().filter(|at| !at.is_empty());
+    // an idea that came back by its date used to keep the day it was parked; its activity has the day it returned
+    let returned = crate::idea_tickets::safe_json(&row.activity_trail)
+        .iter()
+        .rev()
+        .find(|e| e["label"].as_str().is_some_and(|label| label.starts_with("Back in the Inbox")))
+        .and_then(|e| e["at"].as_str().map(str::to_string));
+    returned.max(changed).unwrap_or_else(|| row.created_at.clone())
+}
+
 /// Badges for a list row: stale, waiting too long in the Inbox, parked due, at risk.
 pub fn warnings(idea: &Idea) -> Vec<String> {
     let mut out = Vec::new();
@@ -72,7 +84,7 @@ pub fn warnings(idea: &Idea) -> Vec<String> {
         out.push(format!("stale:{age}"));
     }
     if idea.row.stage == "inbox" {
-        let waited = age_days(now, &idea.row.created_at);
+        let waited = age_days(now, &inbox_since(&idea.row));
         if waited >= WAITING_DAYS {
             out.push(format!("waiting:{waited}"));
         }

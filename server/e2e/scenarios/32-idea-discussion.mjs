@@ -83,7 +83,7 @@ export default {
         await p.getByRole('dialog', { name: 'Keep this idea' }).waitFor({ state: 'detached' });
         await s.settle();
       }
-      await p.getByRole('button', { name: 'Back to the list' }).click().catch(() => {});
+      await p.getByTestId('triage-back').click();
       await view('List').click();
       await openIdea('Offline mode');
     });

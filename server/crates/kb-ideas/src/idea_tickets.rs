@@ -347,6 +347,8 @@ pub async fn wake_parked_ideas(session: &Session, project_id: Option<&str>) -> R
         changed.stage = "inbox".to_string();
         changed.park_until = None;
         changed.updated_at = now.clone();
+        // it came into the Inbox today; and the park is over, so it is not a move to take back any more
+        changed.stage_changed_at = Some(now.clone());
         add_trail(
             &mut changed,
             "Back in the Inbox: the park-until date has come",

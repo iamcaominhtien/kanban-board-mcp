@@ -195,6 +195,7 @@ export const STATES = [
   { name: 'triage-archive', board: 'idea-capture-triage/06', go: async (p) => triageKey(p, 'x', 'Archive this idea') },
   { name: 'triage-empty', board: 'idea-capture-triage/08', go: async (p) => { await switchScope(p, 'Marketing Site'); await p.getByTestId('inbox-button').click(); await see(p.getByTestId('inbox-empty')); } },
   { name: 'triage-back-from-parked', board: 'idea-capture-triage/08', go: async (p) => { await openTriage(p); await p.getByRole('complementary', { name: 'Inbox' }).getByRole('button', { name: /Voice notes on tickets/ }).click(); await see(p.getByRole('region', { name: 'Idea in focus' }).getByRole('heading', { name: 'Voice notes on tickets' })); await see(p.getByRole('region', { name: 'Idea in focus' }).getByText('Back from parked')); } },
+  { name: 'triage-viewer', board: 'idea-capture-triage/08', go: async (p, data) => { await actAsViewer(p, data); await openTriage(p); await see(p.getByTestId('view-only')); } },
 
   { name: 'promote', board: 'idea-promote-migration/02', go: async (p) => { await promoteDialog(p, COST); await see(p.getByTestId('not-ready')); } },
   { name: 'promote-not-ready', board: 'idea-promote-migration/14', go: async (p) => { await promoteDialog(p, COST); await p.getByTestId('not-ready').waitFor(); await p.getByRole('checkbox', { name: /I understand, promote anyway/ }).check(); await p.locator('[data-testid="create-ticket"]:enabled').waitFor(); } },

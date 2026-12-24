@@ -5991,6 +5991,22 @@
        "type": "string",
        "title": "Idea Id"
       }
+     },
+     {
+      "name": "at",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "At"
+      }
      }
     ],
     "responses": {
@@ -6132,6 +6148,22 @@
       "schema": {
        "type": "string",
        "title": "Idea Id"
+      }
+     },
+     {
+      "name": "source",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Source"
       }
      }
     ],
@@ -30827,6 +30859,26 @@
      "into_id": {
       "type": "string",
       "title": "Into Id"
+     },
+     "from": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "inbox",
+         "exploring",
+         "ready",
+         "building",
+         "parked",
+         "shipped",
+         "archived"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "From"
      }
     },
     "type": "object",
@@ -31461,6 +31513,26 @@
       "maxItems": 200,
       "minItems": 1,
       "title": "Ids"
+     },
+     "from": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "inbox",
+         "exploring",
+         "ready",
+         "building",
+         "parked",
+         "shipped",
+         "archived"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "From"
      },
      "park_until": {
       "type": "string",
@@ -32850,6 +32922,26 @@
       ],
       "title": "To"
      },
+     "from": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "inbox",
+         "exploring",
+         "ready",
+         "building",
+         "parked",
+         "shipped",
+         "archived"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "From"
+     },
      "park_until": {
       "anyOf": [
        {
@@ -32930,6 +33022,11 @@
        }
       ],
       "title": "Project Id"
+     },
+     "clear_project": {
+      "type": "boolean",
+      "title": "Clear Project",
+      "default": false
      },
      "tags": {
       "anyOf": [

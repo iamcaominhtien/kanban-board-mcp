@@ -65,14 +65,17 @@ export class Session {
     this.pages.push(page);
     if (this.recorder) await this.recorder.startCoverage(page);
     const origin = new URL(this.server.base).origin;
+    const open = new Set();
+    const done = (req) => { if (open.delete(req)) this.pending--; };
     page.on('request', (req) => {
+      // a reload drops what the page was still asking for, and nothing tells how that ended
+      if (req.isNavigationRequest() && req.frame() === page.mainFrame()) { open.forEach((r) => done(r)); }
       if (!req.url().startsWith(origin)) return;
       const p = new URL(req.url()).pathname;
       if (p === '/events' || p.endsWith('/events') || STATIC.test(p)) return;
-      req._tracked = true;
+      open.add(req);
       this.pending++;
     });
-    const done = (req) => { if (req._tracked) { req._tracked = false; this.pending--; } };
     page.on('requestfinished', done);
     page.on('requestfailed', (req) => {
       done(req);

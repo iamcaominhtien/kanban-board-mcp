@@ -115,7 +115,7 @@ fn the_stage_follows_readiness_between_exploring_and_ready_and_says_so() {
         assert_eq!(entries[before + 2]["author"], "Tuan");
         assert_eq!(entries[before + 2]["meta"], json!({"from": "exploring", "to": "ready", "via": "readiness"}));
         // the move was not a person's, so there is nothing for Z to take back
-        assert!(undo_last_move(&session, &idea.id, Some("Linh")).await.is_err());
+        assert!(undo_last_move(&session, &idea.id, None, Some("Linh")).await.is_err());
 
         let (idea, second) = add(&session, &idea.id, "It is fast", "high").await;
         assert_eq!(idea.stage, "exploring");
@@ -187,7 +187,7 @@ fn a_ready_that_a_person_or_a_deleted_ticket_decided_stays() {
         // parked and brought back by undo, it is still the forced Ready
         let args = MoveStage { author: Some("Linh"), park_until: Some("2999-01-01"), ..Default::default() };
         move_stage(&session, &idea.id, "parked", &args).await.expect("parked");
-        undo_last_move(&session, &idea.id, Some("Linh")).await.expect("undone");
+        undo_last_move(&session, &idea.id, None, Some("Linh")).await.expect("undone");
         mark(&session, &idea.id, &high, "validated").await;
         assert_eq!(mark(&session, &idea.id, &high, "untested").await.stage, "ready");
 

@@ -333,7 +333,7 @@ export default {
           }
           await p.getByTestId('inbox-button').click();
           await p.getByRole('heading', { name: 'Triage' }).waitFor();
-          await record('triage', theme, size, { controls: { 'New idea': p.getByTestId('new-idea'), Notifications: bell() } });
+          await record('triage', theme, size, { controls: { Back: p.getByTestId('triage-back'), Keep: p.getByTestId('decide-keep'), Archive: p.getByTestId('decide-archive') } });
           await p.getByRole('button', { name: 'Open the page' }).click();
           await p.getByTestId('idea-editor').locator('.ProseMirror').waitFor();
           await record('idea page', theme, size, {

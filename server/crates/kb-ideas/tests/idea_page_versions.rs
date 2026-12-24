@@ -147,11 +147,98 @@ async fn undoing_a_merge_keeps_what_was_written_since() {
     let undone = c.post_empty(&format!("{API}/{target}/undo-merge")).await;
 
     assert_eq!(undone.status, 200, "{}", undone.text());
-    assert_eq!(page(&c, &target).await["body"], json!("before"));
-    assert!(set_aside(&c, &target).await.contains(&"written after the merge".to_string()));
+    assert_eq!(page(&c, &target).await["body"], json!("written after the merge"));
+    assert_eq!(c.get(&format!("{API}/{first}")).await.json()["stage"], json!("inbox"));
     c.post(&format!("{API}/{second}/merge"), json!({"into_id": untouched})).await;
     c.post_empty(&format!("{API}/{untouched}/undo-merge")).await;
     assert!(set_aside(&c, &untouched).await.is_empty(), "nothing was written, so nothing is set aside");
+}
+
+#[tokio::test]
+async fn undoing_a_merge_takes_out_only_its_own_text() {
+    guard!("undoing_a_merge_takes_out_only_its_own_text");
+    let s = Server::start().await;
+    let c = s.client();
+    let project = id(&create_project(&c).await);
+    let idea = |title: &'static str, text: &'static str| {
+        let (c, project) = (c.clone(), project.clone());
+        async move { id(&create_idea(&c, &project, json!({"title": title, "description": text})).await) }
+    };
+    let target = idea("Target", "before").await;
+    let (first, second, third) =
+        (idea("One", "text 1").await, idea("Two", "text 2").await, idea("Three", "text 3").await);
+    for source in [&first, &second, &third] {
+        let merged = c.post(&format!("{API}/{source}/merge"), json!({"into_id": target})).await;
+        assert_eq!(merged.status, 200, "{}", merged.text());
+    }
+    let merged = page(&c, &target).await["body"].as_str().expect("body").to_string();
+    // the third block is changed, and a line is added at each end
+    let written = format!("top\n\n{}\n\nlast words", merged.replace("text 3", "text 3, which we tried"));
+    // as the page editor saves the heading of a merged text, whose idea is a link
+    let written =
+        written.replace(&format!("**Merged from {third}: Three**"), &format!("**Merged from** {third}**: Three**"));
+    assert!(written.contains("from** "), "{written}");
+    c.patch(&format!("{API}/{target}/page"), json!({"body": written})).await;
+
+    // the oldest one first: naming it leaves the later merges alone
+    let undone = c.post_empty(&format!("{API}/{target}/undo-merge?source={first}")).await;
+    assert_eq!(undone.status, 200, "{}", undone.text());
+    let body = undone.json()["body"].as_str().expect("body").to_string();
+    assert!(body.starts_with("top\n\nbefore\n\n---\n**Merged from ") && body.ends_with("last words"), "{body}");
+    assert!(!body.contains("text 1") && body.contains("text 2") && body.contains("which we tried"), "{body}");
+
+    // the last one was written in: what was written is not thrown away, and the activity says so
+    let body = c.post_empty(&format!("{API}/{target}/undo-merge")).await.json()["body"].to_string();
+    assert!(body.contains("which we tried") && body.contains("text 2"), "{body}");
+    assert!(c.get(&format!("{API}/{target}/activity")).await.text().contains("so it stays"));
+
+    let body = c.post_empty(&format!("{API}/{target}/undo-merge")).await.json()["body"].to_string();
+    assert!(!body.contains("text 2") && body.contains("last words"), "{body}");
+    for source in [&first, &second, &third] {
+        assert_eq!(c.get(&format!("{API}/{source}")).await.json()["stage"], json!("inbox"));
+    }
+    let nothing = c.post_empty(&format!("{API}/{target}/undo-merge")).await;
+    assert_eq!((nothing.status, &nothing.json()["detail"]["code"]), (409, &json!("nothing_to_undo")));
+}
+
+#[tokio::test]
+async fn an_edit_that_undoing_a_merge_cannot_tell_from_layout_is_kept_in_the_activity() {
+    guard!("an_edit_that_undoing_a_merge_cannot_tell_from_layout_is_kept_in_the_activity");
+    let s = Server::start().await;
+    let c = s.client();
+    let project = id(&create_project(&c).await);
+    let target = id(&create_idea(&c, &project, json!({"title": "Target", "description": "before"})).await);
+    let source = id(&create_idea(&c, &project, json!({"title": "One", "description": "run rm *.log"})).await);
+    c.post(&format!("{API}/{source}/merge"), json!({"into_id": target})).await;
+    let body = page(&c, &target).await["body"].as_str().expect("body").replace("*.log", ".log");
+    c.patch(&format!("{API}/{target}/page"), json!({"body": body})).await;
+
+    let undone = c.post_empty(&format!("{API}/{target}/undo-merge")).await.json();
+    assert_eq!(undone["body"], "before");
+    let kept = set_aside(&c, &target).await;
+    assert!(kept.len() == 1 && kept[0].contains("run rm .log"), "{kept:?}");
+}
+
+#[tokio::test]
+async fn undoing_a_merge_whose_idea_is_gone_or_back_changes_nothing_it_should_not() {
+    guard!("undoing_a_merge_whose_idea_is_gone_or_back_changes_nothing_it_should_not");
+    let s = Server::start().await;
+    let c = s.client();
+    let project = id(&create_project(&c).await);
+    let target = id(&create_idea(&c, &project, json!({"title": "Target", "description": "T"})).await);
+    let gone = id(&create_idea(&c, &project, json!({"title": "Gone", "description": "only copy"})).await);
+    let back = id(&create_idea(&c, &project, json!({"title": "Back", "description": "brought back"})).await);
+    c.post(&format!("{API}/{gone}/merge"), json!({"into_id": target})).await;
+    c.post(&format!("{API}/{back}/merge"), json!({"into_id": target})).await;
+    c.post(&format!("{API}/{back}/stage"), json!({"to": "exploring"})).await;
+    c.delete(&format!("{API}/{gone}")).await;
+
+    let undone = c.post_empty(&format!("{API}/{target}/undo-merge")).await;
+    assert_eq!(undone.status, 200, "{}", undone.text());
+    assert_eq!(c.get(&format!("{API}/{back}")).await.json()["stage"], json!("exploring"));
+    let refused = c.post_empty(&format!("{API}/{target}/undo-merge")).await;
+    assert_ne!(refused.status, 200);
+    assert!(page(&c, &target).await["body"].as_str().expect("body").contains("only copy"));
 }
 
 #[tokio::test]

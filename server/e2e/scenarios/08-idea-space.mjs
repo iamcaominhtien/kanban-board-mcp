@@ -32,6 +32,52 @@ export default {
       await p.getByRole('heading', { name: 'Triage' }).waitFor();
       await p.getByRole('region', { name: 'Idea in focus' }).waitFor();
     });
+    await s.step('merge by mistake, undo it with Z, and after leaving Triage with Undo merge: later text stays', async () => {
+      const get = async (id) => (await p.request.get(new URL(`/api/idea-tickets/${id}`, p.url()).href)).json();
+      const inbox = p.getByRole('complementary', { name: 'Inbox' });
+      const merge = async () => {
+        await inbox.getByRole('button', { name: /Keyboard shortcuts cheat sheet/ }).click();
+        await p.keyboard.press('m');
+        const dialog = p.getByRole('dialog', { name: 'Merge into another idea' });
+        await dialog.getByRole('textbox', { name: 'Search ideas' }).fill('Offline');
+        await dialog.getByRole('radio', { name: /Offline mode for the board/, checked: true }).waitFor();
+        await p.keyboard.press('Enter');
+        await p.getByRole('button', { name: 'Undo merge' }).waitFor();
+        await inbox.getByRole('button', { name: /Keyboard shortcuts cheat sheet/ }).waitFor({ state: 'detached' });
+      };
+      const before = [await get('IDEA-1'), await get('IDEA-2')];
+      await merge();
+      await p.getByText('1 of 2 sorted').waitFor();
+      await p.keyboard.press('z');
+      await p.getByText('0 of 2 sorted').waitFor();
+      const after = [await get('IDEA-1'), await get('IDEA-2')];
+      for (const [i, idea] of before.entries()) for (const field of ['stage', 'body', 'votes', 'merged_into_id', 'stage_changed_at']) {
+        if (after[i][field] !== idea[field]) throw new Error(`${idea.id} ${field}: ${after[i][field]} is not ${idea[field]}`);
+      }
+      await merge();
+      const body = `${(await get('IDEA-1')).body}\n\nWritten after the merge`;
+      await p.request.patch(new URL('/api/idea-tickets/IDEA-1/page', p.url()).href, { data: { body } });
+      await p.getByTestId('triage-back').click();
+      await p.reload();
+      if (!(await p.getByTestId('idea-switcher').isVisible())) await p.getByRole('button', { name: 'Idea Space' }).click();
+      await p.getByRole('button', { name: /^Inbox/ }).click();
+      await p.getByText('Merged “Keyboard shortcuts cheat sheet” into “Offline mode for the board”').waitFor();
+      await p.getByRole('button', { name: 'Undo merge' }).click();
+      await inbox.getByRole('button', { name: /Keyboard shortcuts cheat sheet/ }).waitFor();
+      await p.getByRole('button', { name: 'Undo merge' }).waitFor({ state: 'detached' });
+      const kept = (await get('IDEA-1')).body;
+      if (!kept.endsWith('Written after the merge') || kept.includes('Merged from')) throw new Error(`the page reads: ${kept}`);
+    });
+    await s.step('letters typed in a dialog decide nothing', async () => {
+      await p.keyboard.press('p');
+      const note = p.getByRole('dialog', { name: 'Park this idea' }).getByRole('textbox', { name: 'Note (optional)' });
+      await note.pressSequentially('kpmxz');
+      if ((await note.inputValue()) !== 'kpmxz') throw new Error('the note lost letters');
+      if ((await p.getByRole('dialog').count()) !== 1) throw new Error('a letter opened another dialog');
+      await p.keyboard.press('Escape');
+      await p.getByRole('dialog').waitFor({ state: 'detached' });
+      await p.getByText('0 of 2 sorted').waitFor();
+    });
     await s.step('keep the first idea: it moves to Exploring', async () => {
       await p.getByRole('complementary', { name: 'Inbox' }).getByRole('button', { name: /Offline mode for the board/ }).click();
       await p.getByRole('region', { name: 'Idea in focus' }).getByRole('heading', { name: 'Offline mode for the board' }).waitFor();
@@ -48,7 +94,7 @@ export default {
       await p.getByText(/Archived|sorted/).first().waitFor();
     });
     await s.step('back to the list: the kept idea is under Exploring', async () => {
-      await p.getByRole('button', { name: 'Back to the list' }).click().catch(() => {});
+      await p.getByTestId('triage-back').click();
       await p.getByRole('button', { name: 'Exploring' }).click();
       await p.getByText('Offline mode for the board').first().waitFor();
     });

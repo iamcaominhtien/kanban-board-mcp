@@ -17,6 +17,7 @@ import { Kbd, BulbIcon, countLine } from './ideaShared';
 import { IdeaIcon, type IdeaIconName } from './ideaIcons';
 import { PromoteDialog } from './PromoteDialog';
 import { Triage } from './Triage';
+import { WaitingBanner } from './WaitingBanner';
 import { useIdeaMoves } from './useIdeaMoves';
 import './ideas.css';
 import { ascendingText } from '../../utils/sorted';
@@ -257,6 +258,8 @@ export function IdeaSpace({
   const [tag, setTag] = useState('');
   const [sort, setSort] = useState<NonNullable<IdeaListParams['sort']>>('readiness');
   const [triage, setTriage] = useState(false);
+  // the idea Triage starts with, when a banner or a digest named one
+  const [triageFrom, setTriageFrom] = useState<string>();
   const [openId, setOpenId] = useState<string | null>(null);
   // the tab a link asked for (the idea log from a ticket)
   const [openTab, setOpenTab] = useState<string | null>(null);
@@ -330,6 +333,12 @@ export function IdeaSpace({
       : rows;
   }, [list.data, view, showArchived]);
   // the tag picked stays in the menu when no idea has it any more: the control must say what is filtered
+  // the Inbox, only to say when ideas have waited too long in it
+  const atHome = inList && !openId && !triage;
+  const inbox = useIdeaList(
+    { scope: scope.scope, projectId: scope.projectId, stages: ['inbox'], sort: 'created' },
+    atHome && inboxHere > 0,
+  );
   const allTags = useMemo(
     () => ascendingText(new Set([...(list.data ?? []).flatMap((i) => i.tags), ...(tag ? [tag] : [])])),
     [list.data, tag],
@@ -418,7 +427,6 @@ export function IdeaSpace({
     </button>
   );
 
-  // List / Stages / Matrix: in the Idea Space header, and in the Triage header too, so another view is one click away
   const viewTabs = (
     <div className="is-tabs" role="tablist" aria-label="View">
       {VIEWS.map((v) => (
@@ -427,12 +435,9 @@ export function IdeaSpace({
           type="button"
           role="tab"
           className="is-tab"
-          aria-selected={view === v.id && !triage}
+          aria-selected={view === v.id}
           title={v.label}
-          onClick={() => {
-            setView(v.id);
-            setTriage(false);
-          }}
+          onClick={() => setView(v.id)}
         >
           <IdeaIcon name={v.icon} size={14} />
           <span className="is-tab-t">{v.label}</span>
@@ -501,7 +506,10 @@ export function IdeaSpace({
             type="button"
             className="is-btn"
             title="Sort the new ideas"
-            onClick={() => setTriage(true)}
+            onClick={() => {
+              setTriageFrom(undefined);
+              setTriage(true);
+            }}
             data-testid="inbox-button"
           >
             <IdeaIcon name="inbox" size={15} />
@@ -516,6 +524,9 @@ export function IdeaSpace({
       <div className="is-main-row">
         {triage ? (
           <Triage
+            // another project is another visit: its own count, and Z takes back only what was decided there
+            key={`${scope.scope} ${scope.projectId ?? ''}`}
+            startWith={triageFrom}
             scope={scope.scope}
             projectId={scope.projectId}
             onOpenIdea={(id) => {
@@ -527,14 +538,6 @@ export function IdeaSpace({
             onBack={() => setTriage(false)}
             onOpenSettings={onOpenSettings}
             switcher={switcher}
-            views={viewTabs}
-            actions={
-              <>
-                {askButton}
-                {newIdeaButton}
-                <NotificationBellButton />
-              </>
-            }
           />
         ) : (
           <div className={`is-body is-body-${view}`}>
@@ -543,9 +546,23 @@ export function IdeaSpace({
                 key={scope.projectId ?? ''}
                 place="home"
                 projectId={scope.scope === 'project' ? (scope.projectId ?? null) : null}
-                onOpenInbox={() => setTriage(true)}
+                onOpenInbox={(id) => {
+                  setTriageFrom(id);
+                  setTriage(true);
+                }}
                 onOpenIdea={setOpenId}
                 onOpenTicket={onOpenTicket}
+              />
+            )}
+            {inList && inboxHere > 0 && (
+              <WaitingBanner
+                inbox={inbox.data ?? []}
+                busy={moves.parking}
+                onTriage={(i) => {
+                  setTriageFrom(i.id);
+                  setTriage(true);
+                }}
+                onParkAll={(waiting) => void moves.parkAll(waiting)}
               />
             )}
             {inList && (

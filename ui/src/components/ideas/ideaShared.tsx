@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import type { Idea, IdeaAssumption, IdeaReadiness, IdeaStage, SimilarItem } from '../../types/idea';
+import type { Idea, IdeaActivityEntry, IdeaAssumption, IdeaReadiness, IdeaStage, SimilarItem } from '../../types/idea';
 import { ARCHIVE_REASON_LABELS, READINESS_LABELS, STAGE_LABELS } from '../../types/idea';
 import { Avatar } from '../docs/docsShared';
 import { IdeaIcon, STAGE_ICONS, type IdeaIconName } from './ideaIcons';
@@ -241,6 +241,56 @@ export function longAge(iso: string): string {
   const m = /^(\d+)([mh]) ago$/.exec(ageLabel(iso));
   if (!m) return ageLabel(iso);
   return `${m[1]} ${m[2] === 'h' ? 'hour' : 'minute'}${m[1] === '1' ? '' : 's'} ago`;
+}
+
+/** The time in an Inbox row, as short as it gets: "12 min", "2h", "Yesterday", "3 days". */
+export function inboxAge(iso: string): string {
+  return ageLabel(iso)
+    .replace(/ ago$/, '')
+    .replace(/^(\d+)m$/, '$1 min')
+    .replace('just now', 'Now');
+}
+
+/** `inboxAge` in a sentence: "12 min ago", "yesterday". */
+export function inboxAgo(iso: string): string {
+  const age = inboxAge(iso);
+  return /^\d/.test(age) ? `${age} ago` : age === 'Now' ? 'just now' : age.toLowerCase();
+}
+
+/**
+ * When an idea came into the Inbox: the day it was added, or the day it came back. An idea that came back by its date
+ * used to keep the day it was parked; its activity has the day it returned.
+ */
+export function inboxSince(idea: Pick<Idea, 'activityTrail' | 'createdAt' | 'stageChangedAt'>): string {
+  const returned = [...idea.activityTrail].reverse().find((e) => e.label.startsWith(BACK));
+  const [at, changed] = [returned?.at ?? '', idea.stageChangedAt ?? ''];
+  return (Date.parse(at) || 0) > (Date.parse(changed) || 0) ? at : changed || idea.createdAt;
+}
+
+const BACK = 'Back in the Inbox';
+
+/**
+ * The park an Inbox idea has just come back from by its date, or null when it is there for another reason.
+ * @returns The activity entry of that park: who, and when.
+ */
+export function parkedBefore(idea: Pick<Idea, 'activityTrail' | 'stage'>): IdeaActivityEntry | null {
+  if (idea.stage !== 'inbox') return null;
+  let parked: IdeaActivityEntry | null = null;
+  let back: IdeaActivityEntry | null = null;
+  // a decision taken back leaves the idea as it was before it
+  let undone: IdeaActivityEntry | null = null;
+  for (const e of idea.activityTrail) {
+    const merged = e.kind === 'merge' && !!e.meta?.target;
+    if (e.label.startsWith(BACK)) back = parked;
+    else if (e.kind !== 'stage' && !merged) continue;
+    else if (e.meta?.undo) back = undone;
+    else {
+      undone = back;
+      back = null;
+      if (e.meta?.to === 'parked') parked = e;
+    }
+  }
+  return back;
 }
 
 /** The line under the list: how many ideas are active, and that the Inbox is not among them. */

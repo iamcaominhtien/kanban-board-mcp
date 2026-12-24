@@ -204,7 +204,8 @@ export default {
     };
     const panel = p.getByTestId('shape-panel');
     const openIdea = async (title) => {
-      await p.getByRole('button', { name: 'Back to Idea Space' }).click().catch(() => {});
+      if (await p.getByTestId('triage-back').count()) await p.getByTestId('triage-back').click();
+      else await p.getByRole('button', { name: 'Back to Idea Space' }).click().catch(() => {});
       await view('List').click();
       await p.getByRole('button', { name: 'Exploring' }).click();
       await p.getByText(title, { exact: true }).first().click();

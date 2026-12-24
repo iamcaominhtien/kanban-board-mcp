@@ -542,12 +542,21 @@ async fn post_stage(Path(idea_id): Path<String>, Body(body): Body<StageBody>) ->
     let session = kb_db::session();
     let current = need_edit(&session, &idea_id).await?;
     let author = actor();
+    let from = body.from.map(|stage| stage.as_str());
+    // before the project and the tags: they are part of the decision
+    space::expect_stage(&current.stage, from).map_err(caught)?;
+    let changes_page = body.tags.is_some() || body.project_id.is_some() || body.clear_project;
+    let before =
+        changes_page.then(|| space::PageBefore { project_id: current.project_id.clone(), tags: current.tags.clone() });
     // a move that keeps the idea closed must not rewrite its tags or project on the way
-    if (body.tags.is_some() || body.project_id.is_some()) && space::CLOSED_STAGES.contains(&body.to.as_str()) {
+    if changes_page && space::CLOSED_STAGES.contains(&body.to.as_str()) {
         need_open(&current)?;
     }
     if let Some(project_id) = body.project_id.as_deref() {
         space::assign_project(&session, &idea_id, Some(project_id), Some(&author)).await.map_err(caught)?;
+    }
+    if body.project_id.is_none() && body.clear_project {
+        space::assign_project(&session, &idea_id, None, Some(&author)).await.map_err(caught)?;
     }
     if let Some(tags) = &body.tags {
         let tags: Vec<Value> = tags.iter().map(|t| json!(t)).collect();
@@ -556,22 +565,32 @@ async fn post_stage(Path(idea_id): Path<String>, Body(body): Body<StageBody>) ->
     }
     let args = MoveStage {
         author: Some(&author),
+        from,
         park_until: body.park_until.as_deref(),
         park_note: body.park_note.as_deref(),
         archive_reason: body.archive_reason.map(|r| r.as_str()),
         archive_note: body.archive_note.as_deref(),
         force: body.force,
         via: body.via.as_deref(),
+        before,
     };
     let idea = space::move_stage(&session, &idea_id, body.to.as_str(), &args).await.map_err(caught)?;
     done(&session, &idea).await
 }
 
+/// The query of `POST /{idea_id}/undo`.
+#[derive(Debug, Deserialize)]
+struct UndoQuery {
+    /// The `stage_changed_at` the move answered with: only that move is taken back.
+    #[serde(default)]
+    at: Option<String>,
+}
+
 /// Take back the last stage move.
-async fn post_undo(Path(idea_id): Path<String>) -> ApiResult<Json<IdeaTicketRead>> {
+async fn post_undo(Path(idea_id): Path<String>, Query(query): Query<UndoQuery>) -> ApiResult<Json<IdeaTicketRead>> {
     let session = kb_db::session();
     need_edit(&session, &idea_id).await?;
-    let idea = space::undo_last_move(&session, &idea_id, Some(&actor())).await.map_err(caught)?;
+    let idea = space::undo_last_move(&session, &idea_id, query.at.as_deref(), Some(&actor())).await.map_err(caught)?;
     done(&session, &idea).await
 }
 
@@ -581,9 +600,11 @@ async fn post_park_many(Body(body): Body<ParkManyBody>) -> ApiResult<Json<Vec<Id
     for id in &body.ids {
         need_edit(&session, id).await?;
     }
-    let ideas = space::park_many(&session, &body.ids, &body.park_until, Some(&actor()), body.park_note.as_deref())
-        .await
-        .map_err(caught)?;
+    let from = body.from.map(|stage| stage.as_str());
+    let ideas =
+        space::park_many(&session, &body.ids, &body.park_until, Some(&actor()), body.park_note.as_deref(), from)
+            .await
+            .map_err(caught)?;
     events::publish("invalidate", &[]).await;
     Ok(Json(reads(&session, &ideas).await?))
 }
@@ -593,15 +614,28 @@ async fn post_merge(Path(idea_id): Path<String>, Body(body): Body<MergeBody>) ->
     let session = kb_db::session();
     need_edit(&session, &idea_id).await?;
     need_edit(&session, &body.into_id).await?;
-    let target = space::merge(&session, &idea_id, &body.into_id, Some(&actor())).await.map_err(caught)?;
+    let from = body.from.map(|stage| stage.as_str());
+    let target = space::merge(&session, &idea_id, &body.into_id, from, Some(&actor())).await.map_err(caught)?;
     done(&session, &target).await
 }
 
+/// The query of `POST /{idea_id}/undo-merge`.
+#[derive(Debug, Deserialize)]
+struct UndoMergeQuery {
+    /// The merged idea to take out again; the last one when it is left out.
+    #[serde(default)]
+    source: Option<String>,
+}
+
 /// Undo the last merge into this idea (within 10 minutes).
-async fn post_undo_merge(Path(idea_id): Path<String>) -> ApiResult<Json<IdeaTicketRead>> {
+async fn post_undo_merge(
+    Path(idea_id): Path<String>,
+    Query(query): Query<UndoMergeQuery>,
+) -> ApiResult<Json<IdeaTicketRead>> {
     let session = kb_db::session();
     need_edit(&session, &idea_id).await?;
-    let target = space::undo_merge(&session, &idea_id, Some(&actor())).await.map_err(caught)?;
+    let target =
+        space::undo_merge(&session, &idea_id, query.source.as_deref(), Some(&actor())).await.map_err(caught)?;
     done(&session, &target).await
 }
 

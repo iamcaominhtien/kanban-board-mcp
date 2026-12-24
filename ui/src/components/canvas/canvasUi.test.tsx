@@ -9,6 +9,7 @@ import { BoardFrame } from './BoardFrame';
 import { CanvasContext, useCanvas, type CanvasApi } from './CanvasContext';
 import { CanvasProvider } from './CanvasProvider';
 import { CanvasEmbed } from './CanvasEmbed';
+import { StillCanvases } from './still';
 import { CanvasEditor } from './CanvasEditor';
 import { SourceEditor } from './SourceEditor';
 
@@ -232,6 +233,17 @@ test('one frame in a text is a working page: it takes the clicks, and View full 
   expect(api.openViewer).not.toHaveBeenCalled();
   fireEvent.click(screen.getByTestId('canvas-view'));
   expect(api.openViewer).toHaveBeenCalledWith({ id: 'cv_12345678', boardId: 'b_aaaaaaaa', pageId: undefined });
+});
+
+test('a canvas that is only shown starts no page: pictures stand for its frames', async () => {
+  render(
+    <StillCanvases.Provider value={true}>
+      {wrap(<CanvasEmbed id="cv_12345678" label="Login redesign" boardId="b_aaaaaaaa" />)}
+    </StillCanvases.Provider>,
+  );
+  const stage = await screen.findByTestId('canvas-embed-stage');
+  await waitFor(() => expect(stage.querySelector('img')?.src).toContain('snapshot'));
+  expect(stage.querySelector('iframe')).toBeNull();
 });
 
 test('the embed hides Edit for people who cannot edit and says when the canvas or one board is gone', async () => {
