@@ -131,7 +131,7 @@ export function PromoteDialog({ idea, projects, onClose, onOpenTicket, onPromote
     !stageBlocked &&
     !!target &&
     (!notReady || ack) &&
-    !became &&
+    became === null &&
     !refused &&
     (createAs === 'one' || cleanSubs.length > 0);
 
@@ -144,8 +144,18 @@ export function PromoteDialog({ idea, projects, onClose, onOpenTicket, onPromote
       const criteria = r.acceptanceCriteria.length
         ? `\n\n### Acceptance criteria\n\n${r.acceptanceCriteria.map((c) => `- [ ] ${c}`).join('\n')}`
         : '';
-      if (r.description) {
-        setDescription((old) => replaceProse(old ?? p?.draft.description ?? '', `${r.description}${criteria}`));
+      if (r.description || criteria) {
+        const prefixes = projects.map((x) => x.prefix);
+        setDescription((old) => {
+          const now = old ?? p?.draft.description ?? '';
+          // criteria without a text replace only the criteria of an earlier draft
+          const prose =
+            r.description ||
+            splitDescription(now)
+              .prose.split(/^### Acceptance criteria$/m)[0]
+              .trim();
+          return replaceProse(now, `${prose}${criteria}`, prefixes);
+        });
       }
       if (r.subTickets.length) {
         setCreateAs('split');
@@ -186,7 +196,10 @@ export function PromoteDialog({ idea, projects, onClose, onOpenTicket, onPromote
         setSecond({ question: rule.message, restorable: rule.message.includes('can still be restored') });
         return;
       }
-      if (rule.code === 'already_promoted') setBecame(String(rule.extra.ticketId ?? ''));
+      // the preview was built before this happened: it is read again
+      if (rule.code === 'already_promoted' || rule.code === 'not_ready') void preview.refetch();
+      // an error body keeps the server's own names: only answers are turned into camelCase
+      if (rule.code === 'already_promoted') setBecame(String(rule.extra.ticket_id ?? ''));
       else if (rule.code === 'read_only') setRefused(true);
       else if (!rule.status) setFailure({ kind: 'lost' });
       // a broken server says nothing a person can act on; a rule that stopped the request does
@@ -364,7 +377,7 @@ export function PromoteDialog({ idea, projects, onClose, onOpenTicket, onPromote
             <div className="is-field" data-testid="split">
               <span className="is-label">Suggested split (you can rename or remove each):</span>
               <div className="is-split-parent">
-                <IdeaIcon name="flag" size={13} />
+                <IdeaIcon name="flag" size={13} color="#2E6F40" />
                 <span>Parent: {title.trim() || idea.title}</span>
               </div>
               {subs.map((s, i) => (
@@ -655,7 +668,9 @@ export function PromoteDialog({ idea, projects, onClose, onOpenTicket, onPromote
           ) : (
             <FooterNote>
               {target
-                ? `Creates a ticket in ${project?.name ?? 'the project'} · ${column}`
+                ? createAs === 'split' && !cleanSubs.length
+                  ? 'Name at least one sub-ticket'
+                  : `Creates a ticket in ${project?.name ?? 'the project'} · ${column}`
                 : 'Choose a project to promote'}
             </FooterNote>
           )}

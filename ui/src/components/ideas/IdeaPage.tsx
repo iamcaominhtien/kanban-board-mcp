@@ -834,7 +834,8 @@ function ShippedAssumptions({ idea }: { idea: Idea }) {
   return (
     <div className="is-shipped-open" data-testid="shipped-assumptions">
       <span className="is-muted">
-        What did it show about each open assumption? Your answer updates the assumption and is saved on the idea.
+        What did the ticket show about each open assumption? Your answer updates the assumption and is saved on the
+        idea.
       </span>
       {open.map((a) => (
         <div key={a.id} className="is-shipped-row" role="group" aria-label={a.text}>

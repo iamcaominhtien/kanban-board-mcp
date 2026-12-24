@@ -3,8 +3,11 @@
 //! Design: `design/screens/idea-promote-migration.md`. The idea stays where it is, links to the ticket and follows
 //! its status; the ticket is an ordinary ticket with a small mark (`from_idea_id`).
 
+use std::collections::HashMap;
+
 use kb_base::{pyjson, pytext, time};
 use kb_board::tickets::{NewTicket, insert_ticket, link_tickets};
+use kb_board::workspace::{keep_copy, remove_ticket_workspace, transfer_workspace};
 use kb_db::Session;
 use kb_db::entities::{idea_assumption, idea_ticket, project, ticket};
 use kb_db::sea_orm::{ActiveValue::Set, ColumnTrait, EntityTrait, QueryFilter};
@@ -73,7 +76,7 @@ fn evidence_text<'a>(e: &'a Map<String, Value>, key: &str) -> &'a str {
 
 /// A title that can stand between the brackets of a Markdown link.
 fn link_title(title: &str) -> String {
-    title.replace(['\r', '\n'], " ").replace('[', "(").replace(']', ")")
+    title.replace(['\r', '\n'], " ").replace('[', "(").replace(']', ")").replace('\\', "\\\\")
 }
 
 /// A piece that is already a line of Markdown: a drawing, or what an upload answered with.
@@ -111,19 +114,61 @@ fn attachment_line(e: &Map<String, Value>) -> String {
     format!("- [{title}]({address})")
 }
 
-/// One markdown list item for a note, comment or ticket kept as evidence: its own words, whole.
-fn note_line(e: &Map<String, Value>) -> String {
+/// One markdown list item for a note, comment or ticket kept as evidence: its own words, whole. `full` holds, by
+/// `ref`, the text of the finding or comment that evidence only names with a cut title.
+fn note_line(e: &Map<String, Value>, full: &HashMap<String, String>) -> String {
     let (reference, kind, title) = (evidence_text(e, "ref"), evidence_text(e, "kind"), evidence_text(e, "title"));
+    let whole = full.get(reference).map(|text| pytext::strip(text)).filter(|text| !text.is_empty());
     let text = match kind {
-        // a finding of the research log is told by its title; the log stays with the idea
-        "note" if reference.starts_with("log:") => format!("{title} (research log)"),
+        // a finding of the research log; the log itself stays with the idea
+        "note" if reference.starts_with("log:") => format!("{} (research log)", whole.unwrap_or(title)),
         "note" if !title.is_empty() && title != reference => format!("{title}: {reference}"),
         "note" => reference.to_string(),
+        "comment" if whole.is_some() => {
+            let words = whole.unwrap_or_default();
+            // the title ends with who wrote the comment and where
+            match title.rsplit_once("” · ") {
+                Some((_, who)) => format!("“{words}” · {who}"),
+                None => words.to_string(),
+            }
+        }
         _ if title.is_empty() => reference.to_string(),
         _ => title.to_string(),
     };
     // further lines stay inside the list item
     format!("- {}", pytext::strip(&text).replace("\r\n", "\n").replace('\n', "\n  "))
+}
+
+/// The whole text of each finding and comment kept as evidence, by the `ref` of the evidence. A comment of a ticket is
+/// read only when that ticket is in `project`, the one the new ticket goes to: its words must not reach another.
+async fn full_texts(session: &Session, idea: &Idea, project: Option<&str>) -> Result<HashMap<String, String>, Error> {
+    let mut full = HashMap::new();
+    for e in space::list_evidence(idea) {
+        let reference = evidence_text(&e, "ref");
+        let text = if let Some(id) = reference.strip_prefix("log:") {
+            idea.log_records.iter().find(|entry| entry.id == id).map(|entry| entry.body.clone())
+        } else if let Some(at) = reference.strip_prefix("comment:") {
+            match at.split_once(':') {
+                None => idea.comment_records.iter().find(|c| c.id == at).map(|c| c.body.clone()),
+                Some((key, id)) => ticket::Entity::find_by_id(key)
+                    .one(session)
+                    .await?
+                    .filter(|t| Some(t.project_id.as_str()) == project)
+                    .and_then(|t| {
+                        safe_json(&t.comments)
+                            .iter()
+                            .find(|c| c["id"].as_str() == Some(id))
+                            .and_then(|c| c["text"].as_str().map(str::to_string))
+                    }),
+            }
+        } else {
+            None
+        };
+        if let Some(text) = text {
+            full.insert(reference.to_string(), text);
+        }
+    }
+    Ok(full)
 }
 
 /// Whether the page already places the piece, so that the ticket would show it twice.
@@ -134,11 +179,16 @@ fn on_page(page: &str, e: &Map<String, Value>) -> bool {
     } else {
         Some(reference)
     };
-    address.filter(|a| !a.is_empty()).is_some_and(|a| page.contains(&format!("]({a})")))
+    // a page may give the picture a Markdown title after its address
+    address
+        .filter(|a| !a.is_empty())
+        .is_some_and(|a| page.contains(&format!("]({a})")) || page.contains(&format!("]({a} ")))
 }
 
 /// The ticket text built from the idea: its page, what was already confirmed, and where it came from.
-pub fn build_description(idea: &Idea) -> Result<String, Error> {
+///
+/// `full`: the whole text of the findings and comments kept as evidence, by evidence `ref` (see `full_texts`).
+pub fn build_description(idea: &Idea, full: &HashMap<String, String>) -> Result<String, Error> {
     let groups = split_assumptions(idea)?;
     let first = [idea.row.body.as_str(), idea.row.description.as_str(), idea.row.title.as_str()]
         .into_iter()
@@ -159,7 +209,7 @@ pub fn build_description(idea: &Idea) -> Result<String, Error> {
         parts.push(format!("### Attachments from the idea\n\n{}", lines.join("\n")));
     }
     if !notes.is_empty() {
-        let lines: Vec<String> = notes.iter().map(note_line).collect();
+        let lines: Vec<String> = notes.iter().map(|e| note_line(e, full)).collect();
         parts.push(format!("### Notes and comments from the idea\n\n{}", lines.join("\n")));
     }
     let mut footer = format!("From idea `{}`", idea.row.id);
@@ -238,7 +288,8 @@ pub async fn preview(session: &Session, idea_id: &str, project_id: Option<&str>)
     draft.insert("type".into(), json!("feature"));
     draft.insert("priority".into(), json!("medium"));
     draft.insert("status".into(), json!("backlog"));
-    draft.insert("description".into(), json!(build_description(&idea)?));
+    let full = full_texts(session, &idea, target).await?;
+    draft.insert("description".into(), json!(build_description(&idea, &full)?));
     draft.insert("checklist".into(), Value::Array(checklist));
     draft.insert("confirmed".into(), json!(groups.validated.iter().map(|a| a.row.text.clone()).collect::<Vec<_>>()));
     draft.insert("attachments".into(), Value::Array(attachments));
@@ -322,7 +373,8 @@ pub async fn promote(
     idea_id: &str,
     args: &Promote<'_>,
 ) -> Result<(Idea, ticket::Model, Vec<ticket::Model>), Error> {
-    let promoted = promote_in_one_transaction(session, idea_id, args).await;
+    // boxed: its state is large, and a caller's stack need not hold it
+    let promoted = Box::pin(promote_in_one_transaction(session, idea_id, args)).await;
     if promoted.is_err() {
         session.rollback().await?;
     }
@@ -396,7 +448,7 @@ async fn promote_in_one_transaction(
     let groups = split_assumptions(&idea)?;
     let description = match args.description {
         Some(description) => description.to_string(),
-        None => build_description(&idea)?,
+        None => build_description(&idea, &full_texts(session, &idea, Some(&target)).await?)?,
     };
     let title = args.title.filter(|t| !t.is_empty()).unwrap_or(&idea.row.title);
     let tags: Vec<Value> = tags_of(&idea.row).iter().map(|t| json!(pyjson::py_str(t))).collect();
@@ -468,11 +520,36 @@ async fn promote_in_one_transaction(
         Some(meta),
         false,
     );
-    let idea = space::save(session, &mut idea).await?;
-    if args.workspace != "leave" {
-        kb_board::workspace::transfer_workspace(session, &idea.row.id, &parent.id, args.workspace).await?;
-    }
+    let idea = if args.workspace == "leave" {
+        space::save(session, &mut idea).await?
+    } else {
+        // the folder goes first, while the ticket can still be taken back (`save` commits): a folder that cannot be
+        // moved or copied leaves no ticket behind
+        let saved = match transfer_workspace(session, &idea.row.id, &parent.id, args.workspace).await {
+            Ok(_) => space::save(session, &mut idea).await,
+            Err(error) => Err(error.into()),
+        };
+        match saved {
+            Ok(saved) => saved,
+            Err(error) => {
+                session.rollback().await?;
+                give_files_back(session, idea_id, &parent.id).await;
+                return Err(error);
+            }
+        }
+    };
     Ok((idea, parent, children))
+}
+
+/// After a promotion that was taken back: what reached the folder of the ticket that does not exist goes back to the
+/// idea. The ticket's folder is removed only once the idea has everything of it.
+async fn give_files_back(session: &Session, idea_id: &str, ticket_id: &str) {
+    match keep_copy(session, ticket_id, idea_id, ticket_id).await {
+        Ok(_) => remove_ticket_workspace(session, ticket_id).await,
+        Err(error) => {
+            tracing::warn!(target: "services.idea_promote", "Files of {idea_id} stay in {ticket_id}: {error}")
+        }
+    }
 }
 
 // ── keeping the idea and its ticket in step ────────────────────────────────

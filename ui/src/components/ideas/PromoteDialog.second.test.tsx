@@ -18,7 +18,7 @@ const preview = {
 
 vi.mock('../../api/ideas', () => ({
   usePromoteIdea: () => ({ mutateAsync: promote, isPending: false }),
-  usePromotePreview: () => ({ data: preview, isLoading: false, isError: false }),
+  usePromotePreview: () => ({ data: preview, isLoading: false, isError: false, refetch: vi.fn() }),
   useIdea: () => ({ data: undefined }),
   ideaRuleError: (e: { code: string; message: string }) => ({ ...e, extra: {}, status: 409 }),
 }));

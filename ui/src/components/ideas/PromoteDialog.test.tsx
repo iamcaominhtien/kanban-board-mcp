@@ -6,13 +6,14 @@ import { PromoteDialog } from './PromoteDialog';
 
 const promote = vi.fn();
 const prepare = vi.fn();
+const refetch = vi.fn();
 const assumption = (id: string, impact: string, state: string) => ({ id, impact, state, text: id, evidence: [] });
 let preview: Record<string, unknown>;
 let idea: Record<string, unknown>;
 
 vi.mock('../../api/ideas', () => ({
   usePromoteIdea: () => ({ mutateAsync: promote, isPending: false }),
-  usePromotePreview: () => ({ data: preview, isLoading: false, isError: false }),
+  usePromotePreview: () => ({ data: preview, isLoading: false, isError: false, refetch }),
   useIdea: () => ({ data: idea }),
   ideaRuleError: (e: { code?: string; message?: string; status?: number; extra?: object }) => ({
     code: 'error',
@@ -53,6 +54,7 @@ afterEach(() => {
   cleanup();
   promote.mockReset();
   prepare.mockReset();
+  refetch.mockReset();
 });
 
 function open() {
@@ -122,11 +124,12 @@ describe('Promote dialog', () => {
   });
 
   it('says the idea already became a ticket, and opens it', async () => {
-    promote.mockRejectedValueOnce({ status: 409, code: 'already_promoted', extra: { ticketId: 'KAN-4' } });
+    promote.mockRejectedValueOnce({ status: 409, code: 'already_promoted', extra: { ticket_id: 'KAN-4' } });
     const { onOpenTicket } = open();
     tick();
     fireEvent.click(button('Create ticket'));
     expect((await screen.findByTestId('already-promoted')).textContent).toContain('This idea became KAN-4.');
+    expect(refetch).toHaveBeenCalled();
     fireEvent.click(button('Open KAN-4'));
     expect(onOpenTicket).toHaveBeenCalledWith('KAN-4');
     expect(button('Create ticket')).toHaveProperty('disabled', true);
@@ -147,6 +150,7 @@ describe('Promote dialog', () => {
     expect(screen.getByTestId('split').textContent).toContain('Parent: Cost');
     expect(screen.getByRole('textbox', { name: 'Sub-ticket 1' })).toHaveProperty('value', '');
     expect(screen.queryByRole('textbox', { name: 'Sub-ticket 2' })).toBeNull();
+    expect(screen.getByText('Name at least one sub-ticket')).toBeTruthy();
     tick();
     expect(button('Create ticket')).toHaveProperty('disabled', true);
   });

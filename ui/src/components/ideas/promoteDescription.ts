@@ -7,8 +7,12 @@
 const GENERATED =
   /^(?:### (?:Already confirmed|Attachments from the idea|Notes and comments from the idea)$|_From idea `)/m;
 const ATTACHMENTS = '### Attachments from the idea';
-/** A picture, drawing or link in Markdown; the group is its address. */
-const PLACED = /!?\[[^\]\n]*\]\(([^)\s]+)[^)\n]*\)/g;
+/** A picture, drawing or link in Markdown; the group is its address, which may hold a pair of brackets. */
+const PLACED = /!?\[[^\]\n]*\]\(((?:[^()\s]|\([^()\s]*\))+)(?:[ \t]+"[^"\n]*")?\)/g;
+/** A link to a page of the Docs. */
+const WIKI = /\[\[[^\]\n]+\]\]/g;
+/** An address written as it is, outside a Markdown link. */
+const BARE = /(?<![(<[\w/=])https?:\/\/[^\s<>\]]*[^\s<>\]).,;:!?]/g;
 
 export interface DescriptionParts {
   prose: string;
@@ -45,19 +49,29 @@ export function splitDescription(text: string): DescriptionParts {
   return { prose: text.slice(0, at).trim(), confirmed: confirmed.trim(), rest: tail.trim(), from };
 }
 
+/** What a text refers to, by what tells two apart: each with the line that carries it. */
+function references(text: string, prefixes: string[]): Map<string, string> {
+  const found = new Map<string, string>();
+  for (const [line, address] of text.matchAll(PLACED)) found.set(address, line);
+  const keys = prefixes.length ? new RegExp(`\\b(?:${prefixes.join('|')})-\\d+\\b`, 'g') : null;
+  for (const pattern of [WIKI, BARE, ...(keys ? [keys] : [])]) {
+    for (const [word] of text.matchAll(pattern)) if (!found.has(word)) found.set(word, word);
+  }
+  return found;
+}
+
 /**
- * The description with its prose replaced by `draft`. The generated sections stay as they are, and a picture, drawing or
- * link that only the old prose held moves to the attachments, so that nothing the idea placed is lost.
+ * The description with its prose replaced by `draft`. The generated sections stay as they are. A picture, drawing, link,
+ * Docs page or ticket that only the old prose named moves to the attachments, so that nothing the idea placed is lost.
+ * `prefixes` are the ticket prefixes of the board's projects.
  */
-export function replaceProse(text: string, draft: string): string {
+export function replaceProse(text: string, draft: string, prefixes: string[] = []): string {
   const at = generatedAt(text);
   let generated = text.slice(at).trim();
-  const kept = new Map<string, string>();
-  for (const [line, address] of text.slice(0, at).matchAll(PLACED)) {
-    if (!draft.includes(`](${address}`) && !generated.includes(`](${address}`)) kept.set(address, `- ${line}`);
-  }
-  if (kept.size) {
-    const lines = [...kept.values()].join('\n');
+  const named = references(`${draft}\n${generated}`, prefixes);
+  const lost = [...references(text.slice(0, at), prefixes)].filter(([what]) => !named.has(what));
+  if (lost.length) {
+    const lines = lost.map(([, line]) => `- ${line}`).join('\n');
     const heading = generated.indexOf(ATTACHMENTS);
     if (heading >= 0) {
       const after = heading + ATTACHMENTS.length;

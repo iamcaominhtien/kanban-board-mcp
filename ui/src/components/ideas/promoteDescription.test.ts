@@ -57,4 +57,21 @@ describe('replaceProse', () => {
       'AI.\n\n### Attachments from the idea\n\n- [site](https://example.com)',
     );
   });
+
+  it('keeps an address the draft only starts with, one with brackets, a Docs page, a bare address and a ticket', () => {
+    const prose = [
+      'See [A](https://e.com/a), [W](https://e.com/w_(b)), [[AI limits]], https://e.com/plain. Related: KAN-1, UTF-8.',
+    ].join('');
+    const next = replaceProse(prose, 'AI [ab](https://e.com/ab), KAN-12.', ['KAN']);
+    for (const line of [
+      '- [A](https://e.com/a)',
+      '- [W](https://e.com/w_(b))',
+      '- [[AI limits]]',
+      '- https://e.com/plain\n',
+      '- KAN-1',
+    ]) {
+      expect(`${next}\n`).toContain(line);
+    }
+    expect(next).not.toContain('UTF-8');
+  });
 });

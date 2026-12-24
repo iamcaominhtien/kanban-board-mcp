@@ -1476,3 +1476,73 @@ async fn test_promote_that_fails_halfway_creates_nothing() {
     assert_eq!(again.status, 201, "{}", again.text());
     assert_eq!(all.as_array().expect("list").len(), 3);
 }
+
+#[tokio::test]
+async fn test_a_workspace_that_cannot_be_moved_leaves_no_ticket() {
+    guard!("test_a_workspace_that_cannot_be_moved_leaves_no_ticket");
+    let s = Server::start().await;
+    let c = s.client();
+    let p = create_project(&c).await;
+    let idea = create_idea(&c, &id(&p), json!({"title": "Stuck folder"})).await;
+    let i = id(&idea);
+    c.post_empty(&format!("/tickets/{i}/workspace/init")).await;
+    c.upload(
+        &format!("/tickets/{i}/workspace/files"),
+        "file",
+        "notes.md",
+        "text/markdown",
+        b"keep me".to_vec(),
+        &[("directory", "")],
+    )
+    .await;
+    let folder = c.get(&format!("/tickets/{i}/workspace")).await.json()["path"].as_str().expect("path").to_string();
+    // a file where the first ticket of the project wants its folder
+    let prefix = p["prefix"].as_str().expect("prefix");
+    let taken = std::path::Path::new(&folder).with_file_name(format!("{prefix}-1"));
+    std::fs::write(&taken, "in the way").expect("write");
+    let body = json!({"acknowledge_not_ready": true, "workspace": "move"});
+
+    let failed = c.post(&format!("{API}/{i}/promote"), body.clone()).await;
+    let tickets = c.get(&format!("/projects/{}/tickets", id(&p))).await.json();
+    let after = c.get(&format!("{API}/{i}")).await.json();
+    let kept = c.get(&format!("/tickets/{i}/workspace")).await.json();
+    std::fs::remove_file(&taken).expect("remove");
+    let again = c.post(&format!("{API}/{i}/promote"), body).await;
+
+    assert!(failed.status >= 400, "{}", failed.text());
+    assert_eq!(tickets.as_array().expect("list").len(), 0, "{tickets}");
+    assert!(after["promoted_to_ticket_id"].is_null() && after["stage"] != "building", "{after}");
+    assert_eq!(kept["files"][0]["name"], "notes.md");
+    assert_eq!(again.status, 201, "{}", again.text());
+}
+
+#[tokio::test]
+async fn test_promote_carries_a_long_finding_and_comment_whole() {
+    guard!("test_promote_carries_a_long_finding_and_comment_whole");
+    let s = Server::start().await;
+    let c = s.client();
+    let p = create_project(&c).await;
+    let idea = create_idea(&c, &id(&p), json!({"title": "Long words"})).await;
+    let i = id(&idea);
+    let a = assumption(&c, &i, "They pay", "high").await;
+    let finding = format!("{} and the last finding word", "we asked around ".repeat(12));
+    let said = format!("{} and the last comment word", "I always check the bill ".repeat(10));
+    let entry = c.post(&format!("{API}/{i}/log"), json!({"kind": "note", "body": finding})).await.json();
+    c.post(&format!("{API}/{i}/log/{}/evidence", id(&entry)), json!({"assumption_id": id(&a)})).await;
+    let comments = c.post(&format!("{API}/{i}/comments"), json!({"body": said})).await.json();
+    let comment = comments.as_array().and_then(|all| all.last()).cloned().unwrap_or(comments.clone());
+    let r = c
+        .post(
+            &format!("{API}/{i}/evidence"),
+            json!({"assumption_ids": [id(&a)], "kind": "comment", "ref": format!("comment:{}", id(&comment)),
+                   "title": "“I always check…” · Mai"}),
+        )
+        .await;
+    assert_eq!(r.status, 201, "{}", r.text());
+
+    let preview = c.get(&format!("{API}/{i}/promote/preview")).await.json();
+    let text = preview["draft"]["description"].as_str().expect("description");
+
+    assert!(text.contains("and the last finding word (research log)"), "{text}");
+    assert!(text.contains("and the last comment word” · Mai"), "{text}");
+}
