@@ -878,7 +878,7 @@ export default {
         await p.keyboard.press('Control+z');
         await until(() => look((d) => d.images.length === 0), 'no place');
         for (const name of [/^Undo/, /^Redo/])
-          same(await p.getByRole('button', { name }).first().isEnabled(), false, `${name}`);
+          await until(async () => !(await p.getByRole('button', { name }).first().isEnabled()), `${name} to have nothing to do`);
         await drop(png('never.png'));
         await until(() => look((d) => d.images.length === 1), 'its place');
         await p.keyboard.press('Delete');

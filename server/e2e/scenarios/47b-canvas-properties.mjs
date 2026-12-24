@@ -339,6 +339,57 @@ export default {
         await p.locator('#kb-splash').waitFor({ state: 'detached' });
       });
 
+      await s.step('what is done while a shared colour is being redone stays, whether it can be saved or not', async () => {
+        const url = (u) => u.pathname.endsWith('/design-system');
+        const colours = async () => [await styleOf('.cta', 'background-color'), await styleOf('a', 'color')];
+        const [own, shared] = ['rgb(194, 65, 12)', 'rgb(46, 111, 64)'];
+        for (const [saves, edits] of [[false, true], [false, false], [true, true]]) {
+          const what = `${saves ? 'saved' : 'not saved'}, ${edits ? 'an edit meanwhile' : 'no edit'}`;
+          await open('signin');
+          await pick('.cta');
+          await paint('props-background-color', '#C2410C');
+          await t('change-all-button').click();
+          await t('changed-all').waitFor();
+          await undo();
+          await until(async () => (await accent()) === '#2e6f40', 'the shared colour as before');
+          await until(async () => (await colours()).join() === [own, shared].join(), 'the button has its own colour');
+          await p.keyboard.press('Escape');
+          await pick('h1');
+          let asked = 0;
+          const slow = async (r) => {
+            if (r.request().method() !== 'PUT') return r.continue();
+            asked++;
+            await new Promise((done) => setTimeout(done, 1500));
+            await (saves ? r.continue() : r.abort());
+          };
+          await s.context.route(url, slow);
+          await p.keyboard.press('Control+Shift+z');
+          if (edits) await setTo('props-font-size', 40);
+          await until(async () => asked === 1, 'the save to be asked for');
+          if (saves) await until(async () => (await accent()) === '#c2410c', 'the shared colour, changed again');
+          else await p.getByText('Could not save the shared style.').waitFor();
+          await p.waitForTimeout(400);
+          await s.context.unroute(url, slow);
+          same(await colours(), saves ? [own, own] : [own, shared], `the button and the link: ${what}`);
+          same(await accent(), saves ? '#c2410c' : '#2e6f40', `the shared colour: ${what}`);
+          same(await styleOf('h1', 'font-size'), edits ? '40px' : '24px', `the size: ${what}`);
+          if (!saves && !edits) {
+            await p.keyboard.press('Control+Shift+z');
+            await until(async () => (await accent()) === '#c2410c', 'done again on the next press');
+            await until(async () => (await colours()).join() === [own, own].join(), 'the link follows');
+          }
+          await leave();
+          // changed for all, the button is written as at first: the shared colour tells the two apart
+          for (let i = 0; i < 5 && ((await bytesOf('signin')) !== FRAMES.signin || (await accent()) !== '#2e6f40'); i++) {
+            await p.keyboard.press('Control+z');
+            await p.waitForTimeout(700);
+          }
+          await until(async () => (await bytesOf('signin')) === FRAMES.signin, `the first bytes: ${what}`);
+          same(await accent(), '#2e6f40', `the first shared colour: ${what}`);
+          await p.getByText('Could not save the shared style.').waitFor({ state: 'detached' });
+        }
+      });
+
       await s.step('a shared colour somebody else changed is not undone unasked, nor half when it cannot be saved', async () => {
         const link = () => styleOf('a', 'color');
         const give = async (value) => {

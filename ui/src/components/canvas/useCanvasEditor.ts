@@ -441,33 +441,61 @@ export function useCanvasEditor(canvasId: string) {
           setSteps((n) => n + 1);
           return out.kind === 'done';
         };
-        const back = dir === 'undo' ? 'redo' : 'undo';
+        const text = page && frames.text(page.boardId, page.path);
+        /** Whether nothing was done in the frame since the step was started. */
+        const same = () => !page || frames.text(page.boardId, page.path) === text;
+        const save = () => {
+          waiting.current = [];
+          return frames.shared(next.name, to, force ? null : from);
+        };
+        if (dir === 'redo') {
+          // The frame's part waits for the save. Until then the element keeps its own value, which looks the same as
+          // the shared one to come, so a save that fails leaves nothing to put back.
+          const { frame, ...bare } = next;
+          h.replace(next, bare);
+          if (!go('redo', now, from, bare)) return false;
+          const moved = h.next('undo') as SharedStep;
+          void save().then((done) => {
+            const queue = waiting.current ?? [];
+            waiting.current = null;
+            if (!docRef.current) return;
+            if (done.kind === 'saved') {
+              const made = frame && same() ? { ...frame, before: text ?? frame.before } : undefined;
+              h.replace(moved, { ...moved, before: done.before, frame: made });
+              if (made)
+                frames.apply({ boardId: made.boardId, path: made.path, text: made.after, tag: made.tag }, 'redo');
+              setSteps((n) => n + 1);
+              queue.forEach((f) => f());
+              return;
+            }
+            // the step waits to be done again, unless something was done since: that ends what can be done again
+            if (h.next('undo') === moved && h.undo({ ...now, doc: docRef.current }, true, moved).kind === 'done')
+              h.replace(h.next('redo')!, next);
+            else h.drop(moved);
+            setSteps((n) => n + 1);
+            const step = h.next('redo');
+            if (done.kind === 'changed' && step) setAsk({ dir, step, changed: [{ list: 'shared', id: next.name }] });
+          });
+          return true;
+        }
         // the frame's part at once, so that what is done in it while the rest is being saved comes after it
         if (!go(dir, now, from, next)) return false;
-        const moved = h.next(back);
-        const text = page && frames.text(page.boardId, page.path);
-        waiting.current = [];
-        void frames.shared(next.name, to, force ? null : from).then((done) => {
+        const moved = h.next('redo');
+        void save().then((done) => {
           const queue = waiting.current ?? [];
           waiting.current = null;
           if (!docRef.current) return;
           if (done.kind === 'saved') {
             // over somebody's value: that is the one to come back to
-            if (moved?.kind === 'shared' && done.before !== from)
-              h.replace(moved, { ...moved, [dir === 'undo' ? 'after' : 'before']: done.before });
+            if (moved?.kind === 'shared' && done.before !== from) h.replace(moved, { ...moved, after: done.before });
             setSteps((n) => n + 1);
             queue.forEach((f) => f());
             return;
           }
           // nothing was saved, so nothing was undone, unless the frame was changed again since
           const then = { ...now, doc: docRef.current };
-          const same = !page || frames.text(page.boardId, page.path) === text;
-          if (!(moved && h.next(back) === moved && same && go(back, then, to, moved))) {
-            if (dir === 'undo') h.record({ kind: 'shared', name: next.name, before: next.before, after: next.after });
-            // only the frame's part was done again
-            else if (moved?.kind === 'shared' && moved.frame) h.replace(moved, moved.frame);
-            else if (moved) h.drop(moved);
-          }
+          if (!(moved && h.next('redo') === moved && same() && go('redo', then, to, moved)))
+            h.record({ kind: 'shared', name: next.name, before: next.before, after: next.after });
           setSteps((n) => n + 1);
           const step = h.next(dir);
           if (done.kind === 'changed' && step) setAsk({ dir, step, changed: [{ list: 'shared', id: next.name }] });
