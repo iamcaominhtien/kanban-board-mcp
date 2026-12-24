@@ -13,6 +13,7 @@ import {
   marked,
   stateOf,
   tagFor,
+  untied,
   updated,
   wordsOf,
 } from './components';
@@ -224,6 +225,64 @@ test('a tag comes from the name and is not one that is taken', () => {
   expect(tagFor('Nút đăng nhập', [])).toBe('ds-nut-dang-nhap');
   expect(tagFor('Button', ['ds-button'])).toBe('ds-button-2');
   expect(tagFor('★', [])).toBe('ds-component');
+});
+
+const row: DesignComponent = {
+  ...button,
+  tag: 'ds-row',
+  html: `<div style="padding: 4px"><img data-kb-part="pic" src="data:,d"><p data-kb-part="name">${slot(1, 'Name')}</p></div>`,
+};
+
+test('a component made around copies leaves them their own names, words and pictures', async () => {
+  const own = copyMarkup(row).replace('>Name<', '>Lan<').replace('data:,d', 'data:,lan');
+  document.body.innerHTML = `<section>${copyMarkup(row)}${own}</section>`;
+  const made = await componentFrom(document.body.firstElementChild!, '', 'ds-list', 'List');
+  if (!('component' in made)) throw new Error(made.problem);
+  const list = made.component;
+  const source = page(document.body.innerHTML);
+  const at = readPage(source).elements.findIndex((e) => e.tagName === 'section');
+  const tied = updated(source, list, 'every', at);
+  const next = { ...row, html: row.html.replace('padding: 4px', 'padding: 9px') };
+
+  // the selection itself, a new copy of the outer component, and that copy after the outer one changed
+  const inserted = page(copyMarkup(list));
+  const restyled = updated(inserted, { ...list, html: list.html.replace('<section', '<section title="x"') });
+  for (const start of [tied, inserted, restyled]) {
+    expect(leftAlone(start, next)).toBe(0);
+    const after = updated(start, next);
+    expect(after).toContain('padding: 9px');
+    expect(after).toContain('>Lan<');
+    expect(after).toContain('src="data:,lan"');
+    expect(after).toContain('>Name<');
+    // and the outer component still knows which element is which
+    const again = updated(after, list);
+    expect(again).toContain('>Lan<');
+    expect(again).toContain('src="data:,lan"');
+    expect(countIn(again, 'ds-row')).toBe(2);
+  }
+  // the outer component goes away: the copies inside still follow theirs
+  expect(copiesIn(loosened(tied, list), 'ds-row')).toHaveLength(2);
+});
+
+test('a picture the person chose or added is never dropped', () => {
+  const words = card('<p data-kb-part="name">Name</p>');
+  const added = page(copyMarkup(words).replace('</p>', '</p><img src="data:,mine">'));
+  const restyled = card('<p data-kb-part="name" style="color: red">Name</p>');
+  expect(leftAlone(added, restyled)).toBe(1);
+  expect(updated(added, restyled)).toBe(added);
+
+  const noPicture = { ...row, html: `<div><p data-kb-part="name">${slot(1, 'Name')}</p></div>` };
+  const chosen = page(copyMarkup(row).replace('data:,d', 'data:,mine'));
+  expect(leftAlone(chosen, noPicture)).toBe(1);
+  expect(updated(chosen, noPicture)).toBe(chosen);
+  // one the component gave goes with the component's element
+  const given = page(copyMarkup(row));
+  expect(leftAlone(given, noPicture)).toBe(0);
+  expect(updated(given, noPicture)).not.toContain('<img');
+});
+
+test('a part taken to another canvas is tied to nothing there', () => {
+  expect(untied(copyMarkup(row))).not.toContain('data-kb-');
 });
 
 const library = (over: Partial<Library>): Library => ({

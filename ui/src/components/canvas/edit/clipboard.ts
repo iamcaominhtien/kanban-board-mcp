@@ -32,6 +32,7 @@ export interface Clip {
 
 /** What was copied last, in any frame of this window. */
 export interface Clipboard {
+  canvasId: string;
   boardId: string;
   clips: Clip[];
   words: string;
@@ -133,7 +134,10 @@ export function clean(el: Element): string {
   for (const x of all(copy)) {
     for (const a of Array.from(x.attributes))
       // a copy of a component stays one, wherever it is pasted
-      if (/^data-kb-(?!name$|locked$|hidden$|group$|component$|sync$|part$|was$)/.test(a.name) || /^on/i.test(a.name))
+      if (
+        /^data-kb-(?!name$|locked$|hidden$|group$|component$|sync$|part$|was$|given$)/.test(a.name) ||
+        /^on/i.test(a.name)
+      )
         x.removeAttribute(a.name);
     if (x.matches('script, [data-kb-ghost]')) x.remove();
   }

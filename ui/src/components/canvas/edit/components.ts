@@ -17,6 +17,8 @@ export const SYNC = 'data-kb-sync';
 export const PART = 'data-kb-part';
 /** A stamp of the words an element was last given by its component: any other words are the person's. */
 const WAS = 'data-kb-was';
+/** The same stamp for the link or picture an element was last given. */
+const GIVEN = 'data-kb-given';
 
 /** The server cuts a longer component short, so a selection that does not fit is refused. */
 export const MAX_COMPONENT_HTML = 60_000;
@@ -133,9 +135,28 @@ const all = (root: Element): Element[] => [root, ...Array.from(root.querySelecto
 /** Whether an element holds words its component did not give it. */
 const wrote = (el: Element): boolean => said(el) !== '' && el.getAttribute(WAS) !== hash(said(el));
 
-/** Note on every element the words it has now. */
+/** The link, picture or other value filled into an element. */
+const filledWith = (el: Element): string =>
+  CONTENT.filter((a) => el.hasAttribute(a))
+    .map((a) => `${a}=${el.getAttribute(a)}`)
+    .join('\n');
+
+/** Whether an element holds a link or a picture its component did not give it. */
+const chose = (el: Element): boolean => filledWith(el) !== '' && el.getAttribute(GIVEN) !== hash(filledWith(el));
+
+/** Note on an element the words, link and picture it has now. */
 function note(el: Element) {
   if (said(el)) el.setAttribute(WAS, hash(said(el)));
+  if (filledWith(el)) el.setAttribute(GIVEN, hash(filledWith(el)));
+}
+
+/**
+ * Whether an element is, or is in, a copy that stands inside this one: a component made of components. Its names and
+ * stamps are that copy's own, and this one leaves them alone.
+ */
+function tied(root: Element, el: Element): boolean {
+  for (let x: Element | null = el; x && x !== root; x = x.parentElement) if (x.hasAttribute(COMPONENT)) return true;
+  return false;
 }
 
 /** Give every element of a component a name of its own; a name it already has stays. */
@@ -148,8 +169,9 @@ function nameParts(root: Element) {
       taken.add(part);
       x.setAttribute(PART, part);
     }
-    // a drawing is one thing, however many shapes it has
-    if (x.localName !== 'svg') for (const child of Array.from(x.children)) walk(child);
+    // a drawing is one thing, however many shapes it has; a copy inside has its own names
+    if (x.localName !== 'svg' && (x === root || !x.hasAttribute(COMPONENT)))
+      for (const child of Array.from(x.children)) walk(child);
   };
   walk(root);
 }
@@ -164,7 +186,7 @@ function filled(c: DesignComponent, words: string[]): HTMLElement | null {
     const given = words[n ? Number(n[1]) - 1 : i];
     slot.replaceWith(given ?? slot.textContent ?? '');
   });
-  all(el).forEach(note);
+  for (const x of all(el)) if (!tied(el, x)) note(x);
   return el;
 }
 
@@ -292,8 +314,9 @@ export async function componentFrom(el: Element, vars: string, tag: string, name
     const v = look?.shared[p] ?? look?.seen[p];
     if (v) root.style.setProperty(p, v);
   }
-  for (const x of all(root)) for (const a of [WAS, COMPONENT, SYNC]) x.removeAttribute(a);
-  for (const a of [PART, ...OWN]) root.removeAttribute(a);
+  // a copy inside the selection stays a copy, with what it was told about its words
+  for (const x of all(root)) if (!tied(root, x)) for (const a of [WAS, GIVEN]) x.removeAttribute(a);
+  for (const a of [COMPONENT, SYNC, PART, WAS, GIVEN, ...OWN]) root.removeAttribute(a);
   nameParts(root);
   const inner = toComponent(root, tag, '').component.html;
   if (inner.length > MAX_COMPONENT_HTML)
@@ -366,13 +389,19 @@ function pathOf(root: Element, el: Element): string {
 
 /** What each element of a component or a copy is called: its name, or where it stands when it has none of its own. */
 function keysOf(root: Element): Map<Element, string> {
-  const keys = new Map<Element, string>();
-  const taken = new Set<string>();
-  for (const x of all(root)) {
-    const part = x.getAttribute(PART);
-    keys.set(x, x === root ? '' : part && !taken.has(part) ? part : `?${pathOf(root, x)}`);
-    if (part) taken.add(part);
-  }
+  const keys = new Map<Element, string>([[root, '']]);
+  // names are one component's own: those of a copy inside are read after the name of that copy
+  const walk = (x: Element, top: Element, scope: string, taken: Set<string>) => {
+    for (const child of Array.from(x.children)) {
+      const part = child.getAttribute(PART);
+      const key = scope + (part && !taken.has(part) ? part : `?${pathOf(top, child)}`);
+      if (part) taken.add(part);
+      keys.set(child, key);
+      if (child.hasAttribute(COMPONENT)) walk(child, child, `${key}>`, new Set());
+      else walk(child, top, scope, taken);
+    }
+  };
+  walk(root, root, '', new Set());
   return keys;
 }
 
@@ -411,7 +440,8 @@ const under = (at: Map<string, Run>, key: string): string =>
 
 /**
  * A copy made equal to its component. Its words, links and pictures stay with their own element, wherever the new look
- * has it; `null` when words the person wrote have no place there, so that the copy is better left as it is.
+ * has it; `null` when words, a link or a picture of the person's have no place there, so that the copy is better left
+ * as it is.
  */
 function remade(was: HTMLElement, c: DesignComponent): HTMLElement | null {
   const next = filled(c, []);
@@ -426,6 +456,8 @@ function remade(was: HTMLElement, c: DesignComponent): HTMLElement | null {
   if (!alike)
     for (const [place, run] of mine)
       if (own.has(run.key) && (!fresh.has(place) || under(mine, run.key) !== under(fresh, run.key))) return null;
+  const now = new Map([...freshKeys].map(([el, key]) => [key, el]));
+  for (const [el, key] of mineKeys) if (chose(el) && now.get(key)?.localName !== el.localName) return null;
   for (const [place, run] of fresh) {
     const had = mine.get(place);
     if (had && (alike || own.has(had.key))) run.text.data = had.text.data;
@@ -434,12 +466,22 @@ function remade(was: HTMLElement, c: DesignComponent): HTMLElement | null {
   for (const [x, key] of freshKeys) {
     const had = at.get(key);
     if (had?.localName !== x.localName) continue;
-    for (const a of CONTENT) if (had.hasAttribute(a)) x.setAttribute(a, had.getAttribute(a)!);
+    const inner = tied(next, x);
+    // words that came from the component stay the component's
+    if (!inner && !own.has(key)) note(x);
+    const carry = (a: string) => (had.hasAttribute(a) ? x.setAttribute(a, had.getAttribute(a)!) : x.removeAttribute(a));
+    if (CONTENT.some((a) => had.hasAttribute(a))) {
+      for (const a of CONTENT) if (had.hasAttribute(a)) x.setAttribute(a, had.getAttribute(a)!);
+      carry(GIVEN);
+    }
+    // a copy inside keeps its own tie and its own notes
+    if (inner) {
+      if (alike || own.has(key)) carry(WAS);
+      if (x.hasAttribute(COMPONENT) || had.hasAttribute(COMPONENT)) for (const a of [COMPONENT, SYNC]) carry(a);
+    }
     // the page's own rules find it by these: its hover, the space under it
     for (const a of ['class', 'id'])
       if (had.hasAttribute(a) && !x.hasAttribute(a)) x.setAttribute(a, had.getAttribute(a)!);
-    // words that came from the component stay the component's
-    if (!own.has(key)) note(x);
   }
   return next;
 }
@@ -454,7 +496,8 @@ function renewed(source: string, id: number, c: DesignComponent): string {
     const v = was.style.getPropertyValue(p);
     if (v) next.style.setProperty(p, v, was.style.getPropertyPriority(p));
   }
-  for (const a of OWN) if (was.hasAttribute(a)) next.setAttribute(a, was.getAttribute(a)!);
+  // the name a component around this one knows it by stays too
+  for (const a of [...OWN, PART]) if (was.hasAttribute(a)) next.setAttribute(a, was.getAttribute(a)!);
   next.setAttribute(COMPONENT, c.tag);
   next.setAttribute(SYNC, syncOf(c, next));
   return swap(source, id, next.outerHTML);
@@ -506,11 +549,14 @@ export function marked(source: string, id: number, c: DesignComponent): string {
   const walk = (node: (typeof page.elements)[number], path: string) => {
     const made = names.get(path);
     const at = page.ids.get(node);
+    // a copy inside is only named: what is in it is its own
+    const inner = !!path && !!made?.hasAttribute(COMPONENT);
     if (made?.localName === node.tagName && at !== undefined)
-      for (const name of [PART, WAS]) {
+      for (const name of inner ? [PART] : [PART, WAS, GIVEN]) {
         const value = made.getAttribute(name);
         if (value !== null) wanted.push({ id: at, name, value });
       }
+    if (inner) return;
     const seen = new Map<string, number>();
     for (const child of node.childNodes) {
       if (!('tagName' in child)) continue;
@@ -524,6 +570,14 @@ export function marked(source: string, id: number, c: DesignComponent): string {
   const tagged = wanted.reduce((s, w) => applyEdits(s, setAttribute(s, w.id, w.name, w.value).edits), source);
   const el = writtenAt(tagged, id);
   return el ? applyEdits(tagged, setAttribute(tagged, id, SYNC, syncOf(c, el)).edits) : source;
+}
+
+/** Markup with no tie to any component: for a part pasted into a canvas whose components may share names. */
+export function untied(markup: string): string {
+  const el = parsed(markup);
+  if (!el) return markup;
+  for (const x of all(el)) for (const a of [COMPONENT, SYNC, PART, WAS, GIVEN]) x.removeAttribute(a);
+  return el.outerHTML;
 }
 
 /** A `<ds-tag>` written out as ordinary markup that looks the same, for when its component goes away. */
@@ -558,11 +612,13 @@ function written(source: string, id: number, c: DesignComponent): string {
 
 /** The page with no tie left to a component that is deleted: its copies stay, as ordinary elements. */
 export function loosened(source: string, c: DesignComponent): string {
-  const marks = [COMPONENT, SYNC, PART, WAS];
+  const marks = [COMPONENT, SYNC, PART, WAS, GIVEN];
   let page = copiesIn(source, c.tag).reduce((s, id) => {
     const copy = readPage(s).elements[id];
     const within: number[] = [];
     const walk = (node: typeof copy) => {
+      // a copy of another component inside this one keeps its own tie
+      if (node !== copy && node.attrs.some((a) => a.name === COMPONENT && a.value !== c.tag)) return;
       const at = readPage(s).ids.get(node);
       if (at !== undefined) within.push(at);
       for (const child of node.childNodes) if ('tagName' in child) walk(child);

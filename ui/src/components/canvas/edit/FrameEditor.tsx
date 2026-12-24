@@ -40,7 +40,7 @@ import {
   type Room,
 } from './elements';
 import type { FrameStore } from './frameStore';
-import { copyMarkup } from './components';
+import { copyMarkup, untied } from './components';
 import { detachStyle, type Box } from './geometry';
 import { liftGhost, type Ghost } from './ghost';
 import type { FrameStep } from './history';
@@ -1297,7 +1297,12 @@ export function FrameEditor(props: Props) {
         .then((r) => (r.ok ? r.blob() : null))
         .then((b) => b && new File([b], name, { type: b.type }))
         .catch(() => null);
-    const next: Clipboard = { boardId, clips: clip(els, s.file.text, read), words: called(els) };
+    const next: Clipboard = {
+      canvasId: now.current.canvasId,
+      boardId,
+      clips: clip(els, s.file.text, read),
+      words: called(els),
+    };
     hold(next);
     copies.current = { of: next, els: new WeakSet(els) };
     // a picture copied elsewhere before is not what Ctrl V means now
@@ -1358,6 +1363,8 @@ export function FrameEditor(props: Props) {
               .map((c) =>
                 same && c.text !== null ? sameText(c, parent.ownerDocument) : dressed(c, parent, before, srcs),
               )
+              // another canvas may have a component of the same name that is not this one
+              .map((t) => (held.canvasId === now.current.canvasId ? t : untied(t)))
               .map(unmarked);
             const made = write1({ parent, before }, text.join('\n'));
             if (!made) return;
