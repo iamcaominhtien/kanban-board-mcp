@@ -38,6 +38,7 @@ export function PresentSide({
   threads,
   frames,
   boardId,
+  pageId,
   selected,
   onSelect,
   onGo,
@@ -50,6 +51,8 @@ export function PresentSide({
   /** Every frame's id, in order. */
   frames: string[];
   boardId: string | null;
+  /** The page shown: comments on the canvas itself belong to it. */
+  pageId: string | null;
   selected: string | null;
   onSelect: (id: string | null) => void;
   /** Show a comment that may be on another frame. */
@@ -62,10 +65,14 @@ export function PresentSide({
 }) {
   const [done, setDone] = useState(false);
   const here = threads.filter((t) => t.boardId === boardId).sort((a, b) => a.number - b.number);
-  const picked = here.find((t) => t.id === selected);
+  // pinned on the canvas, not on a frame: they are listed with every frame of their page
+  const loose = threads.filter((t) => !t.boardId && (!t.page || t.page === pageId)).sort((a, b) => a.number - b.number);
+  const picked = here.find((t) => t.id === selected) ?? loose.find((t) => t.id === selected);
   // the selected thread decides which of the two lists is shown
   const resolved = picked ? picked.status === 'resolved' : done;
-  const shown = here.filter((t) => (t.status === 'resolved') === resolved);
+  const wanted = (t: CanvasThread) => (t.status === 'resolved') === resolved;
+  const shown = here.filter(wanted);
+  const onCanvas = loose.filter(wanted);
   const open = inFrameOrder(
     threads.filter((t) => t.status === 'open'),
     frames,
@@ -81,6 +88,40 @@ export function PresentSide({
     if (!done && !picked && first && elsewhere) onSelect(first.id);
   });
   const at = picked ? shown.indexOf(picked) + 1 : 0;
+  const card = (t: CanvasThread) =>
+    t.id === selected ? (
+      <ThreadView key={t.id} t={t} place="panel" ctx={ctx} onClose={() => onSelect(null)} />
+    ) : (
+      <div
+        key={t.id}
+        role="button"
+        tabIndex={0}
+        className={`${own.card} ${own.cardClick}`}
+        aria-label={`Comment ${t.number}`}
+        data-testid="present-thread"
+        onClick={(e) => {
+          if (!(e.target as HTMLElement).closest('a, button')) onSelect(t.id);
+        }}
+        onKeyDown={(e) => {
+          if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
+          e.preventDefault();
+          e.stopPropagation();
+          onSelect(t.id);
+        }}
+      >
+        <ThreadHead t={t} name={ctx.nameOf(t.boardId)} />
+        {t.comments[0] && (
+          <CommentLine c={t.comments[0]}>
+            <CanvasCommentBody body={t.comments[0].body} onImageClick={() => onSelect(t.id)} />
+          </CommentLine>
+        )}
+        {t.comments.length > 1 && (
+          <p className={own.line}>
+            {t.comments.length - 1} {t.comments.length === 2 ? 'reply' : 'replies'}
+          </p>
+        )}
+      </div>
+    );
   const step = (dir: 1 | -1) => (boardId ? neighbour(open, frames, boardId, selected, dir) : undefined);
   const prev = step(-1);
   const next = step(1);
@@ -124,43 +165,15 @@ export function PresentSide({
             </div>
           </>
         )}
-        {shown.map((t) =>
-          t.id === selected ? (
-            <ThreadView key={t.id} t={t} place="panel" ctx={ctx} onClose={() => onSelect(null)} />
-          ) : (
-            <div
-              key={t.id}
-              role="button"
-              tabIndex={0}
-              className={`${own.card} ${own.cardClick}`}
-              aria-label={`Comment ${t.number}`}
-              data-testid="present-thread"
-              onClick={(e) => {
-                if (!(e.target as HTMLElement).closest('a, button')) onSelect(t.id);
-              }}
-              onKeyDown={(e) => {
-                if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
-                e.preventDefault();
-                e.stopPropagation();
-                onSelect(t.id);
-              }}
-            >
-              <ThreadHead t={t} name={ctx.nameOf(t.boardId)} />
-              {t.comments[0] && (
-                <CommentLine c={t.comments[0]}>
-                  <CanvasCommentBody body={t.comments[0].body} onImageClick={() => onSelect(t.id)} />
-                </CommentLine>
-              )}
-              {t.comments.length > 1 && (
-                <p className={own.line}>
-                  {t.comments.length - 1} {t.comments.length === 2 ? 'reply' : 'replies'}
-                </p>
-              )}
-            </div>
-          ),
-        )}
+        {shown.map(card)}
         {!loading && threads.length > 0 && shown.length === 0 && (
           <p className={own.line}>No {resolved ? 'resolved' : 'open'} comments on this frame.</p>
+        )}
+        {onCanvas.length > 0 && (
+          <>
+            <p className={own.line}>On the canvas · {onCanvas.length}</p>
+            {onCanvas.map(card)}
+          </>
         )}
         {open.length > 0 && (
           <div className={styles.pair}>

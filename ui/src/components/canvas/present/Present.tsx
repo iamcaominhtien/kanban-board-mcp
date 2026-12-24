@@ -602,6 +602,7 @@ export function Present({ request, me, onClose, onEdit }: Props) {
       threads={threads}
       frames={frames}
       boardId={boardId}
+      pageId={board?.page ?? null}
       selected={selected}
       onSelect={setSelected}
       onGo={(t) =>

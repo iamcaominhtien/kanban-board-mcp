@@ -425,6 +425,17 @@ describe('comments', () => {
     expect(screen.getByTestId('canvas-present')).toBeTruthy();
   });
 
+  test('a comment on the canvas itself is listed too, and opens', async () => {
+    threads = [{ ...thread('t9', 4, '', 'the flow is unclear'), boardId: null }];
+    await open();
+    fireEvent.click(screen.getByTestId('present-comments-toggle'));
+    const panel = await screen.findByTestId('present-comments');
+    await waitFor(() => expect(panel.textContent).toContain('On the canvas · 1'));
+    expect(panel.textContent).toContain('the flow is unclear');
+    fireEvent.click(within(panel).getByRole('button', { name: 'Comment 4' }));
+    expect(panel.textContent).toContain('the flow is unclear');
+  });
+
   test('a comment asked for opens on its frame with the panel', async () => {
     await open('t3');
     await waitFor(() => expect(here()).toBe('b_cccccccc'));
