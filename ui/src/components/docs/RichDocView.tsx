@@ -13,6 +13,7 @@ import { imageLook } from './imageLook';
 import { HeadingLinkHandle } from './links/HeadingLinkHandle';
 import { useResolveRefs } from '../../api/docs';
 import type { DocsRefRequest, RichDoc } from '../../types/docs';
+import { withoutScriptLinks } from '../../utils/scriptLinks';
 import { docToMarkdown, topLevelBlocks } from '../../richdoc';
 import { inlineText } from '../../richdoc/text';
 import { internalPageLink, pageRefKey, slugify } from '../../utils/docsMarkdown';
@@ -349,6 +350,7 @@ function markedText(node: Node, key: string): ReactNode {
 /** A link around already rendered text, as DocsMarkdown draws each kind of address. */
 function LinkRun({ href, title, text, children }: { href: string; title?: string; text: string; children: ReactNode }) {
   const url = href.replace(/\/api\/uploads\//, '/uploads/');
+  if (!url) return <>{children}</>;
   if (url.includes('/uploads/')) return <FileAttachmentCard url={url} fileName={text} />;
   if (url.startsWith('#')) {
     // a section of this page: scroll to it (a new window would open nothing in the desktop app)
@@ -900,7 +902,8 @@ const Piece = memo(function Piece({ blocks, start, r }: { blocks: Node[]; start:
  * inside a {@link RichDocView} (its `blockWrap`, `lead` or `tail`): reference chips read the reader's context.
  * @param props.nodes - The blocks.
  */
-export function RichBlocks({ nodes }: { nodes: Node[] }) {
+export function RichBlocks({ nodes: given }: { nodes: Node[] }) {
+  const nodes = useMemo(() => given.map(withoutScriptLinks), [given]);
   const r = useMemo<Render>(() => ({ ids: headingIds({ type: 'doc', content: nodes }), changed: null }), [nodes]);
   return <>{nodes.map((n, i) => block(n, r, `x${i}`))}</>;
 }
@@ -939,7 +942,7 @@ function changedBlocks(doc: Node, changedIn: Map<string, number> | undefined): M
  * @param props.tail - Drawn after the last block, once the whole page is there.
  */
 export function RichDocView({
-  doc,
+  doc: page,
   projectId,
   projectName,
   onOpenPage,
@@ -954,6 +957,7 @@ export function RichDocView({
   lead,
   tail,
 }: RichDocViewProps) {
+  const doc = useMemo(() => withoutScriptLinks(page), [page]);
   const refs = useMemo(() => collectRefs(doc), [doc]);
   const resolved = useResolveRefs(projectId, refs.length ? refs : NO_REFS);
   const { pages, tickets } = useMemo(() => {

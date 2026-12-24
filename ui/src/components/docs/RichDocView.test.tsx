@@ -426,3 +426,42 @@ describe('RichDocView: format 1 attributes', () => {
     expect(ids[12]).toBe('docs-part-13');
   });
 });
+
+describe('RichDocView: an address that would run a script', () => {
+  const link = (href: string) => ({
+    type: 'paragraph',
+    content: [{ type: 'text', text: 'read me', marks: [{ type: 'link', attrs: { href } }] }],
+  });
+
+  it.each([
+    'javascript:alert(1)',
+    ' JavaScript:alert(1)',
+    'java\nscript:alert(1)',
+    '\u0001javascript:alert(1)',
+    'vbscript:x',
+    'data:text/html,<script>alert(1)</script>',
+    'javascript:alert(1)//uploads/a.png',
+  ])('is not a link, and its text stays: %j', (href) => {
+    const { container } = show({
+      type: 'doc',
+      content: [
+        link(href),
+        { type: 'image', attrs: { src: '/uploads/a.png', href } },
+        { type: 'linkEmbed', attrs: { url: href, title: 'Card' } },
+        { type: 'video', attrs: { src: href, provider: 'youtube' } },
+      ],
+    } as RichDoc);
+    expect(container.textContent).toContain('read me');
+    expect(container.querySelector('img')).toBeTruthy();
+    for (const a of container.querySelectorAll('a')) expect(a.getAttribute('href')).not.toMatch(/script:|^data:text/i);
+    expect(container.querySelector('p a')).toBeNull();
+  });
+
+  it.each(['https://a.com/?q=javascript:1', 'mailto:a@b.co', 'tel:123', 'vscode://file/a'])(
+    'leaves %s as it is',
+    (href) => {
+      const { container } = show({ type: 'doc', content: [link(href)] } as RichDoc);
+      expect(container.querySelector('p a')?.getAttribute('href')).toBe(href);
+    },
+  );
+});

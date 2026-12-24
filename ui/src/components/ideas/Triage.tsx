@@ -537,13 +537,20 @@ function textBesideQuote(text: string, quote: string | undefined): string {
   ).trim();
 }
 
-/** What a formatted page keeps in its text (richdoc/kept.ts): comment lines, tags, a callout's kind, a formula. */
-const FORMATTED =
-  /^(?:<!-- (?:.* )?-->|&nbsp;|> \[!\w+\].*|\$\$.*)\s*$|<(u|sup|sub|b|i|s|mark|span)(?: data-[^>]*)?>[^]*?<\/\1>|\$[^\s$](?:[^$\n]*[^\s$])?\$(?!\d)/m;
+const FORMATTED_LINE = /^(?:<!-- (?:.* )?-->|&nbsp;|> \[!\w+\].*|\$\$.*)\s*$|\$[^\s$](?:[^$\n]*[^\s$])?\$(?!\d)/m;
+const TAG = /<(u|sup|sub|b|i|s|mark|span)(?: data-[^<>]*)?>/g;
+
+/** Whether the text has what a formatted page keeps: comment lines, tags, a callout's kind, a formula (kept.ts). */
+function isFormatted(text: string): boolean {
+  if (FORMATTED_LINE.test(text)) return true;
+  const names = new Map<string, number>();
+  for (const m of text.matchAll(TAG)) if (!names.has(m[1])) names.set(m[1], m.index);
+  return [...names].some(([name, at]) => text.lastIndexOf(`</${name}>`) > at);
+}
 
 /** What the idea says. A formatted page is drawn as its own page draws it; a text with pictures or links shows them. */
 function FocusBody({ text, projectId }: { text: string; projectId: string }) {
-  const page = useMemo(() => (FORMATTED.test(text) ? keptToDoc(text) : null), [text]);
+  const page = useMemo(() => (isFormatted(text) ? keptToDoc(text) : null), [text]);
   if (!page && pageEvidence(text).length === 0) return <p className="is-focus-body">{text}</p>;
   return (
     <div className="is-focus-body is-focus-body-rich" data-testid="focus-body">

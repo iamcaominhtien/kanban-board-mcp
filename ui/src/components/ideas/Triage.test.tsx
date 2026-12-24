@@ -110,13 +110,21 @@ describe('Triage: where the text is from and what already exists (gh-400)', () =
     await waitFor(() => expect(body.querySelectorAll('.katex').length).toBeGreaterThan(1));
   });
 
-  it.each(['<!-- unclosed note\ncode text', 'if a </b> then <title> x', 'costs $5 or $10'])(
-    'shows typed text as it is: %s',
-    async (body) => {
-      show([], { source: 'you', sourceRef: {}, body });
-      expect(await screen.findByText((_, el) => el?.tagName === 'P' && el.textContent === body)).toBeTruthy();
-    },
-  );
+  it('draws no link that runs a script', async () => {
+    show([], { source: 'you', sourceRef: {}, body: '<u>a</u> [x](javascript:alert(1)) [y](https://a.com)' });
+    const links = [...(await screen.findByTestId('focus-body')).querySelectorAll('a')].map((a) => a.href);
+    expect(links).toEqual(['https://a.com/']);
+  });
+
+  it.each([
+    '<!-- unclosed note\ncode text',
+    'if a </b> then <title> x',
+    'costs $5 or $10',
+    '<span data-'.repeat(20000),
+  ])('shows typed text as it is: %s', async (body) => {
+    show([], { source: 'you', sourceRef: {}, body });
+    expect(await screen.findByText((_, el) => el?.tagName === 'P' && el.textContent === body)).toBeTruthy();
+  });
 
   it.each(['> ', ''])('shows what was added to a highlight, and the highlight once (%s)', async (mark) => {
     show([], { body: mark + 'Every run stops at the cap.\n\nAlso weekly.\n\n![shot.png](/uploads/a.png)' });
