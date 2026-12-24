@@ -1510,6 +1510,9 @@ export function CanvasEditor({
       },
     );
   };
+  /** Why a frame somebody else is in cannot be removed. */
+  const heldBy = (lock: { boardId: string; holder: string }) =>
+    `${lock.holder} is editing “${boardById(lock.boardId)?.name ?? 'a frame'}”. Try again when they finish.`;
   /** The code view and the files of a frame work on what the server has. */
   const openCode = (id: string) =>
     void (async () => {
@@ -1534,8 +1537,9 @@ export function CanvasEditor({
   const removeSelection = (only: string[] = sel.filter((id) => (boardById(id)?.page ?? pageId) === pageId)) => {
     if (!canEdit || !only.length) return;
     const ids = new Set(only);
-    if ([...ids].some((i) => ed.locks.some((l) => l.boardId === i && l.holder !== me))) {
-      say(HELD);
+    const theirs = ed.locks.find((l) => ids.has(l.boardId) && l.holder !== me);
+    if (theirs) {
+      say(heldBy(theirs));
       return;
     }
     const first = settleFrames(ids);
@@ -1596,8 +1600,11 @@ export function CanvasEditor({
     const page = doc?.pages.find((p) => p.id === pid);
     if (!page || !doc) return;
     setAskDelete(null);
-    if (doc.boards.some((b) => b.page === pid && ed.locks.some((l) => l.boardId === b.id && l.holder !== me))) {
-      say(HELD);
+    const theirs = ed.locks.find(
+      (l) => l.holder !== me && doc.boards.some((b) => b.page === pid && b.id === l.boardId),
+    );
+    if (theirs) {
+      say(heldBy(theirs));
       return;
     }
     const first = settleFrames(new Set([pid]));
@@ -3159,7 +3166,10 @@ export function CanvasEditor({
                 inside || tool !== 'select'
                   ? undefined
                   : canEnter(b)
-                    ? 'Double click to open'
+                    ? // not over “… is editing”
+                      ed.locks.some((l) => l.boardId === b.id && l.holder !== me)
+                      ? undefined
+                      : 'Double click to open'
                     : !canEdit
                       ? 'Double click to present'
                       : undefined

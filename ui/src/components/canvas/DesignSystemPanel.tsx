@@ -1,4 +1,5 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   useBrowseCanvases,
   useDesignSystem,
@@ -326,11 +327,16 @@ export function DesignSystemPanel({
     });
   };
   /** A press on a preview that moves becomes a drag onto a frame; Escape gives it up. */
+  /** What follows the pointer while a preview is dragged. */
+  const [ghost, setGhost] = useState<{ x: number; y: number; name: string; into: Element } | null>(null);
   const dragCard = (e: React.PointerEvent, tag: string) => {
     if (e.button !== 0) return;
+    const into = e.currentTarget.closest('[data-look]') ?? document.body;
+    const name = current.components.find((c) => c.tag === tag)?.name ?? '';
     const from = { x: e.clientX, y: e.clientY };
     let moving = false;
     const end = () => {
+      setGhost(null);
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
       window.removeEventListener('pointercancel', gone);
@@ -339,6 +345,7 @@ export function DesignSystemPanel({
     const move = (m: PointerEvent) => {
       if (!moving && Math.hypot(m.clientX - from.x, m.clientY - from.y) < 4) return;
       moving = true;
+      setGhost({ x: m.clientX, y: m.clientY, name, into });
       onDrag(tag, m);
     };
     const up = (m: PointerEvent) => {
@@ -960,6 +967,13 @@ export function DesignSystemPanel({
           onClose={() => setNaming(null)}
         />
       )}
+      {ghost &&
+        createPortal(
+          <div className={own.ghost} style={{ left: ghost.x + 8, top: ghost.y + 8 }} data-testid="ds-comp-ghost">
+            {ghost.name}
+          </div>,
+          ghost.into,
+        )}
     </div>
   );
 }

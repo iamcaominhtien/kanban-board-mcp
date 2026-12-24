@@ -224,6 +224,18 @@
   cursor: grab;
   touch-action: none;
 }
+.ghost {
+  position: fixed;
+  z-index: 500;
+  padding: 6px 10px;
+  border: 1px solid var(--lk-border);
+  border-radius: 8px;
+  background: var(--lk-panel);
+  color: var(--lk-text);
+  box-shadow: var(--lk-shadow);
+  font-weight: 600;
+  pointer-events: none;
+}
 .copies {
   flex: none;
   color: var(--lk-text-muted);

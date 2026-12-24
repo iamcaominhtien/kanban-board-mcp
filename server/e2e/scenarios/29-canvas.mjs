@@ -789,7 +789,7 @@ export default {
         await p.keyboard.press('Escape');
         await plane().focus();
         await p.keyboard.press('Delete');
-        await p.getByText('Someone is editing a frame. Try again when they finish.').first().waitFor();
+        await p.getByText('Ada is editing “landing”. Try again when they finish.').first().waitFor();
         // the key still opens the source to read; the first edit says who has it
         await p.keyboard.press('e');
         const look = p.getByRole('dialog', { name: 'Edit landing' });
