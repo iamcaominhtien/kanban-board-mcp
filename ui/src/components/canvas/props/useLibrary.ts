@@ -36,11 +36,13 @@ export type Committed =
 
 type Answer = 'mine' | 'theirs' | 'later';
 /** A change put off: how to make it, and whether what it was worked out from is still so. */
-type Later = { redo: () => unknown; still: () => Promise<boolean> };
+type Later = { about: string; redo: () => unknown; still: () => Promise<boolean> };
 
 /** The question that waits because somebody else saved first. */
 export interface Fought {
   byAi: boolean;
+  /** The component whose “Update copies” was put off, when this asks about it again. */
+  about?: string;
   answer: (a: Answer) => void;
 }
 
@@ -110,7 +112,7 @@ export function useLibrary(
     // never an older look over newer work
     if (!(await held.still()))
       return void now.current.say('The update you put off was not made: this was changed since. Update it again.');
-    const answer = await new Promise<Answer>((done) => setFought({ byAi: held.byAi, answer: done }));
+    const answer = await new Promise<Answer>((done) => setFought({ byAi: held.byAi, about: held.about, answer: done }));
     setFought(null);
     if (answer === 'later') waiting.current = held;
     if (answer !== 'mine') return;
@@ -214,7 +216,8 @@ export function useLibrary(
           if (done.kind === 'failed') now.current.say('Could not save. Nothing was changed. Try again.');
           // the question was closed without an answer: what was asked for is not done, and will not be by itself
           if (done.kind === 'later') {
-            now.current.say('Nothing was changed: the shared styles changed meanwhile.');
+            const again = later ? ' You are asked again the next time you change them.' : '';
+            now.current.say(`Nothing was changed: the shared styles changed meanwhile.${again}`);
             if (later) waiting.current = { byAi: done.byAi, ...later };
           }
           return null;
@@ -332,6 +335,8 @@ export function useLibrary(
           component = retaken(old, made.component);
         }
         const stamped = (frame: string, page: string, id: number) => `${frame}\n${writtenIn(page, id)}`;
+        const tally = (stamps: string[]) =>
+          stamps.reduce((n, k) => n.set(k, (n.get(k) ?? 0) + 1), new Map<string, number>());
         /** Where the selected copy is in its frame's page, while it is as it was when the look was taken. */
         const modelIn = (page: string) => {
           if (!model) return undefined;
@@ -340,10 +345,11 @@ export function useLibrary(
           return copyWritten(page, tag, model.written, model.id);
         };
         /** @param asked - Every copy as it was when a change that was put off was asked for. */
-        const apply = async (asked?: ReadonlySet<string>) => {
+        const apply = async (asked?: ReadonlyMap<string, number>) => {
           const where = await using(tag);
           const asAsked =
-            asked ?? new Set(where.flatMap((p) => copiesIn(p.text, tag).map((n) => stamped(p.board.id, p.text, n))));
+            asked ?? tally(where.flatMap((p) => copiesIn(p.text, tag).map((n) => stamped(p.board.id, p.text, n))));
+          const stayedIn = new Set<string>();
           let count = 0;
           let left = 0;
           let newer = 0;
@@ -353,12 +359,18 @@ export function useLibrary(
               const own = ownPart(fresh);
               // the selected copy, only while it still is as it was when the look was taken
               const kept = (id: string, page: string) => (id === boardId ? modelIn(page) : undefined);
-              // made late: a copy edited since it was asked for is not written over
+              // made late: a copy edited since it was asked for is not written over. One edited to read like
+              // another cannot be told from it, so both stay when there are more of a kind than were asked about.
               const skip = new Map(
-                [...pages].map(([id, page]) => [
-                  id,
-                  new Set(asked ? copiesIn(page, tag).filter((n) => !asked.has(stamped(id, page, n))) : []),
-                ]),
+                [...pages].map(([id, page]) => {
+                  if (!asked) return [id, new Set<number>()] as const;
+                  const stamps = copiesIn(page, tag).map((n) => [n, stamped(id, page, n)] as const);
+                  const have = tally(stamps.map(([, k]) => k));
+                  return [
+                    id,
+                    new Set(stamps.filter(([, k]) => have.get(k)! > (asked.get(k) ?? 0)).map(([n]) => n)),
+                  ] as const;
+                }),
               );
               const sum = (counted: typeof reached) =>
                 [...pages].reduce(
@@ -368,6 +380,10 @@ export function useLibrary(
               count = sum(reached);
               left = sum(leftAlone);
               newer = [...skip.values()].reduce((n, ids) => n + ids.size, 0);
+              stayedIn.clear();
+              for (const [id, page] of pages)
+                if (skip.get(id)!.size || leftAlone(page, component, which, kept(id, page), skip.get(id)))
+                  stayedIn.add(id);
               return {
                 library: borrowed
                   ? own
@@ -379,6 +395,7 @@ export function useLibrary(
             },
             // nothing of it needs the frame to be open still
             {
+              about: old.name,
               redo: () => trying(() => apply(asAsked), undefined),
               // the component is as it was, and so is the copy its new look was taken from: else that look is old
               still: () =>
@@ -395,8 +412,11 @@ export function useLibrary(
           if (!done?.all) return;
           const stayed = (n: number, why: string) =>
             n ? ` ${n} left as ${n === 1 ? 'it is' : 'they are'}: ${why}.` : '';
+          const frameNames = where.filter((p) => stayedIn.has(p.board.id)).map((p) => `“${p.board.name}”`);
           const rest =
-            stayed(left, 'no place for what you changed') + stayed(newer, 'changed or added since you asked');
+            stayed(left, 'no place for what you changed') +
+            stayed(newer, 'changed or added since you asked') +
+            (frameNames.length ? ` See ${frameNames.join(', ')}.` : '');
           now.current.say(
             `${count} ${count === 1 ? 'copy' : 'copies'} updated.${rest}`.replace(/updated\.$/, 'updated'),
             {
@@ -503,7 +523,26 @@ export function useLibrary(
   /** Whether the server has the shared styles as they are shown. */
   const state: Unsent = fought || panel === 'unsaved' ? 'unsaved' : sending || panel === 'saving' ? 'saving' : 'saved';
 
-  return { commit, noted, saveAs, updateCopies, removeComponent, travel, fought, turn, kept, view, state, report };
+  /** The component whose “Update copies” was put off and is still not made, if any. */
+  const putOff = useCallback(() => waiting.current?.about ?? null, []);
+  const dropPutOff = useCallback(() => void (waiting.current = null), []);
+
+  return {
+    commit,
+    noted,
+    saveAs,
+    updateCopies,
+    removeComponent,
+    travel,
+    fought,
+    turn,
+    kept,
+    view,
+    state,
+    report,
+    putOff,
+    dropPutOff,
+  };
 }
 
 export type LibraryApi = ReturnType<typeof useLibrary>;

@@ -109,7 +109,14 @@ export function FoughtDialog({ fought }: { fought: Fought }) {
       ]}
     >
       <p>{fought.byAi ? 'An AI team' : 'Someone else'} changed the shared styles. Your change is not saved yet.</p>
-      <p>“Keep mine” saves yours over theirs. “Use theirs” drops your change and shows theirs.</p>
+      {fought.about ? (
+        <p>
+          This is the “Update copies” of “{fought.about}” you put off. “Keep mine” updates the copies now. “Use theirs”
+          leaves them as they are.
+        </p>
+      ) : (
+        <p>“Keep mine” saves yours over theirs. “Use theirs” drops your change and shows theirs.</p>
+      )}
     </AskDialog>
   );
 }

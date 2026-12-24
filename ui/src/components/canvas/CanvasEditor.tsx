@@ -1920,6 +1920,17 @@ export function CanvasEditor({
   };
   /** Whether leaving would lose a change of the shared styles that could not be saved; then it is said first. */
   const stylesUnsaved = (leaveAnyway: () => void) => {
+    const putOff = library.putOff();
+    if (putOff) {
+      say(`“Update copies” of “${putOff}” was put off and is not made yet. Press it again under “Shared styles”.`, {
+        label: 'Leave without it',
+        run: () => {
+          library.dropPutOff();
+          leaveAnyway();
+        },
+      });
+      return true;
+    }
     if (!library.kept.current) return false;
     say('A change of the shared styles is not saved. Save it under “Shared styles” first.', {
       label: 'Leave without it',
