@@ -770,3 +770,22 @@ p.bad {
   flex: none;
   color: var(--lk-text-muted);
 }
+
+/* the app's "AI Stream" controls are light by themselves: in the dark look they take the bar's colours */
+:global([data-look='dark']) .right :global([data-testid='stream-toggle-btn']),
+:global([data-look='dark']) .right :global([data-testid='stream-unread']),
+:global([data-look='dark']) .right :global([role='group']) {
+  background: var(--lk-panel-2);
+  border-color: var(--lk-border);
+  color: var(--lk-text);
+}
+:global([data-look='dark']) .right :global([role='group'] button) {
+  color: var(--lk-text-muted);
+}
+:global([data-look='dark']) .right :global([role='group'] button[aria-pressed='true']) {
+  background: var(--lk-panel-3);
+  color: var(--lk-text);
+}
+:global([data-look='dark']) .right :global([data-testid='stream-toggle-btn'] button) {
+  color: var(--lk-text-muted);
+}
