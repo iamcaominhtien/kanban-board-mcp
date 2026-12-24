@@ -1,7 +1,7 @@
 //! What a person (or an AI) does to the files inside a ticket's workspace: make a folder, upload, preview, download,
 //! delete, open in the file manager. Every path is resolved under the workspace folder first.
 
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{MAIN_SEPARATOR_STR, Path, PathBuf};
 
 use kb_base::pypath;
@@ -93,6 +93,66 @@ pub async fn save_upload_limited(
     })
     .await?;
     Ok(json!({"name": relative_to_folder(&folder, &target).await, "size": size}))
+}
+
+/// What `save_text` did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SavedText {
+    /// The file was written; `path` is relative to the workspace, `size` in bytes.
+    Written { path: String, size: usize },
+    /// A file is already there and it was not to be replaced: nothing was written.
+    Exists { path: String },
+}
+
+/// Writes `text` to the file `rel` of the workspace, making the folders it names. Only a name that stays inside the
+/// workspace is taken: no `..`, no leading `/`, and no link that leads outside. A file that is there is replaced only
+/// with `overwrite`, and then as a whole (a new file renamed over it), so a failed write leaves the old one.
+///
+/// # Errors
+/// `Workspace` for a name that is refused or a folder of that name; `Io` when the file cannot be written.
+pub async fn save_text(
+    session: &Session,
+    ticket_id: &str,
+    rel: &str,
+    text: String,
+    overwrite: bool,
+) -> Result<SavedText, Error> {
+    let folder = enabled_folder(session, ticket_id).await?;
+    let rel = rel.replace('\\', "/");
+    if rel.contains('\0') || rel.split('/').any(|part| matches!(part.trim(), "" | "." | "..")) {
+        return Err(Error::Workspace("The file name must stay inside the workspace folder".to_string()));
+    }
+    let target = resolve_inside(&folder, &rel).await?;
+    if target.is_dir() {
+        return Err(Error::Workspace("A folder with that name already exists".to_string()));
+    }
+    let size = text.len();
+    let path = target.clone();
+    let written = to_thread(move || {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        if overwrite {
+            let part = path.with_file_name(format!(".part-{}", kb_base::time::uuid4_hex()));
+            std::fs::write(&part, text.as_bytes())?;
+            return match std::fs::rename(&part, &path) {
+                Ok(()) => Ok(true),
+                Err(error) => {
+                    let _ = std::fs::remove_file(&part);
+                    Err(error)
+                }
+            };
+        }
+        // `create_new` also refuses a link at that name, wherever it leads
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(mut file) => file.write_all(text.as_bytes()).map(|()| true),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
+            Err(error) => Err(error),
+        }
+    })
+    .await?;
+    let path = relative_to_folder(&folder, &target).await;
+    Ok(if written { SavedText::Written { path, size } } else { SavedText::Exists { path } })
 }
 
 /// Delete a file or folder inside the ticket's workspace. `rel` is the path relative to the workspace; fails with

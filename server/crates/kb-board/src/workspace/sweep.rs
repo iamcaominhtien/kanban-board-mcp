@@ -9,7 +9,9 @@ use kb_db::entities::{idea_ticket, ticket};
 use kb_db::sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use serde_json::{Value, json};
 
-use super::{CLOSED_STATUSES, Error, Owner, get_workspace_settings, resolve_workspace_path, scan, to_thread};
+use super::{
+    CLOSED_STATUSES, Error, Owner, forget_made, get_workspace_settings, resolve_workspace_path, scan, to_thread,
+};
 use crate::hooks;
 
 /// How often `sweep_loop` sweeps.
@@ -67,6 +69,7 @@ pub async fn sweep_expired(session: &Session, dry_run: bool) -> Result<Vec<Value
                 tracing::warn!(target: "services.workspace", "Could not remove workspace {}: {err}", folder.display());
                 continue;
             }
+            forget_made(&settings.root_path, owner.id()).await;
         }
         removed.push(json!({
             "ticket_id": owner.id(),

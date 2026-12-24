@@ -12,20 +12,14 @@ import {
   type KeptTurn,
   type ShapeResult,
 } from '../../api/ideaAi';
-import {
-  ideaRuleError,
-  useAddAssumption,
-  useAddComment,
-  useAddLogEntry,
-  useCreateTestTicket,
-  useEditIdeaPage,
-} from '../../api/ideas';
+import { ideaRuleError, useAddAssumption, useAddComment, useCreateTestTicket, useEditIdeaPage } from '../../api/ideas';
 import type { Idea } from '../../types/idea';
 import { MarkdownRenderer } from '../MarkdownRenderer';
 import { useResizablePanel } from '../../hooks/useResizablePanel';
 import { PanelMaxButton, PanelResizer, panelSizing } from '../PanelResizer';
 import { useToast } from '../Toast';
 import { AiChip, BulbIcon } from './ideaShared';
+import { AiSave } from './AiSave';
 import { IdeaIcon } from './ideaIcons';
 import { LineIcon } from '../ui/LineIcon';
 import { appendToPage } from './usePageSave';
@@ -153,7 +147,6 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
   const edit = useEditIdeaPage();
   const addAssumption = useAddAssumption();
   const addComment = useAddComment();
-  const addLog = useAddLogEntry();
   const createTest = useCreateTestTicket();
   const [turns, setTurns] = useState<
     {
@@ -443,31 +436,13 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
           <MarkdownRenderer docs={idea.projectId ? { projectId: idea.projectId } : undefined}>
             {r.answer ?? ''}
           </MarkdownRenderer>
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            <button
-              type="button"
-              className="is-btn is-btn-sm"
-              onClick={async () => {
-                await addComment.mutateAsync({ id: idea.id, body: r.answer ?? '' }).catch(oops('Could not post'));
-                toast.success('Posted to comments');
-              }}
-            >
-              Post to comments
-            </button>
-            <button
-              type="button"
-              className="is-btn is-btn-sm"
-              disabled={added.has(`log${turn.id}`) || idea.stage === 'archived' || idea.stage === 'shipped'}
-              onClick={async () => {
-                await addLog
-                  .mutateAsync({ id: idea.id, kind: 'research', body: r.answer ?? '', ai: true })
-                  .catch(oops('Could not save to the log'));
-                mark(`log${turn.id}`);
-              }}
-            >
-              {added.has(`log${turn.id}`) ? 'Saved to the log' : 'Save to log'}
-            </button>
-          </div>
+          <AiSave
+            key={turn.id}
+            idea={idea}
+            text={r.answer ?? ''}
+            aiMember={r.member ?? status?.member ?? undefined}
+            onPostComment={() => addComment.mutateAsync({ id: idea.id, body: r.answer ?? '' })}
+          />
         </div>
         {footer}
       </>

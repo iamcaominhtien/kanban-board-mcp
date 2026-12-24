@@ -1,10 +1,11 @@
 //! `services/idea_space.py`, lines 1034-1139: the research log of an idea: what was found, tried or decided.
 
 use kb_base::{pyjson, pytext};
+use kb_board::unused_upload;
 use kb_db::Session;
 use kb_db::entities::idea_log_entry;
 use kb_db::sea_orm::{ActiveModelTrait, ActiveValue::Set, ColumnTrait, EntityTrait, ModelTrait, QueryFilter};
-use serde_json::Value;
+use serde_json::{Map, Value, json};
 
 use super::{CLOSED_STAGES, add_evidence, get_for_edit, neg, now, save};
 use crate::error::{Error, rule_error, value_error};
@@ -16,6 +17,20 @@ use kb_db::save_model;
 /// `text[:n]` by characters.
 fn head(text: &str, n: usize) -> String {
     text.chars().take(n).collect()
+}
+
+/// The text with the address of each `[words](address)` that points at an upload left out. The activity keeps an
+/// entry's first words for good, and an address kept there would count as a use of the file after the entry is gone.
+fn without_upload_addresses(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(at) = rest.find("](/uploads/") {
+        let Some(end) = rest[at..].find(')') else { break };
+        out.push_str(&rest[..=at]);
+        rest = &rest[at + end + 1..];
+    }
+    out.push_str(rest);
+    out
 }
 
 /// `session.get(IdeaLogEntry, entry_id)` of an entry of this idea, or `ValueError`.
@@ -63,7 +78,7 @@ pub async fn add_log_entry(
     let created_at = now();
     row.created_at = Set(created_at.clone());
     let entry = row.insert(session).await?;
-    let label = format!("Log entry ({kind}): {}", head(pytext::strip(body), 60));
+    let label = format!("Log entry ({kind}): {}", head(&without_upload_addresses(pytext::strip(body)), 60));
     add_trail(&mut idea.row, &label, &created_at, author, Some("log"), None, ai);
     save(session, &mut idea).await?;
     Ok(entry)
@@ -78,6 +93,8 @@ pub struct LogChanges<'a> {
     pub pinned: Option<bool>,
     /// The new kind.
     pub kind: Option<&'a str>,
+    /// The attachments the entry is to have. A file taken off stays on disk.
+    pub attachments: Option<&'a [Value]>,
 }
 
 /// Edit a log entry's text or kind, or pin it.
@@ -88,6 +105,9 @@ pub async fn update_log_entry(
     changes: &LogChanges<'_>,
 ) -> Result<idea_log_entry::Model, Error> {
     let entry = find(session, idea_id, entry_id).await?;
+    if CLOSED_STAGES.contains(&get_for_edit(session, idea_id).await?.row.stage.as_str()) {
+        return rule_error("idea_closed", "The idea is closed: reopen it to change its log");
+    }
     let mut changed = entry.clone();
     if let Some(body) = changes.body {
         if pytext::strip(body).is_empty() {
@@ -104,12 +124,16 @@ pub async fn update_log_entry(
     if let Some(pinned) = changes.pinned {
         changed.pinned = pinned;
     }
+    if let Some(attachments) = changes.attachments {
+        changed.attachments = pyjson::dumps(&attachments);
+    }
     let saved = save_model(session, &entry, changed).await?;
     session.commit().await?;
     Ok(saved)
 }
 
-/// Delete a log entry (it stays in Activity as "entry deleted").
+/// Delete a log entry (it stays in Activity as "entry deleted") and the uploaded files attached to it that nothing
+/// else on the board names.
 pub async fn delete_log_entry(
     session: &Session,
     idea_id: &str,
@@ -118,9 +142,34 @@ pub async fn delete_log_entry(
 ) -> Result<(), Error> {
     let entry = find(session, idea_id, entry_id).await?;
     let mut idea = get_for_edit(session, idea_id).await?;
+    if CLOSED_STAGES.contains(&idea.row.stage.as_str()) {
+        return rule_error("idea_closed", "The idea is closed: reopen it to change its log");
+    }
     let label = format!("Log entry deleted ({})", entry.kind);
+    let attachments = entry.attachments.clone();
     entry.delete(session).await?;
     add_trail(&mut idea.row, &label, &now(), author, Some("log"), None, false);
+    save(session, &mut idea).await?;
+    // only now, with the entry gone, is it known whether anything else still uses a file
+    let attachments: Vec<Value> = serde_json::from_str(&attachments).unwrap_or_default();
+    let urls: Vec<&str> = attachments.iter().filter_map(|file| file["url"].as_str()).collect();
+    unused_upload::remove_unused(session, &urls).await;
+    Ok(())
+}
+
+/// Records in the activity that a file was saved into the idea's workspace, and by whom.
+pub async fn record_saved_file(
+    session: &Session,
+    idea_id: &str,
+    path: &str,
+    author: &str,
+    ai: bool,
+) -> Result<(), Error> {
+    let mut idea = get_for_edit(session, idea_id).await?;
+    let mut meta = Map::new();
+    meta.insert("path".into(), json!(path));
+    let label = format!("Saved to the workspace: {path}");
+    add_trail(&mut idea.row, &label, &now(), Some(author), Some("workspace"), Some(meta), ai);
     save(session, &mut idea).await?;
     Ok(())
 }
@@ -155,4 +204,16 @@ pub async fn log_entry_as_evidence(
         author,
     )
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::without_upload_addresses;
+
+    #[test]
+    fn only_the_address_of_an_upload_is_left_out() {
+        let text = "![a](/uploads/a-0123456789ab.png) and [site](https://x.y) [b](/uploads/b-0123456789ab.md)!";
+        assert_eq!(without_upload_addresses(text), "![a] and [site](https://x.y) [b]!");
+        assert_eq!(without_upload_addresses("cut [a](/uploads/a"), "cut [a](/uploads/a");
+    }
 }

@@ -18,6 +18,8 @@ function subscribe(tell: () => void) {
 export const hasDraft = (key: string): boolean => drafts.has(key);
 /** What is being written at `key` now; '' for nothing. */
 export const readDraft = (key: string): string => drafts.get(key) ?? '';
+/** The places something is being written at. */
+export const draftKeys = (): string[] => [...drafts.keys()];
 /** Forgets everything that was being written. For tests, which share the module. */
 export const forgetDrafts = (): void => [...drafts.keys()].forEach((key) => set(key, undefined));
 

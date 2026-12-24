@@ -5028,3 +5028,265 @@ a.is-entry-chip:hover {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* ── The three tools take the whole page: tabs under the header, no title block or side rail ── */
+.is-page-main.is-page-main-tool {
+  grid-template-columns: minmax(0, 1fr);
+}
+.is-page-main-tool .is-page-col {
+  padding: 0 0 40px;
+}
+.is-page-main-tool .is-utabs {
+  margin: 0 0 22px;
+  padding: 0 40px;
+}
+.is-page-main-tool .is-page-body {
+  max-width: 1060px;
+  box-sizing: border-box;
+  padding: 0 40px;
+}
+.is-tool-state {
+  margin: 0 0 12px;
+}
+.is-tool-btn {
+  position: relative;
+  display: inline-flex;
+}
+.is-tool-tip {
+  position: absolute;
+  top: calc(100% + 7px);
+  left: 50%;
+  z-index: 30;
+  transform: translateX(-50%);
+  padding: 6px 10px;
+  border-radius: 7px;
+  background: #1e2a22;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+  visibility: hidden;
+}
+.is-tool-btn:hover .is-tool-tip,
+.is-tool:focus-visible + .is-tool-tip {
+  visibility: visible;
+}
+
+/* the log composer and entries */
+.is-composer-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px 8px;
+  background: #fbfcfb;
+}
+.is-log-body .is-composer.is-log-form {
+  margin: 0;
+}
+.is-log-ai-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: #efe8fb;
+  color: #5b3aa6;
+}
+.is-entry-chip-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.is-log-body {
+  overflow-wrap: anywhere;
+}
+.is-pinned-strip > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.is-delete-entry {
+  width: min(440px, calc(100vw - 32px));
+  padding: 16px 18px;
+  border: 1px solid #f0c3b6;
+  border-radius: 12px;
+  background: #fdf3f0;
+  font-size: 13px;
+  line-height: 1.55;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.2);
+  overflow-wrap: anywhere;
+}
+.is-delete-entry p {
+  margin: 0 0 8px;
+}
+.is-delete-entry p b:first-child {
+  color: #a8341f;
+}
+.is-delete-entry ul {
+  margin: 0 0 8px;
+  padding-left: 18px;
+  font-weight: 600;
+}
+.is-delete-entry-actions {
+  display: flex;
+  gap: 10px;
+}
+.is-btn.is-btn-danger {
+  border-color: #c4432b;
+  background: #c4432b;
+  color: #fff;
+}
+.is-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 14px 0;
+}
+.is-skeleton span {
+  height: 44px;
+  border-radius: 8px;
+  background: #eef3ef;
+  animation: is-skeleton-pulse 1.2s ease-in-out infinite alternate;
+}
+@keyframes is-skeleton-pulse {
+  to {
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .is-skeleton span {
+    animation: none;
+  }
+}
+
+/* Activity: the changed lines of a page edit */
+.is-diff-count {
+  padding: 1px 8px;
+  border-radius: 999px;
+  font: 700 11.5px var(--font-mono);
+}
+.is-diff-count-add {
+  background: #e6f2ea;
+  color: #1f5a31;
+}
+.is-diff-count-del {
+  background: #fdece7;
+  color: #a8341f;
+}
+div.is-diff {
+  flex-basis: 100%;
+  padding: 0;
+  border: 1px solid #e3e8e5;
+  background: #fff;
+  font: 12.5px/1.55 inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 320px;
+}
+div.is-diff > div {
+  padding: 7px 16px;
+}
+div.is-diff > .is-diff-del {
+  background: #fdece7;
+  color: #a8341f;
+  text-decoration: line-through;
+}
+div.is-diff > .is-diff-add {
+  background: #e6f2ea;
+  color: #1f5a31;
+}
+pre.is-diff {
+  flex-basis: 100%;
+}
+.is-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(30, 42, 34, 0.35);
+}
+.is-ai-save {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+.is-ai-save-row,
+.is-ai-save-kinds,
+.is-ai-save-taken {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.is-ai-save-where {
+  font-size: 11.5px;
+  line-height: 1.8;
+  color: var(--color-text-sec);
+  overflow-wrap: anywhere;
+}
+.is-ai-save-path {
+  max-width: 100%;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  padding: 1px 5px;
+  background: #f1f8f3;
+  color: var(--color-forest);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+}
+.is-ai-save-path:hover,
+.is-ai-save-path:focus {
+  border-color: var(--color-forest);
+}
+.is-ai-save-taken {
+  font-size: 12px;
+}
+.is-ai-save-error {
+  font-size: 12px;
+  color: #b3261e;
+}
+.is-log-entry .is-row-menu:not(.is-row-menu-open, :focus-visible) {
+  opacity: 1;
+}
+.is-pinned-strip > .is-pinned-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.is-pinned-strip > .is-muted {
+  flex-shrink: 0;
+}
+.is-act-ticket {
+  padding: 2px 8px;
+  border: 1px solid #e3e8e5;
+  border-radius: 6px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  font-weight: 700;
+}
+.is-menu-always .is-row-menu:not(.is-row-menu-open, :focus-visible) {
+  opacity: 1;
+}
+.is-entry-clash {
+  margin: 0 0 8px;
+  padding: 8px 12px;
+  border: 1px solid #f0dba8;
+  border-radius: 8px;
+  background: #fffaed;
+  font-size: 12.5px;
+}
+/* these two read as buttons, not as empty fields */
+.is-use-evidence span,
+.is-composer .is-composer-link span {
+  color: var(--color-text-pri);
+}
+.is-log-ai-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}

@@ -12,4 +12,5 @@ pub mod schemas;
 pub mod ticket_guide;
 pub mod ticket_waves;
 pub mod tickets;
+pub mod unused_upload;
 pub mod workspace;

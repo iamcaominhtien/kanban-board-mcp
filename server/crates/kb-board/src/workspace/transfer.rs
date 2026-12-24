@@ -11,7 +11,7 @@ use kb_db::sea_orm::ActiveValue::Set;
 use kb_db::sea_orm::EntityTrait;
 use serde_json::{Value, json};
 
-use super::{Error, enabled_folder, folder_for, get_workspace_settings, to_thread};
+use super::{Error, enabled_folder, folder_for, forget_made, get_workspace_settings, to_thread};
 
 /// Move (or copy) a ticket's Workspace to another ticket of the same project: a split ticket, work that turned out to
 /// belong elsewhere. Files already in the target are kept; one of the same name is replaced.
@@ -112,6 +112,9 @@ pub async fn transfer_workspace(session: &Session, from_id: &str, to_id: &str, m
         Ok("copied")
     })
     .await?;
+    if done == "moved" {
+        forget_made(&settings.root_path, from_id).await;
+    }
     Ok(done.to_string())
 }
 

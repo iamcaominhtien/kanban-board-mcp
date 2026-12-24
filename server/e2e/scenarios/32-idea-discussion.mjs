@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { ensureProject, openTicket, closeTicket, card, home } from '../lib/ui.mjs';
 
 // Idea Space, the discussion side of an idea page: comments, the research log (kinds, pin, evidence), the Activity
@@ -19,6 +21,11 @@ export default {
     const sections = () => p.getByRole('tablist', { name: 'Idea sections' });
     const view = (name) => p.getByRole('tablist', { name: 'View' }).getByRole('tab', { name });
     const inputs = { comment: () => p.getByRole('textbox', { name: 'Write a comment' }), log: () => p.getByRole('textbox', { name: 'Log entry' }) };
+    /** Picks an action from the "…" menu of a log entry. */
+    const entryAction = async (entry, name) => {
+      await entry.getByRole('button', { name: /^Actions for the entry by/ }).click();
+      await p.getByRole('menuitem', { name, exact: true }).click();
+    };
     const toolbar = (name) => p.getByRole('button', { name, exact: true });
     // the log, activity and workspace tools are icon buttons that toggle their tab; the others are in the tab list
     const openTool = async (name, testId) => {
@@ -28,10 +35,6 @@ export default {
     const openTab = async (re, testId) => {
       await sections().getByRole('tab', { name: re }).click();
       await p.getByTestId(testId).waitFor();
-    };
-    const logIs = async (v) => {
-      await p.waitForFunction((x) => document.querySelector('textarea[aria-label="Log entry"]').value === x, v, { timeout: 3000 })
-        .catch(async () => { throw new Error(`composer holds ${JSON.stringify(await inputs.log().inputValue())}, wanted ${JSON.stringify(v)}`); });
     };
     const accept = () => p.once('dialog', (d) => d.accept());
     const dismiss = () => p.once('dialog', (d) => d.dismiss());
@@ -246,39 +249,35 @@ export default {
     await s.step('Research log starts empty, "Add to log" waits for text', async () => {
       await openTool('Research log', 'log-tab');
       await p.getByRole('heading', { name: 'Nothing logged yet' }).waitFor();
-      await p.getByText('0 entries').first().waitFor();
+      await p.getByTestId('log-tab').getByText('0 entries').first().waitFor();
       if (!(await p.getByRole('button', { name: 'Add to log' }).isDisabled())) throw new Error('Add to log enabled with no text');
       const kinds = p.getByRole('group', { name: 'Kind of entry' }).getByRole('button');
       s.note('log kinds', await kinds.allInnerTexts());
       await p.getByRole('button', { name: 'Note', exact: true }).and(kinds.filter({ hasText: 'Note' })).first().waitFor();
-      if ((await inputs.log().getAttribute('placeholder')) !== 'Write what you found, tried or decided… (markdown)') throw new Error('placeholder');
+      if ((await inputs.log().getAttribute('data-placeholder')) !== 'Write what you found, tried or decided… (markdown)') throw new Error('placeholder');
     });
     await s.step('add an entry (default kind Note), then the formatting buttons wrap the selection', async () => {
       await inputs.log().fill('Kicked off the research');
       await p.getByRole('button', { name: 'Add to log' }).click();
       const e = p.getByTestId('log-entry').filter({ hasText: 'Kicked off the research' });
       await e.getByText('Note', { exact: true }).waitFor();
-      await p.getByText('1 entry').first().waitFor();
+      await p.getByTestId('log-tab').getByText('1 entry').first().waitFor();
       const log = await get('/api/idea-tickets/IDEA-1/log');
       if (log.length !== 1 || log[0].kind !== 'note') throw new Error('log ' + JSON.stringify(log));
       // the composer clears itself once the save is answered: wait for that before typing again
-      await p.waitForFunction(() => document.querySelector('textarea[aria-label="Log entry"]').value === '');
-      // Bold, Italic, Code and Link wrap the selected text
-      const frame = () => p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-      for (const [button, from, to] of [['Bold', 'plain', '**plain**'], ['Italic', 'word', '_word_'], ['Code', 'x', '`x`'], ['Link', 'site', '[site](https://)']]) {
-        await inputs.log().fill(from);
-        await logIs(from);
-        await frame();
-        await inputs.log().selectText();
-        await p.getByRole('button', { name: button, exact: true }).click();
-        await logIs(to);
-        await frame();
-      }
+      await p.waitForFunction(() => document.querySelector('[aria-label="Log entry"]').textContent === '');
+      // the editor is the ticket description's: it formats in place
+      await inputs.log().fill('plain');
+      await inputs.log().selectText();
+      await p.getByTestId('log-composer').getByRole('button', { name: 'Bold' }).click();
+      await inputs.log().locator('b, strong').filter({ hasText: 'plain' }).waitFor();
     });
     await s.step('Cancel clears the composer', async () => {
       await p.getByRole('button', { name: 'Cancel' }).click();
-      if ((await inputs.log().inputValue()) !== '') throw new Error('text kept');
-      await p.getByRole('button', { name: 'Cancel' }).waitFor({ state: 'detached' });
+      await p.waitForFunction(() => document.querySelector('[aria-label="Log entry"]').textContent === '');
+      // Cancel on an empty box changes nothing
+      await p.getByTestId('log-cancel').click();
+      await p.waitForFunction(() => document.querySelector('[aria-label="Log entry"]').textContent === '');
     });
     await s.step('add an interview entry with markdown', async () => {
       await p.getByRole('group', { name: 'Kind of entry' }).getByRole('button', { name: 'Interview' }).click();
@@ -293,13 +292,17 @@ export default {
     });
     await s.step('edit a log entry: Cancel keeps it, Save changes it', async () => {
       const e = p.getByTestId('log-entry').filter({ hasText: 'Talked to' });
-      await e.getByRole('button', { name: 'Edit', exact: true }).click();
+      await entryAction(e, 'Edit');
+      // the composer has its own Cancel: take the one of the entry being edited
+      const editing = p.getByTestId('log-entry').filter({ has: p.getByRole('textbox', { name: 'Edit log entry' }) });
       await p.getByRole('textbox', { name: 'Edit log entry' }).fill('discarded text');
-      await p.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await editing.getByRole('button', { name: 'Cancel', exact: true }).click();
       await e.locator('strong', { hasText: 'two commuters' }).waitFor();
-      await e.getByRole('button', { name: 'Edit', exact: true }).click();
+      await entryAction(e, 'Edit');
       await p.getByRole('textbox', { name: 'Edit log entry' }).fill('Talked to **two commuters**\nand one driver');
-      await p.getByRole('button', { name: 'Save', exact: true }).click();
+      await editing.getByRole('button', { name: 'Save', exact: true }).click();
+      // the editor holds the same words: the save is done when it is gone
+      await p.getByRole('textbox', { name: 'Edit log entry' }).waitFor({ state: 'detached' });
       await e.getByText('and one driver').waitFor();
       const log = await get('/api/idea-tickets/IDEA-1/log');
       if (!log.some((x) => /one driver/.test(x.body))) throw new Error('edit not saved ' + JSON.stringify(log));
@@ -340,22 +343,26 @@ export default {
     });
     await s.step('Pin puts an entry first and in the strip, Unpin takes it back', async () => {
       const e = p.getByTestId('log-entry').filter({ hasText: 'Kicked off the research' });
-      await e.getByRole('button', { name: 'Pin', exact: true }).click();
+      await entryAction(e, 'Pin');
       await p.getByTestId('pinned-entry').getByText(/Pinned note/).waitFor();
       await p.getByTestId('pinned-entry').getByText('Kicked off the research').waitFor();
-      await e.getByRole('button', { name: 'Unpin', exact: true }).waitFor();
+      await e.getByTitle('Pinned').waitFor();
       const first = await p.getByTestId('log-entry').first().innerText();
       if (!/Kicked off the research/.test(first)) throw new Error('pinned entry is not first: ' + first);
       const log = await get('/api/idea-tickets/IDEA-1/log');
       if (log.filter((x) => x.pinned).length !== 1) throw new Error('pinned count');
       // a second pin does not replace the first: both stay pinned, the strip shows the first of them
       const f = p.getByTestId('log-entry').filter({ hasText: 'Metro drafts get lost' });
-      await f.getByRole('button', { name: 'Pin', exact: true }).click();
-      await f.getByRole('button', { name: 'Unpin', exact: true }).waitFor();
+      await entryAction(f, 'Pin');
+      await f.getByTitle('Pinned').waitFor();
       const two = (await get('/api/idea-tickets/IDEA-1/log')).filter((x) => x.pinned).length;
       s.note('pinned entries after two pins', { count: two });
       await p.getByTestId('pinned-entry').waitFor();
-      for (const b of await p.getByTestId('log-entry').getByRole('button', { name: 'Unpin', exact: true }).all()) await b.click();
+      for (const text of ['Kicked off the research', 'Metro drafts get lost']) {
+        const entry = p.getByTestId('log-entry').filter({ hasText: text });
+        await entryAction(entry, 'Unpin');
+        await entry.getByTitle('Pinned').waitFor({ state: 'detached' });
+      }
       await p.getByTestId('pinned-entry').waitFor({ state: 'detached' });
       if ((await get('/api/idea-tickets/IDEA-1/log')).some((x) => x.pinned)) throw new Error('still pinned');
     });
@@ -375,20 +382,22 @@ export default {
       if (newest !== [...oldest].reverse().join('') || oldest[0] !== 'k') throw new Error(`order ${newest} / ${oldest}`);
       await p.getByTestId('log-order').click();
     });
-    await s.step('delete a log entry: the confirm can be refused; the server entry is gone', async () => {
+    await s.step('delete a log entry: Keep refuses, Delete removes it from the server', async () => {
       const e = p.getByTestId('log-entry').filter({ hasText: 'Talked to' });
-      dismiss();
-      await e.getByRole('button', { name: 'Delete', exact: true }).click();
-      await s.settle();
-      if (!(await e.count())) throw new Error('deleted although the confirm was refused');
-      accept();
-      await e.getByRole('button', { name: 'Delete', exact: true }).click();
+      const ask = p.getByRole('alertdialog', { name: 'Delete this entry?' });
+      await entryAction(e, 'Delete');
+      await ask.getByText('It stays in Activity as “entry deleted”.').waitFor();
+      await ask.getByRole('button', { name: 'Keep' }).click();
+      await ask.waitFor({ state: 'detached' });
+      if (!(await e.count())) throw new Error('deleted although it was to be kept');
+      await entryAction(e, 'Delete');
+      await ask.getByRole('button', { name: 'Delete' }).click();
       await e.waitFor({ state: 'detached' });
       const log = await get('/api/idea-tickets/IDEA-1/log');
       if (log.length !== 2 || log.some((x) => x.kind === 'interview')) throw new Error('log ' + JSON.stringify(log));
-      await p.getByText('2 entries').first().waitFor();
+      await p.getByTestId('log-tab').getByText('2 entries').first().waitFor();
     });
-    await s.step('the server edits an entry text (the UI only pins) and refuses a bad kind', async () => {
+    await s.step('an entry edited elsewhere shows its new text; the server refuses a bad kind', async () => {
       const log = await get('/api/idea-tickets/IDEA-1/log');
       const note = log.find((x) => x.kind === 'note');
       const r = await send('PATCH', `/api/idea-tickets/IDEA-1/log/${note.id}`, { body: 'Kicked off the research (edited)' });
@@ -400,6 +409,32 @@ export default {
       if (bad.status < 400) throw new Error('a bad kind was accepted: ' + bad.status);
       const gone = await send('DELETE', '/api/idea-tickets/IDEA-1/log/nope');
       if (gone.status !== 404) throw new Error('delete of a missing entry: ' + gone.status);
+    });
+
+    // ---- workspace
+    await s.step('Workspace: never made, then empty; a file put there shows on Refresh', async () => {
+      await openTool('Workspace', 'workspace-tab');
+      const t = p.getByTestId('workspace-tab');
+      await t.getByText('This idea has no workspace folder yet.').waitFor();
+      await t.getByRole('button', { name: 'Create folder' }).click();
+      await t.getByText('Empty. The folder exists; nothing has been put in it yet.').waitFor();
+      const ws = await get('/tickets/IDEA-1/workspace');
+      fs.mkdirSync(path.join(ws.path, 'research'), { recursive: true });
+      fs.writeFileSync(path.join(ws.path, 'research', 'ghi chú 研究.md'), 'x'.repeat(2048));
+      await t.getByRole('button', { name: 'Refresh' }).click();
+      await t.getByText('1 folder · 1 file · 2 KB').waitFor();
+      await t.getByText('ghi chú 研究.md').waitFor();
+      await t.getByText(/This panel only lists it/).waitFor();
+    });
+    await s.step('Workspace: a folder removed outside the app says so and is made again', async () => {
+      const ws = await get('/tickets/IDEA-1/workspace');
+      fs.rmSync(ws.path, { recursive: true, force: true });
+      const t = p.getByTestId('workspace-tab');
+      await t.getByRole('button', { name: 'Refresh' }).click();
+      await t.getByText('The folder is gone').waitFor();
+      await t.getByRole('button', { name: 'Create it again' }).click();
+      await t.getByText('Empty. The folder exists; nothing has been put in it yet.').waitFor();
+      if (!fs.existsSync(ws.path)) throw new Error('not made again: ' + ws.path);
     });
 
     // ---- activity
@@ -678,9 +713,9 @@ export default {
       const d = await openTicket(s, idea.ticket.id);
       const sec = d.getByTestId('started-as-idea');
       await sec.getByText('Started as an idea').waitFor();
-      await sec.getByRole('button', { name: 'IDEA-1' }).waitFor();
-      // one assumption was validated and the other disproved, so nothing is left "to check before closing"
-      await sec.getByText(/1 assumption confirmed before it was built/).waitFor();
+      await sec.getByText('IDEA-1', { exact: true }).waitFor();
+      // one of the two assumptions was checked before the ticket was made, and nothing is left "to check before closing"
+      await sec.getByText(/1 of 2 assumptions checked first/).waitFor();
       if (await sec.getByText('To check before closing').count()) throw new Error('nothing should be left to check');
       await sec.getByRole('button', { name: /^Idea log \(2\)/ }).click();
       await p.getByTestId('log-tab').waitFor();
@@ -732,9 +767,9 @@ export default {
       await c.getByRole('button', { name: 'Save', exact: true }).click();
       await p.getByTestId('comments-tab').getByText('Shipped, very nice').waitFor();
       await openTool('Research log', 'log-tab');
-      await p.getByText(/The idea is closed\. The log stays readable/).waitFor();
+      await p.getByText('This idea is closed').waitFor();
       if (await p.getByRole('textbox', { name: 'Log entry' }).count()) throw new Error('the log composer is open on a shipped idea');
-      if (await p.getByTestId('log-entry').first().getByRole('button', { name: 'Pin', exact: true }).count()) throw new Error('Pin offered on a closed idea');
+      if (await p.getByTestId('log-entry').first().getByRole('button', { name: /^Actions for the entry/ }).count()) throw new Error('a closed idea offers actions on an entry');
       const r = await send('POST', '/api/idea-tickets/IDEA-1/log', { kind: 'note', body: 'late' });
       s.note('log entry on a shipped idea', { status: r.status });
     });

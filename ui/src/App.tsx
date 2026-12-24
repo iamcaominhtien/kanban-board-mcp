@@ -1214,6 +1214,7 @@ export default function App() {
                         onRequestHandled={() => setIdeaRequest(null)}
                         onOpenTicket={(id) => void openTicketFromIdeas(id)}
                         onOpenSettings={() => setSettingsTarget({ page: 'ideas' })}
+                        onOpenWorkspaceSettings={() => setSettingsTarget({ page: 'storage', setting: 'workspace' })}
                       />
                     ) : (
                       <>

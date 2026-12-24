@@ -28,6 +28,8 @@ export interface ScopedChatProps {
   onOpenAiMembers?: () => void;
   /** Called after an answer was posted as a comment (the thread refreshes itself). */
   onPosted?: (ticketId: string, commentId: string) => void;
+  /** Actions under each finished answer, instead of "Post as comment" (the idea chat). */
+  answerActions?: AnswerPanel['actions'];
   /** Shown as the heading; defaults to the answering AI member's name. */
   title?: string;
   /** Something to show above the chat (a team's question waiting for an answer on this ticket). */
@@ -184,6 +186,7 @@ export function ScopedChat({
   onClose,
   onOpenAiMembers,
   onPosted,
+  answerActions,
   title,
   banner,
 }: ScopedChatProps) {
@@ -344,8 +347,9 @@ export function ScopedChat({
               onPosted?.(r.ticketId, r.commentId);
             }
           : undefined,
+      actions: answerActions,
     }),
-    [scope.kind, qc, onPosted],
+    [scope.kind, qc, onPosted, answerActions],
   );
 
   const points = [...(startingPoints ?? []), ...(info?.startingPoints ?? [])];

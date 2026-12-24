@@ -26,6 +26,7 @@ use crate::model::Idea;
 mod activity;
 mod assumptions;
 mod comments;
+mod line_diff;
 mod listing;
 mod log;
 mod merge;
@@ -40,7 +41,9 @@ pub use assumptions::{
 };
 pub use comments::{add_comment, delete_comment, edit_comment, list_comments};
 pub use listing::{ListFilter, SORTED_DAYS, counts, list_ideas, sorted_this_week};
-pub use log::{LogChanges, add_log_entry, delete_log_entry, list_log, log_entry_as_evidence, update_log_entry};
+pub use log::{
+    LogChanges, add_log_entry, delete_log_entry, list_log, log_entry_as_evidence, record_saved_file, update_log_entry,
+};
 pub use merge::{MERGE_UNDO_MINUTES, merge, undo_merge, vote};
 pub(crate) use page::record_project;
 pub use page::{PageChanges, Sent, assign_project, record_outcome, update_page};

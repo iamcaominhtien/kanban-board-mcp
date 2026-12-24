@@ -1,36 +1,21 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { useCopy } from './PageClash';
 import { extractError } from '../../api/extractError';
-import {
-  ideaRuleError,
-  useAddComment,
-  useAddLogEntry,
-  useDeleteComment,
-  useDeleteLogEntry,
-  useEditComment,
-  useEditLogEntry,
-  useIdeaActivity,
-  useIdeaComments,
-  useIdeaLog,
-  useLogAsEvidence,
-} from '../../api/ideas';
-import type { Idea, IdeaActivityEntry, IdeaStage, LogKind, ReadinessState } from '../../types/idea';
-import { LOG_KIND_LABELS, READINESS_LABELS } from '../../types/idea';
+import { useAddComment, useDeleteComment, useEditComment, useIdeaActivity, useIdeaComments } from '../../api/ideas';
+import type { Idea, IdeaActivityEntry, IdeaStage, ReadinessState } from '../../types/idea';
+import { READINESS_LABELS } from '../../types/idea';
 import { absoluteTime, relativeTime } from '../../utils/relativeTime';
 import { lineDiffCounts } from '../../utils/lineDiff';
 import { MarkdownRenderer } from '../MarkdownRenderer';
 import { Avatar, plural } from '../docs/docsShared';
-import { useToast } from '../Toast';
-import { AiChip, StagePill, StateCard, VIEWER_WRITE_NOTE } from './ideaShared';
+import { AiChip, Skeleton, StagePill } from './ideaShared';
 import { IdeaIcon, type IdeaIconName } from './ideaIcons';
 import { useMayChangeWords } from './ideaRights';
-import { LineIcon } from '../ui/LineIcon';
-import { MenuSelect } from '../ui/MenuSelect';
-import { personFor } from '../comments/commentUtils';
 import { UseAsEvidence } from './UseAsEvidence';
 import { commentEvidence } from './evidence';
 import { useDraft } from './useDraft';
-import { uploadAnyFile } from '../../api/tickets';
+import { plainText } from './logText';
+import { personFor } from '../comments/commentUtils';
 
 const who = (a?: string | null) => (!a ? 'Someone' : a === 'user' ? 'You' : a === 'agent' ? 'AI agent' : a);
 
@@ -166,431 +151,6 @@ export function IdeaComments({
   );
 }
 
-const LOG_KINDS: LogKind[] = ['research', 'interview', 'experiment', 'finding', 'decision', 'note'];
-
-/** Each kind's icon and colours, as the design draws the composer chips, the timeline dots and the entry chips. */
-const LOG_STYLE: Record<LogKind, { icon: IdeaIconName; dot: string; ink: string }> = {
-  research: { icon: 'search', dot: '#2F6FB0', ink: '#244E78' },
-  interview: { icon: 'comment', dot: '#7C5CD6', ink: '#5B3AA6' },
-  experiment: { icon: 'flask', dot: '#E8861A', ink: '#8A4B08' },
-  finding: { icon: 'target', dot: '#2E6F40', ink: '#1F5A31' },
-  decision: { icon: 'flag', dot: '#B8860B', ink: '#7A5A06' },
-  note: { icon: 'edit', dot: '#9AA8A0', ink: '#5B6B60' },
-};
-
-/** A log kind as a coloured chip with its icon. */
-function KindChip({ kind }: { kind: LogKind }) {
-  const st = LOG_STYLE[kind];
-  return (
-    <span className="is-kind-chip" style={{ background: `${st.dot}1F`, color: st.ink }}>
-      <IdeaIcon name={st.icon} size={12} strokeWidth={2} />
-      {LOG_KIND_LABELS[kind]}
-    </span>
-  );
-}
-
-/** The research log: what was found, tried and decided, as a timeline. */
-export function IdeaLog({ idea, readOnly, closed }: { idea: Idea; readOnly: boolean; closed: boolean }) {
-  const toast = useToast();
-  const list = useIdeaLog(idea.id);
-  const add = useAddLogEntry();
-  const edit = useEditLogEntry();
-  const del = useDeleteLogEntry();
-  const asEvidence = useLogAsEvidence();
-  const [kind, setKind] = useState<LogKind>('note');
-  const [body, setBody] = useState('');
-  const [assumptionId, setAssumptionId] = useState('');
-  const [attachments, setAttachments] = useState<{ name: string; url: string }[]>([]);
-  const [filter, setFilter] = useState<LogKind | 'all'>('all');
-  const [newestFirst, setNewestFirst] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const textRef = useRef<HTMLTextAreaElement>(null);
-  const [editing, setEditing] = useState<{ id: string; body: string } | null>(null);
-  const fileRef = useRef<HTMLInputElement>(null);
-  const all = list.data ?? [];
-  const filtered = all.filter((e) => filter === 'all' || e.kind === filter);
-  // the server sends the pinned entries first, then the newest; "Oldest first" sorts by time alone
-  const entries = newestFirst ? filtered : [...filtered].sort((x, y) => x.createdAt.localeCompare(y.createdAt));
-  const counts = all.reduce<Record<string, number>>((m, e) => ({ ...m, [e.kind]: (m[e.kind] ?? 0) + 1 }), {});
-  const pinned = all.find((e) => e.pinned);
-  const canWrite = !readOnly && !closed;
-  const mayChange = useMayChangeWords(idea);
-
-  async function submit() {
-    if (!body.trim()) return;
-    try {
-      await add.mutateAsync({
-        id: idea.id,
-        kind,
-        body,
-        assumptionId: assumptionId || null,
-        attachments: attachments.length ? attachments : undefined,
-      });
-      setBody('');
-      setAssumptionId('');
-      setAttachments([]);
-      setError(null);
-    } catch (e) {
-      setError(ideaRuleError(e).message);
-    }
-  }
-
-  /** Wrap the selected text (or put the marks at the caret) for the B, I, code and link buttons. */
-  function wrap(before: string, after: string = before) {
-    const el = textRef.current;
-    if (!el) return;
-    const { selectionStart: a, selectionEnd: b } = el;
-    const next = body.slice(0, a) + before + body.slice(a, b) + after + body.slice(b);
-    setBody(next);
-    requestAnimationFrame(() => {
-      el.focus();
-      el.setSelectionRange(a + before.length, b + before.length);
-    });
-  }
-
-  async function attach(file: File) {
-    try {
-      const up = await uploadAnyFile(file);
-      setAttachments((x) => [...x, { name: up.name || file.name, url: up.url }]);
-    } catch (e) {
-      setError(extractError(e));
-    }
-  }
-
-  const assumptionOptions = [
-    { value: '', label: 'No assumption' },
-    ...idea.assumptions.map((a) => ({ value: a.id, label: a.text.slice(0, 80) })),
-  ];
-
-  return (
-    <div data-testid="log-tab" style={{ maxWidth: 820 }}>
-      <div className="is-tool-title">
-        <h3>Research log</h3>
-        <span className="is-muted">
-          {plural(all.length, 'entry', 'entries')} · {idea.id}
-        </span>
-        <span className="is-grow" />
-        {canWrite && (
-          <button type="button" className="is-btn is-btn-sm is-btn-primary" onClick={() => textRef.current?.focus()}>
-            <IdeaIcon name="plus" size={13} />
-            Log entry
-          </button>
-        )}
-      </div>
-
-      {all.length > 0 && (
-        <div className="is-filters">
-          <button type="button" className="is-chip" aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>
-            All <small>{all.length}</small>
-          </button>
-          {LOG_KINDS.filter((k) => counts[k]).map((k) => (
-            <button key={k} type="button" className="is-chip" aria-pressed={filter === k} onClick={() => setFilter(k)}>
-              {LOG_KIND_LABELS[k]} <small>{counts[k]}</small>
-            </button>
-          ))}
-          <span className="is-grow" />
-          <button
-            type="button"
-            className="is-btn is-btn-sm"
-            onClick={() => setNewestFirst(!newestFirst)}
-            data-testid="log-order"
-          >
-            <IdeaIcon name="sort" size={13} />
-            {newestFirst ? 'Newest first' : 'Oldest first'}
-          </button>
-        </div>
-      )}
-
-      {pinned && (
-        <div className="is-pinned-strip" data-testid="pinned-entry">
-          <IdeaIcon name="pin" size={14} />
-          <span>
-            <b>Pinned {LOG_KIND_LABELS[pinned.kind].toLowerCase()}</b> · {pinned.body.split('\n')[0].slice(0, 160)}{' '}
-            <span className="is-muted">
-              {who(pinned.author)} · {relativeTime(pinned.createdAt)}
-            </span>
-          </span>
-        </div>
-      )}
-
-      {closed ? (
-        <div className="is-banner" style={{ marginBottom: 12 }}>
-          The idea is closed. The log stays readable; adding entries is turned off. Reopen the idea to turn it back on.
-        </div>
-      ) : readOnly ? (
-        <div style={{ marginBottom: 12 }}>
-          <StateCard icon="lock" title="You can read, not write">
-            {VIEWER_WRITE_NOTE}
-          </StateCard>
-        </div>
-      ) : (
-        <div className="is-log-form is-composer">
-          <div className="is-composer-kinds" role="group" aria-label="Kind of entry">
-            {LOG_KINDS.map((k) => {
-              const st = LOG_STYLE[k];
-              return (
-                <button
-                  key={k}
-                  type="button"
-                  className="is-kind-chip is-kind-choice"
-                  aria-pressed={kind === k}
-                  style={{ background: `${st.dot}1F`, color: st.ink, borderColor: kind === k ? st.dot : 'transparent' }}
-                  onClick={() => setKind(k)}
-                >
-                  <IdeaIcon name={st.icon} size={12} strokeWidth={2} />
-                  {LOG_KIND_LABELS[k]}
-                </button>
-              );
-            })}
-          </div>
-          <textarea
-            ref={textRef}
-            className="is-composer-text"
-            rows={3}
-            value={body}
-            aria-label="Log entry"
-            placeholder="Write what you found, tried or decided… (markdown)"
-            onChange={(e) => setBody(e.target.value)}
-          />
-          {attachments.length > 0 && (
-            <div className="is-entry-chips">
-              {attachments.map((f) => (
-                <span key={f.url} className="is-entry-chip">
-                  <IdeaIcon name="attach" size={12} />
-                  {f.name}
-                  <button
-                    type="button"
-                    className="is-x"
-                    aria-label={`Remove ${f.name}`}
-                    onClick={() => setAttachments((x) => x.filter((y) => y.url !== f.url))}
-                  >
-                    <LineIcon name="close" size={11} />
-                  </button>
-                </span>
-              ))}
-            </div>
-          )}
-          <div className="is-composer-bar">
-            <button type="button" className="is-icon-btn" aria-label="Bold" onClick={() => wrap('**')}>
-              <IdeaIcon name="bold" size={14} />
-            </button>
-            <button type="button" className="is-icon-btn" aria-label="Italic" onClick={() => wrap('_')}>
-              <IdeaIcon name="italic" size={14} />
-            </button>
-            <button type="button" className="is-icon-btn" aria-label="Code" onClick={() => wrap('`')}>
-              <IdeaIcon name="code" size={14} />
-            </button>
-            <button type="button" className="is-icon-btn" aria-label="Link" onClick={() => wrap('[', '](https://)')}>
-              <IdeaIcon name="link" size={14} />
-            </button>
-            <span className="is-head-sep" aria-hidden="true" />
-            <input
-              ref={fileRef}
-              type="file"
-              hidden
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) void attach(f);
-                e.target.value = '';
-              }}
-            />
-            <button type="button" className="is-btn is-btn-sm is-btn-ghost" onClick={() => fileRef.current?.click()}>
-              <IdeaIcon name="attach" size={13} />
-              Attach
-            </button>
-            {idea.assumptions.length > 0 && (
-              <MenuSelect
-                value={assumptionId}
-                options={assumptionOptions}
-                onChange={setAssumptionId}
-                label="Link to assumption"
-                variant="button"
-                icon={<IdeaIcon name="target" size={13} />}
-                placeholder="Link to assumption"
-                testId="log-link-assumption"
-                menuWidth={320}
-                className="is-composer-link"
-              />
-            )}
-            <span className="is-grow" />
-            {error && <span className="is-muted">{error}</span>}
-            {(body || attachments.length > 0) && (
-              <button
-                type="button"
-                className="is-btn is-btn-sm"
-                onClick={() => {
-                  setBody('');
-                  setAttachments([]);
-                  setAssumptionId('');
-                }}
-              >
-                Cancel
-              </button>
-            )}
-            <button
-              type="button"
-              className="is-btn is-btn-sm is-btn-primary"
-              onClick={submit}
-              disabled={!body.trim() || add.isPending}
-            >
-              Add to log
-            </button>
-          </div>
-        </div>
-      )}
-
-      {all.length === 0 && (
-        <div className="is-empty">
-          <h3>Nothing logged yet</h3>
-          <div>
-            Write down what you find, try or decide while you explore. It is the memory of how the idea got here.
-          </div>
-        </div>
-      )}
-
-      <div className="is-timeline is-log-rail">
-        {entries.map((e) => {
-          const supports = idea.assumptions.find((a) => a.id === e.assumptionId);
-          const st = LOG_STYLE[e.kind] ?? LOG_STYLE.note;
-          return (
-            <article key={e.id} className={`is-log-entry ${e.pinned ? 'is-log-pinned' : ''}`} data-testid="log-entry">
-              <span className="is-log-dot" style={{ background: st.dot }} aria-hidden="true" />
-              <div className="is-log-head">
-                <KindChip kind={e.kind} />
-                {e.pinned && (
-                  <span className="is-log-pin" title="Pinned">
-                    <IdeaIcon name="pin" size={13} />
-                    <span className="is-sr">Pinned</span>
-                  </span>
-                )}
-                <span className="is-grow" />
-                <Avatar name={e.author ?? '?'} size={22} />
-                <b>{who(e.author)}</b>
-                {e.ai && <AiChip />}
-                <span className="is-muted">{relativeTime(e.createdAt)}</span>
-                {canWrite && (
-                  <>
-                    <button
-                      type="button"
-                      className="is-icon-btn"
-                      aria-label={e.pinned ? 'Unpin' : 'Pin'}
-                      title={e.pinned ? 'Unpin' : 'Pin'}
-                      onClick={() => edit.mutate({ id: idea.id, entryId: e.id, pinned: !e.pinned })}
-                    >
-                      <IdeaIcon name="pin" size={15} />
-                    </button>
-                    {mayChange(e.author) && !editing && (
-                      <button
-                        type="button"
-                        className="is-btn is-btn-ghost is-btn-sm"
-                        onClick={() => setEditing({ id: e.id, body: e.body })}
-                      >
-                        Edit
-                      </button>
-                    )}
-                    {mayChange(e.author) && (
-                      <button
-                        type="button"
-                        className="is-icon-btn"
-                        aria-label="Delete"
-                        title="Delete"
-                        onClick={() =>
-                          window.confirm('Delete this entry? It stays in Activity as “entry deleted”.') &&
-                          del.mutate({ id: idea.id, entryId: e.id })
-                        }
-                      >
-                        <LineIcon name="trash" size={15} />
-                      </button>
-                    )}
-                  </>
-                )}
-              </div>
-              <div className="is-log-body">
-                {editing?.id === e.id ? (
-                  <>
-                    <textarea
-                      className="is-textarea"
-                      rows={3}
-                      value={editing.body}
-                      onChange={(ev) => setEditing({ id: e.id, body: ev.target.value })}
-                      aria-label="Edit log entry"
-                    />
-                    <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
-                      <button
-                        type="button"
-                        className="is-btn is-btn-primary is-btn-sm"
-                        disabled={!editing.body.trim() || edit.isPending}
-                        onClick={() =>
-                          edit.mutate(
-                            { id: idea.id, entryId: e.id, body: editing.body },
-                            {
-                              onSuccess: () => setEditing(null),
-                              // the text stays in the box, so nothing typed is lost
-                              onError: (err) => toast.error('Could not save the entry', ideaRuleError(err).message),
-                            },
-                          )
-                        }
-                      >
-                        Save
-                      </button>
-                      <button type="button" className="is-btn is-btn-sm" onClick={() => setEditing(null)}>
-                        Cancel
-                      </button>
-                    </div>
-                  </>
-                ) : (
-                  <MarkdownRenderer>{e.body}</MarkdownRenderer>
-                )}
-              </div>
-              <div className="is-entry-chips">
-                {e.attachments.map((f) => (
-                  <a key={f.url} className="is-entry-chip" href={f.url} target="_blank" rel="noreferrer noopener">
-                    <IdeaIcon name="attach" size={12} />
-                    {f.name}
-                  </a>
-                ))}
-                {supports && (
-                  <span className="is-entry-chip">
-                    <IdeaIcon name="target" size={12} />
-                    Supports: {supports.text}
-                  </span>
-                )}
-                {e.ticketId && (
-                  <span className="is-entry-chip">
-                    <IdeaIcon name="flask" size={12} />
-                    Test ticket {e.ticketId}
-                  </span>
-                )}
-                {canWrite && e.kind === 'finding' && idea.assumptions.length > 0 && (
-                  <MenuSelect<string>
-                    value={null}
-                    options={idea.assumptions.map((a) => ({ value: a.id, label: a.text.slice(0, 80) }))}
-                    onChange={(id) =>
-                      asEvidence.mutate(
-                        { id: idea.id, entryId: e.id, assumptionId: id },
-                        {
-                          onSuccess: () => toast.success('Added as evidence'),
-                          onError: (err) => toast.error('Could not add', ideaRuleError(err).message),
-                        },
-                      )
-                    }
-                    label="Use as evidence"
-                    variant="button"
-                    icon={<IdeaIcon name="check" size={13} />}
-                    placeholder="Use as evidence"
-                    testId={`use-as-evidence-${e.id}`}
-                    menuWidth={320}
-                  />
-                )}
-              </div>
-            </article>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
 const ACTIVITY_FILTERS: { id: string; label: string }[] = [
   { id: 'all', label: 'All' },
   { id: 'stage', label: 'Stage' },
@@ -615,40 +175,74 @@ function dayLabel(iso: string): string {
     .toUpperCase();
 }
 
+/** The changed lines of a page edit; an entry from before they were kept has only the start of each text. */
+function changedLines(entry: IdeaActivityEntry): ['-' | '+', string][] {
+  const kept = entry.meta?.lines;
+  if (Array.isArray(kept)) return kept as ['-' | '+', string][];
+  const before = String(entry.meta?.from ?? '').split('\n');
+  const after = String(entry.meta?.to ?? '').split('\n');
+  let start = 0;
+  while (start < before.length && before[start] === after[start]) start++;
+  let end = 0;
+  while (
+    end < before.length - start &&
+    end < after.length - start &&
+    before[before.length - 1 - end] === after[after.length - 1 - end]
+  )
+    end++;
+  const side = (lines: string[], sign: '-' | '+') =>
+    lines
+      .slice(start, lines.length - end)
+      .filter((l) => l.trim())
+      .map((l): ['-' | '+', string] => [sign, l]);
+  return [...side(before, '-'), ...side(after, '+')];
+}
+
+/** "edited +2 −1" and, on request, the lines themselves. */
 function Diff({ entry }: { entry: IdeaActivityEntry }) {
   const [open, setOpen] = useState(false);
-  const copy = useCopy();
-  const from = String(entry.meta?.from ?? '');
-  const to = String(entry.meta?.to ?? '');
-  const aside = entry.kind === 'page' ? String(entry.meta?.text ?? '') : '';
-  if (aside) {
-    return (
-      <div>
-        <button type="button" className="is-link" onClick={() => setOpen(!open)}>
-          {open ? 'Hide the text' : 'Show the text'}
-        </button>
-        <button type="button" className="is-link" style={{ marginLeft: 12 }} onClick={() => copy(aside)}>
-          Copy the text
-        </button>
-        {open && <pre className="is-diff">{aside}</pre>}
-      </div>
-    );
-  }
-  if (entry.kind !== 'page' || (!from && !to)) return null;
-  const { added, removed } = lineDiffCounts(from, to);
+  if (entry.kind !== 'page' || (!entry.meta?.from && !entry.meta?.to)) return null;
+  const lines = changedLines(entry);
+  const counts = Array.isArray(entry.meta?.lines)
+    ? { added: lines.filter(([s]) => s === '+').length, removed: lines.filter(([s]) => s === '-').length }
+    : lineDiffCounts(String(entry.meta?.from ?? ''), String(entry.meta?.to ?? ''));
   return (
-    <div>
-      <button type="button" className="is-link" onClick={() => setOpen(!open)}>
-        {open ? 'Hide changes' : `+${added} −${removed} · show changes`}
-      </button>
-      {open && (
-        <pre className="is-diff">
-          <span className="is-diff-del">{from}</span>
-          {'\n'}
-          <span className="is-diff-add">{to}</span>
-        </pre>
+    <>
+      <span className="is-diff-count is-diff-count-add">+{counts.added}</span>
+      <span className="is-diff-count is-diff-count-del">−{counts.removed}</span>
+      {lines.length > 0 && (
+        <button type="button" className="is-link" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? 'Hide changes' : 'Show changes'}
+        </button>
       )}
-    </div>
+      {open && (
+        <div className="is-diff" role="list" aria-label="Changed lines">
+          {lines.map(([sign, line], i) => (
+            <div key={i} role="listitem" className={sign === '-' ? 'is-diff-del' : 'is-diff-add'}>
+              <span className="is-sr">{sign === '-' ? 'Removed: ' : 'Added: '}</span>
+              {line}
+            </div>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
+/** The text that lost a clash of two saves, kept whole with its entry. */
+function SetAside({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const copy = useCopy();
+  return (
+    <>
+      <button type="button" className="is-link" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {open ? 'Hide the text' : 'Show the text'}
+      </button>
+      <button type="button" className="is-link" onClick={() => copy(text)}>
+        Copy the text
+      </button>
+      {open && <pre className="is-diff">{text}</pre>}
+    </>
   );
 }
 
@@ -665,6 +259,7 @@ const ACTIVITY_KINDS: Record<string, { word: string; icon: IdeaIconName; tint: s
   project: { word: 'Project', icon: 'folder', tint: '#F1F3F1', ink: '#3A4A3E' },
   link: { word: 'Linked', icon: 'link', tint: '#F1F3F1', ink: '#3A4A3E' },
   ai: { word: 'AI', icon: 'sparkle', tint: '#EFE8FB', ink: '#5B3AA6' },
+  workspace: { word: 'Workspace', icon: 'folder', tint: '#F1F3F1', ink: '#3A4A3E' },
 };
 const STAGE_WORDS = new Set(['inbox', 'exploring', 'ready', 'building', 'parked', 'shipped', 'archived']);
 const STATE_WORDS = new Set(['untested', 'testing', 'validated', 'disproved']);
@@ -681,7 +276,13 @@ function ValueChip({ value }: { value: string }) {
  * Splits an activity label into the subject and the before → after values it names, and marks text the server cut
  * ("… real cost at t" becomes "… real cost at t…").
  */
-export function activityParts(entry: IdeaActivityEntry): { subject: string; from?: string; to?: string } {
+export function activityParts(entry: IdeaActivityEntry): {
+  subject: string;
+  from?: string;
+  to?: string;
+  /** The test ticket the row is about. */
+  ticket?: string;
+} {
   let label = entry.label;
   // the server keeps the first 60 characters of a quote or of an entry's text
   label = label.replace(/“([^”]{60})”/g, '“$1…”').replace(/^(Log entry \([a-z]+\): )(.{60})$/s, '$1$2…');
@@ -711,13 +312,33 @@ export function activityParts(entry: IdeaActivityEntry): { subject: string; from
       .trim();
     return { subject, from: meta.from || undefined, to: meta.to };
   }
+  const test = /^Test ticket (\S+) created for /.exec(label);
+  if (test) return { subject: 'Linked', ticket: test[1] };
   const marked = /^Assumption marked as (\w+)$/.exec(label);
   if (marked) return { subject: 'marked as', to: marked[1] };
+  const kindName = (k: string) => `${k[0].toUpperCase()}${k.slice(1)}`;
+  if (entry.kind === 'log') {
+    const deleted = /^Log entry deleted \((\w+)\)$/.exec(label);
+    if (deleted) return { subject: `entry deleted · ${kindName(deleted[1])}` };
+    const added = /^Log entry \((\w+)\):\s*(.*)$/s.exec(label);
+    // the excerpt may be cut inside "**so**": a marker left without its pair goes too
+    if (added)
+      return {
+        subject: `${kindName(added[1])} · ${plainText(added[2].replace(/!?\[([^\]]*)\](?!\()/g, '$1')).replace(/(^|\s)[*_`~]+(?=\w)/g, '$1')}`,
+      };
+  }
+  if (entry.kind === 'workspace' && typeof meta.path === 'string') return { subject: `Saved ${meta.path}` };
   if (word && label.toLowerCase().startsWith(word.toLowerCase()))
     label = label.slice(word.length).replace(/^[:\s]+/, '');
-  else if (entry.kind === 'log')
-    label = label.replace(/^Log entry \((\w+)\):\s*/, (_m, k: string) => `${k[0].toUpperCase()}${k.slice(1)} · `);
-  return { subject: label };
+  // evidence quotes what was written, which is markdown: the row shows its words
+  return { subject: entry.kind === 'evidence' ? plainText(label) : label };
+}
+
+/** The time of a change: how long ago for today's, the clock time under an earlier day. */
+function changeTime(iso: string): string {
+  return dayLabel(iso) === 'Today'
+    ? relativeTime(iso)
+    : new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 }
 
 const ACTIVITY_PAGE = 30;
@@ -739,12 +360,14 @@ export function IdeaActivityTab({ idea }: { idea: Idea }) {
   });
 
   return (
-    <div data-testid="activity-tab" style={{ maxWidth: 820 }}>
+    <div data-testid="activity-tab">
       <div className="is-tool-title">
         <h3>Activity</h3>
-        <span className="is-muted">
-          {plural(counts.all ?? 0, 'change')} · {idea.id}
-        </span>
+        {activity.data && (
+          <span className="is-muted">
+            {plural(counts.all ?? 0, 'change')} · {idea.id}
+          </span>
+        )}
       </div>
       <div className="is-filters">
         {ACTIVITY_FILTERS.map((f) => (
@@ -763,7 +386,16 @@ export function IdeaActivityTab({ idea }: { idea: Idea }) {
           </button>
         ))}
       </div>
-      {all.length === 0 && (
+      {activity.isLoading && <Skeleton label="Loading activity" />}
+      {activity.isError && (
+        <div className="is-empty" role="alert">
+          <h3>Could not load the activity</h3>
+          <button type="button" className="is-btn is-btn-sm" onClick={() => activity.refetch()}>
+            Try again
+          </button>
+        </div>
+      )}
+      {activity.isSuccess && all.length === 0 && (
         <div className="is-empty">
           <h3>No activity yet</h3>
           <div>Moves between stages, assumption changes, evidence and edits will show up here.</div>
@@ -787,16 +419,21 @@ export function IdeaActivityTab({ idea }: { idea: Idea }) {
             return (
               <div key={i.id} className="is-activity-row">
                 <span className="is-activity-icon" style={{ background: k.tint, color: k.ink }}>
-                  <IdeaIcon name={k.icon} size={15} />
+                  <IdeaIcon name={parts.ticket ? 'flask' : k.icon} size={15} />
                 </span>
                 <div className="is-activity-main">
                   <div className="is-activity-line">
-                    {(ACTIVITY_KINDS[i.kind ?? '']?.word ?? '') && <b>{ACTIVITY_KINDS[i.kind ?? ''].word}</b>}
+                    {parts.ticket ? (
+                      <b>Test ticket</b>
+                    ) : (
+                      (ACTIVITY_KINDS[i.kind ?? '']?.word ?? '') && <b>{ACTIVITY_KINDS[i.kind ?? ''].word}</b>
+                    )}
                     {parts.subject && (
                       <span className="is-activity-subject" title={i.label}>
                         {parts.subject}
                       </span>
                     )}
+                    {parts.ticket && <span className="is-act-ticket">{parts.ticket}</span>}
                     {parts.from && <ValueChip value={parts.from} />}
                     {parts.from && parts.to && <IdeaIcon name="arrowRight" size={12} color="#9AA8A0" />}
                     {parts.to && <ValueChip value={parts.to} />}
@@ -806,15 +443,25 @@ export function IdeaActivityTab({ idea }: { idea: Idea }) {
                         By AI
                       </span>
                     )}
+                    {i.kind === 'page' && typeof i.meta?.text === 'string' && i.meta.text ? (
+                      <SetAside text={i.meta.text} />
+                    ) : (
+                      <Diff entry={i} />
+                    )}
                   </div>
-                  <Diff entry={i} />
                 </div>
                 <span className="is-activity-who" title={who(i.author)}>
-                  <Avatar name={i.author ?? '?'} size={22} />
+                  {i.ai ? (
+                    <span className="is-log-ai-avatar" aria-hidden="true">
+                      <IdeaIcon name="sparkle" size={12} />
+                    </span>
+                  ) : (
+                    <Avatar name={i.author ?? '?'} size={22} />
+                  )}
                   <span className="is-sr">{who(i.author)}</span>
                 </span>
                 <span className="is-muted is-activity-time" title={absoluteTime(i.at)}>
-                  {relativeTime(i.at)}
+                  {changeTime(i.at)}
                 </span>
               </div>
             );

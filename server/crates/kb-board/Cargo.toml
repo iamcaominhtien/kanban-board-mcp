@@ -34,5 +34,6 @@ zip = { version = "2", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
 testkit = { workspace = true }
+tempfile = "3"
 # the same sqlx as testkit: tests add rows to the server's SQLite file where no ported route can
 sqlx = { version = "0.9", default-features = false, features = ["sqlite", "runtime-tokio"] }

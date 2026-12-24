@@ -785,6 +785,11 @@ fn text_dicts<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<Value>, 
     Ok(items.into_iter().map(Value::Object).collect())
 }
 
+/// `text_dicts` for a field that may be left out, which then is None.
+fn opt_text_dicts<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Vec<Value>>, D::Error> {
+    text_dicts(deserializer).map(Some)
+}
+
 /// A research log entry (`LogBody`).
 #[derive(Debug, Clone, Deserialize)]
 pub struct LogBody {
@@ -800,6 +805,26 @@ pub struct LogBody {
     pub ticket_id: Option<String>,
     #[serde(default)]
     pub ai: bool,
+    /// The AI whose answer this saves: an AI member, or a built-in assistant ("Board AI", "Idea AI"). With `ai`, the entry is
+    /// credited to it and not to the person who saved it.
+    #[serde(default)]
+    pub ai_member: Option<String>,
+}
+
+/// Save text the AI wrote as a file in the idea's workspace folder.
+#[derive(Debug, Clone, Deserialize)]
+pub struct WorkspaceSaveBody {
+    /// Where, relative to the idea's folder (`research/prior-art.md`).
+    #[serde(deserialize_with = "chars_between::<_, 1, 400>")]
+    pub path: String,
+    #[serde(deserialize_with = "chars_between::<_, 1, 200000>")]
+    pub content: String,
+    /// Replace a file that is already there; without it the save is refused.
+    #[serde(default)]
+    pub overwrite: bool,
+    /// As on a log entry: the AI member who wrote the text.
+    #[serde(default)]
+    pub ai_member: Option<String>,
 }
 
 /// Edit, re-kind or pin a log entry (`LogPatch`).
@@ -811,6 +836,9 @@ pub struct LogPatch {
     pub kind: Option<LogKind>,
     #[serde(default)]
     pub pinned: Option<bool>,
+    /// The attachments the entry is to have; left out, they stay. A file taken off is not deleted.
+    #[serde(default, deserialize_with = "opt_text_dicts")]
+    pub attachments: Option<Vec<Value>>,
 }
 
 /// The assumption a finding supports (`LogEvidenceBody`).

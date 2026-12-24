@@ -1,3 +1,4 @@
+import { plainText } from './logText';
 import type { AssumptionImpact, AssumptionState, EvidenceKind, IdeaEvidence } from '../../types/idea';
 import { SKETCH_LINE } from '../sketch/sketchRefs';
 import type { IdeaIconName } from './ideaIcons';
@@ -69,6 +70,8 @@ export function evidenceSummary(evidence: Piece[]): string {
 
 /** What a piece of evidence is called on screen. */
 export function evidenceTitle(e: Piece): string {
+  // what a log entry said is kept as it was typed: a title shows its words
+  if (e.ref.startsWith('log:')) return plainText(e.title) || 'Log entry';
   if (e.kind === 'comment') return e.title.replace(/” · user( in [A-Z][A-Z0-9]*-\d+)?$/, '” · You$1') || e.ref;
   return e.title || SKETCH_LINE.exec(e.ref)?.[1] || /^!?\[([^\]\n]+)\]\(/.exec(e.ref)?.[1] || e.ref;
 }

@@ -202,7 +202,7 @@ export const STATES = [
 
   { name: 'log', board: 'idea-research-log-workspace-activity/04', go: async (p) => { await ideaTab(p, 'log'); await see(p.getByTestId('pinned-entry')); } },
   { name: 'workspace', board: 'idea-research-log-workspace-activity/06', go: async (p) => { await ideaTab(p, 'workspace'); await see(p.getByTestId('workspace-tab')); await see(p.getByText('cost-estimate.test.ts')); } },
-  { name: 'activity', board: 'idea-research-log-workspace-activity/08', go: async (p) => { await ideaTab(p, 'activity'); await see(p.getByTestId('activity-tab')); } },
+  { name: 'activity', board: 'idea-research-log-workspace-activity/08', go: async (p) => { await ideaTab(p, 'activity'); await see(p.getByTestId('activity-tab')); const changes = p.getByRole('button', { name: 'Show changes' }); if (await changes.count()) await changes.first().click(); } },
 
   { name: 'ask', board: 'idea-ai-help/04', go: async (p) => { await p.getByTestId('ask-button').click(); await see(p.getByTestId('ask-panel')); } },
   { name: 'shape', board: 'idea-page/06', go: async (p) => { await openIdea(p, COST); await p.getByTestId('shape-button').click(); await see(p.getByTestId('shape-panel')); } },

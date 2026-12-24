@@ -388,12 +388,28 @@ export default {
       await panel.getByRole('button', { name: 'Post to comments' }).click();
       await p.getByText('Posted to comments').first().waitFor();
       await panel.getByRole('button', { name: 'Save to log' }).click();
+      await panel.getByRole('button', { name: 'Research', exact: true }).click();
       await panel.getByRole('button', { name: 'Saved to the log' }).waitFor();
       const comments = await api('/api/idea-tickets/IDEA-2/comments');
       if (!comments.some((c) => c.body === SHAPE.answer)) throw new Error('answer comment missing');
       const log = await api('/api/idea-tickets/IDEA-2/log');
       const entry = log.find((l) => l.body === SHAPE.answer);
       if (!entry || entry.kind !== 'research') throw new Error('log entry ' + JSON.stringify(log));
+      if (!entry.ai || entry.author === 'user') throw new Error("the entry is not in the AI's name " + JSON.stringify(entry));
+    });
+    await s.step("the answer is saved into the idea's folder, and the file says which AI wrote it", async () => {
+      const name = panel.getByRole('textbox', { name: "File name in the idea's folder" });
+      await name.fill('../outside.md');
+      await panel.getByRole('button', { name: 'Save to workspace' }).click();
+      await panel.getByTestId('ai-save').getByRole('alert').waitFor();
+      await name.fill('research/first-step.md');
+      await panel.getByRole('button', { name: 'Save to workspace' }).click();
+      await panel.getByRole('button', { name: 'Saved to workspace' }).waitFor();
+      const ws = await api('/tickets/IDEA-2/workspace');
+      const files = ws.files.filter((f) => !f.is_dir).map((f) => f.name);
+      if (files.join() !== 'research/first-step.md') throw new Error('files ' + files);
+      await p.getByTestId('tab-workspace').click();
+      await p.getByTestId('workspace-tab').getByText(/^by /).waitFor();
     });
     await s.step('Stop ends a running request: the turn says it was stopped and Try again works', async () => {
       answers({ 'idea-shape': SHAPE }, { FAKE_CLAUDE_ASSISTANT_WAIT: '60' });

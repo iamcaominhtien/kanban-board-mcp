@@ -1,9 +1,12 @@
-import { useEffect, useMemo, useRef, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react';
+import { useAddComment } from '../../api/ideas';
 import { useIdeaAiStatus } from '../../api/ideaAi';
+import type { ChatMessage } from '../../types/assist';
 import type { Idea } from '../../types/idea';
 import { useAiBoardState } from '../ai/aiUi';
 import { ScopedChat } from '../assist/ScopedChat';
 import { LineIcon } from '../ui/LineIcon';
+import { AiSave } from './AiSave';
 
 /**
  * The "Ask AI" button of the idea page header. Nothing is drawn while AI help is off for the project, like
@@ -77,12 +80,26 @@ export function AskAiShortcut({ projectId, onToggle }: { projectId: string | nul
 export function IdeaChat({ idea, onClose }: { idea: Idea; onClose: () => void }) {
   const { openAiPage } = useAiBoardState();
   const scope = useMemo(() => ({ kind: 'idea' as const, id: idea.id }), [idea.id]);
+  const comment = useAddComment().mutateAsync;
+  const answerActions = useCallback(
+    (msg: ChatMessage, author: string | undefined) => (
+      <AiSave
+        key={msg.id}
+        idea={idea}
+        text={msg.text}
+        aiMember={author ?? 'Board AI'}
+        onPostComment={() => comment({ id: idea.id, body: msg.text })}
+      />
+    ),
+    [idea, comment],
+  );
   return (
     <div className="is-chat-dock" data-testid="idea-chat">
       <ScopedChat
         scope={scope}
         title="Ask AI about this idea"
         onClose={onClose}
+        answerActions={answerActions}
         onOpenAiMembers={() => openAiPage?.()}
       />
     </div>

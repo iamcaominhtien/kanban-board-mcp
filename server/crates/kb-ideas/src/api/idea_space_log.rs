@@ -4,9 +4,10 @@
 use axum::Json;
 use axum::http::StatusCode;
 use kb_base::error::{Body, Path, Query};
-use kb_base::{ApiResult, events};
+use kb_base::{ApiError, ApiResult, events};
 use kb_board::idea_access::{is_ai_actor, is_in_project};
 use kb_board::schemas::TicketRead;
+use kb_board::workspace::{self, SavedText};
 use kb_db::Session;
 use kb_db::entities::{idea_comment, idea_log_entry, idea_ticket, ticket};
 use kb_db::sea_orm::EntityTrait;
@@ -16,7 +17,9 @@ use serde_json::{Map, Value, json};
 use super::idea_space::{actor, caught, done, fail, need_edit, need_own, read, to_value, uncaught};
 use crate::idea_promote::{self, Promote};
 use crate::idea_space::{self as space, LogChanges};
-use crate::schemas::{ActivityFilter, CommentBody, IdeaTicketRead, LogBody, LogEvidenceBody, LogPatch, PromoteBody};
+use crate::schemas::{
+    ActivityFilter, CommentBody, IdeaTicketRead, LogBody, LogEvidenceBody, LogPatch, PromoteBody, WorkspaceSaveBody,
+};
 
 // ── comments ───────────────────────────────────────────────────────────────
 
@@ -140,13 +143,14 @@ pub(super) async fn post_log(
     Body(body): Body<LogBody>,
 ) -> ApiResult<(StatusCode, Json<Map<String, Value>>)> {
     let session = kb_db::session();
-    need_edit(&session, &idea_id).await?;
+    let idea = need_edit(&session, &idea_id).await?;
+    let author = credited(&session, &idea, body.ai.then_some(body.ai_member.as_deref()).flatten()).await?;
     let e = space::add_log_entry(
         &session,
         &idea_id,
         body.kind.as_str(),
         &body.body,
-        Some(&actor()),
+        Some(&author),
         body.ai,
         body.assumption_id.as_deref(),
         &body.attachments,
@@ -158,6 +162,60 @@ pub(super) async fn post_log(
     Ok((StatusCode::CREATED, Json(entry(&e))))
 }
 
+/// The names the built-in assistants answer under; no member carries them.
+const BUILT_IN_AI: [&str; 2] = ["Board AI", "Idea AI"];
+
+/// Who saved text is credited to: the AI member who wrote it, when one is named, else the person asking. Only an AI can
+/// be named, so nothing is ever written as another person.
+async fn credited(session: &Session, idea: &idea_ticket::Model, ai_member: Option<&str>) -> ApiResult<String> {
+    let Some(name) = ai_member.filter(|name| !name.is_empty()) else {
+        return Ok(actor());
+    };
+    let projects: Vec<&str> = idea.project_id.as_deref().into_iter().collect();
+    if BUILT_IN_AI.contains(&name) || is_ai_actor(session, &projects, name).await? {
+        return Ok(name.to_string());
+    }
+    Err(fail(400, "not_an_ai_member", &format!("'{name}' is not an AI member"), &Map::new()))
+}
+
+/// Save text the AI wrote as a file in the idea's workspace folder. A file that is there is replaced only when the
+/// request says so (409 `file_exists` otherwise), and nothing is ever written outside the folder.
+pub(super) async fn post_workspace_save(
+    Path(idea_id): Path<String>,
+    Body(body): Body<WorkspaceSaveBody>,
+) -> ApiResult<(StatusCode, Json<Value>)> {
+    let session = kb_db::session();
+    let idea = need_edit(&session, &idea_id).await?;
+    if workspace::IDEA_CLOSED_STAGES.contains(&idea.stage.as_str()) {
+        let message = "The idea is closed: reopen it to change its files";
+        return Err(fail(409, "idea_closed", message, &Map::new()));
+    }
+    let author = credited(&session, &idea, body.ai_member.as_deref()).await?;
+    let saved =
+        workspace::save_text(&session, &idea_id, &body.path, body.content, body.overwrite).await.map_err(|error| {
+            match error {
+                workspace::Error::Workspace(message) => fail(400, "bad_path", &message, &Map::new()),
+                workspace::Error::Lookup(message) => fail(404, "not_found", &message, &Map::new()),
+                workspace::Error::Db(error) => error.into(),
+                workspace::Error::Io(error) => {
+                    fail(400, "not_saved", &format!("The file could not be written: {error}"), &Map::new())
+                }
+                workspace::Error::Other(message) => ApiError::internal(message),
+            }
+        })?;
+    let (path, size) = match saved {
+        SavedText::Written { path, size } => (path, size),
+        SavedText::Exists { path } => {
+            let mut extra = Map::new();
+            extra.insert("path".into(), json!(path));
+            return Err(fail(409, "file_exists", &format!("{path} already exists"), &extra));
+        }
+    };
+    space::record_saved_file(&session, &idea_id, &path, &author, body.ai_member.is_some()).await.map_err(caught)?;
+    events::publish("invalidate", &[]).await;
+    Ok((StatusCode::CREATED, Json(json!({"path": path, "size": size}))))
+}
+
 /// Edit, re-kind or pin a log entry.
 pub(super) async fn patch_log(
     Path((idea_id, entry_id)): Path<(String, String)>,
@@ -165,8 +223,14 @@ pub(super) async fn patch_log(
 ) -> ApiResult<Json<Map<String, Value>>> {
     let session = kb_db::session();
     // pinning is open to anyone who may edit the idea
-    need_own_entry(&session, &idea_id, &entry_id, body.body.is_some() || body.kind.is_some()).await?;
-    let changes = LogChanges { body: body.body.as_deref(), pinned: body.pinned, kind: body.kind.map(|k| k.as_str()) };
+    let rewrites = body.body.is_some() || body.kind.is_some() || body.attachments.is_some();
+    need_own_entry(&session, &idea_id, &entry_id, rewrites).await?;
+    let changes = LogChanges {
+        body: body.body.as_deref(),
+        pinned: body.pinned,
+        kind: body.kind.map(|k| k.as_str()),
+        attachments: body.attachments.as_deref(),
+    };
     let e = space::update_log_entry(&session, &idea_id, &entry_id, &changes).await.map_err(caught)?;
     events::publish("invalidate", &[]).await;
     Ok(Json(entry(&e)))

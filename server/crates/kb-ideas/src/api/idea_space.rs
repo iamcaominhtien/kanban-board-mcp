@@ -71,6 +71,7 @@ pub(super) fn entries() -> Vec<Entry> {
         delete("/api/idea-tickets/{idea_id}/log/{entry_id}", idea_space_log::del_log),
         post("/api/idea-tickets/{idea_id}/log/{entry_id}/evidence", idea_space_log::post_log_as_evidence),
         get("/api/idea-tickets/{idea_id}/activity", idea_space_log::get_activity),
+        post("/api/idea-tickets/{idea_id}/workspace/save", idea_space_log::post_workspace_save),
         get("/api/idea-tickets/{idea_id}/promote/preview", idea_space_log::get_promote_preview),
         post("/api/idea-tickets/{idea_id}/promote", idea_space_log::post_promote),
     ]
