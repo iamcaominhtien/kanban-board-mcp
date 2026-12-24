@@ -477,3 +477,55 @@ test('rules too long for the server are left out whole', () => {
   const block = `/*kb*/\n${STATES}\n[a]:hover{color:red!important}\n[a]:focus{background:url(data:${'x'.repeat(100)})!important}`;
   expect(mergeStates(block, '', 80)).toBe(`\n${STATES}\n[a]:hover{color:red!important}`);
 });
+
+/** The state rules a component made from the first element of `body` takes from a frame with these rules. */
+async function taken(css: string, body: string, at = 'button') {
+  document.head.innerHTML = `<style>${css}</style>`;
+  document.body.innerHTML = body;
+  const made = await componentFrom(document.querySelector(at)!, '', 'ds-go', 'Go');
+  document.head.innerHTML = '';
+  if (!('component' in made)) throw new Error(made.problem);
+  return statesOf(made.component.css);
+}
+/** The value a property has last in a block: every line of it has one weight, so the last one wins. */
+const last = (css: string, property: string) =>
+  [...css.matchAll(new RegExp(`[{;]${property}:([^;}]*?)!important`, 'g'))].pop()?.[1];
+const go = '<div class="nav"><button class="cta">Go</button></div>';
+
+test('a forced state rule wins over a heavier one, as it does in the frame', async () => {
+  const css = await taken('.cta:hover { color: red !important } .nav .cta:hover { color: blue }', go);
+  expect(last(css, 'color')).toBe('red');
+});
+
+test('a property that only shares a name does not take a state rule away', async () => {
+  const focus = await taken(':focus-visible { outline: 2px solid blue } .cta { outline-offset: 2px }', go);
+  expect(focus).toContain(':focus-visible{outline');
+  const moved = await taken(
+    '.cta:hover { transform: scale(1.1) }',
+    '<button class="cta" style="transform-origin: center top">Go</button>',
+  );
+  expect(moved).toContain('transform:scale(1.1)!important');
+});
+
+test('a part of a shorthand that wins in the frame is said again after it', async () => {
+  const css = await taken(
+    '.cta:hover { padding: 4px } .nav .cta { padding-left: 9px }',
+    '<div class="nav"><button class="cta">Go</button></div>',
+  );
+  expect(last(css, 'padding')).toBe('4px');
+  expect(css.indexOf('padding-left:9px')).toBeGreaterThan(css.indexOf('padding:4px'));
+});
+
+test('a rule too long for the server does not take the ones after it', () => {
+  const long = `[a]:hover{background:url(data:${'x'.repeat(100)})!important}`;
+  const block = `/*kb*/\n${STATES}\n${long}\n[a]:focus{color:red!important}`;
+  expect(mergeStates(block, '', 80)).toBe(`\n${STATES}\n[a]:focus{color:red!important}`);
+});
+
+test('taken anew, the rules stand in the order the frame has them now', () => {
+  const block = (...lines: string[]) => `/*kb*/\n${STATES}\n${lines.join('\n')}`;
+  const hover = '[a]:hover{color:red!important}';
+  const focus = '[a]:focus{color:blue!important}';
+  const merged = mergeStates(block(hover, focus, '[a]:active{color:tan!important}'), block(focus, hover));
+  expect(merged).toBe(`\n${STATES}\n[a]:active{color:tan!important}\n${focus}\n${hover}`);
+});

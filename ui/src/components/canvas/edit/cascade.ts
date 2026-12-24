@@ -93,7 +93,7 @@ export const rulesIn = (doc: Document): Rule[] =>
   );
 
 /** A value, and the shorthands that set it as one of several. */
-const WIDER: Record<string, string[]> = {
+export const WIDER: Record<string, string[]> = {
   'background-color': ['background'],
   'background-image': ['background'],
   'border-top-color': ['border-color', 'border-top', 'border'],

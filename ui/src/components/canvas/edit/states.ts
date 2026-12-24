@@ -2,7 +2,7 @@
  * The looks a component takes while it is pointed at, pressed or focused. A copy carries its look on its own elements,
  * so what the frame's rules say about these states goes with the component: the server adds these rules to every frame.
  */
-import { rulesIn, weightOf, type Rule } from './cascade';
+import { rulesIn, weightOf, WIDER, type Rule } from './cascade';
 
 /** Marks the part of a component's `css` that holds these rules. */
 export const STATES = '/*kb-states*/';
@@ -77,64 +77,96 @@ const declarations = (css: string): Declaration[] =>
     return value ? [{ name: d.slice(0, at).trim(), value, forced }] : [];
   });
 
-/** Whether two properties set the same thing, one of them perhaps as a part of the other. */
-const covers = (a: string, b: string): boolean =>
-  a === b || (![a, b].includes('border-radius') && (a.startsWith(`${b}-`) || b.startsWith(`${a}-`))) || false;
+/** Named like a part of a shorthand that does not set them. */
+const APART = new Set([
+  'outline-offset',
+  'transform-origin',
+  'transform-style',
+  'transform-box',
+  'border-collapse',
+  'border-spacing',
+  'color-scheme',
+]);
+
+/** Whether `name` is one of the things the shorthand `wide` sets. */
+const partOf = (name: string, wide: string): boolean =>
+  !APART.has(name) &&
+  (!!WIDER[name]?.includes(wide) ||
+    (name.endsWith('radius') ? wide === 'border-radius' && name !== wide : name.startsWith(`${wide}-`)));
 
 type Weight = [number, number, number];
 const heavier = (a: Weight, b: Weight) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
 
 /**
- * Whether what a state rule says of a property never shows on this element: its own style, or a rule that holds at
- * rest too and weighs more, says otherwise.
+ * What wins over one declaration of a state rule on this element: its own style, or a rule that holds at rest too and
+ * weighs more. `null` when nothing of the declaration ever shows; else the parts of it that say otherwise, the winner
+ * last, to be written after it.
  */
-function outdone(el: Element, mine: Declaration, weight: Weight, order: number, rules: Rule[]): boolean {
-  const beats = (other: Declaration, above: boolean) =>
-    covers(other.name, mine.name) && (other.forced === mine.forced ? above : other.forced);
-  if (declarations(el.getAttribute('style') ?? '').some((d) => beats(d, true))) return true;
-  return rules.some((rule, i) =>
+function overruled(el: Element, mine: Declaration, weight: Weight, order: number, rules: Rule[]): Declaration[] | null {
+  const parts: { d: Declaration; rank: number[] }[] = [];
+  /** Whether `other` takes the whole declaration away; a part of it that wins is kept in `parts`. */
+  const takes = (other: Declaration, above: boolean, rank: number[]) => {
+    if (other.forced === mine.forced ? !above : !other.forced) return false;
+    if (other.name === mine.name || partOf(mine.name, other.name)) return true;
+    if (partOf(other.name, mine.name)) parts.push({ d: other, rank: [Number(other.forced), ...rank] });
+    return false;
+  };
+  const own = declarations(el.getAttribute('style') ?? '');
+  if (own.some((d) => takes(d, true, [1]))) return null;
+  const gone = rules.some((rule, i) =>
     rule.selectors.some((selector) => {
       if (selector.includes(COMPONENT) || selector.match(STATE) || !matches(el, selector)) return false;
-      const by = heavier(weightOf(selector), weight);
-      return declarations(rule.style.cssText).some((d) => beats(d, by > 0 || (by === 0 && i > order)));
+      const theirs = weightOf(selector);
+      const by = heavier(theirs, weight);
+      return declarations(rule.style.cssText).some((d) =>
+        takes(d, by > 0 || (by === 0 && i > order), [0, ...theirs, i]),
+      );
     }),
   );
+  if (gone) return null;
+  const by = (a: number[], b: number[]) => a.reduce((found, n, i) => found || n - (b[i] ?? 0), 0);
+  return parts.sort((a, b) => by(a.rank, b.rank)).map((p) => p.d);
 }
 
-/** The rules of a `STATES` block, by selector and property. */
-function byTarget(block: string): Map<string, Map<string, string>> {
-  const out = new Map<string, Map<string, string>>();
-  for (const line of block.split('\n')) {
-    const open = line.indexOf('{');
-    if (open < 0 || !line.endsWith('}')) continue;
-    const selector = line.slice(0, open);
-    const set = out.get(selector) ?? new Map<string, string>();
-    out.set(selector, set);
-    for (const d of declarations(line.slice(open + 1, -1))) set.set(d.name, d.value);
-  }
-  return out;
+/** One rule of a `STATES` block, which is written a rule to a line. */
+interface Line {
+  selector: string;
+  declarations: Declaration[];
+  text: string;
 }
+const linesOf = (css: string): Line[] =>
+  statesOf(css)
+    .split('\n')
+    .flatMap((text) => {
+      const open = text.indexOf('{');
+      if (open < 0 || !text.endsWith('}')) return [];
+      return [{ selector: text.slice(0, open), declarations: declarations(text.slice(open + 1, -1)), text }];
+    });
 
-/** The lines of a block, as many whole ones as `most` characters hold. */
+/** The lines of a block, the whole ones that `most` characters hold. */
 function fitted(lines: string[], most: number): string {
   let size = STATES.length + 2;
-  const kept = lines.filter((line) => (size += line.length + 1) <= most);
+  const kept = lines.filter((line) => {
+    if (size + line.length + 1 > most) return false;
+    size += line.length + 1;
+    return true;
+  });
   return kept.length ? `\n${STATES}\n${kept.join('\n')}` : '';
 }
 
 /**
  * The state rules of a component taken anew: what the frame says now, over what the component had. A frame that says
- * nothing of a state, or only some of it, does not take the rest away.
+ * nothing of a state, or only some of it, does not take the rest away. What it says comes last and in its own order.
  * @param room - How many characters the block may have.
  */
 export function mergeStates(old: string, now: string, room = MOST): string {
-  const all = byTarget(statesOf(old));
-  for (const [selector, set] of byTarget(statesOf(now)))
-    all.set(selector, new Map([...(all.get(selector) ?? []), ...set]));
-  return fitted(
-    [...all].map(([selector, set]) => `${selector}{${[...set].map(([n, v]) => `${n}:${v}!important`).join(';')}}`),
-    room,
-  );
+  const fresh = linesOf(now);
+  const said = new Set(fresh.flatMap((l) => l.declarations.map((d) => `${l.selector} ${d.name}`)));
+  const kept = linesOf(old).flatMap((l) => {
+    const rest = l.declarations.filter((d) => !said.has(`${l.selector} ${d.name}`));
+    return rest.length ? [`${l.selector}{${rest.map((d) => `${d.name}:${d.value}!important`).join(';')}}`] : [];
+  });
+  return fitted([...kept, ...fresh.map((l) => l.text)], room);
 }
 
 /** Where an element stands under `root`: the tags, each with its number among its like. */
@@ -168,7 +200,7 @@ export function statesFrom(el: Element, made: Element, tag: string, shared: Set<
     return part ? `[${PART}="${part}"]` : null;
   };
   const inside = [el, ...Array.from(el.querySelectorAll('*'))];
-  const out: { line: string; weight: Weight }[] = [];
+  const out: { line: string; weight: Weight; forced: boolean }[] = [];
   const moving = new Set<Element>();
   const rules = rulesIn(el.ownerDocument);
   rules.forEach((rule, order) => {
@@ -189,27 +221,34 @@ export function statesFrom(el: Element, made: Element, tag: string, shared: Set<
         const to = naming(subject);
         if (on === null || to === null) continue;
         const computed = win.getComputedStyle(subject);
-        const body = declarations(rule.style.cssText)
-          .filter((d) => !outdone(subject, d, weight, order, rules))
-          .map(({ name, value }) => {
-            const own = value.replace(/var\(\s*(--[\w-]+)\s*(?:,(?:[^()]|\([^()]*\))*)?\)/g, (whole, v: string) =>
-              shared.has(v) ? whole : computed.getPropertyValue(v).trim() || whole,
-            );
-            // a file of this frame is not there in another
-            return /url\((?!\s*["']?(?:data:|#|https?:))/i.test(own) ? '' : `${name}:${own}!important`;
-          })
-          .filter(Boolean)
-          .join(';');
-        if (!body) continue;
+        const written = ({ name, value }: Declaration): string[] => {
+          const own = value.replace(/var\(\s*(--[\w-]+)\s*(?:,(?:[^()]|\([^()]*\))*)?\)/g, (whole, v: string) =>
+            shared.has(v) ? whole : computed.getPropertyValue(v).trim() || whole,
+          );
+          // a file of this frame is not there in another
+          return /url\((?!\s*["']?(?:data:|#|https?:))/i.test(own) ? [] : [`${name}:${own}!important`];
+        };
         const target = pointed === subject ? '' : ` ${to || root}`;
         const base = on ? `${root} ${on}` : root;
-        out.push({ line: `${base}${at.state}${target}{${body}}`, weight });
-        moving.add(subject);
+        for (const forced of [false, true]) {
+          const body = declarations(rule.style.cssText)
+            .filter((d) => d.forced === forced)
+            .flatMap((d) => {
+              const parts = overruled(subject, d, weight, order, rules);
+              return parts ? [d, ...parts].flatMap(written) : [];
+            })
+            .join(';');
+          if (!body) continue;
+          out.push({ line: `${base}${at.state}${target}{${body}}`, weight, forced });
+          moving.add(subject);
+        }
       }
     }
   });
-  // every rule is written with one weight, so the heavier one comes later
-  const lines = out.sort((a, b) => heavier(a.weight, b.weight)).map((r) => r.line);
+  // every declaration is written as `!important`, so what was forced, then what weighed more, comes later
+  const lines = out
+    .sort((a, b) => Number(a.forced) - Number(b.forced) || heavier(a.weight, b.weight))
+    .map((r) => r.line);
   // how it gets from one look to the other
   for (const x of moving) {
     const on = naming(x)!;

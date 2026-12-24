@@ -1357,6 +1357,8 @@ export function CanvasEditor({
     else setAskFrame(false);
   }, [inside]);
   const looked = useRef(false);
+  /** The message about frames whose changes were left on this computer, while it may still be up. */
+  const leftSaid = useRef<{ ids: string[]; close: () => boolean } | null>(null);
   const here = useRef<OpenHere | null>(null);
   useEffect(() => {
     const mine = openHere(canvasId);
@@ -1389,8 +1391,16 @@ export function CanvasEditor({
         },
         true,
       );
+      leftSaid.current = { ids: left.map((b) => b.id), close };
     })();
   }, [doc, canEdit, canvasId, store, say]);
+  // it goes once nothing it names is left: the frame was opened, or what was kept of it has reached the server
+  useEffect(() => {
+    const said = leftSaid.current;
+    if (!said || said.ids.some((id) => id !== inside && readDraft(canvasId, id))) return;
+    leftSaid.current = null;
+    said.close();
+  });
   /** Take the edit copy away once the frame itself shows what was made in it. */
   const retire = (id: string) => {
     const host = planeRef.current?.querySelector(`[data-copy-host="${id}"]`);
