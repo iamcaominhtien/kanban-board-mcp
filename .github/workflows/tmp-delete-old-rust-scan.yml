@@ -1,0 +1,23 @@
+name: Temporary - delete the old Rust scan of main
+on:
+  push:
+    branches: [claude/pensive-wozniak-czvasv]
+    paths: [.github/workflows/tmp-delete-old-rust-scan.yml]
+permissions:
+  security-events: write
+jobs:
+  delete:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      A: repos/${{ github.repository }}/code-scanning/analyses
+    steps:
+      - run: |
+          show='.[] | "\(.id) \(.tool.name) \(.category) \(.analysis_key) \(.commit_sha[0:7]) \(.created_at) results=\(.results_count) deletable=\(.deletable)"'
+          rust="$(gh api "$A?ref=refs/heads/main&per_page=100")"
+          echo "RUST BEFORE"; jq -r "[.[]|select(.category==\"/language:rust\")]|.[0:8]|$show" <<<"$rust"
+          ids=$(jq -r '.[]|select(.tool.name=="CodeQL" and .category=="/language:rust" and .analysis_key==".github/workflows/codeql-rust.yml:rust" and (.commit_sha|startswith("4ac58d3")))|.id' <<<"$rust")
+          echo "TO DELETE: $ids"
+          [ "$(wc -w <<<"$ids")" = 1 ] || { echo "expected exactly one"; exit 1; }
+          gh api -X DELETE "$A/$ids?confirm_delete=true"
+          echo; echo "RUST AFTER"; gh api "$A?ref=refs/heads/main&per_page=100" --jq "[.[]|select(.category==\"/language:rust\")]|.[0:8]|$show"
