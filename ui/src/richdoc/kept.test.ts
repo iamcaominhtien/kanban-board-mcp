@@ -37,6 +37,12 @@ const row = (...content: JSONContent[]) => node('tableRow', {}, ...content);
 const math = (latex: string) => node('mathBlock', { latex });
 const inlineMath = (latex: string) => node('mathInline', { latex });
 
+/** The words the editor shows for a stored page. */
+const words = (md: string) =>
+  JSON.stringify(keptToDoc(md))
+    .match(/"text":"[^"]*"/g)
+    ?.join() ?? '';
+
 /** Saves and opens the page: the same blocks, and a second save writes the same text. */
 function survives(doc: JSONContent): string {
   const md = write(doc);
@@ -196,10 +202,6 @@ describe('kept Markdown: edited outside the editor', () => {
   });
 
   it('loses no text when a marker is broken', () => {
-    const words = (md: string) =>
-      JSON.stringify(keptToDoc(md))
-        .match(/"text":"[^"]*"/g)
-        ?.join() ?? '';
     for (const md of [
       '<!-- columns -->\n\nabove\n\n<!-- column -->\n\none',
       '<!-- columns -->\n\nabove\n\none\n\n<!-- /columns -->',
@@ -225,6 +227,48 @@ describe('kept Markdown: edited outside the editor', () => {
       ),
     );
     expect(survives(back)).toContain('[docs](http://x.com/a)');
+  });
+
+  it.each([
+    [
+      'a column',
+      '<!-- columns -->\n\n<!-- column -->\n\nsee [d][1]\n\n<!-- column -->\n\nb\n\n<!-- /columns -->\n\n[1]: http://x.com/a',
+    ],
+    [
+      'the text after a block',
+      '[1]: http://x.com/a\n\n<!-- block lines=1 hash=0 {} -->\nx\n<!-- /block -->\n\nsee [d][1]',
+    ],
+    [
+      'the body of an edited block',
+      '[1]: http://x.com/a\n\n<!-- block lines=1 hash=0 {} -->\nsee [d][1]\n<!-- /block -->',
+    ],
+    [
+      'a page with the definition in a quote',
+      '<!-- align=center -->\nT\n\nsee [d][1]\n\n<!-- align=center -->\nU\n\n> [1]: http://x.com/a',
+    ],
+    ['a page with the address on the next line', '[1]:\nhttp://x.com/a\n\n<!-- align=center -->\nT\n\nsee [d][1]'],
+    ['the lines under a task', '- [ ] a\n\n  see [d][1]\n\n[1]: http://x.com/a'],
+    ['a tag', '<!-- align=center -->\n<u>see [d][1]</u>\n\n[1]: http://x.com/a'],
+  ])('finds the address of a link in %s', (_name, md) => {
+    const saved = write(keptToDoc(md));
+    expect(write(keptToDoc(saved)).trim()).toContain('[d](http://x.com/a)');
+    expect(saved).toContain('[d](http://x.com/a)');
+    expect(saved).not.toContain('[1]');
+  });
+
+  it('takes the first of two addresses with one name, and forgets it on the next page', () => {
+    const md = '[1]: http://x.com/a\n\n<!-- align=center -->\nT\n\n[1]: http://x.com/b\n\n[d][1]';
+    expect(survives(keptToDoc(md))).toContain('[d](http://x.com/a)');
+    expect(words('<!-- align=center -->\nT\n\n[d][1]')).toContain('[d][1]');
+  });
+
+  it('reads no text twice that only looks like a link definition', () => {
+    for (const line of ['[Ann]: hello there all', '[^1]: See the long report']) {
+      const md = `${line}\n\n<!-- align=center -->\nT\n\nask [Bob] now`;
+      expect(words(md).split(line.slice(-8)).length, md).toBe(2);
+    }
+    const code = '[1]: http://x.com/a\n\n<!-- align=center -->\nT\n\n```\na[0]';
+    expect(words(code)).not.toContain('http');
   });
 
   it('reads a long comment that is not a marker at once', () => {

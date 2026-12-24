@@ -7,24 +7,51 @@ use std::borrow::Cow;
 
 /// The tags the editor writes in the text of a page.
 const TAGS: [&str; 8] = ["u", "sup", "sub", "b", "i", "s", "mark", "span"];
+/// Whether `text` is only `key=value` pairs, one space between them; a value with spaces is in quotes
+/// (`caption="My photo"`, a quote inside it as `\"`).
+fn is_pairs(mut text: &str) -> bool {
+    loop {
+        let Some((key, value)) = text.split_once('=') else {
+            return false;
+        };
+        if key.is_empty() || !key.chars().all(|c| c.is_ascii_alphabetic() || c == '-') {
+            return false;
+        }
+        let end = if let Some(quoted) = value.strip_prefix('"') {
+            let mut escaped = false;
+            let close = quoted.find(|c| {
+                let closes = c == '"' && !escaped;
+                escaped = c == '\\' && !escaped;
+                closes
+            });
+            match close {
+                Some(at) => at + 2,
+                None => return false,
+            }
+        } else {
+            value.find([' ', '"']).unwrap_or(value.len())
+        };
+        if end == 0 {
+            return false;
+        }
+        match value[end..].strip_prefix(' ') {
+            Some(more) => text = more,
+            None => return end == value.len(),
+        }
+    }
+}
+
 /// Whether a line is one of the editor's own comment lines (any other comment is part of the page).
 fn is_marker(line: &str) -> bool {
     let Some(inner) = line.trim_end().strip_prefix("<!-- ").and_then(|l| l.strip_suffix("-->")) else {
         return false;
     };
-    let is_pair = |word: &str| {
-        word.split_once('=').is_some_and(|(key, value)| {
-            !key.is_empty() && !value.is_empty() && key.chars().all(|c| c.is_ascii_alphabetic() || c == '-')
-        })
-    };
-    let mut words = inner.split_whitespace();
-    match (words.next(), words.next()) {
-        (None | Some("/block" | "column" | "/columns" | "columns" | "pullQuote" | "titled"), None) => true,
-        (Some("block"), Some(second)) => second.starts_with("lines="),
-        (Some("columns" | "pullQuote" | "titled"), Some(second)) => is_pair(second),
-        (Some(first), None) => is_pair(first),
-        (Some(first), Some(second)) => is_pair(first) && is_pair(second),
-        (None, Some(_)) => false,
+    let inner = inner.strip_suffix(' ').unwrap_or(inner);
+    match inner.split_once(' ') {
+        None if matches!(inner, "" | "/block" | "column" | "/columns" | "columns" | "pullQuote" | "titled") => true,
+        Some(("block", rest)) => rest.starts_with("lines="),
+        Some(("columns" | "pullQuote" | "titled", rest)) => is_pairs(rest),
+        _ => is_pairs(inner),
     }
 }
 
@@ -125,6 +152,18 @@ mod tests {
     }
 
     #[test]
+    fn a_marker_whose_value_has_spaces_is_left_out() {
+        for marker in [
+            r#"<!-- caption="My big photo" -->"#,
+            r#"<!-- file="my file.ts" width=40 -->"#,
+            r#"<!-- titled kind=custom title="Say \"hi\" = Chào bạn" icon=💡 -->"#,
+            "<!-- -->",
+        ] {
+            assert_eq!(page_markdown(&format!("a\n\n{marker}\nb")), "a\n\nb", "{marker}");
+        }
+    }
+
+    #[test]
     fn everything_else_stays() {
         for page in [
             "a < b and c > d",
@@ -133,6 +172,8 @@ mod tests {
             "<!-- TODO: x=1 -->",
             "<!-- block the release until QA signs -->",
             "<!-- columns are wrong here -->",
+            "<!-- caption=\"open -->",
+            "<!-- see a=\"b\"c -->",
             "a ` <title> `` b",
             "<div>x</div>",
             "a\n\n\n<b",

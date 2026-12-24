@@ -20,7 +20,7 @@ import type { JSONContent, MarkdownToken } from '@tiptap/core';
 import { Extension } from '@tiptap/core';
 import { MarkdownManager } from '@tiptap/markdown';
 import type { Node as PMNode } from '@tiptap/pm/model';
-import { Marked, type marked } from 'marked';
+import { Lexer, Marked, type MarkedOptions, type marked } from 'marked';
 import { compactMarkdown } from '../components/docs/editor/compactMarkdown';
 import { buildExtensions } from '../components/docs/editor/extensions';
 import { cleanEditorMarkdown } from '../utils/docsMarkdown';
@@ -151,26 +151,41 @@ const extensions = () => [
 
 let manager: MarkdownManager | null = null;
 
+type Links = Lexer['tokens']['links'];
+
+/** The addresses of the page's reference links (`[1]: https://…`): a link can stand in another part than its address. */
+let links: Links = {};
+/** While a page is read the first time: the addresses that `marked` found in each part. */
+let found: Links[] | null = null;
+
+class PageLexer<P = string, R = string> extends Lexer<P, R> {
+  constructor(options?: MarkedOptions<P, R>) {
+    super(options);
+    Object.assign(this.tokens.links, links);
+    found?.push(this.tokens.links);
+  }
+}
+
 /** The Markdown reader and writer of this flavour, with a `marked` of its own so the Docs editor's stays as it is. */
 function md(): MarkdownManager {
-  manager ??= new MarkdownManager({
-    extensions: extensions(),
-    marked: new Marked() as unknown as typeof marked,
-    markedOptions: { gfm: true, breaks: false },
-  });
+  if (!manager) {
+    const own = new Marked();
+    own.Lexer = PageLexer;
+    // the lines under a task item are read through this one
+    own.lexer = (src, options) => new PageLexer(options ?? own.defaults).lex(src);
+    manager = new MarkdownManager({
+      extensions: extensions(),
+      marked: own as unknown as typeof marked,
+      markedOptions: { gfm: true, breaks: false },
+    });
+  }
   return manager;
 }
 
 const plainOf = (blocks: JSONContent[]) =>
   compactMarkdown(cleanEditorMarkdown(md().serialize({ type: 'doc', content: blocks })));
 
-/** The link definitions (`[1]: https://…`) of the page being read: a link can stand in another part than its address. */
-let definitions = '';
-const DEFINITION = /^ {0,3}\[[^\]]+\]:[ \t]*\S/;
-
-const parseWhole = (text: string): JSONContent[] => md().parse(text).content ?? [];
-const parsePlain = (text: string): JSONContent[] =>
-  parseWhole(definitions && text.includes(']') ? `${text}\n\n${definitions}` : text);
+const parsePlain = (text: string): JSONContent[] => md().parse(text).content ?? [];
 
 // ── is it the same block? ──
 
@@ -660,7 +675,7 @@ function readBlocks(lines: string[]): JSONContent[] {
     i = end;
   }
   // no marker at all: read exactly as the Docs editor reads it
-  if (!marked) return parseWhole(lines.join('\n'));
+  if (!marked) return parsePlain(lines.join('\n'));
   flush();
   return out;
 }
@@ -703,11 +718,20 @@ export function docToKept(doc: PMNode): string {
  */
 export function keptToDoc(text: string): JSONContent {
   const lines = text.split('\n');
-  const free = outsideCode(lines);
-  definitions = lines.filter((line, i) => free[i] && DEFINITION.test(line)).join('\n');
+  links = {};
+  found = [];
   try {
-    return safe({ type: 'doc', content: readBlocks(lines) });
+    let content = readBlocks(lines);
+    // the first definition of a name counts, as in one piece of Markdown
+    const all: Links = Object.assign({}, ...found.reverse());
+    found = null;
+    if (Object.keys(all).length) {
+      links = all;
+      content = readBlocks(lines);
+    }
+    return safe({ type: 'doc', content });
   } finally {
-    definitions = '';
+    links = {};
+    found = null;
   }
 }
