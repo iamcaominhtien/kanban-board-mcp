@@ -376,8 +376,9 @@ save.
 * **Update copies** (asked first) gives every copy the look of the selected one, or the component's new look. The words,
   links and pictures a person changed on a copy stay; a copy with no place for them is left as it is, and the app says so.
   A hover, focus or press rule the component already has stays when the selected frame says nothing about it.
-  An update that was put off (somebody else saved first) and is made later leaves the copies edited since, and says so; it
-  is dropped when the component, or the copy its look came from, changed in between.
+  An update that was put off (somebody else saved first) and is made later leaves the copies changed or added since, and
+  says so (the component's hover, focus and press rules still reach them); it is dropped when the component, or the copy
+  its look came from, changed in between.
 * **Deleting** a component leaves its copies as ordinary elements. A component from another canvas is changed there; here
   **Update copies** brings the copies that lack its new look up to date.
 

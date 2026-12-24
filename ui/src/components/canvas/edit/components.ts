@@ -382,6 +382,20 @@ export const countIn = (source: string, tag: string): number =>
 
 const writtenAt = (source: string, id: number) => parsed(textOf(source, id));
 
+/**
+ * Where a copy written exactly like this is now in a page, `undefined` when none is. What is put before a copy changes
+ * its id, so `was` (the id it had) is only tried first.
+ */
+export function copyWritten(source: string, tag: string, written: string, was: number): number | undefined {
+  return [was, ...copiesIn(source, tag)].find((id) => {
+    try {
+      return textOf(source, id) === written;
+    } catch {
+      return false;
+    }
+  });
+}
+
 /** How a copy stands to its component: equal, changed by hand since it was made equal, or the component moved on. */
 export function stateOf(source: string, id: number, c: DesignComponent): 'same' | 'changed' | 'behind' {
   const el = writtenAt(source, id);

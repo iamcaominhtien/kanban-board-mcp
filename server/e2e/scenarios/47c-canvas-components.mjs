@@ -451,7 +451,7 @@ export default {
         await t('ds-subtab-tokens').click();
         await t('ds-tile---color-accent').click();
         await field().fill('#475569');
-        await keeping(() => p.getByText('left as it is: edited since you asked').isVisible(), 'the rest updated');
+        await keeping(() => p.getByText('left as it is: changed or added since you asked').isVisible(), 'the rest updated');
         await leave();
         await until(async () => has(12), 'the other copy takes the put-off look');
         yes(await has(21), 'and the hand edit stays');

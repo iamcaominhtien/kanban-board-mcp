@@ -9,6 +9,7 @@ import {
   isMadeHere,
   retaken,
   copiesIn,
+  copyWritten,
   copyMarkup,
   countIn,
   freed,
@@ -113,6 +114,18 @@ test('a copy named to be skipped stays as it is, and is not counted', () => {
   expect(updated(mine, badge, 'every', undefined, skip)).toBe(mine);
   expect(reached(mine, badge, 'every', undefined, skip)).toBe(0);
   expect(reached(mine, badge)).toBe(1);
+});
+
+test('a copy is found again after something is put before it, and not once it was edited', () => {
+  const mine = written('Pro plan', 'For teams');
+  const [was] = copiesIn(mine, 'ds-card');
+  const markup = mine.slice(mine.indexOf('<div'), mine.lastIndexOf('</div>') + '</div>'.length);
+  const moved = mine.replace('<div', '<h1>New heading</h1><div');
+  const [now] = copiesIn(moved, 'ds-card');
+  expect(now).not.toBe(was);
+  expect(copyWritten(mine, 'ds-card', markup, was)).toBe(was);
+  expect(copyWritten(moved, 'ds-card', markup, was)).toBe(now);
+  expect(copyWritten(moved.replace('For teams', 'For all'), 'ds-card', markup, was)).toBeUndefined();
 });
 
 test('a copy keeps its own link and picture, and takes the new look around them', () => {
