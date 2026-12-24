@@ -14,7 +14,7 @@ import { AdviceBar, AdviceCard, AdviceCount, AskPanel, RowAdvice } from './IdeaA
 import { failureText, ShapePanel } from './IdeaAiPanel';
 
 import { IdeaSpaceSettings } from './IdeaSpaceSettings';
-import { KeepDialog } from './TriageDialogs';
+import { KeepDialog, MergeDialog } from './TriageDialogs';
 
 const ok = (data: unknown) => Promise.resolve({ data });
 
@@ -508,7 +508,8 @@ describe('Triage advice: failures, many ideas and the cap (gh-406)', () => {
     const banner = await screen.findByTestId('no-answer');
     expect(posted('/advice').map((b) => b.ideaIds.length)).toEqual([30, 30]);
     expect(banner.textContent).toContain('The budget is used up.');
-    expect(banner.textContent).toContain('35 of 65 ideas got no advice.');
+    expect(banner.textContent).toContain('stopped part way');
+    expect(banner.textContent).toContain('35 of 65 ideas got no new advice.');
   });
 
   it('when the server stops part way, what was read counts and only the unread ideas are asked again', async () => {
@@ -525,7 +526,7 @@ describe('Triage advice: failures, many ideas and the cap (gh-406)', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Get advice' }));
     const banner = await screen.findByTestId('no-answer');
     expect(banner.textContent).toContain('The limit is reached.');
-    expect(banner.textContent).toContain('2 of 3 ideas got no advice.');
+    expect(banner.textContent).toContain('2 of 3 ideas got no new advice.');
     fireEvent.click(within(banner).getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(posted('/advice')).toHaveLength(2));
     expect(posted('/advice')[1]).toEqual({ ideaIds: ['IDEA-2', 'IDEA-3'] });
@@ -682,5 +683,52 @@ describe('Ask about ideas: sources, failures and starters (gh-406)', () => {
     await screen.findByTestId('ask-answer');
     expect(screen.queryByTestId('no-answer')).toBeNull();
     expect(screen.getAllByText('What should we test next?')).toHaveLength(1);
+  });
+});
+
+describe('Found by the tester (gh-406)', () => {
+  it('Merge opens with the advised idea chosen, also when its words are not much alike', async () => {
+    const onDone = vi.fn();
+    http.get.mockImplementation((url: string) =>
+      url.includes('similar')
+        ? ok([{ id: 'IDEA-6', kind: 'idea', title: 'Cost on every run card', stage: 'exploring', score: 0.5 }])
+        : ok([]),
+    );
+    http.post.mockImplementation(() => ok(idea()));
+    wrap(
+      <MergeDialog
+        idea={idea()}
+        suggested={{ id: 'IDEA-9', title: 'Saved filters on the board', stage: 'ready' }}
+        onClose={() => {}}
+        onDone={onDone}
+      />,
+    );
+    await screen.findByText('Cost on every run card');
+    fireEvent.click(screen.getByRole('button', { name: /^Merge/ }));
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(onDone.mock.calls[0][0].targetId).toBe('IDEA-9');
+  });
+
+  it('a starter chip leaves the focus in the panel, so Esc still closes it', async () => {
+    http.post.mockImplementation(() =>
+      ok({
+        member: 'Claude Code',
+        answer: '<div>hidden</div> plain words',
+        sources: [],
+        actions: [],
+        ideasRead: 1,
+        cost: 0.02,
+      }),
+    );
+    const onClose = vi.fn();
+    wrap(<AskPanel projectId="p1" scope="project" onClose={onClose} onOpenIdea={() => {}} onOpenTicket={() => {}} />);
+    const chip = await screen.findByRole('button', { name: 'Which ideas are stale?' });
+    chip.focus();
+    fireEvent.click(chip);
+    expect(document.activeElement).toBe(screen.getByLabelText('Ask about your ideas'));
+    // an answer that Markdown would drop whole is shown as text
+    expect((await screen.findByTestId('ask-answer')).textContent).toContain('plain words');
+    fireEvent.keyDown(document.activeElement as Element, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalled();
   });
 });

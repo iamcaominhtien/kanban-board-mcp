@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, useLayoutEffect } from 'react';
 import {
   ADVICE_CHUNK,
   useAdviceState,
@@ -17,9 +17,8 @@ import {
 import { ideaRuleError, useCreateTestTicket, useMergeIdea, useMoveIdea } from '../../api/ideas';
 import { FooterNote, ModalShell, Spacer } from '../docs/docsShared';
 import { useProjectRights } from './ideaRights';
-import { dateIn, demandLine } from './ideaShared';
+import { dateIn, shortDate, demandLine } from './ideaShared';
 import { STAGE_LABELS, type IdeaScope, type IdeaStage, type SimilarItem } from '../../types/idea';
-import { TICKET_DOT } from '../docs/editor/constants';
 import { openIdeaSource } from './ideaSource';
 import { MarkdownRenderer } from '../MarkdownRenderer';
 import { relativeTime } from '../../utils/relativeTime';
@@ -62,6 +61,8 @@ function NoAnswer({
   note,
   onRetry,
   busy,
+  byHand,
+  stopped,
 }: {
   member?: string | null;
   code?: string;
@@ -69,15 +70,21 @@ function NoAnswer({
   note?: string;
   onRetry?: () => void;
   busy?: boolean;
+  /** In Triage the ideas can also be sorted without advice. */
+  byHand?: boolean;
+  /** Some ideas were read before the AI stopped. */
+  stopped?: boolean;
 }) {
   return (
     <div className="is-banner is-banner-risk is-no-answer" role="alert" data-testid="no-answer">
       <LineIcon name="warning" size={16} />
       <div>
-        <b>{member ?? 'Idea AI'} did not answer</b>
+        <b>
+          {member ?? 'Idea AI'} {stopped ? 'stopped part way' : 'did not answer'}
+        </b>
         <div>
           {message && SAID.includes(code ?? '') ? `${message} ` : ''}
-          {note ? `${note} ` : ''}Nothing was changed.
+          {note ? `${note} ` : ''}Nothing was changed.{byHand ? ' Try again, or sort by hand.' : ''}
         </div>
         {onRetry && (
           <button type="button" className="is-btn is-btn-sm" onClick={onRetry} disabled={busy}>
@@ -96,16 +103,20 @@ interface AdviceFailure {
   code?: string;
   message?: string;
   note?: string;
+  stopped?: boolean;
 }
 
 function failureOf(out: AdviceOutcome, asked: number): AdviceFailure | null {
   if (out.left.length === 0) return null;
   const why = out.stopped ?? out.errors[0];
+  const stopped = !!out.stopped && out.advice.length + out.none.length > 0;
   return {
+    stopped,
     ids: out.left,
     code: why?.code,
     message: why?.message,
-    note: asked > 1 ? `${out.left.length} of ${count(asked, 'idea')} got no advice.` : undefined,
+    note:
+      asked > 1 ? `${out.left.length} of ${count(asked, 'idea')} got no ${stopped ? 'new ' : ''}advice.` : undefined,
   };
 }
 
@@ -118,7 +129,7 @@ function joinVerbs(actions: IdeaAdvice['action'][]): string {
 /** One line of the bulk accept confirmation: what will happen to the idea. */
 function moveLine(a: IdeaAdvice, title: string): string {
   if (a.action === 'merge') return `Merge “${title}” into “${a.targetTitle ?? a.targetId}”`;
-  if (a.action === 'park') return `Park “${title}” until ${dateIn(a.parkDays ?? 30)}`;
+  if (a.action === 'park') return `Park “${title}” until ${shortDate(dateIn(a.parkDays ?? 30))}`;
   return `Keep “${title}”: it moves to Exploring`;
 }
 
@@ -292,7 +303,8 @@ export function AdviceBar({
   let line = `${member} can read the ${ideaIds.length === 1 ? 'new idea' : `${ideaIds.length} new ideas`} and suggest Keep, Park, Merge or Archive.`;
   if (read.length > 0) {
     const many = read.length < ideaIds.length ? `${read.length} of the ${ideaIds.length}` : `the ${ideaIds.length}`;
-    line = `${member} read ${many} new ideas. ${open.length ? 'You decide. Archive is always one by one.' : 'It had no suggestion.'}`;
+    const what = ideaIds.length === 1 ? 'the new idea' : `${many} new ideas`;
+    line = `${member} read ${what}. ${open.length ? 'You decide. Archive is always one by one.' : 'It had no suggestion.'}`;
   }
 
   return (
@@ -339,6 +351,7 @@ export function AdviceBar({
         <NoAnswer
           member={status.member}
           {...failure}
+          byHand
           busy={request.isPending}
           onRetry={on ? () => void ask(toRetry) : undefined}
         />
@@ -430,7 +443,7 @@ export function RowAdvice({
       <div className="is-row-advice-foot">
         <span className="is-muted">
           Confidence: <b>{confidence(advice)}</b>
-          {advice.stale && ' · Changed since the advice'}
+          {advice.stale && (advice.targetGone ? ' · The idea to merge into is closed' : ' · Changed since the advice')}
         </span>
         <span className="is-grow" />
         {!readOnly && !advice.stale && (
@@ -499,6 +512,7 @@ export function AdviceCard({
     <NoAnswer
       member={status.member}
       {...failure}
+      byHand
       busy={request.isPending}
       onRetry={on ? () => void again() : undefined}
     />
@@ -531,7 +545,7 @@ export function AdviceCard({
         <div className="is-advice-why is-muted">The reasons come from something you cannot open.</div>
       ) : (
         <ul className="is-advice-why">
-          {reasons.map((r) => (
+          {(reasons.length ? reasons : ['The AI gave no reason.']).map((r) => (
             <li key={r}>{r}</li>
           ))}
         </ul>
@@ -626,8 +640,23 @@ const STAGE_DOT: Partial<Record<IdeaStage, string>> = {
 
 function sourceDot(source: AskSource): string {
   if (source.kind === 'doc') return '#2E6F40';
-  if (source.kind === 'ticket') return TICKET_DOT[source.status ?? ''] ?? '#E3A008';
+  // a ticket is drawn as everywhere else in Idea Space: green once done, orange before
+  if (source.kind === 'ticket') return source.status === 'done' ? '#2E6F40' : '#E8861A';
   return (source.stage && STAGE_DOT[source.stage]) || '#9AA8A0';
+}
+
+/** The answer as Markdown; as plain text when that leaves nothing to read (it was all raw HTML). */
+function AnswerText({ answer, projectId }: { answer: string; projectId?: string }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [plain, setPlain] = useState(false);
+  useLayoutEffect(() => {
+    if (box.current && !box.current.textContent?.trim()) setPlain(true);
+  }, [answer]);
+  return (
+    <div ref={box} className={plain ? 'is-answer-plain' : undefined}>
+      {plain ? answer : <MarkdownRenderer docs={projectId ? { projectId } : undefined}>{answer}</MarkdownRenderer>}
+    </div>
+  );
 }
 
 /** One question of the Ask panel and what came of it. */
@@ -665,8 +694,11 @@ export function AskPanel({
   // one question at a time, also for two presses in the same instant
   const asking = useRef(false);
   const [busy, setBusy] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
 
   async function send(text: string, again?: number) {
+    // the button that was pressed goes away or is disabled: the focus stays in the panel, so Esc still closes it
+    input.current?.focus();
     if (asking.current) return false;
     asking.current = true;
     setBusy(true);
@@ -723,7 +755,7 @@ export function AskPanel({
                   <IdeaIcon name="sparkle" size={13} />
                   {status?.member ?? t.a.member}
                 </div>
-                <MarkdownRenderer docs={projectId ? { projectId } : undefined}>{t.a.answer}</MarkdownRenderer>
+                <AnswerText answer={t.a.answer} projectId={projectId} />
                 {t.a.sources.length > 0 && (
                   <div className="is-source-chips">
                     {t.a.sources.map((s) => (
@@ -760,7 +792,11 @@ export function AskPanel({
                             onClick={() => onOpenIdea(act.ideaId)}
                           >
                             <IdeaIcon name="arrowUpRight" size={13} />
-                            Open the idea
+                            <span className="is-source-chip-t">
+                              {(t.a?.actions ?? []).filter((a) => a.kind === 'open_idea').length > 1
+                                ? `Open “${act.ideaTitle}”`
+                                : 'Open the idea'}
+                            </span>
                           </button>
                         );
                       const ticket = made[act.assumptionId ?? ''];
@@ -779,10 +815,10 @@ export function AskPanel({
                     })}
                   </div>
                 )}
-                <div className="is-muted is-answer-read">
+                <div className="is-muted is-answer-read" title={costPart(t.a.cost).replace(' · ', 'Cost ')}>
                   Read {count(t.a.ideasRead, 'idea')}
-                  {t.a.assumptionsRead === undefined ? '' : `, ${count(t.a.assumptionsRead, 'assumption')}`}
-                  {costPart(t.a.cost)}. Answers can be wrong; check the sources.
+                  {t.a.assumptionsRead === undefined ? '' : `, ${count(t.a.assumptionsRead, 'assumption')}`}. Answers
+                  can be wrong; check the sources.
                 </div>
               </div>
             ) : t.error ? (
@@ -821,6 +857,8 @@ export function AskPanel({
           </div>
           <div className="is-ask-box">
             <input
+              ref={input}
+              autoFocus
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder="Ask about your ideas…"

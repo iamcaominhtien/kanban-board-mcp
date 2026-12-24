@@ -4,7 +4,7 @@ import type { Idea, IdeaStage } from '../../types/idea';
 import { STAGE_LABELS } from '../../types/idea';
 import { FooterNote, ModalShell, Spacer, plural } from '../docs/docsShared';
 import { useToast } from '../Toast';
-import { ArchiveDialog, KeepDialog, MergeDialog, PARK_MONTH, ParkDialog } from './TriageDialogs';
+import { ArchiveDialog, KeepDialog, MergeDialog, type MergeSuggestion, PARK_MONTH, ParkDialog } from './TriageDialogs';
 import { dateIn } from './ideaShared';
 import { forgetMerge, rememberMerge, type Undoable } from './ideaUndo';
 
@@ -16,6 +16,8 @@ export type Decision = 'keep' | 'park' | 'merge' | 'archive';
 export interface FromAdvice {
   /** Days the advice suggests parking for (Park opens on that date). */
   parkDays?: number | null;
+  /** The idea the advice says to merge into (Merge opens with it chosen). */
+  target?: MergeSuggestion;
   /** Called once the move is done, to mark the advice accepted. */
   onAccepted?: () => void;
 }
@@ -183,7 +185,8 @@ export function useIdeaMoves({ onPromote, onChanged, ownUndo }: Options) {
         <ParkDialog idea={idea} days={advice?.parkDays ?? undefined} onClose={close} onDone={finished(advice)} />
       );
     else if (kind === 'archive') dialogs = <ArchiveDialog idea={idea} onClose={close} onDone={finished(advice)} />;
-    else if (kind === 'merge') dialogs = <MergeDialog idea={idea} onClose={close} onDone={finished(advice)} />;
+    else if (kind === 'merge')
+      dialogs = <MergeDialog idea={idea} suggested={advice?.target} onClose={close} onDone={finished(advice)} />;
     else
       dialogs = (
         <ModalShell

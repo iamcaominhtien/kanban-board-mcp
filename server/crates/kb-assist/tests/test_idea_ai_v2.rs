@@ -204,11 +204,12 @@ async fn advice_keeps_its_reasons_what_it_read_and_the_target() {
     let _guard = common::init().await;
     let (_pid, a, b) = ideas_in_project(json!({})).await;
     let merge = json!({"action": "merge", "reason": "Same goal.", "confidence": "high", "target_id": a,
-        "reasons": ["Same goal.", " ", "Same source.", "Tested already.", "A fourth."]});
+        "reasons": ["Same goal.", " ", "Same source.", "x".repeat(300), "A fourth."]});
     common::fake(&[("FAKE_CLAUDE_ASSISTANT_JSON", &merge.to_string())]);
     ideas::advise(&database::session(), &b, BY).await.expect("advise").expect("advice");
     let adv = advice_of(&b, BY).await.remove(0);
-    assert_eq!(adv["reasons"], json!(["Same goal.", "Same source.", "Tested already."]));
+    // a long reason is cut and says so
+    assert_eq!(adv["reasons"], json!(["Same goal.", "Same source.", format!("{}…", "x".repeat(199))]));
     assert_eq!((adv["ideas_read"].as_u64(), adv["docs_read"].as_u64()), (Some(2), Some(0)));
     assert_eq!((adv["target_stage"].as_str(), adv["target_votes"].as_u64()), (Some("inbox"), Some(0)));
     assert_eq!(adv["stale"], false);

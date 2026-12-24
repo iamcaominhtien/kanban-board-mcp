@@ -41,6 +41,7 @@ use crate::seams;
 
 mod oneshot;
 mod run;
+pub(crate) use run::SILENT;
 mod writer;
 
 pub use oneshot::{OneshotOpts, any_cli, oneshot};

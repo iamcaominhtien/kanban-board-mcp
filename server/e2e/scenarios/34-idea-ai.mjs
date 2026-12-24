@@ -160,6 +160,27 @@ export default {
       const quiet = await api('/api/idea-ai/advice?idea_ids=IDEA-3');
       if (quiet.length) throw new Error('none advice listed without include_none');
     });
+    await s.step('Merge into it opens the dialog with the advised idea chosen, also when the words differ', async () => {
+      const advise = async () => {
+        const r = await p.request.post(`${base}/api/idea-ai/advice`, { data: { idea_ids: ['IDEA-3'] } });
+        if (!r.ok()) throw new Error('advice ' + r.status() + await r.text());
+        await p.reload();
+        await p.getByRole('button', { name: 'Idea Space' }).click();
+        await openInbox();
+        await p.getByRole('button', { name: /^Dark theme/ }).first().click();
+      };
+      answers({ 'idea-triage': { action: 'merge', target_id: 'IDEA-1', confidence: 'high', reason: 'Same goal.' } });
+      await advise();
+      await p.getByTestId('advice-card').getByRole('button', { name: 'Merge into it' }).click();
+      const d = p.getByRole('dialog', { name: 'Merge into another idea' });
+      await d.getByRole('radio', { name: /Offline mode/, checked: true }).waitFor();
+      await p.keyboard.press('Escape');
+      await d.waitFor({ state: 'detached' });
+      // leave the idea as the step before left it
+      answers({ 'idea-triage': NONE });
+      await advise();
+      await p.getByTestId('row-not-sure-IDEA-3').waitFor();
+    });
     await s.step('Accept Keep: one confirmation lists the move, then the idea is Exploring', async () => {
       const bar = p.getByTestId('advice-bar');
       await bar.getByTestId('bulk-accept').click();

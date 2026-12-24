@@ -16,6 +16,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use crate::api::{Failure, Res, assist_error, put, sent};
+use crate::assistant::engine::SILENT;
 use crate::assistant::idea_digest;
 use crate::assistant::ideas::{self as idea_ai, Error, IdeaAiError};
 
@@ -212,6 +213,13 @@ fn error_text(code: &str) -> &'static str {
     }
 }
 
+/// Whether the other ideas of a batch would fail the same way: nothing else can work, or the CLI hung (each idea
+/// would wait its own five minutes).
+fn stops_the_batch(exc: &IdeaAiError) -> bool {
+    ["off", "no_member", "unavailable", "cap", "paused", "limit", "old_cli"].contains(&exc.code.as_str())
+        || exc.message.starts_with(SILENT)
+}
+
 /// Read the ideas and suggest Keep, Park, Merge or Archive for each. Nothing is applied. An idea the AI is not sure
 /// about gets no advice (it is listed in `none`). When nothing else can be asked (the cap, a pause, ...) after some
 /// ideas were read, their advice comes back with `stopped` (why) and `unread` (the ids not read); before any was
@@ -250,8 +258,7 @@ async fn post_advice(Body(body): Body<AdviceBody>) -> Res<Json<Value>> {
                 none.push(json!(idea_id));
             }
             Err(Error::Idea(exc)) => {
-                if ["off", "no_member", "unavailable", "cap", "paused", "limit", "old_cli"].contains(&exc.code.as_str())
-                {
+                if stops_the_batch(&exc) {
                     // nothing else can work either, but what was read is not thrown away
                     if read == 0 {
                         return Err(ai_error(&exc));
@@ -449,4 +456,18 @@ async fn post_digest_run(Body(body): Body<DigestBody>) -> Res<(StatusCode, Json<
     let digest =
         idea_digest::groom(&session, body.project_id.as_deref(), &activity::current_actor()).await.map_err(uncaught)?;
     Ok((StatusCode::CREATED, Json(Value::Object(idea_digest::digest_out(&digest)))))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_hung_cli_stops_the_batch_and_one_bad_answer_does_not() {
+        let hung = format!("{SILENT} 5 minutes and was stopped.");
+        assert!(stops_the_batch(&IdeaAiError::new("failed", hung)));
+        assert!(stops_the_batch(&IdeaAiError::new("cap", "Used up.")));
+        assert!(!stops_the_batch(&IdeaAiError::new("failed", "The AI could not answer. Try again.")));
+        assert!(!stops_the_batch(&IdeaAiError::new("bad_answer", "No.")));
+    }
 }

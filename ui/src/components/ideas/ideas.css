@@ -5471,3 +5471,26 @@ pre.is-diff {
   align-items: center;
   gap: 3px;
 }
+
+/* gh-406: a narrow list keeps its titles readable and scrolls sideways; long words wrap */
+.is-body-list {
+  overflow-x: auto;
+}
+.is-table {
+  min-width: 800px;
+}
+.is-inbox-name,
+.is-row-advice-reason,
+.is-advice-why,
+.is-advice-target,
+.is-focus-title,
+.is-answer-plain {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.is-answer-plain {
+  white-space: pre-wrap;
+}
+.is-answer-do .is-source-chip-t {
+  max-width: 220px;
+}

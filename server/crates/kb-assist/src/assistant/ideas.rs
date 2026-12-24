@@ -724,7 +724,7 @@ pub async fn advise(session: &Session, idea_id: &str, person: &str) -> Result<Op
         .map(str::trim)
         .filter(|r| !r.is_empty())
         .take(REASONS_MAX)
-        .map(|r| clip(r, 200))
+        .map(|r| if r.chars().count() > 200 { format!("{}…", clip(r, 199)) } else { r.to_string() })
         .collect();
     let target = if action == "merge" { data.get("target_id").and_then(Value::as_str) } else { None };
     let similarity = match target {
