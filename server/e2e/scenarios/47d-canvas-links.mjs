@@ -182,6 +182,26 @@ export default {
         }
         await closePresent();
       });
+      await s.step('a very long frame name leaves the page button its words', async () => {
+        const rename = async (name) => {
+          const now = await canvas();
+          const boards = now.doc.boards.map((b) => (b.id === idOf.home ? { ...b, name } : b));
+          const q = await api('PATCH', `/canvases/${cv}`, { base_rev: now.rev, upsert: { boards } });
+          if (!q.ok()) throw new Error('rename: ' + (await q.text()));
+        };
+        const long = 'home '.repeat(24).trim();
+        await rename(long);
+        await p.setViewportSize({ width: 768, height: 900 });
+        await p.goto(new URL(`/?canvas=${cv}`, s.server.base).href);
+        await p.locator('#kb-splash').waitFor({ state: 'detached', timeout: 20000 });
+        await p.getByTestId('canvas-present-btn').click();
+        await named(long);
+        const cut = await present().getByTestId('present-page').locator('span').evaluate((el) => el.scrollWidth - el.clientWidth);
+        if (cut > 0) throw new Error(`the page name is cut by ${cut}px`);
+        await closePresent();
+        await p.setViewportSize({ width: 1440, height: 900 });
+        await rename('home');
+      });
       await s.step('a reload and the download keep the links', async () => {
         await show();
         const file = await api('GET', `/canvases/${cv}/download?board_id=${idOf.home}`);

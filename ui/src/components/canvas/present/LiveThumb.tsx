@@ -2,6 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import { boardFileUrl, type CanvasBoard } from '../../../api/canvases';
 import { boardThumbUrl } from '../BoardFrame';
 
+function scrollerOf(el: Element): Element | null {
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    const { overflowX, overflowY } = getComputedStyle(p);
+    if (/auto|scroll/.test(`${overflowX} ${overflowY}`)) return p;
+  }
+  return null;
+}
+
 /**
  * Lightweight live thumbnail for the filmstrip and All-boards grid: a scaled mini iframe is there only while it is
  * near the view, cropped to the thumbnail's aspect ratio, so that a canvas with many tall frames stays fast.
@@ -20,7 +28,8 @@ export function LiveThumb({ canvasId, board, w, h }: { canvasId: string; board: 
     const io = new IntersectionObserver(
       // the last one says where it is now
       (entries) => setSeen(entries[entries.length - 1].isIntersecting),
-      { rootMargin: '400px' },
+      // the margin counts inside the strip or the grid that scrolls, not only at the window's edge
+      { root: scrollerOf(el), rootMargin: '400px' },
     );
     io.observe(el);
     return () => io.disconnect();

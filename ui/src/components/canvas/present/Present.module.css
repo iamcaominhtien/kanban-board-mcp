@@ -57,6 +57,11 @@
   text-overflow: ellipsis;
   min-width: 0;
 }
+/* a long frame name ends early; the page button beside it keeps its words */
+.left > .button {
+  flex: none;
+  max-width: 60%;
+}
 
 .button,
 .icon,
@@ -679,7 +684,11 @@ p.bad {
   background: var(--lk-plane) radial-gradient(var(--lk-plane-dot) 1.2px, transparent 1.2px) 0 0 / 20px 20px;
 }
 .phoneStage .inner {
-  padding: 16px 32px;
+  padding: 24px 32px;
+}
+/* near the top, as the phone board draws it */
+.phoneStage .held {
+  margin: 0 auto auto;
 }
 .phoneStage .warn,
 .phoneStage .toast {

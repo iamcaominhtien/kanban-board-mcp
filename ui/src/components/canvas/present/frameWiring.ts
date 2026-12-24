@@ -29,15 +29,17 @@ const PRESSES =
   'a[href], button, summary, label, input, [role="button"], [role="tab"], [role="switch"], [role="checkbox"], ' +
   '[role="menuitem"]';
 const FOCUSES = 'a[href], button, input, select, textarea, [tabindex]';
+/** What the browser itself clicks on Enter, or gives Enter to: a role alone does neither. */
+const HAS_ENTER = 'a[href], button, summary, input, select, textarea, [contenteditable]:not([contenteditable="false"])';
 
 const wired = new WeakSet<Document>();
 
 /** Where an ordinary link of the frame goes, and in which window; `null` for one with no address. */
 function addressOf(a: Element | null): { address: string; target: string } | null {
   if (!a) return null;
-  const address = a.getAttribute('href') ?? a.getAttributeNS('http://www.w3.org/1999/xlink', 'href') ?? '';
+  const address = a.getAttribute('href') ?? a.getAttributeNS('http://www.w3.org/1999/xlink', 'href');
   const target = a.getAttribute('target') ?? a.ownerDocument.querySelector('base[target]')?.getAttribute('target');
-  return address ? { address: address.trim(), target: target ?? '' } : null;
+  return address === null ? null : { address: address.trim(), target: target ?? '' };
 }
 
 /**
@@ -45,8 +47,9 @@ function addressOf(a: Element | null): { address: string; target: string } | nul
  * file kept in the frame's folder. Any other would draw the app, or nothing, in the frame or over Present.
  */
 function stays(doc: Document, { address, target }: { address: string; target: string }): boolean {
+  // an empty address loads the page again; another window gets the bare page, or takes the app's place
+  if (!address || (target && target !== '_self')) return false;
   if (address.startsWith('#') || /^javascript:/i.test(address)) return true;
-  if (target && target !== '_self') return false;
   try {
     const folder = new URL('.', doc.baseURI).href;
     const next = new URL(address, doc.baseURI);
@@ -67,6 +70,20 @@ export function wireFrame(doc: Document, hooks: () => FrameHooks, accent: string
     `{outline:2px solid ${accent}!important;outline-offset:2px!important}`;
   (doc.head ?? doc.documentElement).appendChild(style);
   const styled = new WeakSet<ShadowRoot>();
+  const Observer = doc.defaultView?.MutationObserver;
+  let due = false;
+  // once per drawing, however many elements a script adds
+  const observer =
+    Observer &&
+    new Observer(() => {
+      if (due) return;
+      due = true;
+      (doc.defaultView?.requestAnimationFrame ?? window.requestAnimationFrame).call(doc.defaultView ?? window, () => {
+        due = false;
+        reachable();
+      });
+    });
+  const watch = (root: Node) => observer?.observe(root, { childList: true, subtree: true });
   // Tab reaches every linked element, also one that is only a box or words, and one inside a component
   const reachable = (root: Document | ShadowRoot = doc) => {
     for (const el of linkedIn(root)) if (!el.matches(FOCUSES)) el.setAttribute('tabindex', '0');
@@ -76,13 +93,13 @@ export function wireFrame(doc: Document, hooks: () => FrameHooks, accent: string
       if (!styled.has(inside)) {
         styled.add(inside);
         inside.appendChild(style.cloneNode(true));
+        watch(inside);
       }
       reachable(inside);
     }
   };
   reachable();
-  const Observer = doc.defaultView?.MutationObserver;
-  if (Observer && doc.body) new Observer(() => reachable()).observe(doc.body, { childList: true, subtree: true });
+  if (doc.body) watch(doc.body);
 
   const at = (e: Event) => {
     // the first of the path: from inside a component the target says only the component
@@ -116,13 +133,13 @@ export function wireFrame(doc: Document, hooks: () => FrameHooks, accent: string
     (e) => {
       hooks().active();
       const el = at(e);
-      if (e.key !== 'Escape' && closestAcross(el, TYPES_IN)) return;
       const linked = linkedFrom(el);
-      if (e.key === 'Enter' && linked && linked === el && !el?.matches(PRESSES)) {
+      if (e.key === 'Enter' && linked && linked === el && !linked.matches(HAS_ENTER)) {
         e.preventDefault();
         hooks().follow(linkOf(linked));
         return;
       }
+      if (e.key !== 'Escape' && closestAcross(el, TYPES_IN)) return;
       if ((e.key === ' ' || e.key === 'Enter') && closestAcross(el, PRESSES)) return;
       hooks().key(e);
     },

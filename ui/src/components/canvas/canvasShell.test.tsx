@@ -229,6 +229,10 @@ test('Pages: the list is on the left, and in the name of the page in the top bar
   await wait(1000);
   const added = calls.find((c) => c.method === 'PATCH')?.body as Patch;
   expect(added.upsert?.pages).toHaveLength(1);
+  // Present from the new, empty page is asked for that page
+  click('canvas-present-btn');
+  await wait(1000);
+  expect(api.present).toHaveBeenLastCalledWith(expect.objectContaining({ pageId: added.upsert?.pages?.[0].id }));
 });
 
 test('Undo, Redo, look, History, Comments, Present and Done are in the top bar', async () => {

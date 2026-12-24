@@ -76,7 +76,9 @@ export function PresentSide({
     if (loading || !boardId || shownFor.current === boardId) return;
     shownFor.current = boardId;
     const first = open.find((t) => t.boardId === boardId);
-    if (!done && !picked && first) onSelect(first.id);
+    // one that was just sent is not in the list yet: it keeps the place
+    const elsewhere = !selected || threads.some((t) => t.id === selected);
+    if (!done && !picked && first && elsewhere) onSelect(first.id);
   });
   const at = picked ? shown.indexOf(picked) + 1 : 0;
   const step = (dir: 1 | -1) => (boardId ? neighbour(open, frames, boardId, selected, dir) : undefined);

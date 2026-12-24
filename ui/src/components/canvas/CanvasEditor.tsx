@@ -1844,7 +1844,9 @@ export function CanvasEditor({
     if (!canvas) return;
     await settle();
     // the frame that is selected, else the first one by frame order
-    api.present({ id: canvas.id, boardId: from ?? oneBoard?.id ?? sel[0] });
+    // on a page with no frames Present says so instead of showing another page
+    const empty = !!pageId && !doc?.boards.some((b) => b.page === pageId);
+    api.present({ id: canvas.id, boardId: from ?? oneBoard?.id ?? sel[0], pageId: empty ? pageId : undefined });
   };
   /** Whether leaving would lose a change of the shared styles that could not be saved; then it is said first. */
   const stylesUnsaved = (leaveAnyway: () => void) => {

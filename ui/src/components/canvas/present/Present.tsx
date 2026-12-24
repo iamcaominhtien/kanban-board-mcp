@@ -193,9 +193,11 @@ export function Present({ request, me, onClose, onEdit }: Props) {
   }, []);
   useEffect(() => {
     if (!message) return;
+    // a phone has no Backspace: the way back of a link stays until the person moves on
+    if (phone && message.action) return;
     const timer = window.setTimeout(() => setMessage(null), 6000);
     return () => window.clearTimeout(timer);
-  }, [message]);
+  }, [message, phone]);
 
   // --- moving between frames ----------------------------------------------
   const unsent = !!draft && !!body.trim();
@@ -217,6 +219,8 @@ export function Present({ request, me, onClose, onEdit }: Props) {
   const trail = useRef<string[]>([]);
   const backSaid = useRef<(() => void) | null>(null);
   const moveTo = (id: string) => {
+    // the frame already shown: nobody moved, so the way back is kept
+    if (id === boardId) return show(id);
     trail.current = [];
     backSaid.current?.();
     show(id);

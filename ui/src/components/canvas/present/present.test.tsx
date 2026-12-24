@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { Canvas, CanvasBoard, CanvasDoc, CanvasThread } from '../../../api/canvases';
 import { ToastProvider } from '../../Toast';
@@ -278,6 +278,16 @@ describe('links', () => {
     expect(here()).toBe('b_bbbbbbbb');
   });
 
+  test('picking the frame already shown keeps the way back', async () => {
+    await open();
+    await click(load('<b data-kb-link="b_cccccccc">Go</b>'), 'b');
+    press('g');
+    fireEvent.click(screen.getByTestId('present-grid').querySelector('[data-frame="b_cccccccc"]')!);
+    expect(screen.getByTestId('present-message')).toBeTruthy();
+    press('Backspace');
+    expect(here()).toBe('b_aaaaaaaa');
+  });
+
   test('a linked element goes to its frame, and Backspace comes back', async () => {
     await open();
     const doc = load('<button data-kb-link="b_bbbbbbbb"><span>Sign in</span></button>');
@@ -442,6 +452,24 @@ describe('comments', () => {
     expect(screen.queryByTestId('present-composer')).toBeNull();
   });
 
+  test('a comment just sent keeps the panel: an older one is not opened in its place', async () => {
+    threads = [thread('t1', 1, 'b_aaaaaaaa', 'bigger button')];
+    await open();
+    // from the bar: the panel is closed, and opens only once the comment is sent
+    fireEvent.click(within(screen.getByTestId('present-tools')).getByRole('button', { name: /^Comment/ }));
+    fireEvent.click(await screen.findByTestId('present-comment-pin'));
+    const surface = screen.getByTestId('present-board').querySelector('[data-draw-mode="pin"]')!;
+    fireEvent.pointerDown(surface, { clientX: 100, clientY: 100, button: 0 });
+    fireEvent.pointerUp(surface, { clientX: 100, clientY: 100, button: 0 });
+    fireEvent.click(surface, { clientX: 100, clientY: 100, button: 0 });
+    fireEvent.change(await screen.findByTestId('present-new-comment'), { target: { value: 'new' } });
+    // the list does not have the new one yet
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await screen.findByTestId('present-comments');
+    await waitFor(() => expect(screen.getByTestId('present-comments-count')).toBeTruthy());
+    expect(screen.queryByTestId('canvas-thread-open')).toBeNull();
+  });
+
   test('someone who may only view has no comment tool', async () => {
     canvas = { ...CANVAS, role: 'viewer', canEdit: false };
     await open();
@@ -489,6 +517,17 @@ describe('on a phone', () => {
     });
     fireEvent.click(pin);
     expect(screen.getByTestId('present-comments').textContent).toContain('bigger button');
+  });
+
+  test('the way back of a followed link stays, with no Backspace to fall back on', async () => {
+    await open();
+    const doc = load('<b data-kb-link="b_cccccccc">Go</b>');
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await click(doc, 'b');
+    act(() => void vi.advanceTimersByTime(20000));
+    fireEvent.click(within(screen.getByTestId('present-message')).getByRole('button', { name: 'Back' }));
+    expect(here()).toBe('b_aaaaaaaa');
+    vi.useRealTimers();
   });
 
   test('one frame at a time within its page, with the pages in a sheet', async () => {
@@ -579,6 +618,8 @@ test('a link of the frame that would leave it does nothing; one inside it, or to
     '<a href="#part">d</a>',
     '<a href="next.html">e</a>',
     '<a href="javascript:void(0)">f</a>',
+    '<a href="#" target="_top">g</a>',
+    '<a href="">h</a>',
   ].join('');
   const hooks = { follow: vi.fn(), key: vi.fn(), active: vi.fn(), zoom: vi.fn(), swipe: vi.fn() };
   wireFrame(doc, () => hooks, '#123456');
@@ -593,7 +634,23 @@ test('a link of the frame that would leave it does nothing; one inside it, or to
     a.dispatchEvent(e);
     return was;
   });
-  expect(stopped).toEqual([true, true, true, false, false, false]);
+  expect(stopped).toEqual([true, true, true, false, false, false, true, true]);
+});
+
+test('Enter follows a linked element the browser would not click, whatever role its widget has', () => {
+  const doc = document.implementation.createHTMLDocument();
+  doc.body.innerHTML = [
+    '<div role="menubar"><div tabindex="0" data-kb-link="b_menu">a</div></div>',
+    '<div role="button" tabindex="0" data-kb-link="b_role">b</div>',
+    '<button data-kb-link="b_button">c</button>',
+    '<input data-kb-link="b_field">',
+  ].join('');
+  const hooks = { follow: vi.fn(), key: vi.fn(), active: vi.fn(), zoom: vi.fn(), swipe: vi.fn() };
+  wireFrame(doc, () => hooks, '#123456');
+  for (const el of doc.querySelectorAll('[data-kb-link]'))
+    el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  // the button and the field are the browser's to press
+  expect(hooks.follow.mock.calls).toEqual([['b_menu'], ['b_role']]);
 });
 
 test('inside a component of a frame: a link is followed, a field keeps its keys, a tab widget its arrows', () => {
