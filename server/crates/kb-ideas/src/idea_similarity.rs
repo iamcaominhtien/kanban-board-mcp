@@ -25,6 +25,9 @@ const STOP: &str = "the and for are but not you all can her was one our out has 
 would there their what about which when your how why who its into than then them been were being \
 should could may might must also just like more most some such only over very";
 
+/// The lowest score of a Doc whose title is in the text.
+pub const NAMED_SCORE: f64 = 0.5;
+
 /// Lowest score worth showing (`MIN_SCORE`).
 pub const MIN_SCORE: f64 = 0.2;
 
@@ -341,7 +344,21 @@ pub async fn find_similar(
             candidates.push(Candidate { text: format!("{} {} {}", page.title, page.title, markdown), fields });
         }
     }
-    let mut ranked = rank(text, &candidates, min_score);
+    let lower = text.to_lowercase();
+    // a text that says a Doc's title is about that Doc, however long the Doc is
+    let is_named = |item: &Map<String, Value>| {
+        let title = item.get("title").and_then(Value::as_str).unwrap_or("").trim().to_lowercase();
+        item.get("kind").and_then(Value::as_str) == Some("doc") && !words(&title).is_empty() && lower.contains(&title)
+    };
+    let score = |item: &Map<String, Value>| item.get("score").and_then(Value::as_f64).unwrap_or(0.0);
+    let mut ranked = rank(text, &candidates, 0.0);
+    for item in &mut ranked {
+        if is_named(item) && score(item) < NAMED_SCORE {
+            item.insert("score".into(), json!(NAMED_SCORE));
+        }
+    }
+    ranked.retain(|item| score(item) >= min_score);
+    ranked.sort_by(|a, b| score(b).total_cmp(&score(a)));
     ranked.truncate(limit);
     Ok(ranked)
 }

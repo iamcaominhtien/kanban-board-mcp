@@ -1,7 +1,7 @@
 import type { Idea, IdeaSource, IdeaSourceRef } from '../../types/idea';
 
-/** The shortest highlighted text that "Make idea" is offered for, in characters. */
-const MIN_TEXT = 8;
+/** The shortest highlighted text that "Make idea" is offered for, in characters: a word of two is one in Japanese. */
+const MIN_TEXT = 2;
 
 /** What a place that shows text says about itself, so an idea made there can lead back to it. */
 export interface IdeaPlace {
@@ -74,6 +74,15 @@ export function pickedText(): PickedText | null {
   return place && { text, place, rect: sel.getRangeAt(0).getBoundingClientRect() };
 }
 
+/** The first sentence of a text, cut after a whole word when it is long. */
+function firstSentence(text: string): string {
+  const line = text.split(/[.\n]/)[0].trim();
+  if (line.length <= 90) return line;
+  const cut = line.slice(0, 91);
+  const space = cut.lastIndexOf(' ');
+  return space > 40 ? cut.slice(0, space) : cut.slice(0, 90);
+}
+
 /** What Quick add starts with for a highlighted text: its first sentence as the title, all of it as the quote. */
 export function prefillFrom({ text, place }: Pick<PickedText, 'text' | 'place'>): {
   title: string;
@@ -82,7 +91,7 @@ export function prefillFrom({ text, place }: Pick<PickedText, 'text' | 'place'>)
   sourceRef: IdeaSourceRef;
 } {
   return {
-    title: text.split(/[.\n]/)[0].slice(0, 90),
+    title: firstSentence(text),
     description: `> ${text.replace(/\n/g, '\n> ')}`,
     source: place.source,
     sourceRef: {

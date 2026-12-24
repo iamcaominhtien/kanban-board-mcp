@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use super::{get, json_or};
 use crate::error::Error;
 
-/// The owner of a drawing made in Quick add, before its idea exists.
+/// The owner of a drawing made in Quick add, before its idea exists (`kb_draw::sketches::NEW_IDEA_OWNER`).
 pub const NEW_IDEA_OWNER: &str = "new-idea";
 
 /// A text that cannot break out of the label of a Markdown link.

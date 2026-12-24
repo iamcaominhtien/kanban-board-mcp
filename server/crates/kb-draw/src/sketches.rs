@@ -518,10 +518,27 @@ pub async fn copy_sketch(
     .await
 }
 
-/// Unlink a sketch: it stops resolving but its row and files are kept.
+/// The owner of a drawing made for an idea that does not exist yet (Quick add).
+pub const NEW_IDEA_OWNER: &str = "new-idea";
+
+/// Unlink a sketch: it stops resolving but its row and files are kept. One made for an idea that was never added
+/// (`NEW_IDEA_OWNER`) is on no page: its row and files are removed.
 pub async fn delete_sketch(session: &Session, sketch_id: &str) -> Result<Map<String, Value>> {
     let s = get_row(session, sketch_id, false).await?;
     need_member(&role_of(session, s.project_id.as_deref()).await?)?;
+    if s.owner_kind == "idea" && s.owner_id == NEW_IDEA_OWNER {
+        sketch::Entity::delete_by_id(s.id.as_str()).exec(session).await?;
+        session.commit().await?;
+        for path in [png_path(&s.id), source_path(&s.id)] {
+            if let Err(e) = std::fs::remove_file(&path) {
+                tracing::warn!("sketch file {} was not removed: {e}", path.display());
+            }
+        }
+        let mut out = Map::new();
+        out.insert("id".into(), json!(s.id));
+        out.insert("deleted_at".into(), json!(time::now_iso()));
+        return Ok(out);
+    }
     let mut row = kb_db::edit(s);
     row.deleted_at = Set(Some(time::now_iso()));
     row.deleted_by = Set(Some(activity::current_actor()));

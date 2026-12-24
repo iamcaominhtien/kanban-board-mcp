@@ -52,6 +52,19 @@ export function IdeaCaptureProvider({
     return () => window.removeEventListener('keydown', onKey);
   }, [open]);
 
+  // the bar on a highlight is far from the text in the page's order: Tab goes to it, unless the editor used the key
+  useEffect(() => {
+    function onTab(e: KeyboardEvent) {
+      if (e.key !== 'Tab' || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || e.defaultPrevented) return;
+      const button = document.querySelector<HTMLElement>('[data-testid="make-idea"]');
+      if (!button || !pickedText() || button.parentElement?.contains(document.activeElement)) return;
+      e.preventDefault();
+      button.focus();
+    }
+    window.addEventListener('keydown', onTab);
+    return () => window.removeEventListener('keydown', onTab);
+  }, []);
+
   return (
     <CaptureContext.Provider value={api}>
       {children}

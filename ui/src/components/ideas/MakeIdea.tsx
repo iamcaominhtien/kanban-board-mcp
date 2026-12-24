@@ -11,8 +11,19 @@ import './makeIdea.css';
  */
 export function MakeIdeaAction({ onDone }: { onDone: () => void }) {
   const { open, claim, available } = useIdeaCapture();
+  const [canMake, setCanMake] = useState(() => !!pickedText());
   useEffect(() => claim(), [claim]);
-  if (!available) return null;
+  useEffect(() => {
+    const check = () => setCanMake(!!pickedText());
+    check();
+    document.addEventListener('selectionchange', check);
+    document.addEventListener('mouseup', check);
+    return () => {
+      document.removeEventListener('selectionchange', check);
+      document.removeEventListener('mouseup', check);
+    };
+  }, []);
+  if (!available || !canMake) return null;
   return (
     <button
       type="button"

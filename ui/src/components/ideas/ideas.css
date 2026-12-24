@@ -1721,6 +1721,14 @@ button.is-tcard:focus-visible {
   max-height: 160px;
   overflow: auto;
 }
+.is-focus-body-rich {
+  max-height: 260px;
+  white-space: normal;
+}
+.is-focus-body-rich img {
+  max-height: 220px;
+  width: auto;
+}
 .is-dup {
   padding: 12px 16px;
   border: 1px solid #f0dba8;
@@ -2563,6 +2571,8 @@ button.is-tcard:focus-visible {
   border-radius: 999px;
 }
 .is-root.is-qa .is-project-pill {
+  min-width: 0;
+  max-width: 100%;
   border-color: #2e6f40;
   background: #f4faf6;
 }

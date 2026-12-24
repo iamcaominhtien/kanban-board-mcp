@@ -150,7 +150,7 @@ export function QuickAdd({
     if (!m) return;
     const drawing: Attachment = { kind: m[2] as Drawing, key: m[3], markdown, title: m[1] || NAMES[m[2] as Drawing] };
     setItems((list) => [...list.filter((i) => i.key !== drawing.key), drawing]);
-    titleRef.current?.focus();
+    backToTitle();
   };
   const owner = { projectId: projectId ?? undefined, ownerLabel: title.trim() || 'a new idea', onInsert: addDrawing };
   // the server gives these to the idea once it exists
@@ -173,6 +173,11 @@ export function QuickAdd({
     titleRef.current?.focus();
   }
 
+  /** Goes on in the title once the editor that was drawn over the dialog has closed. */
+  function backToTitle() {
+    window.setTimeout(() => titleRef.current?.focus(), 50);
+  }
+
   async function drawOn(p: Extract<Attachment, { kind: 'picture' }>) {
     const r = await openSketch({
       ownerKind: 'idea',
@@ -186,6 +191,7 @@ export function QuickAdd({
     // the sketch holds the picture under the marks, so it takes the picture's place
     const drawn: Attachment = { kind: 'sketch', key: r.id, markdown: r.markdown, title: r.title, version: r.version };
     setItems((list) => list.map((i) => (i.key === p.key ? drawn : i)));
+    backToTitle();
     URL.revokeObjectURL(p.preview);
   }
 
@@ -196,12 +202,13 @@ export function QuickAdd({
       projectId: projectId ?? undefined,
       sketchId: s.key,
     });
-    if (r)
-      setItems((list) =>
-        list.map((i) =>
-          i.key === s.key ? { kind: 'sketch', key: r.id, markdown: r.markdown, title: r.title, version: r.version } : i,
-        ),
-      );
+    if (!r) return;
+    backToTitle();
+    setItems((list) =>
+      list.map((i) =>
+        i.key === s.key ? { kind: 'sketch', key: r.id, markdown: r.markdown, title: r.title, version: r.version } : i,
+      ),
+    );
   }
 
   function remove(a: Attachment) {
@@ -283,7 +290,10 @@ export function QuickAdd({
         .catch((e: unknown) => {
           const status = (e as { response?: { status?: number } }).response?.status;
           if (!status || status >= 500) maybeSaved.current = true;
-          throw e;
+          const next = status
+            ? 'Everything is still here: try again.'
+            : 'No answer came. Look in the Inbox before you try again.';
+          throw status && status < 500 ? e : new Error(`The idea was not added. ${next} (${extractError(e)})`);
         });
       toast.success(`Added ${idea.id} to the Inbox`, title.trim(), 6000, {
         label: 'Open',

@@ -147,6 +147,33 @@ describe('Make idea', () => {
     expect(await screen.findByTestId('make-idea')).toBeTruthy();
   });
 
+  it('is offered for one word, and not in a bar when there is no text to take', async () => {
+    show(
+      <>
+        <MakeIdeaAction onDone={vi.fn()} />
+        <b {...ideaPlace({ source: 'doc', id: 'd1', label: 'D' })}>費用</b>
+      </>,
+    );
+    expect(screen.queryByTestId('make-idea')).toBeNull();
+    highlight(screen.getByText('費用'));
+    fireEvent.click(await screen.findByTestId('make-idea'));
+    expect(field().value).toBe('費用');
+  });
+
+  it('is reached with Tab from the highlighted text, unless the editor used the key', async () => {
+    show();
+    highlight(screen.getByText(TEXT));
+    const make = await screen.findByTestId('make-idea');
+    const used = (e: Event) => e.preventDefault();
+    document.body.addEventListener('keydown', used, { once: true });
+    fireEvent.keyDown(document.body, { key: 'Tab' });
+    expect(document.activeElement).not.toBe(make);
+    fireEvent.keyDown(document.body, { key: 'Tab' });
+    expect(document.activeElement).toBe(make);
+    fireEvent.click(make);
+    expect(dialog().textContent).toContain(TEXT);
+  });
+
   it('keeps the quote and a way back to it', async () => {
     show();
     highlight(screen.getByText(TEXT));
@@ -218,7 +245,9 @@ describe('Quick add', () => {
     http.post.mockResolvedValueOnce({ data: { url: '/uploads/a.png' } });
     http.post.mockRejectedValueOnce({ response: { status: 500, data: { detail: 'Boom' } } });
     fireEvent.click(button('Add to Inbox'));
-    await within(dialog()).findByRole('alert');
+    expect((await within(dialog()).findByRole('alert')).textContent).toContain(
+      'The idea was not added. Everything is still here: try again.',
+    );
     fireEvent.click(button('Add to Inbox'));
     await waitFor(() => expect(screen.queryByTestId('quick-add')).toBeNull());
     expect(calls(/uploads/)).toHaveLength(1);

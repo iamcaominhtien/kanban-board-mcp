@@ -575,19 +575,27 @@ export default function App() {
     const onDoc = ref.kind === 'doc' || ref.place === 'doc';
     const what = onDoc ? `The Doc “${ref.label ?? ref.id}”` : `The ticket ${ref.id}`;
     let project: string;
+    let commentGone = false;
+    const ticketOf = (t: Ticket) => {
+      commentGone = !!ref.anchor && !(t.comments ?? []).some((c) => `comment-${c.id}` === ref.anchor);
+      return t.projectId;
+    };
     try {
       project = onDoc
         ? (await client.get<DocsPage>(`/docs/pages/${ref.id}`)).data.projectId
-        : (await getTicket(ref.id)).projectId;
+        : ticketOf(await getTicket(ref.id));
     } catch (err) {
       const status = (err as { response?: { status?: number } }).response?.status;
       if (status === 404 || status === 410)
-        toast.warning(`${what} is not there any more`, 'It was deleted. The idea keeps the text you highlighted.');
+        toast.warning(
+          'The source was deleted',
+          `${what} is not there any more. The idea keeps the text you highlighted.`,
+        );
       else toast.error('Could not open the source', extractError(err));
       return;
     }
     // the ticket's comments and the Doc's comment panel open the comment the address names
-    const wantsHash = !!ref.anchor && (!onDoc || ref.panel);
+    const wantsHash = !!ref.anchor && (!onDoc || ref.panel) && !commentGone;
     const setHash = (hash: string) => {
       const url = new URL(window.location.href);
       url.hash = hash;
@@ -599,10 +607,10 @@ export default function App() {
       setActiveBoard('main');
       openDocsPage(ref.id);
     } else await openTicketFromIdeas(ref.id);
-    const found = await revealSource(ref);
+    const found = commentGone ? 'none' : await revealSource(ref, 5000);
     if (wantsHash && window.location.hash === `#${ref.anchor}`) setHash('');
     if (found === 'none' && ref.kind === 'comment')
-      toast.warning('That comment is not there any more', 'The idea keeps the text you highlighted.');
+      toast.warning('That comment was deleted', 'The idea keeps the text you highlighted.');
     else if (found === 'place' && ref.quote)
       toast.warning(
         'The text has changed since',

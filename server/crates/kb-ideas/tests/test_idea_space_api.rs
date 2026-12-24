@@ -929,6 +929,14 @@ async fn a_doc_is_a_match_for_the_people_of_its_project_only() {
 
     assert_eq!(as_member.iter().map(id).collect::<Vec<_>>(), [id(&page.json())]);
     assert_eq!(as_stranger, Vec::<Value>::new());
+
+    // a long page is found by its title too
+    let long: String = (0..400).map(|i| format!("word{i} ")).collect();
+    let body = json!({"title": "AI limits", "markdown": long});
+    let named = c.post(&format!("/projects/{p}/docs/pages"), body).await.json();
+    c.post(&format!("/docs/pages/{}/publish", id(&named)), json!({"base_version": 0})).await;
+    let found = matches(&c, "Where are the AI limits?", "doc").await;
+    assert_eq!((id(&found[0]), found[0]["score"].clone()), (id(&named), json!(0.5)), "{found:?}");
 }
 
 #[tokio::test]

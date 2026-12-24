@@ -19,6 +19,8 @@ import { AiChip, Kbd, StagePill, StateCard, archivedLine, dateIn, demandLine, so
 import { openIdeaSource, sourceLinkLabel } from './ideaSource';
 import { useIdeaMoves, type Decision, type FromAdvice } from './useIdeaMoves';
 import { useIdeaCapture } from './captureContext';
+import { pageEvidence } from './pageEvidence';
+import { MarkdownRenderer } from '../MarkdownRenderer';
 import { useProjectRights } from './ideaRights';
 import { AdviceBar, AdviceCard, AdviceSwitch, RowAdvice, useAcceptAdvice } from './IdeaAiExtras';
 import { IdeaIcon, type IdeaIconName } from './ideaIcons';
@@ -344,7 +346,7 @@ export function Triage({
             </div>
           )}
           {!current.sourceRef.quote && (current.body || current.description) && (
-            <p className="is-focus-body">{current.body || current.description}</p>
+            <FocusBody text={current.body || current.description} />
           )}
 
           {dup && (
@@ -522,5 +524,15 @@ function DecisionButton({
       <span className="is-muted">{hint}</span>
       <Kbd>{k}</Kbd>
     </button>
+  );
+}
+
+/** What the idea says. A text with pictures, drawings or links shows them instead of their Markdown. */
+function FocusBody({ text }: { text: string }) {
+  if (pageEvidence(text).length === 0) return <p className="is-focus-body">{text}</p>;
+  return (
+    <div className="is-focus-body is-focus-body-rich" data-testid="focus-body">
+      <MarkdownRenderer>{text}</MarkdownRenderer>
+    </div>
   );
 }

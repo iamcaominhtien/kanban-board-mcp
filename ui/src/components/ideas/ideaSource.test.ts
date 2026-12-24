@@ -65,6 +65,8 @@ describe('sources', () => {
     });
     expect(made.title).toBe('One line');
     expect(made.description).toBe('> One line. Two\n> three');
+    const long = prefillFrom({ text: 'estimate '.repeat(20), place: { source: 'doc', id: 'd', label: 'D' } });
+    expect(long.title).toBe('estimate '.repeat(10).trim());
   });
 });
 

@@ -54,18 +54,27 @@ async function highlightInDoc(p, data) {
   await p.goto(`${new URL(p.url()).origin}/?proj=${data.projects.KAN.id}&docs=${data.doc.id}`);
   const text = p.locator('[data-idea-source]').getByText('People keep asking').first();
   await text.waitFor();
-  await text.evaluate((el) => {
-    const node = el.firstChild;
-    const from = node.data.indexOf('People keep asking');
-    const range = document.createRange();
-    range.setStart(node, from);
-    range.setEnd(node, node.data.indexOf('run card.') + 'run card.'.length);
-    window.getSelection().removeAllRanges();
-    window.getSelection().addRange(range);
-    el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
-  });
+  // nothing can be highlighted under the splash
+  await p.waitForFunction(() => !document.getElementById('root').hasAttribute('inert'));
+  // the page is drawn piece by piece, and a piece that is drawn again drops the highlight: highlight until it stays
+  const stays = () => p.evaluate(() => getSelection().toString().startsWith('People keep'));
+  for (let i = 0; i < 20 && !(await stays()); i += 1) {
+    await highlight(text);
+    await p.waitForTimeout(400);
+  }
   await see(p.getByRole('button', { name: 'Make idea' }));
 }
+
+const highlight = (text) => text.evaluate((el) => {
+  const node = el.firstChild;
+  const from = node.data.indexOf('People keep asking');
+  const range = document.createRange();
+  range.setStart(node, from);
+  range.setEnd(node, node.data.indexOf('run card.') + 'run card.'.length);
+  window.getSelection().removeAllRanges();
+  window.getSelection().addRange(range);
+  el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+});
 
 async function promoteDialog(p, title, filter) {
   if (filter) await openFromFilter(p, filter, title);

@@ -85,6 +85,12 @@ describe('Triage: where the text is from and what already exists (gh-400)', () =
     expect(http.get.mock.calls.find(([url]) => url.endsWith('/space'))?.[1].params).toMatchObject({ similar: true });
   });
 
+  it('shows a picture, not its Markdown', async () => {
+    show([], { source: 'picture', sourceRef: {}, body: 'Broken.\n\n![shot.png](/uploads/a.png)' });
+    expect(await screen.findByAltText('shot.png')).toBeTruthy();
+    expect(screen.queryByText(/!\[/)).toBeNull();
+  });
+
   it('shows how far the likely duplicate is, and the related Doc but not its own', async () => {
     show([
       {

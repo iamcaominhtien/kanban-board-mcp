@@ -336,6 +336,25 @@ async fn test_delete_unlinks_and_restore_brings_it_back() {
 }
 
 #[tokio::test]
+async fn test_a_drawing_for_an_idea_that_was_never_added_leaves_no_file() {
+    if !skip_unless_available("test_a_drawing_for_an_idea_that_was_never_added_leaves_no_file") {
+        return;
+    }
+    let s = Server::start().await;
+    let c = s.client();
+    let pid = pid(&c).await;
+    let sk = make(&s, Some(&pid), "idea", "new-idea").await;
+    let id = sk["id"].as_str().expect("id").to_string();
+    let files = [format!("{id}.png"), format!("{id}.sketch.json")];
+    assert!(files.iter().all(|f| uploads(&s).join(f).exists()));
+
+    assert_eq!(c.delete(&format!("/sketches/{id}")).await.status, 200);
+
+    assert_eq!(c.get(&format!("/sketches/{id}")).await.status, 404);
+    assert!(!files.iter().any(|f| uploads(&s).join(f).exists()));
+}
+
+#[tokio::test]
 async fn test_viewers_can_look_but_not_edit() {
     if !skip_unless_available("test_viewers_can_look_but_not_edit") {
         return;
