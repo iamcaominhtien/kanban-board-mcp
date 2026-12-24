@@ -1505,9 +1505,25 @@ export function CanvasEditor({
   };
   /** The code view and the files of a frame work on what the server has. */
   const openCode = (id: string) =>
-    void (inside === id ? leaveFrame() : store.leave(id)).then((ok) => {
-      if (ok) setSource(id);
-    });
+    void (async () => {
+      if (!(await (inside === id ? leaveFrame() : store.leave(id)))) return;
+      const b = boardById(id);
+      // what a reload left on this computer goes first, or saving in the code view would ask which of two to keep
+      if (b && canEdit && readDraft(canvasId, id)) {
+        const f = await store.load(id, b.content?.rev ?? 0).catch(() => null);
+        const left = f && store.leftBehind(f);
+        if (left?.older) {
+          say(`“${b.name}” has changes that were not saved. Choose which to keep, then open its code.`);
+          enterRef.current(id);
+          return;
+        }
+        if (left) {
+          store.set(id, left.text);
+          if (!(await store.leave(id))) return;
+        }
+      }
+      setSource(id);
+    })();
   const removeSelection = (only: string[] = sel.filter((id) => (boardById(id)?.page ?? pageId) === pageId)) => {
     if (!canEdit || !only.length) return;
     const ids = new Set(only);

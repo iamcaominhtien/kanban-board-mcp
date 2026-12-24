@@ -731,3 +731,21 @@ test('AI changed a frame: when the two versions cannot be read, the list opens a
   expect(screen.queryByTestId('canvas-ai-changes')).toBeNull();
   expect(deletes()).toEqual([]);
 });
+
+test('the code view opens only after what was changed by hand has reached the server', async () => {
+  const file = (text: string) => ({ path: 'index.html', text });
+  localStorage.setItem(
+    'kanban-canvas-hand:cv_12345678:b_aaaaaaaa',
+    JSON.stringify({ rev: 2, entry: 'index.html', files: [file('<body><p>by hand</p></body>')] }),
+  );
+  handlers[`GET ${BOARD}/source`] = () =>
+    reply({ boardId: 'b_aaaaaaaa', rev: 2, entry: 'index.html', files: [file('<body><p>old</p></body>')] });
+  handlers[`PUT ${BOARD}/content`] = restored;
+  const view = await open();
+  view.key('Tab');
+  fireEvent.click(await screen.findByTestId('canvas-board-menu-btn'));
+  fireEvent.click(screen.getByTestId('canvas-menu-code'));
+  await screen.findByTestId('canvas-source-editor');
+  const saved = calls.find((c) => c.url === `${BOARD}/content`);
+  expect(JSON.stringify(saved?.body)).toContain('by hand');
+});
