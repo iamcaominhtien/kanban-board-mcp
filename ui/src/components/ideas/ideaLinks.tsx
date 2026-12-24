@@ -264,6 +264,36 @@ export function mentionedTickets(body: string): string[] {
   return [...new Set(text.match(new RegExp(`(?<![\\w\\-/])${TICKET_KEY_SRC}\\b(?!-)`, 'g')) ?? [])];
 }
 
+/** The tickets mentioned in an idea's page that exist, in the order they appear, without those `leftOut`. */
+function useMentionedTickets(body: string, projectOf: (key: string) => string | undefined, leftOut: Set<unknown>) {
+  // the server takes a limited number of references at once
+  const keys = mentionedTickets(body)
+    .filter((k) => !leftOut.has(k))
+    .slice(0, 100);
+  const groups = [...new Set(keys.map(projectOf))].flatMap((projectId) =>
+    projectId ? [{ projectId, keys: keys.filter((k) => projectOf(k) === projectId) }] : [],
+  );
+  const known = useResolveTickets(groups);
+  return [...known].sort((a, b) => keys.indexOf(a.key!) - keys.indexOf(b.key!));
+}
+
+/** The keys an idea is linked to by itself: its ticket, its test tickets and the ticket it came from. */
+function ownTickets(idea: Idea): string[] {
+  const source =
+    idea.sourceRef.id && new RegExp(`^${TICKET_KEY_SRC}$`).test(idea.sourceRef.id) ? idea.sourceRef.id : null;
+  const keys = [idea.ticket?.id, ...idea.assumptions.map((a) => a.testTicketId), source];
+  return [...new Set(keys.filter((k): k is string => !!k))];
+}
+
+/**
+ * The tickets linked to an idea, each once: its own, then those its page mentions.
+ * @param projectOf - The project a ticket key belongs to.
+ */
+export function useLinkedTickets(idea: Idea, projectOf: (key: string) => string | undefined): string[] {
+  const own = ownTickets(idea);
+  return [...own, ...useMentionedTickets(idea.body, projectOf, new Set(own)).map((r) => r.key!)];
+}
+
 /**
  * The "related" rows of Linked: the tickets mentioned in the idea's page that exist, without the idea's own ticket,
  * its test tickets and the ticket it came from, which have rows of their own.
@@ -280,15 +310,7 @@ export function RelatedTickets({
 }) {
   const [all, setAll] = useState(false);
   const own = new Set([idea.ticket?.id, idea.sourceRef.id, ...idea.assumptions.map((a) => a.testTicketId)]);
-  // the server takes a limited number of references at once
-  const keys = mentionedTickets(idea.body)
-    .filter((k) => !own.has(k))
-    .slice(0, 100);
-  const groups = [...new Set(keys.map(projectOf))].flatMap((projectId) =>
-    projectId ? [{ projectId, keys: keys.filter((k) => projectOf(k) === projectId) }] : [],
-  );
-  const known = useResolveTickets(groups);
-  const found = [...known].sort((a, b) => keys.indexOf(a.key!) - keys.indexOf(b.key!));
+  const found = useMentionedTickets(idea.body, projectOf, own);
   return (
     <>
       {(all ? found : found.slice(0, RELATED_SHOWN)).map((r) => (

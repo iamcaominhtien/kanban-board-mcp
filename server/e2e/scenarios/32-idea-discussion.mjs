@@ -47,10 +47,20 @@ export default {
     };
     const addAssumption = async (text, impact = 'Medium impact') => {
       await openTab(/^Assumptions/, 'assumptions-tab');
-      await p.getByRole('textbox', { name: 'New assumption' }).fill(text);
-      await p.locator('select[aria-label="Impact if wrong"]:not(table select)').selectOption({ label: impact });
-      await p.getByRole('button', { name: 'Add an assumption' }).click();
-      await p.getByTestId('assumptions-tab').getByRole('row').filter({ hasText: text }).waitFor();
+      const tab = p.getByTestId('assumptions-tab');
+      const row = tab.getByRole('row').filter({ hasText: text });
+      if (!(await tab.getByRole('textbox', { name: 'New assumption' }).count()))
+        await tab.getByRole('button', { name: 'Add an assumption' }).click();
+      await tab.getByRole('textbox', { name: 'New assumption' }).fill(text);
+      await p.keyboard.press('Enter');
+      await row.waitFor();
+      // a new one is of medium impact: the pill changes it
+      const level = impact.replace(' impact', '');
+      if (level !== 'Medium') {
+        await row.getByRole('button', { name: 'Impact if wrong' }).click();
+        await p.getByRole('option', { name: level }).click();
+        await row.locator(`.is-impact-${level.toLowerCase()}`).waitFor();
+      }
     };
     const row = (text) => p.getByTestId('assumptions-tab').getByRole('row').filter({ hasText: text }).first();
 
@@ -417,14 +427,17 @@ export default {
     await s.step('edit an assumption text: Escape cancels, Enter saves', async () => {
       await openTab(/^Assumptions/, 'assumptions-tab');
       const r = row('Sync conflicts are rare');
-      await r.getByRole('button', { name: 'Edit assumption' }).click();
+      await r.getByRole('button', { name: 'Assumption actions' }).click();
+      await p.getByRole('menuitem', { name: 'Edit' }).click();
       await p.getByRole('textbox', { name: 'Assumption text' }).fill('discarded');
       await p.keyboard.press('Escape');
       await p.getByRole('textbox', { name: 'Assumption text' }).waitFor({ state: 'detached' });
       await row('Sync conflicts are rare').waitFor();
-      await row('Sync conflicts are rare').getByRole('button', { name: 'Edit assumption' }).click();
+      await r.getByRole('button', { name: 'Assumption actions' }).click();
+      await p.getByRole('menuitem', { name: 'Edit' }).click();
       await p.getByRole('textbox', { name: 'Assumption text' }).fill('We believe sync conflicts are rare');
       await p.keyboard.press('Enter');
+      await p.getByRole('textbox', { name: 'Assumption text' }).waitFor({ state: 'detached' });
       await row('We believe sync conflicts are rare').waitFor();
       const idea = await ideaOf('IDEA-1');
       if (!idea.assumptions.some((a) => a.text === 'We believe sync conflicts are rare')) throw new Error('not saved');
@@ -448,7 +461,13 @@ export default {
       await p.getByTestId(`mark-validated-${a.id}`).click();
       await p.getByTestId(`assumption-change-${a.id}`).getByText(/Changed to Validated by you/).waitFor();
       await p.getByTestId(`mark-validated-${a.id}`).waitFor({ state: 'detached' });
-      await r.getByRole('combobox', { name: 'Status' }).selectOption({ label: 'Untested' });
+      // the pill works with the keyboard alone, and the focus stays on it
+      await r.getByRole('button', { name: 'Status' }).focus();
+      await p.keyboard.press('Enter');
+      await p.getByRole('listbox', { name: 'Status' }).waitFor();
+      await p.keyboard.press('Home');
+      await p.keyboard.press('Enter');
+      await p.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Status');
       await p.getByTestId(`assumption-change-${a.id}`).getByText(/Changed to Untested/).waitFor();
       await r.getByRole('button', { name: 'Close the assumption' }).click();
     });
@@ -464,21 +483,112 @@ export default {
       if (a.testTicketId !== 'ALP-1') throw new Error('testTicketId ' + a.testTicketId);
       await toastClose();
       await r.getByRole('button', { name: 'Open the assumption' }).click();
-      await p.locator('.is-detail').getByText('Tests this assumption').waitFor();
+      await p.locator('.is-detail').getByTestId('ticket-card').getByText(/· Unassigned/).waitFor();
       await p.locator('.is-detail').getByText(/When ALP-1 is Done/).waitFor();
       await r.getByRole('button', { name: 'Close the assumption' }).click();
     });
+    await s.step('an existing ticket is linked as the test, and unlinked again', async () => {
+      const r = row('We believe sync conflicts are rare');
+      await r.getByRole('button', { name: 'Open the assumption' }).click();
+      const detail = p.locator('.is-detail').first();
+      await detail.getByRole('button', { name: 'Link existing ticket' }).click();
+      const pick = detail.getByTestId('ticket-picker');
+      await pick.getByRole('searchbox', { name: 'Find a ticket' }).fill('no such ticket');
+      await pick.getByText('No ticket matches “no such ticket”.').waitFor();
+      await pick.getByRole('searchbox', { name: 'Find a ticket' }).fill('alp-1');
+      await pick.getByRole('button', { name: /ALP-1/ }).click();
+      await r.getByRole('button', { name: 'ALP-1' }).waitFor();
+      await r.locator('.is-state-testing').waitFor();
+      const of = async () => (await ideaOf('IDEA-1')).assumptions.find((x) => /conflicts/.test(x.text));
+      if ((await of()).testTicketId !== 'ALP-1') throw new Error('not linked');
+      await r.getByRole('button', { name: 'Assumption actions' }).click();
+      await p.getByRole('menuitem', { name: 'Unlink test ALP-1' }).click();
+      await r.getByRole('button', { name: 'ALP-1' }).waitFor({ state: 'detached' });
+      if ((await of()).testTicketId) throw new Error('still linked');
+      await r.getByRole('button', { name: 'Close the assumption' }).click();
+    });
+    await s.step('a comment of the idea becomes evidence; removed, it can be put back', async () => {
+      const said = 'Conflicts never happened to me';
+      const c = await send('POST', '/api/idea-tickets/IDEA-1/comments', { body: said });
+      if (c.status >= 300) throw new Error('comment ' + c.status);
+      await openTab(/^Comments/, 'comments-tab');
+      const mine = p.locator('.is-comment').filter({ hasText: said });
+      await mine.getByRole('button', { name: 'Use as evidence' }).click();
+      await p.getByRole('option', { name: 'sync conflicts are rare' }).click();
+      await p.getByText('Added as evidence').first().waitFor();
+      await openTab(/^Assumptions/, 'assumptions-tab');
+      const r = row('We believe sync conflicts are rare');
+      await r.getByText('1 comment, 1 note').waitFor();
+      await r.getByRole('button', { name: 'Open the assumption' }).click();
+      const piece = p.getByTestId('evidence-row').filter({ hasText: said });
+      await piece.getByText(`“${said}” · You`).waitFor();
+      await piece.getByRole('button', { name: /^Remove/ }).click();
+      await piece.waitFor({ state: 'detached' });
+      await p.getByRole('button', { name: 'Undo' }).last().click();
+      await piece.waitFor();
+      // the same comment is not offered twice for the assumption that has it
+      await p.getByRole('button', { name: 'Add comment, file, link or sketch' }).click();
+      const again = p.getByTestId('evidence-form').getByRole('button', { name: new RegExp(said) });
+      if (!(await again.isDisabled())) throw new Error('the comment is offered again');
+      await p.keyboard.press('Escape');
+      await r.getByRole('button', { name: 'Close the assumption' }).click();
+      await toastClose();
+    });
+    await s.step('the row menu shows when the mouse is on the row', async () => {
+      await openTab(/^Assumptions/, 'assumptions-tab');
+      const r = row('We believe sync conflicts are rare');
+      const menu = r.getByRole('button', { name: 'Assumption actions' });
+      const opacity = () => menu.evaluate((el) => getComputedStyle(el).opacity);
+      await p.mouse.move(2, 2);
+      await p.evaluate(() => document.activeElement?.blur());
+      if ((await opacity()) !== '0') throw new Error('the menu shows at rest');
+      await r.locator('.is-a-text').hover();
+      if ((await opacity()) !== '1') throw new Error('the menu is not visible on hover');
+    });
+    await s.step('a half-written assumption is still there after another tab', async () => {
+      const field = p.getByTestId('assumptions-tab').getByRole('textbox', { name: 'New assumption' });
+      if (!(await field.count())) await p.getByTestId('assumptions-tab').getByRole('button', { name: 'Add an assumption' }).click();
+      await field.fill('Half a thought');
+      await openTab(/^Comments/, 'comments-tab');
+      await openTab(/^Assumptions/, 'assumptions-tab');
+      if ((await field.inputValue()) !== 'Half a thought') throw new Error('the text is gone');
+      // one the server refuses is listed, also after another tab
+      await p.route(/\/IDEA-1\/assumption/, (r) =>
+        r.request().method() === 'POST' ? r.fulfill({ status: 403, json: { detail: 'Not now' } }) : r.continue(),
+      );
+      await field.press('Enter');
+      const refused = p.getByTestId('assumptions-tab').getByText('“Half a thought” was not added: Not now');
+      await refused.waitFor();
+      await openTab(/^Comments/, 'comments-tab');
+      await openTab(/^Assumptions/, 'assumptions-tab');
+      await refused.waitFor();
+      await p.unroute(/\/IDEA-1\/assumption/);
+      await p.getByTestId('assumptions-tab').getByRole('button', { name: 'Discard' }).click();
+    });
+    await s.step('Done keeps the assumption that is still in the field', async () => {
+      await openTab(/^Assumptions/, 'assumptions-tab');
+      const tab = p.getByTestId('assumptions-tab');
+      const field = tab.getByRole('textbox', { name: 'New assumption' });
+      if (!(await field.count())) await tab.getByRole('button', { name: 'Add an assumption' }).click();
+      await field.fill('Written, then Done');
+      await tab.getByRole('button', { name: 'Done', exact: true }).click();
+      await row('Written, then Done').waitFor();
+      await field.waitFor({ state: 'detached' });
+      const kept = (await ideaOf('IDEA-1')).assumptions.find((x) => x.text === 'Written, then Done');
+      await send('DELETE', `/api/idea-tickets/IDEA-1/assumptions/${kept.id}`);
+      await row('Written, then Done').waitFor({ state: 'detached' });
+    });
     await s.step('delete an assumption: refusing the confirm keeps it', async () => {
-      await p.getByRole('textbox', { name: 'New assumption' }).fill('A throwaway belief');
-      await p.getByRole('button', { name: 'Add an assumption' }).click();
+      await addAssumption('A throwaway belief');
       const r = row('A throwaway belief');
-      await r.waitFor();
       dismiss();
-      await r.getByRole('button', { name: 'Delete assumption' }).click();
+      await r.getByRole('button', { name: 'Assumption actions' }).click();
+      await p.getByRole('menuitem', { name: 'Delete…' }).click();
       await s.settle();
       if (!(await row('A throwaway belief').count())) throw new Error('deleted although the confirm was refused');
       accept();
-      await r.getByRole('button', { name: 'Delete assumption' }).click();
+      await r.getByRole('button', { name: 'Assumption actions' }).click();
+      await p.getByRole('menuitem', { name: 'Delete…' }).click();
       await r.waitFor({ state: 'detached' });
       const idea = await ideaOf('IDEA-1');
       if (idea.assumptions.length !== 2) throw new Error('assumptions ' + idea.assumptions.length);
@@ -512,7 +622,7 @@ export default {
     });
     await s.step('the resolved assumption shows its new state and the change in Activity', async () => {
       await openTab(/^Assumptions/, 'assumptions-tab');
-      await row('People work on trains without signal').getByRole('combobox', { name: 'Status' }).and(p.locator('.is-state-validated')).waitFor();
+      await row('People work on trains without signal').getByRole('button', { name: 'Status' }).and(p.locator('.is-state-validated')).waitFor();
       await openTool('Activity', 'activity-tab');
       await p.getByTestId('activity-tab').getByText(/validated/i).first().waitFor();
     });

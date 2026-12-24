@@ -332,6 +332,6 @@ export function StateCard({
 
 /** A ticket's status in words: "To do", "In progress". */
 export function statusLabel(status: string): string {
-  const t = status === 'todo' ? 'to do' : status.replace(/[_-]/g, ' ');
+  const t = status === 'todo' ? 'to do' : status === 'wont_do' ? "won't do" : status.replace(/[_-]/g, ' ');
   return t ? t[0].toUpperCase() + t.slice(1) : t;
 }

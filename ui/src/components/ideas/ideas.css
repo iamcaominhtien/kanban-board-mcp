@@ -1955,39 +1955,12 @@ button.is-tcard:focus-visible {
 .is-detail {
   background: #f8fbf9;
 }
-.is-evidence-line {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 0;
-}
-.is-evidence-form {
-  margin-top: 8px;
-}
 .is-check {
   display: flex;
   align-items: center;
   gap: 7px;
   font-size: 13px;
 }
-.is-add-assumption {
-  display: flex;
-  gap: 8px;
-  margin-top: 12px;
-}
-.is-add-assumption .is-input {
-  flex: 1;
-}
-.is-state-validated {
-  background: var(--is-green-bg);
-}
-.is-state-disproved {
-  background: var(--is-red-bg);
-}
-.is-state-testing {
-  background: #fdf3d0;
-}
-
 /* ── comments, log, activity ── */
 
 .is-comment {
@@ -3010,25 +2983,30 @@ button.is-tcard:focus-visible {
 
 /* ── an opened assumption: evidence and test side by side, then the Mark buttons (idea-page B) ── */
 
-.is-detail.is-detail {
-  padding: 14px 16px;
-  background: #f1f8f3;
-  border-top: 1px dashed #cfe5d6;
+.is-atable td.is-detail {
+  padding: 12px 16px 16px;
+  background: #f6faf7;
+  border-top: 1px dashed #d6ddd8;
+  text-align: left;
 }
 .is-detail-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 18px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
 }
-.is-detail-grid .is-label {
-  margin-bottom: 6px;
+.is-detail-grid > div {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
 }
 .is-ev-card {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin-bottom: 6px;
-  padding: 8px 12px;
+  gap: 8px;
+  min-height: 34px;
+  box-sizing: border-box;
+  padding: 6px 9px;
   border: 1px solid #e3e8e5;
   border-radius: 8px;
   background: #fff;
@@ -3036,16 +3014,14 @@ button.is-tcard:focus-visible {
 }
 .is-ev-title {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.is-ev-link {
-  color: #2e6f40;
+  overflow-wrap: anywhere;
 }
 .is-detail-actions {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
-  margin-top: 12px;
+  margin-top: 10px;
 }
 .is-no-assumptions {
   display: flex;
@@ -3114,11 +3090,6 @@ button.is-tcard:focus-visible {
   font-size: 12.5px;
   font-weight: 600;
 }
-@media (max-width: 900px) {
-  .is-detail-grid {
-    grid-template-columns: 1fr;
-  }
-}
 
 /* ── Evidence tab as a card list (idea-page E) ── */
 
@@ -3129,7 +3100,7 @@ button.is-tcard:focus-visible {
 }
 .is-ev-item {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 12px;
   padding: 12px 14px;
   border: 1px solid #e3e8e5;
@@ -3154,22 +3125,9 @@ button.is-tcard:focus-visible {
   min-width: 0;
 }
 .is-ev-name {
-  font-weight: 700;
+  font-weight: 600;
   color: #1e2a22;
   overflow-wrap: anywhere;
-}
-a.is-ev-name {
-  text-decoration: none;
-}
-a.is-ev-name:hover {
-  text-decoration: underline;
-}
-.is-ev-link,
-.is-ev-link:visited {
-  color: #2e6f40;
-}
-.is-ev-meta {
-  font-size: 12px;
 }
 .is-ev-supports {
   font-size: 12px;
@@ -3771,14 +3729,563 @@ a.is-entry-chip:hover {
   color: inherit;
   font: inherit;
 }
-.is-ev-picture {
-  display: block;
-  text-decoration: none;
+
+/* ── Assumptions tab (idea-page B) ── */
+
+.is-assumptions {
+  container: is-assumptions / inline-size;
 }
-.is-ev-picture img {
-  display: block;
-  max-width: 220px;
-  max-height: 110px;
-  border: 1px solid #e3e8e5;
+.is-hint {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--color-text-sec);
+}
+.is-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  padding: 0;
+  border: none;
   border-radius: 6px;
+  background: none;
+  color: #5b6b60;
+  cursor: pointer;
+}
+.is-icon-btn:hover {
+  background: #e6f2ea;
+}
+.is-atable-box {
+  border: 1px solid #e3e8e5;
+  border-radius: 12px;
+  background: #fff;
+  overflow: hidden;
+}
+.is-atable {
+  border: none;
+  border-radius: 0;
+}
+.is-atable th {
+  white-space: normal;
+  line-height: 1.2;
+}
+.is-atable th:nth-child(2) {
+  width: 98px;
+}
+.is-atable th:nth-child(3) {
+  width: 104px;
+}
+.is-atable th:nth-child(4) {
+  width: 164px;
+}
+.is-atable th:nth-child(5) {
+  width: 72px;
+}
+.is-table.is-atable tr:last-child td {
+  border-bottom: 1px solid #eef3ef;
+}
+.is-atable .is-open > .is-row > td {
+  background: #f6faf7;
+  border-bottom: none;
+}
+.is-a-text {
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.is-a-text b {
+  font-weight: 600;
+}
+.is-a-proof {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+.is-a-count {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  font-size: 12px;
+  color: #3a4a3e;
+  overflow-wrap: anywhere;
+}
+.is-a-count > svg {
+  flex-shrink: 0;
+  position: relative;
+  top: 1.5px;
+  color: #5b6b60;
+}
+.is-a-test {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: -4px;
+  padding: 0 4px;
+  border: none;
+  border-radius: 5px;
+  background: none;
+  cursor: pointer;
+}
+.is-a-test:hover:not(:disabled) {
+  background: #e6f2ea;
+  color: #1f5a31;
+}
+.is-chip-gone {
+  color: var(--color-text-sec);
+  text-decoration: line-through;
+  cursor: default;
+}
+
+/* impact and status: a pill at rest, with an outline once the row or the pill is pointed at */
+.is-pill.is-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 21px;
+  min-height: 0;
+  padding: 0 8px;
+  box-sizing: border-box;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.is-pill.is-pill > svg:last-child {
+  display: none;
+}
+.is-row:hover button.is-pill {
+  border-color: rgba(91, 107, 96, 0.35);
+}
+.is-row button.is-pill:hover,
+.is-row button.is-pill:focus-visible,
+.is-row button.is-pill[aria-expanded='true'] {
+  border-color: currentColor;
+}
+.is-impact-high.is-pill,
+.is-state-disproved.is-pill {
+  background: #fdf3f0;
+  color: #a5321e;
+}
+.is-impact-medium.is-pill,
+.is-state-testing.is-pill {
+  background: #fef6e7;
+  color: #7a5a06;
+}
+.is-impact-low.is-pill,
+.is-state-untested.is-pill {
+  background: #f1f3f1;
+  color: #5b6b60;
+}
+.is-state-validated.is-pill {
+  background: #e6f2ea;
+  color: #1f5a31;
+}
+.is-dot-untested {
+  background: #c7d2cb;
+}
+.is-dot-testing {
+  background: #e8b93a;
+}
+.is-dot-validated {
+  background: #2e6f40;
+}
+.is-dot.is-dot-disproved {
+  background: #c4432a;
+}
+
+/* the row's own menu shows when the row is pointed at or has the focus, and always where nothing can hover */
+.is-a-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.is-row-menu {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: #5b6b60;
+  cursor: pointer;
+}
+.is-row-menu:hover,
+.is-row-menu-open {
+  background: #e6f2ea;
+}
+@media (hover: hover) {
+  .is-row-menu:not(.is-row-menu-open, :focus-visible),
+  .is-ev-remove:not(:focus-visible) {
+    opacity: 0;
+  }
+  .is-row:hover .is-row-menu,
+  .is-row:focus-within .is-row-menu {
+    opacity: 1;
+  }
+  .is-ev-card {
+    position: relative;
+  }
+  /* takes the place of the kind, so that the kind ends at the edge while nothing points at the row */
+  .is-ev-card .is-ev-remove {
+    position: absolute;
+    right: 5px;
+    background: #fff;
+  }
+  .is-ev-card:is(:hover, :focus-within):has(.is-ev-remove) .is-hint {
+    margin-right: 24px;
+  }
+  .is-ev-card:hover .is-ev-remove,
+  .is-ev-card:focus-within .is-ev-remove,
+  .is-ev-item:hover .is-ev-remove,
+  .is-ev-item:focus-within .is-ev-remove {
+    opacity: 1;
+  }
+}
+.is-switch-menu.is-row-pop {
+  position: fixed;
+  z-index: 3000;
+  left: auto;
+  width: auto;
+  min-width: 150px;
+}
+.is-row-pop .is-switch-item {
+  font-family: inherit;
+}
+.is-switch-item.is-danger {
+  color: #a5321e;
+}
+.is-row-pop .is-switch-item:focus-visible {
+  outline: none;
+  background: #f1f8f3;
+}
+
+.is-atable-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 46px;
+  box-sizing: border-box;
+  padding: 8px 16px;
+}
+.is-atable-foot-alone {
+  margin-top: 12px;
+  padding: 8px 0;
+}
+.is-a-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: -6px;
+  padding: 4px 6px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  font-size: 12.5px;
+  color: var(--color-text-sec);
+  cursor: pointer;
+}
+.is-a-add:hover {
+  background: #f1f8f3;
+  color: #1f5a31;
+}
+.is-atable-foot .is-btn-ai {
+  border-color: #e3e8e5;
+  border-radius: 999px;
+  background: #fff;
+  color: #5b6b60;
+}
+.is-atable-foot .is-btn-ai > svg {
+  color: #7c5cd6;
+}
+.is-a-input {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 6px;
+  cursor: auto;
+}
+.is-a-input .is-textarea {
+  flex: 1 1 180px;
+  min-width: 0;
+  min-height: 34px;
+  max-height: 240px;
+  box-sizing: border-box;
+  padding: 6px 10px;
+  resize: none;
+}
+.is-a-input .is-btn {
+  height: 34px;
+}
+.is-ev-error {
+  flex-basis: 100%;
+  font-size: 12px;
+  color: #a5321e;
+}
+.is-nowrap {
+  white-space: nowrap;
+}
+.is-a-refused {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  overflow-wrap: anywhere;
+}
+
+/* the test ticket as the card of idea-page B */
+.is-detail .is-tcard {
+  padding: 9px 11px;
+  border-color: #e3e8e5;
+  background: #fff;
+  line-height: 1.5;
+}
+.is-detail .is-tcard b {
+  margin-left: 4px;
+  font-weight: 600;
+  color: #1e2a22;
+}
+.is-test-ways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* adding evidence: the dashed row, and the choices that take its place */
+.is-ev-add {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 34px;
+  box-sizing: border-box;
+  padding: 6px 9px;
+  border: 1px dashed #c7d2cb;
+  border-radius: 8px;
+  background: none;
+  font-size: 12.5px;
+  color: var(--color-text-sec);
+  text-align: left;
+  cursor: pointer;
+}
+.is-ev-add:hover {
+  border-color: #2e6f40;
+  color: #1f5a31;
+}
+.is-ev-tab-add {
+  margin-top: 8px;
+}
+.is-ev-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 9px;
+  border: 1px dashed #9fb3a6;
+  border-radius: 8px;
+  background: #fff;
+  font-size: 12.5px;
+}
+.is-ev-supports-choice {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.is-ev-supports-choice .is-check {
+  align-items: flex-start;
+  overflow-wrap: anywhere;
+}
+.is-ev-supports-choice .is-checkbox {
+  flex-shrink: 0;
+}
+.is-ev-kinds {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.is-ev-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid #e3e8e5;
+  border-radius: 999px;
+  background: #fff;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #5b6b60;
+  cursor: pointer;
+}
+.is-ev-kind:hover {
+  border-color: #9fb3a6;
+}
+.is-ev-kind[aria-pressed='true'] {
+  border-color: #2e6f40;
+  background: #e6f2ea;
+  color: #1f5a31;
+}
+.is-ev-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.is-ev-line > .is-input,
+.is-ev-line > .is-textarea {
+  flex: 1 1 150px;
+  min-width: 0;
+  min-height: 0;
+}
+.is-choose {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.is-choose .is-input {
+  margin-bottom: 4px;
+}
+.is-choose-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--color-text-sec);
+}
+.is-choose-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 260px;
+  overflow: auto;
+}
+.is-choose-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 6px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  font-size: 12.5px;
+  color: #1e2a22;
+  text-align: left;
+  cursor: pointer;
+}
+.is-choose-row:hover:not(:disabled) {
+  background: #f1f8f3;
+}
+.is-choose-row:disabled {
+  color: var(--color-text-sec);
+  cursor: default;
+}
+.is-choose-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.is-ev-open {
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.is-ev-open:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.is-ev-used {
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.is-ev-used:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.is-ev-icon-sketch {
+  color: #5b3aa6;
+}
+.is-ev-icon-diagram,
+.is-ev-icon-canvas {
+  color: #0e7490;
+}
+.is-use {
+  flex-shrink: 0;
+}
+.is-use.is-use {
+  min-height: 24px;
+  padding: 0 8px;
+  font-size: 11.5px;
+}
+.is-use.is-use > span > span {
+  color: #3a4a3e;
+  font-weight: 600;
+}
+
+:is(
+  .is-icon-btn,
+  .is-row-menu,
+  .is-a-add,
+  .is-a-test,
+  .is-ev-add,
+  .is-ev-kind,
+  .is-choose-row,
+  .is-ev-open,
+  .is-ev-used
+):focus-visible {
+  outline: 2px solid #2e6f40;
+  outline-offset: 1px;
+}
+
+/* narrow: the text takes a line of its own, the pills and the evidence the one under it */
+@container is-assumptions (max-width: 640px) {
+  .is-atable,
+  .is-atable tbody,
+  .is-atable tr:not(.is-row),
+  .is-atable td.is-detail {
+    display: block;
+  }
+  .is-atable thead {
+    display: none;
+  }
+  /* the heading that said what a bare "High" is has gone */
+  .is-atable .is-pill:is(.is-impact-high, .is-impact-medium, .is-impact-low)::before {
+    content: 'Impact:';
+    margin-right: 4px;
+    font-weight: 400;
+  }
+  .is-atable .is-row {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    border-bottom: 1px solid #eef3ef;
+  }
+  .is-table.is-atable tr.is-row > td {
+    display: flex;
+    align-items: center;
+    padding: 4px 6px 10px;
+    border-bottom: none;
+  }
+  .is-table.is-atable tr.is-row > td.is-a-text {
+    grid-column: 1 / -1;
+    padding: 11px 16px 4px;
+  }
+  .is-table.is-atable tr.is-row > td:nth-child(2) {
+    padding-left: 16px;
+  }
+  .is-detail-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

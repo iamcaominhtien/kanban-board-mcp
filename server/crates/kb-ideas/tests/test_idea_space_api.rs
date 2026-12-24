@@ -430,6 +430,90 @@ async fn a_closed_test_waits_for_its_answer() {
 }
 
 #[tokio::test]
+async fn an_existing_ticket_can_be_linked_as_the_test_and_unlinked() {
+    guard!("an_existing_ticket_can_be_linked_as_the_test_and_unlinked");
+    let s = Server::start().await;
+    let c = s.client();
+    let p = create_project(&c).await;
+    let idea = id(&create_idea(&c, &id(&p), json!({})).await);
+    let a = id(&assumption(&c, &idea, "They pay", "high").await);
+    let b = id(&assumption(&c, &idea, "They stay", "low").await);
+    let url = async |aid: &str| format!("{API}/{idea}/assumption-records/{aid}");
+    let made = c.post(&format!("/projects/{}/tickets", id(&p)), json!({"title": "Ask 3 members"})).await.json();
+    let ticket = id(&made);
+    let link = async |aid: &str, to: Value| c.patch(&url(aid).await, json!({"test_ticket_id": to})).await;
+    let tests = async || c.get(&format!("/tickets/{ticket}")).await.json()["tests_assumption_id"].clone();
+
+    let linked = link(&a, json!(ticket)).await.json();
+    assert_eq!(linked["assumptions"][0]["test_ticket_id"], json!(ticket));
+    assert_eq!(linked["assumptions"][0]["state"], "testing", "an untested assumption with a test is being tested");
+    assert_eq!(tests().await, json!(a), "the ticket knows what it tests");
+    let last = linked["activity_trail"].as_array().expect("trail").last().expect("entry").clone();
+    assert_eq!(last["label"], json!(format!("Test ticket {ticket} linked to “They pay”")));
+    assert_eq!((&last["meta"]["from"], &last["meta"]["to"]), (&json!("untested"), &json!("testing")));
+
+    // a second assumption on the same ticket does not take the ticket from the first
+    link(&b, json!(ticket)).await;
+    assert_eq!(tests().await, json!(a));
+    link(&b, Value::Null).await;
+    assert_eq!(tests().await, json!(a));
+
+    let unlinked = link(&a, Value::Null).await.json();
+    assert!(unlinked["assumptions"][0]["test_ticket_id"].is_null());
+    assert!(tests().await.is_null(), "the ticket no longer tests it");
+    assert_eq!(link(&a, json!("KAN-999")).await.status, 404);
+
+    // unlinked or deleted, the first hands the ticket on to the other assumption that uses it
+    link(&a, json!(ticket)).await;
+    link(&b, json!(ticket)).await;
+    link(&a, Value::Null).await;
+    assert_eq!(tests().await, json!(b), "the ticket still tests the other one");
+    link(&a, json!(ticket)).await;
+    assert!(c.delete(&format!("{API}/{idea}/assumptions/{b}")).await.status < 300);
+    assert_eq!(tests().await, json!(a), "a deleted one hands it on too");
+
+    // what is settled stays settled when a ticket is linked
+    c.patch(&url(&a).await, json!({"status": "validated"})).await;
+    assert_eq!(link(&a, json!(ticket)).await.json()["assumptions"][0]["state"], "validated");
+}
+
+#[tokio::test]
+async fn the_same_evidence_is_kept_once_on_an_assumption() {
+    guard!("the_same_evidence_is_kept_once_on_an_assumption");
+    let s = Server::start().await;
+    let c = s.client();
+    let p = create_project(&c).await;
+    let i = id(&create_idea(&c, &id(&p), json!({})).await);
+    let a1 = id(&assumption(&c, &i, "one", "high").await);
+    let a2 = id(&assumption(&c, &i, "two", "low").await);
+    let add = async |ids: Value, kind: &str| {
+        let body = json!({"assumption_ids": ids, "kind": kind, "ref": " comment:c1 ", "title": "“Yes”"});
+        c.post(&format!("{API}/{i}/evidence"), body).await
+    };
+
+    assert_eq!(add(json!([a1, a1]), "comment").await.json()["evidence_count"], 1);
+    let again = add(json!([a1]), "comment").await;
+    assert_eq!((again.status, &again.json()["evidence_count"]), (201, &json!(1)));
+    let trail = |idea: &Value| idea["activity_trail"].as_array().expect("trail").len();
+    let before = trail(&again.json());
+    // the other assumption still gets it, and another kind is another piece
+    let both = add(json!([a1, a2]), "comment").await.json();
+    assert_eq!((&both["evidence_count"], trail(&both)), (&json!(2), before + 1));
+    assert_eq!(add(json!([a1]), "note").await.json()["evidence_count"], 3);
+    // a drawing that was renamed since is still that drawing
+    let draw = async |aid: &str, line: &str| {
+        let body = json!({"assumption_ids": [aid], "kind": "sketch", "ref": line, "title": line});
+        c.post(&format!("{API}/{i}/evidence"), body).await.json()["evidence_count"].clone()
+    };
+    assert_eq!(draw(&a1, "![Old](sketch:sk_0123abcd)").await, 4);
+    assert_eq!(draw(&a1, "![New](sketch:sk_0123abcd)").await, 4);
+    assert_eq!(draw(&a2, "![New](sketch:sk_0123abcd)").await, 5);
+    let listed = c.get(&format!("{API}/{i}/evidence")).await.json();
+    let sketches = listed.as_array().expect("list").iter().filter(|e| e["kind"] == "sketch").count();
+    assert_eq!(sketches, 1, "one card for one drawing");
+}
+
+#[tokio::test]
 async fn test_evidence_can_support_several_assumptions_and_be_removed() {
     guard!("test_evidence_can_support_several_assumptions_and_be_removed");
     let s = Server::start().await;

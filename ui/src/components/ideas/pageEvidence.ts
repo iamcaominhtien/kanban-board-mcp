@@ -1,4 +1,5 @@
-import type { Idea } from '../../types/idea';
+import type { EvidenceKind, Idea } from '../../types/idea';
+import { evidenceKey } from './evidence';
 
 /** A picture, drawing or link on an idea's page: evidence too, even before it supports an assumption. */
 export interface PageEvidence {
@@ -37,4 +38,27 @@ export function unusedPageEvidence(idea: Pick<Idea, 'body' | 'assumptions'>): Pa
   const isUsed = (e: PageEvidence) =>
     used.some((ref) => (e.kind === 'link' || e.kind === 'picture' ? ref === e.ref : ref.includes(e.ref)));
   return pageEvidence(idea.body ?? '').filter((e) => !isUsed(e));
+}
+
+/** A piece of the page in the form in which it is kept as evidence. */
+export function asEvidence(d: PageEvidence): { kind: EvidenceKind; ref: string; title: string } {
+  const label = d.title.replace(/[[\]\n]+/g, ' ');
+  switch (d.kind) {
+    case 'sketch':
+      return { kind: 'sketch', ref: `![${label}](sketch:${d.ref})`, title: d.title };
+    case 'canvas':
+      return { kind: 'diagram', ref: `![${label}](canvas:${d.ref})`, title: d.title };
+    case 'diagram':
+      return { kind: 'diagram', ref: `[${label}](diagram:${d.ref})`, title: d.title };
+    case 'picture':
+      return { kind: 'file', ref: d.ref, title: d.title };
+    case 'link':
+      return { kind: 'link', ref: d.ref, title: d.title };
+  }
+}
+
+/** How many cards the Evidence tab lists: each piece once however many assumptions use it, and the page's own. */
+export function evidenceCards(idea: Pick<Idea, 'body' | 'assumptions'>): number {
+  const pieces = new Set(idea.assumptions.flatMap((a) => a.evidence.map(evidenceKey)));
+  return pieces.size + unusedPageEvidence(idea).length;
 }

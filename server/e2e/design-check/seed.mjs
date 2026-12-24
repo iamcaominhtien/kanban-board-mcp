@@ -134,11 +134,11 @@ export async function seed(server, { picture }) {
     body: `## Problem\n\nPeople ask what an AI run cost *before* they start it, and again when it finishes. Today the cost is only on the Members page, after the fact.\n\n## Idea\n\nShow an estimated cost on the run card, and the real cost when it ends. Draft of how it could look:\n\n![Run card with cost](sketch:${sketch.id})\n\nHow the estimate is made and then replaced by the real cost:\n\n[Cost estimate flow](diagram:${diagram.id})\n\nThe estimate uses the token price table from [[AI limits]]. Related ticket: ${runCards.id}.\n`,
   });
   await assume('cost', 'A cost badge fits on the card without making it taller.', 'low', 'validated');
-  await assume('cost', 'Estimates are close enough to real cost.', 'medium', 'validated');
+  await assume('cost', 'estimates are close enough to real cost.', 'medium', 'validated');
   const byPrice = await assume('cost', 'People choose a model by price', 'high');
   await assume('cost', 'The price table can be kept up to date', 'high');
   await api('PATCH', url('cost', `/assumption-records/${byPrice.id}`), { status: 'testing' });
-  const [fits, close] = [await find('cost', 'A cost badge fits'), await find('cost', 'Estimates are close')];
+  const [fits, close] = [await find('cost', 'A cost badge fits'), await find('cost', 'estimates are close')];
   const test = await api('POST', url('cost', `/assumption-records/${byPrice.id}/test-ticket`), { title: 'Ask 3 members which model they chose', assignee: members[TV].id });
   const testId = test?.ticket?.id || test?.ticket_id || test?.id;
   await api('PATCH', `/tickets/${testId}`, { status: 'in-progress', due_date: nextFriday() });

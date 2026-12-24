@@ -83,10 +83,15 @@ export default {
     });
     await s.step('add an assumption', async () => {
       await p.getByRole('tab', { name: 'Assumptions' }).click();
-      await p.getByRole('textbox', { name: 'New assumption' }).fill('We believe people work on trains without signal');
-      await p.getByRole('combobox', { name: 'Impact if wrong' }).selectOption({ label: 'High impact' });
-      await p.getByRole('button', { name: 'Add an assumption' }).click();
-      await p.getByText('We believe people work on trains without signal').first().waitFor();
+      const tab = p.getByTestId('assumptions-tab');
+      await tab.getByRole('button', { name: 'Add an assumption' }).click();
+      await tab.getByRole('textbox', { name: 'New assumption' }).fill('We believe people work on trains without signal');
+      await p.keyboard.press('Enter');
+      // the row says "We believe" once, also when it was typed
+      await tab.getByRole('row').getByText('We believe people work on trains without signal', { exact: true }).waitFor();
+      await tab.getByRole('button', { name: 'Impact if wrong' }).click();
+      await p.getByRole('option', { name: 'High' }).click();
+      await tab.locator('.is-impact-high').waitFor();
     });
     await s.step('say "I want this" (demand)', async () => {
       await p.getByRole('button', { name: 'I want this' }).click();

@@ -26,7 +26,7 @@ use crate::{Result, diagram_export, diagram_model, util};
 pub const MAX_BYTES: usize = 2 * 1024 * 1024;
 pub const MAX_LABEL: usize = 200;
 pub const MAX_SUMMARY: usize = 1000;
-pub const ITEM_KINDS: [&str; 3] = ["ticket", "comment", "doc"];
+pub const ITEM_KINDS: [&str; 4] = ["ticket", "comment", "doc", "idea"];
 pub const SELF_HOSTED_DEFAULT: &str = "http://localhost:8080";
 pub const PUBLIC_URL: &str = "https://embed.diagrams.net";
 
@@ -354,7 +354,7 @@ pub struct NewDiagram {
     pub svg: String,
     /// Optional short text summary.
     pub summary: Option<String>,
-    /// `ticket`, `comment` or `doc` when it belongs to an item.
+    /// `ticket`, `comment`, `doc` or `idea` when it belongs to an item.
     pub item_kind: Option<String>,
     /// Id of that item.
     pub item_id: Option<String>,
@@ -374,9 +374,12 @@ pub async fn create_diagram(session: &Session, project_id: &str, new: NewDiagram
     let clean_svg = sanitize_svg(&new.svg)?;
     if let Some(kind) = &new.item_kind {
         if !ITEM_KINDS.contains(&kind.as_str()) {
-            return Err(
-                DocsError::new(422, "invalid_item", "item_kind must be one of ('ticket', 'comment', 'doc')").into()
-            );
+            return Err(DocsError::new(
+                422,
+                "invalid_item",
+                "item_kind must be one of ('ticket', 'comment', 'doc', 'idea')",
+            )
+            .into());
         }
     }
     let actor = activity::current_actor();

@@ -51,6 +51,8 @@ interface CommentsSectionProps {
   onEdit: (id: string, text: string) => Promise<unknown>;
   onDelete: (id: string) => Promise<unknown>;
   onRestore: (id: string) => Promise<unknown>;
+  /** One more action for the bar of a comment, given its author's name ("Use as evidence" on a ticket of an idea). */
+  extraAction?: (c: Comment, author: string) => React.ReactNode;
 }
 
 interface Ghost {
@@ -197,6 +199,7 @@ export function CommentsSection({
   onEdit,
   onDelete,
   onRestore,
+  extraAction,
 }: CommentsSectionProps) {
   const toast = useToast();
   const { members: aiMembers } = useAiBoardState();
@@ -593,6 +596,7 @@ export function CommentsSection({
             zIndex: 2,
           }}
         >
+          {extraAction?.(c, p.name)}
           {mine && (
             <>
               <button

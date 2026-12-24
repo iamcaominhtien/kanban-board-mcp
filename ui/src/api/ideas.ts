@@ -493,7 +493,8 @@ export function useAddEvidence() {
           assumptionIds: v.assumptionIds,
           kind: v.kind,
           ref: v.ref,
-          title: v.title ?? '',
+          // the server takes 300 characters; a page can title a link with more
+          title: [...(v.title ?? '')].slice(0, 300).join(''),
         })
       ).data,
   );

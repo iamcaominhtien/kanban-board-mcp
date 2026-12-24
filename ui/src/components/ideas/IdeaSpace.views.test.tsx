@@ -347,7 +347,9 @@ describe('the matrix', () => {
   it('shows only the key of a ticket that cannot be read', async () => {
     const answer = http.get.getMockImplementation()!;
     http.get.mockImplementation((url: string) =>
-      url === '/tickets/KAN-5' ? Promise.reject(new Error('404')) : answer(url),
+      url === '/tickets/KAN-5'
+        ? Promise.reject(Object.assign(new Error('404'), { response: { status: 404 } }))
+        : answer(url),
     );
     open();
     tab('Matrix');

@@ -33,8 +33,8 @@ Inbox, Exploring, Ready, Building, Parked, Shipped, Archived. See them as a list
 
 An idea is a page you write in the Docs editor. It also holds:
 
-- **Assumptions**: each with impact, status and an optional test ticket.
-- **Evidence**: links, files, tickets, notes, sketches and diagrams, which can support several assumptions.
+- **Assumptions**: what must be true, each with its impact, status, evidence and test. Click a pill to change the impact or status. The test is a new ticket or one you already have (**Link existing ticket**).
+- **Evidence**: comments, files, links, tickets, notes, sketches and diagrams, which can support several assumptions. **Use as evidence** on a comment, or on a drawing of the page, attaches it to an assumption.
 - **“I want this” votes** and comments.
 - A **research log**: note, research, interview, experiment, finding and decision entries.
 - A **workspace folder** (`IDEA-n`) and an **activity trail**.

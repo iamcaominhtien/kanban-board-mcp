@@ -44,7 +44,7 @@ import {
   sourceLine,
 } from './ideaShared';
 import { openIdeaSource, sourceLinkLabel } from './ideaSource';
-import { unusedPageEvidence } from './pageEvidence';
+import { evidenceCards } from './pageEvidence';
 import { IdeaIcon, type IdeaIconName } from './ideaIcons';
 import { RelatedTickets } from './ideaLinks';
 import { IdeaProjectDialog, ProjectPill } from './TriageDialogs';
@@ -201,7 +201,7 @@ export function IdeaPage({
   const tabs: { id: Tab; label: string; n?: number }[] = [
     { id: 'page', label: 'Page' },
     { id: 'assumptions', label: 'Assumptions', n: idea.assumptions.length },
-    { id: 'evidence', label: 'Evidence', n: idea.evidenceCount + unusedPageEvidence(idea).length },
+    { id: 'evidence', label: 'Evidence', n: evidenceCards(idea) },
     { id: 'comments', label: 'Comments', n: idea.commentCount },
   ];
 
@@ -475,15 +475,27 @@ export function IdeaPage({
             )}
             {tab === 'assumptions' && (
               <IdeaAssumptions
+                key={idea.id}
                 idea={idea}
                 readOnly={readOnly}
                 onOpenTicket={onOpenTicket}
+                onOpenTab={openTab}
+                ticketProject={ticketProject}
                 focus={focus}
                 onSuggest={suggest}
               />
             )}
-            {tab === 'evidence' && <IdeaEvidenceTab idea={idea} readOnly={readOnly} />}
-            {tab === 'comments' && <IdeaComments idea={idea} readOnly={false} />}
+            {tab === 'evidence' && (
+              <IdeaEvidenceTab
+                key={idea.id}
+                idea={idea}
+                readOnly={readOnly}
+                ticketProject={ticketProject}
+                onOpenTicket={onOpenTicket}
+                onOpenTab={openTab}
+              />
+            )}
+            {tab === 'comments' && <IdeaComments key={idea.id} idea={idea} readOnly={false} canAttach={!readOnly} />}
             {tab === 'log' && <IdeaLog idea={idea} readOnly={viewer} closed={closed} />}
             {tab === 'workspace' && <IdeaWorkspaceTab idea={idea} closed={closed} viewer={viewer} />}
             {tab === 'activity' && <IdeaActivityTab idea={idea} />}

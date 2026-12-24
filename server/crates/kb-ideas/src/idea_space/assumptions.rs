@@ -21,9 +21,25 @@ fn head(text: &str, n: usize) -> String {
     text.chars().take(n).collect()
 }
 
+/// What makes two pieces of evidence the same one: a drawing is told by its id (`sk_0123abcd`), however the line that
+/// shows it was titled; anything else by its reference.
+fn evidence_key<'a>(kind: &'a str, reference: &'a str) -> (&'a str, &'a str) {
+    if kind != "sketch" && kind != "diagram" {
+        return (kind, reference);
+    }
+    let id = ["sk_", "dg_", "cv_"].iter().find_map(|prefix| {
+        reference.match_indices(prefix).find_map(|(at, _)| {
+            let id = reference.get(at..at + 11)?;
+            id[3..].bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')).then_some(id)
+        })
+    });
+    (kind, id.unwrap_or(reference))
+}
+
 /// Attach a piece of evidence (comment, file, link, ticket, sketch, diagram or note) to assumptions.
 ///
-/// One piece of evidence can support many assumptions: pass several ids.
+/// One piece of evidence can support many assumptions: pass several ids. An assumption that already has the piece (the
+/// same kind and `reference`, or the same drawing) keeps the one it has; when all of them have it, nothing is written.
 pub async fn add_evidence(
     session: &Session,
     idea_id: &str,
@@ -44,24 +60,30 @@ pub async fn add_evidence(
     }
     let mut idea = get_for_edit(session, idea_id).await?;
     let now = now();
+    let reference = pytext::strip(reference);
+    let key = evidence_key(kind, reference);
+    let mut added: Vec<&String> = Vec::new();
     for aid in assumption_ids {
         let a = find_assumption(&idea, aid)?;
+        if added.contains(&aid) || a.evidence.iter().any(|e| evidence_key(&e.kind, &e.r#ref) == key) {
+            continue;
+        }
+        added.push(aid);
         let mut row = idea_evidence::new();
         row.assumption_id = Set(a.row.id.clone());
         row.kind = Set(kind.to_string());
         row.title = Set(pytext::strip(title).to_string());
-        row.r#ref = Set(pytext::strip(reference).to_string());
+        row.r#ref = Set(reference.to_string());
         row.created_by = Set(author.map(str::to_string));
         row.created_at = Set(now.clone());
         row.insert(session).await?;
     }
-    let shown = if pytext::strip(title).is_empty() {
-        head(pytext::strip(reference), 60)
-    } else {
-        pytext::strip(title).to_string()
-    };
+    if added.is_empty() {
+        return Ok(idea);
+    }
+    let shown = if pytext::strip(title).is_empty() { head(reference, 60) } else { pytext::strip(title).to_string() };
     let mut meta = Map::new();
-    meta.insert("assumptions".into(), json!(assumption_ids));
+    meta.insert("assumptions".into(), json!(added));
     add_trail(
         &mut idea.row,
         &format!("Evidence added ({kind}): {shown}"),
@@ -95,10 +117,10 @@ pub async fn delete_evidence(
 
 /// The Evidence tab: each distinct piece once, with the assumptions it supports.
 pub fn list_evidence(idea: &Idea) -> Vec<Map<String, Value>> {
-    let mut grouped: Vec<((String, String), Map<String, Value>)> = Vec::new();
+    let mut grouped: Vec<((&str, &str), Map<String, Value>)> = Vec::new();
     for a in &idea.assumption_records {
         for e in &a.evidence {
-            let key = (e.kind.clone(), e.r#ref.clone());
+            let key = evidence_key(&e.kind, &e.r#ref);
             let at = match grouped.iter().position(|(k, _)| *k == key) {
                 Some(at) => at,
                 None => {
