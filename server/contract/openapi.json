@@ -30859,6 +30859,26 @@
      "into_id": {
       "type": "string",
       "title": "Into Id"
+     },
+     "from": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "inbox",
+         "exploring",
+         "ready",
+         "building",
+         "parked",
+         "shipped",
+         "archived"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "From"
      }
     },
     "type": "object",

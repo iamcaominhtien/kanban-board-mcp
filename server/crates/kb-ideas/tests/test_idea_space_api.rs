@@ -318,7 +318,12 @@ async fn a_vote_two_merges_brought_goes_with_the_last_of_them() {
 
         let one_left = c.post_empty(&undo(first_undone)).await.json();
         assert_eq!(one_left["votes"], 2, "Hoa and the person who merged: {}", one_left["voters"]);
-        assert_eq!(c.post_empty(&undo(1 - first_undone)).await.json()["votes"], 0);
+        // the second time Hoa has voted here herself in between: that vote is hers, not the merge's
+        for on in [false, true].into_iter().filter(|_| first_undone == 1) {
+            c.post(&format!("{API}/{target}/vote"), json!({"voter": "Hoa", "on": on})).await;
+        }
+        let none_left = c.post_empty(&undo(1 - first_undone)).await.json();
+        assert_eq!(none_left["votes"], first_undone, "{}", none_left["voters"]);
     }
 }
 
@@ -341,6 +346,10 @@ async fn a_decision_does_not_replace_one_somebody_else_made_first() {
         assert_eq!((refused.status, code(&refused)), (409, json!("moved_since")), "{}", refused.text());
         assert!(refused.text().contains("moved to Archived"), "{}", refused.text());
     }
+    c.post(&format!("{API}/{}/stage", ideas[1]), json!({"to": "exploring"})).await;
+    let merge = json!({"into_id": ideas[2], "from": "inbox"});
+    let refused = c.post(&format!("{API}/{}/merge", ideas[1]), merge).await;
+    assert_eq!((refused.status, code(&refused)), (409, json!("moved_since")), "{}", refused.text());
     let after = c.get(&path).await.json();
     for field in ["stage", "archive_reason", "stage_changed_at", "tags", "project_id"] {
         assert_eq!(after[field], theirs[field], "{field}");

@@ -738,7 +738,7 @@ export function MergeDialog({ idea, onClose, onDone }: DialogProps) {
     if (!target) return;
     setError(null);
     try {
-      await merge.mutateAsync({ id: idea.id, intoId: target.id });
+      await merge.mutateAsync({ id: idea.id, from: idea.stage, intoId: target.id });
       onDone({
         kind: 'merge',
         did: 'Merge',

@@ -365,8 +365,8 @@ export function useParkMany() {
 /** Mutation: merge an idea into another; its text and votes go there. */
 export function useMergeIdea() {
   return useIdeaMutation(
-    async (v: { id: string; intoId: string }) =>
-      (await client.post<Idea>(`${BASE}/${v.id}/merge`, { intoId: v.intoId })).data,
+    async ({ id, ...body }: { id: string; intoId: string; from?: IdeaStage }) =>
+      (await client.post<Idea>(`${BASE}/${id}/merge`, body)).data,
   );
 }
 

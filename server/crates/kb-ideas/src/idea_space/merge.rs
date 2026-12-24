@@ -21,9 +21,17 @@ pub const MERGE_UNDO_MINUTES: i64 = 10;
 /// archived as merged. The merge can be undone for `MERGE_UNDO_MINUTES`, also when others follow it into the same
 /// target. Returns the target idea.
 ///
-/// Fails with `IdeaRuleError`: `merge_self`, `not_allowed` (the source is Building, or either idea is Shipped or
+/// `from`: the stage the source was in when it was decided, or None to merge it from wherever it is now.
+///
+/// Fails with `IdeaRuleError`: `moved_since`, `merge_self`, `not_allowed` (the source is Building, or either idea is Shipped or
 /// Archived). A Building idea can take another one in: its page stays open while the ticket is worked on.
-pub async fn merge(session: &Session, source_id: &str, target_id: &str, author: Option<&str>) -> Result<Idea, Error> {
+pub async fn merge(
+    session: &Session,
+    source_id: &str,
+    target_id: &str,
+    from: Option<&str>,
+    author: Option<&str>,
+) -> Result<Idea, Error> {
     if source_id == target_id {
         return rule_error("merge_self", "An idea cannot be merged into itself");
     }
@@ -35,6 +43,7 @@ pub async fn merge(session: &Session, source_id: &str, target_id: &str, author: 
     }
     let mut source = get_or_raise(session, source_id).await?;
     let mut target = get_or_raise(session, target_id).await?;
+    super::stages::expect_stage(&source.row.stage, from)?;
     for (idea, takes) in [(&source, false), (&target, true)] {
         let stage = idea.row.stage.as_str();
         let open = super::OPEN_STAGES.contains(&stage) || (takes && stage == "building");
@@ -355,15 +364,7 @@ pub async fn undo_merge(
             vote.delete(session).await?;
         }
     }
-    target.row.merge_undo = if records.is_empty() {
-        "{}".to_string()
-    } else {
-        let mut newest = records.remove(0).as_object().cloned().unwrap_or_default();
-        if !records.is_empty() {
-            newest.insert("earlier".into(), json!(records));
-        }
-        super::dumps_map(&newest)
-    };
+    target.row.merge_undo = joined(records);
     let mut label = format!("Undid the merge of {source_id}");
     if stays {
         label.push_str("; its text was changed here, so it stays");
@@ -427,7 +428,39 @@ pub async fn vote(session: &Session, idea_id: &str, voter: &str, on: bool) -> Re
     } else {
         return Ok(idea);
     }
+    forget_vote(&mut idea.row, voter);
     save(session, &mut idea).await
+}
+
+/// Takes a voter out of the merges that can still be undone: they have voted or unvoted here themselves since, and an
+/// undo leaves that alone.
+fn forget_vote(row: &mut idea_ticket::Model, voter: &str) {
+    let mut all = records(&row.merge_undo);
+    let mut found = false;
+    for record in all.iter_mut().filter_map(Value::as_object_mut) {
+        for key in ["votes", "votes_also"] {
+            if let Some(Value::Array(voters)) = record.get_mut(key) {
+                let before = voters.len();
+                voters.retain(|v| v.as_str() != Some(voter));
+                found |= voters.len() != before;
+            }
+        }
+    }
+    if found {
+        row.merge_undo = joined(all);
+    }
+}
+
+/// `records` back as one stored `merge_undo`.
+fn joined(mut records: Vec<Value>) -> String {
+    if records.is_empty() {
+        return "{}".to_string();
+    }
+    let mut newest = records.remove(0).as_object().cloned().unwrap_or_default();
+    if !records.is_empty() {
+        newest.insert("earlier".into(), json!(records));
+    }
+    super::dumps_map(&newest)
 }
 
 #[cfg(test)]

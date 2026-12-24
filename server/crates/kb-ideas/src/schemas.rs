@@ -649,6 +649,9 @@ pub struct ParkManyBody {
 #[derive(Debug, Clone, Deserialize)]
 pub struct MergeBody {
     pub into_id: String,
+    /// The stage the idea was in when it was decided; the merge is refused when it has left it since.
+    #[serde(default)]
+    pub from: Option<Stage>,
 }
 
 fn yes() -> bool {

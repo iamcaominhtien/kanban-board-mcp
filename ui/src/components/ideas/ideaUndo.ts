@@ -13,20 +13,30 @@ export type Undoable = {
   ideas: { id: string; title: string; at: string | null }[];
   /** When it was decided (ms). */
   when: number;
-} & ({ kind: 'move' } | { kind: 'merge'; targetId: string });
+} & ({ kind: 'move' } | { kind: 'merge'; targetId: string; /** Who merged, in this browser. */ by?: string });
 
 export type Merge = Extract<Undoable, { kind: 'merge' }>;
 
 // the merges made in this browser: they outlive the Triage screen, a reload and the window, because they can be undone
 // for longer than a visit
 const KEY = 'kanbanRecentMerges';
+const actor = (): string => {
+  try {
+    return localStorage.getItem('kanbanActor') || 'user';
+  } catch {
+    return 'user';
+  }
+};
+const isText = (x: unknown): x is string => typeof x === 'string' && x !== '';
+const isMerge = (m: Merge) =>
+  m?.kind === 'merge' && [m.targetId, m.message, m.ideas?.[0]?.id, m.ideas?.[0]?.title].every(isText);
 const stored = (): Merge[] => {
   try {
     const all: unknown = JSON.parse(localStorage.getItem(KEY) ?? '[]');
     if (!Array.isArray(all)) return [];
-    return all.filter(
-      (m: Merge) => m?.kind === 'merge' && m.targetId && m.ideas?.[0]?.id && Date.now() - m.when < MERGE_UNDO_MS,
-    );
+    return all
+      .map((m: Merge) => ({ ...m, did: 'Merge' as const }))
+      .filter((m: Merge) => isMerge(m) && Date.now() - m.when < MERGE_UNDO_MS);
   } catch {
     return [];
   }
@@ -52,7 +62,7 @@ window.addEventListener('storage', (e) => {
 const same = (a: Merge, b: Merge) => a.when === b.when && a.ideas[0].id === b.ideas[0].id;
 
 /** Keeps a merge on offer until it is undone or too old. */
-export const rememberMerge = (merge: Merge) => change([merge, ...merges]);
+export const rememberMerge = (merge: Merge) => change([Object.assign(merge, { by: actor() }), ...merges]);
 /** Takes a merge off the offer: it is undone, or the server refused for good. */
 export const forgetMerge = (merge: Merge) => change(merges.filter((m) => !same(m, merge)));
 
@@ -63,12 +73,12 @@ function subscribe(tell: () => void) {
   };
 }
 
-/** The merges of this browser that can still be undone, newest first. */
+/** This person's merges in this browser that can still be undone, newest first. */
 export function useRecentMerges(): Merge[] {
   const all = useSyncExternalStore(subscribe, () => merges);
   const [, tick] = useState(0);
   const left = (m: Merge) => m.when + MERGE_UNDO_MS - Date.now();
-  const open = all.filter((m) => left(m) > 0);
+  const open = all.filter((m) => left(m) > 0 && m.by === actor());
   const next = open.length ? Math.min(...open.map(left)) : 0;
   useEffect(() => {
     if (!next) return;

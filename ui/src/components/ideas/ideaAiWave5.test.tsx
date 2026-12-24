@@ -210,11 +210,13 @@ describe('Triage advice (IAI-1)', () => {
     expect(moves.textContent).not.toContain('IDEA-3'); // archive is one by one
     expect(http.post).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId('bulk-accept-confirm'));
-    await waitFor(() => expect(http.post).toHaveBeenCalledWith('/api/idea-tickets/IDEA-1/merge', { intoId: 'IDEA-9' }));
+    await waitFor(() =>
+      expect(http.post).toHaveBeenCalledWith('/api/idea-tickets/IDEA-1/merge', { from: 'inbox', intoId: 'IDEA-9' }),
+    );
     await waitFor(() =>
       expect(http.post).toHaveBeenCalledWith(
         '/api/idea-tickets/IDEA-2/stage',
-        expect.objectContaining({ to: 'parked', via: 'Park' }),
+        expect.objectContaining({ from: 'inbox', to: 'parked', via: 'Park' }),
       ),
     );
   });

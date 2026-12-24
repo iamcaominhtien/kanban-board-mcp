@@ -77,10 +77,17 @@ function BulkAcceptDialog({
     let done = 0;
     for (const a of items) {
       try {
-        if (a.action === 'merge' && a.targetId) await merge.mutateAsync({ id: a.ideaId, intoId: a.targetId });
+        if (a.action === 'merge' && a.targetId)
+          await merge.mutateAsync({ id: a.ideaId, from: 'inbox', intoId: a.targetId });
         else if (a.action === 'park')
-          await move.mutateAsync({ id: a.ideaId, to: 'parked', parkUntil: dateIn(a.parkDays ?? 30), via: 'Park' });
-        else await move.mutateAsync({ id: a.ideaId, to: 'exploring', via: 'Keep' });
+          await move.mutateAsync({
+            id: a.ideaId,
+            from: 'inbox',
+            to: 'parked',
+            parkUntil: dateIn(a.parkDays ?? 30),
+            via: 'Park',
+          });
+        else await move.mutateAsync({ id: a.ideaId, from: 'inbox', to: 'exploring', via: 'Keep' });
         state.mutate({ id: a.id, state: 'accepted' });
         done += 1;
       } catch (e) {

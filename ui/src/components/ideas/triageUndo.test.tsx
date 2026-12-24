@@ -233,10 +233,37 @@ describe('Triage: every decision can be undone (gh-401)', () => {
     const { renderHook } = await import('@testing-library/react');
     const again = renderHook((await import('./ideaUndo')).useRecentMerges).result.current;
     expect(again).toMatchObject([{ targetId: 'IDEA-9', ideas: [{ id: 'IDEA-1' }] }]);
+    // another person at this browser is not offered it
+    localStorage.setItem('kanbanActor', 'Tuan Vo');
+    expect(renderHook((await import('./ideaUndo')).useRecentMerges).result.current).toEqual([]);
+    localStorage.removeItem('kanbanActor');
     // Z is for this visit's decisions
     await press('z');
     expect(calls('/undo')).toHaveLength(0);
     act(() => void vi.advanceTimersByTime(MERGE_UNDO_MS + 1000));
+    expect(screen.queryByRole('button', { name: 'Undo merge' })).toBeNull();
+  });
+
+  it('follows a merge of another window, and leaves out what it cannot read', async () => {
+    visit();
+    await focus('One');
+    const merge = {
+      kind: 'merge',
+      did: 'Merge',
+      message: 'Merged “Two” into “Target in work”',
+      ideas: [{ id: 'IDEA-2', title: 'Two', at: null }],
+      targetId: 'IDEA-9',
+      when: Date.now(),
+      by: 'user',
+    };
+    const write = async (value: unknown) => {
+      localStorage.setItem('kanbanRecentMerges', JSON.stringify(value));
+      await act(async () => void window.dispatchEvent(new StorageEvent('storage', { key: 'kanbanRecentMerges' })));
+    };
+    await write([null, { ...merge, message: { a: 1 } }, merge]);
+    expect(screen.getAllByRole('button', { name: 'Undo merge' })).toHaveLength(1);
+    expect(screen.getByText(merge.message)).toBeTruthy();
+    await write([]);
     expect(screen.queryByRole('button', { name: 'Undo merge' })).toBeNull();
   });
 

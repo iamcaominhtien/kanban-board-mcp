@@ -614,7 +614,8 @@ async fn post_merge(Path(idea_id): Path<String>, Body(body): Body<MergeBody>) ->
     let session = kb_db::session();
     need_edit(&session, &idea_id).await?;
     need_edit(&session, &body.into_id).await?;
-    let target = space::merge(&session, &idea_id, &body.into_id, Some(&actor())).await.map_err(caught)?;
+    let from = body.from.map(|stage| stage.as_str());
+    let target = space::merge(&session, &idea_id, &body.into_id, from, Some(&actor())).await.map_err(caught)?;
     done(&session, &target).await
 }
 

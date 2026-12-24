@@ -44,6 +44,12 @@ export default {
     };
     const filter = async (name) => { await p.getByRole('button', { name: new RegExp(`^${name}`) }).first().click(); };
     const dateIn = (days) => { const d = new Date(); d.setDate(d.getDate() + days); return d.toISOString().slice(0, 10); };
+    // the day as the app writes it: "31 Dec", with the year when it is another one
+    const shown = (days) => {
+      const d = new Date(`${dateIn(days)}T00:00:00Z`);
+      const year = d.getUTCFullYear() === new Date().getUTCFullYear() ? undefined : 'numeric';
+      return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year, timeZone: 'UTC' });
+    };
     const inbox = () => p.getByRole('complementary', { name: 'Inbox' });
     const focus = () => p.getByRole('region', { name: 'Idea in focus' });
     const pick = async (title) => {
@@ -262,7 +268,7 @@ export default {
       await d.getByRole('button', { name: 'Next week' }).click();
       await d.getByRole('textbox', { name: 'Note (optional)' }).fill('After the release');
       await d.getByRole('button', { name: 'Park', exact: true }).click();
-      await p.getByText(/^Parked “Weekly digest email of what changed” until \d+ \w+/).waitFor();
+      await p.getByText(`Parked “Weekly digest email of what changed” until ${shown(7)}`).waitFor();
       let i = await idea('IDEA-6');
       expect(i.stage === 'parked' && String(i.park_until).startsWith(dateIn(7)), 'park: ' + i.stage + ' ' + i.park_until);
       await p.getByTestId('undo-strips').getByRole('button', { name: 'Undo', exact: true }).click();
@@ -274,7 +280,7 @@ export default {
       await d.getByTestId('park-pick-date').click();
       await d.getByLabel('Pick a date').fill(dateIn(45));
       await d.getByRole('button', { name: 'Park', exact: true }).click();
-      await p.getByText(/^Parked “Weekly digest email of what changed” until \d+ \w+/).waitFor();
+      await p.getByText(`Parked “Weekly digest email of what changed” until ${shown(45)}`).waitFor();
       i = await idea('IDEA-6');
       expect(i.stage === 'parked' && String(i.park_until).startsWith(dateIn(45)), 'park: ' + i.stage + ' ' + i.park_until);
       await toastClose();
