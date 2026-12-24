@@ -13,6 +13,7 @@ import {
   loosened,
   marked,
   reached,
+  retaken,
   stampOf,
   stateOf,
   tagFor,
@@ -305,10 +306,18 @@ export function useLibrary(
           const vars = ds.tokens.map((t) => `${t.name}: ${t.value};`).join(' ');
           const made = await componentFrom(el, vars, tag, old.name);
           if ('problem' in made) return void now.current.say(made.problem);
-          component = { ...old, ...made.component, name: old.name, description: old.description };
+          component = retaken(old, made.component);
         }
+        /** Every copy of the component as it is written now, frame by frame. */
+        const written = (pages: Awaited<ReturnType<typeof using>>) =>
+          JSON.stringify(
+            pages
+              .map((p) => [p.board.id, ...copiesIn(p.text, tag).map((id) => writtenIn(p.text, id))])
+              .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
+          );
         const apply = async () => {
           const where = await using(tag);
+          const asOf = written(where);
           let count = 0;
           let left = 0;
           const done = await together(
@@ -332,14 +341,12 @@ export function useLibrary(
             // nothing of it needs the frame to be open still
             {
               redo: () => trying(apply, undefined),
-              // the component, and the copy the look was taken from, are as they were
+              // the component is as it was, and so is every copy: one edited by hand since would be written over
               still: () =>
                 trying(async () => {
                   const same = (await known()).components.find((c) => c.tag === tag);
                   if (!same || stampOf(same) !== stampOf(old)) return false;
-                  if (!model || !boardId) return true;
-                  const file = now.current.frames.store().get(boardId);
-                  return !!file && writtenIn(file.text, model.id) === model.written;
+                  return written(await using(tag)) === asOf;
                 }, false),
             },
           );

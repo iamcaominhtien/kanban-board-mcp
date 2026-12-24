@@ -11,6 +11,7 @@ import { clip, dressed, FONT } from './clipboard';
 import { toComponent } from './component';
 import { LINK, linkOf } from '../links';
 import { insertBeside, readPage, remove, setAttribute, textOf, applyEdits } from './source';
+import { statesFrom, statesOf } from './states';
 
 export const COMPONENT = 'data-kb-component';
 export const SYNC = 'data-kb-sync';
@@ -326,6 +327,8 @@ export async function componentFrom(el: Element, vars: string, tag: string, name
     return { problem: 'This is too big to be a component. Select something smaller, or use smaller pictures.' };
   const display = /^(block|flex|grid|table|list-item)$/.test(css.display) ? 'block' : 'inline-block';
   const slots = Array.from({ length: runs(root).length }, (_, i) => `t${i + 1}`);
+  const shared = new Set(Array.from(vars.matchAll(/(--[\w-]+)\s*:/g), (m) => m[1]));
+  const states = statesFrom(el, root, tag, shared);
   return {
     component: {
       tag,
@@ -334,9 +337,18 @@ export async function componentFrom(el: Element, vars: string, tag: string, name
       props: [],
       slots,
       html: inner,
-      css: `${MADE}:host{display:${display}}`,
+      css: `${MADE}:host{display:${display}}${states}`,
     },
   };
+}
+
+/**
+ * A component taken anew from one of its copies, with the states of the old one when the frame of that copy has no
+ * rules of its own for them: they come from the component there.
+ */
+export function retaken(old: DesignComponent, made: DesignComponent): DesignComponent {
+  const css = statesOf(made.css) ? made.css : `${made.css}${statesOf(old.css) && `\n${statesOf(old.css)}`}`;
+  return { ...old, ...made, css, name: old.name, description: old.description };
 }
 
 /** The ids of the copies written in a page, those inside another copy of the same component aside. */

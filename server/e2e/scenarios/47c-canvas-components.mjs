@@ -7,7 +7,7 @@ import { ensureProject, addMember, createTicket } from '../lib/ui.mjs';
 // takes the look of the one changed and keeps its own words; a shared colour changes every use; Undo gives all of it
 // back; a change somebody else saved meanwhile is asked about, never written over; the widths the panel is used at.
 const CSS =
-  'body{margin:0;padding:24px;font-family:system-ui,sans-serif;background:#fff;color:#1c2620} form{display:flex;flex-direction:column;gap:12px} .cta{height:44px;border:0;border-radius:10px;background:var(--color-accent);color:#fff;font:inherit;font-weight:700}';
+  'body{margin:0;padding:24px;font-family:system-ui,sans-serif;background:#fff;color:#1c2620} form{display:flex;flex-direction:column;gap:12px} .cta{height:44px;border:0;border-radius:10px;background:var(--color-accent);color:#fff;font:inherit;font-weight:700} .cta:hover{background:#111111}';
 const page = (body) =>
   `<!doctype html>\n<html lang="vi">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width">\n<style>\n  ${CSS}\n</style>\n</head>\n<body>\n${body}\n</body>\n</html>\n`;
 const FRAMES = {
@@ -165,6 +165,19 @@ export default {
         // a frame is saved when it is left
         await leave();
         await until(async () => (await copiesIn('reset')) === 2, 'the copies on the server');
+      });
+
+      await s.step('a copy in another frame has the hover effect of the selection it came from', async () => {
+        const view = await s.context.newPage();
+        const { rev } = (await (await api('GET', `/canvases/${cv}`)).json()).doc.boards.find((b) => b.id === idOf.reset).content;
+        await view.goto(new URL(`/canvases/${cv}/boards/${idOf.reset}/r/${rev}/index.html`, s.server.base).href);
+        const button = view.locator('[data-kb-component]').first();
+        const colour = () => button.evaluate((b) => getComputedStyle(b).backgroundColor);
+        await button.waitFor();
+        same(await colour(), 'rgb(46, 111, 64)', 'as it rests');
+        await button.hover();
+        await until(async () => (await colour()) === 'rgb(17, 17, 17)', 'the hover effect');
+        await view.close();
       });
 
       await s.step('"Update copies" asks, gives every copy the look and keeps its words; one Undo restores all', async () => {
@@ -426,6 +439,23 @@ export default {
         await keeping(() => p.getByText('The update you put off was not made').isVisible(), 'told it was not made');
         same(await ask.count(), 0, 'the older look is not offered');
         yes(!(await has(6)), 'and no copy takes it');
+
+        // put off, and ANOTHER copy edited by hand meanwhile: that one is not written over either
+        await putOff('12', '--color-own');
+        await open('reset');
+        await pick('button');
+        await t('canvas-tab-properties').click();
+        await t('props-radius').fill('21');
+        await t('props-radius').press('Enter');
+        await t('canvas-tab-design-system').click();
+        await t('ds-subtab-tokens').click();
+        await t('ds-tile---color-accent').click();
+        await field().fill('#475569');
+        await keeping(() => p.getByText('The update you put off was not made').isVisible(), 'told it was not made');
+        same(await ask.count(), 0, 'the update is not offered over the hand edit');
+        await leave();
+        await until(async () => has(21), 'the hand edit stays');
+        yes(!(await has(12)), 'and no copy takes the put-off look');
 
         // asked for anew: the new look is made, and nothing older is offered after it
         await putOff('8', '--color-sixth');

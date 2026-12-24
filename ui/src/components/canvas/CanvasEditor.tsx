@@ -75,6 +75,7 @@ import { useCopies, useLibrary } from './props/useLibrary';
 import { FoughtDialog, SaveComponentDialog, UpdateCopiesDialog } from './props/ComponentDialogs';
 import { ownPart, type Frames } from './props/library';
 import { COMPONENT, isBehind, isMadeHere } from './edit/components';
+import { statesOf } from './edit/states';
 import { LABEL_SIZES, type FrameActions } from './props/PlanePanel';
 import { LayersTree } from './shell/LayersTree';
 import { AiChanges } from './safety/AiChanges';
@@ -420,7 +421,11 @@ export function CanvasEditor({
     if (changed.length) shared.show(Object.fromEntries(changed.map((t) => [t.name, t.value])));
     // what a frame is served with; a copy made here is in the page itself
     const served = (d: CanvasDesignSystem) =>
-      JSON.stringify([d.source_canvas_id, d.shared_css, d.components.filter((c) => !isMadeHere(c))]);
+      JSON.stringify([
+        d.source_canvas_id,
+        d.shared_css,
+        d.components.map((c) => (isMadeHere(c) ? statesOf(c.css) : c)).filter(Boolean),
+      ]);
     const gone = was.tokens.some((t) => !now.tokens.some((n) => n.name === t.name));
     if (gone || served(was) !== served(now)) setReloadKey((k) => k + 1);
   };

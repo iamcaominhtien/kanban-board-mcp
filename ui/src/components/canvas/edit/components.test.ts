@@ -5,6 +5,9 @@ import { keepMine } from '../props/library';
 import { clean } from './clipboard';
 import {
   componentFrom,
+  stampOf,
+  isMadeHere,
+  retaken,
   copiesIn,
   copyMarkup,
   countIn,
@@ -22,6 +25,7 @@ import {
 } from './components';
 import { CanvasHistory, type Library, type LibraryStep } from './history';
 import { readPage } from './source';
+import { statesOf } from './states';
 
 const button: DesignComponent = {
   tag: 'ds-button',
@@ -390,4 +394,48 @@ test('where an element goes is not part of a component made from it', async () =
   const made = await componentFrom(document.body.firstElementChild!, '', 'ds-go', 'Go');
   if (!('component' in made)) throw new Error(made.problem);
   expect(made.component.html).not.toContain('data-kb-link');
+});
+
+test('the hover, focus and press rules of the selection go with the component, over the look written on a copy', async () => {
+  document.head.innerHTML = `<style>
+    .cta { background: green; transition: background 0.2s; }
+    .cta:hover { background: #111; color: var(--accent); }
+    .card:hover .cta b { text-decoration: underline; }
+    .cta:focus-visible { outline: 2px solid red !important; }
+    .outside:hover .cta { color: blue; }
+    .cta:hover ~ p, .cta:not(:hover) { color: pink; }
+    .cta:active { background-image: url(press.png); border-color: var(--mine, black); }
+  </style>`;
+  document.body.innerHTML =
+    '<div class="outside"><div class="card"><button class="cta">Go <b>now</b></button></div></div>';
+  const made = await componentFrom(document.querySelector('button')!, '--accent: red;', 'ds-go', 'Go');
+  if (!('component' in made)) throw new Error(made.problem);
+  const css = statesOf(made.component.css);
+  const root = '[data-kb-component="ds-go"]';
+  expect(isMadeHere(made.component)).toBe(true);
+  // a shared value stays shared: every frame has it
+  expect(css).toMatch(/\[data-kb-component="ds-go"\]:hover\{[^}]*color:var\(--accent\)!important/);
+  expect(css).toContain(`${root}:focus-visible{`);
+  expect(css).toContain(`${root}:active{`);
+  // what needs an element outside the selection, a neighbour, or the absence of a state does not go
+  expect(css).not.toMatch(/blue|pink|press\.png/);
+  // the rule of an outer element is the outer element's to keep
+  expect(css).not.toContain('underline');
+  // taken anew from a copy whose frame has no rules of its own, the component keeps them
+  const bare = { ...made.component, css: made.component.css.slice(0, made.component.css.indexOf('\n')) };
+  expect(statesOf(retaken(made.component, bare).css)).toBe(css);
+  expect(stampOf(retaken(made.component, bare))).toBe(stampOf(made.component));
+  document.head.innerHTML = '';
+});
+
+test('a rule of the selection for one of its parts names that part', async () => {
+  document.head.innerHTML = '<style>.row:hover .hint { opacity: 1 }</style>';
+  document.body.innerHTML = '<div class="row"><span>Name</span><span class="hint">Edit</span></div>';
+  const made = await componentFrom(document.querySelector('.row')!, '', 'ds-row', 'Row');
+  if (!('component' in made)) throw new Error(made.problem);
+  const hint = parse(made.component.html).querySelectorAll('span')[1].getAttribute('data-kb-part');
+  expect(statesOf(made.component.css)).toContain(
+    `[data-kb-component="ds-row"]:hover [data-kb-part="${hint}"]{opacity:1!important}`,
+  );
+  document.head.innerHTML = '';
 });
