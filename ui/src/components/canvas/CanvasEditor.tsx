@@ -4272,10 +4272,10 @@ export function CanvasEditor({
             e.target.value = '';
             const id = replaceFor.current;
             if (!id || !f.length) return;
-            void replaceBoard(canvasId, id, f, boardById(id)?.content?.rev ?? 0)
-              .then((out) => {
+            void ed
+              .changeContent(async () => {
+                const out = await replaceBoard(canvasId, id, f, boardById(id)?.content?.rev ?? 0);
                 ed.ownSave(out.board);
-                return reload();
               })
               .catch((err: unknown) => fail('Could not replace what is in the frame', err));
           }}

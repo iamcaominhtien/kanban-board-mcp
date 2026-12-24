@@ -146,6 +146,7 @@ export function useCanvasEditor(canvasId: string) {
   const [ask, setAsk] = useState<Ask | null>(null);
   const stopped = useRef(false); // while a conflict card is shown nothing is saved
   const [held, setHeld] = useState(0); // counts the removals the server refused: a frame was being edited
+  const changing = useRef(false); // while the content of a board is changed no layout is saved (changeContent)
   const canvasRef = useRef<Canvas | null>(null);
 
   const apply = useCallback((next: CanvasDoc) => {
@@ -214,7 +215,8 @@ export function useCanvasEditor(canvasId: string) {
       const c = canvasRef.current;
       const working = docRef.current;
       const base = baseRef.current;
-      if (!c || !working || !base || inflight.current || (stopped.current && !force) || !c.canEdit) return;
+      if (!c || !working || !base || inflight.current || changing.current || !c.canEdit) return;
+      if (stopped.current && !force) return;
       const ch = layoutChanges(base, working);
       if (ch.empty) {
         setSave('idle');
@@ -327,7 +329,7 @@ export function useCanvasEditor(canvasId: string) {
     const t = window.setInterval(async () => {
       const working = docRef.current;
       const base = baseRef.current;
-      if (!working || !base || inflight.current || stopped.current) return;
+      if (!working || !base || inflight.current || changing.current || stopped.current) return;
       if (!layoutChanges(base, working).empty) return;
       try {
         const c = await fetchCanvas(canvasId);
@@ -629,6 +631,27 @@ export function useCanvasEditor(canvasId: string) {
     return !!working && !!base && layoutChanges(base, working).empty;
   }, [flush]);
 
+  /**
+   * Change the content of a board on the server, then take the new plane. The board gets a new revision from it, so a
+   * layout save with the one before would read as somebody else's: what is unsaved goes first, and what the person
+   * moves meanwhile is saved after.
+   * @param change - The request. Its failure is passed on.
+   */
+  const changeContent = useCallback(
+    async (change: () => Promise<unknown>) => {
+      await saveNow();
+      changing.current = true;
+      try {
+        await change();
+        await reload();
+      } finally {
+        changing.current = false;
+        setTick((t) => t + 1);
+      }
+    },
+    [saveNow, reload],
+  );
+
   /** "Load theirs": drop this person's layout changes and take the server's plane. */
   const loadTheirs = useCallback(async () => {
     stopped.current = false;
@@ -721,6 +744,7 @@ export function useCanvasEditor(canvasId: string) {
     forgetRemoved: (ids: string[]) => history.current.forgetRemoved(ids),
     reload,
     saveNow,
+    changeContent,
     retry: () => void flush(),
     loadTheirs,
     keepMine,
