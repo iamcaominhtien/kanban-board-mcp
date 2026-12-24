@@ -217,11 +217,12 @@ export function useIdeaForTicket(ticketId: string) {
  * @param text - Title and text typed so far; nothing is searched below 4 characters.
  * @param opts.exclude - An idea to leave out.
  * @param opts.projectId - Project whose tickets and Docs are searched.
+ * @param opts.kinds - Which kinds to search; all of them when not given.
  * @param opts.limit - How many matches of all kinds together (5 when not given, at most 20).
  */
 export function useSimilar(
   text: string,
-  opts: { exclude?: string; projectId?: string | null; kinds?: string[]; limit?: number } = {},
+  opts: { exclude?: string; projectId?: string | null; kinds?: SimilarItem['kind'][]; limit?: number } = {},
 ) {
   const q = text.trim();
   return useQuery({
@@ -242,6 +243,23 @@ export function useSimilar(
         })
       ).data,
   });
+}
+
+/**
+ * The best match of each kind for a text. Each kind is searched on its own: many tickets with the same words would
+ * otherwise crowd out the idea that is the same.
+ * @param opts.source - The place the text came from, which is no match.
+ */
+export function useBestMatches(
+  text: string,
+  opts: { exclude?: string; projectId?: string | null; source?: string } = {},
+): Partial<Record<SimilarItem['kind'], SimilarItem>> {
+  const { source, ...rest } = opts;
+  const idea = useSimilar(text, { ...rest, kinds: ['idea'], limit: 1 }).data;
+  const ticket = useSimilar(text, { ...rest, kinds: ['ticket'], limit: 2 }).data;
+  const doc = useSimilar(text, { ...rest, kinds: ['doc'], limit: 2 }).data;
+  const best = (found?: SimilarItem[]) => found?.find((s) => s.id !== source);
+  return { idea: best(idea), ticket: best(ticket), doc: best(doc) };
 }
 
 /** Tags used by the ideas and tickets that look like the text. */

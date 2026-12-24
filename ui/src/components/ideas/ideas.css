@@ -2562,6 +2562,10 @@ button.is-tcard:focus-visible {
 .is-project-pill {
   border-radius: 999px;
 }
+.is-root.is-qa .is-project-pill {
+  border-color: #2e6f40;
+  background: #f4faf6;
+}
 
 /* ── state cards: icon, coloured title, body, actions below ── */
 

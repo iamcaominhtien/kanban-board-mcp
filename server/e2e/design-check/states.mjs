@@ -164,7 +164,7 @@ export const STATES = [
   { name: 'comments', board: 'idea-page/04', go: async (p) => { await ideaTab(p, 'comments'); await see(p.getByText('I want this for reviews.')); } },
 
   { name: 'quick-add', board: 'idea-capture-triage/02', go: async (p) => quickAdd(p, '') },
-  { name: 'quick-similar', board: 'idea-capture-triage/02', go: async (p) => { await quickAdd(p, 'Show cost on every AI card'); await see(p.getByRole('dialog').getByText(/similar/i)); } },
+  { name: 'quick-similar', board: 'idea-capture-triage/02', go: async (p) => { await quickAdd(p, 'Show every run cost: people choose a model by price'); await see(p.getByRole('dialog').getByText('2 of 4 assumptions tested')); } },
   { name: 'quick-picture', board: 'idea-capture-triage/02', go: async (p) => { await quickAdd(p, ''); await p.getByTestId('quick-add-file').setInputFiles({ name: 'sign-in.svg.png', mimeType: 'image/png', buffer: await p.getByRole('navigation').or(p.locator('body')).first().screenshot() }); await see(p.getByRole('button', { name: 'Draw on it' })); } },
   { name: 'make-idea', board: 'idea-capture-triage/02', go: highlightInDoc },
 

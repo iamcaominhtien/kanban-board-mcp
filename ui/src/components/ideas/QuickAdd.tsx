@@ -6,7 +6,7 @@ import {
   useAddComment,
   useCreateIdea,
   useMoveIdea,
-  useSimilar,
+  useBestMatches,
   useTagSuggestions,
   useVote,
   ideaRuleError,
@@ -47,6 +47,10 @@ const NAMES: Record<Drawing, string> = { sketch: 'Sketch', canvas: 'Canvas', dia
 
 /** A label that cannot end the Markdown link it is in. */
 const label = (text: string) => text.replace(/[[\]\n\\]+/g, ' ').trim();
+
+/** A key for something attached. `crypto.randomUUID` is missing on a plain http address. */
+let keys = 0;
+const newKey = () => `new-${(keys += 1)}`;
 
 /** "example.com" and "https://example.com" as an address, or null when it is none. */
 export function linkAddress(text: string): string | null {
@@ -106,17 +110,20 @@ export function QuickAdd({
   const fileRef = useRef<HTMLInputElement>(null);
   // a match that was restored but could not take the text yet: "Restore it instead" then only adds the text
   const restored = useRef<string | null>(null);
+  // the server may have saved the idea although no answer came: its drawings are then not ours to delete
+  const maybeSaved = useRef(false);
   const itemsRef = useRef(items);
   itemsRef.current = items;
 
   const quote = prefill.description ?? '';
   const text = `${title} ${quote} ${details}`;
   const ref = prefill.sourceRef;
-  const similar = (useSimilar(text, { projectId, limit: 20 }).data ?? []).filter((s) => s.id !== ref?.id);
+  const best = useBestMatches(text, { projectId, source: ref?.id });
+  const over = (found: SimilarItem | undefined, score: number) => (found && found.score >= score ? found : undefined);
   const tagHints = useTagSuggestions(text).data ?? [];
-  const match = similar.find((s) => s.kind === 'idea' && s.score >= LIKELY);
-  const ticket = similar.find((s) => s.kind === 'ticket' && s.score >= RELATED);
-  const doc = similar.find((s) => s.kind === 'doc' && s.score >= RELATED);
+  const match = over(best.idea, LIKELY);
+  const ticket = over(best.ticket, RELATED);
+  const doc = over(best.doc, RELATED);
   const rights = useProjectRights(projectId);
   const matchRights = useProjectRights(match?.projectId ?? null);
   const visual = items.some((i) => i.kind !== 'link');
@@ -124,6 +131,19 @@ export function QuickAdd({
 
   useEffect(() => titleRef.current?.focus(), []);
   useEffect(() => () => itemsRef.current.forEach((i) => i.kind === 'picture' && URL.revokeObjectURL(i.preview)), []);
+
+  // paste works wherever the focus is in the dialog, or nowhere; an editor drawn over it takes its own
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      if (busy || document.querySelector('[data-sketch-layer], [data-canvas-layer], [data-diagram-layer]')) return;
+      const files = Array.from(e.clipboardData?.files ?? []).filter((f) => f.type.startsWith('image/'));
+      if (!files.length) return;
+      e.preventDefault();
+      addPictures(files);
+    };
+    document.addEventListener('paste', onPaste);
+    return () => document.removeEventListener('paste', onPaste);
+  });
 
   const addDrawing = (markdown: string) => {
     const m = DRAWING_LINE.exec(markdown);
@@ -148,11 +168,7 @@ export function QuickAdd({
       if (!PICTURES.includes(file.type)) setError(`${file.name} is not a PNG, JPEG, WebP or GIF picture.`);
       else if (file.size > MAX_PICTURE_MB * 1024 * 1024)
         setError(`${file.name} is larger than ${MAX_PICTURE_MB} MB. Use a smaller picture.`);
-      else
-        setItems((list) => [
-          ...list,
-          { kind: 'picture', key: crypto.randomUUID(), file, preview: URL.createObjectURL(file) },
-        ]);
+      else setItems((list) => [...list, { kind: 'picture', key: newKey(), file, preview: URL.createObjectURL(file) }]);
     }
     titleRef.current?.focus();
   }
@@ -201,7 +217,7 @@ export function QuickAdd({
       return null;
     }
     setError(null);
-    const added: Attachment = { kind: 'link', key: crypto.randomUUID(), url };
+    const added: Attachment = { kind: 'link', key: newKey(), url };
     setItems((list) => [...list, added]);
     setLink(null);
     titleRef.current?.focus();
@@ -254,15 +270,21 @@ export function QuickAdd({
     save(async (list) => {
       const description = [quote, details.trim(), ...(await attached(list))].filter(Boolean).join('\n\n');
       const withPicture = list.some((i) => i.kind !== 'link');
-      const idea = await create.mutateAsync({
-        title: title.trim(),
-        description,
-        projectId,
-        tags,
-        source: prefill.source ?? (withPicture ? 'picture' : 'manual'),
-        sourceRef: ref,
-        quick: true,
-      });
+      const idea = await create
+        .mutateAsync({
+          title: title.trim(),
+          description,
+          projectId,
+          tags,
+          source: prefill.source ?? (withPicture ? 'picture' : 'manual'),
+          sourceRef: ref,
+          quick: true,
+        })
+        .catch((e: unknown) => {
+          const status = (e as { response?: { status?: number } }).response?.status;
+          if (!status || status >= 500) maybeSaved.current = true;
+          throw e;
+        });
       toast.success(`Added ${idea.id} to the Inbox`, title.trim(), 6000, {
         label: 'Open',
         onClick: () => onOpenIdea(idea.id),
@@ -284,7 +306,10 @@ export function QuickAdd({
         await move.mutateAsync({ id: m.id, to: 'exploring', via: 'Quick add' });
         restored.current = m.id;
       }
-      await comment.mutateAsync({ id: m.id, body: body.filter(Boolean).join('\n\n') });
+      await comment.mutateAsync({ id: m.id, body: body.filter(Boolean).join('\n\n') }).catch((e: unknown) => {
+        if (restored.current !== m.id) throw e;
+        throw new Error(`${m.id} is back in Exploring, but your text was not added to it yet. ${extractError(e)}`);
+      });
       const open = { label: 'Open', onClick: () => onOpenIdea(m.id) };
       // the text is in: a vote that fails must not ask for it a second time
       const voted = await vote.mutateAsync({ id: m.id }).then(
@@ -296,11 +321,18 @@ export function QuickAdd({
       toast.success(done, plus, 6000, open);
     });
 
+  function stay() {
+    setLeaving(false);
+    titleRef.current?.focus();
+  }
+
   function discard() {
-    items.forEach((i) => i.kind !== 'picture' && i.kind !== 'link' && void deleteDrawing(i).catch(() => undefined));
+    if (!maybeSaved.current)
+      items.forEach((i) => i.kind !== 'picture' && i.kind !== 'link' && void deleteDrawing(i).catch(() => undefined));
     onClose();
   }
 
+  const written = items.length > 0 || !!details.trim() || !!link?.trim();
   const heading = layout ? 'New idea from a picture' : 'Quick idea';
   const field = (
     <input
@@ -327,18 +359,16 @@ export function QuickAdd({
       title={heading}
       plain
       trapFocus
-      // Esc or a click outside is easily a slip: what is attached is not thrown away without asking
-      onClose={() =>
-        busy ? undefined : items.length && !leaving ? setLeaving(true) : leaving ? setLeaving(false) : onClose()
-      }
+      // Esc or a click outside is easily a slip: more than a title is not thrown away without asking
+      onClose={() => (busy ? undefined : leaving ? stay() : written ? setLeaving(true) : onClose())}
       zIndex={1300}
       testId="quick-add"
       footer={
         leaving ? (
           <div className="is-qa-leave" role="alert">
-            <span>Leave without adding this idea? What you attached is not kept.</span>
+            <span>Leave without adding this idea? What you wrote and attached is not kept.</span>
             <Spacer />
-            <button type="button" className="is-btn" autoFocus onClick={() => setLeaving(false)}>
+            <button type="button" className="is-btn" autoFocus onClick={stay}>
               Keep writing
             </button>
             <button type="button" className="is-btn" onClick={discard}>
@@ -369,12 +399,6 @@ export function QuickAdd({
     >
       <div
         className="is-root is-dlg-body is-qa"
-        onPaste={(e) => {
-          const files = Array.from(e.clipboardData.files).filter((f) => f.type.startsWith('image/'));
-          if (!files.length) return;
-          e.preventDefault();
-          addPictures(files);
-        }}
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => {
           e.preventDefault();

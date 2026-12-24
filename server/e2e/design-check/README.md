@@ -53,7 +53,8 @@ ago" falls under Yesterday in the activity list.
 
 Where the pictures differ from the boards because of the data, not the app:
 
-- `quick-similar` names the Inbox copy of the idea, which the board's quick add had not created yet.
+- `quick-similar` types more than the board does: its title alone is closest to the Inbox copy of the idea, which the
+  board's quick add had not created yet.
 - `page-viewer` has no picture of its own: it is the page of `idea-page/02` with the card of the read-only states.
 - `shape` shows the panel before the first message; the board shows a conversation.
 - The stand-in AI gives every Inbox idea the same advice (Park).

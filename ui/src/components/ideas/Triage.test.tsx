@@ -36,9 +36,9 @@ const row = (over: object = {}) => ({
 });
 
 function show(similar: Partial<SimilarItem>[], over: object = {}) {
-  http.get.mockImplementation(async (url: string) => {
+  http.get.mockImplementation(async (url: string, o?: { params?: { kinds?: string[] } }) => {
     if (url.endsWith('/space')) return { data: [row(over)] };
-    if (url.endsWith('/similar')) return { data: similar };
+    if (url.endsWith('/similar')) return { data: similar.filter((m) => o?.params?.kinds?.includes(m.kind!)) };
     if (url === '/projects') return { data: [{ id: 'p1', name: 'Kanban Board', prefix: 'KAN' }] };
     return { data: url.endsWith('/tag-suggestions') ? [] : undefined };
   });

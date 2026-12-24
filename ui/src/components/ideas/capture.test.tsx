@@ -93,7 +93,11 @@ beforeEach(() => {
   URL.createObjectURL = vi.fn(() => 'blob:shot');
   URL.revokeObjectURL = vi.fn();
   http.similar = [];
-  http.get.mockImplementation(async (url: string) => ({ data: url.endsWith('/similar') ? http.similar : [] }));
+  http.get.mockImplementation(async (url: string, o?: { params?: { kinds?: string[] } }) => ({
+    data: url.endsWith('/similar')
+      ? (http.similar as SimilarItem[]).filter((s) => o?.params?.kinds?.includes(s.kind))
+      : [],
+  }));
   http.post.mockImplementation(async (url: string) =>
     url === '/uploads/files' ? { data: { url: '/uploads/a.png' } } : { data: { id: 'IDEA-9' } },
   );
@@ -115,6 +119,7 @@ describe('Alt+N', () => {
 
   it('leaves a text that is being typed alone, and does not empty an open Quick add', () => {
     show();
+    screen.getByLabelText('A field').focus();
     altN(screen.getByLabelText('A field'));
     expect(screen.queryByTestId('quick-add')).toBeNull();
     altN();
@@ -242,6 +247,47 @@ describe('Quick add', () => {
     expect(http.delete).toHaveBeenCalledWith('/sketches/sk_0123abcd');
     expect(screen.queryByTestId('quick-add')).toBeNull();
     expect(http.post).not.toHaveBeenCalled();
+  });
+
+  it('does not delete a drawing when the server may have saved the idea without an answer', async () => {
+    show();
+    start('With a sketch');
+    await waitFor(() => sketch.onInsert!('![Login](sketch:sk_0123abcd)'));
+    await within(dialog()).findByAltText('Login');
+    http.post.mockRejectedValueOnce(new Error('Network Error'));
+    fireEvent.click(button('Add to Inbox'));
+    await within(dialog()).findByRole('alert');
+    fireEvent.click(button('Cancel'));
+    expect(screen.queryByTestId('quick-add')).toBeNull();
+    expect(http.delete).not.toHaveBeenCalled();
+  });
+
+  it('asks before details are thrown away, and goes on in the title', async () => {
+    show();
+    start('Title');
+    fireEvent.click(button('Paste a picture'));
+    fireEvent.click(button('Details'));
+    fireEvent.change(within(dialog()).getByLabelText('Details'), { target: { value: 'Long story' } });
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    fireEvent.click(await within(dialog()).findByRole('button', { name: 'Keep writing' }));
+    expect(document.activeElement).toBe(field());
+    // a paste with nothing focused still lands here, also on a plain http address
+    field().blur();
+    vi.stubGlobal('crypto', {});
+    fireEvent.paste(document.body, { clipboardData: { files: [picture()] } });
+    vi.unstubAllGlobals();
+    expect(within(dialog()).getByAltText('shot.png')).toBeTruthy();
+  });
+
+  it('says so when the idea was restored but the text was not added', async () => {
+    http.similar = [similarIdea({ stage: 'archived' })];
+    show();
+    start('Show cost');
+    await within(dialog()).findByTestId('match-archived');
+    http.post.mockResolvedValueOnce({ data: { id: 'IDEA-6' } });
+    http.post.mockRejectedValueOnce(new Error('Network Error'));
+    fireEvent.click(button('Restore it instead'));
+    expect((await within(dialog()).findByRole('alert')).textContent).toContain('IDEA-6 is back in Exploring');
   });
 
   it('keeps a link that was typed but not confirmed', async () => {

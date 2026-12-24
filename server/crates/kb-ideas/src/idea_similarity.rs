@@ -126,14 +126,10 @@ pub struct Candidate {
 /// The cosine score of every candidate against the query, unrounded and unfiltered, in the order of `candidates`.
 pub fn scores(query: &str, candidates: &[Candidate]) -> Vec<f64> {
     let docs: Vec<Vec<String>> = candidates.iter().map(|c| words(&c.text)).collect();
-    scores_of_words(&words(query), &docs.iter().collect::<Vec<_>>())
-}
-
-/// `scores` for texts that are already cut into words (see `words`), in the order of `docs`.
-fn scores_of_words(q_tokens: &Vec<String>, docs: &[&Vec<String>]) -> Vec<f64> {
+    let q_tokens = words(query);
     let n = docs.len() + 1;
     let mut df: HashMap<&str, u64> = HashMap::new();
-    for tokens in std::iter::once(q_tokens).chain(docs.iter().copied()) {
+    for tokens in std::iter::once(&q_tokens).chain(docs.iter()) {
         let unique: HashSet<&str> = tokens.iter().map(String::as_str).collect();
         for w in unique {
             *df.entry(w).or_insert(0) += 1;
@@ -141,7 +137,7 @@ fn scores_of_words(q_tokens: &Vec<String>, docs: &[&Vec<String>]) -> Vec<f64> {
     }
     let idf: HashMap<String, f64> =
         df.iter().map(|(w, c)| ((*w).to_string(), (1.0 + n as f64 / *c as f64).ln())).collect();
-    let qv = vector(q_tokens, &idf);
+    let qv = vector(&q_tokens, &idf);
     docs.iter().map(|tokens| cosine(&qv, &vector(tokens, &idf))).collect()
 }
 
@@ -189,30 +185,76 @@ fn is_merged(idea: &Idea) -> bool {
     idea.row.merged_into_id.as_deref().is_some_and(|m| !m.is_empty())
 }
 
+/// An idea of the search index: its id and the words it is found by.
+type Indexed = (String, Vec<String>);
+
+/// The ids of those `queries` that score `DUPLICATE_SCORE` or more against an entry of `all` other than themselves.
+///
+/// The score is `scores` over the ideas alone, except that word weights are counted once for all queries, so an entry
+/// counts its own text too; that only moves the weight of words that no query has. One pass over the shared words
+/// instead of one over every text keeps a full Inbox fast.
+fn with_a_duplicate(queries: &[Indexed], all: &[Indexed]) -> HashSet<String> {
+    let n = all.len() as f64;
+    let mut df: HashMap<&str, usize> = HashMap::new();
+    for (_, tokens) in all {
+        for w in tokens.iter().map(String::as_str).collect::<HashSet<_>>() {
+            *df.entry(w).or_insert(0) += 1;
+        }
+    }
+    // a text as unit vector: the cosine is the sum over the words two texts share
+    let unit = |tokens: &[String]| -> Vec<(String, f64)> {
+        let mut counts: HashMap<&str, u64> = HashMap::new();
+        for w in tokens {
+            *counts.entry(w.as_str()).or_insert(0) += 1;
+        }
+        let mut weights: Vec<(String, f64)> = counts
+            .into_iter()
+            .map(|(w, c)| {
+                let idf = (1.0 + n / df.get(w).copied().unwrap_or(1) as f64).ln();
+                (w.to_string(), (1.0 + (c as f64).ln()) * idf)
+            })
+            .collect();
+        let norm = weights.iter().map(|(_, x)| x * x).sum::<f64>().sqrt();
+        weights.iter_mut().for_each(|(_, x)| *x /= norm);
+        weights
+    };
+    let mut holders: HashMap<String, Vec<(usize, f64)>> = HashMap::new();
+    for (i, (_, tokens)) in all.iter().enumerate() {
+        for (w, x) in unit(tokens) {
+            holders.entry(w).or_default().push((i, x));
+        }
+    }
+    let looks_like_another = |(id, tokens): &&Indexed| {
+        let mut scores = vec![0.0_f64; all.len()];
+        for (w, x) in unit(tokens) {
+            for (i, y) in holders.get(&w).into_iter().flatten() {
+                scores[*i] += x * y;
+            }
+        }
+        scores.iter().zip(all).any(|(score, (other, _))| other != id && round2(*score) >= DUPLICATE_SCORE)
+    };
+    queries.iter().filter(looks_like_another).map(|(id, _)| id.clone()).collect()
+}
+
 /// The ids of those of `ideas` that look like another idea of any project, at `DUPLICATE_SCORE` or above: the rows
-/// that Triage marks "Similar". The score is the one `find_similar` gives for the idea's title and page.
+/// that Triage marks "Similar".
 pub async fn ideas_with_a_duplicate(session: &Session, ideas: &[Idea]) -> Result<HashSet<String>, Error> {
     if ideas.is_empty() {
         return Ok(HashSet::new());
     }
     let rows = crate::idea_tickets::select_ideas(session).all(session).await?;
-    let others: Vec<(String, Vec<String>)> = load_many(session, rows)
+    let all: Vec<(String, String)> = load_many(session, rows)
         .await?
         .iter()
         .filter(|other| !is_merged(other))
-        .map(|other| (other.row.id.clone(), words(&searched_text(other))))
+        .map(|other| (other.row.id.clone(), searched_text(other)))
         .collect();
-    let queries: Vec<(String, Vec<String>)> = ideas
-        .iter()
-        .map(|idea| (idea.row.id.clone(), words(&format!("{} {}", idea.row.title, page_text(idea)))))
-        .collect();
-    let found = tokio::task::spawn_blocking(move || {
-        let looks_like_another = |(id, tokens): &(String, Vec<String>)| {
-            let docs: Vec<&Vec<String>> = others.iter().filter(|(other, _)| other != id).map(|(_, w)| w).collect();
-            scores_of_words(tokens, &docs).into_iter().any(|score| round2(score) >= DUPLICATE_SCORE)
-        };
-        queries.iter().filter(|query| looks_like_another(query)).map(|(id, _)| id.clone()).collect()
-    });
+    let queries: Vec<(String, String)> =
+        ideas.iter().map(|idea| (idea.row.id.clone(), format!("{} {}", idea.row.title, page_text(idea)))).collect();
+    let cut = |texts: Vec<(String, String)>| -> Vec<Indexed> {
+        texts.into_iter().map(|(id, text)| (id, words(&text))).collect()
+    };
+    let found = tokio::task::spawn_blocking(move || with_a_duplicate(&cut(queries), &cut(all)));
     found.await.map_err(|e| Error::Other(e.to_string()))
 }
 
@@ -336,4 +378,32 @@ pub async fn suggest_tags(session: &Session, text: &str, exclude_idea_id: Option
     }
     counts.sort_by_key(|entry| std::cmp::Reverse(entry.1));
     Ok(counts.into_iter().take(5).map(|(tag, _)| tag).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_marker_agrees_with_the_search_and_stays_fast_with_many_ideas() {
+        let topics = ["offline sync", "dark theme", "voice notes", "export board", "billing seats"];
+        let idea = |i: usize| {
+            let filler: Vec<String> = (0..200).map(|w| format!("word{}", (i * 31 + w * 7) % 900)).collect();
+            let own = if i < 10 { topics[i % 5].repeat(3) } else { String::new() };
+            (format!("IDEA-{i}"), words(&format!("{} {own} {}", topics[i % 5], filler.join(" "))))
+        };
+        let all: Vec<Indexed> = (0..300).map(idea).collect();
+        let started = std::time::Instant::now();
+        let marked = with_a_duplicate(&all, &all);
+        assert!(started.elapsed().as_secs() < 10, "300 ideas took {:?}", started.elapsed());
+        for (id, tokens) in all.iter().step_by(60) {
+            let others: Vec<Candidate> = all
+                .iter()
+                .filter(|(other, _)| other != id)
+                .map(|(_, w)| Candidate { text: w.join(" "), fields: Map::new() })
+                .collect();
+            let found = scores(&tokens.join(" "), &others).into_iter().any(|x| round2(x) >= DUPLICATE_SCORE);
+            assert_eq!(marked.contains(id), found, "{id}");
+        }
+    }
 }

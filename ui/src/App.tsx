@@ -604,7 +604,12 @@ export default function App() {
     if (found === 'none' && ref.kind === 'comment')
       toast.warning('That comment is not there any more', 'The idea keeps the text you highlighted.');
     else if (found === 'place' && ref.quote)
-      toast.warning('The text has changed since', `This is where it was. The idea keeps the text you highlighted.`);
+      toast.warning(
+        'The text has changed since',
+        ref.anchor
+          ? 'This is where it was. The idea keeps the text you highlighted.'
+          : 'It is open, but the text you highlighted is no longer in it. The idea keeps that text.',
+      );
   }
   const showIdeaSourceRef = useRef(showIdeaSource);
   showIdeaSourceRef.current = showIdeaSource;

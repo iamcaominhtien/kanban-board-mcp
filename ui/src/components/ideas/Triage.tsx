@@ -3,7 +3,7 @@ import {
   ideaRuleError,
   useIdeaList,
   useParkMany,
-  useSimilar,
+  useBestMatches,
   useTagSuggestions,
   useUndoIdeaMove,
   useEditIdeaPage,
@@ -80,14 +80,13 @@ export function Triage({
     },
   });
 
-  const similar = useSimilar(current ? `${current.title} ${current.body || current.description}` : '', {
+  const best = useBestMatches(current ? `${current.title} ${current.body || current.description}` : '', {
     exclude: current?.id,
     projectId: current?.projectId,
-    limit: 20,
-  }).data?.filter((s) => s.kind === 'idea' || s.id !== current?.sourceRef.id);
-  const dup = similar?.find((s) => s.kind === 'idea' && s.score >= 0.4);
-  const relatedTicket = similar?.find((s) => s.kind === 'ticket');
-  const relatedDoc = similar?.find((s) => s.kind === 'doc');
+    source: current?.sourceRef.id,
+  });
+  const dup = best.idea && best.idea.score >= 0.4 ? best.idea : undefined;
+  const { ticket: relatedTicket, doc: relatedDoc } = best;
   const backTo = current && sourceLinkLabel(current);
   const dupRights = useProjectRights(dup?.projectId ?? null);
   // the server merges only into an idea that is still open
@@ -407,7 +406,7 @@ export function Triage({
               ))}
               {relatedTicket && (
                 <span className="is-muted">
-                  · related ticket{' '}
+                  {current.canEdit && tagHints.length > 0 && '· '}related ticket{' '}
                   <button type="button" className="is-link is-mono" onClick={() => onOpenTicket(relatedTicket.id)}>
                     {relatedTicket.id}
                   </button>
@@ -415,7 +414,7 @@ export function Triage({
               )}
               {relatedDoc && (
                 <span className="is-muted">
-                  · related Doc{' '}
+                  {((current.canEdit && tagHints.length > 0) || relatedTicket) && '· '}related Doc{' '}
                   <button
                     type="button"
                     className="is-link"

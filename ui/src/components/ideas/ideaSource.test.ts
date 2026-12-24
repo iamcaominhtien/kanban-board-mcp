@@ -93,5 +93,8 @@ describe('pageEvidence', () => {
   it('leaves out what an assumption uses', () => {
     const assumptions = [{ evidence: [{ ref: '/uploads/a.png' }] }] as unknown as Idea['assumptions'];
     expect(unusedPageEvidence({ body, assumptions }).map((e) => e.kind)).not.toContain('picture');
+    // an address that only starts like another one is not used
+    const other = [{ evidence: [{ ref: 'https://example.com/abc' }] }] as unknown as Idea['assumptions'];
+    expect(unusedPageEvidence({ body, assumptions: other }).map((e) => e.kind)).toContain('link');
   });
 });

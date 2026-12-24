@@ -33,5 +33,8 @@ export function pageEvidence(body: string): PageEvidence[] {
 /** The evidence on the page that no assumption uses yet. */
 export function unusedPageEvidence(idea: Pick<Idea, 'body' | 'assumptions'>): PageEvidence[] {
   const used = idea.assumptions.flatMap((a) => a.evidence.map((e) => e.ref));
-  return pageEvidence(idea.body ?? '').filter((e) => !used.some((ref) => ref.includes(e.ref)));
+  // evidence keeps a drawing as "sketch:sk_…", and an address as it is: one address can start another
+  const isUsed = (e: PageEvidence) =>
+    used.some((ref) => (e.kind === 'link' || e.kind === 'picture' ? ref === e.ref : ref.includes(e.ref)));
+  return pageEvidence(idea.body ?? '').filter((e) => !isUsed(e));
 }

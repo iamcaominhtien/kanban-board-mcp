@@ -65,6 +65,8 @@ export interface PickedText {
 
 /** The text highlighted now, when an idea can be made from it. */
 export function pickedText(): PickedText | null {
+  // the text of a field being written in is not on the page yet
+  if (/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName ?? '')) return null;
   const sel = window.getSelection();
   const text = sel?.toString().trim() ?? '';
   if (!sel || sel.rangeCount === 0 || text.length < MIN_TEXT) return null;
