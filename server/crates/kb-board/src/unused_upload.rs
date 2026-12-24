@@ -54,7 +54,8 @@ pub async fn remove_unused(session: &Session, urls: &[&str]) -> usize {
     let Ok(settings) = workspace::get_workspace_settings(session).await else {
         return 0;
     };
-    let chosen = settings.root_path != workspace::default_root();
+    // not `default_root()`: the environment can point that anywhere, a drive included
+    let chosen = settings.root_path != "~/kanban-workspace";
     let workspace_root = PathBuf::from(pypath::realpath(&pypath::expanduser(&settings.root_path)).await);
     let removed = tokio::task::spawn_blocking(move || {
         if chosen && looks_unmounted(&workspace_root) {
@@ -124,7 +125,7 @@ async fn used_in_database(session: &Session, token: &str) -> Result<bool, DbErr>
 }
 
 /// Whether a workspace folder somebody picked looks like a drive that is not mounted: not there, not readable, or with
-/// nothing in it (an empty mount point). The default folder is in the home folder and is never asked about.
+/// nothing in it (an empty mount point). `~/kanban-workspace` is in the home folder and is never asked about.
 fn looks_unmounted(root: &Path) -> bool {
     fs::read_dir(root).map_or(true, |mut entries| entries.next().is_none())
 }
