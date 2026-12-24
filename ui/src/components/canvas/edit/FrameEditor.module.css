@@ -18,6 +18,19 @@
   border: 2px solid var(--lk-select);
   box-shadow: 0 0 0 1px var(--lk-select-halo);
 }
+.one {
+  border: 1px solid var(--lk-select);
+}
+.marked {
+  border: 2px dashed var(--lk-select);
+}
+.band {
+  position: absolute;
+  z-index: 4;
+  border: 1px dashed var(--lk-select);
+  background: color-mix(in srgb, var(--lk-select) 10%, transparent);
+  pointer-events: none;
+}
 .focus {
   border: 2px solid var(--lk-focus);
   border-radius: 6px;

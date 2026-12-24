@@ -79,12 +79,27 @@ export function applyLive(doc: Document, changes: Live[]): void {
       const wrapper = range.createContextualFragment(c.html).firstElementChild!;
       el.replaceWith(wrapper);
       wrapper.appendChild(el);
+    } else if (c.kind === 'unwrap') {
+      const el = byId(doc, c.id);
+      const parent = el.parentElement;
+      const scrolled = Array.from(el.children, scrolls);
+      el.replaceWith(...Array.from(el.childNodes));
+      scrolled.forEach((f) => f());
+      parent?.normalize();
+      renumber(doc, c.ids);
     } else if (c.kind === 'remove') {
       const el = byId(doc, c.id);
       const parent = el.parentElement;
       el.remove();
       parent?.normalize();
       renumber(doc, c.ids);
+    } else if (c.kind === 'beside') {
+      const by = byId(doc, c.by);
+      renumber(doc, c.ids);
+      const range = doc.createRange();
+      range.selectNodeContents(by.parentElement!);
+      by[c.after ? 'after' : 'before'](range.createContextualFragment(c.html));
+      by.parentElement!.normalize();
     } else {
       const parent = byId(doc, c.parent);
       const before = c.before === null ? null : byId(doc, c.before);
@@ -148,10 +163,11 @@ function remember(doc: Document, c: Live): () => void {
     back.push(() => applyLive(doc, [{ ...c, css, ids: null }]));
   } else if (c.kind === 'text') kidsOf(byId(doc, c.id));
   else if (c.kind === 'insert') kidsOf(byId(doc, c.parent));
+  else if (c.kind === 'beside') kidsOf(byId(doc, c.by).parentNode);
   else if (c.kind === 'order') kidsOf(byId(doc, c.slots[0]).parentNode);
   else {
     kidsOf(byId(doc, c.id).parentNode);
-    if (c.kind === 'wrap') kidsOf(byId(doc, c.id));
+    if (c.kind === 'wrap' || c.kind === 'unwrap') kidsOf(byId(doc, c.id));
     if (c.kind === 'move') kidsOf(byId(doc, c.parent));
   }
   return () => back.forEach((f) => f());

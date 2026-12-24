@@ -12,6 +12,7 @@ export function NameField({
   onDone,
   className,
   testId,
+  empty,
 }: {
   value: string;
   label: string;
@@ -19,13 +20,15 @@ export function NameField({
   onDone: (name: string | null) => void;
   className?: string;
   testId?: string;
+  /** An empty name is an answer too: it is given as `''`. */
+  empty?: boolean;
 }) {
   const over = useRef(false);
   const finish = (name: string | null) => {
     if (over.current) return;
     over.current = true;
     const next = name?.trim() ?? '';
-    onDone(next && next !== value ? next : null);
+    onDone((next || (empty && name !== null)) && next !== value ? next : null);
   };
   return (
     <input

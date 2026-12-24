@@ -17,9 +17,11 @@ import {
   type FrameStep,
   type Item,
   type Settle,
+  type SharedStep,
   type Step,
 } from './edit/history';
 import { layoutChanges } from './planeMath';
+import type { SharedDone } from './props/useShared';
 
 export type SaveState = 'idle' | 'saving' | 'error' | 'offline';
 
@@ -44,6 +46,13 @@ export interface FramePages {
   load: (boardId: string) => Promise<unknown>;
   /** Put a page back (or forward) as a step says. */
   apply: (frame: { boardId: string; path: string; text: string; tag?: number }, dir: 'undo' | 'redo') => void;
+  /** Whether somebody is typing or dragging in the frame, so that its page must not change under their hand. */
+  busy: (boardId: string) => boolean;
+  /**
+   * Give a shared style the value a step says, in every frame.
+   * @param from - The value it must still have; `null` replaces whatever it is.
+   */
+  shared: (name: string, value: string, from: string | null) => Promise<SharedDone>;
   /** The frame of a step is not on the canvas any more, or its page could not be read. */
   lost: () => void;
 }
@@ -388,24 +397,31 @@ export function useCanvasEditor(canvasId: string) {
     setTick((t) => t + 1);
   }, [apply]);
 
+  /** What waits for the undo of a shared style to be saved; `null` while there is none. */
+  const waiting = useRef<(() => void)[] | null>(null);
   const travel = useCallback(
     (dir: 'undo' | 'redo', force = false, only?: Step) => {
+      if (waiting.current) {
+        waiting.current.push(() => travelRef.current(dir, force, only));
+        return true;
+      }
       const cur = docRef.current;
       if (!cur) return false;
       const h = history.current;
       const next = only ?? h.next(dir);
       const frames = pages.current;
-      if (next?.kind === 'frame' && frames) {
-        if (!cur.boards.some((b) => b.id === next.boardId)) {
+      const page = next?.kind === 'shared' ? next.frame : next?.kind === 'frame' ? next : undefined;
+      if (next && page && frames) {
+        if (!cur.boards.some((b) => b.id === page.boardId)) {
           h.drop(next);
           setSteps((n) => n + 1);
           frames.lost();
           return false;
         }
-        if (frames.text(next.boardId, next.path) === undefined) {
-          frames.load(next.boardId).then(
+        if (frames.text(page.boardId, page.path) === undefined) {
+          frames.load(page.boardId).then(
             () => {
-              if (frames.text(next.boardId, next.path) !== undefined) travelRef.current(dir, force, only);
+              if (frames.text(page.boardId, page.path) !== undefined) travelRef.current(dir, force, only);
               else frames.lost();
             },
             () => frames.lost(),
@@ -414,6 +430,78 @@ export function useCanvasEditor(canvasId: string) {
         }
       }
       const now = { doc: cur, frameText: (id: string, path: string) => frames?.text(id, path) };
+      if (next?.kind === 'shared' && frames) {
+        const changed = force ? [] : h.clash(next, dir, now);
+        if (changed.length) {
+          setAsk({ dir, step: next, changed });
+          return false;
+        }
+        const [from, to] = dir === 'undo' ? [next.after, next.before] : [next.before, next.after];
+        const go = (way: 'undo' | 'redo', at: typeof now, shared: string, step: Step) => {
+          const out = way === 'undo' ? h.undo({ ...at, shared }, true, step) : h.redo({ ...at, shared }, true, step);
+          if (out.kind === 'done' && out.frame) frames.apply(out.frame, way);
+          setSteps((n) => n + 1);
+          return out.kind === 'done';
+        };
+        const text = page && frames.text(page.boardId, page.path);
+        /** Whether nothing was done in the frame since the step was started. */
+        const same = () => !page || frames.text(page.boardId, page.path) === text;
+        const save = () => {
+          waiting.current = [];
+          return frames.shared(next.name, to, force ? null : from);
+        };
+        if (dir === 'redo') {
+          // The step stays where it is until the save. The element keeps its own value till then, which looks the same
+          // as the shared one to come, so a save that fails leaves nothing to put back.
+          const last = h.last();
+          void save().then((done) => {
+            const queue = waiting.current ?? [];
+            waiting.current = null;
+            const doc = docRef.current;
+            if (!doc) return;
+            const there = h.next('redo') === next;
+            if (done.kind === 'saved') {
+              const kept =
+                !page || (same() && !frames.busy(page.boardId) && doc.boards.some((b) => b.id === page.boardId));
+              if (!there || !kept || !go('redo', { ...now, doc }, done.before, next)) {
+                // the frame has moved on: only the shared style was changed, before what was done since
+                h.drop(next);
+                h.insert({ kind: 'shared', name: next.name, before: done.before, after: next.after }, last);
+              }
+              setSteps((n) => n + 1);
+              queue.forEach((f) => f());
+              return;
+            }
+            setSteps((n) => n + 1);
+            if (done.kind === 'changed' && there)
+              setAsk({ dir, step: next, changed: [{ list: 'shared', id: next.name }] });
+          });
+          return true;
+        }
+        // the frame's part at once, so that what is done in it while the rest is being saved comes after it
+        if (!go(dir, now, from, next)) return false;
+        const moved = h.next('redo');
+        void save().then((done) => {
+          const queue = waiting.current ?? [];
+          waiting.current = null;
+          if (!docRef.current) return;
+          if (done.kind === 'saved') {
+            // over somebody's value: that is the one to come back to
+            if (moved?.kind === 'shared' && done.before !== from) h.replace(moved, { ...moved, after: done.before });
+            setSteps((n) => n + 1);
+            queue.forEach((f) => f());
+            return;
+          }
+          // nothing was saved, so nothing was undone, unless the frame was changed again since
+          const then = { ...now, doc: docRef.current };
+          if (!(moved && h.next('redo') === moved && same() && go('redo', then, to, moved)))
+            h.record({ kind: 'shared', name: next.name, before: next.before, after: next.after });
+          setSteps((n) => n + 1);
+          const step = h.next(dir);
+          if (done.kind === 'changed' && step) setAsk({ dir, step, changed: [{ list: 'shared', id: next.name }] });
+        });
+        return true;
+      }
       const out = dir === 'undo' ? h.undo(now, force, only) : h.redo(now, force);
       if (out.kind === 'none') return false;
       if (out.kind === 'conflict') {
@@ -451,6 +539,12 @@ export function useCanvasEditor(canvasId: string) {
     history.current.record(step);
     setSteps((n) => n + 1);
   }, []);
+  /** A shared style was changed, with the hand edit `tag` made for it as one step. */
+  const recordShared = useCallback((step: SharedStep, tag?: number) => {
+    const made = history.current.share(step, tag);
+    setSteps((n) => n + 1);
+    return made;
+  }, []);
   /** Fold a hand edit into the step `tag`; `false` when another was made since. */
   const mergeFrame = useCallback((tag: number, after: string) => history.current.mergeFrame(tag, after), []);
   /** The picture the box `mark` waited for is there, or does not come: no step shows the box as it was. */
@@ -459,13 +553,16 @@ export function useCanvasEditor(canvasId: string) {
     if (was) setSteps((n) => n + 1);
     return was;
   }, []);
+  const undoFrameToRef = useRef<(boardId: string, tag: number) => void>(() => {});
   /** Undo back to before the hand edit `tag`, whatever was done in the frame since. */
   const undoFrameTo = useCallback((boardId: string, tag: number) => {
+    if (waiting.current) return void waiting.current.push(() => undoFrameToRef.current(boardId, tag));
     for (let i = 0; i < 100; i++) {
       const next = history.current.next('undo');
       if (next?.kind !== 'frame' || next.boardId !== boardId || !travelRef.current('undo') || next.tag === tag) return;
     }
   }, []);
+  undoFrameToRef.current = undoFrameTo;
 
   /** Reload from the server (after adding a frame, restoring a version). Unsaved layout is kept. */
   const reload = useCallback(async () => {
@@ -568,7 +665,9 @@ export function useCanvasEditor(canvasId: string) {
     redo,
     /** Set by the canvas: the pages undo reaches into. */
     pages,
+    isLast: (step: Step | null) => history.current.isLast(step),
     recordFrame,
+    recordShared,
     mergeFrame,
     undoFrameTo,
     settleFrame,

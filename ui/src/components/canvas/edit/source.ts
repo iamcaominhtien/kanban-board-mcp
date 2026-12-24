@@ -28,10 +28,14 @@ export type Live =
   | { kind: 'attribute'; id: number; name: string; value: string | null }
   | { kind: 'text'; id: number; child: number | null; text: string }
   | { kind: 'insert'; parent: number; before: number | null; html: string; ids: Renumbering }
+  /** The same beside the element `by`, whose parent may be one the browser made. */
+  | { kind: 'beside'; by: number; after: boolean; html: string; ids: Renumbering }
   | { kind: 'move'; id: number; parent: number; before: number | null; ids: Renumbering }
   /** The elements `slots`, which stand in a row, change places among themselves into the order `order`. */
   | { kind: 'order'; slots: number[]; order: number[]; ids: Renumbering }
   | { kind: 'wrap'; id: number; html: string; ids: Renumbering }
+  /** The element goes and what is in it stays in its place. */
+  | { kind: 'unwrap'; id: number; ids: Renumbering }
   | { kind: 'remove'; id: number; ids: Renumbering }
   /** The editor's own `<style name>` in the head. `ids` is `null` when no element changed its number. */
   | { kind: 'block'; name: string; css: string | null; ids: Renumbering | null };
@@ -399,7 +403,8 @@ function attributeEdit(
   make: (raw: string | null) => AttributeEdit,
 ): Edit | null {
   const loc = el.sourceCodeLocation!;
-  const found = loc.attrs?.[name];
+  // a drawing's `viewBox` is kept under its small letters
+  const found = loc.attrs?.[name.toLowerCase()];
   if (found) {
     const raw = page.source.slice(found.startOffset, found.endOffset);
     const made = make(raw);
@@ -429,12 +434,13 @@ function rememberAttribute(page: Page, el: Element, name: string, value: string 
 
   const loc = el.sourceCodeLocation!;
   const attrs = (loc.attrs ??= {});
+  const key = name.toLowerCase();
   const space = edit.insert.length - edit.insert.trimStart().length;
   if (value === null) {
-    delete attrs[name];
+    delete attrs[key];
     el.attrs = el.attrs.filter((a) => a.name !== name);
   } else {
-    attrs[name] = {
+    attrs[key] = {
       ...loc.startTag!,
       startOffset: edit.at + space,
       endOffset: edit.at + edit.insert.length,
@@ -460,8 +466,9 @@ function checkStartTag(page: Page, el: Element, changed: string, value: string |
     const probe = parseFragment(`<x-probe${t.slice(name.length)}`).childNodes[0] as Element | undefined;
     return probe?.tagName === 'x-probe' ? probe.attrs : null;
   };
+  const small = changed.toLowerCase();
   const others = (attrs: Element['attrs']) =>
-    JSON.stringify(attrs.filter((a) => a.name !== changed).map((a) => [a.name, a.value]));
+    JSON.stringify(attrs.filter((a) => a.name !== small).map((a) => [a.name, a.value]));
   const before = read(was);
   const after = read(tag);
   const same =
@@ -471,7 +478,7 @@ function checkStartTag(page: Page, el: Element, changed: string, value: string |
     before &&
     after &&
     others(before) === others(after) &&
-    (after.find((a) => a.name === changed)?.value ?? null) === value;
+    (after.find((a) => a.name === small)?.value ?? null) === value;
   if (!same) throw new EditError('this element is written in a way that cannot be changed safely');
 }
 
@@ -550,8 +557,49 @@ export function insert(source: string, parent: number, index: number, markup: st
   const s = m.byId[parent];
   const spot = before === null ? s.kids.length : s.kids.indexOf(m.byId[before]);
   s.kids.splice(spot, 0, ...made.kids);
-  const next = applyEdits(source, [edit]);
-  sameElsewhere(m.root, next);
+  const { html, ids } = putIn(page, m.root, edit);
+  return { edits: [edit], live: [{ kind: 'insert', parent, before, html, ids }] };
+}
+
+/**
+ * Put new markup right before or after an element, also where its parent is not written in the page (the body the
+ * browser gives a table).
+ */
+export function insertBeside(source: string, id: number, side: 'before' | 'after', markup: string): Change {
+  const page = readPage(source);
+  const el = get(page, id);
+  const { start, end } = range(page, el);
+  const after = side === 'after';
+  const edit = { at: after ? end : start, remove: '', insert: markup };
+  const m = model(page);
+  const s = m.byId[id];
+  const kids = m.parents.get(s)!.kids;
+  const made = shape(parseFragment<DefaultTreeAdapterMap>(el.parentNode as Element, markup, {}));
+  kids.splice(kids.indexOf(s) + (after ? 1 : 0), 0, ...made.kids);
+  const { html, ids } = putIn(page, m.root, edit);
+  return { edits: [edit], live: [{ kind: 'beside', by: id, after, html, ids }] };
+}
+
+/**
+ * Change the words an element holds beside other elements, also when they were all deleted before.
+ * @param child - Which of its runs of words, as for `setText`.
+ * @param place - How many of its elements stand before that run; new words go there when it is gone.
+ */
+export function putWords(source: string, id: number, words: string, child: number | null, place: number): Change {
+  const el = get(readPage(source), id);
+  if (child === null) return setText(source, id, words, child);
+  const run = el.childNodes.filter(textNode)[child];
+  // when the run was emptied, the next one has its number: it stands after other elements
+  const before = run && el.childNodes.slice(0, el.childNodes.indexOf(run)).filter((n) => 'tagName' in n).length;
+  if (before === place) return setText(source, id, words, child);
+  return words ? insert(source, id, place, escapeText(words)) : { edits: [], live: [] };
+}
+
+/** Check that putting something in changes nothing else; gives it as the edit copy gets it, and the new numbers. */
+function putIn(page: Page, expected: Shape, edit: Edit): { html: string; ids: Renumbering } {
+  const { at, insert: markup } = edit;
+  const next = applyEdits(page.source, [edit]);
+  sameElsewhere(expected, next);
   const after = readPage(next);
   const ids = renumbering(page, after, (o) => (o >= at ? o + markup.length : o));
   // The new markup as the edit copy gets it, with the ids its elements have in the page now
@@ -565,7 +613,7 @@ export function insert(source: string, parent: number, index: number, markup: st
     from = here;
   });
   numbered += next.slice(from, at + markup.length);
-  return { edits: [edit], live: [{ kind: 'insert', parent, before, html: numbered, ids }] };
+  return { html: numbered, ids };
 }
 
 const FIXED = new Set(['html', 'head', 'body']);
@@ -752,6 +800,68 @@ export function wrap(source: string, id: number, open = '<div>'): Change {
   const at = tagEnd(open, 0);
   const html = `${open.slice(0, at)} data-kb-id="${wrapper}"${open.slice(at)}${close}`;
   return { edits: [edit], live: [{ kind: 'wrap', id, html, ids }] };
+}
+
+/**
+ * Take an element away and leave what is in it where it stands.
+ * @throws {EditError} When the page would then read differently elsewhere.
+ */
+export function unwrap(source: string, id: number): Change {
+  const page = readPage(source);
+  const el = get(page, id);
+  const c = chunk(page, el);
+  const loc = el.sourceCodeLocation!;
+  if (!loc.endTag) throw new EditError('this element never ends');
+  const inner = source.slice(loc.startTag!.endOffset, loc.endTag.startOffset);
+  const edit = { at: c.start, remove: c.raw, insert: inner };
+  const m = model(page);
+  const s = m.byId[id];
+  const p = m.parents.get(s)!;
+  p.kids.splice(p.kids.indexOf(s), 1, ...s.kids);
+  const next = applyEdits(source, [edit]);
+  sameElsewhere(m.root, next);
+  const [open, end] = [loc.startTag!.endOffset, c.start + c.raw.length];
+  const ids = renumbering(page, readPage(next), (o) => {
+    if (o < c.start) return o;
+    if (o === c.start) return null;
+    return o < end ? o - (open - c.start) : o - (c.raw.length - inner.length);
+  });
+  return { edits: [edit], live: [{ kind: 'unwrap', id, ids }] };
+}
+
+/** An element as it is written in the page, whole. */
+export function textOf(source: string, id: number): string {
+  const page = readPage(source);
+  return chunk(page, get(page, id)).closed;
+}
+
+/** One change of several made in a row: `at(i)` is the number the element `ids[i]` has by then. */
+export type Step = (source: string, at: (i: number) => number) => Change;
+
+/**
+ * Several changes of structure as one step. Each is made on the page the one before left, where the elements have
+ * other numbers: `at` follows them.
+ * @throws {EditError} When a change asks for an element an earlier one took out.
+ */
+export function following(source: string, ids: number[], steps: Step[]): Change {
+  const now: (number | undefined)[] = [...ids];
+  const at = (i: number) => {
+    const id = now[i];
+    if (id === undefined) throw new EditError('that part is not in the page any more');
+    return id;
+  };
+  return together(
+    source,
+    steps.map((step) => (s: string) => {
+      const change = step(s, at);
+      for (const live of change.live) {
+        if (!('ids' in live) || !live.ids) continue;
+        const moved = new Map(live.ids);
+        now.forEach((id, i) => (now[i] = id === undefined ? undefined : moved.get(id)));
+      }
+      return change;
+    }),
+  );
 }
 
 /** The rules of the editor's own `<style name>` block, or `null` when the page has none. */

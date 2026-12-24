@@ -248,6 +248,21 @@ the file changes and Undo gives back the same bytes.
   `shell/InsertPanel.tsx`). A click puts it in the selected box, else after the selected part, else at the end of the frame
   (`edit/landing.ts`); never inside a sentence, a list, a table, a button or a label. The foot of the list names the place. Each
   element carries its whole look itself, so it means the same in any page.
+* **Properties** (`props/`) opens by itself with one thing selected: a frame, a note, a label, an arrow, or parts of the open
+  frame. In a window under 900 px a "Show panel" button opens it. Each field writes the page through `PartsApi`
+  (`edit/parts.ts`) and is one undo step. A value set here is written on the element, so only what is selected changes.
+  * When a shared style gave the old value, "Change all N like this" is offered. It changes the shared style and takes the
+    element's own value away again, as one `SharedStep`. N counts every frame of the canvas (`edit/cascade.ts` reads which
+    declaration wins).
+  * A value the frame's own rules beat is said, with "Use my value" (`!important`); one that cannot win is taken back.
+  * A look (colour, size, space) of a part the frame draws itself goes in the frame's own rule block, so the frame keeps
+    running and nothing is asked. Changing its words or its place asks first, as before.
+* **Layers** (`shell/LayersTree.tsx`, `edit/tree.ts`) lists what the open or selected frame holds. What it sets is in the page:
+  `data-kb-name`, `data-kb-hidden` (with `display: none`), `data-kb-locked` (the canvas passes it by; the list still selects it)
+  and `data-kb-group` on a box made with Group.
+* **Arranging** (`edit/arrange.ts`): a freely placed part gets another place; one in line keeps its place in the page and moves
+  by the space around it. **Copy** (`edit/clipboard.ts`) remembers how each element looked, and pasting into another frame
+  writes on it what that frame would make different.
 * **An empty frame** opens as an empty page and offers "Blank" or a "Sign in" layout. Its page is written with the first change.
 * **Pictures** are chosen, dropped or pasted, and saved as files of the frame in `added-pictures/`, never inside the page text.
   Undo keeps working because the editor names every picture that its history still speaks of; the server drops the others only

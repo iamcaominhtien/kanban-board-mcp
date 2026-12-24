@@ -586,10 +586,10 @@ input.field:focus {
 .tabs {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   flex: none;
   height: 41px;
-  padding: 0 12px;
+  padding: 0 6px 0 12px;
   border-bottom: 1px solid var(--lk-border);
 }
 .tab {
@@ -1007,13 +1007,22 @@ input.field:focus {
 }
 
 /* ---- keyboard shortcuts ---- */
+.keysHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 20px;
+}
+.keysHead h3 {
+  margin: 0;
+}
 .keys {
   display: grid;
-  grid-template-columns: 0.7fr 1.3fr 1.1fr 1fr;
-  gap: 28px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 24px;
 }
 .keys h4 {
-  margin: 0 0 8px;
+  margin: 0 0 4px;
   color: var(--lk-text-muted);
   font-size: 11px;
   font-weight: 700;
@@ -1021,21 +1030,25 @@ input.field:focus {
   text-transform: uppercase;
 }
 .keys dl {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 8px 12px;
   margin: 0;
   font-size: 12px;
+}
+.keys dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--lk-border);
 }
 .keys dt {
   font-weight: 500;
 }
 .keys dd {
   margin: 0;
-  color: var(--lk-text-muted);
+  font-weight: 700;
   text-align: right;
 }
-@media (max-width: 1000px) {
+@media (max-width: 1160px) {
   .keys {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

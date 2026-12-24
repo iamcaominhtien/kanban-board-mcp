@@ -3,17 +3,22 @@ import type { CanvasDoc } from '../../../api/canvases';
 import type { Item, ListName } from '../edit/history';
 import type { Ask } from '../useCanvasEditor';
 
-const KIND: Record<ListName | 'frame', string> = {
+const KIND: Record<ListName | 'frame' | 'shared', string> = {
   pages: 'page',
   boards: 'frame',
   frame: 'frame',
   notes: 'note',
   arrows: 'arrow',
   labels: 'label',
+  shared: 'shared style',
 };
 
 function nameOf(ask: Ask, doc: CanvasDoc): string {
   const { list, id } = ask.changed[0];
+  if (list === 'shared') {
+    const words = id.replace(/^--(colou?r-)?/, '').replace(/-/g, ' ');
+    return `the shared style “${words[0].toUpperCase()}${words.slice(1)}”`;
+  }
   const where = list === 'frame' ? 'boards' : list;
   const now = (doc[where] as unknown as Item[]).find((i) => i.id === id);
   const then = ask.step.kind === 'plane' ? ask.step.changes.find((c) => c.id === id && c.list === where) : undefined;
@@ -37,7 +42,7 @@ export function askWords(ask: Ask, doc: CanvasDoc, by: string, me: string) {
   const back = ask.dir === 'undo' ? 'before' : 'after';
   const other = ask.dir === 'undo' ? 'Redo' : 'Undo';
   const title = who ? `${who} changed ${name} after your step` : `${name} was changed after your step`;
-  let body = `If you ${ask.dir} anyway, the ${kind} goes back to how it was ${back} your step, and their change to it is replaced. ${other} puts their change back.`;
+  let body = `If you ${ask.dir} anyway, the ${kind} goes back to how it was ${back} your step${list === 'shared' ? ' in every frame' : ''}, and their change to it is replaced. ${other} puts their change back.`;
   if (ask.changed.every((c) => c.stays)) {
     body = `If you ${ask.dir} anyway, only what your step changed goes back. Their change stays.`;
   } else if (takes) {

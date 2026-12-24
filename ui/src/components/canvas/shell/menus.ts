@@ -127,6 +127,7 @@ export interface FrameActions {
   size: (w: number, h: number) => void;
   fitHeight: () => void;
   customSize: () => void;
+  copy: () => void;
   duplicate: () => void;
   replace: () => void;
   download: (kind: DownloadKind) => void;
@@ -198,6 +199,7 @@ export function frameEntries(b: CanvasBoard, a: FrameActions): Entries {
             ],
           },
           'sep',
+          { label: 'Copy', icon: 'copy', keys: 'Ctrl C', run: a.copy, testId: 'canvas-menu-copy' },
           { label: 'Duplicate', icon: 'copy', keys: 'Ctrl D', run: a.duplicate, testId: 'canvas-menu-duplicate' },
           ...(b.kind === 'sketch' || b.kind === 'diagram'
             ? []
@@ -244,6 +246,9 @@ export function frameEntries(b: CanvasBoard, a: FrameActions): Entries {
 export interface PlaneActions {
   canEdit: boolean;
   canComment: boolean;
+  /** Paste what was copied; `null` when nothing was. */
+  paste: (() => void) | null;
+  selectAll: () => void;
   map: boolean;
   zoomed: boolean;
   tool: (t: 'board' | 'note' | 'arrow' | 'label' | 'comment') => void;
@@ -263,6 +268,15 @@ export function planeEntries(a: PlaneActions): Entries {
   return [
     ...(a.canEdit
       ? ([
+          {
+            label: 'Paste',
+            keys: 'Ctrl V',
+            off: a.paste ? undefined : 'Copy a frame first',
+            run: a.paste ?? undefined,
+            testId: 'canvas-menu-paste',
+          },
+          { label: 'Select all', keys: 'Ctrl A', run: a.selectAll, testId: 'canvas-menu-all' },
+          'sep',
           { label: 'New frame', icon: 'frame', keys: 'B', run: () => a.tool('board') },
           { label: 'Add note', icon: 'note', keys: 'N', run: () => a.tool('note') },
           { label: 'Add arrow', icon: 'arrow', keys: 'A', run: () => a.tool('arrow') },

@@ -81,7 +81,7 @@ describe('where a new thing goes', () => {
     expect(words('body')).toEqual(['Goes into: Whole frame, at the end', 'body', null]);
   });
   it('goes inside a box, and after anything else', () => {
-    expect(words('#card')).toEqual(['Goes inside: Group, at the end', 'card', null]);
+    expect(words('#card')).toEqual(['Goes inside: Container, at the end', 'card', null]);
     expect(words('#p')).toEqual(['Goes after: Text', 'card', null]);
     expect(words('#b')).toEqual(['Goes after: Button', 'body', 'u']);
   });

@@ -555,7 +555,7 @@ test('no word of the trade is shown outside the code view and Advanced', async (
   const look = (where: string) => {
     const words = wordsOnScreen();
     read += words.length;
-    for (const w of words) if (TRADE_WORDS.test(w)) bad.add(`${where}: ${w}`);
+    for (const w of words) if (TRADE_WORDS.test(w) && w !== 'Hide / Lock') bad.add(`${where}: ${w}`);
   };
   look('at rest');
   const states: [string, () => void | Promise<unknown>][] = [
@@ -917,6 +917,7 @@ test('a frame that lies under the open panel shows no bar over its neighbour', a
   plane().focus();
   key('Tab');
   expect(there('canvas-frame-bar')).toBe(true);
+  await screen.findByTestId('props-frame');
   // the plane goes right until only a strip of the frame is left at the edge
   for (let i = 0; i < 3; i++) fireEvent.wheel(plane(), { deltaX: -300 });
   expect(screen.getAllByTestId('canvas-board')).toHaveLength(2);

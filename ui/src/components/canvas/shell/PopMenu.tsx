@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { ShellIcon, type ShellIconName } from './ShellIcon';
+import { sayKeys } from './sayKeys';
 import styles from './Shell.module.css';
 
 /** One row of a menu. */
@@ -105,7 +106,13 @@ function Rows({
         } else if (e.key === 'ArrowLeft' && onBack) onBack();
         else if (e.key === 'Escape') (onBack ?? onClose)();
         else if (e.key === 'Tab') onClose();
-        else return e.stopPropagation(); // no other key reaches what is behind the menu
+        else if (e.key.length === 1 && e.key !== ' ' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          // a letter goes to the next row that begins with it
+          const next = [...rows.slice(at + 1), ...rows.slice(0, at + 1)].find((r) =>
+            r.dataset.name?.toLowerCase().startsWith(e.key.toLowerCase()),
+          );
+          next?.focus();
+        } else return e.stopPropagation(); // no other key reaches what is behind the menu
         e.preventDefault();
         e.stopPropagation();
       }}
@@ -166,6 +173,7 @@ function Row({
         tabIndex={-1}
         className={`${styles.item} ${open ? styles.itemOpen : ''} ${e.danger ? styles.itemDanger : ''}`}
         data-at={at}
+        data-name={e.label}
         data-testid={e.testId}
         data-hint={e.off || e.hint || undefined}
         data-hint-side="right"
@@ -177,7 +185,9 @@ function Row({
         </span>
         {e.label}
         {(e.keys || e.sub) && (
-          <span className={styles.itemEnd}>{e.sub ? <ShellIcon name="right" size={12} /> : e.keys}</span>
+          <span className={styles.itemEnd}>
+            {e.sub ? <ShellIcon name="right" size={12} /> : e.keys && sayKeys(e.keys)}
+          </span>
         )}
       </button>
       {open && e.sub && (

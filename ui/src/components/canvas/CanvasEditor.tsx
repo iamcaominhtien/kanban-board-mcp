@@ -60,6 +60,14 @@ import {
   type View,
 } from './planeMath';
 import { useCanvasEditor } from './useCanvasEditor';
+import type { Step } from './edit/history';
+import type { OneStep, PartsView } from './edit/parts';
+import { clipboard, hold } from './edit/clipboard';
+import { written } from './edit/rules';
+import { PropertiesTab, type Target } from './props/PropertiesTab';
+import { useShared } from './props/useShared';
+import { LABEL_SIZES, type FrameActions } from './props/PlanePanel';
+import { LayersTree } from './shell/LayersTree';
 import { AiChanges } from './safety/AiChanges';
 import { AiNotice } from './safety/AiNotice';
 import { noticeAt } from './safety/noticeAt';
@@ -116,6 +124,10 @@ const viewKey = (c: string, p: string) => `kanban-canvas-view:${c}:${p}`;
 const WIDE_WINDOW = 1600;
 const WIDE_PAGE = 1100;
 const RIGHT_WIDTH = 288;
+/** From this width of the canvas the Properties tab opens by itself with a selection; under it a button does. */
+const PROPS_WIDTH = 900;
+/** So long after a press on the plane: a double click must not find the panel under the pointer. */
+const PROPS_AFTER = 300;
 /** What a list over the plane covers of it, from its left edge. */
 const FLY_COVERS = 248;
 /** Under this width of free plane the map and the zoom sit above the tool bar. */
@@ -229,13 +241,22 @@ export function CanvasEditor({
   const [sel, setSel] = useState<string[]>(request.boardId ? [request.boardId] : []);
   // the right panel: one tab at a time, History over them; `parked` is the tab of a panel hidden with its chevron, or
   // of one brought back with "Show panel", which is there again when the canvas is opened next
-  const [parked, setParked] = useRemembered<'none' | 'comments' | 'design' | 'kept-comments' | 'kept-design'>(
+  const [parked, setParked] = useRemembered<'none' | 'comments' | 'design' | 'props' | 'kept-comments' | 'kept-design'>(
     'right-hidden',
     'none',
   );
   const [openedTab, setTab] = useState<'comments' | 'design' | null>(() =>
     parked === 'kept-comments' ? 'comments' : parked === 'kept-design' ? 'design' : null,
   );
+  // Properties is there while something is selected and no other tab is open; in a narrow canvas once it is asked for
+  const [propsAsked, setPropsAsked] = useState(false);
+  const [propsReady, setPropsReady] = useState(false);
+  const [askColour, setAskColour] = useState(0);
+  const [stylesKey, setStylesKey] = useState(0);
+  // the open frame as the panels beside it see it, and the layer whose name is being typed
+  const [parts, setParts] = useState<PartsView | null>(null);
+  const [layerNaming, setLayerNaming] = useState<Element | null>(null);
+  const layerNext = useRef<{ board: string; id: number | null } | null>(null);
   const [history, setHistory] = useState(false);
   const [version, setVersion] = useState<number | null>(null);
   // the left panel: as wide as the window allows, kept open, or hidden
@@ -355,16 +376,32 @@ export function CanvasEditor({
       }),
   );
   useEffect(() => () => void store.close(), [store]);
+  const shared = useShared(canvasId, canEdit, {
+    boards: () => ed.current()?.boards ?? [],
+    textOf: (b) => {
+      const f = store.get(b.id);
+      return f && store.text(b.id, f.entry, b.content?.rev ?? 0);
+    },
+    frames: () => planeRef.current?.querySelectorAll('iframe') ?? [],
+    editing: parts?.doc ?? null,
+  });
   const contentRev = (id: string) => ed.current()?.boards.find((b) => b.id === id)?.content?.rev ?? 0;
   ed.pages.current = {
     text: (id, path) => store.text(id, path, contentRev(id)),
     load: (id) => store.load(id, contentRev(id)),
+    busy: (id) => insideRef.current === id && !!frameEditor.current?.busy(),
     apply: ({ boardId, text, tag }, dir) => {
       store.set(boardId, text);
       if (insideRef.current === boardId && frameEditor.current) return frameEditor.current.travelled(tag, dir);
       // nobody is in the frame: what it shows is what the server has
       void store.leave(boardId);
       say(`${dir === 'undo' ? 'Undone' : 'Done again'} in “${boardById(boardId)?.name ?? 'a frame'}”.`);
+    },
+    shared: async (name, value, from) => {
+      const done = await shared.change(name, (was) => (from === null || was === from || was === value ? value : null));
+      if (done.kind === 'saved') setStylesKey((n) => n + 1);
+      if (done.kind === 'failed') say('Could not save the shared style. Try again when the connection is back.');
+      return done;
     },
     lost: () => say('That change was in a frame that is not here any more, so it was left out.'),
   };
@@ -455,23 +492,72 @@ export function CanvasEditor({
 
   // ---- the panels and the part of the plane they leave free ----
   const standing = left === 'open' || (left === 'auto' && bodyW >= (isPage ? WIDE_PAGE : WIDE_WINDOW));
-  const tab = openedTab === 'design' && !canEdit ? 'comments' : openedTab; // shared styles are for who may edit
+  // what the Properties tab is about: the open frame, or the one thing selected on the plane
+  const target: Target | null = useMemo(() => {
+    if (!doc || !canEdit || version !== null || sel.length !== 1) return null;
+    const [id] = sel;
+    const board = doc.boards.find((x) => x.id === id && x.page === pageId);
+    if (board) return { kind: 'board', item: board };
+    const note = pageNotes.find((x) => x.id === id);
+    if (note) return { kind: 'note', item: note };
+    const label = pageLabels.find((x) => x.id === id);
+    if (label) return { kind: 'label', item: label };
+    const arrow = pageArrows.find((x) => x.id === id);
+    return arrow ? { kind: 'arrow', item: arrow } : null;
+  }, [doc, canEdit, version, sel, pageId, pageNotes, pageLabels, pageArrows]);
+  const targeted = !!target;
+  useEffect(() => {
+    if (!targeted || inside) return setPropsReady(targeted);
+    let t = 0;
+    const look = () => {
+      // not in the middle of a drag
+      if (drag.current?.moved) t = window.setTimeout(look, 100);
+      else setPropsReady(true);
+    };
+    t = window.setTimeout(look, PROPS_AFTER);
+    return () => window.clearTimeout(t);
+  }, [targeted, inside]);
+  // the panel was hidden while another tab was open: it stays hidden until something else is selected
+  const [hidWith, setHidWith] = useState<string | null>(null);
+  const hid = !!sel.length && hidWith === sel.join(' ');
+  const propsWait = parked === 'props' || hid || (bodyW < PROPS_WIDTH && !propsAsked);
+  const props = targeted && (propsReady || !!inside || propsAsked) && !propsWait;
+  // shared styles are for who may edit
+  const tab = openedTab === 'design' && !canEdit ? 'comments' : (openedTab ?? (props ? 'props' : null));
   const rightOpen = !focus && (history || !!tab);
   const leftWidth = focus || left === 'hidden' ? 0 : standing ? 232 : 56;
   const flyOpen = !focus && !standing && left !== 'hidden' && !!fly;
   const freeW = win.w - (rightOpen ? RIGHT_WIDTH : 0);
+  /** The free width once one thing is selected, which opens the Properties tab. */
+  const freeWithOne = focus || (!rightOpen && (propsWait || !canEdit)) ? freeW : win.w - RIGHT_WIDTH;
   const narrow = freeW < NARROW_PLANE;
   const openTab = useCallback(
     (next: 'comments' | 'design') => {
       setHistory(false);
       setVersion(null);
       setTab(next);
+      setHidWith(null);
       setParked('none');
     },
     [setParked],
   );
+  /** Show the Properties tab of what is selected. */
+  const openProps = useCallback(() => {
+    setHistory(false);
+    setVersion(null);
+    setTab(null);
+    setPropsAsked(true);
+    setHidWith(null);
+    setParked('none');
+  }, [setParked]);
   const hiddenTab =
-    parked === 'design' && canEdit ? 'design' : parked === 'comments' || parked === 'design' ? 'comments' : null;
+    targeted && propsWait && !hid
+      ? 'props'
+      : parked === 'design' && canEdit
+        ? 'design'
+        : parked === 'comments' || parked === 'design'
+          ? 'comments'
+          : null;
   const closeRight = () => {
     if (history) {
       setHistory(false);
@@ -528,11 +614,11 @@ export function CanvasEditor({
       const below = narrow ? (showMap ? 200 : 140) : showMap ? 128 : 84;
       // over a chosen frame its bar stands above its name
       const above = ids?.length ? 68 : 30;
-      const room = { w: freeW - l, h: Math.max(200, win.h - above - below) };
+      const room = { w: (ids?.length === 1 ? freeWithOne : freeW) - l, h: Math.max(200, win.h - above - below) };
       const v = fitView(box, room, 24, ids?.length ? 2 : 1);
       return { ...v, x: v.x - l / v.zoom, y: v.y - above / v.zoom };
     },
-    [pageBoards, pageNotes, pageLabels, rectOf, win, flyOpen, freeW, narrow, showMap],
+    [pageBoards, pageNotes, pageLabels, rectOf, win, flyOpen, freeW, freeWithOne, narrow, showMap],
   );
   const fit = useCallback((ids?: string[]) => setView(viewFor(ids)), [viewFor]);
   // for what was only just added: it is on the plane by the time the picture is drawn
@@ -816,7 +902,7 @@ export function CanvasEditor({
           x: Math.round(p.x),
           y: Math.round(p.y),
           text: 'Label',
-          size: 20,
+          size: 24,
           rev: undefined as unknown as number,
         });
       });
@@ -1084,8 +1170,12 @@ export function CanvasEditor({
   // ---- editing a frame where it stands ----
   const moving = useRef<number | undefined>(undefined);
   useEffect(() => () => void (moving.current && cancelAnimationFrame(moving.current)), []);
+  /** What is to be done when the plane has arrived; another glide that takes over does it at its own end. */
+  const landing = useRef<(() => void)[]>([]);
+  const land = () => landing.current.splice(0).forEach((then) => then());
   /** Bring the plane to a view in a moment, not with a jump. */
   const glideTo = (to: View, then: () => void) => {
+    landing.current.push(then);
     const from = viewRef.current;
     const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     const began = performance.now();
@@ -1097,7 +1187,7 @@ export function CanvasEditor({
       const part = to.zoom === from.zoom ? k : (1 / from.zoom - 1 / zoom) / (1 / from.zoom - 1 / to.zoom);
       setView(t === 1 ? to : { zoom, x: from.x + (to.x - from.x) * part, y: from.y + (to.y - from.y) * part });
       moving.current = t === 1 ? undefined : requestAnimationFrame(step);
-      if (t === 1) then();
+      if (t === 1) land();
     };
     if (moving.current) cancelAnimationFrame(moving.current);
     step();
@@ -1110,6 +1200,7 @@ export function CanvasEditor({
     overtake.current = null;
     if (moving.current) cancelAnimationFrame(moving.current);
     moving.current = undefined;
+    land();
     lost();
   };
   const glideBy = (dx: number, dy: number, lost?: (back: () => void) => void) => {
@@ -1123,7 +1214,7 @@ export function CanvasEditor({
   const canEnter = (b: CanvasBoard | null | undefined): boolean =>
     canEdit && !!b && (b.kind === 'html' || b.kind === 'empty') && version === null;
   /** Open a frame for editing. `false` when it cannot be, and that was said. */
-  const enter = (id: string): boolean => {
+  const enter = (id: string, keepList = false): boolean => {
     const b = boardById(id);
     if (!b || !canEnter(b)) return false;
     if (inside === id) return true;
@@ -1136,23 +1227,24 @@ export function CanvasEditor({
     setTryId(null);
     setTool('select');
     setThread((t) => (t?.place === 'card' ? null : t));
-    setFly(null);
+    if (!keepList) setFly(null);
     setSel([id]);
     setInside(id);
     const v = viewRef.current;
+    const listCovers = keepList && flyOpen ? FLY_COVERS : 0;
     const seen =
       b.page === pageId &&
       v.zoom >= EDIT_ZOOM &&
-      (b.x - v.x) * v.zoom >= 0 &&
+      (b.x - v.x) * v.zoom >= listCovers &&
       (b.y - v.y) * v.zoom >= 22 &&
-      (b.x + b.w - v.x) * v.zoom <= freeW &&
+      (b.x + b.w - v.x) * v.zoom <= freeWithOne &&
       (b.y + b.h - v.y) * v.zoom <= win.h;
     if (seen) return true;
     const to = viewFor([id]);
     if (to.zoom < EDIT_ZOOM) {
       // too long to show whole: its top
       to.zoom = EDIT_ZOOM;
-      to.x = b.x + b.w / 2 - freeW / 2 / EDIT_ZOOM;
+      to.x = b.x + b.w / 2 - (freeWithOne + listCovers) / 2 / EDIT_ZOOM;
       to.y = b.y - 68 / EDIT_ZOOM;
     }
     setEntering(true);
@@ -1197,6 +1289,8 @@ export function CanvasEditor({
     }
     setAskFrame((v) => !v);
   };
+  const planeStep = useRef<{ tag: number; step: Step | null }>({ tag: 0, step: null });
+  const copiedFrames = useRef<string[] | null>(null);
   /** The press that closed the list: it does nothing more on the plane. */
   const spent = useRef<PointerEvent | null>(null);
   const closeInsert = (press?: PointerEvent) => {
@@ -1288,6 +1382,7 @@ export function CanvasEditor({
     frameEditor.current?.finish();
     if (moving.current) cancelAnimationFrame(moving.current);
     moving.current = undefined;
+    landing.current = [];
     overtake.current = null;
     insideRef.current = null;
     setEntering(false);
@@ -1355,10 +1450,20 @@ export function CanvasEditor({
     const carried = frames.some(
       (b) => commentsByBoard[b.id] || doc?.arrows.some((a) => a.from === b.id || a.to === b.id),
     );
+    const kinds = (['notes', 'labels', 'arrows'] as const).map((l) => (doc?.[l] ?? []).filter((x) => ids.has(x.id)));
+    const others = kinds.flat().length;
+    const word = kinds[0].length ? 'note' : kinds[1].length ? 'label' : 'arrow';
     const step = removeItems(ids);
     setSel([]);
-    if (!step || !frames.length) return;
-    const what = frames.length === 1 ? `“${frames[0].name}”` : `${frames.length} frames`;
+    if (!step) return;
+    const what =
+      frames.length === 1
+        ? `“${frames[0].name}”`
+        : frames.length
+          ? `${frames.length} frames`
+          : others === 1
+            ? `the ${word}`
+            : `${others} things`;
     const tail = carried ? `, with ${frames.length === 1 ? 'its' : 'their'} comments and arrows` : '';
     say(`Deleted ${what}${tail}.`, {
       label: 'Undo',
@@ -1576,6 +1681,7 @@ export function CanvasEditor({
   };
   const changedBy = (ask: NonNullable<typeof ed.ask>) => {
     const { list, id } = ask.changed[0];
+    if (list === 'shared') return '';
     // new content names its writer; for a move or a rename, whoever saved the canvas when it was noticed
     if (list === 'boards' && ask.step.kind === 'plane') {
       const then = ask.step.changes.find((c) => c.list === list && c.id === id);
@@ -1862,6 +1968,7 @@ export function CanvasEditor({
           }),
         fitHeight: () => patchBoard(b.id, (x) => void (x.fit = true)),
         customSize: () => setAsking({ what: 'size', id: b.id }),
+        copy: () => copyFrames([b]),
         duplicate: () => void duplicate([b]),
         replace: () => {
           void leaveFrame();
@@ -1899,6 +2006,8 @@ export function CanvasEditor({
       entries: planeEntries({
         canEdit,
         canComment,
+        paste: clipboard() || copiedFrames.current?.some((id) => boardById(id)) ? pasteFrames : null,
+        selectAll,
         map: showMap,
         zoomed: Math.round(view.zoom * 100) !== 100,
         tool: pickTool,
@@ -1964,6 +2073,169 @@ export function CanvasEditor({
     setResizing(null);
     return true;
   };
+  // ---- the Properties tab ----
+  const patchTarget = (part: Record<string, unknown>, step?: OneStep) => {
+    if (!target) return;
+    const list = `${target.kind}s` as 'boards' | 'notes' | 'arrows' | 'labels';
+    // letters typed and arrows pressed in a row are one step, until something else was done
+    const merge = step?.tag !== undefined && step.tag === planeStep.current.tag && ed.isLast(planeStep.current.step);
+    const made = ed.mutate(
+      (d) => {
+        const x = (d[list] as { id: string }[]).find((i) => i.id === target.item.id);
+        if (x) Object.assign(x, part);
+      },
+      merge ? { history: 'merge' } : {},
+    );
+    if (merge) return;
+    planeStep.current = { tag: planeStep.current.tag - 1, step: made };
+    if (step) step.tag = planeStep.current.tag;
+  };
+  const frameActions = (b: CanvasBoard): FrameActions => ({
+    rename: (name) => nameFrame(b.id, name),
+    patch: patchTarget,
+    fit: () => patchBoard(b.id, (x) => void (x.fit = true)),
+    customSize: () => setAsking({ what: 'size', id: b.id }),
+    earlier: () => setEarlierFor(b.id),
+    replace: () => {
+      void leaveFrame();
+      replaceFor.current = b.id;
+      replaceInput.current?.click();
+    },
+    openSource: () => editBoard(b.id),
+    enter: canEnter(b) ? () => void enter(b.id) : undefined,
+    code: b.kind === 'html' || b.kind === 'empty' ? () => openCode(b.id) : undefined,
+  });
+  const changeAll = async ({
+    name,
+    value,
+    tag,
+  }: {
+    name: string;
+    value: (was: string) => string;
+    tag: number | undefined;
+  }) => {
+    const done = await shared.change(name, value);
+    if (done.kind !== 'saved') {
+      if (tag !== undefined && insideRef.current) ed.undoFrameTo(insideRef.current, tag);
+      say('Could not change the shared style. Try again when the connection is back.');
+      return null;
+    }
+    const step = ed.recordShared({ kind: 'shared', name, before: done.before, after: done.after }, tag);
+    return { undo: () => void ed.undo(step), last: () => ed.isLast(step) };
+  };
+  /** Parts of other frames that "Change all" would change, while it is pointed at. */
+  const [otherMarks, setOtherMarks] = useState<Awaited<ReturnType<typeof shared.places>>>([]);
+  const marking = useRef(0);
+  const markOthers = (of: { name: string; props: string[] } | null) => {
+    const mine = (marking.current += 1);
+    if (!of) return setOtherMarks((was) => (was.length ? [] : was));
+    const wanted = () => mine === marking.current;
+    // not for a pointer that only passes over the button
+    window.setTimeout(() => {
+      if (!wanted()) return;
+      void shared.places(inside, of.name, of.props, wanted).then((all) => wanted() && setOtherMarks(all));
+    }, 120);
+  };
+  const shareColour = async (label: string, css: string) => {
+    const name = await shared.add(label, css);
+    say(name ? `“${label}” is a shared colour now.` : 'Could not save the shared colour. Try again.');
+    return name;
+  };
+
+  // ---- the list of layers ----
+  // the list does not lie on the frame it is about
+  const clearOf = useRef(() => {});
+  clearOf.current = () => {
+    const b = boardById(inside ?? oneBoard?.id ?? '');
+    const v = viewRef.current;
+    if (!b || (b.x - v.x) * v.zoom >= FLY_COVERS || (b.x + b.w - v.x) * v.zoom <= 0) return;
+    const aside = { ...v, x: b.x - (FLY_COVERS + 24) / v.zoom };
+    glideTo((b.x + b.w - aside.x) * v.zoom <= freeWithOne ? aside : viewFor([b.id]), () => undefined);
+  };
+  const layersOver = flyOpen && fly === 'layers';
+  /** The list and the open frame are worked in together, where there is room for both. */
+  const layersStay = layersOver && !!inside && freeWithOne - FLY_COVERS >= 360;
+  useEffect(() => {
+    if (layersOver) clearOf.current();
+  }, [layersOver]);
+  /** `seen`: how wide the plane was until now. */
+  const underPanel = useRef<(seen: number) => void>(() => {});
+  underPanel.current = (seen) => {
+    const b = boardById(inside ?? '');
+    const v = viewRef.current;
+    if (!b) {
+      // a note or words just put at the edge: they are typed in there
+      const it = target?.kind === 'note' || target?.kind === 'label' ? target.item : null;
+      const put = it && { x: it.x, w: 'size' in it ? Math.max(80, it.text.length * it.size * 0.6) : it.w };
+      const over = put ? (put.x + put.w - v.x) * v.zoom + 24 - freeW : 0;
+      if (put && over > 0 && (put.x - v.x) * v.zoom < seen) setView({ ...v, x: v.x + over / v.zoom });
+      return;
+    }
+    const right = (b.x + b.w - v.x) * v.zoom;
+    // one that was seen whole and now lies under the panel; somebody who looks at a part of it stays there
+    if (right > freeW && right <= seen && b.x >= v.x) glideTo(viewFor([b.id]), () => undefined);
+  };
+  const wide = useRef(win.w);
+  useEffect(() => {
+    const seen = Math.max(wide.current, win.w);
+    wide.current = win.w;
+    if (rightOpen) underPanel.current(seen);
+  }, [rightOpen, win.w]);
+  const openLayer = (id: number | null) => {
+    const b = oneBoard;
+    if (!b || !canEnter(b)) return;
+    layerNext.current = { board: b.id, id };
+    if (!enter(b.id, true)) layerNext.current = null;
+  };
+  const renameLayer = (el: Element) => {
+    if (left === 'hidden') setLeft('auto');
+    setFocus(false);
+    if (standing) setFly(null);
+    else setFly('layers');
+    setLayerNaming(el);
+  };
+
+  /** Ctrl F6: the next part of the editor takes the keyboard. */
+  const nextPart = (back: boolean) => {
+    const root = rootRef.current;
+    if (!root) return;
+    const stops = [
+      '[data-bar]',
+      '[data-testid="canvas-left"], [data-testid="canvas-rail"]',
+      '[data-testid="canvas-plane"]',
+      '[data-testid="canvas-tools"]',
+      '[data-testid="canvas-right"]',
+    ]
+      .map((s) => root.querySelector<HTMLElement>(s))
+      .filter((x): x is HTMLElement => !!x);
+    const from = document.activeElement;
+    const at = stops.findIndex((s) => s.contains(from) && !(s === planeRef.current && from !== s));
+    const next = stops[(at + (back ? -1 : 1) + stops.length * 2) % stops.length];
+    const first =
+      next === planeRef.current
+        ? next
+        : next.querySelector<HTMLElement>(
+            '[role="tab"][aria-selected="true"], [role="treeitem"][tabindex="0"], button:not(:disabled), input, a[href]',
+          );
+    root.dataset.by = 'keys';
+    first?.focus({ preventScroll: true });
+  };
+  /** Frames copied on the plane, for Ctrl V there. */
+  const copyFrames = (of = selectedBoards) => {
+    if (!of.length) return;
+    copiedFrames.current = of.map((b) => b.id);
+    // Ctrl V inside a frame does not bring back what was copied before
+    hold(null);
+    say(of.length === 1 ? `Copied “${of[0].name}”.` : `Copied ${of.length} frames.`);
+  };
+  const selectAll = () => setSel([...pageBoards, ...pageNotes, ...pageLabels].map((x) => x.id));
+  const pasteFrames = () => {
+    // a part copied since is what was copied last
+    const boards = clipboard() ? [] : (copiedFrames.current?.map(boardById).filter((b): b is CanvasBoard => !!b) ?? []);
+    if (boards.length) void duplicate(boards);
+    else if (clipboard()) say('Open a frame first, then paste. What you copied goes into it.');
+  };
+
   /** Escape takes away one thing at a time, the nearest first, and closes the editor only when nothing is left. */
   const escape = () => {
     if (cancelDrag() || frameEditor.current?.cancel()) return;
@@ -1977,14 +2249,14 @@ export function CanvasEditor({
     else if (tool !== 'select') setTool('select');
     else if (thread?.place === 'card') setThread(null);
     // a list opened over the frame goes before what is selected in it
-    else if (inside && fly) closeFly();
+    else if (inside && fly && (!layersStay || document.activeElement?.closest('[data-fly]'))) closeFly();
     else if (inside) {
       if (!frameEditor.current?.up()) void leaveFrame();
     } else if (version !== null) setVersion(null);
     else if (fly) closeFly();
     else if (rightOpen && history) closeRight();
     else if (rightOpen && thread) setThread(null);
-    else if (rightOpen) closeRight();
+    else if (rightOpen && tab !== 'props') closeRight();
     else if (focus) setFocus(false);
     else if (sel.length) setSel([]);
     else if (!isPage && !inline) close();
@@ -2014,8 +2286,16 @@ export function CanvasEditor({
       const t = e.target as HTMLElement;
       if (composing(e) || e.defaultPrevented) return;
       const typing = !!t.closest('input, textarea, select, [contenteditable=true]');
+      // it leaves a field as well as a list or a bar
+      if ((e.ctrlKey || e.metaKey) && e.key === 'F6' && rootRef.current?.contains(t)) {
+        e.preventDefault();
+        nextPart(e.shiftKey);
+        return;
+      }
       // a field that has its own use for Escape keeps it; one that has not lets it through
-      if (typing && e.key !== 'Escape') return;
+      // in a field where nothing is half typed, Undo is the editor's: the field has nothing to take back
+      const undoes = (e.ctrlKey || e.metaKey) && !e.altKey && /^[zy]$/i.test(e.key);
+      if (typing && e.key !== 'Escape' && !(undoes && t.matches('select, [type="checkbox"], [data-untyped]'))) return;
       // another canvas layer (the source editor, a dialog) is on top: its keys are its own
       if (Array.from(document.querySelectorAll('[data-canvas-layer]')).some((el) => el !== rootRef.current)) return;
       if (document.querySelector('[data-sketch-layer], [data-diagram-layer]')) return;
@@ -2045,9 +2325,27 @@ export function CanvasEditor({
         setLook(look === 'dark' ? 'light' : 'dark');
         return;
       }
+      const letter = e.code?.startsWith('Key') ? e.code.slice(3).toLowerCase() : key;
+      const forFrame = mod
+        ? !e.altKey && (['a', 'c', 'x', 'v', 'g'].includes(letter) || (e.shiftKey && ['h', 'l'].includes(letter)))
+        : e.altKey && !e.shiftKey && ['a', 'h', 'd'].includes(letter);
+      if (forFrame && inside) {
+        if (tool === 'select' && frameEditor.current?.key(e)) e.preventDefault();
+        else if (letter === 'a') e.preventDefault();
+        if (letter === 'c' || letter === 'x') copiedFrames.current = null;
+        return;
+      }
+      if (mod && !e.shiftKey && !e.altKey && canEdit && (letter === 'c' || letter === 'v')) {
+        if (letter === 'c' && window.getSelection()?.toString()) return; // marked words are copied by the browser
+        if (letter === 'c') copyFrames();
+        else pasteFrames();
+        return;
+      }
       if (mod && key === 'a') {
         // the browser would mark every word of the editor
         if (t !== document.body || !isPage) e.preventDefault();
+        if (canEdit && version === null && (t === planeRef.current || t === document.body) && tool === 'select')
+          selectAll();
         return;
       }
       if (mod && key === 'f') {
@@ -2187,6 +2485,32 @@ export function CanvasEditor({
   while (dot < 10) dot *= 2;
   const bg = { backgroundSize: `${dot}px ${dot}px`, backgroundPosition: `${-view.x * z}px ${-view.y * z}px` };
   const rootClass = `${styles.root} ${shell.shell} ${isPage ? styles.pageHost : styles.layer}`;
+
+  // the layers of a frame that is only selected are read from its page
+  const layersShown = canEdit && !focus && left !== 'hidden' && (standing ? fly !== 'deleted' : fly === 'layers');
+  const layersOf = layersShown && oneBoard && (oneBoard.kind === 'html' || oneBoard.kind === 'empty') ? oneBoard : null;
+  const layersRev = layersOf?.content?.rev ?? 0;
+  const layersId = layersOf?.id;
+  const reads = !!layersId && !inside;
+  const [stillPage, setStillPage] = useState<{ id: string; doc: Document } | null>(null);
+  useEffect(() => {
+    if (!layersId || !reads) return;
+    let on = true;
+    store.load(layersId, layersRev).then(
+      (f) => on && setStillPage({ id: layersId, doc: written(f.text) }),
+      () => on && setStillPage(null),
+    );
+    return () => void (on = false);
+  }, [layersId, layersRev, reads, store]);
+  // the layer that was clicked before its frame was open
+  useEffect(() => {
+    const next = layerNext.current;
+    if (!parts || !next) return;
+    layerNext.current = null;
+    if (parts.boardId !== next.board) return;
+    const el = next.id === null ? parts.doc.body : parts.doc.querySelector(`[data-kb-id="${next.id}"]`);
+    if (el) parts.api.select([el], true);
+  }, [parts]);
 
   if (ed.status !== 'ready' || !doc || !canvas) {
     const opening = (
@@ -2366,6 +2690,23 @@ export function CanvasEditor({
       onNew={() => void doAddBoard('empty')}
     />
   );
+  // a frame that has just been left is still told about until the next drawing
+  const openParts =
+    parts && parts.boardId === inside && parts.doc.defaultView && parts.sel.every((el) => el.isConnected)
+      ? parts
+      : null;
+  const layersList = canEdit && (
+    <LayersTree
+      key={layersOf?.id}
+      view={openParts}
+      still={stillPage && stillPage.id === layersOf?.id ? stillPage.doc : null}
+      frameName={layersOf?.name ?? null}
+      renaming={layerNaming}
+      onRenaming={setLayerNaming}
+      onOpen={openLayer}
+      onMenu={(at, entries, label, testId) => showMenu({ at, entries, label, testId })}
+    />
+  );
   const deletedList = (
     <RecentlyDeleted
       canvasId={canvasId}
@@ -2418,6 +2759,7 @@ export function CanvasEditor({
         <>
           {pagesList(hideLeft)}
           {framesList}
+          {layersList}
         </>
       )}
       {canEdit && (
@@ -2444,11 +2786,18 @@ export function CanvasEditor({
       {fly && (
         <FlyOut
           key={fly}
-          label={fly === 'pages' ? 'Pages' : fly === 'frames' ? 'Frames' : 'Recently deleted'}
+          label={{ pages: 'Pages', frames: 'Frames', layers: 'Layers', deleted: 'Recently deleted' }[fly]}
           testId={fly === 'pages' ? 'canvas-page-menu' : `canvas-${fly}-list`}
+          stays={layersStay}
           onClose={() => setFly(null)}
         >
-          {fly === 'pages' ? pagesList(keepOpen, true) : fly === 'frames' ? framesList : deletedList}
+          {fly === 'pages'
+            ? pagesList(keepOpen, true)
+            : fly === 'frames'
+              ? framesList
+              : fly === 'layers'
+                ? layersList
+                : deletedList}
         </FlyOut>
       )}
     </>
@@ -2878,6 +3227,16 @@ export function CanvasEditor({
           </span>
         );
       })}
+      {otherMarks
+        .filter((m) => m.page === pageId)
+        .map((m, i) => (
+          <div
+            key={i}
+            className={planeStyles.marked}
+            style={{ left: sx(m.x) - 2, top: sy(m.y) - 2, width: m.width * z + 4, height: m.height * z + 4 }}
+            data-testid="other-marked"
+          />
+        ))}
       {insideBoard && (
         <FrameGuard
           key={insideBoard.id}
@@ -2948,6 +3307,12 @@ export function CanvasEditor({
                 : undefined
             }
             onLeave={() => void leaveFrame()}
+            onParts={setParts}
+            onRename={renameLayer}
+            onColour={() => {
+              openProps();
+              setAskColour((n) => n + 1);
+            }}
             onFail={(e) => {
               void leaveFrame();
               fail('Could not open the frame', e);
@@ -3077,12 +3442,12 @@ export function CanvasEditor({
           room={freeW}
           label="Text size"
         >
-          {[14, 20, 32, 48].map((s) => (
+          {LABEL_SIZES.map(({ id, label, size: s }) => (
             <button
-              key={s}
+              key={id}
               type="button"
               className={`${shell.btn} ${shell.small} ${oneLabel.size === s ? shell.on : ''}`}
-              aria-label={`Text size ${s}`}
+              aria-label={`Text size ${label.toLowerCase()}`}
               aria-pressed={oneLabel.size === s}
               onClick={() =>
                 ed.mutate((d) => {
@@ -3091,7 +3456,7 @@ export function CanvasEditor({
                 })
               }
             >
-              {s}
+              {label}
             </button>
           ))}
         </FloatBar>
@@ -3201,7 +3566,9 @@ export function CanvasEditor({
   const rightPanel = rightOpen && (
     <aside
       className={shell.right}
-      aria-label={history ? 'History' : tab === 'design' ? 'Shared styles' : 'Comments'}
+      aria-label={
+        history ? 'History' : tab === 'design' ? 'Shared styles' : tab === 'props' ? 'Properties' : 'Comments'
+      }
       data-ui
       data-right
       data-testid="canvas-right"
@@ -3243,6 +3610,20 @@ export function CanvasEditor({
       ) : (
         <>
           <div className={shell.tabs} role="tablist" aria-label="Panel">
+            {canEdit && (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === 'props'}
+                aria-disabled={!target}
+                className={`${shell.tab} ${tab === 'props' ? shell.tabOn : ''}`}
+                data-hint={target ? undefined : 'Select something first'}
+                onClick={() => target && openProps()}
+                data-testid="canvas-tab-properties"
+              >
+                Properties
+              </button>
+            )}
             <button
               type="button"
               role="tab"
@@ -3274,6 +3655,8 @@ export function CanvasEditor({
               data-hint="Hide panel"
               onClick={() => {
                 setParked(tab ?? 'comments');
+                setHidWith(tab === 'props' ? null : sel.join(' '));
+                setPropsAsked(false);
                 setTab(null);
               }}
               data-testid="canvas-right-hide"
@@ -3282,8 +3665,36 @@ export function CanvasEditor({
             </button>
           </div>
           <div className={shell.pane} role="tabpanel">
-            {tab === 'design' ? (
+            {tab === 'props' && target ? (
+              <FrameGuard
+                key={`${target.item.id} ${inside === target.item.id}`}
+                onFault={() => {
+                  void leaveFrame();
+                  setSel([]);
+                  say('Something went wrong here. What you changed before is kept. Select it again to go on.');
+                }}
+              >
+                <PropertiesTab
+                  target={target}
+                  view={openParts}
+                  least={LEAST}
+                  most={MOST}
+                  frame={target.kind === 'board' ? frameActions(target.item) : frameActions({} as CanvasBoard)}
+                  nameOf={(id) => boardById(id)?.name ?? (doc.notes.some((n) => n.id === id) ? 'A note' : 'A frame')}
+                  onPatch={patchTarget}
+                  onDelete={() => removeSelection()}
+                  tokens={shared.tokens}
+                  elsewhere={(name, props) => shared.elsewhere(inside, name, props)}
+                  onMarkOthers={markOthers}
+                  onChangeAll={changeAll}
+                  onShare={shareColour}
+                  onCode={() => inside && openCode(inside)}
+                  askColour={askColour}
+                />
+              </FrameGuard>
+            ) : tab === 'design' ? (
               <DesignSystemPanel
+                key={stylesKey}
                 canvasId={canvasId}
                 projectId={canvas.projectId}
                 canEdit={canEdit}
@@ -3293,15 +3704,7 @@ export function CanvasEditor({
                     doc.boards.some((b) => b.page === p.id),
                 )}
                 onOpenSpecPage={showStyleFrames}
-                onLiveTokens={(tokens) => {
-                  planeRef.current?.querySelectorAll('iframe').forEach((f) => {
-                    try {
-                      f.contentWindow?.postMessage({ type: 'kb-ds-tokens', tokens }, '*');
-                    } catch {
-                      /* ignore */
-                    }
-                  });
-                }}
+                onLiveTokens={shared.show}
                 onSaved={(_ds, needsReload) => {
                   if (needsReload) setReloadKey((k) => k + 1);
                 }}
@@ -3513,8 +3916,9 @@ export function CanvasEditor({
                       <button
                         type="button"
                         className={shell.btn}
-                        aria-label={`Show panel: ${hiddenTab === 'design' ? 'Shared styles' : 'Comments'}`}
+                        aria-label={`Show panel: ${hiddenTab === 'props' ? 'Properties' : hiddenTab === 'design' ? 'Shared styles' : 'Comments'}`}
                         onClick={() => {
+                          if (hiddenTab === 'props') return openProps();
                           openTab(hiddenTab);
                           setParked(`kept-${hiddenTab}`);
                         }}

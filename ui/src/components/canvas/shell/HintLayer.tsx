@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { sayKeys } from './sayKeys';
 import styles from './Shell.module.css';
 
 /** How long the pointer or the keyboard rests on a control before its hint shows. */
@@ -84,7 +85,7 @@ export function HintLayer({ root }: { root: RefObject<HTMLElement | null> }) {
   return (
     <div ref={ref} className={styles.hint} role="tooltip" data-testid="canvas-hint">
       {shown.text}
-      {shown.keys && <span className={styles.hintKey}>{shown.keys}</span>}
+      {shown.keys && <span className={styles.hintKey}>{sayKeys(shown.keys)}</span>}
     </div>
   );
 }

@@ -93,7 +93,7 @@ export function TopBar(p: Props) {
   const back = useRef(false);
   useEffect(() => setTyped(p.title), [p.title]);
   return (
-    <div className={styles.bar}>
+    <div className={styles.bar} data-bar>
       <div className={styles.barIn}>
         {p.canEdit ? (
           <input
