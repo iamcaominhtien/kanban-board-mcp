@@ -628,6 +628,11 @@ export default {
         same(await p.getByText('was changed after your step').count(), 0, 'nothing is asked');
         await leave();
         await until(async () => (await bytesOf('still')) === before, 'both steps taken back');
+        // the version brought back reads the same as `before`: two presses that did nothing would look alike
+        await p.keyboard.press('Control+Shift+z');
+        await until(async () => (await bytesOf('still')).includes('<h1>Hai lần</h1>'), 'there was a step to do again');
+        await p.keyboard.press('Control+z');
+        await until(async () => (await bytesOf('still')) === before, 'and it is taken back');
       });
       await s.step('what could not be saved is told about when the canvas is opened again', async () => {
         const content = (u) => u.pathname.endsWith('/content');
