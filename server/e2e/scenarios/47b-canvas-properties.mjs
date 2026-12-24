@@ -1,0 +1,523 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { ensureProject, addMember, createTicket } from '../lib/ui.mjs';
+
+// The Properties tab, the list of layers and arranging inside a frame: every field changes the page the server keeps
+// and Undo gives back the first bytes; lining up and equal gaps to one pixel; a colour for one element, then for all that
+// share it, in every frame; rename, reorder, hide, lock, group; copy into another frame; the shortcuts inside a frame and
+// on the plane; a value the frame overrides; a frame that draws itself keeps running; somebody else has the frame;
+// the window sizes the editor is used at.
+const page = (css, body) =>
+  `<!doctype html>\n<html lang="vi">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width">\n<style>\n  body{margin:0;padding:24px;font-family:system-ui,sans-serif;background:#fff;color:#1c2620}\n  ${css}\n</style>\n</head>\n<body>\n${body}\n</body>\n</html>\n`;
+const SIGN =
+  'h1{font-size:24px;margin:0 0 16px} form{display:flex;flex-direction:column;gap:12px;padding:16px;border:1px solid #d7dbd1;border-radius:12px} input{height:40px;border:1px solid #c5cabf;border-radius:8px;padding:0 12px;font:inherit} .cta{height:44px;border:0;border-radius:10px;background:var(--color-accent);color:#fff;font:inherit;font-weight:700} a{color:var(--color-accent)}';
+const FRAMES = {
+  signin: page(
+    SIGN,
+    '<h1>Chào mừng trở lại</h1>\n<form data-kb-name="Form">\n  <input type="email" placeholder="Email">\n  <input type="password" placeholder="Mật khẩu">\n  <button class="cta" type="button">Đăng nhập</button>\n</form>\n<p id="after">Chưa có tài khoản? <a href="#">Đăng ký</a></p>',
+  ),
+  reset: page(SIGN, '<h1>Đặt lại mật khẩu</h1>\n<form><input type="email" placeholder="Email"><button class="cta" type="button">Gửi liên kết</button></form>'),
+  free: page(
+    'h1{font-size:18px} button{background:#ddd;border:0} .box{position:absolute;width:80px;height:40px;background:#2e6f40;color:#fff} body{position:relative;min-height:380px}',
+    '<h1>Tự do</h1>\n<div class="box" id="a" style="left: 24px; top: 80px">A</div>\n<div class="box" id="b" style="left: 60px; top: 150px; width: 120px">B</div>\n<div class="box" id="c" style="left: 230px; top: 240px">C</div>',
+  ),
+  rules: page('.card p{color:#a33 !important;font-size:18px}', '<div class="card"><p id="p1">Màu cứng</p><p id="p2">Khác</p></div>'),
+  drawn: page(
+    'button{width:120px;height:40px}',
+    `<div id="app"></div>
+<script>
+  let n = 0;
+  document.getElementById('app').innerHTML = '<p>Đơn mới</p><button type="button">Bấm 0</button>';
+  document.querySelector('button').onclick = (e) => { e.target.textContent = 'Bấm ' + (++n); };
+</script>`,
+  ),
+};
+const STYLES = {
+  source_canvas_id: null,
+  shared_css: '',
+  components: [],
+  tokens: [
+    { name: '--color-accent', value: '#2e6f40', group: 'color', label: 'Accent' },
+    { name: '--color-ink', value: '#1c2620', group: 'color', label: 'Ink' },
+  ],
+};
+
+export default {
+  name: 'Canvas: properties, layers and arranging inside a frame',
+  async run(s) {
+    const p = s.page;
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'kb-props-'));
+    for (const [name, text] of Object.entries(FRAMES)) {
+      fs.mkdirSync(path.join(folder, name));
+      fs.writeFileSync(path.join(folder, name, 'index.html'), text);
+    }
+    const until = async (fn, what, ms = 8000) => {
+      const t0 = Date.now();
+      for (;;) {
+        if (await fn().catch(() => false)) return;
+        if (Date.now() - t0 > ms) throw new Error(`timed out waiting for: ${what}`);
+        await p.waitForTimeout(80);
+      }
+    };
+    const same = (got, want, what) => {
+      if (JSON.stringify(got) !== JSON.stringify(want)) throw new Error(`${what}: ${JSON.stringify(got)}, not ${JSON.stringify(want)}`);
+    };
+    const yes = (ok, what) => {
+      if (!ok) throw new Error(what);
+    };
+    const api = (method, url, data, actor = 'user') => p.request.fetch(new URL(url, s.server.base).href, { method, headers: { 'X-Actor': actor }, data });
+    let cv = '';
+    const idOf = {};
+    const bytesOf = async (name) => (await (await api('GET', `/canvases/${cv}/boards/${idOf[name]}/source`)).json()).files[0].text;
+    const accent = async () => (await (await api('GET', `/canvases/${cv}/design-system`)).json()).tokens.find((t) => t.name === '--color-accent').value.toLowerCase();
+    const t = (id) => p.getByTestId(id);
+    const plane = () => t('canvas-plane');
+    const copy = () => t('board-edit-copy');
+    const frame = () => t('frame-editor');
+    const label = (name) => plane().locator(`[data-testid="canvas-board"][data-item="${idOf[name]}"] [data-frame-name], [data-frame-name]`).filter({ hasText: name }).first();
+    const look = (fn, arg) => copy().evaluate((f, [src, a]) => new Function('d', 'a', `return (${src})(d, a)`)(f.contentDocument, a), [fn.toString(), arg]);
+    const rects = (list) => look((d, l) => l.map((q) => { const b = d.querySelector(q).getBoundingClientRect(); return [b.x, b.y, b.width, b.height]; }), list);
+    const styleOf = (q, prop) => look((d, [x, y]) => d.defaultView.getComputedStyle(d.querySelector(x)).getPropertyValue(y), [q, prop]);
+    const text = () => look((d) => d.body.innerHTML.replace(/ data-kb-id="\d+"/g, '').replace(/ style=""/g, ''));
+    /** Press on a part of the open frame. */
+    const pick = async (q, how = {}) => {
+      const o = await copy().boundingBox();
+      const r = await copy().evaluate((f, sel) => { const b = f.contentDocument.querySelector(sel).getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2, wide: f.clientWidth }; }, q);
+      const k = o.width / r.wide;
+      if (how.key) await p.keyboard.down(how.key);
+      await p.mouse.click(o.x + r.x * k, o.y + r.y * k, { button: how.button ?? 'left' });
+      if (how.key) await p.keyboard.up(how.key);
+    };
+    const leave = async () => {
+      for (let i = 0; i < 10 && (await frame().count()); i++) {
+        await p.keyboard.press('Escape');
+        await p.waitForTimeout(60);
+      }
+      await frame().waitFor({ state: 'detached' });
+    };
+    /** Go into a frame, and wait until the plane stands still. */
+    const open = async (name) => {
+      if (await frame().count()) await leave();
+      await plane().focus();
+      await p.keyboard.press('0');
+      await p.waitForTimeout(150);
+      await label(name).click();
+      await p.keyboard.press('Enter');
+      await p.locator('[data-testid="frame-editor"][data-ready]').waitFor();
+      let was = '';
+      await until(async () => {
+        const b = JSON.stringify(await copy().boundingBox());
+        const still = b === was;
+        was = b;
+        return still;
+      }, 'the frame to stand still');
+    };
+    const undo = async () => {
+      const before = await text();
+      await p.keyboard.press('Control+z');
+      await until(async () => (await text()) !== before, 'Undo');
+    };
+    const setTo = async (id, value) => {
+      const before = await text();
+      await t(id).fill(String(value));
+      await t(id).press('Enter');
+      await until(async () => (await text()) !== before, `${id} to change the frame`);
+    };
+    const paint = async (id, number) => {
+      await t(id).click();
+      await t('colour-number').fill(number);
+      await t('colour-number').press('Enter');
+      await p.keyboard.press('Escape');
+      await t('colour-picker').waitFor({ state: 'detached' });
+    };
+    const rows = () => t('layer-row');
+    const row = (name) => rows().filter({ hasText: name }).first();
+    const chosen = () => p.locator('[data-testid="layer-row"][aria-selected="true"]').allInnerTexts();
+    const layers = async () => {
+      if (!(await t('canvas-layers-tree').count())) await t('canvas-tab-layers').click();
+      await t('canvas-layers-tree').waitFor();
+      await p.waitForTimeout(500); // the frame moves out from under the list
+    };
+    const back = async (name) => {
+      await leave();
+      await until(async () => (await bytesOf(name)) === FRAMES[name], `${name} to have its first bytes`);
+    };
+    const near = (...n) => Math.max(...n) - Math.min(...n) <= 1;
+    // the frames read their page and the shared styles from the server
+    await s.context.route((u) => /\/canvases\/[^/]+\/(boards\/[^/]+\/r\/|design-system\.css)/.test(u.pathname), (r) => r.continue());
+
+    try {
+      await s.step('set up: frames with a shared colour, on a ticket', async () => {
+        await ensureProject(s);
+        await addMember(s, 'Ada');
+        await createTicket(s, { title: 'Properties' });
+        const r = await p.request.fetch(new URL('/mcp/', s.server.base).href, {
+          method: 'POST',
+          headers: { accept: 'application/json, text/event-stream', 'content-type': 'application/json' },
+          data: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'docs_write', arguments: { action: 'canvas_create', owner_kind: 'ticket', owner_id: 'ALP-1', title: 'Panels', path: folder } } },
+        });
+        cv = /cv_[0-9a-f]{8}/.exec(await r.text())[0];
+        const now = await (await api('GET', `/canvases/${cv}`)).json();
+        const order = Object.keys(FRAMES);
+        const boards = now.doc.boards.map((b) => ({ ...b, x: order.indexOf(b.name) * 440, y: 0, w: 390, h: 480 }));
+        for (const b of boards) idOf[b.name] = b.id;
+        const q = await api('PATCH', `/canvases/${cv}`, { base_rev: now.rev, upsert: { boards } });
+        yes(q.ok(), 'sizes: ' + (await q.text()));
+        const d = await api('PUT', `/canvases/${cv}/design-system`, STYLES);
+        yes(d.ok(), 'styles: ' + (await d.text()));
+        await p.goto(new URL(`/?canvas=${cv}`, s.server.base).href);
+        await plane().waitFor();
+        await p.locator('#kb-splash').waitFor({ state: 'detached' });
+      });
+
+      await s.step('every field of a button changes the frame, and Undo gives back the page byte for byte', async () => {
+        await open('signin');
+        await pick('.cta');
+        await t('props-element').waitFor();
+        const first = await text();
+        const fields = [
+          ['props-width', 200, 'width', '200px'],
+          ['props-height', 60, 'height', '60px'],
+          ['props-margin-top', 9, 'margin-top', '9px'],
+          ['props-margin-left', 7, 'margin-left', '7px'],
+          ['props-padding-left', 21, 'padding-left', '21px'],
+          ['props-radius', 3, 'border-top-left-radius', '3px'],
+          ['props-font-size', 19, 'font-size', '19px'],
+          ['props-line-height', 1.5, 'line-height', '24px'],
+          ['props-letter-spacing', 2, 'letter-spacing', '2px'],
+        ];
+        for (const [id, value, prop, want] of fields) {
+          await setTo(id, value);
+          same(await styleOf('.cta', prop), want, id);
+          same(await t(id).inputValue(), String(value), `${id} shows what is there`);
+          await undo();
+          same(await text(), first, `${id}, undone`);
+        }
+        for (const [id, choice, prop, want] of [
+          ['props-font-weight', 'Light', 'font-weight', '300'],
+          ['props-shadow', 'Soft', 'box-shadow', 'rgba(28, 38, 32, 0.16) 0px 2px 8px 0px'],
+        ]) {
+          await t(id).selectOption({ label: choice });
+          await until(async () => (await styleOf('.cta', prop)) === want, id);
+          await undo();
+          same(await text(), first, `${id}, undone`);
+        }
+        // what is typed in one field is one step
+        await t('props-words').click();
+        await p.keyboard.press('Control+a');
+        await p.keyboard.type('Vào ngay');
+        await until(async () => (await look((d) => d.querySelector('.cta').textContent)) === 'Vào ngay', 'the words');
+        await p.keyboard.press('Tab');
+        await undo();
+        same(await text(), first, 'the words, undone in one step');
+        // left as they are now, they are what the server keeps
+        await setTo('props-height', 60);
+        await leave();
+        await until(async () => /<button class="cta" type="button" style="[^"]*height: 60px/.test(await bytesOf('signin')), 'the height in the page');
+        await p.keyboard.press('Control+z');
+        await until(async () => (await bytesOf('signin')) === FRAMES.signin, 'the first bytes');
+      });
+
+      await s.step('lining up and equal gaps are right to one pixel, from the panel and by keys, one Undo each', async () => {
+        await open('free');
+        const three = ['#a', '#b', '#c'];
+        await pick('#a');
+        await pick('#b', { key: 'Shift' });
+        const press = (name) => t('props-element').getByRole('button', { name, exact: true }).first();
+        await until(async () => (await press('Space across').getAttribute('aria-disabled')) === 'true', 'gaps need three');
+        await pick('#c', { key: 'Shift' });
+        const first = await rects(three);
+        await t('props-width').evaluate((e) => e.placeholder || e.value).then((v) => same(v, 'Mixed', 'three widths'));
+        const sorted = (r, i) => [...r].sort((a, b) => a[i] - b[i]);
+        const gaps = (r, i) => { const [a, b, c] = sorted(r, i); return near(b[i] - a[i] - a[i + 2], c[i] - b[i] - b[i + 2]); };
+        const checks = {
+          'Align left': (r) => near(...r.map((x) => x[0])),
+          'Align centre': (r) => near(...r.map((x) => x[0] + x[2] / 2)),
+          'Align right': (r) => near(...r.map((x) => x[0] + x[2])),
+          Top: (r) => near(...r.map((x) => x[1])),
+          Middle: (r) => near(...r.map((x) => x[1] + x[3] / 2)),
+          Bottom: (r) => near(...r.map((x) => x[1] + x[3])),
+          'Space across': (r) => gaps(r, 0),
+          'Space down': (r) => gaps(r, 1),
+        };
+        const keys = { 'Alt+a': 'Align left', 'Alt+h': 'Align centre', 'Alt+d': 'Align right' };
+        for (const [how, name] of [...Object.keys(checks).map((n) => [null, n]), ...Object.entries(keys)]) {
+          if (how) await p.keyboard.press(how);
+          else await press(name).click();
+          await until(async () => checks[name](await rects(three)), how ?? name);
+          same((await rects(three)).map((r) => r[2]), first.map((r) => r[2]), `${name} keeps the widths`);
+          await undo();
+          same(await rects(three), first, `${name}, undone`);
+        }
+        await back('free');
+      });
+
+      await s.step('a colour changes the one element; "Change all" the ones that share it, in every frame, and Undo both', async () => {
+        await open('signin');
+        await pick('.cta');
+        await t('props-background-color').getByText('Accent').waitFor();
+        await paint('props-background-color', '#C2410C');
+        same(await styleOf('.cta', 'background-color'), 'rgb(194, 65, 12)', 'the button');
+        same(await styleOf('a', 'color'), 'rgb(46, 111, 64)', 'the link');
+        same(await accent(), '#2e6f40', 'the shared colour');
+        // two here and one in the other frame
+        await t('change-all').getByText('3 elements use the shared colour “Accent”, this one included.').waitFor();
+        await t('change-all-button').hover();
+        await until(async () => (await t('frame-marked').count()) === 2, 'the two of this frame marked');
+        await t('change-all-button').click();
+        await t('changed-all').getByText('“Accent” changed. 3 elements follow it.').waitFor();
+        same(await styleOf('a', 'color'), 'rgb(194, 65, 12)', 'the link follows');
+        await until(async () => (await accent()) === '#c2410c', 'the shared colour on the server');
+        await until(async () => {
+          const f = await (await plane().locator(`[data-item="${idOf.reset}"] iframe`).first().elementHandle()).contentFrame();
+          return (await f.evaluate(() => getComputedStyle(document.querySelector('.cta')).backgroundColor)) === 'rgb(194, 65, 12)';
+        }, 'the button of the other frame');
+        await t('changed-all').getByRole('button', { name: 'Undo' }).click();
+        await until(async () => (await styleOf('a', 'color')) === 'rgb(46, 111, 64)', 'the link as before');
+        // the button keeps the colour it had before "Change all"
+        same(await styleOf('.cta', 'background-color'), 'rgb(194, 65, 12)', 'the button, one step back');
+        await undo();
+        same(await styleOf('.cta', 'background-color'), 'rgb(46, 111, 64)', 'the button, two steps back');
+        await until(async () => (await accent()) === '#2e6f40', 'the shared colour as before');
+        await back('signin');
+      });
+
+      await s.step('layers: rename, move into a container, not into itself, hide, lock and group', async () => {
+        await open('signin');
+        await layers();
+        same((await rows().allInnerTexts()).slice(0, 4), ['Screen', 'Chào mừng trở lại', 'Form', 'Email'], 'the rows');
+        await row('Form').dblclick();
+        await p.keyboard.press('Control+a');
+        await p.keyboard.type('Khung ログイン');
+        await p.keyboard.press('Enter');
+        await until(async () => (await look((d) => d.querySelector('form').getAttribute('data-kb-name'))) === 'Khung ログイン', 'the name in the page');
+        const drag = async (a, b, part, during) => {
+          const [from, to] = [await row(a).boundingBox(), await row(b).boundingBox()];
+          const x = from.x + 70;
+          await p.mouse.move(x, from.y + from.height / 2);
+          await p.mouse.down();
+          for (let i = 1; i <= 10; i++) await p.mouse.move(x, from.y + from.height / 2 + ((to.y + to.height * part - from.y - from.height / 2) * i) / 10);
+          await p.waitForTimeout(150);
+          if (during) await during();
+          await p.mouse.up();
+        };
+        await drag('Chào mừng', 'Khung', 0.5);
+        await until(() => look((d) => d.querySelector('form').lastElementChild.localName === 'h1'), 'the title inside the form, last');
+        await undo();
+        const before = await text();
+        await drag('Khung', 'Mật khẩu', 0.5, () => t('layer-refused').getByText('A container cannot go inside itself').waitFor());
+        same(await text(), before, 'nothing moved');
+        await drag('Đăng nhập', 'Mật khẩu', 0.1);
+        await until(() => look((d) => d.querySelector('.cta').nextElementSibling?.type === 'password'), 'the button before the password');
+        same(await chosen(), ['Đăng nhập'], 'it stays selected');
+        await undo();
+        // hidden in the design itself
+        await row('Chào mừng').hover();
+        await row('Chào mừng').getByTestId('layer-hide').click();
+        await until(async () => (await styleOf('h1', 'display')) === 'none', 'the title hidden');
+        await row('Đăng nhập').hover();
+        await row('Đăng nhập').getByTestId('layer-lock').click();
+        await until(() => look((d) => d.querySelector('.cta').hasAttribute('data-kb-locked')), 'the lock');
+        await pick('.cta');
+        same(await chosen(), ['Khung ログイン'], 'a press on a locked part takes what holds it');
+        await row('Email').click();
+        await row('Mật khẩu').click({ modifiers: ['Control'] });
+        const at = await rects(['[type=email]', '[type=password]']);
+        await p.keyboard.press('Control+g');
+        await until(() => look((d) => d.querySelectorAll('[data-kb-group] > input').length === 2), 'the group');
+        same(await rects(['[type=email]', '[type=password]']), at, 'both where they were');
+        await leave();
+        await until(async () => /data-kb-hidden[\s\S]*data-kb-name="Khung ログイン"[\s\S]*data-kb-group[\s\S]*data-kb-locked/.test(await bytesOf('signin')), 'all of it kept');
+        for (let i = 0; i < 4; i++) {
+          await p.keyboard.press('Control+z');
+          await p.waitForTimeout(150);
+        }
+        await until(async () => (await bytesOf('signin')) === FRAMES.signin, 'the first bytes');
+      });
+
+      await s.step('a block pasted into another frame looks the same there, and changes nothing else', async () => {
+        await open('signin');
+        const LOOK = ['background-color', 'color', 'font-size', 'font-weight', 'height', 'border-top-left-radius', 'font-family'];
+        const lookOf = (q) => Promise.all(LOOK.map((x) => styleOf(q, x)));
+        const want = await lookOf('.cta');
+        await layers();
+        await row('Form').click();
+        await p.keyboard.press('Control+c');
+        await open('free');
+        const others = await rects(['h1', '#a', '#b']);
+        await p.keyboard.press('Control+v');
+        await until(() => look((d) => !!d.querySelector('form button')), 'the form');
+        same(await lookOf('form button'), want, 'the button in the other frame');
+        same(await rects(['h1', '#a', '#b']), others, 'what was there');
+        // pasted again it goes beside the first, not into it
+        await p.keyboard.press('Control+v');
+        await until(() => look((d) => d.querySelectorAll('body > form').length === 2), 'the second');
+        await undo();
+        await undo();
+        await pick('#b');
+        await p.keyboard.press('Control+x');
+        await until(() => look((d) => !d.querySelector('#b')), 'cut');
+        await p.keyboard.press('Control+v');
+        await until(() => look((d) => !!d.querySelector('#b')), 'put back');
+        await undo();
+        await undo();
+        await back('free');
+      });
+
+      await s.step('keys act on the parts inside a frame, and on the plane outside; what cannot be done says why', async () => {
+        const places = async () => (await (await api('GET', `/canvases/${cv}`)).json()).doc.boards.map((b) => [b.id, b.x, b.y]);
+        const was = await places();
+        await open('free');
+        const first = await text();
+        for (const k of ['Delete', 'Backspace', 'Control+d', 'Control+x', 'ArrowRight']) await p.keyboard.press(k);
+        same(await text(), first, 'nothing is selected, so nothing goes');
+        await pick('#a');
+        for (const [k, done] of [
+          ['Control+d', (d) => d.querySelectorAll('.box').length === 4],
+          ['ArrowRight', (d) => d.querySelector('#a').getBoundingClientRect().x === 25],
+          [']', (d) => d.body.lastElementChild.id === 'a' || Number(d.defaultView.getComputedStyle(d.querySelector('#a')).zIndex) > 0],
+          ['Control+Shift+h', (d) => !d.querySelector('#a').getClientRects().length],
+          ['Control+Shift+l', (d) => d.querySelector('#a').hasAttribute('data-kb-locked')],
+          ['Delete', (d) => !d.querySelector('#a')],
+        ]) {
+          await p.keyboard.press(k);
+          await until(() => look(done), k);
+          await undo();
+          same(await text(), first, `${k}, undone`);
+          await pick('h1');
+          await pick('#a');
+        }
+        await pick('#a', { button: 'right' });
+        const item = (name) => t('frame-part-menu').getByRole('menuitem', { name });
+        same(await item(/^Ungroup/).getAttribute('aria-disabled'), 'true', 'Ungroup');
+        await item(/^Ungroup/).hover();
+        await p.getByText('Select a group first').waitFor();
+        await item(/^Bring to front/).waitFor();
+        await p.keyboard.press('Escape');
+        await layers();
+        await pick('#a');
+        await p.keyboard.press('Control+a');
+        await until(async () => (await chosen()).length === 4, 'all of the frame');
+        await leave();
+        same(await places(), was, 'no frame moved');
+        // outside, the same keys are the plane's
+        await p.keyboard.press('ArrowRight');
+        await until(async () => JSON.stringify(await places()) !== JSON.stringify(was), 'the frame moved');
+        await p.keyboard.press('Control+z');
+        await until(async () => JSON.stringify(await places()) === JSON.stringify(was), 'and back');
+        await p.keyboard.press('?');
+        await t('canvas-keys').getByText('Hide / Lock').waitFor();
+        await t('canvas-keys-close').click();
+        await t('canvas-keys').waitFor({ state: 'detached' });
+        same(await bytesOf('free'), FRAMES.free, 'the page');
+      });
+
+      await s.step('a value the frame overrides is said, and "Use my value" makes it win', async () => {
+        await open('rules');
+        await pick('#p1');
+        await paint('props-color', '#0000FF');
+        await t('value-lost').getByText('This frame’s own style overrides this.').waitFor();
+        same(await styleOf('#p1', 'color'), 'rgb(170, 51, 51)', 'not yet');
+        await t('value-lost').getByRole('button', { name: 'Use my value' }).click();
+        await until(async () => (await styleOf('#p1', 'color')) === 'rgb(0, 0, 255)', 'the value');
+        same(await styleOf('#p2', 'color'), 'rgb(170, 51, 51)', 'the other one');
+        await t('value-lost').getByRole('button', { name: 'Undo' }).click();
+        await until(async () => (await styleOf('#p1', 'color')) === 'rgb(170, 51, 51)', 'as before');
+        // what cannot be read as a number is refused, and says what to type
+        await t('props-height').fill('abc');
+        await t('props-height').press('Enter');
+        await p.getByText('Type a number, such as 46.').waitFor();
+        await p.keyboard.press('Escape');
+        await leave();
+        await p.keyboard.press('Control+z');
+        await until(async () => (await bytesOf('rules')) === FRAMES.rules, 'the first bytes');
+      });
+
+      await s.step('a colour of a part the frame draws itself asks nothing, and the part still answers', async () => {
+        await open('drawn');
+        await pick('button');
+        await paint('props-background-color', '#FF0000');
+        same(await t('frame-edit-ask').count(), 0, 'no question');
+        await leave();
+        await until(async () => {
+          const f = await (await plane().locator(`[data-item="${idOf.drawn}"] iframe`).first().elementHandle()).contentFrame();
+          return f.evaluate(() => {
+            const b = document.querySelector('button');
+            if (getComputedStyle(b).backgroundColor !== 'rgb(255, 0, 0)') return false;
+            b.click();
+            return /Bấm [1-9]/.test(b.textContent);
+          });
+        }, 'the red button that counts');
+        same((await bytesOf('drawn')).includes('<script>'), true, 'its drawing is still in the page');
+      });
+
+      await s.step('somebody else has the frame: the panel changes nothing and says who', async () => {
+        await open('reset');
+        await pick('.cta');
+        await t('props-height').waitFor();
+        await p.waitForTimeout(300);
+        const was = await text();
+        await p.route('**/lock', (r) => r.fulfill({ status: 423, contentType: 'application/json', body: JSON.stringify({ detail: { code: 'locked', holder: 'Ada' } }) }));
+        await t('props-height').fill('70');
+        await t('props-height').press('Enter');
+        await p.getByText(/is editing this frame/).first().waitFor();
+        same(await text(), was, 'nothing changed');
+        await p.unroute('**/lock');
+        await leave();
+        same(await bytesOf('reset'), FRAMES.reset, 'the page');
+      });
+
+      await s.step('every width: the panel, the picker, the menu and the layers are whole, nothing scrolls sideways', async () => {
+        const size = p.viewportSize();
+        try {
+          for (const [w, h] of [[1920, 1080], [1440, 900], [1280, 800], [1100, 700], [820, 1180], [768, 1024]]) {
+            await p.setViewportSize({ width: w, height: h });
+            await p.waitForTimeout(250);
+            await open('signin');
+            await pick('.cta');
+            // a narrow window keeps the panel shut until it is asked for
+            if (!(await t('props-element').count())) {
+              yes(w < 900, `the panel did not open by itself at ${w}`);
+              await t('canvas-right-show').click();
+            }
+            await t('props-element').waitFor();
+            await p.waitForTimeout(400);
+            const whole = async (id) => {
+              const b = await t(id).boundingBox();
+              yes(b.x >= 0 && b.y >= 0 && b.x + b.width <= w + 1 && b.y + b.height <= h + 1, `${id} at ${w}: ${JSON.stringify(b)}`);
+            };
+            await whole('canvas-right');
+            const out = await t('canvas-right').evaluate((e) => {
+              const r = e.getBoundingClientRect();
+              return [...e.querySelectorAll('button, input, select')].filter((x) => { const b = x.getBoundingClientRect(); return b.width && (b.right > r.right || b.left < r.left); }).map((x) => x.outerHTML.slice(0, 80));
+            });
+            same(out, [], `cut off at ${w}`);
+            await t('props-background-color').click();
+            await t('colour-picker').waitFor();
+            await p.waitForTimeout(200);
+            await whole('colour-picker');
+            await p.keyboard.press('Escape');
+            await pick('.cta', { button: 'right' });
+            await t('frame-part-menu').waitFor();
+            await p.waitForTimeout(200);
+            await whole('frame-part-menu');
+            await p.keyboard.press('Escape');
+            await layers();
+            await until(async () => (await chosen())[0] === 'Đăng nhập', 'the row of what is selected');
+            // the list does not lie on the frame it is about
+            const [list, f] = [await t('canvas-layers-tree').boundingBox(), await copy().boundingBox()];
+            yes(f.x >= list.x + list.width, `the list covers the frame at ${w}`);
+            same(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `no sideways scroll at ${w}`);
+            await leave();
+          }
+        } finally {
+          await p.setViewportSize(size);
+        }
+        same(await bytesOf('signin'), FRAMES.signin, 'looking changes nothing');
+      });
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+    }
+  },
+};

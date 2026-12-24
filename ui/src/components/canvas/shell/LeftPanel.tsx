@@ -3,11 +3,12 @@ import type { ReactNode } from 'react';
 import { ShellIcon, type ShellIconName } from './ShellIcon';
 import styles from './Shell.module.css';
 
-export type LeftList = 'pages' | 'frames' | 'deleted';
+export type LeftList = 'pages' | 'frames' | 'layers' | 'deleted';
 
 const LISTS: { id: LeftList; name: string; icon: ShellIconName; testId: string }[] = [
   { id: 'pages', name: 'Pages', icon: 'page', testId: 'canvas-page-menu-btn' },
   { id: 'frames', name: 'Frames', icon: 'frame', testId: 'canvas-tab-boards' },
+  { id: 'layers', name: 'Layers', icon: 'layers', testId: 'canvas-tab-layers' },
   { id: 'deleted', name: 'Recently deleted', icon: 'trash', testId: 'canvas-recently-deleted' },
 ];
 
@@ -28,7 +29,7 @@ export function Rail({
 }) {
   return (
     <nav className={styles.rail} aria-label="Lists" data-rail data-testid="canvas-rail">
-      {LISTS.filter((l) => canEdit || l.id !== 'deleted').map((l) => (
+      {LISTS.filter((l) => canEdit || (l.id !== 'deleted' && l.id !== 'layers')).map((l) => (
         <button
           key={l.id}
           type="button"
@@ -60,18 +61,21 @@ export function Rail({
  */
 export function FlyOut({
   label,
+  stays,
   onClose,
   children,
   testId,
 }: {
   label: string;
+  /** A press beside it leaves it open. */
+  stays?: boolean;
   onClose: () => void;
   children: ReactNode;
   testId: string;
 }) {
   const ref = useRef<HTMLElement>(null);
   const close = useRef(onClose);
-  close.current = onClose;
+  close.current = stays ? () => undefined : onClose;
   useEffect(() => {
     if (!ref.current?.contains(document.activeElement))
       ref.current

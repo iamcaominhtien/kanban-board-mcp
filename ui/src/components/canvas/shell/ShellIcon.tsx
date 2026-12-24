@@ -53,6 +53,16 @@ const PATHS = {
   longfield: 'M3 5h18v14H3zM7 9h7M7 12h10M18 16l1-1',
   tick: 'M5 5h14v14H5zM8 12l3 3 5-6',
   dropdown: 'M4 8h16v8H4zM14 11l2 2 2-2',
+  // arranging, and the list of layers
+  group: 'M4 4h6v6H4zM14 14h6v6h-6zM14 4h6M20 4v6M4 14v6h6',
+  alignLeft: 'M4 4v16M8 8h10M8 14h6',
+  alignCentre: 'M12 4v16M6 8h12M8 14h8',
+  alignRight: 'M20 4v16M6 8h10M10 14h6',
+  gaps: 'M4 4v16M20 4v16M9 8h6v8H9z',
+  layers: 'M12 4l9 5-9 5-9-5zM3 14l9 5 9-5',
+  lock: 'M6 11h12v9H6zM8 11V8a4 4 0 018 0v3',
+  unlock: 'M6 11h12v9H6zM8 11V8a4 4 0 017-2.6',
+  hide: 'M3 3l18 18M10 5.2A10 10 0 0112 5c6 0 10 7 10 7a17 17 0 01-3 3.6M6 6.6A17 17 0 002 12s4 7 10 7a10 10 0 004-.8',
   more: '',
 } as const;
 

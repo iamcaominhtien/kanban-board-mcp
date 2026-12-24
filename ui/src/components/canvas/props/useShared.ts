@@ -1,0 +1,198 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import {
+  fetchBoardSource,
+  fetchDesignSystem,
+  saveDesignSystem,
+  useDesignSystem,
+  type CanvasBoard,
+  type CanvasDesignSystem,
+  type DesignToken,
+} from '../../../api/canvases';
+import { pageRules, usersOf } from '../edit/cascade';
+import { withTags } from '../edit/editCopy';
+
+const NONE: DesignToken[] = [];
+const MARK = 'data-kb-shared-now';
+
+/** A page and the text it was made from. */
+type Page = ReturnType<typeof pageRules>;
+
+/**
+ * The shared styles of a canvas as the Properties tab uses them: changed in every frame at once, saved, and counted.
+ * @param boards - The frames of the canvas.
+ * @param textOf - The page of a frame that was changed here and may not be on the server yet.
+ * @param frames - The pages on screen now.
+ * @param editing - The page that is open for editing; it runs nothing, so it is told in another way.
+ */
+export function useShared(
+  canvasId: string,
+  canEdit: boolean,
+  {
+    boards,
+    textOf,
+    frames,
+    editing,
+  }: {
+    boards: () => CanvasBoard[];
+    textOf: (board: CanvasBoard) => string | undefined;
+    frames: () => Iterable<HTMLIFrameElement>;
+    editing: Document | null;
+  },
+) {
+  const qc = useQueryClient();
+  const query = useDesignSystem(canEdit ? canvasId : null);
+  const tokens = query.data?.tokens ?? NONE;
+  // what was changed since the canvas was opened: a page opened for editing later may not have it yet
+  const now = useRef<Record<string, string>>({});
+  const [turn, setTurn] = useState(0);
+  const ways = useRef({ boards, textOf, frames, editing });
+  ways.current = { boards, textOf, frames, editing };
+
+  const tell = useCallback((doc: Document | null) => {
+    if (!doc?.head) return;
+    let style = doc.head.querySelector<HTMLStyleElement>(`style[${MARK}]`);
+    const text = Object.entries(now.current)
+      .map(([name, value]) => `${name}: ${value};`)
+      .join(' ');
+    if (!style && !text) return;
+    if (!style) {
+      style = doc.createElement('style');
+      style.setAttribute('data-kb-still', '');
+      style.setAttribute(MARK, '');
+      doc.head.append(style);
+    }
+    style.textContent = `:root { ${text} }`;
+  }, []);
+  useEffect(() => tell(editing), [editing, tell]);
+  const show = useCallback(
+    (changed: Record<string, string>) => {
+      now.current = { ...now.current, ...changed };
+      tell(ways.current.editing);
+      for (const f of ways.current.frames())
+        try {
+          f.contentWindow?.postMessage({ type: 'kb-ds-tokens', tokens: changed }, '*');
+        } catch {
+          // a frame that is just going away
+        }
+    },
+    [tell],
+  );
+
+  // one after the other: each is made on what the one before left
+  const last = useRef<Promise<unknown>>(Promise.resolve());
+  const save = useCallback(
+    (make: (now: CanvasDesignSystem) => DesignToken[] | null): Promise<CanvasDesignSystem | null> => {
+      const run = async () => {
+        const was = await fetchDesignSystem(canvasId);
+        const next = make(was);
+        if (!next) return null;
+        // only what is this canvas's own is written; what comes from a canvas it follows stays there
+        const mine = was.local ?? was;
+        const saved = await saveDesignSystem(canvasId, {
+          source_canvas_id: was.source_canvas_id,
+          tokens: next,
+          shared_css: mine.shared_css,
+          components: mine.components,
+        });
+        qc.setQueryData(['canvas-design-system', canvasId], saved);
+        setTurn((n) => n + 1);
+        return saved;
+      };
+      const made = last.current.then(run, run);
+      last.current = made.catch(() => undefined);
+      return made;
+    },
+    [canvasId, qc],
+  );
+
+  /** Give a shared style another value in every frame. `false` when it could not be saved; nothing has changed then. */
+  const change = useCallback(
+    async (name: string, value: string): Promise<boolean> => {
+      let before: string | undefined;
+      try {
+        const saved = await save((was) => {
+          const token = was.tokens.find((t) => t.name === name);
+          if (!token) return null;
+          before = token.value;
+          show({ [name]: value });
+          const mine = (was.local ?? was).tokens;
+          return mine.some((t) => t.name === name)
+            ? mine.map((t) => (t.name === name ? { ...t, value } : t))
+            : [...mine, { ...token, value }];
+        });
+        return !!saved;
+      } catch {
+        if (before !== undefined) show({ [name]: before });
+        return false;
+      }
+    },
+    [save, show],
+  );
+
+  /** Keep a colour as a shared one. Gives its name in the page, or `null` when it could not be saved. */
+  const add = useCallback(
+    async (label: string, css: string): Promise<string | null> => {
+      const slug =
+        label
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .replace(/đ/gi, 'd')
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-|-$/g, '') || 'colour';
+      let name = '';
+      try {
+        await save((was) => {
+          const taken = new Set(was.tokens.map((t) => t.name));
+          name = `--color-${slug}`;
+          for (let i = 2; taken.has(name); i++) name = `--color-${slug}-${i}`;
+          show({ [name]: css });
+          return [...(was.local ?? was).tokens, { name, value: css, group: 'color', label }];
+        });
+        return name;
+      } catch {
+        return null;
+      }
+    },
+    [save, show],
+  );
+
+  // the pages of the other frames, read once for each version of them
+  const pages = useRef(new Map<string, { key: string; page: Promise<Page | null> }>());
+  const css = query.data?.shared_css ?? '';
+  /** How often frames other than `open` take one of `props` from a shared style. */
+  const elsewhere = useCallback(
+    async (open: string | null, name: string, props: string[]) => {
+      const all = await Promise.all(
+        ways.current
+          .boards()
+          .filter((b) => b.id !== open && b.kind === 'html' && b.content)
+          .map(async (b) => {
+            const mine = ways.current.textOf(b);
+            const key = `${b.w} ${css.length} ${mine ?? b.content?.rev}`;
+            let had = pages.current.get(b.id);
+            if (had?.key !== key) {
+              const read = (text: string) =>
+                pageRules(withTags(text, css && `<style data-kb-ds>${css.replace(/<\/style/gi, '')}</style>`), b.w);
+              const page = (
+                mine !== undefined
+                  ? Promise.resolve(mine)
+                  : fetchBoardSource(canvasId, b.id).then((s) => s.files.find((f) => f.path === s.entry)?.text)
+              )
+                .then((text) => (text === undefined ? null : read(text)))
+                .catch(() => null);
+              had = { key, page };
+              pages.current.set(b.id, had);
+            }
+            const page = await had.page;
+            return page ? usersOf(page.doc, name, props, page.rules).length : 0;
+          }),
+      );
+      return { uses: all.reduce((a, n) => a + n, 0), frames: all.filter(Boolean).length };
+    },
+    [canvasId, css],
+  );
+
+  return { tokens, change, add, elsewhere, turn };
+}

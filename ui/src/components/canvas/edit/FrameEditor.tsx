@@ -22,6 +22,8 @@ import { InsertPanel } from '../shell/InsertPanel';
 import insertStyles from '../shell/InsertPanel.module.css';
 import { ShellIcon } from '../shell/ShellIcon';
 import shell from '../shell/Shell.module.css';
+import { aligned, around, groupTag, placed, putAt, spread, type Decls, type Side as Edge } from './arrange';
+import { clip, clipboard, dressed, hold, sameText, type Clipboard } from './clipboard';
 import { axisOf, backInLine, dropAt, isFree, stepPlace, writtenIndex, type Drop } from './drop';
 import { servedTags } from './editCopy';
 import {
@@ -40,21 +42,27 @@ import type { FrameStore } from './frameStore';
 import { detachStyle, type Box } from './geometry';
 import { liftGhost, type Ghost } from './ghost';
 import type { FrameStep } from './history';
-import { landing, markAt, placeWords, roomAt, type Place } from './landing';
-import { nameOf } from './names';
-import { freeSpot, holdOn, snap, type Guide, type Named } from './place';
+import { landing, markAt, placeWords, roomAt, type Place, pasting } from './landing';
+import { NAME, nameOf } from './names';
+import type { Fight, OneStep, PartsApi, PartsView } from './parts';
+import { freeSpot, snap, type Guide, type Named } from './place';
 import { preview, restore, sizeTo, startSize, type Resized, type Start } from './resize';
 import { runIn, type Run, type Typing } from './runs';
 import { FrameSession, idOf, type Make, type SettleStep } from './session';
-import { placeOf } from './sizes';
+import { SIZES, placeOf, sizeAt, withSize } from './sizes';
+import { HIDDEN, LOCKED, isGroup, isHidden, isLocked, kindOf, layerName, layersOf, outermost, underLock } from './tree';
 import {
   COMING,
   elementsWith,
   EditError,
   applyEdits,
   duplicate,
+  following,
+  headBlock,
   insert,
   move,
+  readHeadBlock,
+  readPage,
   remove,
   reorder,
   setAttribute,
@@ -62,6 +70,9 @@ import {
   setText,
   together,
   unmarked,
+  unwrap,
+  wrap,
+  type Change,
 } from './source';
 import { TextBox } from './TextBox';
 import styles from './FrameEditor.module.css';
@@ -88,6 +99,8 @@ export interface FrameEditorHandle {
   drop: (files: File[], at: { clientX: number; clientY: number }) => boolean;
   /** Wait until every picture on its way is there; `false` when one was refused. `null` when there is none. */
   uploads: () => Promise<boolean> | null;
+  /** The menu of the selected part, or of the frame. */
+  menu: () => void;
   /** Go on without the pictures that are still on their way. */
   leaveOut: () => void;
 }
@@ -135,6 +148,12 @@ interface Props {
   /** The frame was closed while a picture was on its way: it was left out. */
   onLost: () => void;
   onLeave: () => void;
+  /** What is selected and how the page is now, for the panels beside the plane; `null` when the frame is left. */
+  onParts?: (view: PartsView | null) => void;
+  /** Type another name for a part, in the list of layers. */
+  onRename?: (el: Element) => void;
+  /** Choose the colour of what is selected. */
+  onColour?: () => void;
   /** The frame could not be opened for editing. */
   onFail: (error: unknown) => void;
   /** @param stay - Until it is answered, not only for a moment. */
@@ -144,9 +163,37 @@ interface Props {
 type Side = 'nw' | 'n' | 'ne' | 'w' | 'e' | 'sw' | 's' | 'se';
 const SIDES: Side[] = ['nw', 'n', 'ne', 'w', 'e', 'sw', 's', 'se'];
 
+/** A frame drawn with the pointer around what is to be selected. */
+interface Banding {
+  kind: 'band';
+  from: { x: number; y: number };
+  moved: boolean;
+  /** What was selected before. */
+  was: Element[];
+  add: boolean;
+  /** In the frame's own pixels. */
+  box: Box | null;
+  /** What a release without a move selects. */
+  hit: Element;
+}
+/** Several parts made larger or smaller together. */
+interface Scaling {
+  kind: 'scale';
+  side: Side;
+  from: { x: number; y: number };
+  moved: boolean;
+  els: HTMLElement[];
+  olds: (string | null)[];
+  boxes: Box[];
+  decls: Record<string, string>[] | null;
+}
 interface Dragging {
   kind: 'move';
   el: HTMLElement;
+  /** The other free parts that go along. */
+  mates?: { el: HTMLElement; old: string | null; spot: ReturnType<typeof freeSpot>; to?: { x: number; y: number } }[];
+  /** Everything selected, when it is dragged as one. */
+  group?: HTMLElement[];
   /** What a release without a move selects. */
   hit: Element;
   from: { x: number; y: number };
@@ -312,26 +359,6 @@ function reveal(el: Element): void {
   }
 }
 
-/** The declarations that put a free part somewhere without its width changing. */
-function putAt(
-  el: HTMLElement,
-  old: string | null,
-  base: Record<string, string>,
-  x: number,
-  y: number,
-  spot: { width: number; room: number },
-) {
-  const decls = { ...base, ...holdOn(x, y, spot.width, spot.room) };
-  if (spot.width > spot.room + 0.5) delete decls['max-width'];
-  preview(el, old, decls);
-  if (Math.abs(el.offsetWidth - Math.round(spot.width)) > 1 && !base.width) {
-    decls['box-sizing'] = 'border-box';
-    decls.width = `${Math.ceil(spot.width * 100) / 100}px`;
-    preview(el, old, decls);
-  }
-  return decls;
-}
-
 const FREE = ['position', 'left', 'top', 'right', 'bottom', 'margin', 'width', 'height', 'box-sizing', 'max-width'];
 
 /** Put a part before another one in a box. Numbers are read from the page as it then is. */
@@ -342,6 +369,24 @@ const placeMake =
     if (index === null) throw new EditError('that place is not written in the page');
     return el.parentElement === parent ? reorder(s, idOf(el), index) : move(s, idOf(el), idOf(parent), index);
   };
+
+/**
+ * The steps that put `parts` in a row before `first`, or at the end. Numbers are followed from step to step: 0 is the
+ * box, 1 is `first` when there is one, and the parts come from `from` on.
+ */
+function placeSteps(parts: HTMLElement[], box: Element, first: Element | null, from: number) {
+  return parts.map((_, k) => (source: string, at: (i: number) => number): Change => {
+    const page = readPage(source);
+    const parent = page.elements[at(0)];
+    const kids = parent.childNodes.filter((c): c is (typeof page.elements)[number] => 'tagName' in c);
+    const me = page.elements[at(from + k)];
+    const rest = kids.filter((c) => c !== me);
+    let index = first ? rest.indexOf(page.elements[at(1)]) : rest.length;
+    if (!first && box.localName === 'body') while (index && rest[index - 1].tagName === 'script') index--;
+    if (index < 0) throw new EditError('that place is not written in the page');
+    return kids.includes(me) ? reorder(source, at(from + k), index) : move(source, at(from + k), at(0), index);
+  });
+}
 
 const px = (n: number) => String(Math.round(n));
 const sizeWords = (r: { width: number; height: number }) => `${px(r.width)} × ${px(r.height)}`;
@@ -357,10 +402,21 @@ export function FrameEditor(props: Props) {
   const [working, setWorking] = useState(false);
   const [sel, setSelected] = useState<Element | null>(null);
   const selRef = useRef<Element | null>(null);
-  const setSel = useCallback((el: Element | null) => {
-    selRef.current = el;
-    setSelected(el);
+  /** What else is selected beside `sel`. */
+  const [mates, setMates] = useState<Element[]>([]);
+  const matesRef = useRef<Element[]>([]);
+  const setMany = useCallback((els: Element[]) => {
+    const [first = null, ...rest] = els;
+    selRef.current = first;
+    matesRef.current = rest;
+    setSelected(first);
+    setMates(rest);
   }, []);
+  const setSel = useCallback((el: Element | null) => setMany(el ? [el] : []), [setMany]);
+  const [fight, setFight] = useState<Fight | null>(null);
+  const [marked, setMarked] = useState<Element[]>([]);
+  /** Counts the changes of the page, for the panels. */
+  const [turn, turned] = useReducer((n: number) => n + 1, 0);
   const [hover, setHover] = useState<Element | null>(null);
   const [ring, setRing] = useState<Element | null>(null);
   /** The part that was selected with Enter: the keyboard's ring stays around it while it is the selected one. */
@@ -370,7 +426,7 @@ export function FrameEditor(props: Props) {
   const [guides, setGuides] = useState<Guide[]>([]);
   const [told, setTold] = useState<string | null>(null);
   const [shift, setShift] = useState(false);
-  const act = useRef<Dragging | Resizing | null>(null);
+  const act = useRef<Dragging | Resizing | Banding | Scaling | null>(null);
   const ender = useRef<(() => void) | null>(null);
   const queued = useRef<{ x: number; y: number; twice: boolean } | null>(null);
   const nudged = useRef<{ tag: number; at: number; el: Element } | null>(null);
@@ -399,11 +455,15 @@ export function FrameEditor(props: Props) {
           .catch(() => ''),
       limitBytes: p.limitBytes,
       record: (step) => {
+        turned();
         layoutSaid.current?.();
         layoutSaid.current = null;
         now.current.record(step);
       },
-      merge: (tag, after) => now.current.merge(tag, after),
+      merge: (tag, after) => {
+        turned();
+        return now.current.merge(tag, after);
+      },
       settle: (tag, mark, to) => now.current.settle(tag, mark, to),
     });
     session.current = s;
@@ -432,22 +492,27 @@ export function FrameEditor(props: Props) {
   /** The same part in a copy that was made anew. */
   const again = useCallback(
     async (rebuild: () => Promise<boolean>) => {
-      const place = selRef.current?.isConnected ? placeOf(selRef.current) : null;
+      const places = [selRef.current, ...matesRef.current].flatMap((el) => (el?.isConnected ? [placeOf(el)] : []));
       const made = await rebuild().catch(() => false);
-      if (made && place) {
-        let same: Element | null = null;
-        try {
-          same = session.current?.doc?.querySelector(place) ?? null;
-        } catch {
-          // the place cannot be named any more
-        }
-        setSel(same);
-      } else if (selRef.current && selRef.current.ownerDocument !== session.current?.doc) setSel(null);
+      turned();
+      if (made && places.length)
+        setMany(
+          places.flatMap((place) => {
+            try {
+              return session.current?.doc?.querySelector(place) ?? [];
+            } catch {
+              return []; // the place cannot be named any more
+            }
+          }),
+        );
+      else if (!made && matesRef.current.some((el) => !el.isConnected))
+        setMany([selRef.current, ...matesRef.current].filter((el): el is Element => !!el?.isConnected));
+      else if (selRef.current && selRef.current.ownerDocument !== session.current?.doc) setSel(null);
       setHover(null);
       setRing(null);
       draw();
     },
-    [setSel],
+    [setSel, setMany],
   );
 
   /** Whether a part belongs to the copy that is on screen now (one of a copy taken away still counts as connected). */
@@ -604,7 +669,11 @@ export function FrameEditor(props: Props) {
         if (!parts) return;
         keptSaid.current = closeSaid;
         setWorking(false);
-        setSel(parts[0]);
+        const kin = [selRef.current, ...matesRef.current].flatMap((el) => {
+          const i = els.indexOf(el);
+          return el && i >= 0 && parts[i] ? [parts[i]] : [];
+        });
+        setMany(kin.length ? kin : parts[0] ? [parts[0]] : []);
         setHover(null);
         safely(() => f(parts));
       } catch {
@@ -685,23 +754,32 @@ export function FrameEditor(props: Props) {
   const styleBy = (el: HTMLElement, decls: Record<string, string>, into?: number) =>
     session.current!.commit(session.current!.styles(el, decls), into);
 
-  const moveFreely = (el: HTMLElement) =>
-    change([el], ([mine]) => {
-      if (!mine) return;
-      const old = mine.getAttribute('style');
-      const was = boxOf(mine);
-      const out = detachStyle(mine);
-      preview(mine, old, out);
-      const spot = freeSpot(mine);
-      let decls: Record<string, string> = { ...out, ...putAt(mine, old, out, spot.x, spot.y, spot) };
-      const is = boxOf(mine);
-      if (Math.abs(is.x - was.x) > 0.6 || Math.abs(is.y - was.y) > 0.6 || Math.abs(is.width - was.width) > 0.6)
-        decls = out;
-      restore(mine, old);
-      styleBy(mine, decls);
+  const moveFreely = (els: HTMLElement[]) =>
+    change(els, (parts) => {
+      const mine = parts.filter((el): el is HTMLElement => !!el);
+      // read before any of them leaves its row: the others close up behind it
+      const all = mine.map((el) => {
+        const old = el.getAttribute('style');
+        const was = boxOf(el);
+        const out = detachStyle(el);
+        preview(el, old, out);
+        const spot = freeSpot(el);
+        let decls: Record<string, string> = { ...out, ...putAt(el, old, out, spot.x, spot.y, spot) };
+        const is = boxOf(el);
+        if (Math.abs(is.x - was.x) > 0.6 || Math.abs(is.y - was.y) > 0.6 || Math.abs(is.width - was.width) > 0.6)
+          decls = out;
+        restore(el, old);
+        return decls;
+      });
+      session.current!.commit((src) =>
+        together(
+          src,
+          mine.map((el, k) => session.current!.styles(el, all[k])),
+        ),
+      );
     });
 
-  const inLine = (el: HTMLElement) =>
+  const inLine = (el: HTMLElement, step: OneStep = {}) =>
     change([el], ([mine]) => {
       if (!mine) return;
       const s = session.current!;
@@ -718,42 +796,563 @@ export function FrameEditor(props: Props) {
         ...(forced ? { position: 'static' } : {}),
       });
       const goes = d?.parent.hasAttribute('data-kb-id') ? d : null;
-      const tag = s.commit((src) => together(src, [off, ...(goes ? [placeMake(mine, goes.parent, goes.before)] : [])]));
+      const tag = s.commit(
+        (src) => together(src, [off, ...(goes ? [placeMake(mine, goes.parent, goes.before)] : [])]),
+        step.tag,
+      );
+      step.tag ??= tag ?? undefined;
       // A badge does not become a bar because a column stretches what is in it
       if (tag && goes && mine.isConnected && boxOf(mine).width > Math.max(was.width * 1.5, was.width + 24))
         styleBy(mine, { width: 'fit-content' }, tag);
     });
-  const toggleFree = (el: Element) => (isFree(el) ? inLine(el as HTMLElement) : moveFreely(el as HTMLElement));
+  /** Put parts back in line, or place them freely; without `on` they become what the first one is not. */
+  const freely = (els: HTMLElement[], on = els.length > 0 && !isFree(els[0])) => {
+    if (on) return moveFreely(els.filter((el) => !isFree(el)));
+    const step: OneStep = {};
+    // the last first, so that each finds the ones that follow it
+    els
+      .filter(isFree)
+      .reverse()
+      .forEach((el) => inLine(el, step));
+  };
 
-  const doubleUp = (el: Element) =>
-    change([el], ([mine]) => {
-      if (!mine) return;
+  // ---- what is selected, as one ----
+  /** The parts something is done to: never the page itself, and nothing that is inside another one of them. */
+  const chosen = (): HTMLElement[] =>
+    outermost(
+      [selRef.current, ...matesRef.current].filter((el): el is Element => here(el) && !whole(el)),
+    ) as HTMLElement[];
+  const siblings = (els: Element[]) => els.every((el) => el.parentElement === els[0]?.parentElement);
+  const only = (parts: (HTMLElement | null)[]) => parts.filter((el): el is HTMLElement => !!el);
+  /** What a message calls some parts. */
+  const called = (els: Element[]) => (els.length === 1 ? `“${layerName(els[0])}”` : `${els.length} elements`);
+
+  const doubleUp = (els: HTMLElement[] = chosen()) => {
+    if (!els.length) return;
+    change(els, (parts) => {
+      const mine = only(parts);
       const s = session.current!;
-      const free = isFree(mine);
-      const tag = s.commit((src) => duplicate(src, idOf(mine)));
-      const copy = mine.nextElementSibling as HTMLElement | null;
-      if (!tag || !copy) return;
-      if (free) {
+      const frees = mine.map(isFree);
+      const tag = s.commit((src) =>
+        following(
+          src,
+          mine.map(idOf),
+          mine.map((_, k) => (x, at) => duplicate(x, at(k))),
+        ),
+      );
+      const copies = mine.map((el) => el.nextElementSibling as HTMLElement | null);
+      if (!tag || copies.some((c) => !c)) return;
+      const made = copies as HTMLElement[];
+      for (const [k, copy] of made.entries()) {
+        if (!frees[k]) continue;
         const old = copy.getAttribute('style');
         const spot = freeSpot(copy);
         const decls = putAt(copy, old, {}, spot.x + 10, spot.y + 10, spot);
         restore(copy, old);
         styleBy(copy, decls, tag);
       }
-      setSel(copy);
+      setMany(made);
     });
+  };
 
-  const erase = (el: Element) =>
-    change([el], ([mine]) => {
-      if (!mine) return;
+  const erase = (els: HTMLElement[] = chosen(), quiet = false) => {
+    if (!els.length) return;
+    const words = called(els);
+    change(els, (parts) => {
+      const mine = only(parts);
       setSel(null);
       setHover(null);
       // a picture on its way is given up, and with it the box that was made for it
-      const job = jobs.current.find((j) => j.el === mine && !j.stop.signal.aborted);
-      job?.stop.abort();
-      if (job) void takeOut(job);
-      if (!job?.made) session.current!.commit((src) => remove(src, idOf(mine)));
+      const stay = mine.filter((el) => {
+        const job = jobs.current.find((j) => j.el === el && !j.stop.signal.aborted);
+        job?.stop.abort();
+        if (job) void takeOut(job);
+        return !job?.made;
+      });
+      if (!stay.length) return;
+      const tag = session.current!.commit((src) =>
+        following(
+          src,
+          stay.map(idOf),
+          stay.map((_, k) => (x, at) => remove(x, at(k))),
+        ),
+      );
+      if (tag && !quiet) {
+        const { say, undoTo } = now.current;
+        say(`Deleted ${words}.`, { label: 'Undo', run: () => undoTo(tag) });
+      }
     });
+  };
+
+  const forced = (decls: Decls) =>
+    Object.fromEntries(
+      Object.entries(decls).flatMap(([p, v]) =>
+        v === null ? [] : [[p, `${v.replace(/\s*!important$/, '')} !important`]],
+      ),
+    );
+  const shownBy = (el: Element, decls: Decls) => {
+    const css = el.ownerDocument.defaultView!.getComputedStyle(el);
+    return Object.keys(decls)
+      .filter((p) => decls[p] !== null)
+      .map((p) => css.getPropertyValue(p))
+      .join('|');
+  };
+  /** What the parts would show with nothing in the way of these declarations. */
+  const wished = (el: HTMLElement, decls: Decls) => {
+    const old = el.getAttribute('style');
+    preview(el, old, forced(decls));
+    const seen = shownBy(el, decls);
+    restore(el, old);
+    return seen;
+  };
+  /** Set the look of parts of the page on screen. Gives the step, or `null` when nothing changed. */
+  const lookNow = (els: HTMLElement[], of: Decls | ((el: HTMLElement) => Decls), into?: number): number | null => {
+    const s = session.current!;
+    const all = els
+      .map((el) => ({ el, decls: typeof of === 'function' ? of(el) : of }))
+      .filter(({ decls }) => Object.keys(decls).length)
+      .map((x) => ({ ...x, drawn: s.drawn([x.el]), want: wished(x.el, x.decls) }));
+    // a part the frame draws has its look in a rule of its own: what that cannot change nothing set here can
+    for (const { el, decls, drawn, want } of all) {
+      const set = drawn ? forced(decls) : {};
+      if (!Object.keys(set).length) continue;
+      const trial = el.ownerDocument.createElement('style');
+      trial.textContent = `${placeOf(el)} { ${Object.entries(set)
+        .map(([p, v]) => `${p}: ${v};`)
+        .join(' ')} }`;
+      el.ownerDocument.head.appendChild(trial);
+      const got = shownBy(el, decls);
+      trial.remove();
+      if (got !== want) {
+        setFight({ els, decls, state: 'never' });
+        return null;
+      }
+    }
+    const inline = all.filter((x) => !x.drawn);
+    const ruled = all.filter((x) => x.drawn);
+    const tag = s.commit((src) => {
+      const steps: Make[] = inline.map(({ el, decls }) => s.styles(el, decls));
+      if (ruled.length)
+        steps.push((x) => {
+          let css = readHeadBlock(x, SIZES);
+          for (const { el, decls } of ruled) {
+            const place = placeOf(el);
+            const next = Object.entries({ ...sizeAt(css, place), ...decls }).filter(
+              (d): d is [string, string] => d[1] !== null,
+            );
+            css = withSize(css, place, next.length ? Object.fromEntries(next) : null);
+          }
+          return headBlock(x, SIZES, css);
+        });
+      return together(src, steps);
+    }, into);
+    const lost = inline.filter(({ el, decls, want }) => shownBy(el, decls) !== want);
+    setFight(
+      lost.length ? { els: lost.map((x) => x.el), decls: lost[0].decls, state: 'lost', tag: tag ?? undefined } : null,
+    );
+    turned();
+    return tag;
+  };
+  const stepped = (step: OneStep | undefined, tag: number | null) => {
+    if (step && tag !== null) step.tag = tag;
+  };
+  const look: PartsApi['look'] = (els, decls, step) => {
+    if (!open()) return Promise.resolve(false);
+    unshow();
+    return holding(() => safely(() => stepped(step, lookNow(els.filter(here) as HTMLElement[], decls, step?.tag))));
+  };
+  /** Parts whose look is only tried, with the style they had. */
+  const tried = useRef(new Map<HTMLElement, string | null>());
+  const unshow = () => {
+    tried.current.forEach((old, el) => restore(el, old));
+    tried.current.clear();
+  };
+  const show: PartsApi['show'] = (els, decls) => {
+    unshow();
+    if (decls)
+      for (const el of els.filter(here) as HTMLElement[]) {
+        const old = el.getAttribute('style');
+        tried.current.set(el, old);
+        preview(el, old, forced(decls));
+      }
+    draw();
+  };
+  const write: PartsApi['write'] = (els, make, step, then) => {
+    if (!open()) return;
+    holding(() =>
+      change(els, (parts) => {
+        const mine = only(parts);
+        stepped(step, session.current!.commit(make(mine), step?.tag));
+        then?.(mine);
+        turned();
+      }),
+    );
+  };
+  /** "Use my value": over any rule of the frame. */
+  const force = () => {
+    const f = fight;
+    if (!f || f.state !== 'lost' || !open()) return;
+    holding(() =>
+      safely(() => {
+        const els = f.els.filter(here);
+        const s = session.current!;
+        const set = forced(f.decls);
+        const tag = s.commit((src) =>
+          together(
+            src,
+            els.map((el) => s.styles(el, set)),
+          ),
+        );
+        setFight({ ...f, state: 'won', tag: tag ?? undefined });
+      }),
+    );
+  };
+
+  // ---- arranging ----
+  const why: PartsApi['why'] = (what) => {
+    const els = chosen();
+    switch (what) {
+      case 'paste':
+        return clipboard() ? undefined : 'Copy something first';
+      case 'align':
+        return els.length ? undefined : 'Select an element first';
+      case 'gaps':
+        return els.length >= 3 ? undefined : 'Select 3 or more';
+      case 'group':
+        if (els.length < 2) return 'Select 2 or more';
+        return siblings(els) && !els.some((el) => /^(li|tr|td|th|tbody|thead|tfoot)$/.test(el.localName))
+          ? undefined
+          : 'Select elements that stand side by side in the same container';
+      case 'ungroup':
+        return els.length === 1 && loose(els[0]) ? undefined : 'Select a group first';
+      default:
+        if (els.length !== 1 && !siblings(els)) return 'Select elements in the same container';
+        return els.length && els.every(isFree) ? undefined : 'Choose “Move freely” first';
+    }
+  };
+  /** Whether a box is only there to hold its things together. */
+  const loose = (el: HTMLElement) => {
+    if (isGroup(el)) return true;
+    if (el.localName !== 'div' || !layersOf(el).length || kindOf(el) !== 'container' || isFree(el)) return false;
+    const css = el.ownerDocument.defaultView!.getComputedStyle(el);
+    return (
+      /^(rgba\(0, 0, 0, 0\)|transparent)$/.test(css.backgroundColor) &&
+      css.backgroundImage === 'none' &&
+      css.boxShadow === 'none' &&
+      ['Top', 'Right', 'Bottom', 'Left'].every(
+        (e) =>
+          !parseFloat(css[`border${e}Width` as 'borderTopWidth']) && !parseFloat(css[`padding${e}` as 'paddingTop']),
+      )
+    );
+  };
+  /** Show parts at other places, as one step. */
+  const lineUp = (to: (boxes: Box[], parts: HTMLElement[]) => { x: number; y: number }[]) => {
+    const els = chosen();
+    if (!els.length || !open()) return;
+    holding(() =>
+      change(els, (parts) => {
+        const mine = only(parts);
+        const decls = placed(mine, to(mine.map(boxOf), mine));
+        if (lookNow(mine, (el) => decls[mine.indexOf(el)]) === null) tell('Already there');
+      }),
+    );
+  };
+  const align = (side: Edge) =>
+    lineUp((boxes, parts) => {
+      if (parts.length > 1) return aligned(boxes, side);
+      // one alone lines up with the inside of what holds it
+      const holder = parts[0].parentElement!;
+      const css = holder.ownerDocument.defaultView!.getComputedStyle(holder);
+      const b = whole(holder) ? { x: 0, y: 0, width: board.w, height: board.h } : boxOf(holder);
+      const [l, t, r, d] = [css.paddingLeft, css.paddingTop, css.paddingRight, css.paddingBottom].map(
+        (v) => parseFloat(v) || 0,
+      );
+      return aligned(boxes, side, { x: b.x + l, y: b.y + t, width: b.width - l - r, height: b.height - t - d });
+    });
+  const gaps = (across: boolean) => {
+    if (!why('gaps')) lineUp((boxes) => spread(boxes, across));
+  };
+
+  const group = () => {
+    const els = chosen();
+    if (why('group') || !open()) return;
+    holding(() =>
+      change(
+        els,
+        (parts) => {
+          const mine = only(parts);
+          const s = session.current!;
+          const was = mine.map(boxOf);
+          const tagText = groupTag(mine);
+          const tag = s.commit((src) =>
+            following(src, mine.map(idOf), [
+              (x, at) => wrap(x, at(0), tagText),
+              // the box has the number its first thing had
+              ...mine
+                .slice(1)
+                .map((_, k) => (x: string, at: (i: number) => number) => move(x, at(k + 1), at(0) - 1, k + 1)),
+            ]),
+          );
+          const box = mine[0].parentElement as HTMLElement;
+          if (!tag || !isGroup(box)) return;
+          const row = mine.every(
+            (el) => el.previousElementSibling === null || mine.includes(el.previousElementSibling as HTMLElement),
+          );
+          const all = around(was);
+          // where they stood next to each other nothing may be seen to move
+          const near =
+            row &&
+            mine.every(
+              (el, k) => Math.abs(boxOf(el).x - was[k].x) < all.width && Math.abs(boxOf(el).y - was[k].y) < all.height,
+            );
+          if (near && mine.some((el, k) => shiftedBy(el, was[k]) > 0.5)) {
+            const decls = placed([box, ...mine], [all, ...was]);
+            lookNow([box, ...mine], (el) => decls[[box, ...mine].indexOf(el)], tag);
+          }
+          setSel(box);
+        },
+        [els[0].parentElement!],
+      ),
+    );
+  };
+  const shiftedBy = (el: Element, was: Box) => {
+    const b = boxOf(el);
+    return Math.max(
+      Math.abs(b.x - was.x),
+      Math.abs(b.y - was.y),
+      Math.abs(b.width - was.width),
+      Math.abs(b.height - was.height),
+    );
+  };
+  const ungroup = () => {
+    const [el] = chosen();
+    if (why('ungroup') || !open()) return;
+    holding(() =>
+      change([el], ([mine]) => {
+        if (!mine) return;
+        const kids = Array.from(mine.children).filter((k) => !k.matches(NOT_SEEN)) as HTMLElement[];
+        const was = kids.map(boxOf);
+        const tag = session.current!.commit((src) => unwrap(src, idOf(mine)));
+        if (!tag) return;
+        if (kids.some((k, n) => shiftedBy(k, was[n]) > 0.5)) {
+          const decls = placed(kids, was);
+          lookNow(kids, (k) => decls[kids.indexOf(k)], tag);
+        }
+        setMany(kids);
+      }),
+    );
+  };
+
+  const hide = (els: Element[], on: boolean) => {
+    const parts = els.filter((el) => here(el) && !whole(el) && isHidden(el) !== on) as HTMLElement[];
+    if (!parts.length || !open()) return;
+    const s = session.current!;
+    holding(() =>
+      safely(() => {
+        const [drawn, written] = [parts.filter((el) => s.drawn([el])), parts.filter((el) => !s.drawn([el]))];
+        const tag = s.commit((src) =>
+          together(
+            src,
+            written.map((el) => (x: string) => {
+              const id = idOf(el);
+              if (on) {
+                const had = el.style.getPropertyValue('display');
+                const how = el.style.getPropertyPriority('display') ? ' !important' : '';
+                return together(x, [
+                  (y) => setAttribute(y, id, HIDDEN, had && had + how),
+                  (y) => setStyle(y, id, 'display', 'none !important'),
+                ]);
+              }
+              const had = el.getAttribute(HIDDEN);
+              // one the page itself hides has no note of how it was
+              return together(x, [
+                (y) => setStyle(y, id, 'display', had === null ? 'block' : had || null),
+                (y) => setAttribute(y, id, HIDDEN, null),
+              ]);
+            }),
+          ),
+        );
+        if (drawn.length) lookNow(drawn, { display: on ? 'none' : null }, tag ?? undefined);
+        setHover(null);
+      }),
+    );
+  };
+  const lock = (els: Element[], on: boolean) => {
+    const parts = els.filter((el) => here(el) && !whole(el) && isLocked(el) !== on);
+    if (!parts.length) return;
+    write(
+      parts,
+      (mine) => (src) =>
+        together(
+          src,
+          mine.map((el) => (x: string) => setAttribute(x, idOf(el), LOCKED, on ? '' : null)),
+        ),
+      undefined,
+      () => setHover(null),
+    );
+  };
+  /** Draw free parts over, or under, the others in the same box. */
+  const stack = (front: boolean) => {
+    const els = chosen();
+    const no = why('stack');
+    if (no) return els.length ? tell(no) : undefined;
+    const parent = els[0].parentElement!;
+    write(els, (mine) => (src) => {
+      const css = (el: Element) => el.ownerDocument.defaultView!.getComputedStyle(el);
+      const height = (el: Element) => Number.parseInt(css(el).zIndex, 10) || 0;
+      const others = Array.from(parent.children).filter(
+        (k) => !mine.includes(k as HTMLElement) && !k.matches(NOT_SEEN) && css(k).position !== 'static',
+      );
+      const level = others.length ? (front ? Math.max : Math.min)(...others.map(height)) : 0;
+      const order = front ? mine : [...mine].reverse();
+      return following(src, order.map(idOf), [
+        ...order
+          .map((el, k) => ({ el, k }))
+          .filter(({ el }) => height(el) !== level)
+          .map(
+            ({ k }) =>
+              (x: string, at: (i: number) => number) =>
+                setStyle(x, at(k), 'z-index', String(level)),
+          ),
+        ...order.map((el, k) => (x: string, at: (i: number) => number) => {
+          const end = writtenIndex(parent as HTMLElement, el, null);
+          return reorder(x, at(k), front ? (end ?? 0) : 0);
+        }),
+      ]);
+    });
+  };
+  const rename = (el: Element, name: string) => {
+    const next = name.trim();
+    if ((el.getAttribute(NAME) ?? '') === next) return;
+    write(
+      [el],
+      ([mine]) =>
+        (src) =>
+          setAttribute(src, idOf(mine), NAME, next || null),
+    );
+  };
+  /** Put parts one after the other before a part of a box, or at its end. */
+  const placeAll = (els: Element[], parent: Element, before: Element | null) => {
+    const parts = outermost(els.filter(here)) as HTMLElement[];
+    if (!parts.length || parts.some((el) => el.contains(parent)) || !open()) return;
+    let next = before;
+    while (next && parts.includes(next as HTMLElement)) next = next.nextElementSibling;
+    holding(() =>
+      change(
+        [parent, next, ...parts],
+        ([box, first, ...rest]) => {
+          const mine = only(rest);
+          if (!box) return;
+          session.current!.commit((src) =>
+            following(
+              src,
+              [idOf(box), ...(first ? [idOf(first)] : []), ...mine.map(idOf)],
+              placeSteps(mine, box, first, first ? 2 : 1),
+            ),
+          );
+          setMany(mine);
+        },
+        [parent, ...parts.map((el) => el.parentElement!)],
+      ),
+    );
+  };
+
+  // ---- copying ----
+  /** The parts that were copied and what was pasted of them, in this frame. */
+  const copies = useRef<{ of: Clipboard; els: WeakSet<Element> } | null>(null);
+  const copyParts = (els = chosen()): boolean => {
+    const s = session.current;
+    if (!els.length || !s) return false;
+    const read = (address: string, name: string) =>
+      fetch(address)
+        .then((r) => (r.ok ? r.blob() : null))
+        .then((b) => b && new File([b], name, { type: b.type }))
+        .catch(() => null);
+    const next: Clipboard = { boardId, clips: clip(els, s.file.text, read), words: called(els) };
+    hold(next);
+    copies.current = { of: next, els: new WeakSet(els) };
+    // a picture copied elsewhere before is not what Ctrl V means now
+    void navigator.clipboard
+      ?.writeText(els.map((el) => el.textContent?.trim() ?? '').join('\n') || ' ')
+      .catch(() => undefined);
+    turned();
+    return true;
+  };
+  const cut = () => {
+    const els = chosen();
+    if (!open() || !copyParts(els)) return;
+    holding(() => {
+      erase(els, true);
+      tell(`Cut ${called(els)}`);
+    });
+  };
+  const pasteParts = () => {
+    const held = clipboard();
+    const s = session.current;
+    if (!held || !s?.doc || !open()) return;
+    const at = here(selRef.current) ? selRef.current : null;
+    if (copies.current?.of !== held) copies.current = { of: held, els: new WeakSet() };
+    const { els: mine } = copies.current;
+    const holder = s.doc.createElement('template');
+    holder.innerHTML = held.clips.map((c) => c.html).join('');
+    const place = pasting(Array.from(holder.content.children), at, !!at && mine.has(at), s.doc);
+    if (!place) return void now.current.say('Select a row or a choice first. What you copied goes after it.');
+    void holding(() => {
+      void (async () => {
+        const srcs = new Map<string, string>();
+        const done: (() => void)[] = [];
+        let missing = false;
+        if (held.boardId !== boardId)
+          for (const c of held.clips)
+            for (const [src, coming] of c.pictures) {
+              if (srcs.has(src)) continue;
+              const file = await coming;
+              try {
+                if (!file) throw new Error('not read');
+                const sent = await now.current.store.addPicture(boardId, file, { wanted: () => now.current.texts() });
+                srcs.set(src, sent.src);
+                done.push(sent.placed);
+              } catch {
+                missing = true;
+              }
+            }
+        if (s.closing || !here(place.parent)) return;
+        if (srcs.size) s.rebase();
+        change(
+          [place.parent, here(place.before) ? place.before : null],
+          ([parent, before]) => {
+            if (!parent) return;
+            const same = held.boardId === boardId;
+            const text = held.clips
+              .map((c) =>
+                same && c.text !== null ? sameText(c, parent.ownerDocument) : dressed(c, parent, before, srcs),
+              )
+              .map(unmarked);
+            const made = write1({ parent, before }, text.join('\n'));
+            if (!made) return;
+            const all: HTMLElement[] = [];
+            for (let el: Element | null = made.el; el && all.length < text.length; el = el.nextElementSibling)
+              all.push(el as HTMLElement);
+            for (const el of same ? all.filter(isFree) : []) {
+              const old = el.getAttribute('style');
+              const spot = freeSpot(el);
+              const decls = putAt(el, old, {}, spot.x + 10, spot.y + 10, spot);
+              restore(el, old);
+              styleBy(el, decls, made.tag);
+            }
+            all.forEach((el) => mine.add(el));
+            setMany(all);
+            showPart(made.el);
+          },
+          [place.parent],
+          true,
+        );
+        done.forEach((f) => f());
+        if (missing) now.current.say('A picture in it could not be copied. Add it again.');
+      })();
+    });
+  };
+  const write1 = (p: { parent: HTMLElement; before: Element | null }, text: string) => writeAt(p, () => text);
 
   /** Let a side follow what is inside again. */
   const automatic = (el: HTMLElement, side: Side) => {
@@ -805,7 +1404,7 @@ export function FrameEditor(props: Props) {
   };
 
   /** Write new markup at a place. Gives its first element and the step. */
-  const write = (p: Place, make: (room: Room) => string): { el: HTMLElement; tag: number } | null => {
+  const writeAt = (p: Place, make: (room: Room) => string): { el: HTMLElement; tag: number } | null => {
     const s = session.current!;
     const index = writtenIndex(p.parent, null, p.before);
     const text = make(roomAt(p));
@@ -821,14 +1420,19 @@ export function FrameEditor(props: Props) {
   };
 
   /** Take the frame, then do it. Somebody else has it: say so, and nothing is changed. */
-  const holding = (run: () => void) => {
+  const holding = (run: () => void): Promise<boolean> => {
     const saver = now.current.store.get(boardId)?.saver;
-    if (!saver) return;
+    if (!saver) return Promise.resolve(false);
     refusal.current?.();
-    saver.claim().then(run, (e: unknown) => {
+    const go = () => {
+      run();
+      return true;
+    };
+    return saver.claim().then(go, (e: unknown) => {
       const f = canvasFailure(e);
-      if (f.status !== 423 && !f.holder) return run();
+      if (f.status !== 423 && !f.holder) return go();
       refuse(`${f.holder ?? 'Somebody else'} is editing this frame. Try again when they finish.`);
+      return false;
     });
   };
 
@@ -837,7 +1441,7 @@ export function FrameEditor(props: Props) {
       change(
         [place.parent, place.before],
         ([parent, before]) => {
-          const made = parent && write({ parent, before }, (room) => markup(kind, room));
+          const made = parent && writeAt({ parent, before }, (room) => markup(kind, room));
           if (!made) return;
           setRing(null);
           setHover(null);
@@ -874,7 +1478,7 @@ export function FrameEditor(props: Props) {
         const page = session.current?.doc?.body;
         // pressed twice, or something was put in meanwhile
         if (!page || !isEmptyPage(page.ownerDocument)) return;
-        const made = write({ parent: page, before: null }, (room) => signIn(!room.space));
+        const made = writeAt({ parent: page, before: null }, (room) => signIn(!room.space));
         if (!made) return;
         setSel(page);
         const { undoTo, say } = now.current;
@@ -1054,7 +1658,7 @@ export function FrameEditor(props: Props) {
           ([parent, before]) => {
             for (const file of parent ? good : []) {
               const mark = newMark();
-              const made = write({ parent: parent!, before }, (room) =>
+              const made = writeAt({ parent: parent!, before }, (room) =>
                 markup('image', room).replace('<img', `<img ${COMING}="${mark}"`),
               );
               if (!made) continue;
@@ -1110,6 +1714,7 @@ export function FrameEditor(props: Props) {
       return;
     const files = Array.from(e.clipboardData?.files ?? []);
     if (!files.length || !open() || typing || act.current) return;
+    window.clearTimeout(pasteSoon.current);
     e.preventDefault();
     const el = here(selRef.current) ? selRef.current : null; // Undo may have taken it out
     // one pasted after another goes beside it: only a picture somebody chose is replaced
@@ -1138,12 +1743,13 @@ export function FrameEditor(props: Props) {
   const pick = (x: number, y: number): Element | null => {
     const d = session.current?.doc;
     if (!d) return null;
-    const hit = stackAt(d, x, y)[0];
+    // a locked part, and all that is in it, lets the pointer through to what is behind it
+    const hit = stackAt(d, x, y).find((e) => !underLock(e));
     return hit ? outOf(hit) : d.body;
   };
   const typeAt = (x: number, y: number) => {
     const d = session.current?.doc;
-    const deep = d && stackAt(d, x, y)[0];
+    const deep = d && stackAt(d, x, y).find((e) => !underLock(e));
     if (!deep) return;
     if (isBlank(deep)) return choose(deep as HTMLElement);
     const run = runIn(deep, { x, y }) ?? runIn(outOf(deep), { x, y });
@@ -1178,16 +1784,27 @@ export function FrameEditor(props: Props) {
     setTold(null);
     const cur = selRef.current;
     if (e.ctrlKey || e.metaKey) {
-      const under = [...new Set(stackAt(d, p.x, p.y).map(outOf))].filter((x) => !whole(x));
+      const under = [...new Set(stackAt(d, p.x, p.y).map(outOf))].filter((x) => !whole(x) && !underLock(x));
       if (under.length) setSel(under[(under.indexOf(cur as Element) + 1) % under.length]);
       return;
     }
     const hit = pick(p.x, p.y);
     if (!hit) return;
+    const all = chosen();
+    if (e.shiftKey && !whole(hit)) {
+      const on = all.find((x) => x === hit) ?? all.find((x) => x.contains(hit) && x !== hit && !layersOf(x).length);
+      setMany(on ? all.filter((x) => x !== on) : [...all.filter((x) => !x.contains(hit) && !hit.contains(x)), hit]);
+      return;
+    }
+    const mine = all.length > 1 ? all.find((x) => x.contains(hit)) : undefined;
+    // the empty part of the page, or of a box that is not selected: a frame is drawn around things from here
+    if (!mine && !cur?.contains(hit) && (whole(hit) || (kindOf(hit) === 'container' && layersOf(hit).length)))
+      return band(e, hit, all);
+    if (!mine && whole(hit) && (!cur || whole(cur))) return band(e, hit, all);
     // What is selected is what a drag moves, also when it lies under something; a click takes what is on top
     const within = cur && !whole(cur) && (cur.contains(hit) || stackAt(d, p.x, p.y).some((x) => outOf(x) === cur));
-    const el = within ? cur : hit;
-    if (!within) setSel(hit);
+    const el = mine ?? (within ? cur : hit);
+    if (!within && !mine) setSel(hit);
     layer.current?.setPointerCapture(e.pointerId);
     act.current = {
       kind: 'move',
@@ -1198,7 +1815,39 @@ export function FrameEditor(props: Props) {
       moved: false,
       free: false,
       old: null,
+      group: mine ? all : undefined,
     };
+  };
+  const band = (e: React.PointerEvent, hit: Element, was: Element[]) => {
+    layer.current?.setPointerCapture(e.pointerId);
+    act.current = {
+      kind: 'band',
+      from: { x: e.clientX, y: e.clientY },
+      moved: false,
+      was,
+      add: e.shiftKey,
+      box: null,
+      hit,
+    };
+  };
+  /** Select everything the drawn frame touches: the things right in the box it began in. */
+  const catchIn = (a: Banding, e: { clientX: number; clientY: number }) => {
+    const [p, q] = [pointOf({ clientX: a.from.x, clientY: a.from.y }), pointOf(e)];
+    const box = {
+      x: Math.min(p.x, q.x),
+      y: Math.min(p.y, q.y),
+      width: Math.abs(p.x - q.x),
+      height: Math.abs(p.y - q.y),
+    };
+    a.box = box;
+    const touched = layersOf(a.hit).filter((el) => {
+      if (underLock(el)) return false;
+      const b = boxOf(el);
+      if (!b.width || !b.height) return false;
+      return b.x < box.x + box.width && box.x < b.x + b.width && b.y < box.y + box.height && box.y < b.y + b.height;
+    });
+    setMany([...(a.add ? a.was.filter((x) => !touched.includes(x)) : []), ...touched]);
+    draw();
   };
 
   const grab = (e: React.PointerEvent, side: Side) => {
@@ -1207,6 +1856,21 @@ export function FrameEditor(props: Props) {
     setShownOnce(null);
     const el = selRef.current as HTMLElement | null;
     if (!props.onPress() || !open() || !el) return;
+    const many = chosen();
+    if (many.length > 1) {
+      layer.current?.setPointerCapture(e.pointerId);
+      act.current = {
+        kind: 'scale',
+        side,
+        from: { x: e.clientX, y: e.clientY },
+        moved: false,
+        els: many,
+        olds: many.map((x) => x.getAttribute('style')),
+        boxes: many.map(boxOf),
+        decls: null,
+      };
+      return;
+    }
     gripped.current = side;
     layer.current?.setPointerCapture(e.pointerId);
     const s = session.current!;
@@ -1230,19 +1894,26 @@ export function FrameEditor(props: Props) {
     a.old = a.el.getAttribute('style');
     setHover(null);
     setGuides([]);
+    const kin = a.group?.filter((el) => el !== a.el) ?? [];
     if (a.free) {
       a.spot = freeSpot(a.el);
-      a.box = boxOf(a.el);
-      a.others = lined(a.el);
+      a.mates = kin.filter(isFree).map((el) => ({ el, old: el.getAttribute('style'), spot: freeSpot(el) }));
+      a.box = around([a.el, ...a.mates.map((m) => m.el)].map(boxOf));
+      a.others = lined([a.el, ...a.mates.map((m) => m.el)]);
       return;
     }
-    a.ghost = liftGhost(a.el, nameOf(a.el));
-    a.el.setAttribute('data-kb-lifted', '');
+    a.ghost = liftGhost(a.el, a.group ? `${a.group.length} elements` : nameOf(a.el));
+    for (const el of [a.el, ...kin]) el.setAttribute('data-kb-lifted', '');
   };
   /** What a free part can line up with: everything of some size that is not in it and does not hold it. */
-  const lined = (el: Element): Named[] =>
-    Array.from(el.ownerDocument.body.querySelectorAll('*'))
-      .filter((x) => !x.matches(NOT_SEEN) && !x.contains(el) && !el.contains(x) && !x.parentElement?.closest('svg'))
+  const lined = (els: Element[]): Named[] =>
+    Array.from(els[0].ownerDocument.body.querySelectorAll('*'))
+      .filter(
+        (x) =>
+          !x.matches(NOT_SEEN) &&
+          !els.some((el) => x.contains(el) || el.contains(x)) &&
+          !x.parentElement?.closest('svg'),
+      )
       .slice(0, 400)
       .map((x) => ({ box: boxOf(x), name: nameOf(x) }))
       .filter((x) => x.box.width >= 8 && x.box.height >= 8);
@@ -1273,15 +1944,20 @@ export function FrameEditor(props: Props) {
     dy = Math.max(-box.y, Math.min(dy, Math.max(-box.y, page.height - box.y - box.height)));
     const spot = a.spot!;
     a.to = { x: spot.x + dx / spot.scale, y: spot.y + dy / spot.scale };
-    preview(a.el, a.old, {
+    const seen = (to: { x: number; y: number }, width: number) => ({
       // over any rule of the page: this is only what is seen while it is dragged
-      left: `${a.to.x}px !important`,
-      top: `${a.to.y}px !important`,
+      left: `${to.x}px !important`,
+      top: `${to.y}px !important`,
       right: 'auto !important',
       bottom: 'auto !important',
-      width: `${spot.width}px !important`,
+      width: `${width}px !important`,
       'box-sizing': 'border-box !important',
     });
+    preview(a.el, a.old, seen(a.to, spot.width));
+    for (const m of a.mates ?? []) {
+      m.to = { x: m.spot.x + dx / m.spot.scale, y: m.spot.y + dy / m.spot.scale };
+      preview(m.el, m.old, seen(m.to, m.spot.width));
+    }
     setGuides(near?.guides ?? []);
     draw();
   };
@@ -1349,6 +2025,43 @@ export function FrameEditor(props: Props) {
     draw();
   };
 
+  // resting on a locked part says why it cannot be selected
+  const lockedAt = useRef<Element | null>(null);
+  const lockTimer = useRef<number | undefined>(undefined);
+  const [lockSaid, setLockSaid] = useState<{ x: number; y: number } | null>(null);
+  useEffect(() => () => window.clearTimeout(lockTimer.current), []);
+
+  /** Several parts grow together from the side across from the one that is pulled. */
+  const pullAll = (a: Scaling, e: React.PointerEvent) => {
+    const z = now.current.zoom;
+    const all = around(a.boxes);
+    const [dx, dy] = [(e.clientX - a.from.x) / z, (e.clientY - a.from.y) / z];
+    const by = (d: number, size: number, low: string, high: string) =>
+      a.side.includes(high)
+        ? Math.max(0.1, (size + d) / size)
+        : a.side.includes(low)
+          ? Math.max(0.1, (size - d) / size)
+          : 1;
+    let [kx, ky] = [by(dx, all.width, 'w', 'e'), by(dy, all.height, 'n', 's')];
+    if (e.shiftKey && a.side.length === 2) kx = ky = Math.max(kx, ky);
+    const from = {
+      x: a.side.includes('w') ? all.x + all.width : all.x,
+      y: a.side.includes('n') ? all.y + all.height : all.y,
+    };
+    a.els.forEach((el, i) => restore(el, a.olds[i]));
+    a.decls = placed(
+      a.els,
+      a.boxes.map((b) => ({
+        x: from.x + (b.x - from.x) * kx,
+        y: from.y + (b.y - from.y) * ky,
+        width: Math.max(8, b.width * kx),
+        height: Math.max(8, b.height * ky),
+      })),
+    );
+    a.els.forEach((el, i) => preview(el, a.olds[i], a.decls![i]));
+    draw();
+  };
+
   const glide = (e: React.PointerEvent) => {
     const a = act.current;
     if (!a) {
@@ -1356,6 +2069,14 @@ export function FrameEditor(props: Props) {
       const p = pointOf(e);
       const hit = pick(p.x, p.y);
       if (hit !== hover) setHover(hit);
+      const top = stackAt(session.current!.doc!, p.x, p.y)[0];
+      const shut = top && underLock(top) ? top.closest(`[${LOCKED}]`) : null;
+      if (shut !== lockedAt.current) {
+        lockedAt.current = shut;
+        window.clearTimeout(lockTimer.current);
+        setLockSaid(null);
+        if (shut) lockTimer.current = window.setTimeout(() => setLockSaid(p), 500);
+      }
       return;
     }
     e.stopPropagation();
@@ -1366,16 +2087,24 @@ export function FrameEditor(props: Props) {
         if (whole(a.el)) return;
         lift(a);
       } else a.moved = true;
-      claim(() => act.current === a && settle(a));
+      setHover(null);
+      if (a.kind !== 'band') claim(() => act.current === a && settle(a));
     }
+    if (a.kind === 'band') return catchIn(a, e);
+    if (a.kind === 'scale') return pullAll(a, e);
     if (a.kind === 'resize') return pull(a, e);
     a.last = { x: e.clientX, y: e.clientY, ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey };
     follow(a);
     if (rolling.current === undefined) roll();
   };
 
-  const settle = (a: Dragging | Resizing) => {
+  const settle = (a: Dragging | Resizing | Banding | Scaling) => {
     act.current = null;
+    if (a.kind === 'band' || a.kind === 'scale') {
+      if (a.kind === 'scale') a.els.forEach((el, i) => restore(el, a.olds[i]));
+      countSettled();
+      return draw();
+    }
     if (a.kind === 'resize') {
       const { start, el } = a;
       a.kept = Math.abs(el.offsetWidth - start.width) < 0.6 && Math.abs(el.offsetHeight - start.height) < 0.6;
@@ -1384,10 +2113,12 @@ export function FrameEditor(props: Props) {
     rolling.current = undefined;
     setGuides([]);
     if (a.kind === 'resize') restore(a.el, a.start.old);
-    else if (a.free) restore(a.el, a.old);
-    else {
+    else if (a.free) {
+      restore(a.el, a.old);
+      a.mates?.forEach((m) => restore(m.el, m.old));
+    } else {
       a.ghost?.remove();
-      a.el.removeAttribute('data-kb-lifted');
+      for (const el of [a.el, ...(a.group ?? [])]) el.removeAttribute('data-kb-lifted');
     }
     countSettled();
     draw();
@@ -1400,8 +2131,14 @@ export function FrameEditor(props: Props) {
     settle(a);
     if (e.type === 'pointercancel') return;
     if (!a.moved) {
-      if (a.kind === 'move') setSel(a.hit);
+      if (a.kind === 'move' || a.kind === 'band') setSel(a.hit);
       return;
+    }
+    if (a.kind === 'band') return;
+    if (a.kind === 'scale') {
+      const { els, decls } = a;
+      if (!decls || !els.every(here)) return;
+      return safely(() => void lookNow(els, (el) => decls[els.indexOf(el)]));
     }
     if (a.kind === 'resize') {
       const { el, decls, drawn, out } = a;
@@ -1412,6 +2149,21 @@ export function FrameEditor(props: Props) {
     if (a.free) {
       const { to, spot } = a;
       if (!to || !spot) return;
+      if (a.mates?.length) {
+        const all = [{ el: a.el, to, spot }, ...a.mates.map((m) => ({ el: m.el, to: m.to ?? m.spot, spot: m.spot }))];
+        return change(
+          all.map((x) => x.el),
+          (parts) => {
+            const decls = parts.map((el, i) => {
+              const old = el!.getAttribute('style');
+              const d = putAt(el!, old, {}, all[i].to.x, all[i].to.y, all[i].spot);
+              restore(el!, old);
+              return d;
+            });
+            lookNow(only(parts), (el) => decls[parts.indexOf(el)]);
+          },
+        );
+      }
       return change([a.el], ([el]) => {
         if (!el) return;
         const old = el.getAttribute('style');
@@ -1420,6 +2172,7 @@ export function FrameEditor(props: Props) {
         styleBy(el, decls);
       });
     }
+    if (a.drop && a.group) return placeAll(a.group, a.drop.parent, a.drop.before);
     if (a.drop && !a.drop.same) drop(a.el, a.drop);
   };
 
@@ -1479,6 +2232,38 @@ export function FrameEditor(props: Props) {
     tell(`${ARROWS[key]} now ${step.index} of ${step.of}`);
   };
 
+  const arrowAll = (els: HTMLElement[], key: string, big: boolean) => {
+    if (!els.every(isFree)) return tell('Choose “Move freely” first');
+    const by = big ? 10 : 1;
+    const [dx, dy] = { ArrowLeft: [-by, 0], ArrowRight: [by, 0], ArrowUp: [0, -by], ArrowDown: [0, by] }[key] ?? [0, 0];
+    change(els, (parts) => {
+      const mine = only(parts);
+      const decls = mine.map((el) => {
+        const old = el.getAttribute('style');
+        const spot = freeSpot(el);
+        const d = putAt(el, old, {}, spot.x + dx, spot.y + dy, spot);
+        restore(el, old);
+        return d;
+      });
+      const last = nudged.current;
+      const into = last && last.el === mine[0] && Date.now() - last.at < TOGETHER_MS ? last.tag : undefined;
+      const tag = lookNow(mine, (el) => decls[mine.indexOf(el)], into);
+      if (tag) nudged.current = { tag, at: Date.now(), el: mine[0] };
+      tell(`${ARROWS[key]} ${by}`);
+    });
+  };
+  const pasteSoon = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(pasteSoon.current), []);
+  /** The menu of what is selected, over it. */
+  const menuOfSelection = (): boolean => {
+    const el = here(selRef.current) ? selRef.current : session.current?.doc?.body;
+    const r = el?.getBoundingClientRect();
+    const b = layer.current?.getBoundingClientRect();
+    if (!el || !r || !b) return false;
+    menu(menuAtPoint(b.x + r.left * zoom + 20, b.y + r.top * zoom + 20), el);
+    return true;
+  };
+
   const enterOn = (el: Element) => {
     if (isPictureBox(el)) return choose(el);
     const run = runIn(el);
@@ -1491,11 +2276,55 @@ export function FrameEditor(props: Props) {
       const el = selRef.current;
       const mod = e.ctrlKey || e.metaKey;
       const letter = e.key.toLowerCase();
-      if (mod && letter === 'd') {
-        if (open() && el && !whole(el)) doubleUp(el);
+      // Alt and Shift change what a key types; its place on the keyboard stays
+      const place = e.code?.startsWith('Key') ? e.code.slice(3).toLowerCase() : letter;
+      if (mod && !e.altKey) {
+        if (e.shiftKey && !['g', 'h', 'l'].includes(place)) return false;
+        const run: Record<string, () => void> = {
+          d: () => doubleUp(),
+          a: () => {
+            const from = here(el) && !whole(el) ? el.parentElement! : session.current!.doc!.body;
+            setMany(layersOf(from).filter((x) => !isLocked(x) && !isHidden(x)));
+          },
+          c: () => void copyParts(),
+          x: cut,
+          g: () => {
+            const no = e.shiftKey ? why('ungroup') : why('group');
+            if (no) tell(no);
+            else if (e.shiftKey) ungroup();
+            else group();
+          },
+          h: () => hide(chosen(), !chosen().every(isHidden)),
+          l: () => lock(chosen(), !chosen().every(isLocked)),
+        };
+        if ((place === 'h' || place === 'l') && !e.shiftKey) return false;
+        if (place === 'v') {
+          // a picture in the clipboard comes with the browser's own event, right after this one
+          window.clearTimeout(pasteSoon.current);
+          pasteSoon.current = window.setTimeout(pasteParts, 60);
+          return false;
+        }
+        // words marked in a panel are copied by the browser
+        if (place === 'c' && window.getSelection()?.toString()) return false;
+        if (!run[place]) return false;
+        if (open()) run[place]();
+        return true;
+      }
+      if (e.altKey && !mod && !e.shiftKey) {
+        const side = { a: 'left', h: 'centre', d: 'right' }[place] as Edge | undefined;
+        if (!side) return false;
+        align(side);
         return true;
       }
       if (mod || e.altKey) return false;
+      if (letter === ']' || letter === '[') {
+        stack(letter === ']');
+        return true;
+      }
+      if (e.key === 'F2') {
+        if (el && !whole(el)) now.current.onRename?.(el);
+        return true;
+      }
       if (e.key === 'Tab') return open() && tab(e.shiftKey);
       if (e.key === 'Enter') {
         if (!open()) return true;
@@ -1510,29 +2339,28 @@ export function FrameEditor(props: Props) {
         return true;
       }
       if (e.key === 'Delete' || e.key === 'Backspace') {
-        if (open() && el && !whole(el)) erase(el);
+        if (open()) erase();
         return true;
       }
       if (e.key.startsWith('Arrow')) {
-        if (open() && el && !whole(el)) arrow(el as HTMLElement, e.key, e.shiftKey);
+        const all = chosen();
+        if (open() && all.length === 1) arrow(all[0], e.key, e.shiftKey);
+        else if (open() && all.length) arrowAll(all, e.key, e.shiftKey);
         return true;
       }
       if (e.shiftKey && letter === 'm') {
-        if (open() && el && !whole(el)) toggleFree(el);
+        if (open()) freely(chosen());
         return true;
       }
       if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
-        const r = el?.getBoundingClientRect();
-        const b = layer.current?.getBoundingClientRect();
-        if (!el || !r || !b) return false;
-        menu(menuAtPoint(b.x + r.left * zoom + 20, b.y + r.top * zoom + 20), el);
-        return true;
+        return menuOfSelection();
       }
       return false;
     },
     cancel: () => {
       const a = act.current;
       if (a) settle(a);
+      if (a?.kind === 'band') setMany(a.was);
       const told = refusal.current?.() ?? false;
       return !!a || told;
     },
@@ -1555,9 +2383,12 @@ export function FrameEditor(props: Props) {
     },
     travelled: (tag, dir) => {
       nudged.current = null;
+      setFight(null);
+      unshow();
       void again(() => session.current?.travelled(tag, dir) ?? Promise.resolve(false));
     },
     insert: insertKind,
+    menu: () => void menuOfSelection(),
     over: (where) => {
       const to = where && placeAt(where);
       const r = layer.current?.getBoundingClientRect();
@@ -1610,22 +2441,17 @@ export function FrameEditor(props: Props) {
   // ---- the menu of a part ----
   const menu = (where: MenuAt, el: Element) => {
     const body = whole(el);
-    const free = !body && isFree(el);
-    const r = el.getBoundingClientRect();
+    const els = body ? [] : chosen();
+    const many = els.length > 1;
+    const free = !body && els.every(isFree);
     const comment = props.onComment;
+    const r = el.getBoundingClientRect();
+    const run = !many && runIn(el);
+    const some = 'Select one element first';
+    const hidden = els.every(isHidden);
+    const locked = els.every(isLocked);
     const entries: Entries = [
-      ...(runIn(el)
-        ? [
-            {
-              label: 'Edit text',
-              icon: 'text' as const,
-              keys: 'Enter',
-              run: () => enterOn(el),
-              testId: 'frame-menu-text',
-            },
-          ]
-        : []),
-      ...(isPictureBox(el)
+      ...(isPictureBox(el) && !many
         ? [
             {
               label: isBlank(el) ? 'Choose a picture…' : 'Replace picture…',
@@ -1635,51 +2461,121 @@ export function FrameEditor(props: Props) {
               testId: 'frame-menu-picture',
             },
           ]
-        : []),
+        : [
+            {
+              label: 'Edit text',
+              icon: 'text' as const,
+              keys: 'Enter',
+              off: many ? some : run ? undefined : 'There are no words of its own in it',
+              run: () => enterOn(el),
+              testId: 'frame-menu-text',
+            },
+          ]),
       {
-        label: 'Select what holds it',
+        label: many ? 'Select what holds them' : 'Select what holds it',
         icon: 'up',
         keys: 'Esc',
         off: body ? 'This is the whole frame.' : undefined,
         run: () => setSel(el.parentElement && outOf(el.parentElement)),
         testId: 'frame-menu-parent',
       },
+      {
+        label: 'Insert…',
+        icon: 'plus',
+        keys: '/',
+        run: () => now.current.onInserting(true),
+        testId: 'frame-menu-insert',
+      },
+      'sep',
       ...(body
         ? []
         : ([
-            'sep',
+            { label: 'Cut', keys: 'Ctrl X', run: cut, testId: 'frame-menu-cut' },
+            { label: 'Copy', icon: 'copy', keys: 'Ctrl C', run: () => void copyParts(), testId: 'frame-menu-copy' },
+          ] as Entries)),
+      { label: 'Paste', keys: 'Ctrl V', off: why('paste'), run: pasteParts, testId: 'frame-menu-paste' },
+      ...(body
+        ? []
+        : ([
             {
               label: 'Duplicate',
               icon: 'copy',
               keys: 'Ctrl D',
-              run: () => doubleUp(el),
+              run: () => doubleUp(),
               testId: 'frame-menu-duplicate',
+            },
+            'sep',
+            {
+              label: 'Group',
+              icon: 'group',
+              keys: 'Ctrl G',
+              off: why('group'),
+              run: group,
+              testId: 'frame-menu-group',
+            },
+            {
+              label: 'Ungroup',
+              keys: 'Ctrl Shift G',
+              off: why('ungroup'),
+              run: ungroup,
+              testId: 'frame-menu-ungroup',
+            },
+            'sep',
+            {
+              label: 'Align',
+              icon: 'alignLeft',
+              sub: [
+                { label: 'Align left', icon: 'alignLeft', keys: 'Alt A', run: () => align('left') },
+                { label: 'Align centre', icon: 'alignCentre', keys: 'Alt H', run: () => align('centre') },
+                { label: 'Align right', icon: 'alignRight', keys: 'Alt D', run: () => align('right') },
+                'sep',
+                { label: 'Align top', run: () => align('top') },
+                { label: 'Align middle', run: () => align('middle') },
+                { label: 'Align bottom', run: () => align('bottom') },
+                'sep',
+                { label: 'Equal gaps across', icon: 'gaps', off: why('gaps'), run: () => gaps(true) },
+                { label: 'Equal gaps down', off: why('gaps'), run: () => gaps(false) },
+              ],
+              testId: 'frame-menu-align',
             },
             free
               ? {
                   label: 'In line',
-                  icon: 'panel',
                   keys: 'Shift M',
-                  run: () => toggleFree(el),
+                  run: () => freely(els, false),
                   hint: 'It goes back into the row or column beside it.',
                   testId: 'frame-menu-inline',
                 }
               : {
                   label: 'Move freely',
-                  icon: 'hand',
                   keys: 'Shift M',
                   hint: 'It stays exactly where you drop it, and the things around it close up.',
-                  run: () => toggleFree(el),
+                  run: () => freely(els, true),
                   testId: 'frame-menu-free',
                 },
+            {
+              label: 'Bring to front',
+              keys: ']',
+              off: why('stack'),
+              run: () => stack(true),
+              testId: 'frame-menu-front',
+            },
+            {
+              label: 'Send to back',
+              keys: '[',
+              off: why('stack'),
+              run: () => stack(false),
+              testId: 'frame-menu-back',
+            },
           ] as Entries)),
+      'sep',
       ...(comment
         ? ([
-            'sep',
             {
               label: 'Comment',
               icon: 'pin',
               keys: 'C',
+              off: many ? some : undefined,
               run: () => comment((r.left + r.width / 2) / board.w, (r.top + r.height / 2) / board.h),
               testId: 'frame-menu-comment',
             },
@@ -1688,29 +2584,118 @@ export function FrameEditor(props: Props) {
       ...(body
         ? []
         : ([
+            {
+              label: hidden ? 'Show' : 'Hide',
+              icon: hidden ? 'eye' : 'hide',
+              keys: 'Ctrl Shift H',
+              run: () => hide(els, !hidden),
+              testId: 'frame-menu-hide',
+            },
+            {
+              label: locked ? 'Unlock' : 'Lock',
+              icon: locked ? 'unlock' : 'lock',
+              keys: 'Ctrl Shift L',
+              run: () => lock(els, !locked),
+              testId: 'frame-menu-lock',
+            },
             'sep',
             {
-              label: 'Delete',
+              label: many ? `Delete ${els.length} elements` : 'Delete',
               icon: 'trash',
               keys: 'Del',
               danger: true,
-              run: () => erase(el),
+              run: () => erase(),
               testId: 'frame-menu-delete',
             },
           ] as Entries)),
     ];
-    props.onMenu(where, entries, nameOf(el), 'frame-part-menu');
+    while (entries[entries.length - 1] === 'sep') entries.pop();
+    props.onMenu(where, entries, many ? `${els.length} elements` : nameOf(el), 'frame-part-menu');
   };
+
+  // ---- the panels beside the plane ----
+  const latest: PartsApi = {
+    select: (els, see) => {
+      const next = els.filter(here);
+      ender.current?.();
+      setMany(next);
+      setRing(null);
+      if (see && next[0] && !whole(next[0])) showPart(next[0]);
+    },
+    point: (el) => setHover(here(el) ? el : null),
+    mark: (els) => setMarked(els.filter(here)),
+    look,
+    show,
+    write,
+    rename,
+    place: placeAll,
+    align,
+    gaps,
+    group: () => !why('group') && group(),
+    ungroup: () => !why('ungroup') && ungroup(),
+    hide,
+    lock,
+    stack,
+    copy: () => copyParts(),
+    cut,
+    paste: pasteParts,
+    duplicate: () => open() && doubleUp(),
+    erase: () => open() && erase(),
+    freely: (on) => open() && freely(chosen(), on),
+    picture: (el) => open() && here(el) && choose(el as HTMLElement),
+    force,
+    undoTo: (tag) => now.current.undoTo(tag),
+    why,
+    menu: (where, el) => open() && menu(menuAtPoint(where.x, where.y), el),
+  };
+  const latestApi = useRef(latest);
+  latestApi.current = latest;
+  const [api] = useState(
+    () =>
+      new Proxy({} as PartsApi, {
+        get:
+          (_, name) =>
+          (...args: unknown[]) =>
+            (latestApi.current[name as keyof PartsApi] as (...a: unknown[]) => unknown)(...args),
+      }),
+  );
+  useEffect(() => setFight(null), [sel, mates]);
+  useEffect(() => setMarked([]), [sel, mates, turn]);
+  useEffect(() => {
+    const d = ready && !working ? session.current?.doc : null;
+    now.current.onParts?.(
+      d
+        ? {
+            boardId,
+            doc: d,
+            sel: [sel, ...mates].filter((el): el is HTMLElement => !!el && el.isConnected && el.ownerDocument === d),
+            hover,
+            fight,
+            turn,
+            api,
+          }
+        : null,
+    );
+  }, [ready, working, doc, sel, mates, hover, fight, turn, api, boardId, board.w, board.h, settled]);
+  useEffect(() => () => now.current.onParts?.(null), []);
 
   // ---- drawing ----
   const a = act.current;
-  const dragging = !!a?.moved;
+  const dragging = !!a?.moved && a.kind !== 'band';
+  const banding = a?.kind === 'band' && a.moved ? a : null;
   const scaled = (b: Box) => ({ left: b.x * zoom, top: b.y * zoom, width: b.width * zoom, height: b.height * zoom });
   const live = here(sel) ? sel : null;
-  const selBox = live && !entering ? scaled(boxOf(whole(live) ? live.ownerDocument.documentElement : live)) : null;
+  const all = [live, ...mates].filter(here);
+  const many = all.length > 1;
+  const selBox =
+    live && !entering
+      ? scaled(many ? around(all.map(boxOf)) : boxOf(whole(live) ? live.ownerDocument.documentElement : live))
+      : null;
+  const unseen = !!live && !many && !whole(live) && !live.getClientRects().length;
   if (selBox && live && whole(live))
     Object.assign(selBox, { left: 0, top: 0, width: board.w * zoom, height: board.h * zoom });
-  const pointed = here(hover) && hover !== sel && !dragging && !typing && !passive && !whole(hover) ? hover : null;
+  const pointed =
+    here(hover) && !all.includes(hover) && !dragging && !banding && !typing && !passive && !whole(hover) ? hover : null;
   const ringed = here(ring) ? ring : null;
   const resizing = a?.kind === 'resize' && a.moved ? a : null;
   const keyed = !!selBox && live === byKey && !typing && !dragging && !resizing;
@@ -1729,7 +2714,7 @@ export function FrameEditor(props: Props) {
   const barUnder = at.top + frameH + 52 < room.h - 70 && at.top + frameH > 0 ? at.top + frameH : 0;
   /** Under the tools, or past an edge: its bar would stand over other things, and a message may say where it is. */
   const inSight = !!selBox && at.top + selBox.top < room.h - 110 && at.top + selBox.top + selBox.height > 0;
-  const showTools = !!selBox && !dragging && !typing && !shift && !passive && ready && !working;
+  const showTools = !!selBox && !unseen && !dragging && !banding && !typing && !shift && !passive && ready && !working;
   const toolRow: ReactNode =
     showTools && live && !whole(live) && !isBlank(live) && inSight ? (
       <FloatBar
@@ -1737,10 +2722,20 @@ export function FrameEditor(props: Props) {
         under={barUnder}
         room={room.w}
         clear={props.clear}
-        label={nameOf(live)}
+        label={many ? `${all.length} elements` : nameOf(live)}
         testId="frame-part-bar"
       >
-        {runIn(live) && (
+        {many && (
+          <button
+            type="button"
+            className={shell.btn}
+            onClick={() => now.current.onColour?.()}
+            data-testid="frame-part-colour"
+          >
+            Colour
+          </button>
+        )}
+        {!many && runIn(live) && (
           <button
             type="button"
             className={shell.btn}
@@ -1753,17 +2748,12 @@ export function FrameEditor(props: Props) {
         <button
           type="button"
           className={shell.btn}
-          onClick={() => open() && doubleUp(live)}
+          onClick={() => open() && doubleUp()}
           data-testid="frame-part-duplicate"
         >
           Duplicate
         </button>
-        <button
-          type="button"
-          className={shell.btn}
-          onClick={() => open() && erase(live)}
-          data-testid="frame-part-delete"
-        >
+        <button type="button" className={shell.btn} onClick={() => open() && erase()} data-testid="frame-part-delete">
           Delete
         </button>
         <button
@@ -1837,7 +2827,12 @@ export function FrameEditor(props: Props) {
         onPointerMove={glide}
         onPointerUp={release}
         onPointerCancel={release}
-        onPointerLeave={() => setHover(null)}
+        onPointerLeave={() => {
+          setHover(null);
+          setLockSaid(null);
+          lockedAt.current = null;
+          window.clearTimeout(lockTimer.current);
+        }}
         onDoubleClick={(e) => {
           e.stopPropagation();
           const p = pointOf(e);
@@ -1856,8 +2851,10 @@ export function FrameEditor(props: Props) {
           const hit = pick(p.x, p.y);
           if (!hit) return;
           // a right click on something inside the selected part is for the selected part
-          const el = selRef.current && !whole(selRef.current) && selRef.current.contains(hit) ? selRef.current : hit;
-          setSel(el);
+          const many = chosen().length > 1 && chosen().some((x) => x.contains(hit));
+          const el =
+            selRef.current && !whole(selRef.current) && (many || selRef.current.contains(hit)) ? selRef.current : hit;
+          if (!many) setSel(el);
           setHover(null);
           menu(menuAtPoint(e.clientX, e.clientY), el);
         }}
@@ -1868,6 +2865,31 @@ export function FrameEditor(props: Props) {
             <span className={`${styles.badge} ${styles.zooming}`}>Zooming in…</span>
           </>
         )}
+        {marked.filter(here).map((el, i) => (
+          <div
+            key={i}
+            className={`${styles.ring} ${styles.marked}`}
+            style={grown(scaled(boxOf(el)), 2)}
+            data-testid="frame-marked"
+          />
+        ))}
+        {banding?.box && <div className={styles.band} style={scaled(banding.box)} data-testid="frame-band" />}
+        {many &&
+          !typing &&
+          !dropping &&
+          all.map((el, i) => (
+            <div key={i} className={`${styles.ring} ${styles.one}`} style={scaled(boxOf(el))} data-testid="frame-one" />
+          ))}
+        {lockSaid && !dragging && !banding && (
+          <span
+            className={styles.badge}
+            style={{ left: lockSaid.x * zoom + 14, top: lockSaid.y * zoom + 18 }}
+            role="status"
+            data-testid="frame-locked"
+          >
+            Locked. Unlock it in Layers.
+          </span>
+        )}
         {pointed && (
           <div
             className={`${styles.ring} ${styles.pointed}`}
@@ -1875,12 +2897,12 @@ export function FrameEditor(props: Props) {
             data-testid="frame-pointed"
           />
         )}
-        {selBox && !typing && !dropping && (
+        {selBox && !unseen && !typing && !dropping && !(banding && !many) && (
           <div
             className={`${styles.ring} ${styles.on}`}
             style={selBox}
             data-testid="frame-selected"
-            data-name={live ? nameOf(live) : undefined}
+            data-name={many ? `${all.length} selected` : live ? nameOf(live) : undefined}
           />
         )}
         {ringed && (
@@ -1908,24 +2930,30 @@ export function FrameEditor(props: Props) {
           (live !== shownOnce || told || keyed) && (
             <span className={styles.badge} style={badgeAt(selBox)} data-testid="frame-badge">
               {told ??
-                (resizing
-                  ? resizing.out?.fills
-                    ? `Fills the width × ${px(resizing.el.offsetHeight)}`
-                    : sizeWords({ width: resizing.el.offsetWidth, height: resizing.el.offsetHeight })
-                  : whole(live)
-                    ? 'Whole frame'
-                    : keyed
-                      ? `${nameOf(live)} · selected`
-                      : `${isFree(live) ? 'Moved freely' : nameOf(live)} · ${sizeWords((live as HTMLElement).offsetWidth === undefined ? boxOf(live) : tilted(live as HTMLElement))}`)}
+                (many
+                  ? `${all.length} selected`
+                  : unseen
+                    ? `${nameOf(live)} · hidden`
+                    : resizing
+                      ? resizing.out?.fills
+                        ? `Fills the width × ${px(resizing.el.offsetHeight)}`
+                        : sizeWords({ width: resizing.el.offsetWidth, height: resizing.el.offsetHeight })
+                      : whole(live)
+                        ? 'Whole frame'
+                        : keyed
+                          ? `${nameOf(live)} · selected`
+                          : `${isFree(live) ? 'Moved freely' : nameOf(live)} · ${sizeWords((live as HTMLElement).offsetWidth === undefined ? boxOf(live) : tilted(live as HTMLElement))}`)}
             </span>
           )}
         {selBox &&
           live &&
           !whole(live) &&
+          !unseen &&
+          !banding &&
           !typing &&
           !passive &&
           !working &&
-          (!dragging || resizing) &&
+          (!dragging || resizing || a?.kind === 'scale') &&
           SIDES.filter((h) => h.length === 2 || roomFor(selBox, h)).map((h) => (
             <span
               key={h}

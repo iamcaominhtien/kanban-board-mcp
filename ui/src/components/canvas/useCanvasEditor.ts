@@ -17,6 +17,7 @@ import {
   type FrameStep,
   type Item,
   type Settle,
+  type SharedStep,
   type Step,
 } from './edit/history';
 import { layoutChanges } from './planeMath';
@@ -44,6 +45,8 @@ export interface FramePages {
   load: (boardId: string) => Promise<unknown>;
   /** Put a page back (or forward) as a step says. */
   apply: (frame: { boardId: string; path: string; text: string; tag?: number }, dir: 'undo' | 'redo') => void;
+  /** Give a shared style the value a step says, in every frame. */
+  shared: (name: string, value: string) => void;
   /** The frame of a step is not on the canvas any more, or its page could not be read. */
   lost: () => void;
 }
@@ -395,17 +398,18 @@ export function useCanvasEditor(canvasId: string) {
       const h = history.current;
       const next = only ?? h.next(dir);
       const frames = pages.current;
-      if (next?.kind === 'frame' && frames) {
-        if (!cur.boards.some((b) => b.id === next.boardId)) {
+      const page = next?.kind === 'shared' ? next.frame : next?.kind === 'frame' ? next : undefined;
+      if (next && page && frames) {
+        if (!cur.boards.some((b) => b.id === page.boardId)) {
           h.drop(next);
           setSteps((n) => n + 1);
           frames.lost();
           return false;
         }
-        if (frames.text(next.boardId, next.path) === undefined) {
-          frames.load(next.boardId).then(
+        if (frames.text(page.boardId, page.path) === undefined) {
+          frames.load(page.boardId).then(
             () => {
-              if (frames.text(next.boardId, next.path) !== undefined) travelRef.current(dir, force, only);
+              if (frames.text(page.boardId, page.path) !== undefined) travelRef.current(dir, force, only);
               else frames.lost();
             },
             () => frames.lost(),
@@ -420,8 +424,9 @@ export function useCanvasEditor(canvasId: string) {
         setAsk({ dir, step: out.step, changed: out.changed });
         return false;
       }
-      if (out.frame) {
-        frames?.apply(out.frame, dir);
+      if (out.shared) frames?.shared(out.shared.name, out.shared.value);
+      if (out.frame) frames?.apply(out.frame, dir);
+      if (out.frame || out.shared) {
         setSteps((n) => n + 1);
         return true;
       }
@@ -450,6 +455,12 @@ export function useCanvasEditor(canvasId: string) {
   const recordFrame = useCallback((step: FrameStep) => {
     history.current.record(step);
     setSteps((n) => n + 1);
+  }, []);
+  /** A shared style was changed, with the hand edit `tag` made for it as one step. */
+  const recordShared = useCallback((step: SharedStep, tag?: number) => {
+    const made = history.current.share(step, tag);
+    setSteps((n) => n + 1);
+    return made;
   }, []);
   /** Fold a hand edit into the step `tag`; `false` when another was made since. */
   const mergeFrame = useCallback((tag: number, after: string) => history.current.mergeFrame(tag, after), []);
@@ -568,7 +579,9 @@ export function useCanvasEditor(canvasId: string) {
     redo,
     /** Set by the canvas: the pages undo reaches into. */
     pages,
+    isLast: (step: Step | null) => history.current.isLast(step),
     recordFrame,
+    recordShared,
     mergeFrame,
     undoFrameTo,
     settleFrame,

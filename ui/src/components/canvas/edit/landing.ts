@@ -37,6 +37,33 @@ export function landing(selected: Element | null, doc: Document): Place {
   return { parent: (at.parentElement ?? body) as HTMLElement, before: at.nextElementSibling, after: at };
 }
 
+/** What only stands in a list, a table or a dropdown. */
+const HELD = 'li, tr, td, th, option, thead, tbody, tfoot';
+
+/**
+ * The place for copied parts: as for a new thing, but beside the copied part itself or a copy of it, never in it.
+ * @param clips - The copied parts, as they stood in their page.
+ * @param beside - What is selected is one of them, or was just pasted.
+ * @returns `null` when they only stand in a list or a table and none is selected.
+ */
+export function pasting(clips: Element[], selected: Element | null, beside: boolean, doc: Document): Place | null {
+  const after = (el: Element): Place => ({
+    parent: el.parentElement as HTMLElement,
+    before: el.nextElementSibling,
+    after: el,
+  });
+  const held = clips.find((c) => c.matches(HELD));
+  if (held) {
+    const twin = selected?.closest(held.localName);
+    if (twin) return after(twin);
+    if (held.localName !== 'li') return null;
+  }
+  const place = beside && selected && selected !== doc.body ? after(selected) : landing(selected, doc);
+  // a form in a form is not kept by a page
+  const form = clips.some((c) => c.matches('form') || c.querySelector('form')) ? place.parent.closest('form') : null;
+  return form ? after(form) : place;
+}
+
 /** The first thing a person sees at or after a place. */
 const nextSeen = (p: Place) => {
   const seen = things(p.parent, null);

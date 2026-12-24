@@ -53,8 +53,15 @@ function labelOf(el: Element): string {
   );
 }
 
+/** The name a person gave to a part in the list of layers. */
+export const NAME = 'data-kb-name';
+
 /** The name of a part, as the badge under a selection says it. */
 export function nameOf(el: Element): string {
+  return el.getAttribute(NAME)?.trim() || saidOf(el);
+}
+
+function saidOf(el: Element): string {
   const tag = el.localName;
   if (tag === 'body' || tag === 'html') return 'Whole frame';
   if (/^(input|select|textarea)$/.test(tag)) {

@@ -79,6 +79,14 @@ export function applyLive(doc: Document, changes: Live[]): void {
       const wrapper = range.createContextualFragment(c.html).firstElementChild!;
       el.replaceWith(wrapper);
       wrapper.appendChild(el);
+    } else if (c.kind === 'unwrap') {
+      const el = byId(doc, c.id);
+      const parent = el.parentElement;
+      const scrolled = Array.from(el.children, scrolls);
+      el.replaceWith(...Array.from(el.childNodes));
+      scrolled.forEach((f) => f());
+      parent?.normalize();
+      renumber(doc, c.ids);
     } else if (c.kind === 'remove') {
       const el = byId(doc, c.id);
       const parent = el.parentElement;
@@ -151,7 +159,7 @@ function remember(doc: Document, c: Live): () => void {
   else if (c.kind === 'order') kidsOf(byId(doc, c.slots[0]).parentNode);
   else {
     kidsOf(byId(doc, c.id).parentNode);
-    if (c.kind === 'wrap') kidsOf(byId(doc, c.id));
+    if (c.kind === 'wrap' || c.kind === 'unwrap') kidsOf(byId(doc, c.id));
     if (c.kind === 'move') kidsOf(byId(doc, c.parent));
   }
   return () => back.forEach((f) => f());

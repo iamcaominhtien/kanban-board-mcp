@@ -32,6 +32,8 @@ export type Live =
   /** The elements `slots`, which stand in a row, change places among themselves into the order `order`. */
   | { kind: 'order'; slots: number[]; order: number[]; ids: Renumbering }
   | { kind: 'wrap'; id: number; html: string; ids: Renumbering }
+  /** The element goes and what is in it stays in its place. */
+  | { kind: 'unwrap'; id: number; ids: Renumbering }
   | { kind: 'remove'; id: number; ids: Renumbering }
   /** The editor's own `<style name>` in the head. `ids` is `null` when no element changed its number. */
   | { kind: 'block'; name: string; css: string | null; ids: Renumbering | null };
@@ -752,6 +754,68 @@ export function wrap(source: string, id: number, open = '<div>'): Change {
   const at = tagEnd(open, 0);
   const html = `${open.slice(0, at)} data-kb-id="${wrapper}"${open.slice(at)}${close}`;
   return { edits: [edit], live: [{ kind: 'wrap', id, html, ids }] };
+}
+
+/**
+ * Take an element away and leave what is in it where it stands.
+ * @throws {EditError} When the page would then read differently elsewhere.
+ */
+export function unwrap(source: string, id: number): Change {
+  const page = readPage(source);
+  const el = get(page, id);
+  const c = chunk(page, el);
+  const loc = el.sourceCodeLocation!;
+  if (!loc.endTag) throw new EditError('this element never ends');
+  const inner = source.slice(loc.startTag!.endOffset, loc.endTag.startOffset);
+  const edit = { at: c.start, remove: c.raw, insert: inner };
+  const m = model(page);
+  const s = m.byId[id];
+  const p = m.parents.get(s)!;
+  p.kids.splice(p.kids.indexOf(s), 1, ...s.kids);
+  const next = applyEdits(source, [edit]);
+  sameElsewhere(m.root, next);
+  const [open, end] = [loc.startTag!.endOffset, c.start + c.raw.length];
+  const ids = renumbering(page, readPage(next), (o) => {
+    if (o < c.start) return o;
+    if (o === c.start) return null;
+    return o < end ? o - (open - c.start) : o - (c.raw.length - inner.length);
+  });
+  return { edits: [edit], live: [{ kind: 'unwrap', id, ids }] };
+}
+
+/** An element as it is written in the page, whole. */
+export function textOf(source: string, id: number): string {
+  const page = readPage(source);
+  return chunk(page, get(page, id)).closed;
+}
+
+/** One change of several made in a row: `at(i)` is the number the element `ids[i]` has by then. */
+export type Step = (source: string, at: (i: number) => number) => Change;
+
+/**
+ * Several changes of structure as one step. Each is made on the page the one before left, where the elements have
+ * other numbers: `at` follows them.
+ * @throws {EditError} When a change asks for an element an earlier one took out.
+ */
+export function following(source: string, ids: number[], steps: Step[]): Change {
+  const now: (number | undefined)[] = [...ids];
+  const at = (i: number) => {
+    const id = now[i];
+    if (id === undefined) throw new EditError('that part is not in the page any more');
+    return id;
+  };
+  return together(
+    source,
+    steps.map((step) => (s: string) => {
+      const change = step(s, at);
+      for (const live of change.live) {
+        if (!('ids' in live) || !live.ids) continue;
+        const moved = new Map(live.ids);
+        now.forEach((id, i) => (now[i] = id === undefined ? undefined : moved.get(id)));
+      }
+      return change;
+    }),
+  );
 }
 
 /** The rules of the editor's own `<style name>` block, or `null` when the page has none. */

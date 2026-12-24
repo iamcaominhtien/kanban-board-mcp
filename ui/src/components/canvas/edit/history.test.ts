@@ -270,4 +270,26 @@ describe('one history, item by item', () => {
     h.forgetRemoved(['b_1']);
     expect(h.undo({ doc: a }).kind).toBe('none');
   });
+
+  test('a shared style changed for a part is one step with what the part gave up', () => {
+    const h = new CanvasHistory();
+    const now = { doc: doc([board('b_1', 0)]), frameText: () => 'own gone' };
+    h.record({ kind: 'frame', boardId: 'b_1', path: 'index.html', before: 'own', after: 'own gone', tag: 7 });
+    const shared = { kind: 'shared' as const, name: '--color-accent', before: '#111111', after: '#222222' };
+    const made = h.share(shared, 7);
+    expect(made.frame?.tag).toBe(7);
+    expect(h.textsOf('b_1')).toEqual(['own', 'own gone']);
+    expect(h.isLast(made)).toBe(true);
+    expect(h.undo(now)).toMatchObject({
+      kind: 'done',
+      frame: { text: 'own' },
+      shared: { name: '--color-accent', value: '#111111' },
+    });
+    expect(h.canUndo()).toBe(false);
+    expect(h.redo({ ...now, frameText: () => 'own' })).toMatchObject({ shared: { value: '#222222' } });
+    // another step was made since: they stay two
+    const other = new CanvasHistory();
+    other.record({ kind: 'frame', boardId: 'b_1', path: 'index.html', before: 'a', after: 'b', tag: 8 });
+    expect(other.share(shared, 7).frame).toBeUndefined();
+  });
 });

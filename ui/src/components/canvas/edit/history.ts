@@ -37,7 +37,17 @@ export interface FrameStep {
   /** Names the step through undo and redo, for what the open frame remembers about it. */
   tag?: number;
 }
-export type Step = PlaneStep | FrameStep;
+/** A shared style that was changed for everything that uses it. */
+export interface SharedStep {
+  kind: 'shared';
+  /** `--accent` */
+  name: string;
+  before: string;
+  after: string;
+  /** In the frame it was changed from, the element gave up its own value in the same step. */
+  frame?: FrameStep;
+}
+export type Step = PlaneStep | FrameStep | SharedStep;
 
 /** What is on the canvas at the moment of an undo or a redo. */
 export interface Now {
@@ -59,7 +69,12 @@ export interface Changed {
 export type Outcome =
   | { kind: 'none' }
   | { kind: 'conflict'; step: Step; changed: Changed[] }
-  | { kind: 'done'; doc: CanvasDoc; frame?: { boardId: string; path: string; text: string; tag?: number } };
+  | {
+      kind: 'done';
+      doc: CanvasDoc;
+      frame?: { boardId: string; path: string; text: string; tag?: number };
+      shared?: { name: string; value: string };
+    };
 
 const LIMIT = 100;
 
@@ -151,7 +166,11 @@ export function diffDocs(before: CanvasDoc, after: CanvasDoc): ItemChange[] {
 }
 
 const noop = (step: Step) =>
-  step.kind === 'frame' ? step.before === step.after : step.changes.every((c) => sameItem(c.before, c.after));
+  step.kind !== 'plane' ? step.before === step.after : step.changes.every((c) => sameItem(c.before, c.after));
+
+/** The hand edit in a step, if it has one. */
+const own = (step: Step): FrameStep | undefined =>
+  step.kind === 'frame' ? step : step.kind === 'shared' ? step.frame : undefined;
 
 /** The undo and redo stacks of one open canvas. */
 export class CanvasHistory {
@@ -219,10 +238,22 @@ export class CanvasHistory {
     return { boardId, text, last };
   }
 
+  /**
+   * Record that a shared style was changed, together with the step `tag` in the frame that was made for it.
+   */
+  share(step: SharedStep, tag?: number): SharedStep {
+    const last = this.done[this.done.length - 1];
+    const own = last?.kind === 'frame' && tag !== undefined && last.tag === tag ? last : undefined;
+    if (own) this.done.pop();
+    const made = { ...step, frame: own };
+    this.open(made);
+    return made;
+  }
+
   /** Every page text of a frame that undo and redo can bring back. */
   textsOf(boardId: string): string[] {
     return [...this.done, ...this.undone].flatMap((s) =>
-      s.kind === 'frame' && s.boardId === boardId ? [s.before, s.after] : [],
+      own(s)?.boardId === boardId ? [own(s)!.before, own(s)!.after] : [],
     );
   }
 
@@ -238,6 +269,11 @@ export class CanvasHistory {
     const out = this.undo(now, true, step);
     this.undone = undone;
     return out.kind === 'done' ? out.doc : null;
+  }
+
+  /** Whether nothing was done, undone or redone since this step. */
+  isLast(step: Step | null): boolean {
+    return !!step && this.done[this.done.length - 1] === step;
   }
 
   /** Add a step. A step that changes nothing is not one. */
@@ -343,18 +379,21 @@ export class CanvasHistory {
     const at = step ? from.lastIndexOf(step) : -1;
     if (!step || at < 0) return { kind: 'none' };
 
-    if (step.kind === 'frame') {
-      const current = now.frameText?.(step.boardId, step.path);
-      if (current !== step[expected] && !force) {
-        return { kind: 'conflict', step, changed: [{ list: 'frame', id: step.boardId }] };
+    if (step.kind !== 'plane') {
+      const frame = own(step);
+      const shared = step.kind === 'shared' ? { shared: { name: step.name, value: step[target] } } : {};
+      const current = frame && now.frameText?.(frame.boardId, frame.path);
+      if (frame && current !== frame[expected] && !force) {
+        return { kind: 'conflict', step, changed: [{ list: 'frame', id: frame.boardId }] };
       }
-      const made: FrameStep = { ...step, [expected]: current ?? step[expected] };
+      const made = frame && { ...frame, [expected]: current ?? frame[expected] };
       from.splice(at, 1);
-      to.push(made);
+      to.push(step.kind === 'shared' ? { ...step, frame: made } : made!);
       return {
         kind: 'done',
         doc: now.doc,
-        frame: { boardId: step.boardId, path: step.path, text: step[target], tag: step.tag },
+        ...(frame ? { frame: { boardId: frame.boardId, path: frame.path, text: frame[target], tag: frame.tag } } : {}),
+        ...shared,
       };
     }
 

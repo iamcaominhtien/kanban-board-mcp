@@ -148,7 +148,7 @@ make a test pass; change one only when the behavior was meant to change.
 ## `e2e/`
 
 A Playwright check of the real UI against the server: headless Chromium, one server per scenario on its own temporary
-folders, 42 scenarios and about 1,020 steps. Each server gets a stand-in AI (`fake-claude` behind a `claude` script on its
+folders, 43 scenarios and about 1,030 steps. Each server gets a stand-in AI (`fake-claude` behind a `claude` script on its
 `PATH`, a signed-in account, a sample git repository), so the AI screens run without tokens. It needs the built server
 and stand-in (`cargo build -p kanban-server -p kanban-mcp-stdio -p fake-claude`), the built UI (`cd ui && npm ci &&
 npm run build`) and Playwright installed globally (`NODE_PATH`).
@@ -174,6 +174,7 @@ npm run build`) and Playwright installed globally (`NODE_PATH`).
 | 43 | accessibility: axe (WCAG 2.1 A/AA) on nine screens, a keyboard-only walk (ticket, Docs page, Settings, every dialog with Esc), focus visible, returned and in order |
 | 44–46 | rich Docs: highlights (select and highlight, the bubble, the list, Undo, limits, tablet and phone), links (to headings and blocks, the block hover card, the arrival mark, a gone block, Referenced by per block, `[[Page#` headings and blocks, search markers), states (save status, offline queue, merge and conflict by block, save failed, viewer) |
 | 47 | a frame changed by hand on the canvas: into it and out, words, order, size, a thing placed freely, Undo to the first bytes; the rules of the earlier editor; a frame that draws itself (asked first, kept as it looks, its pin and its earlier version; a size alone keeps it running); a sign-in screen made from an empty frame with the insert list, with a picture, undone again; pictures that do not get in |
+| 47b | the Properties tab, the layers and arranging inside a frame: every field of a button and Undo to the first bytes; align and equal gaps to one pixel; one colour, then "Change all" in every frame; rename, move, hide, lock, group; copy into another frame; keys inside a frame and on the plane; an overridden value; a frame that draws itself; a frame somebody else has; six window sizes |
 
 Not covered: the real draw.io editor (not in the checkout), a real Claude sign-in. The desktop-only parts (OS
 notifications, the dock/taskbar badge, the update flow) have their own check in `desktop/e2e`, run with

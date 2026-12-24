@@ -2,68 +2,71 @@ import { useRef } from 'react';
 import { createPortal } from 'react-dom';
 import safety from '../safety/safety.module.css';
 import { useDialogKeys } from './useDialogKeys';
+import { ShellIcon } from './ShellIcon';
+import { sayKeys } from './sayKeys';
 import { useLook } from './useLook';
 import styles from './Shell.module.css';
 
-type Row = [what: string, keys: string];
-/** Every shortcut of the editor, by what it is for. The ones marked `edit` are left out for someone who can only look. */
-const GROUPS: { name: string; rows: Row[]; edit?: Row[] }[] = [
+type Who = 'edit' | 'comment';
+/** Every shortcut of the editor, by what it is for. A row for who may edit or comment is left out for everybody else. */
+type Row = [what: string, keys: string, who?: Who];
+const GROUPS: { name: string; rows: Row[] }[] = [
   {
     name: 'Tools',
     rows: [
       ['Select', 'V'],
-      ['Hand', 'H, or hold Space'],
-    ],
-    edit: [
-      ['Insert', '/'],
-      ['Frame', 'B'],
-      ['Text', 'T'],
-      ['Note', 'N'],
-      ['Arrow', 'A'],
+      ['Hand', 'H or hold Space'],
+      ['New frame', 'B', 'edit'],
+      ['Text / label', 'T', 'edit'],
+      ['Note', 'N', 'edit'],
+      ['Arrow', 'A', 'edit'],
+      ['Comment', 'C', 'comment'],
+      ['Insert', '/', 'edit'],
     ],
   },
   {
     name: 'Selecting',
     rows: [
-      ['Next, previous', 'Tab, Shift Tab'],
-      ['Add or remove a frame', 'Shift click'],
-      ['Menu', 'Shift F10'],
-      ['Close or go back', 'Esc'],
-    ],
-    edit: [
-      ['Open a frame', 'Enter or double click'],
+      ['Open a frame', 'Enter or double click', 'edit'],
       ['Select what holds it, then leave', 'Esc'],
-      ['Reach what is underneath', 'Ctrl click'],
-      ['Edit words', 'Enter'],
-      ['New line in words', 'Shift Enter'],
+      ['Add or remove', 'Shift + click', 'edit'],
+      ['Reach what is underneath', 'Ctrl + click', 'edit'],
+      ['Next / previous', 'Tab / Shift Tab'],
+      ['Select all', 'Ctrl A', 'edit'],
+      ['Edit words', 'Enter', 'edit'],
+      ['New line in words', 'Shift Enter', 'edit'],
     ],
   },
   {
     name: 'Changing',
-    rows: [['Try it', 'I']],
-    edit: [
-      ['Undo', 'Ctrl Z'],
-      ['Redo', 'Ctrl Shift Z'],
-      ['Duplicate', 'Ctrl D'],
-      ['Delete', 'Del'],
-      ['Nudge', 'Arrows, Shift for more'],
-      ['Move freely, or in line', 'Shift M'],
-      ['Rename', 'F2'],
-      ['Code view', 'E'],
+    rows: [
+      ['Undo / redo', 'Ctrl Z / Ctrl Shift Z', 'edit'],
+      ['Cut, copy, paste', 'Ctrl X, C, V', 'edit'],
+      ['Duplicate', 'Ctrl D', 'edit'],
+      ['Delete', 'Del', 'edit'],
+      ['Nudge', 'Arrows, Shift for more', 'edit'],
+      ['Move freely', 'Shift M', 'edit'],
+      ['Front / back', '] / [', 'edit'],
+      ['Hide / Lock', 'Ctrl Shift H / L', 'edit'],
+      ['Group / ungroup', 'Ctrl G / Ctrl Shift G', 'edit'],
+      ['Align left, centre, right', 'Alt A / H / D', 'edit'],
+      ['Rename a frame', 'F2', 'edit'],
     ],
   },
   {
     name: 'View',
     rows: [
+      ['Zoom', 'Ctrl + scroll, Ctrl + / −'],
+      ['Pan', 'Scroll, Space + drag'],
       ['Fit everything', '0'],
-      ['Zoom to 100%', '1'],
-      ['Zoom to the selection', '2'],
-      ['Zoom in, zoom out', 'Ctrl +, Ctrl −'],
+      ['100% / selection', '1 / 2'],
       ['Map', 'M'],
-      ['Focus on the plane', 'F'],
+      ['Focus', 'F'],
       ['Present', 'P'],
-      ['Light or dark look', 'Shift D'],
-      ['This list', '?'],
+      ['Try it', 'I'],
+      ['Code view', 'E', 'edit'],
+      ['Next part of the editor', 'Ctrl F6'],
+      ['Dark or light look', 'Shift D'],
     ],
   },
 ];
@@ -81,6 +84,7 @@ export function KeysDialog({
   const ref = useRef<HTMLDivElement>(null);
   const look = useLook();
   useDialogKeys(ref, onClose);
+  const may = { edit: canEdit, comment: canComment };
   return createPortal(
     <div
       className={`${safety.look} ${safety.scrim}`}
@@ -92,36 +96,41 @@ export function KeysDialog({
       <div
         ref={ref}
         className={safety.dialog}
-        style={{ width: 1000 }}
+        style={{ width: 1190 }}
         role="dialog"
         aria-modal="true"
         aria-label="Keyboard shortcuts"
         data-testid="canvas-keys"
       >
-        <h3>Keyboard shortcuts</h3>
-        <div className={styles.keys}>
-          {GROUPS.map((g) => (
-            <div key={g.name}>
-              <h4>{g.name}</h4>
-              <dl>
-                {[
-                  ...g.rows,
-                  ...(canEdit ? (g.edit ?? []) : []),
-                  ...(g.name === 'Tools' && canComment ? [['Comment', 'C'] as Row] : []),
-                ].map(([what, keys]) => (
-                  <div key={what} style={{ display: 'contents' }}>
-                    <dt>{what}</dt>
-                    <dd>{keys}</dd>
-                  </div>
-                ))}
-              </dl>
-            </div>
-          ))}
-        </div>
-        <div className={safety.actions}>
-          <button type="button" className={safety.btn} onClick={onClose} autoFocus>
-            Close
+        <div className={styles.keysHead}>
+          <h3>Keyboard shortcuts</h3>
+          <button
+            type="button"
+            className={`${styles.btn} ${styles.icon} ${styles.ghost}`}
+            aria-label="Close"
+            onClick={onClose}
+            autoFocus
+            data-testid="canvas-keys-close"
+          >
+            <ShellIcon name="close" />
           </button>
+        </div>
+        <div className={styles.keys}>
+          {GROUPS.map((g) => ({ ...g, rows: g.rows.filter(([, , who]) => !who || may[who]) }))
+            .filter((g) => g.rows.length)
+            .map((g) => (
+              <div key={g.name}>
+                <h4>{g.name}</h4>
+                <dl>
+                  {g.rows.map(([what, keys]) => (
+                    <div key={what}>
+                      <dt>{what}</dt>
+                      <dd>{sayKeys(keys)}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
+            ))}
         </div>
       </div>
     </div>,
