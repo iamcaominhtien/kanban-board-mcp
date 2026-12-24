@@ -67,6 +67,8 @@ export interface PanelDeps {
   tokens: DesignToken[];
   /** How often other frames take one of `props` from a shared style. */
   elsewhere: (name: string, props: string[]) => Promise<{ uses: number; frames: number }>;
+  /** Mark the parts of other frames that take one of `props` from a shared style; `null` ends that. */
+  onMarkOthers: (of: { name: string; props: string[] } | null) => void;
   /** Change a shared style everywhere. Gives the way to undo it, or `null` when it could not be saved. */
   onChangeAll: (change: ShareChange) => Promise<ChangedAll | null>;
   /** Keep a colour as a shared one; gives its name in the page. */
@@ -131,7 +133,16 @@ const elementsBefore = (node: Node) =>
     .filter((n) => n.nodeType === 1).length;
 
 /** The Properties tab for the elements selected in the open frame, or for the frame itself (`body`). */
-export function ElementPanel({ view, tokens, elsewhere, onChangeAll, onShare, onCode, askColour }: PanelDeps) {
+export function ElementPanel({
+  view,
+  tokens,
+  elsewhere,
+  onMarkOthers,
+  onChangeAll,
+  onShare,
+  onCode,
+  askColour,
+}: PanelDeps) {
   const { api, sel: els, doc, fight, turn } = view;
   const [el] = els;
   const many = els.length > 1;
@@ -193,7 +204,11 @@ export function ElementPanel({ view, tokens, elsewhere, onChangeAll, onShare, on
         const from = new Set(els.map((x) => nameIn(originOf(x, prop, rules)?.value)));
         const [name] = from;
         const props = colour ? COLOUR_PROPS : [prop];
-        if (from.size === 1 && name && names.has(name)) {
+        const held = tokens.find((t) => t.name === name)?.value ?? '';
+        const kept = next(held);
+        // a value that holds more than this one (`8px 0`, a text in italics) cannot be changed by this field alone
+        const whole = kept !== held && (colour || /^(font|line)/.test(prop) || !/\s/.test(held.trim()));
+        if (from.size === 1 && name && names.has(name) && whole) {
           const made: Offer = {
             prop,
             name,
@@ -213,6 +228,12 @@ export function ElementPanel({ view, tokens, elsewhere, onChangeAll, onShare, on
     } else setOffer(null);
     api.look(els, decls, step);
   };
+  /** Show what "Change all" would change, in every frame. */
+  const point = (of: Offer | null) => {
+    api.mark(of?.users ?? []);
+    onMarkOthers(of?.other?.uses ? { name: of.name, props: of.colour ? COLOUR_PROPS : [of.prop] } : null);
+  };
+  useEffect(() => () => onMarkOthers(null), []); // eslint-disable-line react-hooks/exhaustive-deps
   const changeAll = async () => {
     if (!offer || busy) return;
     const { els: mine, before, name, prop, value, users, other } = offer;
@@ -220,7 +241,7 @@ export function ElementPanel({ view, tokens, elsewhere, onChangeAll, onShare, on
     setBusy(true);
     try {
       // their own value goes: they show the shared one again, which is then the new one
-      api.mark([]);
+      point(null);
       if (!(await api.look(mine, (x) => before.get(x) ?? {}, step))) return;
       const made = await onChangeAll({ name, value, tag: step.tag });
       if (!made) return;
@@ -266,10 +287,10 @@ export function ElementPanel({ view, tokens, elsewhere, onChangeAll, onShare, on
             {many ? 'these' : 'this one'} included.{far}
           </span>
           <span
-            onPointerEnter={() => api.mark(offer.users)}
-            onPointerLeave={() => api.mark([])}
-            onFocus={() => api.mark(offer.users)}
-            onBlur={() => api.mark([])}
+            onPointerEnter={() => point(offer)}
+            onPointerLeave={() => point(null)}
+            onFocus={() => point(offer)}
+            onBlur={() => point(null)}
           >
             <Small onClick={() => void changeAll()} off={busy ? 'Changing…' : undefined} testId="change-all-button">
               Change all {uses} like this
@@ -345,7 +366,13 @@ export function ElementPanel({ view, tokens, elsewhere, onChangeAll, onShare, on
   const number = (
     name: string,
     prop: string,
-    opts: { least?: number; write?: (n: number, x: HTMLElement) => Decls; onBad?: (w: string | null) => void } = {},
+    opts: {
+      least?: number;
+      write?: (n: number, x: HTMLElement) => Decls;
+      /** The shared style that holds it, with the new number. */
+      next?: (n: number) => (was: string) => string;
+      onBad?: (w: string | null) => void;
+    } = {},
   ) => (
     <NumberField
       key={prop}
@@ -354,7 +381,11 @@ export function ElementPanel({ view, tokens, elsewhere, onChangeAll, onShare, on
       least={opts.least ?? 0}
       onBad={opts.onBad}
       onSet={(n, step) =>
-        set(opts.write ? (x) => opts.write!(n, x) : { [prop]: `${n}px` }, { prop, next: () => `${n}px`, step })
+        set(opts.write ? (x) => opts.write!(n, x) : { [prop]: `${n}px` }, {
+          prop,
+          next: opts.next?.(n) ?? (() => `${n}px`),
+          step,
+        })
       }
       testId={`props-${prop}`}
     />
@@ -591,7 +622,16 @@ export function ElementPanel({ view, tokens, elsewhere, onChangeAll, onShare, on
             <PickField
               label="Style"
               value={edge((x, e) => cssOf(x).getPropertyValue(`border-${e}-style`))}
-              choices={[...STYLES, ...(edged ? [] : [{ id: 'none', label: 'None' }])]}
+              choices={[
+                ...STYLES,
+                ...(edged ? [] : [{ id: 'none', label: 'None' }]),
+                // the border a browser gives a field or a button by itself
+                ...['inset', 'outset', 'double', 'groove', 'ridge'].flatMap((id) =>
+                  els.some((x) => edgesOf(x).some((e) => cssOf(x).getPropertyValue(`border-${e}-style`) === id))
+                    ? [{ id, label: cap(id) }]
+                    : [],
+                ),
+              ]}
               onSet={(v) => set((x) => borderTo(x, 'style', v))}
               testId="props-border-style"
             />
@@ -714,6 +754,9 @@ export function ElementPanel({ view, tokens, elsewhere, onChangeAll, onShare, on
     ].filter((f, i, all) => f && !/var\(/.test(f) && all.findIndex((o) => firstFont(o) === firstFont(f)) === i);
     /** A part of the text style that is changed for everything that uses it. */
     const part = (p: Partial<TextStyle>) => (was: string) => writeTextStyle({ ...readTextStyle(was), ...p });
+    /** A shared size alone is a length; a text style has the size as one of its parts. */
+    const sizeIn = (n: number) => (was: string) =>
+      /^[\d.]+[a-z%]*$/i.test(was.trim()) ? `${n}px` : part({ size: String(n) })(was);
     const ratio = (x: HTMLElement) => {
       const css = cssOf(x);
       return css.lineHeight === 'normal'
@@ -760,6 +803,7 @@ export function ElementPanel({ view, tokens, elsewhere, onChangeAll, onShare, on
                 least: 1,
                 onBad,
                 write: (n) => ({ 'font-size': `${n}px` }),
+                next: (n) => sizeIn(n),
               })}
               <PickField
                 label="Weight"

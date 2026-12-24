@@ -82,6 +82,7 @@ export function NumberField({
   bad: badWords = 'Type a number, such as 46.',
   onBad,
   empty,
+  unit = '',
   testId,
 }: {
   label: string;
@@ -98,9 +99,11 @@ export function NumberField({
   onBad?: (words: string | null) => void;
   /** Said in the empty field. */
   empty?: string;
+  /** Shown after the number; it may be typed or left out. */
+  unit?: string;
   testId?: string;
 }) {
-  const shown = typeof value === 'number' ? say(value) : '';
+  const shown = typeof value === 'number' ? say(value) + unit : '';
   const [typed, setTyped] = useState<string | null>(null);
   const [bad, setBad] = useState(false);
   const step = useRef<OneStep>({});
@@ -117,7 +120,7 @@ export function NumberField({
     }
     // an emptied "Mixed" field was only looked at
     if (!typed.trim() && value === MIXED) return setTyped(null);
-    const n = readNumber(typed);
+    const n = readNumber(unit ? typed.replace(unit, '') : typed);
     if (n === null) return mark(true);
     mark(false);
     setTyped(null);
@@ -160,7 +163,7 @@ export function NumberField({
             setTyped(null);
           } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
             e.preventDefault();
-            const from = typed === null ? value : readNumber(typed);
+            const from = typed === null ? value : readNumber(unit ? typed.replace(unit, '') : typed);
             if (typeof from !== 'number') return;
             const next = from + by * (e.shiftKey ? 10 : 1) * (e.key === 'ArrowUp' ? 1 : -1);
             setTyped(null);

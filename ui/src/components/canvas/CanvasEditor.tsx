@@ -62,7 +62,7 @@ import {
 import { useCanvasEditor } from './useCanvasEditor';
 import type { Step } from './edit/history';
 import type { OneStep, PartsView } from './edit/parts';
-import { clipboard } from './edit/clipboard';
+import { clipboard, hold } from './edit/clipboard';
 import { written } from './edit/rules';
 import { PropertiesTab, type Target } from './props/PropertiesTab';
 import { useShared } from './props/useShared';
@@ -1169,8 +1169,12 @@ export function CanvasEditor({
   // ---- editing a frame where it stands ----
   const moving = useRef<number | undefined>(undefined);
   useEffect(() => () => void (moving.current && cancelAnimationFrame(moving.current)), []);
+  /** What is to be done when the plane has arrived; another glide that takes over does it at its own end. */
+  const landing = useRef<(() => void)[]>([]);
+  const land = () => landing.current.splice(0).forEach((then) => then());
   /** Bring the plane to a view in a moment, not with a jump. */
   const glideTo = (to: View, then: () => void) => {
+    landing.current.push(then);
     const from = viewRef.current;
     const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     const began = performance.now();
@@ -1182,7 +1186,7 @@ export function CanvasEditor({
       const part = to.zoom === from.zoom ? k : (1 / from.zoom - 1 / zoom) / (1 / from.zoom - 1 / to.zoom);
       setView(t === 1 ? to : { zoom, x: from.x + (to.x - from.x) * part, y: from.y + (to.y - from.y) * part });
       moving.current = t === 1 ? undefined : requestAnimationFrame(step);
-      if (t === 1) then();
+      if (t === 1) land();
     };
     if (moving.current) cancelAnimationFrame(moving.current);
     step();
@@ -1195,6 +1199,7 @@ export function CanvasEditor({
     overtake.current = null;
     if (moving.current) cancelAnimationFrame(moving.current);
     moving.current = undefined;
+    land();
     lost();
   };
   const glideBy = (dx: number, dy: number, lost?: (back: () => void) => void) => {
@@ -1376,6 +1381,7 @@ export function CanvasEditor({
     frameEditor.current?.finish();
     if (moving.current) cancelAnimationFrame(moving.current);
     moving.current = undefined;
+    landing.current = [];
     overtake.current = null;
     insideRef.current = null;
     setEntering(false);
@@ -1961,6 +1967,7 @@ export function CanvasEditor({
           }),
         fitHeight: () => patchBoard(b.id, (x) => void (x.fit = true)),
         customSize: () => setAsking({ what: 'size', id: b.id }),
+        copy: () => copyFrames([b]),
         duplicate: () => void duplicate([b]),
         replace: () => {
           void leaveFrame();
@@ -1998,6 +2005,8 @@ export function CanvasEditor({
       entries: planeEntries({
         canEdit,
         canComment,
+        paste: copiedFrames.current?.some((id) => boardById(id)) || clipboard() ? pasteFrames : null,
+        selectAll,
         map: showMap,
         zoomed: Math.round(view.zoom * 100) !== 100,
         tool: pickTool,
@@ -2113,6 +2122,14 @@ export function CanvasEditor({
     const step = ed.recordShared({ kind: 'shared', name, before: done.before, after: done.after }, tag);
     return { undo: () => void ed.undo(step), last: () => ed.isLast(step) };
   };
+  /** Parts of other frames that "Change all" would change, while it is pointed at. */
+  const [otherMarks, setOtherMarks] = useState<Awaited<ReturnType<typeof shared.places>>>([]);
+  const marking = useRef(0);
+  const markOthers = (of: { name: string; props: string[] } | null) => {
+    const mine = (marking.current += 1);
+    if (!of) return setOtherMarks((was) => (was.length ? [] : was));
+    void shared.places(inside, of.name, of.props).then((all) => mine === marking.current && setOtherMarks(all));
+  };
   const shareColour = async (label: string, css: string) => {
     const name = await shared.add(label, css);
     say(name ? `“${label}” is a shared colour now.` : 'Could not save the shared colour. Try again.');
@@ -2198,13 +2215,14 @@ export function CanvasEditor({
     first?.focus({ preventScroll: true });
   };
   /** Frames copied on the plane, for Ctrl V there. */
-  const copyFrames = () => {
-    if (!selectedBoards.length) return;
-    copiedFrames.current = selectedBoards.map((b) => b.id);
-    say(
-      selectedBoards.length === 1 ? `Copied “${selectedBoards[0].name}”.` : `Copied ${selectedBoards.length} frames.`,
-    );
+  const copyFrames = (of = selectedBoards) => {
+    if (!of.length) return;
+    copiedFrames.current = of.map((b) => b.id);
+    // Ctrl V inside a frame does not bring back what was copied before
+    hold(null);
+    say(of.length === 1 ? `Copied “${of[0].name}”.` : `Copied ${of.length} frames.`);
   };
+  const selectAll = () => setSel([...pageBoards, ...pageNotes, ...pageLabels].map((x) => x.id));
   const pasteFrames = () => {
     const boards = copiedFrames.current?.map(boardById).filter((b): b is CanvasBoard => !!b) ?? [];
     if (boards.length) void duplicate(boards);
@@ -2320,7 +2338,7 @@ export function CanvasEditor({
         // the browser would mark every word of the editor
         if (t !== document.body || !isPage) e.preventDefault();
         if (canEdit && version === null && (t === planeRef.current || t === document.body) && tool === 'select')
-          setSel([...pageBoards, ...pageNotes, ...pageLabels].map((x) => x.id));
+          selectAll();
         return;
       }
       if (mod && key === 'f') {
@@ -3202,6 +3220,16 @@ export function CanvasEditor({
           </span>
         );
       })}
+      {otherMarks
+        .filter((m) => m.page === pageId)
+        .map((m, i) => (
+          <div
+            key={i}
+            className={planeStyles.marked}
+            style={{ left: sx(m.x) - 2, top: sy(m.y) - 2, width: m.width * z + 4, height: m.height * z + 4 }}
+            data-testid="other-marked"
+          />
+        ))}
       {insideBoard && (
         <FrameGuard
           key={insideBoard.id}
@@ -3650,6 +3678,7 @@ export function CanvasEditor({
                   onDelete={() => removeSelection()}
                   tokens={shared.tokens}
                   elsewhere={(name, props) => shared.elsewhere(inside, name, props)}
+                  onMarkOthers={markOthers}
                   onChangeAll={changeAll}
                   onShare={shareColour}
                   onCode={() => inside && openCode(inside)}

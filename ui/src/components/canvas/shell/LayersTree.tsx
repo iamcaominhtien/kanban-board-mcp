@@ -141,6 +141,7 @@ export function LayersTree({
     const els = sel.has(el) && sel.size > 1 ? outermost([...sel]) : [el];
     let at: Drop | null = null;
     let over: Element | null = null;
+    let into = false;
     let timer: number | undefined;
     let last = from;
     let scroll: number | undefined;
@@ -163,8 +164,10 @@ export function LayersTree({
       const parent = how === 'into' ? row.el : row.el.parentElement!;
       const before = how === 'into' ? null : how === 'above' ? row.el : row.el.nextElementSibling;
       at = { row: row.el, how, parent, before, no: refused(els, parent) };
-      if (row.el !== over) {
+      // it opens after the pointer has rested on its middle, wherever the row was entered
+      if (row.el !== over || into !== (how === 'into')) {
         over = row.el;
+        into = how === 'into';
         window.clearTimeout(timer);
         timer = window.setTimeout(() => how === 'into' && row.kids > 0 && open(row.el, true), 500);
       }
@@ -304,7 +307,8 @@ export function LayersTree({
               <li
                 key={el.getAttribute('data-kb-id') ?? `d${i}`}
                 className={`${shell.row} ${styles.row} ${on ? shell.rowOn : ''} ${mark} ${dragged === el ? shell.rowDrag : ''} ${view?.hover === el ? styles.hover : ''}`}
-                style={{ paddingLeft: 4 + r.level * 14 }}
+                // deep down the steps get smaller, so that the name keeps its room
+                style={{ paddingLeft: 4 + Math.min(r.level, 3) * 14 + Math.max(0, Math.min(r.level, 12) - 3) * 3 }}
                 role="treeitem"
                 aria-level={r.level + 1}
                 aria-selected={on}

@@ -97,7 +97,8 @@ export function wayOf(el: HTMLElement, side: 'width' | 'height', rules: Rule[]):
   const along = side === 'width' ? row === true : row === false;
   const across = side === 'width' ? row === false : row === true;
   if (!isFree(el) && along && parseFloat(css.flexGrow) > 0) return 'fill';
-  const set = originOf(el, side, rules)?.value.replace(/\s*!important$/, '') ?? 'auto';
+  const said = originOf(el, side, rules);
+  const set = said?.value.replace(/\s*!important$/, '') ?? 'auto';
   if (/^(100%|stretch|-webkit-fill-available|-moz-available|100d?v[wh])$/.test(set)) return 'fill';
   if (/content/.test(set)) return 'fit';
   if (set !== 'auto' && set !== 'initial') return 'fixed';
@@ -107,7 +108,8 @@ export function wayOf(el: HTMLElement, side: 'width' | 'height', rules: Rule[]):
     return /stretch|normal/.test(how) ? 'fill' : 'fit';
   }
   if (isFree(el) || picture || /^(input|select|textarea|button|table)$/.test(el.localName))
-    return picture ? 'fixed' : 'fit';
+    // a picture has the size of its file, unless its tag gives one
+    return picture && !said && (el.localName === 'svg' || el.hasAttribute(side)) ? 'fixed' : 'fit';
   if (side === 'height' || along) return 'fit';
   return /^(block|flex|grid|list-item|flow-root)$/.test(css.display) ? 'fill' : 'fit';
 }
@@ -181,7 +183,11 @@ export function fillTo(el: HTMLElement, css: string): Decls {
 
 /** The colour of a property, and the shared one it is taken from. */
 export function colourAt(el: HTMLElement, prop: string, rules: Rule[], names: Set<string>) {
-  const name = sharedColourIn(originOf(el, prop, rules)?.value);
+  // the colour of words comes from what holds them when they have none of their own
+  let from: Element | null = el;
+  while (prop === 'color' && from?.parentElement && !originOf(from as HTMLElement, prop, rules))
+    from = from.parentElement;
+  const name = sharedColourIn(originOf((from ?? el) as HTMLElement, prop, rules)?.value);
   const picture = prop === 'background-color' && cssOf(el).backgroundImage !== 'none';
   return {
     seen: picture ? ('other' as const) : cssOf(el).getPropertyValue(prop),

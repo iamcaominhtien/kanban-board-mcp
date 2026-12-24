@@ -34,6 +34,11 @@ const FRAMES = {
   ),
   // no body tag, a turned box, a border on two sides, an icon in the colour of the words beside it
   odd: '<!doctype html><title>x</title><style>body{padding:24px;font-family:system-ui} #turned{width:160px;height:48px;transform:rotate(10deg);background:hsl(120 50% 50% / .5)} #sides{margin-top:50px;height:40px;border-top:4px solid #369;border-left:1px dashed red} #send{margin-top:24px;height:44px;background:#235;color:#fff}</style>\n<div id="turned">Nghiêng</div>\n<div id="sides">Hai cạnh</div>\n<button id="send"><svg width="24" height="24" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="currentColor"></circle></svg> Gửi lại</button>\n',
+  // a shared text style that is more than a size, a box that is moved freely, and layers eight deep
+  type: page(
+    'h2{font:var(--type-big);margin:0 0 12px} #chip{width:120px;height:30px;background:#dfe}',
+    `<h2>Tiêu đề</h2>\n<h2>Phụ đề</h2>\n<div id="chip">Nhãn</div>\n<p>Dòng cuối</p>\n${'<div class="deep">'.repeat(8)}<b data-kb-name="Đáy sâu">Đáy</b>${'</div>'.repeat(8)}`,
+  ),
 };
 const STYLES = {
   source_canvas_id: null,
@@ -42,6 +47,7 @@ const STYLES = {
   tokens: [
     { name: '--color-accent', value: '#2e6f40', group: 'color', label: 'Accent' },
     { name: '--color-ink', value: '#1c2620', group: 'color', label: 'Ink' },
+    { name: '--type-big', value: '700 22px/1.8 Georgia, serif', group: 'typography', label: 'Big title' },
   ],
 };
 
@@ -267,8 +273,14 @@ export default {
         await t('change-all').getByText('3 elements use the shared colour “Accent”, this one included.').waitFor();
         await t('change-all-button').hover();
         await until(async () => (await t('frame-marked').count()) === 2, 'the two of this frame marked');
+        // and the one of the other frame, where it stands
+        await until(async () => (await t('other-marked').count()) === 1, 'the one of the other frame marked');
+        const mark = await t('other-marked').boundingBox();
+        const other = await plane().locator(`[data-item="${idOf.reset}"] iframe`).first().boundingBox();
+        yes(mark.x > other.x && mark.y > other.y && mark.x + mark.width < other.x + other.width && mark.height < other.height / 4, 'the mark is on the button');
         await t('change-all-button').click();
         await t('changed-all').getByText('“Accent” changed. 3 elements follow it.').waitFor();
+        same(await t('other-marked').count(), 0, 'the mark is gone');
         same(await styleOf('a', 'color'), 'rgb(194, 65, 12)', 'the link follows');
         await until(async () => (await accent()) === '#c2410c', 'the shared colour on the server');
         await until(async () => {
@@ -370,7 +382,7 @@ export default {
         await row('Đăng nhập').getByTestId('layer-lock').click();
         await until(() => look((d) => d.querySelector('.cta').hasAttribute('data-kb-locked')), 'the lock');
         await pick('.cta');
-        same(await chosen(), ['Khung ログイン'], 'a press on a locked part takes what holds it');
+        await until(async () => (await chosen()).join() === 'Khung ログイン', 'a press on a locked part to take what holds it');
         await row('Email').click();
         await row('Mật khẩu').click({ modifiers: ['Control'] });
         const at = await rects(['[type=email]', '[type=password]']);
@@ -413,6 +425,37 @@ export default {
         await undo();
         await undo();
         await back('free');
+      });
+
+      await s.step('what was copied last is what Paste brings; a free part is not put on top of its copy', async () => {
+        await open('free');
+        const first = await text();
+        await pick('#a');
+        await p.keyboard.press('Control+c');
+        await p.keyboard.press('Control+v');
+        await until(() => look((d) => d.querySelectorAll('.box').length === 4), 'a copy');
+        await p.keyboard.press('Control+v');
+        await until(() => look((d) => d.querySelectorAll('.box').length === 5), 'two copies');
+        const spots = await look((d) => [...d.querySelectorAll('.box')].map((x) => { const b = x.getBoundingClientRect(); return `${Math.round(b.x)} ${Math.round(b.y)}`; }));
+        same(new Set(spots).size, 5, 'five places');
+        await undo();
+        await undo();
+        await leave();
+        await label('rules').click();
+        await p.keyboard.press('Control+c');
+        await open('free');
+        await p.keyboard.press('Control+v');
+        await p.waitForTimeout(500);
+        same(await text(), first, 'the part copied before the frame stays out');
+        await leave();
+        const o = await plane().boundingBox();
+        await p.keyboard.press('Escape');
+        await p.mouse.click(o.x + o.width / 2, o.y + o.height - 90, { button: 'right' });
+        await t('canvas-menu-paste').waitFor();
+        await t('canvas-menu-all').click();
+        await until(async () => (await plane().locator('[data-handle="se"]').count()) === Object.keys(FRAMES).length, 'every frame selected');
+        await p.keyboard.press('Escape');
+        same(await bytesOf('free'), FRAMES.free, 'the page');
       });
 
       await s.step('keys act on the parts inside a frame, and on the plane outside; what cannot be done says why', async () => {
@@ -526,6 +569,78 @@ export default {
         await undone(first);
         await leave();
         await until(async () => (await bytesOf('odd')) === FRAMES.odd, 'the first bytes, without a body tag');
+      });
+
+      await s.step('a size of a shared text style leaves its font and weight; In line keeps the size a box was given', async () => {
+        await open('type');
+        const first = await text();
+        await pick('h2');
+        const big = () => Promise.all(['font-family', 'font-weight', 'line-height'].map((x) => styleOf('h2', x)));
+        same(await big(), ['Georgia, serif', '700', '39.6px'], 'the title');
+        await setTo('props-font-size', 30);
+        same(await styleOf('h2', 'font-size'), '30px', 'its size');
+        await t('change-all-button').click();
+        await t('changed-all').waitFor();
+        const now = (await (await api('GET', `/canvases/${cv}/design-system`)).json()).tokens.find((x) => x.name === '--type-big').value;
+        same(now, '700 30px/1.8 Georgia, serif', 'the shared style');
+        same((await big()).slice(0, 2), ['Georgia, serif', '700'], 'font and weight');
+        same([await styleOf('h2 + h2', 'font-size'), await styleOf('h2 + h2', 'font-weight')], ['30px', '700'], 'the other title');
+        await t('changed-all').getByRole('button', { name: 'Undo' }).click();
+        await until(async () => (await styleOf('h2 + h2', 'font-size')) === '22px', 'the other title as before');
+        await undo();
+        same(await text(), first, 'as before');
+        await until(async () => (await (await api('GET', `/canvases/${cv}/design-system`)).json()).tokens.find((x) => x.name === '--type-big').value.startsWith('700 22px'), 'the shared style as before');
+        await pick('#chip');
+        const size = async () => (await rects(['#chip']))[0].slice(2);
+        await p.getByRole('button', { name: 'Move freely' }).click();
+        await until(async () => (await styleOf('#chip', 'position')) === 'absolute', 'freely');
+        await p.getByRole('button', { name: 'In line' }).click();
+        await until(async () => (await styleOf('#chip', 'position')) !== 'absolute', 'in line');
+        same(await size(), [120, 30], 'its size');
+        await undo();
+        await undo();
+        // the name of a layer deep down is there to read
+        await layers();
+        // a closed container opens when a row rests on its middle, also when it came in over the edge
+        const closed = await rows().count();
+        const from = await row('Dòng cuối').boundingBox();
+        const over = await rows().filter({ hasText: 'Container' }).nth(1).boundingBox();
+        await p.mouse.move(from.x + 60, from.y + from.height / 2);
+        await p.mouse.down();
+        await p.mouse.move(over.x + 60, over.y + over.height - 2, { steps: 6 });
+        await p.mouse.move(over.x + 60, over.y + over.height / 2, { steps: 2 });
+        await until(async () => (await rows().count()) > closed, 'the container to open');
+        await p.keyboard.press('Escape');
+        await p.mouse.up();
+        same(await text(), first, 'nothing moved');
+        await pick('.deep b', { key: 'Control' });
+        const deep = row('Đáy sâu');
+        await deep.waitFor();
+        const name = await deep.getByText('Đáy sâu').boundingBox();
+        yes(name.width > 30, `the name has ${name.width} px`);
+        await pick('h2'); // Escape would climb out one level at a time
+        await back('type');
+      });
+
+      await s.step('a frame at the edge opens with the panel closed before; words of a frame that draws itself ask first', async () => {
+        for (const name of ['type', 'drawn']) {
+          await plane().focus();
+          await p.keyboard.press('0');
+          await p.waitForTimeout(400);
+          await p.keyboard.press('Escape');
+          const o = await plane().locator(`[data-item="${idOf[name]}"] iframe`).first().boundingBox();
+          await p.mouse.dblclick(o.x + o.width / 2, o.y + o.height * 0.8);
+          await p.locator('[data-testid="frame-editor"][data-ready]').waitFor();
+          await p.getByText('Zooming in').waitFor({ state: 'detached' });
+          if (name === 'type') await leave();
+        }
+        await pick('button');
+        await t('props-words').fill('Bấm nữa');
+        await t('frame-edit-ask').waitFor();
+        await t('frame-edit-ask').getByRole('button', { name: 'Cancel' }).click();
+        await t('frame-edit-ask').waitFor({ state: 'detached' });
+        same(await bytesOf('drawn'), FRAMES.drawn, 'nothing written');
+        await leave();
       });
 
       await s.step('a colour of a part the frame draws itself asks nothing, and the part still answers', async () => {

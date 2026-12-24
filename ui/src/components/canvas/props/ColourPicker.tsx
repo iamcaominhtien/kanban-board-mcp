@@ -294,6 +294,7 @@ function Picker({
           value={Math.round(at.a * 100)}
           least={0}
           most={100}
+          unit="%"
           bad="Type a number, such as 80."
           onSet={(n) => to({ a: n / 100 }, true)}
         />

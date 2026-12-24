@@ -152,7 +152,7 @@ it('names a part in words a person uses', () => {
     'Sign in form',
     'Email',
     'Button',
-    'Group',
+    'Container',
     'Text',
   ]);
 });

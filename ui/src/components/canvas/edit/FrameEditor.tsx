@@ -789,10 +789,19 @@ export function FrameEditor(props: Props) {
       // A part its page places freely stays so unless its own style says otherwise
       const forced = isFree(mine);
       if (forced) mine.style.setProperty('position', 'static');
+      // A size that is not the one it has by itself was given by somebody, and stays. The box to measure is its own.
+      const sized = (['width', 'height'] as const).filter((side) => {
+        const own = old && new RegExp(`(?:^|;)\\s*${side}\\s*:\\s*[\\d.]+px`, 'i').test(old);
+        return own && Math.abs(boxOf(mine)[side] - was[side]) > 1;
+      });
+      const keeps = new Set<string>(sized.length ? [...sized, 'box-sizing'] : []);
+      const css = mine.ownerDocument.createElement('i').style;
+      css.cssText = old ?? '';
+      for (const p of keeps) mine.style.setProperty(p, css.getPropertyValue(p), css.getPropertyPriority(p));
       const d = backInLine(mine, { x: was.x + was.width / 2, y: was.y + was.height / 2 });
       restore(mine, old);
       const off = s.styles(mine, {
-        ...Object.fromEntries(FREE.map((p) => [p, null])),
+        ...Object.fromEntries(FREE.filter((p) => !keeps.has(p)).map((p) => [p, null])),
         ...(forced ? { position: 'static' } : {}),
       });
       const goes = d?.parent.hasAttribute('data-kb-id') ? d : null;
@@ -802,7 +811,13 @@ export function FrameEditor(props: Props) {
       );
       step.tag ??= tag ?? undefined;
       // A badge does not become a bar because a column stretches what is in it
-      if (tag && goes && mine.isConnected && boxOf(mine).width > Math.max(was.width * 1.5, was.width + 24))
+      if (
+        tag &&
+        goes &&
+        !keeps.has('width') &&
+        mine.isConnected &&
+        boxOf(mine).width > Math.max(was.width * 1.5, was.width + 24)
+      )
         styleBy(mine, { width: 'fit-content' }, tag);
     });
   /** Put parts back in line, or place them freely; without `on` they become what the first one is not. */
@@ -1291,7 +1306,9 @@ export function FrameEditor(props: Props) {
   const pasteParts = () => {
     const held = clipboard();
     const s = session.current;
-    if (!held || !s?.doc || !open()) return;
+    if (!s?.doc || !open()) return;
+    if (!held)
+      return void now.current.say('Copy something inside a frame first. A copied frame is pasted on the canvas.');
     const at = here(selRef.current) ? selRef.current : null;
     if (copies.current?.of !== held) copies.current = { of: held, els: new WeakSet() };
     const { els: mine } = copies.current;
@@ -1338,7 +1355,16 @@ export function FrameEditor(props: Props) {
             for (const el of same ? all.filter(isFree) : []) {
               const old = el.getAttribute('style');
               const spot = freeSpot(el);
-              const decls = putAt(el, old, {}, spot.x + 10, spot.y + 10, spot);
+              // a step away from the copy before it, which would hide it
+              const taken = Array.from(el.parentElement!.children).filter(
+                (x): x is HTMLElement => x !== el && !all.includes(x as HTMLElement) && isFree(x as HTMLElement),
+              );
+              const at = taken.map((x) => freeSpot(x));
+              let by = 10;
+              const covers = (p: { x: number; y: number }) =>
+                Math.abs(p.x - spot.x - by) < 2 && Math.abs(p.y - spot.y - by) < 2;
+              while (by < 400 && at.some(covers)) by += 10;
+              const decls = putAt(el, old, {}, spot.x + by, spot.y + by, spot);
               restore(el, old);
               styleBy(el, decls, made.tag);
             }
@@ -2713,7 +2739,9 @@ export function FrameEditor(props: Props) {
     };
   };
   const frameH = board.h * zoom;
-  const barUnder = at.top + frameH + 52 < room.h - 70 && at.top + frameH > 0 ? at.top + frameH : 0;
+  // in a narrow plane the zoom stands above the tools
+  const barUnder =
+    at.top + frameH + 52 < room.h - (room.w < 780 ? 140 : 70) && at.top + frameH > 0 ? at.top + frameH : 0;
   /** Under the tools, or past an edge: its bar would stand over other things, and a message may say where it is. */
   const inSight = !!selBox && at.top + selBox.top < room.h - 110 && at.top + selBox.top + selBox.height > 0;
   const showTools = !!selBox && !unseen && !dragging && !banding && !typing && !shift && !passive && ready && !working;

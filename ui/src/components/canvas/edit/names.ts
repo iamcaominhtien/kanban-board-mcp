@@ -88,5 +88,6 @@ function saidOf(el: Element): string {
   if (NAMES[tag]) return NAMES[tag];
   if (said) return said;
   if (/^(p|span|b|i|em|strong|small|code|pre|time|legend|figcaption|caption|dt|dd|summary)$/.test(tag)) return 'Text';
-  return el.children.length || !el.textContent?.trim() ? 'Group' : 'Text';
+  if (el.hasAttribute('data-kb-group')) return 'Group';
+  return el.children.length || !el.textContent?.trim() ? 'Container' : 'Text';
 }

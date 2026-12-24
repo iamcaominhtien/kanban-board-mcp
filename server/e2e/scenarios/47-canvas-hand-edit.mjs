@@ -219,7 +219,7 @@ export default {
           same(await chosen().getAttribute('data-name'), 'Text', 'the badge');
           await p.getByTestId('frame-part-bar').getByRole('button', { name: 'Edit text' }).waitFor();
           await p.keyboard.press('Escape');
-          await until(async () => (await chosen().getAttribute('data-name')) === 'Group', 'what holds it');
+          await until(async () => (await chosen().getAttribute('data-name')) === 'Container', 'what holds it');
           // a bold title on a line of its own is a thing too
           const card = (await chosen().boundingBox()).height;
           await pick('#c1 b');

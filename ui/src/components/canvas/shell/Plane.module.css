@@ -188,6 +188,12 @@
   position: absolute;
   background: var(--lk-guide);
 }
+.marked {
+  position: absolute;
+  z-index: 4;
+  border: 2px dashed var(--lk-select);
+  pointer-events: none;
+}
 .box {
   position: absolute;
   border: 1px solid var(--lk-guide);

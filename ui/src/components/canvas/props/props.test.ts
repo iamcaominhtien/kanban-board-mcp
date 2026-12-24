@@ -18,7 +18,7 @@ import {
   rewrite,
   shapeOf,
 } from './parts';
-import { borderTo } from './values';
+import { borderTo, wayOf } from './values';
 
 describe('colours', () => {
   test('what a person may type', () => {
@@ -142,5 +142,14 @@ describe('what the panel reads', () => {
   test('a colour that lets through says so', () => {
     expect(colourWords({ seen: 'rgba(64, 191, 64, 0.5)', shared: null }, [])).toBe('#40BF40 · 50%');
     expect(colourWords({ seen: 'rgb(64, 191, 64)', shared: null }, [])).toBe('#40BF40');
+  });
+
+  test('a picture has the size of its file unless somebody gave one', () => {
+    document.body.innerHTML =
+      '<img id="plain" src="a.png"><img id="said" width="40" src="a.png"><img id="set" style="height:30px">';
+    const way = (id: string, side: 'width' | 'height') => wayOf(document.getElementById(id)!, side, []);
+    expect([way('plain', 'width'), way('plain', 'height')]).toEqual(['fit', 'fit']);
+    expect(way('said', 'width')).toBe('fixed');
+    expect(way('set', 'height')).toBe('fixed');
   });
 });

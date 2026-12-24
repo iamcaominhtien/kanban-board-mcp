@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
+  boardFileUrl,
   fetchBoardSource,
   fetchDesignSystem,
   saveDesignSystem,
@@ -10,6 +11,8 @@ import {
   type DesignToken,
 } from '../../../api/canvases';
 import { pageRules, usersOf } from '../edit/cascade';
+import type { Box } from '../edit/geometry';
+import { usesIn } from './otherUses';
 import { withTags } from '../edit/editCopy';
 
 const NONE: DesignToken[] = [];
@@ -19,7 +22,7 @@ const MARK = 'data-kb-shared-now';
 export type SharedDone = { kind: 'saved'; before: string; after: string } | { kind: 'changed' } | { kind: 'failed' };
 
 /** A page and the text it was made from. */
-type Page = ReturnType<typeof pageRules>;
+type Page = ReturnType<typeof pageRules> & { source: string };
 
 /**
  * The shared styles of a canvas as the Properties tab uses them: changed in every frame at once, saved, and counted.
@@ -197,8 +200,10 @@ export function useShared(
             const key = `${b.w} ${css.length} ${mine ?? b.content?.rev}`;
             let had = pages.current.get(b.id);
             if (had?.key !== key) {
-              const read = (text: string) =>
-                pageRules(withTags(text, css && `<style data-kb-ds>${css.replace(/<\/style/gi, '')}</style>`), b.w);
+              const read = (text: string) => ({
+                ...pageRules(withTags(text, css && `<style data-kb-ds>${css.replace(/<\/style/gi, '')}</style>`), b.w),
+                source: text,
+              });
               const page = (
                 mine !== undefined
                   ? Promise.resolve(mine)
@@ -218,5 +223,28 @@ export function useShared(
     [canvasId, css],
   );
 
-  return { tokens, change, add, elsewhere, show, turn };
+  /** Where those parts stand, in the pixels of the plane; to be asked after `elsewhere`. */
+  const places = useCallback(
+    async (open: string | null, name: string, props: string[]): Promise<(Box & { page: string })[]> => {
+      const { tokens: values } = ways.current;
+      const vars = values.map((t) => `${t.name}: ${t.value};`).join(' ');
+      const tags = `<style data-kb-ds>:root { ${vars} }\n${css}`.replace(/<\/style/gi, '') + '</style>';
+      const all = await Promise.all(
+        ways.current
+          .boards()
+          .filter((b) => b.id !== open && pages.current.has(b.id))
+          .map(async (b) => {
+            const page = await pages.current.get(b.id)!.page;
+            if (!page || !b.content || !usersOf(page.doc, name, props, page.rules).length) return [];
+            const url = boardFileUrl(canvasId, b.id, b.content.rev, b.content.entry);
+            const boxes = await usesIn({ source: page.source, url, tags, w: b.w, h: b.h }, name, props).catch(() => []);
+            return boxes.map((box) => ({ ...box, x: b.x + box.x, y: b.y + box.y, page: b.page }));
+          }),
+      );
+      return all.flat();
+    },
+    [canvasId, css],
+  );
+
+  return { tokens, change, add, elsewhere, places, show, turn };
 }
