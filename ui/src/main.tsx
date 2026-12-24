@@ -1,3 +1,5 @@
+// first: the lock screen's listeners must be the earliest on the window
+import './components/lock/keyGate';
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';

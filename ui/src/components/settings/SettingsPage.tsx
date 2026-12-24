@@ -16,7 +16,8 @@ import { StoragePage } from './StoragePage';
 import { DiagnosticsPage } from './DiagnosticsPage';
 import { NotificationsSettings } from './NotificationsSettings';
 import { NotificationBellButton } from '../notifications/NotificationsHost';
-import { ICONS, SIcon, SettingsCard, type IconName } from './settingsUi';
+import { ICONS, SIcon, SettingRow, SettingsCard, Switch, type IconName } from './settingsUi';
+import { IDLE_CHOICES, useHomePrefs, writeHomePref, type HomePrefs, type IdleMinutes } from '../home/homePrefs';
 import {
   SETTINGS_PAGES,
   isSettingsPageId,
@@ -388,7 +389,12 @@ export function SettingsPage({
       body = project ? <IdeaSpaceSettings projectId={project.id} onManageAi={onManageAi} /> : null;
       break;
     case 'appearance':
-      body = <AppearanceSection theme={theme} onToggleTheme={onToggleTheme} />;
+      body = (
+        <>
+          <AppearanceSection theme={theme} onToggleTheme={onToggleTheme} />
+          <HomeLockSection />
+        </>
+      );
       break;
     case 'notifications':
       body = <NotificationsSettings />;
@@ -644,6 +650,48 @@ export function SettingsPage({
         </div>
       </div>
     </div>
+  );
+}
+
+/** Appearance › Home and lock screen: where the app opens and what the lock screen does. */
+function HomeLockSection() {
+  const prefs = useHomePrefs();
+  const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
+  function save<K extends keyof HomePrefs>(key: K, value: HomePrefs[K]) {
+    writeHomePref(key, value);
+    setStatus({ ok: true, text: 'Saved' });
+  }
+  return (
+    <SettingsCard
+      title="Home and lock screen"
+      hint="The lock screen hides the board from view. It has no password: any key opens it. Alt+L locks now."
+      setting="home-lock"
+      status={status}
+    >
+      <SettingRow title="Open the app on Home" hint="A link to a ticket or a page still opens that.">
+        <Switch on={prefs.startOnHome} onChange={(on) => save('startOnHome', on)} label="Open the app on Home" />
+      </SettingRow>
+      <SettingRow title="Lock after idle" hint="Locks when nothing has been touched for this long.">
+        <select
+          aria-label="Lock after idle"
+          value={prefs.idleMinutes}
+          onChange={(e) => save('idleMinutes', Number(e.target.value) as IdleMinutes)}
+        >
+          {IDLE_CHOICES.map((minutes) => (
+            <option key={minutes} value={minutes}>
+              {minutes === 0 ? 'Off' : minutes === 1 ? '1 minute' : `${minutes} minutes`}
+            </option>
+          ))}
+        </select>
+      </SettingRow>
+      <SettingRow title="Show ticket titles on the lock screen" hint="Off: it shows only how many there are.">
+        <Switch
+          on={prefs.showTitles}
+          onChange={(on) => save('showTitles', on)}
+          label="Show ticket titles on the lock screen"
+        />
+      </SettingRow>
+    </SettingsCard>
   );
 }
 

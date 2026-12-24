@@ -148,7 +148,7 @@ make a test pass; change one only when the behavior was meant to change.
 ## `e2e/`
 
 A Playwright check of the real UI against the server: headless Chromium, one server per scenario on its own temporary
-folders, 42 scenarios and about 1,020 steps. Each server gets a stand-in AI (`fake-claude` behind a `claude` script on its
+folders, 46 scenarios. Each server gets a stand-in AI (`fake-claude` behind a `claude` script on its
 `PATH`, a signed-in account, a sample git repository), so the AI screens run without tokens. It needs the built server
 and stand-in (`cargo build -p kanban-server -p kanban-mcp-stdio -p fake-claude`), the built UI (`cd ui && npm ci &&
 npm run build`) and Playwright installed globally (`NODE_PATH`).
@@ -173,6 +173,7 @@ npm run build`) and Playwright installed globally (`NODE_PATH`).
 | 42 | tablet widths (1024×768, 768×1024) and both looks (Color, Black & white): no sideways page scroll, the key controls reachable, text contrast (WCAG AA) on the main screens |
 | 43 | accessibility: axe (WCAG 2.1 A/AA) on nine screens, a keyboard-only walk (ticket, Docs page, Settings, every dialog with Esc), focus visible, returned and in order |
 | 44–46 | rich Docs: highlights (select and highlight, the bubble, the list, Undo, limits, tablet and phone), links (to headings and blocks, the block hover card, the arrival mark, a gone block, Referenced by per block, `[[Page#` headings and blocks, search markers), states (save status, offline queue, merge and conflict by block, save failed, viewer) |
+| 47 | Home and the lock screen: the groups on Home, a row opening its ticket with a board search typed, the way in and out, Alt+L, the Lock button and idle locking, typed text kept, the three settings |
 
 Not covered: the real draw.io editor (not in the checkout), a real Claude sign-in. The desktop-only parts (OS
 notifications, the dock/taskbar badge, the update flow) have their own check in `desktop/e2e`, run with

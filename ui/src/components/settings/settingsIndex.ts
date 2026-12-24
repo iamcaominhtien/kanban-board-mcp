@@ -253,6 +253,14 @@ export const SETTINGS_INDEX: SettingEntry[] = [
     keywords: 'dark light color contrast',
   },
   {
+    id: 'home-lock',
+    page: 'appearance',
+    section: 'Home and lock screen',
+    name: 'Home and lock screen',
+    description: 'Open on Home, lock after idle, ticket titles on the lock screen.',
+    keywords: 'idle screensaver privacy start wallpaper',
+  },
+  {
     id: 'database',
     page: 'storage',
     section: 'Database',

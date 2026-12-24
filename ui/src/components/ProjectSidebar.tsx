@@ -26,8 +26,14 @@ interface ProjectSidebarProps {
   memberCounts?: { humans: number; ai: number };
   /** Ideas waiting in the Inbox, all projects: the badge of the Idea Space entry. */
   ideaInbox?: number;
-  activeBoard: 'main' | 'idea';
+  activeBoard: 'main' | 'idea' | 'home';
   onBoardChange: (board: 'main' | 'idea') => void;
+  onToggleHome?: () => void;
+  /** Home is what shows now. */
+  homeActive?: boolean;
+  /** No project yet: Home has nothing to show. */
+  homeDisabled?: boolean;
+  onLock?: () => void;
   /** 'loading': skeleton rows, static items dimmed; 'error': inline retry row; 'empty': only "New project". */
   loadState?: 'loading' | 'error' | 'empty';
   onRetryProjects?: () => void;
@@ -47,6 +53,10 @@ const PRESET_COLORS = ['#AACC2E', '#F472B6', '#F5C518', '#E8441A', '#5BB8F5', '#
  * @param props.ideaInbox - Ideas waiting in the Inbox, shown as the badge of the Idea Space entry.
  * @param props.activeBoard - Selected space: the main board or the Idea Space.
  * @param props.onBoardChange - Called when the other space is selected.
+ * @param props.onToggleHome - Called when the Home entry is clicked; without it there is no entry.
+ * @param props.homeActive - Home is on screen.
+ * @param props.homeDisabled - The Home entry cannot be used.
+ * @param props.onLock - Called when the Lock entry is clicked; without it there is no entry.
  * @param props.loadState - `loading`: skeleton rows, static items dimmed; `error`: inline retry row; `empty`: only "New project".
  * @param props.onRetryProjects - Called when the retry row is clicked.
  */
@@ -67,6 +77,10 @@ export function ProjectSidebar({
   ideaInbox = 0,
   activeBoard,
   onBoardChange,
+  onToggleHome,
+  homeActive,
+  homeDisabled,
+  onLock,
   loadState,
   onRetryProjects,
 }: ProjectSidebarProps) {
@@ -101,7 +115,7 @@ export function ProjectSidebar({
   }
 
   function toggleBoard() {
-    onBoardChange(activeBoard === 'main' ? 'idea' : 'main');
+    onBoardChange(activeBoard === 'idea' ? 'main' : 'idea');
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -294,6 +308,34 @@ export function ProjectSidebar({
         </button>
       )}
 
+      {onToggleHome && (
+        <button
+          type="button"
+          className={`${styles.sidebarIconBtn} ${homeActive ? styles.sidebarIconActive : ''}`}
+          onClick={onToggleHome}
+          disabled={homeDisabled}
+          title={homeActive ? 'Home (open)' : 'Home'}
+          aria-pressed={!!homeActive}
+          data-testid="sidebar-home"
+        >
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            style={{ flexShrink: 0 }}
+            aria-hidden="true"
+          >
+            <path d="M3 11.5 12 4l9 7.5M5.5 10v10h13V10M10 20v-5h4v5" />
+          </svg>
+          <span className={styles.navLabel}>Home</span>
+        </button>
+      )}
+
       {/* Idea Space: a workspace-level space; the badge counts the ideas waiting in the Inbox */}
       <button
         type="button"
@@ -375,6 +417,34 @@ export function ProjectSidebar({
             </svg>
             <span className={styles.navLabel}>Notifications</span>
             <span className={styles.badgeCount}>{notifications.needs}</span>
+          </button>
+        )}
+        {onLock && (
+          <button
+            type="button"
+            className={styles.sidebarIconBtn}
+            onClick={onLock}
+            // the focus stays where it was, so unlocking returns to the same caret
+            onMouseDown={(e) => e.preventDefault()}
+            title="Lock (Alt+L)"
+            data-testid="sidebar-lock"
+          >
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              style={{ flexShrink: 0 }}
+              aria-hidden="true"
+            >
+              <rect x="5" y="11" width="14" height="10" rx="2" />
+              <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+            </svg>
+            <span className={styles.navLabel}>Lock</span>
           </button>
         )}
         <button type="button" className={styles.sidebarIconBtn} onClick={onOpenSettings} title="Settings">

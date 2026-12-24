@@ -8,6 +8,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/). Version
 
 ## [Unreleased]
 
+### Added
+- **Home**: a new sidebar entry that shows what is waiting on you, what is in progress and what is blocked in the selected project, over a night lake drawn in code. Its sky follows the hour, a lantern floats for each ticket done today, a firefly flies for each AI run at work and a window lights for each ticket in Review.
+- **Lock screen**: the same lake with the time and the board's numbers, from the sidebar, with Alt+L or after a set time without input. It hides the board from view and has no password. Settings > Appearance > Home and lock screen: open the app on Home, lock after idle, show ticket titles on the lock screen (all off by default).
+
 ### Fixed
 - **Docs AI**: comments sent to the page's assistant get their "Sent to the page's assistant" line before the assistant reads the thread; it could start without it.
 - **Canvas**: *Replace content* right after a move or a resize of the same board no longer says that you saved a newer version yourself; the new content shows at once and the resize is kept.

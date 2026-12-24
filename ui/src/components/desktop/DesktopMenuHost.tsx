@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useAssist } from '../assist/AssistContext';
+import { isLocked } from '../lock/keyGate';
 import { useToast } from '../Toast';
 import { emitAppCommand, useAppCommand, type AppCommand } from '../../utils/appCommands';
 import { AboutWindow, KeyboardShortcutsWindow, ReportIssueWindow, WhatsNewWindow } from './DesktopWindows';
@@ -43,6 +44,8 @@ export function DesktopMenuHost({ view, onSettings, onNewTicket, onView }: Props
   useEffect(() => {
     if (!api?.onAppCommand) return undefined;
     return api.onAppCommand((msg: AppCommand) => {
+      // the lock screen is up: the menu changes nothing under it
+      if (isLocked()) return;
       const l = latest.current;
       switch (msg.command) {
         case 'settings':

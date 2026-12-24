@@ -96,6 +96,13 @@
           "source": "ui/src/components/ideas/IdeaCapture.tsx"
         },
         {
+          "id": "lock",
+          "label": "Lock the screen",
+          "keys": ["Alt", "L"],
+          "where": "outside text fields",
+          "source": "ui/src/components/lock/useLockTriggers.ts"
+        },
+        {
           "id": "idea-new",
           "label": "New idea (in the Idea Space)",
           "keys": ["C"],

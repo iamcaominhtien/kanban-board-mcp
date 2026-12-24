@@ -1,0 +1,75 @@
+/* Above everything the app draws: sketch (100000), the file viewer, the splash and the database screens. */
+.lock {
+  position: fixed;
+  inset: 0;
+  z-index: 200000;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9vh 16px 24px;
+  box-sizing: border-box;
+  color: #ffffff;
+  outline: none;
+  cursor: pointer;
+}
+
+.content {
+  position: relative;
+  max-width: min(640px, 100%);
+  padding: 18px 32px;
+  border-radius: 22px;
+  background: rgba(9, 15, 33, 0.7);
+  backdrop-filter: blur(10px);
+  text-align: center;
+}
+
+.clock {
+  margin: 0;
+  font-size: clamp(56px, 12vw, 112px);
+  font-weight: 200;
+  line-height: 1.05;
+  color: #ffffff;
+  font-variant-numeric: tabular-nums;
+}
+
+.date {
+  font-size: 15px;
+  color: #c7d5f2;
+}
+
+.counts {
+  margin-top: 10px;
+  font-size: 14px;
+}
+
+.titles {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  text-align: left;
+}
+
+.titles li {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 13px;
+  line-height: 1.9;
+}
+
+.key {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: #a9bce6;
+}
+
+.hint {
+  position: relative;
+  padding: 5px 14px;
+  border-radius: 999px;
+  background: rgba(9, 15, 33, 0.7);
+  font-size: 12px;
+  color: #c7d5f2;
+}

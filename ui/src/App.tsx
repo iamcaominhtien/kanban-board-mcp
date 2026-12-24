@@ -76,8 +76,14 @@ import { notificationsApi, useNotificationCounts } from './api/notifications';
 import { SchedulesProvider } from './components/schedules/SchedulesContext';
 import type { IssueType, Priority, Status, Ticket, Project, Member } from './types';
 import { LineIcon } from './components/ui/LineIcon';
+import { HomeView } from './components/home/HomeView';
+import { readHomePrefs, useHomePrefs } from './components/home/homePrefs';
+import { LockScreen } from './components/lock/LockScreen';
+import { useLockTriggers } from './components/lock/useLockTriggers';
 
 const EMPTY_PROJECTS: Project[] = [];
+/** URL parameters that open something of their own: they win over "Open the app on Home". */
+const DEEP_LINKS = ['ticket', 'docs', 'aiteam', 'settings'];
 const EMPTY_TICKETS: Ticket[] = [];
 const EMPTY_MEMBERS: Member[] = [];
 
@@ -202,7 +208,14 @@ export default function App() {
   const openSettings = useCallback(() => setSettingsTarget({}), []);
   const [activeAssignee, setActiveAssignee] = useState<string | 'all'>('all');
   const [blockedDragPending, setBlockedDragPending] = useState<{ ticketId: string; newStatus: Status } | null>(null);
-  const [activeBoard, setActiveBoard] = useState<'main' | 'idea'>('main');
+  const [activeBoard, setActiveBoard] = useState<'main' | 'idea' | 'home'>(() => {
+    const params = new URLSearchParams(window.location.search);
+    return readHomePrefs().startOnHome && !DEEP_LINKS.some((key) => params.has(key)) ? 'home' : 'main';
+  });
+  const [locked, setLocked] = useState(false);
+  const lock = useCallback(() => setLocked(true), []);
+  const { idleMinutes } = useHomePrefs();
+  useLockTriggers(idleMinutes, locked, lock);
   // An idea to open on its page (a link from a ticket or a toast)
   const [ideaRequest, setIdeaRequest] = useState<{ id: string; tab?: string } | null>(null);
   const ideaInbox = useIdeaCounts().data?.totalInbox ?? 0;
@@ -513,6 +526,7 @@ export default function App() {
 
   function openDocsPage(pageId: string) {
     void notificationsApi.opened('page', pageId).catch(() => undefined);
+    setActiveBoard('main');
     setViewMode('docs');
     setDocsRequest(pageId);
     closeModal();
@@ -577,6 +591,7 @@ export default function App() {
   /** Show the Schedules tab (a ticket's "View schedules" closes the ticket first). */
   function showSchedulesTab() {
     setAiPage(null);
+    setActiveBoard('main');
     setViewMode('schedules');
     closeModal();
   }
@@ -621,10 +636,14 @@ export default function App() {
     window.history.replaceState({}, '', url.toString());
   }
 
+  // Home lists every ticket, so a ticket opened there is looked up without the board's search
+  const homeTickets = useTickets(activeBoard === 'home' ? currentProjectId : '').data;
+  const modalTickets = useMemo(
+    () => (activeBoard === 'home' && homeTickets ? [...homeTickets, ...wontDoTickets] : allAvailableTickets),
+    [activeBoard, homeTickets, wontDoTickets, allAvailableTickets],
+  );
   const modalTicket =
-    modalState && modalState.mode !== 'create'
-      ? allAvailableTickets.find((t) => t.id === modalState.ticketId)
-      : undefined;
+    modalState && modalState.mode !== 'create' ? modalTickets.find((t) => t.id === modalState.ticketId) : undefined;
 
   async function handleDragEnd(ticketId: string, newStatus: Status, confirmed = false) {
     const dragged = localTickets.find((t) => t.id === ticketId);
@@ -880,6 +899,36 @@ export default function App() {
     />
   );
 
+  const ticketModal =
+    modalState &&
+    (modalState.mode === 'create' ? (
+      <TicketModal
+        key="create"
+        mode="create"
+        onSave={handleCreateTicket}
+        onClose={closeModal}
+        allTickets={modalTickets}
+        onOpenTicket={(t) => openTicketModal(t.id)}
+        members={members}
+      />
+    ) : modalTicket ? (
+      <TicketModal
+        key={modalTicket.id}
+        mode="view"
+        ticket={modalTicket}
+        onDelete={handleDeleteTicket}
+        onClose={closeModal}
+        onOpenDocsPage={openDocsPage}
+        onOpenSettings={() => {
+          closeModal();
+          setSettingsTarget({ page: 'storage', setting: 'workspace' });
+        }}
+        allTickets={modalTickets}
+        onOpenTicket={(t) => openTicketModal(t.id)}
+        members={members}
+      />
+    ) : null);
+
   const aiMemberCount = aiTeams.data?.length ?? 0;
   const insightChips = useInsightChips(currentProjectId);
   const humanMembers = members.filter((m) => (m.kind ?? 'human') === 'human');
@@ -920,7 +969,10 @@ export default function App() {
     !overlayPage &&
     !(aiPage && currentProjectId && !noProjects) &&
     !noProjects &&
-    !(activeBoard === 'idea' && !boardLoadState);
+    !(activeBoard === 'idea' && !boardLoadState) &&
+    activeBoard !== 'home';
+  const homeShown =
+    activeBoard === 'home' && !overlayPage && !(aiPage && currentProjectId && !noProjects) && !noProjects;
   // Docs on a narrow window (tablet, phone): the project sidebar hides behind a menu button and opens as a drawer
   const narrowWindow = useNarrowWindow(DOCS_SIDEBAR_DRAWER_BELOW);
   const sidebarAsDrawer = narrowWindow && boardShown && viewMode === 'docs';
@@ -943,6 +995,16 @@ export default function App() {
     setSidebarDrawer(false);
     then();
   };
+
+  /** The sidebar's Home entry: Home over whatever is open, or back to the board when Home is what shows. */
+  function toggleHome() {
+    if (homeShown) return setActiveBoard('main');
+    setSettingsTarget(null);
+    setAiPage(null);
+    setNotifPage(false);
+    setSidebarDrawer(false);
+    setActiveBoard('home');
+  }
   const sidebarProps: Parameters<typeof SidebarWithAssist>[0] = {
     projectId: currentProjectId,
     projects: apiProjects,
@@ -959,6 +1021,10 @@ export default function App() {
     wontDoCount: wontDoTickets.length,
     activeBoard,
     onBoardChange: setActiveBoard,
+    onToggleHome: toggleHome,
+    homeActive: homeShown,
+    homeDisabled: noProjects,
+    onLock: lock,
     loadState: projectsPhase ? 'loading' : projectsError ? 'error' : noProjects ? 'empty' : undefined,
     onRetryProjects: () => void projectsQuery.refetch(),
   };
@@ -1047,6 +1113,8 @@ export default function App() {
                       onOpenMembers={() => closeSidebarThen(() => setMembersPanelOpen(true))}
                       onOpenSettings={() => closeSidebarThen(() => openSettings())}
                       onBoardChange={(b) => closeSidebarThen(() => setActiveBoard(b))}
+                      onToggleHome={() => closeSidebarThen(toggleHome)}
+                      onLock={() => closeSidebarThen(lock)}
                     />
                   </div>
                 </div>
@@ -1128,6 +1196,7 @@ export default function App() {
                         onOpenSettings={() => openSettings()}
                         onViewOnBoard={(id) => {
                           setAiPage(null);
+                          setActiveBoard('main');
                           setActiveAssignee(id);
                         }}
                       />
@@ -1138,6 +1207,21 @@ export default function App() {
                           setCurrentProjectId(created.id);
                         }}
                       />
+                    ) : activeBoard === 'home' ? (
+                      <>
+                        <HomeView
+                          projectId={currentProjectId}
+                          projectName={currentProject?.name ?? ''}
+                          projectsFailed={projectsError}
+                          onRetryProjects={() => void projectsQuery.refetch()}
+                          onOpenTicket={openTicketModal}
+                          onShowBoard={() => {
+                            setActiveBoard('main');
+                            setViewMode('board');
+                          }}
+                        />
+                        {ticketModal}
+                      </>
                     ) : activeBoard === 'idea' && !boardLoadState ? (
                       <IdeaSpace
                         projects={apiProjects}
@@ -1231,35 +1315,7 @@ export default function App() {
                           onResume={setResumeTargetTicket}
                           onDelete={(t) => handleDeleteTicket(t.id)}
                         />
-                        {!boardLoadState &&
-                          modalState &&
-                          (modalState.mode === 'create' ? (
-                            <TicketModal
-                              key="create"
-                              mode="create"
-                              onSave={handleCreateTicket}
-                              onClose={closeModal}
-                              allTickets={allAvailableTickets}
-                              onOpenTicket={(t) => openTicketModal(t.id)}
-                              members={members}
-                            />
-                          ) : modalTicket ? (
-                            <TicketModal
-                              key={modalTicket.id}
-                              mode="view"
-                              ticket={modalTicket}
-                              onDelete={handleDeleteTicket}
-                              onClose={closeModal}
-                              onOpenDocsPage={openDocsPage}
-                              onOpenSettings={() => {
-                                closeModal();
-                                setSettingsTarget({ page: 'storage', setting: 'workspace' });
-                              }}
-                              allTickets={allAvailableTickets}
-                              onOpenTicket={(t) => openTicketModal(t.id)}
-                              members={members}
-                            />
-                          ) : null)}
+                        {!boardLoadState && ticketModal}
 
                         {/* Standalone Dialogs opened from Card menus */}
                         {reopenTargetTicket && (
@@ -1379,6 +1435,13 @@ export default function App() {
               </div>
               <AssistDock />
               {!modalState && <AiHoverHost />}
+              {locked && (
+                <LockScreen
+                  projectId={currentProjectId}
+                  projectName={currentProject?.name ?? ''}
+                  onUnlock={() => setLocked(false)}
+                />
+              )}
               {dragConfirm && (
                 <DragConfirm
                   run={dragConfirm.run}

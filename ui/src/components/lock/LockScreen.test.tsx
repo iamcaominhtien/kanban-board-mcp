@@ -1,0 +1,157 @@
+// @vitest-environment jsdom
+import './keyGate';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { useState } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const q = vi.hoisted(() => ({ tickets: {} as Record<string, unknown> }));
+vi.mock('../../api/tickets', () => ({ useTickets: () => ({ refetch: vi.fn(), ...q.tickets }) }));
+vi.mock('../../api/ai', () => ({ useAiBoard: () => ({ data: { tickets: {} }, refetch: vi.fn() }) }));
+vi.mock('../../api/members', () => ({ useMembers: () => ({ data: [] }) }));
+
+import { writeHomePref } from '../home/homePrefs';
+import { LockScreen } from './LockScreen';
+import { isLocked } from './keyGate';
+
+const onBlur = vi.fn();
+
+function Page({ onUnlocked }: { onUnlocked?: () => void }) {
+  const [locked, setLocked] = useState(false);
+  return (
+    <>
+      <input aria-label="title" defaultValue="half typed" onBlur={onBlur} />
+      <button type="button" onClick={() => setLocked(true)}>
+        lock
+      </button>
+      {locked && (
+        <LockScreen
+          projectId="p1"
+          projectName="Alpha"
+          onUnlock={() => {
+            setLocked(false);
+            onUnlocked?.();
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+describe('LockScreen', () => {
+  const appKeys = vi.fn();
+  const appCapture = vi.fn();
+  const appClicks = vi.fn();
+  const types = ['keydown', 'keypress', 'keyup'];
+
+  beforeEach(() => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    q.tickets = { data: [{ id: 'A-1', title: 'Secret plan', status: 'review', priority: 'medium', blockedBy: [] }] };
+    for (const type of types) {
+      window.addEventListener(type, appKeys);
+      window.addEventListener(type, appCapture, true);
+    }
+    window.addEventListener('click', appClicks);
+  });
+  afterEach(() => {
+    cleanup();
+    localStorage.clear();
+    for (const type of types) {
+      window.removeEventListener(type, appKeys);
+      window.removeEventListener(type, appCapture, true);
+    }
+    window.removeEventListener('click', appClicks);
+    vi.clearAllMocks();
+    vi.restoreAllMocks();
+  });
+
+  const lock = () => fireEvent.click(screen.getByRole('button', { name: 'lock' }));
+  const dialog = () => screen.queryByRole('dialog', { name: 'Lock screen' });
+  const editTitle = () => {
+    const input = screen.getByLabelText<HTMLInputElement>('title');
+    input.focus();
+    input.setSelectionRange(4, 4);
+    return input;
+  };
+
+  it('unlocks on a key that no listener of the app sees, keyup included', () => {
+    render(<Page />);
+    lock();
+    appClicks.mockClear();
+    const down = fireEvent.keyDown(document.activeElement!, { key: 'r', code: 'KeyR' });
+    expect(down).toBe(false); // its default action is prevented: nothing is typed
+    expect(dialog()).toBeNull();
+    fireEvent.keyDown(document.body, { key: 'r', code: 'KeyR', repeat: true });
+    fireEvent.keyUp(document.body, { key: 'r', code: 'KeyR' });
+    expect(appKeys).not.toHaveBeenCalled();
+    expect(appCapture).not.toHaveBeenCalled();
+    // the next press is the app's again
+    fireEvent.keyDown(document.body, { key: 'r', code: 'KeyR' });
+    expect(appCapture).toHaveBeenCalled();
+  });
+
+  it('stays locked on a lone modifier, a Ctrl or Meta combo, a held key and a moving mouse', () => {
+    render(<Page />);
+    lock();
+    for (const init of [
+      { key: 'Shift', code: 'ShiftLeft' },
+      { key: 'Alt', code: 'AltLeft' },
+      { key: 'v', code: 'KeyV', ctrlKey: true },
+      { key: 'k', code: 'KeyK', metaKey: true },
+      { key: 'l', code: 'KeyL', altKey: true, repeat: true },
+    ]) {
+      fireEvent.keyDown(dialog()!, init);
+    }
+    fireEvent.mouseMove(dialog()!);
+    fireEvent.pointerMove(dialog()!);
+    expect(dialog()).toBeTruthy();
+    expect(appKeys).not.toHaveBeenCalled();
+  });
+
+  it('unlocks on a click, which the app does not get', () => {
+    render(<Page />);
+    lock();
+    appClicks.mockClear();
+    fireEvent.click(dialog()!);
+    expect(dialog()).toBeNull();
+    expect(appClicks).not.toHaveBeenCalled();
+    expect(isLocked()).toBe(false);
+  });
+
+  it('gives back the focus and the caret, without a blur the field could save on', () => {
+    render(<Page />);
+    const input = editTitle();
+    // the button's click does not move the focus here, as in Safari and on idle
+    lock();
+    expect(document.activeElement).toBe(dialog());
+    fireEvent.keyDown(document.activeElement!, { key: 'x', code: 'KeyX' });
+    expect(document.activeElement).toBe(input);
+    expect(input.selectionStart).toBe(4);
+    expect(input.value).toBe('half typed');
+    expect(onBlur).not.toHaveBeenCalled();
+  });
+
+  it('takes the focus back from a field that grabs it under the lock', () => {
+    render(<Page />);
+    lock();
+    screen.getByLabelText('title').focus();
+    expect(document.activeElement).toBe(dialog());
+  });
+
+  it('shows counts but no ticket title or key until titles are turned on', () => {
+    render(<Page />);
+    lock();
+    expect(dialog()!.textContent).toContain('1 waiting on you · 0 in progress · 0 blocked · 0 done today');
+    expect(dialog()!.textContent).not.toMatch(/Secret plan|A-1/);
+    fireEvent.click(dialog()!);
+    writeHomePref('showTitles', true);
+    lock();
+    expect(dialog()!.textContent).toContain('Secret plan');
+  });
+
+  it('leaves the counts out while the tickets are unknown', () => {
+    q.tickets = { data: undefined };
+    render(<Page />);
+    lock();
+    expect(dialog()!.textContent).not.toContain('waiting on you');
+  });
+});
