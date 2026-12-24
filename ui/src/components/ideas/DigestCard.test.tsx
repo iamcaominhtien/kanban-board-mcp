@@ -156,6 +156,8 @@ describe('DigestCard', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Turn on' }));
     await screen.findByText('Weekly grooming is on.');
     expect(http.put.mock.calls[0][1]).toEqual({ weeklyGrooming: true });
+    // the keyboard goes on from the button in its place
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Write it now' }));
   });
 
   it('does not offer it to somebody who may not change the settings', async () => {
@@ -178,10 +180,18 @@ describe('DigestCard', () => {
     await screen.findByText(/no AI cost/);
   });
 
+  it('says that a new one is being written', async () => {
+    http.post.mockImplementation(() => new Promise(() => undefined));
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: 'Write it now' }));
+    await screen.findByText(/closes it; a new one is being written\./);
+  });
+
   it('says when nothing needs attention, and leaves out an old digest', async () => {
-    digest = written({ items: [] });
+    digest = written({ items: [], ideasRead: 0 });
     const now = show();
     await screen.findByText('Nothing needs attention this week.');
+    expect(screen.getByTestId('digest-card').textContent).not.toContain('0 ideas');
     now.unmount();
     digest = written({ createdAt: new Date(Date.now() - 9 * 86400000).toISOString() });
     show();

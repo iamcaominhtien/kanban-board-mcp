@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import {
   useIdeaAiStatus,
   useIdeaDigest,
@@ -154,6 +154,8 @@ export function DigestCard({
   const settings = useUpdateIdeaAiSettings(projectId);
   const rights = useProjectRights(projectId);
   const [hidden, setHidden] = useState(hiddenIds);
+  // the button that was pressed goes away: the keyboard goes on from the one in its place
+  const turnedOn = useRef(false);
   // undefined: still loading
   if (!status || digest === undefined || status.state === 'off') return null;
 
@@ -165,6 +167,12 @@ export function DigestCard({
     <button
       type="button"
       className={className}
+      ref={(el) => {
+        if (el && turnedOn.current) {
+          turnedOn.current = false;
+          el.focus();
+        }
+      }}
       disabled={run.isPending}
       onClick={() =>
         run.mutate(undefined, {
@@ -210,12 +218,18 @@ export function DigestCard({
               type="button"
               className="is-btn is-btn-sm"
               disabled={settings.isPending}
-              onClick={() =>
+              onClick={() => {
+                turnedOn.current = true;
                 settings.mutate(
                   { weeklyGrooming: true },
-                  { onError: (e) => toast.error('Could not turn it on', ideaRuleError(e).message) },
-                )
-              }
+                  {
+                    onError: (e) => {
+                      turnedOn.current = false;
+                      toast.error('Could not turn it on', ideaRuleError(e).message);
+                    },
+                  },
+                );
+              }}
             >
               Turn on
             </button>
@@ -238,7 +252,8 @@ export function DigestCard({
       <div className="is-digest-head">
         {chip}
         <span className="is-muted" title={relativeTime(digest.createdAt)}>
-          {when} · {cost} · read {digest.ideasRead} {digest.ideasRead === 1 ? 'idea' : 'ideas'}
+          {when} · {cost}
+          {digest.ideasRead > 0 && ` · read ${digest.ideasRead} ${digest.ideasRead === 1 ? 'idea' : 'ideas'}`}
         </span>
       </div>
       {digest.items.length === 0 && <div className="is-digest-row">Nothing needs attention this week.</div>}
@@ -262,7 +277,9 @@ export function DigestCard({
           Hide
         </button>{' '}
         closes it
-        {rights.write && <>; {writeNow('is-digest-do')} makes a new one</>}.
+        {rights.write &&
+          (run.isPending ? '; a new one is being written' : <>; {writeNow('is-digest-do')} makes a new one</>)}
+        .
       </div>
     </div>
   );
