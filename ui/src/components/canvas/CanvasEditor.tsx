@@ -2355,11 +2355,13 @@ export function CanvasEditor({
     if (right > freeW && right <= seen && b.x >= v.x) glideTo(viewFor([b.id]), () => undefined);
   };
   const wide = useRef(win.w);
+  const panelWas = useRef(rightOpen);
   useEffect(() => {
-    // while Present covers the editor it is not drawn: nothing on the plane is under a panel then
-    if (!measured) return;
+    // Present covers the editor: it is not drawn, and nothing changed when it is drawn again as it was
+    if (!measured || (win.w === wide.current && rightOpen === panelWas.current)) return;
     const seen = Math.max(wide.current, win.w);
     wide.current = win.w;
+    panelWas.current = rightOpen;
     if (rightOpen) underPanel.current(seen);
   }, [rightOpen, win.w, measured]);
   const openLayer = (id: number | null) => {
