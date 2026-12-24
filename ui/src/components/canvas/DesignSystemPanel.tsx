@@ -150,6 +150,7 @@ export function DesignSystemPanel({
     library.kept.current = null;
     draftRef.current = null;
     setDraft(null);
+    library.report('saved');
   };
   const run = async () => {
     const next = draftRef.current;
@@ -158,6 +159,7 @@ export function DesignSystemPanel({
     setSaving(true);
     setFailed(false);
     setStatusMsg(null);
+    library.report('saving');
     const done = await library.commit(on, next);
     setSaving(false);
     if (done.kind === 'saved') {
@@ -181,6 +183,7 @@ export function DesignSystemPanel({
     } else {
       // kept beside the panel: it is still there when the panel is opened again
       library.kept.current = { base: on, next: draftRef.current ?? next, failed: done.kind === 'failed' };
+      library.report('unsaved');
       if (done.kind === 'later') setStatusMsg('Not saved yet');
       else setFailed(true);
     }
@@ -203,6 +206,7 @@ export function DesignSystemPanel({
     const next = updater(draftRef.current ?? ownPart(data));
     draftRef.current = latest.current = next;
     setDraft(next);
+    library.report('saving');
     onLiveTokens?.(toTokenMap(next.tokens));
     if (saveTimer.current) window.clearTimeout(saveTimer.current);
     if (immediate) persist();

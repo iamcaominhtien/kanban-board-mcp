@@ -1152,3 +1152,20 @@ test('a canvas that could not be loaded says so and offers Try again and Close',
   expect(document.activeElement?.textContent).toBe('Try again');
   expect(screen.getByRole('button', { name: 'Close' })).toBeTruthy();
 });
+
+test('the bar does not say Saved while a shared style is being saved, or after its save failed', async () => {
+  const colour = { name: '--color-token-1', value: '#2E6F40', group: 'color' };
+  const own = { rev: 1, source_canvas_id: null, tokens: [colour], shared_css: '', components: [] };
+  handlers['GET /canvases/cv_12345678/design-system'] = () => reply({ ...own, local: own });
+  let refuse: (e: unknown) => void = () => undefined;
+  handlers['PUT /canvases/cv_12345678/design-system'] = () => new Promise((_ok, no) => (refuse = no));
+  await open();
+  more('canvas-design-system-btn');
+  const bar = () => screen.getByTestId('canvas-saved').textContent;
+  expect(bar()).toBe('Saved');
+  fireEvent.click(await screen.findByRole('button', { name: 'Add colour' }));
+  expect(bar()).toBe('Saving…');
+  await wait(400);
+  await act(async () => refuse({ response: { status: 500, data: {} } }));
+  await waitFor(() => expect(bar()).toBe('Not saved'));
+});

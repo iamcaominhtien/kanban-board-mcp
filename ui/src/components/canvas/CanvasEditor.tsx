@@ -456,7 +456,8 @@ export function CanvasEditor({
     shared: async (name, value, from) => {
       const done = await shared.change(name, (was) => (from === null || was === from || was === value ? value : null));
       if (done.kind === 'saved') setStylesKey((n) => n + 1);
-      if (done.kind === 'failed') say('Could not save the shared style. Try again when the connection is back.');
+      if (done.kind === 'failed')
+        say('Could not save the shared style. Try again when the connection is back.', undefined, true);
       return done;
     },
     lost: () => say('That change was in a frame that is not here any more, so it was left out.'),
@@ -2322,7 +2323,7 @@ export function CanvasEditor({
   };
   const shareColour = async (label: string, css: string) => {
     const name = await shared.add(label, css);
-    say(name ? `“${label}” is a shared colour now.` : 'Could not save the shared colour. Try again.');
+    say(name ? `“${label}” is a shared colour now.` : 'Could not save the shared colour. Try again.', undefined, !name);
     return name;
   };
 
@@ -3943,12 +3944,15 @@ export function CanvasEditor({
   const sized = asking?.what === 'size' ? boardById(asking.id) : undefined;
   const arrow = asking?.what === 'arrow' ? doc.arrows.find((a) => a.id === asking.id) : undefined;
   const pagesState = store.state();
+  const sending = pagesState === 'saving' || shared.saving || library.state === 'saving';
   const saved =
-    ed.save === 'saving' || (pagesState === 'saving' && ed.save === 'idle' && !ed.conflict)
+    ed.save === 'saving' || (sending && ed.save === 'idle' && !ed.conflict)
       ? 'Saving…'
       : pagesState === 'failed' || ed.draftKept || ed.conflict || ed.save !== 'idle'
         ? 'Kept on this computer'
-        : 'Saved';
+        : library.state === 'unsaved'
+          ? 'Not saved'
+          : 'Saved';
 
   const allFrames = (
     <div className={shell.float}>

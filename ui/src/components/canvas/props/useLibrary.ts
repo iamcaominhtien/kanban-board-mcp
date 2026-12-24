@@ -64,6 +64,9 @@ function writtenIn(page: string, id: number): string | null {
   }
 }
 
+/** How far a change of the shared styles has got. */
+export type Unsent = 'saved' | 'saving' | 'unsaved';
+
 /**
  * Every change made under "Shared styles": saved on the revision it was made on, and one step of the canvas history.
  */
@@ -94,6 +97,10 @@ export function useLibrary(
   /** The part of the panel that is open. */
   const view = useRef<'colours' | 'text' | 'components'>('colours');
   const [fought, setFought] = useState<Fought | null>(null);
+  /** Saves on their way. */
+  const [sending, setSending] = useState(0);
+  /** What the panel has that the server has not: on its way, or kept there after a save that did not happen. */
+  const [panel, report] = useState<Unsent>('saved');
   /** A change whose question was closed without an answer: it is asked about again at the next save. */
   const waiting = useRef<(Later & { byAi: boolean }) | null>(null);
   const askAgain = useCallback(async () => {
@@ -122,7 +129,7 @@ export function useLibrary(
   /**
    * Save `next`, made on `base`. When somebody saved since, the person is asked whose to keep.
    */
-  const commit = useCallback(
+  const send = useCallback(
     async (base: CanvasDesignSystem, next: Library): Promise<Committed> => {
       const first = base;
       for (;;) {
@@ -157,6 +164,18 @@ export function useLibrary(
       }
     },
     [canvasId, qc, key, askAgain],
+  );
+
+  const commit = useCallback(
+    async (base: CanvasDesignSystem, next: Library): Promise<Committed> => {
+      setSending((n) => n + 1);
+      try {
+        return await send(base, next);
+      } finally {
+        setSending((n) => n - 1);
+      }
+    },
+    [send],
   );
 
   /** Record what a save without frames did. */
@@ -481,7 +500,10 @@ export function useLibrary(
     [canvasId, qc, key],
   );
 
-  return { commit, noted, saveAs, updateCopies, removeComponent, travel, fought, turn, kept, view };
+  /** Whether the server has the shared styles as they are shown. */
+  const state: Unsent = fought || panel === 'unsaved' ? 'unsaved' : sending || panel === 'saving' ? 'saving' : 'saved';
+
+  return { commit, noted, saveAs, updateCopies, removeComponent, travel, fought, turn, kept, view, state, report };
 }
 
 export type LibraryApi = ReturnType<typeof useLibrary>;

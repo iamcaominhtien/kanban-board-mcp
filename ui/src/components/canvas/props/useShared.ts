@@ -53,6 +53,8 @@ export function useShared(
   // what is shown before the server has it
   const now = useRef<Record<string, string>>({});
   const [turn, setTurn] = useState(0);
+  /** Saves on their way. */
+  const [sending, setSending] = useState(0);
   const ways = useRef({ boards, textOf, frames, editing, tokens });
   ways.current = { boards, textOf, frames, editing, tokens };
 
@@ -123,7 +125,8 @@ export function useShared(
         }
       };
       const made = last.current.then(run, run);
-      last.current = made.catch(() => undefined);
+      setSending((n) => n + 1);
+      last.current = made.catch(() => undefined).then(() => setSending((n) => n - 1));
       return made;
     },
     [canvasId, qc],
@@ -275,5 +278,5 @@ export function useShared(
     [canvasId, css],
   );
 
-  return { tokens, change, add, elsewhere, places, show, turn };
+  return { tokens, change, add, elsewhere, places, show, turn, saving: sending > 0 };
 }

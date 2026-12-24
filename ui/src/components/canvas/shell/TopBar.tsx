@@ -6,7 +6,7 @@ import { setLook, useLook } from './useLook';
 import styles from './Shell.module.css';
 
 /** What the bar says about saving. */
-export type SavedWord = 'Saved' | 'Saving…' | 'Kept on this computer';
+export type SavedWord = 'Saved' | 'Saving…' | 'Kept on this computer' | 'Not saved';
 
 interface Props {
   title: string;
