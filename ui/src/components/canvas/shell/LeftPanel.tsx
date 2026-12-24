@@ -49,6 +49,11 @@ export function Rail({
           data-testid={l.testId}
         >
           <ShellIcon name={l.icon} />
+          {l.id === 'deleted' && deletedCount > 0 && (
+            <span className={styles.railCount} aria-hidden="true">
+              {deletedCount}
+            </span>
+          )}
         </button>
       ))}
     </nav>

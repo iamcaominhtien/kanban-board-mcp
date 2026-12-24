@@ -278,6 +278,23 @@ input.name:focus {
 }
 
 /* ---- left panel ---- */
+.railCount {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  min-width: 14px;
+  padding: 0 3px;
+  border-radius: 7px;
+  background: var(--lk-text);
+  color: var(--lk-panel);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 14px;
+  text-align: center;
+}
+.rail button {
+  position: relative;
+}
 .rail {
   width: 56px;
   flex: none;

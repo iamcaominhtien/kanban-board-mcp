@@ -145,7 +145,7 @@ describe('a thing placed freely', () => {
 
 it('names a part in words a person uses', () => {
   document.body.innerHTML =
-    '<h1>x</h1><form><h2>Sign in</h2><label>Email<input></label><button>Go</button></form><div><p>a</p></div><div>words</div>';
+    '<h1>x</h1><form><h2>Sign in</h2><label>Email<input></label><button>Go</button></form><div><p>a</p></div><div>words</div><section></section><div id="card">Title<p>a</p></div><div id="shape"></div><div id="row" style="display: flex"></div>';
   const q = (s: string) => nameOf(document.querySelector(s)!);
   expect([q('h1'), q('form'), q('input'), q('button'), q('div'), q('div + div')]).toEqual([
     'Heading',
@@ -155,6 +155,8 @@ it('names a part in words a person uses', () => {
     'Container',
     'Text',
   ]);
+  // a box with words of its own is text, an empty one a shape unless it is made to hold things
+  expect([q('#card'), q('#shape'), q('#row')]).toEqual(['Text', 'Rectangle', 'Container']);
 });
 
 describe('typing in place', () => {

@@ -1,5 +1,7 @@
 /** What a part of a frame is called on screen, in words a person uses. */
 
+import { hasWords } from './drop';
+
 const NAMES: Record<string, string> = {
   a: 'Link',
   article: 'Card',
@@ -89,5 +91,9 @@ function saidOf(el: Element): string {
   if (said) return said;
   if (/^(p|span|b|i|em|strong|small|code|pre|time|legend|figcaption|caption|dt|dd|summary)$/.test(tag)) return 'Text';
   if (el.hasAttribute('data-kb-group')) return 'Group';
-  return el.children.length || !el.textContent?.trim() ? 'Container' : 'Text';
+  // as the Properties panel and the list of layers call it: words make it text, an empty box is a shape
+  if (hasWords(el)) return 'Text';
+  const css = el.children.length ? undefined : el.ownerDocument.defaultView?.getComputedStyle(el);
+  if (!css || (role !== 'img' && /flex|grid/.test(css.display))) return 'Container';
+  return /^50%/.test(css.borderTopLeftRadius) ? 'Ellipse' : 'Rectangle';
 }
