@@ -522,17 +522,20 @@ export function updated(source: string, c: DesignComponent, which: Which = 'ever
     .reduce((page, id) => (id === model ? marked(page, id, c) : renewed(page, id, c)), source);
 }
 
-/** How many of those copies of a page hold words that the new look has no place for. */
-export function leftAlone(source: string, c: DesignComponent, which: Which = 'every'): number {
+/**
+ * How many of those copies of a page hold something of the person's that the new look has no place for. The `model`
+ * copy is never one of them: the look is its own.
+ */
+export function leftAlone(source: string, c: DesignComponent, which: Which = 'every', model?: number): number {
   return chosen(source, c, which).filter((id) => {
-    const was = writtenAt(source, id);
+    const was = id === model ? null : writtenAt(source, id);
     return !!was && !remade(was, c);
   }).length;
 }
 
 /** How many copies an update would change. */
-export const reached = (source: string, c: DesignComponent, which: Which = 'every'): number =>
-  chosen(source, c, which).length - leftAlone(source, c, which);
+export const reached = (source: string, c: DesignComponent, which: Which = 'every', model?: number): number =>
+  chosen(source, c, which).length - leftAlone(source, c, which, model);
 
 /** Whether a copy's look was not changed by hand and the component moved on since: it is the one to follow. */
 export function isBehind(el: Element, c: DesignComponent): boolean {

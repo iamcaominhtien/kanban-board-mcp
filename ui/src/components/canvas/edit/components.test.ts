@@ -12,6 +12,7 @@ import {
   leftAlone,
   loosened,
   marked,
+  reached,
   stateOf,
   tagFor,
   untied,
@@ -279,6 +280,17 @@ test('the outer component brings an older inner look as behind, and lets go of a
   const alone = { ...list, html: freed(list.html, 'ds-row') };
   expect(countIn(page(copyMarkup(alone)), 'ds-row')).toBe(0);
   expect(copyMarkup(alone)).toContain('>Name<');
+});
+
+test('the selected copy is not counted as left when the component gains a line', async () => {
+  document.body.innerHTML = copyMarkup(person);
+  document.body.firstElementChild!.insertAdjacentHTML('afterbegin', '<p>Added</p>');
+  const made = await componentFrom(document.body.firstElementChild!, '', 'ds-card', 'Card');
+  if (!('component' in made)) throw new Error(made.problem);
+  const source = page(document.body.innerHTML + copyMarkup(person));
+  const [model] = copiesIn(source, 'ds-card');
+  expect(leftAlone(source, made.component, 'every', model)).toBe(0);
+  expect(reached(source, made.component, 'every', model)).toBe(2);
 });
 
 test('a picture the person chose or added is never dropped', () => {

@@ -289,20 +289,18 @@ export function useLibrary(
           where.map((p) => p.board.id),
           (fresh, pages) => {
             const own = ownPart(fresh);
-            count = [...pages.values()].reduce((n, page) => n + reached(page, component, which), 0);
-            left = [...pages.values()].reduce((n, page) => n + leftAlone(page, component, which), 0);
+            // the selected copy, only while it still is as it was when the look was taken
+            const kept = (id: string, page: string) =>
+              model && id === boardId && writtenIn(page, model.id) === model.written ? model.id : undefined;
+            const sum = (counted: typeof reached) =>
+              [...pages].reduce((n, [id, page]) => n + counted(page, component, which, kept(id, page)), 0);
+            count = sum(reached);
+            left = sum(leftAlone);
             return {
               library: borrowed
                 ? own
                 : { ...own, components: own.components.map((c) => (c.tag === tag ? component : c)) },
-              pages: new Map(
-                [...pages].map(([id, page]) => {
-                  // only while it still is as it was when the look was taken
-                  const kept =
-                    model && id === boardId && writtenIn(page, model.id) === model.written ? model.id : undefined;
-                  return [id, updated(page, component, which, kept)];
-                }),
-              ),
+              pages: new Map([...pages].map(([id, page]) => [id, updated(page, component, which, kept(id, page))])),
             };
           },
         );
