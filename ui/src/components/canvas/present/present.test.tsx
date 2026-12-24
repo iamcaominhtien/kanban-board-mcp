@@ -553,7 +553,9 @@ describe('on a phone', () => {
     expect(screen.getByText('Login redesign')).toBeTruthy();
     expect(at()).toBe('1 of 2');
     expect(screen.queryByTestId('present-tools')).toBeNull();
-    expect((screen.getByRole('button', { name: /^Back$/ }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: /^Previous$/ }) as HTMLButtonElement).disabled).toBe(true);
+    // "Back" is only the way back from a followed link
+    expect(screen.queryByRole('button', { name: /^Back$/ })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /Next/ }));
     expect(at()).toBe('2 of 2');
     expect((screen.getByRole('button', { name: /Next/ }) as HTMLButtonElement).disabled).toBe(true);

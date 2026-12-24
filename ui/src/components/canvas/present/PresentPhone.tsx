@@ -143,7 +143,7 @@ export function PresentPhone({
       {!name && <ReadOnlyLine canEdit={canEdit} />}
       <footer className={styles.phoneFoot}>
         <button type="button" className={styles.button} disabled={!onPrev} onClick={() => onPrev?.()}>
-          <ShellIcon name="left" size={14} /> Back
+          <ShellIcon name="left" size={14} /> Previous
         </button>
         <button type="button" className={styles.button} onClick={() => onSheet('pages')} data-testid="present-page">
           {pageName} · Pages
