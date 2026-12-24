@@ -605,6 +605,10 @@ export function FrameEditor(props: Props) {
     };
   };
 
+  // Taken away with words still being typed (the browser's Back): they are ended, so they are saved like any other.
+  // A layout effect: the frame's page is still there to take them.
+  useLayoutEffect(() => () => ender.current?.(), [boardId]);
+
   // The Undo of that message is for this frame: gone when the frame is left
   const keptSaid = useRef<(() => boolean) | null>(null);
   useEffect(() => () => void keptSaid.current?.(), []);

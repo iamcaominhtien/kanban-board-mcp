@@ -51,6 +51,7 @@ export function TextBox({ run, zoom, ender, onDone, onJot, onShown }: Props) {
     };
   }, []);
   const pause = useRef<number | undefined>(undefined);
+  const begun = useRef(false);
 
   const finish = () => {
     const t = typing.current;
@@ -76,6 +77,7 @@ export function TextBox({ run, zoom, ender, onDone, onJot, onShown }: Props) {
     const t = typeOver(run);
     typing.current = t;
     ended.current = false;
+    begun.current = false;
     field.value = t.first;
     t.show(t.first);
     field.focus({ preventScroll: true });
@@ -210,6 +212,11 @@ export function TextBox({ run, zoom, ender, onDone, onJot, onShown }: Props) {
           const words = e.currentTarget.value;
           t?.show(words);
           window.clearTimeout(pause.current);
+          // the first change is noted at once: the bar must not go on saying "Saved"
+          if (t && !begun.current && words !== t.first) {
+            begun.current = true;
+            jot.current(words, t);
+          }
           pause.current = window.setTimeout(() => t && !ended.current && jot.current(words, t), 600);
           shown.current();
           draw();
