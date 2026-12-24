@@ -1933,25 +1933,27 @@ export function CanvasEditor({
     api.present({ id: canvas.id, boardId, pageId: empty ? pageId : undefined });
   };
   /** Whether leaving would lose a change of the shared styles that could not be saved; then it is said first. */
+  const leavingAnyway = useRef(false);
   const stylesUnsaved = (leaveAnyway: () => void) => {
+    // "Leave without it" holds for this one try: when something else keeps the canvas open, it is told about again
+    if (leavingAnyway.current) return false;
+    const anyway = () => {
+      leavingAnyway.current = true;
+      leaveAnyway();
+      leavingAnyway.current = false;
+    };
     const putOff = library.putOff();
     if (putOff) {
       say(`“Update copies” of “${putOff}” was put off and is not made yet. Press it again under “Shared styles”.`, {
         label: 'Leave without it',
-        run: () => {
-          library.dropPutOff();
-          leaveAnyway();
-        },
+        run: anyway,
       });
       return true;
     }
     if (!library.kept.current) return false;
     say('A change of the shared styles is not saved. Save it under “Shared styles” first.', {
       label: 'Leave without it',
-      run: () => {
-        library.kept.current = null;
-        leaveAnyway();
-      },
+      run: anyway,
     });
     return true;
   };

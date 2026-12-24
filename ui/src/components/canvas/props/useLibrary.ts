@@ -525,7 +525,6 @@ export function useLibrary(
 
   /** The component whose “Update copies” was put off and is still not made, if any. */
   const putOff = useCallback(() => waiting.current?.about ?? null, []);
-  const dropPutOff = useCallback(() => void (waiting.current = null), []);
 
   return {
     commit,
@@ -541,7 +540,6 @@ export function useLibrary(
     state,
     report,
     putOff,
-    dropPutOff,
   };
 }
 
