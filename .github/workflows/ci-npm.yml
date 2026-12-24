@@ -1,0 +1,27 @@
+name: CI npm
+
+# The node tests of npm/ (packing, the release script) on a pull request that touches them. A file of its own, so
+# pull requests do not show the builds and publishing of npm-publish.yml as skipped.
+
+on:
+  pull_request:
+    paths:
+      - npm/**
+      - .github/workflows/ci-npm.yml
+      - .github/workflows/npm-publish.yml
+      - .github/scripts/add-to-release.sh # its test is in npm/tests
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Node tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: npm test
+        working-directory: npm

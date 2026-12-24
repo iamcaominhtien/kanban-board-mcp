@@ -17,6 +17,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/). Version
 - Accessibility: the comment marks of a Docs page have a role, a Docs page is no longer a second "main" landmark, and the Comments button of the large canvas view has a name.
 
 ### Internal
+- **Releases**: each platform is released when its own build is done. One that fails or waits for a machine no longer holds back the others, on GitHub and on npm; a Mac gets the newest macOS package until its own is there.
 - The Rust tests run several test programs at a time (`server/scripts/test.py`): 424 s to about 160 s on 4 cores for everything but the database tests. CI runs the tests again: on a pull request and a merge those the change can break, and every night all of them.
 
 ## [5.10.0] - 2026-12-23
