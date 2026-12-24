@@ -859,7 +859,8 @@ pub async fn update_assumption(
 }
 
 /// Writes on a ticket that it tests an assumption, or that it no longer does. A ticket names one assumption: one that
-/// already tests another keeps that one, and a ticket that is gone is left alone.
+/// already tests another keeps that one, one that stops testing this assumption goes on to another it is the test of,
+/// and a ticket that is gone is left alone.
 async fn set_tested_assumption(
     session: &Session,
     ticket_id: &str,
@@ -878,8 +879,19 @@ async fn set_tested_assumption(
     if taken || (!tests && current.is_none()) {
         return Ok(());
     }
+    let named = if tests {
+        Some(assumption_id.to_string())
+    } else {
+        idea_assumption::Entity::find()
+            .filter(idea_assumption::Column::TestTicketId.eq(ticket_id))
+            .filter(idea_assumption::Column::Id.ne(assumption_id))
+            .order_by_asc(idea_assumption::Column::CreatedAt)
+            .one(session)
+            .await?
+            .map(|other| other.id)
+    };
     let mut row = kb_db::edit(stored);
-    row.tests_assumption_id = Set(tests.then(|| assumption_id.to_string()));
+    row.tests_assumption_id = Set(named);
     row.update(session).await?;
     Ok(())
 }
@@ -899,6 +911,9 @@ pub async fn delete_assumption(
         e.clone().delete(session).await?;
     }
     found.row.clone().delete(session).await?;
+    if let Some(ticket) = found.row.test_ticket_id.as_deref() {
+        set_tested_assumption(session, ticket, assumption_id, false).await?;
+    }
     let remaining = idea.assumption_records.iter().filter(|a| a.row.id != assumption_id);
     for (position, record) in remaining.enumerate() {
         if record.row.position != position as i32 {

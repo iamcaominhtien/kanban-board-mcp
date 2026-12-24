@@ -2,12 +2,19 @@ import { useEffect, useRef, useState } from 'react';
 import { ideaRuleError } from '../../api/ideas';
 import { MAX_ASSUMPTION } from './evidence';
 
+/** A text the server refused, and why. */
+interface Refused {
+  text: string;
+  reason: string;
+}
+
 /**
- * The field an assumption is written in. Enter saves, Escape leaves it as it was. A text that is too long, or that the
- * server refuses, stays in the field with the reason under it.
+ * The field an assumption is written in. Enter saves. When editing, Escape leaves the text as it was; when adding, it
+ * asks before it throws a text away. A text that is too long, or that the server refuses, stays with the reason.
  * @param props.initial - The text being edited; none for a new assumption, whose field then stays for the next one.
  * @param props.onSave - Saves the text; rejects when it could not be saved.
- * @param props.onClose - Called when the field is done with.
+ * @param props.onClose - Called when the field is done with: for a new assumption once everything in it is saved.
+ * @param props.onLost - Told about a text that is refused after the field has gone, so that it can still be shown.
  */
 export function AssumptionInput({
   label,
@@ -15,17 +22,23 @@ export function AssumptionInput({
   saveLabel,
   onSave,
   onClose,
+  onLost,
 }: {
   label: string;
   initial?: string;
   saveLabel: string;
   onSave: (text: string) => Promise<unknown>;
   onClose: () => void;
+  onLost?: (text: string, reason: string) => void;
 }) {
+  const adding = initial === undefined;
   const [text, setText] = useState(initial ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const field = useRef<HTMLTextAreaElement>(null);
+  const [refused, setRefused] = useState<Refused[]>([]);
+  // what the field and the list hold now, for the answers that come back later
+  const now = useRef({ text: '', refused: [] as Refused[], waiting: 0, gone: false });
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   // counted as the server does: an emoji is one character
   const length = [...text.trim()].length;
@@ -35,6 +48,11 @@ export function AssumptionInput({
     const el = field.current;
     el?.focus();
     el?.setSelectionRange(el.value.length, el.value.length);
+    const live = now.current;
+    live.gone = false;
+    return () => {
+      live.gone = true;
+    };
   }, []);
   // grows with the text
   useEffect(() => {
@@ -44,22 +62,68 @@ export function AssumptionInput({
     el.style.height = `${el.scrollHeight + 2}px`;
   }, [text]);
 
+  function write(value: string) {
+    now.current.text = value;
+    setText(value);
+  }
+  function keep(list: Refused[]) {
+    now.current.refused = list;
+    setRefused(list);
+  }
+
+  /** Saves a new assumption after those before it. A refused one goes back to the field, or under it when the next one
+   * is being written there. */
+  function send(value: string) {
+    now.current.waiting++;
+    queue.current = queue.current
+      .then(() => onSave(value))
+      .catch((e) => {
+        const reason = ideaRuleError(e).message;
+        if (now.current.gone) onLost?.(value, reason);
+        else if (now.current.text.trim()) keep([...now.current.refused, { text: value, reason }]);
+        else {
+          write(value);
+          setError(reason);
+        }
+      })
+      .finally(() => now.current.waiting--);
+  }
+
+  /** "Done": saves what is written, and closes once nothing is left to save. */
+  async function finish() {
+    const value = text.trim();
+    if (over || busy) return;
+    setError(null);
+    if (value) {
+      write('');
+      send(value);
+    }
+    if (now.current.waiting) {
+      setBusy(true);
+      await queue.current;
+      if (now.current.gone) return;
+      setBusy(false);
+    }
+    if (!now.current.text.trim() && !now.current.refused.length) onClose();
+  }
+
+  function escape() {
+    if (!adding) return onClose();
+    const left = [text.trim(), ...refused.map((r) => r.text)].filter(Boolean);
+    if (!left.length) return void finish();
+    if (window.confirm(`Discard ${left.map((t) => `“${t}”`).join(' and ')}? It is not saved.`)) onClose();
+  }
+
   async function save() {
     const value = text.trim();
     if (!value || over || busy) return;
     if (value === initial) return onClose();
     setError(null);
-    if (initial === undefined) {
+    if (adding) {
       // the field is free for the next one at once: letters typed while this one is saved must not be lost
-      setText('');
+      write('');
       field.current?.focus();
-      // in the order they were written
-      const saved = queue.current.then(() => onSave(value));
-      queue.current = saved.catch(() => undefined);
-      await saved.catch((e) => {
-        setText((next) => (next.trim() ? `${value} ${next}` : value));
-        setError(ideaRuleError(e).message);
-      });
+      send(value);
       return;
     }
     setBusy(true);
@@ -83,7 +147,7 @@ export function AssumptionInput({
         aria-invalid={over || undefined}
         placeholder="We believe …"
         onChange={(e) => {
-          setText(e.target.value.replace(/\n+/g, ' '));
+          write(e.target.value.replace(/\n+/g, ' '));
           setError(null);
         }}
         onKeyDown={(e) => {
@@ -94,7 +158,7 @@ export function AssumptionInput({
             void save();
           } else if (e.key === 'Escape') {
             e.stopPropagation();
-            onClose();
+            escape();
           }
         }}
       />
@@ -106,14 +170,37 @@ export function AssumptionInput({
       >
         {saveLabel}
       </button>
-      <button type="button" className="is-btn is-btn-sm" onClick={onClose}>
-        {initial === undefined ? 'Done' : 'Cancel'}
+      <button type="button" className="is-btn is-btn-sm" disabled={adding && busy} onClick={adding ? finish : onClose}>
+        {!adding ? 'Cancel' : busy ? 'Saving…' : 'Done'}
       </button>
       {(over || error) && (
         <div className="is-ev-error" role="alert">
           {over ? `${length} of ${MAX_ASSUMPTION} characters. Shorten it to save.` : error}
         </div>
       )}
+      {refused.map((r, i) => {
+        const rest = () => keep(refused.filter((_, at) => at !== i));
+        return (
+          <div key={i} className="is-ev-error is-a-refused" role="alert">
+            <span className="is-grow">
+              “{r.text}” was not added: {r.reason}
+            </span>
+            <button
+              type="button"
+              className="is-btn is-btn-sm"
+              onClick={() => {
+                rest();
+                send(r.text);
+              }}
+            >
+              Try again
+            </button>
+            <button type="button" className="is-btn is-btn-sm" onClick={rest}>
+              Discard
+            </button>
+          </div>
+        );
+      })}
     </div>
   );
 }

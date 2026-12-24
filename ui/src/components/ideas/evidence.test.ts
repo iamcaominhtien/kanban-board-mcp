@@ -58,6 +58,10 @@ describe('a comment as evidence', () => {
       title: '“Yes” · An',
     });
     expect(commentParts('“Yes” · An')).toEqual({ quote: '“Yes”', ticketId: undefined });
+    // others read it too, so "You" is not what is kept
+    const mine = commentEvidence({ id: 'c3', body: 'Yes', author: 'You', ticketId: 'KAN-1' });
+    expect(mine.title).toBe('“Yes” · user in KAN-1');
+    expect(evidenceTitle(mine)).toBe('“Yes” · You in KAN-1');
     expect(commentParts('old title')).toEqual({ quote: 'old title' });
   });
   it('cuts a long one', () => {
@@ -82,6 +86,7 @@ describe('webAddress', () => {
     expect(webAddress(' example.com/a ')).toBe('https://example.com/a');
     expect(webAddress('http://localhost:8080/x')).toBe('http://localhost:8080/x');
     expect(webAddress('localhost:8080/x')).toBe('https://localhost:8080/x');
+    expect(webAddress('http://wiki/page')).toBe('http://wiki/page');
     for (const bad of ['', 'two words', 'word', 'javascript:alert(1)', 'mailto:a@b.co'])
       expect(webAddress(bad)).toBeNull();
   });
@@ -103,7 +108,13 @@ describe('the page as evidence', () => {
   });
   it('counts a piece once however many assumptions use it', () => {
     const link = ev('link', 'https://x.test');
-    const idea = { body, assumptions: [{ evidence: [link] }, { evidence: [link] }] };
+    const idea = {
+      body,
+      assumptions: [
+        { evidence: [link, ev('sketch', '![Old](sketch:sk_0123abcd)')] },
+        { evidence: [link, ev('sketch', '![New](sketch:sk_0123abcd)')] },
+      ],
+    };
     expect(evidenceCards(idea as unknown as Parameters<typeof evidenceCards>[0])).toBe(5);
   });
 });

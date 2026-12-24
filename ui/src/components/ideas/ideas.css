@@ -4024,6 +4024,12 @@ a.is-entry-chip:hover {
   font-size: 12px;
   color: #a5321e;
 }
+.is-a-refused {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  overflow-wrap: anywhere;
+}
 
 /* the test ticket as the card of idea-page B */
 .is-detail .is-tcard {

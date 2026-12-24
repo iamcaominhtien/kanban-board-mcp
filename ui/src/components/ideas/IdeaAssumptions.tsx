@@ -221,6 +221,11 @@ export function IdeaAssumptions({ idea, readOnly, onOpenTicket, onOpenTab, ticke
   async function linkTest(a: IdeaAssumption, ticketId: string | null): Promise<boolean> {
     try {
       await edit.mutateAsync({ id: idea.id, assumptionId: a.id, testTicketId: ticketId });
+      if (!ticketId)
+        toast.info(
+          `Unlinked ${a.testTicketId}`,
+          a.state === 'testing' ? 'The assumption stays Testing until you change its status.' : 'The ticket is kept.',
+        );
       return true;
     } catch (e) {
       fail(ticketId ? 'Could not link the ticket' : 'Could not unlink the ticket')(e);
@@ -257,6 +262,7 @@ export function IdeaAssumptions({ idea, readOnly, onOpenTicket, onOpenTab, ticke
       label="New assumption"
       saveLabel="Add"
       onSave={(text) => add.mutateAsync({ id: idea.id, text })}
+      onLost={(text, reason) => toast.error('An assumption was not added', `“${text}”: ${reason}`, 20000)}
       onClose={() => {
         setAdding(false);
         setRefocus('[data-add-assumption]');
@@ -473,10 +479,10 @@ function Detail({
           toast.info('Evidence removed', evidenceTitle(e), 8000, {
             label: 'Undo',
             onClick: () =>
-              evidence.mutate(
-                { id: idea.id, assumptionIds: [a.id], kind: e.kind, ref: e.ref, title: e.title },
-                { onError: (err) => toast.error('Could not put it back', ideaRuleError(err).message) },
-              ),
+              // a promise, not a callback: the row may be closed before the answer comes
+              void evidence
+                .mutateAsync({ id: idea.id, assumptionIds: [a.id], kind: e.kind, ref: e.ref, title: e.title })
+                .catch((err) => toast.error('Could not put it back', ideaRuleError(err).message)),
           }),
         onError: (err) => toast.error('Could not remove the evidence', ideaRuleError(err).message),
       },

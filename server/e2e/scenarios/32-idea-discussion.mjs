@@ -534,6 +534,19 @@ export default {
       await r.getByRole('button', { name: 'Close the assumption' }).click();
       await toastClose();
     });
+    await s.step('Done keeps the assumption that is still in the field', async () => {
+      await openTab(/^Assumptions/, 'assumptions-tab');
+      const tab = p.getByTestId('assumptions-tab');
+      const field = tab.getByRole('textbox', { name: 'New assumption' });
+      if (!(await field.count())) await tab.getByRole('button', { name: 'Add an assumption' }).click();
+      await field.fill('Written, then Done');
+      await tab.getByRole('button', { name: 'Done', exact: true }).click();
+      await row('Written, then Done').waitFor();
+      await field.waitFor({ state: 'detached' });
+      const kept = (await ideaOf('IDEA-1')).assumptions.find((x) => x.text === 'Written, then Done');
+      await send('DELETE', `/api/idea-tickets/IDEA-1/assumptions/${kept.id}`);
+      await row('Written, then Done').waitFor({ state: 'detached' });
+    });
     await s.step('delete an assumption: refusing the confirm keeps it', async () => {
       await addAssumption('A throwaway belief');
       const r = row('A throwaway belief');

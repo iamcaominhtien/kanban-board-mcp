@@ -463,6 +463,15 @@ async fn an_existing_ticket_can_be_linked_as_the_test_and_unlinked() {
     assert!(tests().await.is_null(), "the ticket no longer tests it");
     assert_eq!(link(&a, json!("KAN-999")).await.status, 404);
 
+    // unlinked or deleted, the first hands the ticket on to the other assumption that uses it
+    link(&a, json!(ticket)).await;
+    link(&b, json!(ticket)).await;
+    link(&a, Value::Null).await;
+    assert_eq!(tests().await, json!(b), "the ticket still tests the other one");
+    link(&a, json!(ticket)).await;
+    assert!(c.delete(&format!("{API}/{idea}/assumptions/{b}")).await.status < 300);
+    assert_eq!(tests().await, json!(a), "a deleted one hands it on too");
+
     // what is settled stays settled when a ticket is linked
     c.patch(&url(&a).await, json!({"status": "validated"})).await;
     assert_eq!(link(&a, json!(ticket)).await.json()["assumptions"][0]["state"], "validated");
@@ -491,6 +500,17 @@ async fn the_same_evidence_is_kept_once_on_an_assumption() {
     let both = add(json!([a1, a2]), "comment").await.json();
     assert_eq!((&both["evidence_count"], trail(&both)), (&json!(2), before + 1));
     assert_eq!(add(json!([a1]), "note").await.json()["evidence_count"], 3);
+    // a drawing that was renamed since is still that drawing
+    let draw = async |aid: &str, line: &str| {
+        let body = json!({"assumption_ids": [aid], "kind": "sketch", "ref": line, "title": line});
+        c.post(&format!("{API}/{i}/evidence"), body).await.json()["evidence_count"].clone()
+    };
+    assert_eq!(draw(&a1, "![Old](sketch:sk_0123abcd)").await, 4);
+    assert_eq!(draw(&a1, "![New](sketch:sk_0123abcd)").await, 4);
+    assert_eq!(draw(&a2, "![New](sketch:sk_0123abcd)").await, 5);
+    let listed = c.get(&format!("{API}/{i}/evidence")).await.json();
+    let sketches = listed.as_array().expect("list").iter().filter(|e| e["kind"] == "sketch").count();
+    assert_eq!(sketches, 1, "one card for one drawing");
 }
 
 #[tokio::test]

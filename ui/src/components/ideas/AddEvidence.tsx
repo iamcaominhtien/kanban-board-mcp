@@ -4,12 +4,13 @@ import { useIdeaComments } from '../../api/ideas';
 import { useMembers } from '../../api/members';
 import { uploadAnyFile, useTicket } from '../../api/tickets';
 import type { EvidenceKind, Idea, IdeaEvidence } from '../../types/idea';
+import { useToast } from '../Toast';
 import { personFor } from '../comments/commentUtils';
 import { useDiagramStarter } from '../diagrams/useDiagramStarter';
 import { SKETCH_LINE } from '../sketch/sketchRefs';
 import { useSketchStarter } from '../sketch/useSketchStarter';
 import { TicketPicker } from './TicketPicker';
-import { EVIDENCE_TYPES, commentEvidence, plainWords, webAddress, type CommentPiece } from './evidence';
+import { EVIDENCE_TYPES, MAX_NOTE, commentEvidence, plainWords, webAddress, type CommentPiece } from './evidence';
 import { IdeaIcon } from './ideaIcons';
 import { useLinkedTickets } from './ideaLinks';
 import { asEvidence, pageEvidence, type PageEvidence } from './pageEvidence';
@@ -67,12 +68,31 @@ function EvidenceForm({ idea, assumptions, ticketProject, onAdd, onClose }: Prop
   const [title, setTitle] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const toast = useToast();
+  const gone = useRef(false);
   const root = useRef<HTMLDivElement>(null);
   const file = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     root.current?.querySelector<HTMLElement>('input, button')?.focus();
+    gone.current = false;
+    return () => {
+      gone.current = true;
+    };
   }, []);
+
+  /** Closes without adding; asks first when that throws a written text away. */
+  function leave() {
+    if (busy) return;
+    if ((text.trim() || title.trim()) && !window.confirm('Discard what you wrote? It is not added yet.')) return;
+    onClose();
+  }
+  function fail(e: unknown) {
+    // the row may have been closed while it was being saved
+    if (gone.current) toast.error('Could not add the evidence', extractError(e));
+    setError(extractError(e));
+    setBusy(false);
+  }
 
   async function add(piece: NewEvidence) {
     setError(null);
@@ -81,8 +101,7 @@ function EvidenceForm({ idea, assumptions, ticketProject, onAdd, onClose }: Prop
       await onAdd({ assumptionIds: chosen, ...piece });
       onClose();
     } catch (e) {
-      setError(extractError(e));
-      setBusy(false);
+      fail(e);
     }
   }
 
@@ -93,8 +112,7 @@ function EvidenceForm({ idea, assumptions, ticketProject, onAdd, onClose }: Prop
       const up = await uploadAnyFile(f);
       await add({ kind: 'file', ref: up.url ?? up.markdown, title: f.name });
     } catch (e) {
-      setError(extractError(e));
-      setBusy(false);
+      fail(e);
     }
   }
 
@@ -122,6 +140,7 @@ function EvidenceForm({ idea, assumptions, ticketProject, onAdd, onClose }: Prop
   const only = assumptions.length === 1 ? (assumptions[0].evidence ?? []) : [];
   const has = (ref: string) => only.some((e) => e.ref === ref);
   const none = chosen.length === 0;
+  const noteLength = [...text.trim()].length;
   const off = busy || none;
   const fromPage = pageEvidence(idea.body ?? '').filter((d) => FROM_PAGE[kind]?.includes(d.kind));
 
@@ -133,9 +152,10 @@ function EvidenceForm({ idea, assumptions, ticketProject, onAdd, onClose }: Prop
       role="group"
       aria-label="Add evidence"
       onKeyDown={(e) => {
-        if (e.key !== 'Escape') return;
+        // the Escape that cancels a Vietnamese or Japanese word is not for the form
+        if (e.key !== 'Escape' || e.nativeEvent.isComposing) return;
         e.stopPropagation();
-        onClose();
+        leave();
       }}
     >
       {assumptions.length > 1 && (
@@ -171,7 +191,7 @@ function EvidenceForm({ idea, assumptions, ticketProject, onAdd, onClose }: Prop
           </button>
         ))}
         <span className="is-grow" />
-        <button type="button" className="is-icon-btn" aria-label="Close without adding" onClick={onClose}>
+        <button type="button" className="is-icon-btn" aria-label="Close without adding" disabled={busy} onClick={leave}>
           <IdeaIcon name="close" size={13} />
         </button>
       </div>
@@ -297,11 +317,16 @@ function EvidenceForm({ idea, assumptions, ticketProject, onAdd, onClose }: Prop
           <button
             type="button"
             className="is-btn is-btn-sm"
-            disabled={off || !text.trim()}
+            disabled={off || !text.trim() || noteLength > MAX_NOTE}
             onClick={() => void add({ kind: 'note', ref: text.trim(), title: '' })}
           >
             Add
           </button>
+          {noteLength > MAX_NOTE && (
+            <div className="is-ev-error" role="alert">
+              {noteLength} of {MAX_NOTE} characters. Shorten it to add it, or attach it as a file.
+            </div>
+          )}
         </div>
       )}
       {error && (

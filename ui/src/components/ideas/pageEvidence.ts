@@ -1,4 +1,5 @@
 import type { EvidenceKind, Idea } from '../../types/idea';
+import { evidenceKey } from './evidence';
 
 /** A picture, drawing or link on an idea's page: evidence too, even before it supports an assumption. */
 export interface PageEvidence {
@@ -58,6 +59,6 @@ export function asEvidence(d: PageEvidence): { kind: EvidenceKind; ref: string; 
 
 /** How many cards the Evidence tab lists: each piece once however many assumptions use it, and the page's own. */
 export function evidenceCards(idea: Pick<Idea, 'body' | 'assumptions'>): number {
-  const pieces = new Set(idea.assumptions.flatMap((a) => a.evidence.map((e) => `${e.kind}:${e.ref}`)));
+  const pieces = new Set(idea.assumptions.flatMap((a) => a.evidence.map(evidenceKey)));
   return pieces.size + unusedPageEvidence(idea).length;
 }

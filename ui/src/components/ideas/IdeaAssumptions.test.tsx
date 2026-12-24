@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Idea, IdeaAssumption, IdeaEvidence } from '../../types/idea';
 import { ToastProvider } from '../Toast';
+import { AssumptionInput } from './AssumptionInput';
 import { IdeaAssumptions } from './IdeaAssumptions';
 import { IdeaEvidenceTab } from './IdeaEvidenceTab';
 import { IdeaComments } from './IdeaDiscussion';
@@ -258,6 +259,76 @@ describe('writing assumptions quickly', () => {
     await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Read only'));
     expect(field.value).toBe('One');
   });
+
+  const adding = () => {
+    show('assumptions', [assumption({})]);
+    click('Add an assumption');
+    const field = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'New assumption' });
+    const write = (value: string) => fireEvent.change(field, { target: { value } });
+    return { field, write, enter: () => fireEvent.keyDown(field, { key: 'Enter' }) };
+  };
+  const refusal = { response: { data: { detail: 'No' } } };
+
+  it('Done saves what is written, then closes', async () => {
+    const { write } = adding();
+    write('Three');
+    click('Done');
+    await waitFor(() => expect(screen.queryByRole('textbox', { name: 'New assumption' })).toBeNull());
+    expect(h.add).toHaveBeenCalledWith({ id: 'IDEA-1', text: 'Three' });
+  });
+
+  it('Done stays when the last one is refused, with its text', async () => {
+    let refuse = (_: unknown) => undefined as void;
+    h.add.mockImplementationOnce(() => new Promise<void>((_, no) => (refuse = no)));
+    const { field, write, enter } = adding();
+    write('One');
+    enter();
+    click('Done');
+    await waitFor(() => expect(h.add).toHaveBeenCalled());
+    refuse(refusal);
+    await waitFor(() => expect(field.value).toBe('One'));
+    expect(field.isConnected).toBe(true);
+  });
+
+  it('two refused ones stay two', async () => {
+    h.add.mockRejectedValueOnce(refusal).mockRejectedValueOnce(refusal);
+    const { field, write, enter } = adding();
+    write('One');
+    enter();
+    write('Two');
+    enter();
+    await screen.findByText('“Two” was not added: No');
+    expect(field.value).toBe('One');
+    click('Try again');
+    await waitFor(() => expect(h.add).toHaveBeenLastCalledWith({ id: 'IDEA-1', text: 'Two' }));
+    await waitFor(() => expect(screen.queryByText(/“Two” was not added/)).toBeNull());
+  });
+
+  it('Escape asks before it throws a new one away', () => {
+    const ask = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const { field, write } = adding();
+    write('One');
+    fireEvent.keyDown(field, { key: 'Escape' });
+    expect([ask.mock.calls[0][0], field.value]).toEqual(['Discard “One”? It is not saved.', 'One']);
+    ask.mockReturnValue(true);
+    fireEvent.keyDown(field, { key: 'Escape' });
+    expect(field.isConnected).toBe(false);
+  });
+
+  it('one refused after the tab was left is told in a toast', async () => {
+    let refuse = (_: unknown) => undefined as void;
+    const onSave = vi.fn(() => new Promise<void>((_, no) => (refuse = no)));
+    const onLost = vi.fn();
+    const props = { label: 'New assumption', saveLabel: 'Add', onSave, onLost, onClose: vi.fn() };
+    const { unmount } = render(<AssumptionInput {...props} />);
+    const field = screen.getByRole('textbox');
+    fireEvent.change(field, { target: { value: 'One' } });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    unmount();
+    refuse(refusal);
+    await waitFor(() => expect(onLost).toHaveBeenCalledWith('One', 'No'));
+  });
 });
 
 describe('the test of an assumption', () => {
@@ -364,6 +435,29 @@ describe('adding evidence', () => {
     expect(h.addEvidence).toHaveBeenLastCalledWith(
       expect.objectContaining({ kind: 'link', ref: 'https://example.com' }),
     );
+  });
+
+  it('keeps a note that is too long, and asks before it throws one away', async () => {
+    const ask = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    show('assumptions', [assumption({})]);
+    start('Note');
+    const field = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Note' });
+    fireEvent.change(field, { target: { value: 'x'.repeat(4001) } });
+    expect(screen.getByRole('alert').textContent).toContain('4001 of 4000 characters');
+    expect(
+      within(screen.getByTestId('evidence-form')).getByRole<HTMLButtonElement>('button', { name: 'Add' }).disabled,
+    ).toBe(true);
+    fireEvent.keyDown(field, { key: 'Escape', isComposing: true });
+    expect(ask).not.toHaveBeenCalled();
+    fireEvent.keyDown(field, { key: 'Escape' });
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(field.isConnected).toBe(true);
+    // the server's list of refused fields is shown as words
+    h.addEvidence.mockRejectedValueOnce({ response: { data: { detail: [{ loc: ['ref'], msg: 'Too long' }] } } });
+    fireEvent.change(field, { target: { value: 'short' } });
+    fireEvent.click(within(screen.getByTestId('evidence-form')).getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Too long'));
+    expect(field.value).toBe('short');
   });
 
   it('a removed piece can be put back', async () => {

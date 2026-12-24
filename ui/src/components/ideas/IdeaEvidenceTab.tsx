@@ -42,10 +42,16 @@ export function IdeaEvidenceTab({
       toast.info('Evidence removed', evidenceTitle({ ...e, title: e.title }), 8000, {
         label: 'Undo',
         onClick: () =>
-          add.mutate(
-            { id: idea.id, assumptionIds: e.assumptions.map((a) => a.id), kind: e.kind, ref: e.ref, title: e.title },
-            { onError: (err) => toast.error('Could not put it back', ideaRuleError(err).message) },
-          ),
+          // a promise, not a callback: the tab may be left before the answer comes
+          void add
+            .mutateAsync({
+              id: idea.id,
+              assumptionIds: e.assumptions.map((a) => a.id),
+              kind: e.kind,
+              ref: e.ref,
+              title: e.title,
+            })
+            .catch((err) => toast.error('Could not put it back', ideaRuleError(err).message)),
       });
     } catch (err) {
       toast.error('Could not remove the evidence', ideaRuleError(err).message);

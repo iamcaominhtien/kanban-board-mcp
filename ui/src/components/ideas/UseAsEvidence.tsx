@@ -3,7 +3,7 @@ import type { Idea } from '../../types/idea';
 import { MenuSelect } from '../ui/MenuSelect';
 import { useToast } from '../Toast';
 import type { NewEvidence } from './AddEvidence';
-import { beliefText, commentEvidence, type CommentPiece } from './evidence';
+import { beliefText, commentEvidence, evidenceKey, type CommentPiece } from './evidence';
 
 /**
  * "Use as evidence": a menu of the idea's assumptions; choosing one attaches the piece to it. Nothing is drawn for an
@@ -32,7 +32,7 @@ export function UseAsEvidence({
       menuWidth={320}
       disabled={add.isPending}
       options={idea.assumptions.map((a) => {
-        const used = a.evidence.some((e) => e.kind === piece.kind && e.ref === piece.ref);
+        const used = a.evidence.some((e) => evidenceKey(e) === evidenceKey(piece));
         return {
           value: a.id,
           label: beliefText(a.text),

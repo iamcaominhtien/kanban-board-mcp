@@ -4,6 +4,8 @@ import type { IdeaIconName } from './ideaIcons';
 
 /** What the server takes as the text of an assumption, in characters. */
 export const MAX_ASSUMPTION = 500;
+/** What the server takes as a note, in characters. */
+export const MAX_NOTE = 4000;
 
 /** How a piece of evidence is called and drawn: its kind, with pictures and canvases told apart. */
 export type EvidenceType = EvidenceKind | 'picture' | 'canvas';
@@ -32,6 +34,13 @@ export function evidenceType(e: Piece): EvidenceType {
   return e.kind;
 }
 
+/** What makes two pieces the same one: a drawing is told by its id, however its line was titled. The server compares
+ * them the same way. */
+export function evidenceKey(e: Pick<IdeaEvidence, 'kind' | 'ref'>): string {
+  const drawn = e.kind === 'sketch' || e.kind === 'diagram' ? /\b(?:sk|dg|cv)_[0-9a-f]{8}\b/.exec(e.ref) : null;
+  return `${e.kind}:${drawn ? drawn[0] : e.ref}`;
+}
+
 /** The longest note that is its own summary ("2 runs compared"). */
 const SHORT_NOTE = 32;
 
@@ -54,6 +63,7 @@ export function evidenceSummary(evidence: Piece[]): string {
 
 /** What a piece of evidence is called on screen. */
 export function evidenceTitle(e: Piece): string {
+  if (e.kind === 'comment') return e.title.replace(/” · user( in [A-Z][A-Z0-9]*-\d+)?$/, '” · You$1') || e.ref;
   return e.title || SKETCH_LINE.exec(e.ref)?.[1] || /^!?\[([^\]\n]+)\]\(/.exec(e.ref)?.[1] || e.ref;
 }
 
@@ -84,7 +94,7 @@ export function plainWords(markdown: string, max = 140): string {
 export interface CommentPiece {
   id: string;
   body: string;
-  /** The name shown for who wrote it. */
+  /** The name shown for who wrote it; `You` is kept as `user`, since others read the evidence too. */
   author: string;
   /** The ticket it is on; none for a comment of the idea. */
   ticketId?: string;
@@ -95,7 +105,7 @@ export function commentEvidence(c: CommentPiece): { kind: 'comment'; ref: string
   return {
     kind: 'comment',
     ref: c.ticketId ? `comment:${c.ticketId}:${c.id}` : `comment:${c.id}`,
-    title: `“${plainWords(c.body) || 'Comment'}” · ${c.author}${c.ticketId ? ` in ${c.ticketId}` : ''}`,
+    title: `“${plainWords(c.body) || 'Comment'}” · ${c.author === 'You' ? 'user' : c.author}${c.ticketId ? ` in ${c.ticketId}` : ''}`,
   };
 }
 
@@ -130,8 +140,10 @@ export function dueLabel(iso: string, now: Date = new Date()): string {
 /** A typed address as a web address ("example.com" gets https://), or null when it is not one. */
 export function webAddress(typed: string): string | null {
   const text = typed.trim();
+  const named = /^https?:\/\//i.test(text);
   const full = /^[a-z][a-z0-9+.-]*:/i.test(text) && !/^[\w.-]+:\d/.test(text) ? text : `https://${text}`;
-  if (/\s/.test(text) || !/^https?:\/\/[^/]*(\.|localhost|:\d)/i.test(full)) return null;
+  // a bare word is no address, but a host of the local network is once "http://" is written
+  if (/\s/.test(text) || (!named && !/^https?:\/\/[^/]*(\.|localhost|:\d)/i.test(full))) return null;
   try {
     return new URL(full).protocol.startsWith('http') ? full : null;
   } catch {
