@@ -29,7 +29,7 @@ use super::engine::{self, Access, Turn, TurnOpts};
 use super::errors::{AssistError, Error as AssistFailure};
 use super::sessions::{self, Seen};
 use super::settings::{self as svc_settings, round_to};
-use kb_base::kept::page_markdown;
+use kb_base::kept::{page_markdown, page_words};
 use kb_ideas::idea_similarity::{MIN_SCORE, find_similar};
 
 /// The feature the turns of a project's ideas are metered as.
@@ -517,7 +517,7 @@ async fn add_related(
 /// The words of an idea that related work is looked up by.
 fn words_of(i: &idea_ticket::Model) -> String {
     let page = if i.body.is_empty() { &i.description } else { &i.body };
-    format!("{} {} {}", i.title, i.title, page)
+    format!("{} {} {}", i.title, i.title, page_words(page))
 }
 
 /// `_ideas`: the ideas still open, newest change first.

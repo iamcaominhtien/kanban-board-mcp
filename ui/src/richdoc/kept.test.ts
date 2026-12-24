@@ -213,6 +213,34 @@ describe('kept Markdown: edited outside the editor', () => {
     }
   });
 
+  it('finds the address of a link whose definition is in another part of the page', () => {
+    const md = 'see [docs][1]\n\n<!-- align=center -->\nTitle\n\n[1]: http://x.com/a';
+    const back = keptToDoc(md);
+    expect(canon(back)).toEqual(
+      canon(
+        page(p('see ', text('docs', { type: 'link', attrs: { href: 'http://x.com/a' } })), {
+          ...p('Title'),
+          attrs: { textAlign: 'center' },
+        }),
+      ),
+    );
+    expect(survives(back)).toContain('[docs](http://x.com/a)');
+  });
+
+  it('reads a long comment that is not a marker at once', () => {
+    const start = performance.now();
+    keptToDoc(`<!-- src=https://a.com/?${'utm_source=abc&'.repeat(60)} copied here -->\n\ntext`);
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+
+  it('leaves out a marker that does not fit its block', () => {
+    const list = canon(keptToDoc('<!-- pullQuote source=A -->\n> a\n>\n> - b\n> - c'));
+    expect(list).toEqual(canon(markdownToDoc('> a\n>\n> - b\n> - c')));
+    expect(canon(keptToDoc('<!-- level=9 -->\n# x'))).toEqual(canon(markdownToDoc('# x')));
+    expect(canon(keptToDoc('<!-- align=center foo=1 -->\nx'))).toEqual(canon(page(p('x'))));
+    expect(canon(keptToDoc('<!-- src=/b.png -->\n![a](/a.png)'))).toEqual(canon(markdownToDoc('![a](/a.png)')));
+  });
+
   it('takes only known alignments, and leaves the syntax alone in code', () => {
     expect(keptToDoc('<!-- align="left; color: red" -->\na').content?.[0].attrs?.textAlign).toBeNull();
     const code = '```html\n<!-- align=center -->\n<!-- columns -->\n```\n\nend';

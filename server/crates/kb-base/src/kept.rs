@@ -7,19 +7,25 @@ use std::borrow::Cow;
 
 /// The tags the editor writes in the text of a page.
 const TAGS: [&str; 8] = ["u", "sup", "sub", "b", "i", "s", "mark", "span"];
-/// The words a marker line starts with, apart from `key=value`.
-const MARKERS: [&str; 7] = ["block", "/block", "columns", "column", "/columns", "pullQuote", "titled"];
-
 /// Whether a line is one of the editor's own comment lines (any other comment is part of the page).
 fn is_marker(line: &str) -> bool {
     let Some(inner) = line.trim_end().strip_prefix("<!-- ").and_then(|l| l.strip_suffix("-->")) else {
         return false;
     };
-    let first = inner.split_whitespace().next().unwrap_or("");
-    let is_pair = first.split_once('=').is_some_and(|(key, value)| {
-        !key.is_empty() && !value.is_empty() && key.chars().all(|c| c.is_ascii_alphabetic() || c == '-')
-    });
-    first.is_empty() || MARKERS.contains(&first) || is_pair
+    let is_pair = |word: &str| {
+        word.split_once('=').is_some_and(|(key, value)| {
+            !key.is_empty() && !value.is_empty() && key.chars().all(|c| c.is_ascii_alphabetic() || c == '-')
+        })
+    };
+    let mut words = inner.split_whitespace();
+    match (words.next(), words.next()) {
+        (None | Some("/block" | "column" | "/columns" | "columns" | "pullQuote" | "titled"), None) => true,
+        (Some("block"), Some(second)) => second.starts_with("lines="),
+        (Some("columns" | "pullQuote" | "titled"), Some(second)) => is_pair(second),
+        (Some(first), None) => is_pair(first),
+        (Some(first), Some(second)) => is_pair(first) && is_pair(second),
+        (None, Some(_)) => false,
+    }
 }
 
 /// The length of the tag at the start of `text` when it is one of `names` (opening or closing), or `None`.
@@ -125,6 +131,8 @@ mod tests {
             "```html\n<!-- align=center -->\n<span data-x=\"1\">\n&nbsp;\n```\nend",
             "<!-- a note -->\n\ntext",
             "<!-- TODO: x=1 -->",
+            "<!-- block the release until QA signs -->",
+            "<!-- columns are wrong here -->",
             "a ` <title> `` b",
             "<div>x</div>",
             "a\n\n\n<b",

@@ -74,6 +74,7 @@ const OPEN_TAG = /^<(u|sup|sub|b|strong|i|em|s|del|mark|span)((?:\s+data-[a-z-]+
 
 /** The end of the text inside a tag opened before `from` (tags of the same name nest, code spans are skipped), or -1. */
 function closeOf(src: string, tag: string, from: number): number {
+  if (!src.includes(`</${tag}`, from)) return -1;
   let depth = 1;
   const next = new RegExp(`\\\\.|(\`+)|<(/?)${tag}(?=[\\s>])[^>]*>`, 'g');
   next.lastIndex = from;
@@ -109,7 +110,9 @@ const KeptTags = Extension.create({
       const attrs: Attrs = {};
       for (const [, html, value] of open[2].matchAll(/([a-z-]+)="([^"]*)"/g)) {
         const name = names.find(([, h]) => h === html)?.[0];
-        if (name) attrs[name] = name === 'fontSize' ? Number(value) : unquoteAttr(value);
+        if (name === 'fontSize') {
+          if (/^\d+(?:\.\d+)?$/.test(value)) attrs[name] = Number(value);
+        } else if (name) attrs[name] = unquoteAttr(value);
       }
       return { type: 'keptTag', raw, mark, attrs, tokens: lexer.inlineTokens(src.slice(open[0].length, end)) };
     },
@@ -160,7 +163,14 @@ function md(): MarkdownManager {
 
 const plainOf = (blocks: JSONContent[]) =>
   compactMarkdown(cleanEditorMarkdown(md().serialize({ type: 'doc', content: blocks })));
-const parsePlain = (text: string): JSONContent[] => md().parse(text).content ?? [];
+
+/** The link definitions (`[1]: https://…`) of the page being read: a link can stand in another part than its address. */
+let definitions = '';
+const DEFINITION = /^ {0,3}\[[^\]]+\]:[ \t]*\S/;
+
+const parseWhole = (text: string): JSONContent[] => md().parse(text).content ?? [];
+const parsePlain = (text: string): JSONContent[] =>
+  parseWhole(definitions && text.includes(']') ? `${text}\n\n${definitions}` : text);
 
 // ── is it the same block? ──
 
@@ -244,10 +254,13 @@ const NAME: Record<string, string> = {
 /** The name of an attribute in a marker (README.md, "Annotated attribute names"). */
 const nameOf = (type: string, attr: string) => (type === 'image' && attr === 'width' ? 'px' : (NAME[attr] ?? attr));
 
+/** What the Markdown under a marker always says itself, so a marker cannot change it. */
+const IN_MARKDOWN = new Set(['blockId', 'level', 'src', 'latex', 'checked', 'key', 'page']);
+
 /** The attribute a marker's name stands for on this node type, or null. */
 function attrOf(type: string, name: string): string | null {
   const known = Object.keys(editorSchema().nodes[type]?.spec.attrs ?? {});
-  return known.find((attr) => attr !== 'blockId' && nameOf(type, attr) === name) ?? null;
+  return known.find((attr) => !IN_MARKDOWN.has(attr) && nameOf(type, attr) === name) ?? null;
 }
 
 const noCommentEnd = (json: string) => json.replace(/--/g, '-\\u002d');
@@ -277,7 +290,11 @@ function marker(type: string | null, node: string, attrs: Attrs): string {
 }
 
 const VALUE = String.raw`(?:"(?:\\.|[^"\\])*"|[^\s"]+)`;
-const MARKER = new RegExp(String.raw`^<!-- (?:(pullQuote|columns|titled)(?= ))?((?: ?[a-zA-Z-]+=${VALUE})*) -->\s*$`);
+const PAIR = String.raw`[a-zA-Z-]+=${VALUE}`;
+// exactly one space between the pairs, so a long value is read in one way only
+const MARKER = new RegExp(
+  String.raw`^<!-- (?:(pullQuote|columns|titled)(?: (${PAIR}(?: ${PAIR})*))?|(${PAIR}(?: ${PAIR})*)) -->\s*$`,
+);
 const BLOCK = /^<!-- block lines=(\d+) hash=([0-9a-f]+) (\{.*\}) -->\s*$/;
 const COLUMN = /^<!-- column -->\s*$/;
 const COLUMNS_END = /^<!-- \/columns -->\s*$/;
@@ -290,8 +307,8 @@ interface Marker {
 
 function readMarker(line: string): Marker | null {
   const m = MARKER.exec(line);
-  if (!m || (!m[1] && !m[2])) return null;
-  const pairs = [...m[2].matchAll(new RegExp(`([a-zA-Z-]+)=(${VALUE})`, 'g'))];
+  if (!m) return null;
+  const pairs = [...(m[2] ?? m[3] ?? '').matchAll(new RegExp(`([a-zA-Z-]+)=(${VALUE})`, 'g'))];
   return { type: m[1] ?? null, pairs: pairs.map(([, k, v]) => [k, readValue(v)]) };
 }
 
@@ -515,6 +532,18 @@ function outsideCode(lines: string[]): boolean[] {
   });
 }
 
+/** Whether the editor can hold this block. */
+function fits(node: JSONContent): boolean {
+  try {
+    editorSchema()
+      .nodeFromJSON({ type: 'doc', content: [node] })
+      .check();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function pullQuoteOf(quote: JSONContent): JSONContent {
   const content = (quote.content ?? []).flatMap((p, i) => [
     ...(i ? [{ type: 'hardBreak' }] : []),
@@ -523,7 +552,7 @@ function pullQuoteOf(quote: JSONContent): JSONContent {
   return { type: 'pullQuote', ...(content.length ? { content } : {}) };
 }
 
-/** The blocks under a marker line, or null when the marker does not fit them (it is then text, as written). */
+/** The blocks under a marker line, or null when the marker does not fit them (they are then read without it). */
 function applyMarker(m: Marker, lines: string[]): JSONContent[] | null {
   let title: string | null = null;
   let source = lines;
@@ -543,17 +572,15 @@ function applyMarker(m: Marker, lines: string[]): JSONContent[] | null {
   }
   const attrs = first ? attrsFor(first.type ?? '', m.pairs) : null;
   if (!first || !attrs) return null;
-  return [{ ...first, attrs: { ...first.attrs, ...attrs, ...(title === null ? {} : { title }) } }, ...blocks.slice(1)];
+  const node = { ...first, attrs: { ...first.attrs, ...attrs, ...(title === null ? {} : { title }) } };
+  return fits(node) ? [node, ...blocks.slice(1)] : null;
 }
 
 /** The node of a `block` comment, when it is one this editor can hold. */
 function blockJson(json: string): JSONContent | null {
   try {
     const node = JSON.parse(json) as JSONContent;
-    editorSchema()
-      .nodeFromJSON({ type: 'doc', content: [node] })
-      .check();
-    return node;
+    return fits(node) ? node : null;
   } catch {
     return null;
   }
@@ -563,13 +590,13 @@ function readBlocks(lines: string[]): JSONContent[] {
   const free = outsideCode(lines);
   const out: JSONContent[] = [];
   let buffer: string[] = [];
-  let pending: { marker: Marker; line: string } | null = null;
+  let pending: Marker | null = null;
   let marked = false;
   const flush = () => {
-    const applied: JSONContent[] | null = pending ? applyMarker(pending.marker, buffer) : null;
+    const applied: JSONContent[] | null = pending ? applyMarker(pending, buffer) : null;
     if (applied) out.push(...applied);
     else {
-      const text = [...(pending ? [pending.line, ''] : []), ...buffer].join('\n');
+      const text = buffer.join('\n');
       if (text.trim()) out.push(...parsePlain(trimLines(text)));
     }
     buffer = [];
@@ -600,19 +627,14 @@ function readBlocks(lines: string[]): JSONContent[] {
       flush();
       continue;
     }
-    const m =
-      readMarker(line) ??
-      (/^<!-- (columns|pullQuote|titled) -->\s*$/.exec(line) && {
-        type: line.split(' ')[1],
-        pairs: [],
-      });
+    const m = readMarker(line);
     if (!m) {
       buffer.push(line);
       continue;
     }
     flush();
     if (m.type !== 'columns') {
-      pending = { marker: m, line };
+      pending = m;
       continue;
     }
     // to its own end, over the columns blocks inside it
@@ -638,21 +660,19 @@ function readBlocks(lines: string[]): JSONContent[] {
     i = end;
   }
   // no marker at all: read exactly as the Docs editor reads it
-  if (!marked) return parsePlain(lines.join('\n'));
+  if (!marked) return parseWhole(lines.join('\n'));
   flush();
   return out;
 }
 
 const ALIGN = new Set(['left', 'center', 'right', 'justify']);
 
-/** Alignment goes into a style as it is, and the page can come from outside: only the known values. */
+/** The page can come from outside: alignment goes into a style as it is and a heading has six levels, so only those. */
 function safe(node: JSONContent): JSONContent {
-  const bad = node.attrs?.textAlign != null && !ALIGN.has(String(node.attrs.textAlign));
-  return {
-    ...node,
-    ...(bad ? { attrs: { ...node.attrs, textAlign: null } } : {}),
-    ...(node.content ? { content: node.content.map(safe) } : {}),
-  };
+  const attrs = { ...node.attrs };
+  if (attrs.textAlign != null && !ALIGN.has(String(attrs.textAlign))) attrs.textAlign = null;
+  if (node.type === 'heading' && ![1, 2, 3, 4, 5, 6].includes(attrs.level as number)) attrs.level = 1;
+  return { ...node, ...(node.attrs ? { attrs } : {}), ...(node.content ? { content: node.content.map(safe) } : {}) };
 }
 
 const written = new WeakMap<PMNode, { text: string; plain: boolean }>();
@@ -682,5 +702,12 @@ export function docToKept(doc: PMNode): string {
  * @param text - The stored page.
  */
 export function keptToDoc(text: string): JSONContent {
-  return safe({ type: 'doc', content: readBlocks(text.split('\n')) });
+  const lines = text.split('\n');
+  const free = outsideCode(lines);
+  definitions = lines.filter((line, i) => free[i] && DEFINITION.test(line)).join('\n');
+  try {
+    return safe({ type: 'doc', content: readBlocks(lines) });
+  } finally {
+    definitions = '';
+  }
 }
