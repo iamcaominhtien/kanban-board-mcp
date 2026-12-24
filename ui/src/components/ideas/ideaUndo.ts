@@ -7,6 +7,8 @@ export const MERGE_UNDO_MS = 10 * 60_000;
 export type Undoable = {
   /** What was decided, for people: `Archived “Sound when a run ends”`. */
   message: string;
+  /** The decision's own name, for "Archive undone". */
+  did: 'Keep' | 'Park' | 'Archive' | 'Merge' | 'Park all' | 'Move';
   /** The ideas it moved, with the time each move was written: only that very move is taken back. */
   ideas: { id: string; title: string; at: string | null }[];
   /** When it was decided (ms). */
@@ -15,18 +17,44 @@ export type Undoable = {
 
 export type Merge = Extract<Undoable, { kind: 'merge' }>;
 
-// the merges made in this window: they outlive the Triage screen, because they can be undone for longer than a visit
-let merges: Merge[] = [];
+// the merges made in this browser: they outlive the Triage screen, a reload and the window, because they can be undone
+// for longer than a visit
+const KEY = 'kanbanRecentMerges';
+const stored = (): Merge[] => {
+  try {
+    const all: unknown = JSON.parse(localStorage.getItem(KEY) ?? '[]');
+    if (!Array.isArray(all)) return [];
+    return all.filter(
+      (m: Merge) => m?.kind === 'merge' && m.targetId && m.ideas?.[0]?.id && Date.now() - m.when < MERGE_UNDO_MS,
+    );
+  } catch {
+    return [];
+  }
+};
+let merges: Merge[] = stored();
 const listeners = new Set<() => void>();
-const change = (next: Merge[]) => {
+const show = (next: Merge[]) => {
   merges = next;
   listeners.forEach((tell) => tell());
 };
+const change = (next: Merge[]) => {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(next.filter((m) => Date.now() - m.when < MERGE_UNDO_MS)));
+  } catch {
+    // no storage: they are offered until the window closes
+  }
+  show(next);
+};
+// another window merged or took one back; the ones known here stay the same objects
+window.addEventListener('storage', (e) => {
+  if (e.key === KEY) show(stored().map((m) => merges.find((known) => same(known, m)) ?? m));
+});
+const same = (a: Merge, b: Merge) => a.when === b.when && a.ideas[0].id === b.ideas[0].id;
 
 /** Keeps a merge on offer until it is undone or too old. */
 export const rememberMerge = (merge: Merge) => change([merge, ...merges]);
 /** Takes a merge off the offer: it is undone, or the server refused for good. */
-export const forgetMerge = (merge: Merge) => change(merges.filter((m) => m !== merge));
+export const forgetMerge = (merge: Merge) => change(merges.filter((m) => !same(m, merge)));
 
 function subscribe(tell: () => void) {
   listeners.add(tell);
@@ -35,7 +63,7 @@ function subscribe(tell: () => void) {
   };
 }
 
-/** The merges of this window that can still be undone, newest first. */
+/** The merges of this browser that can still be undone, newest first. */
 export function useRecentMerges(): Merge[] {
   const all = useSyncExternalStore(subscribe, () => merges);
   const [, tick] = useState(0);

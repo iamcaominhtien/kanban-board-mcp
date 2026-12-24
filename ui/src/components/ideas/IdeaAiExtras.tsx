@@ -184,7 +184,7 @@ export function AdviceBar({
             {status.member ?? 'Idea AI'} read the {ideaIds.length} new ideas. You decide. Archive is always one by one.
           </>
         ) : (
-          `${status.member ?? 'Idea AI'} can read the ${ideaIds.length} new ideas and suggest Keep, Park, Merge or Archive.`
+          `${status.member ?? 'Idea AI'} can read the ${ideaIds.length === 1 ? 'new idea' : `${ideaIds.length} new ideas`} and suggest Keep, Park, Merge or Archive.`
         )}
       </div>
       {bulkItems.length > 0 && (

@@ -58,7 +58,10 @@ export default {
       const body = `${(await get('IDEA-1')).body}\n\nWritten after the merge`;
       await p.request.patch(new URL('/api/idea-tickets/IDEA-1/page', p.url()).href, { data: { body } });
       await p.getByTestId('triage-back').click();
+      await p.reload();
+      if (!(await p.getByTestId('idea-switcher').isVisible())) await p.getByRole('button', { name: 'Idea Space' }).click();
       await p.getByRole('button', { name: /^Inbox/ }).click();
+      await p.getByText('Merged “Keyboard shortcuts cheat sheet” into “Offline mode for the board”').waitFor();
       await p.getByRole('button', { name: 'Undo merge' }).click();
       await inbox.getByRole('button', { name: /Keyboard shortcuts cheat sheet/ }).waitFor();
       await p.getByRole('button', { name: 'Undo merge' }).waitFor({ state: 'detached' });

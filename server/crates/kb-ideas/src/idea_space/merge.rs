@@ -339,7 +339,9 @@ pub async fn undo_merge(
                 .map(|(body, taken)| (body, (!is_as_written(&taken, piece)).then_some(taken)))
         }
     };
-    let stays = restored.is_none() && target.row.body.contains(&format!("Merged from {source_id}:"));
+    // by what it says: the page editor writes the heading of the merged text again too
+    let heading = said(&format!("Merged from {source_id}:"));
+    let stays = restored.is_none() && !places(&said(&target.row.body), &heading).is_empty();
     if let Some((body, taken)) = restored {
         if let Some(taken) = taken {
             super::record_set_aside(&mut target.row, &taken, &now, author);

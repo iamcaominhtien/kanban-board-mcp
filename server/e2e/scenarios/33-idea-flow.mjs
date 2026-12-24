@@ -208,27 +208,28 @@ export default {
       await p.setViewportSize(size);
       expect(cut <= 0, `${cut} px of the drawing's card are cut off`);
     });
-    await s.step('Triage: a possible duplicate offers "Merge into it"; the merge dialog finds the target by search', async () => {
+    await s.step('Triage: a possible duplicate is named; the merge dialog finds the target by search', async () => {
       await pick('Offline mode for the board app');
       // two ideas carry this title (IDEA-1 and the new IDEA-7): the focus is the newest
       const dup = p.getByTestId('duplicate');
       await dup.getByText(/Possible duplicate · \d+% similar/).waitFor();
-      await dup.getByRole('button', { name: 'Merge into it' }).click();
+      await p.getByTestId('decide-merge').click();
       const d = dialog('Merge into another idea');
       await d.waitFor();
-      await d.getByRole('button', { name: 'Merge', exact: true }).isDisabled();
+      await d.getByRole('textbox', { name: 'Search ideas' }).fill('nothing is called this');
+      await d.getByText('No idea found.').waitFor();
       expect(await d.getByRole('button', { name: 'Merge', exact: true }).isDisabled(), 'Merge needs a target');
       await d.getByRole('textbox', { name: 'Search ideas' }).fill('Offline');
       const choices = d.getByRole('radiogroup', { name: 'Idea to merge into' }).getByRole('radio');
       await choices.first().waitFor();
       await choices.filter({ hasText: /Offline mode for the board(?! app)/ }).first().click();
       await d.getByRole('button', { name: 'Merge', exact: true }).click();
-      await p.getByText(/^Merged “Offline mode for the board app” into IDEA-/).waitFor();
+      await p.getByText('Merged “Offline mode for the board app” into “Offline mode for the board”').waitFor();
       const merged = (await api('GET', '/api/idea-tickets/IDEA-7')).body;
       expect(merged.stage === 'archived' && merged.merged_into_id === 'IDEA-1', 'IDEA-7 should be merged into IDEA-1: ' + merged.stage + ' ' + merged.merged_into_id);
     });
-    await s.step('the toast\'s Undo undoes the merge: the idea is back in the Inbox', async () => {
-      await p.getByRole('alert').filter({ hasText: /^Merged/ }).getByRole('button', { name: 'Undo' }).click();
+    await s.step('Undo merge undoes the merge: the idea is back in the Inbox', async () => {
+      await p.getByTestId('undo-strips').getByRole('button', { name: 'Undo merge' }).click();
       await inbox().getByText(/\d+ to sort/).waitFor();
       await p.waitForFunction(async () => (await (await fetch('/api/idea-tickets/IDEA-7')).json()).stage === 'inbox');
       const back = await idea('IDEA-7');
@@ -239,9 +240,7 @@ export default {
       await pick('Offline mode for the board app');
       await p.getByTestId('decide-archive').click();
       const d = dialog('Archive this idea');
-      await d.getByRole('button', { name: 'Archive', exact: true }).isDisabled();
-      expect(await d.getByRole('button', { name: 'Archive', exact: true }).isDisabled(), 'Archive needs a reason');
-      await d.getByRole('radio', { name: 'Already exists' }).click();
+      expect(await d.getByRole('radio', { name: 'Already exists' }).isChecked(), 'the first reason is picked');
       await d.getByRole('textbox').fill('Same as IDEA-1');
       await d.getByRole('button', { name: 'Archive', exact: true }).click();
       await p.getByText('Archived “Offline mode for the board app”').waitFor();
@@ -250,23 +249,23 @@ export default {
       await toastClose();
       await p.getByRole('region', { name: 'Idea in focus' }).click({ position: { x: 5, y: 5 } });
       await p.keyboard.press('z');
-      await p.getByText('Undone').waitFor();
+      await p.getByText('Archive undone: “Offline mode for the board app” is back').waitFor();
       await p.waitForFunction(async () => (await (await fetch('/api/idea-tickets/IDEA-7')).json()).stage === 'inbox');
       i = await idea('IDEA-7');
       expect(!i.archive_reason, 'the reason should be cleared after undo');
       await toastClose();
     });
-    await s.step('Triage: Park with "Next week", then Undo from the toast; park again with a picked date', async () => {
+    await s.step('Triage: Park with "Next week", then Undo under the list; park again with a picked date', async () => {
       await pick('Weekly digest email of what changed');
       await p.getByTestId('decide-park').click();
       let d = dialog('Park this idea');
       await d.getByRole('button', { name: 'Next week' }).click();
-      await d.getByRole('textbox', { name: 'Why now is a bad time' }).or(d.getByPlaceholder('Why now is a bad time')).fill('After the release');
+      await d.getByRole('textbox', { name: 'Note (optional)' }).fill('After the release');
       await d.getByRole('button', { name: 'Park', exact: true }).click();
-      await p.getByText(`Parked “Weekly digest email of what changed” until ${dateIn(7)}`).waitFor();
+      await p.getByText(/^Parked “Weekly digest email of what changed” until \d+ \w+/).waitFor();
       let i = await idea('IDEA-6');
       expect(i.stage === 'parked' && String(i.park_until).startsWith(dateIn(7)), 'park: ' + i.stage + ' ' + i.park_until);
-      await p.getByRole('alert').filter({ hasText: /^Parked/ }).getByRole('button', { name: 'Undo' }).click();
+      await p.getByTestId('undo-strips').getByRole('button', { name: 'Undo', exact: true }).click();
       await p.waitForFunction(async () => (await (await fetch('/api/idea-tickets/IDEA-6')).json()).stage === 'inbox');
       await toastClose();
       await pick('Weekly digest email of what changed');
@@ -275,7 +274,7 @@ export default {
       await d.getByTestId('park-pick-date').click();
       await d.getByLabel('Pick a date').fill(dateIn(45));
       await d.getByRole('button', { name: 'Park', exact: true }).click();
-      await p.getByText(`Parked “Weekly digest email of what changed” until ${dateIn(45)}`).waitFor();
+      await p.getByText(/^Parked “Weekly digest email of what changed” until \d+ \w+/).waitFor();
       i = await idea('IDEA-6');
       expect(i.stage === 'parked' && String(i.park_until).startsWith(dateIn(45)), 'park: ' + i.stage + ' ' + i.park_until);
       await toastClose();
@@ -284,7 +283,8 @@ export default {
       await pick('Sketch of the sync screen');
       await p.getByTestId('decide-keep').click();
       const d = dialog('Keep this idea');
-      await d.getByLabel('Project', { exact: true }).selectOption({ label: 'Beta Project (BET)' });
+      await d.getByLabel('Project', { exact: true }).selectOption({ label: 'Beta Project' });
+      await d.getByRole('button', { name: '+ tag' }).click();
       await d.getByRole('textbox', { name: 'Add a tag' }).fill('sync');
       await d.getByRole('textbox', { name: 'Add a tag' }).press('Enter');
       await d.getByRole('button', { name: 'Keep', exact: true }).click();
@@ -417,7 +417,7 @@ export default {
       const choices = d.getByRole('radiogroup', { name: 'Idea to merge into' }).getByRole('radio');
       await choices.filter({ hasText: /Offline mode for the board(?! app)/ }).first().click();
       await d.getByRole('button', { name: 'Merge', exact: true }).click();
-      await p.getByText('Merged “Offline mode for the board app” into IDEA-1').waitFor();
+      await p.getByText('Merged “Offline mode for the board app” into “Offline mode for the board”').waitFor();
       let i = await idea('IDEA-7');
       expect(i.stage === 'archived' && i.merged_into_id === 'IDEA-1', 'merge from the page: ' + i.stage + ' ' + i.merged_into_id);
       await p.getByText('merged into', { exact: true }).waitFor();
@@ -560,7 +560,8 @@ export default {
       await drawn.getByText(/Sketch · used by 1 assumption/).waitFor();
       // its name opens the drawing
       await drawn.getByRole('button', { name: 'Slow board timeline', exact: true }).click();
-      await cv.waitFor();
+      // the keys work once the drawing is loaded, which its tools show
+      await ed.getByTestId('sketch-done').waitFor();
       await p.keyboard.press('Escape');
       await ed.waitFor({ state: 'detached' });
       const ev = (await api('GET', '/api/idea-tickets/IDEA-4/evidence')).body;
@@ -871,11 +872,11 @@ export default {
       await p.getByRole('heading', { name: 'Triage' }).click();
       await p.keyboard.press('m');
       const d = dialog('Merge into another idea');
-      const choice = d.getByRole('radiogroup', { name: 'Idea to merge into' }).getByRole('radio', { name: /Measure how long the board takes to load\s*Inbox\s*\d+% similar/ });
+      const choice = d.getByRole('radiogroup', { name: 'Idea to merge into' }).getByRole('radio', { name: /Measure how long the board takes to load\s*Inbox · \d+% similar/ });
       await choice.waitFor();
       await choice.click();
       await d.getByRole('button', { name: 'Merge', exact: true }).click();
-      await p.getByText(/^Merged “Measure how long the board takes to load on slow networks” into IDEA-/).waitFor();
+      await p.getByText('Merged “Measure how long the board takes to load on slow networks” into “Measure how long the board takes to load”').waitFor();
       await toastClose();
     });
     await s.step('Triage: a related ticket is offered as a link and opens; X archives with a reason; the empty Inbox counts the pass', async () => {
@@ -896,7 +897,7 @@ export default {
       await d.getByRole('button', { name: 'Archive', exact: true }).click();
       await p.getByTestId('inbox-empty').waitFor();
       await p.getByTestId('inbox-empty').getByText(/You sorted \d+ ideas? this week: .*archived/).waitFor();
-      await p.getByRole('button', { name: 'Back to the list' }).click();
+      await p.getByTestId('triage-back').click();
       await filter('Archived');
       const r = row((await api('GET', '/api/idea-tickets/space?scope=all&stage=archived')).body.find((x) => /^Measure how long the board takes to load$/.test(x.title)).id);
       await r.getByText('too big').waitFor();

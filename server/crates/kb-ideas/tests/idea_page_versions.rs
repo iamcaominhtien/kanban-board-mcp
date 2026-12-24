@@ -174,6 +174,10 @@ async fn undoing_a_merge_takes_out_only_its_own_text() {
     let merged = page(&c, &target).await["body"].as_str().expect("body").to_string();
     // the third block is changed, and a line is added at each end
     let written = format!("top\n\n{}\n\nlast words", merged.replace("text 3", "text 3, which we tried"));
+    // as the page editor saves the heading of a merged text, whose idea is a link
+    let written =
+        written.replace(&format!("**Merged from {third}: Three**"), &format!("**Merged from** {third}**: Three**"));
+    assert!(written.contains("from** "), "{written}");
     c.patch(&format!("{API}/{target}/page"), json!({"body": written})).await;
 
     // the oldest one first: naming it leaves the later merges alone

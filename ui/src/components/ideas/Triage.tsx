@@ -59,6 +59,15 @@ interface Props {
 /** How long a decision stands under the list with its Undo; Z takes it back for as long as Triage is open. */
 const UNDO_MS = 9000;
 
+const DID_ICONS: Record<Undoable['did'], IdeaIconName> = {
+  Keep: 'flask',
+  Park: 'bars',
+  'Park all': 'bars',
+  Archive: 'archive',
+  Merge: 'merge',
+  Move: 'undo',
+};
+
 const who = (name: string | null) => (name === 'user' ? 'You' : (name ?? ''));
 
 /** Triage: a short list on the left, one idea in focus on the right, one key per decision. */
@@ -183,7 +192,10 @@ export function Triage({
   const listRef = useRef<HTMLDivElement>(null);
   const currentId = current?.id;
   useEffect(() => {
-    listRef.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest' });
+    const show = () => listRef.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest' });
+    show();
+    window.addEventListener('resize', show);
+    return () => window.removeEventListener('resize', show);
   }, [currentId]);
 
   const total = sorted + ideas.length;
@@ -233,10 +245,8 @@ export function Triage({
     <div className="is-undo-strips" role="status" data-testid="undo-strips">
       {offered.map((d) => (
         <div key={`${d.ideas[0].id}-${d.when}`} className="is-undo-strip">
-          <IdeaIcon name={d.kind === 'merge' ? 'merge' : 'undo'} size={14} />
-          <span className="is-undo-text" title={d.message}>
-            {d.message}
-          </span>
+          <IdeaIcon name={DID_ICONS[d.did]} size={14} />
+          <span className="is-undo-text">{d.message}</span>
           <button type="button" onClick={() => takeBack(d)}>
             {d.kind === 'merge' ? 'Undo merge' : 'Undo'}
           </button>

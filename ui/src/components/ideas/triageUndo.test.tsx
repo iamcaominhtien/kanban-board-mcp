@@ -123,6 +123,7 @@ const titles = () =>
     .map((e) => /^\w+/.exec(e.textContent ?? '')?.[0]);
 
 beforeEach(() => {
+  localStorage.clear();
   Element.prototype.scrollIntoView = vi.fn();
   refuse = null;
   ideas = [
@@ -182,7 +183,7 @@ describe('Triage: every decision can be undone (gh-401)', () => {
     };
     await press('z');
     expect(await screen.findByText('Could not undo')).toBeTruthy();
-    expect(screen.getByText('The idea has been moved again since')).toBeTruthy();
+    expect(screen.getByText('“One”: The idea has been moved again since')).toBeTruthy();
     expect(screen.getByText('1 of 3 sorted')).toBeTruthy();
     // refused for good: Z does not offer it again
     refuse = null;
@@ -226,11 +227,38 @@ describe('Triage: every decision can be undone (gh-401)', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     visit();
     expect(await screen.findByRole('button', { name: 'Undo merge' })).toBeTruthy();
+    expect(screen.getByText('Merged “One” into “Target in work”')).toBeTruthy();
+    // it is kept in the browser: a reload starts with it
+    vi.resetModules();
+    const { renderHook } = await import('@testing-library/react');
+    const again = renderHook((await import('./ideaUndo')).useRecentMerges).result.current;
+    expect(again).toMatchObject([{ targetId: 'IDEA-9', ideas: [{ id: 'IDEA-1' }] }]);
     // Z is for this visit's decisions
     await press('z');
     expect(calls('/undo')).toHaveLength(0);
     act(() => void vi.advanceTimersByTime(MERGE_UNDO_MS + 1000));
     expect(screen.queryByRole('button', { name: 'Undo merge' })).toBeNull();
+  });
+
+  it('says so when the merged text was changed and stays, however the editor wrote its heading', async () => {
+    visit();
+    await focus('One');
+    await mergeInto('Target');
+    const activityTrail = [
+      {
+        id: 'a1',
+        at: ago(0),
+        author: 'user',
+        kind: 'merge',
+        label: 'Undid the merge of IDEA-1; its text was changed here, so it stays',
+        meta: { undo: true, source: 'IDEA-1' },
+      },
+    ];
+    Object.assign(find('IDEA-9'), { activityTrail });
+    await press('z');
+    expect(
+      await screen.findByText(/was changed in “Target in work” since the merge, so it stays there too/),
+    ).toBeTruthy();
   });
 
   it('parks all that wait too long in one step, and takes all of them back in one', async () => {
@@ -265,6 +293,19 @@ describe('Triage: keys and dialogs (gh-401)', () => {
     expect(http.post).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     expect(screen.getByRole('heading', { name: 'One' })).toBeTruthy();
+  });
+
+  it('moves between the reasons to archive with the arrows', async () => {
+    visit();
+    await focus('One');
+    await press('x');
+    const dialog = await screen.findByRole('dialog', { name: 'Archive this idea' });
+    within(dialog).getByRole('radio', { name: 'Already exists' }).focus();
+    await press('ArrowRight');
+    expect(document.activeElement).toBe(within(dialog).getByRole('radio', { name: 'Too big', checked: true }));
+    await press('ArrowLeft');
+    await press('ArrowLeft');
+    expect(document.activeElement).toBe(within(dialog).getByRole('radio', { name: 'Other', checked: true }));
   });
 
   it('decides nothing with an Enter that is still held down from opening the dialog', async () => {

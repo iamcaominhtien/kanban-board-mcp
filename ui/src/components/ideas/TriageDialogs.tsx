@@ -31,9 +31,10 @@ interface DialogProps {
 }
 
 /** What undoes the move the server just answered with. */
-function moved(message: string, idea: Subject, answer: Idea): Undoable {
+function moved(did: 'Keep' | 'Park' | 'Archive', message: string, idea: Subject, answer: Idea): Undoable {
   return {
     kind: 'move',
+    did,
     message,
     ideas: [{ id: idea.id, title: idea.title, at: answer.stageChangedAt }],
     when: Date.now(),
@@ -462,7 +463,7 @@ export function KeepDialog({ idea, onClose, onDone }: DialogProps) {
         clearProject: (!projectId && !!idea.projectId) || undefined,
         tags: tags.join() === idea.tags.join() ? undefined : tags,
       });
-      onDone(moved(`Kept “${idea.title}”`, idea, kept));
+      onDone(moved('Keep', `Kept “${idea.title}”`, idea, kept));
       if (suggest && aiOn) void suggestOnKeep(idea.id, idea.title);
     } catch (e) {
       setError(ideaRuleError(e).message);
@@ -539,7 +540,7 @@ export function ParkDialog({ idea, days = PARK_MONTH, onClose, onDone }: DialogP
         parkNote: note.trim() || undefined,
         via: 'Park',
       });
-      onDone(moved(`Parked “${idea.title}” until ${shortDate(date)}`, idea, parked));
+      onDone(moved('Park', `Parked “${idea.title}” until ${shortDate(date)}`, idea, parked));
     } catch (e) {
       setError(ideaRuleError(e).message);
     }
@@ -617,6 +618,8 @@ export function ParkDialog({ idea, days = PARK_MONTH, onClose, onDone }: DialogP
   );
 }
 
+const REASONS = Object.keys(ARCHIVE_REASON_LABELS) as ArchiveReason[];
+
 /** Archive: not doing it. The reason is kept so the same idea is not rebuilt by accident. */
 export function ArchiveDialog({ idea, onClose, onDone }: DialogProps) {
   const move = useMoveIdea();
@@ -635,7 +638,7 @@ export function ArchiveDialog({ idea, onClose, onDone }: DialogProps) {
         archiveNote: note.trim() || undefined,
         via: 'Archive',
       });
-      onDone(moved(`Archived “${idea.title}”`, idea, archived));
+      onDone(moved('Archive', `Archived “${idea.title}”`, idea, archived));
     } catch (e) {
       setError(ideaRuleError(e).message);
     }
@@ -655,13 +658,26 @@ export function ArchiveDialog({ idea, onClose, onDone }: DialogProps) {
     >
       <div className="is-field">
         <span className="is-dlg-label">Why?</span>
-        <div className="is-radio-row" role="radiogroup" aria-label="Reason">
-          {(Object.keys(ARCHIVE_REASON_LABELS) as ArchiveReason[]).map((r) => (
+        <div
+          className="is-radio-row"
+          role="radiogroup"
+          aria-label="Reason"
+          onKeyDown={(e) => {
+            const by = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+            if (!by) return;
+            e.preventDefault();
+            const next = (REASONS.indexOf(reason) + by + REASONS.length) % REASONS.length;
+            setReason(REASONS[next]);
+            (e.currentTarget.children[next] as HTMLElement).focus();
+          }}
+        >
+          {REASONS.map((r) => (
             <button
               key={r}
               type="button"
               role="radio"
               aria-checked={reason === r}
+              tabIndex={reason === r ? 0 : -1}
               className="is-choice"
               onClick={() => setReason(r)}
             >
@@ -725,6 +741,7 @@ export function MergeDialog({ idea, onClose, onDone }: DialogProps) {
       await merge.mutateAsync({ id: idea.id, intoId: target.id });
       onDone({
         kind: 'merge',
+        did: 'Merge',
         message: `Merged “${idea.title}” into “${target.title}”`,
         ideas: [{ id: idea.id, title: idea.title, at: null }],
         targetId: target.id,

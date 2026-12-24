@@ -524,6 +524,8 @@ export function IdeaSpace({
       <div className="is-main-row">
         {triage ? (
           <Triage
+            // another project is another visit: its own count, and Z takes back only what was decided there
+            key={`${scope.scope} ${scope.projectId ?? ''}`}
             startWith={triageFrom}
             scope={scope.scope}
             projectId={scope.projectId}

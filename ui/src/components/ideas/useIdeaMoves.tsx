@@ -66,18 +66,19 @@ export function useIdeaMoves({ onPromote, onChanged, ownUndo }: Options) {
         try {
           const target = await undoMerge.mutateAsync({ targetId: done.targetId, sourceId });
           forgetMerge(done);
-          if (target.body.includes(`Merged from ${sourceId}:`))
+          const undoing = [...target.activityTrail].reverse().find((e) => e.meta?.undo && e.meta.source === sourceId);
+          if (undoing?.label.endsWith('so it stays'))
             toast.info(
-              `Undone: ${back} is back`,
+              `Merge undone: ${back} is back`,
               `Its text was changed in “${target.title}” since the merge, so it stays there too.`,
               9000,
               { label: 'OK', onClick: () => {} },
             );
-          else toast.info(`Undone: ${back} is back`);
+          else toast.info(`Merge undone: ${back} is back`);
           return { undone: 1, left: null };
         } catch (e) {
           const { message, status } = ideaRuleError(e);
-          toast.error('Could not undo', message);
+          toast.error('Could not undo', `${back}: ${message}`);
           if (canRetry(status)) return { undone: 0, left: done };
           forgetMerge(done);
           return { undone: 0, left: null };
@@ -85,12 +86,12 @@ export function useIdeaMoves({ onPromote, onChanged, ownUndo }: Options) {
       }
       const { undone, refused } = await undoMoves.mutateAsync(done.ideas);
       if (refused.length === 0) {
-        toast.info(`Undone: ${back} ${done.ideas.length === 1 ? 'is' : 'are'} back`);
+        toast.info(`${done.did} undone: ${back} ${done.ideas.length === 1 ? 'is' : 'are'} back`);
         return { undone, left: null };
       }
       const why = refused[0].message;
       const which = done.ideas.find((i) => i.id === refused[0].id)?.title ?? refused[0].id;
-      const message = undone ? `${undone} of ${done.ideas.length} are back. “${which}”: ${why}` : why;
+      const message = `${undone ? `${undone} of ${done.ideas.length} are back. ` : ''}“${which}”: ${why}`;
       toast.error(undone ? 'Not all of them could be undone' : 'Could not undo', message);
       const again = refused.filter((r) => canRetry(r.status)).map((r) => r.id);
       const left = { ...done, ideas: done.ideas.filter((i) => again.includes(i.id)) };
@@ -116,6 +117,7 @@ export function useIdeaMoves({ onPromote, onChanged, ownUndo }: Options) {
         if (parked.length === 0) return toast.info('Nothing left to park', 'Somebody has just sorted these ideas.');
         done({
           kind: 'move',
+          did: 'Park all',
           message: `Parked ${plural(parked.length, 'idea')} for a month`,
           ideas: parked.map((i) => ({ id: i.id, title: i.title, at: i.stageChangedAt })),
           when: Date.now(),
@@ -151,6 +153,7 @@ export function useIdeaMoves({ onPromote, onChanged, ownUndo }: Options) {
         const { stageChangedAt: at } = await move.mutateAsync({ id: idea.id, from: idea.stage, to, via: 'Drag' });
         done({
           kind: 'move',
+          did: 'Move',
           message: `Moved “${idea.title}” to ${STAGE_LABELS[to]}`,
           ideas: [{ id: idea.id, title: idea.title, at }],
           when: Date.now(),
@@ -210,6 +213,7 @@ export function useIdeaMoves({ onPromote, onChanged, ownUndo }: Options) {
                     });
                     finished()({
                       kind: 'move',
+                      did: 'Move',
                       message: `Moved “${idea.title}” to Ready`,
                       ideas: [{ id: idea.id, title: idea.title, at: moved.stageChangedAt }],
                       when: Date.now(),

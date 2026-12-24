@@ -190,7 +190,7 @@
 .quiet {
   position: fixed;
   left: 50%;
-  bottom: 14px;
+  bottom: var(--toast-bottom, 14px);
   transform: translateX(-50%);
   z-index: 9999;
   display: inline-flex;
