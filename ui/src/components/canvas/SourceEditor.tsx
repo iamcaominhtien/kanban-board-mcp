@@ -26,7 +26,6 @@ import { FieldDialog } from './shell/FieldDialog';
 import { composing } from './shell/names';
 import { useLook } from './shell/useLook';
 import shell from './shell/Shell.module.css';
-import { selectorFor } from './pinAnchor';
 import { dataUrl, previewDocument } from './sourcePreview';
 import {
   DeviceFrame,
@@ -35,111 +34,10 @@ import {
   effectiveViewportDims,
   type ViewportState,
 } from './ViewportControls';
-import { VisualInspector, type SelectedElementInfo } from './VisualInspector';
 import styles from './Canvas.module.css';
 
-type EditorMode = 'visual' | 'code' | 'split';
-const MODES: EditorMode[] = ['visual', 'split', 'code'];
-
-const KB_EDITS_OPEN = '<style data-kb-edits>';
-const KB_EDITS_CLOSE = '</style>';
-
-/** Upsert a CSS declaration for `selector` inside `<style data-kb-edits>` of an HTML string. */
-function upsertVisualCss(html: string, selector: string, prop: string, value: string): string {
-  const safeSel = selector.replace(/[<>]/g, '').trim();
-  const safeProp = prop.replace(/[^a-zA-Z0-9_-]/g, '').trim();
-  const safeVal = value
-    .replace(/[<>]/g, '')
-    .replace(/!important\s*$/i, '')
-    .trim();
-  if (!safeSel || !safeProp) return html;
-
-  let existingCss = '';
-  let stripped = html;
-  let start = stripped.indexOf(KB_EDITS_OPEN);
-  while (start !== -1) {
-    const end = stripped.indexOf(KB_EDITS_CLOSE, start + KB_EDITS_OPEN.length);
-    if (end === -1) break;
-    existingCss += '\n' + stripped.slice(start + KB_EDITS_OPEN.length, end);
-    stripped = stripped.slice(0, start) + stripped.slice(end + KB_EDITS_CLOSE.length);
-    start = stripped.indexOf(KB_EDITS_OPEN);
-  }
-
-  const rules = new Map<string, Map<string, string>>();
-  for (const chunk of existingCss.split('}')) {
-    const brace = chunk.indexOf('{');
-    if (brace === -1) continue;
-    const sel = chunk.slice(0, brace).trim();
-    if (!sel) continue;
-    const decls = rules.get(sel) ?? new Map<string, string>();
-    for (const part of chunk.slice(brace + 1).split(';')) {
-      const idx = part.indexOf(':');
-      if (idx === -1) continue;
-      const k = part.slice(0, idx).trim();
-      const v = part.slice(idx + 1).trim();
-      if (k && v) decls.set(k, v);
-    }
-    rules.set(sel, decls);
-  }
-
-  const target = rules.get(safeSel) ?? new Map<string, string>();
-  if (!safeVal) target.delete(safeProp);
-  else target.set(safeProp, `${safeVal} !important`);
-  if (target.size === 0) rules.delete(safeSel);
-  else rules.set(safeSel, target);
-
-  const cssBody = Array.from(rules.entries())
-    .map(
-      ([sel, decls]) =>
-        `${sel} { ${Array.from(decls.entries())
-          .map(([k, v]) => `${k}: ${v};`)
-          .join(' ')} }`,
-    )
-    .join('\n');
-  if (!cssBody) return stripped;
-  const styleTag = `${KB_EDITS_OPEN}\n${cssBody}\n${KB_EDITS_CLOSE}`;
-  const headClose = stripped.toLowerCase().indexOf('</head>');
-  if (headClose !== -1) {
-    return `${stripped.slice(0, headClose)}${styleTag}\n${stripped.slice(headClose)}`;
-  }
-  return `${styleTag}\n${stripped}`;
-}
-
-function readElementInfo(el: Element): SelectedElementInfo {
-  const win = el.ownerDocument.defaultView;
-  const cs = win?.getComputedStyle(el);
-  const breadcrumb: { label: string; selector: string }[] = [];
-  let cur: Element | null = el;
-  while (cur && cur !== el.ownerDocument.body && cur !== el.ownerDocument.documentElement && breadcrumb.length < 6) {
-    const tag = cur.tagName.toLowerCase();
-    const id = cur.id ? `#${cur.id}` : '';
-    breadcrumb.unshift({ label: `${tag}${id}`, selector: selectorFor(cur) });
-    cur = cur.parentElement;
-  }
-  const hasOnlyText = el.children.length === 0;
-  return {
-    selector: selectorFor(el),
-    tag: el.tagName.toLowerCase(),
-    breadcrumb,
-    text: (el.textContent ?? '').trim(),
-    hasOnlyText,
-    styles: {
-      color: cs?.color ?? '#1e2a22',
-      backgroundColor: cs?.backgroundColor ?? 'transparent',
-      borderColor: cs?.borderColor ?? 'transparent',
-      fontFamily: cs?.fontFamily ?? 'system-ui, sans-serif',
-      fontSize: cs?.fontSize ?? '14px',
-      fontWeight: cs?.fontWeight ?? '400',
-      textAlign: cs?.textAlign ?? 'left',
-      lineHeight: cs?.lineHeight ?? 'normal',
-      padding: cs?.padding ?? '0px',
-      margin: cs?.margin ?? '0px',
-      borderRadius: cs?.borderRadius ?? '0px',
-      opacity: cs?.opacity ?? '1',
-      display: cs?.display ?? 'block',
-    },
-  };
-}
+type EditorMode = 'code' | 'split';
+const MODES: EditorMode[] = ['split', 'code'];
 
 /** "Started 6 minutes ago. " for the lock card, or nothing when the time is not known. */
 function startedAgo(since?: string): string {
@@ -204,15 +102,9 @@ export function SourceEditor({
   const [active, setActive] = useState('index.html');
   const [contentRev, setContentRev] = useState<number | null>(null);
   const [assets, setAssets] = useState<Record<string, string>>({});
-  const [editorMode, setEditorMode] = useState<EditorMode>(readOnly ? 'split' : 'visual');
+  const [editorMode, setEditorMode] = useState<EditorMode>('split');
   const [viewport, setViewport] = useState<ViewportState>(() => defaultViewportFor(board.w));
   const [serverFiles, setServerFiles] = useState<Record<string, string>>({});
-  const [selectedEl, setSelectedEl] = useState<SelectedElementInfo | null>(null);
-  const selectedSelRef = useRef<string | null>(null);
-  selectedSelRef.current = selectedEl?.selector ?? null;
-  const [history, setHistory] = useState<{ path: string; text: string }[][]>([]);
-  const [future, setFuture] = useState<{ path: string; text: string }[][]>([]);
-  const iframeRef = useRef<HTMLIFrameElement>(null);
   const dsQuery = useDesignSystem(canvasId);
   const [error, setError] = useState<CanvasFailure | null>(null);
   const [idleWarn, setIdleWarn] = useState(false);
@@ -579,8 +471,6 @@ export function SourceEditor({
       setServerFiles(Object.fromEntries(other.files.map((f) => [f.path, f.text])));
       setEntry(other.entry);
       setActive(other.entry);
-      setHistory([]);
-      setFuture([]);
       clearDraft();
       setOther(null);
       setError(null);
@@ -633,180 +523,14 @@ export function SourceEditor({
     onClose();
   };
 
-  const pushFiles = useCallback(
-    (updater: (prev: { path: string; text: string }[]) => { path: string; text: string }[]) => {
-      touch();
-      touched.current = true;
-      setFiles((prev) => {
-        setHistory((h) => [...h.slice(-29), prev]);
-        setFuture([]);
-        return updater(prev);
-      });
-      void acquire();
-    },
-    [acquire, touch],
-  );
-
   const setText = (text: string) => {
     const p = activeFile?.path;
-    pushFiles((fs) => fs.map((f) => (f.path === p ? { ...f, text } : f)));
-  };
-
-  const undoVisual = () => {
-    if (history.length === 0) return;
+    touch();
     touched.current = true;
-    const prev = history[history.length - 1];
-    setHistory((h) => h.slice(0, -1));
-    setFuture((f) => [files, ...f.slice(0, 29)]);
-    setFiles(prev);
+    setFiles((fs) => fs.map((f) => (f.path === p ? { ...f, text } : f)));
+    void acquire();
   };
 
-  const redoVisual = () => {
-    if (future.length === 0) return;
-    touched.current = true;
-    const next = future[0];
-    setFuture((f) => f.slice(1));
-    setHistory((h) => [...h.slice(-29), files]);
-    setFiles(next);
-  };
-
-  // Attach interactive DOM hover & click picker inside the live preview iframe when in Visual or Split mode.
-  const bindIframeInspector = useCallback(() => {
-    const frame = iframeRef.current;
-    if (!frame) return;
-    let doc: Document | null = null;
-    try {
-      doc = frame.contentDocument;
-    } catch {
-      return;
-    }
-    if (!doc) return;
-    const ensureStyle = () => {
-      if (!doc || doc.getElementById('kb-visual-inspector-style')) return;
-      const st = doc.createElement('style');
-      st.id = 'kb-visual-inspector-style';
-      st.textContent =
-        '[data-kb-hover]{outline:2px dashed #2e6f40 !important;outline-offset:1px !important;cursor:pointer !important;}[data-kb-sel]{outline:2px solid #1d4ed8 !important;outline-offset:1px !important;}';
-      (doc.head || doc.documentElement).appendChild(st);
-    };
-    ensureStyle();
-    let lastHover: Element | null = null;
-    const onOver = (e: MouseEvent) => {
-      if (editorMode === 'code') return;
-      const el = e.target as Element | null;
-      if (!el || el === doc?.body || el === doc?.documentElement) return;
-      if (lastHover && lastHover !== el) lastHover.removeAttribute('data-kb-hover');
-      el.setAttribute('data-kb-hover', '1');
-      lastHover = el;
-    };
-    const onOut = () => {
-      if (lastHover) {
-        lastHover.removeAttribute('data-kb-hover');
-        lastHover = null;
-      }
-    };
-    const onClick = (e: MouseEvent) => {
-      if (editorMode === 'code') return;
-      const el = e.target as Element | null;
-      if (!el || el === doc?.body || el === doc?.documentElement) return;
-      e.preventDefault();
-      e.stopPropagation();
-      doc?.querySelectorAll('[data-kb-sel]').forEach((n) => n.removeAttribute('data-kb-sel'));
-      el.setAttribute('data-kb-sel', '1');
-      setSelectedEl(readElementInfo(el));
-    };
-    doc.addEventListener('mouseover', onOver, true);
-    doc.addEventListener('mouseout', onOut, true);
-    doc.addEventListener('click', onClick, true);
-    // Re-sync Inspector after Undo/Redo or srcDoc reload so displayed values match the restored DOM.
-    if (selectedSelRef.current) {
-      try {
-        const curEl = doc.querySelector(selectedSelRef.current);
-        if (curEl) {
-          curEl.setAttribute('data-kb-sel', '1');
-          setSelectedEl(readElementInfo(curEl));
-        } else {
-          setSelectedEl(null);
-        }
-      } catch {
-        /* ignore */
-      }
-    }
-  }, [editorMode]);
-
-  const selectByBreadcrumb = (sel: string) => {
-    try {
-      const doc = iframeRef.current?.contentDocument;
-      const el = doc?.querySelector(sel);
-      if (!doc || !el) return;
-      doc.querySelectorAll('[data-kb-sel]').forEach((n) => n.removeAttribute('data-kb-sel'));
-      el.setAttribute('data-kb-sel', '1');
-      setSelectedEl(readElementInfo(el));
-    } catch {
-      /* ignore */
-    }
-  };
-
-  const applyVisualStyle = (prop: string, value: string) => {
-    if (!selectedEl) return;
-    const entryPath = files.some((f) => f.path === entry) ? entry : (files[0]?.path ?? 'index.html');
-    try {
-      const doc = iframeRef.current?.contentDocument;
-      const el = doc?.querySelector(selectedEl.selector) as HTMLElement | null;
-      if (el) {
-        if (!value.trim()) el.style.removeProperty(prop);
-        else el.style.setProperty(prop, value, 'important');
-        setSelectedEl(readElementInfo(el));
-      }
-    } catch {
-      /* ignore */
-    }
-    pushFiles((fs) =>
-      fs.map((f) =>
-        f.path === entryPath ? { ...f, text: upsertVisualCss(f.text, selectedEl.selector, prop, value) } : f,
-      ),
-    );
-  };
-
-  const applyVisualText = (nextText: string) => {
-    if (!selectedEl) return;
-    const prevText = selectedEl.text;
-    const entryPath = files.some((f) => f.path === entry) ? entry : (files[0]?.path ?? 'index.html');
-    try {
-      const doc = iframeRef.current?.contentDocument;
-      const el = doc?.querySelector(selectedEl.selector);
-      if (el) {
-        el.textContent = nextText;
-        setSelectedEl((cur) => (cur ? { ...cur, text: nextText } : null));
-      }
-    } catch {
-      /* ignore */
-    }
-    pushFiles((fs) =>
-      fs.map((f) => {
-        if (f.path !== entryPath) return f;
-        // For static HTML, target the exact element by CSS selector first.
-        if (!f.text.includes('<x-dc')) {
-          try {
-            const parsed = new DOMParser().parseFromString(f.text, 'text/html');
-            const target = parsed.querySelector(selectedEl.selector);
-            if (target && target.children.length === 0) {
-              target.textContent = nextText;
-              const doctype = /^<!doctype[^>]*>\s*/i.exec(f.text)?.[0] ?? '<!doctype html>\n';
-              return { ...f, text: `${doctype}${parsed.documentElement.outerHTML}` };
-            }
-          } catch {
-            /* fall through */
-          }
-        }
-        // For React/x-dc templates, only replace an exact tag-delimited match using a function callback (safe for $&).
-        if (prevText && f.text.includes(`>${prevText}<`)) {
-          return { ...f, text: f.text.replace(`>${prevText}<`, () => `>${nextText}<`) };
-        }
-        return f;
-      }),
-    );
-  };
   const addFile = (typed: string) => {
     const name = typed.trim();
     setNaming(false);
@@ -894,7 +618,7 @@ export function SourceEditor({
         <b style={{ fontSize: 15 }}>{board.name}</b>
         <span className={styles.hint}>on canvas {canvasTitle}</span>
         <div className={styles.segmented} role="group" aria-label="Edit mode" style={{ marginLeft: 8 }}>
-          {(readOnly ? MODES.slice(1) : MODES).map((m) => (
+          {MODES.map((m) => (
             <button
               key={m}
               type="button"
@@ -902,7 +626,7 @@ export function SourceEditor({
               onClick={() => setEditorMode(m)}
               data-testid={`source-mode-${m}`}
             >
-              {m === 'visual' ? 'Visual' : m === 'split' ? 'Split' : 'Code'}
+              {m === 'split' ? 'Split' : 'Code'}
             </button>
           ))}
         </div>
@@ -1045,59 +769,57 @@ export function SourceEditor({
         </div>
       )}
       <div className={styles.sourceBody} style={{ display: 'flex', flex: 1, minHeight: 0 }}>
-        {editorMode !== 'visual' && (
-          <div className={styles.sourceCode} style={{ flex: editorMode === 'code' ? 1 : '0 0 44%', minWidth: 320 }}>
-            <div className={styles.fileTabs} role="tablist">
-              {files.map((f) => (
-                <button
-                  key={f.path}
-                  type="button"
-                  role="tab"
-                  aria-selected={f.path === activeFile?.path}
-                  className={`${styles.tab} ${f.path === activeFile?.path ? styles.tabOn : ''}`}
-                  onClick={() => setActive(f.path)}
-                >
-                  {f.path}
-                  {f.path === entry && <span className={styles.hint}>page</span>}
-                </button>
-              ))}
-              {!readOnly && (
-                <button type="button" className={styles.tab} onClick={() => setNaming(true)}>
-                  + Add file
-                </button>
-              )}
-              <span className={styles.spacer} />
-              <span className={styles.hint}>
-                {lines} {lines === 1 ? 'line' : 'lines'} · {formatFileSize(size)}
-              </span>
-            </div>
-            {phase === 'locking' ? (
-              <div className={styles.hint} style={{ padding: 16 }}>
-                Opening the source…
-              </div>
-            ) : (
-              <textarea
-                className={styles.editorArea}
-                value={activeFile?.text ?? ''}
-                spellCheck={false}
-                aria-label={`Source of ${activeFile?.path ?? 'file'}`}
-                onChange={(e) => setText(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Tab' && !e.shiftKey) {
-                    e.preventDefault();
-                    const el = e.currentTarget;
-                    const s = el.selectionStart;
-                    setText(`${el.value.slice(0, s)}  ${el.value.slice(el.selectionEnd)}`);
-                    requestAnimationFrame(() => el.setSelectionRange(s + 2, s + 2));
-                  }
-                }}
-                data-testid="canvas-source-text"
-                disabled={phase !== 'ready'}
-                readOnly={readOnly}
-              />
+        <div className={styles.sourceCode} style={{ flex: editorMode === 'code' ? 1 : '0 0 44%', minWidth: 320 }}>
+          <div className={styles.fileTabs} role="tablist">
+            {files.map((f) => (
+              <button
+                key={f.path}
+                type="button"
+                role="tab"
+                aria-selected={f.path === activeFile?.path}
+                className={`${styles.tab} ${f.path === activeFile?.path ? styles.tabOn : ''}`}
+                onClick={() => setActive(f.path)}
+              >
+                {f.path}
+                {f.path === entry && <span className={styles.hint}>page</span>}
+              </button>
+            ))}
+            {!readOnly && (
+              <button type="button" className={styles.tab} onClick={() => setNaming(true)}>
+                + Add file
+              </button>
             )}
+            <span className={styles.spacer} />
+            <span className={styles.hint}>
+              {lines} {lines === 1 ? 'line' : 'lines'} · {formatFileSize(size)}
+            </span>
           </div>
-        )}
+          {phase === 'locking' ? (
+            <div className={styles.hint} style={{ padding: 16 }}>
+              Opening the source…
+            </div>
+          ) : (
+            <textarea
+              className={styles.editorArea}
+              value={activeFile?.text ?? ''}
+              spellCheck={false}
+              aria-label={`Source of ${activeFile?.path ?? 'file'}`}
+              onChange={(e) => setText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Tab' && !e.shiftKey) {
+                  e.preventDefault();
+                  const el = e.currentTarget;
+                  const s = el.selectionStart;
+                  setText(`${el.value.slice(0, s)}  ${el.value.slice(el.selectionEnd)}`);
+                  requestAnimationFrame(() => el.setSelectionRange(s + 2, s + 2));
+                }
+              }}
+              data-testid="canvas-source-text"
+              disabled={phase !== 'ready'}
+              readOnly={readOnly}
+            />
+          )}
+        </div>
         {editorMode !== 'code' && (
           <div className={styles.sourcePreview} style={{ flex: 1, minWidth: 0 }}>
             <div className={styles.previewBar}>
@@ -1127,12 +849,10 @@ export function SourceEditor({
                     title={board.name}
                   >
                     <iframe
-                      ref={iframeRef}
                       className={styles.previewFrame}
                       style={{ width: frameW, height: frameH, minHeight: 420 }}
                       title="Live preview"
                       srcDoc={preview.srcDoc}
-                      onLoad={readOnly ? undefined : bindIframeInspector}
                       data-testid="canvas-source-preview"
                     />
                   </DeviceFrame>
@@ -1140,19 +860,6 @@ export function SourceEditor({
               })()}
             </div>
           </div>
-        )}
-        {editorMode !== 'code' && !readOnly && (
-          <VisualInspector
-            selected={selectedEl}
-            tokens={dsQuery.data?.tokens ?? []}
-            canUndo={history.length > 0}
-            canRedo={future.length > 0}
-            onUndo={undoVisual}
-            onRedo={redoVisual}
-            onSelectBreadcrumb={selectByBreadcrumb}
-            onChangeStyle={applyVisualStyle}
-            onChangeText={applyVisualText}
-          />
         )}
       </div>
       {naming && (

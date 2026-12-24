@@ -116,6 +116,9 @@ export interface FrameActions {
   moves: 'yes' | 'no' | 'unknown';
   /** Zoomed far enough in for a page to take clicks. */
   live: boolean;
+  /** Edit the page where it stands; left out for a frame that has none. */
+  enter?: () => void;
+  /** The large view. */
   open: () => void;
   edit: () => void;
   tryIt: () => void;
@@ -149,6 +152,14 @@ export function frameEntries(b: CanvasBoard, a: FrameActions): Entries {
   const known = SIZES.some((s) => s.w === Math.round(b.w) && s.h === Math.round(b.h));
   const say = (on: boolean, e: Entry): Entries => (on ? [e] : []);
   return [
+    ...say(a.canEdit && !!a.enter, {
+      label: 'Open',
+      icon: 'select',
+      keys: 'Enter',
+      off: held,
+      run: a.enter,
+      testId: 'canvas-menu-enter',
+    }),
     { label: 'Large view', icon: 'eye', run: a.open, testId: 'canvas-menu-open' },
     ...say(a.canEdit && !!editWords, {
       label: editWords ?? '',

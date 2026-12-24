@@ -27,6 +27,7 @@ export function FloatBar({
   label,
   children,
   testId,
+  clear,
 }: {
   at: { left: number; top: number };
   under: number;
@@ -34,6 +35,8 @@ export function FloatBar({
   label: string;
   children: ReactNode;
   testId?: string;
+  /** Room taken by buttons in the upper corners of the plane: the bar keeps beside them. */
+  clear?: { left: number; right: number; height: number };
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState({ w: 0, h: 44 });
@@ -46,6 +49,10 @@ export function FloatBar({
     setBox((b) => (b.w === w && b.h === h ? b : { w, h }));
   });
   const above = at.top - box.h - EDGE;
+  const top = above >= EDGE ? above : Math.max(EDGE, under + EDGE);
+  const beside = !!clear && top < clear.height;
+  const from = beside ? Math.max(EDGE, clear.left) : EDGE;
+  const to = room - (beside ? Math.max(EDGE, clear.right) : EDGE);
   return (
     <div
       ref={ref}
@@ -53,8 +60,8 @@ export function FloatBar({
       role="toolbar"
       aria-label={label}
       style={{
-        left: Math.max(EDGE, Math.min(at.left, room - box.w - EDGE)),
-        top: above >= EDGE ? above : Math.max(EDGE, under + EDGE),
+        left: Math.max(from, Math.min(at.left, to - box.w)),
+        top,
         pointerEvents: 'auto',
       }}
       data-ui

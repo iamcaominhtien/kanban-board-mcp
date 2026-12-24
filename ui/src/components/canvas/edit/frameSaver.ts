@@ -33,7 +33,8 @@ export interface FrameSaverDeps {
 
 /** The saving and locking of one frame. */
 export class FrameSaver {
-  private rev: number;
+  /** The content revision the next save is made over. */
+  rev: number;
   private text: string;
   private saved: string;
   private locking: Promise<unknown> | null = null;
@@ -56,6 +57,11 @@ export class FrameSaver {
   /** Whether the server has not got everything yet. */
   get dirty(): boolean {
     return this.text !== this.saved;
+  }
+
+  /** The page as the server has it. */
+  get savedText(): string {
+    return this.saved;
   }
 
   /** A change was made: the whole text of the file as it is now. */
@@ -100,6 +106,11 @@ export class FrameSaver {
     this.locking = null;
     this.hold();
     return this.flush();
+  }
+
+  /** Forget a refusal: the next change is saved as usual. */
+  again(): void {
+    this.stopped = false;
   }
 
   /** Leave the frame: save, then let go of the lock. A change that could not be saved stays in the draft. */

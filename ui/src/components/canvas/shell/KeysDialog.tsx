@@ -7,7 +7,7 @@ import styles from './Shell.module.css';
 
 type Row = [what: string, keys: string];
 /** Every shortcut of the editor, by what it is for. The ones marked `edit` are left out for someone who can only look. */
-const GROUPS: { name: string; rows: Row[]; edit?: Row[] }[] = [
+const GROUPS: { name: string; rows: Row[]; edit?: Row[]; editOnly?: boolean }[] = [
   {
     name: 'Tools',
     rows: [
@@ -35,7 +35,7 @@ const GROUPS: { name: string; rows: Row[]; edit?: Row[] }[] = [
     name: 'Changing',
     rows: [['Try it', 'I']],
     edit: [
-      ['Edit', 'Enter'],
+      ['Open a frame', 'Enter, or double click'],
       ['Code view', 'E'],
       ['Rename', 'F2'],
       ['Duplicate', 'Ctrl D'],
@@ -44,6 +44,20 @@ const GROUPS: { name: string; rows: Row[]; edit?: Row[] }[] = [
       ['Delete', 'Del'],
       ['Undo', 'Ctrl Z'],
       ['Redo', 'Ctrl Shift Z'],
+    ],
+  },
+  {
+    name: 'In a frame',
+    editOnly: true,
+    rows: [
+      ['Next, previous', 'Tab, Shift Tab'],
+      ['What is underneath', 'Ctrl click'],
+      ['What holds it, then leave', 'Esc'],
+      ['Edit words', 'Enter'],
+      ['New line in words', 'Shift Enter'],
+      ['Move freely, or in line', 'Shift M'],
+      ['Move', 'Arrow keys'],
+      ['Move further', 'Shift arrow keys'],
     ],
   },
   {
@@ -86,7 +100,7 @@ export function KeysDialog({
       <div
         ref={ref}
         className={safety.dialog}
-        style={{ width: 940 }}
+        style={{ width: 980 }}
         role="dialog"
         aria-modal="true"
         aria-label="Keyboard shortcuts"
@@ -94,7 +108,7 @@ export function KeysDialog({
       >
         <h3>Keyboard shortcuts</h3>
         <div className={styles.keys}>
-          {GROUPS.map((g) => (
+          {GROUPS.filter((g) => canEdit || !g.editOnly).map((g) => (
             <div key={g.name}>
               <h4>{g.name}</h4>
               <dl>

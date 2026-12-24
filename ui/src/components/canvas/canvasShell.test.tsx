@@ -321,6 +321,7 @@ test('the frame menu keeps every action of the old one', async () => {
   await open();
   frameMenu();
   for (const id of [
+    'enter',
     'open',
     'comment',
     'rename',
@@ -337,7 +338,9 @@ test('the frame menu keeps every action of the old one', async () => {
   ])
     expect(there(`canvas-menu-${id}`), id).toBe(true);
   expect(there('canvas-board-try')).toBe(true);
+  // what was changed by hand in a frame is saved first, so that the large view shows it
   click('canvas-menu-open');
+  await wait(50);
   expect(api.openViewer).toHaveBeenCalledWith(expect.objectContaining({ boardId: 'b_aaaaaaaa' }));
 
   frameMenu('canvas-menu-rename');

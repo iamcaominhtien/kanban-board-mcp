@@ -18,6 +18,15 @@ const INERT = 'text/kb-off';
 const STILL =
   '*, *::before, *::after { animation-delay: -1000s !important; animation-play-state: paused !important; transition: none !important; }';
 
+/** What the edit copy marks for `convert`, which is made from it: the page never sees these. */
+const MARKS = ['id', 'host', 'begin', 'amount', 'empty', 'scroll', 'lifted'].map((m) => `data-kb-${m}`);
+
+function stillStyle(doc: Document): HTMLStyleElement {
+  const el = styleElement(doc, STILL);
+  el.setAttribute('data-kb-still', '');
+  return el;
+}
+
 const rulesText = (sheet: CSSStyleSheet) => Array.from(sheet.cssRules, (r) => r.cssText).join('\n');
 
 /** A style element whose rules were added through the object model has text that says less than its rules. */
@@ -83,8 +92,23 @@ function settle(live: Element, copy: Element, opts: FreezeOptions): void {
       copy.removeAttribute(a.name);
   }
   if (opts.mode === 'edit') {
-    if (/^animate/i.test(tag)) copy.setAttribute('begin', 'indefinite');
-    if (tag === 'marquee') copy.setAttribute('scrollamount', '0');
+    const still = (name: string, mark: string, value: string) => {
+      copy.setAttribute(mark, copy.getAttribute(name) ?? '');
+      copy.setAttribute(name, value);
+    };
+    if (/^animate/i.test(tag)) still('begin', 'data-kb-begin', 'indefinite');
+    if (tag === 'marquee') still('scrollamount', 'data-kb-amount', '0');
+    if (customElementFromDesignSystem(live)) copy.setAttribute('data-kb-host', '');
+  } else {
+    // Made from an edit copy: what was held still there moves again
+    for (const [name, mark] of [
+      ['begin', 'data-kb-begin'],
+      ['scrollamount', 'data-kb-amount'],
+    ]) {
+      const was = live.getAttribute(mark);
+      if (was) copy.setAttribute(name, was);
+      else if (was !== null) copy.removeAttribute(name);
+    }
   }
   // With scripts off a browser shows what is inside, which the running page never did
   if (tag === 'noscript') copy.textContent = '';
@@ -107,11 +131,12 @@ function settle(live: Element, copy: Element, opts: FreezeOptions): void {
     const template = live.ownerDocument.createElement('template');
     template.setAttribute('shadowrootmode', 'open');
     const holder = live.ownerDocument.createElement('div');
-    for (const node of Array.from(shadow.childNodes)) holder.appendChild(node.cloneNode(true));
-    const liveInside = Array.from(shadow.children);
+    const own = (n: Node) => !(n instanceof live.ownerDocument.defaultView!.Element && n.hasAttribute('data-kb-still'));
+    for (const node of Array.from(shadow.childNodes).filter(own)) holder.appendChild(node.cloneNode(true));
+    const liveInside = Array.from(shadow.children).filter(own);
     Array.from(holder.children).forEach((c, i) => settle(liveInside[i], c, opts));
     for (const sheet of sourceList(shadow)) holder.appendChild(styleElement(live.ownerDocument, rulesText(sheet)));
-    if (opts.mode === 'edit') holder.appendChild(styleElement(live.ownerDocument, STILL));
+    if (opts.mode === 'edit') holder.appendChild(stillStyle(live.ownerDocument));
     template.content.append(...Array.from(holder.childNodes));
     copy.prepend(template);
   }
@@ -126,11 +151,16 @@ function settle(live: Element, copy: Element, opts: FreezeOptions): void {
       copy.removeAttribute('src');
     }
   } else if (tag === 'meta' && /refresh/i.test(live.getAttribute('http-equiv') ?? '')) copy.remove();
-  else if (opts.mode === 'convert' && live.hasAttribute('data-kb-ds')) copy.remove();
+  else if (
+    opts.mode === 'convert' &&
+    ['data-kb-ds', 'data-kb-still', 'data-kb-sizes'].some((a) => live.hasAttribute(a))
+  )
+    copy.remove();
 }
 
 /** A custom element drawn by the canvas's design system: the server's script draws it again wherever it is. */
 function customElementFromDesignSystem(el: Element): boolean {
+  if (el.hasAttribute('data-kb-host')) return true;
   const win = el.ownerDocument.defaultView as (Window & { customElements: CustomElementRegistry }) | null;
   const made = win?.customElements.get(el.localName);
   return made?.name === 'KbDsElement';
@@ -143,9 +173,15 @@ export function freeze(doc: Document, opts: FreezeOptions): string {
   settle(root, copy, opts);
   const head = copy.querySelector('head') ?? copy;
   for (const sheet of sourceList(doc)) head.appendChild(styleElement(doc, rulesText(sheet)));
-  if (opts.mode === 'edit') head.appendChild(styleElement(doc, STILL));
+  if (opts.mode === 'edit') head.appendChild(stillStyle(doc));
   if (opts.mode === 'convert') {
-    copy.querySelectorAll('[data-kb-id]').forEach((el) => el.removeAttribute('data-kb-id'));
+    // Shadow roots are inside templates by now, so each of those is walked too
+    const clean = (root: ParentNode) => {
+      for (const mark of MARKS) root.querySelectorAll(`[${mark}]`).forEach((el) => el.removeAttribute(mark));
+      root.querySelectorAll('template').forEach((t) => clean(t.content));
+    };
+    MARKS.forEach((mark) => copy.removeAttribute(mark));
+    clean(copy);
   }
   const doctype = doc.doctype ? `${new XMLSerializer().serializeToString(doc.doctype)}\n` : '';
   return doctype + copy.outerHTML;

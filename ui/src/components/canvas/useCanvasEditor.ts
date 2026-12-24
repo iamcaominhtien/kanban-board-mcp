@@ -10,7 +10,7 @@ import {
   type CanvasDoc,
 } from '../../api/canvases';
 import { cloneDoc, differingIds, mergeAfterSave, rebaseRevs } from './docMerge';
-import { CanvasHistory, diffDocs, type Changed, type Item, type Step } from './edit/history';
+import { CanvasHistory, diffDocs, type Changed, type FrameStep, type Item, type Step } from './edit/history';
 import { layoutChanges } from './planeMath';
 
 export type SaveState = 'idle' | 'saving' | 'error' | 'offline';
@@ -27,6 +27,17 @@ export interface Ask {
   dir: 'undo' | 'redo';
   step: Step;
   changed: Changed[];
+}
+
+/** The pages of the frames changed by hand, which undo and redo reach into. */
+export interface FramePages {
+  /** The page as it is now; `undefined` when it has to be loaded first. */
+  text: (boardId: string, path: string) => string | undefined;
+  load: (boardId: string) => Promise<unknown>;
+  /** Put a page back (or forward) as a step says. */
+  apply: (frame: { boardId: string; path: string; text: string; tag?: number }, dir: 'undo' | 'redo') => void;
+  /** The frame of a step is not on the canvas any more, or its page could not be read. */
+  lost: () => void;
 }
 
 const SAVE_DELAY = 700;
@@ -106,6 +117,8 @@ export function useCanvasEditor(canvasId: string) {
   const inflight = useRef(false);
   const timer = useRef<number | undefined>(undefined);
   const history = useRef(new CanvasHistory());
+  const pages = useRef<FramePages | null>(null);
+  const [, setSteps] = useState(0); // counts the hand edits: what Undo can do changed
   const authors = useRef(new Map<string, string>()); // who last changed an item, as far as this editor knows
   const [ask, setAsk] = useState<Ask | null>(null);
   const stopped = useRef(false); // while a conflict card is shown nothing is saved
@@ -372,11 +385,37 @@ export function useCanvasEditor(canvasId: string) {
       const cur = docRef.current;
       if (!cur) return false;
       const h = history.current;
-      const out = dir === 'undo' ? h.undo({ doc: cur }, force, only) : h.redo({ doc: cur }, force);
+      const next = only ?? h.next(dir);
+      const frames = pages.current;
+      if (next?.kind === 'frame' && frames) {
+        if (!cur.boards.some((b) => b.id === next.boardId)) {
+          h.drop(next);
+          setSteps((n) => n + 1);
+          frames.lost();
+          return false;
+        }
+        if (frames.text(next.boardId, next.path) === undefined) {
+          frames.load(next.boardId).then(
+            () => {
+              if (frames.text(next.boardId, next.path) !== undefined) travelRef.current(dir, force, only);
+              else frames.lost();
+            },
+            () => frames.lost(),
+          );
+          return true;
+        }
+      }
+      const now = { doc: cur, frameText: (id: string, path: string) => frames?.text(id, path) };
+      const out = dir === 'undo' ? h.undo(now, force, only) : h.redo(now, force);
       if (out.kind === 'none') return false;
       if (out.kind === 'conflict') {
         setAsk({ dir, step: out.step, changed: out.changed });
         return false;
+      }
+      if (out.frame) {
+        frames?.apply(out.frame, dir);
+        setSteps((n) => n + 1);
+        return true;
       }
       apply(baseRef.current ? rebaseRevs(out.doc, baseRef.current) : out.doc);
       setTick((t) => t + 1);
@@ -384,6 +423,8 @@ export function useCanvasEditor(canvasId: string) {
     },
     [apply],
   );
+  const travelRef = useRef(travel);
+  travelRef.current = travel;
   const undo = useCallback((only?: Step) => travel('undo', false, only), [travel]);
   const redo = useCallback(() => travel('redo'), [travel]);
   /** The answer to `ask`: go ahead over their change, or keep it (that step is then dropped). */
@@ -396,6 +437,21 @@ export function useCanvasEditor(canvasId: string) {
     },
     [ask, travel],
   );
+
+  /** A hand edit was made inside a frame: one step of the same history. */
+  const recordFrame = useCallback((step: FrameStep) => {
+    history.current.record(step);
+    setSteps((n) => n + 1);
+  }, []);
+  /** Fold a hand edit into the step `tag`; false when that step is no longer the last one. */
+  const mergeFrame = useCallback((tag: number, after: string) => history.current.mergeFrame(tag, after), []);
+  /** Undo back to before the hand edit `tag`, whatever was done in the frame since. */
+  const undoFrameTo = useCallback((tag: number) => {
+    for (let i = 0; i < 100; i++) {
+      const next = history.current.next('undo');
+      if (next?.kind !== 'frame' || !travelRef.current('undo') || next.tag === tag) return;
+    }
+  }, []);
 
   /** Reload from the server (after adding a frame, restoring a version). Unsaved layout is kept. */
   const reload = useCallback(async () => {
@@ -496,6 +552,11 @@ export function useCanvasEditor(canvasId: string) {
     cancelStep,
     undo,
     redo,
+    /** Set by the canvas: the pages undo reaches into. */
+    pages,
+    recordFrame,
+    mergeFrame,
+    undoFrameTo,
     ask,
     answer,
     dismissAsk: () => setAsk(null),

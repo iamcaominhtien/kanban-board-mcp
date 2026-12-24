@@ -747,14 +747,18 @@ input.field:focus {
     bottom: 80px;
   }
 }
-.showLeft,
 .showRight {
   position: absolute;
   top: 12px;
   z-index: 40;
 }
-.showLeft {
+.chips {
+  position: absolute;
+  top: 12px;
   left: 12px;
+  z-index: 46;
+  display: flex;
+  gap: 8px;
 }
 .showRight {
   right: 12px;
@@ -1000,9 +1004,12 @@ input.field:focus {
 
 /* ---- keyboard shortcuts ---- */
 .keys {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 24px;
+  columns: 4;
+  column-gap: 28px;
+}
+.keys > div {
+  break-inside: avoid;
+  padding-bottom: 20px;
 }
 .keys h4 {
   margin: 0 0 8px;
@@ -1029,7 +1036,7 @@ input.field:focus {
 }
 @media (max-width: 1000px) {
   .keys {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    columns: 2;
   }
 }
 

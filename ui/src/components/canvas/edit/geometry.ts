@@ -21,10 +21,12 @@ export function overlayBox(frame: { x: number; y: number }, el: Box, zoom: numbe
  * The place a dragged item takes among its neighbours, for a row, a column, a wrapped row or a grid.
  * @param others - The boxes of the other children, in document order.
  * @param point - Where the pointer is, in the same coordinates.
+ * @param across - Whether the items stand side by side; found from the boxes when it is left out, which cannot tell
+ * when there is only one.
  */
-export function dropIndex(others: Box[], point: { x: number; y: number }): number {
+export function dropIndex(others: Box[], point: { x: number; y: number }, across?: boolean): number {
   const sharesLine = (a: Box, b: Box) => a.y < b.y + b.height - 1 && b.y < a.y + a.height - 1;
-  const inLines = others.some((a, i) => others.some((b, j) => i !== j && sharesLine(a, b)));
+  const inLines = across ?? others.some((a, i) => others.some((b, j) => i !== j && sharesLine(a, b)));
   let index = 0;
   for (const r of others) {
     // In a single column the middle decides; where items share lines, the line comes first, then the middle across
@@ -44,18 +46,21 @@ export function dropIndex(others: Box[], point: { x: number; y: number }): numbe
 export function detachStyle(el: HTMLElement): Record<string, string> {
   const before = el.getBoundingClientRect();
   const old = el.getAttribute('style');
+  // `offsetWidth` is a whole number: a word rounded down to it would wrap. A scaled parent leaves only that to go by.
+  const exact = (shown: number, whole: number) => (Math.abs(shown - whole) < 1 ? Math.ceil(shown * 100) / 100 : whole);
   const style: Record<string, string> = {
     position: 'absolute',
     left: `${el.offsetLeft}px`,
     top: `${el.offsetTop}px`,
     margin: '0',
-    width: `${el.offsetWidth}px`,
-    height: `${el.offsetHeight}px`,
+    width: `${exact(before.width, el.offsetWidth)}px`,
+    height: `${exact(before.height, el.offsetHeight)}px`,
     'box-sizing': 'border-box',
   };
   for (const [k, v] of Object.entries(style)) el.style.setProperty(k, v);
   // Screen pixels per page pixel of this element (a scaled parent)
-  const scale = el.offsetWidth ? el.getBoundingClientRect().width / el.offsetWidth : 1;
+  const wide = el.offsetWidth ? el.getBoundingClientRect().width / el.offsetWidth : 1;
+  const scale = Math.abs(before.width - el.offsetWidth) < 1 ? 1 : wide;
   for (let pass = 0; pass < 2; pass++) {
     const now = el.getBoundingClientRect();
     const dx = (before.x - now.x) / scale;

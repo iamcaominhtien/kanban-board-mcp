@@ -29,8 +29,12 @@ export type Live =
   | { kind: 'text'; id: number; child: number | null; text: string }
   | { kind: 'insert'; parent: number; before: number | null; html: string; ids: Renumbering }
   | { kind: 'move'; id: number; parent: number; before: number | null; ids: Renumbering }
+  /** The elements `slots`, which stand in a row, change places among themselves into the order `order`. */
+  | { kind: 'order'; slots: number[]; order: number[]; ids: Renumbering }
   | { kind: 'wrap'; id: number; html: string; ids: Renumbering }
-  | { kind: 'remove'; id: number; ids: Renumbering };
+  | { kind: 'remove'; id: number; ids: Renumbering }
+  /** The editor's own `<style name>` in the head. `ids` is `null` when no element changed its number. */
+  | { kind: 'block'; name: string; css: string | null; ids: Renumbering | null };
 
 /** One undoable step. */
 export interface Change {
@@ -585,6 +589,94 @@ export function move(source: string, id: number, parent: number, index: number):
 }
 
 /**
+ * Move an element among its neighbours: it becomes child number `index` of the same parent, counted without itself.
+ * The elements change places and what is written between them (indentation, comments) stays where it is.
+ */
+export function reorder(source: string, id: number, index: number): Change {
+  const page = readPage(source);
+  const el = get(page, id);
+  const parent = el.parentNode as Element;
+  const kids = parent.childNodes.filter(element);
+  const from = kids.indexOf(el);
+  if (index < 0 || index >= kids.length) throw new EditError(`there is no place ${index}`);
+  if (index === from) return { edits: [], live: [] };
+  const [first, last] = [Math.min(from, index), Math.max(from, index)];
+  const slots = kids.slice(first, last + 1);
+  const between = parent.childNodes.slice(
+    parent.childNodes.indexOf(slots[0]),
+    parent.childNodes.indexOf(slots[slots.length - 1]),
+  );
+  const whole = slots.every((k) => page.ids.has(k) && (k.sourceCodeLocation!.endTag || VOID.has(k.tagName)));
+  // Loose words between them belong to one of them, nobody can say which: only the element itself moves
+  if (!whole || between.some((n) => textNode(n) && n.value.trim()))
+    return move(source, id, page.ids.get(parent) ?? -1, index);
+  const order = slots.filter((k) => k !== el);
+  order.splice(index - first, 0, el);
+  const parts = new Map(slots.map((k) => [k, chunk(page, k)]));
+  const at = parts.get(slots[0])!.start;
+  let made = '';
+  let read = at;
+  /** Where each element's text starts now. */
+  const starts: { was: number; end: number; now: number }[] = [];
+  slots.forEach((slot, i) => {
+    const old = parts.get(slot)!;
+    const now = parts.get(order[i])!;
+    made += source.slice(read, old.start);
+    starts.push({ was: now.start, end: now.start + now.raw.length, now: at + made.length });
+    made += now.raw;
+    read = old.start + old.raw.length;
+  });
+  const edit = { at, remove: source.slice(at, read), insert: made };
+  const m = model(page);
+  const s = m.byId[page.ids.get(parent) ?? -1] ?? m.parents.get(m.byId[id])!;
+  const places = slots.map((k) => s.kids.indexOf(m.byId[page.ids.get(k)!]));
+  places.forEach((p, i) => (s.kids[p] = m.byId[page.ids.get(order[i])!]));
+  const next = applyEdits(source, [edit]);
+  sameElsewhere(m.root, next);
+  const ids = renumbering(page, readPage(next), (o) => {
+    const part = starts.find((p) => o >= p.was && o < p.end);
+    return part ? part.now + (o - part.was) : o;
+  });
+  const idsOf = (list: Element[]) => list.map((k) => page.ids.get(k)!);
+  return { edits: [edit], live: [{ kind: 'order', slots: idsOf(slots), order: idsOf(order), ids }] };
+}
+
+/** Put a copy of an element right after it. */
+export function duplicate(source: string, id: number): Change {
+  const page = readPage(source);
+  const el = get(page, id);
+  const c = chunk(page, el);
+  const parent = el.parentNode as Element;
+  const at = page.ids.get(parent);
+  if (at === undefined) throw new EditError('that place is not written in the page');
+  let text = c.closed;
+  const loc = el.sourceCodeLocation?.attrs?.id;
+  const name = el.attrs.find((a) => a.name === 'id')?.value;
+  // Two parts with one name: a copy that nothing asks for by name goes without it
+  if (
+    loc &&
+    name &&
+    !new RegExp(`#${name.replace(/[^\w-]/g, '\\$&')}(?![\\w-])|=["']?${name.replace(/[^\w-]/g, '\\$&')}["'\\s>]`).test(
+      source.slice(0, loc.startOffset) + source.slice(loc.endOffset),
+    )
+  )
+    text = text.slice(0, loc.startOffset - c.start - 1) + text.slice(loc.endOffset - c.start);
+  const space = /\s*$/.exec(source.slice(0, c.start))![0];
+  const index = parent.childNodes.filter(element).indexOf(el) + 1;
+  return insert(source, at, index, text + space);
+}
+
+/** The numbers of the elements that carry the attribute `name`, by its value. */
+export function elementsWith(source: string, name: string): Map<string, number> {
+  const out = new Map<string, number>();
+  readPage(source).elements.forEach((el, id) => {
+    const a = el.attrs.find((x) => x.name === name);
+    if (a) out.set(a.value, id);
+  });
+  return out;
+}
+
+/**
  * Put an element inside a new one (`<div>` unless `open` names another), where it stands.
  * @param open - The new element's start tag, such as `<div style="display:flex">`.
  * @throws {EditError} When the new element cannot stand there without changing the page around it.
@@ -615,6 +707,59 @@ export function wrap(source: string, id: number, open = '<div>'): Change {
   const at = tagEnd(open, 0);
   const html = `${open.slice(0, at)} data-kb-id="${wrapper}"${open.slice(at)}${close}`;
   return { edits: [edit], live: [{ kind: 'wrap', id, html, ids }] };
+}
+
+/** The rules of the editor's own `<style name>` block, or `null` when the page has none. */
+export function readHeadBlock(source: string, name: string): string | null {
+  const page = readPage(source);
+  const el = page.elements.find((x) => x.tagName === 'style' && x.attrs.some((a) => a.name === name));
+  const loc = el?.sourceCodeLocation;
+  return loc?.endTag ? source.slice(loc.startTag!.endOffset, loc.endTag.startOffset) : null;
+}
+
+/**
+ * Write, replace or (with `null`) take out the editor's own `<style name>` block at the end of the page's head.
+ * @throws {EditError} When the page has no place for it that leaves everything else as it is.
+ */
+export function headBlock(source: string, name: string, css: string | null): Change {
+  if (css !== null && /<\/?style/i.test(css)) throw new EditError('these rules would end the block');
+  const page = readPage(source);
+  const at = page.elements.findIndex((x) => x.tagName === 'style' && x.attrs.some((a) => a.name === name));
+  if (at >= 0) {
+    if (css === null) {
+      const gone = remove(source, at);
+      const ids = (gone.live[0] as { ids: Renumbering }).ids;
+      return { edits: gone.edits, live: [{ kind: 'block', name, css, ids }] };
+    }
+    const loc = page.elements[at].sourceCodeLocation!;
+    if (!loc.endTag) throw new EditError('this block never ends');
+    const from = loc.startTag!.endOffset;
+    const edit = { at: from, remove: source.slice(from, loc.endTag.startOffset), insert: css };
+    return edit.remove === css
+      ? { edits: [], live: [] }
+      : { edits: [edit], live: [{ kind: 'block', name, css, ids: null }] };
+  }
+  if (css === null) return { edits: [], live: [] };
+  const markup = `<style ${name}>${css}</style>`;
+  const head = page.elements.findIndex((x) => x.tagName === 'head');
+  if (head >= 0) {
+    const kids = page.elements[head].childNodes.filter(element).length;
+    const made = insert(source, head, kids, markup);
+    return { edits: made.edits, live: [{ kind: 'block', name, css, ids: (made.live[0] as { ids: Renumbering }).ids }] };
+  }
+  // No head is written: the parser makes one for a style that comes before everything else
+  const html = page.elements.find((x) => x.tagName === 'html')?.sourceCodeLocation?.startTag;
+  const doctype = page.tree.childNodes.find((n) => n.nodeName === '#documentType') as Element | undefined;
+  const spot = html?.endOffset ?? doctype?.sourceCodeLocation?.endOffset ?? (source.startsWith('\uFEFF') ? 1 : 0);
+  const m = model(page);
+  const made = shape(parseFragment(markup)).kids;
+  const inside = (s: Shape, tag: string) => s.kids.find((k): k is Shape => typeof k !== 'string' && k.tag === tag)!;
+  inside(inside(m.root, 'html'), 'head').kids.unshift(...made);
+  const edit = { at: spot, remove: '', insert: markup };
+  const next = applyEdits(source, [edit]);
+  sameElsewhere(m.root, next);
+  const ids = renumbering(page, readPage(next), (o) => (o >= spot ? o + markup.length : o));
+  return { edits: [edit], live: [{ kind: 'block', name, css, ids }] };
 }
 
 /** Several changes, each made on the page the one before left, as one step. */

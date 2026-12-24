@@ -70,6 +70,9 @@ import { RecentlyDeleted } from './safety/RecentlyDeleted';
 import { askWords } from './safety/askWords';
 import { openInNewWindow, openInWorkspaceTab } from '../workspace/workspaceWindow';
 import { BoardAnnotator, type CommentDrawMode } from './BoardAnnotator';
+import { FrameEditor, type FrameEditorHandle } from './edit/FrameEditor';
+import { FrameStore } from './edit/frameStore';
+import type { CanvasFailure } from '../../api/canvases';
 import { CanvasCommentComposer } from './CanvasCommentComposer';
 import { DesignSystemPanel } from './DesignSystemPanel';
 import { buildDesignSystemFrames } from './designSystemBoards';
@@ -116,6 +119,9 @@ const FLY_COVERS = 248;
 const NARROW_PLANE = 780;
 /** The least a frame can be. */
 const LEAST = { w: 320, h: 120 };
+/** A frame is never edited smaller than this: its words could not be read. */
+const EDIT_ZOOM = 0.4;
+const ENTER_MS = 250;
 /** The widest and tallest a frame can be; the server keeps to it too. */
 const MOST = 50_000;
 const PHONE = { w: 390, h: 844 };
@@ -251,6 +257,12 @@ export function CanvasEditor({
   // the board whose page takes clicks and keys (to try a prototype); the others stay pictures the plane can move
   const [tryId, setTryId] = useState<string | null>(null);
   const [source, setSource] = useState<string | null>(null);
+  // the frame whose page is being edited where it stands; it is also the one selected on the plane
+  const [inside, setInside] = useState<string | null>(null);
+  const insideRef = useRef(inside);
+  insideRef.current = inside;
+  const [entering, setEntering] = useState(false);
+  const frameEditor = useRef<FrameEditorHandle>(null);
   const [resizing, setResizing] = useState<string | null>(null);
   const [pinDraft, setPinDraft] = useState<{
     boardId: string | null;
@@ -271,6 +283,7 @@ export function CanvasEditor({
   const pinBusy = useRef(false);
   const [seenViewOnly, setSeenViewOnly] = useState(false);
   const [keys, setKeys] = useState(false);
+  const [pointed, setPointed] = useState<string | null>(null);
   const [dropping, setDropping] = useState(false);
   const [moveDocs, setMoveDocs] = useState(false);
   const [moveBusy, setMoveBusy] = useState(false);
@@ -292,6 +305,7 @@ export function CanvasEditor({
   const rootRef = useRef<HTMLDivElement>(null);
   const noteColor = useRef<NoteColor>('yellow');
   const drag = useRef<Drag | null>(null);
+  const chips = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const replaceInput = useRef<HTMLInputElement>(null);
   const replaceFor = useRef<string | null>(null);
@@ -300,6 +314,42 @@ export function CanvasEditor({
   const pageRef = useRef<string | null>(null);
   pageRef.current = pageId;
   const started = useRef(false);
+
+  // ---- the pages of frames changed by hand ----
+  const [, showStore] = useState(0);
+  const editor = useRef(ed);
+  editor.current = ed;
+  const [store] = useState(
+    () =>
+      new FrameStore(canvasId, {
+        changed: () => showStore((n) => n + 1),
+        saved: (board) => {
+          editor.current.ownSave(board);
+          void editor.current.reload().catch(() => undefined);
+        },
+        failed: () => undefined, // the card over the plane reads it from the store
+      }),
+  );
+  useEffect(() => () => void store.close(), [store]);
+  const contentRev = (id: string) => ed.current()?.boards.find((b) => b.id === id)?.content?.rev ?? 0;
+  ed.pages.current = {
+    text: (id, path) => store.text(id, path, contentRev(id)),
+    load: (id) => store.load(id, contentRev(id)),
+    apply: ({ boardId, text, tag }, dir) => {
+      store.set(boardId, text);
+      if (insideRef.current === boardId && frameEditor.current) return frameEditor.current.travelled(tag, dir);
+      // nobody is in the frame: what it shows is what the server has
+      void store.leave(boardId);
+      say(`${dir === 'undo' ? 'Undone' : 'Done again'} in “${boardById(boardId)?.name ?? 'a frame'}”.`);
+    },
+    lost: () => say('That change was in a frame that is not here any more, so it was left out.'),
+  };
+  /** Save everything: what was typed in a frame, then the plane. */
+  const saveAll = async () => {
+    frameEditor.current?.finish();
+    const pages = await store.flush();
+    return (await editor.current.saveNow()) && pages;
+  };
 
   const ready = ed.status === 'ready';
   const threadsQ = useCanvasThreads(canvasId, ready);
@@ -341,7 +391,10 @@ export function CanvasEditor({
   const [frameTick, setFrameTick] = useState(0);
   const bumpFrames = useCallback(() => setFrameTick((t) => t + 1), []);
   const frameOf = useCallback(
-    (id: string) => planeRef.current?.querySelector<HTMLIFrameElement>(`[data-item="${id}"] iframe`) ?? null,
+    (id: string) => {
+      const item = planeRef.current?.querySelector(`[data-item="${id}"]`);
+      return item?.querySelector<HTMLIFrameElement>('iframe[data-copy]') ?? item?.querySelector('iframe') ?? null;
+    },
     [planeRef],
   );
   const anchorFor = (b: CanvasBoard, fx: number, fy: number): PinAnchor | null => {
@@ -416,8 +469,8 @@ export function CanvasEditor({
   }, [leftWidth]);
 
   // ---- the view of a page tab is remembered for each person ----
-  const fit = useCallback(
-    (ids?: string[]) => {
+  const viewFor = useCallback(
+    (ids?: string[]): View => {
       const rects = ids?.length
         ? ids.map((id) => rectOf(id)).filter((r): r is Rect => !!r)
         : [
@@ -431,7 +484,7 @@ export function CanvasEditor({
             })),
           ];
       const box = boundsOf(rects);
-      if (!box) return setView({ zoom: 1, x: 0, y: 0 });
+      if (!box) return { zoom: 1, x: 0, y: 0 };
       // only the part that no list, panel or bar covers
       const l = flyOpen ? FLY_COVERS : 0;
       const below = narrow ? (showMap ? 200 : 140) : showMap ? 128 : 84;
@@ -439,10 +492,11 @@ export function CanvasEditor({
       const above = ids?.length ? 68 : 30;
       const room = { w: freeW - l, h: Math.max(200, win.h - above - below) };
       const v = fitView(box, room, 24, ids?.length ? 2 : 1);
-      setView({ ...v, x: v.x - l / v.zoom, y: v.y - above / v.zoom });
+      return { ...v, x: v.x - l / v.zoom, y: v.y - above / v.zoom };
     },
     [pageBoards, pageNotes, pageLabels, rectOf, win, flyOpen, freeW, narrow, showMap],
   );
+  const fit = useCallback((ids?: string[]) => setView(viewFor(ids)), [viewFor]);
   // for what was only just added: it is on the plane by the time the picture is drawn
   const fitRef = useRef(fit);
   fitRef.current = fit;
@@ -663,6 +717,12 @@ export function CanvasEditor({
       return;
     }
     if (e.button !== 0) return;
+    if (inside && tool === 'select') {
+      // beside the frame: first nothing is selected in it, then it is left
+      if (frameEditor.current?.selected()) frameEditor.current.clear();
+      else void leaveFrame();
+      return;
+    }
     const hit = hitOf(t);
     const handleEl = t.closest('[data-handle]') as HTMLElement | null;
     if (handleEl && canEdit) {
@@ -912,6 +972,7 @@ export function CanvasEditor({
 
   const onWheel = (e: WheelEvent) => {
     e.preventDefault();
+    if (moving.current) return;
     const s = local(e);
     if (e.ctrlKey || e.metaKey) setView((v) => zoomAt(v, Math.exp(-e.deltaY * 0.0022), s));
     else
@@ -946,7 +1007,8 @@ export function CanvasEditor({
   const editBoard = (id: string) => {
     const b = boardById(id);
     if (!b) return;
-    if (b.kind === 'html' || b.kind === 'empty') setSource(id);
+    if (canEnter(b)) enter(id);
+    else if (b.kind === 'html' || b.kind === 'empty') openCode(id);
     else if (!canEdit) return;
     else if (b.kind === 'sketch' && b.ref && canvas) {
       void sketchApi
@@ -978,6 +1040,115 @@ export function CanvasEditor({
         .then((r) => (r ? doAddBoard('sketch', { ref: r.id, name: r.title }) : null));
     }
   };
+  // ---- editing a frame where it stands ----
+  const moving = useRef<number | undefined>(undefined);
+  useEffect(() => () => void (moving.current && cancelAnimationFrame(moving.current)), []);
+  /** Bring the plane to a view in a moment, not with a jump. */
+  const glideTo = (to: View, then: () => void) => {
+    const from = viewRef.current;
+    const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const began = performance.now();
+    const step = () => {
+      const t = still ? 1 : Math.min(1, (performance.now() - began) / ENTER_MS);
+      const k = 1 - (1 - t) ** 3;
+      const zoom = from.zoom * (to.zoom / from.zoom) ** k;
+      // the place under the pointer of a zoom: x and y go with how much of the zoom is done
+      const part = to.zoom === from.zoom ? k : (1 / from.zoom - 1 / zoom) / (1 / from.zoom - 1 / to.zoom);
+      setView(t === 1 ? to : { zoom, x: from.x + (to.x - from.x) * part, y: from.y + (to.y - from.y) * part });
+      moving.current = t === 1 ? undefined : requestAnimationFrame(step);
+      if (t === 1) then();
+    };
+    if (moving.current) cancelAnimationFrame(moving.current);
+    step();
+  };
+  const canEnter = (b: CanvasBoard | null | undefined): boolean =>
+    canEdit && !!b && b.kind === 'html' && !!b.content && version === null;
+  const enter = (id: string) => {
+    const b = boardById(id);
+    if (!b || !canEnter(b) || inside === id) return;
+    const held = ed.locks.find((l) => l.boardId === id && l.holder !== me);
+    if (held) return say(`${held.holder} is editing this frame. Try again when they finish.`);
+    showPageOf(b);
+    setTryId(null);
+    setTool('select');
+    setThread((t) => (t?.place === 'card' ? null : t));
+    setFly(null);
+    setSel([id]);
+    setInside(id);
+    const v = viewRef.current;
+    const seen =
+      b.page === pageId &&
+      v.zoom >= EDIT_ZOOM &&
+      (b.x - v.x) * v.zoom >= 0 &&
+      (b.y - v.y) * v.zoom >= 22 &&
+      (b.x + b.w - v.x) * v.zoom <= freeW &&
+      (b.y + b.h - v.y) * v.zoom <= win.h;
+    if (seen) return;
+    const to = viewFor([id]);
+    if (to.zoom < EDIT_ZOOM) {
+      // too long to show whole: its top
+      to.zoom = EDIT_ZOOM;
+      to.x = b.x + b.w / 2 - freeW / 2 / EDIT_ZOOM;
+      to.y = b.y - 68 / EDIT_ZOOM;
+    }
+    setEntering(true);
+    glideTo(to, () => setEntering(false));
+  };
+  /** Take the edit copy away once the frame itself shows what was made in it. */
+  const retire = (id: string) => {
+    const host = planeRef.current?.querySelector(`[data-copy-host="${id}"]`);
+    const copy = host?.querySelector('iframe[data-copy]');
+    if (!host || !copy) return;
+    const look = () => {
+      if (!copy.isConnected || insideRef.current === id) return;
+      const f = store.get(id);
+      const own = host.parentElement?.querySelector<HTMLIFrameElement>('iframe[data-testid="board-iframe"]');
+      const there =
+        !f ||
+        (!f.saver.dirty &&
+          contentRevRef.current(id) >= f.saver.rev &&
+          (!own ||
+            (own.src.includes(`/r/${contentRevRef.current(id)}/`) &&
+              own.style.opacity === '1' &&
+              own.dataset.loaded !== undefined)));
+      if (there) copy.remove();
+      else window.setTimeout(look, 150);
+    };
+    look();
+  };
+  const contentRevRef = useRef(contentRev);
+  contentRevRef.current = contentRev;
+  const leaveFrame = () => {
+    const id = insideRef.current;
+    if (!id) return Promise.resolve(true);
+    frameEditor.current?.cancel();
+    frameEditor.current?.finish();
+    if (moving.current) cancelAnimationFrame(moving.current);
+    moving.current = undefined;
+    insideRef.current = null;
+    setEntering(false);
+    setInside(null);
+    const saved = store.leave(id);
+    retire(id);
+    return saved;
+  };
+  const leaveFrameRef = useRef(leaveFrame);
+  leaveFrameRef.current = leaveFrame;
+  // anything that selects something else, shows another page or an older version leaves the frame
+  const gone = !!inside && !!doc && !doc.boards.some((b) => b.id === inside);
+  const elsewhere = !!inside && (sel.length !== 1 || sel[0] !== inside || version !== null || tryId !== null);
+  useEffect(() => {
+    if (gone && insideRef.current) {
+      store.forget(insideRef.current);
+      say('This frame was deleted somewhere else.');
+    }
+    if (gone || elsewhere) void leaveFrameRef.current();
+  }, [gone, elsewhere, store, say]);
+  /** The code view and the files of a frame work on what the server has. */
+  const openCode = (id: string) =>
+    void (inside === id ? leaveFrame() : store.leave(id)).then((ok) => {
+      if (ok) setSource(id);
+    });
   const removeSelection = (only: string[] = sel.filter((id) => (boardById(id)?.page ?? pageId) === pageId)) => {
     if (!canEdit || !only.length) return;
     const ids = new Set(only);
@@ -1083,7 +1254,7 @@ export function CanvasEditor({
   }, [restored, doc]); // eslint-disable-line react-hooks/exhaustive-deps
   // ---- earlier versions of one frame ----
   const bringFrameBack = async (boardId: string, entry: EarlierEntry, base: number | null) => {
-    await ed.saveNow();
+    await saveAll();
     const name = boardById(boardId)?.name ?? 'the frame';
     const out = await bringBack(canvasId, boardId, entry.rev, base);
     ed.ownSave(out.board);
@@ -1120,6 +1291,7 @@ export function CanvasEditor({
   const duplicate = async (boards: CanvasBoard[] = selectedBoards) => {
     if (!canEdit || !boards.length) return;
     const made: string[] = [];
+    await saveAll();
     for (const b of boards) {
       try {
         made.push((await duplicateBoard(canvasId, b.id)).board.id);
@@ -1164,7 +1336,7 @@ export function CanvasEditor({
     );
   /** Save what is on screen before it is shown or downloaded, and say so when that did not work. */
   const settle = async () => {
-    if (await ed.saveNow()) return;
+    if (await saveAll()) return;
     say('Not everything is saved yet. This is the canvas as it was last saved.');
   };
   /** `name`: the file name, when the server does not give one; a link with it never leaves the canvas. */
@@ -1221,7 +1393,7 @@ export function CanvasEditor({
   };
   const done = async () => {
     setBusy(true);
-    const ok = await ed.saveNow();
+    const ok = await saveAll();
     if (!ok) {
       setBusy(false);
       say(
@@ -1249,7 +1421,9 @@ export function CanvasEditor({
     }
   };
   const leave = async () => {
-    if (!isPage) await ed.saveNow();
+    frameEditor.current?.finish();
+    if (!isPage) await saveAll();
+    await store.close();
     void qc.invalidateQueries({ queryKey: canvasKeys.one(canvasId) });
     if (canvas) onClose({ id: canvas.id, title: canvas.title, markdown: canvasMarkdown(canvas), canvas });
     else onClose(null);
@@ -1311,6 +1485,7 @@ export function CanvasEditor({
   const later = useRef({ leaveOrAsk, goPage: (_pid: string) => {} });
   const saveCopyOfCanvas = async () => {
     try {
+      await saveAll();
       const c = await ed.saveCopy();
       if (!c) return;
       void copyText(canvasMarkdown(c));
@@ -1462,7 +1637,8 @@ export function CanvasEditor({
         heldBy,
         moves: animatedOf(b),
         live: !isSnapshot(view.zoom),
-        open: () => api.openViewer({ id: canvasId, boardId: b.id, pageId: b.page }),
+        enter: canEnter(b) ? () => enter(b.id) : undefined,
+        open: () => void saveAll().then(() => api.openViewer({ id: canvasId, boardId: b.id, pageId: b.page })),
         edit: () => editBoard(b.id),
         tryIt: () => {
           showPageOf(b);
@@ -1479,6 +1655,7 @@ export function CanvasEditor({
         customSize: () => setAsking({ what: 'size', id: b.id }),
         duplicate: () => void duplicate([b]),
         replace: () => {
+          void leaveFrame();
           replaceFor.current = b.id;
           replaceInput.current?.click();
         },
@@ -1493,7 +1670,7 @@ export function CanvasEditor({
         link: () => copy(canvasMarkdown(canvas, b.id)),
         present: () => void present(b.id),
         earlier: () => setEarlierFor(b.id),
-        code: () => setSource(b.id),
+        code: () => openCode(b.id),
         remove: () => removeSelection([b.id]),
       }),
     });
@@ -1545,7 +1722,7 @@ export function CanvasEditor({
         pageEntries,
         copy: () => void saveCopyOfCanvas(),
         download: (kind) => downloadKind(kind, b),
-        code: () => b && setSource(b.id),
+        code: () => b && openCode(b.id),
         styles: () => openTab('design'),
         keys: () => setKeys(true),
         link: () => copy(canvasMarkdown(canvas)),
@@ -1574,14 +1751,16 @@ export function CanvasEditor({
   };
   /** Escape takes away one thing at a time, the nearest first, and closes the editor only when nothing is left. */
   const escape = () => {
-    if (cancelDrag()) return;
+    if (cancelDrag() || frameEditor.current?.cancel()) return;
     if (menu) setMenu(null);
     else if (tryId) setTryId(null);
     else if (pinDraft) closeDraft();
     else if (rubber) setRubber(null);
     else if (tool !== 'select') setTool('select');
     else if (thread?.place === 'card') setThread(null);
-    else if (version !== null) setVersion(null);
+    else if (inside) {
+      if (!frameEditor.current?.up()) void leaveFrame();
+    } else if (version !== null) setVersion(null);
     else if (fly) closeFly();
     else if (rightOpen && history) closeRight();
     else if (rightOpen && thread) setThread(null);
@@ -1656,6 +1835,18 @@ export function CanvasEditor({
         openFind();
         return;
       }
+      if (inside && key !== 'escape') {
+        // the keys of the frame that is open; none of them may reach the frame itself
+        const elsewhereOnScreen =
+          !!t.closest('[role="menu"], [data-fly], [data-right]') ||
+          (key === 'enter' && !!t.closest('button, a, [role="button"]')) ||
+          (key === 'tab' && t !== planeRef.current && t !== document.body);
+        if (elsewhereOnScreen && (key === 'enter' || key === 'tab' || key.startsWith('arrow'))) return;
+        if (tool === 'select' && frameEditor.current?.key(e)) return e.preventDefault();
+        if (key === 'e' && !mod && !e.shiftKey) return openCode(inside);
+        if (key === 'tab' || (!mod && ['b', 'n', 'a', 't', 'delete', 'backspace', 'enter'].includes(key))) return;
+        if (key.startsWith('arrow') || (mod && key === 'd')) return e.preventDefault();
+      }
       if (mod && key === 'd') {
         e.preventDefault();
         void duplicate();
@@ -1710,7 +1901,7 @@ export function CanvasEditor({
       if (key === 'f') return setFocus((v) => !v);
       if (key === 'p') return void present();
       if (key === 'i' && oneBoard?.kind === 'html') return setTryId((v) => (v === oneBoard.id ? null : oneBoard.id));
-      if (key === 'e' && oneBoard) return editBoard(oneBoard.id);
+      if (key === 'e' && oneBoard) return canEnter(oneBoard) ? openCode(oneBoard.id) : editBoard(oneBoard.id);
       if (key === 'enter' && oneBoard) {
         if (t.closest('button, a, [role="button"]')) return; // Enter presses what has the focus
         return canEdit ? editBoard(oneBoard.id) : void present(oneBoard.id);
@@ -1797,9 +1988,12 @@ export function CanvasEditor({
   const framesShown = standing || (flyOpen && fly === 'frames');
   const openCard = thread?.place === 'card' ? threads.find((t) => t.id === thread.id) : undefined;
   const openInPanel = thread?.place === 'panel' ? (threads.find((t) => t.id === thread.id) ?? null) : null;
-  const barFor = oneBoard && sel.length === 1 && !drag.current?.moved && tryId !== oneBoard.id ? oneBoard : null;
+  const barFor =
+    oneBoard && !inside && sel.length === 1 && !drag.current?.moved && tryId !== oneBoard.id ? oneBoard : null;
   const oneNote = canEdit && sel.length === 1 ? pageNotes.find((n) => n.id === sel[0]) : undefined;
   const oneLabel = canEdit && sel.length === 1 ? pageLabels.find((l) => l.id === sel[0]) : undefined;
+  const insideBoard = inside ? pageBoards.find((b) => b.id === inside) : undefined;
+  const troubled = store.failed();
   const shownMap = showMap && !focus && !empty;
   const reorder = (list: 'pages' | 'boards', ids: string[]) =>
     ed.mutate((d) => {
@@ -1950,7 +2144,7 @@ export function CanvasEditor({
       canvasId={canvasId}
       me={me}
       canEdit={canEdit}
-      settle={ed.saveNow}
+      settle={saveAll}
       onRestored={onRestored}
       onCount={setDeletedCount}
       counted={deletedCount}
@@ -2104,7 +2298,8 @@ export function CanvasEditor({
           })()}
       </svg>
       {pageBoards.map((b) => {
-        const inView = !viewRect || tryId === b.id || intersects(viewRect, { x: b.x, y: b.y, w: b.w, h: b.h });
+        const inView =
+          !viewRect || tryId === b.id || inside === b.id || intersects(viewRect, { x: b.x, y: b.y, w: b.w, h: b.h });
         return (
           <div
             key={b.id}
@@ -2114,11 +2309,29 @@ export function CanvasEditor({
               top: b.y,
               width: b.w,
               height: b.h,
+              opacity: inside && inside !== b.id ? 0.45 : undefined,
               // the hairline and the shadow keep their size on screen
               boxShadow: `0 0 0 ${1 / z}px rgba(60, 70, 62, 0.45), 0 ${6 / z}px ${18 / z}px rgba(0, 0, 0, 0.2)`,
             }}
           >
-            <div className={planeStyles.body} data-item={b.id} data-kind="board" data-testid="canvas-board">
+            <div
+              className={planeStyles.body}
+              data-item={b.id}
+              data-kind="board"
+              data-testid="canvas-board"
+              data-hint={
+                inside || tool !== 'select'
+                  ? undefined
+                  : canEnter(b)
+                    ? 'Double click to open'
+                    : !canEdit
+                      ? 'Double click to present'
+                      : undefined
+              }
+              data-hint-side="top"
+              onPointerEnter={() => setPointed(b.id)}
+              onPointerLeave={() => setPointed((p) => (p === b.id ? null : p))}
+            >
               {inView && (
                 <MemoFrame
                   canvasId={canvasId}
@@ -2131,6 +2344,8 @@ export function CanvasEditor({
                   hideEmptyLabel
                 />
               )}
+              {/* the copy a person edits is put here, over the page itself */}
+              <div data-copy-host={b.id} style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }} />
             </div>
           </div>
         );
@@ -2235,16 +2450,36 @@ export function CanvasEditor({
     </div>
   );
   const frameMarks = (b: CanvasBoard) => {
-    const selected = sel.includes(b.id);
+    const selected = sel.includes(b.id) && !inside;
     const lock = lockOf(b.id);
     const lockedByOther = !!lock && lock.holder !== me;
     const bw = b.w * z;
     const bh = b.h * z;
     const naming = renaming?.at === 'plane' && renaming.id === b.id;
     const edge =
-      tryId === b.id ? planeStyles.edgeTry : selected ? planeStyles.edgeOn : b.aiSavedBy ? planeStyles.edgeAi : '';
+      tryId === b.id
+        ? planeStyles.edgeTry
+        : selected
+          ? planeStyles.edgeOn
+          : inside === b.id
+            ? ''
+            : pointed === b.id && !inside && tool === 'select'
+              ? planeStyles.edgePointed
+              : b.aiSavedBy
+                ? planeStyles.edgeAi
+                : '';
     return (
-      <div key={b.id} className={planeStyles.mark} style={{ left: sx(b.x), top: sy(b.y), width: bw, height: bh }}>
+      <div
+        key={b.id}
+        className={planeStyles.mark}
+        style={{
+          left: sx(b.x),
+          top: sy(b.y),
+          width: bw,
+          height: bh,
+          opacity: inside && inside !== b.id ? 0.45 : undefined,
+        }}
+      >
         {(b.kind === 'empty' || (b.kind === 'html' && !b.content)) && (
           <div className={planeStyles.none} data-testid="board-empty-label">
             {bw >= 90 && bh >= 30 ? 'Empty frame' : ''}
@@ -2417,6 +2652,67 @@ export function CanvasEditor({
           </span>
         );
       })}
+      {insideBoard && (
+        <FrameEditor
+          key={insideBoard.id}
+          handle={frameEditor}
+          canvasId={canvasId}
+          board={insideBoard}
+          store={store}
+          limitBytes={canvas.limits.boardBytes}
+          at={{ left: sx(insideBoard.x), top: sy(insideBoard.y) }}
+          zoom={z}
+          room={{ w: freeW, h: win.h }}
+          clear={{
+            left: chips.current?.offsetWidth ? chips.current.offsetWidth + 24 : 8,
+            right: hiddenTab && !rightOpen ? 140 : 8,
+            height: 62,
+          }}
+          passive={tool !== 'select' || space}
+          entering={entering}
+          host={() => planeRef.current?.querySelector<HTMLElement>(`[data-copy-host="${insideBoard.id}"]`) ?? null}
+          record={ed.recordFrame}
+          merge={ed.mergeFrame}
+          undoTo={(tag) => {
+            hideMessage();
+            ed.undoFrameTo(tag);
+          }}
+          onPress={() => {
+            if (pinDraft && pinText.trim()) {
+              window.setTimeout(() => orAsk(() => undefined), 0);
+              return false;
+            }
+            setPinDraft(null);
+            setThread((t) => (t?.place === 'card' ? null : t));
+            planeRef.current?.focus({ preventScroll: true });
+            return true;
+          }}
+          onPan={(dx, dy) => setView((v) => ({ ...v, x: v.x - dx / v.zoom, y: v.y - dy / v.zoom }))}
+          onMenu={(at, entries, label, testId) => showMenu({ at, entries, label, testId })}
+          onComment={
+            canComment
+              ? (x, y) =>
+                  orAsk(() => {
+                    setThread(null);
+                    setPinText('');
+                    setPinDraft({
+                      boardId: insideBoard.id,
+                      x: Math.min(1, Math.max(0, x)),
+                      y: Math.min(1, Math.max(0, y)),
+                      page: insideBoard.page,
+                      anchor: anchorFor(insideBoard, x, y),
+                    });
+                  })
+              : undefined
+          }
+          onLeave={() => void leaveFrame()}
+          onFail={(e) => {
+            void leaveFrame();
+            fail('Could not open the frame', e);
+          }}
+          say={say}
+        />
+      )}
       {pageBoards.map(frameMarks)}
       {canEdit &&
         !looking &&
@@ -2460,7 +2756,11 @@ export function CanvasEditor({
           <button
             type="button"
             className={shell.btn}
-            onClick={() => api.openViewer({ id: canvasId, boardId: barFor.id, pageId: pageId ?? undefined })}
+            onClick={() =>
+              void saveAll().then(() =>
+                api.openViewer({ id: canvasId, boardId: barFor.id, pageId: pageId ?? undefined }),
+              )
+            }
             data-testid="canvas-board-open"
           >
             Large view
@@ -2597,6 +2897,7 @@ export function CanvasEditor({
         if (kind === 'board') {
           if (!canEdit) void present(id);
           else if (el.dataset.frameName !== undefined) setRenaming({ id, at: 'plane' });
+          else if (boardById(id)?.kind === 'image') fit([id]);
           else editBoard(id);
         } else if (!canEdit) return;
         else if (kind === 'note') setEditNote(id);
@@ -2682,7 +2983,7 @@ export function CanvasEditor({
                 setVersion(null);
                 void reload();
               }}
-              settle={ed.saveNow}
+              settle={saveAll}
               frameName={(id) => boardById(id)?.name ?? 'a frame'}
               say={say}
               hideMessage={hideMessage}
@@ -2777,12 +3078,72 @@ export function CanvasEditor({
 
   const sized = asking?.what === 'size' ? boardById(asking.id) : undefined;
   const arrow = asking?.what === 'arrow' ? doc.arrows.find((a) => a.id === asking.id) : undefined;
+  const pagesState = store.state();
   const saved =
-    ed.save === 'saving'
+    ed.save === 'saving' || (pagesState === 'saving' && ed.save === 'idle' && !ed.conflict)
       ? 'Saving…'
-      : ed.draftKept || ed.conflict || ed.save !== 'idle'
+      : pagesState === 'failed' || ed.draftKept || ed.conflict || ed.save !== 'idle'
         ? 'Kept on this computer'
         : 'Saved';
+
+  const allFrames = (
+    <div className={shell.float}>
+      <button
+        type="button"
+        className={shell.btn}
+        onClick={() => {
+          void leaveFrame();
+          planeRef.current?.focus({ preventScroll: true });
+        }}
+        data-testid="canvas-all-frames"
+      >
+        <ShellIcon name="left" size={14} /> All frames
+      </button>
+    </div>
+  );
+  /** Why the page of a frame could not be saved, and what can be done. */
+  const pageTrouble = (id: string, failure: CanvasFailure) => {
+    const name = boardById(id)?.name ?? 'this frame';
+    const tryAgain = (rev?: number) => () => void store.retry(id, rev);
+    const giveUp = () => {
+      store.forget(id);
+      void leaveFrame();
+      void reload();
+    };
+    if (failure.code === 'board_conflict')
+      return (
+        <Trouble
+          title={`${failure.latestAuthor ?? 'Someone'} changed “${name}” too`}
+          testId="canvas-frame-conflict"
+          actions={[
+            { label: 'Keep mine', main: true, run: tryAgain(failure.latestRev ?? undefined) },
+            { label: 'Use theirs', run: giveUp, testId: 'canvas-frame-theirs' },
+          ]}
+        >
+          <p>
+            Your changes are kept on this computer. Keep yours, and theirs stays in “Earlier versions of this frame”, or
+            use theirs.
+          </p>
+        </Trouble>
+      );
+    const held = failure.code === 'board_locked';
+    return (
+      <Trouble
+        title={held ? `${failure.holder ?? 'Someone'} is editing “${name}”` : `Could not save “${name}”`}
+        testId="canvas-frame-failed"
+        actions={[
+          { label: 'Try again', main: true, run: tryAgain() },
+          ...(held ? [{ label: 'Drop my changes', run: giveUp }] : []),
+        ]}
+      >
+        <p>
+          Your changes are kept on this computer.{' '}
+          {held ? 'Try again when they finish.' : 'Try again when the connection is back.'}
+        </p>
+        {!held && !TRADE_WORDS.test(failure.message) && failure.code !== 'offline' && <p>{failure.message}</p>}
+      </Trouble>
+    );
+  };
 
   const content = (
     <SayContext.Provider value={say}>
@@ -2826,7 +3187,7 @@ export function CanvasEditor({
             history={history}
             onHistory={() => {
               if (history) return closeRight();
-              void ed.saveNow();
+              void saveAll();
               setHistory(true);
             }}
             comments={rightOpen && !history && tab === 'comments'}
@@ -2857,32 +3218,40 @@ export function CanvasEditor({
               />
             )}
             <div
-              className={`${shell.chrome} ${rightOpen ? shell.chromeSide : ''} ${ed.conflict || ed.save === 'error' || ed.save === 'offline' ? shell.chromeOver : ''}`}
+              className={`${shell.chrome} ${rightOpen ? shell.chromeSide : ''} ${troubled || ed.conflict || ed.save === 'error' || ed.save === 'offline' ? shell.chromeOver : ''}`}
             >
               {focus ? (
-                <div className={`${shell.float} ${shell.showLeft}`} data-ui>
-                  <button
-                    type="button"
-                    className={shell.btn}
-                    onClick={() => setFocus(false)}
-                    data-testid="canvas-leave-focus"
-                  >
-                    <ShellIcon name="close" size={14} /> Leave focus <span className={shell.hintKey}>F</span>
-                  </button>
+                <div ref={chips} className={shell.chips} data-ui>
+                  {inside && allFrames}
+                  <div className={shell.float}>
+                    <button
+                      type="button"
+                      className={shell.btn}
+                      onClick={() => setFocus(false)}
+                      data-testid="canvas-leave-focus"
+                    >
+                      <ShellIcon name="close" size={14} /> Leave focus <span className={shell.hintKey}>F</span>
+                    </button>
+                  </div>
                 </div>
               ) : (
                 <>
-                  {left === 'hidden' && !looking && (
-                    <div className={`${shell.float} ${shell.showLeft}`} data-ui>
-                      <button
-                        type="button"
-                        className={shell.btn}
-                        aria-label="Show panel: pages and frames"
-                        onClick={() => setLeft('auto')}
-                        data-testid="canvas-left-show"
-                      >
-                        <ShellIcon name="panel" size={14} /> Show panel
-                      </button>
+                  {(left === 'hidden' || inside) && !looking && (
+                    <div ref={chips} className={shell.chips} data-ui>
+                      {inside && allFrames}
+                      {left === 'hidden' && (
+                        <div className={shell.float}>
+                          <button
+                            type="button"
+                            className={shell.btn}
+                            aria-label="Show panel: pages and frames"
+                            onClick={() => setLeft('auto')}
+                            data-testid="canvas-left-show"
+                          >
+                            <ShellIcon name="panel" size={14} /> Show panel
+                          </button>
+                        </div>
+                      )}
                     </div>
                   )}
                   {hiddenTab && !rightOpen && !looking && (
@@ -2929,6 +3298,12 @@ export function CanvasEditor({
                   {ed.save === 'error' && ed.failure && !TRADE_WORDS.test(ed.failure) && <p>{ed.failure}</p>}
                 </Trouble>
               )}
+              {!looking &&
+                !ed.conflict &&
+                ed.save !== 'error' &&
+                ed.save !== 'offline' &&
+                troubled?.failure &&
+                pageTrouble(troubled.boardId, troubled.failure)}
               {!canEdit && !looking && !focus && left !== 'hidden' && !seenViewOnly && (
                 <div className={shell.banner} role="status" data-ui data-testid="canvas-view-only-line">
                   <ShellIcon name="info" />
@@ -2969,6 +3344,7 @@ export function CanvasEditor({
                     canSketch={sketchApi.available}
                     canDiagram={!!diagrams && !!canvas.projectId}
                     onAdd={addFrom}
+                    inside={!!inside}
                   />
                 </>
               )}

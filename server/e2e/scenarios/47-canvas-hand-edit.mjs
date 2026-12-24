@@ -1,0 +1,402 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { ensureProject, addMember, createTicket } from '../lib/ui.mjs';
+
+// Changing a frame directly on the canvas: going into it and out again, words, order, size, a thing placed freely, all
+// undone to the first bytes; the rules an earlier editor left in a frame; a frame that draws itself (asked first, kept as
+// it looks, its pin, its earlier version; a size alone asks nothing and the part keeps moving); the same controls inside
+// a narrow window. Left out: adding things and the panel of a part (they come later).
+const page = (css, body, head = '') =>
+  `<!doctype html>\n<html lang="vi">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width">\n<style>\n  body{margin:0;padding:24px;font-family:system-ui,sans-serif;background:#fff;color:#1c2620}\n  ${css}\n</style>${head}\n</head>\n<body>\n${body}\n</body>\n</html>\n`;
+const CARDS = `<h1>Chào mừng trở lại</h1>
+<div class="list">
+  <!-- one -->
+  <div class="card" id="c1"><b>Thiết kế</b>2 ngày <span class="badge">Mới</span></div>
+  <!-- two -->
+  <div class="card"   id="c2"><b>Kiểm thử</b>3 ngày</div>
+  <div class="card" id="c3"><b>Phát hành</b>4 ngày</div>
+</div>`;
+const CARDS_CSS =
+  'h1{margin:0 0 12px;font-size:22px} .list{display:flex;flex-direction:column;gap:12px} .card{border:1px solid #d7dbd1;border-radius:12px;padding:14px} .card b{display:block} .badge{display:inline-block;padding:2px 10px;background:#c2410c;color:#fff}';
+const FRAMES = {
+  still: page(CARDS_CSS, CARDS),
+  // its looks arrive while it runs; its words are written
+  styled: page('', CARDS, `\n<script>const s = document.createElement('style'); s.textContent = ${JSON.stringify(CARDS_CSS)}; document.head.appendChild(s);</script>`),
+  oldedits: page(
+    'h1{font-size:20px} .cta{background:#999;width:120px;height:44px;border:0;color:#fff}',
+    '<h1>Giá gói</h1>\n<p>Trả theo tháng.</p>\n<button class="cta" type="button">Chọn gói</button>',
+    '\n<style data-kb-edits>\nh1 { color: rgb(180, 40, 20) !important; }\n.cta { background-color: rgb(20, 90, 160) !important; width: 220px !important; }\n</style>',
+  ),
+  drawn: page(
+    'h1{margin:0 0 12px;font-size:22px} canvas{display:block}',
+    `<div id="app"></div>
+<script>
+  const app = document.getElementById('app');
+  app.innerHTML = '<h1>Doanh thu tuần</h1><p>Đơn mới: <b>128</b></p><canvas width="300" height="100"></canvas><button type="button">Bấm 0</button>';
+  const g = app.querySelector('canvas').getContext('2d');
+  [40, 75, 55].forEach((v, i) => { g.fillStyle = '#2e6f40'; g.fillRect(i * 60 + 10, 100 - v, 40, v); });
+  let n = 0;
+  app.querySelector('button').onclick = (e) => { e.target.textContent = 'Bấm ' + (++n); };
+</script>`,
+  ),
+  meter: page(
+    '.track{position:relative;height:90px;width:300px;background:#f3f4ef} .mover{position:absolute;top:15px;left:20px;width:60px;height:40px;background:#c2410c;color:#fff}',
+    `<h1>Tiến độ</h1>
+<div id="widget"></div>
+<script>
+  let clicks = 0;
+  const widget = document.getElementById('widget');
+  function draw() {
+    widget.innerHTML = '<div class="track"><div class="mover">' + clicks + '</div></div>';
+    widget.querySelector('.mover').onclick = () => { clicks++; draw(); };
+  }
+  draw();
+</script>`,
+  ),
+};
+
+export default {
+  name: 'Canvas: a frame changed by hand on the canvas',
+  async run(s) {
+    const p = s.page;
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'kb-hand-'));
+    for (const [name, text] of Object.entries(FRAMES)) {
+      fs.mkdirSync(path.join(folder, name));
+      fs.writeFileSync(path.join(folder, name, 'index.html'), text);
+    }
+    const until = async (fn, what, ms = 8000) => {
+      const t0 = Date.now();
+      for (;;) {
+        if (await fn().catch(() => false)) return;
+        if (Date.now() - t0 > ms) throw new Error(`timed out waiting for: ${what}`);
+        await p.waitForTimeout(80);
+      }
+    };
+    const same = (got, want, what) => {
+      if (JSON.stringify(got) !== JSON.stringify(want)) throw new Error(`${what}: ${JSON.stringify(got)}, not ${JSON.stringify(want)}`);
+    };
+    const api = (method, url, data, actor = 'user') => p.request.fetch(new URL(url, s.server.base).href, { method, headers: { 'X-Actor': actor }, data });
+    let cv = '';
+    const idOf = {};
+    const frameOf = async (name) => (await (await api('GET', `/canvases/${cv}`)).json()).doc.boards.find((b) => b.name === name);
+    const bytesOf = async (name) => {
+      const b = await frameOf(name);
+      return (await (await api('GET', `/canvases/${cv}/boards/${b.id}/source`)).json()).files[0].text;
+    };
+    const plane = () => p.getByTestId('canvas-plane');
+    const copy = () => p.getByTestId('board-edit-copy');
+    const chosen = () => p.getByTestId('frame-selected');
+    const label = (name) => plane().locator('[data-frame-name]').filter({ has: p.locator('[data-cut]').filter({ hasText: new RegExp(`^${name}$`) }) }).first();
+    const board = (name) => plane().locator(`[data-testid="canvas-board"][data-item="${idOf[name]}"]`);
+    /** Look into the edit copy: `fn(document, arg)`. */
+    const look = (fn, arg) => copy().evaluate((f, [src, a]) => new Function('d', 'a', `return (${src})(d, a)`)(f.contentDocument, a), [fn.toString(), arg]);
+    /** Where a part of the open frame is on the screen. */
+    const at = async (sel) => {
+      const o = await copy().boundingBox();
+      const r = await copy().evaluate((f, q) => {
+        const b = f.contentDocument.querySelector(q).getBoundingClientRect();
+        return { x: b.x, y: b.y, w: b.width, h: b.height, wide: f.clientWidth };
+      }, sel);
+      const k = o.width / r.wide;
+      return { x: o.x + r.x * k, y: o.y + r.y * k, w: r.w * k, h: r.h * k };
+    };
+    const mid = (b) => [b.x + b.w / 2, b.y + b.h / 2];
+    /** A press, at least ten moves, and the release. */
+    const drag = async (from, to, during) => {
+      await p.mouse.move(...from);
+      await p.mouse.down();
+      for (let i = 1; i <= 12; i++) await p.mouse.move(from[0] + ((to[0] - from[0]) * i) / 12, from[1] + ((to[1] - from[1]) * i) / 12);
+      if (during) await during();
+      await p.mouse.up();
+    };
+    const pick = async (sel, point) => {
+      await p.mouse.click(...(point ?? mid(await at(sel))));
+      await chosen().waitFor();
+    };
+    /** Select a frame wherever the plane stands, and zoom to it. */
+    const goTo = async (name) => {
+      await plane().focus();
+      await p.keyboard.press('0');
+      await label(name).click();
+      await p.keyboard.press('2');
+    };
+    const open = async (name) => {
+      await goTo(name);
+      await p.keyboard.press('Enter');
+      await p.locator('[data-testid="frame-editor"][data-ready]').waitFor();
+      await p.getByTestId('canvas-all-frames').waitFor();
+      // the plane stands still again
+      let was = '';
+      await until(async () => { const b = JSON.stringify(await copy().first().boundingBox()); const still = b === was; was = b; return still && (await copy().count()) === 1; }, `${name} is open`);
+    };
+    const leave = async () => {
+      await p.getByTestId('canvas-all-frames').click();
+      await p.getByTestId('frame-editor').waitFor({ state: 'detached' });
+    };
+    const undoAll = async () => {
+      const undo = p.getByRole('button', { name: /^Undo/ }).first();
+      for (let i = 0; i < 30 && (await undo.isEnabled()); i++) {
+        await p.keyboard.press('Control+z');
+        await p.waitForTimeout(150);
+      }
+      await until(async () => !(await undo.isEnabled()), 'nothing left to undo');
+    };
+    const order = () => look((d) => [...d.querySelectorAll('.card')].map((c) => c.id));
+    const show = async () => {
+      // nothing on its way: the harness cannot answer a request of a page that is gone
+      await until(async () => s.pending === 0, 'every request is answered');
+      await p.goto(new URL(`/?canvas=${cv}`, s.server.base).href);
+      await plane().waitFor({ timeout: 20000 });
+      await p.locator('#kb-splash').waitFor({ state: 'detached', timeout: 20000 });
+      await label('still').waitFor();
+    };
+    await s.context.route((u) => /\/canvases\/[^/]+\/boards\/[^/]+\/r\//.test(u.pathname), (r) => r.continue());
+    try {
+      await s.step('set up: frames an AI made, on a ticket', async () => {
+        await ensureProject(s);
+        await addMember(s, 'Ada');
+        await createTicket(s, { title: 'Hand edits' });
+        const r = await p.request.fetch(new URL('/mcp/', s.server.base).href, {
+          method: 'POST',
+          headers: { accept: 'application/json, text/event-stream', 'content-type': 'application/json' },
+          data: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'docs_write', arguments: { action: 'canvas_create', owner_kind: 'ticket', owner_id: 'ALP-1', title: 'By hand', path: folder } } },
+        });
+        cv = /cv_[0-9a-f]{8}/.exec(await r.text())[0];
+        const now = await (await api('GET', `/canvases/${cv}`)).json();
+        const boards = now.doc.boards.map((b, i) => ({ ...b, x: i * 440, y: 0, w: 360, h: 440 }));
+        for (const b of boards) idOf[b.name] = b.id;
+        const q = await api('PATCH', `/canvases/${cv}`, { base_rev: now.rev, upsert: { boards } });
+        if (!q.ok()) throw new Error('sizes: ' + (await q.text()));
+        await show();
+      });
+
+      for (const name of ['still', 'styled']) {
+        await s.step(`${name}: in by a double click, one click picks a thing, Escape goes out step by step`, async () => {
+          await goTo(name);
+          await p.waitForTimeout(400);
+          const b = await board(name).boundingBox();
+          await p.mouse.dblclick(b.x + b.width / 2, b.y + b.height - 40);
+          await p.locator('[data-testid="frame-editor"][data-ready]').waitFor();
+          await p.keyboard.press('Escape');
+          await p.getByTestId('frame-editor').waitFor({ state: 'detached' });
+          await open(name);
+          await pick('.badge');
+          same(await chosen().getAttribute('data-name'), 'Text', 'the badge');
+          await p.getByTestId('frame-part-bar').getByRole('button', { name: 'Edit text' }).waitFor();
+          await p.keyboard.press('Escape');
+          await until(async () => (await chosen().getAttribute('data-name')) === 'Group', 'what holds it');
+          for (let i = 0; i < 5 && (await p.getByTestId('frame-editor').count()); i++) await p.keyboard.press('Escape');
+          await p.getByTestId('frame-editor').waitFor({ state: 'detached' });
+          // the canvas itself is still open
+          await plane().waitFor();
+          same(await bytesOf(name), FRAMES[name], 'looking changes nothing');
+        });
+        await s.step(`${name}: words, order, size and a free place, kept by the server`, async () => {
+          await open(name);
+          await p.mouse.dblclick(...mid(await at('h1')));
+          await p.getByTestId('frame-text-box').waitFor();
+          await p.keyboard.type('Đăng nhập vào Sổ Việc');
+          await p.keyboard.press('Enter');
+          await p.getByTestId('frame-text-box').waitFor({ state: 'detached' });
+          same(await look((d) => d.querySelector('h1').textContent), 'Đăng nhập vào Sổ Việc', 'the words');
+          // the second card goes first: a line shows where, Escape puts it back
+          let c = await at('#c2');
+          const grip = [c.x + c.w - 30, c.y + c.h / 2];
+          let a = await at('#c1');
+          await pick('#c2', grip);
+          await drag(grip, [grip[0], a.y + 4], async () => {
+            await p.getByTestId('frame-drop-line').waitFor();
+            await p.keyboard.press('Escape');
+          });
+          same(await order(), ['c1', 'c2', 'c3'], 'put back');
+          await drag(grip, [grip[0], a.y + 4]);
+          await until(async () => JSON.stringify(await order()) === '["c2","c1","c3"]', 'the new order');
+          // a corner
+          await pick('#c3');
+          c = await at('#c3');
+          await drag([c.x + c.w, c.y + c.h], [c.x + c.w - 60, c.y + c.h + 30]);
+          a = await at('#c3');
+          if (Math.abs(a.w - c.w + 60) > 7 || Math.abs(a.h - c.h - 30) > 7) throw new Error(`size: ${JSON.stringify([c, a])}`);
+          // out of its row, to the corner of the frame
+          await pick('.badge');
+          c = await at('.badge');
+          await p.getByTestId('frame-part-more').click();
+          await p.getByTestId('frame-menu-free').click();
+          a = await at('.badge');
+          if (Math.abs(a.x - c.x) > 1 || Math.abs(a.y - c.y) > 1) throw new Error(`it jumped: ${JSON.stringify([c, a])}`);
+          await drag(mid(a), [mid(a)[0] + 120, mid(a)[1] - 60]);
+          const freed = await at('.badge');
+          if (freed.x - a.x < 100) throw new Error(`it did not follow: ${JSON.stringify([a, freed])}`);
+          await leave();
+          await until(async () => (await bytesOf(name)).includes('position: absolute'), 'the server has it');
+          const now = await bytesOf(name);
+          for (const part of ['<h1>Đăng nhập vào Sổ Việc</h1>', '<!-- one -->\n  <div class="card"   id="c2">'])
+            if (!now.includes(part)) throw new Error(`${part} is not in ${now}`);
+          // the frame itself shows it, and the copy is gone
+          await until(async () => (await copy().count()) === 0, 'the copy is gone');
+          await board(name).frameLocator('iframe').getByText('Đăng nhập vào Sổ Việc').waitFor();
+        });
+        await s.step(`${name}: Undo takes every step back, to the first bytes`, async () => {
+          await undoAll();
+          await until(async () => (await bytesOf(name)) === FRAMES[name], 'the first bytes');
+        });
+      }
+
+      await s.step('what an earlier editor left in a frame moves to its parts, looks the same, and comes back', async () => {
+        await open('oldedits');
+        const colours = () => look((d) => {
+          const c = (q) => d.defaultView.getComputedStyle(d.querySelector(q));
+          return [c('h1').color, c('.cta').backgroundColor, c('.cta').width];
+        });
+        const was = await colours();
+        same(was, ['rgb(180, 40, 20)', 'rgb(20, 90, 160)', '220px'], 'before');
+        await p.mouse.dblclick(...mid(await at('p')));
+        await p.keyboard.type('Trả theo năm.');
+        await p.keyboard.press('Enter');
+        same(await colours(), was, 'the look');
+        await leave();
+        await until(async () => (await bytesOf('oldedits')).includes('Trả theo năm.'), 'saved');
+        if (/<style data-kb-edits>/.test(await bytesOf('oldedits'))) throw new Error('the old rules are still there');
+        await undoAll();
+        await until(async () => (await bytesOf('oldedits')) === FRAMES.oldedits, 'the first bytes');
+      });
+
+      let pin = '';
+      await s.step('a frame that draws itself asks before the first change; Cancel changes nothing', async () => {
+        const b = await frameOf('drawn');
+        const t = await api('POST', `/canvases/${cv}/threads`, { board_id: b.id, x: 0.3, y: 0.1, anchor: { sel: 'body > div > h1', text: 'Doanh thu tuần', ox: 0.5, oy: 0.5, w: 360 }, body: 'This title' });
+        if (!t.ok()) throw new Error('comment: ' + (await t.text()));
+        pin = (await t.json()).id;
+        await show();
+        await open('drawn');
+        await p.mouse.dblclick(...mid(await at('h1')));
+        const ask = p.getByTestId('frame-edit-ask');
+        await ask.getByText(/^If you edit this frame by hand, it stays as it looks now/).waitFor();
+        await ask.getByRole('button', { name: 'Cancel' }).click();
+        await ask.waitFor({ state: 'detached' });
+        same(await look((d) => d.querySelector('h1').textContent), 'Doanh thu tuần', 'the title');
+        await leave();
+        same(await bytesOf('drawn'), FRAMES.drawn, 'nothing changed');
+      });
+      const clear = async () => {
+        await p.keyboard.press('Escape');
+        await p.mouse.move(5, 300);
+        await p.waitForTimeout(400);
+      };
+      const picture = async () => {
+        const b = await board('drawn').locator('iframe').first().boundingBox();
+        // without the pin, which stands on the title
+        await p.addStyleTag({ content: '[data-pin]{visibility:hidden}[data-pin].kb-shown{visibility:visible}' });
+        const png = await p.screenshot({ clip: { x: b.x + 2, y: b.y + 2, width: b.width - 4, height: b.height - 4 } });
+        return png.toString('base64');
+      };
+      const differs = (a, b) => p.evaluate(async ([x, y]) => {
+        const read = async (s) => {
+          const img = new Image();
+          img.src = `data:image/png;base64,${s}`;
+          await img.decode();
+          const c = Object.assign(document.createElement('canvas'), { width: img.width, height: img.height });
+          const g = c.getContext('2d');
+          g.drawImage(img, 0, 0);
+          return g.getImageData(0, 0, c.width, c.height).data;
+        };
+        const [m, n] = [await read(x), await read(y)];
+        if (m.length !== n.length) return 1;
+        let off = 0;
+        for (let i = 0; i < m.length; i += 4) if (Math.abs(m[i] - n[i]) + Math.abs(m[i + 1] - n[i + 1]) + Math.abs(m[i + 2] - n[i + 2]) > 48) off++;
+        return off / (m.length / 4);
+      }, [a, b]);
+      const pinAt = async () => { const b = await p.locator(`[data-pin="${pin}"]`).first().boundingBox(); return [Math.round(b.x), Math.round(b.y)]; };
+      await s.step('Edit keeps it as it looks: the same picture, the pin on the title, and the title can be typed over', async () => {
+        await goTo('drawn');
+        await clear();
+        const [before, pinWas] = [await picture(), await pinAt()];
+        await open('drawn');
+        await p.mouse.dblclick(...mid(await at('h1')));
+        await p.getByTestId('frame-edit-ask').getByRole('button', { name: 'Edit', exact: true }).click();
+        await p.getByTestId('frame-text-box').waitFor();
+        await p.getByText('This frame now stays as you see it.').waitFor();
+        await p.keyboard.press('Escape');
+        await leave();
+        await until(async () => !/<script/.test(await bytesOf('drawn')), 'kept as it looks');
+        await until(async () => (await copy().count()) === 0, 'the copy is gone');
+        await goTo('drawn');
+        await clear();
+        const off = await differs(before, await picture());
+        s.note('pixels that differ', off < 0.01 ? 'under 1%' : `${(off * 100).toFixed(2)}%`);
+        if (off >= 0.01) throw new Error(`${(off * 100).toFixed(2)}% of the pixels differ`);
+        const pinNow = await pinAt();
+        if (Math.hypot(pinNow[0] - pinWas[0], pinNow[1] - pinWas[1]) > 3) throw new Error(`the pin moved: ${pinWas} ${pinNow}`);
+        await open('drawn');
+        await p.mouse.dblclick(...mid(await at('h1')));
+        await p.getByTestId('frame-text-box').waitFor();
+        same(await p.getByTestId('frame-edit-ask').count(), 0, 'asked once');
+        await p.keyboard.type('Tổng quan');
+        await p.keyboard.press('Enter');
+        await leave();
+        await until(async () => (await bytesOf('drawn')).includes('<h1>Tổng quan</h1>'), 'the new title');
+      });
+      await s.step('Undo brings the frame back that moved, byte for byte, and Redo the kept one', async () => {
+        await undoAll();
+        await until(async () => (await bytesOf('drawn')) === FRAMES.drawn, 'the first bytes');
+        await p.keyboard.press('Control+Shift+z');
+        await p.waitForTimeout(150);
+        await p.keyboard.press('Control+Shift+z');
+        await until(async () => (await bytesOf('drawn')).includes('<h1>Tổng quan</h1>'), 'the new title again');
+      });
+      await s.step('after a reload, "Earlier versions of this frame" has the one from before, byte for byte', async () => {
+        await show();
+        await goTo('drawn');
+        await p.getByTestId('canvas-board-menu-btn').click();
+        await p.getByTestId('canvas-menu-earlier').click();
+        const rows = p.getByTestId('canvas-earlier-row');
+        await rows.first().waitFor();
+        await rows.last().click();
+        await p.getByRole('button', { name: 'Bring back this version' }).click();
+        await until(async () => (await bytesOf('drawn')) === FRAMES.drawn, 'the first bytes');
+      });
+
+      await s.step('a size for a part the frame draws itself asks nothing, and the part still answers at that size', async () => {
+        await open('meter');
+        await pick('.mover');
+        const b = await at('.mover');
+        await drag([b.x + b.w, b.y + b.h], [b.x + b.w + 40, b.y + b.h + 24]);
+        same(await p.getByTestId('frame-edit-ask').count(), 0, 'no question');
+        const size = await look((d) => { const m = d.querySelector('.mover'); return [m.offsetWidth, m.offsetHeight]; });
+        if (size[0] < 75 || size[1] < 48) throw new Error(`size ${size}`);
+        await leave();
+        await until(async () => (await bytesOf('meter')).includes('data-kb-sizes'), 'saved');
+        await show();
+        await goTo('meter');
+        const mover = board('meter').frameLocator('iframe').locator('.mover');
+        const now = () => mover.evaluate((m) => [m.offsetWidth, m.offsetHeight, m.textContent]);
+        same(await now(), [...size, '0'], 'the size after a reload');
+        for (let i = 0; i < 2; i++) await mover.evaluate((m) => m.click());
+        same(await now(), [...size, '2'], 'it still counts, at that size');
+      });
+
+      await s.step('somebody else holds the frame, and a narrow window reaches every control', async () => {
+        const b = await frameOf('still');
+        await open('still');
+        await p.mouse.dblclick(...mid(await at('h1')));
+        await p.keyboard.type('Của tôi');
+        await p.keyboard.press('Enter');
+        await until(async () => (await api('POST', `/canvases/${cv}/boards/${b.id}/lock`, undefined, 'Ada')).status() === 423, 'held while it is changed');
+        for (const size of [{ width: 1100, height: 800 }, { width: 820, height: 1180 }]) {
+          await p.setViewportSize(size);
+          await p.waitForTimeout(400);
+          await pick('h1');
+          const bar = await p.getByTestId('frame-part-bar').boundingBox();
+          if (bar.x < 0 || bar.x + bar.width > size.width || bar.y < 48) throw new Error(`the bar at ${size.width}: ${JSON.stringify(bar)}`);
+        }
+        await p.setViewportSize({ width: 1440, height: 900 });
+        await leave();
+        await until(async () => (await api('POST', `/canvases/${cv}/boards/${b.id}/lock`, undefined, 'Ada')).ok(), 'let go once it is left');
+        await api('DELETE', `/canvases/${cv}/boards/${b.id}/lock`, undefined, 'Ada');
+      });
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+    }
+  },
+};
