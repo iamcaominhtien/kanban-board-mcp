@@ -272,18 +272,34 @@ pub async fn send(session: &Session, opts: SendOpts) -> Result<Map<String, Value
         result.insert("job_id".into(), json!(job.id));
     } else {
         let note = format!("{by} sent this thread to you from the page.");
+        // the jobs read the threads as soon as they start, so the note is written before, once nothing refuses them
+        assistant_docs::ready_for_job(session, &project_id).await?;
+        where_ = "Sent to the page’s assistant".to_string();
+        note_sent(session, &chosen, &where_, &meta).await?;
         let mut started = Vec::new();
         for th in &chosen {
             let job = assistant_docs::start_thread_job(session, &th.id, "thread_reply", &by, &note).await?;
             started.push(json!(job.id));
         }
-        where_ = "Sent to the page’s assistant".to_string();
         result.insert("job_ids".into(), Value::Array(started));
+        result.insert("note".into(), json!(where_));
+        return Ok(result);
     }
-    let meta = Value::Object(meta);
-    for th in &chosen {
-        kb_docs::docs_comments::add_board_note(session, &th.id, &where_, &meta).await?;
-    }
+    note_sent(session, &chosen, &where_, &meta).await?;
     result.insert("note".into(), json!(where_));
     Ok(result)
+}
+
+/// Write in each thread where it was sent.
+async fn note_sent(
+    session: &Session,
+    threads: &[&docs_comment_thread::Model],
+    where_: &str,
+    meta: &Map<String, Value>,
+) -> Result<(), Error> {
+    let meta = Value::Object(meta.clone());
+    for th in threads {
+        kb_docs::docs_comments::add_board_note(session, &th.id, where_, &meta).await?;
+    }
+    Ok(())
 }
