@@ -1,7 +1,7 @@
 import { useMembers } from '../../api/members';
 import { useTicket } from '../../api/tickets';
 import type { AssumptionState, IdeaEvidence } from '../../types/idea';
-import { dueLabel, evidenceSummary, STATE_NAMES } from './evidence';
+import { dueLabel, evidenceSummary, STATE_NAMES, isGone } from './evidence';
 import { statusLabel } from './ideaShared';
 
 /** The evidence of one assumption in words, "None yet" without any. */
@@ -54,7 +54,8 @@ export function TicketMiniCard({
   due?: boolean;
   onOpen: (ticketId: string) => void;
 }) {
-  const { data: ticket, isError } = useTicket(ticketId);
+  const { data: ticket, error } = useTicket(ticketId);
+  const gone = isGone(error);
   const members = useMembers(ticket?.assignee ? ticket.projectId : '').data;
   const assignee = members?.find((m) => m.id === ticket?.assignee)?.name;
   return (
@@ -62,7 +63,7 @@ export function TicketMiniCard({
       type="button"
       className="is-tcard"
       onClick={() => onOpen(ticketId)}
-      disabled={isError}
+      disabled={gone}
       data-testid="ticket-card"
     >
       <span>
@@ -73,7 +74,7 @@ export function TicketMiniCard({
         </span>{' '}
         {ticket && <b>{ticket.title}</b>}
       </span>
-      {(ticket || isError) && (
+      {(ticket || gone) && (
         <span className="is-tcard-sub">
           {ticket
             ? [
@@ -95,13 +96,14 @@ export function TicketMiniCard({
  * reader may not see, is drawn struck through and does not open.
  */
 export function TicketChip({ ticketId, onOpen }: { ticketId: string; onOpen: (ticketId: string) => void }) {
-  const { data: ticket, isError } = useTicket(ticketId);
+  const { data: ticket, error } = useTicket(ticketId);
+  const gone = isGone(error);
   return (
     <button
       type="button"
-      className={`is-ticket-chip is-chip-btn${isError ? ' is-chip-gone' : ''}`}
-      title={isError ? 'This ticket is gone, or you cannot see it.' : ticket?.title}
-      disabled={isError}
+      className={`is-ticket-chip is-chip-btn${gone ? ' is-chip-gone' : ''}`}
+      title={gone ? 'This ticket is gone, or you cannot see it.' : ticket?.title}
+      disabled={gone}
       onClick={() => onOpen(ticketId)}
     >
       <span className="is-dot" style={{ background: ticketDot(ticket?.status) }} aria-hidden="true" />

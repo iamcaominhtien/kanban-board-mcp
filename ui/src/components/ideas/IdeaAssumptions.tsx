@@ -25,6 +25,7 @@ import {
   evidenceTitle,
   evidenceType,
   IMPACT_NAMES,
+  isGone,
   STATE_NAMES,
 } from './evidence';
 import { useOpenEvidence, type EvidenceTarget } from './useOpenEvidence';
@@ -637,9 +638,7 @@ export function useGoneTicket(e: Pick<IdeaEvidence, 'kind' | 'ref'>): string {
       ? /^(?:comment:)?([A-Z][A-Z0-9]*-\d+)(?::|$)/.exec(e.ref.trim())?.[1]
       : '';
   const { error } = useTicket(key ?? '');
-  // any other error (the server is down) says nothing about the ticket
-  const status = (error as { response?: { status?: number } } | null)?.response?.status;
-  if (!key || (status !== 404 && status !== 403)) return '';
+  if (!key || !isGone(error)) return '';
   return e.kind === 'ticket' ? 'Gone, or you cannot see it' : `${key} is gone, or you cannot see it`;
 }
 
@@ -696,7 +695,8 @@ function TestBox({
 } & Pick<Props, 'ticketProject' | 'onOpenTicket'>) {
   const [linking, setLinking] = useState(false);
   const [busy, setBusy] = useState(false);
-  const { data: ticket, isError: gone } = useTicket(a.testTicketId ?? '');
+  const { data: ticket, error } = useTicket(a.testTicketId ?? '');
+  const gone = isGone(error);
   const closed = ticket?.status === 'done' || ticket?.status === 'wont_do';
   const hasTest = !!a.testTicketId;
   const ways = !readOnly && (!hasTest || gone);

@@ -157,6 +157,7 @@ export function AssumptionInput({
         className="is-textarea"
         rows={1}
         value={text}
+        readOnly={busy && !adding}
         aria-label={label}
         aria-invalid={over || undefined}
         placeholder="We believe …"

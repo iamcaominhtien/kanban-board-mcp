@@ -46,8 +46,8 @@ vi.mock('../../api/ideas', async (original) => ({
 vi.mock('../../api/tickets', async (original) => ({
   ...(await original<typeof import('../../api/tickets')>()),
   useTicket: (id: string) =>
-    id === 'KAN-404'
-      ? { data: undefined, isError: true, error: { response: { status: 404 } } }
+    id === 'KAN-404' || id === 'KAN-500'
+      ? { data: undefined, isError: true, error: { response: { status: Number(id.slice(4)) } } }
       : {
           isError: false,
           data: id && {
@@ -520,6 +520,29 @@ describe('adding evidence', () => {
     await waitFor(() => expect(screen.queryByTestId('evidence-form')).toBeNull());
     start('Note', false);
     expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Note' }).value).toBe('');
+  });
+
+  it('keeps a half-written note in view when a comment is added meanwhile', async () => {
+    show('assumptions', [assumption({})]);
+    start('Note');
+    fireEvent.change(screen.getByRole('textbox', { name: 'Note' }), { target: { value: 'Half a note' } });
+    fireEvent.click(
+      within(screen.getByRole('group', { name: 'Kind of evidence' })).getByRole('button', { name: 'Comment' }),
+    );
+    fireEvent.click(within(screen.getByRole('group', { name: 'On this idea' })).getByRole('button'));
+    const note = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Note' });
+    expect(note.value).toBe('Half a note');
+    expect(h.addEvidence).toHaveBeenCalledWith(expect.objectContaining({ ref: 'comment:c9' }));
+  });
+
+  it('does not call a ticket gone when the server failed', () => {
+    show('assumptions', [
+      assumption({ testTicketId: 'KAN-500', evidence: [piece('e1', 'ticket', 'KAN-500', 'KAN-500 Old test')] }),
+    ]);
+    open();
+    expect(screen.queryByText(/gone, or you cannot see it/i)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Link another ticket' })).toBeNull();
+    button('KAN-500 Old test');
   });
 
   it('says so when the same link is there already', () => {

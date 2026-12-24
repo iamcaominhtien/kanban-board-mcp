@@ -83,7 +83,9 @@ const onlyOne = (assumptions: { id: string }[]) => (assumptions.length === 1 ? a
 
 /** The choices behind "Add comment, file, link or sketch": first the kind, then the piece itself. Nothing asks for an id. */
 function EvidenceForm({ idea, assumptions, ticketProject, onAdd, onClose }: Props & { onClose: () => void }) {
-  const key = (what: 'kind' | 'text' | 'title') => draftKey(idea.id, what, onlyOne(assumptions));
+  // the place stays while the form is open, also when someone else adds an assumption
+  const [place] = useState(() => onlyOne(assumptions));
+  const key = (what: 'kind' | 'text' | 'title') => draftKey(idea.id, what, place);
   const [kind, setKind, clearKind] = useDraft(key('kind'), 'comment');
   const [chosen, setChosen] = useState<string[]>(assumptions.length === 1 ? [assumptions[0].id] : []);
   const [text, setText, clearText] = useDraft(key('text'));
@@ -134,7 +136,11 @@ function EvidenceForm({ idea, assumptions, ticketProject, onAdd, onClose }: Prop
     setBusy(true);
     try {
       await onAdd({ assumptionIds: chosen, ...piece });
-      done();
+      const words = text.trim();
+      if (!words || (piece.kind === 'note' && piece.ref === words) || piece.ref === webAddress(words)) return done();
+      // something else was added: what is written here is not, so it stays in view
+      setBusy(false);
+      setKind(webAddress(words) ? 'link' : 'note');
     } catch (e) {
       fail(e);
     }
@@ -292,6 +298,7 @@ function EvidenceForm({ idea, assumptions, ticketProject, onAdd, onClose }: Prop
             value={text}
             aria-label="Web address"
             placeholder="https://…"
+            readOnly={busy}
             onChange={(e) => setText(e.target.value)}
           />
           <input
@@ -299,6 +306,7 @@ function EvidenceForm({ idea, assumptions, ticketProject, onAdd, onClose }: Prop
             value={title}
             aria-label="Title"
             placeholder="Title (optional)"
+            readOnly={busy}
             onChange={(e) => setTitle(e.target.value)}
           />
           <button type="submit" className="is-btn is-btn-sm" disabled={off || !text.trim()}>
@@ -347,6 +355,7 @@ function EvidenceForm({ idea, assumptions, ticketProject, onAdd, onClose }: Prop
             value={text}
             aria-label="Note"
             placeholder="What you saw or heard"
+            readOnly={busy}
             onChange={(e) => setText(e.target.value)}
           />
           <button

@@ -41,6 +41,12 @@ export function evidenceKey(e: Pick<IdeaEvidence, 'kind' | 'ref'>): string {
   return `${e.kind}:${drawn ? drawn[0] : e.ref}`;
 }
 
+/** Whether what a request threw says that a ticket is gone or not for this person; a server that is down does not. */
+export function isGone(error: unknown): boolean {
+  const status = (error as { response?: { status?: number } } | null)?.response?.status;
+  return status === 404 || status === 403;
+}
+
 /** The longest note that is its own summary ("2 runs compared"). */
 const SHORT_NOTE = 32;
 
