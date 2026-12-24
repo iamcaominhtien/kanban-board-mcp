@@ -40,7 +40,9 @@ export function ToolButton({
     held = plural(idea.logCount, 'entry', 'entries') + (findings ? ` · ${plural(findings, 'finding')}` : '');
   } else if (tool === 'workspace') {
     const ws = workspace.data;
-    if (ws) held = ws.exists ? `${plural(ws.fileCount, 'file')} · ${formatBytesWhole(ws.totalBytes)}` : 'no folder yet';
+    if (ws && !ws.enabled) held = 'not set up';
+    else if (ws)
+      held = ws.exists ? `${plural(ws.fileCount, 'file')} · ${formatBytesWhole(ws.totalBytes)}` : 'no folder yet';
   } else if (activity.data) held = plural(activity.data.counts.all ?? 0, 'change');
 
   return (

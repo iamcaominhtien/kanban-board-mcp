@@ -20,11 +20,11 @@ import { useToast } from '../Toast';
 import { MenuSelect } from '../ui/MenuSelect';
 import { LineIcon } from '../ui/LineIcon';
 import { RowMenu } from './RowMenu';
-import { AiChip, Skeleton, StateCard, VIEWER_WRITE_NOTE, storyTime } from './ideaShared';
+import { Skeleton, StateCard, VIEWER_WRITE_NOTE, storyTime } from './ideaShared';
 import { IdeaIcon, type IdeaIconName } from './ideaIcons';
 import { attachmentLink, plainText } from './logText';
 import { useMayChangeWords } from './ideaRights';
-import { readDraft, useDraft } from './useDraft';
+import { draftKeys, readDraft, useDraft } from './useDraft';
 
 const LOG_KINDS: LogKind[] = ['research', 'interview', 'experiment', 'finding', 'decision', 'note'];
 
@@ -147,6 +147,23 @@ const FIELDS = ['body', 'kind', 'attachments'] as const;
 const fieldsOf = (e: EntryFields): EntryFields => ({ body: e.body, kind: e.kind, attachments: e.attachments });
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
+/** Whether the log holds words that only the page has: a reload would take them. */
+function unsavedLogWords(): boolean {
+  return draftKeys().some((key) => {
+    if (key.startsWith('log:') || key.startsWith('log-meta:')) return true;
+    if (!key.startsWith('log-edit:')) return false;
+    const draft = JSON.parse(readDraft(key)) as EntryDraft;
+    return FIELDS.some((f) => !same(draft[f], draft.base[f]));
+  });
+}
+
+// for the life of the app: the draft outlives the tab it was written in
+window.addEventListener('beforeunload', (event) => {
+  if (!unsavedLogWords()) return;
+  event.preventDefault();
+  event.returnValue = '';
+});
+
 const NO_META = JSON.stringify({ kind: 'note', assumptionId: '', attachments: [] });
 
 /** The box a new entry is written in. What is in it is kept while the app is open, whatever tab is looked at. */
@@ -244,13 +261,7 @@ function Composer({ idea, projectId }: { idea: Idea; projectId: string | undefin
                 {error}
               </span>
             )}
-            <button
-              type="button"
-              className="is-btn is-btn-sm"
-              disabled={!body && meta === NO_META}
-              onClick={() => clear()}
-              data-testid="log-cancel"
-            >
+            <button type="button" className="is-btn is-btn-sm" onClick={() => clear()} data-testid="log-cancel">
               Cancel
             </button>
             <button
@@ -508,7 +519,11 @@ function Entry({
           <Avatar name={e.author ?? '?'} size={22} />
         )}
         <b>{author}</b>
-        {e.ai && <AiChip />}
+        {e.ai && (
+          <span className="is-ai-chip is-log-ai-chip" title="Written by an AI team">
+            <IdeaIcon name="sparkle" size={10} /> AI
+          </span>
+        )}
         <span className="is-muted" title={absoluteTime(e.createdAt)}>
           {role ? `${role} · ` : ''}
           {storyTime(e.createdAt)}

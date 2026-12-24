@@ -5285,3 +5285,8 @@ pre.is-diff {
 .is-composer .is-composer-link span {
   color: var(--color-text-pri);
 }
+.is-log-ai-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}

@@ -34,7 +34,10 @@ export function attachmentLink(file: { name: string; url: string }): { href?: st
     return { icon: 'attach' };
   }
   if (!['http:', 'https:', 'mailto:'].includes(parsed.protocol)) return { icon: 'attach' };
-  if (parsed.pathname.includes('/workspace/file'))
-    return { href: file.url, icon: image ? 'image' : file.name.startsWith('workspace/') ? 'folder' : 'attach' };
+  if (parsed.pathname.includes('/workspace/file')) {
+    // the plain address answers a preview as data; anything but a picture is handed over as the file
+    const href = image ? file.url : `${file.url}${parsed.search ? '&' : '?'}download=true`;
+    return { href, icon: image ? 'image' : file.name.startsWith('workspace/') ? 'folder' : 'attach' };
+  }
   return { href: file.url, icon: image ? 'image' : 'link' };
 }

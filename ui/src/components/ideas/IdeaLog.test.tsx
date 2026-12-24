@@ -5,8 +5,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ideaKeys } from '../../api/ideas';
 import type { Idea, IdeaLogEntry } from '../../types/idea';
 import { ToastProvider } from '../Toast';
+import { evidenceTitle } from './evidence';
 import { IdeaLog } from './IdeaLog';
 import { attachmentLink, plainText } from './logText';
+import { forgetDrafts } from './useDraft';
 
 const state = vi.hoisted(() => ({
   me: 'user',
@@ -156,6 +158,34 @@ describe('what an entry links to', () => {
       expect(attachmentLink({ name: 'a', url }).href).toBeUndefined();
     expect(attachmentLink({ name: 'a', url: '/uploads/a.png' }).href).toContain('/uploads/a.png');
     expect(attachmentLink({ name: 'a', url: 'https://example.com' }).href).toBe('https://example.com');
+  });
+
+  it('hands over a workspace file as the file, not as the preview data', () => {
+    const url = 'http://localhost:3000/tickets/IDEA-1/workspace/file?path=research%2Fa.md';
+    expect(attachmentLink({ name: 'a.md', url }).href).toBe(`${url}&download=true`);
+    const picture = url.replace('a.md', 'a.png');
+    expect(attachmentLink({ name: 'a.png', url: picture }).href).toBe(picture);
+  });
+
+  it('shows the words of a log entry used as evidence, not its markdown', () => {
+    const title = '**4 of 5** lose drafts\n\n![Untitled sketch](sketch:sk_1)';
+    expect(evidenceTitle({ kind: 'note', ref: 'log:e1', title })).toBe('4 of 5 lose drafts');
+  });
+
+  it('asks before a reload only while there are words the server does not have', async () => {
+    show([]);
+    const box = await screen.findByRole('textbox', { name: 'Log entry' });
+    const leaving = () => {
+      const event = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(leaving()).toBe(false);
+    box.textContent = 'not saved yet';
+    fireEvent.input(box);
+    expect(leaving()).toBe(true);
+    forgetDrafts();
+    expect(leaving()).toBe(false);
   });
 
   it('reads an entry as plain text', () => {

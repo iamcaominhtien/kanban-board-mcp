@@ -116,6 +116,29 @@ async fn an_edit_changes_the_attachments_and_deletes_no_file() {
 }
 
 #[tokio::test]
+async fn the_log_of_a_closed_idea_cannot_be_rewritten_or_deleted() {
+    guard!("the_log_of_a_closed_idea_cannot_be_rewritten_or_deleted");
+    let s = Server::start().await;
+    let c = s.client();
+    let p = create_project(&c).await;
+    let i = id(&create_idea(&c, &id(&p), json!({})).await);
+    let file = upload(&c, "kept.txt").await;
+    let entry = entry_with(&c, &i, "As it was", &[&file]).await;
+    let url = format!("{API}/{i}/log/{}", id(&entry));
+    c.post(&format!("{API}/{i}/stage"), json!({"to": "archived", "archive_reason": "other", "force": true}))
+        .await
+        .assert_status(200);
+
+    c.patch(&url, json!({"body": "Rewritten"})).await.assert_status(409);
+    c.patch(&url, json!({"pinned": true})).await.assert_status(409);
+    c.delete(&url).await.assert_status(409);
+
+    let log = c.get(&format!("{API}/{i}/log")).await.json();
+    assert_eq!((log[0]["body"].clone(), log[0]["pinned"].clone()), (json!("As it was"), json!(false)));
+    assert!(served(&c, &file).await);
+}
+
+#[tokio::test]
 async fn saving_to_the_workspace_stays_inside_the_folder_and_never_replaces_unasked() {
     guard!("saving_to_the_workspace_stays_inside_the_folder_and_never_replaces_unasked");
     let s = Server::start().await;

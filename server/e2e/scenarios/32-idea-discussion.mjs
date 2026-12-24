@@ -275,7 +275,9 @@ export default {
     await s.step('Cancel clears the composer', async () => {
       await p.getByRole('button', { name: 'Cancel' }).click();
       await p.waitForFunction(() => document.querySelector('[aria-label="Log entry"]').textContent === '');
-      if (!(await p.getByTestId('log-cancel').isDisabled())) throw new Error('Cancel still offered on an empty box');
+      // Cancel on an empty box changes nothing
+      await p.getByTestId('log-cancel').click();
+      await p.waitForFunction(() => document.querySelector('[aria-label="Log entry"]').textContent === '');
     });
     await s.step('add an interview entry with markdown', async () => {
       await p.getByRole('group', { name: 'Kind of entry' }).getByRole('button', { name: 'Interview' }).click();
@@ -299,6 +301,8 @@ export default {
       await entryAction(e, 'Edit');
       await p.getByRole('textbox', { name: 'Edit log entry' }).fill('Talked to **two commuters**\nand one driver');
       await editing.getByRole('button', { name: 'Save', exact: true }).click();
+      // the editor holds the same words: the save is done when it is gone
+      await p.getByRole('textbox', { name: 'Edit log entry' }).waitFor({ state: 'detached' });
       await e.getByText('and one driver').waitFor();
       const log = await get('/api/idea-tickets/IDEA-1/log');
       if (!log.some((x) => /one driver/.test(x.body))) throw new Error('edit not saved ' + JSON.stringify(log));

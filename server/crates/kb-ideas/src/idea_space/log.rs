@@ -105,6 +105,9 @@ pub async fn update_log_entry(
     changes: &LogChanges<'_>,
 ) -> Result<idea_log_entry::Model, Error> {
     let entry = find(session, idea_id, entry_id).await?;
+    if CLOSED_STAGES.contains(&get_for_edit(session, idea_id).await?.row.stage.as_str()) {
+        return rule_error("idea_closed", "The idea is closed: reopen it to change its log");
+    }
     let mut changed = entry.clone();
     if let Some(body) = changes.body {
         if pytext::strip(body).is_empty() {
@@ -139,6 +142,9 @@ pub async fn delete_log_entry(
 ) -> Result<(), Error> {
     let entry = find(session, idea_id, entry_id).await?;
     let mut idea = get_for_edit(session, idea_id).await?;
+    if CLOSED_STAGES.contains(&idea.row.stage.as_str()) {
+        return rule_error("idea_closed", "The idea is closed: reopen it to change its log");
+    }
     let label = format!("Log entry deleted ({})", entry.kind);
     let attachments = entry.attachments.clone();
     entry.delete(session).await?;
