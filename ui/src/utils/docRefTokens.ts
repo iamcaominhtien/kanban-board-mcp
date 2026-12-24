@@ -73,6 +73,8 @@ export function snapRefTokens(root: HTMLElement, keepCaret = true): boolean {
       const start = m.index ?? 0;
       const end = start + m[0].length;
       const isKey = !m[1];
+      // a key inside an address written as it is stays part of the address
+      if (isKey && /(?:https?:\/\/|www\.|\/(?:tickets|uploads)\/)\S*$/.test(text.slice(0, start))) continue;
       if (node === caretNode) {
         // a half-typed key (KAN-3 → KAN-31) or a token the caret sits in stays text
         if (isKey ? caretOffset >= start && caretOffset <= end : caretOffset > start && caretOffset < end) continue;

@@ -377,7 +377,7 @@
   flex-shrink: 0;
 }
 
-.rowIdDone {
+.rowIdDone .keyText {
   text-decoration: line-through;
   text-decoration-color: #c7d2cb;
 }
@@ -608,4 +608,9 @@
 .activityChipFading .activityChipDot {
   background: transparent;
   border: 1.4px solid #b5c0b9;
+}
+
+/* the ticket's key, apart from the idea's bulb beside it */
+.keyText {
+  text-decoration-color: #c7d2cb;
 }

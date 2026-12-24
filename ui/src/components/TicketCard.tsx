@@ -152,6 +152,8 @@ export function TicketCard({
 
   const acTotal = (ticket.acceptanceCriteria ?? []).length;
   const acDone = (ticket.acceptanceCriteria ?? []).filter((c) => c.done).length;
+  const checks = ticket.fromIdeaId ? (ticket.subTasks ?? []) : [];
+  const checksDone = checks.filter((c) => c.done).length;
 
   // Test Cases roll-up of a Testing card: the ticket's own cases and its sub-tickets' (as the detail's Test tab)
   const testRollup = (() => {
@@ -558,7 +560,8 @@ export function TicketCard({
 
           <div className={styles.headerRight}>
             <span className={styles.cardId}>
-              {ticket.fromIdeaId && <IdeaBulb ticketId={ticket.id} ideaId={ticket.fromIdeaId} />} {ticket.id}
+              {ticket.fromIdeaId && <IdeaBulb ticketId={ticket.id} ideaId={ticket.fromIdeaId} />}{' '}
+              <span className={styles.keyText}>{ticket.id}</span>
             </span>
             <span className={styles.dragHandle} aria-hidden="true">
               <svg width="10" height="14" viewBox="0 0 10 16" fill="#B7C4BC">
@@ -797,6 +800,13 @@ export function TicketCard({
           {acTotal > 0 && (
             <span className={styles.acCount} title={`${acDone} of ${acTotal} acceptance criteria done`}>
               {acDone}/{acTotal}
+            </span>
+          )}
+
+          {/* A ticket from an idea: what was still to check is its checklist (board idea-promote-migration C) */}
+          {acTotal === 0 && checks.length > 0 && (
+            <span className={styles.acCount} title={`${checksDone} of ${checks.length} to check done`}>
+              {checksDone}/{checks.length}
             </span>
           )}
 

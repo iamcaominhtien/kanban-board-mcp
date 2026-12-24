@@ -313,7 +313,8 @@ function GroupSection({ group, members, collapsed, onToggle, onCardClick, getAct
                 data-activity-tier={recency?.tier}
               >
                 <span className={`${styles.rowId} ${isDone ? styles.rowIdDone : ''}`}>
-                  {ticket.fromIdeaId && <IdeaBulb ticketId={ticket.id} ideaId={ticket.fromIdeaId} />} {ticket.id}
+                  {ticket.fromIdeaId && <IdeaBulb ticketId={ticket.id} ideaId={ticket.fromIdeaId} />}{' '}
+                  <span className={styles.keyText}>{ticket.id}</span>
                 </span>
                 <span className={`${styles.rowTitle} ${isDone ? styles.rowTitleDone : ''}`}>{ticket.title}</span>
 

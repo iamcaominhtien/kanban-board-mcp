@@ -93,32 +93,10 @@ export function BugIcon({ size = 'sm', simplified, className, style, ...props }:
   );
 }
 
-/** Feature type icon. */
+/** Feature type icon: a star (design idea-promote-migration C); a bulb means "from an idea". */
 export function FeatureIcon({ size = 'sm', className, style, ...props }: IconProps) {
   const isSm = size === 'sm' || size === 15;
   const dimension = typeof size === 'number' ? size : isSm ? 15 : 24;
-
-  if (isSm) {
-    return (
-      <svg
-        width={dimension}
-        height={dimension}
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="#6D5DD3"
-        strokeWidth="2.1"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        className={className}
-        style={{ flexShrink: 0, ...style }}
-        aria-label="Feature"
-        {...props}
-      >
-        <path d="M12 3.5A6 6 0 0 0 8.5 14.3C9.3 15 9.8 15.8 9.8 16.8V17.5H14.2V16.8C14.2 15.8 14.7 15 15.5 14.3A6 6 0 0 0 12 3.5Z" />
-        <path d="M10 20.5H14" />
-      </svg>
-    );
-  }
 
   return (
     <svg
@@ -126,8 +104,8 @@ export function FeatureIcon({ size = 'sm', className, style, ...props }: IconPro
       height={dimension}
       viewBox="0 0 24 24"
       fill="none"
-      stroke="#6D5DD3"
-      strokeWidth="1.6"
+      stroke="#2E6F40"
+      strokeWidth={isSm ? 2.2 : 1.7}
       strokeLinecap="round"
       strokeLinejoin="round"
       className={className}
@@ -135,9 +113,7 @@ export function FeatureIcon({ size = 'sm', className, style, ...props }: IconPro
       aria-label="Feature"
       {...props}
     >
-      <path d="M12 3.5A6 6 0 0 0 8.5 14.3C9.3 15 9.8 15.8 9.8 16.8V17.5H14.2V16.8C14.2 15.8 14.7 15 15.5 14.3A6 6 0 0 0 12 3.5Z" />
-      <path d="M10 20.5H14" />
-      <path d="M10.5 17.5H13.5" />
+      <path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.5 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z" />
     </svg>
   );
 }

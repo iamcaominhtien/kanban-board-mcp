@@ -212,3 +212,15 @@
 .aligned > :first-child {
   margin-top: 0;
 }
+
+/* what an idea had confirmed (design idea-promote-migration D): the tick is the only mark, never a bullet too */
+.markdown .ticked {
+  margin-block: 2px;
+  color: #1f5a31;
+}
+
+.markdown .tickedItem {
+  list-style: none;
+  margin-left: -1.2em;
+  color: #1f5a31;
+}

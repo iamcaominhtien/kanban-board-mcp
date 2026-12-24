@@ -220,12 +220,45 @@ export function isSafeUrl(url: string): boolean {
   return !/^[a-z][a-z0-9+.-]*:/i.test(trimmed.replace(/[\u0000-\u0020]/g, ''));
 }
 
-function formatInlineMarkdown(text: string): string {
-  // Strip any old uploading:... placeholder
-  text = text.replace(/!\[Uploading [^\]]*\]\(uploading:[^)]+\)/g, '');
+/** Ids of the drawing objects, the only ones a chip may carry back into Markdown. */
+const EMBED_ID = { sketch: /^sk_[0-9a-f]{8}$/, diagram: /^dg_[0-9a-f]{8}$/ } as const;
 
-  // Normalize /api/uploads/ to /uploads/
-  text = text.replace(/\/api\/uploads\//g, '/uploads/');
+/**
+ * A sketch or diagram that is not alone on its line (in a list item, a sentence, a table cell): a small chip that
+ * `htmlToMarkdown` turns back into the reference as it was written.
+ */
+function embedChipElement(kind: 'sketch' | 'diagram', id: string, label: string, image: boolean): HTMLElement {
+  const chip = document.createElement('span');
+  chip.setAttribute('data-embed-chip', kind);
+  chip.setAttribute('data-id', id);
+  if (image) chip.setAttribute('data-image', '1');
+  chip.setAttribute('data-label', label);
+  chip.setAttribute('contenteditable', 'false');
+  chip.setAttribute(
+    'style',
+    'display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-radius:6px;background:#F1F8F3;border:1px solid #D7E8DC;color:#2E6F40;font-weight:600;font-size:13px;vertical-align:1px',
+  );
+  chip.textContent = `▦ ${label || (kind === 'sketch' ? 'Sketch' : 'Diagram')}`;
+  return chip;
+}
+
+/** An address in Markdown: no spaces rule (a title may follow), and one level of brackets, as in a wiki page name. */
+const ADDRESS = String.raw`((?:[^()\n]|\([^()\n]*\))+)`;
+const IMAGE_RE = new RegExp(String.raw`!\[([^\]\n]*)\]\(${ADDRESS}\)`, 'g');
+const LINK_RE = new RegExp(String.raw`\[((?:[^\[\]\n]|\[[^\[\]\n]*\])+)\]\(${ADDRESS}\)`, 'g');
+/** An address written as it is: a web one, or a file of the app. */
+// eslint-disable-next-line no-control-regex -- NUL delimits what formatting has already set aside
+const BARE_RE = /(?<![\w/])(?:https?:\/\/|mailto:|www\.|\/(?:tickets|uploads)\/)[^\s<>\u0000]+/g;
+
+/**
+ * The HTML of one line of Markdown. Whatever holds an address or literal text (code, links, pictures, drawings) is set
+ * aside before the formatting marks and ticket keys are looked for, so that saving returns it as it was written: a key
+ * or an underscore inside an address must never turn into a chip or italics there.
+ */
+function formatInlineMarkdown(source: string): string {
+  // Strip any old uploading:... placeholder
+  // eslint-disable-next-line no-control-regex -- NUL is the delimiter below, so none may come in
+  let text = source.replace(/\u0000/g, '').replace(/!\[Uploading [^\]]*\]\(uploading:[^)]+\)/g, '');
 
   // Convert Pandoc/Kramdown/Obsidian style image attributes: ![alt](url){width=...} -> ![alt|width](url)
   text = text.replace(
@@ -233,40 +266,53 @@ function formatInlineMarkdown(text: string): string {
     (_match, alt, url, width) => `![${alt ? `${alt}|${width}` : width}](${url})`,
   );
 
-  // Escape raw HTML first so user text can never inject markup
-  text = escapeHtml(text);
+  const kept: string[] = [];
+  const sources: string[] = [];
+  /** `s` with everything set aside put back as it was written: what an attribute or an address must hold, never HTML. */
+  // eslint-disable-next-line no-control-regex -- NUL is the placeholder delimiter
+  const raw = (s: string): string => s.replace(/\u0000(\d+)\u0000/g, (_m, i) => sources[Number(i)]);
+  const keep = (html: string, source: string) => {
+    sources.push(raw(source));
+    return `\u0000${kept.push(html) - 1}\u0000`;
+  };
 
-  // Docs references [[Page#Section|label]] become non-editable chips (swapped back in at the end)
-  const refChips: string[] = [];
-  text = text.replace(/\[\[([^\]|#]+?)(?:#([^\]|]+?))?(?:\|([^\]]+?))?\]\]/g, (m) => {
-    refChips.push(refChipHtml(m.slice(2, -2)));
-    return `\u0000${refChips.length - 1}\u0000`;
-  });
-  // Ticket keys (KAN-12) outside inline code become pills too
-  const keyRe = keyPattern();
-  if (keyRe) {
-    text = text
-      .split(/(```[\s\S]*?```|`[^`\n]*`)/)
-      .map((seg, i) =>
-        i % 2 === 1
-          ? seg
-          : seg.replace(keyRe, (key) => {
-              refChips.push(keyChipHtml(key));
-              return `\u0000${refChips.length - 1}\u0000`;
-            }),
-      )
-      .join('');
-  }
+  // Inline code: `text`, literal
+  text = text.replace(/`([^`\n]+)`/g, (m, code: string) => keep(`<code>${escapeHtml(code)}</code>`, m));
+
+  // Normalize /api/uploads/ to /uploads/, outside code
+  text = text.replace(/\/api\/uploads\//g, '/uploads/');
+
+  // Docs references [[Page#Section|label]] become non-editable chips
+  text = text.replace(/\[\[([^\]|#]+?)(?:#([^\]|]+?))?(?:\|([^\]]+?))?\]\]/g, (m) =>
+    keep(refChipHtml(raw(m).slice(2, -2)), m),
+  );
+
+  /** A reference to a drawing object, as a chip; null for any other address. */
+  const drawing = (label: string, url: string, image: boolean): string | null => {
+    const canvas = canvasRefOf(url);
+    if (canvas) {
+      const chip = canvasChipElement(canvas.id, label, canvas.boardId ?? canvas.pageId);
+      if (image) chip.setAttribute('data-image', '1');
+      return chip.outerHTML;
+    }
+    for (const kind of ['sketch', 'diagram'] as const) {
+      const id = url.startsWith(`${kind}:`) ? url.slice(kind.length + 1) : '';
+      if (EMBED_ID[kind].test(id)) return embedChipElement(kind, id, label, image).outerHTML;
+    }
+    return null;
+  };
 
   // Images: ![alt](url) or ![alt|width](url)
-  let out = text.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_match, rawAlt, url) => {
+  text = text.replace(IMAGE_RE, (m, altPart: string, urlPart: string) => {
+    const [match, rawAlt, url] = [raw(m), raw(altPart), raw(urlPart)];
     if (url.startsWith('uploading:')) return '';
-    const inlineCanvas = canvasRefOf(url);
-    if (inlineCanvas) {
-      return canvasChipElement(inlineCanvas.id, rawAlt, inlineCanvas.boardId ?? inlineCanvas.pageId).outerHTML;
-    }
-    if (!isSafeUrl(url)) return '';
-    const src = url.startsWith('/uploads/') ? `${resolveOrigin()}${url}` : url;
+    const chip = drawing(rawAlt, url, true);
+    if (chip) return keep(chip, m);
+    // an address the editor will not load stays as the text that was written
+    if (!isSafeUrl(url)) return keep(escapeHtml(match), m);
+    // a title is not part of the address the picture loads from; data-md-src keeps all that was written
+    const address = url.replace(/\s+"[^"]*"$/, '');
+    const src = address.startsWith('/uploads/') ? `${resolveOrigin()}${address}` : address;
 
     let alt = rawAlt;
     let widthAttr = '';
@@ -289,34 +335,49 @@ function formatInlineMarkdown(text: string): string {
       widthStyle = `style="width: ${parsedW}; max-width: 100%; height: auto;"`;
     }
 
-    return `<img src="${src}" alt="${alt}" ${widthAttr} ${widthStyle} />`;
+    const written = `data-md-src="${escapeHtml(url)}" data-md-shown="${escapeHtml(src)}"`;
+    return keep(`<img src="${escapeHtml(src)}" ${written} alt="${escapeHtml(alt)}" ${widthAttr} ${widthStyle} />`, m);
   });
 
-  // Links: [text](url)
-  out = out.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_m, label, url) => {
-    const canvas = canvasRefOf(url);
-    if (canvas) return canvasChipElement(canvas.id, label, canvas.boardId ?? canvas.pageId).outerHTML;
-    return isSafeUrl(url) ? `<a href="${url}">${label}</a>` : label;
+  // Links: [text](url). Only the label is formatted.
+  text = text.replace(LINK_RE, (m, label: string, urlPart: string) => {
+    const url = raw(urlPart);
+    const chip = drawing(raw(label), url, false);
+    if (chip) return keep(chip, m);
+    if (!isSafeUrl(url)) return keep(escapeHtml(raw(m)), m);
+    return `${keep(`<a href="${escapeHtml(url)}">`, '[')}${label}${keep('</a>', `](${url})`)}`;
   });
+
+  // Addresses written as they are (trailing punctuation belongs to the sentence)
+  text = text.replace(BARE_RE, (url) => {
+    const tail = /[*~=_.,;:!?'")\]]*$/.exec(url)?.[0] ?? '';
+    const address = url.slice(0, url.length - tail.length);
+    return `${keep(escapeHtml(address), address)}${tail}`;
+  });
+
+  // Escape raw HTML so user text can never inject markup
+  text = escapeHtml(text);
+
+  // Ticket keys (KAN-12) become pills too
+  const keyRe = keyPattern();
+  if (keyRe) text = text.replace(keyRe, (key) => keep(keyChipHtml(key), key));
 
   // Bold: **text**
-  out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  text = text.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
 
-  // Italic: *text* or _text_
-  out = out.replace(/(?<!\*)\*([^*]+)\*(?!\*)/g, '<em>$1</em>');
-  out = out.replace(/(?<!_)_([^_]+)_(?!_)/g, '<em>$1</em>');
+  // Italic: *text* or _text_; an underscore inside a word (a file or variable name) is just an underscore
+  text = text.replace(/(?<!\*)\*([^*]+)\*(?!\*)/g, '<em>$1</em>');
+  text = text.replace(/(?<![\p{L}\p{N}_])_(?![\s_])([^_]+?)(?<!\s)_(?![\p{L}\p{N}_])/gu, '<em data-mark="_">$1</em>');
 
   // Strikethrough: ~~text~~
-  out = out.replace(/~~([^~]+)~~/g, '<del>$1</del>');
-
-  // Inline code: `text`
-  out = out.replace(/`([^`]+)`/g, '<code>$1</code>');
+  text = text.replace(/~~([^~]+)~~/g, '<del>$1</del>');
 
   // Mark / Highlight: <mark>text</mark> or ==text==
-  out = out.replace(/==([^=]+)==/g, '<mark>$1</mark>');
+  text = text.replace(/==([^=]+)==/g, '<mark>$1</mark>');
 
   // eslint-disable-next-line no-control-regex -- NUL is the placeholder delimiter
-  return out.replace(/\u0000(\d+)\u0000/g, (_m, i) => refChips[Number(i)]);
+  const restore = (s: string): string => s.replace(/\u0000(\d+)\u0000/g, (_m, i) => restore(kept[Number(i)]));
+  return restore(text);
 }
 
 const CALLOUT_RE = /^\[!(NOTE|INFO|TIP|WARNING|DANGER|IMPORTANT|CAUTION)\]\s*(.*)$/i;
@@ -381,11 +442,11 @@ function renderTable(header: string[], aligns: string[], rows: string[][]): stri
     const attr = a ? ` style="text-align: ${a};" data-align="${a}"` : '';
     return `<${tag}${attr}>${formatInlineMarkdown(text)}</${tag}>`;
   };
-  const head = `<thead><tr>${header.map((h, i) => cell('th', h, i)).join('')}</tr></thead>`;
+  // a row with more cells than the header widens the table, so no cell is dropped
+  const columns = Array.from({ length: Math.max(header.length, ...rows.map((r) => r.length)) }, (_, i) => i);
+  const head = `<thead><tr>${columns.map((i) => cell('th', header[i] ?? '', i)).join('')}</tr></thead>`;
   const body = rows.length
-    ? `<tbody>${rows
-        .map((r) => `<tr>${header.map((_, i) => cell('td', r[i] ?? '', i)).join('')}</tr>`)
-        .join('')}</tbody>`
+    ? `<tbody>${rows.map((r) => `<tr>${columns.map((i) => cell('td', r[i] ?? '', i)).join('')}</tr>`).join('')}</tbody>`
     : '';
   return `<table>${head}${body}</table>`;
 }
@@ -433,6 +494,9 @@ export function markdownToHtml(md: string): string {
     return `<pre><code${cls}>${escapeHtml(codeBlockContent.join('\n'))}</code></pre>`;
   };
 
+  /** Whether a `:::` line follows, so an align block opened on line `from` has an end. */
+  const closesAlign = (from: number) => lines.slice(from + 1).some((l) => l.trim() === ':::');
+
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
 
@@ -462,12 +526,12 @@ export function markdownToHtml(md: string): string {
     }
 
     // Align container ::: center / ::: right / :::
-    if (line.trim() === '::: center') {
+    if (line.trim() === '::: center' && closesAlign(i)) {
       inAlign = 'center';
       alignContent = [];
       continue;
     }
-    if (line.trim() === '::: right') {
+    if (line.trim() === '::: right' && closesAlign(i)) {
       inAlign = 'right';
       alignContent = [];
       continue;
@@ -490,7 +554,10 @@ export function markdownToHtml(md: string): string {
     // A sketch on its own line: ![label](sketch:sk_…)
     const sketchLine = SKETCH_LINE.exec(line.trim());
     if (sketchLine) {
-      htmlParts.push(sketchBlockElement(sketchLine[2], sketchLine[1]).outerHTML);
+      const block = sketchBlockElement(sketchLine[2], sketchLine[1]);
+      // written with or without "!", and saved the same way
+      block.setAttribute('data-bang', line.trim().startsWith('!') ? '1' : '0');
+      htmlParts.push(block.outerHTML);
       continue;
     }
 
@@ -504,7 +571,8 @@ export function markdownToHtml(md: string): string {
     // A diagram on its own line: [label](diagram:dg_…)
     const diagramLine = DIAGRAM_LINE.exec(line.trim());
     if (diagramLine) {
-      htmlParts.push(diagramBlockHtml(diagramLine[2], diagramLine[1]));
+      const bang = line.trim().startsWith('!') ? '1' : '0';
+      htmlParts.push(diagramBlockHtml(diagramLine[2], diagramLine[1]).replace('<div ', `<div data-bang="${bang}" `));
       continue;
     }
 
@@ -605,23 +673,37 @@ export function markdownToHtml(md: string): string {
  * Traverses an HTMLElement and serializes its content into clean, standard Markdown.
  */
 export function htmlToMarkdown(root: HTMLElement): string {
+  const labelOf = (el: HTMLElement, fallback: string) => {
+    const label = (el.getAttribute('data-label') || fallback).replace(/\n+/g, ' ');
+    // brackets stay as written when they pair up; a lone one would break the reference
+    return /^(?:[^[\]]|\[[^[\]]*\])*$/.test(label) ? label : label.replace(/[[\]]+/g, ' ');
+  };
+
+  /** The "!" a drawing line was written with; `usual` for one the editor inserted itself. */
+  const bangOf = (el: HTMLElement, usual: '!' | '') => {
+    const written = el.getAttribute('data-bang');
+    return written === null ? usual : written === '1' ? '!' : '';
+  };
+
   // the id is checked against the real id shape, so nothing but dg_xxxxxxxx can come back out of the DOM
   const diagramLink = (el: HTMLElement, id: string) =>
-    /^dg_[0-9a-f]{8}$/.test(id)
-      ? `[${(el.getAttribute('data-label') || 'Diagram').replace(/[<>"'[\]\n]+/g, ' ')}](diagram:${id})`
-      : '';
+    /^dg_[0-9a-f]{8}$/.test(id) ? `${bangOf(el, '')}[${labelOf(el, 'Diagram')}](diagram:${id})` : '';
+
+  const embedLink = (el: HTMLElement, kind: string) => {
+    const id = el.getAttribute('data-id') ?? '';
+    if ((kind !== 'sketch' && kind !== 'diagram') || !EMBED_ID[kind].test(id)) return '';
+    return `${el.getAttribute('data-image') ? '!' : ''}[${labelOf(el, '')}](${kind}:${id})`;
+  };
 
   const canvasLink = (el: HTMLElement, id: string, image: boolean) => {
     if (!/^cv_[0-9a-f]{8}$/.test(id)) return '';
     const frag = el.getAttribute('data-fragment');
     const fragment = frag && /^(b|p)_[0-9a-f]{8}$/.test(frag) ? `#${frag}` : '';
-    return `${image ? '!' : ''}[${(el.getAttribute('data-label') || 'Canvas').replace(/[<>"'[\]\n]+/g, ' ')}](canvas:${id}${fragment})`;
+    return `${image ? '!' : ''}[${labelOf(el, 'Canvas')}](canvas:${id}${fragment})`;
   };
 
   const sketchLink = (el: HTMLElement, id: string) =>
-    /^sk_[0-9a-f]{8}$/.test(id)
-      ? `![${(el.getAttribute('data-label') || 'Sketch').replace(/[<>"'[\]\n]+/g, ' ')}](sketch:${id})`
-      : '';
+    /^sk_[0-9a-f]{8}$/.test(id) ? `${bangOf(el, '!')}[${labelOf(el, 'Sketch')}](sketch:${id})` : '';
 
   function serializeInline(node: Node): string {
     if (node.nodeType === Node.TEXT_NODE) {
@@ -640,7 +722,9 @@ export function htmlToMarkdown(root: HTMLElement): string {
     const inlineSketchId = el.getAttribute('data-sketch');
     if (inlineSketchId) return sketchLink(el, inlineSketchId);
     const inlineCanvasChip = el.getAttribute('data-canvas-chip');
-    if (inlineCanvasChip) return canvasLink(el, inlineCanvasChip, false);
+    if (inlineCanvasChip) return canvasLink(el, inlineCanvasChip, el.hasAttribute('data-image'));
+    const embedChip = el.getAttribute('data-embed-chip');
+    if (embedChip) return embedLink(el, embedChip);
     const inlineCanvasId = el.getAttribute('data-canvas');
     if (inlineCanvasId) return canvasLink(el, inlineCanvasId, true);
 
@@ -651,8 +735,11 @@ export function htmlToMarkdown(root: HTMLElement): string {
       case 'b':
         return childrenText ? `**${childrenText}**` : '';
       case 'em':
-      case 'i':
-        return childrenText ? `*${childrenText}*` : '';
+      case 'i': {
+        // Underscore italics stay underscores, so a save does not rewrite the text around the edit.
+        const mark = el.dataset.mark === '_' ? '_' : '*';
+        return childrenText ? `${mark}${childrenText}${mark}` : '';
+      }
       case 's':
       case 'del':
       case 'strike':
@@ -668,16 +755,19 @@ export function htmlToMarkdown(root: HTMLElement): string {
       case 'img': {
         let src = el.getAttribute('src') || '';
         if (!src || src.startsWith('uploading:')) return '';
-        try {
-          if (src.startsWith('http://') || src.startsWith('https://')) {
-            const urlObj = new URL(src);
-            if (urlObj.pathname.startsWith('/uploads/')) {
-              src = urlObj.pathname;
+        const written = el.getAttribute('data-md-src');
+        if (written && src === el.getAttribute('data-md-shown')) src = written;
+        else
+          try {
+            if (src.startsWith('http://') || src.startsWith('https://')) {
+              const urlObj = new URL(src);
+              if (urlObj.pathname.startsWith('/uploads/')) {
+                src = urlObj.pathname;
+              }
             }
+          } catch {
+            // ignore
           }
-        } catch {
-          // ignore
-        }
         const alt = el.getAttribute('alt') || '';
 
         // Extract width if resized

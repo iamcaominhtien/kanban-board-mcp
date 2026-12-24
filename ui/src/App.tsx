@@ -132,7 +132,11 @@ function BoardProviders({
   ai: Omit<AiBoardState, 'runsByTicket'>;
   schedules: Omit<Parameters<typeof SchedulesProvider>[0], 'children'>;
   /** Idea Space: Quick add (Alt+N, "Make idea") and the links from tickets to their idea. */
-  ideas: { projectId: string | null; openIdea: (id: string, tab?: string) => void };
+  ideas: {
+    projectId: string | null;
+    openIdea: (id: string, tab?: string) => void;
+    openTicket: (ticketId: string) => void;
+  };
   children: ReactNode;
 }) {
   const aiBoard = useAiBoard(ai.projectId);
@@ -143,7 +147,7 @@ function BoardProviders({
   return (
     <AiBoardContext.Provider value={value}>
       <SchedulesProvider {...schedules}>
-        <IdeaLinksProvider value={{ openIdea: ideas.openIdea }}>
+        <IdeaLinksProvider value={{ openIdea: ideas.openIdea, openTicket: ideas.openTicket }}>
           <IdeaCaptureProvider projectId={ideas.projectId} onOpenIdea={ideas.openIdea}>
             {children}
           </IdeaCaptureProvider>
@@ -1036,7 +1040,7 @@ export default function App() {
         onOpenTicket: openTicketModal,
         onShowTab: showSchedulesTab,
       }}
-      ideas={{ projectId: currentProjectId || null, openIdea }}
+      ideas={{ projectId: currentProjectId || null, openIdea, openTicket: openTicketFromNotification }}
     >
       <AssistProvider
         projectId={currentProjectId}

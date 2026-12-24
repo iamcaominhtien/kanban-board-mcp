@@ -17,6 +17,7 @@ use serde_json::{Map, Value, json};
 use crate::error::{Error, rule_error_with, value_error};
 use crate::idea_promoted::{PROMOTED_LABEL, earlier_ticket, keep_ticket_files, locked_idea_of, note};
 use crate::idea_space::{self as space, IdeaRuleError};
+use crate::idea_ticket_view::check_item_id;
 use crate::idea_tickets::{DEFAULT_AUTHOR, add_trail, dumps, safe_json, select_ideas};
 use crate::model::{AssumptionRecord, Idea, idea_readiness};
 use kb_db::save_model;
@@ -67,7 +68,7 @@ fn split_assumptions(idea: &Idea) -> Result<Groups<'_>, Error> {
     Ok(groups)
 }
 
-const IMAGE_EXTENSIONS: [&str; 8] = [".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".avif", ".bmp"];
+pub(crate) const IMAGE_EXTENSIONS: [&str; 8] = [".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".avif", ".bmp"];
 
 /// The text of one field of a piece of evidence; empty when it has none.
 fn evidence_text<'a>(e: &'a Map<String, Value>, key: &str) -> &'a str {
@@ -255,16 +256,19 @@ fn on_page(page: &str, e: &Map<String, Value>) -> bool {
 /// `full`: the whole text of the findings and comments kept as evidence, by evidence `ref` (see `full_texts`).
 pub fn build_description(idea: &Idea, full: &HashMap<String, String>) -> Result<String, Error> {
     let groups = split_assumptions(idea)?;
-    let first = [idea.row.body.as_str(), idea.row.description.as_str(), idea.row.title.as_str()]
-        .into_iter()
-        .find(|t| !t.is_empty())
-        .unwrap_or("");
+    // an idea with no text gets none: the ticket's title already says what it is
+    let first =
+        [idea.row.body.as_str(), idea.row.description.as_str()].into_iter().find(|t| !t.is_empty()).unwrap_or("");
     // a ticket's description has no place for the page editor's own marks
     let first = kb_base::kept::page_markdown(first);
-    let mut parts = vec![pytext::strip(&first).to_string()];
+    let mut parts = Vec::new();
+    if !pytext::strip(&first).is_empty() {
+        parts.push(pytext::strip(&first).to_string());
+    }
     if !groups.validated.is_empty() {
-        let lines: Vec<String> = groups.validated.iter().map(|a| format!("- ✓ {}", a.row.text)).collect();
-        parts.push(format!("### Already confirmed\n\n{}", lines.join("\n")));
+        // one line each with the tick as its only mark: a list would draw a bullet before it
+        let lines: Vec<String> = groups.validated.iter().map(|a| format!("✓ {}", a.row.text)).collect();
+        parts.push(format!("### Already confirmed\n\n{}", lines.join("\n\n")));
     }
     let (attachments, notes): (Vec<_>, Vec<_>) = space::list_evidence(idea)
         .into_iter()
@@ -536,7 +540,7 @@ async fn promote_in_one_transaction(
             Some(test) => format!("{} (test {test})", a.row.text),
             None => a.row.text.clone(),
         };
-        checklist.push(json!({"id": time::uuid4(), "text": head(&text, 300), "done": false}));
+        checklist.push(json!({"id": check_item_id(&a.row.id), "text": head(&text, 300), "done": false}));
     }
     let mut linked = kb_db::edit(created.clone());
     linked.from_idea_id = Set(Some(idea.row.id.clone()));

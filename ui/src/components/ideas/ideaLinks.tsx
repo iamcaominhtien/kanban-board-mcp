@@ -3,17 +3,17 @@ import { useResolveTickets } from '../../api/docs';
 import { useIdeaForTicket } from '../../api/ideas';
 import type { Idea } from '../../types/idea';
 import { TICKET_DOT, TICKET_KEY_SRC } from '../docs/editor/constants';
-import { plural } from '../docs/docsShared';
 import { BulbIcon } from './ideaShared';
 import './ideas.css';
-import { LineIcon } from '../ui/LineIcon';
 
 interface IdeaLinks {
   /** Open the idea's page in the Idea Space, optionally on a tab (page, assumptions, evidence, comments, log, workspace, activity). */
   openIdea: (ideaId: string, tab?: string) => void;
+  /** Open a ticket of any project, switching to its board when needed. */
+  openTicket: (ticketId: string) => void;
 }
 
-const Ctx = createContext<IdeaLinks>({ openIdea: () => undefined });
+const Ctx = createContext<IdeaLinks>({ openIdea: () => undefined, openTicket: () => undefined });
 
 /** Lets any ticket view open the idea it started as, without knowing how the app switches spaces. */
 export const IdeaLinksProvider = Ctx.Provider;
@@ -21,6 +21,12 @@ export const IdeaLinksProvider = Ctx.Provider;
 /** The links a ticket view can follow into the Idea Space. */
 export function useIdeaLinks(): IdeaLinks {
   return useContext(Ctx);
+}
+
+/** "4 people wanted this", then what `rest` says, joined with a middle dot. */
+export function summaryOf(votes: number, rest: string): string {
+  const wanted = votes ? `${votes} ${votes === 1 ? 'person' : 'people'} wanted this` : '';
+  return [wanted, rest].filter(Boolean).join(' · ');
 }
 
 /**
@@ -45,6 +51,8 @@ export function IdeaBulb({ ticketId, ideaId }: { ticketId: string; ideaId?: stri
       aria-label={`Started as idea ${ideaId}`}
       onMouseEnter={(e) => {
         const r = e.currentTarget.getBoundingClientRect();
+        // also runs when the pointer reaches the card below, which is inside this span: drop the pending close
+        if (timer.current) clearTimeout(timer.current);
         timer.current = setTimeout(
           () => setOpen({ x: Math.min(window.innerWidth - 300, r.left), y: r.bottom + 6 }),
           200,
@@ -65,120 +73,45 @@ export function IdeaBulb({ ticketId, ideaId }: { ticketId: string; ideaId?: stri
           onMouseEnter={() => timer.current && clearTimeout(timer.current)}
           onMouseLeave={() => setOpen(null)}
         >
-          <b>Started as an idea</b>
-          <div className="is-muted">
-            {idea
-              ? [
-                  idea.demand,
-                  idea.assumptionsTotal
-                    ? `${idea.assumptionsChecked} of ${idea.assumptionsTotal} assumptions checked`
-                    : null,
-                ]
-                  .filter(Boolean)
-                  .join(' · ') || idea.title
-              : ideaId}
-          </div>
+          <b className="is-from-head">
+            <BulbIcon size={13} /> Started as an idea
+          </b>
+          <div>{idea ? idea.title : ideaId}</div>
+          {idea && (
+            <div className="is-muted">
+              {summaryOf(
+                idea.votes,
+                idea.assumptionsTotal
+                  ? `${idea.assumptionsChecked} of ${idea.assumptionsTotal} assumptions checked`
+                  : '',
+              )}
+            </div>
+          )}
           <button
             type="button"
-            className="is-link"
+            className="is-hovercard-open"
             onClick={(e) => {
               e.stopPropagation();
               setOpen(null);
               openIdea(ideaId);
             }}
           >
+            <svg
+              width="13"
+              height="13"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              aria-hidden="true"
+            >
+              <path d="M5 19L19 5M10 5h9v9" />
+            </svg>
             Open the idea
           </button>
         </span>
       )}
     </span>
-  );
-}
-
-/**
- * "Started as an idea": the block of the ticket page that says where the ticket came from, what was already
- * confirmed and what is still to check, with links to the idea's log and activity.
- * @param props.ticketId - The ticket being viewed.
- * @param props.onOpenTicket - Open a test ticket.
- */
-export function StartedAsIdea({
-  ticketId,
-  fromIdeaId,
-  onOpenTicket,
-}: {
-  ticketId: string;
-  fromIdeaId?: string | null;
-  onOpenTicket: (id: string) => void;
-}) {
-  const { openIdea } = useIdeaLinks();
-  const q = useIdeaForTicket(fromIdeaId ? ticketId : '');
-  const idea = q.data?.fromIdea;
-  if (!fromIdeaId || !idea) return null;
-  return (
-    <section
-      className="is-root is-from-idea"
-      style={{ flex: 'none' }}
-      aria-label="Started as an idea"
-      data-testid="started-as-idea"
-    >
-      <div className="is-label">Started as an idea</div>
-      <div style={{ marginTop: 3 }}>
-        <button type="button" className="is-link is-mono" onClick={() => openIdea(idea.id)}>
-          {idea.id}
-        </button>{' '}
-        <span className="is-muted">
-          {[
-            idea.demand,
-            idea.assumptionsTotal
-              ? `${idea.assumptionsChecked} of ${idea.assumptionsTotal} assumptions checked first`
-              : null,
-          ]
-            .filter(Boolean)
-            .join(' · ')}
-        </span>
-      </div>
-      {idea.open.length > 0 && (
-        <div style={{ marginTop: 8 }}>
-          <div className="is-label">To check before closing</div>
-          {idea.open.map((a) => (
-            <div key={a.id} className="is-check-item">
-              <span aria-hidden="true">
-                <LineIcon name="square" size={13} />
-              </span>
-              <span>
-                {a.text}
-                {a.testTicketId ? (
-                  <>
-                    {' '}
-                    <button type="button" className="is-link is-mono" onClick={() => onOpenTicket(a.testTicketId!)}>
-                      test {a.testTicketId}
-                    </button>
-                  </>
-                ) : (
-                  <span className="is-muted"> · no test yet</span>
-                )}
-              </span>
-            </div>
-          ))}
-        </div>
-      )}
-      <div className="is-links">
-        <button type="button" className="is-link" onClick={() => openIdea(idea.id)}>
-          Open the idea
-        </button>
-        <button type="button" className="is-link" onClick={() => openIdea(idea.id, 'log')}>
-          Idea log ({idea.logCount})
-        </button>
-        <button type="button" className="is-link" onClick={() => openIdea(idea.id, 'activity')}>
-          Idea activity
-        </button>
-      </div>
-      {idea.confirmed.length > 0 && (
-        <div className="is-muted" style={{ marginTop: 6 }}>
-          {plural(idea.confirmed.length, 'assumption')} confirmed before it was built.
-        </div>
-      )}
-    </section>
   );
 }
 

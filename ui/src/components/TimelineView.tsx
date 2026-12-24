@@ -409,7 +409,8 @@ function GanttChart({ tickets, onCardClick }: GanttProps) {
               return (
                 <div key={ticket.id} className={styles.ganttLabelRow} onClick={() => onCardClick(ticket)}>
                   <span className={`${styles.ganttTicketId} ${isDone ? styles.ganttTicketIdDone : ''}`}>
-                    {ticket.fromIdeaId && <IdeaBulb ticketId={ticket.id} ideaId={ticket.fromIdeaId} />} {ticket.id}
+                    {ticket.fromIdeaId && <IdeaBulb ticketId={ticket.id} ideaId={ticket.fromIdeaId} />}{' '}
+                    <span className={styles.keyText}>{ticket.id}</span>
                   </span>
                   <span className={styles.ganttTicketTitle} title={ticket.title}>
                     {ticket.title}
