@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { CanvasThread } from '../../../api/canvases';
 import { CanvasCommentBody } from '../CommentsPanel';
 import { AiBox } from '../shell/AiBox';
@@ -70,6 +70,14 @@ export function PresentSide({
     threads.filter((t) => t.status === 'open'),
     frames,
   );
+  // the panel opens, and shows another frame, on that frame's first comment; one closed by hand stays closed
+  const shownFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (loading || !boardId || shownFor.current === boardId) return;
+    shownFor.current = boardId;
+    const first = open.find((t) => t.boardId === boardId);
+    if (!done && !picked && first) onSelect(first.id);
+  });
   const at = picked ? shown.indexOf(picked) + 1 : 0;
   const step = (dir: 1 | -1) => (boardId ? neighbour(open, frames, boardId, selected, dir) : undefined);
   const prev = step(-1);

@@ -30,11 +30,39 @@ function useBackCloses(open: boolean, close: () => void) {
   }, [open]);
 }
 
+/** The line that says why a phone offers no way to edit. */
+function ReadOnlyLine({ canEdit }: { canEdit: boolean }) {
+  return <p className={styles.readOnly}>Read only on a phone.{canEdit ? ' Edit on a computer.' : ''}</p>;
+}
+
+/** The frame on a phone, with its name and place above it and the read only line under it. */
+export function PhoneCaptioned({
+  name,
+  position,
+  canEdit,
+  children,
+}: {
+  name: string;
+  /** "1 of 3" within the page. */
+  position: string;
+  canEdit: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <>
+      <p className={styles.phoneName}>
+        <b>{name}</b> <span data-testid="present-position">{position}</span>
+      </p>
+      {children}
+      <ReadOnlyLine canEdit={canEdit} />
+    </>
+  );
+}
+
 /** Present on a phone: one frame at a time, the pages and comments in sheets from below. Read only. */
 export function PresentPhone({
   title,
   name,
-  position,
   pageName,
   pages,
   pageId,
@@ -52,9 +80,8 @@ export function PresentPhone({
 }: {
   /** The canvas. */
   title: string;
+  /** The frame shown, empty when the page has none. */
   name: string;
-  /** "1 of 3" within the page. */
-  position: string;
   pageName: string;
   pages: { id: string; name: string; frames: number }[];
   pageId: string | null;
@@ -110,15 +137,10 @@ export function PresentPhone({
           <ShellIcon name="more" />
         </button>
       </header>
-      {name && (
-        <p className={styles.phoneName}>
-          <b>{name}</b> <span data-testid="present-position">{position}</span>
-        </p>
-      )}
       <div className={styles.phoneStage} onTouchStart={down} onTouchEnd={up}>
         {children}
       </div>
-      <p className={styles.readOnly}>Read only on a phone.{canEdit ? ' Edit on a computer.' : ''}</p>
+      {!name && <ReadOnlyLine canEdit={canEdit} />}
       <footer className={styles.phoneFoot}>
         <button type="button" className={styles.button} disabled={!onPrev} onClick={() => onPrev?.()}>
           <ShellIcon name="left" size={14} /> Back
@@ -127,7 +149,7 @@ export function PresentPhone({
           {pageName} · Pages
         </button>
         <button type="button" className={styles.button} disabled={!onNext} onClick={() => onNext?.()}>
-          Next <ShellIcon name="right" size={14} />
+          <ShellIcon name="right" size={14} /> Next
         </button>
       </footer>
       {sheet && (

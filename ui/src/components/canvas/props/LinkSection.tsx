@@ -88,13 +88,19 @@ export function LinkSection({
       run: () => set(id),
       testId: `link-to-${id}`,
     });
-    const mine = orderedBoards(doc, here.page).map((b) =>
-      frame(b.id, b.id === boardId ? `${b.name} (this frame)` : b.name),
-    );
+    // the frame you are in comes last: it cannot be picked
+    const mine = [
+      ...orderedBoards(doc, here.page)
+        .filter((b) => b.id !== boardId)
+        .map((b) => frame(b.id, b.name)),
+      frame(boardId, `${here.name} (this frame)`),
+    ];
     const others = orderedPages(doc.pages)
       .filter((p) => p.id !== here.page)
       .flatMap((p) => orderedBoards(doc, p.id).map((b) => frame(b.id, titleFrom(doc, b, here.page))));
-    const entries: Entries = [{ label: 'Do nothing', run: () => to && remove(), testId: 'link-none' }];
+    const entries: Entries = [
+      { label: 'Do nothing', checked: !to || undefined, run: () => to && remove(), testId: 'link-none' },
+    ];
     // with one frame on the canvas there is nothing to go to
     if (doc.boards.length > 1) entries.push('sep', ...mine, ...(others.length ? (['sep', ...others] as Entries) : []));
     showMenu(menuAt(button), entries, 'Go to frame', 'link-menu');

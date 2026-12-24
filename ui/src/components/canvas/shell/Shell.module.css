@@ -949,6 +949,12 @@ input.field:focus {
 .itemDanger {
   color: var(--lk-danger);
 }
+/* a long name (a frame's) ends in an ellipsis instead of being cut in a letter */
+.itemName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .itemIcon {
   display: inline-grid;
   place-items: center;

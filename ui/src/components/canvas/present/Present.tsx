@@ -39,7 +39,7 @@ import { AllFrames } from './AllFrames';
 import { DeviceOutline, OUTLINE } from './DeviceOutline';
 import { wireFrame, type FrameHooks } from './frameWiring';
 import { LiveThumb } from './LiveThumb';
-import { PresentPhone, type Sheet } from './PresentPhone';
+import { PhoneCaptioned, PresentPhone, type Sheet } from './PresentPhone';
 import { PresentSide } from './PresentSide';
 import { PresentTools, toolsMenu, type ToolsMenu } from './PresentTools';
 import { FRAME_SIZE, clampZoom, deviceOf, drawnSize, scaleFor, type Size, type Zoom } from './size';
@@ -165,7 +165,7 @@ export function Present({ request, me, onClose, onEdit }: Props) {
   }, [c, board]);
   const notesShown = notes && !phone && near.length > 0;
   const room = {
-    w: Math.max(120, (area.w || 1280) - (phone ? 24 : 96) - (notesShown ? 240 : 0)),
+    w: Math.max(120, (area.w || 1280) - (phone ? 64 : 96) - (notesShown ? 240 : 0)),
     h: Math.max(120, (area.h || 800) - (phone ? 24 : 112)),
   };
   const sized = phone ? FRAME_SIZE : size;
@@ -533,51 +533,65 @@ export function Present({ request, me, onClose, onEdit }: Props) {
       </div>
     );
   else if (!board) content = <p className={styles.nothing}>This page has no frames yet.</p>;
-  else
+  else {
+    const drawnFrame = (
+      <DeviceOutline device={device} rotated={size.rotated || drawn.w > drawn.h} scale={scale} title={board.name}>
+        <div
+          ref={boxRef}
+          className={styles.frame}
+          data-testid="present-board"
+          data-board={board.id}
+          style={{ width: drawn.w * scale, height: drawn.h * scale }}
+        >
+          <BoardFrame
+            key={board.id}
+            canvasId={c.id}
+            board={{ ...board, w: drawn.w, h: drawn.h }}
+            scale={scale}
+            live
+            interactive
+            onLoaded={loaded}
+          />
+          {(side || tool || phone) && (
+            <BoardAnnotator
+              boardW={drawn.w}
+              boardH={drawn.h}
+              viewW={drawn.w * scale}
+              viewH={drawn.h * scale}
+              getIframe={() => boxRef.current?.querySelector('iframe') ?? null}
+              threads={openOnBoard}
+              selectedThreadId={selected}
+              onSelectThread={(id) => {
+                setSelected(id);
+                if (phone) setSheet('comments');
+                else setSide(true);
+              }}
+              drawMode={canComment && !phone ? tool : null}
+              onCreate={(a) => {
+                setDraft({ ...a, boardId: board.id });
+                setBody('');
+              }}
+            />
+          )}
+        </div>
+      </DeviceOutline>
+    );
     content = (
       <div className={styles.held}>
-        <DeviceOutline device={device} rotated={size.rotated || drawn.w > drawn.h} scale={scale} title={board.name}>
-          <div
-            ref={boxRef}
-            className={styles.frame}
-            data-testid="present-board"
-            data-board={board.id}
-            style={{ width: drawn.w * scale, height: drawn.h * scale }}
+        {phone ? (
+          <PhoneCaptioned
+            name={board.name}
+            position={`${onPage.indexOf(board) + 1} of ${onPage.length}`}
+            canEdit={c.canEdit}
           >
-            <BoardFrame
-              key={board.id}
-              canvasId={c.id}
-              board={{ ...board, w: drawn.w, h: drawn.h }}
-              scale={scale}
-              live
-              interactive
-              onLoaded={loaded}
-            />
-            {(side || tool || phone) && (
-              <BoardAnnotator
-                boardW={drawn.w}
-                boardH={drawn.h}
-                viewW={drawn.w * scale}
-                viewH={drawn.h * scale}
-                getIframe={() => boxRef.current?.querySelector('iframe') ?? null}
-                threads={openOnBoard}
-                selectedThreadId={selected}
-                onSelectThread={(id) => {
-                  setSelected(id);
-                  if (phone) setSheet('comments');
-                  else setSide(true);
-                }}
-                drawMode={canComment && !phone ? tool : null}
-                onCreate={(a) => {
-                  setDraft({ ...a, boardId: board.id });
-                  setBody('');
-                }}
-              />
-            )}
-          </div>
-        </DeviceOutline>
+            {drawnFrame}
+          </PhoneCaptioned>
+        ) : (
+          drawnFrame
+        )}
       </div>
     );
+  }
 
   const comments = c && (
     <PresentSide
@@ -658,7 +672,6 @@ export function Present({ request, me, onClose, onEdit }: Props) {
         <PresentPhone
           title={c?.title ?? ''}
           name={board?.name ?? ''}
-          position={board ? `${onPage.indexOf(board) + 1} of ${onPage.length}` : ''}
           pageName={pageName}
           pages={pages.map((p) => ({ id: p.id, name: p.name, frames: c ? orderedBoards(c.doc, p.id).length : 0 }))}
           pageId={pageId}
@@ -802,7 +815,7 @@ export function Present({ request, me, onClose, onEdit }: Props) {
                   {board && index > 0 && (
                     <button
                       type="button"
-                      className={`${styles.edge} ${styles.edgeLeft}`}
+                      className={`${styles.edge} ${styles.edgeLeft} ${hidden ? styles.idle : ''}`}
                       aria-hidden="true"
                       tabIndex={-1}
                       onClick={() => go(-1)}
@@ -813,7 +826,7 @@ export function Present({ request, me, onClose, onEdit }: Props) {
                   {board && index < flat.length - 1 && (
                     <button
                       type="button"
-                      className={`${styles.edge} ${styles.edgeRight}`}
+                      className={`${styles.edge} ${styles.edgeRight} ${hidden ? styles.idle : ''}`}
                       aria-hidden="true"
                       tabIndex={-1}
                       onClick={() => go(1)}

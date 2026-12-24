@@ -305,6 +305,10 @@
 .edgeRight {
   right: 12px;
 }
+/* they leave with the bar */
+.edge.idle {
+  opacity: 0;
+}
 
 .dock {
   position: absolute;
@@ -454,7 +458,7 @@ p.bad {
   position: absolute;
   left: 24px;
   top: 96px;
-  width: 360px;
+  width: 320px;
   max-width: calc(100% - 48px);
   padding: 12px;
   border: 1px solid var(--lk-border);
@@ -649,12 +653,13 @@ p.bad {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+/* as wide as the frame under it, however long the name */
 .phoneName {
   display: flex;
-  justify-content: space-between;
   gap: 8px;
-  margin: 0;
-  padding: 8px 12px 0;
+  width: 0;
+  min-width: 100%;
+  margin: 0 0 8px;
   color: var(--lk-text-muted);
 }
 .phoneName b {
@@ -671,20 +676,27 @@ p.bad {
   flex: 1;
   display: flex;
   min-height: 0;
+  background: var(--lk-plane) radial-gradient(var(--lk-plane-dot) 1.2px, transparent 1.2px) 0 0 / 20px 20px;
 }
 .phoneStage .inner {
-  padding: 12px;
+  padding: 16px 32px;
 }
 .phoneStage .warn,
 .phoneStage .toast {
   bottom: 12px;
 }
 .readOnly {
-  margin: 0;
-  padding: 4px 12px;
+  width: 0;
+  min-width: 100%;
+  margin: 16px 0 0;
   text-align: center;
-  font-size: 12px;
-  color: var(--lk-text-muted);
+  font-weight: 600;
+}
+/* with no frame on the page it stands above the bar */
+.phoneStage ~ .readOnly {
+  width: auto;
+  margin: 0;
+  padding: 8px 12px;
 }
 .phoneFoot {
   justify-content: space-between;

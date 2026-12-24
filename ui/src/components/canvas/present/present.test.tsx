@@ -394,13 +394,17 @@ describe('comments', () => {
     ];
   });
 
-  test('open beside the frame, and Next walks every open comment across frames', async () => {
+  test('open on the first comment of the frame, and Next walks every open one across frames', async () => {
     await open();
     fireEvent.click(screen.getByTestId('present-comments-toggle'));
-    await waitFor(() => expect(screen.getByTestId('present-comments-count').textContent).toBe('On this frame · 2'));
+    const count = () => screen.getByTestId('present-comments-count').textContent;
+    await waitFor(() => expect(count()).toBe('On this frame · 1 of 2'));
+    // one put down by hand stays put down
+    fireEvent.click(screen.getByRole('button', { name: 'Open', pressed: true }));
+    expect(count()).toBe('On this frame · 2');
     const next = () => fireEvent.click(screen.getByRole('button', { name: /Next$/ }));
     next();
-    expect(screen.getByTestId('present-comments-count').textContent).toBe('On this frame · 1 of 2');
+    expect(count()).toBe('On this frame · 1 of 2');
     next();
     next();
     expect(here()).toBe('b_cccccccc');

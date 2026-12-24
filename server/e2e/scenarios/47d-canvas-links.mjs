@@ -125,6 +125,14 @@ export default {
         await openFrame('home');
         await pick('#go');
         await p.getByTestId('props-link-to').getByText('Do nothing').waitFor();
+        // the list: "Do nothing" is the current choice, the frame you are in comes after its page's others
+        await p.getByTestId('props-link-to').click();
+        const rows = p.getByTestId('link-menu').locator('[role^="menuitem"]');
+        await p.getByTestId('link-none').and(p.locator('[aria-checked="true"]')).waitFor();
+        const names = (await rows.allInnerTexts()).map((t) => t.trim());
+        if (names[0] !== 'Do nothing' || names[1] !== 'next' || names[2] !== 'home (this frame)')
+          throw new Error(`the list is in the wrong order: ${names.join(' | ')}`);
+        await p.keyboard.press('Escape');
         await linkTo('next');
         await p.getByTestId('props-link-to').getByText('next', { exact: true }).waitFor();
         await p.getByTestId('props-link').getByText('Works in Present.').waitFor();
@@ -226,7 +234,16 @@ export default {
         await p.setViewportSize({ width: 390, height: 844 });
         await p.goto(new URL(`/?canvas=${cv}`, s.server.base).href);
         await p.locator('#kb-splash').waitFor({ state: 'detached', timeout: 20000 });
-        await present().getByText(/Read only on a phone\./).waitFor();
+        const line = present().getByText(/Read only on a phone\./);
+        await line.waitFor();
+        // the name stands right over the frame and the line right under it, as the phone board draws them
+        await until(async () => {
+          const frame = await present().getByTestId('present-board').boundingBox();
+          const name = await present().getByTestId('present-position').boundingBox();
+          const under = await line.boundingBox();
+          const gap = (above, below) => below.y - (above.y + above.height);
+          return gap(name, frame) >= 0 && gap(name, frame) < 24 && gap(frame, under) >= 0 && gap(frame, under) < 32;
+        }, 'the name and the read only line hug the frame');
         await inFrame('#go').click();
         await present().getByText('next', { exact: true }).first().waitFor();
         await present().getByTestId('present-message').getByRole('button', { name: 'Back' }).click();
