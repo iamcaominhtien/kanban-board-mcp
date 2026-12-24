@@ -566,8 +566,9 @@ export default {
       await openTreePage(a, 'Twins');
       const badge = a.locator(`[data-testid="comment-badge"][data-thread="${t.id}"]`);
       await badge.waitFor();
-      const block = await badge.evaluate((el) => el.closest('[data-block-id]')?.getAttribute('data-block-id'));
-      if (block !== 'b-000003') throw new Error(`the thread is drawn on ${block}, it was made on b-000003`);
+      // the page draws its badges again when its fonts or its size change: look for one in the block, not at one element
+      await a.locator('[data-block-id="b-000003"]').locator(badge).waitFor();
+      if ((await badge.count()) !== 1) throw new Error('the thread is drawn on another copy too');
     });
 
     await s.step('"Make idea" on a paragraph: the idea quotes it and "Go to the place in the Doc" comes back, past the comment number', async () => {

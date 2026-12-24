@@ -1003,6 +1003,9 @@ export default {
 
     await s.step('Scan: Stop cancels the board while it runs a long command', async () => {
       await scanPage();
+      // the last run comes in above the boxes and pushes the button down: a click on its way would miss it
+      await cmds().getByTestId('rc-strip').and(p.locator('[data-state="done"]')).waitFor();
+      await s.settle();
       await cmds().getByTestId('cmd-test').fill('sleep 120');
       const tried = p.waitForResponse((r) => r.request().method() === 'POST' && /\/ai\/scans\/[^/]+\/try$/.test(r.url()));
       await cmds().getByTestId('rc-run-test').click();
