@@ -644,11 +644,11 @@ input.field:focus {
   color: var(--lk-text);
   box-shadow: var(--lk-shadow);
 }
-.float .btn {
+.float .btn:not(.primary) {
   border-color: transparent;
   background: transparent;
 }
-.float .btn:hover:not(:disabled) {
+.float .btn:hover:not(:disabled):not(.primary) {
   background: var(--lk-panel-2);
 }
 .tools {

@@ -6,6 +6,7 @@ import type { Canvas, CanvasBoard, CanvasDoc, CanvasThread } from '../../api/can
 import { ToastProvider } from '../Toast';
 import { CanvasContext, type CanvasApi } from './CanvasContext';
 import { CanvasEditor } from './CanvasEditor';
+import { CanvasMessage } from './safety/CanvasMessage';
 import * as exporting from './exportBoard';
 import * as capture from './boardCapture';
 import * as windows from '../workspace/workspaceWindow';
@@ -627,6 +628,34 @@ test('a new page asks for its name, and the card on the empty page leaves the fi
   key('Enter');
   expect(there('canvas-page-name')).toBe(false);
   expect(screen.getAllByText('Ideas').length).toBeGreaterThan(0);
+});
+
+test('Insert with no frame open says to open one first, by its button and by /, and Escape takes it away', async () => {
+  await open();
+  click('canvas-insert');
+  expect(screen.getByTestId('canvas-insert-first').textContent).toContain('Open a frame first');
+  key('Escape');
+  expect(there('canvas-insert-first')).toBe(false);
+  key('/');
+  expect(there('canvas-insert-first')).toBe(true);
+  expect(there('canvas-insert-panel')).toBe(false);
+});
+
+test('a message about something that was not done stays until it is answered', async () => {
+  vi.useFakeTimers();
+  const gone = vi.fn();
+  const run = vi.fn();
+  render(
+    <CanvasMessage message={{ key: 1, text: 'No', stay: true, action: { label: 'Try again', run } }} onGone={gone} />,
+  );
+  act(() => void vi.advanceTimersByTime(60_000));
+  expect(gone).not.toHaveBeenCalled();
+  click('canvas-message-close');
+  expect(gone).toHaveBeenCalledTimes(1);
+  cleanup();
+  render(<CanvasMessage message={{ key: 2, text: 'Done' }} onGone={gone} />);
+  act(() => void vi.advanceTimersByTime(60_000));
+  expect(gone).toHaveBeenCalledTimes(2);
 });
 
 test('the bar of a selected frame never stands on its name', () => {

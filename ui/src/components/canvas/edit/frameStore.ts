@@ -13,7 +13,7 @@ import {
   type CanvasBoard,
   type CanvasFailure,
 } from '../../../api/canvases';
-import { blankPage, picturesIn } from './elements';
+import { blankPage, picturesIn, plainName } from './elements';
 import { FrameSaver, type FrameDraft } from './frameSaver';
 import { withBody } from './source';
 
@@ -273,7 +273,7 @@ export class FrameStore {
     if (!f) throw new Error('the frame is not open');
     const send = () =>
       f.saver.beside(async (rev, text) => {
-        const out = await addBoardFile(this.canvasId, boardId, file, {
+        const out = await addBoardFile(this.canvasId, boardId, plainName(file), {
           baseContentRev: rev,
           page: rev ? undefined : text,
           keep: picturesIn([...o.wanted, f.text, text]),

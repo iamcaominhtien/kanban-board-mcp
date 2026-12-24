@@ -117,7 +117,7 @@ interface Props {
   onComment?: (x: number, y: number) => void;
   /** The insert list is open. */
   inserting: boolean;
-  onInserting: (open: boolean) => void;
+  onInserting: (open: boolean, press?: PointerEvent) => void;
   /** The frame is empty and its owner wants it so: the tool bar says how to go on. */
   onBlank: (blank: boolean) => void;
   /** Move the plane by so many screen pixels, in a moment. `lost`: the person moved it elsewhere meanwhile. */
@@ -928,7 +928,9 @@ export function FrameEditor(props: Props) {
     };
   };
   /** Put picture files in at a place, one after the other. */
-  const addPictures = (files: File[], place: Place) => {
+  /** The picture just pasted, until somebody presses on something. */
+  const lastPasted = useRef<Element | null>(null);
+  const addPictures = (files: File[], place: Place, byPaste = false) => {
     const good = files.filter(isPicture);
     if (good.length)
       holding(() =>
@@ -939,6 +941,7 @@ export function FrameEditor(props: Props) {
               const made = write({ parent: parent!, before }, (room) => markup('image', room));
               if (!made) continue;
               setSel(made.el);
+              if (byPaste) lastPasted.current = made.el;
               showPart(made.el);
               send(file, made.el, made.tag);
             }
@@ -976,8 +979,9 @@ export function FrameEditor(props: Props) {
     if (!files.length || !open() || typing || act.current) return;
     e.preventDefault();
     const el = selRef.current;
-    if (isPictureBox(el)) replacePicture(files[0], el);
-    else addPictures(files, landing(el, session.current!.doc!));
+    // one pasted after another goes beside it: only a picture somebody chose is replaced
+    if (isPictureBox(el) && el !== lastPasted.current) replacePicture(files[0], el);
+    else addPictures(files, landing(el, session.current!.doc!), true);
     if (isPicture(files[0])) setPasted(files[0].name || 'picture');
   };
   const pasteRef = useRef(paste);
@@ -1026,6 +1030,7 @@ export function FrameEditor(props: Props) {
   const press = (e: React.PointerEvent) => {
     if (e.button === 1) return;
     gripped.current = null;
+    lastPasted.current = null;
     e.stopPropagation();
     if (!props.onPress() || e.button !== 0) return;
     const p = pointOf(e);
@@ -1899,9 +1904,9 @@ export function FrameEditor(props: Props) {
             props.onInserting(false);
             if (to) put(kind, { parent: to.parent, before: to.before });
           }}
-          onClose={() => {
+          onClose={(press) => {
             setAimed(null);
-            props.onInserting(false);
+            props.onInserting(false, press);
           }}
         />
       )}

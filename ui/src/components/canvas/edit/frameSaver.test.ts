@@ -49,6 +49,40 @@ describe('saving a frame edited by hand', () => {
     expect(deps.save).toHaveBeenCalledTimes(1);
   });
 
+  test('a picture beside the page takes its turn, and what is typed meanwhile is saved over its revision', async () => {
+    const { deps, saver, draft } = setup();
+    saver.edit('b');
+    let end = () => undefined as void;
+    const job = vi.fn(
+      (rev: number) =>
+        new Promise<{ rev: number; page: boolean }>((done) => (end = () => done({ rev: rev + 6, page: false }))),
+    );
+    const sent = saver.beside(job);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(job).toHaveBeenCalledWith(1, 'b');
+    saver.edit('c');
+    const saved = saver.flush();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(deps.save).not.toHaveBeenCalled(); // not over a revision that is about to change
+    end();
+    await sent;
+    expect(await saved).toBe(true);
+    expect(deps.save.mock.calls).toEqual([['c', 7]]);
+    expect(deps.lock).toHaveBeenCalledTimes(1);
+    expect(draft()).toBeNull();
+  });
+
+  test('a page that went along with a picture counts as saved; one that was refused leaves all as it was', async () => {
+    const { deps, saver, draft } = setup();
+    saver.edit('b');
+    await expect(saver.beside(() => Promise.reject(new Error('413')))).rejects.toThrow('413');
+    expect(draft()).toEqual({ rev: 1, text: 'b' });
+    await saver.beside(async () => ({ rev: 2, page: true }));
+    expect(draft()).toBeNull();
+    expect(await saver.flush()).toBe(true);
+    expect(deps.save).not.toHaveBeenCalled();
+  });
+
   test('flush saves at once (Done, Present, restore, close), and only when something changed', async () => {
     const { deps, saver } = setup();
     expect(await saver.flush()).toBe(true);

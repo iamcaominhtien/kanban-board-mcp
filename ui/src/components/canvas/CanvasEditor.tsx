@@ -727,7 +727,7 @@ export function CanvasEditor({
 
   const onPointerDown = (e: React.PointerEvent) => {
     const t = e.target as HTMLElement;
-    if (t.closest('[data-ui]')) return;
+    if (t.closest('[data-ui]') || spent.current === e.nativeEvent) return;
     if (pinDraft && pinText.trim()) {
       // once the press is over: the browser gives the focus to the plane first and would take it from the question
       window.setTimeout(() => orAsk(() => undefined), 0);
@@ -1184,7 +1184,10 @@ export function CanvasEditor({
     }
     setAskFrame((v) => !v);
   };
-  const closeInsert = () => {
+  /** The press that closed the list: it does nothing more on the plane. */
+  const spent = useRef<PointerEvent | null>(null);
+  const closeInsert = (press?: PointerEvent) => {
+    spent.current = press ?? null;
     setInserting(false);
     planeRef.current?.focus({ preventScroll: true });
   };
@@ -2890,7 +2893,7 @@ export function CanvasEditor({
             onPan={(dx, dy) => setView((v) => ({ ...v, x: v.x - dx / v.zoom, y: v.y - dy / v.zoom }))}
             onMenu={(at, entries, label, testId) => showMenu({ at, entries, label, testId })}
             inserting={inserting}
-            onInserting={(open) => (open ? setInserting(true) : closeInsert())}
+            onInserting={(open, press) => (open ? setInserting(true) : closeInsert(press))}
             onBlank={setBlankFrame}
             onGlide={glideBy}
             dropStep={ed.dropFrame}

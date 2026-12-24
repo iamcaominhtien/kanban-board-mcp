@@ -43,6 +43,19 @@ describe('one history, item by item', () => {
     expect(xs(done(h.undo({ doc: theirs })))).toEqual(['b_1:0', 'b_2:900']);
   });
 
+  test('a hand edit that came to nothing is dropped with nothing to redo, unless something was done since', () => {
+    const h = new CanvasHistory();
+    const hand = (tag: number, before: string, after: string): Step =>
+      ({ kind: 'frame', boardId: 'b_1', name: 'b_1', tag, before, after, path: 'index.html' }) as Step;
+    h.record(hand(1, 'a', 'b'));
+    h.record(hand(2, 'b', 'c'));
+    expect(h.dropFrame(1)).toBeNull();
+    expect(h.dropFrame(2)).toEqual({ boardId: 'b_1', text: 'b' });
+    expect(h.textsOf('b_1')).toEqual(['a', 'b']);
+    expect(h.textsOf('b_2')).toEqual([]);
+    expect(h.canRedo()).toBe(false);
+  });
+
   test('a step on a frame changed since asks first; "Undo anyway" takes back only what the step changed', () => {
     const h = new CanvasHistory();
     h.record(step(doc([board('b_1', 0)]), doc([board('b_1', 100)])));

@@ -95,6 +95,7 @@ needs the member role (`403 read_only`). **Access is the owner's**: the project 
 | `GET …/deleted` · `POST …/deleted/{entry}/restore` | "Recently deleted": list it, bring one frame or page tab back (with its page tab, if that is deleted too). |
 | `POST …/boards` · `POST …/import` · `POST …/boards/{b}/duplicate` · `POST …/boards/{b}/replace` | Add a frame (files, picture, `ref`, empty), make frames from files / a ZIP, copy, replace the content. |
 | `GET/PUT …/boards/{b}/source` · `…/content` | The text files of an HTML frame; save a new source (needs the lock). |
+| `POST …/boards/{b}/files` | Put one picture beside the page of an HTML frame (multipart `file`, `base_content_rev`; `page` writes the page of an empty frame along with it; each `keep` names an added picture still in use, others may go when room is short). Needs the frame free or held by you. |
 | `POST/DELETE …/boards/{b}/lock` · `POST …/heartbeat` | Take, release, keep a lock. |
 | `GET …/boards/{b}/r/{rev}/{path}` | A file of a frame, served with the locking policy below. `…/snapshot.png`, `…/overview.png`: outline pictures. |
 | `GET …/download?board_id&version` | ZIP of every frame with `canvas.json`, or of one frame. |
@@ -243,6 +244,14 @@ the file changes and Undo gives back the same bytes.
   centre, whichever third it was put in, so it stays on a narrower screen (`edit/place.ts`). **In line** puts it back.
 * **Size:** eight handles; at the full width of its box it becomes "Fills the width". `edit/resize.ts` tries the size and adds a
   declaration only when something stood in its way.
+* **Insert** (the green button, or **/**): a list of 15 elements to click, search or drag from (`edit/elements.ts`,
+  `shell/InsertPanel.tsx`). A click puts it in the selected box, else after the selected part, else at the end of the frame
+  (`edit/landing.ts`); never inside a sentence, a list, a table, a button or a label. The foot of the list names the place. Each
+  element carries its whole look itself, so it means the same in any page.
+* **An empty frame** opens as an empty page and offers "Blank" or a "Sign in" layout. Its page is written with the first change.
+* **Pictures** are chosen, dropped or pasted, and saved as files of the frame in `added-pictures/`, never inside the page text.
+  Undo keeps working because the editor names every picture that its history still speaks of; the server drops the others only
+  when room is short. A picture that does not get in says why and leaves no step behind. Leaving waits for one on its way.
 * **A frame an earlier editor changed** (`<style data-kb-edits>`): its rules move onto their elements with the first change, as a
   step of its own.
 * **A frame that draws itself** is asked about before the first change (`edit/rules.ts`). **Edit** saves the page as it looks now

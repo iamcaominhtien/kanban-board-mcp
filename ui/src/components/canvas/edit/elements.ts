@@ -208,3 +208,12 @@ export function tooBigWords(room: number): string {
   if (kb < 1) return 'There is no room left in this frame for a picture.';
   return `This picture is too big. Use one under ${mb ? `${mb} MB` : `${kb} KB`}.`;
 }
+
+/**
+ * The file under a name of plain letters, as far as its own has them: "ảnh chụp.png" is kept as "anh chup.png". The
+ * server keeps only such letters in the name of a frame's file, and what is left should still say what it is.
+ */
+export function plainName(file: File): File {
+  const name = file.name.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd').replace(/Đ/g, 'D');
+  return name === file.name ? file : new File([file], name, { type: file.type });
+}

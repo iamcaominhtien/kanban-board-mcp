@@ -20,7 +20,8 @@ interface Props {
   onDrag: (kind: Kind, at: { clientX: number; clientY: number }) => void;
   /** It is let go there, or not at all (`null`). */
   onDrop: (kind: Kind, at: { clientX: number; clientY: number } | null) => void;
-  onClose: () => void;
+  /** @param press - The press somewhere else that closed it, when that is how. */
+  onClose: (press?: PointerEvent) => void;
 }
 
 /** What can be put into a frame: a list to look through, to search, and to click or drag from (board EditInsert). */
@@ -38,7 +39,7 @@ export function InsertPanel({ foot, at, onPoint, onPick, onDrag, onDrop, onClose
   useEffect(() => {
     const down = (e: PointerEvent) => {
       const t = e.target as Element;
-      if (!panel.current?.contains(t) && !t.closest('[data-insert]')) now.current.onClose();
+      if (!panel.current?.contains(t) && !t.closest('[data-insert]')) now.current.onClose(e);
     };
     window.addEventListener('pointerdown', down, true);
     return () => window.removeEventListener('pointerdown', down, true);
