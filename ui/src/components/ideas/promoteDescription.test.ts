@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { replaceProse, splitDescription } from './promoteDescription';
+import { replaceProse, splitDescription, withNotesOf, withoutCriteria } from './promoteDescription';
 
 const generated = [
   '### Already confirmed\n\n- ✓ It fits',
@@ -73,5 +73,22 @@ describe('replaceProse', () => {
       expect(`${next}\n`).toContain(line);
     }
     expect(next).not.toContain('UTF-8');
+  });
+});
+
+describe('what follows the project, and what an AI draft replaces', () => {
+  const made = (notes: string) => `Words.${notes}\n\n_From idea \`IDEA-1\`_`;
+
+  it('swaps, adds and removes the notes section only', () => {
+    const notes = (text: string) => `\n\n### Notes and comments from the idea\n\n- ${text}`;
+    expect(withNotesOf(made(notes('old')), made(notes('new')))).toBe(made(notes('new')));
+    expect(withNotesOf(made(notes('old')), made(''))).toBe(made(''));
+    expect(withNotesOf(made(''), made(notes('new')))).toBe(made(notes('new')));
+  });
+
+  it('cuts only a trailing list of criteria, not what the page says under that heading', () => {
+    expect(withoutCriteria('Words.\n\n### Acceptance criteria\n\n- [ ] One\n- [ ] Two')).toBe('Words.');
+    const own = 'Words.\n\n### Acceptance criteria\n\nAgreed with Mai.\n\n## Later\n\nMore.';
+    expect(withoutCriteria(own)).toBe(own);
   });
 });

@@ -24,6 +24,27 @@ export interface DescriptionParts {
   from: string;
 }
 
+const NOTES = /(?:\n\n)?^### Notes and comments from the idea\n[\s\S]*?(?=\n\n(?:### |_From idea `)|(?![\s\S]))/m;
+
+/**
+ * `text` with its "Notes and comments from the idea" replaced by the one of `fresh`. The server writes that section for
+ * the project the ticket goes to (a ticket's comment must not reach another), so it follows the project even when the
+ * rest of the text was edited.
+ */
+export function withNotesOf(text: string, fresh: string): string {
+  const notes = (NOTES.exec(fresh)?.[0] ?? '').trim();
+  const bare = text.replace(NOTES, '');
+  if (!notes) return bare;
+  const footer = bare.search(/\n\n_From idea `/);
+  const at = footer < 0 ? bare.length : footer;
+  return `${bare.slice(0, at)}\n\n${notes}${bare.slice(at)}`;
+}
+
+/** The text without the list of acceptance criteria an earlier draft put at its end. */
+export function withoutCriteria(prose: string): string {
+  return prose.replace(/(?:^|\n\n)### Acceptance criteria\n\n(?:- \[[ x]\] [^\n]*(?:\n|$))+$/, '').trim();
+}
+
 /** Where the generated sections start; the length of the text when it has none. */
 function generatedAt(text: string): number {
   const at = text.search(GENERATED);

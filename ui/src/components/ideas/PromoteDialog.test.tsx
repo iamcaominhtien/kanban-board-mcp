@@ -59,7 +59,7 @@ afterEach(() => {
 
 function open() {
   const spies = { onPromoted: vi.fn(), onOpenTicket: vi.fn(), onTestFirst: vi.fn() };
-  render(
+  const dialog = () => (
     <ToastProvider>
       <PromoteDialog
         idea={{ id: 'IDEA-1', title: 'Cost', projectId: 'p1', stage: 'exploring' }}
@@ -67,9 +67,11 @@ function open() {
         onClose={vi.fn()}
         {...spies}
       />
-    </ToastProvider>,
+    </ToastProvider>
   );
-  return spies;
+  const view = render(dialog());
+  const again = () => view.rerender(dialog());
+  return { ...spies, again };
 }
 
 const button = (name: string | RegExp) => screen.getByRole('button', { name });
@@ -146,6 +148,28 @@ describe('Promote dialog', () => {
     remove.focus();
     fireEvent.click(remove);
     await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Sub-ticket 1' })));
+  });
+
+  it('does not leave the focus on a button when Create turns off', async () => {
+    open();
+    tick();
+    button('Create ticket').focus();
+    fireEvent.click(screen.getByRole('button', { name: 'Ticket with sub-tickets' }));
+    expect(document.activeElement).toBe(screen.getByRole('dialog'));
+  });
+
+  it('takes the notes of the project the ticket goes to, keeping the edits', () => {
+    const draft = preview.draft as { description: string };
+    const made = (note: string) =>
+      `Prose.\n\n### Notes and comments from the idea\n\n- ${note}\n\n_From idea \`IDEA-1\`_`;
+    draft.description = made('whole words of KAN');
+    const { again } = open();
+    fireEvent.click(screen.getByTestId('description-preview'));
+    const box = () => screen.getByRole('textbox', { name: 'Ticket description' }) as HTMLTextAreaElement;
+    fireEvent.change(box(), { target: { value: box().value.replace('Prose.', 'My own words.') } });
+    preview = { ...preview, draft: { ...draft, description: made('cut title') } };
+    again();
+    expect(box().value).toBe(made('cut title').replace('Prose.', 'My own words.'));
   });
 
   it('tells someone who may no longer promote', async () => {

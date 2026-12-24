@@ -7,7 +7,7 @@ use std::collections::HashMap;
 
 use kb_base::{pyjson, pytext, time};
 use kb_board::tickets::{NewTicket, insert_ticket, link_tickets};
-use kb_board::workspace::{keep_copy, remove_ticket_workspace, transfer_workspace};
+use kb_board::workspace::{get_workspace_settings, keep_copy, remove_ticket_workspace, transfer_workspace};
 use kb_db::Session;
 use kb_db::entities::{idea_assumption, idea_ticket, project, ticket};
 use kb_db::sea_orm::{ActiveValue::Set, ColumnTrait, EntityTrait, QueryFilter};
@@ -117,7 +117,9 @@ fn attachment_line(e: &Map<String, Value>) -> String {
     if picture {
         return format!("- ![{title}]({address})");
     }
-    format!("- [{title}]({address})")
+    // without it the app answers a workspace file with its preview data, not the file
+    let download = if workspace && !lower.contains("&download=") { "&download=1" } else { "" };
+    format!("- [{title}]({address}{download})")
 }
 
 /// One markdown list item for a note, comment or ticket kept as evidence: its own words, whole. `full` holds, by
@@ -163,7 +165,8 @@ async fn full_texts(session: &Session, idea: &Idea, project: Option<&str>) -> Re
                     .and_then(|t| {
                         safe_json(&t.comments)
                             .iter()
-                            .find(|c| c["id"].as_str() == Some(id))
+                            // a deleted comment is hidden everywhere: its words do not come back here
+                            .find(|c| c["id"].as_str() == Some(id) && c["deleted_at"].as_str().unwrap_or("").is_empty())
                             .and_then(|c| c["text"].as_str().map(str::to_string))
                     }),
             }
@@ -408,6 +411,10 @@ async fn promote_in_one_transaction(
             extra: Map::new(),
         }));
     }
+    if args.workspace != "leave" {
+        // a board without workspace settings gets them here: making the row commits, which must not happen half way
+        get_workspace_settings(session).await?;
+    }
     session.read_for_edit::<idea_ticket::Entity, _>(idea_id).await?;
     let idea = space::get_or_raise(session, idea_id).await?;
     if let Some(promoted) = idea.row.promoted_to_ticket_id.as_deref().filter(|t| !t.is_empty()) {
@@ -544,7 +551,10 @@ async fn promote_in_one_transaction(
             Ok(saved) => saved,
             Err(error) => {
                 session.rollback().await?;
-                give_files_back(session, idea_id, &parent.id).await;
+                // when only reading the saved idea failed, the ticket exists and keeps its files
+                if matches!(ticket::Entity::find_by_id(parent.id.as_str()).one(session).await, Ok(None)) {
+                    give_files_back(session, idea_id, &parent.id).await;
+                }
                 return Err(error);
             }
         }

@@ -11,7 +11,7 @@ import { MarkdownRenderer } from '../MarkdownRenderer';
 import { StateCard } from './ideaShared';
 import { IdeaIcon } from './ideaIcons';
 import { pageEvidence } from './pageEvidence';
-import { replaceProse, splitDescription } from './promoteDescription';
+import { replaceProse, splitDescription, withNotesOf, withoutCriteria } from './promoteDescription';
 
 /** One row of "What comes with it": a tick when it goes to the ticket, an empty box when it stays. */
 function CarryRow({
@@ -121,13 +121,22 @@ export function PromoteDialog({ idea, projects, onClose, onOpenTicket, onPromote
   // a control that is disabled or removed under the focus would leave Tab walking the page behind the dialog
   useEffect(() => {
     const at = document.activeElement;
-    if (at === document.body || (at as HTMLButtonElement | null)?.disabled) cancelRef.current?.focus();
+    if (at === document.body || (at as HTMLButtonElement | null)?.disabled) {
+      // the dialog itself, not a button: a second Enter must not close it or create anything
+      cancelRef.current?.closest<HTMLElement>('[role="dialog"]')?.focus();
+    }
   });
 
-  // the first preview fills in the description; the person may then edit it
+  // the preview fills in the description, and again for another project; an edited text only gets the new notes
+  const generated = useRef<string | null>(null);
   useEffect(() => {
-    if (p && description === null) setDescription(p.draft.description);
-  }, [p, description]);
+    if (!p || preview.isPlaceholderData) return;
+    const fresh = p.draft.description;
+    const before = generated.current;
+    if (fresh === before) return;
+    generated.current = fresh;
+    setDescription((old) => (old === null || old === before ? fresh : withNotesOf(old, fresh)));
+  }, [p, preview.isPlaceholderData]);
 
   const target = projectId ?? p?.projectId ?? null;
   const project = projects.find((x) => x.id === target);
@@ -138,6 +147,7 @@ export function PromoteDialog({ idea, projects, onClose, onOpenTicket, onPromote
   const cleanSubs = subs.map((s) => s.trim()).filter(Boolean);
   const canCreate =
     !!p &&
+    !preview.isPlaceholderData &&
     !p.alreadyPromotedTicket &&
     !stageBlocked &&
     !!target &&
@@ -160,11 +170,7 @@ export function PromoteDialog({ idea, projects, onClose, onOpenTicket, onPromote
         setDescription((old) => {
           const now = old ?? p?.draft.description ?? '';
           // criteria without a text replace only the criteria of an earlier draft
-          const prose =
-            r.description ||
-            splitDescription(now)
-              .prose.split(/^### Acceptance criteria$/m)[0]
-              .trim();
+          const prose = r.description || withoutCriteria(splitDescription(now).prose);
           return replaceProse(now, `${prose}${criteria}`, prefixes);
         });
       }

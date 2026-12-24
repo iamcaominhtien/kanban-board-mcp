@@ -1419,7 +1419,7 @@ async fn test_promote_carries_every_piece_of_evidence_and_links_evidence_tickets
     for line in [
         "- [report (v2).pdf](/uploads/files/x/report.pdf)",
         "- a sheet.png (workspace file `mockups/a sheet.png`)",
-        &format!("- [Prior art](/tickets/{i}/workspace/file?path=research/prior%20art.md)"),
+        &format!("- [Prior art](/tickets/{i}/workspace/file?path=research/prior%20art.md&download=1)"),
         &format!("- ![Seen](/tickets/{i}/workspace/file?path=shots/a.png)"),
         "- [A page](https://example.com/a%20%28b%29)",
         "### Notes and comments from the idea",
@@ -1556,4 +1556,27 @@ async fn test_promote_carries_a_long_finding_and_comment_whole() {
 
     assert!(text.contains("and the last finding word (research log)"), "{text}");
     assert!(text.contains("and the last comment word” · Mai"), "{text}");
+
+    // a comment of a ticket that was deleted does not come back with its words
+    let t = c.post(&format!("/projects/{}/tickets", id(&p)), json!({"title": "Talk"})).await.json();
+    let gone = format!("{} and the deleted word", "please forget this ".repeat(10));
+    let r = c.post(&format!("/tickets/{}/comments", id(&t)), json!({"text": gone})).await;
+    assert!(r.status < 300, "{}", r.text());
+    let held = c.get(&format!("/tickets/{}", id(&t))).await.json();
+    let cid = id(&held["comments"][0]);
+    let r = c
+        .post(
+            &format!("{API}/{i}/evidence"),
+            json!({"assumption_ids": [id(&a)], "kind": "comment", "ref": format!("comment:{}:{cid}", id(&t)),
+                   "title": "“please forget…” · Mai"}),
+        )
+        .await;
+    assert_eq!(r.status, 201, "{}", r.text());
+    let preview = c.get(&format!("{API}/{i}/promote/preview")).await.json();
+    assert!(preview["draft"]["description"].as_str().expect("description").contains("and the deleted word"));
+    let r = c.delete(&format!("/tickets/{}/comments/{cid}", id(&t))).await;
+    assert!(r.status < 300, "{}", r.text());
+    let preview = c.get(&format!("{API}/{i}/promote/preview")).await.json();
+    let text = preview["draft"]["description"].as_str().expect("description");
+    assert!(!text.contains("and the deleted word") && text.contains("please forget…"), "{text}");
 }
