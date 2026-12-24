@@ -126,6 +126,11 @@ async fn main() -> std::process::ExitCode {
     };
     let port = listener.local_addr().map(|a| a.port()).unwrap_or(0);
     println!("READY port={port}");
+    // as the board's own listener (`kb_app::BoardListener`): without it every MCP answer waits about 40 ms for the
+    // client's delayed acknowledgement, 20 s in a test of 500 calls
+    let listener = axum::serve::ListenerExt::tap_io(listener, |io| {
+        let _ = io.set_nodelay(true);
+    });
     match axum::serve(listener, app.into_make_service()).await {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(err) => {
