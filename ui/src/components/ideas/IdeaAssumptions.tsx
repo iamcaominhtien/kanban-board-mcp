@@ -13,7 +13,7 @@ import type { AssumptionImpact, AssumptionState, Idea, IdeaAssumption, IdeaEvide
 import { useToast } from '../Toast';
 import { AiChip, ageLabel } from './ideaShared';
 import { AddEvidence, hasEvidenceDraft } from './AddEvidence';
-import { AssumptionInput } from './AssumptionInput';
+import { AssumptionInput, refusedKey } from './AssumptionInput';
 import { RowMenu } from './RowMenu';
 import { hasDraft } from './useDraft';
 import { TicketPicker } from './TicketPicker';
@@ -172,13 +172,16 @@ export function IdeaAssumptions({ idea, readOnly, onOpenTicket, onOpenTab, ticke
   const test = useCreateTestTicket();
   // what was being written when the tab was left is shown again
   const newKey = `assumption:${idea.id}`;
-  const [adding, setAdding] = useState(() => !readOnly && hasDraft(newKey));
+  const [adding, setAdding] = useState(() => !readOnly && (hasDraft(newKey) || hasDraft(refusedKey(newKey))));
   const [openId, setOpenId] = useState<string | null>(
     () => (!readOnly && idea.assumptions.find((a) => hasEvidenceDraft(idea.id, a.id))?.id) || null,
   );
   // set at the first click: a second one can come before the button is drawn as disabled
   const creating = useRef(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
+  const editKey = (id: string) => `assumption:${idea.id}:${id}`;
+  const [editingId, setEditingId] = useState<string | null>(
+    () => (!readOnly && idea.assumptions.find((a) => hasDraft(editKey(a.id)))?.id) || null,
+  );
   const root = useRef<HTMLDivElement>(null);
   // where the focus goes once the row or the field that had it is gone
   const [refocus, setRefocus] = useState<string | null>(null);
@@ -322,8 +325,10 @@ export function IdeaAssumptions({ idea, readOnly, onOpenTicket, onOpenTab, ticke
                         <AssumptionInput
                           label="Assumption text"
                           initial={a.text}
+                          draftKey={editKey(a.id)}
                           saveLabel="Save"
                           onSave={(text) => edit.mutateAsync({ id: idea.id, assumptionId: a.id, text })}
+                          onLost={(_, reason) => toast.error('The assumption was not changed', reason, 20000)}
                           onClose={() => {
                             setEditingId(null);
                             setRefocus(`[data-testid="assumption-${CSS.escape(a.id)}"] .is-row-menu`);
@@ -631,8 +636,11 @@ export function useGoneTicket(e: Pick<IdeaEvidence, 'kind' | 'ref'>): string {
     e.kind === 'ticket' || e.kind === 'comment'
       ? /^(?:comment:)?([A-Z][A-Z0-9]*-\d+)(?::|$)/.exec(e.ref.trim())?.[1]
       : '';
-  const { isError } = useTicket(key ?? '');
-  return key && isError ? `${key} is gone, or you cannot see it` : '';
+  const { error } = useTicket(key ?? '');
+  // any other error (the server is down) says nothing about the ticket
+  const status = (error as { response?: { status?: number } } | null)?.response?.status;
+  if (!key || (status !== 404 && status !== 403)) return '';
+  return e.kind === 'ticket' ? 'Gone, or you cannot see it' : `${key} is gone, or you cannot see it`;
 }
 
 /** The most characters of a note shown before "Show all". */
@@ -688,7 +696,8 @@ function TestBox({
 } & Pick<Props, 'ticketProject' | 'onOpenTicket'>) {
   const [linking, setLinking] = useState(false);
   const [busy, setBusy] = useState(false);
-  const gone = useTicket(a.testTicketId ?? '').isError;
+  const { data: ticket, isError: gone } = useTicket(a.testTicketId ?? '');
+  const closed = ticket?.status === 'done' || ticket?.status === 'wont_do';
   const hasTest = !!a.testTicketId;
   const ways = !readOnly && (!hasTest || gone);
   return (
@@ -696,7 +705,7 @@ function TestBox({
       {hasTest ? (
         <>
           <TicketMiniCard ticketId={a.testTicketId!} due onOpen={onOpenTicket} />
-          {!gone && (a.state === 'untested' || a.state === 'testing') && (
+          {!gone && !closed && (a.state === 'untested' || a.state === 'testing') && (
             <div className="is-hint">When {a.testTicketId} is Done, you are asked: validated or disproved?</div>
           )}
         </>

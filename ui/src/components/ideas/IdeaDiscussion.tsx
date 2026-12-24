@@ -49,7 +49,7 @@ export function IdeaComments({
   const add = useAddComment();
   const edit = useEditComment();
   const del = useDeleteComment();
-  const [body, setBody] = useDraft(`comment:${idea.id}`);
+  const [body, setBody, clearBody] = useDraft(`comment:${idea.id}`);
   const [editing, setEditing] = useState<{ id: string; body: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const comments = list.data ?? [];
@@ -59,7 +59,7 @@ export function IdeaComments({
     if (!body.trim()) return;
     try {
       await add.mutateAsync({ id: idea.id, body });
-      setBody('');
+      clearBody(body);
       setError(null);
     } catch (e) {
       setError(extractError(e));

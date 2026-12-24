@@ -1,13 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { ideaRuleError } from '../../api/ideas';
 import { MAX_ASSUMPTION } from './evidence';
-import { useDraft } from './useDraft';
+import { readDraft, useDraft } from './useDraft';
 
 /** A text the server refused, and why. */
 interface Refused {
   text: string;
   reason: string;
 }
+
+/** Where the refused texts of a field are kept, so that they are still listed after another tab was shown. */
+export const refusedKey = (draftKey: string) => `${draftKey}:refused`;
+const parse = (kept: string): Refused[] => (kept ? (JSON.parse(kept) as Refused[]) : []);
 
 /**
  * The field an assumption is written in. Enter saves. When editing, Escape leaves the text as it was; when adding, it
@@ -29,22 +33,21 @@ export function AssumptionInput({
 }: {
   label: string;
   initial?: string;
-  draftKey?: string;
+  draftKey: string;
   saveLabel: string;
   onSave: (text: string) => Promise<unknown>;
   onClose: () => void;
   onLost?: (text: string, reason: string) => void;
 }) {
   const adding = initial === undefined;
-  const [text, write] = useDraft(draftKey, initial);
+  const [text, write, clear] = useDraft(draftKey, initial);
+  const [kept, setKept] = useDraft(refusedKey(draftKey));
+  const refused = parse(kept);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const field = useRef<HTMLTextAreaElement>(null);
-  const [refused, setRefused] = useState<Refused[]>([]);
-  // what there is now, for the answers that come back later
-  const now = useRef({ text, refused: [] as Refused[], waiting: 0, gone: false, onLost });
-  now.current.text = text;
-  now.current.onLost = onLost;
+  const root = useRef<HTMLDivElement>(null);
+  const now = useRef({ waiting: 0, gone: false });
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   // counted as the server does: an emoji is one character
   const length = [...text.trim()].length;
@@ -58,7 +61,6 @@ export function AssumptionInput({
     live.gone = false;
     return () => {
       live.gone = true;
-      for (const r of live.refused) live.onLost?.(r.text, r.reason);
     };
   }, []);
   // grows with the text
@@ -69,10 +71,14 @@ export function AssumptionInput({
     el.style.height = `${el.scrollHeight + 2}px`;
   }, [text]);
 
-  function keep(list: Refused[]) {
-    now.current.refused = list;
-    setRefused(list);
-  }
+  // a refused text can be listed below the edge of the window
+  useEffect(() => {
+    if (kept) root.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [kept]);
+
+  const keep = (list: Refused[]) => setKept(list.length ? JSON.stringify(list) : '');
+  // read again each time: the answers come back later
+  const keptNow = () => parse(readDraft(refusedKey(draftKey)));
 
   /** Saves a new assumption after those before it. A refused one is listed under the field, where the next one may
    * already be being written. */
@@ -82,8 +88,8 @@ export function AssumptionInput({
       .then(() => onSave(value))
       .catch((e) => {
         const reason = ideaRuleError(e).message;
-        if (now.current.gone) now.current.onLost?.(value, reason);
-        else keep([...now.current.refused, { text: value, reason }]);
+        keep([...keptNow(), { text: value, reason }]);
+        if (now.current.gone) onLost?.(value, reason);
       })
       .finally(() => now.current.waiting--);
   }
@@ -103,24 +109,27 @@ export function AssumptionInput({
       if (now.current.gone) return;
       setBusy(false);
     }
-    if (!now.current.text.trim() && !now.current.refused.length) onClose();
+    if (!readDraft(draftKey).trim() && !keptNow().length) onClose();
+  }
+
+  /** Closes and forgets what was written. */
+  function leave() {
+    clear();
+    keep([]);
+    onClose();
   }
 
   function escape() {
-    if (!adding) return onClose();
+    if (!adding) return leave();
     const left = [text.trim(), ...refused.map((r) => r.text)].filter(Boolean);
     if (!left.length) return void finish();
-    if (window.confirm(`Discard ${left.map((t) => `“${t}”`).join(' and ')}? It is not saved.`)) {
-      write('');
-      keep([]);
-      onClose();
-    }
+    if (window.confirm(`Discard ${left.map((t) => `“${t}”`).join(' and ')}? It is not saved.`)) leave();
   }
 
   async function save() {
     const value = text.trim();
     if (!value || over || busy) return;
-    if (value === initial) return onClose();
+    if (value === initial) return leave();
     setError(null);
     if (adding) {
       // the field is free for the next one at once: letters typed while this one is saved must not be lost
@@ -132,15 +141,17 @@ export function AssumptionInput({
     setBusy(true);
     try {
       await onSave(value);
+      clear(text);
       onClose();
     } catch (e) {
+      if (now.current.gone) onLost?.(value, ideaRuleError(e).message);
       setError(ideaRuleError(e).message);
       setBusy(false);
     }
   }
 
   return (
-    <div className="is-a-input" onClick={(e) => e.stopPropagation()}>
+    <div ref={root} className="is-a-input" onClick={(e) => e.stopPropagation()}>
       <textarea
         ref={field}
         className="is-textarea"
@@ -173,7 +184,7 @@ export function AssumptionInput({
       >
         {saveLabel}
       </button>
-      <button type="button" className="is-btn is-btn-sm" disabled={adding && busy} onClick={adding ? finish : onClose}>
+      <button type="button" className="is-btn is-btn-sm" disabled={adding && busy} onClick={adding ? finish : leave}>
         {!adding ? 'Cancel' : busy ? 'Saving…' : 'Done'}
       </button>
       {(over || error) && (
@@ -182,7 +193,10 @@ export function AssumptionInput({
         </div>
       )}
       {refused.map((r, i) => {
-        const rest = () => keep(refused.filter((_, at) => at !== i));
+        const rest = () => {
+          keep(refused.filter((_, at) => at !== i));
+          field.current?.focus();
+        };
         return (
           <div key={i} className="is-ev-error is-a-refused" role="alert">
             <span className="is-grow">

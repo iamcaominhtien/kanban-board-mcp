@@ -552,7 +552,18 @@ export default {
       await openTab(/^Comments/, 'comments-tab');
       await openTab(/^Assumptions/, 'assumptions-tab');
       if ((await field.inputValue()) !== 'Half a thought') throw new Error('the text is gone');
-      await field.fill('');
+      // one the server refuses is listed, also after another tab
+      await p.route(/\/IDEA-1\/assumption/, (r) =>
+        r.request().method() === 'POST' ? r.fulfill({ status: 403, json: { detail: 'Not now' } }) : r.continue(),
+      );
+      await field.press('Enter');
+      const refused = p.getByTestId('assumptions-tab').getByText('“Half a thought” was not added: Not now');
+      await refused.waitFor();
+      await openTab(/^Comments/, 'comments-tab');
+      await openTab(/^Assumptions/, 'assumptions-tab');
+      await refused.waitFor();
+      await p.unroute(/\/IDEA-1\/assumption/);
+      await p.getByTestId('assumptions-tab').getByRole('button', { name: 'Discard' }).click();
     });
     await s.step('Done keeps the assumption that is still in the field', async () => {
       await openTab(/^Assumptions/, 'assumptions-tab');

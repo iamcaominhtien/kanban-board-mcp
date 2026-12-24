@@ -743,6 +743,9 @@ export function useTicket(ticketId: string) {
     queryKey: ticketKeys.detail(ticketId),
     queryFn: () => getTicket(ticketId),
     enabled: !!ticketId,
+    // a ticket that is gone, or not for this person, stays so: say it at once
+    retry: (failures, error) =>
+      failures < 3 && ![403, 404].includes((error as { response?: { status?: number } }).response?.status ?? 0),
   });
 }
 

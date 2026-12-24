@@ -84,10 +84,10 @@ const onlyOne = (assumptions: { id: string }[]) => (assumptions.length === 1 ? a
 /** The choices behind "Add comment, file, link or sketch": first the kind, then the piece itself. Nothing asks for an id. */
 function EvidenceForm({ idea, assumptions, ticketProject, onAdd, onClose }: Props & { onClose: () => void }) {
   const key = (what: 'kind' | 'text' | 'title') => draftKey(idea.id, what, onlyOne(assumptions));
-  const [kind, setKind] = useDraft(key('kind'), 'comment');
+  const [kind, setKind, clearKind] = useDraft(key('kind'), 'comment');
   const [chosen, setChosen] = useState<string[]>(assumptions.length === 1 ? [assumptions[0].id] : []);
-  const [text, setText] = useDraft(key('text'));
-  const [title, setTitle] = useDraft(key('title'));
+  const [text, setText, clearText] = useDraft(key('text'));
+  const [title, setTitle, clearTitle] = useDraft(key('title'));
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const toast = useToast();
@@ -103,8 +103,11 @@ function EvidenceForm({ idea, assumptions, ticketProject, onAdd, onClose }: Prop
     };
   }, []);
 
+  /** Closes, and forgets what was written unless it was changed since it was sent. */
   function done() {
-    for (const forget of [setText, setTitle, setKind]) forget('');
+    clearText(text);
+    clearTitle(title);
+    clearKind(kind);
     onClose();
   }
   /** Closes without adding; asks first when that throws a written text away. */
