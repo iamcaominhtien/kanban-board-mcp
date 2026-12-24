@@ -37,7 +37,8 @@ pub async fn merge(session: &Session, source_id: &str, target_id: &str, author: 
     let mut target = get_or_raise(session, target_id).await?;
     for (idea, takes) in [(&source, false), (&target, true)] {
         let stage = idea.row.stage.as_str();
-        if !super::OPEN_STAGES.contains(&stage) && !(takes && stage == "building") {
+        let open = super::OPEN_STAGES.contains(&stage) || (takes && stage == "building");
+        if !open {
             return rule_error("not_allowed", format!("{} is {} and cannot be merged", idea.row.id, idea.row.stage));
         }
     }
@@ -156,27 +157,77 @@ fn is_expired(at: chrono::DateTime<chrono::Utc>) -> bool {
     chrono::Utc::now() - at > Duration::minutes(MERGE_UNDO_MINUTES)
 }
 
-/// `body` without the `piece` a merge added to it, or None when the piece is not there as it was written.
-///
-/// The page editor lays a text out again when it saves (blank lines, line breaks, escapes), so spaces and backslashes
-/// are not compared. The piece has to fill whole lines: words typed into it or at the end of it make it another text.
+/// The characters of a page that say something, each with its byte offset. The page editor lays a text out again when it
+/// saves (blank lines, line breaks, escapes, where bold starts, which sign a list or a line across uses), so what only
+/// does that is left out: spaces, backslashes, `*`, `_`, a list sign at the start of
+/// a line, a `---` line, the line under a table's head, and the second half of an address linked to itself.
+fn said(text: &str) -> Vec<(usize, char)> {
+    let mut out = Vec::new();
+    let mut at = 0;
+    for line in text.split_inclusive('\n') {
+        let trimmed = line.trim();
+        let across = trimmed.contains("--") && trimmed.bytes().all(|b| matches!(b, b'-' | b'|' | b':' | b' '));
+        let indent = line.len() - line.trim_start().len();
+        let listed = ["- ", "+ "].iter().any(|sign| line[indent..].starts_with(sign));
+        let from = if across { line.len() } else { indent + usize::from(listed) };
+        out.extend(
+            line[from..]
+                .char_indices()
+                .filter(|(_, c)| !c.is_whitespace() && !matches!(c, '\\' | '*' | '_'))
+                .map(|(i, c)| (at + from + i, c)),
+        );
+        at += line.len();
+    }
+    without_self_links(out)
+}
+
+/// `[https://a.com](https://a.com)`, which the editor makes of a bare address, as that address.
+fn without_self_links(text: Vec<(usize, char)>) -> Vec<(usize, char)> {
+    let mut out = Vec::with_capacity(text.len());
+    let mut i = 0;
+    while i < text.len() {
+        let label = (text[i].1 == '[').then(|| text[i + 1..].iter().position(|(_, c)| *c == ']')).flatten();
+        if let Some(n) = label.filter(|n| *n > 0) {
+            let (from, to) = (i + 1, i + 1 + n);
+            let target = text.get(to + 1..to + 3 + n);
+            if target.is_some_and(|t| {
+                t[0].1 == '('
+                    && t[n + 1].1 == ')'
+                    && t[1..=n].iter().map(|c| c.1).eq(text[from..to].iter().map(|c| c.1))
+            }) {
+                out.extend_from_slice(&text[from..to]);
+                i = to + 3 + n;
+                continue;
+            }
+        }
+        out.push(text[i]);
+        i += 1;
+    }
+    out
+}
+
+/// `body` without the `piece` a merge added to it, or None when the piece is not there as it was written: the two are
+/// compared by what they say (`said`). The piece has to fill whole lines: words typed into it or at the end of it make
+/// it another text.
 fn without_piece(body: &str, piece: &str) -> Option<String> {
-    let counts = |c: &char| !c.is_whitespace() && *c != '\\';
-    let wanted: Vec<char> = piece.chars().filter(counts).collect();
-    let have: Vec<(usize, char)> = body.char_indices().filter(|(_, c)| counts(c)).collect();
+    let wanted: Vec<char> = said(piece).into_iter().map(|(_, c)| c).collect();
+    let have = said(body);
     if wanted.is_empty() {
         return None;
     }
     let at = have.windows(wanted.len()).rposition(|part| part.iter().map(|(_, c)| c).eq(&wanted))?;
-    let start = have[at].0;
-    let (last, c) = have[at + wanted.len() - 1];
-    let (before, after) = (&body[..start], &body[last + c.len_utf8()..]);
-    let same_line = |text: &str| !text.trim_matches([' ', '\t', '\r', '\\']).is_empty();
-    if same_line(before.rsplit('\n').next().unwrap_or("")) || same_line(after.split('\n').next().unwrap_or("")) {
+    let start = body[..have[at].0].rfind('\n').map_or(0, |line| line + 1);
+    let end = have[at + wanted.len() - 1].0;
+    let end = body[end..].find('\n').map_or(body.len(), |line| end + line + 1);
+    // nothing else is said on the first and the last line
+    if have[..at].last().is_some_and(|(i, _)| *i >= start) || have.get(at + wanted.len()).is_some_and(|(i, _)| *i < end)
+    {
         return None;
     }
-    let rest = after.split_once('\n').map_or("", |(_, rest)| rest).trim_start_matches(['\n', '\r']);
-    let before = before.trim_end();
+    // the line across that the merge put above it goes with it
+    let before = body[..start].trim_end();
+    let before = before.strip_suffix("---").filter(|b| b.is_empty() || b.ends_with('\n')).unwrap_or(before).trim_end();
+    let rest = body[end..].trim_start_matches(['\n', '\r']);
     Some(match (before.is_empty(), rest.trim().is_empty()) {
         (_, true) => before.to_string(),
         (true, false) => rest.to_string(),
@@ -341,14 +392,22 @@ mod tests {
         let saved =
             "mine, longer\n\n---\n\n**Merged from IDEA-2: snake\\_case “ghi chú”**\n\none two\n\nSource: added by An\n";
         assert_eq!(without_piece(saved, PIECE).as_deref(), Some("mine, longer"));
+        let list = "---\n**Merged from IDEA-2: List**\n\n* one\n* two";
+        let address = "---\n**Merged**\n\nhttps://a.com/x_y\n\n|a|b|\n|---|:-:|\n|1|2|";
+        let saved =
+            "---\n\n**Merged**\n\n[https://a.com/x\\_y](https://a.com/x_y)\n\n| a | b |\n| --- | :---: |\n| 1 | 2 |";
+        assert_eq!(without_piece(saved, address).as_deref(), Some(""));
+        let saved = "mine\n\n- one\n\n---\n\n**Merged from** IDEA-2**: List**\n\n- one\n- two\n\n- three";
+        assert_eq!(without_piece(saved, list).as_deref(), Some("mine\n\n- one\n\n- three"));
     }
 
     #[test]
     fn a_piece_somebody_wrote_in_stays() {
         for page in [
             format!("mine\n\n{PIECE} and me"),
-            format!("mine {PIECE}"),
+            PIECE.replace("---\n", "mine "),
             PIECE.replace("two", "two and a half"),
+            PIECE.replace("two", "-two"),
             "mine".to_string(),
         ] {
             assert_eq!(without_piece(&page, PIECE), None, "{page}");
