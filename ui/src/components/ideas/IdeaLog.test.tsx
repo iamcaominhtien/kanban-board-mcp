@@ -184,8 +184,20 @@ describe('what an entry links to', () => {
     box.textContent = 'not saved yet';
     fireEvent.input(box);
     expect(leaving()).toBe(true);
+    // the desktop window would refuse to close without a word
+    window.electronAPI = { openPath: vi.fn() } as unknown as typeof window.electronAPI;
+    expect(leaving()).toBe(false);
+    window.electronAPI = undefined;
     forgetDrafts();
     expect(leaving()).toBe(false);
+  });
+
+  it('does not hold a reload back for a kind picked and nothing written', async () => {
+    show([]);
+    fireEvent.click(await screen.findByRole('button', { name: 'Finding' }));
+    const event = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
   });
 
   it('reads an entry as plain text', () => {

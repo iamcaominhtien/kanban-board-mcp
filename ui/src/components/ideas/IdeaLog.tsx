@@ -22,6 +22,7 @@ import { LineIcon } from '../ui/LineIcon';
 import { RowMenu } from './RowMenu';
 import { Skeleton, StateCard, VIEWER_WRITE_NOTE, storyTime } from './ideaShared';
 import { IdeaIcon, type IdeaIconName } from './ideaIcons';
+import { isDesktop } from '../preview/desktop';
 import { attachmentLink, plainText } from './logText';
 import { useMayChangeWords } from './ideaRights';
 import { draftKeys, readDraft, useDraft } from './useDraft';
@@ -150,7 +151,9 @@ const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.str
 /** Whether the log holds words that only the page has: a reload would take them. */
 function unsavedLogWords(): boolean {
   return draftKeys().some((key) => {
-    if (key.startsWith('log:') || key.startsWith('log-meta:')) return true;
+    if (key.startsWith('log:')) return true;
+    // a kind or an assumption picked is no work to lose; a file waiting to be added is
+    if (key.startsWith('log-meta:')) return (JSON.parse(readDraft(key)) as EntryFields).attachments.length > 0;
     if (!key.startsWith('log-edit:')) return false;
     const draft = JSON.parse(readDraft(key)) as EntryDraft;
     return FIELDS.some((f) => !same(draft[f], draft.base[f]));
@@ -159,7 +162,8 @@ function unsavedLogWords(): boolean {
 
 // for the life of the app: the draft outlives the tab it was written in
 window.addEventListener('beforeunload', (event) => {
-  if (!unsavedLogWords()) return;
+  // the desktop app asks no question here: a held unload would only keep its window from closing, without a word
+  if (isDesktop() || !unsavedLogWords()) return;
   event.preventDefault();
   event.returnValue = '';
 });
@@ -463,7 +467,14 @@ function Entry({
     edit.mutate(
       { id: idea.id, entryId: e.id, ...Object.fromEntries(mine.map((f) => [f, editing[f]])) },
       {
-        onSuccess: () => clearDraft(sent),
+        onSuccess: (saved) => {
+          clearDraft(sent);
+          // words typed during the save are still a draft: what was sent is now what they are compared with
+          const now = readDraft(draftKey);
+          if (!now) return;
+          const { base } = JSON.parse(now) as EntryDraft;
+          patch({ base: { ...base, ...Object.fromEntries(mine.map((f) => [f, saved[f]])) }, clash: false });
+        },
         // the text stays in the box, so nothing typed is lost
         onError: (err) => toast.error('Could not save the entry', ideaRuleError(err).message),
       },
@@ -538,7 +549,10 @@ function Entry({
                 Somebody else changed this entry while you were editing it. Save again to replace their change with
                 yours, or Cancel to keep theirs.
                 <details>
-                  <summary>Their text</summary>
+                  <summary>Their version</summary>
+                  <p>
+                    <KindChip kind={e.kind} /> {e.attachments.map((f) => f.name).join(', ') || 'No attachments'}
+                  </p>
                   <MarkdownRenderer docs={projectId ? { projectId } : undefined}>{e.body}</MarkdownRenderer>
                 </details>
               </div>

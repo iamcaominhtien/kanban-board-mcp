@@ -54,11 +54,16 @@ pub async fn remove_unused(session: &Session, urls: &[&str]) -> usize {
     let Ok(settings) = workspace::get_workspace_settings(session).await else {
         return 0;
     };
-    let roots = [
-        uploads::get_uploads_dir(false),
-        PathBuf::from(pypath::realpath(&pypath::expanduser(&settings.root_path)).await),
-    ];
+    let chosen = settings.root_path != workspace::default_root();
+    let workspace_root = PathBuf::from(pypath::realpath(&pypath::expanduser(&settings.root_path)).await);
     let removed = tokio::task::spawn_blocking(move || {
+        if chosen && looks_unmounted(&workspace_root) {
+            return Err(io::Error::other(format!(
+                "{} is empty or not there: it may be a drive that is not mounted",
+                workspace_root.display()
+            )));
+        }
+        let roots = [uploads::get_uploads_dir(false), workspace_root];
         let used = used_in_files(&roots, &targets)?;
         let unused = targets.iter().zip(used).filter(|(_, used)| !used);
         Ok::<_, io::Error>(unused.filter(|(target, _)| fs::remove_file(&target.path).is_ok()).count())
@@ -116,6 +121,12 @@ async fn used_in_database(session: &Session, token: &str) -> Result<bool, DbErr>
         }
     }
     Ok(false)
+}
+
+/// Whether a workspace folder somebody picked looks like a drive that is not mounted: not there, not readable, or with
+/// nothing in it (an empty mount point). The default folder is in the home folder and is never asked about.
+fn looks_unmounted(root: &Path) -> bool {
+    fs::read_dir(root).map_or(true, |mut entries| entries.next().is_none())
 }
 
 /// For each target, whether a file under one of `roots` (other than a target itself) holds its token. Links are
@@ -232,6 +243,16 @@ mod tests {
 
         assert_eq!(used_in_files(&[folder.path().join("never")], &targets).unwrap(), [false]);
         assert!(used_in_files(&[folder.path().join("drive").join("workspace")], &targets).is_err());
+    }
+
+    #[test]
+    fn a_picked_folder_that_is_gone_or_empty_looks_like_a_drive_that_is_not_mounted() {
+        let folder = tempfile::tempdir().unwrap();
+
+        assert!(looks_unmounted(folder.path()));
+        assert!(looks_unmounted(&folder.path().join("never")));
+        fs::write(folder.path().join("note.md"), "x").unwrap();
+        assert!(!looks_unmounted(folder.path()));
     }
 
     #[cfg(unix)]
