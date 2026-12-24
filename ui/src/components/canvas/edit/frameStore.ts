@@ -15,7 +15,7 @@ import {
 } from '../../../api/canvases';
 import { blankPage, picturesIn, plainName } from './elements';
 import { FrameSaver, type FrameDraft } from './frameSaver';
-import { withBody } from './source';
+import { unmarked, withBody } from './source';
 
 type TextFile = { path: string; text: string };
 
@@ -123,7 +123,7 @@ export class FrameStore {
     const next = fetchBoardSource(this.canvasId, boardId)
       .then((src) => {
         const page = src.files.find((x) => x.path === src.entry)?.text;
-        const text = page === undefined ? undefined : withBody(page);
+        const text = page === undefined ? undefined : unmarked(withBody(page));
         if (text === undefined) throw new Error('This frame has no page to edit');
         // Changed here while the newer page was on its way: that change stays, and saving it asks whose to keep
         if (had && this.open.get(boardId) === had && (had.saver.dirty || busy())) return had;
@@ -230,8 +230,10 @@ export class FrameStore {
     if (f.saver.dirty) return null;
     const d = readDraft(this.canvasId, f.boardId);
     if (!d || d.entry !== f.entry) return null;
-    const text = d.files.find((x) => x.path === d.entry)?.text;
-    if (text === undefined) return null;
+    const left = d.files.find((x) => x.path === d.entry)?.text;
+    if (left === undefined) return null;
+    // a picture that was on its way then does not come any more
+    const text = unmarked(left);
     if (text === f.text) {
       dropDraft(this.canvasId, f.boardId);
       return null;
@@ -323,7 +325,7 @@ export class FrameStore {
     const now = await fetchBoardSource(this.canvasId, f.boardId).catch(() => null);
     const page = now?.files.find((x) => x.path === now.entry)?.text;
     if (!now?.rev || now.entry !== f.entry || page === undefined) return false;
-    if (![f.saver.savedText, f.unsure.page].includes(withBody(page))) return false;
+    if (![f.saver.savedText, f.unsure.page].map(unmarked).includes(unmarked(withBody(page)))) return false;
     f.saver.rev = now.rev;
     f.files = now.files;
     f.unsure = null;

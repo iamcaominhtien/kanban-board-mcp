@@ -207,6 +207,19 @@ describe('the pages of the frames changed by hand', () => {
     expect(store.leftBehind(f)).toEqual({ text: '<p>left</p>', older: true });
   });
 
+  it('forgets that a picture was on its way when the page was closed', async () => {
+    localStorage.setItem(
+      'kanban-canvas-hand:cv_1:b_1',
+      JSON.stringify({
+        rev: 3,
+        entry: 'index.html',
+        files: [{ path: 'index.html', text: '<img data-kb-coming="x-1" alt="">' }, files[1]],
+        by: 'hand',
+      }),
+    );
+    expect(store.leftBehind(await store.load('b_1', 3))?.text).toBe('<img alt="">');
+  });
+
   it('gives up a change that is not wanted and sends nothing', async () => {
     await store.load('b_1', 3);
     store.set('b_1', '<p>two</p>');

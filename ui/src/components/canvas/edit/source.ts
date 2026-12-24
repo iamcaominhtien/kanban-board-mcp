@@ -54,6 +54,8 @@ const childrenOf = (n: Node): Node[] => ('childNodes' in n ? n.childNodes : []);
  * the history holds and in every copy, wherever it was moved and however many boxes look the same.
  */
 export const COMING = 'data-kb-coming';
+/** A page without these marks: nothing is on its way in it. */
+export const unmarked = (page: string) => page.replace(new RegExp(`\\s${COMING}="[^"]*"`, 'g'), '');
 /** The page read once: the elements that are written in the text, by id. */
 export interface Page {
   source: string;
@@ -703,7 +705,7 @@ export function duplicate(source: string, id: number): Change {
   )
     text = text.slice(0, loc.startOffset - c.start - 1) + text.slice(loc.endOffset - c.start);
   // a picture on its way comes to the first one
-  text = text.replace(new RegExp(`\\s${COMING}="[^"]*"`, 'g'), '');
+  text = unmarked(text);
   const space = /\s*$/.exec(source.slice(0, c.start))![0];
   const index = parent.childNodes.filter(element).indexOf(el) + 1;
   return insert(source, at, index, text + space);

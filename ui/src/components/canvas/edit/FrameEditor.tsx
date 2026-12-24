@@ -61,6 +61,7 @@ import {
   setStyle,
   setText,
   together,
+  unmarked,
 } from './source';
 import { TextBox } from './TextBox';
 import styles from './FrameEditor.module.css';
@@ -131,6 +132,8 @@ interface Props {
   onGlide: (dx: number, dy: number, lost?: (back: () => void) => void) => void;
   /** The page texts of this frame that undo can bring back. */
   texts: () => string[];
+  /** The frame was closed while a picture was on its way: it was left out. */
+  onLost: () => void;
   onLeave: () => void;
   /** The frame could not be opened for editing. */
   onFail: (error: unknown) => void;
@@ -374,6 +377,7 @@ export function FrameEditor(props: Props) {
   const session = useRef<FrameSession | null>(null);
   const boardId = board.id;
   const jobs = useRef<Upload[]>([]);
+  const takeOutRef = useRef<(job: Upload) => Promise<unknown>>(() => Promise.resolve());
   const [aimed, setAimed] = useState<Aim | null>(null);
   /** "Blank" was pressed: the card does not come back in this visit. */
   const [blank, setBlank] = useState(false);
@@ -415,7 +419,13 @@ export function FrameEditor(props: Props) {
     return () => {
       off = true;
       s.close();
-      jobs.current.forEach((j) => j.stop.abort());
+      // gone to another page of the app: what is still on its way does not come, and the page is saved without its box
+      const lost = jobs.current.filter((j) => !j.stop.signal.aborted);
+      lost.forEach((j) => {
+        j.stop.abort();
+        void takeOutRef.current(j);
+      });
+      if (lost.length) now.current.onLost();
     };
   }, [boardId]);
 
@@ -939,13 +949,13 @@ export function FrameEditor(props: Props) {
       .then(
         async ({ src, placed }) => {
           if (await rested()) safely(() => showPicture(job, src, altOf(file.name)));
+          else if (job.leftOut) await takeOut(job);
           placed();
           return true;
         },
         async (e: unknown) => {
           // taking its box out makes the copy again: not under the hands of somebody typing or dragging
-          while (session.current === s && (typingNow.current || act.current))
-            await new Promise((r) => setTimeout(r, 100));
+          while (!s.closing && (typingNow.current || act.current)) await new Promise((r) => setTimeout(r, 100));
           if (job.leftOut) await takeOut(job);
           if (!(await rested())) return true;
           await notAdded(e, file, job);
@@ -985,6 +995,7 @@ export function FrameEditor(props: Props) {
         ? null
         : applyEdits(tag, setAttribute(tag, elementsWith(tag, COMING).get(job.mark)!, COMING, null).edits),
     );
+    if (s.closing) return p.store.set(boardId, was?.text ?? unmarked(p.store.get(boardId)!.text));
     if (!there || !was?.last) s.forgetSteps();
     if (!there) return;
     if (!was)
@@ -996,6 +1007,7 @@ export function FrameEditor(props: Props) {
     if (!was.last) el!.remove();
     await again(() => (was.last ? s.travelled(job.tag, 'undo') : s.rebuild()));
   };
+  takeOutRef.current = takeOut;
   const notAdded = async (e: unknown, file: File, job: Upload) => {
     const p = now.current;
     const el = job.el!;

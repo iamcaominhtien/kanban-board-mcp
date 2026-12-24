@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { ensureProject, addMember, createTicket } from '../lib/ui.mjs';
+import { ensureProject, addMember, createTicket, openDocs } from '../lib/ui.mjs';
 
 // Changing a frame directly on the canvas: going into it and out again, words, order, size, a thing placed freely, all
 // undone to the first bytes; the rules an earlier editor left in a frame; a frame that draws itself (asked first, kept as
@@ -921,6 +921,27 @@ export default {
         await leave();
         await until(async () => (await api('POST', `/canvases/${cv}/boards/${b.id}/lock`, undefined, 'Ada')).ok(), 'let go once it is left');
         await api('DELETE', `/canvases/${cv}/boards/${b.id}/lock`, undefined, 'Ada');
+      });
+      await s.step('on a Docs page, going to another page while a picture is on its way says that it was left out', async () => {
+        const moved = await (await api('POST', `/canvases/${cv}/move-to-docs`, { title: 'By hand page' })).json();
+        const projects = await (await api('GET', '/projects')).json();
+        const project = moved.canvas?.project_id ?? projects[0].id;
+        await api('POST', `/projects/${project}/docs/pages`, { title: 'Other page', markdown: 'x' });
+        const was = await bytesOf('still');
+        await p.goto(new URL('/', s.server.base).href);
+        await openDocs(s);
+        const pages = p.getByRole('complementary', { name: /^Docs space/ });
+        await pages.getByText('By hand page').first().click();
+        await plane().waitFor();
+        await open('still');
+        await p.route('**/files', () => {}); // no answer ever comes
+        await drop(png('late.png'));
+        await p.getByTestId('frame-uploading').waitFor();
+        await p.waitForTimeout(3000); // the page is saved with the box by then, or is about to be
+        await pages.getByText('Other page').first().click();
+        await p.getByText('A picture was left out').waitFor();
+        await until(async () => (await bytesOf('still')) === was, 'the page without the box');
+        await p.unroute('**/files');
       });
     } finally {
       fs.rmSync(folder, { recursive: true, force: true });

@@ -104,6 +104,17 @@ describe('one history, item by item', () => {
       expect(h.canRedo()).toBe(false);
       expect(h.settleFrame(9, 'b', () => null)).toBeNull();
     });
+    test('is found by its mark in whatever tag it stands', () => {
+      for (const tag of [
+        `<IMG alt=it's ${COMING}="a" src=a.png>`,
+        `<img alt='>' title="<img src=x>" ${COMING}="a"\n src="b.png"/>`,
+        `<img src=a.png?x=1&y="2" ${COMING}="a">`,
+      ]) {
+        const h = new CanvasHistory();
+        h.record(hand(1, page(''), page(`<img alt="x">${tag}<img alt="y">`)));
+        expect(h.settleFrame(1, 'a', (t) => (t === tag ? '<b>' : t))?.text).toBe(page('<img alt="x"><b><img alt="y">'));
+      }
+    });
     test('comes to the first box only when its box is duplicated', () => {
       const text = page(`${box('a')}\n`);
       const twice = applyEdits(text, duplicate(text, 2).edits);

@@ -403,6 +403,11 @@ export class FrameSession {
     return this.pending > 0;
   }
 
+  /** The frame is being left: nothing is shown any more. */
+  get closing(): boolean {
+    return this.closed;
+  }
+
   close(): void {
     this.closed = true;
     this.building += 1;

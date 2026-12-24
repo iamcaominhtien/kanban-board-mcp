@@ -68,9 +68,21 @@ export type Settle = (tag: string) => string | null;
 
 /** The tag of the box `mark` in a page. */
 function boxIn(page: string, mark: string): string | undefined {
-  if (!page.includes(`${COMING}="${mark}"`)) return undefined;
-  const rest = `(?:"[^"]*"|'[^']*'|[^"'>])*`;
-  return new RegExp(`<img\\b${rest}?\\s${COMING}="${mark}"${rest}>`, 'i').exec(page)?.[0];
+  const at = page.indexOf(`${COMING}="${mark}"`);
+  if (at < 0) return undefined;
+  const start = /<img(?=[\s/])/gi;
+  const value = /=\s*(?:"[^"]*"|'[^']*'|[^\s>]*)/y;
+  for (let m = start.exec(page); m && m.index < at; m = start.exec(page)) {
+    // to the end of the tag; a value may hold `>`, `<img` or a lone quote
+    let i = m.index + 4;
+    while (i < page.length && page[i] !== '>') {
+      value.lastIndex = i;
+      i += value.exec(page)?.[0].length ?? 1;
+    }
+    if (i > at) return page.slice(m.index, i + 1);
+    start.lastIndex = i;
+  }
+  return undefined;
 }
 
 /** The same item, whatever order its keys came in and whatever revision it carries. */

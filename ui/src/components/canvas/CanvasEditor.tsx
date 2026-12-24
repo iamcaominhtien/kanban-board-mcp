@@ -25,6 +25,7 @@ import {
   type NoteColor,
   type Restored,
 } from '../../api/canvases';
+import { useToast } from '../Toast';
 import { useDiagrams } from '../diagrams/DiagramsContext';
 import { useSketch } from '../sketch/SketchContext';
 import { BoardFrame } from './BoardFrame';
@@ -211,6 +212,7 @@ export function CanvasEditor({
   const api = useCanvas();
   const look = useLook();
   const qc = useQueryClient();
+  const toast = useToast();
   const sketchApi = useSketch();
   const diagrams = useDiagrams();
   const isPage = variant === 'page';
@@ -2905,6 +2907,9 @@ export function CanvasEditor({
             record={ed.recordFrame}
             merge={ed.mergeFrame}
             settle={ed.settleFrame}
+            onLost={() =>
+              toast.error('A picture was left out', 'You went on while it was still being added. Add it again.')
+            }
             undoTo={(tag) => {
               hideMessage();
               ed.undoFrameTo(insideBoard.id, tag);
