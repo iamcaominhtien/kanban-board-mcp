@@ -2607,7 +2607,8 @@ export function CanvasEditor({
           e.target.value = '';
           const id = replaceFor.current;
           if (!id || !f.length) return;
-          void replaceBoard(canvasId, id, f, boardById(id)?.content?.rev ?? 0)
+          void ed
+            .changeContent(() => replaceBoard(canvasId, id, f, boardById(id)?.content?.rev ?? 0))
             .then(() => reload())
             .catch((err: unknown) => fail('Could not replace the content', err));
         }}
