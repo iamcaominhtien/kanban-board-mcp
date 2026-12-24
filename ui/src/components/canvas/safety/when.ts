@@ -17,7 +17,9 @@ export function byWhom(actor: string, me: string): string {
   return actor === 'agent' ? 'AI' : actor;
 }
 
-const clock = (d: Date) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+const two = (n: number) => String(n).padStart(2, '0');
+const clock = (d: Date, seconds = false) =>
+  `${two(d.getHours())}:${two(d.getMinutes())}${seconds ? `:${two(d.getSeconds())}` : ''}`;
 
 /** The day of a moment as a person says it: "today", "yesterday", "19 Dec" (with the year when it is another one). */
 function dayOf(d: Date, now: Date): string {
@@ -33,11 +35,12 @@ function dayOf(d: Date, now: Date): string {
  * "today 10:18", "yesterday 16:30", "19 Dec, 09:10": when a version was saved.
  * @param iso - The moment.
  * @param now - The moment it is read at.
+ * @param seconds - With the seconds, to tell apart two moments of one minute.
  */
-export function savedWhen(iso: string, now = Date.now()): string {
+export function savedWhen(iso: string, now = Date.now(), seconds = false): string {
   const d = new Date(iso);
   const day = dayOf(d, new Date(now));
-  return `${day}${day === 'today' || day === 'yesterday' ? ' ' : ', '}${clock(d)}`;
+  return `${day}${day === 'today' || day === 'yesterday' ? ' ' : ', '}${clock(d, seconds)}`;
 }
 
 /**
@@ -45,13 +48,14 @@ export function savedWhen(iso: string, now = Date.now()): string {
  * @param from - The first save.
  * @param at - The last save.
  * @param now - The moment it is read at.
+ * @param seconds - With the seconds.
  */
-export function savedSpan(from: string, at: string, now = Date.now()): string {
+export function savedSpan(from: string, at: string, now = Date.now(), seconds = false): string {
   const a = new Date(from);
   const b = new Date(at);
-  const start = capital(savedWhen(from, now));
-  if (a.toDateString() !== b.toDateString()) return `${start} to ${savedWhen(at, now)}`;
-  return clock(a) === clock(b) ? start : `${start} to ${clock(b)}`;
+  const start = capital(savedWhen(from, now, seconds));
+  if (a.toDateString() !== b.toDateString()) return `${start} to ${savedWhen(at, now, seconds)}`;
+  return clock(a, seconds) === clock(b, seconds) ? start : `${start} to ${clock(b, seconds)}`;
 }
 
 /** The text with its first letter in capitals. */

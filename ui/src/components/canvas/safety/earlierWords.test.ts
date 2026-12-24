@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { EarlierEntry } from '../../../api/canvases';
-import { entryCaption, entryLine, entryTitle } from './earlierWords';
+import { entryCaption, entryLine, entryTitle, lookAlike } from './earlierWords';
 import { savedSpan, savedWhen } from './when';
 
 // local times, so the words do not depend on the machine's time zone
@@ -51,4 +51,13 @@ test('the second line', () => {
   expect(entryLine(entry({ ...now }), 'user', NOW)).toBe('Your edits · today 10:18');
   expect(entryLine(entry({ ...now, by: '' }), 'user', NOW)).toBe('Today 10:18');
   expect(entryCaption(entry({}), 'user', NOW)).toBe('Your edits · today 10:18');
+});
+
+test('two versions of one minute are told apart by the seconds', () => {
+  const one = entry({ rev: 1, from: at(22, 10, 18), changes: 1 });
+  const two = entry({ rev: 2, from: at(22, 10, 18), changes: 1, at: new Date(2026, 11, 22, 10, 18, 40).toISOString() });
+  const other = entry({ rev: 3, from: at(22, 9, 0), at: at(22, 9, 0), changes: 1 });
+  expect([...lookAlike([one, two, other], 'user', NOW)]).toEqual([1, 2]);
+  expect(entryLine(one, 'user', NOW, true)).toBe('Today 10:18:00');
+  expect(entryLine({ ...two, from: two.at }, 'user', NOW, true)).toBe('Today 10:18:40');
 });

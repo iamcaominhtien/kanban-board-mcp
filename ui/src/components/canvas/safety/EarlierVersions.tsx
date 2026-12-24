@@ -10,7 +10,7 @@ import {
 import { CanvasIcon } from '../CanvasIcon';
 import { useLook } from '../shell/useLook';
 import { useSize } from '../useWidth';
-import { entryCaption, entryLine, entryTitle, madeByAi } from './earlierWords';
+import { entryCaption, entryLine, entryTitle, lookAlike, madeByAi } from './earlierWords';
 import { refusalWords } from './refusalWords';
 import { VersionPreview } from './VersionPreview';
 import styles from './safety.module.css';
@@ -68,6 +68,7 @@ export function EarlierVersions({ canvasId, board, me, onBringBack, onClose }: P
   const deleted = gone || !board;
   const entries = list?.entries ?? [];
   const selected = entries.find((e) => e.rev === picked);
+  const alike = lookAlike(entries, me);
   const loading = !list && !failed;
   const empty = !!list && entries.length <= 1;
 
@@ -185,7 +186,7 @@ export function EarlierVersions({ canvasId, board, me, onBringBack, onClose }: P
                 <CanvasIcon name={madeByAi(e) ? 'sparkle' : 'history'} size={15} />
                 <span>
                   <b>{entryTitle(e, me)}</b>
-                  <small>{entryLine(e, me)}</small>
+                  <small>{entryLine(e, me, Date.now(), alike.has(e.rev))}</small>
                 </span>
               </button>
             ))}
@@ -244,7 +245,7 @@ export function EarlierVersions({ canvasId, board, me, onBringBack, onClose }: P
             selected &&
             frame && (
               <>
-                <div className={styles.verCaption}>{entryCaption(selected, me)}</div>
+                <div className={styles.verCaption}>{entryCaption(selected, me, Date.now(), alike.has(selected.rev))}</div>
                 <div className={styles.verFrame} data-testid="canvas-earlier-preview" data-rev={selected.rev}>
                   <VersionPreview
                     canvasId={canvasId}
