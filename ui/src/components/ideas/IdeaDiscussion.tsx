@@ -323,12 +323,15 @@ export function activityParts(entry: IdeaActivityEntry): {
     const added = /^Log entry \((\w+)\):\s*(.*)$/s.exec(label);
     // the excerpt may be cut inside "**so**": a marker left without its pair goes too
     if (added)
-      return { subject: `${kindName(added[1])} · ${plainText(added[2]).replace(/(^|\s)[*_`~]+(?=\w)/g, '$1')}` };
+      return {
+        subject: `${kindName(added[1])} · ${plainText(added[2].replace(/!?\[([^\]]*)\](?!\()/g, '$1')).replace(/(^|\s)[*_`~]+(?=\w)/g, '$1')}`,
+      };
   }
   if (entry.kind === 'workspace' && typeof meta.path === 'string') return { subject: `Saved ${meta.path}` };
   if (word && label.toLowerCase().startsWith(word.toLowerCase()))
     label = label.slice(word.length).replace(/^[:\s]+/, '');
-  return { subject: label };
+  // evidence quotes what was written, which is markdown: the row shows its words
+  return { subject: entry.kind === 'evidence' ? plainText(label) : label };
 }
 
 /** The time of a change: how long ago for today's, the clock time under an earlier day. */

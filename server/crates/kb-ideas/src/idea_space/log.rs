@@ -19,6 +19,20 @@ fn head(text: &str, n: usize) -> String {
     text.chars().take(n).collect()
 }
 
+/// The text with the address of each `[words](address)` that points at an upload left out. The activity keeps an
+/// entry's first words for good, and an address kept there would count as a use of the file after the entry is gone.
+fn without_upload_addresses(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(at) = rest.find("](/uploads/") {
+        let Some(end) = rest[at..].find(')') else { break };
+        out.push_str(&rest[..=at]);
+        rest = &rest[at + end + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
 /// `session.get(IdeaLogEntry, entry_id)` of an entry of this idea, or `ValueError`.
 async fn find(session: &Session, idea_id: &str, entry_id: &str) -> Result<idea_log_entry::Model, Error> {
     match idea_log_entry::Entity::find_by_id(entry_id).one(session).await? {
@@ -64,7 +78,7 @@ pub async fn add_log_entry(
     let created_at = now();
     row.created_at = Set(created_at.clone());
     let entry = row.insert(session).await?;
-    let label = format!("Log entry ({kind}): {}", head(pytext::strip(body), 60));
+    let label = format!("Log entry ({kind}): {}", head(&without_upload_addresses(pytext::strip(body)), 60));
     add_trail(&mut idea.row, &label, &created_at, author, Some("log"), None, ai);
     save(session, &mut idea).await?;
     Ok(entry)
@@ -184,4 +198,16 @@ pub async fn log_entry_as_evidence(
         author,
     )
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::without_upload_addresses;
+
+    #[test]
+    fn only_the_address_of_an_upload_is_left_out() {
+        let text = "![a](/uploads/a-0123456789ab.png) and [site](https://x.y) [b](/uploads/b-0123456789ab.md)!";
+        assert_eq!(without_upload_addresses(text), "![a] and [site](https://x.y) [b]!");
+        assert_eq!(without_upload_addresses("cut [a](/uploads/a"), "cut [a](/uploads/a");
+    }
 }

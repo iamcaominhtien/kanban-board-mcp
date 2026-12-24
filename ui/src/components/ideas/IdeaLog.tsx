@@ -330,7 +330,11 @@ function DeleteEntryDialog({
   return (
     <div
       className="is-overlay"
-      onMouseDown={(e) => e.target === e.currentTarget && onKeep()}
+      onMouseDown={(e) => {
+        if (e.target !== e.currentTarget) return;
+        e.preventDefault(); // or the press would take the focus back from the button it returns to
+        onKeep();
+      }}
       onKeyDown={(e) => {
         if (e.key === 'Escape') {
           e.stopPropagation();

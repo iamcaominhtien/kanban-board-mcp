@@ -50,7 +50,8 @@ async fn deleting_an_entry_removes_only_the_files_nothing_else_uses() {
     let in_workspace = upload(&c, "workspace.txt").await;
     let all = [&alone, &in_entry, &on_page, &in_comment, &as_evidence, &on_ticket, &in_workspace];
     let urls: Vec<&str> = all.iter().map(|u| u.as_str()).collect();
-    let first = entry_with(&c, &i, "Everything attached", &urls).await;
+    // shown inside the text too: the activity's copy of the first words is not a use of the file
+    let first = entry_with(&c, &i, &format!("![shown]({alone}) Everything attached"), &urls).await;
 
     entry_with(&c, &i, "Another entry", &[&in_entry]).await;
     c.patch(&format!("{API}/{i}/page"), json!({"body": format!("![p]({on_page})")})).await.assert_status(200);
