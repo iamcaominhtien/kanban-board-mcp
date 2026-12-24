@@ -657,7 +657,13 @@ function AnswerText({ answer, projectId }: { answer: string; projectId?: string 
   }, [answer]);
   return (
     <div ref={box} className={plain ? 'is-answer-plain' : undefined}>
-      {plain ? answer : <MarkdownRenderer docs={projectId ? { projectId } : undefined}>{answer}</MarkdownRenderer>}
+      {plain ? (
+        answer
+      ) : (
+        <MarkdownRenderer untrusted docs={projectId ? { projectId } : undefined}>
+          {answer}
+        </MarkdownRenderer>
+      )}
     </div>
   );
 }

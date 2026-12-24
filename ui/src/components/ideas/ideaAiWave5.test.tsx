@@ -732,6 +732,27 @@ describe('Found by the tester (gh-406)', () => {
     expect(banner.textContent).not.toContain('Try again');
   });
 
+  it('a picture or video address in an answer is not fetched: it is a link to press', async () => {
+    http.post.mockImplementation(() =>
+      ok({
+        member: 'Claude Code',
+        answer:
+          'See ![pic](https://evil.example/x.png?q=secret) and [clip.mp4](https://evil.example/uploads/clip.mp4) and <img src="//evil.example/y.png">',
+        sources: [],
+        actions: [],
+        ideasRead: 1,
+        cost: 0.02,
+      }),
+    );
+    wrap(<AskPanel projectId="p1" scope="project" onClose={() => {}} onOpenIdea={() => {}} onOpenTicket={() => {}} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Which ideas are stale?' }));
+    const answer = await screen.findByTestId('ask-answer');
+    expect(answer.querySelectorAll('img, video, iframe, source')).toHaveLength(0);
+    expect(within(answer).getByRole('link', { name: 'pic' }).getAttribute('href')).toBe(
+      'https://evil.example/x.png?q=secret',
+    );
+  });
+
   it('a starter chip leaves the focus in the panel, so Esc still closes it', async () => {
     http.post.mockImplementation(() =>
       ok({
