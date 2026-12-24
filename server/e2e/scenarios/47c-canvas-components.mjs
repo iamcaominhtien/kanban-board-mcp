@@ -1,0 +1,315 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { ensureProject, addMember, createTicket } from '../lib/ui.mjs';
+
+// Components and shared styles: a selection is saved as a component and looks the same as a copy elsewhere; every copy
+// takes the look of the one changed and keeps its own words; a shared colour changes every use; Undo gives all of it
+// back; a change somebody else saved meanwhile is asked about, never written over; the widths the panel is used at.
+const CSS =
+  'body{margin:0;padding:24px;font-family:system-ui,sans-serif;background:#fff;color:#1c2620} form{display:flex;flex-direction:column;gap:12px} .cta{height:44px;border:0;border-radius:10px;background:var(--color-accent);color:#fff;font:inherit;font-weight:700}';
+const page = (body) =>
+  `<!doctype html>\n<html lang="vi">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width">\n<style>\n  ${CSS}\n</style>\n</head>\n<body>\n${body}\n</body>\n</html>\n`;
+const FRAMES = {
+  signin: page('<form>\n  <button class="cta" type="button">Đăng nhập</button>\n</form>'),
+  reset: page('<h1>Đặt lại mật khẩu</h1>'),
+};
+const STYLES = {
+  source_canvas_id: null,
+  shared_css: '',
+  components: [],
+  tokens: [{ name: '--color-accent', value: '#2e6f40', group: 'color', label: 'Accent' }],
+};
+const TAG = 'ds-nut-chinh';
+const LOOK = ['background-color', 'color', 'font-size', 'font-weight', 'font-family', 'height', 'border-top-left-radius'];
+
+export default {
+  name: 'Canvas: components and shared styles',
+  async run(s) {
+    const p = s.page;
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'kb-components-'));
+    for (const [name, text] of Object.entries(FRAMES)) {
+      fs.mkdirSync(path.join(folder, name));
+      fs.writeFileSync(path.join(folder, name, 'index.html'), text);
+    }
+    const until = async (fn, what, ms = 10000) => {
+      const t0 = Date.now();
+      for (;;) {
+        if (await fn().catch(() => false)) return;
+        if (Date.now() - t0 > ms) throw new Error(`timed out waiting for: ${what}`);
+        await p.waitForTimeout(100);
+      }
+    };
+    const same = (got, want, what) => {
+      if (JSON.stringify(got) !== JSON.stringify(want)) throw new Error(`${what}: ${JSON.stringify(got)}, not ${JSON.stringify(want)}`);
+    };
+    const yes = (ok, what) => {
+      if (!ok) throw new Error(what);
+    };
+    const api = (method, url, data) => p.request.fetch(new URL(url, s.server.base).href, { method, headers: { 'X-Actor': 'user' }, data });
+    const mcp = async (args) => {
+      const r = await p.request.fetch(new URL('/mcp/', s.server.base).href, {
+        method: 'POST',
+        headers: { accept: 'application/json, text/event-stream', 'content-type': 'application/json' },
+        data: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'docs_write', arguments: args } },
+      });
+      return r.text();
+    };
+    let cv = '';
+    const idOf = {};
+    const bytesOf = async (name) => (await (await api('GET', `/canvases/${cv}/boards/${idOf[name]}/source`)).json()).files[0].text;
+    const styles = async () => (await api('GET', `/canvases/${cv}/design-system`)).json();
+    const accent = async () => (await styles()).tokens.find((t) => t.name === '--color-accent').value.toLowerCase();
+    const copiesIn = async (name) => (await bytesOf(name)).split(`data-kb-component="${TAG}"`).length - 1;
+    const t = (id) => p.getByTestId(id);
+    const plane = () => t('canvas-plane');
+    const copy = () => t('board-edit-copy');
+    const frame = () => t('frame-editor');
+    const label = (name) => plane().locator('[data-frame-name]').filter({ hasText: name }).first();
+    const inFrame = (fn, arg) => copy().evaluate((f, [src, a]) => new Function('d', 'a', `return (${src})(d, a)`)(f.contentDocument, a), [fn.toString(), arg]);
+    /** How every button of the open frame looks. */
+    const looks = () => inFrame((d, props) => Array.from(d.querySelectorAll('button'), (b) => props.map((x) => d.defaultView.getComputedStyle(b).getPropertyValue(x))), LOOK);
+    const pick = async (q, how = {}) => {
+      const o = await copy().boundingBox();
+      const r = await copy().evaluate((f, sel) => { const b = f.contentDocument.querySelector(sel).getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2, wide: f.clientWidth }; }, q);
+      const k = o.width / r.wide;
+      await p.mouse.click(o.x + r.x * k, o.y + r.y * k, { button: how.button ?? 'left' });
+    };
+    const leave = async () => {
+      for (let i = 0; i < 10 && (await frame().count()); i++) {
+        await p.keyboard.press('Escape');
+        await p.waitForTimeout(60);
+      }
+      await frame().waitFor({ state: 'detached' });
+    };
+    const open = async (name) => {
+      if (await frame().count()) await leave();
+      await plane().focus();
+      await p.keyboard.press('0');
+      await p.waitForTimeout(150);
+      await label(name).click();
+      await p.keyboard.press('Enter');
+      await p.locator('[data-testid="frame-editor"][data-ready]').waitFor();
+      let was = '';
+      await until(async () => {
+        const b = JSON.stringify(await copy().boundingBox());
+        const still = b === was;
+        was = b;
+        return still;
+      }, 'the frame to stand still');
+    };
+    const components = async () => {
+      await t('canvas-tab-design-system').click();
+      await t('ds-subtab-components').click();
+    };
+    const count = (n) => until(async () => (await t(`ds-comp-count-${TAG}`).innerText()) === `${n} ${n === 1 ? 'copy' : 'copies'}`, `${n} copies listed`);
+
+    await s.context.route((u) => /\/canvases\/[^/]+\/(boards\/[^/]+\/r\/|design-system\.css)/.test(u.pathname), (r) => r.continue());
+
+    try {
+      await s.step('set up: two frames with a shared colour', async () => {
+        await ensureProject(s);
+        await addMember(s, 'Ada');
+        await createTicket(s, { title: 'Components' });
+        const made = await mcp({ action: 'canvas_create', owner_kind: 'ticket', owner_id: 'ALP-1', title: 'Parts', path: folder });
+        cv = /cv_[0-9a-f]{8}/.exec(made)[0];
+        const now = await (await api('GET', `/canvases/${cv}`)).json();
+        const order = Object.keys(FRAMES);
+        const boards = now.doc.boards.map((b) => ({ ...b, x: order.indexOf(b.name) * 440, y: 0, w: 390, h: 480 }));
+        for (const b of boards) idOf[b.name] = b.id;
+        yes((await api('PATCH', `/canvases/${cv}`, { base_rev: now.rev, upsert: { boards } })).ok(), 'sizes');
+        yes((await api('PUT', `/canvases/${cv}/design-system`, STYLES)).ok(), 'styles');
+        await p.goto(new URL(`/?canvas=${cv}`, s.server.base).href);
+        await plane().waitFor();
+        await p.locator('#kb-splash').waitFor({ state: 'detached' });
+      });
+
+      await s.step('a selection saved as a component: the dialog shows it, a used name is refused, the selection is its first copy', async () => {
+        await open('signin');
+        await pick('.cta', { button: 'right' });
+        await t('frame-menu-component').click();
+        const dialog = t('ds-save-component');
+        await dialog.waitFor();
+        yes(await dialog.getByRole('button', { name: 'Save', exact: true }).isDisabled(), 'no name, no Save');
+        await dialog.locator('iframe').waitFor();
+        await dialog.getByLabel('Name').fill('Nút chính');
+        await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+        await until(async () => (await styles()).components.length === 1, 'the component on the server');
+        await until(async () => (await copiesIn('signin')) === 1, 'the selection marked as a copy');
+        yes((await bytesOf('signin')).includes('class="cta"'), 'the selection is not rewritten');
+        await components();
+        await count(1);
+        await pick('.cta');
+        await t('ds-selection-note').getByText('1 element selected').waitFor();
+        await t('ds-save-as-component').click();
+        await dialog.getByLabel('Name').fill('nút chính');
+        await dialog.getByText('There is already a component with this name.').waitFor();
+        yes(await dialog.getByRole('button', { name: 'Save', exact: true }).isDisabled(), 'a used name is refused');
+        await p.keyboard.press('Escape');
+        await dialog.waitFor({ state: 'detached' });
+      });
+
+      await s.step('a copy from the panel and one from the Insert list look like the selection it came from', async () => {
+        const [first] = await looks();
+        await open('reset');
+        await components();
+        await t(`ds-comp-insert-${TAG}`).click();
+        await until(async () => (await looks()).length === 1, 'the first insert');
+        await pick('h1');
+        await p.keyboard.press('/');
+        await t(`canvas-insert-component-${TAG}`).click();
+        await until(async () => (await looks()).length === 2, 'the second insert');
+        for (const got of await looks()) same(got, first, 'a copy looks as the selection did');
+        await components();
+        await count(3);
+        // a frame is saved when it is left
+        await leave();
+        await until(async () => (await copiesIn('reset')) === 2, 'the copies on the server');
+      });
+
+      await s.step('"Update copies" asks, gives every copy the look and keeps its words; one Undo restores all', async () => {
+        await open('reset');
+        // words of one copy are its own
+        await pick('button');
+        await t('canvas-tab-properties').click();
+        await t('props-words').fill('Gửi liên kết');
+        await t('props-words').press('Tab');
+        await leave();
+        await until(async () => (await bytesOf('reset')).includes('Gửi liên kết'), 'the words of a copy');
+        await open('reset');
+        await components();
+        yes(await t(`ds-comp-update-${TAG}`).isDisabled(), 'new words are nothing to update');
+        await open('signin');
+        await pick('.cta');
+        await t('canvas-tab-properties').click();
+        await t('props-radius').fill('3');
+        await t('props-radius').press('Enter');
+        await components();
+        await until(async () => !(await t(`ds-comp-update-${TAG}`).isDisabled()), 'something to update');
+        await t(`ds-comp-update-${TAG}`).click();
+        const ask = t('ds-update-copies');
+        await ask.getByText('Update all 3 copies?').waitFor();
+        await ask.getByRole('button', { name: 'Update 3 copies' }).click();
+        await p.getByText('3 copies updated').waitFor();
+        const radius = async (name) => (await bytesOf(name)).match(/<button[^>]*border-radius: 3px/g)?.length ?? 0;
+        await until(async () => (await radius('reset')) === 2 && (await radius('signin')) === 1, 'every copy has the new corners');
+        yes((await bytesOf('reset')).includes('Gửi liên kết'), 'the words of a copy stay');
+        await components();
+        await until(async () => (await t(`ds-comp-update-${TAG}`).isDisabled()), 'nothing left to update');
+        await plane().focus();
+        await p.keyboard.press('Control+z');
+        await until(async () => (await radius('reset')) === 0, 'Undo gives the other copies their old corners');
+        same((await styles()).components.length, 1, 'the component stays');
+        await p.keyboard.press('Control+Shift+z');
+        await until(async () => (await radius('reset')) === 2, 'Redo');
+      });
+
+      await s.step('a shared colour changes every use, and Undo gives it back', async () => {
+        await open('signin');
+        await t('canvas-tab-design-system').click();
+        await t('ds-subtab-tokens').click();
+        await t('ds-tile---color-accent').click();
+        await t('ds-editor').getByLabel('Value of Accent').fill('#c2410c');
+        await until(async () => (await accent()) === '#c2410c', 'the colour on the server');
+        await until(async () => (await looks())[0][0] === 'rgb(194, 65, 12)', 'the button follows');
+        await open('reset');
+        await until(async () => (await looks()).every((x) => x[0] === 'rgb(194, 65, 12)'), 'the copies follow');
+        await leave();
+        await plane().focus();
+        await p.keyboard.press('Control+z');
+        await until(async () => (await accent()) === '#2e6f40', 'Undo gives the colour back');
+      });
+
+      await s.step('an AI changes the styles meanwhile: asked, "Keep mine" keeps both, "Use theirs" drops mine', async () => {
+        await p.reload();
+        await plane().waitFor();
+        await p.locator('#kb-splash').waitFor({ state: 'detached' });
+        // the panel on the right comes with a selection
+        await plane().focus();
+        await p.keyboard.press('0');
+        await label('signin').click();
+        await t('canvas-tab-design-system').click();
+        await t('ds-subtab-tokens').click();
+        await t('ds-tile---color-accent').click();
+        const field = () => t('ds-editor').getByLabel('Value of Accent');
+        /** Another writer adds a colour; the page is not told before it saves. */
+        const theirs = async (name) => {
+          const now = await styles();
+          const made = await mcp({ action: 'canvas_design_system', canvas_id: cv, data: { tokens: [...now.tokens, { name, value: '#111111', group: 'color' }], components: now.components } });
+          yes(made.includes('rev'), made);
+        };
+        const names = async () => (await styles()).tokens.map((x) => x.name);
+        const hold = (u) => u.pathname.endsWith('/design-system');
+        const stale = await styles();
+        await p.route(hold, (r) => (r.request().method() === 'GET' ? r.fulfill({ json: stale }) : r.continue()));
+        await theirs('--color-theirs');
+        await field().fill('#c2410c');
+        const ask = t('ds-conflict');
+        await p.unroute(hold);
+        await ask.getByText('An AI team changed the shared styles. Your change is not saved yet.').waitFor();
+        await ask.getByRole('button', { name: 'Keep mine' }).click();
+        await until(async () => (await accent()) === '#c2410c', 'mine is saved');
+        yes((await names()).includes('--color-theirs'), 'and theirs stays');
+
+        const before = await styles();
+        await p.route(hold, (r) => (r.request().method() === 'GET' ? r.fulfill({ json: before }) : r.continue()));
+        await theirs('--color-second');
+        await field().fill('#1d4ed8');
+        await p.unroute(hold);
+        await ask.waitFor();
+        await ask.getByRole('button', { name: 'Use theirs' }).click();
+        await ask.waitFor({ state: 'detached' });
+        same(await accent(), '#c2410c', 'mine was dropped');
+        yes((await names()).includes('--color-second'), 'theirs is there');
+        await until(async () => (await field().inputValue()).toLowerCase() === '#c2410c', 'and shown');
+      });
+
+      await s.step('a frame with copies is deleted, then the component: the count follows and the copies stay', async () => {
+        await components();
+        await count(3);
+        await plane().focus();
+        await p.keyboard.press('0');
+        await label('reset').click();
+        await p.keyboard.press('Delete');
+        await until(async () => (await (await api('GET', `/canvases/${cv}`)).json()).doc.boards.length === 1, 'the frame deleted');
+        await count(1);
+        await t(`ds-comp-card-${TAG}`).getByRole('button', { name: 'Menu of Nút chính' }).click();
+        await p.getByRole('menuitem', { name: 'Delete' }).click();
+        await until(async () => (await styles()).components.length === 0, 'the component deleted');
+        await until(async () => (await copiesIn('signin')) === 0, 'the copy is an ordinary element');
+        yes((await bytesOf('signin')).includes('Đăng nhập'), 'and it is still there');
+        await t('canvas-design-system-panel').getByText('No components yet.').waitFor();
+        await plane().focus();
+        await p.keyboard.press('Control+z');
+        await until(async () => (await styles()).components.length === 1 && (await copiesIn('signin')) === 1, 'Undo brings both back');
+      });
+
+      await s.step('the panel is whole at the widths the editor is used at', async () => {
+        const size = p.viewportSize();
+        try {
+          for (const [w, h] of [[1920, 1080], [1440, 900], [1280, 800], [1100, 700]]) {
+            await p.setViewportSize({ width: w, height: h });
+            await p.waitForTimeout(250);
+            await open('signin');
+            await pick('button');
+            await components();
+            await t(`ds-comp-card-${TAG}`).waitFor();
+            await p.waitForTimeout(300);
+            const out = await t('canvas-right').evaluate((e) => {
+              const r = e.getBoundingClientRect();
+              const cut = [...e.querySelectorAll('button, input, select, iframe')].filter((x) => { const b = x.getBoundingClientRect(); return b.width && (b.right > r.right + 1 || b.left < r.left - 1); });
+              return { cut: cut.map((x) => x.outerHTML.slice(0, 80)), right: r.right, sideways: e.scrollWidth > e.clientWidth + 1 };
+            });
+            same(out.cut, [], `cut off at ${w}`);
+            yes(out.right <= w + 1 && !out.sideways, `the panel at ${w}: ${JSON.stringify(out)}`);
+            await leave();
+          }
+        } finally {
+          await p.setViewportSize(size);
+        }
+      });
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+    }
+  },
+};

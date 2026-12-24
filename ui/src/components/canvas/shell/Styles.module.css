@@ -207,3 +207,35 @@
 .select {
   appearance: auto;
 }
+
+/* a component's card: its preview can be dragged onto a frame */
+.drag {
+  position: relative;
+  cursor: grab;
+  touch-action: none;
+}
+.copies {
+  flex: none;
+  color: var(--lk-text-muted);
+  font-size: 12px;
+}
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.buttons > button {
+  flex: 1 1 auto;
+  justify-content: center;
+}
+.note {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 12px;
+  background: var(--lk-panel-2);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}

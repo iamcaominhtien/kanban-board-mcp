@@ -24,6 +24,7 @@ import {
   type PinAnchor,
   type NoteColor,
   type Restored,
+  useDesignSystem,
 } from '../../api/canvases';
 import { useToast } from '../Toast';
 import { useDiagrams } from '../diagrams/DiagramsContext';
@@ -65,7 +66,12 @@ import type { OneStep, PartsView } from './edit/parts';
 import { clipboard, hold } from './edit/clipboard';
 import { written } from './edit/rules';
 import { PropertiesTab, type Target } from './props/PropertiesTab';
+import { layerName } from './edit/tree';
 import { useShared } from './props/useShared';
+import { useCopies, useLibrary } from './props/useLibrary';
+import { FoughtDialog, SaveComponentDialog, UpdateCopiesDialog } from './props/ComponentDialogs';
+import type { Frames } from './props/library';
+import { COMPONENT } from './edit/components';
 import { LABEL_SIZES, type FrameActions } from './props/PlanePanel';
 import { LayersTree } from './shell/LayersTree';
 import { AiChanges } from './safety/AiChanges';
@@ -255,6 +261,8 @@ export function CanvasEditor({
   const [stylesKey, setStylesKey] = useState(0);
   // the open frame as the panels beside it see it, and the layer whose name is being typed
   const [parts, setParts] = useState<PartsView | null>(null);
+  const partsRef = useRef(parts);
+  partsRef.current = parts;
   const [layerNaming, setLayerNaming] = useState<Element | null>(null);
   const layerNext = useRef<{ board: string; id: number | null } | null>(null);
   const [history, setHistory] = useState(false);
@@ -386,7 +394,24 @@ export function CanvasEditor({
     editing: parts?.doc ?? null,
   });
   const contentRev = (id: string) => ed.current()?.boards.find((b) => b.id === id)?.content?.rev ?? 0;
+  const frames: Frames = {
+    canvasId,
+    boards: () => ed.current()?.boards ?? [],
+    store: () => store,
+    inside: () => insideRef.current,
+    busy: (id) => insideRef.current === id && !!frameEditor.current?.busy(),
+    redraw: (id) => {
+      if (insideRef.current === id) frameEditor.current?.travelled(undefined, 'redo');
+    },
+  };
+  const library = useLibrary(canvasId, {
+    frames,
+    record: ed.recordLibrary,
+    say,
+    undo: (step) => void ed.undo(step),
+  });
   ed.pages.current = {
+    library: library.travel,
     text: (id, path) => store.text(id, path, contentRev(id)),
     load: (id) => store.load(id, contentRev(id)),
     busy: (id) => insideRef.current === id && !!frameEditor.current?.busy(),
@@ -1679,9 +1704,58 @@ export function CanvasEditor({
     else if (kind === 'svg') making('drawing', b, () => boardToSvg(canvasId, b), 'svg');
     else making('moving picture', b, () => boardToGif(canvasId, b), 'gif');
   };
+  const effective = useDesignSystem(canvasId).data;
+  const components = effective?.components ?? [];
+  /** The selection of the open frame, as components see it. */
+  const chosen = parts && parts.boardId === inside ? parts.sel.filter((el) => el !== parts.doc.body) : [];
+  const copyRoot = chosen.length === 1 ? chosen[0].closest(`[${COMPONENT}]`) : null;
+  const picked = chosen.length
+    ? { count: chosen.length, name: layerName(chosen[0]), copyOf: copyRoot?.getAttribute(COMPONENT) ?? null }
+    : null;
+  // counted again when a frame or a component has changed, and only while they are listed
+  const copies = useCopies(
+    frames,
+    components,
+    tab === 'design'
+      ? [library.turn, effective?.rev, parts?.turn, doc?.boards.map((b) => `${b.id}.${b.content?.rev}`).join()].join(
+          '|',
+        )
+      : null,
+  );
+  const [componentAsk, setComponentAsk] = useState<
+    | { kind: 'save'; element: Element; boardId: string }
+    | { kind: 'update'; element: Element; tag: string; name: string; count: number }
+    | null
+  >(null);
+  const askSave = () => {
+    const view = partsRef.current;
+    if (!view || view.sel.length !== 1 || view.sel[0] === view.doc.body) return;
+    setComponentAsk({ kind: 'save', element: view.sel[0], boardId: view.boardId });
+  };
+  const askUpdate = (tag: string) => {
+    const component = components.find((c) => c.tag === tag);
+    if (!copyRoot || !component) return;
+    const count = copies.get(tag)?.count ?? 0;
+    setComponentAsk({ kind: 'update', element: copyRoot, tag, name: component.name, count });
+  };
+  /** A component to put into a frame as soon as that frame is open. */
+  const coming = useRef<`component:${string}` | null>(null);
+  const insertComponent = (tag: string) => {
+    const thing = `component:${tag}` as const;
+    if (inside && frameEditor.current) return frameEditor.current.insert(thing);
+    if (!oneBoard || !enter(oneBoard.id)) return void say('Select a frame first');
+    coming.current = thing;
+  };
+  useEffect(() => {
+    const thing = coming.current;
+    if (!thing || !parts || parts.boardId !== inside) return;
+    coming.current = null;
+    frameEditor.current?.insert(thing);
+  }, [parts, inside]);
+
   const changedBy = (ask: NonNullable<typeof ed.ask>) => {
     const { list, id } = ask.changed[0];
-    if (list === 'shared') return '';
+    if (list === 'shared' || list === 'library') return '';
     // new content names its writer; for a move or a rename, whoever saved the canvas when it was noticed
     if (list === 'boards' && ask.step.kind === 'plane') {
       const then = ask.step.changes.find((c) => c.list === list && c.id === id);
@@ -3264,6 +3338,8 @@ export function CanvasEditor({
             entering={entering}
             host={() => planeRef.current?.querySelector<HTMLElement>(`[data-copy-host="${insideBoard.id}"]`) ?? null}
             record={ed.recordFrame}
+            components={components}
+            onSaveComponent={askSave}
             merge={ed.mergeFrame}
             settle={ed.settleFrame}
             onLost={() =>
@@ -3709,6 +3785,14 @@ export function CanvasEditor({
                   if (needsReload) setReloadKey((k) => k + 1);
                 }}
                 onMenu={(at, entries, label, testId) => showMenu({ at, entries, label, testId })}
+                library={library}
+                selection={picked}
+                copies={copies}
+                onSaveAsComponent={askSave}
+                onInsert={insertComponent}
+                onDrag={(tag, at) => frameEditor.current?.dragThing(`component:${tag}`, at)}
+                onDrop={(tag, at) => frameEditor.current?.dropThing(`component:${tag}`, at)}
+                onUpdateCopies={askUpdate}
               />
             ) : (
               <CommentsTab
@@ -4145,6 +4229,32 @@ export function CanvasEditor({
           />
         )}
         {message && <CanvasMessage message={message} onGone={hideMessage} />}
+        {componentAsk?.kind === 'save' && (
+          <SaveComponentDialog
+            element={componentAsk.element}
+            tokens={effective?.tokens ?? []}
+            taken={components.map((c) => c.name)}
+            onSave={(name) => {
+              setComponentAsk(null);
+              void library.saveAs(componentAsk.element, componentAsk.boardId, name).then((done) => {
+                if (done) setStylesKey((n) => n + 1);
+              });
+            }}
+            onClose={() => setComponentAsk(null)}
+          />
+        )}
+        {componentAsk?.kind === 'update' && (
+          <UpdateCopiesDialog
+            name={componentAsk.name}
+            count={componentAsk.count}
+            onUpdate={() => {
+              setComponentAsk(null);
+              void library.updateCopies(componentAsk.tag, componentAsk.element);
+            }}
+            onClose={() => setComponentAsk(null)}
+          />
+        )}
+        {library.fought && <FoughtDialog fought={library.fought} />}
         {discard && (
           <DiscardDialog
             onKeep={discard.no}

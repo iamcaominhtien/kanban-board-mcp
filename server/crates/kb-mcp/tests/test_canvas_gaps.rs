@@ -134,3 +134,32 @@ async fn test_reading_a_canvas_leaves_out_what_was_deleted() {
     assert!(!seen.to_string().contains("deleted\""), "{seen}");
     assert!(!seen.to_string().contains(board.as_str().expect("a frame id")), "{seen}");
 }
+
+#[tokio::test]
+async fn test_a_design_system_write_from_an_old_revision_is_refused_and_an_agents_write_is_named() {
+    let s = common::start().await;
+    let dir = tempfile::tempdir().expect("a folder");
+    let (_, _, cv) = canvas_on_page(&s, dir.path(), "doc").await;
+    let path = format!("/canvases/{}/design-system", cv["id"].as_str().expect("an id"));
+    let data = |value: &str, base: Value| {
+        let mut data = json!({"tokens": [{"name": "--color-primary", "value": value, "group": "color"}]});
+        if !base.is_null() {
+            data["base_rev"] = base;
+        }
+        json!({"canvas_id": cv["id"], "data": data})
+    };
+    // without base_rev the write behaves as before
+    let made = write(&s.mcp(), "canvas_design_system", data("#111111", Value::Null)).await;
+    assert_eq!(made["rev"], json!(1));
+    let stale = s.client().put(&path, json!({"tokens": [], "base_rev": 0})).await;
+    stale.assert_status(409);
+    assert_eq!(stale.json()["detail"]["by_ai"], json!(true), "{}", stale.text());
+
+    s.client().put(&path, json!({"tokens": [], "base_rev": 1})).await.assert_status(200);
+    let mut arguments = data("#222222", json!(1));
+    arguments["action"] = json!("canvas_design_system");
+    let refused = call_err(&s.mcp(), "docs_write", arguments).await;
+    assert!(refused.to_string().contains("changed since you read them"), "{refused}");
+    let after = s.client().get(&path).await.json();
+    assert_eq!((&after["rev"], &after["tokens"]), (&json!(2), &json!([])));
+}

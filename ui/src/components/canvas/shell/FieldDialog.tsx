@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import safety from '../safety/safety.module.css';
 import { useDialogKeys } from './useDialogKeys';
@@ -24,7 +24,10 @@ export function FieldDialog({
   onDone,
   onClose,
   testId,
+  children,
 }: {
+  /** Shown above the fields: a preview of what is named. */
+  children?: ReactNode;
   title: string;
   fields: AskedField[];
   submit: string;
@@ -61,6 +64,7 @@ export function FieldDialog({
         }}
       >
         <h3>{title}</h3>
+        {children}
         {fields.map((f, i) => (
           <label key={f.label} style={{ display: 'flex', flexDirection: 'column', gap: 4, fontWeight: 600 }}>
             {f.label}

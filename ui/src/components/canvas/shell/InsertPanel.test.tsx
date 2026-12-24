@@ -6,7 +6,7 @@ import { InsertPanel } from './InsertPanel';
 afterEach(cleanup);
 const setup = () => {
   const on = { onPoint: vi.fn(), onPick: vi.fn(), onDrag: vi.fn(), onDrop: vi.fn(), onClose: vi.fn() };
-  render(<InsertPanel foot="Goes after: Text" at={{ left: 8, top: 8, maxHeight: 500 }} {...on} />);
+  render(<InsertPanel components={[]} foot="Goes after: Text" at={{ left: 8, top: 8, maxHeight: 500 }} {...on} />);
   const field = screen.getByTestId<HTMLInputElement>('canvas-insert-search');
   return { ...on, field, type: (value: string) => fireEvent.change(field, { target: { value } }) };
 };
@@ -14,7 +14,7 @@ const tiles = () => screen.getAllByRole('button').map((b) => b.textContent);
 
 test('lists everything in three groups, with the search ready and the place below', () => {
   const { field } = setup();
-  expect(screen.getAllByRole('heading').map((h) => h.textContent)).toEqual(['Layout', 'Content', 'Form']);
+  expect(screen.getAllByRole('heading').map((h) => h.textContent)).toEqual(['Layout', 'Content', 'Form', 'Components']);
   expect(tiles()).toHaveLength(15);
   expect(document.activeElement).toBe(field);
   expect(screen.getByTestId('canvas-insert-foot').textContent).toBe('Goes after: Text');

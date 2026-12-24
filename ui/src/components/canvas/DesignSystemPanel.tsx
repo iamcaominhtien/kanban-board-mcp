@@ -1,7 +1,5 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
 import {
-  saveDesignSystem,
   useBrowseCanvases,
   useDesignSystem,
   type CanvasDesignSystem,
@@ -10,6 +8,10 @@ import {
 } from '../../api/canvases';
 import { FieldDialog } from './shell/FieldDialog';
 import { SayContext } from './shell/notify';
+import { ComponentPreview } from './props/ComponentPreview';
+import { keepMine, ownPart, sameLibrary } from './props/library';
+import type { Copies, LibraryApi } from './props/useLibrary';
+import type { Library } from './edit/history';
 import { ShellIcon } from './shell/ShellIcon';
 import { menuAt, type Entries, type MenuAt } from './shell/PopMenu';
 import {
@@ -38,6 +40,28 @@ interface Props {
   /** Called after saving Design System to server (`needsReload` is true only when CSS/components/master link changed). */
   onSaved?: (ds: CanvasDesignSystem, needsReload: boolean) => void;
   onMenu: (at: MenuAt, entries: Entries, label: string, testId: string) => void;
+  /** Saves every change, on the revision it was made on. */
+  library: LibraryApi;
+  /** What is selected in the open frame; `null` when no frame is open or nothing in it is selected. */
+  selection: Picked | null;
+  /** How many copies each component has, by its tag. */
+  copies: Map<string, Copies>;
+  onSaveAsComponent: () => void;
+  onInsert: (tag: string) => void;
+  /** A component's card is dragged to a place on the screen. */
+  onDrag: (tag: string, at: { clientX: number; clientY: number } | null) => void;
+  /** It is let go there, or not at all (`null`). */
+  onDrop: (tag: string, at: { clientX: number; clientY: number } | null) => void;
+  onUpdateCopies: (tag: string) => void;
+}
+
+/** The selection, as far as components need to know it. */
+export interface Picked {
+  count: number;
+  /** What the first selected part is called. */
+  name: string;
+  /** The component it is a copy of. */
+  copyOf: string | null;
 }
 
 const GROUPS = ['color', 'typography', 'radius', 'spacing', 'shadow', 'other'] as const;
@@ -52,24 +76,6 @@ function toTokenMap(tokens: DesignToken[]): Record<string, string> {
     if (t.name.startsWith('--')) map[t.name] = t.value;
   }
   return map;
-}
-
-function buildComponentPreviewDoc(comp: DesignComponent, tokens: DesignToken[]): string {
-  const vars = tokens
-    .filter((t) => t.name.startsWith('--'))
-    .map((t) => `${t.name}: ${t.value};`)
-    .join('\n');
-  const html = comp.html.replace(/<slot[^>]*>([\s\S]*?)<\/slot>/gi, (_m, inner: string) => inner.trim() || comp.name);
-  return `<!doctype html><html><head><meta charset="utf-8"><style>
-    :root { ${vars} }
-    * { box-sizing: border-box; }
-    html, body {
-      margin: 0; height: 100%; display: grid; place-items: center; padding: 10px;
-      background: transparent;
-      font-family: var(--font-sans, 'Plus Jakarta Sans', system-ui, sans-serif);
-    }
-    ${comp.css}
-  </style></head><body>${html}</body></html>`;
 }
 
 /** The name a person reads: the style's own, or its name in the code without the marks. */
@@ -95,8 +101,15 @@ export function DesignSystemPanel({
   onLiveTokens,
   onSaved,
   onMenu,
+  library,
+  selection,
+  copies,
+  onSaveAsComponent,
+  onInsert,
+  onDrag,
+  onDrop,
+  onUpdateCopies,
 }: Props) {
-  const qc = useQueryClient();
   const say = useContext(SayContext);
   const dsQuery = useDesignSystem(canvasId);
   const canvasesQuery = useBrowseCanvases(projectId ?? undefined, true);
@@ -104,9 +117,10 @@ export function DesignSystemPanel({
   // the style whose fields are open, by its place in the list
   const [editing, setEditing] = useState<number | null>(null);
   const [naming, setNaming] = useState<number | null>(null);
-  const [failed, setFailed] = useState<{ next: CanvasDesignSystem; needsReload: boolean } | null>(null);
+  const [failed, setFailed] = useState(false);
   const [another, setAnother] = useState(false);
-  const [draft, setDraft] = useState<CanvasDesignSystem | null>(null);
+  /** The change that is not on the server yet; `null` while what is shown is what the server has. */
+  const [draft, setDraft] = useState<Library | null>(null);
   const [saving, setSaving] = useState(false);
   const [openingSpec, setOpeningSpec] = useState(false);
   // whether the open text style is edited as one line; decided when it is opened, not again at every letter
@@ -114,102 +128,67 @@ export function DesignSystemPanel({
   const [advanced, setAdvanced] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const saveTimer = useRef<number | null>(null);
-  const latestPayload = useRef<CanvasDesignSystem | null>(null);
+  const draftRef = useRef<Library | null>(null);
+  /** The design system the change is made on. */
+  const base = useRef<CanvasDesignSystem | null>(null);
+  const saves = useRef<Promise<void>>(Promise.resolve());
 
-  useEffect(() => {
-    if (dsQuery.data && !draft) {
-      const local = dsQuery.data.local;
-      setDraft(
-        local
-          ? {
-              rev: dsQuery.data.rev,
-              source_canvas_id: dsQuery.data.source_canvas_id,
-              tokens: local.tokens,
-              shared_css: local.shared_css,
-              components: local.components,
-              local,
-            }
-          : dsQuery.data,
-      );
-    }
-  }, [dsQuery.data, draft]);
+  const data = dsQuery.data;
+  const current: Library =
+    draft ?? (data ? ownPart(data) : { source_canvas_id: null, tokens: [], shared_css: '', components: [] });
 
-  const current: CanvasDesignSystem = draft ??
-    (dsQuery.data?.local
-      ? {
-          rev: dsQuery.data.rev,
-          source_canvas_id: dsQuery.data.source_canvas_id,
-          tokens: dsQuery.data.local.tokens,
-          shared_css: dsQuery.data.local.shared_css,
-          components: dsQuery.data.local.components,
-          local: dsQuery.data.local,
-        }
-      : dsQuery.data) ?? {
-      rev: 0,
-      source_canvas_id: null,
-      tokens: [],
-      shared_css: '',
-      components: [],
-    };
-
-  const persistNow = async (next: CanvasDesignSystem, needsReload: boolean) => {
+  const forget = () => {
+    draftRef.current = null;
+    setDraft(null);
+  };
+  const run = async () => {
+    const next = draftRef.current;
+    const on = base.current;
+    if (!next || !on) return;
     setSaving(true);
-    setFailed(null);
+    setFailed(false);
     setStatusMsg(null);
-    try {
-      const saved = await saveDesignSystem(canvasId, {
-        source_canvas_id: next.source_canvas_id,
-        tokens: next.tokens,
-        shared_css: next.shared_css,
-        components: next.components,
-      });
-      qc.setQueryData(['canvas-design-system', canvasId], saved);
-      // Only apply server response to draft if no newer local edit happened while in flight
-      if (latestPayload.current === next) {
-        const loc = saved.local;
-        setDraft(
-          loc
-            ? {
-                rev: saved.rev,
-                source_canvas_id: saved.source_canvas_id,
-                tokens: loc.tokens,
-                shared_css: loc.shared_css,
-                components: loc.components,
-                local: loc,
-              }
-            : saved,
-        );
+    const done = await library.commit(on, next);
+    setSaving(false);
+    if (done.kind === 'saved') {
+      library.noted(done, true);
+      base.current = done.saved;
+      // what was changed here since goes on top of what was saved
+      if (draftRef.current === next) forget();
+      else if (draftRef.current) {
+        draftRef.current = keepMine(next, draftRef.current, ownPart(done.saved));
+        setDraft(draftRef.current);
       }
-      onSaved?.(saved, needsReload);
+      const was = ownPart(done.base);
+      const now = ownPart(done.saved);
+      onSaved?.(done.saved, !sameLibrary({ ...was, tokens: [] }, { ...now, tokens: [] }));
       setStatusMsg('Saved');
-    } catch {
-      setFailed({ next, needsReload });
-    } finally {
-      setSaving(false);
-    }
+    } else if (done.kind === 'theirs') {
+      base.current = done.theirs;
+      forget();
+      onLiveTokens?.(toTokenMap(done.theirs.tokens));
+      onSaved?.(done.theirs, true);
+    } else if (done.kind === 'later') setStatusMsg('Not saved yet');
+    else setFailed(true);
+  };
+  // one after the other: each is made on what the one before left
+  const persist = () => {
+    saves.current = saves.current.then(run, run);
   };
 
   // read when a change is made: the Undo of a message may be pressed after further changes
   const latest = useRef(current);
   latest.current = current;
-  const updateDraft = (
-    updater: (prev: CanvasDesignSystem) => CanvasDesignSystem,
-    immediate = false,
-    needsReload = false,
-  ) => {
-    const next = updater(latest.current);
-    latest.current = next;
+  const updateDraft = (updater: (prev: Library) => Library, immediate = false) => {
+    if (!data) return;
+    if (!draftRef.current) base.current = data;
+    const next = updater(draftRef.current ?? ownPart(data));
+    draftRef.current = latest.current = next;
     setDraft(next);
-    latestPayload.current = next;
     onLiveTokens?.(toTokenMap(next.tokens));
     if (saveTimer.current) window.clearTimeout(saveTimer.current);
-    if (immediate) {
-      void persistNow(next, needsReload);
-    } else {
-      saveTimer.current = window.setTimeout(() => {
-        if (latestPayload.current) void persistNow(latestPayload.current, needsReload);
-      }, 380);
-    }
+    if (immediate) persist();
+    else saveTimer.current = window.setTimeout(persist, 380);
   };
 
   const extractFromBoards = () => {
@@ -276,7 +255,10 @@ export function DesignSystemPanel({
       const added: DesignToken[] = [];
       for (const [name, value] of foundColors.entries()) {
         if (!existing.has(name)) {
-          added.push({ name, value, group: value.startsWith('#') ? 'color' : 'other', label: name.replace(/^--/, '') });
+          const hex = value.startsWith('#');
+          const nth = prev.tokens.filter(isColour).length + added.filter(isColour).length + 1;
+          const label = name.startsWith('--color-extracted-') ? `Colour ${nth}` : name.replace(/^--/, '');
+          added.push({ name, value, group: hex ? 'color' : 'other', label });
         }
       }
       if (foundFont && !existing.has('--font-sans')) {
@@ -293,12 +275,8 @@ export function DesignSystemPanel({
 
   const setToken = (at: number, change: Partial<DesignToken>) =>
     updateDraft((p) => ({ ...p, tokens: p.tokens.map((x, i) => (i === at ? { ...x, ...change } : x)) }));
-  const setComp = (at: number, change: Partial<DesignComponent>, reload = false) =>
-    updateDraft(
-      (p) => ({ ...p, components: p.components.map((c, i) => (i === at ? { ...c, ...change } : c)) }),
-      false,
-      reload,
-    );
+  const setComp = (at: number, change: Partial<DesignComponent>) =>
+    updateDraft((p) => ({ ...p, components: p.components.map((c, i) => (i === at ? { ...c, ...change } : c)) }));
   // names in the code of the styles deleted here: a new one that took such a name would be lost by the Undo
   const used = useRef(new Set<string>());
   const add = (token: Omit<DesignToken, 'name'>, stem: string) => {
@@ -324,6 +302,41 @@ export function DesignSystemPanel({
         updateDraft((p) => ({ ...p, tokens: [...p.tokens.slice(0, at), gone, ...p.tokens.slice(at)] }), true);
       },
     });
+  };
+  /** A press on a preview that moves becomes a drag onto a frame; Escape gives it up. */
+  const dragCard = (e: React.PointerEvent, tag: string) => {
+    if (e.button !== 0) return;
+    const from = { x: e.clientX, y: e.clientY };
+    let moving = false;
+    const end = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', gone);
+      window.removeEventListener('keydown', key, true);
+    };
+    const move = (m: PointerEvent) => {
+      if (!moving && Math.hypot(m.clientX - from.x, m.clientY - from.y) < 4) return;
+      moving = true;
+      onDrag(tag, m);
+    };
+    const up = (m: PointerEvent) => {
+      end();
+      if (moving) onDrop(tag, m);
+    };
+    const gone = () => {
+      end();
+      if (moving) onDrop(tag, null);
+    };
+    const key = (k: KeyboardEvent) => {
+      if (k.key !== 'Escape' || !moving) return;
+      k.preventDefault();
+      k.stopImmediatePropagation();
+      gone();
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', gone);
+    window.addEventListener('keydown', key, true);
   };
   const listed = current.tokens.map((t, at) => ({ t, at }));
   const colours = listed.filter(({ t }) => isColour(t));
@@ -389,11 +402,7 @@ export function DesignSystemPanel({
       {failed && (
         <div className={comments.problem} role="alert">
           Could not save. Your changes are still here.
-          <button
-            type="button"
-            className={`${styles.btn} ${styles.small}`}
-            onClick={() => void persistNow(failed.next, failed.needsReload)}
-          >
+          <button type="button" className={`${styles.btn} ${styles.small}`} onClick={persist}>
             Try again
           </button>
         </div>
@@ -592,56 +601,114 @@ export function DesignSystemPanel({
 
       {subTab === 'components' && (
         <>
-          {!current.components.length && (
-            <p className={comments.line}>
-              No components yet. A component is one part, such as a button, that many frames use.
-            </p>
+          {canEdit && selection && (
+            <div className={own.note} data-testid="ds-selection-note">
+              <span>
+                {selection.count === 1
+                  ? `1 element selected: “${selection.name}”.`
+                  : `${selection.count} elements selected. Group them first.`}
+              </span>
+              <button
+                type="button"
+                className={`${styles.btn} ${styles.small}`}
+                disabled={selection.count !== 1}
+                onClick={onSaveAsComponent}
+                data-testid="ds-save-as-component"
+              >
+                <ShellIcon name="component" size={14} /> Save as component
+              </button>
+            </div>
           )}
-          {current.components.map((comp, at) => (
-            <div key={at} className={own.comp} data-testid={`ds-comp-card-${comp.tag}`}>
-              <iframe
-                title={`Preview ${comp.name}`}
-                sandbox=""
-                tabIndex={-1}
-                srcDoc={buildComponentPreviewDoc(comp, current.tokens)}
-              />
-              <div className={own.compName}>
-                <b data-hint={comp.description || comp.name}>{comp.name}</b>
+          {!current.components.length && (
+            <>
+              <p className={comments.line}>
+                No components yet. Select something on a frame, then save it here to use it again.
+              </p>
+              {canEdit && !selection && (
+                <button type="button" className={`${styles.btn} ${styles.small}`} disabled>
+                  <ShellIcon name="component" size={14} /> Save as component
+                </button>
+              )}
+            </>
+          )}
+          {current.components.map((comp, at) => {
+            const known = copies.get(comp.tag);
+            const stale = !!known?.differs && selection?.copyOf === comp.tag;
+            return (
+              <div key={comp.tag} className={own.comp} data-testid={`ds-comp-card-${comp.tag}`}>
+                <div
+                  className={canEdit ? own.drag : undefined}
+                  onPointerDown={(e) => canEdit && dragCard(e, comp.tag)}
+                  data-testid={`ds-comp-preview-${comp.tag}`}
+                >
+                  <ComponentPreview component={comp} tokens={data?.tokens ?? current.tokens} />
+                </div>
+                <div className={own.compName}>
+                  <b data-hint={comp.description || comp.name}>{comp.name}</b>
+                  {known && (
+                    <span className={own.copies} data-testid={`ds-comp-count-${comp.tag}`}>
+                      {known.count} {known.count === 1 ? 'copy' : 'copies'}
+                    </span>
+                  )}
+                  {canEdit && (
+                    <button
+                      type="button"
+                      className={styles.mini}
+                      aria-label={`Menu of ${comp.name}`}
+                      aria-haspopup="menu"
+                      onClick={(e) =>
+                        onMenu(
+                          menuAt(e.currentTarget, true),
+                          [
+                            { label: 'Rename', icon: 'pencil', run: () => setNaming(at) },
+                            'sep',
+                            {
+                              label: 'Delete',
+                              icon: 'trash',
+                              danger: true,
+                              run: () => void library.removeComponent(comp.tag),
+                            },
+                          ],
+                          comp.name,
+                          'ds-comp-menu',
+                        )
+                      }
+                    >
+                      <ShellIcon name="more" size={14} />
+                    </button>
+                  )}
+                </div>
                 {canEdit && (
-                  <button
-                    type="button"
-                    className={styles.mini}
-                    aria-label={`Menu of ${comp.name}`}
-                    aria-haspopup="menu"
-                    onClick={(e) =>
-                      onMenu(
-                        menuAt(e.currentTarget, true),
-                        [
-                          { label: 'Rename', icon: 'pencil', run: () => setNaming(at) },
-                          'sep',
-                          {
-                            label: 'Delete component',
-                            icon: 'trash',
-                            danger: true,
-                            run: () =>
-                              updateDraft(
-                                (p) => ({ ...p, components: p.components.filter((_, i) => i !== at) }),
-                                true,
-                                true,
-                              ),
-                          },
-                        ],
-                        comp.name,
-                        'ds-comp-menu',
-                      )
-                    }
-                  >
-                    <ShellIcon name="more" size={14} />
-                  </button>
+                  <div className={own.buttons}>
+                    <button
+                      type="button"
+                      className={`${styles.btn} ${styles.small}`}
+                      onClick={() => onInsert(comp.tag)}
+                      data-testid={`ds-comp-insert-${comp.tag}`}
+                    >
+                      Insert
+                    </button>
+                    <button
+                      type="button"
+                      className={`${styles.btn} ${styles.small}`}
+                      disabled={!stale}
+                      data-hint={
+                        stale
+                          ? undefined
+                          : selection?.copyOf === comp.tag
+                            ? 'All copies look like this one.'
+                            : 'Select a copy of it on a frame first.'
+                      }
+                      onClick={() => onUpdateCopies(comp.tag)}
+                      data-testid={`ds-comp-update-${comp.tag}`}
+                    >
+                      Update copies
+                    </button>
+                  </div>
                 )}
               </div>
-            </div>
-          ))}
+            );
+          })}
         </>
       )}
 
@@ -656,7 +723,7 @@ export function DesignSystemPanel({
                 value={current.source_canvas_id ?? ''}
                 aria-label="Use styles from another canvas"
                 className={`${styles.field} ${own.select}`}
-                onChange={(e) => updateDraft((p) => ({ ...p, source_canvas_id: e.target.value || null }), true, true)}
+                onChange={(e) => updateDraft((p) => ({ ...p, source_canvas_id: e.target.value || null }), true)}
                 data-testid="ds-source-canvas-select"
               >
                 <option value="">None</option>
@@ -759,7 +826,7 @@ export function DesignSystemPanel({
               placeholder=".ds-card { border-radius: var(--radius-md); }"
               onChange={(e) => {
                 const shared_css = e.target.value;
-                updateDraft((p) => ({ ...p, shared_css }), false, true);
+                updateDraft((p) => ({ ...p, shared_css }));
               }}
               data-testid="ds-shared-css-input"
             />
@@ -794,7 +861,7 @@ export function DesignSystemPanel({
                     <textarea
                       className={own.code}
                       value={comp.html}
-                      onChange={(e) => setComp(at, { html: e.target.value }, true)}
+                      onChange={(e) => setComp(at, { html: e.target.value })}
                       data-testid={`ds-comp-html-${comp.tag}`}
                     />
                   </label>
@@ -803,7 +870,7 @@ export function DesignSystemPanel({
                     <textarea
                       className={own.code}
                       value={comp.css}
-                      onChange={(e) => setComp(at, { css: e.target.value }, true)}
+                      onChange={(e) => setComp(at, { css: e.target.value })}
                       data-testid={`ds-comp-css-${comp.tag}`}
                     />
                   </label>
@@ -826,7 +893,7 @@ export function DesignSystemPanel({
                   html: '<button class="btn"><slot>Action</slot></button>',
                   css: '.btn { background: var(--color-primary, #2E6F40); color: #fff; border: none; padding: 8px 14px; border-radius: 8px; font-weight: 600; cursor: pointer; }',
                 };
-                updateDraft((p) => ({ ...p, components: [...p.components, next] }), true, true);
+                updateDraft((p) => ({ ...p, components: [...p.components, next] }), true);
                 setSubTab('components');
               }}
               data-testid="ds-add-component-btn"

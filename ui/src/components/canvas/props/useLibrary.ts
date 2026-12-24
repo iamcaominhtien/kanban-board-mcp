@@ -1,0 +1,359 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { fetchDesignSystem, saveDesignSystem, type CanvasDesignSystem } from '../../../api/canvases';
+import {
+  COMPONENT,
+  componentFrom,
+  copiesIn,
+  countIn,
+  loosened,
+  marked,
+  stateOf,
+  tagFor,
+  updated,
+} from '../edit/components';
+import type { Library, LibraryStep } from '../edit/history';
+import { changedSince, frameSteps, hold, keepMine, ownPart, pagesOf, sameLibrary, type Frames } from './library';
+
+/** How a save of the shared styles ended. */
+export type Committed =
+  /** `base` is what it was written over: the newer one, when the person kept theirs-and-mine. */
+  | { kind: 'saved'; saved: CanvasDesignSystem; base: CanvasDesignSystem }
+  /** The person chose what somebody else saved; their change here is dropped. */
+  | { kind: 'theirs'; theirs: CanvasDesignSystem }
+  /** The question was put away: nothing was saved, and it is asked again at the next save. */
+  | { kind: 'later' }
+  | { kind: 'failed' };
+
+type Answer = 'mine' | 'theirs' | 'later';
+
+/** The question that waits because somebody else saved first. */
+export interface Fought {
+  byAi: boolean;
+  answer: (a: Answer) => void;
+}
+
+/** What is known about the copies of one component. */
+export interface Copies {
+  count: number;
+  /** Some copy does not look like the component: there is something to update. */
+  differs: boolean;
+}
+
+type Say = (text: string, action?: { label: string; run: () => void }) => unknown;
+
+/**
+ * Every change made under "Shared styles": saved on the revision it was made on, and one step of the canvas history.
+ */
+export function useLibrary(
+  canvasId: string,
+  {
+    frames,
+    record,
+    say,
+    undo,
+  }: {
+    frames: Frames;
+    /** @param join - Part of the same typing as the step before. */
+    record: (step: LibraryStep, join?: boolean) => void;
+    say: Say;
+    /** Take back the step recorded last. */
+    undo: (step: LibraryStep) => void;
+  },
+) {
+  const qc = useQueryClient();
+  const now = useRef({ frames, record, say, undo });
+  now.current = { frames, record, say, undo };
+  const [fought, setFought] = useState<Fought | null>(null);
+  /** Counts the changes made here, for whoever shows something worked out from them. */
+  const [turn, setTurn] = useState(0);
+  const key = useCallback(() => ['canvas-design-system', canvasId] as const, [canvasId]);
+  const known = useCallback(
+    async () => qc.getQueryData<CanvasDesignSystem>(key()) ?? (await fetchDesignSystem(canvasId)),
+    [qc, key, canvasId],
+  );
+
+  /**
+   * Save `next`, made on `base`. When somebody saved since, the person is asked whose to keep.
+   */
+  const commit = useCallback(
+    async (base: CanvasDesignSystem, next: Library): Promise<Committed> => {
+      for (;;) {
+        try {
+          const saved = await saveDesignSystem(canvasId, { ...next, base_rev: base.rev });
+          qc.setQueryData(key(), saved);
+          setTurn((n) => n + 1);
+          return { kind: 'saved', saved, base };
+        } catch (error) {
+          const conflict = changedSince(error);
+          if (!conflict) return { kind: 'failed' };
+          let theirs: CanvasDesignSystem;
+          try {
+            theirs = await fetchDesignSystem(canvasId);
+          } catch {
+            return { kind: 'failed' };
+          }
+          const answer = await new Promise<Answer>((done) => setFought({ byAi: conflict.byAi, answer: done }));
+          setFought(null);
+          if (answer === 'later') return { kind: 'later' };
+          if (answer === 'theirs') {
+            qc.setQueryData(key(), theirs);
+            setTurn((n) => n + 1);
+            return { kind: 'theirs', theirs };
+          }
+          next = keepMine(ownPart(base), next, ownPart(theirs));
+          base = theirs;
+        }
+      }
+    },
+    [canvasId, qc, key],
+  );
+
+  /** Record what a save without frames did. */
+  const noted = useCallback((done: Committed, join = false) => {
+    if (done.kind !== 'saved') return;
+    const before = ownPart(done.base);
+    const after = ownPart(done.saved);
+    if (!sameLibrary(before, after)) now.current.record({ kind: 'library', before, after, frames: [] }, join);
+  }, []);
+
+  /**
+   * Change the design system and write the frames that go with it, as one step.
+   * @param ids - The frames that may be written.
+   * @param change - The new design system and the new pages of those frames.
+   * @returns Whether it was done.
+   */
+  const together = useCallback(
+    async (
+      ids: string[],
+      change: (ds: CanvasDesignSystem, pages: Map<string, string>) => { library: Library; pages: Map<string, string> },
+    ): Promise<LibraryStep | null> => {
+      let held;
+      try {
+        held = await hold(now.current.frames, ids);
+      } catch (e) {
+        now.current.say((e as Error).message);
+        return null;
+      }
+      try {
+        const ds = await known();
+        const next = change(ds, new Map([...held.pages].map(([id, p]) => [id, p.text])));
+        const done = await commit(ds, next.library);
+        if (done.kind !== 'saved') {
+          if (done.kind === 'failed') now.current.say('Could not save. Nothing was changed. Try again.');
+          return null;
+        }
+        const step: LibraryStep = {
+          kind: 'library',
+          before: ownPart(done.base),
+          after: ownPart(done.saved),
+          frames: frameSteps(held, next.pages),
+        };
+        if (!(await held.write(next.pages)))
+          now.current.say('A frame could not be saved yet. It is kept and tried again.');
+        now.current.record(step);
+        setTurn((n) => n + 1);
+        return step;
+      } catch {
+        now.current.say('That could not be done. Try again.');
+        return null;
+      } finally {
+        await held.release();
+      }
+    },
+    [commit, known],
+  );
+
+  /** The frames in which a component is used. */
+  const using = useCallback(async (tag: string) => {
+    const pages = await pagesOf(now.current.frames);
+    return pages.filter((p) => countIn(p.text, tag) > 0);
+  }, []);
+
+  /**
+   * Save an element of the open frame as a component; it becomes its first copy.
+   * @returns Whether it was saved.
+   */
+  const saveAs = useCallback(
+    async (el: Element, boardId: string, name: string): Promise<boolean> => {
+      const ds = await known();
+      const vars = ds.tokens.map((t) => `${t.name}: ${t.value};`).join(' ');
+      const made = await componentFrom(
+        el,
+        vars,
+        tagFor(
+          name,
+          ds.components.map((c) => c.tag),
+        ),
+        name,
+      );
+      if ('problem' in made) {
+        now.current.say(made.problem);
+        return false;
+      }
+      const id = el.getAttribute('data-kb-id');
+      const step = await together([boardId], (fresh, pages) => {
+        const own = ownPart(fresh);
+        const next = new Map(pages);
+        const page = next.get(boardId);
+        if (page !== undefined && id !== null) {
+          try {
+            next.set(boardId, marked(page, Number(id), made.component));
+          } catch {
+            // the part is not written in the page (a script draws it): the component is saved, the part stays as it is
+          }
+        }
+        return { library: { ...own, components: [...own.components, made.component] }, pages: next };
+      });
+      return !!step;
+    },
+    [known, together],
+  );
+
+  /** Make every copy of a component look like `el`, which is one of them. */
+  const updateCopies = useCallback(
+    async (tag: string, el: Element) => {
+      const ds = await known();
+      const old = ds.components.find((c) => c.tag === tag);
+      if (!old) return;
+      const vars = ds.tokens.map((t) => `${t.name}: ${t.value};`).join(' ');
+      const made = await componentFrom(el, vars, tag, old.name);
+      if ('problem' in made) return void now.current.say(made.problem);
+      const component = { ...old, ...made.component, name: old.name, description: old.description };
+      const where = await using(tag);
+      let count = 0;
+      const step = await together(
+        where.map((p) => p.board.id),
+        (fresh, pages) => {
+          const own = ownPart(fresh);
+          count = [...pages.values()].reduce((n, page) => n + countIn(page, tag), 0);
+          const components = own.components.some((c) => c.tag === tag)
+            ? own.components.map((c) => (c.tag === tag ? component : c))
+            : [...own.components, component];
+          return {
+            library: { ...own, components },
+            pages: new Map([...pages].map(([id, page]) => [id, updated(page, component)])),
+          };
+        },
+      );
+      if (step)
+        now.current.say(`${count} ${count === 1 ? 'copy' : 'copies'} updated`, {
+          label: 'Undo',
+          run: () => now.current.undo(step),
+        });
+    },
+    [known, together, using],
+  );
+
+  /** Delete a component; its copies stay as ordinary elements. */
+  const removeComponent = useCallback(
+    async (tag: string) => {
+      const ds = await known();
+      const component = ds.components.find((c) => c.tag === tag);
+      if (!component) return;
+      if (!ownPart(ds).components.some((c) => c.tag === tag))
+        return void now.current.say('This component comes from another canvas. Delete it there.');
+      const where = await using(tag);
+      const step = await together(
+        where.map((p) => p.board.id),
+        (fresh, pages) => {
+          const own = ownPart(fresh);
+          return {
+            library: { ...own, components: own.components.filter((c) => c.tag !== tag) },
+            pages: new Map([...pages].map(([id, page]) => [id, loosened(page, component)])),
+          };
+        },
+      );
+      if (step)
+        now.current.say(`Deleted “${component.name}”. Its copies stay.`, {
+          label: 'Undo',
+          run: () => now.current.undo(step),
+        });
+    },
+    [known, together, using],
+  );
+
+  /** Take a step back or make it again; see `FramePages.library`. */
+  const travel = useCallback(
+    async (step: LibraryStep, dir: 'undo' | 'redo', force: boolean): Promise<'done' | 'changed' | 'failed'> => {
+      const [from, to] = dir === 'undo' ? (['after', 'before'] as const) : (['before', 'after'] as const);
+      let held;
+      try {
+        held = await hold(
+          now.current.frames,
+          step.frames.map((f) => f.boardId),
+        );
+      } catch (e) {
+        now.current.say((e as Error).message);
+        return 'failed';
+      }
+      try {
+        const ds = await fetchDesignSystem(canvasId);
+        if (!force && !sameLibrary(ownPart(ds), step[from])) return 'changed';
+        if (!force && step.frames.some((f) => held.pages.get(f.boardId)?.text !== f[from])) return 'changed';
+        const saved = await saveDesignSystem(canvasId, { ...step[to], base_rev: ds.rev });
+        qc.setQueryData(key(), saved);
+        await held.write(new Map(step.frames.map((f) => [f.boardId, f[to]])));
+        setTurn((n) => n + 1);
+        return 'done';
+      } catch (error) {
+        if (changedSince(error)) return 'changed';
+        now.current.say('Could not undo that. Try again when the connection is back.');
+        return 'failed';
+      } finally {
+        await held.release();
+      }
+    },
+    [canvasId, qc, key],
+  );
+
+  return { commit, noted, saveAs, updateCopies, removeComponent, travel, fought, turn };
+}
+
+export type LibraryApi = ReturnType<typeof useLibrary>;
+
+/**
+ * How many copies each component has in the frames, and whether any of them differs from it.
+ * @param when - Changes whenever a frame or a component may have changed; `null` while nobody looks.
+ */
+export function useCopies(
+  frames: Frames,
+  components: CanvasDesignSystem['components'],
+  when: string | null,
+): Map<string, Copies> {
+  const [copies, setCopies] = useState<Map<string, Copies>>(new Map());
+  const now = useRef({ frames, components });
+  now.current = { frames, components };
+  useEffect(() => {
+    if (when === null) return;
+    let gone = false;
+    // not at every letter typed in a frame
+    const timer = window.setTimeout(() => {
+      void pagesOf(now.current.frames).then(
+        (pages) => {
+          if (gone) return;
+          setCopies(
+            new Map(
+              now.current.components.map((c) => {
+                let count = 0;
+                let differs = false;
+                for (const { text } of pages) {
+                  count += countIn(text, c.tag);
+                  if (!differs && text.includes(COMPONENT))
+                    differs = copiesIn(text, c.tag).some((id) => stateOf(text, id, c) !== 'same');
+                }
+                return [c.tag, { count, differs }];
+              }),
+            ),
+          );
+        },
+        () => undefined,
+      );
+    }, 250);
+    return () => {
+      gone = true;
+      window.clearTimeout(timer);
+    };
+  }, [when]);
+  return copies;
+}

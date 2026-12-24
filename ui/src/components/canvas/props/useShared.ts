@@ -12,6 +12,7 @@ import {
 } from '../../../api/canvases';
 import { pageRules, usersOf } from '../edit/cascade';
 import type { Box } from '../edit/geometry';
+import { changedSince } from './library';
 import { usesIn } from './otherUses';
 import { withTags } from '../edit/editCopy';
 
@@ -98,20 +99,28 @@ export function useShared(
   const save = useCallback(
     (make: (now: CanvasDesignSystem) => DesignToken[] | null): Promise<CanvasDesignSystem | null> => {
       const run = async () => {
-        const was = await fetchDesignSystem(canvasId);
-        const next = make(was);
-        if (!next) return null;
-        // only what is this canvas's own is written; what comes from a canvas it follows stays there
-        const mine = was.local ?? was;
-        const saved = await saveDesignSystem(canvasId, {
-          source_canvas_id: was.source_canvas_id,
-          tokens: next,
-          shared_css: mine.shared_css,
-          components: mine.components,
-        });
-        qc.setQueryData(['canvas-design-system', canvasId], saved);
-        setTurn((n) => n + 1);
-        return saved;
+        // somebody may save between the read and the save: then the change is made again on what they saved
+        for (let tries = 1; ; tries++) {
+          const was = await fetchDesignSystem(canvasId);
+          const next = make(was);
+          if (!next) return null;
+          // only what is this canvas's own is written; what comes from a canvas it follows stays there
+          const mine = was.local ?? was;
+          try {
+            const saved = await saveDesignSystem(canvasId, {
+              source_canvas_id: was.source_canvas_id,
+              tokens: next,
+              shared_css: mine.shared_css,
+              components: mine.components,
+              base_rev: was.rev,
+            });
+            qc.setQueryData(['canvas-design-system', canvasId], saved);
+            setTurn((n) => n + 1);
+            return saved;
+          } catch (error) {
+            if (tries >= 3 || !changedSince(error)) throw error;
+          }
+        }
       };
       const made = last.current.then(run, run);
       last.current = made.catch(() => undefined);
