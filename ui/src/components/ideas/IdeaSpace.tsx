@@ -10,7 +10,8 @@ import { IdeaList, NoMatch, ReadinessLegend, StageChips, type StageFilter } from
 import { IdeaMatrix } from './IdeaMatrix';
 import { IdeaPage } from './IdeaPage';
 import { IdeaStages } from './IdeaStages';
-import { AskPanel, DigestCard } from './IdeaAiExtras';
+import { DigestCard } from './DigestCard';
+import { AskPanel } from './IdeaAiExtras';
 import { useIdeaAiStatus } from '../../api/ideaAi';
 import { Kbd, BulbIcon, countLine } from './ideaShared';
 import { IdeaIcon, type IdeaIconName } from './ideaIcons';
@@ -537,11 +538,16 @@ export function IdeaSpace({
           />
         ) : (
           <div className={`is-body is-body-${view}`}>
-            <DigestCard
-              projectId={scope.scope === 'project' ? (scope.projectId ?? null) : null}
-              onOpenInbox={() => setTriage(true)}
-              onOpenIdea={setOpenId}
-            />
+            {inList && scope.scope !== 'all' && (
+              <DigestCard
+                key={scope.projectId ?? ''}
+                place="home"
+                projectId={scope.scope === 'project' ? (scope.projectId ?? null) : null}
+                onOpenInbox={() => setTriage(true)}
+                onOpenIdea={setOpenId}
+                onOpenTicket={onOpenTicket}
+              />
+            )}
             {inList && (
               <div className="is-filters">
                 <StageChips value={stage} onChange={setStage} counts={bucket} />

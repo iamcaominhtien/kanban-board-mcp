@@ -1303,6 +1303,7 @@ CREATE TABLE idea_ai_settings (
 	read_repo BOOL NOT NULL, 
 	daily_cap FLOAT NOT NULL, 
 	updated_at LONGTEXT NOT NULL, 
+	weekly_grooming_at LONGTEXT, 
 	PRIMARY KEY (project_id)
 )ENGINE=InnoDB CHARSET=utf8mb4 COLLATE utf8mb4_bin;
 

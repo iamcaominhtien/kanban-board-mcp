@@ -24,6 +24,8 @@ pub struct Model {
     #[sea_orm(column_type = "Double")]
     pub daily_cap: Float,
     pub updated_at: String,
+    /// when weekly grooming was last turned on: a Monday before it is not "missed"
+    pub weekly_grooming_at: Option<String>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
@@ -37,11 +39,12 @@ pub fn new() -> ActiveModel {
         project_id: Set("".to_string()),
         enabled: Set(true),
         triage_advice: Set(true),
-        weekly_grooming: Set(true),
+        weekly_grooming: Set(false),
         ask: Set(true),
         read_docs: Set(true),
         read_repo: Set(true),
         daily_cap: Set(Float(1.0)),
         updated_at: Set(kb_base::time::now_iso()),
+        weekly_grooming_at: Set(None),
     }
 }

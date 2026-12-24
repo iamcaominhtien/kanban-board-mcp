@@ -4,9 +4,7 @@ import {
   useAskIdeas,
   useIdeaAdvice,
   useIdeaAiStatus,
-  useIdeaDigest,
   useRequestAdvice,
-  useRunDigest,
   useUpdateIdeaAiSettings,
   type AskAction,
   type AskResult,
@@ -21,10 +19,10 @@ import { MarkdownRenderer } from '../MarkdownRenderer';
 import { relativeTime } from '../../utils/relativeTime';
 import { useToast } from '../Toast';
 import { AiUnavailable, failureText } from './IdeaAiPanel';
-import { AiChip, BulbIcon } from './ideaShared';
+import { BulbIcon } from './ideaShared';
 import type { Decision } from './useIdeaMoves';
 import { LineIcon } from '../ui/LineIcon';
-import { IdeaIcon, type IdeaIconName } from './ideaIcons';
+import { IdeaIcon } from './ideaIcons';
 
 const money = (n: number) => (n < 0.01 ? `$${n.toFixed(3)}` : `$${n.toFixed(2)}`);
 /** " · $0.004" once a run reported a real cost, nothing otherwise (the design shows no estimate before a run). */
@@ -560,164 +558,6 @@ export function AskPanel({
       )}
       {creating && <CreateTestTicketDialog action={creating} onClose={() => setCreating(null)} />}
     </aside>
-  );
-}
-
-const DIGEST_ICONS: Record<string, IdeaIconName> = {
-  stale: 'clock',
-  merge: 'merge',
-  tests: 'flask',
-  parked: 'calendar',
-  waiting: 'inbox',
-};
-
-/** "2 ideas are stale (…): A, B." → the count in bold, the rest as written. */
-function DigestLine({ text }: { text: string }) {
-  const m = /^(\d+ (?:ideas?|pairs?|tests?|parked ideas?))(.*)$/s.exec(text);
-  if (!m) return <>{text}</>;
-  return (
-    <>
-      <b>{m[1]}</b>
-      {m[2]}
-    </>
-  );
-}
-
-/** The sentence the AI added under the findings, if any (the digest text ends with it after a blank line). */
-function digestNote(text: string): string | null {
-  const parts = text.trim().split(/\n\s*\n/);
-  const last = parts[parts.length - 1]?.trim() ?? '';
-  return parts.length > 1 && !last.startsWith('- ') && !last.startsWith('**Weekly digest**') ? last : null;
-}
-
-/** The weekly digest, shown on the Idea Space home and in the Inbox. A digest is not a notification. */
-export function DigestCard({
-  projectId,
-  onOpenInbox,
-  onOpenIdea,
-}: {
-  projectId: string | null;
-  onOpenInbox?: () => void;
-  onOpenIdea?: (id: string) => void;
-}) {
-  const toast = useToast();
-  const status = useIdeaAiStatus(projectId).data;
-  const digest = useIdeaDigest(projectId).data;
-  const run = useRunDigest(projectId);
-  const [hidden, setHidden] = useState(false);
-  const rights = useProjectRights(projectId);
-  if (!status || (!digest && !status.settings.weeklyGrooming)) return null;
-  const week = digest && Date.now() - new Date(digest.createdAt).getTime() < 8 * 86400000;
-  if (hidden || (digest && !week)) return null;
-
-  const writeNow = rights.write && (
-    <button
-      type="button"
-      className="is-btn is-btn-sm"
-      disabled={run.isPending}
-      onClick={() =>
-        run.mutate(undefined, {
-          onError: (e) => toast.error('Could not write the digest', ideaRuleError(e).message),
-        })
-      }
-    >
-      {run.isPending ? 'Writing…' : 'Write it now'}
-    </button>
-  );
-  const hide = (
-    <button type="button" className="is-btn is-btn-ghost is-btn-sm" onClick={() => setHidden(true)}>
-      Hide
-    </button>
-  );
-
-  if (!digest) {
-    return (
-      <div className="is-digest is-digest-slim" data-testid="digest-card">
-        <span className="is-digest-chip">
-          <IdeaIcon name="sparkle" size={12} />
-          Weekly digest
-        </span>
-        <span className="is-grow">
-          <b>Weekly grooming is on.</b> The first digest is written on Monday at 9:00{rights.write ? ', or now' : ''}.
-        </span>
-        {writeNow}
-        {hide}
-      </div>
-    );
-  }
-
-  const note = digestNote(digest.text);
-  const created = new Date(digest.createdAt);
-  const when = `${created.toLocaleDateString('en-GB', { weekday: 'long' })} ${created.toLocaleTimeString('en-GB', {
-    hour: '2-digit',
-    minute: '2-digit',
-  })}`;
-  return (
-    <div className="is-digest" data-testid="digest-card">
-      <div className="is-digest-head">
-        <span className="is-digest-chip">
-          <IdeaIcon name="sparkle" size={12} />
-          Weekly digest
-        </span>
-        <span className="is-muted" title={relativeTime(digest.createdAt)}>
-          {when}
-          {digest.ai ? (digest.cost > 0 ? ` · ${money(digest.cost)}` : ' · Not metered') : ' · no AI cost'} · read{' '}
-          {digest.ideasRead} ideas
-        </span>
-        {digest.ai && <AiChip />}
-        <span className="is-grow" />
-        {onOpenInbox && (
-          <button type="button" className="is-btn is-btn-sm" onClick={onOpenInbox}>
-            Open Inbox
-          </button>
-        )}
-        {writeNow}
-        {hide}
-      </div>
-      {digest.items.length === 0 && <div className="is-digest-row">Nothing needs attention this week.</div>}
-      {digest.items.map((item) => {
-        const toInbox = item.kind === 'parked' || item.kind === 'waiting';
-        return (
-          <div key={item.kind} className="is-digest-row">
-            <IdeaIcon name={DIGEST_ICONS[item.kind] ?? 'info'} size={15} color="#7A5A06" />
-            <span className="is-grow">
-              <DigestLine text={item.text} />
-              {onOpenIdea &&
-                item.ideaIds.slice(0, 8).map((id) => (
-                  <button
-                    key={id}
-                    type="button"
-                    className="is-link is-mono is-digest-id"
-                    onClick={() => onOpenIdea(id)}
-                  >
-                    {id}
-                  </button>
-                ))}
-            </span>
-            {toInbox && onOpenInbox ? (
-              <button type="button" className="is-btn is-btn-sm" onClick={onOpenInbox}>
-                Open Inbox
-              </button>
-            ) : (
-              item.ideaIds.length > 0 &&
-              onOpenIdea && (
-                <button type="button" className="is-btn is-btn-sm" onClick={() => onOpenIdea(item.ideaIds[0])}>
-                  Review
-                </button>
-              )
-            )}
-          </div>
-        );
-      })}
-      {note && (
-        <div className="is-digest-note">
-          <MarkdownRenderer docs={projectId ? { projectId } : undefined}>{note}</MarkdownRenderer>
-        </div>
-      )}
-      <div className="is-digest-foot">
-        Shown on the Idea Space home and in the Inbox. A digest is not a notification; nobody is pinged.
-      </div>
-    </div>
   );
 }
 

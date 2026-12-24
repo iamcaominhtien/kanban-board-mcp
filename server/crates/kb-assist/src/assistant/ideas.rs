@@ -1,5 +1,5 @@
-//! The AI helpers of the Idea Space on the assistant engine (AI v2): triage advice, Shape with AI, Ask, Prepare a
-//! ticket and the grooming digest. Each is one read-only turn with a skill: what the skill may know is put into its
+//! The AI helpers of the Idea Space on the assistant engine (AI v2): triage advice, Shape with AI, Ask and Prepare a
+//! ticket (the weekly digest is in `idea_digest`). Each is one read-only turn with a skill: what the skill may know is put into its
 //! prompt, and it has no board tool, so nothing is applied for the person: the results come back as suggestions
 //! (`services/assistant/ideas.py`, lines 1 to 555).
 
@@ -13,7 +13,7 @@ use kb_base::{ctx, pyjson, pytext, time};
 use kb_db::Session;
 use kb_db::entities::{
     ai_project_settings, ai_usage, docs_page, docs_version, idea_advice, idea_ai_settings, idea_assumption,
-    idea_comment, idea_digest, idea_evidence, idea_log_entry, idea_ticket, idea_vote, member, project, ticket,
+    idea_comment, idea_evidence, idea_log_entry, idea_ticket, member, project, ticket,
 };
 use kb_db::sea_orm::ActiveValue::Set;
 use kb_db::sea_orm::sea_query::{Expr, Func, SimpleExpr};
@@ -138,6 +138,7 @@ pub async fn update_settings(
     values: &Map<String, Value>,
 ) -> Result<idea_ai_settings::Model, DbErr> {
     let row = get_settings(session, project_id).await?;
+    let was_grooming = row.weekly_grooming;
     let mut changed = kb_db::edit(row);
     for (k, v) in values {
         if !SETTING_KEYS.contains(&k.as_str()) || v.is_null() {
@@ -147,7 +148,12 @@ pub async fn update_settings(
         match k.as_str() {
             "enabled" => changed.enabled = Set(on),
             "triage_advice" => changed.triage_advice = Set(on),
-            "weekly_grooming" => changed.weekly_grooming = Set(on),
+            "weekly_grooming" => {
+                if on && !was_grooming {
+                    changed.weekly_grooming_at = Set(Some(time::now_iso()));
+                }
+                changed.weekly_grooming = Set(on);
+            }
             "ask" => changed.ask = Set(on),
             "read_docs" => changed.read_docs = Set(on),
             "read_repo" => changed.read_repo = Set(on),
@@ -247,6 +253,17 @@ pub(crate) async fn require(
     project_id: Option<&str>,
     switch: Option<&str>,
 ) -> Result<String, Error> {
+    require_for(session, project_id, switch, "person").await
+}
+
+/// `require` for a turn started by `run_kind`: "person", or "schedule" for one nobody pressed a button for, which the
+/// limits on scheduled work hold too.
+pub(super) async fn require_for(
+    session: &Session,
+    project_id: Option<&str>,
+    switch: Option<&str>,
+    run_kind: &str,
+) -> Result<String, Error> {
     let st = status(session, project_id).await?;
     let state = st.get("state").and_then(Value::as_str).unwrap_or("");
     if state != "on" {
@@ -265,13 +282,13 @@ pub(crate) async fn require(
         }
     }
     let booking = booking_project(session, project_id).await?.unwrap_or_default();
-    check_limits(session, &booking).await?;
+    check_limits(session, &booking, run_kind).await?;
     Ok(booking)
 }
 
 /// The team's and the board's limits on AI work, which hold for ideas too. A project with no AI team has only the
 /// Idea Space cap.
-async fn check_limits(session: &Session, project_id: &str) -> Result<(), Error> {
+async fn check_limits(session: &Session, project_id: &str, run_kind: &str) -> Result<(), Error> {
     let settings = ai_project_settings::Entity::find_by_id(project_id).one(session).await?;
     if settings.as_ref().is_some_and(|s| s.paused_all) {
         let message = "All AI is paused for this project. Resume it in Members, then try again.";
@@ -281,7 +298,7 @@ async fn check_limits(session: &Session, project_id: &str) -> Result<(), Error> 
         Some((team, profile)) => {
             // no settings row yet: nothing is set on the board
             let Some(settings) = settings else { return Ok(()) };
-            let hit = kb_ai::budget::blocked_detail(session, &profile, &settings, Some("person")).await?;
+            let hit = kb_ai::budget::blocked_detail(session, &profile, &settings, Some(run_kind)).await?;
             if let Some(hit) = hit {
                 let reason = hit.get("reason").and_then(Value::as_str).unwrap_or("A limit was reached.");
                 return Err(IdeaAiError::new("limit", format!("{}: {reason}", team.name)).into());
@@ -538,7 +555,7 @@ async fn ideas(
 
 /// `_turn`: one read-only turn of the Idea AI, or why it failed. `project_id` is where it is booked, `of` the
 /// project of the ideas it is about; `list_files` lets it list the file names of the team's folder.
-async fn turn(
+pub(super) async fn turn(
     project_id: &str,
     of: Option<&str>,
     name: &str,
@@ -1036,89 +1053,4 @@ pub(crate) async fn chat_turn(
     }
     let seen = if read_docs { Seen::Docs } else { Seen::NoDocs };
     Ok(ChatTurn { project_id, feature: feature_of(of), inputs, seen })
-}
-
-// --------------------------------------------------------------------------- the grooming digest
-
-/// A digest as the API shows it.
-pub fn digest_out(d: &idea_digest::Model) -> Map<String, Value> {
-    let mut out = Map::new();
-    out.insert("id".into(), json!(d.id));
-    out.insert("project_id".into(), if d.project_id.is_empty() { Value::Null } else { json!(d.project_id) });
-    out.insert("text".into(), json!(d.text));
-    out.insert("items".into(), loads(Some(if d.items.is_empty() { "[]" } else { d.items.as_str() }), json!([])));
-    out.insert("ai".into(), json!(d.ai));
-    out.insert("cost".into(), json!(d.cost));
-    out.insert("ideas_read".into(), json!(d.ideas_read));
-    out.insert("created_at".into(), json!(d.created_at));
-    out
-}
-
-/// The newest grooming digest of a project (or of the ideas with no project).
-pub async fn latest_digest(session: &Session, project_id: Option<&str>) -> Result<Option<idea_digest::Model>, DbErr> {
-    idea_digest::Entity::find()
-        .filter(idea_digest::Column::ProjectId.eq(project_id.unwrap_or("")))
-        .order_by_desc(idea_digest::Column::CreatedAt)
-        .limit(1)
-        .one(session)
-        .await
-}
-
-/// The ideas of a digest, each with its votes and what is new in the last seven days: the turn cannot look it up.
-async fn with_news(session: &Session, found: &[idea_ticket::Model]) -> Result<Vec<Value>, DbErr> {
-    let ids: Vec<&str> = found.iter().map(|i| i.id.as_str()).collect();
-    let since = time::iso(&(Utc::now() - chrono::Duration::days(7)));
-    let votes = idea_vote::Entity::find().filter(idea_vote::Column::IdeaId.is_in(ids.clone())).all(session).await?;
-    let comments = idea_comment::Entity::find()
-        .filter(idea_comment::Column::IdeaId.is_in(ids))
-        .filter(idea_comment::Column::CreatedAt.gte(since.as_str()))
-        .all(session)
-        .await?;
-    Ok(found
-        .iter()
-        .map(|i| {
-            let mut out = brief(i, None);
-            let mine = || votes.iter().filter(|v| v.idea_id == i.id);
-            out["votes"] = json!(mine().count());
-            out["new_votes"] = json!(mine().filter(|v| v.created_at >= since).count());
-            out["new_comments"] = json!(comments.iter().filter(|c| c.idea_id == i.id).count());
-            out
-        })
-        .collect())
-}
-
-/// Write the digest now.
-pub async fn groom(session: &Session, project_id: Option<&str>, person: &str) -> Result<idea_digest::Model, Error> {
-    let booking = require(session, project_id, Some("weekly_grooming")).await?;
-    let project = project_id.filter(|p| !p.is_empty());
-    let found = ideas(session, project_id, if project.is_some() { "project" } else { "none" }, 80).await?;
-    let mut inputs = Map::new();
-    inputs.insert("project_id".into(), json!(project_id));
-    inputs.insert("ideas".into(), Value::Array(with_news(session, &found).await?));
-    let name = format!("idea-digest:{}", project.unwrap_or("all"));
-    let out = turn(&booking, project, &name, "idea-digest", inputs, person, false).await?;
-    let data = out.data();
-    let known: HashSet<&str> = found.iter().map(|i| i.id.as_str()).collect();
-    let mut digest_items = Vec::new();
-    for x in list_of(&data, "items") {
-        let Some(x) = x.as_object() else { continue };
-        let kind = x.get("kind").filter(|v| pyjson::truthy(v)).map_or_else(|| "note".to_string(), py_text);
-        let idea_ids: Vec<Value> = match x.get("idea_ids") {
-            Some(Value::Array(ids)) => {
-                ids.iter().filter(|i| i.as_str().is_some_and(|i| known.contains(i))).cloned().collect()
-            }
-            _ => Vec::new(),
-        };
-        digest_items.push(json!({"kind": kind, "idea_ids": idea_ids, "text": text_or_empty(x.get("text"))}));
-    }
-    let mut row = idea_digest::new();
-    row.project_id = Set(project_id.unwrap_or("").to_string());
-    row.text = Set(data.get("text").filter(|v| pyjson::truthy(v)).map_or_else(|| out.text.clone(), py_text));
-    row.items = Set(pyjson::dumps(&digest_items));
-    row.ai = Set(true);
-    row.cost = Set(out.cost.into());
-    row.ideas_read = Set(i32::try_from(found.len()).unwrap_or(i32::MAX));
-    let row = row.insert(session).await?;
-    session.commit().await?;
-    Ok(row)
 }

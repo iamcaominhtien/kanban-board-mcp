@@ -1102,7 +1102,7 @@ CREATE TABLE idea_ai_settings (
 	read_docs BOOLEAN DEFAULT 1 NOT NULL, 
 	read_repo BOOLEAN DEFAULT 1 NOT NULL, 
 	daily_cap FLOAT DEFAULT '1.0' NOT NULL, 
-	updated_at VARCHAR NOT NULL, 
+	updated_at VARCHAR NOT NULL, weekly_grooming_at VARCHAR, 
 	PRIMARY KEY (project_id)
 );
 

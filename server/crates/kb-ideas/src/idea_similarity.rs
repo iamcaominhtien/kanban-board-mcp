@@ -206,12 +206,13 @@ fn is_merged(idea: &Idea) -> bool {
 /// An idea of the search index: its id and the words it is found by.
 type Indexed = (String, Vec<String>);
 
-/// The ids of those `queries` that score `DUPLICATE_SCORE` or more against an entry of `all` other than themselves.
+/// For each of `queries` that scores `DUPLICATE_SCORE` or more against an entry of `all` other than itself: its id and
+/// the id of the entry it looks most like. `among` keeps the entries it may be paired with (None: any).
 ///
 /// The score is `scores` over the ideas alone, except that word weights are counted once for all queries, so an entry
 /// counts its own text too; that only moves the weight of words that no query has. One pass over the shared words
 /// instead of one over every text keeps a full Inbox fast.
-fn with_a_duplicate(queries: &[Indexed], all: &[Indexed]) -> HashSet<String> {
+fn best_duplicates(queries: &[Indexed], all: &[Indexed], among: Option<&HashSet<String>>) -> Vec<(String, String)> {
     let n = all.len() as f64;
     let mut df: HashMap<&str, usize> = HashMap::new();
     for (_, tokens) in all {
@@ -242,23 +243,49 @@ fn with_a_duplicate(queries: &[Indexed], all: &[Indexed]) -> HashSet<String> {
             holders.entry(w).or_default().push((i, x));
         }
     }
-    let looks_like_another = |(id, tokens): &&Indexed| {
+    let best = |(id, tokens): &Indexed| {
         let mut scores = vec![0.0_f64; all.len()];
         for (w, x) in unit(tokens) {
             for (i, y) in holders.get(&w).into_iter().flatten() {
                 scores[*i] += x * y;
             }
         }
-        scores.iter().zip(all).any(|(score, (other, _))| other != id && round2(*score) >= DUPLICATE_SCORE)
+        scores
+            .iter()
+            .zip(all)
+            .filter(|(score, (other, _))| {
+                other != id && round2(**score) >= DUPLICATE_SCORE && among.is_none_or(|ids| ids.contains(other))
+            })
+            .max_by(|(a, _), (b, _)| a.total_cmp(b))
+            .map(|(_, (other, _))| (id.clone(), other.clone()))
     };
-    queries.iter().filter(looks_like_another).map(|(id, _)| id.clone()).collect()
+    queries.iter().filter_map(best).collect()
 }
 
 /// The ids of those of `ideas` that look like another idea of any project, at `DUPLICATE_SCORE` or above: the rows
 /// that Triage marks "Similar".
 pub async fn ideas_with_a_duplicate(session: &Session, ideas: &[Idea]) -> Result<HashSet<String>, Error> {
+    Ok(duplicates_of(session, ideas, None).await?.into_iter().map(|(id, _)| id).collect())
+}
+
+/// The pairs among `ideas` that look the same, by the measure of Triage's "Similar": each idea with the one it looks
+/// most like, every pair once.
+pub async fn pairs_that_look_the_same(session: &Session, ideas: &[Idea]) -> Result<Vec<(String, String)>, Error> {
+    let among = ideas.iter().map(|idea| idea.row.id.clone()).collect();
+    let mut seen = HashSet::new();
+    let mut pairs = duplicates_of(session, ideas, Some(among)).await?;
+    pairs.retain(|(a, b)| seen.insert(if a < b { (a.clone(), b.clone()) } else { (b.clone(), a.clone()) }));
+    Ok(pairs)
+}
+
+/// `best_duplicates` of `ideas` over every idea of the board.
+async fn duplicates_of(
+    session: &Session,
+    ideas: &[Idea],
+    among: Option<HashSet<String>>,
+) -> Result<Vec<(String, String)>, Error> {
     if ideas.is_empty() {
-        return Ok(HashSet::new());
+        return Ok(Vec::new());
     }
     let rows = crate::idea_tickets::select_ideas(session).all(session).await?;
     let all: Vec<(String, String)> = load_many(session, rows)
@@ -272,7 +299,7 @@ pub async fn ideas_with_a_duplicate(session: &Session, ideas: &[Idea]) -> Result
     let cut = |texts: Vec<(String, String)>| -> Vec<Indexed> {
         texts.into_iter().map(|(id, text)| (id, words(&text))).collect()
     };
-    let found = tokio::task::spawn_blocking(move || with_a_duplicate(&cut(queries), &cut(all)));
+    let found = tokio::task::spawn_blocking(move || best_duplicates(&cut(queries), &cut(all), among.as_ref()));
     found.await.map_err(|e| Error::Other(e.to_string()))
 }
 
@@ -437,7 +464,7 @@ mod tests {
         };
         let all: Vec<Indexed> = (0..300).map(idea).collect();
         let started = std::time::Instant::now();
-        let marked = with_a_duplicate(&all, &all);
+        let marked: HashSet<String> = best_duplicates(&all, &all, None).into_iter().map(|(id, _)| id).collect();
         assert!(started.elapsed().as_secs() < 10, "300 ideas took {:?}", started.elapsed());
         for (id, tokens) in all.iter().step_by(60) {
             let others: Vec<Candidate> = all

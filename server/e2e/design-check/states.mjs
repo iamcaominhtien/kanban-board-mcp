@@ -106,6 +106,17 @@ async function closeTest(p, data) {
   await reopen(p);
 }
 
+/** Writes a digest of the project from its Inbox, turning weekly grooming on first when it is off. */
+async function writeDigest(p) {
+  const card = p.getByTestId('digest-card');
+  const write = card.getByRole('button', { name: 'Write it now' });
+  const turnOn = card.getByRole('button', { name: 'Turn on' });
+  await write.or(turnOn).waitFor();
+  if (await turnOn.count()) await turnOn.click();
+  await write.click();
+  await see(card.getByText('no AI cost').or(card.getByText(/\$\d/)));
+}
+
 /** Loads the app again and waits for the Idea Space. */
 async function reopen(p) {
   await p.reload();
@@ -199,7 +210,7 @@ export const STATES = [
   // These ask the stand-in AI, which writes advice, an answer and a digest into the data.
   { name: 'ask-answer', board: 'idea-ai-help/04', writes: true, go: async (p) => { await p.getByTestId('ask-button').click(); await p.getByTestId('ask-panel').getByText('What should we test next?').click(); await see(p.getByText('Start with the price question.')); } },
   { name: 'triage-advice', board: 'idea-ai-help/03', writes: true, go: async (p) => { await openTriage(p); await p.getByTestId('advice-bar').getByRole('button', { name: /Get advice|Ask again/ }).click(); await see(p.getByTestId('advice-card')); await p.locator('output').first().waitFor(); await p.locator('output').first().waitFor({ state: 'detached', timeout: 15000 }); } },
-  { name: 'digest', board: 'idea-ai-help/05', writes: true, go: async (p) => { await p.getByRole('button', { name: 'Write it now' }).click(); await see(p.getByTestId('digest-card').getByText('Weekly digest of stale tickets has not moved for 38 days.')); } },
+  { name: 'digest', board: 'idea-ai-help/05', writes: true, go: async (p) => { await openTriage(p); await writeDigest(p); await p.getByTestId('triage-back').click(); await see(p.getByTestId('digest-card').getByText('Two ideas have not moved for a month.')); } },
 
   // Closes the test ticket of the run-cost idea; the states after it only promote the idea.
   { name: 'page-test-closed', board: 'idea-page/08', writes: true, go: async (p, data) => { await closeTest(p, data); await openIdea(p, COST); await see(p.getByTestId('test-result')); } },
@@ -214,8 +225,5 @@ export const STATES = [
 export const AI_ANSWERS = {
   'idea-triage': { action: 'park', reason: 'Not a priority this quarter.', confidence: 'medium', park_days: 14 },
   'idea-ask': { answer: 'Start with the price question.', sources: [], actions: [] },
-  'idea-digest': {
-    text: 'Two ideas have not moved for a month.',
-    items: [{ kind: 'stale', idea_ids: ['IDEA-7'], text: 'Weekly digest of stale tickets has not moved for 38 days.' }],
-  },
+  'idea-digest': { text: 'Two ideas have not moved for a month.' },
 };

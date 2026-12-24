@@ -521,26 +521,52 @@ export default {
       await d.getByRole('button', { name: 'Cancel' }).click();
       await d.waitFor({ state: 'detached' });
     });
-    await s.step('the weekly digest on the Idea Space home: Write it now, then Open Inbox goes to Triage', async () => {
-      answers({ 'idea-digest': {
-        text: '1 idea is waiting in the Inbox.\n\nNobody has looked at Dark theme yet.',
-        items: [{ kind: 'waiting', idea_ids: ['IDEA-3'], text: '1 idea is waiting in the Inbox: Dark theme.' }],
-      } });
+    await s.step('the weekly digest is off: the list says nothing, the Inbox offers to turn it on', async () => {
       await p.getByRole('button', { name: 'Back to Idea Space' }).click().catch(() => {});
       const nav = p.getByRole('complementary', { name: 'Project navigation' }).getByRole('button', { name: /^Idea Space/ });
       if ((await nav.getAttribute('aria-pressed')) !== 'true') await nav.click();
       await nav.and(p.locator('[aria-pressed="true"]')).waitFor();
+      await p.getByRole('button', { name: /^Inbox/ }).waitFor();
+      if (await p.getByTestId('digest-card').count()) throw new Error('a digest card on the list before any digest');
+      await openInbox();
       const card = p.getByTestId('digest-card');
+      await card.getByText('Weekly grooming is off.').waitFor();
+      await card.getByRole('button', { name: 'Turn on' }).click();
       await card.getByText('Weekly grooming is on.').waitFor();
+    });
+    await s.step('Write it now: the finding is counted by the board, the AI adds its sentence, Review opens the test', async () => {
+      answers({ 'idea-digest': { text: 'Give the test an owner first.' } });
+      const card = p.getByTestId('digest-card');
       const posted = p.waitForResponse((r) => r.url().endsWith('/api/idea-ai/digest/run') && r.request().method() === 'POST');
       await card.getByRole('button', { name: 'Write it now' }).click();
-      if ((await posted).status() !== 201 && (await posted).status() !== 200) throw new Error('digest/run ' + (await posted).status());
-      await card.getByText('1 idea', { exact: false }).first().waitFor();
-      await card.getByText('Nobody has looked at Dark theme yet.').waitFor();
-      await card.getByText(/read \d+ ideas/).waitFor();
-      await card.getByRole('button', { name: 'Open Inbox' }).first().click();
-      await p.getByRole('heading', { name: 'Triage' }).waitFor();
-      await p.getByRole('complementary', { name: 'Inbox' }).getByText('1 to sort').waitFor();
+      const res = await posted;
+      if (res.status() !== 201) throw new Error('digest/run ' + res.status());
+      const tests = card.locator('[data-kind="tests"]');
+      await tests.getByText('1 test').waitFor();
+      await tests.getByText(/has no owner/).waitFor();
+      await card.getByText('Give the test an owner first.').waitFor();
+      await card.getByText(/read \d+ ideas?/).waitFor();
+      await tests.getByRole('button', { name: 'Review' }).click();
+      const ticket = p.getByRole('dialog').first();
+      await ticket.waitFor();
+      await ticket.getByRole('button', { name: 'Close', exact: true }).first().click();
+      await ticket.waitFor({ state: 'detached' });
+    });
+    await s.step('the digest is on the list too, Hide closes it for good, and with AI help off there is no card', async () => {
+      // a ticket opens over its board, so the way back is the sidebar
+      await p.getByRole('complementary', { name: 'Project navigation' }).getByRole('button', { name: /^Idea Space/ }).click();
+      const card = p.getByTestId('digest-card');
+      await card.getByText('Give the test an owner first.').waitFor();
+      await card.getByRole('button', { name: 'Hide' }).click();
+      await card.waitFor({ state: 'detached' });
+      await openInbox();
+      await card.getByText('Weekly grooming is on.').waitFor();
+      const pid = (await api('/projects'))[0].id;
+      const res = await p.request.put(`${base}/api/idea-ai/settings?project_id=${pid}`, { data: { enabled: false } });
+      if (!res.ok()) throw new Error('settings ' + res.status());
+      await p.getByTestId('triage-back').click();
+      await openInbox();
+      await card.waitFor({ state: 'detached' });
     });
   },
 };

@@ -19,7 +19,7 @@ use kb_assist::assistant::drafts;
 use kb_assist::assistant::editor;
 use kb_assist::assistant::engine;
 use kb_assist::assistant::errors::AssistError;
-use kb_assist::assistant::ideas;
+use kb_assist::assistant::{idea_digest, ideas};
 use kb_assist::docs_ai::errors::{DocsAiError, Error};
 use kb_assist::docs_ai::handoff::{self, SendOpts};
 use kb_assist::docs_ai::jobs::{self, JobFilter, NewJob};
@@ -823,10 +823,12 @@ async fn ideas_call(call: &Value) -> Value {
             "ask" => ideas::ask(&session, id(1), s(2), id(3), "An Nguyen").await.map(Value::Object),
             "shape" => ideas::shape(&session, id(1), id(2), s(3), &[], "An Nguyen").await.map(Value::Object),
             "prepare" => ideas::prepare_ticket(&session, id(1), "An Nguyen").await.map(Value::Object),
-            "groom" => ideas::groom(&session, s(1), "An Nguyen").await.map(|d| Value::Object(ideas::digest_out(&d))),
-            "latest" => ideas::latest_digest(&session, s(1))
+            "groom" => idea_digest::groom(&session, s(1), "An Nguyen")
                 .await
-                .map(|d| d.map_or(Value::Null, |d| Value::Object(ideas::digest_out(&d))))
+                .map(|d| Value::Object(idea_digest::digest_out(&d))),
+            "latest" => idea_digest::latest_digest(&session, s(1))
+                .await
+                .map(|d| d.map_or(Value::Null, |d| Value::Object(idea_digest::digest_out(&d))))
                 .map_err(Into::into),
             "brief" => {
                 let idea = idea_ticket::Entity::find_by_id(id(1)).one(&session).await.expect("q").expect("idea");

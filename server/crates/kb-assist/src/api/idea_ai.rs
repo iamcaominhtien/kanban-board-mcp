@@ -16,6 +16,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use crate::api::{Failure, Res, assist_error, put, sent};
+use crate::assistant::idea_digest;
 use crate::assistant::ideas::{self as idea_ai, Error, IdeaAiError};
 
 /// The routes of this file (`prefix="/api/idea-ai"`).
@@ -409,8 +410,8 @@ async fn post_prepare_ticket(Body(body): Body<PrepareBody>) -> Res<Json<Value>> 
 /// The newest grooming digest. A digest is not a notification: nobody is pinged.
 async fn get_digest(Query(q): Query<ProjectQuery>) -> Res<Json<Value>> {
     let session = kb_db::session();
-    match idea_ai::latest_digest(&session, q.project_id.as_deref()).await? {
-        Some(d) => obj(idea_ai::digest_out(&d)),
+    match idea_digest::latest_digest(&session, q.project_id.as_deref()).await? {
+        Some(d) => obj(idea_digest::digest_out(&d)),
         None => Ok(Json(Value::Null)),
     }
 }
@@ -422,11 +423,11 @@ struct DigestBody {
     project_id: Option<String>,
 }
 
-/// Write the digest now (members).
+/// Write the digest now (members). It is written whatever state the AI is in; without AI it has no added sentence.
 async fn post_digest_run(Body(body): Body<DigestBody>) -> Res<(StatusCode, Json<Value>)> {
     let session = kb_db::session();
     need_member(&session, body.project_id.as_deref()).await?;
     let digest =
-        idea_ai::groom(&session, body.project_id.as_deref(), &activity::current_actor()).await.map_err(uncaught)?;
-    Ok((StatusCode::CREATED, Json(Value::Object(idea_ai::digest_out(&digest)))))
+        idea_digest::groom(&session, body.project_id.as_deref(), &activity::current_actor()).await.map_err(uncaught)?;
+    Ok((StatusCode::CREATED, Json(Value::Object(idea_digest::digest_out(&digest)))))
 }

@@ -70,7 +70,7 @@ function CapRow({ label, hint, name, value, disabled, onSave }: CapRowProps) {
   );
 }
 
-/** Settings › Idea Space: four switches, one team, what it can read, one cap. All on by default. */
+/** Settings › Idea Space: four switches, one team, what it can read, one cap. All on by default but weekly grooming. */
 export function IdeaSpaceSettings({ projectId, onManageAi }: { projectId: string; onManageAi?: () => void }) {
   const status = useIdeaAiStatus(projectId).data;
   const update = useUpdateIdeaAiSettings(projectId);

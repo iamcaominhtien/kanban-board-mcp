@@ -123,8 +123,6 @@ async fn test_shape_ask_prepare_and_digest() {
             "idea-ask": {"answer": "Test Dark mode first.", "sources": [{"id": "IDEA_A"}], "actions": []},
             "idea-prepare-ticket": {"title": "Add a dark theme", "description": "Do it.",
                                     "acceptance_criteria": ["Toggle in settings"], "sub_tickets": []},
-            "idea-digest": {"text": "Two ideas, one duplicate.",
-                            "items": [{"kind": "ready", "idea_ids": ["IDEA_A", "ghost"], "text": "Dark mode is ready."}]},
         }),
     )
     .await
@@ -166,13 +164,13 @@ async fn test_shape_ask_prepare_and_digest() {
     let d = c.post(&format!("{BASE}/digest/run"), json!({"project_id": pid})).await;
     d.assert_status(201);
     assert!(
-        d.json()["text"] == "Two ideas, one duplicate."
+        d.json()["text"] == "**Weekly digest** · read 2 ideas\n\n- Nothing needs attention this week."
             && d.json()["ideas_read"] == 2
-            && d.json()["items"][0]["idea_ids"] == json!([]),
+            && d.json()["items"] == json!([]),
         "{}",
         d.text()
     );
     let latest = c.get_query(&format!("{BASE}/digest"), &[("project_id", &pid)]).await.json();
     assert_eq!(latest["id"], d.json()["id"]);
-    assert_eq!(c.get_query(&format!("{BASE}/status"), &[("project_id", &pid)]).await.json()["spent_today"], 0.08);
+    assert_eq!(c.get_query(&format!("{BASE}/status"), &[("project_id", &pid)]).await.json()["spent_today"], 0.06);
 }

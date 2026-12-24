@@ -9,7 +9,7 @@ mod common;
 use kb_assist::assistant::chat::{self, SendOpts};
 use kb_assist::assistant::engine::OLD_CLI;
 use kb_assist::assistant::errors::Error as AssistFailure;
-use kb_assist::assistant::{drafts, editor, ideas};
+use kb_assist::assistant::{drafts, editor, idea_digest, ideas};
 use kb_db::database;
 use kb_db::entities::{
     ai_project_settings, ai_team, ai_usage, docs_page, docs_version, idea_comment, idea_log_entry, idea_ticket, member,
@@ -44,6 +44,17 @@ async fn idea(project_id: Option<&str>) -> String {
     entry.insert(&s).await.expect("log");
     s.commit().await.expect("commit");
     id
+}
+
+/// The idea was last changed so long ago that the digest names it (with no finding no AI is asked).
+async fn long_untouched(id: &str) {
+    let s = database::session();
+    let row = idea_ticket::Entity::find_by_id(id).one(&s).await.expect("idea").expect("row");
+    let mut row = kb_db::edit(row);
+    row.stage = Set("exploring".into());
+    row.updated_at = Set("2026-01-01T00:00:00+00:00".into());
+    row.update(&s).await.expect("update");
+    s.commit().await.expect("commit");
 }
 
 /// A project with an AI team (whose folder is a repository) and one idea.
@@ -119,7 +130,9 @@ async fn every_idea_turn_is_read_only_and_carries_the_idea() {
     ideas::advise(&s, &id, BY).await.expect("advise");
     ideas::ask(&s, "Offline mode?", Some(&pid), "project", BY).await.expect("ask");
     ideas::prepare_ticket(&s, &id, BY).await.expect("prepare");
-    ideas::groom(&s, Some(&pid), BY).await.expect("groom");
+    ideas::update_settings(&s, Some(&pid), &map(json!({"weekly_grooming": true}))).await.expect("grooming on");
+    long_untouched(&id).await;
+    idea_digest::groom(&s, Some(&pid), BY).await.expect("groom");
     let turns = common::prompts(&record);
     assert_eq!(turns.len(), 7);
     for (i, turn) in turns.iter().enumerate() {
@@ -482,15 +495,11 @@ async fn no_other_editor_is_told_of_an_idea() {
 }
 
 #[tokio::test]
-async fn the_digest_is_told_what_is_new_and_the_page_is_sent_once() {
+async fn the_digest_is_given_the_findings_only_and_the_page_is_sent_once() {
     let _guard = common::init().await;
     let (pid, id) = setup().await;
     let record = record();
     let s = database::session();
-    let mut vote = kb_db::entities::idea_vote::new();
-    vote.idea_id = Set(id.clone());
-    vote.voter = Set(BY.into());
-    vote.insert(&s).await.expect("vote");
     // the page editor keeps the description equal to the page
     let row = idea_ticket::Entity::find_by_id(id.as_str()).one(&s).await.expect("idea").expect("row");
     let body = row.body.clone();
@@ -498,14 +507,14 @@ async fn the_digest_is_told_what_is_new_and_the_page_is_sent_once() {
     row.description = Set(body);
     row.update(&s).await.expect("description");
     s.commit().await.expect("commit");
-    ideas::groom(&s, Some(&pid), BY).await.expect("groom");
     ideas::shape(&s, &id, "problem", None, &[], BY).await.expect("shape");
+    ideas::update_settings(&s, Some(&pid), &map(json!({"weekly_grooming": true}))).await.expect("grooming on");
+    long_untouched(&id).await;
+    idea_digest::groom(&s, Some(&pid), BY).await.expect("groom");
     let turns = common::prompts(&record);
-    let digest = prompt_of(&turns[0]);
-    for field in ["\"votes\": 1", "\"new_votes\": 1", "\"new_comments\": 1"] {
-        assert!(digest.contains(field), "{field}: {digest}");
-    }
-    assert_eq!(prompt_of(&turns[1]).matches("MARK-PAGE").count(), 1, "{}", prompt_of(&turns[1]));
+    assert_eq!(prompt_of(&turns[0]).matches("MARK-PAGE").count(), 1, "{}", prompt_of(&turns[0]));
+    let digest = prompt_of(&turns[1]);
+    assert!(digest.contains("1 idea is stale") && !digest.contains("MARK-"), "{digest}");
 }
 
 #[tokio::test]

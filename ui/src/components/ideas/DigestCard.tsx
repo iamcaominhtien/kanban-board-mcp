@@ -1,0 +1,269 @@
+import { useState, type ReactNode } from 'react';
+import {
+  useIdeaAiStatus,
+  useIdeaDigest,
+  useRunDigest,
+  useUpdateIdeaAiSettings,
+  type DigestItem,
+  type DigestTarget,
+} from '../../api/ideaAi';
+import { ideaRuleError } from '../../api/ideas';
+import { relativeTime } from '../../utils/relativeTime';
+import { MarkdownRenderer } from '../MarkdownRenderer';
+import { useToast } from '../Toast';
+import { IdeaIcon, type IdeaIconName } from './ideaIcons';
+import { useProjectRights } from './ideaRights';
+import { AiChip } from './ideaShared';
+
+const AMBER = '#7A5A06';
+const BLUE = '#244E78';
+/** The icon and its colour for each kind of finding. */
+const LOOK: Record<string, [IdeaIconName, string]> = {
+  stale: ['clock', AMBER],
+  merge: ['merge', AMBER],
+  tests: ['flask', BLUE],
+  parked: ['calendar', BLUE],
+  waiting: ['inbox', AMBER],
+};
+/** The kinds whose ideas are in the Inbox. */
+const IN_INBOX = ['parked', 'waiting'];
+
+/** A digest is shown for a little over a week: the next one replaces it. */
+const SHOWN_MS = 8 * 86400000;
+
+const HIDDEN_KEY = 'ideaDigestHidden';
+
+function hiddenIds(): string[] {
+  try {
+    const ids: unknown = JSON.parse(localStorage.getItem(HIDDEN_KEY) ?? '[]');
+    return Array.isArray(ids) ? ids.filter((id) => typeof id === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Remembers in this browser what was closed with Hide (the newest 50). */
+function rememberHidden(id: string) {
+  try {
+    localStorage.setItem(HIDDEN_KEY, JSON.stringify([...hiddenIds().filter((x) => x !== id), id].slice(-50)));
+  } catch {
+    // no storage: it stays closed until the page is loaded again
+  }
+}
+
+/** "2 ideas are stale (…): A, B." → the count in bold, the rest as written. */
+function DigestLine({ text }: { text: string }) {
+  const m = /^(\d+ (?:ideas?|pairs?|tests?|parked ideas?))(.*)$/s.exec(text);
+  if (!m) return <>{text}</>;
+  return (
+    <>
+      <b>{m[1]}</b>
+      {m[2]}
+    </>
+  );
+}
+
+/** The sentence the AI added under the findings, if any (the digest text ends with it after a blank line). */
+function digestNote(text: string): string | null {
+  const parts = text.trim().split(/\n\s*\n/);
+  const last = parts[parts.length - 1]?.trim() ?? '';
+  return parts.length > 1 && !last.startsWith('- ') ? last : null;
+}
+
+const money = (n: number) => (n < 0.01 ? `$${n.toFixed(3)}` : `$${n.toFixed(2)}`);
+
+/** One finding. Review opens what it is about; with several of them it unfolds their list. */
+function Finding({
+  item,
+  onOpenInbox,
+  onOpen,
+}: {
+  item: DigestItem;
+  onOpenInbox: (ideaId?: string) => void;
+  onOpen: (target: DigestTarget) => void;
+}) {
+  const [unfolded, setUnfolded] = useState(false);
+  const targets = item.targets ?? [];
+  const [icon, color] = LOOK[item.kind] ?? ['info', AMBER];
+  let button: ReactNode = null;
+  if (IN_INBOX.includes(item.kind)) {
+    button = (
+      <button type="button" className="is-btn is-btn-sm" onClick={() => onOpenInbox(targets[0]?.id)}>
+        Open Inbox
+      </button>
+    );
+  } else if (targets.length > 0) {
+    button = (
+      <button
+        type="button"
+        className="is-btn is-btn-sm"
+        aria-expanded={targets.length > 1 ? unfolded : undefined}
+        onClick={() => (targets.length > 1 ? setUnfolded(!unfolded) : onOpen(targets[0]))}
+      >
+        Review
+      </button>
+    );
+  }
+  return (
+    <div className="is-digest-row" data-kind={item.kind}>
+      <IdeaIcon name={icon} size={15} color={color} />
+      <div className="is-digest-text">
+        <DigestLine text={item.text} />
+        {unfolded && (
+          <ul className="is-digest-targets">
+            {targets.map((t) => (
+              <li key={t.id}>
+                <button type="button" className="is-link" onClick={() => onOpen(t)}>
+                  {t.type === 'ticket' ? `${t.id} · ${t.title}` : t.title}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      {button}
+    </div>
+  );
+}
+
+/**
+ * The weekly digest, shown on the Idea Space home and in the Inbox. A digest is not a notification.
+ *
+ * With no digest to show, the home shows nothing and the Inbox one line: weekly grooming is off (and can be turned on),
+ * or on and when the next digest comes. With AI help off there is no card at all.
+ */
+export function DigestCard({
+  projectId,
+  place,
+  onOpenInbox,
+  onOpenIdea,
+  onOpenTicket,
+}: {
+  /** The project, or null for the ideas with no project. */
+  projectId: string | null;
+  place: 'home' | 'inbox';
+  /** Goes to the Inbox, to this idea when it can. */
+  onOpenInbox: (ideaId?: string) => void;
+  onOpenIdea: (id: string) => void;
+  onOpenTicket: (id: string) => void;
+}) {
+  const toast = useToast();
+  const status = useIdeaAiStatus(projectId).data;
+  const digest = useIdeaDigest(projectId).data;
+  const run = useRunDigest(projectId);
+  const settings = useUpdateIdeaAiSettings(projectId);
+  const rights = useProjectRights(projectId);
+  const [hidden, setHidden] = useState(hiddenIds);
+  // undefined: still loading
+  if (!status || digest === undefined || status.state === 'off') return null;
+
+  const hide = (id: string) => {
+    rememberHidden(id);
+    setHidden([...hidden, id]);
+  };
+  const writeNow = (className: string) => (
+    <button
+      type="button"
+      className={className}
+      disabled={run.isPending}
+      onClick={() =>
+        run.mutate(undefined, {
+          onError: (e) => toast.error('Could not write the digest', ideaRuleError(e).message),
+        })
+      }
+    >
+      {run.isPending ? 'Writing…' : 'Write it now'}
+    </button>
+  );
+  const chip = (
+    <span className="is-digest-chip">
+      <IdeaIcon name="sparkle" size={12} />
+      Weekly digest
+    </span>
+  );
+
+  // a digest of an older app is the AI's own text, with no finding to follow
+  const shown =
+    digest &&
+    digest.text.startsWith('**Weekly digest**') &&
+    Date.now() - new Date(digest.createdAt).getTime() < SHOWN_MS &&
+    !hidden.includes(digest.id);
+
+  if (!shown) {
+    const on = status.settings.weeklyGrooming;
+    const offer = `off:${projectId ?? ''}`;
+    if (place === 'home' || (on ? !rights.write : !rights.own || hidden.includes(offer))) return null;
+    return (
+      <div className="is-digest is-digest-slim" data-testid="digest-card">
+        {chip}
+        <span className="is-grow">
+          <b>Weekly grooming is {on ? 'on' : 'off'}.</b>{' '}
+          {on
+            ? 'The next digest is written on Monday at 9:00.'
+            : 'Turn it on for a digest every Monday at 9:00. The AI adds one sentence to it, within the daily cap.'}
+        </span>
+        {on ? (
+          writeNow('is-btn is-btn-sm')
+        ) : (
+          <>
+            <button
+              type="button"
+              className="is-btn is-btn-sm"
+              disabled={settings.isPending}
+              onClick={() =>
+                settings.mutate(
+                  { weeklyGrooming: true },
+                  { onError: (e) => toast.error('Could not turn it on', ideaRuleError(e).message) },
+                )
+              }
+            >
+              Turn on
+            </button>
+            <button type="button" className="is-btn is-btn-ghost is-btn-sm" onClick={() => hide(offer)}>
+              Hide
+            </button>
+          </>
+        )}
+      </div>
+    );
+  }
+
+  const note = digestNote(digest.text);
+  const created = new Date(digest.createdAt);
+  const day = created.toLocaleDateString('en-GB', { weekday: 'long' });
+  const when = `${day} ${created.getHours()}:${String(created.getMinutes()).padStart(2, '0')}`;
+  const cost = digest.cost > 0 ? money(digest.cost) : digest.ai ? 'cost not reported' : 'no AI cost';
+  return (
+    <div className="is-digest" data-testid="digest-card">
+      <div className="is-digest-head">
+        {chip}
+        <span className="is-muted" title={relativeTime(digest.createdAt)}>
+          {when} · {cost} · read {digest.ideasRead} {digest.ideasRead === 1 ? 'idea' : 'ideas'}
+        </span>
+      </div>
+      {digest.items.length === 0 && <div className="is-digest-row">Nothing needs attention this week.</div>}
+      {digest.items.map((item) => (
+        <Finding
+          key={item.kind}
+          item={item}
+          onOpenInbox={onOpenInbox}
+          onOpen={(t) => (t.type === 'ticket' ? onOpenTicket(t.id) : onOpenIdea(t.id))}
+        />
+      ))}
+      {digest.ai && note && (
+        <div className="is-digest-note">
+          <AiChip />
+          <MarkdownRenderer docs={projectId ? { projectId } : undefined}>{note}</MarkdownRenderer>
+        </div>
+      )}
+      <div className="is-digest-foot">
+        Shown on the Idea Space home and in the Inbox. A digest is not a notification; nobody is pinged.{' '}
+        <button type="button" className="is-digest-do" onClick={() => hide(digest.id)}>
+          Hide
+        </button>{' '}
+        closes it
+        {rights.write && <>; {writeNow('is-digest-do')} makes a new one</>}.
+      </div>
+    </div>
+  );
+}
