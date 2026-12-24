@@ -6,6 +6,7 @@
 //! complete (an error, a folder that cannot be read, too much to read), the file is kept: a stray file costs disk
 //! space, a removed one that was still used is lost.
 
+use std::collections::HashSet;
 use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
@@ -24,50 +25,59 @@ const MAX_FILES: usize = 20_000;
 /// Bytes read in one search, for the same reason.
 const MAX_BYTES: u64 = 512 * 1024 * 1024;
 
-/// Removes the upload `url` (`/uploads/<name>`) when nothing on the board names it any more, and returns whether it
-/// was removed. Only a file the upload routes named (`<stem>-<12 hex digits>[.ext]`, directly in the uploads folder)
+/// Removes each upload of `urls` (`/uploads/<name>`) that nothing on the board names any more, and returns how many
+/// were removed. Only a file the upload routes named (`<stem>-<12 hex digits>[.ext]`, directly in the uploads folder)
 /// is ever removed: drawings and other files the board keeps there are not uploads of one thing.
 ///
-/// Call it after the thing that used the file is gone from the database.
-pub async fn remove_if_unused(session: &Session, url: &str) -> bool {
-    let Some((name, token)) = upload_name(url) else {
-        return false;
-    };
-    let Some(path) = uploads::resolve_upload_path(&name) else {
-        return false;
-    };
-    if !fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_file()) {
-        return false;
-    }
-    match used_in_database(session, &token).await {
-        Ok(false) => {}
-        Ok(true) => return false,
-        Err(error) => {
-            tracing::warn!(target: "uploads", "Kept {name}: could not search the database ({error})");
-            return false;
+/// Call it after the thing that used the files is gone from the database.
+pub async fn remove_unused(session: &Session, urls: &[&str]) -> usize {
+    let mut targets = Vec::new();
+    for url in urls {
+        let Some((name, token)) = upload_name(url) else {
+            continue;
+        };
+        let Some(path) = uploads::resolve_upload_path(&name) else {
+            continue;
+        };
+        if !fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_file()) {
+            continue;
+        }
+        match used_in_database(session, &token).await {
+            Ok(false) => targets.push(Target { path, token: token.into_bytes() }),
+            Ok(true) => {}
+            Err(error) => tracing::warn!(target: "uploads", "Kept {name}: could not search the database ({error})"),
         }
     }
+    if targets.is_empty() {
+        return 0;
+    }
     let Ok(settings) = workspace::get_workspace_settings(session).await else {
-        return false;
+        return 0;
     };
     let roots = [
         uploads::get_uploads_dir(false),
         PathBuf::from(pypath::realpath(&pypath::expanduser(&settings.root_path)).await),
     ];
-    let removed = tokio::task::spawn_blocking(move || match used_in_files(&roots, &path, token.as_bytes()) {
-        Ok(false) => fs::remove_file(&path).map(|()| true),
-        Ok(true) => Ok(false),
-        Err(error) => Err(error),
+    let removed = tokio::task::spawn_blocking(move || {
+        let used = used_in_files(&roots, &targets)?;
+        let unused = targets.iter().zip(used).filter(|(_, used)| !used);
+        Ok::<_, io::Error>(unused.filter(|(target, _)| fs::remove_file(&target.path).is_ok()).count())
     })
     .await;
     match removed {
         Ok(Ok(removed)) => removed,
         Ok(Err(error)) => {
-            tracing::warn!(target: "uploads", "Kept {name}: {error}");
-            false
+            tracing::warn!(target: "uploads", "Kept the files of a deleted entry: {error}");
+            0
         }
-        Err(_) => false,
+        Err(_) => 0,
     }
+}
+
+/// An upload nothing in the database names: its file and the part of its name that is searched for.
+struct Target {
+    path: PathBuf,
+    token: Vec<u8>,
 }
 
 /// The file name of an upload url and the part of it that no other upload shares (the 12 hex digits), which is what
@@ -108,35 +118,53 @@ async fn used_in_database(session: &Session, token: &str) -> Result<bool, DbErr>
     Ok(false)
 }
 
-/// Whether a file under one of `roots`, other than `target`, holds `token`. Fails when the answer would be a guess.
-fn used_in_files(roots: &[PathBuf], target: &Path, token: &[u8]) -> io::Result<bool> {
-    let mut folders: Vec<PathBuf> = roots.iter().filter(|root| root.is_dir()).cloned().collect();
+/// For each target, whether a file under one of `roots` (other than a target itself) holds its token. Links are
+/// followed. Fails when an answer would be a guess: a folder or file that cannot be read, a link that leads nowhere,
+/// a root on a drive that is not there, or too much to read.
+fn used_in_files(roots: &[PathBuf], targets: &[Target]) -> io::Result<Vec<bool>> {
+    let mut used = vec![false; targets.len()];
+    let mut folders = Vec::new();
+    for root in roots {
+        match fs::metadata(root) {
+            Ok(meta) if meta.is_dir() => folders.push(root.clone()),
+            Ok(_) => return Err(io::Error::other(format!("{} is not a folder", root.display()))),
+            // a folder nothing was ever written to; without its parent it may be a drive that is not mounted
+            Err(error) if error.kind() == io::ErrorKind::NotFound && root.parent().is_some_and(Path::is_dir) => {}
+            Err(error) => return Err(error),
+        }
+    }
+    let mut seen = HashSet::new();
     let mut files = 0;
     let mut bytes = 0;
     while let Some(folder) = folders.pop() {
+        // a link back up the tree is walked once
+        if !seen.insert(fs::canonicalize(&folder)?) {
+            continue;
+        }
         for entry in fs::read_dir(&folder)? {
-            let entry = entry?;
-            let kind = entry.file_type()?;
-            let path = entry.path();
-            if kind.is_dir() {
+            let path = entry?.path();
+            let meta = fs::metadata(&path)?;
+            if meta.is_dir() {
                 folders.push(path);
-            } else if kind.is_file() && path != target {
+            } else if meta.is_file() && targets.iter().all(|target| target.path != path) {
                 files += 1;
-                bytes += entry.metadata()?.len();
+                bytes += meta.len();
                 if files > MAX_FILES || bytes > MAX_BYTES {
                     return Err(io::Error::other("there is too much to search"));
                 }
-                if holds(&path, token)? {
-                    return Ok(true);
+                mark(&path, targets, &mut used)?;
+                if used.iter().all(|used| *used) {
+                    return Ok(used);
                 }
             }
         }
     }
-    Ok(false)
+    Ok(used)
 }
 
-/// Whether the file at `path` holds `token`, read a piece at a time.
-fn holds(path: &Path, token: &[u8]) -> io::Result<bool> {
+/// Sets `used` for every target whose token the file at `path` holds, reading it a piece at a time.
+fn mark(path: &Path, targets: &[Target], used: &mut [bool]) -> io::Result<()> {
+    let longest = targets.iter().map(|target| target.token.len()).max().unwrap_or(1);
     let mut file = fs::File::open(path)?;
     let mut buffer = vec![0u8; 64 * 1024];
     // the end of the last piece is kept, so a match cut in two is still found
@@ -144,13 +172,13 @@ fn holds(path: &Path, token: &[u8]) -> io::Result<bool> {
     loop {
         let read = file.read(&mut buffer[kept..])?;
         if read == 0 {
-            return Ok(false);
+            return Ok(());
         }
         let filled = kept + read;
-        if buffer[..filled].windows(token.len()).any(|window| window == token) {
-            return Ok(true);
+        for (target, used) in targets.iter().zip(used.iter_mut()) {
+            *used = *used || buffer[..filled].windows(target.token.len()).any(|window| window == target.token);
         }
-        kept = filled.min(token.len() - 1);
+        kept = filled.min(longest - 1);
         buffer.copy_within(filled - kept..filled, 0);
     }
 }
@@ -175,6 +203,12 @@ mod tests {
         }
     }
 
+    fn target(folder: &Path, token: &str) -> Target {
+        let path = folder.join(format!("target-{token}"));
+        fs::write(&path, token).unwrap();
+        Target { path, token: token.as_bytes().to_vec() }
+    }
+
     #[test]
     fn a_name_cut_between_two_reads_is_still_found() {
         let folder = tempfile::tempdir().unwrap();
@@ -183,13 +217,39 @@ mod tests {
         text.extend_from_slice(b"0123456789ab");
         text.extend(vec![b'y'; 100]);
         fs::write(&path, &text).unwrap();
+        let targets = [target(folder.path(), "0123456789ab"), target(folder.path(), "ffffffffffff")];
+        let roots = [folder.path().to_path_buf()];
 
-        assert!(holds(&path, b"0123456789ab").unwrap());
-        assert!(!holds(&path, b"ffffffffffff").unwrap());
-        let target = folder.path().join("target");
-        fs::write(&target, b"0123456789ab").unwrap();
-        assert!(used_in_files(&[folder.path().to_path_buf()], &target, b"0123456789ab").unwrap());
+        assert_eq!(used_in_files(&roots, &targets).unwrap(), [true, false]);
         fs::remove_file(&path).unwrap();
-        assert!(!used_in_files(&[folder.path().to_path_buf()], &target, b"0123456789ab").unwrap());
+        assert_eq!(used_in_files(&roots, &targets).unwrap(), [false, false]);
+    }
+
+    #[test]
+    fn a_folder_never_made_holds_nothing_but_one_on_a_missing_drive_is_a_guess() {
+        let folder = tempfile::tempdir().unwrap();
+        let targets = [target(folder.path(), "0123456789ab")];
+
+        assert_eq!(used_in_files(&[folder.path().join("never")], &targets).unwrap(), [false]);
+        assert!(used_in_files(&[folder.path().join("drive").join("workspace")], &targets).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_folder_is_searched_and_a_link_that_leads_nowhere_is_a_guess() {
+        use std::os::unix::fs::symlink;
+        let folder = tempfile::tempdir().unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let targets = [target(folder.path(), "0123456789ab")];
+        let root = folder.path().join("workspace");
+        fs::create_dir(&root).unwrap();
+        fs::write(elsewhere.path().join("note.md"), "see 0123456789ab").unwrap();
+        symlink(elsewhere.path(), root.join("linked")).unwrap();
+        symlink(&root, root.join("loop")).unwrap();
+
+        assert_eq!(used_in_files(std::slice::from_ref(&root), &targets).unwrap(), [true]);
+        symlink(elsewhere.path().join("gone"), root.join("dangling")).unwrap();
+        fs::remove_file(elsewhere.path().join("note.md")).unwrap();
+        assert!(used_in_files(std::slice::from_ref(&root), &targets).is_err());
     }
 }

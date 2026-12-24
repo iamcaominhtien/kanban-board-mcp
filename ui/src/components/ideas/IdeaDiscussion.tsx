@@ -416,7 +416,7 @@ export function IdeaActivityTab({ idea }: { idea: Idea }) {
             return (
               <div key={i.id} className="is-activity-row">
                 <span className="is-activity-icon" style={{ background: k.tint, color: k.ink }}>
-                  <IdeaIcon name={k.icon} size={15} />
+                  <IdeaIcon name={parts.ticket ? 'flask' : k.icon} size={15} />
                 </span>
                 <div className="is-activity-main">
                   <div className="is-activity-line">

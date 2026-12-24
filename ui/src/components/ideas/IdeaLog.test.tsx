@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ideaKeys } from '../../api/ideas';
 import type { Idea, IdeaLogEntry } from '../../types/idea';
 import { ToastProvider } from '../Toast';
 import { IdeaLog } from './IdeaLog';
@@ -70,13 +71,15 @@ const entry = (over: Partial<IdeaLogEntry> = {}): IdeaLogEntry => ({
 
 function show(log: IdeaLogEntry[] | null) {
   state.log = log;
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={client}>
       <ToastProvider>
         <IdeaLog idea={IDEA} fallbackProjectId="p1" readOnly={false} closed={false} />
       </ToastProvider>
     </QueryClientProvider>,
   );
+  return client;
 }
 
 const openMenu = async () => fireEvent.click(await screen.findByRole('button', { name: /Actions for the entry by/ }));
@@ -113,6 +116,26 @@ describe('research log', () => {
     expect(screen.getByRole('menuitem', { name: 'Pin' })).toBeTruthy();
     expect(screen.queryByRole('menuitem', { name: 'Edit' })).toBeNull();
     expect(screen.queryByRole('menuitem', { name: 'Delete' })).toBeNull();
+  });
+
+  it('never sends the old text over one somebody else wrote while the entry was being edited', async () => {
+    state.me = 'Mia';
+    const client = show([entry()]);
+    await openMenu();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Edit' }));
+    fireEvent.click(
+      within(within(screen.getByTestId('log-entry')).getByRole('group', { name: 'Kind of entry' })).getByText(
+        'Decision',
+      ),
+    );
+    // the owner rewrites the text meanwhile and the list is fetched again
+    await act(async () => {
+      client.setQueryData(ideaKeys.log('IDEA-1'), [entry({ body: 'Rewritten by the owner' })]);
+    });
+    const article = screen.getByTestId('log-entry');
+    fireEvent.click(within(article).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(state.patch).toHaveBeenCalled());
+    expect(state.patch.mock.calls[0][1]).toEqual({ kind: 'decision' });
   });
 
   it('sends only what an edit changed: a file taken off, never the untouched text', async () => {

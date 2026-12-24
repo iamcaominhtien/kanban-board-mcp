@@ -132,9 +132,8 @@ pub async fn delete_log_entry(
     save(session, &mut idea).await?;
     // only now, with the entry gone, is it known whether anything else still uses a file
     let attachments: Vec<Value> = serde_json::from_str(&attachments).unwrap_or_default();
-    for url in attachments.iter().filter_map(|file| file["url"].as_str()) {
-        unused_upload::remove_if_unused(session, url).await;
-    }
+    let urls: Vec<&str> = attachments.iter().filter_map(|file| file["url"].as_str()).collect();
+    unused_upload::remove_unused(session, &urls).await;
     Ok(())
 }
 

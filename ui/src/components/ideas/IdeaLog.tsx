@@ -130,11 +130,22 @@ function LogEditor({
 }
 
 /** An entry while it is being edited. */
-interface EntryDraft {
+interface EntryDraft extends EntryFields {
+  /** The entry as it was when the editing began: only what differs from it was changed here. */
+  base: EntryFields;
+  /** Somebody else changed the same thing meanwhile and the person has been told. */
+  clash?: boolean;
+}
+
+interface EntryFields {
   body: string;
   kind: LogKind;
   attachments: Attached[];
 }
+
+const FIELDS = ['body', 'kind', 'attachments'] as const;
+const fieldsOf = (e: EntryFields): EntryFields => ({ body: e.body, kind: e.kind, attachments: e.attachments });
+const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 const NO_META = JSON.stringify({ kind: 'note', assumptionId: '', attachments: [] });
 
@@ -151,14 +162,16 @@ function Composer({ idea, projectId }: { idea: Idea; projectId: string | undefin
   const [error, setError] = useState<string | null>(null);
   // the editor keeps what it shows while it has the focus, so an emptied box is a new editor
   const [round, setRound] = useState(0);
+  // from what is kept now, not from what was drawn: an upload may finish after another choice was made
   const set = (next: Partial<{ kind: LogKind; assumptionId: string; attachments: Attached[] }>) =>
-    setMeta(JSON.stringify({ kind, assumptionId, attachments, ...next }));
+    setMeta(JSON.stringify({ ...JSON.parse(readDraft(`log-meta:${idea.id}`) || NO_META), ...next }));
 
-  const clear = () => {
-    clearBody();
-    clearMeta();
+  /** Empties the box; with `sent`, only of what is still as it was sent, so words typed during a save stay. */
+  const clear = (sent?: { body: string; meta: string }) => {
+    clearBody(sent?.body);
+    clearMeta(sent?.meta);
     setError(null);
-    setRound((n) => n + 1);
+    if (!readDraft(`log:${idea.id}`)) setRound((n) => n + 1);
   };
 
   async function submit() {
@@ -171,7 +184,7 @@ function Composer({ idea, projectId }: { idea: Idea; projectId: string | undefin
         assumptionId: assumptionId || null,
         attachments: attachments.length ? attachments : undefined,
       });
-      clear();
+      clear({ body, meta });
     } catch (e) {
       setError(ideaRuleError(e).message);
     }
@@ -235,7 +248,7 @@ function Composer({ idea, projectId }: { idea: Idea; projectId: string | undefin
               type="button"
               className="is-btn is-btn-sm"
               disabled={!body && meta === NO_META}
-              onClick={clear}
+              onClick={() => clear()}
               data-testid="log-cancel"
             >
               Cancel
@@ -412,20 +425,30 @@ function Entry({
   const st = LOG_STYLE[e.kind] ?? LOG_STYLE.note;
   const author = actorName(e.author ?? 'user');
 
+  // the editor keeps what it shows, so it is made anew when the other person's text is taken into it
+  const [round, setRound] = useState(0);
+  const patch = (next: Partial<EntryDraft>) => {
+    const now = readDraft(draftKey);
+    if (now) setDraft(JSON.stringify({ ...JSON.parse(now), ...next }));
+  };
+
   const save = () => {
     if (!editing || !editing.body.trim()) return;
-    // only what was changed is sent, so words nobody touched are never written again
-    const changes = {
-      body: editing.body === e.body ? undefined : editing.body,
-      kind: editing.kind === e.kind ? undefined : editing.kind,
-      attachments:
-        JSON.stringify(editing.attachments) === JSON.stringify(e.attachments) ? undefined : editing.attachments,
-    };
-    if (Object.values(changes).every((v) => v === undefined)) return clearDraft();
+    // only what was changed here is sent, so words nobody touched are never written again
+    const mine = FIELDS.filter((f) => !same(editing[f], editing.base[f]) && !same(editing[f], e[f]));
+    if (!mine.length) return clearDraft();
+    if (mine.some((f) => !same(e[f], editing.base[f]))) {
+      // both changed it: take in what was not touched here, say so, and let a second Save decide
+      const theirs = Object.fromEntries(FIELDS.filter((f) => !mine.includes(f)).map((f) => [f, e[f]]));
+      patch({ ...theirs, base: fieldsOf(e), clash: true });
+      setRound((n) => n + 1);
+      return;
+    }
+    const sent = readDraft(draftKey);
     edit.mutate(
-      { id: idea.id, entryId: e.id, ...changes },
+      { id: idea.id, entryId: e.id, ...Object.fromEntries(mine.map((f) => [f, editing[f]])) },
       {
-        onSuccess: () => clearDraft(),
+        onSuccess: () => clearDraft(sent),
         // the text stays in the box, so nothing typed is lost
         onError: (err) => toast.error('Could not save the entry', ideaRuleError(err).message),
       },
@@ -438,10 +461,8 @@ function Entry({
       // read again: the box may have changed while the file was on its way
       const now = readDraft(draftKey);
       if (!now) return;
-      const next = JSON.parse(now) as EntryDraft;
-      setDraft(
-        JSON.stringify({ ...next, attachments: [...next.attachments, { name: up.name || file.name, url: up.url }] }),
-      );
+      const { attachments } = JSON.parse(now) as EntryDraft;
+      patch({ attachments: [...attachments, { name: up.name || file.name, url: up.url }] });
     } catch (err) {
       toast.error('Could not attach the file', extractError(err));
     }
@@ -456,7 +477,7 @@ function Entry({
       ? [
           {
             label: 'Edit',
-            onSelect: () => setDraft(JSON.stringify({ body: e.body, kind: e.kind, attachments: e.attachments })),
+            onSelect: () => setDraft(JSON.stringify({ ...fieldsOf(e), base: fieldsOf(e) })),
           },
           { label: 'Delete', onSelect: () => setAsking(true), danger: true },
         ]
@@ -493,16 +514,24 @@ function Entry({
       <div className="is-log-body">
         {editing ? (
           <div className="is-log-form is-composer">
-            <KindChoices kind={editing.kind} onChange={(kind) => setDraft(JSON.stringify({ ...editing, kind }))} />
-            <RemovableFiles
-              files={editing.attachments}
-              onChange={(attachments) => setDraft(JSON.stringify({ ...editing, attachments }))}
-            />
+            {editing.clash && (
+              <div className="is-entry-clash" role="alert">
+                Somebody else changed this entry while you were editing it. Save again to replace their change with
+                yours, or Cancel to keep theirs.
+                <details>
+                  <summary>Their text</summary>
+                  <MarkdownRenderer docs={projectId ? { projectId } : undefined}>{e.body}</MarkdownRenderer>
+                </details>
+              </div>
+            )}
+            <KindChoices kind={editing.kind} onChange={(kind) => patch({ kind })} />
+            <RemovableFiles files={editing.attachments} onChange={(attachments) => patch({ attachments })} />
             <LogEditor
+              key={round}
               idea={idea}
               projectId={projectId}
               value={editing.body}
-              onChange={(body) => setDraft(JSON.stringify({ ...editing, body }))}
+              onChange={(body) => patch({ body })}
               onSubmit={save}
               label="Edit log entry"
               startFocused
@@ -562,6 +591,7 @@ function Entry({
               variant="button"
               icon={<IdeaIcon name="check" size={13} />}
               placeholder="Use as evidence"
+              className="is-use-evidence"
               testId={`use-as-evidence-${e.id}`}
               menuWidth={320}
             />

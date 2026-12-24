@@ -5272,3 +5272,16 @@ pre.is-diff {
 .is-menu-always .is-row-menu:not(.is-row-menu-open, :focus-visible) {
   opacity: 1;
 }
+.is-entry-clash {
+  margin: 0 0 8px;
+  padding: 8px 12px;
+  border: 1px solid #f0dba8;
+  border-radius: 8px;
+  background: #fffaed;
+  font-size: 12.5px;
+}
+/* these two read as buttons, not as empty fields */
+.is-use-evidence span,
+.is-composer .is-composer-link span {
+  color: var(--color-text-pri);
+}

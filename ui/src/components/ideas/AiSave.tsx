@@ -73,7 +73,7 @@ export function AiSave({
   const toWorkspace = (overwrite: boolean) =>
     run(async () => {
       const done = await save.mutateAsync({ id: idea.id, path: path.trim(), content: text, overwrite, aiMember });
-      setSavedAs(path.trim());
+      setSavedAs(done.path);
       setPath(done.path);
       setTaken(false);
       await qc.invalidateQueries({ queryKey: ['ticket_workspace', idea.id] });
