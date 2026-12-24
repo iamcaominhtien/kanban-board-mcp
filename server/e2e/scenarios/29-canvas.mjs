@@ -1387,6 +1387,13 @@ export default {
         const entry = list.getByTestId('canvas-deleted-entry').filter({ hasText: 'pricing' });
         await entry.getByText('You · just now').waitFor();
         await list.getByText('Things deleted before this update are not listed here.').waitFor();
+        // left open, the list is not read over and over: it once was, hundreds of times a second
+        let reads = 0;
+        const count = (r) => { if (r.url().endsWith('/deleted')) reads += 1; };
+        p.on('request', count);
+        await p.waitForTimeout(1500);
+        p.off('request', count);
+        if (reads > 2) throw new Error(`the open list was read ${reads} times in 1.5 s`);
         await entry.getByRole('button', { name: 'Bring back' }).click();
         await said().getByText('Brought back “pricing”.').waitFor();
         await list.getByText(/^Nothing has been deleted\./).waitFor();

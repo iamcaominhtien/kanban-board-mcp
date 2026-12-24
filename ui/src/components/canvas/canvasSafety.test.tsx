@@ -255,6 +255,20 @@ test('"Recently deleted" lists what is gone and brings it back', async () => {
   expect((await screen.findByTestId('canvas-deleted-entry')).textContent).toContain('Wrong password');
 });
 
+test('the open "Recently deleted" list is read once, not again on every render of the editor', async () => {
+  const at = new Date().toISOString();
+  const entry = { id: 'd_1', kind: 'board', itemId: 'b_dddddddd', name: 'Wrong password', by: 'user', frames: 0, at };
+  handlers['GET /canvases/cv_12345678/deleted'] = () => reply([entry]);
+  await open();
+  await wait(1300);
+  fireEvent.click(screen.getByTestId('canvas-recently-deleted'));
+  await screen.findByTestId('canvas-deleted-entry');
+  await wait(1000);
+  calls.length = 0;
+  await wait(3000);
+  expect(calls.filter((c) => c.url === '/canvases/cv_12345678/deleted')).toHaveLength(0);
+});
+
 test('undo of a step on a frame somebody else changed asks first, and "Keep their change" leaves it', async () => {
   const { key } = await open();
   key('Tab');

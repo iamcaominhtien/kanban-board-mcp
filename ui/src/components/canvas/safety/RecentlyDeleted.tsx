@@ -29,9 +29,13 @@ export function RecentlyDeleted({ canvasId, me, canEdit, settle, onRestored, onC
   const count = useRef(onCount);
   count.current = onCount;
 
+  // the editor makes a new `settle` on every render, and saving renders it again: `load` must not follow it
+  const save = useRef(settle);
+  save.current = settle;
+
   const load = useCallback(async () => {
     try {
-      await settle();
+      await save.current();
       const list = await fetchDeleted(canvasId);
       setEntries(list);
       count.current?.(list.length);
@@ -39,7 +43,7 @@ export function RecentlyDeleted({ canvasId, me, canEdit, settle, onRestored, onC
     } catch {
       setFailed({ entry: null });
     }
-  }, [canvasId, settle]);
+  }, [canvasId]);
   useEffect(() => {
     void load();
   }, [load]);
