@@ -1288,6 +1288,7 @@ CREATE TABLE idea_advice (
 	cost FLOAT NOT NULL, 
 	state VARCHAR NOT NULL, 
 	created_at VARCHAR NOT NULL, 
+	facts VARCHAR, 
 	PRIMARY KEY (id)
 );
 

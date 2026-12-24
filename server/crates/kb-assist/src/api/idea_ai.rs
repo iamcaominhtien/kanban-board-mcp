@@ -16,6 +16,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use crate::api::{Failure, Res, assist_error, put, sent};
+use crate::assistant::engine::SILENT;
 use crate::assistant::idea_digest;
 use crate::assistant::ideas::{self as idea_ai, Error, IdeaAiError};
 
@@ -212,8 +213,17 @@ fn error_text(code: &str) -> &'static str {
     }
 }
 
+/// Whether the other ideas of a batch would fail the same way: nothing else can work, or the CLI hung (each idea
+/// would wait its own five minutes).
+fn stops_the_batch(exc: &IdeaAiError) -> bool {
+    ["off", "no_member", "unavailable", "cap", "paused", "limit", "old_cli"].contains(&exc.code.as_str())
+        || exc.message.starts_with(SILENT)
+}
+
 /// Read the ideas and suggest Keep, Park, Merge or Archive for each. Nothing is applied. An idea the AI is not sure
-/// about gets no advice (it is listed in `none`).
+/// about gets no advice (it is listed in `none`). When nothing else can be asked (the cap, a pause, ...) after some
+/// ideas were read, their advice comes back with `stopped` (why) and `unread` (the ids not read); before any was
+/// read, the whole request is refused.
 async fn post_advice(Body(body): Body<AdviceBody>) -> Res<Json<Value>> {
     let n = body.idea_ids.len();
     if n < 1 {
@@ -233,28 +243,42 @@ async fn post_advice(Body(body): Body<AdviceBody>) -> Res<Json<Value>> {
     let session = kb_db::session();
     let mut none: Vec<Value> = Vec::new();
     let mut errors: Vec<Value> = Vec::new();
-    for idea_id in &body.idea_ids {
+    let mut read = 0;
+    let mut stopped = None;
+    for (at, idea_id) in body.idea_ids.iter().enumerate() {
         let Some(idea) = idea_ticket::Entity::find_by_id(idea_id.as_str()).one(&session).await? else {
             errors.push(json!({"idea_id": idea_id, "code": "not_found", "message": "Idea not found"}));
             continue;
         };
         need_member(&session, idea.project_id.as_deref()).await?;
         match idea_ai::advise(&session, idea_id, &activity::current_actor()).await {
-            Ok(Some(_)) => {}
-            Ok(None) => none.push(json!(idea_id)),
+            Ok(Some(_)) => read += 1,
+            Ok(None) => {
+                read += 1;
+                none.push(json!(idea_id));
+            }
             Err(Error::Idea(exc)) => {
-                if ["off", "no_member", "unavailable", "cap", "paused", "limit", "old_cli"].contains(&exc.code.as_str())
-                {
-                    // nothing else can work either
-                    return Err(ai_error(&exc));
+                if stops_the_batch(&exc) {
+                    // nothing else can work either, but what was read is not thrown away
+                    if read == 0 {
+                        return Err(ai_error(&exc));
+                    }
+                    stopped = Some((json!({"code": exc.code, "message": exc.message}), body.idea_ids[at..].to_vec()));
+                    break;
                 }
                 errors.push(json!({"idea_id": idea_id, "code": exc.code, "message": error_text(&exc.code)}));
             }
             Err(other) => return Err(uncaught(other)),
         }
     }
-    let advice = idea_ai::advice_for(&session, &body.idea_ids, false).await?;
-    Ok(Json(json!({"advice": advice, "none": none, "errors": errors})))
+    let advice =
+        idea_ai::advice_for(&session, &body.idea_ids, false, &activity::current_actor()).await.map_err(uncaught)?;
+    let mut out = json!({"advice": advice, "none": none, "errors": errors});
+    if let Some((why, unread)) = stopped {
+        out["stopped"] = why;
+        out["unread"] = json!(unread);
+    }
+    Ok(Json(out))
 }
 
 #[derive(Debug, Deserialize)]
@@ -279,7 +303,9 @@ async fn get_advice(Query(q): Query<AdviceQuery>) -> Res<Json<Value>> {
         }
     };
     let session = kb_db::session();
-    Ok(Json(Value::Array(idea_ai::advice_for(&session, &q.idea_ids, include_none).await?)))
+    let advice =
+        idea_ai::advice_for(&session, &q.idea_ids, include_none, &activity::current_actor()).await.map_err(uncaught)?;
+    Ok(Json(Value::Array(advice)))
 }
 
 /// What happened to a piece of advice.
@@ -430,4 +456,18 @@ async fn post_digest_run(Body(body): Body<DigestBody>) -> Res<(StatusCode, Json<
     let digest =
         idea_digest::groom(&session, body.project_id.as_deref(), &activity::current_actor()).await.map_err(uncaught)?;
     Ok((StatusCode::CREATED, Json(Value::Object(idea_digest::digest_out(&digest)))))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_hung_cli_stops_the_batch_and_one_bad_answer_does_not() {
+        let hung = format!("{SILENT} 5 minutes and was stopped.");
+        assert!(stops_the_batch(&IdeaAiError::new("failed", hung)));
+        assert!(stops_the_batch(&IdeaAiError::new("cap", "Used up.")));
+        assert!(!stops_the_batch(&IdeaAiError::new("failed", "The AI could not answer. Try again.")));
+        assert!(!stops_the_batch(&IdeaAiError::new("bad_answer", "No.")));
+    }
 }

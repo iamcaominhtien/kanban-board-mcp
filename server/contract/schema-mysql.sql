@@ -1288,6 +1288,7 @@ CREATE TABLE idea_advice (
 	cost FLOAT NOT NULL, 
 	state LONGTEXT NOT NULL, 
 	created_at LONGTEXT NOT NULL, 
+	facts LONGTEXT, 
 	PRIMARY KEY (id)
 )ENGINE=InnoDB CHARSET=utf8mb4 COLLATE utf8mb4_bin;
 

@@ -673,9 +673,16 @@ export function IdeaSpace({
         )}
         {askOpen && (
           <AskPanel
+            // a new scope starts a new conversation: answers of one project do not sit under another
+            key={scope.scope === 'project' ? scope.projectId : scope.scope}
             projectId={scope.scope === 'project' ? scope.projectId : undefined}
             scope={scope.scope}
-            onClose={() => setAskOpen(false)}
+            onClose={() => {
+              setAskOpen(false);
+              // the focus goes back to the button that opened the panel
+              document.querySelector<HTMLElement>('[data-testid="ask-button"]')?.focus();
+            }}
+            onOpenTicket={onOpenTicket}
             onOpenIdea={(id) => {
               setAskOpen(false);
               setOpenId(id);

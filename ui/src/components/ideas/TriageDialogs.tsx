@@ -704,8 +704,15 @@ export const MERGE_TARGETS: IdeaStage[] = ['inbox', 'exploring', 'ready', 'build
 /** How alike two ideas have to be to be offered as the same one. */
 export const SAME_IDEA = 0.4;
 
+/** An idea offered as the one to merge into, chosen before anything is searched. */
+export interface MergeSuggestion {
+  id: string;
+  title: string;
+  stage?: IdeaStage | null;
+}
+
 /** Merge into another idea: its text and source are added there and you count as a +1. */
-export function MergeDialog({ idea, onClose, onDone }: DialogProps) {
+export function MergeDialog({ idea, suggested, onClose, onDone }: DialogProps & { suggested?: MergeSuggestion }) {
   const merge = useMergeIdea();
   const [q, setQ] = useState('');
   const [picked, setPicked] = useState<string | null>(null);
@@ -722,14 +729,24 @@ export function MergeDialog({ idea, onClose, onDone }: DialogProps) {
   const scores = useMemo(() => new Map(similar.map((s) => [s.id, s.score])), [similar]);
 
   const candidates = useMemo(() => {
-    const found: { id: string; title: string; stage?: IdeaStage; canEdit?: boolean }[] = searching
-      ? [...(search.data ?? [])].sort((a, b) => (scores.get(b.id) ?? 0) - (scores.get(a.id) ?? 0))
-      : similar.slice(0, 5);
+    type Candidate = { id: string; title: string; stage?: IdeaStage; canEdit?: boolean };
+    let found: Candidate[];
+    if (searching) found = [...(search.data ?? [])].sort((a, b) => (scores.get(b.id) ?? 0) - (scores.get(a.id) ?? 0));
+    else {
+      found = similar.slice(0, 5);
+      // the suggested one stands first, also when its words are not much alike
+      if (suggested?.stage) {
+        const same = similar.find((s) => s.id === suggested.id);
+        const first = same ?? { id: suggested.id, title: suggested.title, stage: suggested.stage };
+        found = [first, ...found.filter((i) => i.id !== suggested.id)];
+      }
+    }
     return found.filter((i) => i.id !== idea.id && i.canEdit !== false && i.stage && MERGE_TARGETS.includes(i.stage));
-  }, [search.data, similar, scores, searching, idea.id]);
+  }, [search.data, similar, scores, searching, idea.id, suggested]);
   // the best match stands ready; with no search and nothing much alike, nobody is picked for you
   const first = candidates[0];
-  const ready = first && (searching || (scores.get(first.id) ?? 0) >= SAME_IDEA) ? first : undefined;
+  const chosen = searching || (first && (first.id === suggested?.id || (scores.get(first.id) ?? 0) >= SAME_IDEA));
+  const ready = chosen ? first : undefined;
   const target = candidates.find((c) => c.id === picked) ?? ready;
   // rows of the search before are still shown while the next ones load: they are not what was asked for
   const stale = searching && search.isPlaceholderData;

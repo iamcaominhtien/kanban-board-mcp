@@ -10,15 +10,16 @@ use std::sync::{LazyLock, Mutex, MutexGuard};
 use chrono::Utc;
 use kb_ai::store::loads;
 use kb_base::{ctx, pyjson, pytext, time};
+use kb_board::idea_access::{is_in_project, may_edit_idea};
 use kb_db::Session;
 use kb_db::entities::{
     ai_project_settings, ai_usage, docs_page, docs_version, idea_advice, idea_ai_settings, idea_assumption,
-    idea_comment, idea_evidence, idea_log_entry, idea_ticket, member, project, ticket,
+    idea_comment, idea_evidence, idea_log_entry, idea_ticket, idea_vote, member, project, ticket,
 };
 use kb_db::sea_orm::ActiveValue::Set;
 use kb_db::sea_orm::sea_query::{Expr, Func, SimpleExpr};
 use kb_db::sea_orm::{
-    ActiveModelTrait, ColumnTrait, DbErr, EntityTrait, ModelTrait, QueryFilter, QueryOrder, QuerySelect,
+    ActiveModelTrait, ColumnTrait, DbErr, EntityTrait, ModelTrait, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect,
 };
 use kb_doctext::docs_access::{has_access, members_of};
 use serde::{Deserialize, Serialize};
@@ -231,7 +232,7 @@ pub async fn status(session: &Session, project_id: Option<&str>) -> Result<Map<S
                 .unwrap_or_default(),
         )
     } else if spent >= row.daily_cap {
-        ("cap", "Today's AI budget for ideas is used up. It resets tomorrow.".to_string())
+        ("cap", "Today's AI budget for these ideas is used up. It resets at midnight UTC.".to_string())
     } else {
         ("on", String::new())
     };
@@ -375,6 +376,12 @@ const PAGE_MAX: usize = 40_000;
 const NOTE_MAX: usize = 2_000;
 /// How many comments and research log entries a turn is given (the newest).
 const NOTES_MAX: usize = 40;
+/// How many reasons a piece of triage advice keeps.
+const REASONS_MAX: usize = 3;
+/// How many open assumptions an Ask turn is given.
+const ASSUMPTIONS_MAX: usize = 200;
+/// How many sources an answer lists.
+const SOURCES_MAX: usize = 8;
 /// The longest excerpt of a related ticket or page, in characters.
 const EXCERPT_MAX: usize = 800;
 /// How many related tickets and pages a turn is given.
@@ -476,6 +483,29 @@ async fn reads_docs_of(
     Ok(answer)
 }
 
+/// Whether `person` belongs to the project whose ticket the AI would be shown (everyone does where there is no member
+/// list). `known` keeps the answers of this request.
+async fn sees_tickets_of(
+    session: &Session,
+    project_id: &str,
+    person: &str,
+    known: &mut HashMap<String, bool>,
+) -> Result<bool, DbErr> {
+    if let Some(answer) = known.get(project_id) {
+        return Ok(*answer);
+    }
+    let answer = is_in_project(session, project_id, person).await?;
+    known.insert(project_id.to_string(), answer);
+    Ok(answer)
+}
+
+/// The ids of the entries of `kind` ("ticket" or "doc") among the `related` of a turn's inputs.
+fn related_given(inputs: &Map<String, Value>, kind: &str) -> Vec<String> {
+    let related = inputs.get("related").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
+    let of_kind = related.iter().filter(|r| r["kind"] == kind);
+    of_kind.filter_map(|r| r["id"].as_str().map(str::to_string)).collect()
+}
+
 /// The text of a Docs page as it is now.
 async fn page_text(session: &Session, page: &docs_page::Model) -> Result<String, Error> {
     let version = docs_version::Entity::find()
@@ -497,14 +527,21 @@ async fn related(session: &Session, text: &str, project_id: Option<&str>, person
         .map_err(|e| Error::Other(e.to_string()))?;
     let mut out = Vec::new();
     let mut readable = HashMap::new();
+    let mut inside = HashMap::new();
     for item in found {
         if out.len() == RELATED_MAX {
             break;
         }
         let id = item.get("id").and_then(Value::as_str).unwrap_or("");
         let kind = item.get("kind").and_then(Value::as_str).unwrap_or("");
+        let mut status = None;
         let text = if kind == "ticket" {
-            ticket::Entity::find_by_id(id).one(session).await?.map(|t| t.description)
+            let Some(found) = ticket::Entity::find_by_id(id).one(session).await? else { continue };
+            if !sees_tickets_of(session, &found.project_id, person, &mut inside).await? {
+                continue;
+            }
+            status = Some(found.status);
+            Some(found.description)
         } else {
             let Some(page) = docs_page::Entity::find_by_id(id).one(session).await? else { continue };
             if !reads_docs_of(session, &page.project_id, person, &mut readable).await? {
@@ -512,12 +549,16 @@ async fn related(session: &Session, text: &str, project_id: Option<&str>, person
             }
             Some(page_text(session, &page).await?)
         };
-        out.push(json!({
+        let mut entry = json!({
             "kind": kind,
             "id": id,
             "title": item.get("title"),
             "excerpt": cut(&text.unwrap_or_default(), EXCERPT_MAX),
-        }));
+        });
+        if let Some(status) = status {
+            entry["status"] = json!(status);
+        }
+        out.push(entry);
     }
     Ok(Value::Array(out))
 }
@@ -532,6 +573,34 @@ async fn add_related(
 ) -> Result<(), Error> {
     if get_settings(session, project_id).await?.read_docs {
         inputs.insert("related".into(), related(session, text, project_id, person).await?);
+    }
+    Ok(())
+}
+
+/// Adds to `related` the Docs pages the ideas came from (those `person` may read), which the words of a question such
+/// as "What should we test next?" would not find.
+async fn add_source_docs(
+    session: &Session,
+    inputs: &mut Map<String, Value>,
+    found: &[idea_ticket::Model],
+    person: &str,
+) -> Result<(), Error> {
+    let Some(Value::Array(related)) = inputs.get_mut("related") else { return Ok(()) };
+    let mut readable = HashMap::new();
+    let mut added = 0;
+    for idea in found.iter().filter(|i| i.source == "doc") {
+        if added == RELATED_MAX {
+            break;
+        }
+        let source = loads(Some(idea.source_ref.as_str()), json!({}));
+        let Some(id) = source["id"].as_str().filter(|id| !related.iter().any(|r| r["id"] == *id)) else { continue };
+        let Some(page) = docs_page::Entity::find_by_id(id).one(session).await? else { continue };
+        if page.deleted_at.is_some() || !reads_docs_of(session, &page.project_id, person, &mut readable).await? {
+            continue;
+        }
+        let text = page_text(session, &page).await?;
+        related.push(json!({"kind": "doc", "id": page.id, "title": page.title, "excerpt": cut(&text, EXCERPT_MAX)}));
+        added += 1;
     }
     Ok(())
 }
@@ -616,13 +685,20 @@ pub async fn advise(session: &Session, idea_id: &str, person: &str) -> Result<Op
         .await?
         .into_iter()
         .filter(|o| o.id != idea.id)
-        .map(|o| json!({"id": o.id, "title": o.title}))
+        .map(|o| json!({"id": o.id, "title": o.title, "stage": o.stage}))
         .take(60)
         .collect();
     let stamp = idea.updated_at.clone();
+    let mut card = content(session, &idea).await?;
+    // where it came from and why it was set aside before, which a person reads when sorting it
+    card["source"] = json!(idea.source);
+    card["park_note"] = json!(idea.park_note);
     let mut inputs = Map::new();
-    inputs.insert("idea".into(), content(session, &idea).await?);
+    inputs.insert("idea".into(), card);
     inputs.insert("others".into(), Value::Array(others.clone()));
+    add_related(session, &mut inputs, &words_of(&idea), idea.project_id.as_deref(), person).await?;
+    let docs = related_given(&inputs, "doc");
+    let tickets = related_given(&inputs, "ticket");
     let name = sessions::idea_name(&idea.id);
     let of = idea.project_id.as_deref();
     let out = turn(&project_id, of, &name, "idea-triage", inputs, person, false).await?;
@@ -642,6 +718,26 @@ pub async fn advise(session: &Session, idea_id: &str, person: &str) -> Result<Op
     if action == "merge" && !data.get("target_id").and_then(Value::as_str).is_some_and(|t| known.contains(t)) {
         action = "none".to_string();
     }
+    let reasons: Vec<String> = list_of(&data, "reasons")
+        .iter()
+        .filter_map(Value::as_str)
+        .map(str::trim)
+        .filter(|r| !r.is_empty())
+        .take(REASONS_MAX)
+        .map(|r| if r.chars().count() > 200 { format!("{}…", clip(r, 199)) } else { r.to_string() })
+        .collect();
+    let target = if action == "merge" { data.get("target_id").and_then(Value::as_str) } else { None };
+    let similarity = match target {
+        Some(target) => similarity_to(session, &idea, target).await?,
+        None => None,
+    };
+    let facts = json!({
+        "reasons": reasons,
+        "ideas_read": others.len() + 1,
+        "docs": docs,
+        "tickets": tickets,
+        "similarity": similarity,
+    });
     let open = idea_advice::Entity::find()
         .filter(idea_advice::Column::IdeaId.eq(idea.id.as_str()))
         .filter(idea_advice::Column::State.eq("open"))
@@ -668,13 +764,66 @@ pub async fn advise(session: &Session, idea_id: &str, person: &str) -> Result<Op
     });
     row.idea_stamp = Set(stamp);
     row.cost = Set(out.cost.into());
+    row.facts = Set(Some(facts.to_string()));
     let row = row.insert(session).await?;
     session.commit().await?;
     Ok(if action == "none" { None } else { Some(row) })
 }
 
-/// Open advice for the ideas, each marked `stale` when the idea changed after the AI read it.
-pub async fn advice_for(session: &Session, idea_ids: &[String], include_none: bool) -> Result<Vec<Value>, DbErr> {
+/// How alike an idea and the one it should merge into are, 0 to 1, scored like the duplicate box of Triage; None
+/// below the score at which that box shows anything.
+async fn similarity_to(session: &Session, idea: &idea_ticket::Model, target: &str) -> Result<Option<f64>, Error> {
+    let body = if idea.body.is_empty() { &idea.description } else { &idea.body };
+    let text = format!("{} {body}", idea.title);
+    let of = idea.project_id.as_deref();
+    let found = find_similar(session, &text, Some(&idea.id), of, &["idea"], usize::MAX, MIN_SCORE)
+        .await
+        .map_err(|e| Error::Other(e.to_string()))?;
+    let hit = found.iter().find(|i| i.get("id").and_then(Value::as_str) == Some(target));
+    Ok(hit.and_then(|i| i.get("score")).and_then(Value::as_f64))
+}
+
+/// Whether `person` may read every one of these Docs pages.
+async fn reads_all(
+    session: &Session,
+    pages: &[Value],
+    person: &str,
+    known: &mut HashMap<String, bool>,
+) -> Result<bool, Error> {
+    for id in pages.iter().filter_map(Value::as_str) {
+        let Some(page) = docs_page::Entity::find_by_id(id).one(session).await? else { return Ok(false) };
+        if !reads_docs_of(session, &page.project_id, person, known).await? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// Whether `person` belongs to the project of every one of these tickets.
+async fn sees_all_tickets(
+    session: &Session,
+    tickets: &[Value],
+    person: &str,
+    known: &mut HashMap<String, bool>,
+) -> Result<bool, DbErr> {
+    for id in tickets.iter().filter_map(Value::as_str) {
+        let Some(found) = ticket::Entity::find_by_id(id).one(session).await? else { return Ok(false) };
+        if !sees_tickets_of(session, &found.project_id, person, known).await? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// Open advice for the ideas as `person` may see it, each marked `stale` when the idea changed after the AI read it
+/// or the idea to merge into has left the open stages (then also `target_gone`). The reasons of advice made from a
+/// Docs page the person may not read, or from a ticket of a project they are not in, are left out (`hidden`).
+pub async fn advice_for(
+    session: &Session,
+    idea_ids: &[String],
+    include_none: bool,
+    person: &str,
+) -> Result<Vec<Value>, Error> {
     if idea_ids.is_empty() {
         return Ok(Vec::new());
     }
@@ -685,6 +834,8 @@ pub async fn advice_for(session: &Session, idea_ids: &[String], include_none: bo
         .all(session)
         .await?;
     let mut out = Vec::new();
+    let mut readable = HashMap::new();
+    let mut inside = HashMap::new();
     for a in rows {
         if a.action == "none" && !include_none {
             continue;
@@ -694,21 +845,47 @@ pub async fn advice_for(session: &Session, idea_ids: &[String], include_none: bo
             Some(id) => idea_ticket::Entity::find_by_id(id).one(session).await?,
             None => None,
         };
-        let stale = idea.as_ref().is_some_and(|i| !a.idea_stamp.is_empty() && i.updated_at != a.idea_stamp);
-        out.push(json!({
+        let gone = a.action == "merge" && target.as_ref().is_none_or(|t| OPEN_STAGES_OFF.contains(&t.stage.as_str()));
+        let stale = gone || idea.as_ref().is_some_and(|i| !a.idea_stamp.is_empty() && i.updated_at != a.idea_stamp);
+        let votes = match &target {
+            Some(t) => {
+                idea_vote::Entity::find().filter(idea_vote::Column::IdeaId.eq(t.id.as_str())).count(session).await?
+            }
+            None => 0,
+        };
+        let facts = a.facts.as_deref().and_then(|f| serde_json::from_str::<Value>(f).ok()).unwrap_or(Value::Null);
+        let docs = facts["docs"].as_array().map_or(&[][..], Vec::as_slice);
+        let tickets = facts["tickets"].as_array().map_or(&[][..], Vec::as_slice);
+        let shown = reads_all(session, docs, person, &mut readable).await?
+            && sees_all_tickets(session, tickets, person, &mut inside).await?;
+        let reasons = if shown { facts["reasons"].as_array().cloned().unwrap_or_default() } else { Vec::new() };
+        let mut entry = json!({
             "id": a.id,
             "idea_id": a.idea_id,
             "action": a.action,
-            "reason": a.reason,
+            "reason": if shown { a.reason.as_str() } else { "" },
+            "reasons": reasons,
+            "ideas_read": facts["ideas_read"],
+            "docs_read": if shown { docs.len() } else { 0 },
+            "similarity": facts["similarity"],
             "confidence": a.confidence,
             "target_id": a.target_id,
+            "target_stage": target.as_ref().map(|t| t.stage.clone()),
+            "target_votes": votes,
             "target_title": target.map(|t| t.title),
             "archive_reason": a.archive_reason,
             "park_days": a.park_days,
             "cost": a.cost,
             "created_at": a.created_at,
             "stale": stale,
-        }));
+        });
+        if gone {
+            entry["target_gone"] = json!(true);
+        }
+        if !shown {
+            entry["hidden"] = json!(true);
+        }
+        out.push(entry);
     }
     Ok(out)
 }
@@ -735,7 +912,144 @@ fn list_of(data: &Map<String, Value>, key: &str) -> Vec<Value> {
     }
 }
 
-/// Answer a question about the ideas in view, naming the ideas it used.
+/// An assumption the model was given, and whether a test ticket already tests it.
+struct Given {
+    idea_id: String,
+    text: String,
+    tested: bool,
+}
+
+/// The open assumptions of `found`, as the model is given them (per idea id), and each by its id. Those of high impact
+/// come first when there are more than `ASSUMPTIONS_MAX`. `tickets` gets the test tickets the person may see, when the
+/// AI may read tickets.
+async fn open_assumptions(
+    session: &Session,
+    found: &[idea_ticket::Model],
+    read_tickets: bool,
+    person: &str,
+    tickets: &mut HashMap<String, (String, String)>,
+) -> Result<(HashMap<String, Vec<Value>>, HashMap<String, Given>), Error> {
+    let ids: Vec<&str> = found.iter().map(|i| i.id.as_str()).collect();
+    let mut rows = idea_assumption::Entity::find()
+        .filter(idea_assumption::Column::IdeaId.is_in(ids.clone()))
+        .filter(idea_assumption::Column::Status.is_not_in(["validated", "disproved"]))
+        .order_by_asc(idea_assumption::Column::Position)
+        .all(session)
+        .await?;
+    let rank = |impact: &str| match impact {
+        "high" => 0,
+        "medium" => 1,
+        _ => 2,
+    };
+    let at: HashMap<&str, usize> = ids.iter().enumerate().map(|(n, id)| (*id, n)).collect();
+    rows.sort_by_key(|a| (rank(&a.impact), at.get(a.idea_id.as_str()).copied(), a.position));
+    rows.truncate(ASSUMPTIONS_MAX);
+    let mut by_idea: HashMap<String, Vec<Value>> = HashMap::new();
+    let mut given = HashMap::new();
+    let mut inside = HashMap::new();
+    for a in rows {
+        let evidence = idea_evidence::Entity::find()
+            .filter(idea_evidence::Column::AssumptionId.eq(a.id.as_str()))
+            .count(session)
+            .await?;
+        let test = match a.test_ticket_id.as_deref().filter(|t| !t.is_empty()) {
+            Some(id) => ticket::Entity::find_by_id(id).one(session).await?,
+            None => None,
+        };
+        let tested = test.is_some();
+        let test = match test {
+            None => Value::Null,
+            Some(t) if read_tickets && sees_tickets_of(session, &t.project_id, person, &mut inside).await? => {
+                let shown = json!({"id": t.id, "title": t.title, "status": t.status, "due": t.due_date});
+                tickets.insert(t.id, (t.title, t.status));
+                shown
+            }
+            Some(_) => json!("exists"),
+        };
+        by_idea.entry(a.idea_id.clone()).or_default().push(json!({
+            "id": a.id,
+            "text": clip(&a.text, 300),
+            "impact": a.impact,
+            "status": a.status,
+            "evidence": evidence,
+            "test_ticket": test,
+        }));
+        given.insert(a.id, Given { idea_id: a.idea_id, text: a.text, tested });
+    }
+    Ok((by_idea, given))
+}
+
+/// The next steps of an answer that a button can do: "Create test ticket" for an open assumption with no test, of an
+/// idea that has a project and that the person may change, and "Open the idea". Nothing else gets a button.
+async fn ask_actions(
+    session: &Session,
+    data: &Map<String, Value>,
+    found: &HashMap<&str, &idea_ticket::Model>,
+    given: &HashMap<String, Given>,
+    person: &str,
+) -> Result<Vec<Value>, Error> {
+    let mut create = Vec::new();
+    let mut open: Vec<(&str, Value)> = Vec::new();
+    for a in list_of(data, "actions") {
+        let Some(a) = a.as_object() else { continue };
+        let label = a.get("title").or_else(|| a.get("label")).and_then(Value::as_str).map(|t| clip(t, 200));
+        let id = a
+            .get("idea_id")
+            .and_then(Value::as_str)
+            .into_iter()
+            .chain(a.get("idea_ids").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str))
+            .find_map(|id| found.get(id).map(|i| i.id.as_str()));
+        match a.get("kind").and_then(Value::as_str) {
+            Some("create_test_ticket") => {
+                let Some(assumption_id) = a.get("assumption_id").and_then(Value::as_str) else { continue };
+                let Some(g) = given.get(assumption_id) else { continue };
+                let Some(idea) = found.get(g.idea_id.as_str()) else { continue };
+                // the idea can be opened whether or not its test ticket may be created
+                open.push((idea.id.as_str(), Value::Null));
+                if g.tested || idea.project_id.is_none() || !may_edit_idea(session, idea, person).await? {
+                    continue;
+                }
+                let mut action = json!({
+                    "kind": "create_test_ticket",
+                    "idea_id": idea.id,
+                    "idea_title": idea.title,
+                    "assumption_id": assumption_id,
+                    "assumption_text": g.text,
+                });
+                if let Some(title) = a.get("title").and_then(Value::as_str).filter(|t| !t.trim().is_empty()) {
+                    action["title"] = json!(clip(title, 200));
+                }
+                if create.is_empty() {
+                    create.push(action);
+                }
+            }
+            Some("open_idea") => {
+                if let Some(id) = id {
+                    open.push((id, label.map_or(Value::Null, Value::String)));
+                }
+            }
+            _ => {}
+        }
+    }
+    // the idea of the offered test ticket is the first one to open
+    if let Some(offered) = create.first().and_then(|c: &Value| c["idea_id"].as_str()) {
+        open.sort_by_key(|(id, _)| *id != offered);
+    }
+    let mut seen = HashSet::new();
+    let open = open.into_iter().filter(|(id, _)| seen.insert(*id)).filter_map(|(id, label)| {
+        let idea = found.get(id)?;
+        Some(json!({"kind": "open_idea", "idea_id": id, "idea_title": idea.title, "title": label}))
+    });
+    create.extend(open);
+    create.truncate(3);
+    Ok(create)
+}
+
+/// Answer a question about the ideas in view, naming the ideas, tickets and Docs it used.
+///
+/// # Errors
+///
+/// `bad_answer` when the model's answer is not the JSON asked for: its text is never passed on.
 pub async fn ask(
     session: &Session,
     question: &str,
@@ -745,50 +1059,67 @@ pub async fn ask(
 ) -> Result<Map<String, Value>, Error> {
     let booking = require(session, project_id, Some("ask")).await?;
     let found = ideas(session, project_id, scope, 80).await?;
+    let read_docs = get_settings(session, project_id).await?.read_docs;
+    // ticket id to title and status: the only tickets a source may name
+    let mut tickets = HashMap::new();
+    let (mut assumptions, given) = open_assumptions(session, &found, read_docs, person, &mut tickets).await?;
+    let listed = found.iter().map(|i| {
+        let mut idea = brief(i, None);
+        if let Some(open) = assumptions.remove(&i.id) {
+            idea["open_assumptions"] = Value::Array(open);
+        }
+        idea
+    });
     let mut inputs = Map::new();
     inputs.insert("question".into(), json!(question));
     inputs.insert("scope".into(), json!(scope));
-    inputs.insert("ideas".into(), Value::Array(found.iter().map(|i| brief(i, None)).collect()));
+    inputs.insert("ideas".into(), Value::Array(listed.collect()));
     add_related(session, &mut inputs, question, project_id, person).await?;
+    if read_docs {
+        add_source_docs(session, &mut inputs, &found, person).await?;
+    }
+    let mut docs = HashMap::new();
+    for r in inputs.get("related").and_then(Value::as_array).map_or(&[][..], Vec::as_slice) {
+        let (Some(id), Some(title)) = (r["id"].as_str(), r["title"].as_str()) else { continue };
+        if r["kind"] == "doc" {
+            docs.insert(id.to_string(), title.to_string());
+        } else {
+            let status = r["status"].as_str().unwrap_or("").to_string();
+            tickets.insert(id.to_string(), (title.to_string(), status));
+        }
+    }
     let name = format!("idea-ask:{}", project_id.filter(|p| !p.is_empty()).unwrap_or("all"));
     let out = turn(&booking, project_id, &name, "idea-ask", inputs, person, false).await?;
     let data = out.data();
-    let known: HashMap<&str, &str> = found.iter().map(|i| (i.id.as_str(), i.title.as_str())).collect();
-    let mut actions = Vec::new();
-    for a in list_of(&data, "actions") {
-        let ids: Vec<&str> = match a.as_object() {
-            Some(map) => match map.get("idea_ids") {
-                Some(Value::Array(items)) => {
-                    items.iter().filter_map(Value::as_str).filter(|x| known.contains_key(x)).collect()
-                }
-                _ => Vec::new(),
-            },
-            None => Vec::new(),
-        };
-        if let Some(first) = ids.first() {
-            actions.push(json!({
-                "kind": "open_idea",
-                "idea_id": first,
-                "idea_title": known[first],
-                "title": a.get("label").cloned().unwrap_or(Value::Null),
-            }));
-        }
-    }
+    let Some(answer) = data.get("answer").and_then(Value::as_str).filter(|a| !a.trim().is_empty()) else {
+        return Err(IdeaAiError::new("bad_answer", "The AI gave an answer that could not be used.").into());
+    };
+    let known: HashMap<&str, &idea_ticket::Model> = found.iter().map(|i| (i.id.as_str(), i)).collect();
+    // the titles are the board's own, never the model's
+    let mut seen = HashSet::new();
     let mut sources = Vec::new();
     for s in list_of(&data, "sources") {
-        let Some(id) = s.get("id").and_then(Value::as_str).filter(|id| known.contains_key(id)) else { continue };
-        let title = s.get("title").filter(|t| pyjson::truthy(t)).cloned().unwrap_or_else(|| json!(known[id]));
-        sources.push(json!({"id": id, "title": title}));
+        let Some(id) = s.get("id").and_then(Value::as_str) else { continue };
+        let source = if let Some(idea) = known.get(id) {
+            json!({"kind": "idea", "id": id, "title": idea.title, "stage": idea.stage})
+        } else if let Some((title, status)) = tickets.get(id) {
+            json!({"kind": "ticket", "id": id, "title": title, "status": status})
+        } else if let Some(title) = docs.get(id) {
+            json!({"kind": "doc", "id": id, "title": title})
+        } else {
+            continue;
+        };
+        if seen.insert(id.to_string()) && sources.len() < SOURCES_MAX {
+            sources.push(source);
+        }
     }
-    actions.truncate(3);
+    let actions = ask_actions(session, &data, &known, &given, person).await?;
     let mut result = Map::new();
-    result.insert(
-        "answer".into(),
-        data.get("answer").filter(|v| pyjson::truthy(v)).cloned().unwrap_or_else(|| json!(out.text)),
-    );
+    result.insert("answer".into(), json!(answer));
     result.insert("sources".into(), Value::Array(sources));
     result.insert("actions".into(), Value::Array(actions));
     result.insert("ideas_read".into(), json!(found.len()));
+    result.insert("assumptions_read".into(), json!(given.len()));
     result.insert("member".into(), json!(out.member));
     result.insert("cost".into(), json!(out.cost));
     Ok(result)

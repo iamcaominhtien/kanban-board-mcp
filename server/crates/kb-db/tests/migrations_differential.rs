@@ -71,7 +71,8 @@ fn allowed_differences() -> Vec<(&'static str, &'static str, &'static Regex, &'s
 
 /// Post-Python Rust migrations add columns that the 4.x Python expected dumps do not have: the table, the column and
 /// what the column adds to the table's SQL on SQLite.
-const POST_PYTHON: [(&str, &str, &str); 4] = [
+const POST_PYTHON: [(&str, &str, &str); 5] = [
+    ("idea_advice", "facts", ", facts VARCHAR"),
     ("ticket", "block_done_if_tester_incomplete", ", block_done_if_tester_incomplete BOOLEAN DEFAULT 0 NOT NULL"),
     ("idea_ticket", "body_rev", ", body_rev INTEGER DEFAULT 0 NOT NULL"),
     ("idea_ticket", "body_by", ", body_by VARCHAR"),

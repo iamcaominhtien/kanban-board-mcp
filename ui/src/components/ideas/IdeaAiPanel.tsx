@@ -39,6 +39,14 @@ export function failureText(error: string): string {
   return `${error} Nothing was changed.${/try again/i.test(error) ? '' : ' Try again, or sort by hand.'}`;
 }
 
+/** " (07:00 your time)": midnight UTC on this computer's clock; nothing where the two are the same. */
+function localMidnightUtc(): string {
+  const next = new Date();
+  next.setUTCHours(24, 0, 0, 0);
+  if (next.getTimezoneOffset() === 0) return '';
+  return ` (${next.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} your time)`;
+}
+
 /**
  * Why AI help is not available, in the words of the design ("AI help is off", "AI help is not available right now", "paused until
  * tomorrow"); null when it is on.
@@ -60,7 +68,7 @@ export function AiUnavailable({ status, onOpenSettings }: { status: IdeaAiStatus
         <b>{title}</b>
         <div>
           {status.state === 'cap'
-            ? `Idea Space used its $${status.cap.toFixed(2)} cap. Suggestions already made are still there.`
+            ? `${status.limited ? 'Ideas outside one project used their' : 'This project used its'} $${status.cap.toFixed(2)} daily cap, which starts again at midnight UTC${localMidnightUtc()}. Suggestions already made are still there.`
             : status.message}
         </div>
       </div>
@@ -433,7 +441,7 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
     return (
       <>
         <div className="is-draft">
-          <MarkdownRenderer docs={idea.projectId ? { projectId: idea.projectId } : undefined}>
+          <MarkdownRenderer untrusted docs={idea.projectId ? { projectId: idea.projectId } : undefined}>
             {r.answer ?? ''}
           </MarkdownRenderer>
           <AiSave

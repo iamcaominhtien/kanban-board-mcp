@@ -84,6 +84,11 @@ interface MarkdownRendererProps {
   plain?: boolean;
   /** Render a single line inline (acceptance criteria): paragraphs are unwrapped. */
   inline?: boolean;
+  /**
+   * Text a model wrote: nothing in it is fetched from another host without a press, so that text which steers the
+   * model cannot send what it read in the address of a picture.
+   */
+  untrusted?: boolean;
 }
 
 function MarkdownImage({ src, alt, ...props }: React.ImgHTMLAttributes<HTMLImageElement>) {
@@ -149,8 +154,9 @@ function MarkdownImage({ src, alt, ...props }: React.ImgHTMLAttributes<HTMLImage
  * @param props.docs - Options for resolving doc references.
  * @param props.plain - Never turn references into pills (e.g. raw previews).
  * @param props.inline - Render a single line inline: paragraphs are unwrapped.
+ * @param props.untrusted - A model wrote the text: draw no picture or video from another host.
  */
-function MarkdownRendererImpl({ children, docs: docsProp, plain, inline }: MarkdownRendererProps) {
+function MarkdownRendererImpl({ children, docs: docsProp, plain, inline, untrusted }: MarkdownRendererProps) {
   const Wrapper = (inline ? 'span' : 'div') as 'div';
   const refs = useDocsRefs();
   const toast = useToast();
@@ -300,6 +306,13 @@ function MarkdownRendererImpl({ children, docs: docsProp, plain, inline }: Markd
                 small
               />
             );
+          // only an upload of this app is drawn: any other picture is a link to press
+          if (untrusted && src && !src.startsWith('/uploads/'))
+            return (
+              <a href={src} target="_blank" rel="noopener noreferrer">
+                {alt || src}
+              </a>
+            );
           return <MarkdownImage src={src} alt={alt} {...props} />;
         },
         a: ({ href, children, ...props }) => {
@@ -351,7 +364,7 @@ function MarkdownRendererImpl({ children, docs: docsProp, plain, inline }: Markd
               />
             );
           }
-          if (href && (href.startsWith('/uploads/') || href.includes('/uploads/'))) {
+          if (href && (href.startsWith('/uploads/') || (!untrusted && href.includes('/uploads/')))) {
             const fileName = typeof children === 'string' ? children : String(children || '');
             if (isVideoName(fileName) || isVideoName(href)) {
               // a video plays right where it is posted (the card under it still opens the full preview)

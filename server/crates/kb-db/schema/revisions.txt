@@ -83,3 +83,4 @@ e4b6d8f0a2c3 d2f4a6c8e0b1 e4b6d8f0a2c3_docs_rich_tables.py
 f8a1b2c3d4e5 e4b6d8f0a2c3 f8a1b2c3d4e5_add_tester_done_guard.py
 a9c3e5b7d1f4 f8a1b2c3d4e5 a9c3e5b7d1f4_add_idea_body_rev.py
 c1e3a5b7d9f2 a9c3e5b7d1f4 c1e3a5b7d9f2_idea_weekly_grooming_off.py
+d4a6c8e0b2f4 c1e3a5b7d9f2 d4a6c8e0b2f4_idea_advice_facts.py

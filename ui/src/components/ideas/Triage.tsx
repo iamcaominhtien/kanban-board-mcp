@@ -39,7 +39,7 @@ import { pageEvidence } from './pageEvidence';
 import { MarkdownRenderer } from '../MarkdownRenderer';
 import { useProjectRights } from './ideaRights';
 import { DigestCard } from './DigestCard';
-import { AdviceBar, AdviceCard, AdviceSwitch, RowAdvice, useAcceptAdvice } from './IdeaAiExtras';
+import { AdviceBar, AdviceCard, AdviceCount, AdviceSwitch, RowAdvice, useAcceptAdvice } from './IdeaAiExtras';
 import { IdeaIcon, type IdeaIconName } from './ideaIcons';
 
 interface Props {
@@ -164,7 +164,11 @@ export function Triage({
 
   const acceptAdvice = useAcceptAdvice();
   // an accepted advice parks for the days it suggests, and is marked accepted once the move is done
-  const fromAdvice = (a: IdeaAdvice): FromAdvice => ({ parkDays: a.parkDays, onAccepted: () => acceptAdvice(a.id) });
+  const fromAdvice = (a: IdeaAdvice): FromAdvice => ({
+    parkDays: a.parkDays,
+    target: a.targetId ? { id: a.targetId, title: a.targetTitle ?? a.targetId, stage: a.targetStage } : undefined,
+    onAccepted: () => acceptAdvice(a.id),
+  });
   // a viewer decides nothing: the keys and the buttons are off, and the note above says why
   const decide = useCallback((d: Decision) => current?.canEdit && moves.decide(current, d), [current, moves]);
 
@@ -325,7 +329,11 @@ export function Triage({
           <div className="is-inbox-title">
             <b>Inbox</b> <span className="is-count-amber">{ideas.length} to sort</span>
             <span className="is-grow" />
-            <span className="is-muted">newest first</span>
+            <AdviceCount
+              projectId={aiProject}
+              ideaIds={ideas.filter((i) => i.canEdit).map((i) => i.id)}
+              fallback="newest first"
+            />
           </div>
           {ideas.some((i) => i.canEdit) && (
             <AdviceBar
@@ -441,6 +449,13 @@ export function Triage({
                 )}
               </div>
             )}
+            <AdviceCard
+              readOnly={!current.canEdit}
+              projectId={current.projectId}
+              ideaId={current.id}
+              onOpenIdea={onOpenIdea}
+              onAccept={(decision, advice) => current && moves.decide(current, decision, fromAdvice(advice))}
+            />
             {current.sourceRef.quote ? (
               <blockquote className="is-focus-quote">
                 “{current.sourceRef.quote}”
@@ -588,15 +603,6 @@ export function Triage({
                 </button>
               </div>
             )}
-
-            <div>
-              <AdviceCard
-                readOnly={!current.canEdit}
-                projectId={current.projectId}
-                ideaId={current.id}
-                onAccept={(decision, advice) => current && moves.decide(current, decision, fromAdvice(advice))}
-              />
-            </div>
           </div>
           <div className="is-focus-foot">
             <div className="is-label">What do you want to do with it?</div>

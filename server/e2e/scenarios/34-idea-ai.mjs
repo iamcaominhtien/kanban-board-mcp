@@ -123,12 +123,12 @@ export default {
       await row('Night theme').getByText('Not a priority this quarter.').waitFor({ state: 'detached' });
       await bar.getByTestId('bulk-accept').getByText('Accept Keep').waitFor();
     });
-    await s.step('the idea in focus shows the advice card with Why', async () => {
+    await s.step('the idea in focus shows the advice card: why, and what was read', async () => {
       const card = p.getByTestId('advice-card');
       await card.waitFor();
-      await card.getByText('Worth exploring now.').first().waitFor();
-      await card.getByRole('button', { name: /^Why .* suggests Keep/ }).click();
-      await card.getByText(/ago|just now|now/i).first().waitFor();
+      await card.getByText(/^Why .* suggests Keep$/).waitFor();
+      await card.getByRole('listitem').filter({ hasText: 'Worth exploring now.' }).waitFor();
+      await card.getByText(/Read \d+ ideas?.* · (just now|\d+. ago)/).waitFor();
     });
     await s.step('an idea edited after the advice makes it stale: no Accept, Ask again on the card', async () => {
       const r = await p.request.patch(`${base}/api/idea-tickets/IDEA-3/page`, { data: { body: 'Edited after the AI read it.' } });
@@ -160,6 +160,27 @@ export default {
       const quiet = await api('/api/idea-ai/advice?idea_ids=IDEA-3');
       if (quiet.length) throw new Error('none advice listed without include_none');
     });
+    await s.step('Merge into it opens the dialog with the advised idea chosen, also when the words differ', async () => {
+      const advise = async () => {
+        const r = await p.request.post(`${base}/api/idea-ai/advice`, { data: { idea_ids: ['IDEA-3'] } });
+        if (!r.ok()) throw new Error('advice ' + r.status() + await r.text());
+        await p.reload();
+        await p.getByRole('button', { name: 'Idea Space' }).click();
+        await openInbox();
+        await p.getByRole('button', { name: /^Dark theme/ }).first().click();
+      };
+      answers({ 'idea-triage': { action: 'merge', target_id: 'IDEA-1', confidence: 'high', reason: 'Same goal.' } });
+      await advise();
+      await p.getByTestId('advice-card').getByRole('button', { name: 'Merge into it' }).click();
+      const d = p.getByRole('dialog', { name: 'Merge into another idea' });
+      await d.getByRole('radio', { name: /Offline mode/, checked: true }).waitFor();
+      await p.keyboard.press('Escape');
+      await d.waitFor({ state: 'detached' });
+      // leave the idea as the step before left it
+      answers({ 'idea-triage': NONE });
+      await advise();
+      await p.getByTestId('row-not-sure-IDEA-3').waitFor();
+    });
     await s.step('Accept Keep: one confirmation lists the move, then the idea is Exploring', async () => {
       const bar = p.getByTestId('advice-bar');
       await bar.getByTestId('bulk-accept').click();
@@ -185,6 +206,77 @@ export default {
       await sw.click();
       await p.getByText('AI advice is on for this project').waitFor();
       await p.getByTestId('advice-bar').getByRole('button', { name: /Get advice|Ask again/ }).waitFor();
+    });
+
+    await s.step('an answer that cannot be used is said with Try again, never as "0 suggestions" or as raw text', async () => {
+      answers({}, { FAKE_CLAUDE_ASSISTANT_TEXT: 'Sorry, I cannot do that.' });
+      const bar = p.getByTestId('advice-bar');
+      await bar.getByRole('button', { name: /Get advice|Ask again/ }).click();
+      const failed = p.getByTestId('no-answer');
+      await failed.getByText('Idea AI did not answer').waitFor();
+      await failed.getByText(/Nothing was changed\./).waitFor();
+      if (await p.getByText('0 suggestions').count()) throw new Error('a failure read as 0 suggestions');
+      if (await p.getByText('Sorry, I cannot do that.').count()) throw new Error('the model text is on screen');
+      answers({ 'idea-triage': KEEP });
+      await failed.getByRole('button', { name: 'Try again' }).click();
+      await failed.waitFor({ state: 'detached' });
+      await row('Dark theme').getByText('Worth exploring now.').waitFor();
+    });
+    await s.step('at the daily cap the advice already made stays, and nothing can start a paid turn', async () => {
+      const pid = (await api('/projects'))[0].id;
+      const cap = async (value) => {
+        const r = await p.request.put(`${base}/api/idea-ai/settings?project_id=${pid}`, { data: { daily_cap: value } });
+        if (!r.ok()) throw new Error('cap ' + r.status() + await r.text());
+      };
+      await cap(0.01);
+      await p.getByTestId('ai-unavailable').getByText(/daily cap, which starts again at midnight UTC/).waitFor();
+      await row('Dark theme').getByText('Worth exploring now.').waitFor();
+      await p.getByTestId('advice-card').waitFor();
+      if (await p.getByRole('button', { name: /Get advice|Ask again/ }).count()) throw new Error('a paid turn can be started at the cap');
+      await cap(100);
+      await p.getByTestId('ai-unavailable').waitFor({ state: 'detached' });
+    });
+
+    // ---- Ask about ideas
+    await s.step('Ask: a failed answer says nothing was changed; Try again lists the sources; a ticket is made only on Create', async () => {
+      const text = 'Conflicts are rare';
+      const added = await p.request.post(`${base}/api/idea-tickets/IDEA-3/assumption-records`, { data: { text, impact: 'high' } });
+      if (!added.ok()) throw new Error('assumption ' + added.status() + await added.text());
+      const assumption = async () => {
+        const idea = await api('/api/idea-tickets/IDEA-3');
+        return (idea.assumption_records ?? idea.assumptions).find((a) => a.text === text);
+      };
+      const { id } = await assumption();
+      await p.getByTestId('triage-back').click();
+      await p.getByTestId('ask-button').click();
+      const panel = p.getByTestId('ask-panel');
+      answers({}, { FAKE_CLAUDE_ASSISTANT_TEXT: 'Just some words.' });
+      await panel.getByRole('button', { name: 'What should we test next?' }).click();
+      await panel.getByTestId('no-answer').getByText('Idea AI did not answer').waitFor();
+      answers({ 'idea-ask': { answer: 'Test the conflicts next.', sources: [{ id: 'IDEA-3' }], actions: [{ kind: 'create_test_ticket', assumption_id: id }] } });
+      await panel.getByTestId('no-answer').getByRole('button', { name: 'Try again' }).click();
+      const answer = panel.getByTestId('ask-answer');
+      await answer.getByText('Test the conflicts next.').waitFor();
+      await answer.getByRole('button', { name: 'Dark theme' }).waitFor();
+      await answer.getByText(/Read \d+ ideas, 1 assumption/).waitFor();
+      await answer.getByRole('button', { name: 'Open the idea' }).waitFor();
+      // the other starters stay above the box
+      await panel.getByRole('button', { name: 'Which ideas are stale?' }).waitFor();
+      await answer.getByRole('button', { name: 'Create test ticket' }).click();
+      const dialog = p.getByRole('dialog', { name: 'Create a test ticket' });
+      await dialog.getByLabel('Title').waitFor();
+      if ((await assumption()).test_ticket_id) throw new Error('a ticket was made without Create');
+      await dialog.getByTestId('create-test-confirm').click();
+      await answer.getByRole('button', { name: /^Created / }).waitFor();
+      if (!(await assumption()).test_ticket_id) throw new Error('the assumption has no test ticket');
+      // give the ticket an owner: the digest step further down counts test tickets that have none
+      const ticket = (await assumption()).test_ticket_id;
+      const pid = (await api('/projects'))[0].id;
+      const member = (await api(`/projects/${pid}/members`)).find((m) => m.kind !== 'ai') ?? (await api(`/projects/${pid}/members`))[0];
+      const owned = await p.request.patch(`${base}/tickets/${ticket}`, { data: { assignee: member.id } });
+      if (!owned.ok()) throw new Error('assignee ' + owned.status() + await owned.text());
+      await panel.getByRole('button', { name: 'Close' }).click();
+      await panel.waitFor({ state: 'detached' });
     });
 
     // ---- Shape with AI on the idea page
@@ -473,7 +565,7 @@ export default {
       };
       await cap(0.01);
       let bar = await showBar();
-      await bar.getByRole('status').getByText(/AI budget for ideas is used up/).waitFor();
+      await bar.getByRole('status').getByText(/AI budget for these ideas is used up/).waitFor();
       for (const a of ['improve', 'shorten', 'fix_spelling', 'explain', 'ask']) {
         if (!(await bar.getByTestId(`ea-bar-${a}`).isDisabled())) throw new Error(a + ' can still be pressed');
       }

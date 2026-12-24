@@ -20,6 +20,9 @@ use super::{
 use crate::assistant::{sessions, skills};
 use crate::seams;
 
+/// How the error of a turn that was stopped for saying nothing begins.
+pub(crate) const SILENT: &str = "The assistant said nothing for";
+
 /// The keyword arguments of `_run`.
 pub(super) struct RunArgs<'a> {
     pub name: &'a str,
@@ -254,10 +257,7 @@ pub(super) async fn run(run: &ai_run::Model, out: &mut Turn, args: RunArgs<'_>) 
     }
     if timed_out {
         out.state = "failed".to_string();
-        out.error = Some(format!(
-            "The assistant said nothing for {} minutes and was stopped.",
-            (timeout_s / 60.0).floor() as i64
-        ));
+        out.error = Some(format!("{SILENT} {} minutes and was stopped.", (timeout_s / 60.0).floor() as i64));
         return Ok(());
     }
     let Some(result) = result else {

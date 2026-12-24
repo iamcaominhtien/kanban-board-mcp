@@ -268,7 +268,9 @@ export function DigestCard({
       {digest.ai && note && (
         <div className="is-digest-note">
           <AiChip />
-          <MarkdownRenderer docs={projectId ? { projectId } : undefined}>{note}</MarkdownRenderer>
+          <MarkdownRenderer untrusted docs={projectId ? { projectId } : undefined}>
+            {note}
+          </MarkdownRenderer>
         </div>
       )}
       <div className="is-digest-foot">
