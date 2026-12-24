@@ -1,6 +1,7 @@
 import { useDialogFocus } from '../hooks/useDialogFocus';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { StartedAsIdea, TestsAssumption } from './ideas/ideaLinks';
+import { TicketCommentEvidence } from './ideas/UseAsEvidence';
 import { ideaPlace } from './ideas/ideaSource';
 import { useResolveAssumption } from '../api/ideas';
 import type { IssueType, Member, Priority, Status, Ticket, TicketBranch } from '../types';
@@ -2674,6 +2675,15 @@ function TicketModalInner({
                             updateCommentMutation.mutateAsync({ ticketId: ticket.id, commentId: cId, text: t })
                           }
                           onDelete={(cId) => deleteCommentMutation.mutateAsync({ ticketId: ticket.id, commentId: cId })}
+                          extraAction={
+                            ticket.fromIdeaId || ticket.testsAssumptionId
+                              ? (c, author) => (
+                                  <TicketCommentEvidence
+                                    comment={{ id: c.id, body: c.text, author, ticketId: ticket.id }}
+                                  />
+                                )
+                              : undefined
+                          }
                           onRestore={(cId) =>
                             restoreCommentMutation.mutateAsync({ ticketId: ticket.id, commentId: cId })
                           }

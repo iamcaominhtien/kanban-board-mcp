@@ -26,12 +26,24 @@ import { IdeaIcon, type IdeaIconName } from './ideaIcons';
 import { useMayChangeWords } from './ideaRights';
 import { LineIcon } from '../ui/LineIcon';
 import { MenuSelect } from '../ui/MenuSelect';
+import { personFor } from '../comments/commentUtils';
+import { UseAsEvidence } from './UseAsEvidence';
+import { commentEvidence } from './evidence';
 import { uploadAnyFile } from '../../api/tickets';
 
 const who = (a?: string | null) => (!a ? 'Someone' : a === 'user' ? 'You' : a === 'agent' ? 'AI agent' : a);
 
-/** Comments on the idea page. */
-export function IdeaComments({ idea, readOnly }: { idea: Idea; readOnly: boolean }) {
+/** Comments on the idea page; each can be used as evidence for an assumption. */
+export function IdeaComments({
+  idea,
+  readOnly,
+  canAttach,
+}: {
+  idea: Idea;
+  readOnly: boolean;
+  /** Whether a comment can be used as evidence: the idea can still be changed by this person. */
+  canAttach: boolean;
+}) {
   const list = useIdeaComments(idea.id);
   const add = useAddComment();
   const edit = useEditComment();
@@ -69,6 +81,12 @@ export function IdeaComments({ idea, readOnly }: { idea: Idea; readOnly: boolean
                 {c.editedAt ? ' · edited' : ''}
               </span>
               <span className="is-grow" />
+              {canAttach && editing?.id !== c.id && (
+                <UseAsEvidence
+                  idea={idea}
+                  piece={commentEvidence({ id: c.id, body: c.body, author: personFor(c.author, []).name })}
+                />
+              )}
               {!readOnly && mayChange(c.author) && editing?.id !== c.id && (
                 <>
                   <button

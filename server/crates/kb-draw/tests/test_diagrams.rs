@@ -472,7 +472,7 @@ async fn post_and_list_diagrams_answer_the_same() {
     assert_eq!(r.status, 422);
     assert_eq!(
         detail(&r),
-        json!({"code": "invalid_item", "message": "item_kind must be one of ('ticket', 'comment', 'doc')"})
+        json!({"code": "invalid_item", "message": "item_kind must be one of ('ticket', 'comment', 'doc', 'idea')"})
     );
     let r = c.post(&format!("/projects/{pid}/diagrams"), body(json!({"source": "not xml"}))).await;
     assert_eq!(r.status, 422);
@@ -516,6 +516,10 @@ async fn post_and_list_diagrams_answer_the_same() {
     let r = c.post(&format!("/projects/{pid}/diagrams"), body(json!({"svg": big_svg}))).await;
     assert_eq!(r.status, 413);
     assert_eq!(detail(&r)["part"], "preview");
+
+    // a drawing of an idea belongs to the idea
+    let r = c.post(&format!("/projects/{pid}/diagrams"), body(json!({"item_kind": "idea", "item_id": "IDEA-1"}))).await;
+    assert_eq!((r.status, &r.json()["item_kind"]), (201, &json!("idea")));
 }
 
 #[tokio::test]

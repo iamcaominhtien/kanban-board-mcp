@@ -23,7 +23,8 @@ fn head(text: &str, n: usize) -> String {
 
 /// Attach a piece of evidence (comment, file, link, ticket, sketch, diagram or note) to assumptions.
 ///
-/// One piece of evidence can support many assumptions: pass several ids.
+/// One piece of evidence can support many assumptions: pass several ids. An assumption that already has the piece (the
+/// same kind and `reference`) keeps the one it has; when all of them have it, nothing is written.
 pub async fn add_evidence(
     session: &Session,
     idea_id: &str,
@@ -44,24 +45,29 @@ pub async fn add_evidence(
     }
     let mut idea = get_for_edit(session, idea_id).await?;
     let now = now();
+    let reference = pytext::strip(reference);
+    let mut added: Vec<&String> = Vec::new();
     for aid in assumption_ids {
         let a = find_assumption(&idea, aid)?;
+        if added.contains(&aid) || a.evidence.iter().any(|e| e.kind == kind && e.r#ref == reference) {
+            continue;
+        }
+        added.push(aid);
         let mut row = idea_evidence::new();
         row.assumption_id = Set(a.row.id.clone());
         row.kind = Set(kind.to_string());
         row.title = Set(pytext::strip(title).to_string());
-        row.r#ref = Set(pytext::strip(reference).to_string());
+        row.r#ref = Set(reference.to_string());
         row.created_by = Set(author.map(str::to_string));
         row.created_at = Set(now.clone());
         row.insert(session).await?;
     }
-    let shown = if pytext::strip(title).is_empty() {
-        head(pytext::strip(reference), 60)
-    } else {
-        pytext::strip(title).to_string()
-    };
+    if added.is_empty() {
+        return Ok(idea);
+    }
+    let shown = if pytext::strip(title).is_empty() { head(reference, 60) } else { pytext::strip(title).to_string() };
     let mut meta = Map::new();
-    meta.insert("assumptions".into(), json!(assumption_ids));
+    meta.insert("assumptions".into(), json!(added));
     add_trail(
         &mut idea.row,
         &format!("Evidence added ({kind}): {shown}"),

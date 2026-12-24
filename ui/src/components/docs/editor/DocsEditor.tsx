@@ -354,8 +354,9 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
   }, []);
   const diagramStarter = useDiagramStarter({
     projectId,
-    saveTo: `Docs › ${pageTitle || 'Untitled'}`,
-    itemKind: 'doc',
+    saveTo: sketchOwnerKind === 'idea' ? `idea “${pageTitle || 'Untitled'}”` : `Docs › ${pageTitle || 'Untitled'}`,
+    // a diagram of an idea's page belongs to the idea, as its sketches do
+    itemKind: sketchOwnerKind,
     itemId: currentPageId ?? undefined,
     onInsert: insertDiagram,
   });

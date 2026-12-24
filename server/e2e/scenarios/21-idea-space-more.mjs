@@ -30,12 +30,20 @@ export default {
     };
     const addAssumption = async (text, impact) => {
       await sections().getByRole('tab', { name: /^Assumptions/ }).click();
-      const box = p.getByRole('textbox', { name: 'New assumption' });
-      await box.fill(text);
-      // the table rows have an "Impact if wrong" select too: take the one in the add form
-      await p.locator('select[aria-label="Impact if wrong"]:not(table select)').selectOption({ label: impact });
-      await p.getByRole('button', { name: 'Add an assumption' }).click();
-      await p.getByText(text).first().waitFor();
+      const tab = p.getByTestId('assumptions-tab');
+      const row = tab.getByRole('row').filter({ hasText: text });
+      if (!(await tab.getByRole('textbox', { name: 'New assumption' }).count()))
+        await tab.getByRole('button', { name: 'Add an assumption' }).click();
+      await tab.getByRole('textbox', { name: 'New assumption' }).fill(text);
+      await p.keyboard.press('Enter');
+      await row.waitFor();
+      // a new one is of medium impact: the pill changes it
+      const level = impact.replace(' impact', '');
+      if (level !== 'Medium') {
+        await row.getByRole('button', { name: 'Impact if wrong' }).click();
+        await p.getByRole('option', { name: level }).click();
+        await row.locator(`.is-impact-${level.toLowerCase()}`).waitFor();
+      }
     };
 
     await s.step('set up: a project with an AI team and three ideas in the Inbox', async () => {
@@ -95,21 +103,23 @@ export default {
       await sections().getByRole('tab', { name: /^Evidence/ }).click();
       const tab = p.getByTestId('evidence-tab');
       await tab.getByRole('heading', { name: 'No evidence yet' }).waitFor();
-      await tab.getByText('Add evidence').waitFor();
-      await tab.getByRole('combobox', { name: 'Kind of evidence' }).waitFor();
-      s.note('evidence kinds', await tab.getByRole('combobox', { name: 'Kind of evidence' }).locator('option').allInnerTexts());
+      await tab.getByRole('button', { name: 'Add comment, file, link or sketch' }).click();
+      const kinds = await tab.getByRole('group', { name: 'Kind of evidence' }).locator('[aria-pressed]').allInnerTexts();
+      if (kinds.join() !== 'Comment,File,Link,Sketch,Diagram,Ticket,Note') throw new Error('kinds ' + kinds);
     });
     await s.step('add a link as evidence for the first assumption', async () => {
       const tab = p.getByTestId('evidence-tab');
       const form = tab.getByTestId('evidence-form');
       await form.getByRole('checkbox', { name: 'People work on trains without signal' }).check();
-      await form.getByRole('textbox', { name: 'Evidence' }).fill('https://example.com/train-study');
+      await form.getByRole('button', { name: 'Link', exact: true }).click();
+      await form.getByRole('textbox', { name: 'Web address' }).fill('example.com/train-study');
       await form.getByRole('textbox', { name: 'Title' }).fill('Train study');
       await form.getByRole('button', { name: 'Add', exact: true }).click();
       const item = tab.getByRole('list', { name: 'Evidence' }).getByRole('listitem').first();
       await item.getByRole('link', { name: 'Train study' }).waitFor();
       await item.getByText(/Link · used by 1 assumption/).waitFor();
-      await item.getByText('Supports: People work on trains without signal').waitFor();
+      await item.getByRole('button', { name: 'used by 1 assumption' }).click();
+      await item.getByText('Supports: people work on trains without signal').waitFor();
       const href = await item.getByRole('link', { name: 'Train study' }).getAttribute('href');
       if (href !== 'https://example.com/train-study') throw new Error('link href ' + href);
       await sections().getByRole('tab', { name: /^Evidence 1/ }).waitFor();
@@ -117,28 +127,30 @@ export default {
     await s.step('one note supporting both assumptions', async () => {
       const tab = p.getByTestId('evidence-tab');
       const form = tab.getByTestId('evidence-form');
-      await form.getByRole('combobox', { name: 'Kind of evidence' }).selectOption({ label: 'Note' });
+      await tab.getByRole('button', { name: 'Add comment, file, link or sketch' }).click();
+      await form.getByRole('button', { name: 'Note', exact: true }).click();
       await form.getByRole('checkbox', { name: 'People work on trains without signal' }).check();
       await form.getByRole('checkbox', { name: 'Sync conflicts are rare' }).check();
-      await form.getByRole('textbox', { name: 'Evidence' }).fill('Two interviewees lost drafts on the metro');
+      await form.getByRole('textbox', { name: 'Note' }).fill('Two interviewees lost drafts on the metro');
       await form.getByRole('button', { name: 'Add', exact: true }).click();
       const note = tab.getByRole('listitem').filter({ hasText: 'Two interviewees lost drafts on the metro' });
       await note.getByText(/Note · used by 2 assumptions/).waitFor();
+      await note.getByRole('button', { name: 'used by 2 assumptions' }).click();
       await note.getByText('Supports: Sync conflicts are rare').waitFor();
-      // the tab counts the links between evidence and assumptions: the link once, the note for each of the two
-      await sections().getByRole('tab', { name: /^Evidence 3/ }).waitFor();
+      // the tab counts what it lists: the link and the note, each once
+      await sections().getByRole('tab', { name: /^Evidence 2/ }).waitFor();
     });
     await s.step('the Assumptions tab counts the evidence', async () => {
       await sections().getByRole('tab', { name: /^Assumptions/ }).click();
       const t = p.getByTestId('assumptions-tab');
-      await t.getByText('Sync conflicts are rare').waitFor();
-      s.note('assumptions table', (await t.innerText()).slice(0, 500));
+      await t.getByRole('row').filter({ hasText: 'work on trains' }).getByText('1 link, 1 note').waitFor();
+      await t.getByRole('row').filter({ hasText: 'Sync conflicts' }).getByText('1 note', { exact: true }).waitFor();
     });
     await s.step('remove the note: it is gone from both assumptions', async () => {
       await sections().getByRole('tab', { name: /^Evidence/ }).click();
       const tab = p.getByTestId('evidence-tab');
       const note = tab.getByRole('listitem').filter({ hasText: 'Two interviewees lost drafts on the metro' });
-      await note.getByRole('button', { name: 'Remove' }).click();
+      await note.getByRole('button', { name: /^Remove/ }).click();
       await note.waitFor({ state: 'detached' });
       await sections().getByRole('tab', { name: /^Evidence 1/ }).waitFor();
     });
@@ -388,7 +400,7 @@ export default {
       await p.getByRole('alert').getByRole('button', { name: 'Open', exact: true }).first().click();
       await p.getByRole('textbox', { name: 'Idea title' }).waitFor();
       await p.getByRole('tab', { name: /^Evidence\s*2$/ }).click();
-      await p.getByRole('img', { name: 'login.png' }).waitFor();
+      await p.getByRole('link', { name: 'login.png' }).waitFor();
       await p.getByText('https://example.com/bug').first().waitFor();
     });
     await s.step('Quick add says how far a similar idea is, and Triage marks the pair as similar', async () => {

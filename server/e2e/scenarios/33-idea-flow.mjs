@@ -514,32 +514,35 @@ export default {
       await sections().getByRole('tab', { name: /^Evidence/ }).click();
       const tab = p.getByTestId('evidence-tab');
       // the screenshot pasted in Quick idea is evidence already, although no assumption uses it
-      await tab.getByRole('img', { name: 'slow.png' }).waitFor();
+      await tab.getByRole('link', { name: 'slow.png' }).waitFor();
       await tab.getByText(/not used by an assumption yet/).waitFor();
+      await tab.getByRole('button', { name: 'Add comment, file, link or sketch' }).click();
       const form = tab.getByTestId('evidence-form');
       // one assumption only: it is chosen for you, there are no checkboxes
       expect(!(await form.getByRole('checkbox').count()), 'a single assumption needs no checkbox');
-      await form.getByRole('combobox', { name: 'Kind of evidence' }).selectOption({ label: 'Ticket' });
-      expect((await form.getByRole('textbox', { name: 'Evidence' }).getAttribute('placeholder')) === 'KAN-198', 'the ticket placeholder');
-      await form.getByRole('textbox', { name: 'Evidence' }).fill('ALP-1');
-      await form.getByRole('textbox', { name: 'Title' }).fill('Load time measurement');
-      await form.getByRole('button', { name: 'Add', exact: true }).click();
-      const item = tab.getByRole('list', { name: 'Evidence' }).getByRole('listitem').filter({ hasText: 'Load time measurement' });
+      await form.getByRole('button', { name: 'Ticket', exact: true }).click();
+      await form.getByRole('searchbox', { name: 'Find a ticket' }).fill('board load');
+      await form.getByRole('button', { name: /ALP-1/ }).click();
+      const item = tab.getByRole('list', { name: 'Evidence' }).getByRole('listitem').filter({ hasText: 'ALP-1 Measure the board load time' });
       await item.getByText(/Ticket · used by 1 assumption/).waitFor();
-      await item.getByText('Supports: The picture really is slow').waitFor();
+      await item.getByRole('button', { name: 'used by 1 assumption' }).click();
+      await item.getByText('Supports: the picture really is slow').waitFor();
       const ev = (await api('GET', '/api/idea-tickets/IDEA-4/evidence')).body;
       expect(ev.length === 1 && ev[0].kind === 'ticket' && ev[0].ref === 'ALP-1', 'ticket evidence: ' + JSON.stringify(ev));
       await sections().getByRole('tab', { name: /^Evidence 2/ }).waitFor();
     });
-    await s.step('Evidence: a note, then "Draw a sketch" adds a sketch as evidence with a thumbnail', async () => {
+    await s.step('Evidence: a note, then "Draw a sketch" adds a sketch as evidence; the picture of the page is used with one click', async () => {
       const tab = p.getByTestId('evidence-tab');
       const form = tab.getByTestId('evidence-form');
-      await form.getByRole('combobox', { name: 'Kind of evidence' }).selectOption({ label: 'Note' });
+      const add = tab.getByRole('button', { name: 'Add comment, file, link or sketch' });
+      await add.click();
+      await form.getByRole('button', { name: 'Note', exact: true }).click();
       expect(!(await form.getByRole('button', { name: 'Draw a sketch' }).count()), 'Draw a sketch is for the Sketch kind');
-      await form.getByRole('textbox', { name: 'Evidence' }).fill('Support says the board takes ten seconds');
+      await form.getByRole('textbox', { name: 'Note' }).fill('Support says the board takes ten seconds');
       await form.getByRole('button', { name: 'Add', exact: true }).click();
       await tab.getByRole('listitem').filter({ hasText: 'Support says the board takes ten seconds' }).getByText(/Note · used by 1 assumption/).waitFor();
-      await form.getByRole('combobox', { name: 'Kind of evidence' }).selectOption({ label: 'Sketch' });
+      await add.click();
+      await form.getByRole('button', { name: 'Sketch', exact: true }).click();
       await form.getByRole('button', { name: 'Draw a sketch' }).click();
       await p.getByRole('button', { name: 'Start drawing' }).click();
       const cv = p.locator('[data-testid="sketch-editor"] canvas').first();
@@ -553,11 +556,20 @@ export default {
       await ed.getByRole('textbox', { name: 'Name of the sketch' }).fill('Slow board timeline');
       await ed.getByRole('button', { name: 'Done' }).click();
       await ed.waitFor({ state: 'detached' });
-      const thumb = tab.getByRole('img', { name: 'Slow board timeline' });
-      await thumb.waitFor();
-      await tab.getByRole('listitem').filter({ has: p.getByRole('img', { name: 'Slow board timeline' }) }).getByText(/Sketch · used by 1 assumption/).waitFor();
+      const drawn = tab.getByRole('listitem').filter({ hasText: 'Slow board timeline' });
+      await drawn.getByText(/Sketch · used by 1 assumption/).waitFor();
+      // its name opens the drawing
+      await drawn.getByRole('button', { name: 'Slow board timeline', exact: true }).click();
+      await ed.waitFor();
+      await p.keyboard.press('Escape');
+      await ed.waitFor({ state: 'detached' });
       const ev = (await api('GET', '/api/idea-tickets/IDEA-4/evidence')).body;
       expect(ev.length === 3 && ev.some((e) => e.kind === 'sketch' && /sketch:sk_/.test(e.ref)), 'sketch evidence: ' + JSON.stringify(ev.map((e) => e.kind)));
+      await sections().getByRole('tab', { name: /^Evidence 4/ }).waitFor();
+      const shot = tab.getByRole('listitem').filter({ hasText: 'slow.png' });
+      await shot.getByRole('button', { name: 'Use as evidence' }).click();
+      await p.getByRole('option', { name: 'the picture really is slow' }).click();
+      await shot.getByText(/Picture · used by 1 assumption/).waitFor();
       await sections().getByRole('tab', { name: /^Evidence 4/ }).waitFor();
     });
 
@@ -569,7 +581,7 @@ export default {
       await d.waitFor();
       await d.getByText('What comes with it').waitFor();
       await d.getByText(/^Open assumptions \(1\)/).waitFor();
-      await d.getByText(/^Evidence \(3\)/).waitFor();
+      await d.getByText(/^Evidence \(4\)/).waitFor();
       await d.getByText('Still to check (becomes the ticket’s checklist)').waitFor();
       await d.getByText('The picture really is slow').waitFor();
       // not fully tested: Create stays off until the box is ticked
@@ -932,7 +944,8 @@ export default {
       await row(made.id).click();
       await p.getByTestId('idea-page').waitFor();
       await sections().getByRole('tab', { name: /^Assumptions/ }).click();
-      await p.getByTestId('assumptions-tab').getByRole('combobox', { name: 'Status' }).selectOption({ label: 'Validated' });
+      await p.getByTestId('assumptions-tab').getByRole('button', { name: 'Status' }).click();
+      await p.getByRole('option', { name: 'Validated' }).click();
       await waitStage(made.id, 'ready');
       await p.getByTestId('idea-page').getByText('Every high-impact assumption is validated and none is disproved.').waitFor();
       // Activity is one of the tools beside the header, not one of the tabs

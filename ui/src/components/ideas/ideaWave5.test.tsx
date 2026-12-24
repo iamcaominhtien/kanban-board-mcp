@@ -53,7 +53,7 @@ describe('LastChange (IP-8)', () => {
         assumptionId="a1"
       />,
     );
-    expect(html).toContain('Changed to Testing by An · ');
+    expect(html).toContain('Changed to Testing by An, ');
   });
 
   it('says "you" for the board user, and nothing when no entry names the assumption', () => {

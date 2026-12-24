@@ -11,7 +11,7 @@ export interface EditorRequest {
   label?: string;
   /** Where it will live, shown as "Saves to: …". */
   saveTo?: string;
-  itemKind?: 'ticket' | 'comment' | 'doc';
+  itemKind?: 'ticket' | 'comment' | 'doc' | 'idea';
   itemId?: string;
   /** The text can be pointed at a copy (`onSaved` with `asCopy`); otherwise the copy's markdown goes to the clipboard. */
   replaces?: boolean;

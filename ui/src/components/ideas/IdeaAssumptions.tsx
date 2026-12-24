@@ -8,18 +8,33 @@ import {
   useDeleteEvidence,
   useEditAssumption,
 } from '../../api/ideas';
-import type { AssumptionImpact, AssumptionState, Idea, IdeaAssumption } from '../../types/idea';
+import { useTicket } from '../../api/tickets';
+import type { AssumptionImpact, AssumptionState, Idea, IdeaAssumption, IdeaEvidence } from '../../types/idea';
 import { useToast } from '../Toast';
-import { AiChip } from './ideaShared';
-import { EvidenceForm } from './IdeaEvidenceTab';
+import { AiChip, ageLabel } from './ideaShared';
+import { AddEvidence } from './AddEvidence';
+import { AssumptionInput } from './AssumptionInput';
+import { RowMenu } from './RowMenu';
+import { TicketPicker } from './TicketPicker';
+import { TicketChip, TicketMiniCard } from './ideaCards';
+import {
+  beliefText,
+  EVIDENCE_TYPES,
+  evidenceSummary,
+  evidenceTitle,
+  evidenceType,
+  IMPACT_NAMES,
+  STATE_NAMES,
+} from './evidence';
+import { useOpenEvidence, type EvidenceTarget } from './useOpenEvidence';
 import { LineIcon } from '../ui/LineIcon';
+import { MenuSelect } from '../ui/MenuSelect';
 import { useIdeaAiStatus } from '../../api/ideaAi';
-import { IdeaIcon, type IdeaIconName } from './ideaIcons';
-import { absoluteTime, relativeTime } from '../../utils/relativeTime';
+import { IdeaIcon } from './ideaIcons';
+import { absoluteTime } from '../../utils/relativeTime';
 
-const IMPACTS: AssumptionImpact[] = ['low', 'medium', 'high'];
+const IMPACTS: AssumptionImpact[] = ['high', 'medium', 'low'];
 const STATES: AssumptionState[] = ['untested', 'testing', 'validated', 'disproved'];
-const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 
 /** An assumption's id, or `new` for the field that adds one. */
 export interface AssumptionFocus {
@@ -30,34 +45,15 @@ interface Props {
   idea: Idea;
   readOnly: boolean;
   onOpenTicket: (id: string) => void;
+  /** Show another tab of the idea: where a comment or a log entry kept as evidence is. */
+  onOpenTab: (tab: 'comments' | 'log') => void;
+  /** The project a ticket key belongs to. */
+  ticketProject: (key: string) => string | undefined;
   /** Where to put the reader: the row of an assumption, opened and in view, or the field for a new one. A new object
    * asks again, also for the same place. */
   focus?: AssumptionFocus | null;
   /** Open Shape with AI to draft assumptions (shown while AI help is on). */
   onSuggest?: () => void;
-}
-
-const KIND_ICONS: Record<string, IdeaIconName> = {
-  comment: 'comment',
-  file: 'attach',
-  link: 'link',
-  ticket: 'square',
-  sketch: 'brush',
-  diagram: 'frame',
-  note: 'page',
-};
-
-/** "We believe people…" with the lead-in in bold, as the design writes every assumption. */
-function Believe({ text }: { text: string }) {
-  const m = /^(we believe)(\b.*)$/is.exec(text);
-  return m ? (
-    <>
-      <b>{m[1]}</b>
-      {m[2]}
-    </>
-  ) : (
-    <>{text}</>
-  );
 }
 
 /** "Suggest with AI": opens Shape with AI; nothing is drawn while AI help is off for the idea's project. */
@@ -121,27 +117,69 @@ export function NoAssumptions({
   );
 }
 
+/** Impact or status as a coloured pill: a button that opens a menu, or only the pill for someone who may not change it. */
+function Pill<T extends string>({
+  label,
+  value,
+  options,
+  names,
+  tone,
+  dots = false,
+  readOnly,
+  onChange,
+}: {
+  label: string;
+  value: T;
+  options: T[];
+  names: Record<T, string>;
+  /** The class that colours a value: `is-<tone>-<value>`. */
+  tone: string;
+  /** Draw a dot of the value's colour before its name. */
+  dots?: boolean;
+  readOnly: boolean;
+  onChange: (value: T) => void;
+}) {
+  const dot = (v: T) => (dots ? <span className={`is-dot is-dot-${v}`} aria-hidden="true" /> : undefined);
+  const colour = `is-pill is-${tone}-${value}`;
+  if (readOnly)
+    return (
+      <span className={colour}>
+        {dot(value)}
+        {names[value]}
+      </span>
+    );
+  return (
+    <MenuSelect
+      variant="chip"
+      className={colour}
+      label={label}
+      value={value}
+      icon={dot(value)}
+      menuWidth={160}
+      options={options.map((v) => ({ value: v, label: names[v], icon: dot(v) }))}
+      onChange={onChange}
+    />
+  );
+}
+
 /** "What must be true": each assumption says how bad it is if wrong, what proof exists and how it is being tested. */
-export function IdeaAssumptions({ idea, readOnly, onOpenTicket, focus, onSuggest }: Props) {
+export function IdeaAssumptions({ idea, readOnly, onOpenTicket, onOpenTab, ticketProject, focus, onSuggest }: Props) {
   const toast = useToast();
   const add = useAddAssumption();
   const edit = useEditAssumption();
   const del = useDeleteAssumption();
   const test = useCreateTestTicket();
-  const evidence = useAddEvidence();
-  const removeEvidence = useDeleteEvidence();
-  const [text, setText] = useState('');
-  const [impact, setImpact] = useState<AssumptionImpact>('medium');
+  const [adding, setAdding] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
-  const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
-
+  const [editingId, setEditingId] = useState<string | null>(null);
   const root = useRef<HTMLDivElement>(null);
-  const newText = useRef<HTMLInputElement>(null);
+  // where the focus goes once the row or the field that had it is gone
+  const [refocus, setRefocus] = useState<string | null>(null);
 
   useEffect(() => {
     if (!focus) return;
     if (focus.id === 'new') {
-      newText.current?.focus();
+      setAdding(true);
       return;
     }
     setOpenId(focus.id);
@@ -150,18 +188,18 @@ export function IdeaAssumptions({ idea, readOnly, onOpenTicket, focus, onSuggest
     row?.scrollIntoView({ block: 'center' });
   }, [focus]);
 
-  const fail = (title: string) => (e: unknown) => toast.error(title, ideaRuleError(e).message);
+  useEffect(() => {
+    if (!refocus) return;
+    root.current?.querySelector<HTMLElement>(refocus)?.focus();
+    setRefocus(null);
+  }, [refocus]);
 
-  async function addOne() {
-    const t = text.trim();
-    if (!t) return;
-    try {
-      await add.mutateAsync({ id: idea.id, text: t, impact });
-      setText('');
-    } catch (e) {
-      fail('Could not add the assumption')(e);
-    }
-  }
+  const fail = (title: string) => (e: unknown) => toast.error(title, ideaRuleError(e).message);
+  const change = (a: IdeaAssumption, what: { impact?: AssumptionImpact; status?: AssumptionState }) =>
+    edit.mutate(
+      { id: idea.id, assumptionId: a.id, ...what },
+      { onError: fail(`Could not change the ${what.impact ? 'impact' : 'status'}`) },
+    );
 
   async function createTest(a: IdeaAssumption) {
     try {
@@ -180,331 +218,472 @@ export function IdeaAssumptions({ idea, readOnly, onOpenTicket, focus, onSuggest
     }
   }
 
+  async function linkTest(a: IdeaAssumption, ticketId: string | null): Promise<boolean> {
+    try {
+      await edit.mutateAsync({ id: idea.id, assumptionId: a.id, testTicketId: ticketId });
+      return true;
+    } catch (e) {
+      fail(ticketId ? 'Could not link the ticket' : 'Could not unlink the ticket')(e);
+      return false;
+    }
+  }
+
+  function remove(a: IdeaAssumption) {
+    const proof = evidenceSummary(a.evidence);
+    const lost = proof ? ` and its list of evidence (${proof})` : '';
+    const kept = [
+      a.testTicketId && `the ticket ${a.testTicketId}`,
+      proof && 'the comments, tickets and drawings it points to',
+    ].filter(Boolean);
+    const stay = kept.length
+      ? `\n\nThis cannot be undone. Kept: ${kept.join(', and ')}.`
+      : '\n\nThis cannot be undone.';
+    if (!window.confirm(`Delete “We believe ${beliefText(a.text)}”${lost}?${stay}`)) return;
+    del.mutate(
+      { id: idea.id, assumptionId: a.id },
+      {
+        onSuccess: () => {
+          setOpenId((id) => (id === a.id ? null : id));
+          setRefocus('[data-add-assumption]');
+        },
+        onError: fail('Could not delete'),
+      },
+    );
+  }
+
+  const none = idea.assumptions.length === 0;
+  const addField = (
+    <AssumptionInput
+      label="New assumption"
+      saveLabel="Add"
+      onSave={(text) => add.mutateAsync({ id: idea.id, text })}
+      onClose={() => {
+        setAdding(false);
+        setRefocus('[data-add-assumption]');
+      }}
+    />
+  );
   return (
-    <div ref={root} data-testid="assumptions-tab">
-      {idea.assumptions.length === 0 ? (
-        <NoAssumptions projectId={idea.projectId} readOnly={readOnly} onSuggest={onSuggest} />
-      ) : (
-        <table className="is-table">
-          <thead>
-            <tr>
-              <th>Assumption</th>
-              <th>Impact if wrong</th>
-              <th>Status</th>
-              <th>Evidence and test</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
+    <div ref={root} className="is-assumptions" data-testid="assumptions-tab">
+      {/* one box for both cases: the field for a new one keeps its place, and what is typed in it, when the first
+          assumption turns the card into the table */}
+      <div className={none ? undefined : 'is-atable-box'}>
+        {none ? (
+          <NoAssumptions
+            projectId={idea.projectId}
+            readOnly={readOnly}
+            onAdd={adding ? undefined : () => setAdding(true)}
+            onSuggest={onSuggest}
+          />
+        ) : (
+          <table className="is-table is-atable">
+            <thead>
+              <tr>
+                <th>Assumption</th>
+                <th>Impact if wrong</th>
+                <th>Status</th>
+                <th>Evidence and test</th>
+                <th aria-label="Open" />
+              </tr>
+            </thead>
             {idea.assumptions.map((a) => {
               const open = openId === a.id;
+              const proof = evidenceSummary(a.evidence);
               return (
-                <AssumptionRows key={a.id} open={open}>
+                <tbody key={a.id} className={open ? 'is-open' : undefined}>
                   <tr
                     className={`is-row${open && focus?.id === a.id ? ' is-row-target' : ''}`}
-                    onClick={() => setOpenId(open ? null : a.id)}
+                    onClick={() => editingId !== a.id && setOpenId(open ? null : a.id)}
                     data-testid={`assumption-${a.id}`}
                   >
-                    <td style={{ maxWidth: 420 }} onClick={(e) => editing?.id === a.id && e.stopPropagation()}>
-                      {editing?.id === a.id ? (
-                        <input
-                          className="is-input"
-                          autoFocus
-                          value={editing.text}
-                          aria-label="Assumption text"
-                          onChange={(e) => setEditing({ id: a.id, text: e.target.value })}
-                          onKeyDown={async (e) => {
-                            if (e.key === 'Escape') setEditing(null);
-                            if (e.key === 'Enter' && editing.text.trim()) {
-                              await edit
-                                .mutateAsync({ id: idea.id, assumptionId: a.id, text: editing.text.trim() })
-                                .catch(fail('Could not save'));
-                              setEditing(null);
-                            }
+                    <td className="is-a-text">
+                      {editingId === a.id ? (
+                        <AssumptionInput
+                          label="Assumption text"
+                          initial={a.text}
+                          saveLabel="Save"
+                          onSave={(text) => edit.mutateAsync({ id: idea.id, assumptionId: a.id, text })}
+                          onClose={() => {
+                            setEditingId(null);
+                            setRefocus(`[data-testid="assumption-${CSS.escape(a.id)}"] .is-row-menu`);
                           }}
                         />
                       ) : (
                         <span>
-                          <Believe text={a.text} />{' '}
+                          <b>We believe</b> {beliefText(a.text)}{' '}
                           {a.ai && <AiChip title="Added from the AI chat. It is yours once you edit it." />}
                         </span>
                       )}
                     </td>
                     <td onClick={(e) => e.stopPropagation()}>
-                      <select
-                        className="is-select"
+                      <Pill
+                        label="Impact if wrong"
+                        tone="impact"
                         value={a.impact}
-                        disabled={readOnly}
-                        aria-label="Impact if wrong"
-                        onChange={(e) =>
-                          edit.mutate(
-                            { id: idea.id, assumptionId: a.id, impact: e.target.value as AssumptionImpact },
-                            { onError: fail('Could not change the impact') },
-                          )
-                        }
-                      >
-                        {IMPACTS.map((i) => (
-                          <option key={i} value={i}>
-                            {cap(i)}
-                          </option>
-                        ))}
-                      </select>
+                        options={IMPACTS}
+                        names={IMPACT_NAMES}
+                        readOnly={readOnly}
+                        onChange={(impact) => change(a, { impact })}
+                      />
                     </td>
                     <td onClick={(e) => e.stopPropagation()}>
-                      <select
-                        className={`is-select is-state is-state-${a.state}`}
+                      <Pill
+                        label="Status"
+                        tone="state"
+                        dots
                         value={a.state}
-                        disabled={readOnly}
-                        aria-label="Status"
-                        onChange={(e) =>
-                          edit.mutate(
-                            { id: idea.id, assumptionId: a.id, status: e.target.value as AssumptionState },
-                            { onError: fail('Could not change the status') },
-                          )
-                        }
-                      >
-                        {STATES.map((s) => (
-                          <option key={s} value={s}>
-                            {cap(s)}
-                          </option>
-                        ))}
-                      </select>
+                        options={STATES}
+                        names={STATE_NAMES}
+                        readOnly={readOnly}
+                        onChange={(status) => change(a, { status })}
+                      />
+                    </td>
+                    <td>
+                      <div className="is-a-proof">
+                        {proof ? (
+                          <span className="is-a-count">
+                            <IdeaIcon name="clipboard" size={12} />
+                            {proof}
+                          </span>
+                        ) : (
+                          <span className="is-hint">No evidence</span>
+                        )}
+                        <span onClick={(e) => e.stopPropagation()}>
+                          {a.testTicketId ? (
+                            <TicketChip ticketId={a.testTicketId} onOpen={onOpenTicket} />
+                          ) : (
+                            !readOnly &&
+                            (a.state === 'untested' || a.state === 'testing') && (
+                              <button
+                                type="button"
+                                className="is-hint is-a-test"
+                                onClick={() => createTest(a)}
+                                disabled={test.isPending}
+                              >
+                                <IdeaIcon name="flask" size={12} />
+                                Create test
+                              </button>
+                            )
+                          )}
+                        </span>
+                      </div>
                     </td>
                     <td onClick={(e) => e.stopPropagation()}>
-                      <span className="is-muted">
-                        {a.evidence.length ? `${a.evidence.length} evidence` : 'No evidence'}
-                      </span>{' '}
-                      {a.testTicketId ? (
-                        <button type="button" className="is-link is-mono" onClick={() => onOpenTicket(a.testTicketId!)}>
-                          {a.testTicketId}
+                      <span className="is-a-tools">
+                        {!readOnly && editingId !== a.id && (
+                          <RowMenu
+                            label="Assumption actions"
+                            items={[
+                              { label: 'Edit', onSelect: () => setEditingId(a.id) },
+                              ...(a.testTicketId
+                                ? [{ label: `Unlink test ${a.testTicketId}`, onSelect: () => void linkTest(a, null) }]
+                                : []),
+                              { label: 'Delete…', danger: true, onSelect: () => remove(a) },
+                            ]}
+                          />
+                        )}
+                        <button
+                          type="button"
+                          className="is-icon-btn"
+                          aria-expanded={open}
+                          aria-label={open ? 'Close the assumption' : 'Open the assumption'}
+                          onClick={() => setOpenId(open ? null : a.id)}
+                        >
+                          <LineIcon name={open ? 'chevronDown' : 'chevronRight'} size={14} />
                         </button>
-                      ) : (
-                        !readOnly && (
-                          <button
-                            type="button"
-                            className="is-btn is-btn-sm"
-                            onClick={() => createTest(a)}
-                            disabled={test.isPending}
-                          >
-                            Create test
-                          </button>
-                        )
-                      )}
-                    </td>
-                    <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }} onClick={(e) => e.stopPropagation()}>
-                      <button
-                        type="button"
-                        className="is-btn is-btn-ghost is-btn-sm"
-                        aria-expanded={open}
-                        aria-label={open ? 'Close the assumption' : 'Open the assumption'}
-                        onClick={() => setOpenId(open ? null : a.id)}
-                      >
-                        <LineIcon name={open ? 'chevronDown' : 'chevronRight'} size={14} />
-                      </button>
-                      {!readOnly && (
-                        <>
-                          <button
-                            type="button"
-                            className="is-btn is-btn-ghost is-btn-sm"
-                            onClick={() => setEditing({ id: a.id, text: a.text })}
-                            aria-label="Edit assumption"
-                          >
-                            Edit
-                          </button>
-                          <button
-                            type="button"
-                            className="is-btn is-btn-ghost is-btn-sm"
-                            aria-label="Delete assumption"
-                            onClick={() =>
-                              window.confirm('Delete this assumption and its evidence?') &&
-                              del.mutate({ id: idea.id, assumptionId: a.id }, { onError: fail('Could not delete') })
-                            }
-                          >
-                            <LineIcon name="close" size={12} />
-                          </button>
-                        </>
-                      )}
+                      </span>
                     </td>
                   </tr>
                   {open && (
                     <tr>
                       <td colSpan={5} className="is-detail">
-                        <div className="is-detail-grid">
-                          <div>
-                            <div className="is-label">Evidence</div>
-                            {a.evidence.length === 0 && (
-                              <div className="is-muted">Nothing yet. Add a comment, link, ticket, file or note.</div>
-                            )}
-                            {a.evidence.map((e) => (
-                              <div key={e.id} className="is-ev-card">
-                                <IdeaIcon name={KIND_ICONS[e.kind] ?? 'page'} size={14} color="#5B6B60" />
-                                <span className="is-grow is-ev-title">
-                                  {e.title || e.ref}
-                                  {e.title && e.kind === 'link' && (
-                                    <>
-                                      {' '}
-                                      <a href={e.ref} target="_blank" rel="noreferrer noopener" className="is-ev-link">
-                                        {e.ref}
-                                      </a>
-                                    </>
-                                  )}
-                                </span>
-                                <span className="is-muted">{cap(e.kind)}</span>
-                                {!readOnly && (
-                                  <button
-                                    type="button"
-                                    className="is-btn is-btn-ghost is-btn-sm"
-                                    onClick={() => removeEvidence.mutate({ id: idea.id, evidenceId: e.id })}
-                                  >
-                                    Remove
-                                  </button>
-                                )}
-                              </div>
-                            ))}
-                            {!readOnly && (
-                              <EvidenceForm
-                                ideaId={idea.id}
-                                projectId={idea.projectId ?? undefined}
-                                ideaTitle={idea.title}
-                                assumptions={[{ id: a.id, text: a.text }]}
-                                onAdd={async (v) => {
-                                  await evidence.mutateAsync({ id: idea.id, ...v });
-                                }}
-                              />
-                            )}
-                          </div>
-                          <div>
-                            <div className="is-label">Test</div>
-                            {a.testTicketId ? (
-                              <>
-                                <div className="is-ev-card">
-                                  <button
-                                    type="button"
-                                    className="is-ticket-chip is-chip-btn"
-                                    onClick={() => onOpenTicket(a.testTicketId!)}
-                                  >
-                                    <span className="is-dot" style={{ background: '#E8B93A' }} />
-                                    {a.testTicketId}
-                                  </button>
-                                  <span className="is-grow">Tests this assumption</span>
-                                </div>
-                                <div className="is-muted" style={{ marginTop: 8 }}>
-                                  When {a.testTicketId} is Done, you are asked: validated or disproved?
-                                </div>
-                              </>
-                            ) : (
-                              <div className="is-muted">
-                                No test yet.{' '}
-                                {!readOnly && (
-                                  <button
-                                    type="button"
-                                    className="is-btn is-btn-sm"
-                                    onClick={() => createTest(a)}
-                                    disabled={test.isPending}
-                                  >
-                                    <IdeaIcon name="flask" size={13} />
-                                    Create test
-                                  </button>
-                                )}
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                        <LastChange idea={idea} assumptionId={a.id} />
-                        {!readOnly && (
-                          <div className="is-detail-actions">
-                            {a.state !== 'validated' && (
-                              <button
-                                type="button"
-                                className="is-btn is-btn-sm"
-                                data-testid={`mark-validated-${a.id}`}
-                                onClick={() =>
-                                  edit.mutate(
-                                    { id: idea.id, assumptionId: a.id, status: 'validated' },
-                                    { onError: fail('Could not change the status') },
-                                  )
-                                }
-                              >
-                                <IdeaIcon name="check" size={13} />
-                                Mark validated
-                              </button>
-                            )}
-                            {a.state !== 'disproved' && (
-                              <button
-                                type="button"
-                                className="is-btn is-btn-sm"
-                                data-testid={`mark-disproved-${a.id}`}
-                                onClick={() =>
-                                  edit.mutate(
-                                    { id: idea.id, assumptionId: a.id, status: 'disproved' },
-                                    { onError: fail('Could not change the status') },
-                                  )
-                                }
-                              >
-                                <IdeaIcon name="close" size={13} />
-                                Mark disproved
-                              </button>
-                            )}
-                          </div>
-                        )}
+                        <Detail
+                          idea={idea}
+                          a={a}
+                          readOnly={readOnly}
+                          creating={test.isPending}
+                          ticketProject={ticketProject}
+                          onOpenTicket={onOpenTicket}
+                          onOpenTab={onOpenTab}
+                          onCreateTest={() => void createTest(a)}
+                          onLinkTest={(id) => linkTest(a, id)}
+                          onStatus={(status) => change(a, { status })}
+                        />
                       </td>
                     </tr>
                   )}
-                </AssumptionRows>
+                </tbody>
               );
             })}
-          </tbody>
-        </table>
-      )}
-      {!readOnly && (
-        <div className="is-add-assumption">
-          <input
-            ref={newText}
-            className="is-input"
-            placeholder="We believe …"
-            value={text}
-            aria-label="New assumption"
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && addOne()}
-            maxLength={500}
+          </table>
+        )}
+        {!readOnly && (adding || !none) && (
+          <div className={`is-atable-foot${none ? ' is-atable-foot-alone' : ''}`}>
+            {adding ? (
+              addField
+            ) : (
+              <>
+                <button type="button" className="is-a-add" data-add-assumption="" onClick={() => setAdding(true)}>
+                  <IdeaIcon name="plus" size={14} />
+                  Add an assumption
+                </button>
+                <SuggestButton projectId={idea.projectId} onClick={onSuggest} />
+              </>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** An opened assumption: its evidence and its test side by side, then the two ways to settle it. */
+function Detail({
+  idea,
+  a,
+  readOnly,
+  creating,
+  ticketProject,
+  onOpenTicket,
+  onOpenTab,
+  onCreateTest,
+  onLinkTest,
+  onStatus,
+}: {
+  idea: Idea;
+  a: IdeaAssumption;
+  readOnly: boolean;
+  /** A test ticket is being created. */
+  creating: boolean;
+  onCreateTest: () => void;
+  /** Resolves to whether the ticket was linked. */
+  onLinkTest: (ticketId: string) => Promise<boolean>;
+  onStatus: (status: AssumptionState) => void;
+} & Pick<Props, 'ticketProject' | 'onOpenTicket' | 'onOpenTab'>) {
+  const toast = useToast();
+  const evidence = useAddEvidence();
+  const removal = useDeleteEvidence();
+  const target = useOpenEvidence({ idea, readOnly, onOpenTicket, onOpenTab });
+
+  function remove(e: IdeaEvidence) {
+    removal.mutate(
+      { id: idea.id, evidenceId: e.id },
+      {
+        onSuccess: () =>
+          toast.info('Evidence removed', evidenceTitle(e), 8000, {
+            label: 'Undo',
+            onClick: () =>
+              evidence.mutate(
+                { id: idea.id, assumptionIds: [a.id], kind: e.kind, ref: e.ref, title: e.title },
+                { onError: (err) => toast.error('Could not put it back', ideaRuleError(err).message) },
+              ),
+          }),
+        onError: (err) => toast.error('Could not remove the evidence', ideaRuleError(err).message),
+      },
+    );
+  }
+
+  return (
+    <>
+      <div className="is-detail-grid">
+        <div>
+          <div className="is-label">Evidence</div>
+          {a.evidence.map((e) => (
+            <EvidenceRow
+              key={e.id}
+              evidence={e}
+              target={target(e)}
+              onRemove={readOnly || removal.isPending ? undefined : () => remove(e)}
+            />
+          ))}
+          {readOnly ? (
+            a.evidence.length === 0 && <div className="is-hint">No evidence</div>
+          ) : (
+            <AddEvidence
+              idea={idea}
+              assumptions={[a]}
+              ticketProject={ticketProject}
+              onAdd={async (v) => void (await evidence.mutateAsync({ id: idea.id, ...v }))}
+            />
+          )}
+        </div>
+        <div>
+          <div className="is-label">Test</div>
+          <TestBox
+            a={a}
+            projectId={idea.projectId}
+            readOnly={readOnly}
+            creating={creating}
+            ticketProject={ticketProject}
+            onOpenTicket={onOpenTicket}
+            onCreateTest={onCreateTest}
+            onLinkTest={onLinkTest}
           />
-          <select
-            className="is-select"
-            value={impact}
-            onChange={(e) => setImpact(e.target.value as AssumptionImpact)}
-            aria-label="Impact if wrong"
-          >
-            {IMPACTS.map((i) => (
-              <option key={i} value={i}>
-                {cap(i)} impact
-              </option>
-            ))}
-          </select>
+        </div>
+      </div>
+      <div className="is-detail-actions">
+        {!readOnly && a.state !== 'validated' && (
           <button
             type="button"
-            className="is-btn is-btn-primary"
-            onClick={addOne}
-            disabled={!text.trim() || add.isPending}
+            className="is-btn is-btn-sm"
+            data-testid={`mark-validated-${a.id}`}
+            onClick={() => onStatus('validated')}
           >
-            <IdeaIcon name="plus" size={13} />
-            Add an assumption
+            <IdeaIcon name="check" size={13} />
+            Mark validated
           </button>
-          {idea.assumptions.length > 0 && <SuggestButton projectId={idea.projectId} onClick={onSuggest} />}
-        </div>
+        )}
+        {!readOnly && a.state !== 'disproved' && (
+          <button
+            type="button"
+            className="is-btn is-btn-sm"
+            data-testid={`mark-disproved-${a.id}`}
+            onClick={() => onStatus('disproved')}
+          >
+            <IdeaIcon name="close" size={13} />
+            Mark disproved
+          </button>
+        )}
+        <span className="is-grow" />
+        <LastChange idea={idea} assumptionId={a.id} />
+      </div>
+    </>
+  );
+}
+
+/** One piece of evidence of an opened assumption: its icon, its words (a click opens it) and what it is. */
+function EvidenceRow({
+  evidence: e,
+  target,
+  onRemove,
+}: {
+  evidence: IdeaEvidence;
+  target: EvidenceTarget | null;
+  onRemove?: () => void;
+}) {
+  const type = evidenceType(e);
+  const title = evidenceTitle(e);
+  return (
+    <div className="is-ev-card" data-testid="evidence-row">
+      <IdeaIcon name={EVIDENCE_TYPES[type].icon} size={13} color="#5B6B60" />
+      <span className="is-grow is-ev-title">
+        <EvidenceName title={title} target={target} />
+      </span>
+      {/* a quote says itself that it is a comment */}
+      {type !== 'comment' && <span className="is-hint">{EVIDENCE_TYPES[type].name}</span>}
+      {onRemove && (
+        <button
+          type="button"
+          className="is-icon-btn is-ev-remove"
+          aria-label={`Remove ${title}`}
+          title="Remove"
+          onClick={onRemove}
+        >
+          <IdeaIcon name="close" size={12} />
+        </button>
       )}
     </div>
   );
 }
 
-/** Groups a row with its detail row (tbody needs a fragment-like wrapper without extra DOM). */
-const STATE_NAMES: Record<string, string> = {
-  untested: 'Untested',
-  testing: 'Testing',
-  validated: 'Validated',
-  disproved: 'Disproved',
-};
+/** The name of a piece of evidence, as a link or a button when it leads somewhere. */
+export function EvidenceName({ title, target }: { title: string; target: EvidenceTarget | null }) {
+  if (!target) return <>{title}</>;
+  if ('href' in target)
+    return (
+      <a className="is-ev-open" href={target.href} target="_blank" rel="noreferrer noopener">
+        {title}
+      </a>
+    );
+  return (
+    <button type="button" className="is-ev-open" onClick={target.open}>
+      {title}
+    </button>
+  );
+}
 
-/** "Changed to Testing by Hoa Mai · 2h ago": the latest state change of this assumption in the idea's activity
+/** The test of an assumption: its ticket as a card, or the two ways to get one. */
+function TestBox({
+  a,
+  projectId,
+  readOnly,
+  creating,
+  ticketProject,
+  onOpenTicket,
+  onCreateTest,
+  onLinkTest,
+}: {
+  a: IdeaAssumption;
+  projectId: string | null;
+  readOnly: boolean;
+  creating: boolean;
+  onCreateTest: () => void;
+  onLinkTest: (ticketId: string) => Promise<boolean>;
+} & Pick<Props, 'ticketProject' | 'onOpenTicket'>) {
+  const [linking, setLinking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const gone = useTicket(a.testTicketId ?? '').isError;
+  const hasTest = !!a.testTicketId;
+  const ways = !readOnly && (!hasTest || gone);
+  return (
+    <>
+      {hasTest ? (
+        <>
+          <TicketMiniCard ticketId={a.testTicketId!} due onOpen={onOpenTicket} />
+          {!gone && (a.state === 'untested' || a.state === 'testing') && (
+            <div className="is-hint">When {a.testTicketId} is Done, you are asked: validated or disproved?</div>
+          )}
+        </>
+      ) : (
+        <div className="is-hint">No test yet.</div>
+      )}
+      {ways && (
+        <div className="is-test-ways">
+          {!hasTest && (
+            <button type="button" className="is-btn is-btn-sm" onClick={onCreateTest} disabled={creating}>
+              <IdeaIcon name="flask" size={13} />
+              Create test
+            </button>
+          )}
+          <button
+            type="button"
+            className="is-btn is-btn-sm"
+            aria-expanded={linking}
+            onClick={() => setLinking(!linking)}
+          >
+            <IdeaIcon name="link" size={13} />
+            {hasTest ? 'Link another ticket' : 'Link existing ticket'}
+          </button>
+        </div>
+      )}
+      {ways && linking && (
+        <div
+          className="is-ev-form"
+          onKeyDown={(e) => {
+            if (e.key !== 'Escape') return;
+            e.stopPropagation();
+            setLinking(false);
+          }}
+        >
+          <TicketPicker
+            projectId={projectId}
+            ticketProject={ticketProject}
+            disabled={busy}
+            onPick={(t) => {
+              setBusy(true);
+              void onLinkTest(t.id).then((ok) => {
+                setBusy(false);
+                if (ok) setLinking(false);
+              });
+            }}
+          />
+        </div>
+      )}
+    </>
+  );
+}
+
+/** "Changed to Testing by Hoa Mai, 2h ago": the latest state change of this assumption in the idea's activity
  * (IP-8). Entries written before they named their assumption are not matched, so nothing shows for them. */
 export function LastChange({ idea, assumptionId }: { idea: Idea; assumptionId: string }) {
   const trail = idea.activityTrail ?? [];
@@ -526,12 +705,8 @@ export function LastChange({ idea, assumptionId }: { idea: Idea; assumptionId: s
         ? 'an AI agent'
         : last.author;
   return (
-    <div className="is-muted" data-testid={`assumption-change-${assumptionId}`} style={{ marginTop: 8, fontSize: 12 }}>
-      Changed to {STATE_NAMES[to] ?? to} by {by} · <span title={absoluteTime(last.at)}>{relativeTime(last.at)}</span>
-    </div>
+    <span className="is-hint" data-testid={`assumption-change-${assumptionId}`} title={absoluteTime(last.at)}>
+      Changed to {STATE_NAMES[to as AssumptionState] ?? to} by {by}, {ageLabel(last.at)}
+    </span>
   );
-}
-
-function AssumptionRows({ children }: { open: boolean; children: React.ReactNode }) {
-  return <>{children}</>;
 }

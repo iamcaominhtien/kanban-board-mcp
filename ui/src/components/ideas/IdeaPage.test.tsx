@@ -275,8 +275,20 @@ describe('the idea page: the side rail', () => {
     expect(screen.getByTestId('no-assumptions').textContent).toContain('Readiness stays Not started until you do.');
     fireEvent.click(button('Add an assumption'));
     expect(document.activeElement?.getAttribute('placeholder')).toBe('We believe …');
-    // the field has a button of that name itself: the card there does not repeat it
-    expect(screen.getAllByRole('button', { name: 'Add an assumption' })).toHaveLength(1);
+    // the field is open: only the side rail still offers to go to it
+    expect(
+      within(screen.getByTestId('assumptions-tab')).queryByRole('button', { name: 'Add an assumption' }),
+    ).toBeNull();
+  });
+
+  it('keeps what is typed for the second assumption when the first one arrives', () => {
+    const { change } = show({});
+    fireEvent.click(button('Add an assumption'));
+    fireEvent.change(screen.getByRole('textbox', { name: 'New assumption' }), { target: { value: 'They st' } });
+    change({ assumptions: [assumption({})] });
+    const field = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'New assumption' });
+    expect(field.value).toBe('They st');
+    expect(document.activeElement).toBe(field);
   });
 
   it('lists the tickets the page mentions, without the ones that have a row already or do not exist', () => {
@@ -396,7 +408,7 @@ describe('where an idea came from', () => {
   it('counts and lists the picture of the page as evidence', () => {
     show({ body: '![shot.png](/uploads/a.png)' });
     fireEvent.click(screen.getByRole('tab', { name: /^Evidence\s*1$/ }));
-    expect(screen.getByAltText('shot.png')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'shot.png' }).getAttribute('href')).toContain('/uploads/a.png');
     expect(screen.getByText(/not used by an assumption yet/)).toBeTruthy();
   });
 });

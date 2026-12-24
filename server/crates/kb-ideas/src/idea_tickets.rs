@@ -19,6 +19,11 @@ use kb_db::save_model;
 /// Who an activity entry is credited to when the caller does not say.
 pub const DEFAULT_AUTHOR: &str = "user";
 
+/// The first `n` characters of `text`.
+fn head(text: &str, n: usize) -> String {
+    text.chars().take(n).collect()
+}
+
 /// `_safe_json(value)`: the list a JSON column holds; `[]` for an empty column or JSON that does not parse.
 pub(crate) fn safe_json(value: &str) -> Vec<Value> {
     if value.is_empty() {
@@ -779,7 +784,8 @@ pub enum TestTicket<'a> {
 /// Change an assumption's text, impact or test ticket; omitted values stay as they are.
 ///
 /// `text`: new text (max 500 characters). `impact`: new impact: low, medium or high. `test_ticket_id`: a ticket that
-/// tests the assumption. Fails with `ValueError` if a value is invalid, or the assumption or test ticket does not
+/// tests the assumption; the ticket learns which assumption it tests, and an Untested one becomes Testing, as when the
+/// ticket is created for it. Fails with `ValueError` if a value is invalid, or the assumption or test ticket does not
 /// exist.
 pub async fn update_assumption(
     session: &Session,
@@ -820,14 +826,62 @@ pub async fn update_assumption(
     if assumption == found.row {
         return Ok(idea);
     }
+    let relinked = assumption.test_ticket_id != found.row.test_ticket_id;
+    let mut label = "Assumption edited".to_string();
+    if relinked {
+        if let Some(old) = found.row.test_ticket_id.as_deref() {
+            set_tested_assumption(session, old, assumption_id, false).await?;
+            label = format!("Test ticket {old} unlinked from “{}”", head(&assumption.text, 60));
+        }
+        if let Some(new) = assumption.test_ticket_id.as_deref() {
+            set_tested_assumption(session, new, assumption_id, true).await?;
+            label = format!("Test ticket {new} linked to “{}”", head(&assumption.text, 60));
+            if assumption.status == "untested" {
+                assumption.status = "testing".to_string();
+            }
+        }
+    }
     if assumption.text != found.row.text {
         // a person edited it: it is theirs now
         assumption.ai = false;
     }
     assumption.updated_at = now_iso();
     let assumption = save_model(session, &found.row, assumption).await?;
-    let meta = assumption_meta(&assumption, &[]);
-    save_assumption_change(session, idea, "Assumption edited", author, Some(meta), false).await
+    let mut meta = assumption_meta(&assumption, &[]);
+    if let Some(ticket) = assumption.test_ticket_id.as_deref().filter(|_| relinked) {
+        meta.insert("ticket".into(), json!(ticket));
+    }
+    if assumption.status != found.row.status {
+        meta.insert("from".into(), json!(found.row.status));
+        meta.insert("to".into(), json!(assumption.status));
+    }
+    save_assumption_change(session, idea, &label, author, Some(meta), false).await
+}
+
+/// Writes on a ticket that it tests an assumption, or that it no longer does. A ticket names one assumption: one that
+/// already tests another keeps that one, and a ticket that is gone is left alone.
+async fn set_tested_assumption(
+    session: &Session,
+    ticket_id: &str,
+    assumption_id: &str,
+    tests: bool,
+) -> Result<(), Error> {
+    use kb_db::sea_orm::ActiveValue::Set;
+    let Some(stored) = ticket::Entity::find_by_id(ticket_id).one(session).await? else {
+        return Ok(());
+    };
+    let current = stored.tests_assumption_id.as_deref().filter(|id| !id.is_empty());
+    let taken = match current {
+        Some(id) if id != assumption_id => idea_assumption::Entity::find_by_id(id).one(session).await?.is_some(),
+        _ => false,
+    };
+    if taken || (!tests && current.is_none()) {
+        return Ok(());
+    }
+    let mut row = kb_db::edit(stored);
+    row.tests_assumption_id = Set(tests.then(|| assumption_id.to_string()));
+    row.update(session).await?;
+    Ok(())
 }
 
 /// Remove an assumption. Fails with `ValueError` if it does not exist.

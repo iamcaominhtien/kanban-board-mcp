@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { IdeaEvidence, IdeaReadiness } from '../../types/idea';
-import { evidenceSummary } from './ideaCards';
+import { evidenceSummary } from './evidence';
 import { evidenceStrength, spreadDots } from './IdeaMatrix';
 import { ReadinessBar, StagePill, ageLabel, countLine, shortDate } from './ideaShared';
 

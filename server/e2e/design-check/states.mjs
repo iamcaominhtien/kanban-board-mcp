@@ -179,7 +179,7 @@ export const STATES = [
   { name: 'page-no-project', board: 'idea-page/08', go: async (p) => { await switchScope(p, 'No project'); await openIdea(p, 'Shared sign-in across all three apps'); await see(p.getByTestId('readiness-card')); } },
   { name: 'page-viewer', board: 'idea-page/08', go: async (p, data) => { await actAsViewer(p, data); await openIdea(p, COST); await see(p.getByText('Only members can promote')); } },
   { name: 'assumptions', board: 'idea-page/04', go: async (p) => { await ideaTab(p, 'assumptions'); await see(p.getByTestId('assumptions-tab')); } },
-  { name: 'assumption-open', board: 'idea-page/04', go: async (p) => { await ideaTab(p, 'assumptions'); await p.getByText('People choose a model by price', { exact: true }).first().click(); await see(p.getByText('Tests this assumption')); } },
+  { name: 'assumption-open', board: 'idea-page/04', go: async (p) => { await ideaTab(p, 'assumptions'); await p.getByRole('row').filter({ hasText: 'people choose a model by price' }).getByRole('button', { name: 'Open the assumption' }).click(); await see(p.getByText('In progress · Tuan Vo')); } },
   { name: 'evidence', board: 'idea-page/04', go: async (p) => { await ideaTab(p, 'evidence'); await see(p.getByTestId('evidence-tab')); } },
   { name: 'comments', board: 'idea-page/04', go: async (p) => { await ideaTab(p, 'comments'); await see(p.getByText('I want this for reviews.')); } },
 

@@ -482,7 +482,7 @@ export function useEditorAi(opts: UseEditorAiOptions): EditorAi {
             initialXml: res.diagram.xml,
             label: res.diagram.title,
             saveTo: d.diagramSaveTo,
-            itemKind: d.surface === 'doc' || d.surface === 'idea' ? 'doc' : 'ticket',
+            itemKind: d.surface === 'doc' || d.surface === 'idea' ? d.surface : 'ticket',
             itemId: (d.docId ?? d.ideaId ?? d.ticketId) || undefined,
             onSaved: (saved) => {
               d.insertDiagramLine?.(diagramMarkdown(saved));
