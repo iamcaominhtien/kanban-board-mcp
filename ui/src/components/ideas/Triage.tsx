@@ -552,7 +552,8 @@ function isFormatted(text: string): boolean {
 /** An embed can run scripts, and triage shows ideas nobody chose to open: a line of text stands in its place. */
 function withoutEmbeds(node: JSONContent): JSONContent {
   if (node.type === 'htmlEmbed') {
-    const text = `HTML embed${node.attrs?.title ? `: ${String(node.attrs.title)}` : ''} (open the page to see it)`;
+    const title: unknown = node.attrs?.title;
+    const text = `HTML embed${title && typeof title === 'string' ? `: ${title}` : ''} (open the page to see it)`;
     return { type: 'paragraph', content: [{ type: 'text', text }] };
   }
   return node.content ? { ...node, content: node.content.map(withoutEmbeds) } : node;

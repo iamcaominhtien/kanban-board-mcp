@@ -116,6 +116,13 @@ describe('Triage: where the text is from and what already exists (gh-400)', () =
     expect(links).toEqual(['https://a.com/']);
   });
 
+  it('shows an embed whose title is not text', async () => {
+    const body =
+      '&nbsp;\n\n<!-- block lines=1 hash=811c9dc5 {"type":"htmlEmbed","attrs":{"title":{"toString":1}}} -->\n\n<!-- /block -->';
+    show([], { source: 'you', sourceRef: {}, body });
+    expect((await screen.findByTestId('focus-body')).textContent).toBe('HTML embed (open the page to see it)');
+  });
+
   it.each([
     '<!-- unclosed note\ncode text',
     'if a </b> then <title> x',
