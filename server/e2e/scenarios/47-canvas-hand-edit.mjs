@@ -218,6 +218,14 @@ export default {
           await drag([c.x + c.w, c.y + c.h], [c.x + c.w - 60, c.y + c.h + 30]);
           a = await at('#c3');
           if (Math.abs(a.w - c.w + 60) > 7 || Math.abs(a.h - c.h - 30) > 7) throw new Error(`size: ${JSON.stringify([c, a])}`);
+          // a double click on the side gives the width back to the page, and one Undo takes that back
+          const side = p.locator('[data-side="e"]');
+          const handle = mid(await side.boundingBox().then((b) => ({ x: b.x, y: b.y, w: b.width, h: b.height })));
+          await p.mouse.dblclick(...handle);
+          await until(async () => Math.abs((await at('#c3')).w - a.w) > 20, 'the width is automatic again');
+          same(await p.getByTestId('frame-text-box').count(), 0, 'typing did not start');
+          await p.keyboard.press('Control+z');
+          await until(async () => Math.abs((await at('#c3')).w - a.w) < 1, 'the width from before');
           // out of its row, to the corner of the frame
           await pick('.badge');
           c = await at('.badge');
@@ -276,6 +284,15 @@ export default {
         await ask.getByRole('button', { name: 'Cancel' }).click();
         await ask.waitFor({ state: 'detached' });
         same(await look((d) => d.querySelector('h1').textContent), 'Doanh thu tuần', 'the title');
+        // "Edit" while the server cannot be reached: a message says so, and nothing changed
+        const content = (u) => u.pathname.endsWith('/content');
+        await p.route(content, (r) => (r.request().method() === 'PUT' ? r.abort() : r.continue()));
+        await p.mouse.dblclick(...mid(await at('h1')));
+        await ask.getByRole('button', { name: 'Edit', exact: true }).click();
+        const failed = p.getByTestId('canvas-message').filter({ hasText: 'The frame could not be changed. Nothing was lost. Try again.' });
+        await failed.getByRole('button', { name: 'OK' }).click();
+        await failed.waitFor({ state: 'detached' });
+        await p.unroute(content);
         await leave();
         same(await bytesOf('drawn'), FRAMES.drawn, 'nothing changed');
       });

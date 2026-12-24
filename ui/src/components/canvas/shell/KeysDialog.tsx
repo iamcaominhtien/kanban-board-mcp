@@ -7,7 +7,7 @@ import styles from './Shell.module.css';
 
 type Row = [what: string, keys: string];
 /** Every shortcut of the editor, by what it is for. The ones marked `edit` are left out for someone who can only look. */
-const GROUPS: { name: string; rows: Row[]; edit?: Row[]; editOnly?: boolean }[] = [
+const GROUPS: { name: string; rows: Row[]; edit?: Row[] }[] = [
   {
     name: 'Tools',
     rows: [
@@ -24,40 +24,31 @@ const GROUPS: { name: string; rows: Row[]; edit?: Row[]; editOnly?: boolean }[] 
   {
     name: 'Selecting',
     rows: [
-      ['Next frame', 'Tab'],
-      ['Previous frame', 'Shift Tab'],
-      ['Add to the selection', 'Shift click'],
+      ['Next, previous', 'Tab, Shift Tab'],
+      ['Add or remove a frame', 'Shift click'],
       ['Menu', 'Shift F10'],
       ['Close or go back', 'Esc'],
+    ],
+    edit: [
+      ['Open a frame', 'Enter or double click'],
+      ['Select what holds it, then leave', 'Esc'],
+      ['Reach what is underneath', 'Ctrl click'],
+      ['Edit words', 'Enter'],
+      ['New line in words', 'Shift Enter'],
     ],
   },
   {
     name: 'Changing',
     rows: [['Try it', 'I']],
     edit: [
-      ['Open a frame', 'Enter, or double click'],
-      ['Code view', 'E'],
-      ['Rename', 'F2'],
-      ['Duplicate', 'Ctrl D'],
-      ['Move', 'Arrow keys'],
-      ['Move further', 'Shift arrow keys'],
-      ['Delete', 'Del'],
       ['Undo', 'Ctrl Z'],
       ['Redo', 'Ctrl Shift Z'],
-    ],
-  },
-  {
-    name: 'In a frame',
-    editOnly: true,
-    rows: [
-      ['Next, previous', 'Tab, Shift Tab'],
-      ['What is underneath', 'Ctrl click'],
-      ['What holds it, then leave', 'Esc'],
-      ['Edit words', 'Enter'],
-      ['New line in words', 'Shift Enter'],
+      ['Duplicate', 'Ctrl D'],
+      ['Delete', 'Del'],
+      ['Nudge', 'Arrows, Shift for more'],
       ['Move freely, or in line', 'Shift M'],
-      ['Move', 'Arrow keys'],
-      ['Move further', 'Shift arrow keys'],
+      ['Rename', 'F2'],
+      ['Code view', 'E'],
     ],
   },
   {
@@ -100,7 +91,7 @@ export function KeysDialog({
       <div
         ref={ref}
         className={safety.dialog}
-        style={{ width: 980 }}
+        style={{ width: 1000 }}
         role="dialog"
         aria-modal="true"
         aria-label="Keyboard shortcuts"
@@ -108,7 +99,7 @@ export function KeysDialog({
       >
         <h3>Keyboard shortcuts</h3>
         <div className={styles.keys}>
-          {GROUPS.filter((g) => canEdit || !g.editOnly).map((g) => (
+          {GROUPS.map((g) => (
             <div key={g.name}>
               <h4>{g.name}</h4>
               <dl>

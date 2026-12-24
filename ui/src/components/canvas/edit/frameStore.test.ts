@@ -36,7 +36,8 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 const flush = async (id?: string) => {
   const p = store.flush(id);
-  await vi.runOnlyPendingTimersAsync();
+  // not as far as the 10 minutes after which a frame is let go
+  await vi.advanceTimersByTimeAsync(5);
   return p;
 };
 
@@ -51,7 +52,12 @@ describe('the pages of the frames changed by hand', () => {
       files: [{ path: 'index.html', text: '<p>two</p>' }, files[1]],
       entry: 'index.html',
       baseContentRev: 3,
+      release: false,
     });
+    // nobody else may change it before the frame is left
+    expect(api.unlockBoard).not.toHaveBeenCalled();
+    await store.leave('b_1');
+    expect(api.unlockBoard).toHaveBeenCalledTimes(1);
     expect(store.state()).toBe('saved');
     expect(readDraft('cv_1', 'b_1')).toBeNull();
     expect(events.saved).toHaveBeenCalledTimes(1);

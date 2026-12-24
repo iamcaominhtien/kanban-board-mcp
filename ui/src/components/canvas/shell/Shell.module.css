@@ -1004,12 +1004,9 @@ input.field:focus {
 
 /* ---- keyboard shortcuts ---- */
 .keys {
-  columns: 4;
-  column-gap: 28px;
-}
-.keys > div {
-  break-inside: avoid;
-  padding-bottom: 20px;
+  display: grid;
+  grid-template-columns: 0.7fr 1.3fr 1.1fr 1fr;
+  gap: 28px;
 }
 .keys h4 {
   margin: 0 0 8px;
@@ -1036,7 +1033,7 @@ input.field:focus {
 }
 @media (max-width: 1000px) {
   .keys {
-    columns: 2;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 

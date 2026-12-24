@@ -84,7 +84,7 @@ interface Props {
   onLeave: () => void;
   /** The frame could not be opened for editing. */
   onFail: (error: unknown) => void;
-  say: (text: string, action?: { label: string; run: () => void }) => void;
+  say: (text: string, action?: { label: string; run: () => void }) => () => void;
 }
 
 type Side = 'nw' | 'n' | 'ne' | 'w' | 'e' | 'sw' | 's' | 'se';
@@ -122,7 +122,9 @@ interface Resizing {
   decls?: Record<string, string>;
 }
 
-type Ask = { kind: 'question' | 'big' | 'failed'; yes?: () => void } | { kind: 'older'; text: string };
+const ARROWS: Record<string, string> = { ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓' };
+
+type Ask = { kind: 'question'; yes: () => void } | { kind: 'older'; text: string };
 
 /** How far the pointer goes before a press becomes a drag, in screen pixels. */
 const DRAG_FROM = 4;
@@ -226,6 +228,8 @@ export function FrameEditor(props: Props) {
   }, []);
   const [hover, setHover] = useState<Element | null>(null);
   const [ring, setRing] = useState<Element | null>(null);
+  /** The part that was selected with Enter: the keyboard's ring stays around it while it is the selected one. */
+  const [byKey, setByKey] = useState<Element | null>(null);
   const [typing, setTyping] = useState<Run | null>(null);
   const [ask, setAsk] = useState<Ask | null>(null);
   const [guides, setGuides] = useState<Guide[]>([]);
@@ -344,6 +348,12 @@ export function FrameEditor(props: Props) {
   /** Whether the frame takes changes at the moment. */
   const open = () => ready && !working && !ask && !session.current?.making;
 
+  // Why the last change could not start: gone with its OK, or when another one starts
+  const refusal = useRef<(() => void) | null>(null);
+  const refuse = (words: string) => {
+    refusal.current = now.current.say(words, { label: 'OK', run: () => refusal.current?.() });
+  };
+
   const safely = (f: () => void) => {
     try {
       f();
@@ -362,7 +372,11 @@ export function FrameEditor(props: Props) {
     const s = session.current;
     if (!s) return;
     if (!s.drawn(els)) return safely(() => f(els as (HTMLElement | null)[]));
-    if (s.tooBig()) return setAsk({ kind: 'big' });
+    refusal.current?.();
+    if (s.tooBig()) {
+      refuse('This frame is too big to change by hand, so ask AI to change it instead.');
+      return;
+    }
     const yes = async () => {
       setAsk(null);
       setWorking(true);
@@ -378,7 +392,7 @@ export function FrameEditor(props: Props) {
         safely(() => f(kept.els));
       } catch {
         setWorking(false);
-        setAsk({ kind: 'failed' });
+        refuse('The frame could not be changed. Nothing was lost. Try again.');
       }
     };
     setAsk({ kind: 'question', yes: () => void yes() });
@@ -525,13 +539,16 @@ export function FrameEditor(props: Props) {
     if (q.twice) typeAt(q.x, q.y);
   }, [ready]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // The layer holds the pointer from the first press on a handle, so a double click there arrives at the layer
+  const gripped = useRef<Side | null>(null);
   const press = (e: React.PointerEvent) => {
     if (e.button === 1) return;
+    gripped.current = null;
     e.stopPropagation();
     if (!props.onPress() || e.button !== 0) return;
     const p = pointOf(e);
     if (!open()) {
-      if (!ready) queued.current = { ...p, twice: e.detail > 1 };
+      if (!ready) queued.current = { ...p, twice: false };
       return;
     }
     const d = session.current!.doc!;
@@ -566,6 +583,7 @@ export function FrameEditor(props: Props) {
     e.stopPropagation();
     const el = selRef.current as HTMLElement | null;
     if (!props.onPress() || !open() || !el) return;
+    gripped.current = side;
     layer.current?.setPointerCapture(e.pointerId);
     const s = session.current!;
     const m = /^matrix\(([^,]+), ([^,]+)/.exec(el.ownerDocument.defaultView!.getComputedStyle(el).transform);
@@ -813,7 +831,7 @@ export function FrameEditor(props: Props) {
         const tag = styleBy(mine, decls, into);
         if (tag) nudged.current = { tag, at: Date.now(), el: mine };
         const r = freeSpot(mine);
-        tell(`${px(r.x)}, ${px(r.y)}`);
+        tell(`${ARROWS[key]} ${by} · ${dx ? `${px(r.x)} from left` : `${px(r.y)} from top`}`);
       });
     }
     if (!el.parentElement || whole(el)) return;
@@ -824,7 +842,7 @@ export function FrameEditor(props: Props) {
     const step = stepPlace(el, by);
     if (!step) return;
     drop(el, { parent: el.parentElement, before: step.before, same: false, line: null, box: null });
-    tell(`${{ ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓' }[key]} now ${step.index} of ${step.of}`);
+    tell(`${ARROWS[key]} now ${step.index} of ${step.of}`);
   };
 
   const enterOn = (el: Element) => {
@@ -848,7 +866,10 @@ export function FrameEditor(props: Props) {
         if (!open()) return true;
         if (ring) {
           if (ring === el) enterOn(ring);
-          else setSel(ring);
+          else {
+            setSel(ring);
+            setByKey(ring);
+          }
           setRing(null);
         } else if (el) enterOn(el);
         return true;
@@ -998,6 +1019,10 @@ export function FrameEditor(props: Props) {
   const pointed =
     hover?.isConnected && hover !== sel && !dragging && !typing && !passive && !whole(hover) ? hover : null;
   const ringed = ring?.isConnected ? ring : null;
+  const resizing = a?.kind === 'resize' && a.moved ? a : null;
+  const keyed = !!selBox && live === byKey && !typing && !dragging && !resizing;
+  // The word of a guide stands where the badge of the part would
+  const guided = guides.some((g) => g.label && g.line.width === 0);
   const badgeAt = (b: { left: number; top: number; width: number; height: number }) => {
     // under the part; where the plane ends, over it
     const below = at.top + b.top + b.height + 8;
@@ -1009,7 +1034,6 @@ export function FrameEditor(props: Props) {
   };
   const frameH = board.h * zoom;
   const barUnder = at.top + frameH + 52 < room.h - 70 && at.top + frameH > 0 ? at.top + frameH : 0;
-  const resizing = a?.kind === 'resize' && a.moved ? a : null;
   const showTools = !!selBox && !dragging && !typing && !shift && !passive && ready && !working;
   const toolRow: ReactNode =
     showTools && live && !whole(live) ? (
@@ -1091,7 +1115,11 @@ export function FrameEditor(props: Props) {
         onDoubleClick={(e) => {
           e.stopPropagation();
           const p = pointOf(e);
-          if (!ready) queued.current = { ...p, twice: true };
+          const side = gripped.current;
+          const el = selRef.current as HTMLElement | null;
+          if (side) {
+            if (side.length === 1 && el && open()) safely(() => automatic(el, side));
+          } else if (!ready) queued.current = { ...p, twice: true };
           else if (open() && !typing && !e.ctrlKey && !e.metaKey) typeAt(p.x, p.y);
         }}
         onContextMenu={(e) => {
@@ -1141,7 +1169,10 @@ export function FrameEditor(props: Props) {
             </span>
           </>
         )}
-        {selBox && live && !ringed && !typing && !dropping && (
+        {keyed && !ringed && selBox && (
+          <div className={`${styles.ring} ${styles.focus}`} style={grown(selBox, 3)} data-testid="frame-focus" />
+        )}
+        {selBox && live && !ringed && !typing && !dropping && !guided && (
           <span className={styles.badge} style={badgeAt(selBox)} data-testid="frame-badge">
             {told ??
               (resizing
@@ -1150,7 +1181,9 @@ export function FrameEditor(props: Props) {
                   : sizeWords({ width: resizing.el.offsetWidth, height: resizing.el.offsetHeight })
                 : whole(live)
                   ? 'Whole frame'
-                  : `${isFree(live) ? 'Moved freely' : nameOf(live)} · ${sizeWords((live as HTMLElement).offsetWidth === undefined ? boxOf(live) : tilted(live as HTMLElement))}`)}
+                  : keyed
+                    ? `${nameOf(live)} · selected`
+                    : `${isFree(live) ? 'Moved freely' : nameOf(live)} · ${sizeWords((live as HTMLElement).offsetWidth === undefined ? boxOf(live) : tilted(live as HTMLElement))}`)}
           </span>
         )}
         {selBox &&
@@ -1160,7 +1193,7 @@ export function FrameEditor(props: Props) {
           !passive &&
           !working &&
           (!dragging || resizing) &&
-          SIDES.filter((h) => h.length === 2 || (/[ns]/.test(h) ? selBox.width : selBox.height) >= 28).map((h) => (
+          SIDES.filter((h) => h.length === 2 || roomFor(selBox, h)).map((h) => (
             <span
               key={h}
               className={styles.handle}
@@ -1171,10 +1204,6 @@ export function FrameEditor(props: Props) {
                 cursor: `${h}-resize`,
               }}
               onPointerDown={(e) => grab(e, h)}
-              onDoubleClick={(e) => {
-                e.stopPropagation();
-                if (h.length === 1 && open()) safely(() => automatic(live as HTMLElement, h));
-              }}
             />
           ))}
         {target && <div className={styles.box} style={scaled(target)} data-testid="frame-drop-box" />}
@@ -1199,7 +1228,7 @@ export function FrameEditor(props: Props) {
           </span>
         )}
         {guides.map((g, i) => (
-          <GuideLine key={i} guide={g} zoom={zoom} />
+          <GuideLine key={i} guide={g} zoom={zoom} under={selBox ? badgeAt(selBox).top : null} />
         ))}
         {typing && doc && (
           <TextBox
@@ -1241,6 +1270,12 @@ export function FrameEditor(props: Props) {
   );
 }
 
+/** Whether a handle in the middle of a side leaves the middle of the part free to be dragged. */
+const roomFor = (b: { width: number; height: number }, h: Side) => {
+  const [along, over] = /[ns]/.test(h) ? [b.width, b.height] : [b.height, b.width];
+  return along >= 28 && over >= 16;
+};
+
 const grown = (b: { left: number; top: number; width: number; height: number }, by: number) => ({
   left: b.left - by,
   top: b.top - by,
@@ -1255,7 +1290,8 @@ function tilted(el: HTMLElement): { width: number; height: number } {
   return straight ? r : { width: el.offsetWidth, height: el.offsetHeight };
 }
 
-function GuideLine({ guide, zoom }: { guide: Guide; zoom: number }) {
+/** One guide; the word of an upright one goes under the part that moves (`under`: that height on screen). */
+function GuideLine({ guide, zoom, under }: { guide: Guide; zoom: number; under: number | null }) {
   const at = (l: Box) => ({
     left: l.x * zoom,
     top: l.y * zoom,
@@ -1274,7 +1310,7 @@ function GuideLine({ guide, zoom }: { guide: Guide; zoom: number }) {
           className={styles.guideWord}
           style={
             upright
-              ? { left: line.x * zoom + 6, top: line.y * zoom + 4 }
+              ? { left: line.x * zoom + 6, top: under ?? line.y * zoom + 4 }
               : { left: line.x * zoom + 6, top: middle * zoom + (other ? -10 : 4) }
           }
         >
@@ -1302,7 +1338,7 @@ function Question({
         onDismiss={onGone}
         choices={[
           { label: 'Cancel', focus: true, run: onGone },
-          { label: 'Edit', tone: 'primary', run: () => ask.yes?.() },
+          { label: 'Edit', tone: 'primary', run: () => ask.yes() },
         ]}
       >
         <p>
@@ -1311,31 +1347,17 @@ function Question({
         </p>
       </AskDialog>
     );
-  if (ask.kind === 'older')
-    return (
-      <AskDialog
-        testId="frame-older-draft"
-        title="You have changes here that were never saved"
-        onDismiss={onGone}
-        choices={[
-          { label: 'Use the newer frame', focus: true, run: () => onOlder(false, ask.text) },
-          { label: 'Use what I typed', tone: 'primary', run: () => onOlder(true, ask.text) },
-        ]}
-      >
-        <p>You made them before this frame was changed. If you use them, Undo brings the newer frame back.</p>
-      </AskDialog>
-    );
   return (
     <AskDialog
-      testId={ask.kind === 'big' ? 'frame-too-big' : 'frame-edit-failed'}
+      testId="frame-older-draft"
+      title="You have changes here that were never saved"
       onDismiss={onGone}
-      choices={[{ label: 'OK', tone: 'primary', focus: true, run: onGone }]}
+      choices={[
+        { label: 'Use the newer frame', focus: true, run: () => onOlder(false, ask.text) },
+        { label: 'Use what I typed', tone: 'primary', run: () => onOlder(true, ask.text) },
+      ]}
     >
-      <p>
-        {ask.kind === 'big'
-          ? 'This frame is too big to change by hand, so ask AI to change it instead.'
-          : 'The frame could not be changed. Nothing was lost. Try again.'}
-      </p>
+      <p>You made them before this frame was changed. If you use them, Undo brings the newer frame back.</p>
     </AskDialog>
   );
 }

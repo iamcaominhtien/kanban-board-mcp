@@ -3104,7 +3104,11 @@ export function CanvasEditor({
   /** Why the page of a frame could not be saved, and what can be done. */
   const pageTrouble = (id: string, failure: CanvasFailure) => {
     const name = boardById(id)?.name ?? 'this frame';
-    const tryAgain = (rev?: number) => () => void store.retry(id, rev);
+    const tryAgain = (rev?: number) => () =>
+      void store.retry(id, rev).then((ok) => {
+        // the person is not in the frame any more: others may change it again
+        if (ok && insideRef.current !== id) void store.leave(id);
+      });
     const giveUp = () => {
       store.forget(id);
       void leaveFrame();

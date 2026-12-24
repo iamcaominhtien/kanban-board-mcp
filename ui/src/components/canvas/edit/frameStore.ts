@@ -129,6 +129,8 @@ export class FrameStore {
               files: this.filesOf(file, now),
               entry,
               baseContentRev: base,
+              // the frame is still open: the lock goes when it is left
+              release: false,
             });
             file.failure = null;
             const saved = out.board.content?.rev ?? out.rev;
