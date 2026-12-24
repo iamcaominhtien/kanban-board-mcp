@@ -1,30 +1,54 @@
-import { useEffect, useState } from 'react';
-import { ideaRuleError, usePromoteIdea, usePromotePreview } from '../../api/ideas';
+import { useEffect, useRef, useState } from 'react';
+import { ideaRuleError, useIdea, usePromoteIdea, usePromotePreview } from '../../api/ideas';
 import { useIdeaAiStatus, usePrepareTicket } from '../../api/ideaAi';
 import { useTicketWorkspace } from '../../api/tickets';
 import type { Project } from '../../types';
 import type { Idea } from '../../types/idea';
-import { FooterNote, ModalShell, Spacer, plural } from '../docs/docsShared';
+import { FooterNote, ModalShell, Spacer } from '../docs/docsShared';
 import { useToast } from '../Toast';
-import { ProjectSelect } from './TriageDialogs';
 import { LineIcon } from '../ui/LineIcon';
 import { MarkdownRenderer } from '../MarkdownRenderer';
+import { StateCard } from './ideaShared';
+import { IdeaIcon } from './ideaIcons';
+import { pageEvidence } from './pageEvidence';
+import { replaceProse, splitDescription, withNotesOf, withoutCriteria } from './promoteDescription';
 
 /** One row of "What comes with it": a tick when it goes to the ticket, an empty box when it stays. */
-function CarryRow({ on, label, to }: { on: boolean; label: string; to: string }) {
+function CarryRow({
+  on,
+  label,
+  to,
+  children,
+}: {
+  on: boolean;
+  label: string;
+  to: React.ReactNode;
+  children?: React.ReactNode;
+}) {
   return (
     <li className="is-carry-row">
       <span className={`is-tick ${on ? 'is-tick-on' : ''}`} aria-hidden="true">
-        {on && <LineIcon name="check" size={11} strokeWidth={2.4} />}
+        {on && <LineIcon name="check" size={11} strokeWidth={2.6} />}
       </span>
-      <span>
+      <span className="is-carry-main">
         <span className="is-carry-label">{label}</span>
         <span className="is-sr">{on ? ' (goes with the ticket)' : ' (stays with the idea)'}</span>
-        <span className="is-muted is-carry-to">→ {to}</span>
+        <span className="is-carry-to">→ {to}</span>
+        {children}
       </span>
     </li>
   );
 }
+
+/** What happens to the idea's workspace folder, as the choice and as the row says it. */
+const WORKSPACE = [
+  ['move', 'Move it to the ticket', 'The folder becomes the ticket’s workspace. Files are not copied twice.'],
+  ['copy', 'Copy it to the ticket', 'The idea keeps its own folder too.'],
+  ['leave', 'Leave it with the idea', 'The ticket gets an empty workspace.'],
+] as const;
+
+/** Why Create did not make a ticket: the server refused or broke (`failed`), or nothing answered (`lost`). */
+type Failure = { kind: 'failed'; why: string | null } | { kind: 'lost' };
 
 type Subject = Pick<Idea, 'id' | 'title' | 'projectId' | 'stage'>;
 
@@ -34,8 +58,8 @@ interface Props {
   onClose: () => void;
   onOpenTicket: (id: string) => void;
   onPromoted: (ticketId: string) => void;
-  /** Called with the idea's AI-drafted fields once step "Prepare the ticket" is on (see Idea AI). */
-  extra?: React.ReactNode;
+  /** "Test them first": close this and show the idea's assumptions. */
+  onTestFirst: () => void;
 }
 
 const COLUMNS = [
@@ -48,7 +72,7 @@ const COLUMNS = [
 const ARM_DELAY_MS = 700;
 
 /** Promote: a preview of the ticket before anything is created. Nothing is written until Create. */
-export function PromoteDialog({ idea, projects, onClose, onOpenTicket, onPromoted, extra }: Props) {
+export function PromoteDialog({ idea, projects, onClose, onOpenTicket, onPromoted, onTestFirst }: Props) {
   const toast = useToast();
   const promote = usePromoteIdea();
   const [projectId, setProjectId] = useState<string | null>(idea.projectId);
@@ -70,7 +94,14 @@ export function PromoteDialog({ idea, projects, onClose, onOpenTicket, onPromote
   const wsFiles = idea_ws?.exists ? idea_ws.fileCount : 0;
   const aiStatus = useIdeaAiStatus(idea.projectId).data;
   const prepare = usePrepareTicket();
+  // the whole idea, for what the rows count and the warning names
+  const full = useIdea(idea.id).data;
+  const [choosingWs, setChoosingWs] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<Failure | null>(null);
+  // what the server said after the preview was built: the idea got a ticket, or this person may no longer promote it
+  const [became, setBecame] = useState<string | null>(null);
+  const [refused, setRefused] = useState(false);
   // the server's question when an earlier ticket of this idea still exists; Create waits for the answer
   const [second, setSecond] = useState<{ question: string; restorable: boolean } | null>(null);
   // the yes button takes the place of Create: it waits a moment, so that a double click cannot answer unread
@@ -82,10 +113,37 @@ export function PromoteDialog({ idea, projects, onClose, onOpenTicket, onPromote
     return () => clearTimeout(timer);
   }, [second]);
 
-  // the first preview fills in the description; the person may then edit it
+  const retryRef = useRef<HTMLButtonElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    if (p && description === null) setDescription(p.draft.description);
-  }, [p, description]);
+    if (failure && !promote.isPending) retryRef.current?.focus();
+  }, [failure, promote.isPending]);
+  // a control that is disabled or removed under the focus would leave Tab walking the page behind the dialog
+  useEffect(() => {
+    const at = document.activeElement;
+    if (at === document.body || (at as HTMLButtonElement | null)?.disabled) {
+      // the dialog itself, not a button: a second Enter must not close it or create anything
+      cancelRef.current?.closest<HTMLElement>('[role="dialog"]')?.focus();
+    }
+  });
+
+  // the preview fills in the description, and again for another project; an edited text only gets the new notes
+  const generated = useRef<{ text: string; project: string | null } | null>(null);
+  useEffect(() => {
+    if (!p || preview.isPlaceholderData) return;
+    const fresh = { text: p.draft.description, project: p.projectId ?? null };
+    const before = generated.current;
+    generated.current = fresh;
+    if (before === null || description === null || description === before.text) {
+      setDescription(fresh.text);
+      return;
+    }
+    const next = withNotesOf(description, before.text, fresh.text, fresh.project !== before.project);
+    setDescription(next.text);
+    if (next.rebuilt) setAiNote('The notes and comments were rebuilt for the new project. Check what you typed there.');
+    // only a new preview changes the text: the edits are read, not followed
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [p, preview.isPlaceholderData]);
 
   const target = projectId ?? p?.projectId ?? null;
   const project = projects.find((x) => x.id === target);
@@ -96,10 +154,13 @@ export function PromoteDialog({ idea, projects, onClose, onOpenTicket, onPromote
   const cleanSubs = subs.map((s) => s.trim()).filter(Boolean);
   const canCreate =
     !!p &&
+    !preview.isPlaceholderData &&
     !p.alreadyPromotedTicket &&
     !stageBlocked &&
     !!target &&
     (!notReady || ack) &&
+    became === null &&
+    !refused &&
     (createAs === 'one' || cleanSubs.length > 0);
 
   /** "Prepare the ticket": the AI drafts the text, acceptance criteria and a split; the person edits before Create. */
@@ -111,7 +172,15 @@ export function PromoteDialog({ idea, projects, onClose, onOpenTicket, onPromote
       const criteria = r.acceptanceCriteria.length
         ? `\n\n### Acceptance criteria\n\n${r.acceptanceCriteria.map((c) => `- [ ] ${c}`).join('\n')}`
         : '';
-      if (r.description) setDescription(`${r.description}${criteria}`);
+      if (r.description || criteria) {
+        const prefixes = projects.map((x) => x.prefix);
+        setDescription((old) => {
+          const now = old ?? p?.draft.description ?? '';
+          // criteria without a text replace only the criteria of an earlier draft
+          const prose = r.description || withoutCriteria(splitDescription(now).prose);
+          return replaceProse(now, `${prose}${criteria}`, prefixes);
+        });
+      }
       if (r.subTickets.length) {
         setCreateAs('split');
         setSubs(r.subTickets);
@@ -124,6 +193,7 @@ export function PromoteDialog({ idea, projects, onClose, onOpenTicket, onPromote
 
   async function create(secondTicket = false) {
     setError(null);
+    setFailure(null);
     setSecond(null);
     try {
       const res = await promote.mutateAsync({
@@ -150,13 +220,41 @@ export function PromoteDialog({ idea, projects, onClose, onOpenTicket, onPromote
         setSecond({ question: rule.message, restorable: rule.message.includes('can still be restored') });
         return;
       }
-      setError(
-        rule.code === 'already_promoted'
-          ? `This idea already became ${String(rule.extra.ticketId ?? '')}.`
-          : rule.message,
-      );
+      // the preview was built before this happened: it is read again
+      if (rule.code === 'already_promoted' || rule.code === 'not_ready') void preview.refetch();
+      // an error body keeps the server's own names: only answers are turned into camelCase
+      if (rule.code === 'already_promoted') setBecame(String(rule.extra.ticket_id ?? ''));
+      else if (rule.code === 'read_only') setRefused(true);
+      else if (!rule.status) setFailure({ kind: 'lost' });
+      // a broken server says nothing a person can act on; a rule that stopped the request does
+      else setFailure({ kind: 'failed', why: rule.status < 500 ? rule.message : null });
     }
   }
+
+  const assumptions = full?.assumptions ?? [];
+  const highOpen = assumptions.filter((a) => a.impact === 'high' && a.state !== 'validated');
+  const inState = (state: string) => highOpen.filter((a) => a.state === state).length;
+  const split = ['testing', 'untested', 'disproved']
+    .filter((state) => inState(state) > 0)
+    .map((state) => `${inState(state)} ${state}`)
+    .join(', ');
+  const pieces = assumptions.flatMap((a) => a.evidence);
+  const placed = pageEvidence(full?.body ?? '');
+  const drawn =
+    pieces.some((e) => e.kind === 'sketch' || e.kind === 'diagram') ||
+    placed.some((e) => e.kind === 'sketch' || e.kind === 'canvas' || e.kind === 'diagram');
+  const attached =
+    pieces.some((e) => e.kind === 'file' || e.kind === 'link') ||
+    placed.some((e) => e.kind === 'picture' || e.kind === 'link');
+  const written = pieces.some((e) => e.kind === 'comment' || e.kind === 'note' || e.kind === 'ticket');
+  const openAlready = p?.alreadyPromotedTicket?.id ?? became;
+  // nothing can be created any more: only the card that says why is left
+  const closed = (openAlready !== null && openAlready !== undefined) || refused;
+  const column = COLUMNS.find((c) => c.id === status)?.label;
+  const parts = splitDescription(description ?? '');
+  const markdown = (text: string) => (
+    <MarkdownRenderer docs={target ? { projectId: target } : undefined}>{text}</MarkdownRenderer>
+  );
 
   const body = (() => {
     if (preview.isLoading) return <div className="is-empty">Building the preview…</div>;
@@ -170,19 +268,30 @@ export function PromoteDialog({ idea, projects, onClose, onOpenTicket, onPromote
         </div>
       );
     }
-    if (p.alreadyPromotedTicket) {
+    if (openAlready !== null && openAlready !== undefined) {
       return (
-        <div className="is-empty" data-testid="already-promoted">
-          <h3>Already a ticket</h3>
-          <div>This idea became {p.alreadyPromotedTicket.id}. Open it instead.</div>
-          <button
-            type="button"
-            className="is-btn is-btn-primary"
-            style={{ marginTop: 12 }}
-            onClick={() => onOpenTicket(p.alreadyPromotedTicket!.id)}
+        <div className="is-promote-state">
+          <StateCard
+            icon="rocket"
+            title="Already a ticket"
+            testId="already-promoted"
+            actions={
+              <button type="button" className="is-btn is-btn-sm" onClick={() => onOpenTicket(openAlready)}>
+                Open {openAlready}
+              </button>
+            }
           >
-            Open {p.alreadyPromotedTicket.id}
-          </button>
+            This idea became {openAlready}. Open it instead.
+          </StateCard>
+        </div>
+      );
+    }
+    if (refused) {
+      return (
+        <div className="is-promote-state">
+          <StateCard icon="lock" title="Only members can promote">
+            You can vote and comment on this idea.
+          </StateCard>
         </div>
       );
     }
@@ -196,33 +305,43 @@ export function PromoteDialog({ idea, projects, onClose, onOpenTicket, onPromote
         </div>
       );
     }
+    const own = !!idea.projectId && target === idea.projectId;
     return (
       <div className="is-promote">
         <div className="is-promote-form">
           <div className="is-field">
             <span className="is-label">Create as</span>
-            <div className="is-radio-row">
-              <button
-                type="button"
-                className="is-choice"
-                aria-pressed={createAs === 'one'}
-                onClick={() => setCreateAs('one')}
-              >
+            <div className="is-promote-seg" role="group" aria-label="Create as">
+              <button type="button" aria-pressed={createAs === 'one'} onClick={() => setCreateAs('one')}>
                 One ticket
               </button>
-              <button
-                type="button"
-                className="is-choice"
-                aria-pressed={createAs === 'split'}
-                onClick={() => setCreateAs('split')}
-              >
+              <button type="button" aria-pressed={createAs === 'split'} onClick={() => setCreateAs('split')}>
                 Ticket with sub-tickets
               </button>
             </div>
           </div>
           <div className="is-field">
             <span className="is-label">Project</span>
-            <ProjectSelect value={target} onChange={setProjectId} />
+            <span className={`is-promote-project ${own ? 'is-promote-project-own' : ''}`}>
+              <select
+                className="is-select"
+                value={target ?? ''}
+                onChange={(e) => setProjectId(e.target.value || null)}
+                aria-label="Project"
+              >
+                <option value="">Choose a project…</option>
+                {projects.map((x) => (
+                  <option key={x.id} value={x.id}>
+                    {x.id === idea.projectId ? `${x.name} (the idea’s project)` : x.name}
+                  </option>
+                ))}
+              </select>
+              {own && (
+                <span className="is-promote-project-text" aria-hidden="true">
+                  {project?.name} <span className="is-muted">(the idea’s project)</span>
+                </span>
+              )}
+            </span>
             {needsProject && !target && (
               <span className="is-muted">
                 This idea does not belong to a project yet. Choosing one here also assigns the idea to it.
@@ -244,24 +363,6 @@ export function PromoteDialog({ idea, projects, onClose, onOpenTicket, onPromote
               aria-label="Ticket title"
             />
           </div>
-          {aiStatus?.state === 'on' && (
-            <div className="is-field">
-              <button
-                type="button"
-                className="is-btn is-btn-sm"
-                style={{ alignSelf: 'flex-start' }}
-                onClick={draftWithAi}
-                disabled={prepare.isPending}
-                data-testid="draft-with-ai"
-              >
-                <span aria-hidden="true">
-                  <LineIcon name="sparkle" size={12} />
-                </span>{' '}
-                {prepare.isPending ? 'Drafting…' : 'Draft with AI'}
-              </button>
-              {aiNote && <span className="is-muted">{aiNote}</span>}
-            </div>
-          )}
           <div className="is-promote-row">
             <label className="is-field">
               <span className="is-label">Type</span>
@@ -299,10 +400,14 @@ export function PromoteDialog({ idea, projects, onClose, onOpenTicket, onPromote
             </label>
           </div>
           {createAs === 'split' && (
-            <div className="is-field">
-              <span className="is-label">Sub-tickets (you can rename or remove each)</span>
+            <div className="is-field" data-testid="split">
+              <span className="is-label">Suggested split (you can rename or remove each):</span>
+              <div className="is-split-parent">
+                <IdeaIcon name="flag" size={13} color="#2E6F40" />
+                <span>Parent: {title.trim() || idea.title}</span>
+              </div>
               {subs.map((s, i) => (
-                <div key={i} style={{ display: 'flex', gap: 6 }}>
+                <div key={i} className="is-split-row">
                   <input
                     className="is-input"
                     value={s}
@@ -312,21 +417,24 @@ export function PromoteDialog({ idea, projects, onClose, onOpenTicket, onPromote
                   />
                   <button
                     type="button"
-                    className="is-btn is-btn-sm"
-                    aria-label="Remove"
-                    onClick={() => setSubs(subs.length > 1 ? subs.filter((_, k) => k !== i) : [''])}
+                    className="is-btn is-btn-sm is-btn-ghost"
+                    aria-label={`Remove sub-ticket ${i + 1}`}
+                    onClick={(e) => {
+                      const list = e.currentTarget.closest('[data-testid="split"]');
+                      setSubs(subs.length > 1 ? subs.filter((_, k) => k !== i) : ['']);
+                      // the row the focus was in is gone: go to the one that took its place
+                      setTimeout(() => {
+                        const rows = list?.querySelectorAll<HTMLInputElement>('.is-split-row input');
+                        rows?.[Math.min(i, rows.length - 1)]?.focus();
+                      });
+                    }}
                   >
                     <LineIcon name="close" size={12} />
                   </button>
                 </div>
               ))}
               {subs.length < 10 && (
-                <button
-                  type="button"
-                  className="is-link"
-                  style={{ alignSelf: 'flex-start' }}
-                  onClick={() => setSubs([...subs, ''])}
-                >
+                <button type="button" className="is-link is-split-add" onClick={() => setSubs([...subs, ''])}>
                   + Add a sub-ticket
                 </button>
               )}
@@ -336,21 +444,40 @@ export function PromoteDialog({ idea, projects, onClose, onOpenTicket, onPromote
           <div className="is-field">
             <div className="is-promote-desc-head">
               <span className="is-label is-grow">Description (built from the idea; you can edit it here)</span>
-              <button
-                type="button"
-                className="is-btn is-btn-sm is-btn-ghost"
-                aria-pressed={editingDesc}
-                onClick={() => setEditingDesc(!editingDesc)}
-                data-testid="description-edit"
-              >
-                <LineIcon name={editingDesc ? 'eye' : 'edit'} size={13} />
-                {editingDesc ? 'Preview' : 'Edit'}
-              </button>
+              {editingDesc && (
+                <button
+                  type="button"
+                  className="is-btn is-btn-sm"
+                  onClick={() => setEditingDesc(false)}
+                  data-testid="description-done"
+                >
+                  <LineIcon name="eye" size={13} />
+                  Preview
+                </button>
+              )}
+              {aiStatus?.state === 'on' && (
+                <button
+                  type="button"
+                  className="is-btn is-btn-sm is-btn-draft"
+                  onClick={draftWithAi}
+                  disabled={prepare.isPending}
+                  data-testid="draft-with-ai"
+                >
+                  <LineIcon name="sparkle" size={12} />
+                  {prepare.isPending ? 'Drafting…' : 'Draft with AI'}
+                </button>
+              )}
             </div>
+            {aiNote && <span className="is-muted">{aiNote}</span>}
+            {error && (
+              <span className="is-promote-error" role="alert">
+                {error}
+              </span>
+            )}
             {editingDesc ? (
               <textarea
                 className="is-textarea"
-                rows={10}
+                rows={14}
                 autoFocus
                 value={description ?? ''}
                 onChange={(e) => setDescription(e.target.value)}
@@ -375,169 +502,229 @@ export function PromoteDialog({ idea, projects, onClose, onOpenTicket, onPromote
                   }
                 }}
               >
-                {description?.trim() ? (
-                  <MarkdownRenderer docs={target ? { projectId: target } : undefined}>{description}</MarkdownRenderer>
-                ) : (
-                  <span className="is-muted">No description. Click to write one.</span>
+                {parts.prose && markdown(parts.prose)}
+                {parts.confirmed && <div className="is-promote-confirmed">{markdown(parts.confirmed)}</div>}
+                {p.draft.checklist.length > 0 && (
+                  <div className="is-promote-check" data-testid="still-to-check">
+                    <h3>Still to check</h3>
+                    {p.draft.checklist.map((c) => (
+                      <div key={c.assumptionId}>
+                        ☐ {c.text}
+                        {c.testTicketId && <span className="is-muted"> (test {c.testTicketId})</span>}
+                      </div>
+                    ))}
+                  </div>
                 )}
-                <div className="is-muted is-promote-from">
-                  From idea {idea.id}
-                  {p.draft.demand ? ` · ${p.draft.demand}` : ''}
-                </div>
+                {parts.rest && markdown(parts.rest)}
+                {!description?.trim() && <span className="is-muted">No description. Click to write one.</span>}
+                {parts.from && <div className="is-muted is-promote-from">{parts.from}</div>}
               </div>
             )}
           </div>
-          {wsFiles > 0 && (
-            <div className="is-field" data-testid="workspace-choice">
-              <span className="is-label">
-                This idea has a workspace with {wsFiles} {wsFiles === 1 ? 'file' : 'files'}. What should happen to it?
-              </span>
-              {(
-                [
-                  [
-                    'move',
-                    'Move it to the ticket',
-                    `The folder becomes the ticket’s workspace. Files are not copied twice.`,
-                  ],
-                  ['copy', 'Copy it to the ticket', 'The idea keeps its own folder too.'],
-                  ['leave', 'Leave it with the idea', 'The ticket gets an empty workspace.'],
-                ] as const
-              ).map(([v, label, hint]) => (
-                <label key={v} className="is-check">
-                  <input type="radio" name="ws" checked={workspace === v} onChange={() => setWorkspace(v)} />
-                  <span>
-                    <b>{label}</b> <span className="is-muted">{hint}</span>
-                  </span>
-                </label>
-              ))}
-            </div>
-          )}
-          {extra}
-          {p.draft.checklist.length > 0 && (
-            <div className="is-field">
-              <span className="is-label">Still to check (becomes the ticket’s checklist)</span>
-              {p.draft.checklist.map((c) => (
-                <div key={c.assumptionId} className="is-muted">
-                  <LineIcon name="square" size={13} /> {c.text}
-                  {c.testTicketId ? ` (test ${c.testTicketId})` : ''}
-                </div>
-              ))}
-            </div>
-          )}
         </div>
         <aside className="is-promote-side">
-          <div className="is-label">What comes with it</div>
-          <ul className="is-carry is-carry-ticks">
-            <CarryRow on label="Problem and idea text" to="Description" />
-            <CarryRow
-              on={p.carried.openAssumptions > 0}
-              label={`Open assumptions (${p.carried.openAssumptions})`}
-              to="Checklist, each with its test ticket"
-            />
-            <CarryRow
-              on={p.carried.validatedAssumptions > 0}
-              label={`Validated assumptions (${p.carried.validatedAssumptions})`}
-              to="An “Already confirmed” list"
-            />
-            <CarryRow
-              on={p.carried.evidence > 0}
-              label={`Evidence (${p.carried.evidence})`}
-              to="Stays on the idea; the ticket links to it"
-            />
-            <CarryRow on label="Sketches and diagrams" to="Go with the description, still editable" />
-            <CarryRow
-              on={!!p.draft.demand}
-              label="Demand"
-              to={p.draft.demand ? `A note: “${p.draft.demand}”` : 'Nobody has asked for it yet'}
-            />
-            <CarryRow
-              on={wsFiles > 0 && workspace !== 'leave'}
-              label="Workspace folder"
-              to={
-                wsFiles === 0
-                  ? 'No files yet'
-                  : workspace === 'move'
-                    ? 'Moved to the ticket (you can copy or leave it)'
-                    : workspace === 'copy'
-                      ? 'Copied to the ticket'
-                      : 'Left with the idea'
-              }
-            />
-            <CarryRow
-              on={false}
-              label={`Research log and activity (${plural(p.carried.logEntries, 'entry', 'entries')})`}
-              to="Stay on the idea; the ticket links to them"
-            />
-            <CarryRow
-              on={false}
-              label={`Disproved assumptions (${p.carried.disprovedAssumptions})`}
-              to="Not copied. Kept on the idea."
-            />
-          </ul>
-          {notReady && (
-            <div className="is-banner is-banner-warn" data-testid="not-ready">
-              <div>
-                <b>Not fully tested.</b> {p.notReady!.highOpen} high-impact{' '}
-                {p.notReady!.highOpen === 1 ? 'assumption is' : 'assumptions are'} not validated yet
-                {p.readiness.state === 'not_started' ? ' (no assumptions were written)' : ''}. You can promote anyway;
-                open ones are carried over as checklist items.
-                <label style={{ display: 'flex', gap: 7, alignItems: 'center', marginTop: 8, fontWeight: 600 }}>
-                  <input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} /> I understand,
-                  promote anyway
+          <div className="is-promote-side-in">
+            <div className="is-promote-side-title">What comes with it</div>
+            <ul className="is-carry">
+              <CarryRow on label="Problem and idea text" to="Description" />
+              <CarryRow
+                on={p.carried.openAssumptions > 0}
+                label="Open assumptions"
+                to="Checklist, each with its test ticket"
+              />
+              <CarryRow
+                on={p.carried.validatedAssumptions > 0}
+                label="Validated assumptions"
+                to="An “Already confirmed” list"
+              />
+              <CarryRow
+                on={attached || written}
+                label="Evidence: files, links, pictures"
+                to={
+                  attached ? 'Attachments and links' : written ? 'Notes and comments, in the description' : 'None yet'
+                }
+              />
+              <CarryRow on={drawn} label="Sketches and diagrams" to={drawn ? 'Attached, still editable' : 'None yet'} />
+              <CarryRow
+                on={!!p.draft.demand}
+                label="Demand"
+                to={p.draft.demand ? `A note: “${p.draft.demand}”` : 'Nobody has asked for it yet'}
+              />
+              <CarryRow
+                on={wsFiles > 0 && workspace !== 'leave'}
+                label="Workspace folder"
+                to={
+                  wsFiles === 0 ? (
+                    'No files yet'
+                  ) : (
+                    <>
+                      {workspace === 'move'
+                        ? 'Moved to the ticket'
+                        : workspace === 'copy'
+                          ? 'Copied to the ticket'
+                          : 'Left with the idea'}{' '}
+                      (
+                      <button
+                        type="button"
+                        className="is-link"
+                        aria-expanded={choosingWs}
+                        onClick={() => setChoosingWs(!choosingWs)}
+                      >
+                        {workspace === 'move' ? 'you can copy or leave it' : 'change'}
+                      </button>
+                      )
+                    </>
+                  )
+                }
+              >
+                {wsFiles > 0 && choosingWs && (
+                  <fieldset className="is-ws-choice" data-testid="workspace-choice">
+                    <legend className="is-muted">
+                      This idea has a workspace with {wsFiles} {wsFiles === 1 ? 'file' : 'files'}. What should happen to
+                      it?
+                    </legend>
+                    {WORKSPACE.map(([v, label, hint]) => (
+                      <label key={v}>
+                        <input type="radio" name="ws" checked={workspace === v} onChange={() => setWorkspace(v)} />
+                        <span>
+                          <b>{label}</b> <span className="is-muted">{hint}</span>
+                        </span>
+                      </label>
+                    ))}
+                  </fieldset>
+                )}
+              </CarryRow>
+              <CarryRow on={false} label="Research log and activity" to="Stay on the idea; the ticket links to them" />
+              <CarryRow on={false} label="Disproved assumptions" to="Not copied. Kept on the idea." />
+            </ul>
+            {notReady && (
+              <div className="is-promote-warn" data-testid="not-ready">
+                <div className="is-scard is-scard-warn">
+                  <span className="is-scard-icon">
+                    <LineIcon name="warning" size={16} />
+                  </span>
+                  <div className="is-scard-main">
+                    <span className="is-scard-title">Not fully tested</span>
+                    <div className="is-scard-body">
+                      {highOpen.length > 0
+                        ? `${highOpen.length} high-impact ${highOpen.length === 1 ? 'assumption is' : 'assumptions are'} not validated yet (${split}). You can promote anyway; ${
+                            inState('disproved') ? 'open ones are' : highOpen.length === 1 ? 'it is' : 'they are'
+                          } carried over as checklist items.`
+                        : p.readiness.state === 'not_started'
+                          ? 'No assumptions were written for this idea. You can promote anyway.'
+                          : 'Not every assumption is validated yet. You can promote anyway; open ones are carried over as checklist items.'}
+                    </div>
+                    {assumptions.length > 0 && (
+                      <div className="is-scard-actions">
+                        <button type="button" className="is-btn is-btn-sm" onClick={onTestFirst}>
+                          Test them first
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+                <label className="is-promote-ack">
+                  <input
+                    type="checkbox"
+                    checked={ack}
+                    onChange={(e) => setAck(e.target.checked)}
+                    aria-label="I understand, promote anyway"
+                  />
+                  <span>
+                    I understand, promote anyway
+                    <span className="is-muted">Tick this to turn on Create ticket.</span>
+                  </span>
                 </label>
-                {!ack && <div className="is-muted">Tick this to turn on Create ticket.</div>}
               </div>
-            </div>
-          )}
-          <p className="is-muted" style={{ marginTop: 10 }}>
-            The idea stays where it is. It links to the ticket and follows its status, even when the ticket is in
-            another project.
-          </p>
+            )}
+            <p className="is-promote-note">
+              The idea stays where it is. It links to the ticket and follows its status, even when the ticket is in
+              another project.
+            </p>
+          </div>
         </aside>
+        {failure && (
+          <div className="is-promote-failed">
+            <StateCard
+              tone="risk"
+              icon="warning"
+              role="alert"
+              testId="promote-failed"
+              title={failure.kind === 'lost' ? 'No answer from the server' : 'Could not create the ticket'}
+              actions={
+                <button
+                  ref={retryRef}
+                  type="button"
+                  className="is-btn is-btn-sm"
+                  disabled={!canCreate || promote.isPending}
+                  onClick={() => create()}
+                >
+                  <LineIcon name="refresh" size={13} />
+                  Try again
+                </button>
+              }
+            >
+              {failure.kind === 'lost' ? (
+                'Your edits in the dialog are kept. Try again: a second ticket is never made without asking.'
+              ) : (
+                <>
+                  Nothing was changed. Your edits in the dialog are kept.
+                  {failure.why && <div>{failure.why}</div>}
+                </>
+              )}
+            </StateCard>
+          </div>
+        )}
       </div>
     );
   })();
 
   return (
     <ModalShell
-      width={820}
+      width={1040}
+      boardFrame
+      trapFocus
+      mark={<IdeaIcon name="rocket" size={20} />}
       ariaLabel="Promote to ticket"
       title="Promote to ticket"
-      subtitle="Preview. Nothing is created until you press Create."
+      subtitle={closed ? undefined : 'Preview. Nothing is created until you press Create.'}
       onClose={onClose}
       zIndex={1250}
       testId="promote-dialog"
       footer={
         <>
-          {second ? (
+          {closed ? null : second ? (
             <FooterNote>
               <span role="alert" data-testid="second-ticket">
                 <b>{second.question}</b>
                 {second.restorable && ' To take the old one back instead, restore it from the Recycle Bin.'}
               </span>
             </FooterNote>
-          ) : error ? (
-            <FooterNote>{error}</FooterNote>
           ) : (
             <FooterNote>
               {target
-                ? `Creates a ticket in ${project?.name ?? 'the project'} · ${COLUMNS.find((c) => c.id === status)?.label}`
+                ? createAs === 'split' && !cleanSubs.length
+                  ? 'Name at least one sub-ticket'
+                  : `Creates a ticket in ${project?.name ?? 'the project'} · ${column}`
                 : 'Choose a project to promote'}
             </FooterNote>
           )}
           <Spacer />
-          <button type="button" className="is-btn" onClick={second ? () => setSecond(null) : onClose}>
-            Cancel
+          <button ref={cancelRef} type="button" className="is-btn" onClick={second ? () => setSecond(null) : onClose}>
+            {closed ? 'Close' : 'Cancel'}
           </button>
-          <button
-            type="button"
-            className="is-btn is-btn-primary"
-            disabled={!canCreate || promote.isPending || (!!second && !armed)}
-            onClick={() => create(!!second)}
-            data-testid="create-ticket"
-          >
-            {second ? 'Create second ticket' : 'Create ticket'}
-          </button>
+          {!closed && (
+            <button
+              type="button"
+              className="is-btn is-btn-primary is-promote-create"
+              disabled={!canCreate || promote.isPending || (!!second && !armed)}
+              onClick={() => create(!!second)}
+              data-testid="create-ticket"
+            >
+              <IdeaIcon name="rocket" size={14} />
+              {second ? 'Create second ticket' : 'Create ticket'}
+            </button>
+          )}
         </>
       }
     >

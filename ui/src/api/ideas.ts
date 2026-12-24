@@ -194,6 +194,8 @@ export function usePromotePreview(id: string, projectId?: string | null, enabled
   return useQuery({
     queryKey: ideaKeys.preview(id, projectId),
     enabled,
+    // the form stays on screen while the preview for another project loads
+    placeholderData: keepPreviousData,
     queryFn: async () =>
       (
         await client.get<PromotePreview>(`${BASE}/${id}/promote/preview`, {

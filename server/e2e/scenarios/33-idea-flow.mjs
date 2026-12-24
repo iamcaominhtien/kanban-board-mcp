@@ -583,50 +583,91 @@ export default {
     // ---- Promote
     await s.step('Promote from the idea page: carried items, the not-fully-tested check, one ticket with two sub-tickets', async () => {
       await p.getByRole('tab', { name: 'Page', exact: true }).click().catch(() => {});
+      // the AI of this step is a stand-in answer; 34 drives the real route with the fake CLI
+      await p.route('**/api/idea-ai/status*', async (r) => {
+        const res = await r.fetch();
+        await r.fulfill({ response: res, json: { ...(await res.json()), state: 'on', member: 'Idea AI' } });
+      });
+      await p.route('**/api/idea-ai/prepare-ticket', (r) => r.fulfill({ json: {
+        title: '', description: '', acceptance_criteria: [], sub_tickets: ['Profile the board', 'Cache the images'], member: 'Idea AI',
+      } }));
+      // a file of the idea's workspace as evidence, by the address the app serves it at (as the API or MCP adds one)
+      await p.request.post(`${s.server.base}/tickets/IDEA-4/workspace/files`, {
+        multipart: { file: { name: 'notes-ALP-9.md', mimeType: 'text/markdown', buffer: Buffer.from('notes') } },
+      });
+      const kept = await api('POST', '/api/idea-tickets/IDEA-4/evidence', { assumption_ids: [(await idea('IDEA-4')).assumptions[0].id],
+        kind: 'file', ref: '/tickets/IDEA-4/workspace/file?path=notes-ALP-9.md', title: 'Notes' });
+      expect(kept.status === 201, 'workspace evidence: ' + kept.status);
       await p.getByTestId('promote').click();
       const d = dialog('Promote to ticket');
       await d.waitFor();
       await d.getByText('What comes with it').waitFor();
-      await d.getByText(/^Open assumptions \(1\)/).waitFor();
-      await d.getByText(/^Evidence \(4\)/).waitFor();
-      await d.getByText('Still to check (becomes the ticket’s checklist)').waitFor();
-      await d.getByText('The picture really is slow').waitFor();
+      await d.getByText('Evidence: files, links, pictures').waitFor();
+      await d.getByText('Attachments and links').waitFor();
+      // what is still to check is part of the preview
+      await d.getByTestId('description-preview').getByTestId('still-to-check').getByText('The picture really is slow').waitFor();
       // not fully tested: Create stays off until the box is ticked
       const create = d.getByTestId('create-ticket');
-      await d.getByTestId('not-ready').getByText(/Not fully tested\./).waitFor();
+      await d.getByTestId('not-ready').getByText('Not fully tested').waitFor();
+      await d.getByTestId('not-ready').getByText(/1 high-impact assumption is not validated yet \(1 testing\)|1 high-impact assumption is not validated yet \(1 untested\)/).waitFor();
+      // "Test them first" goes to the assumptions, and nothing is created
+      await d.getByRole('button', { name: 'Test them first' }).click();
+      await d.waitFor({ state: 'detached' });
+      await sections().getByRole('tab', { name: /^Assumptions/, selected: true }).waitFor();
+      await p.getByRole('tab', { name: 'Page', exact: true }).click();
+      await p.getByTestId('promote').click();
+      await d.waitFor();
       expect(await create.isDisabled(), 'Create ticket should wait for the acknowledgement');
       await d.getByText('Tick this to turn on Create ticket.').waitFor();
       await d.getByRole('button', { name: 'Ticket with sub-tickets' }).click();
       expect(await create.isDisabled(), 'a split needs a sub-ticket title');
-      await d.getByRole('textbox', { name: 'Sub-ticket 1' }).fill('Profile the board');
+      // one empty row until the AI suggests a split
+      expect((await d.getByRole('textbox', { name: /^Sub-ticket \d/ }).count()) === 1, 'one empty row');
+      await d.getByTestId('draft-with-ai').click();
+      await d.getByText('Drafted by Idea AI. Edit what you want before Create.').waitFor();
+      expect((await d.getByRole('textbox', { name: 'Sub-ticket 1' }).inputValue()) === 'Profile the board', 'suggested split 1');
+      expect((await d.getByRole('textbox', { name: 'Sub-ticket 2' }).inputValue()) === 'Cache the images', 'suggested split 2');
+      // a removed row leaves the keyboard in the dialog
       await d.getByRole('button', { name: '+ Add a sub-ticket' }).click();
-      await d.getByRole('textbox', { name: 'Sub-ticket 2' }).fill('Cache the images');
+      await d.getByRole('button', { name: 'Remove sub-ticket 3' }).press('Enter');
+      await p.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Sub-ticket 2');
       await d.getByRole('textbox', { name: 'Ticket title' }).fill('Make the board fast');
       await d.locator('.is-promote-row select').nth(0).selectOption('bug');
       await d.locator('.is-promote-row select').nth(1).selectOption('high');
       await d.locator('.is-promote-row select').nth(2).selectOption('todo');
-      await d.getByTestId('description-edit').click();
+      await d.getByTestId('description-preview').click({ position: { x: 4, y: 4 } });
       const desc = d.getByRole('textbox', { name: 'Ticket description' });
       await desc.press('Control+End');
       await desc.pressSequentially('\n\nAcceptance: under two seconds.');
-      await d.getByTestId('description-edit').click();
+      await d.getByTestId('description-done').click();
       await d.getByTestId('description-preview').getByText('Acceptance: under two seconds.').waitFor();
       await d.getByRole('checkbox', { name: 'I understand, promote anyway' }).check();
       expect(!(await create.isDisabled()), 'Create ticket should be on');
       await d.getByText('Creates a ticket in Alpha · To do').waitFor();
-      await create.scrollIntoViewIfNeeded();
+      // the server breaks once: the dialog says so, keeps the edits and tries again
+      await p.route('**/api/idea-tickets/IDEA-4/promote', (r) => r.fulfill({ status: 500, contentType: 'application/json', body: '{"detail":"e2e"}' }), { times: 1 });
       await create.click();
+      const failed = d.getByTestId('promote-failed');
+      await failed.getByText('Could not create the ticket').waitFor();
+      await failed.getByText(/Nothing was changed\. Your edits in the dialog are kept\./).waitFor();
+      expect((await d.getByRole('textbox', { name: 'Sub-ticket 2' }).inputValue()) === 'Cache the images', 'the edits are kept');
+      // the keyboard is on the way to try again, not behind the dialog
+      await p.waitForFunction(() => document.activeElement?.textContent?.trim() === 'Try again');
+      await p.keyboard.press('Enter');
       await p.getByText('Created ALP-2').waitFor();
       await d.waitFor({ state: 'detached' });
       const t = (await api('GET', '/tickets/ALP-2')).body;
       expect(t.title === 'Make the board fast' && t.type === 'bug' && t.priority === 'high' && t.status === 'todo', 'ticket: ' + JSON.stringify([t.title, t.type, t.priority, t.status]));
       expect(/Acceptance: under two seconds\./.test(t.description), 'the edited description is used');
+      expect(/!\[slow\.png\]\(\/uploads\//.test(t.description), 'the picture of the evidence is on the ticket: ' + t.description);
       expect((await api('GET', '/tickets/ALP-3')).body.title === 'Profile the board' && (await api('GET', '/tickets/ALP-4')).body.title === 'Cache the images', 'sub-tickets exist');
       const i = await idea('IDEA-4');
       expect(i.stage === 'building', 'the idea is Building: ' + i.stage);
       await toastClose();
       await p.getByTestId('promoted-card').getByText('ALP-2', { exact: true }).waitFor();
-    });
+      await p.unroute('**/api/idea-ai/status*');
+      await p.unroute('**/api/idea-ai/prepare-ticket');
+    }, { expectConsole: true }); // the 500 answered on purpose
     await s.step('the idea is shown on its ticket: "Started as an idea" in the modal, and the bulb on the card', async () => {
       await p.getByTestId('promoted-card').getByRole('button', { name: 'Open ticket' }).click();
       const m = p.getByRole('dialog', { name: 'Ticket ALP-2' });
@@ -639,6 +680,23 @@ export default {
       await box.getByText(/no test yet/).waitFor();
       const byTicket = (await api('GET', '/api/idea-tickets/by-ticket/ALP-2')).body;
       expect(byTicket.from_idea && byTicket.from_idea.id === 'IDEA-4', 'by-ticket: ' + JSON.stringify(byTicket).slice(0, 300));
+      // the workspace file followed to the ticket, and its link survives two edits of the description
+      const linkOf = async () => (await api('GET', '/tickets/ALP-2')).body.description.match(/\[Notes\]\((\S+?)\)/)?.[1];
+      const link = await linkOf();
+      expect(link === '/tickets/ALP%2D2/workspace/file?path=notes%2DALP%2D9.md&download=1', 'the link of the file: ' + link);
+      for (const word of ['Once', 'Twice']) {
+        // a corner of the text: its middle holds a drawing, which would open instead
+        await m.getByRole('button', { name: 'Edit description' }).click({ position: { x: 4, y: 4 } });
+        const editor = m.locator('[contenteditable="true"]').first();
+        await editor.click();
+        await p.keyboard.press('Control+Home');
+        await p.keyboard.type(`${word} `);
+        await box.getByText('To check before closing').click();
+        await p.waitForFunction(async (w) => (await (await fetch('/tickets/ALP-2')).json()).description.includes(w), word);
+        expect((await linkOf()) === link, 'the link after an edit: ' + (await linkOf()));
+      }
+      const file = await p.request.get(s.server.base + link);
+      expect(file.status() === 200 && (await file.text()) === 'notes', 'the file opens from the ticket: ' + file.status());
       await box.getByRole('button', { name: /^Idea log/ }).click();
       await p.getByTestId('idea-page').waitFor();
       await p.getByTestId('tab-log').waitFor();
@@ -684,10 +742,10 @@ export default {
       await d.waitFor();
       await d.getByRole('textbox', { name: 'Ticket title' }).waitFor();
       expect((await d.getByRole('textbox', { name: 'Ticket title' }).inputValue()) === 'Canvas of the sharing flow', 'the title starts as the idea title');
-      await d.getByText('Open assumptions (0)').waitFor();
+      await d.getByText('Open assumptions', { exact: true }).waitFor();
       await d.getByRole('button', { name: 'One ticket' }).click();
       const create = d.getByTestId('create-ticket');
-      await d.getByText(/no assumptions were written/).waitFor();
+      await d.getByText(/No assumptions were written/).waitFor();
       expect(await create.isDisabled(), 'no assumptions: Create waits for the acknowledgement');
       await d.getByRole('checkbox', { name: 'I understand, promote anyway' }).check();
       await toastClose();
@@ -704,6 +762,8 @@ export default {
       await toastClose();
     }, { expectConsole: true }); // the move to Ready is refused first (409): nothing was tested
     await s.step('closing the ticket ships the idea; "Did it work as expected?" records an outcome', async () => {
+      // an assumption still open when the idea ships is asked about on the shipped card
+      await api('POST', '/api/idea-tickets/IDEA-3/assumption-records', { text: 'People share a canvas', impact: 'medium' });
       await nav().getByRole('button', { name: 'Idea Space' }).click();
       await p.getByRole('heading', { name: 'Alpha', level: 1 }).waitFor();
       await card_(p, 'ALP-5').click();
@@ -727,6 +787,11 @@ export default {
       await p.getByRole('button', { name: 'Partly', exact: true }).click();
       await p.getByText('Outcome: partly').waitFor();
       await p.getByText('Did it work as expected?').waitFor({ state: 'detached' });
+      const open = p.getByTestId('shipped-assumptions');
+      await open.getByRole('group', { name: 'People share a canvas' }).getByRole('button', { name: 'Validated', exact: true }).click();
+      await open.waitFor({ state: 'detached' });
+      await p.getByText(/Validated: People share a canvas/).waitFor();
+      expect((await idea('IDEA-3')).assumptions[0].state === 'validated', 'the answer updated the assumption');
       const i = await idea('IDEA-3');
       expect(i.outcome === 'partly', 'outcome: ' + i.outcome);
     });
@@ -746,7 +811,7 @@ export default {
       const create = d.getByTestId('create-ticket');
       await d.getByRole('checkbox', { name: 'I understand, promote anyway' }).check();
       expect(await create.isDisabled(), 'Create needs a project');
-      await d.getByLabel('Project', { exact: true }).selectOption({ label: 'Beta Project (BET)' });
+      await d.getByLabel('Project', { exact: true }).selectOption({ label: 'Beta Project' });
       await d.getByText('Creates a ticket in Beta Project · Backlog').waitFor();
       await create.scrollIntoViewIfNeeded();
       await create.click();

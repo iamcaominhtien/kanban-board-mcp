@@ -263,6 +263,8 @@ export function IdeaSpace({
   const [openId, setOpenId] = useState<string | null>(null);
   // the tab a link asked for (the idea log from a ticket)
   const [openTab, setOpenTab] = useState<string | null>(null);
+  // "Test them first" of the Promote dialog: the idea whose assumptions to show, until its page has done so
+  const [testFirst, setTestFirst] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [promoting, setPromoting] = useState<IdeaRow | null>(null);
   const [askOpen, setAskOpen] = useState(false);
@@ -384,6 +386,8 @@ export function IdeaSpace({
         <IdeaPage
           ideaId={openId}
           initialTab={openTab ?? undefined}
+          showAssumptions={testFirst === openId}
+          onAssumptionsShown={() => setTestFirst(null)}
           projects={projects}
           onBack={() => setOpenId(null)}
           onOpenIdea={setOpenId}
@@ -398,6 +402,10 @@ export function IdeaSpace({
             onClose={() => setPromoting(null)}
             onOpenTicket={onOpenTicket}
             onPromoted={() => setPromoting(null)}
+            onTestFirst={() => {
+              setPromoting(null);
+              setTestFirst(promoting.id);
+            }}
           />
         )}
       </div>
@@ -680,6 +688,11 @@ export function IdeaSpace({
           onClose={() => setPromoting(null)}
           onOpenTicket={onOpenTicket}
           onPromoted={() => setPromoting(null)}
+          onTestFirst={() => {
+            setPromoting(null);
+            setTestFirst(promoting.id);
+            setOpenId(promoting.id);
+          }}
         />
       )}
     </div>

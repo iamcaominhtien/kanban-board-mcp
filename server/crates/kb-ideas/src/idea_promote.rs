@@ -3,8 +3,11 @@
 //! Design: `design/screens/idea-promote-migration.md`. The idea stays where it is, links to the ticket and follows
 //! its status; the ticket is an ordinary ticket with a small mark (`from_idea_id`).
 
+use std::collections::HashMap;
+
 use kb_base::{pyjson, pytext, time};
-use kb_board::tickets::{NewTicket, insert_ticket};
+use kb_board::tickets::{NewTicket, insert_ticket, link_tickets};
+use kb_board::workspace::{get_workspace_settings, keep_copy, remove_ticket_workspace, transfer_workspace};
 use kb_db::Session;
 use kb_db::entities::{idea_assumption, idea_ticket, project, ticket};
 use kb_db::sea_orm::{ActiveValue::Set, ColumnTrait, EntityTrait, QueryFilter};
@@ -64,29 +67,193 @@ fn split_assumptions(idea: &Idea) -> Result<Groups<'_>, Error> {
     Ok(groups)
 }
 
-const IMAGE_EXTENSIONS: [&str; 6] = [".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg"];
+const IMAGE_EXTENSIONS: [&str; 8] = [".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".avif", ".bmp"];
 
-/// One markdown list item for a piece of evidence: a picture shows, a file or link is a link, and a sketch or
-/// diagram keeps its own markdown line so it stays editable.
+/// The text of one field of a piece of evidence; empty when it has none.
+fn evidence_text<'a>(e: &'a Map<String, Value>, key: &str) -> &'a str {
+    e.get(key).and_then(Value::as_str).unwrap_or("")
+}
+
+/// A title that can stand between the brackets of a Markdown link.
+fn link_title(title: &str) -> String {
+    title.replace(['\r', '\n'], " ").replace('[', "(").replace(']', ")").replace('\\', "\\\\")
+}
+
+/// A piece that is already a line of Markdown: a drawing, or what an upload answered with.
+fn is_markdown(reference: &str) -> bool {
+    let line = lstrip(reference);
+    (line.starts_with("![") || line.starts_with('[')) && line.contains("](")
+}
+
+/// Whether the text holds something the ticket page's editor could take for a ticket key.
+fn reads_as_keyed(text: &str) -> bool {
+    text.as_bytes()
+        .windows(3)
+        .any(|w| (w[0].is_ascii_uppercase() || w[0].is_ascii_digit()) && w[1] == b'-' && w[2].is_ascii_digit())
+}
+
+/// The address as the ticket's description may hold it. One with a ticket key in it (`KAN-3` in a file name) gets its
+/// hyphens written as `%2D`, which a server reads the same: the editor turns such a key into a chip, also inside an
+/// address, and saving then breaks the link. Only paths and web addresses are touched.
+fn editor_safe(address: &str) -> String {
+    let web = address.starts_with('/') || address.starts_with("http://") || address.starts_with("https://");
+    if reads_as_keyed(address) && web { address.replace('-', "%2D") } else { address.to_string() }
+}
+
+/// A picture's caption as the description may hold it: a ticket key in it gets the non-breaking hyphen, which looks
+/// the same and is no key, because saving a caption with a chip in it breaks the picture.
+fn caption(title: &str) -> String {
+    if reads_as_keyed(title) { title.replace('-', "\u{2011}") } else { title.to_string() }
+}
+
+/// One markdown list item for a file, link or drawing: a picture shows, a file or link is a link, and a sketch or
+/// diagram keeps its own markdown line so it stays editable. A file that is no address (a path in the idea's
+/// workspace) is named, not linked: a link would lead nowhere.
 fn attachment_line(e: &Map<String, Value>) -> String {
-    let text = |key: &str| e.get(key).and_then(Value::as_str).unwrap_or("");
-    let (reference, kind) = (text("ref"), text("kind"));
-    let title = if text("title").is_empty() { reference } else { text("title") }.replace('\n', " ");
-    if (kind == "sketch" || kind == "diagram")
-        && (lstrip(reference).starts_with("![") || lstrip(reference).starts_with('['))
+    let (reference, kind) = (evidence_text(e, "ref"), evidence_text(e, "kind"));
+    let own = evidence_text(e, "title");
+    let lower = reference.to_lowercase();
+    // the address of a file in a workspace, as the app serves it
+    let workspace = lower.starts_with("/tickets/") && lower.contains("/workspace/file?");
+    // untitled, such a file is named by its path: the address as a name would hold the ticket key
+    let name = match reference.split_once("?path=") {
+        Some((_, file)) if workspace => file.split('&').next().unwrap_or(file),
+        _ => reference,
+    };
+    let title = link_title(if own.is_empty() { name } else { own });
+    if is_markdown(reference) {
+        let line = pytext::strip(reference);
+        let safe = match line.rsplit_once("](").and_then(|(head, tail)| Some((head, tail.split_once(')')?))) {
+            Some((head, (address, rest))) => {
+                let head = match head.strip_prefix("![") {
+                    Some(alt) => format!("![{}", caption(alt)),
+                    None => head.to_string(),
+                };
+                format!("{head}]({}){rest}", editor_safe(address))
+            }
+            None => line.to_string(),
+        };
+        return format!("- {safe}");
+    }
+    if kind == "file"
+        && !workspace
+        && !lower.starts_with("/uploads/")
+        && !lower.starts_with("http://")
+        && !lower.starts_with("https://")
     {
-        return format!("- {}", pytext::strip(reference));
+        return format!("- {title} (workspace file `{}`)", reference.replace('`', "'"));
     }
-    let path = reference.to_lowercase();
-    let path = path.split('?').next().unwrap_or("");
-    if IMAGE_EXTENSIONS.iter().any(|ext| path.ends_with(ext)) {
-        return format!("- ![{title}]({reference})");
+    // an address with a space or a bracket would end the link early
+    let address = reference.replace(' ', "%20").replace('(', "%28").replace(')', "%29");
+    let path = match lower.split_once("/workspace/file?path=") {
+        Some((_, file)) if workspace => file.split(['&', '#']).next().unwrap_or(""),
+        _ => lower.split(['?', '#']).next().unwrap_or(""),
+    };
+    let picture = IMAGE_EXTENSIONS.iter().any(|ext| path.ends_with(ext))
+        || (kind == "file" && IMAGE_EXTENSIONS.iter().any(|ext| own.to_lowercase().ends_with(ext)));
+    // a workspace address is written so when the ticket is known (see `workspace_addresses`)
+    let address = if workspace { address } else { editor_safe(&address) };
+    if picture {
+        return format!("- ![{}]({address})", caption(&title));
     }
-    format!("- [{title}]({reference})")
+    // without it the app answers a workspace file with its preview data, not the file
+    let download = if workspace && !lower.contains("&download=") { "&download=1" } else { "" };
+    format!("- [{title}]({address}{download})")
+}
+
+/// One markdown list item for a note, comment or ticket kept as evidence: its own words, whole. `full` holds, by
+/// `ref`, the text of the finding or comment that evidence only names with a cut title.
+fn note_line(e: &Map<String, Value>, full: &HashMap<String, String>) -> String {
+    let (reference, kind, title) = (evidence_text(e, "ref"), evidence_text(e, "kind"), evidence_text(e, "title"));
+    let whole = full.get(reference).map(|text| pytext::strip(text)).filter(|text| !text.is_empty());
+    let text = match kind {
+        // a finding of the research log; the log itself stays with the idea
+        "note" if reference.starts_with("log:") => format!("{} (research log)", whole.unwrap_or(title)),
+        "note" if !title.is_empty() && title != reference => format!("{title}: {reference}"),
+        "note" => reference.to_string(),
+        "comment" if whole.is_some() => {
+            let words = whole.unwrap_or_default();
+            // the title ends with who wrote the comment and where
+            match title.rsplit_once("” · ") {
+                Some((_, who)) => format!("“{words}” · {who}"),
+                None => words.to_string(),
+            }
+        }
+        _ if title.is_empty() => reference.to_string(),
+        _ => title.to_string(),
+    };
+    // further lines stay inside the list item
+    format!("- {}", pytext::strip(&text).replace("\r\n", "\n").replace('\n', "\n  "))
+}
+
+/// The whole text of each finding and comment kept as evidence, by the `ref` of the evidence. A comment of a ticket is
+/// read only when that ticket is in `project`, the one the new ticket goes to: its words must not reach another.
+async fn full_texts(session: &Session, idea: &Idea, project: Option<&str>) -> Result<HashMap<String, String>, Error> {
+    let mut full = HashMap::new();
+    for e in space::list_evidence(idea) {
+        let reference = evidence_text(&e, "ref");
+        let text = if let Some(id) = reference.strip_prefix("log:") {
+            idea.log_records.iter().find(|entry| entry.id == id).map(|entry| entry.body.clone())
+        } else if let Some(at) = reference.strip_prefix("comment:") {
+            match at.split_once(':') {
+                None => idea.comment_records.iter().find(|c| c.id == at).map(|c| c.body.clone()),
+                Some((key, id)) => ticket::Entity::find_by_id(key)
+                    .one(session)
+                    .await?
+                    .filter(|t| Some(t.project_id.as_str()) == project)
+                    .and_then(|t| {
+                        safe_json(&t.comments)
+                            .iter()
+                            // a deleted comment is hidden everywhere: its words do not come back here
+                            .find(|c| c["id"].as_str() == Some(id) && c["deleted_at"].as_str().unwrap_or("").is_empty())
+                            .and_then(|c| c["text"].as_str().map(str::to_string))
+                    }),
+            }
+        } else {
+            None
+        };
+        if let Some(text) = text {
+            full.insert(reference.to_string(), text);
+        }
+    }
+    Ok(full)
+}
+
+/// The text with each address of a file in the workspace of `from` pointed at the one of `to`, its hyphens written as
+/// `%2D`: the ticket page's editor turns a ticket key it can read into a chip, also inside an address, and saving then
+/// breaks the link. The server reads the address the same either way.
+fn workspace_addresses(text: &str, from: &str, to: &str) -> String {
+    let mark = format!("/tickets/{from}/workspace/file?");
+    let mut parts = text.split(&mark);
+    let mut out = parts.next().unwrap_or_default().to_string();
+    for part in parts {
+        let end = part.find(|c: char| c == ')' || c.is_whitespace()).unwrap_or(part.len());
+        let (query, rest) = part.split_at(end);
+        let address = format!("/tickets/{to}/workspace/file?{query}");
+        out.push_str(&address.replace('-', "%2D"));
+        out.push_str(rest);
+    }
+    out
+}
+
+/// Whether the page already places the piece, so that the ticket would show it twice.
+fn on_page(page: &str, e: &Map<String, Value>) -> bool {
+    let reference = pytext::strip(evidence_text(e, "ref"));
+    let address = if is_markdown(reference) {
+        reference.rsplit_once("](").and_then(|(_, rest)| rest.split_once(')')).map(|(address, _)| address)
+    } else {
+        Some(reference)
+    };
+    // a page may give the picture a Markdown title after its address
+    address
+        .filter(|a| !a.is_empty())
+        .is_some_and(|a| page.contains(&format!("]({a})")) || page.contains(&format!("]({a} ")))
 }
 
 /// The ticket text built from the idea: its page, what was already confirmed, and where it came from.
-pub fn build_description(idea: &Idea) -> Result<String, Error> {
+///
+/// `full`: the whole text of the findings and comments kept as evidence, by evidence `ref` (see `full_texts`).
+pub fn build_description(idea: &Idea, full: &HashMap<String, String>) -> Result<String, Error> {
     let groups = split_assumptions(idea)?;
     let first = [idea.row.body.as_str(), idea.row.description.as_str(), idea.row.title.as_str()]
         .into_iter()
@@ -99,13 +266,16 @@ pub fn build_description(idea: &Idea) -> Result<String, Error> {
         let lines: Vec<String> = groups.validated.iter().map(|a| format!("- ✓ {}", a.row.text)).collect();
         parts.push(format!("### Already confirmed\n\n{}", lines.join("\n")));
     }
-    let attachments: Vec<Map<String, Value>> = space::list_evidence(idea)
+    let (attachments, notes): (Vec<_>, Vec<_>) = space::list_evidence(idea)
         .into_iter()
-        .filter(|e| matches!(e["kind"].as_str(), Some("file" | "sketch" | "diagram" | "link")))
-        .collect();
-    if !attachments.is_empty() {
-        let lines: Vec<String> = attachments.iter().map(attachment_line).collect();
+        .partition(|e| matches!(evidence_text(e, "kind"), "file" | "sketch" | "diagram" | "link"));
+    let lines: Vec<String> = attachments.iter().filter(|e| !on_page(&first, e)).map(attachment_line).collect();
+    if !lines.is_empty() {
         parts.push(format!("### Attachments from the idea\n\n{}", lines.join("\n")));
+    }
+    if !notes.is_empty() {
+        let lines: Vec<String> = notes.iter().map(|e| note_line(e, full)).collect();
+        parts.push(format!("### Notes and comments from the idea\n\n{}", lines.join("\n")));
     }
     let mut footer = format!("From idea `{}`", idea.row.id);
     if let Some(demand) = demand_note(idea) {
@@ -113,6 +283,22 @@ pub fn build_description(idea: &Idea) -> Result<String, Error> {
     }
     parts.push(format!("_{footer}_"));
     Ok(parts.join("\n\n"))
+}
+
+/// Link the new ticket to every ticket that is evidence of the idea and lives in the same project (a ticket link
+/// cannot cross projects; the description names those). Does not commit.
+async fn link_evidence_tickets(session: &Session, idea: &Idea, ticket: &ticket::Model) -> Result<(), Error> {
+    for e in space::list_evidence(idea) {
+        if evidence_text(&e, "kind") != "ticket" {
+            continue;
+        }
+        let key = pytext::strip(evidence_text(&e, "ref"));
+        let Some(other) = ticket::Entity::find_by_id(key).one(session).await? else { continue };
+        if other.project_id == ticket.project_id && other.id != ticket.id {
+            link_tickets(session, &ticket.id, &other.id, "relates_to").await?;
+        }
+    }
+    Ok(())
 }
 
 /// What Promote would create, before anything is created (nothing is written).
@@ -167,7 +353,8 @@ pub async fn preview(session: &Session, idea_id: &str, project_id: Option<&str>)
     draft.insert("type".into(), json!("feature"));
     draft.insert("priority".into(), json!("medium"));
     draft.insert("status".into(), json!("backlog"));
-    draft.insert("description".into(), json!(build_description(&idea)?));
+    let full = full_texts(session, &idea, target).await?;
+    draft.insert("description".into(), json!(build_description(&idea, &full)?));
     draft.insert("checklist".into(), Value::Array(checklist));
     draft.insert("confirmed".into(), json!(groups.validated.iter().map(|a| a.row.text.clone()).collect::<Vec<_>>()));
     draft.insert("attachments".into(), Value::Array(attachments));
@@ -251,7 +438,8 @@ pub async fn promote(
     idea_id: &str,
     args: &Promote<'_>,
 ) -> Result<(Idea, ticket::Model, Vec<ticket::Model>), Error> {
-    let promoted = promote_in_one_transaction(session, idea_id, args).await;
+    // boxed: its state is large, and a caller's stack need not hold it
+    let promoted = Box::pin(promote_in_one_transaction(session, idea_id, args)).await;
     if promoted.is_err() {
         session.rollback().await?;
     }
@@ -278,6 +466,10 @@ async fn promote_in_one_transaction(
             message: format!("At most {MAX_SUB_TICKETS} sub-tickets"),
             extra: Map::new(),
         }));
+    }
+    if args.workspace != "leave" {
+        // a board without workspace settings gets them here: making the row commits, which must not happen half way
+        get_workspace_settings(session).await?;
     }
     session.read_for_edit::<idea_ticket::Entity, _>(idea_id).await?;
     let idea = space::get_or_raise(session, idea_id).await?;
@@ -325,7 +517,7 @@ async fn promote_in_one_transaction(
     let groups = split_assumptions(&idea)?;
     let description = match args.description {
         Some(description) => description.to_string(),
-        None => build_description(&idea)?,
+        None => build_description(&idea, &full_texts(session, &idea, Some(&target)).await?)?,
     };
     let title = args.title.filter(|t| !t.is_empty()).unwrap_or(&idea.row.title);
     let tags: Vec<Value> = tags_of(&idea.row).iter().map(|t| json!(pyjson::py_str(t))).collect();
@@ -349,7 +541,14 @@ async fn promote_in_one_transaction(
     let mut linked = kb_db::edit(created.clone());
     linked.from_idea_id = Set(Some(idea.row.id.clone()));
     linked.sub_tasks = Set(dumps(&checklist));
-    let parent = linked.update(session).await?;
+    // the files go to the new ticket unless they are left, so an address of one of them follows
+    let holder = if args.workspace == "leave" { &idea.row.id } else { &created.id };
+    linked.description = Set(workspace_addresses(&created.description, &idea.row.id, holder));
+    let mut parent = linked.update(session).await?;
+    link_evidence_tickets(session, &idea, &parent).await?;
+    if let Some(stored) = ticket::Entity::find_by_id(parent.id.as_str()).one(session).await? {
+        parent = stored;
+    }
     let mut children: Vec<ticket::Model> = Vec::new();
     for child_title in sub_tickets {
         let new = NewTicket {
@@ -393,11 +592,39 @@ async fn promote_in_one_transaction(
         Some(meta),
         false,
     );
-    let idea = space::save(session, &mut idea).await?;
-    if args.workspace != "leave" {
-        kb_board::workspace::transfer_workspace(session, &idea.row.id, &parent.id, args.workspace).await?;
-    }
+    let idea = if args.workspace == "leave" {
+        space::save(session, &mut idea).await?
+    } else {
+        // the folder goes first, while the ticket can still be taken back (`save` commits): a folder that cannot be
+        // moved or copied leaves no ticket behind
+        let saved = match transfer_workspace(session, &idea.row.id, &parent.id, args.workspace).await {
+            Ok(_) => space::save(session, &mut idea).await,
+            Err(error) => Err(error.into()),
+        };
+        match saved {
+            Ok(saved) => saved,
+            Err(error) => {
+                session.rollback().await?;
+                // when only reading the saved idea failed, the ticket exists and keeps its files
+                if matches!(ticket::Entity::find_by_id(parent.id.as_str()).one(session).await, Ok(None)) {
+                    give_files_back(session, idea_id, &parent.id).await;
+                }
+                return Err(error);
+            }
+        }
+    };
     Ok((idea, parent, children))
+}
+
+/// After a promotion that was taken back: what reached the folder of the ticket that does not exist goes back to the
+/// idea. The ticket's folder is removed only once the idea has everything of it.
+async fn give_files_back(session: &Session, idea_id: &str, ticket_id: &str) {
+    match keep_copy(session, ticket_id, idea_id, ticket_id).await {
+        Ok(_) => remove_ticket_workspace(session, ticket_id).await,
+        Err(error) => {
+            tracing::warn!(target: "services.idea_promote", "Files of {idea_id} stay in {ticket_id}: {error}")
+        }
+    }
 }
 
 // ── keeping the idea and its ticket in step ────────────────────────────────

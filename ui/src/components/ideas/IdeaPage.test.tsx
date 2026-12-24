@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Project } from '../../types';
 import type { Idea, IdeaAssumption } from '../../types/idea';
@@ -239,6 +239,30 @@ describe('the idea page: the state cards', () => {
     card.getByText('Did it work as expected?');
     fireEvent.click(card.getByRole('button', { name: 'Open the ticket' }));
     expect(onOpenTicket).toHaveBeenCalledWith('KAN-3');
+  });
+
+  it('after shipping, asks about each assumption that is still open', () => {
+    show({
+      stage: 'shipped',
+      shippedAt: now,
+      assumptions: [
+        assumption({ id: 'a1', text: 'They pay', state: 'testing' }),
+        assumption({ id: 'a2', text: 'They read it' }),
+        assumption({ id: 'a3', text: 'Known', state: 'validated' }),
+        assumption({ id: 'a4', text: 'Answered not sure' }),
+      ],
+      activityTrail: [
+        { id: 't1', label: 'Not sure yet about “Answered not sure”', at: now, meta: { assumption: 'a4' } },
+      ],
+    });
+    const open = within(screen.getByTestId('shipped-assumptions'));
+    expect(open.getAllByRole('group').map((g) => g.getAttribute('aria-label'))).toEqual(['They pay', 'They read it']);
+    fireEvent.click(
+      within(open.getByRole('group', { name: 'They read it' })).getByRole('button', { name: 'Disproved' }),
+    );
+    expect(h.resolve.mock.calls[0][0]).toEqual({ id: 'IDEA-1', assumptionId: 'a2', outcome: 'disproved' });
+    act(() => h.resolve.mock.calls[0][1].onSuccess());
+    expect(screen.getByText(/Disproved: They read it/)).toBeTruthy();
   });
 });
 

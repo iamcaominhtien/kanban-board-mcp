@@ -18,7 +18,8 @@ const preview = {
 
 vi.mock('../../api/ideas', () => ({
   usePromoteIdea: () => ({ mutateAsync: promote, isPending: false }),
-  usePromotePreview: () => ({ data: preview, isLoading: false, isError: false }),
+  usePromotePreview: () => ({ data: preview, isLoading: false, isError: false, refetch: vi.fn() }),
+  useIdea: () => ({ data: undefined }),
   ideaRuleError: (e: { code: string; message: string }) => ({ ...e, extra: {}, status: 409 }),
 }));
 vi.mock('../../api/ideaAi', () => ({
@@ -26,7 +27,6 @@ vi.mock('../../api/ideaAi', () => ({
   usePrepareTicket: () => ({ isPending: false }),
 }));
 vi.mock('../../api/tickets', () => ({ useTicketWorkspace: () => ({ data: undefined }) }));
-vi.mock('./TriageDialogs', () => ({ ProjectSelect: () => null }));
 vi.mock('../MarkdownRenderer', () => ({ MarkdownRenderer: () => null }));
 
 afterEach(() => {
@@ -43,6 +43,7 @@ function open(onPromoted = vi.fn(), onClose = vi.fn()) {
         onClose={onClose}
         onOpenTicket={vi.fn()}
         onPromoted={onPromoted}
+        onTestFirst={vi.fn()}
       />
     </ToastProvider>,
   );

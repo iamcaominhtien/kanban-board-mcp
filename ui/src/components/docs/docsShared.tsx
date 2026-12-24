@@ -170,6 +170,8 @@ interface ModalShellProps {
   /** Icon id for the round badge left of the title (omit for none). */
   icon?: string;
   iconTone?: 'green' | 'red';
+  /** A plain mark before the title and subtitle, in place of the round `icon` badge. */
+  mark?: ReactNode;
   onClose: () => void;
   children: ReactNode;
   footer?: ReactNode;
@@ -212,6 +214,7 @@ export function ModalShell({
   subtitle,
   icon,
   iconTone = 'green',
+  mark,
   onClose,
   children,
   footer,
@@ -275,6 +278,7 @@ export function ModalShell({
             flexShrink: 0,
           }}
         >
+          {mark && <div style={{ display: 'flex', alignSelf: 'center', color: '#2E6F40', flexShrink: 0 }}>{mark}</div>}
           {icon && (
             <div
               style={{

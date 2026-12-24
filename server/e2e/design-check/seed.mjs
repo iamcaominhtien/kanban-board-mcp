@@ -145,7 +145,9 @@ export async function seed(server, { picture }) {
   const evidence = (on, body, actor) => api('POST', url('cost', '/evidence'), { assumption_ids: [on.id], ...body }, actor);
   await evidence(byPrice, { kind: 'comment', ref: 'c-1', title: `“I always check the bill after” · ${ME} in ${runCards.id}` }, ME);
   await evidence(byPrice, { kind: 'comment', ref: 'c-2', title: `“Price first, then quality” · ${HM}` }, HM);
-  await evidence(byPrice, { kind: 'file', ref: 'mockups/run-cost-sheet.png', title: 'run-cost-sheet.png' }, TV);
+  // uploaded as "Add evidence" does it, so that Promote has a real picture to attach
+  const sheet = await uploadFile(base, 'run-cost-sheet.png', picture);
+  await evidence(byPrice, { kind: 'file', ref: sheet.url, title: 'run-cost-sheet.png' }, TV);
   await evidence(fits, { kind: 'sketch', ref: `![Run card with cost](sketch:${sketch.id})`, title: 'Run card with cost' }, TV);
   await evidence(close, { kind: 'note', ref: '2 runs compared', title: '2 runs compared' }, LP);
   await api('POST', url('cost', '/comments'), { body: 'Can we show it before the run starts too?' }, HM);
@@ -259,6 +261,14 @@ export async function seed(server, { picture }) {
   setDates(server, ideas, ages, { log: logAges, sketch: sketch.id, byClaude: research.id });
 
   return { projects, members, ideas, tickets: { runCards, migration }, doc };
+}
+
+async function uploadFile(base, name, bytes) {
+  const form = new FormData();
+  form.append('file', new Blob([bytes], { type: 'image/png' }), name);
+  const res = await fetch(`${base}/uploads/files`, { method: 'POST', body: form });
+  if (!res.ok) throw new Error(`seed: POST /uploads/files ${res.status} ${(await res.text()).slice(0, 300)}`);
+  return res.json();
 }
 
 async function uploadSketch(base, ideaId, picture) {

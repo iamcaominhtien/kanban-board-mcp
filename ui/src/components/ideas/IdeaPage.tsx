@@ -89,6 +89,9 @@ interface Props {
   ideaId: string;
   /** The tab to open on (a link from a ticket to the idea log); the page tab by default. */
   initialTab?: string;
+  /** Go to the Assumptions tab now ("Test them first"); answered with `onAssumptionsShown`. */
+  showAssumptions?: boolean;
+  onAssumptionsShown?: () => void;
   projects: Project[];
   onBack: () => void;
   onOpenIdea: (id: string) => void;
@@ -112,6 +115,8 @@ const MOVES: Record<IdeaStage, IdeaStage[]> = {
 export function IdeaPage({
   ideaId,
   initialTab,
+  showAssumptions,
+  onAssumptionsShown,
   projects,
   onBack,
   onOpenIdea,
@@ -157,6 +162,13 @@ export function IdeaPage({
     setFocus(null);
     setMoveTo(null);
   }, [ideaId, initialTab, qc]);
+
+  // after the effect above, which puts a newly opened idea on its page tab
+  useEffect(() => {
+    if (!showAssumptions) return;
+    setTab('assumptions');
+    onAssumptionsShown?.();
+  }, [showAssumptions, onAssumptionsShown, ideaId]);
 
   if (isLoading) return <div className="is-empty">Loading the idea…</div>;
   if (isError || !idea) {
@@ -799,6 +811,61 @@ function TitleField({ idea, readOnly, onSave }: { idea: Idea; readOnly: boolean;
   );
 }
 
+const SHIPPED_ANSWERS = [
+  ['validated', 'Validated'],
+  ['disproved', 'Disproved'],
+  ['unsure', 'Not sure'],
+] as const;
+
+/**
+ * After an idea shipped, what each still open assumption turned out to be. "Not sure" is an answer: it is kept in the
+ * activity, and the assumption is not asked about again until the idea ships again.
+ */
+function ShippedAssumptions({ idea }: { idea: Idea }) {
+  const toast = useToast();
+  const resolve = useResolveAssumption();
+  const unsure = new Set(
+    idea.activityTrail
+      .filter((e) => e.label.startsWith('Not sure yet about ') && (!idea.shippedAt || e.at >= idea.shippedAt))
+      .map((e) => e.meta?.assumption),
+  );
+  const open = idea.assumptions.filter((a) => (a.state === 'untested' || a.state === 'testing') && !unsure.has(a.id));
+  if (!open.length) return null;
+  return (
+    <div className="is-shipped-open" data-testid="shipped-assumptions">
+      <span className="is-muted">
+        What did the ticket show about each open assumption? Your answer updates the assumption and is saved on the
+        idea.
+      </span>
+      {open.map((a) => (
+        <div key={a.id} className="is-shipped-row" role="group" aria-label={a.text}>
+          <span className="is-grow">{a.text}</span>
+          {SHIPPED_ANSWERS.map(([outcome, label]) => (
+            <button
+              key={outcome}
+              type="button"
+              className="is-btn is-btn-sm"
+              disabled={resolve.isPending}
+              onClick={() =>
+                resolve.mutate(
+                  { id: idea.id, assumptionId: a.id, outcome },
+                  {
+                    // the row goes away: say what happened to the answer
+                    onSuccess: () => toast.success('Saved on the idea', `${label}: ${a.text}`),
+                    onError: (e) => toast.error('Could not save the answer', ideaRuleError(e).message),
+                  },
+                )
+              }
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /** The banners that tell what needs a look: closed, stale, disproved, no project, shipped outcome. */
 function Banners({
   idea,
@@ -880,6 +947,7 @@ function Banners({
             {idea.ticket && (idea.shippedAt ? `, closed ${ageLabel(idea.shippedAt).toLowerCase()}. ` : '. ')}
             Idea is now read only; comments are still open.
           </div>
+          {!viewer && <ShippedAssumptions idea={idea} />}
           <div className="is-scard-actions">
             {!idea.outcome && viewer ? null : !idea.outcome ? (
               <>
