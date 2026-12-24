@@ -671,9 +671,9 @@ export default {
       };
       const kinds = (sel) => look((d, q) => [...d.querySelector(q).children].map((e) => e.localName), sel);
       const png = (name, bytes = DOT) => ({ name, mimeType: 'image/png', buffer: bytes });
-      const drop = async (file, over) => {
+      const drop = async (file, over, point) => {
         const b = await copy().boundingBox();
-        const at = { clientX: b.x + b.width / 2, clientY: b.y + b.height - 20, bubbles: true, cancelable: true };
+        const at = { clientX: b.x + b.width / 2, clientY: b.y + b.height - 20, ...point, bubbles: true, cancelable: true };
         const dataTransfer = await p.evaluateHandle(({ name, type, size, b64 }) => {
           const bytes = new Uint8Array(size);
           bytes.set(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)));
@@ -775,6 +775,11 @@ export default {
         await p.unroute('**/files');
         await said('The picture was not added. Try again.').getByRole('button', { name: 'Try again' }).click();
         await until(() => look((d) => d.images.length === 1 && d.images[0].naturalWidth > 0), 'the picture, once');
+        // let go on that picture, which is selected, another one takes its place, as pasting does
+        const on = await copy().contentFrame().locator('img').boundingBox();
+        const point = { clientX: on.x + on.width / 2, clientY: on.y + on.height / 2 };
+        await drop(png('swapped.png'), () => p.getByText('Drop to replace the picture').waitFor(), point);
+        await until(() => look((d) => [...d.images].map((i) => i.getAttribute('src')).join() === 'added-pictures/swapped.png'), 'one picture, the new one');
         await undoAll();
         await leave();
         await until(async () => (await bytesOf('still')) === was[0], 'the first bytes');

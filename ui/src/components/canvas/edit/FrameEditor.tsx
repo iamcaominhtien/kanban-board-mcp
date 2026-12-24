@@ -2353,6 +2353,18 @@ export function FrameEditor(props: Props) {
     if (run) type(run);
   };
 
+  /**
+   * The picture that files let go here are for: an empty box under the pointer or selected, or the selected picture
+   * when they are let go on it, as pasting replaces it. `undefined` adds them.
+   */
+  const pictureAt = (d: Document, where: { clientX: number; clientY: number }) => {
+    const p = pointOf(where);
+    const under = stackAt(d, p.x, p.y)[0];
+    return [under, selRef.current].find(
+      (x) => here(x) && (isBlank(x) || (x === under && x === selRef.current && isPictureBox(x))),
+    );
+  };
+
   const dragThing = (_: Thing, where: { clientX: number; clientY: number } | null) =>
     setAimed((where && placeAt(where)?.aim) || null);
   const dropThing = (thing: Thing, where: { clientX: number; clientY: number } | null) => {
@@ -2489,6 +2501,8 @@ export function FrameEditor(props: Props) {
     over: (where) => {
       const to = where && placeAt(where);
       const r = layer.current?.getBoundingClientRect();
+      const d = session.current?.doc;
+      const replaces = !!where && !!d && !!pictureAt(d, where);
       const inFrame =
         !!where &&
         !!r &&
@@ -2500,7 +2514,7 @@ export function FrameEditor(props: Props) {
         inFrame
           ? {
               ...(to?.aim ?? { mark: { line: null, box: null }, under: true }),
-              words: 'Drop to add the picture',
+              words: replaces ? 'Drop to replace the picture' : 'Drop to add the picture',
               files: true,
             }
           : null,
@@ -2515,9 +2529,7 @@ export function FrameEditor(props: Props) {
       const d = session.current?.doc;
       if (!d || !open()) refuse('This frame is not ready yet. Try again.');
       else {
-        // the empty box it is dropped on, or the one that asks for a picture, is what it is for
-        const p = pointOf(where);
-        const box = [stackAt(d, p.x, p.y)[0], selRef.current].find((x) => here(x) && isBlank(x));
+        const box = pictureAt(d, where);
         const [first, ...more] = files;
         if (box && !jobs.current.some((j) => j.el === box)) {
           replacePicture(first, box as HTMLElement);
