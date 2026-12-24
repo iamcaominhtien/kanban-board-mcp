@@ -207,6 +207,8 @@ export function Present({ request, me, onClose, onEdit }: Props) {
     }
   };
   const show = (id: string) => {
+    // with the frame it was about, not a moment after it
+    setWarn(null);
     setCurrentId(id);
     setEmptyPage(null);
     setGrid(false);
