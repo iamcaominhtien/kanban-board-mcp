@@ -15664,6 +15664,70 @@
     }
    }
   },
+  "/canvases/{canvas_id}/boards/{board_id}/files": {
+   "post": {
+    "tags": [
+     "canvases"
+    ],
+    "summary": "Post Board File",
+    "description": "Add one picture to a frame's files. `base_content_rev` is the content revision the person has (0 for an empty\nframe, whose page is written first: `page`, or a plain empty one); a different one is `409 board_conflict`.",
+    "operationId": "post_board_file_canvases__canvas_id__boards__board_id__files_post",
+    "parameters": [
+     {
+      "name": "canvas_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Canvas Id"
+      }
+     },
+     {
+      "name": "board_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Board Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "multipart/form-data": {
+       "schema": {
+        "$ref": "#/components/schemas/Body_post_board_file_canvases__canvas_id__boards__board_id__files_post"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Post Board File Canvases  Canvas Id  Boards  Board Id  Files Post"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/canvases/{canvas_id}/boards/{board_id}/lock": {
    "post": {
     "tags": [
@@ -27776,6 +27840,50 @@
     },
     "type": "object",
     "title": "Body_post_board_canvases__canvas_id__boards_post"
+   },
+   "Body_post_board_file_canvases__canvas_id__boards__board_id__files_post": {
+    "properties": {
+     "file": {
+      "type": "string",
+      "contentMediaType": "application/octet-stream",
+      "title": "File"
+     },
+     "base_content_rev": {
+      "type": "integer",
+      "title": "Base Content Rev"
+     },
+     "page": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Page"
+     },
+     "keep": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Keep"
+     }
+    },
+    "type": "object",
+    "required": [
+     "file",
+     "base_content_rev"
+    ],
+    "title": "Body_post_board_file_canvases__canvas_id__boards__board_id__files_post"
    },
    "Body_post_import_canvases__canvas_id__import_post": {
     "properties": {

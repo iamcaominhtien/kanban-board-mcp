@@ -1101,6 +1101,162 @@ async fn test_replacing_content_checks_the_revision_it_started_from_even_for_an_
     assert_eq!(rep.status, 409);
 }
 
+/// Add a picture to a frame with `fields` beside it.
+async fn add_picture(srv: &Server, path: &str, fields: &[(&str, &str)], name: &str, data: &[u8]) -> Reply {
+    form(srv, "POST", path, fields, vec![part("file", name, "application/octet-stream", data)], &[]).await
+}
+
+#[tokio::test]
+async fn test_a_picture_added_to_a_frame_is_a_file_beside_its_page() {
+    let (srv, c, pid) = start!("test_a_picture_added_to_a_frame_is_a_file_beside_its_page");
+    let cv = make_in(&c, &pid, json!({})).await;
+    let cid = s(&cv["id"]);
+    let b = html_board(&srv, &cid, "Home", PAGE).await;
+    let bid = s(&b["id"]);
+    let path = format!("/canvases/{cid}/boards/{bid}/files");
+    let r = add_picture(&srv, &path, &[("base_content_rev", "2")], "Ảnh của tôi.JPG", &png(4, 3, 0)).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let got = r.json();
+    // the bytes decide the ending, and the name is safe in an address
+    assert_eq!(got["src"], "added-pictures/nh-c-a-t-i.png");
+    assert_eq!((&got["path"], &got["content_rev"]), (&got["src"], &json!(3)));
+    assert_eq!(got["board"]["content"]["rev"], 3);
+    let source = get_json(&c, &format!("/canvases/{cid}/boards/{bid}/source")).await;
+    assert_eq!(source["files"][0]["text"], PAGE, "the page is not touched");
+    let shown = get(&srv, &format!("/canvases/{cid}/boards/{bid}/r/3/{}", s(&got["src"]))).await;
+    assert!(shown.status == 200 && shown.body == png(4, 3, 0), "{}", shown.status);
+    // another picture of that name does not take its place; the same one again is the same file
+    let rev = |n: &'static str| [("base_content_rev", n)];
+    let other = add_picture(&srv, &path, &rev("3"), "Ảnh của tôi.png", &png(5, 5, 0)).await.json();
+    assert_eq!(other["src"], "added-pictures/nh-c-a-t-i-2.png");
+    let same = add_picture(&srv, &path, &rev("4"), "Ảnh của tôi.png", &png(4, 3, 0)).await.json();
+    assert_eq!(same["src"], "added-pictures/nh-c-a-t-i.png");
+    // a name with nothing usable, or a path, is not a way out of the folder
+    let odd = add_picture(&srv, &path, &rev("5"), "../../日本.png", &png(6, 6, 0)).await.json();
+    assert_eq!(odd["src"], "added-pictures/picture.png");
+    // saving the page keeps them
+    let saved = c
+        .put(
+            &format!("/canvases/{cid}/boards/{bid}/content"),
+            json!({"files": [{"path": "index.html", "text": "<img src=added-pictures/picture.png>"}], "base_content_rev": 6}),
+        )
+        .await;
+    assert_eq!(saved.status, 200);
+    assert_eq!(get(&srv, &format!("/canvases/{cid}/boards/{bid}/r/7/added-pictures/picture.png")).await.status, 200);
+}
+
+#[tokio::test]
+async fn test_a_picture_added_to_an_empty_frame_writes_its_page_first() {
+    let (srv, c, pid) = start!("test_a_picture_added_to_an_empty_frame_writes_its_page_first");
+    let cv = make_in(&c, &pid, json!({})).await;
+    let cid = s(&cv["id"]);
+    let bid = s(&cv["doc"]["boards"][0]["id"]);
+    let path = format!("/canvases/{cid}/boards/{bid}/files");
+    let r = add_picture(
+        &srv,
+        &path,
+        &[("base_content_rev", "0"), ("page", "<!doctype html><title>Mine</title><body></body>")],
+        "a.png",
+        &png(4, 3, 0),
+    )
+    .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let got = r.json();
+    assert!(got["board"]["kind"] == "html" && got["content_rev"] == got["board"]["content"]["rev"], "{got}");
+    let source = get_json(&c, &format!("/canvases/{cid}/boards/{bid}/source")).await;
+    assert_eq!(source["files"][0]["text"], "<!doctype html><title>Mine</title><body></body>");
+    // without a page of its own the server writes a plain empty one
+    let more = urlform(&srv, "POST", &format!("/canvases/{cid}/boards"), &[("kind", "empty")], &[]).await.json();
+    let second = s(&more["board"]["id"]);
+    let path = format!("/canvases/{cid}/boards/{second}/files");
+    let r = add_picture(&srv, &path, &[("base_content_rev", "0")], "a.png", &png(4, 3, 0)).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let source = get_json(&c, &format!("/canvases/{cid}/boards/{second}/source")).await;
+    assert!(s(&source["files"][0]["text"]).starts_with("<!doctype html>"));
+}
+
+#[tokio::test]
+async fn test_a_picture_that_cannot_be_added_changes_nothing() {
+    let (srv, c, pid) = start!("test_a_picture_that_cannot_be_added_changes_nothing");
+    member(&c, &pid, "An", "member").await;
+    let an = srv.client().header("x-actor", "An");
+    let cv = make_in(&c, &pid, json!({})).await;
+    let cid = s(&cv["id"]);
+    let bid = s(&html_board(&srv, &cid, "Home", PAGE).await["id"]);
+    let path = format!("/canvases/{cid}/boards/{bid}/files");
+    let now = [("base_content_rev", "2")];
+    let big = add_picture(&srv, &path, &now, "big.png", &png(4, 3, 6 * 1024 * 1024)).await;
+    assert!(big.status == 413 && big.json()["detail"]["code"] == "board_too_large", "{}", big.text());
+    let text = add_picture(&srv, &path, &now, "a.png", b"not a picture").await;
+    assert!(text.status == 422 && text.json()["detail"]["code"] == "not_a_picture", "{}", text.text());
+    let stale = add_picture(&srv, &path, &[("base_content_rev", "1")], "a.png", &png(4, 3, 0)).await;
+    assert!(stale.status == 409 && stale.json()["detail"]["code"] == "board_conflict", "{}", stale.text());
+    assert_eq!(add_picture(&srv, &path, &[], "a.png", &png(4, 3, 0)).await.status, 422);
+    assert_eq!(form(&srv, "POST", &path, &now, vec![], &[]).await.status, 422);
+    an.post_empty(&format!("/canvases/{cid}/boards/{bid}/lock")).await;
+    let held = add_picture(&srv, &path, &now, "a.png", &png(4, 3, 0)).await;
+    assert!(held.status == 423 && held.json()["detail"]["holder"] == "An", "{}", held.text());
+    an.delete(&format!("/canvases/{cid}/boards/{bid}/lock")).await;
+    // a body cut off half way is not stored as a shorter picture
+    let http = reqwest::Client::builder().no_proxy().build().expect("client");
+    let mut cut = b"--x\r\nContent-Disposition: form-data; name=\"base_content_rev\"\r\n\r\n2\r\n--x\r\n\
+        Content-Disposition: form-data; name=\"file\"; filename=\"a.png\"\r\n\r\n"
+        .to_vec();
+    cut.extend(png(4, 3, 0));
+    let half = http
+        .post(format!("{}{path}", srv.base_url()))
+        .header("content-type", "multipart/form-data; boundary=x")
+        .body(cut)
+        .send()
+        .await
+        .expect("an answer");
+    assert_eq!(half.status().as_u16(), 400);
+    let source = get_json(&c, &format!("/canvases/{cid}/boards/{bid}/source")).await;
+    assert!(source["rev"] == 2 && source["files"].as_array().is_some_and(|f| f.len() == 1), "{source}");
+}
+
+#[tokio::test]
+async fn test_adding_a_picture_keeps_the_lock_only_for_who_had_it() {
+    let (srv, c, pid) = start!("test_adding_a_picture_keeps_the_lock_only_for_who_had_it");
+    let cv = make_in(&c, &pid, json!({})).await;
+    let cid = s(&cv["id"]);
+    let bid = s(&html_board(&srv, &cid, "Home", PAGE).await["id"]);
+    let path = format!("/canvases/{cid}/boards/{bid}/files");
+    let locks = || async { get_json(&c, &format!("/canvases/{cid}")).await["locks"].as_array().map_or(0, Vec::len) };
+    add_picture(&srv, &path, &[("base_content_rev", "2")], "a.png", &png(4, 3, 0)).await;
+    assert_eq!(locks().await, 0);
+    c.post_empty(&format!("/canvases/{cid}/boards/{bid}/lock")).await;
+    let r = add_picture(&srv, &path, &[("base_content_rev", "3")], "b.png", &png(5, 3, 0)).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    assert_eq!(locks().await, 1);
+}
+
+#[tokio::test]
+async fn test_pictures_nobody_uses_make_room_for_a_new_one() {
+    let (srv, c, pid) = start!("test_pictures_nobody_uses_make_room_for_a_new_one");
+    let cv = make_in(&c, &pid, json!({})).await;
+    let cid = s(&cv["id"]);
+    let bid = s(&html_board(&srv, &cid, "Home", "<body><img src=\"added-pictures/kept.png\"></body>").await["id"]);
+    let path = format!("/canvases/{cid}/boards/{bid}/files");
+    let mb = 1024 * 1024;
+    for (rev, name, size) in [("2", "kept.png", mb), ("3", "gone.png", 3 * mb)] {
+        let r = add_picture(&srv, &path, &[("base_content_rev", rev)], name, &png(4, 3, size)).await;
+        assert_eq!(r.status, 200, "{}", r.text());
+    }
+    let new = png(4, 3, 2 * mb);
+    assert_eq!(add_picture(&srv, &path, &[("base_content_rev", "4")], "new.png", &new).await.status, 413);
+    // the editor may still undo to it
+    let undo = [("base_content_rev", "4"), ("keep", "gone.png")];
+    assert_eq!(add_picture(&srv, &path, &undo, "new.png", &new).await.status, 413);
+    // it needs none; the one the page still names stays
+    let fields = [("base_content_rev", "4"), ("keep", "")];
+    let r = add_picture(&srv, &path, &fields, "new.png", &new).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    for (name, status) in [("kept.png", 200), ("gone.png", 404), ("new.png", 200)] {
+        assert_eq!(get(&srv, &format!("/canvases/{cid}/boards/{bid}/r/5/added-pictures/{name}")).await.status, status);
+    }
+}
+
 #[tokio::test]
 async fn test_two_writes_at_once_never_share_a_revision() {
     let (srv, c, pid) = start!("test_two_writes_at_once_never_share_a_revision");
