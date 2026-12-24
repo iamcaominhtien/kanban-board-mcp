@@ -427,6 +427,8 @@ export interface DeletedEntry {
   at: string;
   /** How many frames a page tab comes back with. */
   frames: number;
+  /** For a page tab: the frames that left with it. */
+  inside?: { id: string; name: string }[];
 }
 /** What bringing one back did. */
 export interface Restored {

@@ -26,6 +26,8 @@ import {
   type NoteColor,
   type Restored,
   useDesignSystem,
+  type DeletedEntry,
+  restoreDeleted,
 } from '../../api/canvases';
 import { useToast } from '../Toast';
 import { useDiagrams } from '../diagrams/DiagramsContext';
@@ -86,6 +88,8 @@ import { RecentlyDeleted } from './safety/RecentlyDeleted';
 import { askWords } from './safety/askWords';
 import { openInNewWindow, openInWorkspaceTab } from '../workspace/workspaceWindow';
 import { BoardAnnotator, type CommentDrawMode } from './BoardAnnotator';
+import { LinkMarks } from './LinkMarks';
+import { countLinks, lostLinks } from './links';
 import { FrameGuard } from './edit/FrameGuard';
 import { FrameEditor, type FrameEditorHandle } from './edit/FrameEditor';
 import { FrameStore, readDraft } from './edit/frameStore';
@@ -275,6 +279,7 @@ export function CanvasEditor({
   const [map, setMap] = useRemembered<'on' | 'off'>('map', 'on');
   const showMap = map === 'on';
   const [deletedCount, setDeletedCount] = useState(0);
+  const [deletedEntries, setDeletedEntries] = useState<DeletedEntry[]>([]);
   const [menu, setMenu] = useState<{ at: MenuAt; entries: Entries; label: string; testId: string } | null>(null);
   const [focus, setFocus] = useState(false);
   const [space, setSpace] = useState(false);
@@ -714,7 +719,10 @@ export function CanvasEditor({
     const t = window.setTimeout(
       () =>
         void fetchDeleted(canvasId)
-          .then((list) => setDeletedCount(list.length))
+          .then((list) => {
+            setDeletedCount(list.length);
+            setDeletedEntries(list);
+          })
           .catch(() => undefined),
       1200,
     );
@@ -1506,12 +1514,26 @@ export function CanvasEditor({
             ? `the ${word}`
             : `${others} things`;
     const tail = carried ? `, with ${frames.length === 1 ? 'its' : 'their'} comments and arrows` : '';
-    say(`Deleted ${what}${tail}.`, {
-      label: 'Undo',
-      run: () => {
-        ed.undo(step);
-        hideMessage();
+    sayDeleted(
+      `Deleted ${what}${tail}.`,
+      {
+        label: 'Undo',
+        run: () => {
+          ed.undo(step);
+          hideMessage();
+        },
       },
+      new Set(frames.map((b) => b.id)),
+    );
+  };
+  /** Say what was deleted, and then how many links lead nowhere because of it. */
+  const sayDeleted = (text: string, action: NonNullable<Message['action']>, gone: Set<string>) => {
+    const stillThere = say(text, action);
+    if (!gone.size || !doc) return;
+    const left = doc.boards.filter((b) => !gone.has(b.id));
+    const atHand = (b: CanvasBoard) => (b.content ? store.text(b.id, b.content.entry, b.content.rev) : undefined);
+    void countLinks(canvasId, left, gone, atHand).then((n) => {
+      if (n && stillThere()) say(text + lostLinks(n), action);
     });
   };
   const removeSelectionRef = useRef(removeSelection);
@@ -1534,19 +1556,24 @@ export function CanvasEditor({
     }
     const first = settleFrames(new Set([pid]));
     if (first) return void first.then((ok) => ok && deletePageRef.current(pid));
-    const n = doc.boards.filter((b) => b.page === pid).length;
+    const gone = new Set(doc.boards.filter((b) => b.page === pid).map((b) => b.id));
+    const n = gone.size;
     const step = removeItems(new Set([pid]));
     if (pageId === pid) setPageId(orderedPages(doc.pages).find((p) => p.id !== pid)?.id ?? null);
     setSel([]);
     if (!step) return;
-    say(`Deleted the page “${page.name}”${n ? ` and its ${n === 1 ? 'frame' : `${n} frames`}` : ''}.`, {
-      label: 'Undo',
-      run: () => {
-        ed.undo(step);
-        setPageId(pid);
-        hideMessage();
+    sayDeleted(
+      `Deleted the page “${page.name}”${n ? ` and its ${n === 1 ? 'frame' : `${n} frames`}` : ''}.`,
+      {
+        label: 'Undo',
+        run: () => {
+          ed.undo(step);
+          setPageId(pid);
+          hideMessage();
+        },
       },
-    });
+      gone,
+    );
   };
   const deletePageRef = useRef(deletePage);
   deletePageRef.current = deletePage;
@@ -1581,6 +1608,18 @@ export function CanvasEditor({
     [reload, ed],
   );
   const [restored, setRestored] = useState<Restored | null>(null);
+  // from a broken link: the frame comes back and what is open stays open
+  const reviveFrame = async (entryId: string, name: string) => {
+    try {
+      if (!(await saveAll())) return;
+      const r = await restoreDeleted(canvasId, entryId);
+      await reload();
+      ed.forgetRemoved(r.restored);
+      say(`Brought back “${name}”.`);
+    } catch (e) {
+      fail('Could not bring it back', e);
+    }
+  };
   useEffect(() => {
     if (!restored || !doc) return;
     const id = restored.itemId;
@@ -1804,11 +1843,12 @@ export function CanvasEditor({
   const present = async (from?: string) => {
     if (!canvas) return;
     await settle();
-    api.present({
-      id: canvas.id,
-      boardId: from ?? oneBoard?.id ?? sel[0],
-      pageId: (from && boardById(from)?.page) || pageId || undefined,
-    });
+    // the frame that is selected, else the first one by frame order
+    // on a page with no frames Present says so instead of showing another page
+    const empty = !!pageId && !doc?.boards.some((b) => b.page === pageId);
+    // (a selected note there is not a frame to start from)
+    const boardId = from ?? (empty ? undefined : (oneBoard?.id ?? sel[0]));
+    api.present({ id: canvas.id, boardId, pageId: empty ? pageId : undefined });
   };
   /** Whether leaving would lose a change of the shared styles that could not be saved; then it is said first. */
   const stylesUnsaved = (leaveAnyway: () => void) => {
@@ -2078,7 +2118,6 @@ export function CanvasEditor({
         moves: animatedOf(b),
         live: !isSnapshot(view.zoom),
         enter: canEnter(b) ? () => enter(b.id) : undefined,
-        open: () => void saveAll().then(() => api.openViewer({ id: canvasId, boardId: b.id, pageId: b.page })),
         edit: () => editBoard(b.id),
         tryIt: () => {
           showPageOf(b);
@@ -2815,6 +2854,12 @@ export function CanvasEditor({
       onNew={() => void doAddBoard('empty')}
     />
   );
+  /** Bring a frame into sight, on whatever page it is. */
+  const showFrame = (b: CanvasBoard) => {
+    if (b.page !== pageId) return orAsk(() => (toPage(b.page, [b.id]), fitSoon([b.id])));
+    setSel([b.id]);
+    fitSoon([b.id]);
+  };
   // a frame that has just been left is still told about until the next drawing
   const openParts =
     parts && parts.boardId === inside && parts.doc.defaultView && parts.sel.every((el) => el.isConnected)
@@ -3448,6 +3493,17 @@ export function CanvasEditor({
           />
         </FrameGuard>
       )}
+      {insideBoard && openParts && !looking && (
+        <LinkMarks
+          view={openParts}
+          doc={doc}
+          deleted={deletedEntries}
+          board={insideBoard}
+          boxOf={(b) => ({ left: sx(b.x), top: sy(b.y), width: b.w * z, height: b.h * z })}
+          zoom={z}
+          onShow={showFrame}
+        />
+      )}
       {pageBoards.map(frameMarks)}
       {canEdit &&
         !looking &&
@@ -3488,18 +3544,6 @@ export function CanvasEditor({
           label={`Frame ${barFor.name}`}
           testId="canvas-frame-bar"
         >
-          <button
-            type="button"
-            className={shell.btn}
-            onClick={() =>
-              void saveAll().then(() =>
-                api.openViewer({ id: canvasId, boardId: barFor.id, pageId: pageId ?? undefined }),
-              )
-            }
-            data-testid="canvas-board-open"
-          >
-            Large view
-          </button>
           {canComment && (
             <button
               type="button"
@@ -3817,6 +3861,13 @@ export function CanvasEditor({
                   onShare={shareColour}
                   onCode={() => inside && openCode(inside)}
                   askColour={askColour}
+                  links={{
+                    doc,
+                    deleted: deletedEntries,
+                    showMenu: (at, entries, label, testId) => showMenu({ at, entries, label, testId }),
+                    bringBack: (entryId, name) => void reviveFrame(entryId, name),
+                    say,
+                  }}
                 />
               </FrameGuard>
             ) : tab === 'design' ? (

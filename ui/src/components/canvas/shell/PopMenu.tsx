@@ -183,7 +183,7 @@ function Row({
         <span className={styles.itemIcon}>
           {e.checked ? <ShellIcon name="check" size={14} /> : e.icon && <ShellIcon name={e.icon} size={14} />}
         </span>
-        {e.label}
+        <span className={styles.itemName}>{e.label}</span>
         {(e.keys || e.sub) && (
           <span className={styles.itemEnd}>
             {e.sub ? <ShellIcon name="right" size={12} /> : e.keys && sayKeys(e.keys)}

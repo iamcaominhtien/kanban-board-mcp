@@ -103,6 +103,9 @@ One `tokens.css` copied into every frame (or one `:root` block), and nothing in 
   offline, long text.
 - Text contrast at least 4.5:1 (3:1 from 24 px); grey captions and white text on a fill fail most often. Colours told
   apart differ in lightness, not only hue. Never colour alone for a state: add an icon or a word. Visible focus.
+- **Join the screens into a flow:** put `data-kb-link="<board_id>"` on the button or link a person would press, with the
+  id of the frame it leads to (docs_read(canvas) lists them; canvas_create returns them). Present goes there on a click,
+  on any page. It is plain HTML: no script, and no `href` to another frame's file.
 
 ## 7. The canvas is a design document
 
@@ -152,6 +155,10 @@ state, the same look as last time.
 A small, targeted change (a word, a colour, one element) changes only that: every other layout, size, colour and word stays
 exactly as it is. If a broader change would help, finish what was asked and **suggest** the rest. A redesign or a new
 direction is different: then make the substantial changes. Follow the design's own vocabulary when you add to it.
+
+What a person set in the editor travels in the frame's own page; send it back with its element in every update:
+`data-kb-link` (the frame it goes to in Present), `data-kb-name` (the name given to an element) and `data-kb-locked`
+(the element is locked: leave it exactly as it is).
 
 ## 10. Check before you send
 

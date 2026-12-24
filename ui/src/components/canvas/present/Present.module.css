@@ -1,0 +1,772 @@
+/* Present, as drawn on the design canvas: boards CanvasRedoMomentPresent, Present2, Present3, PresentTools,
+   PresentTools2, ParityPresent and Access (phone). Colours come from the two looks of the editor. */
+.root {
+  position: fixed;
+  inset: 0;
+  z-index: 2700;
+  display: flex;
+  flex-direction: column;
+  background: var(--lk-plane);
+  color: var(--lk-text);
+  overflow: hidden;
+  outline: none;
+}
+
+.bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  min-height: 52px;
+  padding: 0 12px;
+  background: var(--lk-panel);
+  border-bottom: 1px solid var(--lk-border);
+  transition: opacity 0.2s;
+}
+/* hidden only to the eye: everything stays where Tab and the pointer reach it */
+.idle {
+  opacity: 0;
+}
+.idle:hover,
+.idle:focus-within {
+  opacity: 1;
+}
+.left,
+.right,
+.nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.right {
+  grid-column: 3;
+  justify-content: flex-end;
+}
+.nav {
+  grid-column: 2;
+  border: 1px solid var(--lk-border);
+  border-radius: 12px;
+  padding: 0 2px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+/* a long frame name ends early; the page button beside it keeps its words */
+.left > .button {
+  flex: none;
+  max-width: 60%;
+}
+
+.button,
+.icon,
+.tool,
+.percent,
+.sizeButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  min-width: 36px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: none;
+  color: var(--lk-text);
+  font: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.button {
+  border-color: var(--lk-border);
+  background: var(--lk-panel);
+  padding: 0 12px;
+  max-width: 100%;
+}
+.button > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.icon,
+.tool {
+  width: 36px;
+  padding: 0;
+  flex: none;
+}
+.percent {
+  min-width: 52px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.sizeButton {
+  padding: 0 8px;
+  font-variant-numeric: tabular-nums;
+}
+.button:hover:not(:disabled),
+.icon:hover:not(:disabled),
+.tool:hover:not([aria-disabled='true']),
+.percent:hover,
+.sizeButton:hover {
+  background: var(--lk-panel-2);
+}
+.root button:focus-visible,
+.root [role='button']:focus-visible {
+  outline: 2px solid var(--lk-focus);
+  outline-offset: 1px;
+}
+.button:disabled,
+.icon:disabled,
+.tool[aria-disabled='true'] {
+  color: var(--lk-text-off);
+  cursor: default;
+}
+.button.on,
+.tool.on,
+.tool.on:hover {
+  background: var(--lk-accent-soft);
+}
+.button.on {
+  border-color: var(--lk-accent);
+}
+
+.main {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+.area {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.stage {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  /* what is drawn over the frame (the comment layer) stays under the composer, the messages and the tools */
+  z-index: 0;
+}
+.inner {
+  display: flex;
+  min-width: 100%;
+  min-height: 100%;
+  width: max-content;
+  padding: 24px 48px 88px;
+}
+.inner.withNotes {
+  padding-left: 264px;
+}
+.held {
+  margin: auto;
+}
+.frame {
+  position: relative;
+}
+.paper {
+  background: #fff;
+  box-shadow: var(--lk-shadow);
+}
+.nothing {
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  color: var(--lk-text-muted);
+  text-align: center;
+}
+
+/* the device outlines; their sizes are multiplied by the zoom (--s), as OUTLINE says */
+.device {
+  position: relative;
+  box-shadow: var(--lk-shadow);
+}
+.desktop {
+  border: calc(1px * var(--s)) solid var(--lk-border);
+  border-radius: calc(12px * var(--s));
+  background: var(--lk-panel-2);
+  overflow: hidden;
+}
+.browser {
+  display: flex;
+  align-items: center;
+  gap: calc(8px * var(--s));
+  height: calc(38px * var(--s));
+  padding: 0 calc(14px * var(--s));
+  font-size: calc(13px * var(--s));
+}
+.browser i {
+  width: calc(12px * var(--s));
+  height: calc(12px * var(--s));
+  border-radius: 50%;
+  background: #ff5f57;
+}
+.browser i:nth-child(2) {
+  background: #febc2e;
+}
+.browser i:nth-child(3) {
+  background: #28c840;
+}
+.browser span {
+  margin-left: calc(20px * var(--s));
+  max-width: 50%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  padding: 0 calc(20px * var(--s));
+  border-radius: calc(8px * var(--s));
+  background: var(--lk-panel);
+  color: var(--lk-text-muted);
+}
+.glass {
+  overflow: hidden;
+  background: #fff;
+}
+.tablet {
+  padding: calc(22px * var(--s)) calc(14px * var(--s));
+  border-radius: calc(30px * var(--s));
+  background: #111;
+  outline: 1px solid #555;
+}
+.tablet::before {
+  content: '';
+  position: absolute;
+  top: calc(8px * var(--s));
+  left: 50%;
+  width: calc(7px * var(--s));
+  height: calc(7px * var(--s));
+  border-radius: 50%;
+  background: #444;
+}
+.tablet .glass {
+  border-radius: calc(10px * var(--s));
+}
+.homeBar {
+  position: absolute;
+  bottom: calc(9px * var(--s));
+  left: 35%;
+  width: 30%;
+  height: calc(5px * var(--s));
+  border-radius: 99px;
+  background: #666;
+}
+.phone {
+  padding: calc(10px * var(--s));
+  border-radius: calc(50px * var(--s));
+  background: #111;
+  outline: 1px solid #555;
+}
+.phone .glass {
+  border-radius: calc(40px * var(--s));
+}
+.island,
+.islandSide {
+  position: absolute;
+  top: calc(18px * var(--s));
+  left: 50%;
+  width: calc(110px * var(--s));
+  height: calc(28px * var(--s));
+  transform: translateX(-50%);
+  border-radius: 99px;
+  background: #000;
+  pointer-events: none;
+}
+.islandSide {
+  top: 50%;
+  left: calc(18px * var(--s));
+  width: calc(28px * var(--s));
+  height: calc(110px * var(--s));
+  transform: translateY(-50%);
+}
+
+.edge {
+  position: absolute;
+  top: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--lk-border);
+  border-radius: 10px;
+  background: var(--lk-panel);
+  color: var(--lk-text);
+  opacity: 0.35;
+  cursor: pointer;
+}
+.edge:hover {
+  opacity: 1;
+}
+.edgeLeft {
+  left: 12px;
+}
+.edgeRight {
+  right: 12px;
+}
+/* they leave with the bar */
+.edge.idle {
+  opacity: 0;
+}
+
+.dock {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+.tools,
+.strip {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 100%;
+  padding: 4px 6px;
+  border: 1px solid var(--lk-border);
+  border-radius: 12px;
+  background: var(--lk-panel);
+  box-shadow: var(--lk-shadow);
+  pointer-events: auto;
+  transition: opacity 0.2s;
+}
+.tools {
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.strip {
+  gap: 6px;
+  overflow-x: auto;
+}
+.strip .cell {
+  padding: 0;
+  border: 0;
+  align-items: center;
+}
+.strip .cell > span.small {
+  border: 2px solid transparent;
+}
+.strip .cell[aria-current] > span.small {
+  border-color: var(--lk-accent);
+}
+.strip .cell > span:last-child {
+  max-width: 100px;
+  font-size: 12px;
+  font-weight: 500;
+}
+.strip .cell[aria-current] > span:last-child {
+  font-weight: 800;
+}
+.sep {
+  width: 1px;
+  height: 20px;
+  margin: 0 6px;
+  background: var(--lk-border);
+}
+.fixed {
+  padding: 0 10px;
+  color: var(--lk-text-muted);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.showBar {
+  position: absolute;
+  right: 12px;
+  bottom: 68px;
+}
+
+.numbers {
+  display: flex;
+  gap: 8px;
+}
+.number {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  font-size: 13px;
+}
+.number input {
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--lk-border);
+  border-radius: 10px;
+  background: var(--lk-panel-2);
+  color: var(--lk-text);
+  font: inherit;
+}
+.number input[aria-invalid='true'] {
+  border-color: var(--lk-danger);
+}
+p.bad {
+  color: var(--lk-danger);
+}
+
+.warn,
+.toast {
+  position: absolute;
+  left: 50%;
+  bottom: 76px;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: min(520px, calc(100% - 24px));
+  display: flex;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 12px;
+  box-shadow: var(--lk-shadow);
+  font-weight: 600;
+  z-index: 2;
+}
+.warn {
+  background: var(--lk-warn-soft);
+  color: var(--lk-warn-text);
+}
+.warn p {
+  margin: 0 0 8px;
+}
+.toast {
+  align-items: center;
+  background: var(--lk-text);
+  color: var(--lk-panel);
+}
+.toast button {
+  flex: none;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 800;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.dock > .warn,
+.dock > .toast {
+  position: static;
+  transform: none;
+  pointer-events: auto;
+}
+
+.composer {
+  position: absolute;
+  left: 24px;
+  top: 96px;
+  width: 320px;
+  max-width: calc(100% - 48px);
+  padding: 12px;
+  border: 1px solid var(--lk-border);
+  border-radius: 12px;
+  background: var(--lk-panel);
+  box-shadow: var(--lk-shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 3;
+}
+
+.notes {
+  position: absolute;
+  left: 24px;
+  top: 24px;
+  bottom: 88px;
+  width: 220px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.notes p {
+  margin: 0;
+  padding: 9px 10px;
+  border-radius: 3px;
+  color: #3a2e0a;
+  font:
+    500 18px/1.15 'Caveat',
+    cursive;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  box-shadow: var(--lk-shadow);
+}
+
+.side {
+  display: flex;
+  flex-direction: column;
+  width: 340px;
+  flex: none;
+  min-height: 0;
+  background: var(--lk-panel);
+  border-left: 1px solid var(--lk-border);
+}
+.sideHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 6px 0 12px;
+  border-bottom: 1px solid var(--lk-border);
+}
+.sideHead h2 {
+  margin: 0;
+  padding: 10px 0 9px;
+  font-size: 13px;
+  border-bottom: 2px solid var(--lk-accent);
+}
+.sideBody {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+}
+.sideBody > * {
+  flex: none;
+}
+.pair {
+  display: flex;
+  gap: 8px;
+}
+
+.all {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  padding: 16px 24px 32px;
+}
+.all h2 {
+  margin: 0;
+  font-size: 16px;
+}
+.all h3 {
+  margin: 20px 0 8px;
+  font-size: 13px;
+  color: var(--lk-text-muted);
+}
+.allHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.cells {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+.cell {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: none;
+  padding: 4px;
+  border: 2px solid transparent;
+  border-radius: 10px;
+  background: none;
+  color: var(--lk-text);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.cell > span:last-child {
+  max-width: 208px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.cell[aria-current] {
+  border-color: var(--lk-accent);
+}
+.thumb,
+.small {
+  display: block;
+  width: 208px;
+  height: 140px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: #fff;
+}
+.cell > span.small {
+  width: 96px;
+  height: 64px;
+}
+.thumb img,
+.small img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+}
+
+.keys {
+  margin: 0;
+}
+.keys > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 6px 0;
+}
+.keys dd {
+  margin: 0;
+  color: var(--lk-text-muted);
+  white-space: nowrap;
+}
+
+/* between a phone and a wide window the comments take less of the room */
+@media (max-width: 1100px) {
+  .side {
+    width: 300px;
+  }
+  .inner {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+  .inner.withNotes {
+    padding-left: 252px;
+  }
+}
+
+/* --- phone -------------------------------------------------------------- */
+.phoneHead,
+.phoneFoot {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 8px;
+  background: var(--lk-panel);
+}
+.phoneHead {
+  border-bottom: 1px solid var(--lk-border);
+}
+.phoneHead b {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+/* as wide as the frame under it, however long the name */
+.phoneName {
+  display: flex;
+  gap: 8px;
+  width: 0;
+  min-width: 100%;
+  margin: 0 0 8px;
+  color: var(--lk-text-muted);
+}
+.phoneName b {
+  color: var(--lk-text);
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.phoneName span {
+  flex: none;
+}
+.phoneStage {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+  background: var(--lk-plane) radial-gradient(var(--lk-plane-dot) 1.2px, transparent 1.2px) 0 0 / 20px 20px;
+}
+.phoneStage .inner {
+  padding: 24px 32px;
+}
+/* near the top, as the phone board draws it */
+.phoneStage .held {
+  margin: 0 auto auto;
+}
+.readOnly {
+  width: 0;
+  min-width: 100%;
+  margin: 16px 0 0;
+  text-align: center;
+  font-weight: 600;
+}
+/* with no frame on the page it stands above the bar */
+.phoneStage ~ .readOnly {
+  width: auto;
+  margin: 0;
+  padding: 8px 12px;
+}
+.phoneFoot {
+  justify-content: space-between;
+  border-top: 1px solid var(--lk-border);
+  padding-bottom: calc(6px + env(safe-area-inset-bottom));
+}
+.phoneFoot .button:nth-child(2) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: block;
+  line-height: 34px;
+}
+.under {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  background: var(--lk-scrim);
+  z-index: 4;
+}
+.sheet {
+  max-height: 80%;
+  overflow-y: auto;
+  padding: 12px;
+  border-radius: 16px 16px 0 0;
+  background: var(--lk-panel);
+}
+.sheet h2 {
+  margin: 0 0 8px;
+  font-size: 12px;
+  color: var(--lk-text-muted);
+}
+.sheetComments {
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 50%;
+}
+.sheetComments .side {
+  width: auto;
+  flex: 1;
+  border: none;
+  background: none;
+}
+.pageRow {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  align-items: center;
+  padding: 0 10px;
+  border: none;
+  border-radius: 10px;
+  background: none;
+  color: var(--lk-text);
+  font: inherit;
+  cursor: pointer;
+}
+.pageRow[aria-current] {
+  background: var(--lk-accent-soft);
+}
+.pageRow span {
+  flex: none;
+  color: var(--lk-text-muted);
+}

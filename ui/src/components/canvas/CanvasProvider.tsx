@@ -10,7 +10,7 @@ import {
   type OpenCanvasRequest,
   type ViewCanvasRequest,
 } from './CanvasContext';
-import { CanvasViewer } from './CanvasViewer';
+import { Present } from './present/Present';
 import { NewCanvasDialog, type StartWith } from './NewCanvasDialog';
 
 // the editor (the plane and all its panels) is only fetched when someone opens a canvas
@@ -59,8 +59,8 @@ function syncCanvasUrl(canvasId: string | null, pageId?: string | null) {
 }
 
 /**
- * Hosts the canvas editor, the large view, Present and the "New canvas" dialog for the whole app. A phone opens a
- * canvas read only, one board at a time.
+ * Hosts the canvas editor, Present and the "New canvas" dialog for the whole app. A phone opens a canvas in
+ * Present, read only, one frame at a time.
  * @param props.children - The app.
  */
 export function CanvasProvider({ children }: { children: ReactNode }) {
@@ -71,13 +71,13 @@ export function CanvasProvider({ children }: { children: ReactNode }) {
   const [pending, setPending] = useState<Pending | null>(null);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
-  const [view, setView] = useState<{ request: ViewCanvasRequest; mode: 'view' | 'present' } | null>(null);
+  const [view, setView] = useState<ViewCanvasRequest | null>(null);
 
   const start = useCallback(
     (request: OpenCanvasRequest, canvasId: string, resolve: (r: CanvasResult | null) => void) => {
       if (window.matchMedia?.('(max-width: 760px)').matches) {
         // a phone opens a canvas read only
-        setView({ request: { id: canvasId, boardId: request.boardId }, mode: 'view' });
+        setView({ id: canvasId, boardId: request.boardId });
         resolve(null);
         return;
       }
@@ -134,8 +134,7 @@ export function CanvasProvider({ children }: { children: ReactNode }) {
   const api = useMemo<CanvasApi>(
     () => ({
       openCanvas,
-      openViewer: (request) => setView({ request, mode: 'view' }),
-      present: (request) => setView({ request, mode: 'present' }),
+      present: setView,
       available: true,
     }),
     [openCanvas],
@@ -213,16 +212,20 @@ export function CanvasProvider({ children }: { children: ReactNode }) {
         </Suspense>
       )}
       {view && (
-        <CanvasViewer
-          key={`${view.request.id}:${view.request.boardId ?? ''}:${view.request.threadId ?? ''}`}
-          request={view.request}
-          mode={view.mode}
+        <Present
+          key={`${view.id}:${view.boardId ?? ''}:${view.threadId ?? ''}`}
+          request={view}
           me={currentActor()}
           onClose={() => setView(null)}
-          onEdit={(id, boardId) => {
-            setView(null);
-            void openCanvas({ ownerKind: 'doc', ownerId: '', canvasId: id, boardId });
-          }}
+          // from the editor, Close is the way back: there is nothing to open
+          onEdit={
+            open
+              ? undefined
+              : (id, boardId) => {
+                  setView(null);
+                  void openCanvas({ ownerKind: 'doc', ownerId: '', canvasId: id, boardId });
+                }
+          }
         />
       )}
     </CanvasContext.Provider>

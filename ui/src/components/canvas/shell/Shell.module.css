@@ -586,7 +586,8 @@ input.field:focus {
 .tabs {
   display: flex;
   align-items: center;
-  gap: 10px;
+  /* three tabs, a count and the hide button fit the panel's width */
+  gap: 7px;
   flex: none;
   height: 41px;
   padding: 0 6px 0 12px;
@@ -947,6 +948,12 @@ input.field:focus {
 }
 .itemDanger {
   color: var(--lk-danger);
+}
+/* a long name (a frame's) ends in an ellipsis instead of being cut in a letter */
+.itemName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .itemIcon {
   display: inline-grid;

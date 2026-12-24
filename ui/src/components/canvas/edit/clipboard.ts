@@ -135,7 +135,7 @@ export function clean(el: Element): string {
     for (const a of Array.from(x.attributes))
       // a copy of a component stays one, wherever it is pasted
       if (
-        /^data-kb-(?!name$|locked$|hidden$|group$|component$|sync$|part$|was$|given$)/.test(a.name) ||
+        /^data-kb-(?!name$|locked$|hidden$|group$|link$|component$|sync$|part$|was$|given$)/.test(a.name) ||
         /^on/i.test(a.name)
       )
         x.removeAttribute(a.name);

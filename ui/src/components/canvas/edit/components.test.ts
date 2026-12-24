@@ -2,6 +2,7 @@
 import { expect, test } from 'vitest';
 import type { DesignComponent } from '../../../api/canvases';
 import { keepMine } from '../props/library';
+import { clean } from './clipboard';
 import {
   componentFrom,
   copiesIn,
@@ -359,4 +360,34 @@ test('quick changes of a shared style are one step; one with frames stands alone
   });
   expect(history.textsOf('b1')).toEqual(['old', 'new']);
   expect(history.joinLibrary(step('c', 'd'))).toBe(false);
+});
+
+test('a part that is copied keeps where it goes', () => {
+  const made = parse(clean(parse('<nav data-kb-id="1"><a data-kb-link="b_1" data-kb-id="2">Home</a></nav>')));
+  expect(made.querySelector('a')!.getAttribute('data-kb-link')).toBe('b_1');
+  expect(made.querySelector('a')!.hasAttribute('data-kb-id')).toBe(false);
+});
+
+test('updating or deleting a component leaves where each copy goes', () => {
+  const old = card('<button style="color: red">Go</button>');
+  const mine = page(
+    copyMarkup(old).replace('<div ', '<div data-kb-link="b_1" ').replace('<button ', '<button data-kb-link="b_2" '),
+  );
+  const next = card('<button style="color: blue">Go</button>');
+  const after = updated(mine, next);
+  expect(after).toContain('color: blue');
+  expect(after).toContain('data-kb-link="b_1"');
+  expect(after).toContain('data-kb-link="b_2"');
+  expect(stateOf(after, copiesIn(after, 'ds-card')[0], next)).toBe('same');
+  expect(loosened(after, next)).toContain('data-kb-link="b_2"');
+  // where the linked element has no place in the new look, the copy is left as it is
+  expect(updated(mine, card('<p>Go</p>'))).toBe(mine);
+  expect(leftAlone(mine, card('<p>Go</p>'))).toBe(1);
+});
+
+test('where an element goes is not part of a component made from it', async () => {
+  document.body.innerHTML = '<div data-kb-id="3" data-kb-link="b_1"><a data-kb-link="b_2">Go</a></div>';
+  const made = await componentFrom(document.body.firstElementChild!, '', 'ds-go', 'Go');
+  if (!('component' in made)) throw new Error(made.problem);
+  expect(made.component.html).not.toContain('data-kb-link');
 });

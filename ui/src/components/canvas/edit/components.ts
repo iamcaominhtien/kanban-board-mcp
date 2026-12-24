@@ -9,6 +9,7 @@
 import type { DesignComponent } from '../../../api/canvases';
 import { clip, dressed, FONT } from './clipboard';
 import { toComponent } from './component';
+import { LINK, linkOf } from '../links';
 import { insertBeside, readPage, remove, setAttribute, textOf, applyEdits } from './source';
 
 export const COMPONENT = 'data-kb-component';
@@ -317,6 +318,8 @@ export async function componentFrom(el: Element, vars: string, tag: string, name
   // a copy inside the selection stays a copy, with what it was told about its words
   for (const x of all(root)) if (!tied(root, x)) for (const a of [WAS, GIVEN]) x.removeAttribute(a);
   for (const a of [COMPONENT, SYNC, PART, WAS, GIVEN, ...OWN]) root.removeAttribute(a);
+  // where an element goes is each copy's own, never the component's
+  for (const x of all(root)) x.removeAttribute(LINK);
   nameParts(root);
   const inner = toComponent(root, tag, '').component.html;
   if (inner.length > MAX_COMPONENT_HTML)
@@ -457,7 +460,8 @@ function remade(was: HTMLElement, c: DesignComponent): HTMLElement | null {
     for (const [place, run] of mine)
       if (own.has(run.key) && (!fresh.has(place) || under(mine, run.key) !== under(fresh, run.key))) return null;
   const now = new Map([...freshKeys].map(([el, key]) => [key, el]));
-  for (const [el, key] of mineKeys) if (chose(el) && now.get(key)?.localName !== el.localName) return null;
+  for (const [el, key] of mineKeys)
+    if ((chose(el) || linkOf(el)) && now.get(key)?.localName !== el.localName) return null;
   for (const [place, run] of fresh) {
     const had = mine.get(place);
     if (had && (alike || own.has(had.key))) run.text.data = had.text.data;
@@ -474,6 +478,7 @@ function remade(was: HTMLElement, c: DesignComponent): HTMLElement | null {
       for (const a of CONTENT) if (had.hasAttribute(a)) x.setAttribute(a, had.getAttribute(a)!);
       carry(GIVEN);
     }
+    carry(LINK);
     // a copy inside keeps its own tie and its own notes
     if (inner) {
       if (alike || own.has(key)) carry(WAS);
@@ -499,7 +504,7 @@ function renewed(source: string, id: number, c: DesignComponent): string {
     if (v) next.style.setProperty(p, v, was.style.getPropertyPriority(p));
   }
   // the name a component around this one knows it by stays too
-  for (const a of [...OWN, PART]) if (was.hasAttribute(a)) next.setAttribute(a, was.getAttribute(a)!);
+  for (const a of [...OWN, PART, LINK]) if (was.hasAttribute(a)) next.setAttribute(a, was.getAttribute(a)!);
   next.setAttribute(COMPONENT, c.tag);
   next.setAttribute(SYNC, syncOf(c, next));
   return swap(source, id, next.outerHTML);
@@ -621,6 +626,7 @@ function written(source: string, id: number, c: DesignComponent): string {
   const box = use.ownerDocument.createElement('div');
   const style = use.getAttribute('style');
   box.setAttribute('style', `display:${display}${style ? `;${style}` : ''}`);
+  if (linkOf(use)) box.setAttribute(LINK, linkOf(use));
   box.innerHTML = css + holder.innerHTML;
   return swap(source, id, box.outerHTML);
 }
