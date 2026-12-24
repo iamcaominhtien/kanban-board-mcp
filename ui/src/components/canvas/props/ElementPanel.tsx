@@ -981,7 +981,10 @@ export function ElementPanel({
       lastRun.current = {
         on,
         at: 0,
-        child: on.children.length ? Array.from(on.childNodes).filter((n) => n.nodeType === 3).length : null,
+        // a line break after the last element is a run already: the words take its place
+        child: on.children.length
+          ? Array.from(on.childNodes).filter((n) => n.nodeType === 3 && n !== on.lastChild).length
+          : null,
         place: on.children.length,
         room: ['', ''],
       };

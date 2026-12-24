@@ -37,7 +37,7 @@ const FRAMES = {
   // a shared text style that is more than a size, a box that is moved freely, and layers eight deep
   type: page(
     'h2{font:var(--type-big);margin:0 0 12px} #chip{width:120px;height:30px;background:#dfe} #pad{padding:var(--space)} #gap{display:flex;gap:var(--space)}',
-    `<h2>Tiêu đề</h2>\n<h2>Phụ đề</h2>\n<div id="chip">Nhãn</div>\n<button id="two"><span>Tên</span><span>Phụ</span></button> <button id="bare"><svg width="40" height="20"></svg></button>\n<p>Dòng cuối</p>\n${'<div class="deep">'.repeat(8)}<b data-kb-name="Đáy sâu">Đáy</b>${'</div>'.repeat(8)}\n<div id="pad"><i>Đệm</i></div>\n<div id="gap"><i>Một</i><i>Hai</i></div>`,
+    `<h2>Tiêu đề</h2>\n<h2>Phụ đề</h2>\n<div id="chip">Nhãn</div>\n<button id="two"><span>Tên</span><span>Phụ</span></button> <button id="bare"><svg width="40" height="20"></svg></button> <button id="bare2">\n  <svg width="40" height="20"></svg>\n</button>\n<p>Dòng cuối</p>\n${'<div class="deep">'.repeat(8)}<b data-kb-name="Đáy sâu">Đáy</b>${'</div>'.repeat(8)}\n<div id="pad"><i>Đệm</i></div>\n<div id="gap"><i>Một</i><i>Hai</i></div>`,
   ),
 };
 const STYLES = {
@@ -635,19 +635,21 @@ export default {
         same(await text(), first, 'as before');
         await until(async () => (await (await api('GET', `/canvases/${cv}/design-system`)).json()).tokens.find((x) => x.name === '--type-big').value.startsWith('700 22px'), 'the shared style as before');
         // the first words of a button that had only an icon
-        await pick('#bare');
-        await p.keyboard.press('Escape');
-        if (!(await t('props-words').count())) await pick('#bare');
-        await t('props-words').click();
-        await p.keyboard.type('Nam', { delay: 40 });
-        await p.keyboard.press('Enter');
-        await until(() => look((d) => d.querySelector('#bare').textContent === 'Nam'), 'each letter once');
-        same(await t('props-words').inputValue(), 'Nam', 'the field');
-        for (let i = 0; i < 5 && (await text()) !== first; i++) {
-          await p.keyboard.press('Control+z');
-          await p.waitForTimeout(250);
+        for (const bare of ['#bare', '#bare2']) {
+          await pick(bare);
+          await p.keyboard.press('Escape'); // from the icon to the button
+          await t('props-words').waitFor();
+          await t('props-words').click();
+          await p.keyboard.type('Nam', { delay: 40 });
+          await p.keyboard.press('Enter');
+          await until(() => look((d, sel) => d.querySelector(sel).textContent.trim() === 'Nam', bare), 'each letter once');
+          same(await t('props-words').inputValue(), 'Nam', 'the field');
+          for (let i = 0; i < 5 && (await text()) !== first; i++) {
+            await p.keyboard.press('Control+z');
+            await p.waitForTimeout(250);
+          }
+          same(await text(), first, 'the icon alone again');
         }
-        same(await text(), first, 'the icon alone again');
         // a shared size is offered from every field it stands in, for all that use it
         for (const [part, field] of [['#pad', 'props-padding-top'], ['#gap', 'props-gap']]) {
           await pick(`${part} i`);
