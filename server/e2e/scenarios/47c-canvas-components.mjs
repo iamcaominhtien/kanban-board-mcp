@@ -351,6 +351,94 @@ export default {
         await t('ds-save-now').click();
         await ask.getByRole('button', { name: 'Keep mine' }).click();
         await until(async () => (await accent()) === '#7e22ce', '"Save now" saves it');
+
+        // the same for "Update copies": put off, it is asked about again at the next save
+        await open('signin');
+        await pick('button');
+        await t('canvas-tab-properties').click();
+        await t('props-radius').fill('5');
+        await t('props-radius').press('Enter');
+        await t('canvas-tab-design-system').click();
+        await t('ds-subtab-components').click();
+        await until(async () => !(await t(`ds-comp-update-${TAG}`).isDisabled()), 'something to update');
+        await t(`ds-comp-update-${TAG}`).click();
+        const fourth = await styles();
+        await p.route(hold, (r) => (r.request().method() === 'GET' ? r.fulfill({ json: fourth }) : r.continue()));
+        await theirs('--color-fourth');
+        await p.waitForTimeout(1000);
+        await p.unroute(hold);
+        await t('ds-update-copies').getByRole('button', { name: /^Update/ }).click();
+        await ask.waitFor();
+        await p.keyboard.press('Escape');
+        await p.getByText('Nothing was changed: the shared styles changed meanwhile.').waitFor();
+        const updated = async () => (await bytesOf('reset')).match(/<button[^>]*border-radius: 5px/g)?.length ?? 0;
+        same(await updated(), 0, 'no copy is updated without an answer');
+        await t('ds-subtab-tokens').click();
+        await t('ds-tile---color-accent').click();
+        await field().fill('#0f766e');
+        // the page had not heard of the other writer: the colour is asked about first, then what was put off
+        await ask.getByRole('button', { name: 'Keep mine' }).click();
+        await until(async () => (await accent()) === '#0f766e', 'the colour is saved');
+        await ask.getByRole('button', { name: 'Keep mine' }).click();
+        await until(async () => (await updated()) === 2, 'then every copy has the look');
+        yes((await names()).includes('--color-fourth'), 'and theirs stays');
+        same(await accent(), '#0f766e', 'the later change too');
+
+        // put off, and the part changed since: the older look is not offered again
+        const corners = async (radius) => {
+          await open('signin');
+          await pick('button');
+          await t('canvas-tab-properties').click();
+          await t('props-radius').fill(radius);
+          await t('props-radius').press('Enter');
+          await t('canvas-tab-design-system').click();
+        };
+        /** "Update copies" while somebody else has just saved, the question closed with Escape. */
+        const putOff = async (radius, name) => {
+          await corners(radius);
+          await t('ds-subtab-components').click();
+          await until(async () => !(await t(`ds-comp-update-${TAG}`).isDisabled()), 'something to update');
+          await t(`ds-comp-update-${TAG}`).click();
+          const seen = await styles();
+          await p.route(hold, (r) => (r.request().method() === 'GET' ? r.fulfill({ json: seen }) : r.continue()));
+          await theirs(name);
+          await p.waitForTimeout(1000);
+          await p.unroute(hold);
+          await t('ds-update-copies').getByRole('button', { name: /^Update/ }).click();
+          await ask.waitFor();
+          await p.keyboard.press('Escape');
+          await ask.waitFor({ state: 'detached' });
+        };
+        const keep = ask.getByRole('button', { name: 'Keep mine' });
+        /** The page may or may not have heard of the other writer: keep mine when it asks. */
+        const keeping = (done, what) =>
+          until(async () => {
+            if (await keep.isVisible()) await keep.click();
+            return done();
+          }, what);
+        const has = async (radius) => (await bytesOf('reset')).includes(`border-radius: ${radius}px`);
+
+        await putOff('6', '--color-fifth');
+        await corners('7');
+        await t('ds-subtab-tokens').click();
+        await t('ds-tile---color-accent').click();
+        await field().fill('#334155');
+        await keeping(() => p.getByText('The update you put off was not made').isVisible(), 'told it was not made');
+        same(await ask.count(), 0, 'the older look is not offered');
+        yes(!(await has(6)), 'and no copy takes it');
+
+        // asked for anew: the new look is made, and nothing older is offered after it
+        await putOff('8', '--color-sixth');
+        await corners('9');
+        await t('ds-subtab-components').click();
+        await until(async () => !(await t(`ds-comp-update-${TAG}`).isDisabled()), 'something to update');
+        await t(`ds-comp-update-${TAG}`).click();
+        await t('ds-update-copies').getByRole('button', { name: /^Update/ }).click();
+        await keeping(() => has(9), 'the new look');
+        await p.waitForTimeout(1500);
+        same(await ask.count(), 0, 'nothing older is asked about');
+        yes(!(await has(8)), 'and no copy takes the older one');
+        await leave();
       });
 
       await s.step('a frame with copies is deleted, then the component: the count follows and the copies stay', async () => {
