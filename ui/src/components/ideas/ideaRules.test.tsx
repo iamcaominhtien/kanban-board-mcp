@@ -136,10 +136,11 @@ describe('the words of the rail and the promoted card', () => {
   });
 
   it('says a ticket status as the board does', () => {
-    expect([statusLabel('todo'), statusLabel('in-progress'), statusLabel('done')]).toEqual([
+    expect([statusLabel('todo'), statusLabel('in-progress'), statusLabel('done'), statusLabel('wont_do')]).toEqual([
       'To do',
       'In progress',
       'Done',
+      "Won't do",
     ]);
   });
 });

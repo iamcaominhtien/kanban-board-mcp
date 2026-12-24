@@ -37,7 +37,12 @@ export function useOpenEvidence({
       const id = drawing[0];
       if (drawing[1] === 'sk') {
         if (!sketches.available) return null;
-        const own = { ownerKind: 'idea' as const, ownerId: idea.id, projectId: idea.projectId ?? undefined };
+        const own = {
+          ownerKind: 'idea' as const,
+          ownerId: idea.id,
+          projectId: idea.projectId ?? undefined,
+          ownerLabel: idea.title,
+        };
         return {
           open: () =>
             readOnly ? sketches.openViewer({ id, title }) : void sketches.openSketch({ ...own, sketchId: id, title }),

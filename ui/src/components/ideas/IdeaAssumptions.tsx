@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import {
   ideaRuleError,
   useAddAssumption,
@@ -12,9 +12,10 @@ import { useTicket } from '../../api/tickets';
 import type { AssumptionImpact, AssumptionState, Idea, IdeaAssumption, IdeaEvidence } from '../../types/idea';
 import { useToast } from '../Toast';
 import { AiChip, ageLabel } from './ideaShared';
-import { AddEvidence } from './AddEvidence';
+import { AddEvidence, hasEvidenceDraft } from './AddEvidence';
 import { AssumptionInput } from './AssumptionInput';
 import { RowMenu } from './RowMenu';
+import { hasDraft } from './useDraft';
 import { TicketPicker } from './TicketPicker';
 import { TicketChip, TicketMiniCard } from './ideaCards';
 import {
@@ -169,8 +170,14 @@ export function IdeaAssumptions({ idea, readOnly, onOpenTicket, onOpenTab, ticke
   const edit = useEditAssumption();
   const del = useDeleteAssumption();
   const test = useCreateTestTicket();
-  const [adding, setAdding] = useState(false);
-  const [openId, setOpenId] = useState<string | null>(null);
+  // what was being written when the tab was left is shown again
+  const newKey = `assumption:${idea.id}`;
+  const [adding, setAdding] = useState(() => !readOnly && hasDraft(newKey));
+  const [openId, setOpenId] = useState<string | null>(
+    () => (!readOnly && idea.assumptions.find((a) => hasEvidenceDraft(idea.id, a.id))?.id) || null,
+  );
+  // set at the first click: a second one can come before the button is drawn as disabled
+  const creating = useRef(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const root = useRef<HTMLDivElement>(null);
   // where the focus goes once the row or the field that had it is gone
@@ -202,6 +209,8 @@ export function IdeaAssumptions({ idea, readOnly, onOpenTicket, onOpenTab, ticke
     );
 
   async function createTest(a: IdeaAssumption) {
+    if (creating.current) return;
+    creating.current = true;
     try {
       const res = await test.mutateAsync({ id: idea.id, assumptionId: a.id });
       toast.success(
@@ -215,6 +224,8 @@ export function IdeaAssumptions({ idea, readOnly, onOpenTicket, onOpenTab, ticke
       );
     } catch (e) {
       fail('Could not create the test')(e);
+    } finally {
+      creating.current = false;
     }
   }
 
@@ -235,7 +246,10 @@ export function IdeaAssumptions({ idea, readOnly, onOpenTicket, onOpenTab, ticke
 
   function remove(a: IdeaAssumption) {
     const proof = evidenceSummary(a.evidence);
-    const lost = proof ? ` and its list of evidence (${proof})` : '';
+    const own = a.evidence.some((e) => ['note', 'link', 'file'].includes(e.kind));
+    const lost = proof
+      ? ` and its list of evidence (${proof})${own ? ', with the notes, links and files in it' : ''}`
+      : '';
     const kept = [
       a.testTicketId && `the ticket ${a.testTicketId}`,
       proof && 'the comments, tickets and drawings it points to',
@@ -260,6 +274,7 @@ export function IdeaAssumptions({ idea, readOnly, onOpenTicket, onOpenTab, ticke
   const addField = (
     <AssumptionInput
       label="New assumption"
+      draftKey={newKey}
       saveLabel="Add"
       onSave={(text) => add.mutateAsync({ id: idea.id, text })}
       onLost={(text, reason) => toast.error('An assumption was not added', `“${text}”: ${reason}`, 20000)}
@@ -349,7 +364,17 @@ export function IdeaAssumptions({ idea, readOnly, onOpenTicket, onOpenTab, ticke
                         {proof ? (
                           <span className="is-a-count">
                             <IdeaIcon name="clipboard" size={12} />
-                            {proof}
+                            <span>
+                              {/* a line may end between two counts, not inside one */}
+                              {proof.split(', ').map((count, i, all) => (
+                                <Fragment key={count}>
+                                  <span className="is-nowrap">
+                                    {count}
+                                    {i < all.length - 1 && ','}
+                                  </span>{' '}
+                                </Fragment>
+                              ))}
+                            </span>
                           </span>
                         ) : (
                           <span className="is-hint">No evidence</span>
@@ -470,8 +495,11 @@ function Detail({
   const evidence = useAddEvidence();
   const removal = useDeleteEvidence();
   const target = useOpenEvidence({ idea, readOnly, onOpenTicket, onOpenTab });
+  const removing = useRef(new Set<string>());
 
   function remove(e: IdeaEvidence) {
+    if (removing.current.has(e.id)) return;
+    removing.current.add(e.id);
     removal.mutate(
       { id: idea.id, evidenceId: e.id },
       {
@@ -484,7 +512,10 @@ function Detail({
                 .mutateAsync({ id: idea.id, assumptionIds: [a.id], kind: e.kind, ref: e.ref, title: e.title })
                 .catch((err) => toast.error('Could not put it back', ideaRuleError(err).message)),
           }),
-        onError: (err) => toast.error('Could not remove the evidence', ideaRuleError(err).message),
+        onError: (err) => {
+          removing.current.delete(e.id);
+          toast.error('Could not remove the evidence', ideaRuleError(err).message);
+        },
       },
     );
   }
@@ -569,14 +600,16 @@ function EvidenceRow({
 }) {
   const type = evidenceType(e);
   const title = evidenceTitle(e);
+  const gone = useGoneTicket(e);
   return (
     <div className="is-ev-card" data-testid="evidence-row">
       <IdeaIcon name={EVIDENCE_TYPES[type].icon} size={13} color="#5B6B60" />
       <span className="is-grow is-ev-title">
-        <EvidenceName title={title} target={target} />
+        <EvidenceName title={title} target={gone ? null : target} />
       </span>
+      {gone && <span className="is-hint">{gone}</span>}
       {/* a quote says itself that it is a comment */}
-      {type !== 'comment' && <span className="is-hint">{EVIDENCE_TYPES[type].name}</span>}
+      {type !== 'comment' && !gone && <span className="is-hint">{EVIDENCE_TYPES[type].name}</span>}
       {onRemove && (
         <button
           type="button"
@@ -592,9 +625,36 @@ function EvidenceRow({
   );
 }
 
+/** Why the ticket a piece of evidence points to, or whose comment it is, cannot be opened; '' when it can. */
+export function useGoneTicket(e: Pick<IdeaEvidence, 'kind' | 'ref'>): string {
+  const key =
+    e.kind === 'ticket' || e.kind === 'comment'
+      ? /^(?:comment:)?([A-Z][A-Z0-9]*-\d+)(?::|$)/.exec(e.ref.trim())?.[1]
+      : '';
+  const { isError } = useTicket(key ?? '');
+  return key && isError ? `${key} is gone, or you cannot see it` : '';
+}
+
+/** The most characters of a note shown before "Show all". */
+const LONG_TEXT = 280;
+
+/** A text, cut when it is long until the rest is asked for. */
+function LongText({ text }: { text: string }) {
+  const [all, setAll] = useState(false);
+  if (text.length <= LONG_TEXT) return <>{text}</>;
+  return (
+    <>
+      {all ? text : `${text.slice(0, LONG_TEXT).trimEnd()}… `}{' '}
+      <button type="button" className="is-ev-used" aria-expanded={all} onClick={() => setAll(!all)}>
+        {all ? 'Show less' : 'Show all'}
+      </button>
+    </>
+  );
+}
+
 /** The name of a piece of evidence, as a link or a button when it leads somewhere. */
 export function EvidenceName({ title, target }: { title: string; target: EvidenceTarget | null }) {
-  if (!target) return <>{title}</>;
+  if (!target) return <LongText text={title} />;
   if ('href' in target)
     return (
       <a className="is-ev-open" href={target.href} target="_blank" rel="noreferrer noopener">
@@ -703,6 +763,9 @@ export function LastChange({ idea, assumptionId }: { idea: Idea; assumptionId: s
   }
   if (!last) return null;
   const to = String(last.meta?.to);
+  // the status can go back by itself, when the test ticket is deleted: then this is no longer the last change
+  const now = idea.assumptions?.find((a) => a.id === assumptionId)?.state;
+  if (now && now !== to) return null;
   const by = !last.author
     ? 'someone'
     : last.author === 'user'

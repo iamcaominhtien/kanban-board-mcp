@@ -66,6 +66,12 @@ describe('LastChange (IP-8)', () => {
       ),
     ).toContain('Changed to Disproved by you');
     expect(renderToStaticMarkup(<LastChange idea={idea([entry({})])} assumptionId="a1" />)).toBe('');
+    // the test ticket was deleted, which put the status back
+    const back = {
+      ...idea([entry({ meta: { assumption: 'a1', to: 'testing' } })]),
+      assumptions: [{ id: 'a1', state: 'untested' }],
+    } as unknown as Idea;
+    expect(renderToStaticMarkup(<LastChange idea={back} assumptionId="a1" />)).toBe('');
   });
 });
 

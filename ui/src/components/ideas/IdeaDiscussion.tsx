@@ -29,6 +29,7 @@ import { MenuSelect } from '../ui/MenuSelect';
 import { personFor } from '../comments/commentUtils';
 import { UseAsEvidence } from './UseAsEvidence';
 import { commentEvidence } from './evidence';
+import { useDraft } from './useDraft';
 import { uploadAnyFile } from '../../api/tickets';
 
 const who = (a?: string | null) => (!a ? 'Someone' : a === 'user' ? 'You' : a === 'agent' ? 'AI agent' : a);
@@ -48,7 +49,7 @@ export function IdeaComments({
   const add = useAddComment();
   const edit = useEditComment();
   const del = useDeleteComment();
-  const [body, setBody] = useState('');
+  const [body, setBody] = useDraft(`comment:${idea.id}`);
   const [editing, setEditing] = useState<{ id: string; body: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const comments = list.data ?? [];

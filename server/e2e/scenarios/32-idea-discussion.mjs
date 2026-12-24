@@ -534,6 +534,26 @@ export default {
       await r.getByRole('button', { name: 'Close the assumption' }).click();
       await toastClose();
     });
+    await s.step('the row menu shows when the mouse is on the row', async () => {
+      await openTab(/^Assumptions/, 'assumptions-tab');
+      const r = row('We believe sync conflicts are rare');
+      const menu = r.getByRole('button', { name: 'Assumption actions' });
+      const opacity = () => menu.evaluate((el) => getComputedStyle(el).opacity);
+      await p.mouse.move(2, 2);
+      await p.evaluate(() => document.activeElement?.blur());
+      if ((await opacity()) !== '0') throw new Error('the menu shows at rest');
+      await r.locator('.is-a-text').hover();
+      if ((await opacity()) !== '1') throw new Error('the menu is not visible on hover');
+    });
+    await s.step('a half-written assumption is still there after another tab', async () => {
+      const field = p.getByTestId('assumptions-tab').getByRole('textbox', { name: 'New assumption' });
+      if (!(await field.count())) await p.getByTestId('assumptions-tab').getByRole('button', { name: 'Add an assumption' }).click();
+      await field.fill('Half a thought');
+      await openTab(/^Comments/, 'comments-tab');
+      await openTab(/^Assumptions/, 'assumptions-tab');
+      if ((await field.inputValue()) !== 'Half a thought') throw new Error('the text is gone');
+      await field.fill('');
+    });
     await s.step('Done keeps the assumption that is still in the field', async () => {
       await openTab(/^Assumptions/, 'assumptions-tab');
       const tab = p.getByTestId('assumptions-tab');

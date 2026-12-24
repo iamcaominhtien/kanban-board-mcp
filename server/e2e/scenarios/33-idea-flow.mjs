@@ -560,7 +560,7 @@ export default {
       await drawn.getByText(/Sketch · used by 1 assumption/).waitFor();
       // its name opens the drawing
       await drawn.getByRole('button', { name: 'Slow board timeline', exact: true }).click();
-      await ed.waitFor();
+      await cv.waitFor();
       await p.keyboard.press('Escape');
       await ed.waitFor({ state: 'detached' });
       const ev = (await api('GET', '/api/idea-tickets/IDEA-4/evidence')).body;

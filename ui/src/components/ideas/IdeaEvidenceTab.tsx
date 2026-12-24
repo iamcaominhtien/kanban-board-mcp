@@ -1,9 +1,9 @@
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import { ideaRuleError, useAddEvidence, useDeleteEvidence, useIdeaEvidence } from '../../api/ideas';
 import type { Idea, IdeaEvidenceItem } from '../../types/idea';
 import { useToast } from '../Toast';
 import { AddEvidence } from './AddEvidence';
-import { EvidenceName } from './IdeaAssumptions';
+import { EvidenceName, useGoneTicket } from './IdeaAssumptions';
 import { UseAsEvidence } from './UseAsEvidence';
 import { beliefText, commentParts, EVIDENCE_TYPES, evidenceTitle, evidenceType } from './evidence';
 import { IdeaIcon } from './ideaIcons';
@@ -34,8 +34,11 @@ export function IdeaEvidenceTab({
   const target = useOpenEvidence({ idea, readOnly, onOpenTicket, onOpenTab });
   const items = list.data ?? [];
   const onPage = unusedPageEvidence(idea);
+  const removing = useRef(false);
 
   async function removeAll(e: IdeaEvidenceItem) {
+    if (removing.current) return;
+    removing.current = true;
     try {
       // one at a time: each answer is the whole idea, and the last one has to be the final state
       for (const evidenceId of e.ids) await remove.mutateAsync({ id: idea.id, evidenceId });
@@ -55,6 +58,8 @@ export function IdeaEvidenceTab({
       });
     } catch (err) {
       toast.error('Could not remove the evidence', ideaRuleError(err).message);
+    } finally {
+      removing.current = false;
     }
   }
 
@@ -130,6 +135,7 @@ function EvidenceCard({
   const type = evidenceType(e);
   const title = evidenceTitle(e);
   const said = type === 'comment' ? commentParts(title) : { quote: title };
+  const gone = useGoneTicket(e);
   const n = e.assumptions.length;
   const by = !e.createdBy ? '' : e.createdBy === 'user' ? 'you' : e.createdBy;
   return (
@@ -139,11 +145,11 @@ function EvidenceCard({
       </span>
       <div className="is-grow is-ev-main">
         <span className="is-ev-name">
-          <EvidenceName title={said.quote} target={target} />
+          <EvidenceName title={said.quote} target={gone ? null : target} />
         </span>
         <span className="is-hint">
           {EVIDENCE_TYPES[type].name}
-          {said.ticketId ? ` in ${said.ticketId}` : ''} ·{' '}
+          {said.ticketId ? ` in ${said.ticketId}` : ''} · {gone && `${gone} · `}
           <button type="button" className="is-ev-used" aria-expanded={open} onClick={() => setOpen(!open)}>
             used by {n === 1 ? '1 assumption' : `${n} assumptions`}
           </button>

@@ -3925,7 +3925,9 @@ a.is-entry-chip:hover {
     opacity: 0;
   }
   .is-row:hover .is-row-menu,
-  .is-row:focus-within .is-row-menu,
+  .is-row:focus-within .is-row-menu {
+    opacity: 1;
+  }
   .is-ev-card {
     position: relative;
   }
@@ -3951,6 +3953,9 @@ a.is-entry-chip:hover {
   left: auto;
   width: auto;
   min-width: 150px;
+}
+.is-row-pop .is-switch-item {
+  font-family: inherit;
 }
 .is-switch-item.is-danger {
   color: #a5321e;
@@ -4023,6 +4028,9 @@ a.is-entry-chip:hover {
   flex-basis: 100%;
   font-size: 12px;
   color: #a5321e;
+}
+.is-nowrap {
+  white-space: nowrap;
 }
 .is-a-refused {
   display: flex;
@@ -4252,6 +4260,12 @@ a.is-entry-chip:hover {
   }
   .is-atable thead {
     display: none;
+  }
+  /* the heading that said what a bare "High" is has gone */
+  .is-atable .is-pill:is(.is-impact-high, .is-impact-medium, .is-impact-low)::before {
+    content: 'Impact:';
+    margin-right: 4px;
+    font-weight: 400;
   }
   .is-atable .is-row {
     display: grid;

@@ -9,8 +9,17 @@ import { personFor } from '../comments/commentUtils';
 import { useDiagramStarter } from '../diagrams/useDiagramStarter';
 import { SKETCH_LINE } from '../sketch/sketchRefs';
 import { useSketchStarter } from '../sketch/useSketchStarter';
+import { hasDraft, useDraft } from './useDraft';
 import { TicketPicker } from './TicketPicker';
-import { EVIDENCE_TYPES, MAX_NOTE, commentEvidence, plainWords, webAddress, type CommentPiece } from './evidence';
+import {
+  EVIDENCE_TYPES,
+  MAX_NOTE,
+  commentEvidence,
+  evidenceKey,
+  plainWords,
+  webAddress,
+  type CommentPiece,
+} from './evidence';
 import { IdeaIcon } from './ideaIcons';
 import { useLinkedTickets } from './ideaLinks';
 import { asEvidence, pageEvidence, type PageEvidence } from './pageEvidence';
@@ -42,9 +51,18 @@ interface Props {
   onAdd: (v: NewEvidence & { assumptionIds: string[] }) => Promise<void>;
 }
 
+/** Where the note or link being written for some assumptions is kept while another tab is shown. */
+const draftKey = (ideaId: string, what: 'kind' | 'text' | 'title', assumptionId = '') =>
+  `evidence:${ideaId}:${assumptionId}:${what}`;
+
+/** Whether a note or link is being written for an assumption. */
+export const hasEvidenceDraft = (ideaId: string, assumptionId: string) =>
+  hasDraft(draftKey(ideaId, 'text', assumptionId));
+
 /** The dashed "Add comment, file, link or sketch" row; a click opens the choices in its place. */
 export function AddEvidence(props: Props) {
-  const [open, setOpen] = useState(false);
+  const { idea, assumptions } = props;
+  const [open, setOpen] = useState(() => hasEvidenceDraft(idea.id, onlyOne(assumptions)));
   const button = useRef<HTMLButtonElement>(null);
   const wasOpen = useRef(false);
   useEffect(() => {
@@ -60,12 +78,16 @@ export function AddEvidence(props: Props) {
   );
 }
 
+/** The id of the assumption when there is one, else '' (the form of the Evidence tab). */
+const onlyOne = (assumptions: { id: string }[]) => (assumptions.length === 1 ? assumptions[0].id : '');
+
 /** The choices behind "Add comment, file, link or sketch": first the kind, then the piece itself. Nothing asks for an id. */
 function EvidenceForm({ idea, assumptions, ticketProject, onAdd, onClose }: Props & { onClose: () => void }) {
-  const [kind, setKind] = useState<Kind>('comment');
+  const key = (what: 'kind' | 'text' | 'title') => draftKey(idea.id, what, onlyOne(assumptions));
+  const [kind, setKind] = useDraft(key('kind'), 'comment');
   const [chosen, setChosen] = useState<string[]>(assumptions.length === 1 ? [assumptions[0].id] : []);
-  const [text, setText] = useState('');
-  const [title, setTitle] = useState('');
+  const [text, setText] = useDraft(key('text'));
+  const [title, setTitle] = useDraft(key('title'));
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const toast = useToast();
@@ -81,11 +103,15 @@ function EvidenceForm({ idea, assumptions, ticketProject, onAdd, onClose }: Prop
     };
   }, []);
 
+  function done() {
+    for (const forget of [setText, setTitle, setKind]) forget('');
+    onClose();
+  }
   /** Closes without adding; asks first when that throws a written text away. */
   function leave() {
     if (busy) return;
     if ((text.trim() || title.trim()) && !window.confirm('Discard what you wrote? It is not added yet.')) return;
-    onClose();
+    done();
   }
   function fail(e: unknown) {
     // the row may have been closed while it was being saved
@@ -95,11 +121,17 @@ function EvidenceForm({ idea, assumptions, ticketProject, onAdd, onClose }: Prop
   }
 
   async function add(piece: NewEvidence) {
+    if (busy) return;
     setError(null);
+    const its = (id: string) => assumptions.find((a) => a.id === id)?.evidence ?? [];
+    if (chosen.every((id) => its(id).some((e) => evidenceKey(e) === evidenceKey(piece)))) {
+      setBusy(false);
+      return setError('It is evidence for this already.');
+    }
     setBusy(true);
     try {
       await onAdd({ assumptionIds: chosen, ...piece });
-      onClose();
+      done();
     } catch (e) {
       fail(e);
     }
@@ -142,7 +174,7 @@ function EvidenceForm({ idea, assumptions, ticketProject, onAdd, onClose }: Prop
   const none = chosen.length === 0;
   const noteLength = [...text.trim()].length;
   const off = busy || none;
-  const fromPage = pageEvidence(idea.body ?? '').filter((d) => FROM_PAGE[kind]?.includes(d.kind));
+  const fromPage = pageEvidence(idea.body ?? '').filter((d) => FROM_PAGE[kind as Kind]?.includes(d.kind));
 
   return (
     <div

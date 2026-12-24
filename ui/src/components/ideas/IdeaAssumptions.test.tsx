@@ -7,6 +7,7 @@ import { ToastProvider } from '../Toast';
 import { AssumptionInput } from './AssumptionInput';
 import { IdeaAssumptions } from './IdeaAssumptions';
 import { IdeaEvidenceTab } from './IdeaEvidenceTab';
+import { forgetDrafts } from './useDraft';
 import { IdeaComments } from './IdeaDiscussion';
 
 const h = vi.hoisted(() => {
@@ -145,6 +146,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  forgetDrafts();
   vi.restoreAllMocks();
 });
 
@@ -249,15 +251,15 @@ describe('writing assumptions quickly', () => {
     expect(field.value).toBe('Thr');
   });
 
-  it('gives a refused one back, with the reason', async () => {
+  it('keeps a refused one, apart from what is written next', async () => {
     h.add.mockRejectedValueOnce({ response: { data: { detail: 'Read only' } } });
     show('assumptions', [assumption({})]);
     click('Add an assumption');
     const field = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'New assumption' });
     fireEvent.change(field, { target: { value: 'One' } });
     fireEvent.keyDown(field, { key: 'Enter' });
-    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Read only'));
-    expect(field.value).toBe('One');
+    await screen.findByText('“One” was not added: Read only');
+    expect(field.value).toBe('');
   });
 
   const adding = () => {
@@ -286,22 +288,22 @@ describe('writing assumptions quickly', () => {
     click('Done');
     await waitFor(() => expect(h.add).toHaveBeenCalled());
     refuse(refusal);
-    await waitFor(() => expect(field.value).toBe('One'));
+    await screen.findByText('“One” was not added: No');
     expect(field.isConnected).toBe(true);
   });
 
   it('two refused ones stay two', async () => {
     h.add.mockRejectedValueOnce(refusal).mockRejectedValueOnce(refusal);
-    const { field, write, enter } = adding();
+    const { write, enter } = adding();
     write('One');
     enter();
     write('Two');
     enter();
     await screen.findByText('“Two” was not added: No');
-    expect(field.value).toBe('One');
-    click('Try again');
-    await waitFor(() => expect(h.add).toHaveBeenLastCalledWith({ id: 'IDEA-1', text: 'Two' }));
-    await waitFor(() => expect(screen.queryByText(/“Two” was not added/)).toBeNull());
+    fireEvent.click(screen.getAllByRole('button', { name: 'Try again' })[0]);
+    await waitFor(() => expect(h.add).toHaveBeenLastCalledWith({ id: 'IDEA-1', text: 'One' }));
+    expect(screen.queryByText(/“One” was not added/)).toBeNull();
+    screen.getByText('“Two” was not added: No');
   });
 
   it('Escape asks before it throws a new one away', () => {
@@ -313,6 +315,24 @@ describe('writing assumptions quickly', () => {
     ask.mockReturnValue(true);
     fireEvent.keyDown(field, { key: 'Escape' });
     expect(field.isConnected).toBe(false);
+  });
+
+  it('what is being written is still there after another tab was shown', () => {
+    const { write } = adding();
+    write('Half a thought');
+    cleanup();
+    show('assumptions', [assumption({})]);
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'New assumption' }).value).toBe('Half a thought');
+  });
+
+  it('creates one test however fast the button is clicked', async () => {
+    h.test.mockResolvedValue({ ticket: { id: 'KAN-9' } });
+    show('assumptions', [assumption({})]);
+    const create = button('Create test');
+    fireEvent.click(create);
+    fireEvent.click(create);
+    await screen.findByText('Created KAN-9');
+    expect(h.test).toHaveBeenCalledTimes(1);
   });
 
   it('one refused after the tab was left is told in a toast', async () => {
@@ -458,6 +478,45 @@ describe('adding evidence', () => {
     fireEvent.click(within(screen.getByTestId('evidence-form')).getByRole('button', { name: 'Add' }));
     await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Too long'));
     expect(field.value).toBe('short');
+  });
+
+  it('keeps a note while another tab is shown, and forgets it once it is added', async () => {
+    show('assumptions', [assumption({})]);
+    start('Note');
+    fireEvent.change(screen.getByRole('textbox', { name: 'Note' }), { target: { value: 'They said no' } });
+    cleanup();
+    show('assumptions', [assumption({})]);
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Note' }).value).toBe('They said no');
+    fireEvent.click(within(screen.getByTestId('evidence-form')).getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(screen.queryByTestId('evidence-form')).toBeNull());
+    click('Add comment, file, link or sketch');
+    expect(screen.queryByRole('textbox', { name: 'Note' })).toBeNull();
+  });
+
+  it('says so when the same link is there already', () => {
+    show('assumptions', [assumption({ evidence: [piece('e1', 'link', 'https://x.test/a', 'A')] })]);
+    start('Link');
+    const field = screen.getByRole<HTMLInputElement>('textbox', { name: 'Web address' });
+    fireEvent.change(field, { target: { value: 'x.test/a' } });
+    fireEvent.submit(field.form!);
+    expect(screen.getByRole('alert').textContent).toBe('It is evidence for this already.');
+    expect(h.addEvidence).not.toHaveBeenCalled();
+  });
+
+  it('a ticket that is gone is said to be gone, and does not open', () => {
+    show('assumptions', [assumption({ evidence: [piece('e1', 'ticket', 'KAN-404', 'KAN-404 Old test')] })]);
+    open();
+    expect(screen.queryByRole('button', { name: 'KAN-404 Old test' })).toBeNull();
+    expect(screen.getByTestId('evidence-row').textContent).toContain('KAN-404 is gone, or you cannot see it');
+  });
+
+  it('cuts a long note until all of it is asked for', () => {
+    show('assumptions', [assumption({ evidence: [piece('e1', 'note', 'word '.repeat(200).trim())] })]);
+    open();
+    const words = () => screen.getByTestId('evidence-row').textContent!.length;
+    expect(words()).toBeLessThan(320);
+    click('Show all');
+    expect(words()).toBeGreaterThan(990);
   });
 
   it('a removed piece can be put back', async () => {

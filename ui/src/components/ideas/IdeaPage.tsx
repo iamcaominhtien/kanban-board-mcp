@@ -475,6 +475,7 @@ export function IdeaPage({
             )}
             {tab === 'assumptions' && (
               <IdeaAssumptions
+                key={idea.id}
                 idea={idea}
                 readOnly={readOnly}
                 onOpenTicket={onOpenTicket}
@@ -486,6 +487,7 @@ export function IdeaPage({
             )}
             {tab === 'evidence' && (
               <IdeaEvidenceTab
+                key={idea.id}
                 idea={idea}
                 readOnly={readOnly}
                 ticketProject={ticketProject}
@@ -493,7 +495,7 @@ export function IdeaPage({
                 onOpenTab={openTab}
               />
             )}
-            {tab === 'comments' && <IdeaComments idea={idea} readOnly={false} canAttach={!readOnly} />}
+            {tab === 'comments' && <IdeaComments key={idea.id} idea={idea} readOnly={false} canAttach={!readOnly} />}
             {tab === 'log' && <IdeaLog idea={idea} readOnly={viewer} closed={closed} />}
             {tab === 'workspace' && <IdeaWorkspaceTab idea={idea} closed={closed} viewer={viewer} />}
             {tab === 'activity' && <IdeaActivityTab idea={idea} />}
