@@ -19,6 +19,7 @@ import { resolveOrigin } from '../../../api/resolveOrigin';
 import { uploadAnyFile, uploadDescriptionImage, useTickets } from '../../../api/tickets';
 import type { DocsPage, DocsTreeNode, RichDoc } from '../../../types/docs';
 import { ensureBlockIds } from '../../../richdoc/ids';
+import { docToKept, keptToDoc } from '../../../richdoc/kept';
 import { useQueryClient } from '@tanstack/react-query';
 import { useToast } from '../../Toast';
 import { filesIn, imagesIn, usePreview } from '../../preview/PreviewContext';
@@ -186,7 +187,7 @@ function markdownOf(ed: Editor): string {
 
 /**
  * Tiptap WYSIWYG editor. A Docs page is edited as rich JSON (`content` / `onContentChange`, format 1); an idea page
- * as Markdown (`markdown` / `onChange`).
+ * as Markdown (`markdown` / `onChange`), which keeps every format (richdoc/kept.ts).
  * @param props.projectId - Project used to resolve references.
  * @param props.markdown - Markdown mode: the Markdown to edit; external changes reload the editor.
  * @param props.onChange - Markdown mode: called with the Markdown after edits (debounced).
@@ -280,6 +281,7 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
   // rich mode is chosen once, when the editor is made
   const rich = useRef(content !== undefined).current;
   const lastMd = useRef(markdown ?? '');
+  const [firstDoc] = useState(() => (rich ? content : keptToDoc(markdown ?? '')));
   const lastDoc = useRef<RichDoc | undefined>(content);
   const lastJson = useRef(content !== undefined ? JSON.stringify(content) : '');
   // No edit since the text was loaded: the editor's own Markdown of it may still differ from the stored text (it
@@ -666,7 +668,7 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
       }
       return;
     }
-    const md = markdownOf(ed);
+    const md = docToKept(ed.state.doc);
     if (md !== lastMd.current) {
       lastMd.current = md;
       live.current.onChange?.(md);
@@ -679,7 +681,7 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
 
   const editor = useEditor({
     extensions,
-    ...(rich ? { content } : { content: markdown ?? '', contentType: 'markdown' as const }),
+    content: rich ? content : firstDoc,
     editable: !readOnly,
     // a page that starts with a picture opens with it selected, and its toolbar would lie over what is above the text
     onCreate: ({ editor: ed }) => {
@@ -829,7 +831,8 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
               event.clipboardData?.getData('text/html') ?? '',
             );
         if (md == null || !editorRef.current) return false;
-        editorRef.current.commands.insertContent(md, { contentType: 'markdown' });
+        if (rich) editorRef.current.commands.insertContent(md, { contentType: 'markdown' });
+        else editorRef.current.commands.insertContent(keptToDoc(md));
         return true;
       },
       handleDrop: (view, event) => {
@@ -884,7 +887,7 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
     if (markdown !== undefined && markdown !== lastMd.current) {
       lastMd.current = markdown;
       pristine.current = true;
-      editor.commands.setContent(markdown, { contentType: 'markdown', emitUpdate: false });
+      editor.commands.setContent(keptToDoc(markdown), { emitUpdate: false });
     }
   }, [markdown, content, editor, rich]);
 

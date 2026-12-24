@@ -321,6 +321,32 @@ export const RichFormatting = Extension.create<RichFormattingOptions, RichFormat
         },
       },
     });
-    return [decos, paste];
+    // A selection that starts in a block drawn with a field of its own (a callout's title) is copied by the browser,
+    // which takes the drawing and leaves the title out: the editor writes the clipboard itself
+    const copy = new Plugin({
+      view(view) {
+        const onCopy = (event: ClipboardEvent) => {
+          const { selection } = view.state;
+          if (selection.empty || !event.clipboardData || view.dom.ownerDocument.activeElement !== view.dom) return;
+          const { dom, text } = view.serializeForClipboard(selection.content());
+          event.preventDefault();
+          event.stopPropagation();
+          event.clipboardData.clearData();
+          event.clipboardData.setData('text/html', dom.innerHTML);
+          event.clipboardData.setData('text/plain', text);
+          if (event.type === 'cut' && view.editable)
+            view.dispatch(view.state.tr.deleteSelection().scrollIntoView().setMeta('uiEvent', 'cut'));
+        };
+        view.dom.addEventListener('copy', onCopy, true);
+        view.dom.addEventListener('cut', onCopy, true);
+        return {
+          destroy() {
+            view.dom.removeEventListener('copy', onCopy, true);
+            view.dom.removeEventListener('cut', onCopy, true);
+          },
+        };
+      },
+    });
+    return [decos, paste, copy];
   },
 });

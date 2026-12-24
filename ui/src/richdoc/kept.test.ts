@@ -1,0 +1,254 @@
+// @vitest-environment jsdom
+/** Kept Markdown (an idea's page): every format survives write and read, and plain pages stay as they were. */
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import type { JSONContent } from '@tiptap/core';
+import { describe, expect, it } from 'vitest';
+import { canonicalDoc, docToMarkdown, editorSchema, markdownToDoc } from '.';
+import { docToKept, keptToDoc } from './kept';
+import { stripBlockIds } from './ids';
+
+const ROOT = join(__dirname, '../../../server/contract/richdoc/fixtures');
+const write = (doc: JSONContent) => docToKept(editorSchema().nodeFromJSON(doc));
+/** Canonical blocks, without the empty paragraph the editor keeps after a last block of another kind. */
+const canon = (doc: JSONContent) => {
+  const blocks = canonicalDoc(stripBlockIds(doc)).content ?? [];
+  const last = blocks[blocks.length - 1];
+  return last?.type === 'paragraph' && !last.content ? blocks.slice(0, -1) : blocks;
+};
+const page = (...content: JSONContent[]): JSONContent => ({ type: 'doc', content });
+const text = (value: string, ...marks: (string | NonNullable<JSONContent['marks']>[number])[]): JSONContent => ({
+  type: 'text',
+  text: value,
+  ...(marks.length ? { marks: marks.map((m) => (typeof m === 'string' ? { type: m } : m)) } : {}),
+});
+const p = (...content: (JSONContent | string)[]): JSONContent => ({
+  type: 'paragraph',
+  content: content.map((c) => (typeof c === 'string' ? text(c) : c)),
+});
+const node = (type: string, attrs: Record<string, unknown>, ...content: JSONContent[]): JSONContent => ({
+  type,
+  attrs,
+  ...(content.length ? { content } : {}),
+});
+const item = (...content: JSONContent[]) => node('listItem', {}, ...content);
+const cell = (type: string, ...content: JSONContent[]) => node(type, {}, ...content);
+const row = (...content: JSONContent[]) => node('tableRow', {}, ...content);
+const math = (latex: string) => node('mathBlock', { latex });
+const inlineMath = (latex: string) => node('mathInline', { latex });
+
+/** Saves and opens the page: the same blocks, and a second save writes the same text. */
+function survives(doc: JSONContent): string {
+  const md = write(doc);
+  const back = keptToDoc(md);
+  expect(canon(back), md).toEqual(canon(doc));
+  expect(write(back)).toBe(md);
+  return md;
+}
+
+describe('kept Markdown: each format an idea page offers', () => {
+  it.each([
+    ['superscript', page(p('mc', text('2', 'superscript'))), 'mc<sup>2</sup>'],
+    ['subscript', page(p('H', text('2', 'subscript'), 'O')), 'H<sub>2</sub>O'],
+    ['underline', page(p('keep ', text('this', 'underline'))), 'keep <u>this</u>'],
+    [
+      'alignment',
+      page(
+        { ...p('Middle'), attrs: { textAlign: 'center' } },
+        node('heading', { level: 2, textAlign: 'right' }, text('R')),
+      ),
+      '<!-- align=center -->\nMiddle\n\n<!-- align=right -->\n## R',
+    ],
+    [
+      'columns',
+      page(node('columns', { ratio: '1:2' }, node('column', {}, p('left')), node('column', {}, p('right')))),
+      '<!-- columns ratio="1:2" -->\n\n<!-- column -->\n\nleft\n\n<!-- column -->\n\nright\n\n<!-- /columns -->',
+    ],
+    [
+      'pull quote',
+      page(node('pullQuote', { source: 'Ann Lee' }, text('Ship'))),
+      '<!-- pullQuote source="Ann Lee" -->\n> Ship',
+    ],
+    [
+      'custom callout',
+      page(node('callout', { kind: 'custom', color: 'violet', icon: 'bulb', title: 'Watch out' }, p('Budget'))),
+      '<!-- titled color=violet icon=bulb kind=custom -->\n> [!INFO] Watch out\n> Budget',
+    ],
+    ['formula', page(math('\\int_0^1 x < y\n\n\\frac{a}{b}')), '$$\n\\int_0^1 x < y\n\n\\frac{a}{b}\n$$'],
+    ['scene break', page(node('horizontalRule', { style: 'stars' }), p('a')), '<!-- style=stars -->\n---\n\na'],
+    [
+      'colours',
+      page(
+        p(
+          text('red', { type: 'textStyle', attrs: { color: 'red' } }),
+          text('pink', { type: 'highlight', attrs: { color: 'pink' } }),
+        ),
+      ),
+      '<span data-color="red">red</span><mark data-color="pink">pink</mark>',
+    ],
+  ])('%s', (_name, doc, md) => {
+    expect(survives(doc)).toBe(md);
+  });
+
+  it('keeps formats inside lists, tables and callouts', () => {
+    const centred = { ...p('mid'), attrs: { textAlign: 'center' } };
+    survives(page(node('bulletList', {}, item(p('H', text('2', 'subscript'))), item(centred))));
+    survives(
+      page(
+        node(
+          'table',
+          {},
+          row(cell('tableHeader', p('E', text('2', 'superscript'))), cell('tableHeader', p('b'))),
+          row(cell('tableCell', p(text('u', 'bold', 'underline'))), cell('tableCell', p(inlineMath('a|b^2')))),
+        ),
+      ),
+    );
+    const list = node('bulletList', {}, item(p('a')), item(p('b')));
+    expect(
+      survives(page(node('table', {}, row(cell('tableCell', list), cell('tableCell', p('x'), p('y')))))),
+    ).toContain('| - a<br>- b | x<br>y |');
+    survives(
+      page(node('callout', { kind: 'custom', title: '*x* <b> $y$' }, p('H', text('2', 'subscript')), list, math('x'))),
+    );
+    const inner = node('columns', {}, node('column', {}, centred), node('column', {}, list));
+    survives(page(node('columns', {}, node('column', {}, inner), node('column', {}, p('r'))), p('after')));
+  });
+
+  it('keeps every cell of a table with merged cells, and shows them all in the Markdown', () => {
+    const wide = { ...cell('tableHeader', p('Plan')), attrs: { colspan: 2 } };
+    const tall = { ...cell('tableCell', p('Q1')), attrs: { rowspan: 2 } };
+    const c = (t: string) => cell('tableCell', p(t));
+    const md = survives(
+      page(
+        node(
+          'table',
+          {},
+          row(cell('tableHeader', p('When')), wide),
+          row(tall, c('Hire'), c('Ship')),
+          row(c('Train'), c('Review')),
+        ),
+      ),
+    );
+    expect(md).toContain('| When | Plan |  |\n| --- | --- | --- |\n| Q1 | Hire | Ship |\n|  | Train | Review |');
+  });
+
+  it('keeps two formats on the same text, also in the middle of a word or on a chip', () => {
+    survives(page(p('x', text('a', 'bold', 'underline'), text('b', 'bold'), 'y')));
+    survives(page(p('ab', text('cd', 'bold'), text('ef', 'bold', 'italic'), text('gh', 'italic'), 'ij')));
+    survives(page(p('a', text('link', 'underline', { type: 'link', attrs: { href: 'https://x.com/a_b' } }), 'b')));
+    survives(
+      page(
+        p(
+          text('see ', 'bold'),
+          { ...node('ticketRef', { key: 'KAN-1' }), marks: [{ type: 'bold' }] },
+          text(' now', 'bold'),
+        ),
+      ),
+    );
+    survives(page(p('Tiế', text('ng Việt', 'underline'), '日本', text('語', 'bold', 'subscript'))));
+    survives(page(p(text('a<u>`b', 'code'), text('c', 'code', 'underline'))));
+  });
+
+  it('keeps text that looks like Markdown as text', () => {
+    for (const t of [
+      '# a',
+      '1. a',
+      '- a',
+      '> a',
+      '+ a',
+      '---',
+      '```',
+      '$x$ and ==y==',
+      '<!-- align=center -->',
+      '<u>a</u>',
+      '&lt; &amp;',
+      '~a~ *b*',
+      'C:\\temp',
+    ])
+      survives(page(p(t)));
+  });
+
+  it('keeps formulas side by side, empty ones and code that shows the page syntax', () => {
+    survives(page(p(inlineMath('\\alpha'), inlineMath('b'), '5'), math(''), math('\\text{a -- b}')));
+    const code = node('codeBlock', { language: 'md' }, text('```\nx\n```\n<!-- /columns -->\n<!-- /block -->\n\n\nq'));
+    survives(page(code, { ...p('mid'), attrs: { textAlign: 'center' } }));
+    survives(page(node('blockquote', {}, code), p('after')));
+  });
+
+  it('keeps empty lines and two lists that follow each other', () => {
+    const list = (t: string) => node('bulletList', {}, item(p(t)));
+    expect(survives(page(p('a'), { type: 'paragraph' }, { type: 'paragraph' }, p('b')))).toBe(
+      'a\n\n&nbsp;\n\n&nbsp;\n\nb',
+    );
+    survives(page(list('a'), list('b')));
+    survives(page(node('bulletList', { listStyle: 'dash' }, item(p('a'))), list('b')));
+  });
+});
+
+describe('kept Markdown: edited outside the editor', () => {
+  const aligned = page(node('bulletList', {}, item({ ...p('one'), attrs: { textAlign: 'center' } })), p('end'));
+
+  it('reads the Markdown of a block whose Markdown was changed, not its old JSON', () => {
+    const md = write(aligned);
+    expect(md).toContain('<!-- block ');
+    const back = canon(keptToDoc(md.replace('- one', '- one\n- two')));
+    expect(back).toEqual(canon(page(node('bulletList', {}, item(p('one')), item(p('two'))), p('end'))));
+  });
+
+  it('loses no text when a marker is broken', () => {
+    const words = (md: string) =>
+      JSON.stringify(keptToDoc(md))
+        .match(/"text":"[^"]*"/g)
+        ?.join() ?? '';
+    for (const md of [
+      '<!-- columns -->\n\nabove\n\n<!-- column -->\n\none',
+      '<!-- columns -->\n\nabove\n\none\n\n<!-- /columns -->',
+      '<!-- column -->\nabove\n\n<!-- /columns -->\n\none',
+      '<!-- block lines=9 hash=0 {"type":"nope"} -->\nabove\n\none',
+      '<!-- pullQuote -->\n# above\n\none',
+      '<!-- titled -->\nabove\n\none',
+    ]) {
+      expect(words(md), md).toContain('above');
+      expect(words(md), md).toContain('one');
+    }
+  });
+
+  it('takes only known alignments, and leaves the syntax alone in code', () => {
+    expect(keptToDoc('<!-- align="left; color: red" -->\na').content?.[0].attrs?.textAlign).toBeNull();
+    const code = '```html\n<!-- align=center -->\n<!-- columns -->\n```\n\nend';
+    expect(canon(keptToDoc(code))).toEqual(canon(markdownToDoc(code)));
+  });
+});
+
+describe('kept Markdown: pages of the rich format', () => {
+  const dir = join(ROOT, 'json');
+  /** A reference is stored by name, as before. */
+  const byName = (doc: string) =>
+    doc.replace(/,?\s*"(?:pageId|targetBlockId|targetLabel)": "[^"]*"/g, '').replace(/\{\s*,/g, '{');
+  for (const name of readdirSync(dir).filter((f) => f.endsWith('.json'))) {
+    it(name, () => {
+      survives(JSON.parse(byName(readFileSync(join(dir, name), 'utf8'))) as JSONContent);
+    });
+  }
+});
+
+describe('kept Markdown: plain pages', () => {
+  const dir = join(ROOT, 'md');
+  /** What the plain flavour loses in these, and the page now keeps. */
+  const kept: Record<string, string> = {
+    'code-fence-tilde.md': '````md',
+    'html-inline.md': '<u>underline</u>',
+    'lists-bullet.md': '<!-- -->',
+    'math-dollars.md': 'Escaped \\$x\\$ stays.',
+    'paragraphs.md': '&nbsp;',
+  };
+  for (const name of readdirSync(dir).filter((f) => f.endsWith('.md') && !f.endsWith('.out.md'))) {
+    it(name, () => {
+      const md = readFileSync(join(dir, name), 'utf8');
+      const doc = markdownToDoc(md);
+      expect(canon(keptToDoc(md))).toEqual(canon(doc));
+      if (kept[name]) expect(write(doc)).toContain(kept[name]);
+      else expect(write(doc)).toBe(docToMarkdown(doc));
+    });
+  }
+});

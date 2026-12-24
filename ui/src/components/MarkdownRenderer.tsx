@@ -24,6 +24,7 @@ import {
   linkifyDocs,
   parseDocRef,
   remarkDocs,
+  remarkTextTags,
   REF_SCHEME,
   TICKET_SCHEME,
 } from '../utils/docsMarkdown';
@@ -33,7 +34,7 @@ import styles from './MarkdownRenderer.module.css';
 
 const MARKDOWN_SCHEMA = {
   ...defaultSchema,
-  tagNames: [...(defaultSchema.tagNames ?? []), 'img', 'mark', 'a'],
+  tagNames: [...(defaultSchema.tagNames ?? []), 'img', 'mark', 'a', 'u'],
   attributes: {
     ...(defaultSchema.attributes ?? {}),
     a: ['href', 'title', 'target', 'rel'],
@@ -209,7 +210,7 @@ function MarkdownRendererImpl({ children, docs: docsProp, plain, inline }: Markd
   const renderMarkdown = (source: string, key?: number) => (
     <ReactMarkdown
       key={key}
-      remarkPlugins={docs ? [remarkGfm, remarkDocs] : [remarkGfm]}
+      remarkPlugins={docs ? [remarkGfm, remarkDocs, remarkTextTags] : [remarkGfm, remarkTextTags]}
       rehypePlugins={[[rehypeSanitize, MARKDOWN_SCHEMA]]}
       urlTransform={(url) =>
         url.startsWith(REF_SCHEME) ||

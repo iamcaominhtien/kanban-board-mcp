@@ -55,7 +55,7 @@ fn matches_text(idea: &Idea, q: &str) -> Result<bool, Error> {
         idea.row.id.as_str(),
         idea.row.title.as_str(),
         idea.row.description.as_str(),
-        idea.row.body.as_str(),
+        &kb_base::kept::page_words(&idea.row.body),
         idea.row.problem_statement.as_deref().unwrap_or(""),
         tags.as_str(),
         &assumptions.join(" "),

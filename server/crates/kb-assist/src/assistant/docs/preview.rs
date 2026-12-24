@@ -207,7 +207,7 @@ async fn idea_source(session: &Session, project_id: &str, idea_id: &str, g: &mut
     let mut parts = vec![idea.title.clone(), String::new()];
     let page = if idea.body.trim().is_empty() { idea.description.trim() } else { idea.body.trim() };
     if !page.is_empty() {
-        parts.push(page.to_string());
+        parts.push(kb_base::kept::page_markdown(page).into_owned());
     }
     if let Some(problem) = idea.problem_statement.as_deref().filter(|p| !p.is_empty()) {
         parts.push(String::new());
