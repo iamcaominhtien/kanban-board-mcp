@@ -677,6 +677,11 @@
   padding-bottom: 28px;
 }
 
+/* a promoted ticket's column also holds the idea's cards */
+.sidebarColIdea {
+  width: 324px;
+}
+
 .sidebarRow {
   display: flex;
   flex-direction: column;

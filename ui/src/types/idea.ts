@@ -242,6 +242,25 @@ export interface PromotePreview {
 }
 
 /** What a ticket page shows about the idea it started as, and the assumption it tests. */
+/** One assumption to check before a promoted ticket is closed. */
+export interface IdeaToCheck {
+  assumptionId: string;
+  text: string;
+  status: AssumptionState;
+  /** The item of the ticket's checklist that stands for it; null when it has none. */
+  checklistItemId: string | null;
+  /** The ticket that tests it; null when there is none, or it was deleted. */
+  test: { id: string; status: string; projectId: string } | null;
+}
+
+/** A drawing or picture of the idea a ticket was made from. */
+export interface IdeaAttachment {
+  kind: 'sketch' | 'diagram' | 'canvas' | 'picture';
+  title: string;
+  /** `sketch:sk_…`, `diagram:dg_…`, `canvas:cv_…[#b_…]`, or the address of the picture. */
+  ref: string;
+}
+
 export interface IdeaForTicket {
   fromIdea: {
     id: string;
@@ -254,6 +273,16 @@ export interface IdeaForTicket {
     logCount: number;
     outcome: string | null;
     open: { id: string; text: string; testTicketId: string | null }[];
+    /** How many people voted for the idea. */
+    votes: number;
+    /** Whether the person looking may change the idea (create a test ticket for it). */
+    canEdit: boolean;
+    /** Assumptions validated before the ticket was made. */
+    checkedFirst: number;
+    /** What to check before closing: the items Promote wrote and what the idea opened since. */
+    toCheck: IdeaToCheck[];
+    /** The drawings and pictures the idea holds. */
+    attachments: IdeaAttachment[];
   } | null;
   tests: {
     ideaId: string;

@@ -25,6 +25,7 @@ vi.mock('../../api/docs', async (importOriginal) => ({
 vi.mock('../../api/projects', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../api/projects')>()),
   useProjectPrefixes: () => new Set(['KAN']),
+  useProjectsByPrefix: () => new Map([['KAN', 'p1']]),
 }));
 vi.mock('../diagrams/DiagramEmbed', () => ({
   DiagramEmbed: ({ id, label }: { id: string; label: string }) => <div data-testid="diagram">{`${id}:${label}`}</div>,

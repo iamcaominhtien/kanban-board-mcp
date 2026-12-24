@@ -126,7 +126,7 @@
   flex-shrink: 0;
 }
 
-.ganttTicketIdDone {
+.ganttTicketIdDone .keyText {
   text-decoration: line-through;
   text-decoration-color: #c7d2cb;
 }
@@ -556,4 +556,9 @@
   background: #d98a00;
   border: 2px solid #fff1d6;
   box-sizing: border-box;
+}
+
+/* the ticket's key, apart from the idea's bulb beside it */
+.keyText {
+  text-decoration-color: #c7d2cb;
 }

@@ -1,0 +1,97 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it } from 'vitest';
+import { htmlToMarkdown, markdownToHtml } from './markdownWysiwyg';
+import { setKeyPrefix, snapRefTokens } from './docRefTokens';
+
+/** What the ticket page's editor saves for a text it was given: open, then serialize. */
+function saved(md: string): string {
+  const root = document.createElement('div');
+  root.innerHTML = markdownToHtml(md);
+  snapRefTokens(root, false);
+  return htmlToMarkdown(root);
+}
+
+const SK = 'sk_0a1b2c3d';
+const DG = 'dg_0a1b2c3d';
+const CV = 'cv_0a1b2c3d';
+
+afterEach(() => setKeyPrefix(null));
+
+describe('saving a description keeps drawings', () => {
+  it.each([
+    `![Run card](sketch:${SK})`,
+    `![Cost flow](diagram:${DG})`,
+    `![Mockups](canvas:${CV})`,
+    `- ![Run card](sketch:${SK})`,
+    `- [Run card link](sketch:${SK})`,
+    `- ![Cost flow](diagram:${DG})`,
+    `- [Cost flow link](diagram:${DG})`,
+    `- ![One frame](canvas:${CV}#b_0a1b2c3d)`,
+    `- [Design](canvas:${CV})`,
+    `See ![Run card](sketch:${SK}) and [Cost flow](diagram:${DG}) before starting.`,
+    `> Look at ![Run card](sketch:${SK})`,
+    `## With [Cost flow](diagram:${DG})`,
+    `| a | b |\n| --- | --- |\n| ![Run card](sketch:${SK}) | [Design](canvas:${CV}) |`,
+    `- [ ] check ![Lan's "new" flow](sketch:${SK})`,
+    `- [a](canvas:cv_11111111) and [b](canvas:cv_22222222)`,
+  ])('%s', (md) => {
+    setKeyPrefix('KAN');
+    const out = saved(md);
+    // a whole-line diagram is stored without the "!" by the block it becomes
+    expect(out).toBe(md === `![Cost flow](diagram:${DG})` ? `[Cost flow](diagram:${DG})` : md);
+  });
+
+  it('keeps an apostrophe in the title of a sketch on its own line', () => {
+    expect(saved(`![Lan's flow](sketch:${SK})`)).toBe(`![Lan's flow](sketch:${SK})`);
+  });
+});
+
+describe('saving a description keeps addresses', () => {
+  it.each([
+    '[pricing](https://example.com/pricing?a=1&b=2)',
+    '[K notes](https://example.com/KAN-4/notes.md)',
+    '[spec](https://example.com/files/KAN-4-spec_v2_final.pdf)',
+    '![shot](https://example.com/KAN-4_a_b.png)',
+    '![KAN-4 shot|320](/uploads/a_b_c.png)',
+    '[notes](/tickets/KAN-4/workspace/file?path=research%2Fmy_notes.md&download=1)',
+    'https://example.com/KAN-4/my_file_name',
+    'see https://example.com/a_b_c, then KAN-4.',
+    '**see https://example.com/x**',
+    'plain /tickets/KAN-4/workspace/file?path=a_b.md here',
+    '[wiki](https://en.wikipedia.org/wiki/Foo_(bar))',
+    'snake_case_name and MAX_UPLOAD_SIZE',
+    '_From idea `IDEA-4`_ and *another* one',
+    '`a_b_c **not bold**`',
+    '[bad](javascript:alert)',
+    '[custom](notes:KAN-4) ![x](data:abc)',
+    '[[Cost & limits#Run_card|the limits]]',
+  ])('%s', (md) => {
+    setKeyPrefix('KAN');
+    expect(saved(md)).toBe(md);
+  });
+
+  it('never loads or links an unsafe address', () => {
+    const html = markdownToHtml('[bad](javascript:alert) ![x](data:abc)');
+    expect(html).not.toContain('<a ');
+    expect(html).not.toContain('<img');
+  });
+
+  it('still formats text and shows ticket keys as pills', () => {
+    setKeyPrefix('KAN');
+    const html = markdownToHtml('**bold** _it_ *it* ~~gone~~ ==hi== KAN-4 [**go**](https://x.test/y)');
+    expect(html).toContain('<strong>bold</strong>');
+    expect(html.match(/<em( data-mark="_")?>it<\/em>/g)).toHaveLength(2);
+    expect(html).toContain('<del>gone</del>');
+    expect(html).toContain('<mark>hi</mark>');
+    expect(html).toContain('data-key="KAN-4"');
+    expect(html).toContain('<a href="https://x.test/y"><strong>go</strong></a>');
+  });
+
+  it('a key typed inside an address stays text while the person edits', () => {
+    setKeyPrefix('KAN');
+    const root = document.createElement('div');
+    root.innerHTML = '<p>https://example.com/KAN-4/a and KAN-5</p>';
+    snapRefTokens(root, false);
+    expect([...root.querySelectorAll('[data-key]')].map((e) => e.getAttribute('data-key'))).toEqual(['KAN-5']);
+  });
+});

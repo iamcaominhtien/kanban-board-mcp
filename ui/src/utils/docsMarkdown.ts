@@ -62,7 +62,11 @@ export const TICKET_SCHEME = 'dockey:';
  * @param status - What the server says about the key (`ok`, `missing`…); undefined until it has answered.
  * @param prefixes - The prefix of every project; undefined until the projects are loaded.
  */
-export function isDetectedTicket(key: string, status: string | undefined, prefixes: ReadonlySet<string> | undefined) {
+export function isDetectedTicket(
+  key: string,
+  status: string | undefined,
+  prefixes: Pick<ReadonlySet<string>, 'has'> | undefined,
+) {
   if (status === 'ok') return true;
   return status !== undefined && !!prefixes?.has(key.slice(0, key.lastIndexOf('-')));
 }

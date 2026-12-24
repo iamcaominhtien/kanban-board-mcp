@@ -7,8 +7,8 @@ import { resolveOrigin } from '../api/resolveOrigin';
 import { FileAttachmentCard } from './FileAttachmentCard';
 import { isVideoName } from './preview/kinds';
 import { galleryAround, previewAttrs, usePreview } from './preview/PreviewContext';
-import { useResolveRefs, useRestorePage } from '../api/docs';
-import { useProjectPrefixes } from '../api/projects';
+import { useResolveRefs, useResolveTickets, useRestorePage } from '../api/docs';
+import { useProjectsByPrefix } from '../api/projects';
 import { useToast } from './Toast';
 import { RefChip } from './docs/RefChip';
 import { DiagramEmbed } from './diagrams/DiagramEmbed';
@@ -70,6 +70,12 @@ const CALLOUT_ICONS: Record<string, LineIconName> = {
   danger: 'blocked',
   tip: 'bulb',
 };
+
+/** Whether a line starts with a tick of its own, as "Already confirmed" writes what an idea had checked. */
+function isTicked(children: React.ReactNode): boolean {
+  const first = Array.isArray(children) ? children[0] : children;
+  return typeof first === 'string' && first.startsWith('✓ ');
+}
 
 interface MarkdownRendererProps {
   children: string;
@@ -148,8 +154,8 @@ function MarkdownRendererImpl({ children, docs: docsProp, plain, inline }: Markd
   const Wrapper = (inline ? 'span' : 'div') as 'div';
   const refs = useDocsRefs();
   const toast = useToast();
-  // only the Docs mode draws ticket chips, so only it needs the prefixes
-  const prefixes = useProjectPrefixes(!!(docsProp ?? (refs && !plain)));
+  // only the Docs mode draws ticket chips, so only it needs the projects' prefixes
+  const projects = useProjectsByPrefix(!!(docsProp ?? (refs && !plain)));
   const restorePage = useRestorePage(refs?.projectId ?? '');
   const ticketSurface = !docsProp && !!refs && !plain;
   const docs: DocsRenderOptions | undefined =
@@ -197,14 +203,25 @@ function MarkdownRendererImpl({ children, docs: docsProp, plain, inline }: Markd
     [inline, linked.markdown],
   );
   const resolved = useResolveRefs(docs?.projectId ?? '', linked.refs, true);
+  // on a ticket, a key of another project (a ticket promoted from an idea of one) is looked up in that project: asked
+  // of this one it would read as "not found"
+  const projectOf = (key: string) => projects?.get(key.slice(0, key.lastIndexOf('-')));
+  const isElsewhere = (key: string) => ticketSurface && !!projectOf(key) && projectOf(key) !== docs?.projectId;
+  const elsewhere = linked.refs.flatMap((r) => (r.kind === 'ticket' && isElsewhere(r.key) ? [r.key] : []));
+  const found = useResolveTickets(
+    [...new Set(elsewhere.map(projectOf))].flatMap((projectId) =>
+      projectId ? [{ projectId, keys: [...new Set(elsewhere.filter((k) => projectOf(k) === projectId))] }] : [],
+    ),
+  );
   const resolvedPages = new Map<string, NonNullable<typeof resolved.data>[number]>();
   const resolvedTickets = new Map<string, NonNullable<typeof resolved.data>[number]>();
   linked.refs.forEach((ref, i) => {
     const res = resolved.data?.[i];
     if (!res) return;
     if (ref.kind === 'page') resolvedPages.set(`${ref.title}#${ref.anchor ?? ''}`, res);
-    else resolvedTickets.set(ref.key, res);
+    else if (!isElsewhere(ref.key)) resolvedTickets.set(ref.key, res);
   });
+  for (const res of found) if (res.key) resolvedTickets.set(res.key, res);
 
   // One ReactMarkdown per aligned block: `::: center` / `::: right` blocks from the editor (utils/markdownAlign.ts)
   const renderMarkdown = (source: string, key?: number) => (
@@ -239,8 +256,16 @@ function MarkdownRendererImpl({ children, docs: docsProp, plain, inline }: Markd
                       {usage[1]}
                     </p>
                   );
-                return <p>{inner}</p>;
+                return <p className={isTicked(inner) ? styles.ticked : undefined}>{inner}</p>;
               },
+              li: ({ node: _n, children: inner, className, ...props }) => (
+                <li
+                  {...props}
+                  className={[className, isTicked(inner) && styles.tickedItem].filter(Boolean).join(' ') || undefined}
+                >
+                  {inner}
+                </li>
+              ),
             }),
         table: ({ node: _n, children: inner, ...props }) => (
           <div className={styles.tableWrap}>
@@ -293,7 +318,7 @@ function MarkdownRendererImpl({ children, docs: docsProp, plain, inline }: Markd
             const key = href.slice(TICKET_SCHEME.length);
             // a key found in plain text (`dockey:` is only written by linkifyDocs) that is neither a ticket nor
             // has a project's prefix, like a screen id `MH-005`, stays text instead of a "not found" chip
-            if (!isDetectedTicket(key, resolvedTickets.get(key)?.status, prefixes)) return <>{children}</>;
+            if (!isDetectedTicket(key, resolvedTickets.get(key)?.status, projects)) return <>{children}</>;
             return (
               <RefChip
                 kind="ticket"

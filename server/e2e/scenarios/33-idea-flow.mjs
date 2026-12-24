@@ -18,6 +18,8 @@ export default {
       return { status: r.status, body: await r.json().catch(() => null) };
     }, [method, path, body]);
     const idea = async (id) => (await api('GET', `/api/idea-tickets/${id}`)).body;
+    // a real diagram, made by the ticket step and used again by the last one
+    let flow = null;
     const fail = (m) => { throw new Error(m); };
     const expect = (cond, m) => { if (!cond) fail(m); };
     const mk = async (title, extra = {}) => {
@@ -674,10 +676,18 @@ export default {
       await m.waitFor();
       const box = m.getByTestId('started-as-idea');
       await box.waitFor();
-      await box.getByRole('button', { name: 'IDEA-4', exact: true }).waitFor();
-      await box.getByText('To check before closing').waitFor();
-      await box.getByText('The picture really is slow').waitFor();
-      await box.getByText(/no test yet/).waitFor();
+      await box.getByText('IDEA-4', { exact: true }).waitFor();
+      await box.getByRole('button', { name: 'Open the idea' }).waitFor();
+      // the cards are in the ticket's right column: what to check, with the checklist's own tick
+      const check = m.getByTestId('to-check');
+      await check.getByText('To check before closing').waitFor();
+      await check.getByText('0 of 1').waitFor();
+      await check.getByText(/No test yet/).waitFor();
+      await check.getByRole('checkbox', { name: 'The picture really is slow' }).click(); // ticked when the server answers
+      await check.getByText('1 of 1').waitFor();
+      await check.getByRole('checkbox', { name: 'The picture really is slow' }).click();
+      await check.getByText('0 of 1').waitFor();
+      expect((await m.locator('.is-bulb').count()) === 1, 'the bulb beside the key at the top of the ticket');
       const byTicket = (await api('GET', '/api/idea-tickets/by-ticket/ALP-2')).body;
       expect(byTicket.from_idea && byTicket.from_idea.id === 'IDEA-4', 'by-ticket: ' + JSON.stringify(byTicket).slice(0, 300));
       // the workspace file followed to the ticket, and its link survives two edits of the description
@@ -691,12 +701,40 @@ export default {
         await editor.click();
         await p.keyboard.press('Control+Home');
         await p.keyboard.type(`${word} `);
-        await box.getByText('To check before closing').click();
+        await box.getByText('Started as an idea').click();
         await p.waitForFunction(async (w) => (await (await fetch('/tickets/ALP-2')).json()).description.includes(w), word);
         expect((await linkOf()) === link, 'the link after an edit: ' + (await linkOf()));
       }
       const file = await p.request.get(s.server.base + link);
       expect(file.status() === 200 && (await file.text()) === 'notes', 'the file opens from the ticket: ' + file.status());
+      // a click on a link in the text is for the link; a double click selects nothing in the editor it opens
+      const view = m.getByRole('button', { name: 'Edit description' });
+      const [popup] = await Promise.all([p.waitForEvent('popup'), view.getByRole('link', { name: 'Notes' }).click()]);
+      await popup.close();
+      expect((await m.locator('[contenteditable="true"]').count()) === 0, 'a link click leaves the text as it is');
+      await view.getByText(/Once/).first().dblclick();
+      await m.locator('[contenteditable="true"]').first().waitFor();
+      expect((await p.evaluate(() => String(window.getSelection()))) === '', 'a double click selects nothing');
+      // drawings in a list or a sentence survive an edit
+      const alphaId = (await api('GET', '/projects')).body.find((x) => x.name === 'Alpha').id;
+      flow = (await api('POST', `/projects/${alphaId}/diagrams`, { label: 'Load flow',
+        source: '<mxfile><diagram name="Page-1"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/></root></mxGraphModel></diagram></mxfile>',
+        svg: '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>' })).body.id;
+      const shot = /sketch:(sk_[0-9a-f]{8})/.exec((await idea('IDEA-2')).description)[1];
+      const refs = [`[Flow](diagram:${flow})`, `![Shot](sketch:${shot})`];
+      const drawn = (await api('GET', '/tickets/ALP-2')).body.description + `\n\n- ${refs[0]}\n\nSee ${refs[1]} first.`;
+      await box.getByText('Started as an idea').click();
+      await api('PATCH', '/tickets/ALP-2', { description: drawn });
+      await view.getByText('first.').waitFor();
+      await view.click({ position: { x: 4, y: 4 } });
+      const editor = m.locator('[contenteditable="true"]').first();
+      await editor.click();
+      await p.keyboard.press('Control+Home');
+      await p.keyboard.type('Thrice ');
+      await box.getByText('Started as an idea').click();
+      await p.waitForFunction(async () => (await (await fetch('/tickets/ALP-2')).json()).description.includes('Thrice'));
+      const kept = (await api('GET', '/tickets/ALP-2')).body.description;
+      for (const ref of refs) expect(kept.includes(ref), 'kept ' + ref + ': ' + kept);
       await box.getByRole('button', { name: /^Idea log/ }).click();
       await p.getByTestId('idea-page').waitFor();
       await p.getByTestId('tab-log').waitFor();
@@ -1242,6 +1280,26 @@ export default {
       expect(seen.latex === '\\frac{a}{b}' && seen.kind === 'custom', JSON.stringify(seen));
       expect(['Ship small', 'Budget is capped', 'left text'].every((t) => seen.text.includes(t)), JSON.stringify(seen));
       expect((await idea(id)).body === saved, 'opening the page does not change it');
+    });
+    // last: it takes a ticket number, which the steps above count on
+    await s.step('the ticket page: the missing test ticket is made from the card, the idea\'s drawings are listed', async () => {
+      await p.goto(s.server.base);
+      await p.evaluate(() => localStorage.clear());
+      await p.reload();
+      await p.getByRole('button', { name: 'New Ticket' }).waitFor();
+      const projects = (await api('GET', '/projects')).body;
+      const alpha = projects.find((x) => x.name === 'Alpha');
+      // a diagram of the idea: the ticket page lists it
+      const assumption = (await idea('IDEA-4')).assumptions[0].id;
+      await api('POST', '/api/idea-tickets/IDEA-4/evidence', { assumption_ids: [assumption], kind: 'diagram',
+        ref: `[Load flow](diagram:${flow})`, title: 'Load flow' });
+      await nav().getByTitle(new RegExp(`\\(${alpha.prefix}\\)$`)).click();
+      await p.locator('[data-ticket-id="ALP-2"]').click();
+      const m = p.getByRole('dialog', { name: 'Ticket ALP-2' });
+      const check = m.getByTestId('to-check');
+      await check.getByRole('button', { name: 'Create a test ticket' }).click();
+      await check.getByText(/Test ALP-\d+ · Backlog/).waitFor();
+      await m.getByTestId('idea-attachments').getByRole('button', { name: /Load flow.*Diagram/ }).waitFor();
     });
   },
 };

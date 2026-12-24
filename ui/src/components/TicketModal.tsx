@@ -1,6 +1,7 @@
 import { useDialogFocus } from '../hooks/useDialogFocus';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { StartedAsIdea, TestsAssumption } from './ideas/ideaLinks';
+import { IdeaBulb, TestsAssumption, useIdeaLinks } from './ideas/ideaLinks';
+import { IdeaRail } from './ideas/IdeaRail';
 import { TicketCommentEvidence } from './ideas/UseAsEvidence';
 import { ideaPlace } from './ideas/ideaSource';
 import { useResolveAssumption } from '../api/ideas';
@@ -1315,6 +1316,7 @@ function TicketModalInner({
               >
                 {ticket.id}
               </button>
+              {ticket.fromIdeaId && <IdeaBulb ticketId={ticket.id} ideaId={ticket.fromIdeaId} />}
 
               {/* Reopened Header Badge */}
               {(ticket.reopenCount ?? 0) > 0 && status !== 'done' && status !== 'wont_do' && (
@@ -2077,19 +2079,7 @@ function TicketModalInner({
                           />
                         </div>
 
-                        {/* Idea Space: where this ticket came from, and the assumption it tests */}
-                        {ticket.fromIdeaId && (
-                          <div style={{ marginTop: 14 }}>
-                            <StartedAsIdea
-                              ticketId={ticket.id}
-                              fromIdeaId={ticket.fromIdeaId}
-                              onOpenTicket={(id) => {
-                                const t = allTickets?.find((x) => x.id === id);
-                                if (t) onOpenTicket?.(t);
-                              }}
-                            />
-                          </div>
-                        )}
+                        {/* Idea Space: the assumption this ticket tests */}
                         {ticket.testsAssumptionId && (
                           <div style={{ marginTop: 14 }}>
                             <TestsAssumption
@@ -2692,7 +2682,11 @@ function TicketModalInner({
                     </div>
 
                     {/* Right Meta Sidebar matching ticket-detail-4-sidebar.png */}
-                    <aside className={styles.sidebarCol}>
+                    <aside className={`${styles.sidebarCol} ${ticket.fromIdeaId ? styles.sidebarColIdea : ''}`}>
+                      <IdeaRail
+                        ticket={ticket}
+                        onToggle={(id) => toggleSubTaskMutation.mutate({ ticketId: ticket.id, subTaskId: id })}
+                      />
                       {/* 1. Status */}
                       <div className={styles.sidebarRow}>
                         <span className={styles.sidebarLabel}>Status</span>
@@ -3644,6 +3638,7 @@ export function TicketModal(props: TicketModalProps) {
   const { ticket, allTickets = [], onOpenTicket, onOpenDocsPage } = props;
   const toast = useToast();
   const updateTicket = useUpdateTicket();
+  const { openTicket } = useIdeaLinks();
   const latestTicket = useRef(ticket);
   latestTicket.current = ticket; // a drawing can take minutes: add it to the description as it is by then
   // A Story opens as the Story page; its menu can still show it as a ticket (the choice holds for that Story only)
@@ -3697,6 +3692,7 @@ export function TicketModal(props: TicketModalProps) {
           onOpenTicket={(id) => {
             const next = allTickets.find((t) => t.id.toLowerCase() === id.toLowerCase());
             if (next) onOpenTicket?.(next);
+            else openTicket(id);
           }}
         >
           <TicketModalInner {...props} />

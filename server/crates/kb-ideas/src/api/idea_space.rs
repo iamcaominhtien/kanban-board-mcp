@@ -26,6 +26,7 @@ use crate::error::{Error, IdeaRuleError};
 use crate::idea_promote;
 use crate::idea_similarity::{MIN_SCORE, find_similar, ideas_with_a_duplicate, suggest_tags};
 use crate::idea_space::{self as space, ListFilter, MoveStage, PageChanges};
+use crate::idea_ticket_view;
 use crate::idea_tickets::{self as base, TestTicket};
 use crate::model::{IDEA_SOURCES, Idea};
 use crate::schemas::{
@@ -501,21 +502,21 @@ async fn by_ticket(Path(ticket_id): Path<String>) -> ApiResult<Json<Map<String, 
                 .filter(|a| a.status == "untested" || a.status == "testing")
                 .map(|a| json!({"id": a.id, "text": a.text, "test_ticket_id": a.test_ticket_id}))
                 .collect();
-            out.insert(
-                "from_idea".into(),
-                json!({
-                    "id": idea.row.id,
-                    "title": idea.row.title,
-                    "stage": idea.row.stage,
-                    "demand": idea_promote::demand_note(&idea),
-                    "assumptions_total": idea.assumption_records.len(),
-                    "assumptions_checked": checked,
-                    "confirmed": confirmed,
-                    "log_count": idea.log_records.len(),
-                    "outcome": idea.row.outcome,
-                    "open": open,
-                }),
-            );
+            let mut facts = Map::new();
+            facts.insert("id".into(), json!(idea.row.id));
+            facts.insert("title".into(), json!(idea.row.title));
+            facts.insert("stage".into(), json!(idea.row.stage));
+            facts.insert("demand".into(), json!(idea_promote::demand_note(&idea)));
+            facts.insert("votes".into(), json!(idea.vote_records.len()));
+            facts.insert("assumptions_total".into(), json!(idea.assumption_records.len()));
+            facts.insert("assumptions_checked".into(), json!(checked));
+            facts.insert("confirmed".into(), json!(confirmed));
+            facts.insert("log_count".into(), json!(idea.log_records.len()));
+            facts.insert("outcome".into(), json!(idea.row.outcome));
+            facts.insert("open".into(), Value::Array(open));
+            facts.insert("can_edit".into(), json!(can_edit(&session, &idea.row).await?));
+            idea_ticket_view::add_page_facts(&session, &ticket, &idea, &mut facts).await.map_err(uncaught)?;
+            out.insert("from_idea".into(), Value::Object(facts));
         }
     }
     if let Some(assumption_id) = ticket.tests_assumption_id.as_deref().filter(|i| !i.is_empty()) {

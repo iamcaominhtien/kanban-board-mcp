@@ -23,6 +23,20 @@ import styles from './MarkdownEditor.module.css';
 const SUPPORTED_UPLOAD_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
 const FILE_INPUT_ACCEPT = SUPPORTED_UPLOAD_IMAGE_TYPES.join(',');
 
+/** How long after a click the next press still belongs to the same double or triple click. */
+const DOUBLE_CLICK_MS = 600;
+
+/** What in the rendered text does something of its own when clicked, so the click is not a wish to edit. */
+const OWN_TARGETS = '.dk-chip, a, button, input, video, audio, [role="button"], [role="menu"], [role="dialog"]';
+
+/** Whether a click on the rendered text was for something in it (a link, file, picture or pill), not for editing. */
+function isForItsOwnTarget(target: Element, view: Element): boolean {
+  // a viewer opened from the text is drawn outside it, but React still sends its clicks here
+  if (!view.contains(target)) return true;
+  const own = target.closest(OWN_TARGETS);
+  return !!own && own !== view && view.contains(own);
+}
+
 /** Normalise a URL (without double-encoding) so it is safe to assign to href/src. */
 function normalizeUrl(url: string): string | null {
   try {
@@ -159,6 +173,20 @@ export function MarkdownEditor({
   // the HTML round-trip can normalise Markdown, so opening/closing must be a no-op.
   const dirtyRef = useRef(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  /** When a click last turned the text into the editor. */
+  const clickedOpenAt = useRef(0);
+
+  // A double click opens the editor with its first press, so the second lands on whatever text now sits under the
+  // pointer: that press selects nothing, or typing would replace words the person never chose
+  useEffect(() => {
+    if (!isEditing) return;
+    const onDown = (e: MouseEvent) => {
+      if (e.detail < 2 || Date.now() - clickedOpenAt.current > DOUBLE_CLICK_MS) return;
+      if (containerRef.current?.contains(e.target as Node)) e.preventDefault();
+    };
+    document.addEventListener('mousedown', onDown, true);
+    return () => document.removeEventListener('mousedown', onDown, true);
+  }, [isEditing]);
 
   useEffect(() => {
     latestValueRef.current = value;
@@ -914,17 +942,19 @@ export function MarkdownEditor({
       <div
         className={`${styles.viewArea} ${compact ? styles.viewAreaCompact : ''} ${readOnly ? styles.viewAreaReadOnly : ''} ${viewClassName || ''}`}
         onClick={(e) => {
-          // a click on a doc / ticket pill opens it; it must not switch the field to edit mode
-          if ((e.target as HTMLElement).closest('.dk-chip')) return;
+          if (isForItsOwnTarget(e.target as Element, e.currentTarget)) return;
           // the end of a drag over the text: the highlight stays, to copy it or make an idea of it
           const sel = window.getSelection();
           if (sel && !sel.isCollapsed && e.currentTarget.contains(sel.anchorNode)) return;
+          clickedOpenAt.current = Date.now();
           startEditing();
         }}
         role="button"
         tabIndex={readOnly ? -1 : 0}
         aria-label={editAriaLabel}
         onKeyDown={(e) => {
+          // Enter on a link or file inside the text belongs to that link or file
+          if (e.target !== e.currentTarget) return;
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
             startEditing();

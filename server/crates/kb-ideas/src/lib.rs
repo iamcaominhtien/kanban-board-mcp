@@ -13,6 +13,7 @@ pub mod idea_promote;
 pub mod idea_promoted;
 pub mod idea_similarity;
 pub mod idea_space;
+mod idea_ticket_view;
 pub mod idea_tickets;
 pub mod model;
 pub mod schemas;
