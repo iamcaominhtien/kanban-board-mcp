@@ -8,7 +8,7 @@ name: Publish to npm
 #   Until its package is there, the main package gives a Mac the newest one before it (npm/scripts/pack.js).
 # - Run it by hand (Actions > Publish to npm) to publish a version that is already tagged, or to try a build:
 #   with `publish` off it builds, packs and smoke-tests, and publishes nothing.
-# - A pull request that touches npm/ runs the node tests only.
+# - A pull request that touches npm/ runs the node tests in ci-npm.yml.
 #
 # Needs the repository secret NPM_TOKEN (an npm automation token that may publish under @iamcaominhtien1905).
 
@@ -27,11 +27,6 @@ on:
         description: "Publish to npm (off = build and test only)"
         type: boolean
         default: false
-  pull_request:
-    paths:
-      - npm/**
-      - .github/workflows/npm-publish.yml
-      - .github/scripts/add-to-release.sh # its test is in npm/tests
 
 env:
   NODE_VERSION: '20'
@@ -55,7 +50,6 @@ jobs:
 
   build:
     name: Build (${{ matrix.key }})
-    if: github.event_name != 'pull_request'
     needs: test
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
@@ -129,7 +123,6 @@ jobs:
 
   build-macos:
     name: Build (${{ matrix.key }})
-    if: github.event_name != 'pull_request'
     needs: test
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
@@ -144,7 +137,7 @@ jobs:
     needs: [test, build]
     # a manual run publishes only when asked; a call from release.yml publishes unless it says otherwise
     # also when one of the two builds failed: the other is published
-    if: ${{ !cancelled() && needs.test.result == 'success' && github.event_name != 'pull_request' && inputs.publish }}
+    if: ${{ !cancelled() && needs.test.result == 'success' && inputs.publish }}
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -198,7 +191,7 @@ jobs:
   publish-macos:
     name: Publish (darwin)
     needs: build-macos
-    if: ${{ github.event_name != 'pull_request' && inputs.publish }}
+    if: ${{ inputs.publish }}
     runs-on: ubuntu-latest
     strategy:
       matrix:
