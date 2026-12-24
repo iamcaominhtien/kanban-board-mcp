@@ -49,6 +49,12 @@ describe('boardSummary', () => {
     expect(s.inReview).toBe(1);
   });
 
+  it('waits on the person when the AI reviewer was removed', () => {
+    const members = [{ id: 'gone', kind: 'ai_removed' } as Member];
+    const s = boardSummary([ticket('A-1', { status: 'review', reviewRequestedFrom: 'gone' })], {}, members, NOW);
+    expect(s.waiting.map((r) => r.reason)).toEqual(['Waiting for review']);
+  });
+
   it('reads due dates by their day, also when they carry a time', () => {
     const s = boardSummary(
       [ticket('A-1', { dueDate: `${TODAY}T23:59:00Z` }), ticket('A-2', { dueDate: '2026-12-25' })],

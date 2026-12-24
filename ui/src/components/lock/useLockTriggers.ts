@@ -46,13 +46,21 @@ export function useLockTriggers(minutes: number, locked: boolean, onLock: () => 
     if (locked || !minutes) return;
     const limit = minutes * 60_000;
     let last = Date.now();
+    /** Locks when the time is up; true when it did. */
     const check = () => {
       if (awayCannotBeTold()) last = Date.now();
-      else if (Date.now() - last >= limit) lock.current();
+      else if (Date.now() - last >= limit) {
+        lock.current();
+        return true;
+      }
+      return false;
     };
-    const active = () => {
-      // the first move after the machine slept must not hide how long it slept
-      check();
+    const active = (event: Event) => {
+      // the first input after the machine slept must not hide how long it slept, nor act on the app
+      if (check() && event.type !== 'pointermove') {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
       last = Date.now();
     };
     for (const type of ACTIVITY) window.addEventListener(type, active, true);

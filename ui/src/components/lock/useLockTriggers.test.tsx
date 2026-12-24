@@ -49,6 +49,18 @@ describe('useLockTriggers', () => {
     expect(onLock).toHaveBeenCalled();
   });
 
+  it('keeps the key that wakes a slept machine from the app', () => {
+    mount(5);
+    const app = vi.fn();
+    window.addEventListener('keydown', app);
+    vi.setSystemTime(Date.now() + MINUTE * 30);
+    const went = fireEvent.keyDown(document.body, { key: 'r', code: 'KeyR' });
+    window.removeEventListener('keydown', app);
+    expect(onLock).toHaveBeenCalled();
+    expect(went).toBe(false);
+    expect(app).not.toHaveBeenCalled();
+  });
+
   it('starts the time again after unlocking', () => {
     const hook = mount(1);
     vi.advanceTimersByTime(MINUTE);

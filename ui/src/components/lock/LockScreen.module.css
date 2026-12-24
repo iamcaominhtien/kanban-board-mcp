@@ -20,8 +20,7 @@
   max-width: min(640px, 100%);
   padding: 18px 32px;
   border-radius: 22px;
-  background: rgba(9, 15, 33, 0.7);
-  backdrop-filter: blur(10px);
+  background: rgba(9, 15, 33, 0.78);
   text-align: center;
 }
 

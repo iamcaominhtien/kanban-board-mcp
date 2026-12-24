@@ -14,6 +14,10 @@ let locked: Lock | null = null;
 let swallowing: string | null = null;
 /** True while focus moves into or out of the overlay: no handler may see it (several save on blur). */
 let moving = false;
+/** When a click unlocked: the rest of a double click must not act on what was under the screen. */
+let clickUnlockedAt = -Infinity;
+const DOUBLE_CLICK_MS = 1000;
+const SECOND_CLICK = new Set(['mousedown', 'mouseup', 'click', 'dblclick']);
 
 const MODIFIERS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'AltGraph', 'CapsLock', 'Fn']);
 const KEYS = ['keydown', 'keypress', 'keyup'];
@@ -96,10 +100,20 @@ function onFocus(event: Event): void {
 }
 
 function onOther(event: Event): void {
-  if (!locked) return;
+  const clicks = (event as MouseEvent).detail;
+  if (!locked) {
+    if (clicks > 1 && SECOND_CLICK.has(event.type) && performance.now() - clickUnlockedAt < DOUBLE_CLICK_MS) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+    return;
+  }
   event.stopImmediatePropagation();
   if (event.type === 'click') {
     event.preventDefault();
+    // the second click of a double click on the Lock button must not unlock at once
+    if (clicks > 1) return;
+    clickUnlockedAt = performance.now();
     unlock();
   } else if (event.type !== 'pointerdown' && event.type !== 'touchstart' && event.type !== 'touchend') {
     // the three left alone keep the click that unlocks coming
@@ -132,6 +146,10 @@ export function engageLock(overlay: HTMLElement, onUnlock: () => void): () => vo
   const focused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   const selection = window.getSelection();
   const range = focused?.isContentEditable && selection?.rangeCount ? selection.getRangeAt(0).cloneRange() : undefined;
+  // alt-tabbed away: the field already saw its blur, so it must see the focus come back
+  const windowHadFocus = document.hasFocus();
+  // a drag held by the pointer would never see its release
+  document.dispatchEvent(new Event('pointercancel', { bubbles: true }));
   // a frame keeps the keys to itself: take them away and do not hand them back
   const inFrame = focused instanceof HTMLIFrameElement;
   quietly(() => {
@@ -142,7 +160,7 @@ export function engageLock(overlay: HTMLElement, onUnlock: () => void): () => vo
 
   return () => {
     if (locked?.overlay === overlay) locked = null;
-    quietly(() => {
+    const giveBack = () => {
       if (!focused || inFrame || focused === document.body || !focused.isConnected) {
         overlay.blur();
         return;
@@ -153,6 +171,8 @@ export function engageLock(overlay: HTMLElement, onUnlock: () => void): () => vo
         current?.removeAllRanges();
         current?.addRange(range);
       }
-    });
+    };
+    if (windowHadFocus) quietly(giveBack);
+    else giveBack();
   };
 }

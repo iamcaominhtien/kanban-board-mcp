@@ -1213,6 +1213,7 @@ export default function App() {
                           projectId={currentProjectId}
                           projectName={currentProject?.name ?? ''}
                           projectsFailed={projectsError}
+                          paused={locked}
                           onRetryProjects={() => void projectsQuery.refetch()}
                           onOpenTicket={openTicketModal}
                           onShowBoard={() => {

@@ -65,7 +65,7 @@ export function boardSummary(
 ): BoardSummary {
   const today = localDay(now);
   const open = new Map(tickets.filter((t) => !isClosed(t)).map((t) => [t.id, t]));
-  const aiMembers = new Set(members.filter((m) => m.kind === 'ai' || m.kind === 'ai_removed').map((m) => m.id));
+  const aiMembers = new Set(members.filter((m) => m.kind === 'ai').map((m) => m.id));
   const summary: BoardSummary = {
     waiting: [],
     inProgress: [],

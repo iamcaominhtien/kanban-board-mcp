@@ -314,7 +314,7 @@ export function ProjectSidebar({
           className={`${styles.sidebarIconBtn} ${homeActive ? styles.sidebarIconActive : ''}`}
           onClick={onToggleHome}
           disabled={homeDisabled}
-          title={homeActive ? 'Home (open)' : 'Home'}
+          title={homeActive ? 'Back to the board' : 'Home'}
           aria-pressed={!!homeActive}
           data-testid="sidebar-home"
         >

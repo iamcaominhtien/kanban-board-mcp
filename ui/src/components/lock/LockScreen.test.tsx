@@ -4,9 +4,9 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const q = vi.hoisted(() => ({ tickets: {} as Record<string, unknown> }));
+const q = vi.hoisted(() => ({ tickets: {} as Record<string, unknown>, ai: {} as Record<string, unknown> }));
 vi.mock('../../api/tickets', () => ({ useTickets: () => ({ refetch: vi.fn(), ...q.tickets }) }));
-vi.mock('../../api/ai', () => ({ useAiBoard: () => ({ data: { tickets: {} }, refetch: vi.fn() }) }));
+vi.mock('../../api/ai', () => ({ useAiBoard: () => ({ refetch: vi.fn(), ...q.ai }) }));
 vi.mock('../../api/members', () => ({ useMembers: () => ({ data: [] }) }));
 
 import { writeHomePref } from '../home/homePrefs';
@@ -45,6 +45,7 @@ describe('LockScreen', () => {
 
   beforeEach(() => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    q.ai = { data: { tickets: {} } };
     q.tickets = { data: [{ id: 'A-1', title: 'Secret plan', status: 'review', priority: 'medium', blockedBy: [] }] };
     for (const type of types) {
       window.addEventListener(type, appKeys);
@@ -128,6 +129,39 @@ describe('LockScreen', () => {
     expect(input.selectionStart).toBe(4);
     expect(input.value).toBe('half typed');
     expect(onBlur).not.toHaveBeenCalled();
+  });
+
+  it('lets the field see the focus come back when the window was away', () => {
+    vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+    const onFocus = vi.fn();
+    render(<Page />);
+    const input = editTitle();
+    input.addEventListener('focus', onFocus);
+    lock();
+    fireEvent.keyDown(document.activeElement!, { key: 'x', code: 'KeyX' });
+    expect(onFocus).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the second click of a double click from the app, and stays locked on one', () => {
+    render(<Page />);
+    lock();
+    fireEvent.click(dialog()!, { detail: 2 });
+    expect(dialog()).toBeTruthy();
+    fireEvent.click(dialog()!, { detail: 1 });
+    appClicks.mockClear();
+    fireEvent.click(document.body, { detail: 2 });
+    fireEvent.dblClick(document.body, { detail: 2 });
+    expect(appClicks).not.toHaveBeenCalled();
+    fireEvent.click(document.body, { detail: 1 });
+    expect(appClicks).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not count zero waiting while the AI state is unknown', () => {
+    q.tickets = { data: [] };
+    q.ai = { data: undefined };
+    render(<Page />);
+    lock();
+    expect(dialog()!.textContent).toContain('– waiting on you');
   });
 
   it('takes the focus back from a field that grabs it under the lock', () => {

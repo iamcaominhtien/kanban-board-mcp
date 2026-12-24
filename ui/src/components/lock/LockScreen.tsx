@@ -25,7 +25,7 @@ export function LockScreen({ projectId, projectName, onUnlock }: Props) {
   const unlock = useRef(onUnlock);
   unlock.current = onUnlock;
   const { showTitles } = useHomePrefs();
-  const { now, summary, loadFailed, refreshFailed } = useHomeData(projectId);
+  const { now, summary, loadFailed, refreshFailed, aiUnknown } = useHomeData(projectId);
   const known = summary && !loadFailed && !refreshFailed ? summary : null;
 
   useLayoutEffect(() => (ref.current ? engageLock(ref.current, () => unlock.current()) : undefined), []);
@@ -41,8 +41,9 @@ export function LockScreen({ projectId, projectName, onUnlock }: Props) {
         </p>
         {known && (
           <p className={styles.counts}>
-            {known.waiting.length} waiting on you · {known.inProgress.length} in progress · {known.blocked.length}{' '}
-            blocked · {known.doneToday} done today
+            {/* without the AI state, "0 waiting" would be a claim nobody checked */}
+            {aiUnknown && !known.waiting.length ? '–' : known.waiting.length} waiting on you · {known.inProgress.length}{' '}
+            in progress · {known.blocked.length} blocked · {known.doneToday} done today
           </p>
         )}
         {showTitles && known && known.waiting.length > 0 && (

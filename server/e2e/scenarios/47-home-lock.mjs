@@ -64,7 +64,7 @@ export default {
       expect(/ALP-1 A1 review me Waiting for review/.test(waiting[1]), `ALP-1 second, got ${waiting[1]}`);
       expect((await rows('In progress')).join() === 'ALP-2 A2 build it', 'ALP-2 in progress');
       expect((await rows('Blocked')).join() === 'ALP-4 A4 waits', 'ALP-4 blocked');
-      const legend = await home().getByText(/^Lanterns/).innerText();
+      const legend = (await home().locator('p').filter({ hasText: /^Lanterns/ }).innerText()).replace(/\s+/g, ' ');
       expect(
         legend === 'Lanterns: done today (1) · Fireflies: AI working (0) · Lit windows: in review (1)',
         `the legend, got ${legend}`,
@@ -134,6 +134,16 @@ export default {
       await lockScreen().click();
       await lockScreen().waitFor({ state: 'detached' });
       await p.getByTestId('sidebar-home').click();
+    });
+
+    await s.step('a double click unlocks without opening what was underneath', async () => {
+      const card = await p.getByRole('button', { name: /ALP-1 / }).first().boundingBox();
+      await p.keyboard.press('Alt+l');
+      await lockScreen().waitFor();
+      await p.mouse.dblclick(card.x + 20, card.y + 20);
+      await lockScreen().waitFor({ state: 'detached' });
+      await p.waitForTimeout(400);
+      expect((await p.getByRole('dialog').count()) === 0, 'no ticket opened by the second click');
     });
 
     await s.step('the unlocking key reaches nothing underneath: R on a done ticket, Alt+N, Ctrl+J', async () => {

@@ -61,6 +61,17 @@ function Group({ title, rows, empty, onOpenTicket, onShowBoard }: GroupProps) {
   );
 }
 
+function Notice({ text, onRetry }: { text: string; onRetry: () => void }) {
+  return (
+    <section className={styles.notice}>
+      <span role="status">{text}</span>
+      <button type="button" className={styles.more} onClick={onRetry}>
+        Retry
+      </button>
+    </section>
+  );
+}
+
 interface Props {
   projectId: string;
   projectName: string;
@@ -69,6 +80,8 @@ interface Props {
   onRetryProjects?: () => void;
   onOpenTicket: (ticketId: string) => void;
   onShowBoard: () => void;
+  /** Covered by the lock screen: the picture need not move. */
+  paused?: boolean;
 }
 
 /** The Home screen of one project. */
@@ -79,6 +92,7 @@ export function HomeView({
   onRetryProjects,
   onOpenTicket,
   onShowBoard,
+  paused,
 }: Props) {
   const data = useHomeData(projectId);
   const { now, summary } = data;
@@ -88,7 +102,7 @@ export function HomeView({
 
   return (
     <div className={styles.home} data-testid="home-view">
-      <NightLake state={scene} />
+      <NightLake state={scene} paused={paused} />
       <div className={styles.scroll}>
         <header className={styles.header}>
           <p className={styles.greeting}>{greetingAt(now.getHours())}</p>
@@ -121,18 +135,8 @@ export function HomeView({
             </section>
           ) : (
             <>
-              {(data.refreshFailed || data.aiFailed) && (
-                <section className={styles.notice}>
-                  <span role="status">{data.refreshFailed ? 'Could not refresh' : 'AI status unavailable'}</span>
-                  <button
-                    type="button"
-                    className={styles.more}
-                    onClick={data.refreshFailed ? data.retryTickets : data.retryAi}
-                  >
-                    Retry
-                  </button>
-                </section>
-              )}
+              {data.refreshFailed && <Notice text="Could not refresh" onRetry={data.retryTickets} />}
+              {data.aiFailed && <Notice text="AI status unavailable" onRetry={data.retryAi} />}
               <Group
                 title="Waiting on you"
                 rows={summary.waiting}
@@ -147,8 +151,9 @@ export function HomeView({
 
         {summary && !failed && (
           <p className={styles.legend}>
-            Lanterns: done today ({summary.doneToday}) · Fireflies: AI working (
-            {data.aiUnknown ? '–' : summary.aiWorking}) · Lit windows: in review ({summary.inReview})
+            <span>Lanterns: done today ({summary.doneToday})</span> ·{' '}
+            <span>Fireflies: AI working ({data.aiUnknown ? '–' : summary.aiWorking})</span> ·{' '}
+            <span>Lit windows: in review ({summary.inReview})</span>
           </p>
         )}
       </div>

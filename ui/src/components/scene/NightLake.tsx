@@ -9,8 +9,10 @@ const FRAME_MS = 1000 / 30;
  * Fills its positioned parent with the picture. No frames run while the page is hidden; with "reduce motion" one
  * still frame is painted; without a canvas the parent's own background shows.
  */
-export function NightLake({ state, className }: { state: SceneState; className?: string }) {
+export function NightLake({ state, paused }: { state: SceneState; paused?: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null);
+  // one clock for the life of the picture, so a new count does not move everything back to the start
+  const startRef = useRef<number | null>(null);
   const { sky, lanterns, fireflies, windows } = state;
 
   useEffect(() => {
@@ -19,7 +21,7 @@ export function NightLake({ state, className }: { state: SceneState; className?:
     if (!canvas || !ctx) return;
     const scene: SceneState = { sky, lanterns, fireflies, windows };
     const still = window.matchMedia?.('(prefers-reduced-motion: reduce)');
-    const start = performance.now();
+    const start = (startRef.current ??= performance.now());
     let frame = 0;
     let last = 0;
 
@@ -37,15 +39,15 @@ export function NightLake({ state, className }: { state: SceneState; className?:
     };
     const tick = (now: number) => {
       frame = requestAnimationFrame(tick);
-      // half a frame of slack: a 60 Hz screen then draws every second tick, not every third
-      if (now - last < FRAME_MS - 8) return;
-      last = now;
+      // a little slack so a 60 Hz screen draws every second tick; carrying the due time keeps any screen at 30
+      if (now - last < FRAME_MS - 4) return;
+      last = Math.max(last + FRAME_MS, now - FRAME_MS);
       paint(now);
     };
     const run = () => {
       cancelAnimationFrame(frame);
       frame = 0;
-      if (document.hidden) return;
+      if (document.hidden || paused) return;
       paint(performance.now());
       if (!still?.matches) frame = requestAnimationFrame(tick);
     };
@@ -64,12 +66,11 @@ export function NightLake({ state, className }: { state: SceneState; className?:
       observer?.disconnect();
       window.removeEventListener('resize', resized);
     };
-  }, [sky, lanterns, fireflies, windows]);
+  }, [sky, lanterns, fireflies, windows, paused]);
 
   return (
     <canvas
       ref={ref}
-      className={className}
       aria-hidden="true"
       data-testid="night-lake"
       data-sky={sky}

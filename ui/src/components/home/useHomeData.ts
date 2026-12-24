@@ -5,13 +5,13 @@ import { useMembers } from '../../api/members';
 import { useTickets } from '../../api/tickets';
 import { boardSummary, type BoardSummary } from './boardSummary';
 
-/** The current time, refreshed every 30 seconds, so clocks, due dates and the sky move on while a screen stays open. */
-export function useNow(everyMs = 30_000): Date {
+/** The current time, refreshed on each minute, so clocks, due dates and the sky move on while a screen stays open. */
+export function useNow(): Date {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(new Date()), everyMs);
-    return () => window.clearInterval(timer);
-  }, [everyMs]);
+    const timer = window.setTimeout(() => setNow(new Date()), 60_000 - (Date.now() % 60_000) + 50);
+    return () => window.clearTimeout(timer);
+  }, [now]);
   return now;
 }
 
@@ -25,7 +25,7 @@ export interface HomeData {
   refreshFailed: boolean;
   /** The AI state is not known yet. */
   aiUnknown: boolean;
-  /** The AI state could not be loaded. */
+  /** The AI state could not be loaded or reloaded. */
   aiFailed: boolean;
   retryTickets: () => void;
   retryAi: () => void;
@@ -37,9 +37,11 @@ export function useHomeData(projectId: string): HomeData {
   const tickets = useTickets(projectId);
   const ai = useAiBoard(projectId);
   const members = useMembers(projectId);
+  // who reviews decides the group, so the first picture waits for the members too
+  const membersKnown = !!members.data || members.isError;
   const summary = useMemo(
-    () => (tickets.data ? boardSummary(tickets.data, ai.data?.tickets, members.data ?? [], now) : null),
-    [tickets.data, ai.data, members.data, now],
+    () => (tickets.data && membersKnown ? boardSummary(tickets.data, ai.data?.tickets, members.data ?? [], now) : null),
+    [tickets.data, ai.data, members.data, membersKnown, now],
   );
   return {
     now,
@@ -47,7 +49,7 @@ export function useHomeData(projectId: string): HomeData {
     loadFailed: tickets.isError && !tickets.data,
     refreshFailed: tickets.isError && !!tickets.data,
     aiUnknown: !ai.data,
-    aiFailed: ai.isError && !ai.data,
+    aiFailed: ai.isError,
     retryTickets: () => void tickets.refetch(),
     retryAi: () => void ai.refetch(),
   };

@@ -76,6 +76,24 @@ describe('NightLake', () => {
     expect(frames).toHaveLength(1);
   });
 
+  it('runs no frames while paused', () => {
+    render(<NightLake state={state} paused />);
+    expect(frames).toHaveLength(0);
+  });
+
+  it('draws about 30 times a second on a 144 Hz screen', () => {
+    render(<NightLake state={state} />);
+    let paints = 0;
+    const from = performance.now();
+    for (let tick = 1; tick <= 144; tick++) {
+      const before = fake.calls.length;
+      frames[frames.length - 1](from + (tick * 1000) / 144);
+      if (fake.calls.length > before) paints++;
+    }
+    expect(paints).toBeGreaterThanOrEqual(29);
+    expect(paints).toBeLessThanOrEqual(31);
+  });
+
   it('does nothing without a canvas context', () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
     render(<NightLake state={state} />);
