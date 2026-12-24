@@ -91,6 +91,13 @@ describe('Triage: where the text is from and what already exists (gh-400)', () =
     expect(screen.queryByText(/!\[/)).toBeNull();
   });
 
+  it.each(['> ', ''])('shows what was added to a highlight, and the highlight once (%s)', async (mark) => {
+    show([], { body: mark + 'Every run stops at the cap.\n\nAlso weekly.\n\n![shot.png](/uploads/a.png)' });
+    expect(await screen.findByAltText('shot.png')).toBeTruthy();
+    expect(screen.getByText('Also weekly.')).toBeTruthy();
+    expect(screen.getAllByText(/Every run stops at the cap/)).toHaveLength(1);
+  });
+
   it('shows how far the likely duplicate is, and the related Doc but not its own', async () => {
     show([
       {

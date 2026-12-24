@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { ensureProject, createTicket, openTicket, closeTicket, addMember, makeIdea, openIdeaAndGoBack } from '../lib/ui.mjs';
+import { ensureProject, createTicket, openTicket, closeTicket, addMember, highlight, makeIdea, openIdeaAndGoBack } from '../lib/ui.mjs';
 
 export default {
   name: 'Ticket items: criteria, sub-tasks, test cases, work log, links, activity',
@@ -274,6 +274,32 @@ export default {
       const ref = (await call('GET', `/api/idea-tickets/${id}`)).source_ref;
       if (!/^comment-/.test(ref.anchor ?? '')) throw new Error(`the idea does not know its comment: ${JSON.stringify(ref)}`);
       await openIdeaAndGoBack(p, text);
+    });
+    await s.step('Tab goes to "Make idea" once, then on through the page', async () => {
+      await highlight(p, dlg().getByText('The lock icon should say who locked it.'));
+      const make = p.getByTestId('make-idea');
+      await make.waitFor();
+      const onButton = () => make.evaluate((el) => el === document.activeElement);
+      await p.keyboard.press('Tab');
+      if (!(await onButton())) throw new Error('Tab did not go to "Make idea"');
+      for (let i = 0; i < 4; i += 1) {
+        await p.keyboard.press('Tab');
+        if ((await make.count()) && (await onButton())) throw new Error(`Tab ${i + 2} came back to "Make idea"`);
+      }
+    });
+    await s.step('Alt+N leaves an editor alone, also with some of its text highlighted', async () => {
+      await dlg().getByText('First paragraph.').click();
+      const box = dlg().locator('[contenteditable="true"]').filter({ hasText: 'First paragraph.' });
+      await box.waitFor();
+      await box.getByText('First paragraph.').click();
+      await p.waitForFunction(() => document.activeElement?.isContentEditable);
+      await p.keyboard.press('Home');
+      await p.keyboard.press('Shift+End');
+      await p.keyboard.press('Alt+n');
+      await p.waitForTimeout(300);
+      if (await p.getByTestId('quick-add').count()) throw new Error('Quick add opened over the description');
+      const kept = await p.evaluate(() => getSelection().toString());
+      if (kept !== 'First paragraph.') throw new Error(`the highlight changed: ${JSON.stringify(kept)}`);
     });
   },
 };

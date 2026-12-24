@@ -12,9 +12,9 @@ use std::sync::OnceLock;
 use base64::Engine;
 use kb_base::{activity, pyjson, pytext, time};
 use kb_db::Session;
-use kb_db::entities::{docs_page, idea_ticket, member, project, sketch, ticket};
+use kb_db::entities::{docs_page, idea_comment, idea_ticket, member, project, sketch, ticket};
 use kb_db::sea_orm::ActiveValue::Set;
-use kb_db::sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
+use kb_db::sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, ExprTrait, QueryFilter, QueryOrder};
 use kb_doctext::docs_access;
 use kb_doctext::docs_text::DocsError;
 use kb_files::uploads;
@@ -521,12 +521,24 @@ pub async fn copy_sketch(
 /// The owner of a drawing made for an idea that does not exist yet (Quick add).
 pub const NEW_IDEA_OWNER: &str = "new-idea";
 
+/// Whether the page or a comment of an idea shows this sketch.
+async fn on_an_idea(session: &Session, sketch_id: &str) -> Result<bool> {
+    let place = format!("(sketch:{sketch_id}");
+    let page = idea_ticket::Entity::find()
+        .filter(idea_ticket::Column::Body.contains(&place).or(idea_ticket::Column::Description.contains(&place)))
+        .one(session)
+        .await?;
+    let comment = idea_comment::Entity::find().filter(idea_comment::Column::Body.contains(&place)).one(session).await?;
+    Ok(page.is_some() || comment.is_some())
+}
+
 /// Unlink a sketch: it stops resolving but its row and files are kept. One made for an idea that was never added
-/// (`NEW_IDEA_OWNER`) is on no page: its row and files are removed.
+/// (`NEW_IDEA_OWNER`, and on no idea) loses its row and files. Older sketches of added ideas kept that owner,
+/// which is why the ideas are looked at.
 pub async fn delete_sketch(session: &Session, sketch_id: &str) -> Result<Map<String, Value>> {
     let s = get_row(session, sketch_id, false).await?;
     need_member(&role_of(session, s.project_id.as_deref()).await?)?;
-    if s.owner_kind == "idea" && s.owner_id == NEW_IDEA_OWNER {
+    if s.owner_kind == "idea" && s.owner_id == NEW_IDEA_OWNER && !on_an_idea(session, &s.id).await? {
         sketch::Entity::delete_by_id(s.id.as_str()).exec(session).await?;
         session.commit().await?;
         for path in [png_path(&s.id), source_path(&s.id)] {

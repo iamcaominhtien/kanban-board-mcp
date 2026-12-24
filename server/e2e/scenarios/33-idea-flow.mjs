@@ -194,6 +194,16 @@ export default {
       await p.getByRole('heading', { name: 'Triage' }).waitFor();
       await inbox().getByText('7 to sort').waitFor();
     });
+    await s.step('Triage: all of a drawing shows, not only its top', async () => {
+      await p.getByRole('complementary', { name: 'Inbox' }).getByText('Sketch of the sync screen').click();
+      const img = p.getByTestId('focus-body').getByRole('img', { name: 'Sync screen' });
+      await img.evaluate((el) => el.complete || new Promise((r) => el.addEventListener('load', r, { once: true })));
+      const cut = await img.evaluate((el) => {
+        const box = el.closest('[data-testid="focus-body"]');
+        return box.scrollHeight - box.clientHeight;
+      });
+      expect(cut <= 0, `${cut} px of the drawing's card are cut off`);
+    });
     await s.step('Triage: a possible duplicate offers "Merge into it"; the merge dialog finds the target by search', async () => {
       await pick('Offline mode for the board app');
       // two ideas carry this title (IDEA-1 and the new IDEA-7): the focus is the newest

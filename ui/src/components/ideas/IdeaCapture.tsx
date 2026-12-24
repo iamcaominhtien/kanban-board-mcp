@@ -42,27 +42,37 @@ export function IdeaCaptureProvider({
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if (!e.altKey || e.ctrlKey || e.metaKey || e.code !== 'KeyN') return;
-      const picked = pickedText();
-      // Option+N starts "ñ" on a Mac: a text being typed keeps the keys, unless some of it is highlighted
-      if (!picked && isTyping(e.target)) return;
+      // Option+N starts "ñ" on a Mac: a text being typed keeps the keys, also when some of it is highlighted
+      if (isTyping(e.target)) return;
       e.preventDefault();
+      const picked = pickedText();
       open(picked ? prefillFrom(picked) : undefined);
     }
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [open]);
 
-  // the bar on a highlight is far from the text in the page's order: Tab goes to it, unless the editor used the key
+  // the bar on a highlight is far from the text in the page's order: the first Tab after highlighting goes to it,
+  // unless the editor used the key; the next ones move on as usual
   useEffect(() => {
+    let been = false;
+    const onSelect = () => {
+      been = false;
+    };
     function onTab(e: KeyboardEvent) {
       if (e.key !== 'Tab' || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || e.defaultPrevented) return;
       const button = document.querySelector<HTMLElement>('[data-testid="make-idea"]');
-      if (!button || !pickedText() || button.parentElement?.contains(document.activeElement)) return;
+      if (been || !button || !pickedText() || button.parentElement?.contains(document.activeElement)) return;
       e.preventDefault();
+      been = true;
       button.focus();
     }
     window.addEventListener('keydown', onTab);
-    return () => window.removeEventListener('keydown', onTab);
+    document.addEventListener('selectionchange', onSelect);
+    return () => {
+      window.removeEventListener('keydown', onTab);
+      document.removeEventListener('selectionchange', onSelect);
+    };
   }, []);
 
   return (

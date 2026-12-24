@@ -118,7 +118,7 @@ export function useEscape(onEscape: () => void, enabled = true) {
       // the sketch, canvas and diagram editors sit over the dialog and take Esc themselves
       if ((e.target as HTMLElement | null)?.closest?.('[data-sketch-layer], [data-canvas-layer], [data-diagram-layer]'))
         return;
-      if (document.querySelector('[data-sketch-layer], [data-canvas-layer]')) return;
+      if (document.querySelector('[data-sketch-layer], [data-canvas-layer], [data-diagram-layer]')) return;
       e.stopPropagation();
       onEscape();
     };

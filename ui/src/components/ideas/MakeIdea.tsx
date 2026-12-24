@@ -71,6 +71,8 @@ export function SelectionIdeaButton({ covered }: { covered: boolean }) {
 
   if (!picked || covered) return null;
   const { rect } = picked;
+  // Alt+N leaves an editor alone
+  const inEditor = (document.activeElement as HTMLElement | null)?.isContentEditable;
   const below = rect.bottom + 6;
   return (
     <div
@@ -84,7 +86,7 @@ export function SelectionIdeaButton({ covered }: { covered: boolean }) {
         type="button"
         className="is-make-idea-btn"
         data-testid="make-idea"
-        title="Make an idea of the highlighted text (Alt+N)"
+        title={`Make an idea of the highlighted text${inEditor ? '' : ' (Alt+N)'}`}
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => {
           open(prefillFrom(picked));

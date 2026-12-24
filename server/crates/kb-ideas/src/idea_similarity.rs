@@ -28,6 +28,21 @@ should could may might must also just like more most some such only over very";
 /// The lowest score of a Doc whose title is in the text.
 pub const NAMED_SCORE: f64 = 0.5;
 
+/// Whether `text` says `title` as whole words, both in lower case. "log" is not in "dialog"; scripts written without
+/// spaces (CJK) have no word borders to look at.
+fn says(text: &str, title: &str) -> bool {
+    let joined = |a: Option<char>, b: Option<char>| matches!((a, b), (Some(a), Some(b)) if letter_of_word(a) && letter_of_word(b));
+    text.match_indices(title).any(|(at, _)| {
+        !joined(text[..at].chars().next_back(), title.chars().next())
+            && !joined(title.chars().next_back(), text[at + title.len()..].chars().next())
+    })
+}
+
+/// A letter or digit of a script that puts spaces between words.
+fn letter_of_word(c: char) -> bool {
+    c.is_alphanumeric() && !matches!(c, '\u{2e80}'..='\u{d7ff}' | '\u{f900}'..='\u{faff}' | '\u{20000}'..='\u{3ffff}')
+}
+
 /// Lowest score worth showing (`MIN_SCORE`).
 pub const MIN_SCORE: f64 = 0.2;
 
@@ -348,7 +363,7 @@ pub async fn find_similar(
     // a text that says a Doc's title is about that Doc, however long the Doc is
     let is_named = |item: &Map<String, Value>| {
         let title = item.get("title").and_then(Value::as_str).unwrap_or("").trim().to_lowercase();
-        item.get("kind").and_then(Value::as_str) == Some("doc") && !words(&title).is_empty() && lower.contains(&title)
+        item.get("kind").and_then(Value::as_str) == Some("doc") && !words(&title).is_empty() && says(&lower, &title)
     };
     let score = |item: &Map<String, Value>| item.get("score").and_then(Value::as_f64).unwrap_or(0.0);
     let mut ranked = rank(text, &candidates, 0.0);
@@ -400,6 +415,17 @@ pub async fn suggest_tags(session: &Session, text: &str, exclude_idea_id: Option
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_title_is_said_only_as_whole_words() {
+        assert!(says("what the ai limits say", "ai limits"));
+        assert!(says("read the api.", "api"));
+        assert!(says("dialog and log", "log"));
+        assert!(says("今月の費用を見る", "費用"));
+        assert!(!says("rework the dialog buttons", "log"));
+        assert!(!says("faster rapid capital import", "api"));
+        assert!(!says("các bảng giá", "các bả"));
+    }
 
     #[test]
     fn the_marker_agrees_with_the_search_and_stays_fast_with_many_ideas() {

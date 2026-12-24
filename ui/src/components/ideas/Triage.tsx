@@ -90,6 +90,7 @@ export function Triage({
   const dup = best.idea && best.idea.score >= 0.4 ? best.idea : undefined;
   const { ticket: relatedTicket, doc: relatedDoc } = best;
   const backTo = current && sourceLinkLabel(current);
+  const focusText = current && textBesideQuote(current.body || current.description, current.sourceRef.quote);
   const dupRights = useProjectRights(dup?.projectId ?? null);
   // the server merges only into an idea that is still open
   const canMerge = !!current?.canEdit && !!dup?.stage && ['inbox', 'exploring', 'ready', 'parked'].includes(dup.stage);
@@ -345,9 +346,7 @@ export function Triage({
               </div>
             </div>
           )}
-          {!current.sourceRef.quote && (current.body || current.description) && (
-            <FocusBody text={current.body || current.description} />
-          )}
+          {focusText && <FocusBody text={focusText} />}
 
           {dup && (
             <div className="is-dup" data-testid="duplicate">
@@ -525,6 +524,15 @@ function DecisionButton({
       <Kbd>{k}</Kbd>
     </button>
   );
+}
+
+/** The text of an idea without the highlight it starts with (as a quote or as plain text), which has its own place. */
+function textBesideQuote(text: string, quote: string | undefined): string {
+  if (!quote) return text;
+  const plain = text.trim();
+  return (
+    plain.startsWith(quote.trim()) ? plain.slice(quote.trim().length) : plain.replace(/^(?:>.*(?:\n|$))+/, '')
+  ).trim();
 }
 
 /** What the idea says. A text with pictures, drawings or links shows them instead of their Markdown. */

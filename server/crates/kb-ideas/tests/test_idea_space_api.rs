@@ -1047,6 +1047,31 @@ async fn drawings_made_in_quick_add_belong_to_the_idea_they_came_with() {
     assert_eq!(owner("sketch", "sk_00000004").await, format!("{old} {p}"), "\"Add to it instead\" brings it along");
 }
 
+#[tokio::test]
+async fn deleting_a_sketch_that_an_idea_shows_can_be_undone() {
+    guard!("deleting_a_sketch_that_an_idea_shows_can_be_undone");
+    let s = Server::start().await;
+    let c = s.client();
+    let p = id(&create_project(&c).await);
+    let (idea, said) = (id(&create_idea(&c, &p, json!({})).await), id(&create_idea(&c, &p, json!({})).await));
+    // older sketches kept the owner "new-idea" after their idea was added
+    for i in ["sk_00000001", "sk_00000002"] {
+        let sql = "INSERT INTO sketch (id, owner_kind, owner_id, title, width, height, layer_count, version, \
+                   png_bytes, source_bytes, created_by, created_at, updated_by, updated_at) \
+                   VALUES (?, 'idea', 'new-idea', 'S', 8, 6, 1, 1, 1, 1, 'user', '2026-12-01', 'user', '2026-12-01')";
+        exec(&s, sql, &[json!(i)]).await;
+    }
+    exec(&s, "UPDATE idea_ticket SET body = '![S](sketch:sk_00000001)' WHERE id = ?", &[json!(idea)]).await;
+    let sql = "INSERT INTO idea_comment (id, idea_id, body, ai, created_at) \
+               VALUES ('c1', ?, '![S](sketch:sk_00000002)', 0, '2026-12-01')";
+    exec(&s, sql, &[json!(said)]).await;
+
+    for i in ["sk_00000001", "sk_00000002"] {
+        assert_eq!(c.delete(&format!("/sketches/{i}")).await.status, 200);
+        assert_eq!(c.post_empty(&format!("/sketches/{i}/restore")).await.status, 200, "{i}");
+    }
+}
+
 /// The owner and the project of a drawing.
 async fn text_of(s: &Server, table: &str, i: &str) -> String {
     let sql = format!("SELECT owner_id || ' ' || COALESCE(project_id, '-') FROM {table} WHERE id = ?");

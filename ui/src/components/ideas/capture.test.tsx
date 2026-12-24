@@ -122,6 +122,13 @@ describe('Alt+N', () => {
     screen.getByLabelText('A field').focus();
     altN(screen.getByLabelText('A field'));
     expect(screen.queryByTestId('quick-add')).toBeNull();
+    // an editor, with some of its text highlighted
+    const editor = screen.getByText(TEXT);
+    Object.defineProperty(editor, 'isContentEditable', { value: true });
+    highlight(editor);
+    altN(editor);
+    expect(screen.queryByTestId('quick-add')).toBeNull();
+    window.getSelection()!.removeAllRanges();
     altN();
     fireEvent.change(field(), { target: { value: 'Half a thought' } });
     altN(field());
@@ -166,10 +173,19 @@ describe('Make idea', () => {
     const make = await screen.findByTestId('make-idea');
     const used = (e: Event) => e.preventDefault();
     document.body.addEventListener('keydown', used, { once: true });
-    fireEvent.keyDown(document.body, { key: 'Tab' });
-    expect(document.activeElement).not.toBe(make);
-    fireEvent.keyDown(document.body, { key: 'Tab' });
-    expect(document.activeElement).toBe(make);
+    // jsdom drops the highlight when the focus moves, a browser does not: only count the moves
+    const focus = vi.spyOn(make, 'focus').mockImplementation(() => undefined);
+    const tab = () => fireEvent.keyDown(document.body, { key: 'Tab' });
+    tab();
+    expect(focus).not.toHaveBeenCalled();
+    expect(tab()).toBe(false);
+    expect(focus).toHaveBeenCalledTimes(1);
+    // once per highlight: the next Tab goes on through the page
+    expect(tab()).toBe(true);
+    expect(focus).toHaveBeenCalledTimes(1);
+    fireEvent(document, new Event('selectionchange'));
+    expect(tab()).toBe(false);
+    expect(focus).toHaveBeenCalledTimes(2);
     fireEvent.click(make);
     expect(dialog().textContent).toContain(TEXT);
   });
@@ -290,6 +306,24 @@ describe('Quick add', () => {
     expect(screen.queryByTestId('quick-add')).toBeNull();
     expect(http.delete).not.toHaveBeenCalled();
   });
+
+  it.each(['Add to Inbox', 'Add to it instead'])(
+    'keeps the drawing on "%s" without an answer, also with ×',
+    async (name) => {
+      http.similar = [similarIdea()];
+      show();
+      start('With a sketch');
+      await waitFor(() => sketch.onInsert!('![Login](sketch:sk_0123abcd)'));
+      await within(dialog()).findByAltText('Login');
+      const add = await within(dialog()).findByRole('button', { name });
+      http.post.mockRejectedValueOnce(new Error('Network Error'));
+      fireEvent.click(add);
+      expect((await within(dialog()).findByRole('alert')).textContent).toContain('may or may not');
+      fireEvent.click(button(/^Remove/));
+      fireEvent.click(button('Cancel'));
+      expect(http.delete).not.toHaveBeenCalled();
+    },
+  );
 
   it('asks before details are thrown away, and goes on in the title', async () => {
     show();

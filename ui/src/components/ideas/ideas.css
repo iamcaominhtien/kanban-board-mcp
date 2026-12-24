@@ -1722,11 +1722,12 @@ button.is-tcard:focus-visible {
   overflow: auto;
 }
 .is-focus-body-rich {
-  max-height: 260px;
+  max-height: 300px;
   white-space: normal;
 }
+/* over the size a sketch card gives its drawing: all of it shows without scrolling */
 .is-focus-body-rich img {
-  max-height: 220px;
+  max-height: 200px !important;
   width: auto;
 }
 .is-dup {

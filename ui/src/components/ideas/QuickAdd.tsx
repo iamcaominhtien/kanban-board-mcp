@@ -110,7 +110,7 @@ export function QuickAdd({
   const fileRef = useRef<HTMLInputElement>(null);
   // a match that was restored but could not take the text yet: "Restore it instead" then only adds the text
   const restored = useRef<string | null>(null);
-  // the server may have saved the idea although no answer came: its drawings are then not ours to delete
+  // the server may have saved the text although no answer came: its drawings are then not ours to delete
   const maybeSaved = useRef(false);
   const itemsRef = useRef(items);
   itemsRef.current = items;
@@ -213,7 +213,7 @@ export function QuickAdd({
 
   function remove(a: Attachment) {
     if (a.kind === 'picture') URL.revokeObjectURL(a.preview);
-    else if (a.kind !== 'link') void deleteDrawing(a).catch(() => undefined);
+    else if (a.kind !== 'link' && !maybeSaved.current) void deleteDrawing(a).catch(() => undefined);
     setItems((list) => list.filter((i) => i.key !== a.key));
   }
 
@@ -272,6 +272,14 @@ export function QuickAdd({
     }
   }
 
+  /** What a failed save means: "refused" by the server, "failed" there, or "unknown" (no answer came). */
+  const outcome = (e: unknown): 'refused' | 'failed' | 'unknown' => {
+    const status = (e as { response?: { status?: number } }).response?.status;
+    if (status && status < 500) return 'refused';
+    maybeSaved.current = true;
+    return status ? 'failed' : 'unknown';
+  };
+
   const add = () =>
     title.trim() &&
     save(async (list) => {
@@ -288,12 +296,13 @@ export function QuickAdd({
           quick: true,
         })
         .catch((e: unknown) => {
-          const status = (e as { response?: { status?: number } }).response?.status;
-          if (!status || status >= 500) maybeSaved.current = true;
-          const next = status
-            ? 'Everything is still here: try again.'
-            : 'No answer came. Look in the Inbox before you try again.';
-          throw status && status < 500 ? e : new Error(`The idea was not added. ${next} (${extractError(e)})`);
+          const how = outcome(e);
+          if (how === 'refused') throw e;
+          const next =
+            how === 'failed'
+              ? 'The idea was not added. Everything is still here: try again.'
+              : 'No answer came, so the idea may or may not have been added. Look in the Inbox before you try again.';
+          throw new Error(`${next} (${extractError(e)})`);
         });
       toast.success(`Added ${idea.id} to the Inbox`, title.trim(), 6000, {
         label: 'Open',
@@ -317,6 +326,10 @@ export function QuickAdd({
         restored.current = m.id;
       }
       await comment.mutateAsync({ id: m.id, body: body.filter(Boolean).join('\n\n') }).catch((e: unknown) => {
+        if (outcome(e) === 'unknown')
+          throw new Error(
+            `${restored.current === m.id ? `${m.id} is back in Exploring. ` : ''}No answer came, so your text may or may not be on ${m.id}. Look there before you try again. (${extractError(e)})`,
+          );
         if (restored.current !== m.id) throw e;
         throw new Error(`${m.id} is back in Exploring, but your text was not added to it yet. ${extractError(e)}`);
       });
