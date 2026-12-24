@@ -51,6 +51,8 @@ export function IdeaBulb({ ticketId, ideaId }: { ticketId: string; ideaId?: stri
       aria-label={`Started as idea ${ideaId}`}
       onMouseEnter={(e) => {
         const r = e.currentTarget.getBoundingClientRect();
+        // also runs when the pointer reaches the card below, which is inside this span: drop the pending close
+        if (timer.current) clearTimeout(timer.current);
         timer.current = setTimeout(
           () => setOpen({ x: Math.min(window.innerWidth - 300, r.left), y: r.bottom + 6 }),
           200,

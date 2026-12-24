@@ -175,17 +175,19 @@ export function MarkdownEditor({
   const [uploadError, setUploadError] = useState<string | null>(null);
   /** When a click last turned the text into the editor. */
   const clickedOpenAt = useRef(0);
+  /** The height of the text that was clicked, kept by the editor while its drawings load again. */
+  const [openedHeight, setOpenedHeight] = useState(0);
 
   // A double click opens the editor with its first press, so the second lands on whatever text now sits under the
   // pointer: that press selects nothing, or typing would replace words the person never chose, and it opens nothing,
-  // or a drawing that moved under the pointer would fill the screen
+  // or a drawing that moved under the pointer would fill the screen. Wherever it lands: the toolbar shifts the text,
+  // so the same spot may now be outside the editor
   useEffect(() => {
     if (!isEditing) return;
     const swallow = (e: MouseEvent) => {
       if (e.detail < 2 || Date.now() - clickedOpenAt.current > DOUBLE_CLICK_MS) return;
-      if (!containerRef.current?.contains(e.target as Node)) return;
       e.preventDefault();
-      if (e.type !== 'mousedown') e.stopPropagation();
+      e.stopPropagation();
     };
     const kinds = ['mousedown', 'click', 'dblclick'] as const;
     for (const kind of kinds) document.addEventListener(kind, swallow, true);
@@ -230,7 +232,8 @@ export function MarkdownEditor({
       dirtyRef.current = false;
       if (skipFirstFocus.current) return;
       requestAnimationFrame(() => {
-        wysiwygRef.current?.focus();
+        // opened by a click: the word that was clicked stays on screen, not the top of the text
+        wysiwygRef.current?.focus({ preventScroll: Date.now() - clickedOpenAt.current < DOUBLE_CLICK_MS });
       });
     }
   }, [isEditing]);
@@ -953,6 +956,7 @@ export function MarkdownEditor({
           const sel = window.getSelection();
           if (sel && !sel.isCollapsed && e.currentTarget.contains(sel.anchorNode)) return;
           clickedOpenAt.current = Date.now();
+          setOpenedHeight(e.currentTarget.offsetHeight);
           startEditing();
         }}
         role="button"
@@ -1616,6 +1620,7 @@ export function MarkdownEditor({
           className={`${styles.wysiwygArea} ${compact ? styles.wysiwygAreaCompact : ''}`}
           data-placeholder={placeholderText}
           data-ai-editor={aiProp ? true : undefined}
+          style={openedHeight ? { minHeight: openedHeight } : undefined}
           onInput={() => {
             if (wysiwygRef.current && snapRefTokens(wysiwygRef.current)) updateToolbarState();
             syncContent();
