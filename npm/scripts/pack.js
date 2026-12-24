@@ -7,7 +7,7 @@
  *        --ui ui/dist --drawio dist-drawio [--version 5.8.0] [--out npm/dist]
  *   node npm/scripts/pack.js main [--version 5.8.0] [--out npm/dist]
  *
- * `platform` writes `<out>/<key>/`, `main` writes `<out>/main/` with every platform pinned to the same version.
+ * `platform` writes `<out>/<key>/`, `main` writes `<out>/main/` which takes each platform at the same version.
  * The version defaults to the one of `desktop/package.json`, the file the release workflow reads.
  */
 const fs = require('node:fs');
@@ -86,7 +86,9 @@ function packPlatform({ key, serverDir, ui, drawio, version, out }) {
 }
 
 /**
- * Builds the main package, with every platform package as an optional dependency of the same version.
+ * Builds the main package, with every platform package as an optional dependency: the newest one up to its own
+ * version. That is the same version as soon as it is published; until then (its build failed, or still runs) the
+ * computers of that platform get the one before, where an exact version would leave them without programs.
  * @param {{version: string, out: string}} o
  * @returns {string} the package folder
  */
@@ -99,7 +101,7 @@ function packMain({ version, out }) {
   const manifest = JSON.parse(fs.readFileSync(path.join(MAIN_SRC, 'package.json'), 'utf8'));
   manifest.version = version;
   manifest.optionalDependencies = Object.fromEntries(
-    Object.keys(PLATFORMS).map((key) => [platformPackageName(key), version]),
+    Object.keys(PLATFORMS).map((key) => [platformPackageName(key), `<=${version}`]),
   );
   writeJson(path.join(dest, 'package.json'), manifest);
   return dest;

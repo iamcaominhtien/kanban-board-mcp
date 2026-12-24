@@ -2,8 +2,14 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import pkg from './package.json'
 
+// `vitest --changed` follows the import of `CHANGELOG.md?raw` without its `?raw` and would read the text as code
+const releaseNotesAsText = {
+  name: 'release-notes-as-text',
+  transform: (_code: string, id: string) => (id.endsWith('/CHANGELOG.md') ? { code: "export default ''", map: null } : undefined),
+}
+
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), releaseNotesAsText],
   // The build's own version, compared with GET /version to detect an out-of-date tab
   define: { __APP_VERSION__: JSON.stringify(pkg.version) },
   base: './',

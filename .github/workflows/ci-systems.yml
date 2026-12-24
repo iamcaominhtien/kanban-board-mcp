@@ -1,0 +1,46 @@
+name: CI systems
+
+# The type check on Windows and macOS, every night on main. By hand before a release: Actions > Run workflow.
+
+on:
+  schedule:
+    - cron: "33 19 * * *" # 02:33 in Vietnam (UTC+7)
+  workflow_dispatch:
+
+env:
+  # Keep equal to rust-version in server/Cargo.toml
+  RUST_TOOLCHAIN: "1.94"
+
+concurrency:
+  group: ci-systems-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: server
+
+jobs:
+  # Some code only compiles on one system (the keychain, processes, paths). `cargo check`: no linking, no tests.
+  systems:
+    name: Type check (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    # GitHub often has no macOS machine to give; that is not a fault of the code
+    continue-on-error: ${{ matrix.os == 'macos-latest' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+          sparse-checkout: |
+            server
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - run: cargo check --workspace --all-targets

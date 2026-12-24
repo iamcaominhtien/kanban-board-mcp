@@ -398,18 +398,20 @@ async fn start_console(account: &ai_account::Model, by: &str) -> Result<Arc<Sign
 
 /// What the terminal printed (`_on_output`); false once nobody listens any more.
 fn on_output(session: &SignIn, data: &[u8]) -> bool {
-    let text = {
-        let mut state = session.lock();
-        if state.master.is_none() {
-            return false;
-        }
-        state.buffer.extend_from_slice(data);
-        let extra = state.buffer.len().saturating_sub(KEEP_BYTES);
-        state.buffer.drain(..extra);
-        state.decoder.decode(data)
-    };
-    session.publish(&json!({"type": "out", "data": text}));
-    session.publish(&session.state());
+    let mut state = session.lock();
+    if state.master.is_none() {
+        return false;
+    }
+    state.buffer.extend_from_slice(data);
+    let extra = state.buffer.len().saturating_sub(KEEP_BYTES);
+    state.buffer.drain(..extra);
+    let text = state.decoder.decode(data);
+    // sent under the lock that keeps it: a window that attaches meanwhile gets it once, not twice (see `attach`)
+    let shown = session.state_message(&state);
+    for q in &state.watchers {
+        q.put(json!({"type": "out", "data": text}));
+        q.put(shown.clone());
+    }
     true
 }
 
@@ -426,8 +428,9 @@ async fn exited(session: Arc<SignIn>) {
         let mut state = session.lock();
         if state.ended.is_none() {
             state.ended = Some("exited".to_string());
+            // not when `stop` ended it: whether its window saw the signal's code depended on which task came first
+            state.exit_code = Some(code);
         }
-        state.exit_code = Some(code);
     }
     close_fd(&session);
     session.publish(&session.state());
@@ -499,15 +502,13 @@ async fn poll(session: Arc<SignIn>) {
 /// A queue of messages for one window; it starts with the output so far and the current state.
 pub fn attach(session: &Arc<SignIn>) -> Arc<Queue> {
     let q = Arc::new(Queue::default());
-    let so_far = {
-        let state = session.lock();
-        (!state.buffer.is_empty()).then(|| String::from_utf8_lossy(&state.buffer).into_owned())
-    };
-    if let Some(data) = so_far {
-        q.put(json!({"type": "out", "data": data}));
-    }
-    q.put(session.state());
+    // one lock for the output so far and the registration: what the CLI prints between the two (the sign-in link)
+    // would reach neither
     let mut state = session.lock();
+    if !state.buffer.is_empty() {
+        q.put(json!({"type": "out", "data": String::from_utf8_lossy(&state.buffer)}));
+    }
+    q.put(session.state_message(&state));
     state.watchers.push(q.clone());
     if let Some(orphan) = state.orphan.take() {
         orphan.abort();
@@ -608,5 +609,42 @@ pub async fn stop_all() {
     let open: Vec<Arc<SignIn>> = sessions().values().cloned().collect();
     for s in open {
         stop(&s, "cancelled").await;
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    /// A window that attaches while the CLI prints gets every piece once: the ones before in its first message, the
+    /// ones after as they come.
+    #[test]
+    fn a_window_that_attaches_while_the_cli_prints_misses_nothing() {
+        const PIECES: usize = 40;
+        let all: String = (0..PIECES).map(|i| format!("<{i}>")).collect();
+        for _ in 0..50 {
+            let session = SignIn::with("account", "user", Vec::new(), false, false);
+            session.lock().master = Some(native_pty_system().openpty(size(80, 24)).expect("a terminal").master);
+            let printing = std::thread::spawn({
+                let session = session.clone();
+                move || (0..PIECES).for_each(|i| assert!(on_output(&session, format!("<{i}>").as_bytes())))
+            });
+            // one window every few pieces, so they attach while it prints
+            let mut windows = Vec::new();
+            for printed in (0..all.len()).step_by(all.len() / 10) {
+                while session.lock().buffer.len() < printed {
+                    std::thread::yield_now();
+                }
+                windows.push(attach(&session));
+            }
+            printing.join().expect("the CLI printed");
+            for window in windows {
+                let mut text = String::new();
+                while let Some(message) = window.get_nowait() {
+                    text += message["data"].as_str().unwrap_or_default();
+                }
+                assert_eq!(text, all);
+            }
+        }
     }
 }
