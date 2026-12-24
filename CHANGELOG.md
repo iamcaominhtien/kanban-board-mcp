@@ -15,6 +15,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/). Version
 - Docs: **Discard** or **Reload** pressed while the editor was saving could leave the discarded draft on the page.
 - Accessibility: the comment marks of a Docs page have a role, a Docs page is no longer a second "main" landmark, and the Comments button of the large canvas view has a name.
 
+### Internal
+- **Releases**: each platform is released when its own build is done. One that fails or waits for a machine no longer holds back the others, on GitHub and on npm; a Mac gets the newest macOS package until its own is there.
+
 ## [5.10.0] - 2026-12-23
 
 ### Added

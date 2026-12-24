@@ -64,15 +64,15 @@ test('packPlatform refuses a missing UI, an unknown key and a bad version', () =
   assert.throws(() => packPlatform({ ...base, key: 'darwin', version: 'v1' }), /not a version/);
 });
 
-test('packMain pins every platform package to its own version', () => {
+test('packMain takes the newest platform packages up to its own version', () => {
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'kb-main-'));
   const dest = packMain({ version: '9.8.7', out });
   const manifest = JSON.parse(fs.readFileSync(path.join(dest, 'package.json'), 'utf8'));
   assert.strictEqual(manifest.version, '9.8.7');
   assert.deepStrictEqual(manifest.optionalDependencies, {
-    '@iamcaominhtien1905/kanban-board-mcp-darwin': '9.8.7',
-    '@iamcaominhtien1905/kanban-board-mcp-win32-x64': '9.8.7',
-    '@iamcaominhtien1905/kanban-board-mcp-linux-x64': '9.8.7',
+    '@iamcaominhtien1905/kanban-board-mcp-darwin': '<=9.8.7',
+    '@iamcaominhtien1905/kanban-board-mcp-win32-x64': '<=9.8.7',
+    '@iamcaominhtien1905/kanban-board-mcp-linux-x64': '<=9.8.7',
   });
   assert.ok(fs.existsSync(path.join(dest, 'bin', 'cli.js')));
   assert.ok(fs.existsSync(path.join(dest, 'LICENSE')));
