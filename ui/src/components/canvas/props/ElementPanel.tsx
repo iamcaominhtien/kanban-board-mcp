@@ -158,7 +158,13 @@ export function ElementPanel({
   const [offer, drawOffer] = useState<Offer | null>(null);
   // two changes can come before the next drawing (Enter, then leaving the field)
   const offered = useRef<Offer | null>(null);
-  const setOffer = (next: Offer | null) => drawOffer((offered.current = next));
+  /** Whether what "Change all" would change is marked now. */
+  const pointed = useRef(false);
+  const setOffer = (next: Offer | null) => {
+    // the card can go without the pointer leaving it
+    if (!next && pointed.current) point(null);
+    drawOffer((offered.current = next));
+  };
   const [changed, setChanged] = useState<{ prop: string; name: string; uses: number; made: ChangedAll } | null>(null);
   const [busy, setBusy] = useState(false);
   const asked = useRef(0);
@@ -171,6 +177,8 @@ export function ElementPanel({
     /** The space before and after the words, which is not shown and stays. */
     room: [string, string];
   } | null>(null);
+  /** The words are being typed: they stay the ones the field is about, also while they are empty. */
+  const typing = useRef(false);
   useEffect(() => {
     if (!askColour || asked.current === askColour) return;
     asked.current = askColour;
@@ -203,7 +211,7 @@ export function ElementPanel({
         const nameIn = colour ? sharedColourIn : sharedIn;
         const from = new Set(els.map((x) => nameIn(originOf(x, prop, rules)?.value)));
         const [name] = from;
-        const props = colour ? COLOUR_PROPS : [prop];
+        const props = colour ? COLOUR_PROPS : [];
         const held = tokens.find((t) => t.name === name)?.value ?? '';
         const kept = next(held);
         // a value that holds more than this one (`8px 0`, a text in italics) cannot be changed by this field alone
@@ -230,8 +238,9 @@ export function ElementPanel({
   };
   /** Show what "Change all" would change, in every frame. */
   const point = (of: Offer | null) => {
+    pointed.current = !!of;
     api.mark(of?.users ?? []);
-    onMarkOthers(of?.other?.uses ? { name: of.name, props: of.colour ? COLOUR_PROPS : [of.prop] } : null);
+    onMarkOthers(of?.other?.uses ? { name: of.name, props: of.colour ? COLOUR_PROPS : [] } : null);
   };
   useEffect(() => () => onMarkOthers(null), []); // eslint-disable-line react-hooks/exhaustive-deps
   const changeAll = async () => {
@@ -944,18 +953,21 @@ export function ElementPanel({
       key: 'icon-colour',
     });
   };
+  /** Words are used letter by letter, or all at once when a question comes first: it takes the keyboard. */
+  const asYouType = (on: Element) => !api.asks([on]);
   const wordsField = (name: string, on: HTMLElement = el) => {
     if (on.localName === 'input')
       return (
         <WordsField
           label={name}
           value={on.getAttribute('value') ?? ''}
-          live
+          live={asYouType(on)}
           onSet={(w, step) => attr('value', w, step, on)}
           testId="props-words"
         />
       );
-    const run = wordsIn(on);
+    const held = typing.current && lastRun.current?.on === on ? lastRun.current : null;
+    const run = held ? null : wordsIn(on);
     // emptied words leave no run behind: the field stays, and what is typed next goes where they were
     if (run)
       lastRun.current = {
@@ -973,29 +985,33 @@ export function ElementPanel({
         place: on.children.length,
         room: ['', ''],
       };
-    const { at, child, place, room } = lastRun.current;
+    const { at, child, place, room } = lastRun.current!;
+    const there = held && (at ? on.querySelectorAll('*')[at - 1] : on)?.childNodes[child ?? 0];
+    const words = held ? (there?.nodeType === 3 ? there.nodeValue : '') : run?.node?.data;
     return (
-      <WordsField
-        label={name}
-        value={(run?.node?.data ?? '').replace(/\s+/g, ' ').trim()}
-        live
-        onSet={(w, step) =>
-          api.write(
-            [on],
-            ([x]) =>
-              (s) =>
-                putWords(
-                  s,
-                  idOf(at ? x.querySelectorAll('*')[at - 1] : x),
-                  w.trim() && room[0] + w.trim() + room[1],
-                  child,
-                  place,
-                ),
-            step,
-          )
-        }
-        testId="props-words"
-      />
+      <div className={styles.words} onFocus={() => (typing.current = true)} onBlur={() => (typing.current = false)}>
+        <WordsField
+          label={name}
+          value={(words ?? '').replace(/\s+/g, ' ').trim()}
+          live={asYouType(on)}
+          onSet={(w, step) =>
+            api.write(
+              [on],
+              ([x]) =>
+                (s) =>
+                  putWords(
+                    s,
+                    idOf(at ? x.querySelectorAll('*')[at - 1] : x),
+                    w.trim() && room[0] + w.trim() + room[1],
+                    child,
+                    place,
+                  ),
+              step,
+            )
+          }
+          testId="props-words"
+        />
+      </div>
     );
   };
   const box = el as HTMLInputElement;
@@ -1006,7 +1022,7 @@ export function ElementPanel({
       <WordsField
         label="Label"
         value={el.getAttribute('aria-label') ?? ''}
-        live
+        live={asYouType(el)}
         onSet={(w, step) => attr('aria-label', w || null, step)}
         testId="props-label"
       />
@@ -1016,7 +1032,7 @@ export function ElementPanel({
     <WordsField
       label="Hint inside the box"
       value={el.getAttribute('placeholder') ?? ''}
-      live
+      live={asYouType(el)}
       onSet={(w, step) => attr('placeholder', w || null, step)}
       testId="props-hint"
     />

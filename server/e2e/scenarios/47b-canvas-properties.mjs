@@ -37,7 +37,7 @@ const FRAMES = {
   // a shared text style that is more than a size, a box that is moved freely, and layers eight deep
   type: page(
     'h2{font:var(--type-big);margin:0 0 12px} #chip{width:120px;height:30px;background:#dfe}',
-    `<h2>Tiêu đề</h2>\n<h2>Phụ đề</h2>\n<div id="chip">Nhãn</div>\n<p>Dòng cuối</p>\n${'<div class="deep">'.repeat(8)}<b data-kb-name="Đáy sâu">Đáy</b>${'</div>'.repeat(8)}`,
+    `<h2>Tiêu đề</h2>\n<h2>Phụ đề</h2>\n<div id="chip">Nhãn</div>\n<button id="two"><span>Tên</span><span>Phụ</span></button>\n<p>Dòng cuối</p>\n${'<div class="deep">'.repeat(8)}<b data-kb-name="Đáy sâu">Đáy</b>${'</div>'.repeat(8)}`,
   ),
 };
 const STYLES = {
@@ -295,6 +295,44 @@ export default {
         same(await styleOf('.cta', 'background-color'), 'rgb(46, 111, 64)', 'the button, two steps back');
         await until(async () => (await accent()) === '#2e6f40', 'the shared colour as before');
         await back('signin');
+      });
+
+      await s.step('what is done while a shared colour is being undone stays', async () => {
+        await open('signin');
+        await pick('.cta');
+        await paint('props-background-color', '#C2410C');
+        await t('change-all-button').click();
+        await t('changed-all').waitFor();
+        await p.keyboard.press('Escape');
+        await pick('h1');
+        const slow = async (r) => {
+          if (r.request().method() === 'PUT') await new Promise((done) => setTimeout(done, 1500));
+          await r.continue();
+        };
+        const url = (u) => u.pathname.endsWith('/design-system');
+        await s.context.route(url, slow);
+        await p.keyboard.press('Control+z');
+        await setTo('props-font-size', 40);
+        await until(async () => (await accent()) === '#2e6f40', 'the shared colour as before');
+        await p.waitForTimeout(400);
+        await s.context.unroute(url, slow);
+        same(await styleOf('h1', 'font-size'), '40px', 'the size typed meanwhile');
+        for (let i = 0; i < 4 && (await styleOf('h1', 'font-size')) !== '24px'; i++) {
+          await p.keyboard.press('Control+z');
+          await p.waitForTimeout(400);
+        }
+        same(await styleOf('h1', 'font-size'), '24px', 'the size, undone');
+        await leave();
+        for (let i = 0; i < 4 && (await bytesOf('signin')) !== FRAMES.signin; i++) {
+          await p.keyboard.press('Control+z');
+          await p.waitForTimeout(700);
+        }
+        await until(async () => (await bytesOf('signin')) === FRAMES.signin, 'the first bytes');
+        const d = await api('PUT', `/canvases/${cv}/design-system`, STYLES);
+        yes(d.ok(), 'styles as before');
+        await p.reload();
+        await plane().waitFor();
+        await p.locator('#kb-splash').waitFor({ state: 'detached' });
       });
 
       await s.step('a shared colour somebody else changed is not undone unasked, nor half when it cannot be saved', async () => {
@@ -587,9 +625,24 @@ export default {
         same([await styleOf('h2 + h2', 'font-size'), await styleOf('h2 + h2', 'font-weight')], ['30px', '700'], 'the other title');
         await t('changed-all').getByRole('button', { name: 'Undo' }).click();
         await until(async () => (await styleOf('h2 + h2', 'font-size')) === '22px', 'the other title as before');
+        await until(async () => (await styleOf('h2', 'font-size')) === '30px', 'the size typed before, one step back');
         await undo();
         same(await text(), first, 'as before');
         await until(async () => (await (await api('GET', `/canvases/${cv}/design-system`)).json()).tokens.find((x) => x.name === '--type-big').value.startsWith('700 22px'), 'the shared style as before');
+        // words that are emptied stay the ones the field is about
+        await pick('#two');
+        await p.keyboard.press('Escape'); // from one of its words to the button
+        await t('props-words').click();
+        await p.keyboard.press('Control+a');
+        await p.keyboard.press('Backspace');
+        await until(() => look((d) => d.querySelector('#two').textContent === 'Phụ'), 'the first words gone');
+        await p.keyboard.type('Mới', { delay: 40 });
+        await until(() => look((d) => [...d.querySelectorAll('#two span')].map((x) => x.textContent).join('|') === 'Mới|Phụ'), 'the new words where the old were');
+        for (let i = 0; i < 5 && (await text()) !== first; i++) {
+          await p.keyboard.press('Control+z');
+          await p.waitForTimeout(250);
+        }
+        same(await text(), first, 'the words as before');
         await pick('#chip');
         const size = async () => (await rects(['#chip']))[0].slice(2);
         await p.getByRole('button', { name: 'Move freely' }).click();
@@ -635,12 +688,31 @@ export default {
           if (name === 'type') await leave();
         }
         await pick('button');
-        await t('props-words').fill('Bấm nữa');
-        await t('frame-edit-ask').waitFor();
+        // typed without a pause: the question comes after the last letter, and the space does not answer it
+        const typed = async () => {
+          await t('props-words').click();
+          await p.keyboard.press('Control+a');
+          await p.keyboard.type('Bấm nữa đi', { delay: 30 });
+          await p.keyboard.press('Enter');
+          await t('frame-edit-ask').waitFor();
+        };
+        await typed();
         await t('frame-edit-ask').getByRole('button', { name: 'Cancel' }).click();
         await t('frame-edit-ask').waitFor({ state: 'detached' });
         same(await bytesOf('drawn'), FRAMES.drawn, 'nothing written');
+        await typed();
+        await t('frame-edit-ask').getByRole('button', { name: 'Edit' }).click();
+        await until(async () => (await styleOf('button', 'width')) === '120px' && (await text()).includes('Bấm nữa đi'), 'all the words');
+        for (let i = 0; i < 4 && (await text()).includes('nữa'); i++) {
+          await p.keyboard.press('Control+z');
+          await p.waitForTimeout(400);
+        }
         await leave();
+        for (let i = 0; i < 4 && (await bytesOf('drawn')) !== FRAMES.drawn; i++) {
+          await p.keyboard.press('Control+z');
+          await p.waitForTimeout(700);
+        }
+        await until(async () => (await bytesOf('drawn')) === FRAMES.drawn, 'the first bytes');
       });
 
       await s.step('a colour of a part the frame draws itself asks nothing, and the part still answers', async () => {

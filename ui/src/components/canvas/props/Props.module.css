@@ -530,3 +530,7 @@ select.field:focus-visible {
 .icon[aria-pressed='true'] {
   background: var(--lk-accent-soft);
 }
+
+.words {
+  display: contents;
+}

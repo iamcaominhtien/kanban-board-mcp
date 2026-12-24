@@ -30,6 +30,8 @@ export interface PartsApi {
   look: (els: Element[], decls: Decls | ((el: HTMLElement) => Decls), step?: OneStep) => Promise<boolean>;
   /** Show a look without writing it down; `null` puts the parts back. */
   show: (els: Element[], decls: Record<string, string> | null) => void;
+  /** Whether `write` would ask first, because the frame draws one of these itself. */
+  asks: (els: Element[]) => boolean;
   /** Change what is written in some parts, after the question when the frame draws them itself. */
   write: (
     els: Element[],

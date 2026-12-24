@@ -49,7 +49,10 @@ export function FloatBar({
     setBox((b) => (b.w === w && b.h === h ? b : { w, h }));
   });
   const above = at.top - box.h - EDGE;
-  const top = above >= EDGE ? above : Math.max(EDGE, under + EDGE);
+  const best = above >= EDGE ? above : Math.max(EDGE, under + EDGE);
+  // on a narrow plane it goes under the buttons in the corners, not half under the panel
+  const fits = !clear || best >= clear.height || box.w <= room - clear.left - Math.max(EDGE, clear.right);
+  const top = fits ? best : clear.height;
   const beside = !!clear && top < clear.height;
   const from = beside ? Math.max(EDGE, clear.left) : EDGE;
   const to = room - (beside ? Math.max(EDGE, clear.right) : EDGE);

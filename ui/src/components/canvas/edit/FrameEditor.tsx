@@ -1352,22 +1352,26 @@ export function FrameEditor(props: Props) {
             const all: HTMLElement[] = [];
             for (let el: Element | null = made.el; el && all.length < text.length; el = el.nextElementSibling)
               all.push(el as HTMLElement);
-            for (const el of same ? all.filter(isFree) : []) {
-              const old = el.getAttribute('style');
-              const spot = freeSpot(el);
-              // a step away from the copy before it, which would hide it
-              const taken = Array.from(el.parentElement!.children).filter(
-                (x): x is HTMLElement => x !== el && !all.includes(x as HTMLElement) && isFree(x as HTMLElement),
+            const loose = same ? all.filter(isFree) : [];
+            const spots = loose.map((el) => freeSpot(el));
+            const taken = loose.map((el) =>
+              Array.from(el.parentElement!.children)
+                .filter((x): x is HTMLElement => !all.includes(x as HTMLElement) && isFree(x as HTMLElement))
+                .map((x) => freeSpot(x)),
+            );
+            // all of them one step away from what is there, which they would hide
+            let by = 10;
+            const covers = () =>
+              spots.some((spot, i) =>
+                taken[i].some((p) => Math.abs(p.x - spot.x - by) < 2 && Math.abs(p.y - spot.y - by) < 2),
               );
-              const at = taken.map((x) => freeSpot(x));
-              let by = 10;
-              const covers = (p: { x: number; y: number }) =>
-                Math.abs(p.x - spot.x - by) < 2 && Math.abs(p.y - spot.y - by) < 2;
-              while (by < 400 && at.some(covers)) by += 10;
-              const decls = putAt(el, old, {}, spot.x + by, spot.y + by, spot);
+            while (by < 400 && covers()) by += 10;
+            loose.forEach((el, i) => {
+              const old = el.getAttribute('style');
+              const decls = putAt(el, old, {}, spots[i].x + by, spots[i].y + by, spots[i]);
               restore(el, old);
               styleBy(el, decls, made.tag);
-            }
+            });
             all.forEach((el) => mine.add(el));
             setMany(all);
             showPart(made.el);
@@ -2655,6 +2659,7 @@ export function FrameEditor(props: Props) {
     look,
     show,
     write,
+    asks: (els) => !!session.current && (session.current.drawn(els) || session.current.shuffled(els)),
     rename,
     place: placeAll,
     align,

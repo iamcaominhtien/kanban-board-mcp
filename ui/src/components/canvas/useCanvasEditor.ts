@@ -437,11 +437,20 @@ export function useCanvasEditor(canvasId: string) {
         // the step moves only once the server has it: when it cannot be saved, nothing was undone
         const [from, to] = dir === 'undo' ? [next.after, next.before] : [next.before, next.after];
         waiting.current = [];
+        const text = page && frames.text(page.boardId, page.path);
         void frames.shared(next.name, to, force ? null : from).then((done) => {
           const queue = waiting.current ?? [];
           waiting.current = null;
           if (done.kind === 'changed') setAsk({ dir, step: next, changed: [{ list: 'shared', id: next.name }] });
           if (done.kind !== 'saved' || !docRef.current) return;
+          // somebody typed or moved something in the frame while it was being saved: that stays
+          if (page && frames.text(page.boardId, page.path) !== text) {
+            if (dir === 'undo') h.split(next);
+            h.record({ kind: 'shared', name: next.name, before: done.before, after: done.after });
+            setSteps((n) => n + 1);
+            queue.forEach((f) => f());
+            return;
+          }
           const then = { ...now, doc: docRef.current, shared: done.before };
           const out = dir === 'undo' ? h.undo(then, true, next) : h.redo(then, true, next);
           // something was done meanwhile, so there is nothing to redo: this is a step of its own
@@ -504,13 +513,16 @@ export function useCanvasEditor(canvasId: string) {
     if (was) setSteps((n) => n + 1);
     return was;
   }, []);
+  const undoFrameToRef = useRef<(boardId: string, tag: number) => void>(() => {});
   /** Undo back to before the hand edit `tag`, whatever was done in the frame since. */
   const undoFrameTo = useCallback((boardId: string, tag: number) => {
+    if (waiting.current) return void waiting.current.push(() => undoFrameToRef.current(boardId, tag));
     for (let i = 0; i < 100; i++) {
       const next = history.current.next('undo');
       if (next?.kind !== 'frame' || next.boardId !== boardId || !travelRef.current('undo') || next.tag === tag) return;
     }
   }, []);
+  undoFrameToRef.current = undoFrameTo;
 
   /** Reload from the server (after adding a frame, restoring a version). Unsaved layout is kept. */
   const reload = useCallback(async () => {

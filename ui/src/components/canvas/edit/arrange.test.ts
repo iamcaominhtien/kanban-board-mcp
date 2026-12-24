@@ -66,6 +66,13 @@ describe('where a value comes from', () => {
     // another name that begins the same is another one
     expect(usersOf(doc, '--color-acc', ['background-color'], rules)).toHaveLength(0);
   });
+  test('a shared size counts wherever it is used, not only in one property', () => {
+    const { doc, rules } = pageRules(
+      '<style>p{padding:var(--space)} div{gap:var(--space);display:flex} i{padding:var(--space)} i{padding:0}</style><p>a</p><div>b</div><i>c</i><b style="margin-left: var(--space)">d</b><u>e</u>',
+      400,
+    );
+    expect(usersOf(doc, '--space', [], rules).map((x) => x.localName)).toEqual(['p', 'div', 'b']);
+  });
 });
 
 test('a value is taken from a shared style only when that style is all of it', () => {

@@ -188,25 +188,34 @@ export const COLOUR_PROPS = [
   'stroke',
 ];
 
-/** The elements of a page that take a value from the shared style `name`, in one of `props`. */
+/** The properties a declaration list names, shorthands as they are written, with what it says of each. */
+const DECLARED = /(?:^|;)\s*([\w-]+)\s*:\s*([^;]*)/g;
+
+/**
+ * The elements of a page that take a value from the shared style `name`, whatever property it stands in.
+ * @param props - Properties looked at one by one, also where a shorthand sets them (the colours for a colour).
+ */
 export function usersOf(doc: Document, name: string, props: string[], rules: Rule[]): Element[] {
   if (!doc.body) return [];
   const uses = (v: string) => new RegExp(`var\\(\\s*${name}(?![\\w-])`).test(v);
+  const known = new Set(props.flatMap((p) => [p, ...(WIDER[p] ?? [])]));
+  const others = (css: string) =>
+    [...css.matchAll(DECLARED)].filter((m) => uses(m[2]) && !known.has(m[1])).map((m) => m[1]);
   // only rules and styles that speak of it can win for it, so most elements are passed by
-  const names = [...new Set(props.flatMap((p) => [p, ...(WIDER[p] ?? [])]))];
-  const speak = rules.filter((r) => names.some((p) => uses(r.style.getPropertyValue(p))));
+  const speak = rules.filter((r) => uses(r.style.cssText)).map((r) => ({ r, more: others(r.style.cssText) }));
   return [doc.body, ...Array.from(doc.body.querySelectorAll('*'))].filter((el) => {
     if (el.matches('script, style, template, [data-kb-ghost], [data-kb-ghost] *')) return false;
-    const near =
-      uses(el.getAttribute('style') ?? '') ||
-      speak.some((r) => {
-        try {
-          return el.matches(r.selectors.join(','));
-        } catch {
-          return false;
-        }
-      });
-    return near && props.some((p) => uses(originOf(el, p, rules)?.value ?? ''));
+    const own = el.getAttribute('style') ?? '';
+    const near = speak.filter(({ r }) => {
+      try {
+        return el.matches(r.selectors.join(','));
+      } catch {
+        return false;
+      }
+    });
+    if (!near.length && !uses(own)) return false;
+    const looked = new Set([...props, ...near.flatMap((n) => n.more), ...(uses(own) ? others(own) : [])]);
+    return [...looked].some((p) => uses(originOf(el, p, rules)?.value ?? ''));
   });
 }
 

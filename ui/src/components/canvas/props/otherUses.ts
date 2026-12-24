@@ -24,7 +24,10 @@ export async function usesIn(
   const loaded = new Promise<void>((done) => frame.addEventListener('load', () => done(), { once: true }));
   const base = document.createElement('base');
   base.href = page.url;
-  frame.srcdoc = withTags(page.source, page.tags + base.outerHTML);
+  // before anything that names a file of the page
+  const at = /<head\b[^>]*>/i.exec(page.source) ?? /<!doctype[^>]*>/i.exec(page.source);
+  const cut = at ? at.index + at[0].length : 0;
+  frame.srcdoc = withTags(page.source.slice(0, cut) + base.outerHTML + page.source.slice(cut), page.tags);
   document.body.appendChild(frame);
   try {
     await Promise.race([loaded, wait(4000)]);

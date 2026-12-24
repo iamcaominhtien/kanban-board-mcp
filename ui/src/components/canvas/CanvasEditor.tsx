@@ -2005,7 +2005,7 @@ export function CanvasEditor({
       entries: planeEntries({
         canEdit,
         canComment,
-        paste: copiedFrames.current?.some((id) => boardById(id)) || clipboard() ? pasteFrames : null,
+        paste: clipboard() || copiedFrames.current?.some((id) => boardById(id)) ? pasteFrames : null,
         selectAll,
         map: showMap,
         zoomed: Math.round(view.zoom * 100) !== 100,
@@ -2128,7 +2128,12 @@ export function CanvasEditor({
   const markOthers = (of: { name: string; props: string[] } | null) => {
     const mine = (marking.current += 1);
     if (!of) return setOtherMarks((was) => (was.length ? [] : was));
-    void shared.places(inside, of.name, of.props).then((all) => mine === marking.current && setOtherMarks(all));
+    const wanted = () => mine === marking.current;
+    // not for a pointer that only passes over the button
+    window.setTimeout(() => {
+      if (!wanted()) return;
+      void shared.places(inside, of.name, of.props, wanted).then((all) => wanted() && setOtherMarks(all));
+    }, 120);
   };
   const shareColour = async (label: string, css: string) => {
     const name = await shared.add(label, css);
@@ -2224,7 +2229,8 @@ export function CanvasEditor({
   };
   const selectAll = () => setSel([...pageBoards, ...pageNotes, ...pageLabels].map((x) => x.id));
   const pasteFrames = () => {
-    const boards = copiedFrames.current?.map(boardById).filter((b): b is CanvasBoard => !!b) ?? [];
+    // a part copied since is what was copied last
+    const boards = clipboard() ? [] : (copiedFrames.current?.map(boardById).filter((b): b is CanvasBoard => !!b) ?? []);
     if (boards.length) void duplicate(boards);
     else if (clipboard()) say('Open a frame first, then paste. What you copied goes into it.');
   };

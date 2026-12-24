@@ -223,25 +223,43 @@ export function useShared(
     [canvasId, css],
   );
 
-  /** Where those parts stand, in the pixels of the plane; to be asked after `elsewhere`. */
+  /** The boxes found before, by everything they depend on. */
+  const found = useRef(new Map<string, Box[]>());
+  /**
+   * Where those parts stand, in the pixels of the plane; to be asked after `elsewhere`.
+   * @param wanted - Whether the answer is still waited for; the frames left are passed by when it is not.
+   */
   const places = useCallback(
-    async (open: string | null, name: string, props: string[]): Promise<(Box & { page: string })[]> => {
+    async (
+      open: string | null,
+      name: string,
+      props: string[],
+      wanted: () => boolean,
+    ): Promise<(Box & { page: string })[]> => {
       const { tokens: values } = ways.current;
       const vars = values.map((t) => `${t.name}: ${t.value};`).join(' ');
       const tags = `<style data-kb-ds>:root { ${vars} }\n${css}`.replace(/<\/style/gi, '') + '</style>';
-      const all = await Promise.all(
-        ways.current
-          .boards()
-          .filter((b) => b.id !== open && pages.current.has(b.id))
-          .map(async (b) => {
-            const page = await pages.current.get(b.id)!.page;
-            if (!page || !b.content || !usersOf(page.doc, name, props, page.rules).length) return [];
+      const left = ways.current.boards().filter((b) => b.id !== open && pages.current.has(b.id));
+      const all: (Box & { page: string })[] = [];
+      const work = async () => {
+        for (let b = left.shift(); b && wanted(); b = left.shift()) {
+          const { key, page: coming } = pages.current.get(b.id)!;
+          const page = await coming;
+          if (!page || !b.content || !usersOf(page.doc, name, props, page.rules).length) continue;
+          const id = [b.id, key, b.h, name, tags].join('\n');
+          let boxes = found.current.get(id);
+          if (!boxes) {
             const url = boardFileUrl(canvasId, b.id, b.content.rev, b.content.entry);
-            const boxes = await usesIn({ source: page.source, url, tags, w: b.w, h: b.h }, name, props).catch(() => []);
-            return boxes.map((box) => ({ ...box, x: b.x + box.x, y: b.y + box.y, page: b.page }));
-          }),
-      );
-      return all.flat();
+            boxes = await usesIn({ source: page.source, url, tags, w: b.w, h: b.h }, name, props).catch(() => []);
+            if (found.current.size > 100) found.current.clear();
+            found.current.set(id, boxes);
+          }
+          for (const box of boxes) all.push({ ...box, x: b.x + box.x, y: b.y + box.y, page: b.page });
+        }
+      };
+      // a few at a time: each is a whole page to draw
+      await Promise.all([work(), work(), work()]);
+      return all;
     },
     [canvasId, css],
   );
