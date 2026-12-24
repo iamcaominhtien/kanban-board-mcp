@@ -5,17 +5,20 @@ use std::collections::HashSet;
 use kb_base::activity;
 use kb_board::tickets::{self, TicketUpdate};
 use kb_db::Session;
-use kb_db::entities::{ai_run, docs_comment_thread, docs_page, ticket};
+use kb_db::entities::{ai_run, docs_comment_thread, docs_page, member, ticket};
 use kb_db::sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
 use serde_json::{Map, Value, json};
 
-use super::{MAX_THREADS, TRIGGER, active_by_ticket, build_note, docs_err, members_by_id, page_of, team_of};
+use super::{MAX_THREADS, Members, TRIGGER, active_by_ticket, build_note, docs_err, members_by_id, page_of, team_of};
 use crate::assistant::docs as assistant_docs;
 use crate::docs_ai::errors::Error;
 use crate::seams::{self, DeliverError};
 
 /// Where a note of threads can go.
 pub const DESTINATIONS: [&str; 3] = ["team", "board_ai", "page_assistant"];
+
+/// A page and threads on it.
+type PageThreads = (docs_page::Model, Vec<docs_comment_thread::Model>);
 
 /// `_open_threads`: the open threads of the page among `ids`, in the order of `ids`.
 async fn open_threads(
@@ -106,6 +109,145 @@ fn need_member(role: &str) -> Result<(), Error> {
     Ok(())
 }
 
+/// The page and the open threads of it that were picked by id.
+async fn threads_of_page(session: &Session, page_id: &str, picked: Vec<String>) -> Result<PageThreads, Error> {
+    let page = page_of(session, page_id).await?;
+    // `list(dict.fromkeys(thread_ids or []))`
+    let mut ids: Vec<String> = Vec::new();
+    for id in picked {
+        if !ids.contains(&id) {
+            ids.push(id);
+        }
+    }
+    if ids.is_empty() {
+        return Err(docs_err(422, "no_threads", "Choose the comments to send."));
+    }
+    if ids.len() > MAX_THREADS {
+        return Err(docs_err(422, "too_many", format!("Send at most {MAX_THREADS} comments at a time.")));
+    }
+    let open = open_threads(session, &page, &ids).await?;
+    Ok((page, open))
+}
+
+/// The member of the team to give a ticket with no AI team to. Fails when it is not a team of the project, or a
+/// person holds the ticket.
+fn team_to_give<'a>(
+    ticket: &ticket::Model,
+    give: Option<&str>,
+    members: &'a Members,
+) -> Result<&'a member::Model, Error> {
+    let Some(give) = give.filter(|g| !g.is_empty()) else {
+        return Err(docs_err(
+            422,
+            "no_team",
+            format!("{} has no AI team. Give it one, or pick another ticket.", ticket.id),
+        ));
+    };
+    let Some(given) = members.get(give).filter(|m| m.kind == "ai") else {
+        return Err(docs_err(422, "no_team", "Choose an AI team of this project."));
+    };
+    if let Some(holder_id) = ticket.assignee.as_deref().filter(|a| !a.is_empty()) {
+        // a person holds the ticket: giving it a team would take it from them
+        let holder = members.get(holder_id);
+        return Err(docs_err(
+            422,
+            "assigned_to_person",
+            format!(
+                "{} is assigned to {}, not to an AI team. Pick a ticket with a team, or change its assignee first.",
+                ticket.id,
+                holder.map_or("a person", |h| h.name.as_str())
+            ),
+        ));
+    }
+    Ok(given)
+}
+
+/// What a ticket's team got: the line for the threads, and what the note and the answer hold about it.
+struct SentToTeam {
+    where_: String,
+    meta: Map<String, Value>,
+    result: Map<String, Value>,
+}
+
+/// Send the threads to the team of a ticket, which is given to the team `give` first when it has none.
+async fn to_team(
+    session: &Session,
+    mut ticket: ticket::Model,
+    give: Option<&str>,
+    groups: &[PageThreads],
+    members: &Members,
+    by: &str,
+) -> Result<SentToTeam, Error> {
+    let mut result = Map::new();
+    let active = active_by_ticket(session, &ticket.project_id).await?;
+    let mut team = team_of(session, &ticket, members, &active, true).await?;
+    if team.is_none() {
+        let given = team_to_give(&ticket, give, members)?;
+        tickets::update_ticket(session, &ticket.id, &TicketUpdate::of("assignee", json!(given.id))).await?;
+        if let Some(fresh) = ticket::Entity::find_by_id(ticket.id.as_str()).one(session).await? {
+            ticket = fresh;
+        }
+        team = team_of(session, &ticket, members, &active, true).await?;
+        result.insert("gave_team".into(), json!(given.name));
+    }
+    let Some(team) = team else {
+        return Err(docs_err(422, "no_team", format!("{} has no AI team.", ticket.id)));
+    };
+    if team["state"].as_str() == Some("asking") {
+        return Err(docs_err(
+            409,
+            "team_asking",
+            format!(
+                "{} is asking you a question on {}: answer it first, then send the comments.",
+                team["name"].as_str().unwrap_or(""),
+                ticket.id
+            ),
+        ));
+    }
+    let note = build_note(session, groups, by, Some(&ticket)).await?;
+    let delivered = match seams::runs() {
+        Some(runs) => runs.deliver_to_ticket_with(&ticket.id, &note, by, TRIGGER, 0).await,
+        None => Err(DeliverError::Other("the runs are not connected".to_string())),
+    };
+    let out = match delivered {
+        Ok(out) => out,
+        Err(DeliverError::Run(message)) => {
+            if result.get("gave_team").is_some_and(kb_base::pyjson::truthy) {
+                // do not leave the ticket given away when nothing was sent
+                tickets::update_ticket(session, &ticket.id, &TicketUpdate::of("assignee", Value::Null)).await?;
+            }
+            return Err(docs_err(409, "not_started", message));
+        }
+        Err(DeliverError::Other(message)) => return Err(Error::Other(message)),
+    };
+    let run_id = out.get("run_id").filter(|r| kb_base::pyjson::truthy(r)).and_then(Value::as_str).map(str::to_string);
+    let run = match &run_id {
+        Some(id) => ai_run::Entity::find_by_id(id.as_str()).one(session).await?,
+        None => None,
+    };
+    let number = run.map(|r| r.number).filter(|n| *n != 0);
+    let how = out.get("delivered").cloned().unwrap_or(Value::Null);
+    let how_text = how.as_str().unwrap_or("");
+    let where_ = format!(
+        "Sent to {} · {}{}{}{}",
+        ticket.id,
+        team["name"].as_str().unwrap_or(""),
+        number.map_or(String::new(), |n| format!(" · run #{n}")),
+        if how_text == "live" { " (it hears this now)" } else { "" },
+        if how_text == "queued" { " (it waits in the queue)" } else { "" },
+    );
+    let mut meta = Map::new();
+    meta.insert("ticket_id".into(), json!(ticket.id));
+    meta.insert("member_id".into(), team["id"].clone());
+    meta.insert("run_id".into(), out.get("run_id").cloned().unwrap_or(Value::Null));
+    result.insert("ticket_id".into(), json!(ticket.id));
+    result.insert("team".into(), team["name"].clone());
+    result.insert("delivered".into(), how);
+    result.insert("run_id".into(), out.get("run_id").cloned().unwrap_or(Value::Null));
+    result.insert("run_number".into(), json!(number));
+    Ok(SentToTeam { where_, meta, result })
+}
+
 /// Send open threads to an AI.
 ///
 /// Fails with `DocsError`: 422 `no_threads` / `too_many` / `no_ticket` / `no_team` / `bad_destination`; 409
@@ -117,7 +259,7 @@ pub async fn send(session: &Session, opts: SendOpts) -> Result<Map<String, Value
     }
     let by = activity::current_actor();
     let mut ticket: Option<ticket::Model>;
-    let mut groups: Vec<(docs_page::Model, Vec<docs_comment_thread::Model>)>;
+    let mut groups: Vec<PageThreads>;
     if let Some(from) = from_ticket.as_deref().filter(|t| !t.is_empty()) {
         ticket = ticket::Entity::find_by_id(from).one(session).await?;
         if ticket.is_none() {
@@ -127,22 +269,7 @@ pub async fn send(session: &Session, opts: SendOpts) -> Result<Map<String, Value
         to = "team".to_string();
         ticket_id = Some(from.to_string());
     } else {
-        let page = page_of(session, page_id.as_deref().unwrap_or("")).await?;
-        // `list(dict.fromkeys(thread_ids or []))`
-        let mut ids: Vec<String> = Vec::new();
-        for id in thread_ids {
-            if !ids.contains(&id) {
-                ids.push(id);
-            }
-        }
-        if ids.is_empty() {
-            return Err(docs_err(422, "no_threads", "Choose the comments to send."));
-        }
-        if ids.len() > MAX_THREADS {
-            return Err(docs_err(422, "too_many", format!("Send at most {MAX_THREADS} comments at a time.")));
-        }
-        let open = open_threads(session, &page, &ids).await?;
-        groups = vec![(page, open)];
+        groups = vec![threads_of_page(session, page_id.as_deref().unwrap_or(""), thread_ids).await?];
         ticket = None;
     }
     groups.retain(|(_, ts)| !ts.is_empty());
@@ -164,107 +291,14 @@ pub async fn send(session: &Session, opts: SendOpts) -> Result<Map<String, Value
         if ticket.is_none() {
             ticket = ticket::Entity::find_by_id(ticket_id.as_deref().unwrap_or("")).one(session).await?;
         }
-        let mut ticket = match ticket {
-            Some(t) if t.project_id == project_id => t,
-            _ => {
-                return Err(docs_err(
-                    422,
-                    "no_ticket",
-                    format!(
-                        "Choose a ticket of this project ({}).",
-                        ticket_id.as_deref().filter(|t| !t.is_empty()).unwrap_or("none")
-                    ),
-                ));
-            }
+        let Some(ticket) = ticket.filter(|t| t.project_id == project_id) else {
+            let asked = ticket_id.as_deref().filter(|t| !t.is_empty()).unwrap_or("none");
+            return Err(docs_err(422, "no_ticket", format!("Choose a ticket of this project ({asked}).")));
         };
-        let active = active_by_ticket(session, &project_id).await?;
-        let mut team = team_of(session, &ticket, &members, &active, true).await?;
-        if team.is_none() {
-            let Some(give) = give_team_id.as_deref().filter(|g| !g.is_empty()) else {
-                return Err(docs_err(
-                    422,
-                    "no_team",
-                    format!("{} has no AI team. Give it one, or pick another ticket.", ticket.id),
-                ));
-            };
-            let Some(given) = members.get(give).filter(|m| m.kind == "ai") else {
-                return Err(docs_err(422, "no_team", "Choose an AI team of this project."));
-            };
-            if let Some(holder_id) = ticket.assignee.as_deref().filter(|a| !a.is_empty()) {
-                // a person holds the ticket: giving it a team would take it from them
-                let holder = members.get(holder_id);
-                return Err(docs_err(
-                    422,
-                    "assigned_to_person",
-                    format!(
-                        "{} is assigned to {}, not to an AI team. Pick a ticket with a team, or change its assignee first.",
-                        ticket.id,
-                        holder.map_or("a person", |h| h.name.as_str())
-                    ),
-                ));
-            }
-            tickets::update_ticket(session, &ticket.id, &TicketUpdate::of("assignee", json!(given.id))).await?;
-            if let Some(fresh) = ticket::Entity::find_by_id(ticket.id.as_str()).one(session).await? {
-                ticket = fresh;
-            }
-            team = team_of(session, &ticket, &members, &active, true).await?;
-            result.insert("gave_team".into(), json!(given.name));
-        }
-        let Some(team) = team else {
-            return Err(docs_err(422, "no_team", format!("{} has no AI team.", ticket.id)));
-        };
-        if team["state"].as_str() == Some("asking") {
-            return Err(docs_err(
-                409,
-                "team_asking",
-                format!(
-                    "{} is asking you a question on {}: answer it first, then send the comments.",
-                    team["name"].as_str().unwrap_or(""),
-                    ticket.id
-                ),
-            ));
-        }
-        let note = build_note(session, &groups, &by, Some(&ticket)).await?;
-        let delivered = match seams::runs() {
-            Some(runs) => runs.deliver_to_ticket_with(&ticket.id, &note, &by, TRIGGER, 0).await,
-            None => Err(DeliverError::Other("the runs are not connected".to_string())),
-        };
-        let out = match delivered {
-            Ok(out) => out,
-            Err(DeliverError::Run(message)) => {
-                if result.get("gave_team").is_some_and(kb_base::pyjson::truthy) {
-                    // do not leave the ticket given away when nothing was sent
-                    tickets::update_ticket(session, &ticket.id, &TicketUpdate::of("assignee", Value::Null)).await?;
-                }
-                return Err(docs_err(409, "not_started", message));
-            }
-            Err(DeliverError::Other(message)) => return Err(Error::Other(message)),
-        };
-        let run_id =
-            out.get("run_id").filter(|r| kb_base::pyjson::truthy(r)).and_then(Value::as_str).map(str::to_string);
-        let run = match &run_id {
-            Some(id) => ai_run::Entity::find_by_id(id.as_str()).one(session).await?,
-            None => None,
-        };
-        let number = run.map(|r| r.number).filter(|n| *n != 0);
-        let how = out.get("delivered").cloned().unwrap_or(Value::Null);
-        let how_text = how.as_str().unwrap_or("");
-        where_ = format!(
-            "Sent to {} · {}{}{}{}",
-            ticket.id,
-            team["name"].as_str().unwrap_or(""),
-            number.map_or(String::new(), |n| format!(" · run #{n}")),
-            if how_text == "live" { " (it hears this now)" } else { "" },
-            if how_text == "queued" { " (it waits in the queue)" } else { "" },
-        );
-        meta.insert("ticket_id".into(), json!(ticket.id));
-        meta.insert("member_id".into(), team["id"].clone());
-        meta.insert("run_id".into(), out.get("run_id").cloned().unwrap_or(Value::Null));
-        result.insert("ticket_id".into(), json!(ticket.id));
-        result.insert("team".into(), team["name"].clone());
-        result.insert("delivered".into(), how);
-        result.insert("run_id".into(), out.get("run_id").cloned().unwrap_or(Value::Null));
-        result.insert("run_number".into(), json!(number));
+        let out = to_team(session, ticket, give_team_id.as_deref(), &groups, &members, &by).await?;
+        where_ = out.where_;
+        meta.extend(out.meta);
+        result.extend(out.result);
     } else if to == "board_ai" {
         let note = build_note(session, &groups, &by, None).await?;
         let job = assistant_docs::start_route_job(session, &groups, &by, &note).await?;
