@@ -98,7 +98,7 @@ fn back_from_parked(idea: &Idea) -> bool {
 /// The test tickets of `ideas` still to do that nobody has: (key, title), each once.
 async fn tests_with_no_owner(session: &Session, ideas: &[Idea]) -> Result<Vec<(String, String)>, DbErr> {
     let mut seen = HashSet::new();
-    let ids: Vec<String> = ideas
+    let mut ids: Vec<String> = ideas
         .iter()
         .flat_map(Idea::assumptions)
         .filter(|a| matches!(a.status.as_str(), "untested" | "testing"))
@@ -108,6 +108,8 @@ async fn tests_with_no_owner(session: &Session, ideas: &[Idea]) -> Result<Vec<(S
     if ids.is_empty() {
         return Ok(Vec::new());
     }
+    // KAN-9 before KAN-12
+    ids.sort_by(|a, b| (a.len(), a).cmp(&(b.len(), b)));
     let rows = ticket::Entity::find().filter(ticket::Column::Id.is_in(ids.clone())).all(session).await?;
     let free: HashMap<String, String> = rows
         .into_iter()

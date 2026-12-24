@@ -2305,15 +2305,38 @@ button.is-tcard:focus-visible {
 }
 .is-set-row {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
-  padding: 10px 0;
+  padding: 14px 0;
   border-top: 1px solid #eef2ef;
   cursor: pointer;
 }
-.is-set-row:first-of-type {
-  margin-top: 6px;
+/* the first row of a card has no line above it */
+.is-set-card > p + .is-set-row {
+  border-top: none;
+}
+.is-set-card > .is-set-row:last-child {
+  padding-bottom: 0;
+}
+.is-set-stack {
+  flex-direction: column;
+  gap: 5px;
+  font-size: 13px;
+  cursor: default;
+}
+.is-set-card > .is-set-today + .is-set-row {
+  margin-top: 14px;
+}
+.is-set-today b {
+  color: #1e2a22;
+}
+.is-set-change {
+  margin-left: 6px;
+  text-decoration: none;
+}
+.is-set-change:hover {
+  text-decoration: underline;
 }
 .is-set-hint {
   display: block;
