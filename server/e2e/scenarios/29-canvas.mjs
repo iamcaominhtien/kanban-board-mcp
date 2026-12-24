@@ -218,7 +218,7 @@ export default {
       await s.step('keys: the list of shortcuts from the ⋯ menu and from ?, closed with Escape', async () => {
         const k = p.getByRole('dialog', { name: 'Keyboard shortcuts' });
         await more('canvas-keys-btn');
-        await k.getByText('Next frame').waitFor();
+        await k.getByText('Next, previous').waitFor();
         await k.getByText('Undo', { exact: true }).waitFor();
         await p.keyboard.press('Escape');
         await k.waitFor({ state: 'detached' });

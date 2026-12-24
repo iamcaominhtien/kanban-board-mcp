@@ -446,10 +446,10 @@ export function useCanvasEditor(canvasId: string) {
   /** Fold a hand edit into the step `tag`; false when that step is no longer the last one. */
   const mergeFrame = useCallback((tag: number, after: string) => history.current.mergeFrame(tag, after), []);
   /** Undo back to before the hand edit `tag`, whatever was done in the frame since. */
-  const undoFrameTo = useCallback((tag: number) => {
+  const undoFrameTo = useCallback((boardId: string, tag: number) => {
     for (let i = 0; i < 100; i++) {
       const next = history.current.next('undo');
-      if (next?.kind !== 'frame' || !travelRef.current('undo') || next.tag === tag) return;
+      if (next?.kind !== 'frame' || next.boardId !== boardId || !travelRef.current('undo') || next.tag === tag) return;
     }
   }, []);
 
@@ -557,6 +557,8 @@ export function useCanvasEditor(canvasId: string) {
     recordFrame,
     mergeFrame,
     undoFrameTo,
+    /** Whether the server still has a frame, as far as this editor was told. */
+    onServer: (id: string) => !!baseRef.current?.boards.some((b) => b.id === id),
     ask,
     answer,
     dismissAsk: () => setAsk(null),

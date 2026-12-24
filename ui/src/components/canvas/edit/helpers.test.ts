@@ -5,7 +5,7 @@ import { freeze } from './freeze';
 import { dropIndex, overlayBox, screenOrder } from './geometry';
 import { importantOverride } from './important';
 import { moveKbEdits } from './kbEdits';
-import { kindOf, mustAsk, written } from './rules';
+import { kindOf, mustAsk, rearranged, written } from './rules';
 import { applyEdits, History } from './source';
 import { followTyping } from './textInput';
 
@@ -153,6 +153,15 @@ describe('rules', () => {
     for (const el of Array.from(page.querySelectorAll('i'))) expect(mustAsk(el, written(bad))).toBe(false);
   });
 
+  it('sees that a script put a list in another order, or something in it', () => {
+    const page = parsed('<ul data-kb-id="1"><li data-kb-id="2">a</li><li data-kb-id="3">b</li></ul>');
+    const live = parsed('<ul data-kb-id="1"><li data-kb-id="2">a</li><i>x</i><li data-kb-id="3">b</li></ul>');
+    const ul = live.querySelector('ul')!;
+    expect(rearranged(ul, page)).toBe(false);
+    ul.append(ul.firstElementChild!);
+    expect(rearranged(ul, page)).toBe(true);
+  });
+
   it('asks when a script rewrote written words', () => {
     sync();
     running.querySelector('h1')!.textContent = 'Changed';
@@ -176,6 +185,19 @@ describe('freeze', () => {
     expect(freeze(document, { mode: 'convert' })).not.toContain('<script');
     document.body.innerHTML = '<noscript>Turn it on</noscript>';
     expect(freeze(document, { mode: 'edit' })).toContain('<noscript></noscript>');
+  });
+});
+
+describe('a drawing nobody may read', () => {
+  it('leaves an empty picture in its place, marked, so the frame can still be opened', () => {
+    document.body.innerHTML = '<canvas width="30" height="20"></canvas>';
+    const canvas = document.querySelector('canvas')!;
+    canvas.toDataURL = () => {
+      throw new DOMException('tainted', 'SecurityError');
+    };
+    const img = parsed(freeze(document, { mode: 'edit' })).querySelector('img')!;
+    expect(img.hasAttribute('data-kb-unread')).toBe(true);
+    expect(img.src).toMatch(/^data:image\/gif/);
   });
 });
 

@@ -19,7 +19,7 @@ const STILL =
   '*, *::before, *::after { animation-delay: -1000s !important; animation-play-state: paused !important; transition: none !important; }';
 
 /** What the edit copy marks for `convert`, which is made from it: the page never sees these. */
-const MARKS = ['id', 'host', 'begin', 'amount', 'empty', 'scroll', 'lifted'].map((m) => `data-kb-${m}`);
+const MARKS = ['id', 'host', 'begin', 'amount', 'empty', 'scroll', 'lifted', 'unread'].map((m) => `data-kb-${m}`);
 
 function stillStyle(doc: Document): HTMLStyleElement {
   const el = styleElement(doc, STILL);
@@ -51,11 +51,21 @@ function sourceList(root: Document | ShadowRoot): CSSStyleSheet[] {
   return Array.from((root as { adoptedStyleSheets?: CSSStyleSheet[] }).adoptedStyleSheets ?? []);
 }
 
+/** On what stands for a drawing that could not be read. */
+export const UNREAD = 'data-kb-unread';
+const NOTHING = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+
 /** A picture in place of a canvas, taking the same room. */
 function picture(canvas: HTMLCanvasElement, copy: Element): Element {
   const img = canvas.ownerDocument.createElement('img');
   for (const a of Array.from(copy.attributes)) img.setAttribute(a.name, a.value);
-  img.src = canvas.toDataURL();
+  try {
+    img.src = canvas.toDataURL();
+  } catch {
+    // a browser gives nobody a drawing that holds a picture from another site
+    img.src = NOTHING;
+    img.setAttribute(UNREAD, '');
+  }
   img.alt = canvas.getAttribute('aria-label') ?? '';
   const css = canvas.ownerDocument.defaultView!.getComputedStyle(canvas);
   // A rule written for `canvas` no longer matches, so what gave it its box goes on the picture itself

@@ -249,10 +249,16 @@ the file changes and Undo gives back the same bytes.
   versions. **Size is the exception:** it asks nothing and the frame keeps running. The size is a rule in a
   `<style data-kb-sizes>` block of the page, which finds the part by its place each time it is drawn (`edit/sizes.ts`). If the
   frame later draws other things in front of the part, the rule can meet another one.
-* **Too big:** when the page as it looks would pass the limit of a frame, the person is told to ask AI.
+  A list the page's script put in another order is asked about too before its order is changed.
+* **Too big:** when the page as it looks would pass the limit of a frame, the person is told to ask AI. So are they when a drawing
+  of the frame holds a picture from another site, which a browser lets nobody read; what is written in such a frame can be changed.
+* **The page runs once more, out of sight,** each time a frame is entered and after another person's change to it: the edit copy is
+  taken from that run. A page that sends something when it loads sends it then too.
 * **Saving:** 30 seconds after the last change, at least every 2 minutes, and before Done, Present, export, history, copy,
   restore and closing (`edit/frameSaver.ts`, `edit/frameStore.ts`). A draft stays in `localStorage` until the server has it; it is
-  the same draft as the code view's. The lock is let go when the frame is left or after 10 idle minutes.
+  the same draft as the code view's, and holds words that are still being typed. The lock is taken when typing or a drag begins and
+  let go when the frame is left or after 10 idle minutes. Somebody else's newer version is shown at once, but never in the middle
+  of typing or a drag, nor over a change that is not saved: saving that change asks whose to keep.
 
 The **code view** (**E**) shows the text beside a preview; its visual mode is gone. A frame that is a Sketch or a Diagram opens in
 its own editor, and a picture is only zoomed to.

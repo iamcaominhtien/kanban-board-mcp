@@ -84,6 +84,15 @@ export class FrameSaver {
     this.max ??= setTimeout(() => void this.flush(), MAX_WAIT_MS);
   }
 
+  /**
+   * Somebody starts on the frame (typing, dragging): take the lock now, so that nobody writes it meanwhile.
+   * @throws What the server answered when it was refused.
+   */
+  async claim(): Promise<void> {
+    this.rearmIdle();
+    await this.hold(true);
+  }
+
   /** Save now. Resolves `true` when the server has everything. */
   async flush(): Promise<boolean> {
     if (this.saving) {
@@ -145,12 +154,13 @@ export class FrameSaver {
     return true;
   }
 
-  private hold(): Promise<unknown> {
+  /** @param quiet - The caller says itself when the lock is refused. */
+  private hold(quiet = false): Promise<unknown> {
     if (!this.locking) {
       this.locking = this.deps.lock();
       this.locking.catch((e: unknown) => {
         this.locking = null;
-        if (!this.saving) this.deps.failed?.(e);
+        if (!quiet && !this.saving) this.deps.failed?.(e);
       });
       this.beat ??= setInterval(() => void this.deps.heartbeat().catch(() => undefined), HEARTBEAT_MS);
     }

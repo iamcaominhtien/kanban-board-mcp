@@ -80,6 +80,23 @@ export interface Typing {
   end: () => void;
   /** What goes into the page for these words, and whether their line breaks need a style to show. */
   written: (words: string) => { text: string; lines: boolean };
+  /** Other runs in the element whose line breaks, only there in how the page is written, would begin to show. */
+  others: { el: HTMLElement; child: number | null; text: string }[];
+}
+
+/** The space a browser closes up; one that does not break is not among it. */
+const SPACE = '[ \\t\\r\\n\\f]';
+const SPACES = new RegExp(`${SPACE}+`, 'g');
+const LEAD = new RegExp(`^${SPACE}*`);
+const TAIL = new RegExp(`${SPACE}*$`);
+
+/** The runs inside `el`, besides `mine`, that are written over more than one line. */
+function brokenRuns(el: HTMLElement, mine: Text | null): (Run & { node: Text })[] {
+  const view = el.ownerDocument.defaultView!;
+  return [el, ...Array.from(el.querySelectorAll<HTMLElement>('*'))]
+    .filter((e) => e.hasAttribute('data-kb-id') && !/^pre|^break/.test(view.getComputedStyle(e).whiteSpace))
+    .flatMap((e) => textsOf(e).map((n) => runOf(e, n) as Run & { node: Text }))
+    .filter((x) => x.node !== mine && x.node.data.includes('\n'));
 }
 
 /** Start typing over a run of words. */
@@ -93,33 +110,43 @@ export function typeOver(run: Run): Typing {
   const oldData = run.node?.data ?? '';
   const node = run.node ?? el.appendChild(doc.createTextNode(''));
   const wasEmpty = el.hasAttribute('data-kb-empty');
-  const lead = kept ? '' : /^\s*/.exec(oldData)![0];
-  const tail = kept || lead.length === oldData.length ? '' : /\s*$/.exec(oldData)![0];
+  const lead = kept ? '' : LEAD.exec(oldData)![0];
+  const tail = kept || lead.length === oldData.length ? '' : TAIL.exec(oldData)![0];
   const inner = oldData.slice(lead.length, oldData.length - tail.length);
-  const first = kept ? inner : inner.replace(lines ? /[^\S\n]+/g : /\s+/g, ' ');
+  const first = kept ? inner : inner.replace(lines ? /[ \t\r\f]+/g : SPACES, ' ');
   // Beside another thing a space is one that shows; alone it never does
   const before = run.child === null || !lead ? '' : ' ';
   const after = run.child === null || !tail ? '' : ' ';
+  const others = run.child === null || lines ? [] : brokenRuns(el, node);
+  const were = others.map((o) => o.node.data);
+  const flatOf = (i: number) => were[i].replace(SPACES, ' ');
   return {
     first,
+    others: others.map((o, i) => ({ el: o.el, child: o.child, text: flatOf(i) })),
     node,
     at: (i) => before.length + i,
     show: (words) => {
       // Spaces in a row or at the end would close up under the one who types them
       const shown = kept ? words : words.replace(/ (?= |$|\n)/g, '\u00a0');
       node.data = before + shown + (/(^|\n)$/.test(words) ? '\u200b' : '') + after;
-      if (words.includes('\n') && !lines) el.style.whiteSpace = 'pre-line';
+      if (words.includes('\n') && !lines) {
+        el.style.whiteSpace = 'pre-line';
+        others.forEach((o, i) => (o.node.data = flatOf(i)));
+      }
       if (words) el.removeAttribute('data-kb-empty');
       else if (run.child === null) el.setAttribute('data-kb-empty', '');
     },
     end: () => {
+      others.forEach((o, i) => (o.node.data = were[i]));
       if (run.node) node.data = oldData;
       else node.remove();
       if (oldStyle === null) el.removeAttribute('style');
       else el.setAttribute('style', oldStyle);
       el.toggleAttribute('data-kb-empty', wasEmpty);
     },
-    written: (words) => {
+    written: (typed) => {
+      // one line break at the very end shows nothing
+      const words = run.child === null && !kept ? typed.replace(/\n$/, '') : typed;
       const many = words.includes('\n') && !lines;
       const flat = (s: string) => (many || lines ? s.replace(/\s+/, run.child === null ? '' : ' ') : s);
       return { text: words.trim() || kept ? flat(lead) + words + flat(tail) : '', lines: many };

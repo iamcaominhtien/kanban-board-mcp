@@ -40,6 +40,28 @@ const FRAMES = {
   app.querySelector('button').onclick = (e) => { e.target.textContent = 'Bấm ' + (++n); };
 </script>`,
   ),
+  // the page has them in another order than the screen
+  sorted: page(
+    '.row{border:1px solid #d7dbd1;padding:12px;margin:0 0 8px}',
+    `<h1>Xếp hạng</h1>
+<div class="rows"><div class="row" id="A">3 Chi</div><div class="row" id="B">1 An</div><div class="row" id="C">2 Bình</div></div>
+<script>
+  const rows = document.querySelector('.rows');
+  [...rows.children].sort((a, b) => a.textContent.localeCompare(b.textContent)).forEach((r) => rows.append(r));
+</script>`,
+  ),
+  // a drawing with a picture from another site, which no page may read back
+  foreign: page(
+    '',
+    `<h1>Bản đồ</h1>
+<canvas width="200" height="80"></canvas>
+<p id="made"></p>
+<script>
+  const img = new Image();
+  img.onload = () => { document.querySelector('canvas').getContext('2d').drawImage(img, 0, 0, 200, 80); document.getElementById('made').textContent = 'Đã vẽ'; };
+  img.src = 'https://pictures.example/map.png';
+</script>`,
+  ),
   meter: page(
     '.track{position:relative;height:90px;width:300px;background:#f3f4ef} .mover{position:absolute;top:15px;left:20px;width:60px;height:40px;background:#c2410c;color:#fff}',
     `<h1>Tiến độ</h1>
@@ -151,6 +173,8 @@ export default {
       await p.locator('#kb-splash').waitFor({ state: 'detached', timeout: 20000 });
       await label('still').waitFor();
     };
+    const DOT = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+    await s.context.route('https://pictures.example/**', (r) => r.fulfill({ contentType: 'image/png', body: DOT }));
     await s.context.route((u) => /\/canvases\/[^/]+\/boards\/[^/]+\/r\//.test(u.pathname), (r) => r.continue());
     try {
       await s.step('set up: frames an AI made, on a ticket', async () => {
@@ -393,6 +417,86 @@ export default {
         same(await now(), [...size, '2'], 'it still counts, at that size');
       });
 
+      await s.step('an AI that wants to change the frame while somebody types waits, and the words stay', async () => {
+        const b = await frameOf('still');
+        await open('still');
+        await p.mouse.dblclick(...mid(await at('h1')));
+        await p.getByTestId('frame-text-box').waitFor();
+        await p.keyboard.type('Đang gõ dở');
+        const write = () => api('PUT', `/canvases/${cv}/boards/${b.id}/content`, { files: [{ path: 'index.html', text: FRAMES.still.replace('Chào', 'AI chào') }], entry: 'index.html', base_content_rev: b.content.rev }, 'Ada');
+        await until(async () => (await api('POST', `/canvases/${cv}/boards/${b.id}/lock`, undefined, 'Ada')).status() === 423, 'held from the first word');
+        same((await write()).status(), 423, 'writing it');
+        await p.getByTestId('frame-text-box').waitFor();
+        // words that are not done yet are on this computer
+        await until(() => p.evaluate(() => Object.values(localStorage).some((v) => v.includes('Đang gõ dở'))), 'the words are kept while they are typed');
+        await p.keyboard.press('Enter');
+        await leave();
+        await until(async () => (await bytesOf('still')).includes('<h1>Đang gõ dở</h1>'), 'the words are saved');
+        await undoAll();
+        await until(async () => (await bytesOf('still')) === FRAMES.still, 'the first bytes');
+      });
+      await s.step('a change made while a newer version is on its way is not swallowed: it asks whose to keep', async () => {
+        const b = await frameOf('still');
+        await open('still');
+        await pick('#c3');
+        let free;
+        const wait = new Promise((r) => (free = r));
+        const source = (u) => u.pathname.endsWith(`/boards/${b.id}/source`);
+        await p.route(source, async (r) => { await wait; await r.continue(); });
+        const asked = p.waitForRequest((r) => source(new URL(r.url())));
+        const rev = (await frameOf('still')).content.rev;
+        const q = await api('PUT', `/canvases/${cv}/boards/${b.id}/content`, { files: [{ path: 'index.html', text: FRAMES.still.replace('Chào', 'Ada chào') }], entry: 'index.html', base_content_rev: rev }, 'Ada');
+        if (!q.ok()) throw new Error('Ada: ' + (await q.text()));
+        await asked;
+        await p.keyboard.press('Delete');
+        await until(async () => (await order()).length === 2, 'the card is gone');
+        free();
+        await p.waitForTimeout(500);
+        await p.unroute(source);
+        same(await order(), ['c1', 'c2'], 'the change is still there');
+        await leave();
+        const mine = p.getByRole('button', { name: /^Keep mine/ }).first();
+        await mine.waitFor();
+        await mine.click();
+        await until(async () => !(await bytesOf('still')).includes('id="c3"'), 'mine is kept');
+        await api('PUT', `/canvases/${cv}/boards/${b.id}/content`, { files: [{ path: 'index.html', text: FRAMES.still }], entry: 'index.html', base_content_rev: (await frameOf('still')).content.rev }, 'Ada');
+        await show();
+      });
+      await s.step('a frame deleted while somebody is inside comes back with what they had just changed', async () => {
+        await open('still');
+        await p.mouse.dblclick(...mid(await at('h1')));
+        await p.getByTestId('frame-text-box').waitFor();
+        await p.keyboard.type('Vừa sửa');
+        await p.keyboard.press('Enter');
+        await label('still').click({ button: 'right' });
+        await p.getByRole('menuitem', { name: /^Delete frame/ }).click();
+        const deleted = p.getByTestId('canvas-message').filter({ hasText: 'Deleted “still”.' });
+        await deleted.waitFor();
+        same(await p.getByText('deleted somewhere else').count(), 0, 'who deleted it');
+        await deleted.getByRole('button', { name: 'Undo' }).click();
+        await until(async () => (await bytesOf('still')).includes('<h1>Vừa sửa</h1>'), 'back, with the new title');
+      });
+      await s.step('a list the frame sorts itself asks before its order is changed', async () => {
+        await open('sorted');
+        await pick('#A');
+        await p.keyboard.press('ArrowUp');
+        await p.getByTestId('frame-edit-ask').getByRole('button', { name: 'Cancel' }).click();
+        same(await look((d) => [...d.querySelectorAll('.row')].map((r) => r.id)), ['B', 'C', 'A'], 'the order');
+        await leave();
+        same(await bytesOf('sorted'), FRAMES.sorted, 'nothing changed');
+      });
+      await s.step('a frame with a picture from another site in a drawing opens; what is written can be changed', async () => {
+        await open('foreign');
+        same(await look((d) => d.querySelector('#made').textContent), 'Đã vẽ', 'the drawing was made');
+        await p.mouse.dblclick(...mid(await at('#made')));
+        await p.getByTestId('canvas-message').filter({ hasText: 'a drawing that cannot be kept, so ask AI' }).getByRole('button', { name: 'OK' }).click();
+        await p.mouse.dblclick(...mid(await at('h1')));
+        await p.getByTestId('frame-text-box').waitFor();
+        await p.keyboard.type('Bản đồ mới');
+        await p.keyboard.press('Enter');
+        await leave();
+        await until(async () => (await bytesOf('foreign')) === FRAMES.foreign.replace('Bản đồ', 'Bản đồ mới'), 'only the title');
+      });
       await s.step('somebody else holds the frame, and a narrow window reaches every control', async () => {
         const b = await frameOf('still');
         await open('still');

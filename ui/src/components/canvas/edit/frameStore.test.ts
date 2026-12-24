@@ -75,13 +75,19 @@ describe('the pages of the frames changed by hand', () => {
 
   it('a save that is refused keeps the words here, and Try again sends them over the newer frame', async () => {
     await store.load('b_1', 3);
-    api.saveBoardContent.mockRejectedValueOnce({ response: { status: 409, data: { detail: { rev: 4 } } } });
+    api.saveBoardContent.mockRejectedValueOnce({
+      response: {
+        status: 409,
+        data: { detail: { code: 'board_conflict', latest_content_rev: 4, latest_author: 'Ada' } },
+      },
+    });
     store.set('b_1', '<p>mine</p>');
     expect(await flush('b_1')).toBe(false);
     expect(store.state()).toBe('failed');
     expect(events.failed).toHaveBeenCalledTimes(1);
     expect(readDraft('cv_1', 'b_1')?.files[0].text).toBe('<p>mine</p>');
-    const again = store.retry('b_1', 4);
+    // what the server says is newer is what the card hands back
+    const again = store.retry('b_1', store.get('b_1')?.failure?.latestRev);
     await vi.runOnlyPendingTimersAsync();
     expect(await again).toBe(true);
     expect(api.saveBoardContent).toHaveBeenLastCalledWith(
@@ -113,5 +119,43 @@ describe('the pages of the frames changed by hand', () => {
     expect(api.saveBoardContent).not.toHaveBeenCalled();
     expect(store.state()).toBe('saved');
     expect(readDraft('cv_1', 'b_1')).toBeNull();
+  });
+
+  it('keeps a change made while the newer page was on its way, instead of the page that arrives', async () => {
+    const f = await store.load('b_1', 3);
+    rev = 4;
+    const newer = store.load('b_1', 4);
+    store.set('b_1', '<p>mine</p>');
+    expect(await newer).toBe(f);
+    expect(store.get('b_1')?.text).toBe('<p>mine</p>');
+    // and a gesture that has not changed anything yet keeps the page it started on
+    store.forget('b_1');
+    rev = 4;
+    const old = await store.load('b_1', 4);
+    rev = 5;
+    expect(await store.load('b_1', 5, () => true)).toBe(old);
+    expect(await store.load('b_1', 5)).not.toBe(old);
+  });
+
+  it('keeps words that are still being typed on this computer, and lets go of them when nothing came of it', async () => {
+    await store.load('b_1', 3);
+    store.jot('b_1', '<p>half a w</p>');
+    expect(readDraft('cv_1', 'b_1')?.files[0].text).toBe('<p>half a w</p>');
+    store.unjot('b_1');
+    expect(readDraft('cv_1', 'b_1')).toBeNull();
+    store.set('b_1', '<p>two</p>');
+    store.jot('b_1', '<p>two and</p>');
+    store.unjot('b_1');
+    expect(readDraft('cv_1', 'b_1')?.files[0].text).toBe('<p>two</p>');
+  });
+
+  it('keeps what was not saved of a frame that somebody deleted', async () => {
+    await store.load('b_1', 3);
+    expect(store.orphan('b_1')).toBe(false);
+    await store.load('b_1', 3);
+    store.set('b_1', '<p>two</p>');
+    expect(store.orphan('b_1')).toBe(true);
+    expect(store.get('b_1')).toBeUndefined();
+    expect(readDraft('cv_1', 'b_1')?.files[0].text).toBe('<p>two</p>');
   });
 });

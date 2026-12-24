@@ -170,6 +170,30 @@ describe('typing in place', () => {
   });
 });
 
+describe('spaces and line breaks while typing', () => {
+  /** In a page with a window, which knows the styles. */
+  const show = (source: string) => {
+    document.replaceChildren(document.importNode(load(source).documentElement, true));
+    return document.querySelector<HTMLElement>('#p')!;
+  };
+  it('keeps a space that does not break', () => {
+    const t = typeOver(runIn(show('<p id="p">\n  120\u00a0000  VND\n</p>'))!);
+    expect(t.first).toBe('120\u00a0000 VND');
+  });
+
+  it('a new line shows only where it was typed, not where the page is written over several lines', () => {
+    const p = show('<p id="p">Hello\n  there <b>very\n  bold</b> and\n  more</p>');
+    const was = p.innerHTML;
+    const node = p.firstChild as Text;
+    const t = typeOver({ el: p, node, child: 0 });
+    t.show('Hello there\nnew');
+    expect(p.textContent).toBe('Hello there\nnew very bold and more');
+    expect(t.others.map((o) => o.text)).toEqual([' and more', 'very bold']);
+    t.end();
+    expect(p.innerHTML).toBe(was);
+  });
+});
+
 describe('where a dragged thing lands', () => {
   const box = (el: Element, x: number, y: number, width: number, height: number) =>
     vi.spyOn(el, 'getBoundingClientRect').mockReturnValue(new DOMRect(x, y, width, height));

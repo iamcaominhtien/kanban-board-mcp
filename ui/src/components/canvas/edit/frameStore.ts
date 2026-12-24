@@ -92,8 +92,11 @@ export class FrameStore {
     return f.text;
   }
 
-  /** Load a frame's page unless it is at hand and nobody changed it since. */
-  load(boardId: string, rev: number): Promise<OpenFile> {
+  /**
+   * Load a frame's page unless it is at hand and nobody changed it since.
+   * @param busy - Whether somebody is in the middle of a change to the page that is at hand; it then stays.
+   */
+  load(boardId: string, rev: number, busy: () => boolean = () => false): Promise<OpenFile> {
     const had = this.open.get(boardId);
     if (had && (had.saver.dirty || rev <= had.saver.rev)) return Promise.resolve(had);
     const running = this.loading.get(boardId);
@@ -102,6 +105,8 @@ export class FrameStore {
       .then((src) => {
         const text = src.files.find((x) => x.path === src.entry)?.text;
         if (text === undefined) throw new Error('This frame has no page to edit');
+        // Changed here while the newer page was on its way: that change stays, and saving it asks whose to keep
+        if (had && this.open.get(boardId) === had && (had.saver.dirty || busy())) return had;
         return this.put(boardId, src.entry, src.files, text, src.rev ?? 0);
       })
       .finally(() => this.loading.delete(boardId));
@@ -169,6 +174,19 @@ export class FrameStore {
     } catch {
       return false;
     }
+  }
+
+  /** Keep words that are still being typed, in case the page is closed before they are done. */
+  jot(boardId: string, text: string): void {
+    const f = this.open.get(boardId);
+    if (f) this.keep(f, { rev: f.saver.rev, text });
+  }
+
+  /** The typing ended without a change: only what was changed before is kept. */
+  unjot(boardId: string): void {
+    const f = this.open.get(boardId);
+    if (f?.saver.dirty) this.jot(boardId, f.text);
+    else if (f) dropDraft(this.canvasId, boardId);
   }
 
   /** What is left on this computer from a time before that never reached the server. `older` when the frame moved on. */
@@ -246,6 +264,18 @@ export class FrameStore {
     f.saver.again();
     f.saver.edit(text);
     this.events.changed();
+  }
+
+  /**
+   * The frame was deleted somewhere else. What was not saved stays on this computer, for when it is brought back.
+   * @returns Whether there was something.
+   */
+  orphan(boardId: string): boolean {
+    const f = this.open.get(boardId);
+    const kept = f?.saver.dirty ? f.text : null;
+    this.forget(boardId);
+    if (f && kept !== null) this.keep(f, { rev: f.saver.rev, text: kept });
+    return kept !== null;
   }
 
   /** Give up the unsaved change and take the frame as the server has it next time. */

@@ -11,6 +11,8 @@ interface Props {
   ender: MutableRefObject<(() => void) | null>;
   /** `null` when the words are as they were. */
   onDone: (words: string | null, typing: Typing) => void;
+  /** The words so far, a moment after each pause: they are kept in case the page is closed. */
+  onJot: (words: string, typing: Typing) => void;
   /** The words changed: what is drawn around the element is measured again. */
   onShown: () => void;
 }
@@ -22,7 +24,7 @@ const LONG = /^(p|blockquote|pre|figcaption)$/;
  * Typing words in the place where they stand. The frame itself hears nothing: a text field nobody sees takes the keys,
  * the frame shows what it holds, and the caret and the selection are drawn over it.
  */
-export function TextBox({ run, zoom, ender, onDone, onShown }: Props) {
+export function TextBox({ run, zoom, ender, onDone, onJot, onShown }: Props) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const typing = useRef<Typing | null>(null);
   const [, draw] = useReducer((n: number) => n + 1, 0);
@@ -33,11 +35,29 @@ export function TextBox({ run, zoom, ender, onDone, onShown }: Props) {
   const shown = useRef(onShown);
   shown.current = onShown;
 
+  const jot = useRef(onJot);
+  jot.current = onJot;
+  useEffect(() => {
+    const away = () => {
+      const t = typing.current;
+      const field = ref.current;
+      window.clearTimeout(pause.current);
+      if (!ended.current && t && field && field.value !== t.first) jot.current(field.value, t);
+    };
+    window.addEventListener('pagehide', away);
+    return () => {
+      window.removeEventListener('pagehide', away);
+      window.clearTimeout(pause.current);
+    };
+  }, []);
+  const pause = useRef<number | undefined>(undefined);
+
   const finish = () => {
     const t = typing.current;
     const field = ref.current;
     if (ended.current || !t || !field) return;
     ended.current = true;
+    window.clearTimeout(pause.current);
     const words = field.value;
     t.end();
     done.current(words === t.first ? null : words, t);
@@ -101,7 +121,7 @@ export function TextBox({ run, zoom, ender, onDone, onShown }: Props) {
     const x = r ? (newLine || !prev.length ? r.left : r.right) : own.left;
     caret = { left: x * zoom, top: (r?.top ?? own.top) * zoom, height: (r?.height ?? own.height) * zoom };
   }
-  const css = run.el.isConnected ? run.el.ownerDocument.defaultView!.getComputedStyle(run.el) : null;
+  const css = run.el.ownerDocument.defaultView?.getComputedStyle(run.el) ?? null;
 
   useEffect(() => shown.current(), [field?.value]);
 
@@ -187,7 +207,10 @@ export function TextBox({ run, zoom, ender, onDone, onShown }: Props) {
           }),
         }}
         onInput={(e) => {
-          t?.show(e.currentTarget.value);
+          const words = e.currentTarget.value;
+          t?.show(words);
+          window.clearTimeout(pause.current);
+          pause.current = window.setTimeout(() => t && !ended.current && jot.current(words, t), 600);
           shown.current();
           draw();
         }}

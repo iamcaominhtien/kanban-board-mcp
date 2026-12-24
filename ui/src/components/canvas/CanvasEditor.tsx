@@ -70,6 +70,7 @@ import { RecentlyDeleted } from './safety/RecentlyDeleted';
 import { askWords } from './safety/askWords';
 import { openInNewWindow, openInWorkspaceTab } from '../workspace/workspaceWindow';
 import { BoardAnnotator, type CommentDrawMode } from './BoardAnnotator';
+import { FrameGuard } from './edit/FrameGuard';
 import { FrameEditor, type FrameEditorHandle } from './edit/FrameEditor';
 import { FrameStore } from './edit/frameStore';
 import type { CanvasFailure } from '../../api/canvases';
@@ -1138,12 +1139,40 @@ export function CanvasEditor({
   const gone = !!inside && !!doc && !doc.boards.some((b) => b.id === inside);
   const elsewhere = !!inside && (sel.length !== 1 || sel[0] !== inside || version !== null || tryId !== null);
   useEffect(() => {
-    if (gone && insideRef.current) {
-      store.forget(insideRef.current);
-      say('This frame was deleted somewhere else.');
+    const id = insideRef.current;
+    // taken away here (an undone "New frame") nothing has to be said
+    if (gone && id && editor.current.onServer(id)) void store.leave(id);
+    else if (gone && id) {
+      const kept = store.orphan(id);
+      say(
+        kept
+          ? 'This frame was deleted somewhere else. What you changed is kept on this computer.'
+          : 'This frame was deleted somewhere else.',
+        {
+          label: 'Recently deleted',
+          run: () => showDeletedRef.current(),
+        },
+      );
     }
     if (gone || elsewhere) void leaveFrameRef.current();
   }, [gone, elsewhere, store, say]);
+  /**
+   * Save what was changed by hand in these frames, or in the frames of these pages, before they go: Undo and "Recently
+   * deleted" then bring that back too. `null` when there is nothing to wait for.
+   */
+  const settleFrames = (ids: Set<string>): Promise<boolean> | null => {
+    const changed = (doc?.boards ?? [])
+      .filter((b) => ids.has(b.id) || ids.has(b.page))
+      .map((b) => b.id)
+      .filter((id) => id === insideRef.current || store.get(id)?.saver.dirty);
+    if (!changed.length) return null;
+    return Promise.all(changed.map((id) => (id === insideRef.current ? leaveFrame() : store.leave(id)))).then(
+      async (ok) => {
+        await new Promise((told) => window.setTimeout(told));
+        return ok.every(Boolean);
+      },
+    );
+  };
   /** The code view and the files of a frame work on what the server has. */
   const openCode = (id: string) =>
     void (inside === id ? leaveFrame() : store.leave(id)).then((ok) => {
@@ -1156,6 +1185,9 @@ export function CanvasEditor({
       say(HELD);
       return;
     }
+    const first = settleFrames(ids);
+    // what could not be saved is told by its own card, and the frame stays
+    if (first) return void first.then((ok) => ok && removeSelectionRef.current(only));
     const frames = only.map(boardById).filter((b): b is CanvasBoard => !!b);
     const carried = frames.some(
       (b) => commentsByBoard[b.id] || doc?.arrows.some((a) => a.from === b.id || a.to === b.id),
@@ -1173,6 +1205,8 @@ export function CanvasEditor({
       },
     });
   };
+  const removeSelectionRef = useRef(removeSelection);
+  removeSelectionRef.current = removeSelection;
   const removeItems = (ids: Set<string>) =>
     ed.mutate((d) => {
       d.pages = d.pages.filter((p) => !ids.has(p.id));
@@ -1189,6 +1223,8 @@ export function CanvasEditor({
       say(HELD);
       return;
     }
+    const first = settleFrames(new Set([pid]));
+    if (first) return void first.then((ok) => ok && deletePageRef.current(pid));
     const n = doc.boards.filter((b) => b.page === pid).length;
     const step = removeItems(new Set([pid]));
     if (pageId === pid) setPageId(orderedPages(doc.pages).find((p) => p.id !== pid)?.id ?? null);
@@ -1203,10 +1239,19 @@ export function CanvasEditor({
       },
     });
   };
+  const deletePageRef = useRef(deletePage);
+  deletePageRef.current = deletePage;
   useEffect(() => {
     if (!ed.held) return;
     say(HELD);
   }, [ed.held, say]);
+  const showDeletedRef = useRef(() => {});
+  showDeletedRef.current = () => {
+    hideMessage();
+    setFocus(false);
+    if (left === 'hidden') setLeft('auto');
+    setFly('deleted');
+  };
   // the frame whose code is open can be deleted by somebody else: say so instead of only closing
   const sourceGone = !!source && !!doc && !doc.boards.some((b) => b.id === source);
   useEffect(() => {
@@ -1214,14 +1259,9 @@ export function CanvasEditor({
     setSource(null);
     say('This frame was deleted somewhere else. What you typed is kept on this computer.', {
       label: 'Recently deleted',
-      run: () => {
-        hideMessage();
-        setFocus(false);
-        if (left === 'hidden') setLeft('auto');
-        setFly('deleted');
-      },
+      run: () => showDeletedRef.current(),
     });
-  }, [sourceGone, say, hideMessage, left, setLeft]);
+  }, [sourceGone, say]);
   // bringing something back: the plane is read again, then the thing is selected and in view
   const onRestored = useCallback(
     async (r: Restored) => {
@@ -2328,7 +2368,6 @@ export function CanvasEditor({
                       ? 'Double click to present'
                       : undefined
               }
-              data-hint-side="top"
               onPointerEnter={() => setPointed(b.id)}
               onPointerLeave={() => setPointed((p) => (p === b.id ? null : p))}
             >
@@ -2653,65 +2692,73 @@ export function CanvasEditor({
         );
       })}
       {insideBoard && (
-        <FrameEditor
+        <FrameGuard
           key={insideBoard.id}
-          handle={frameEditor}
-          canvasId={canvasId}
-          board={insideBoard}
-          store={store}
-          limitBytes={canvas.limits.boardBytes}
-          at={{ left: sx(insideBoard.x), top: sy(insideBoard.y) }}
-          zoom={z}
-          room={{ w: freeW, h: win.h }}
-          clear={{
-            left: chips.current?.offsetWidth ? chips.current.offsetWidth + 24 : 8,
-            right: hiddenTab && !rightOpen ? 140 : 8,
-            height: 62,
-          }}
-          passive={tool !== 'select' || space}
-          entering={entering}
-          host={() => planeRef.current?.querySelector<HTMLElement>(`[data-copy-host="${insideBoard.id}"]`) ?? null}
-          record={ed.recordFrame}
-          merge={ed.mergeFrame}
-          undoTo={(tag) => {
-            hideMessage();
-            ed.undoFrameTo(tag);
-          }}
-          onPress={() => {
-            if (pinDraft && pinText.trim()) {
-              window.setTimeout(() => orAsk(() => undefined), 0);
-              return false;
-            }
-            setPinDraft(null);
-            setThread((t) => (t?.place === 'card' ? null : t));
-            planeRef.current?.focus({ preventScroll: true });
-            return true;
-          }}
-          onPan={(dx, dy) => setView((v) => ({ ...v, x: v.x - dx / v.zoom, y: v.y - dy / v.zoom }))}
-          onMenu={(at, entries, label, testId) => showMenu({ at, entries, label, testId })}
-          onComment={
-            canComment
-              ? (x, y) =>
-                  orAsk(() => {
-                    setThread(null);
-                    setPinText('');
-                    setPinDraft({
-                      boardId: insideBoard.id,
-                      x: Math.min(1, Math.max(0, x)),
-                      y: Math.min(1, Math.max(0, y)),
-                      page: insideBoard.page,
-                      anchor: anchorFor(insideBoard, x, y),
-                    });
-                  })
-              : undefined
-          }
-          onLeave={() => void leaveFrame()}
-          onFail={(e) => {
+          onFault={() => {
             void leaveFrame();
-            fail('Could not open the frame', e);
+            say('Something went wrong in this frame. What you changed before is kept. Open it again to go on.');
           }}
-          say={say}
-        />
+        >
+          <FrameEditor
+            key={insideBoard.id}
+            handle={frameEditor}
+            canvasId={canvasId}
+            board={insideBoard}
+            store={store}
+            limitBytes={canvas.limits.boardBytes}
+            at={{ left: sx(insideBoard.x), top: sy(insideBoard.y) }}
+            zoom={z}
+            room={{ w: freeW, h: win.h }}
+            clear={{
+              left: chips.current?.offsetWidth ? chips.current.offsetWidth + 24 : 8,
+              right: hiddenTab && !rightOpen ? 140 : 8,
+              height: 62,
+            }}
+            passive={tool !== 'select' || space}
+            entering={entering}
+            host={() => planeRef.current?.querySelector<HTMLElement>(`[data-copy-host="${insideBoard.id}"]`) ?? null}
+            record={ed.recordFrame}
+            merge={ed.mergeFrame}
+            undoTo={(tag) => {
+              hideMessage();
+              ed.undoFrameTo(insideBoard.id, tag);
+            }}
+            onPress={() => {
+              if (pinDraft && pinText.trim()) {
+                window.setTimeout(() => orAsk(() => undefined), 0);
+                return false;
+              }
+              setPinDraft(null);
+              setThread((t) => (t?.place === 'card' ? null : t));
+              planeRef.current?.focus({ preventScroll: true });
+              return true;
+            }}
+            onPan={(dx, dy) => setView((v) => ({ ...v, x: v.x - dx / v.zoom, y: v.y - dy / v.zoom }))}
+            onMenu={(at, entries, label, testId) => showMenu({ at, entries, label, testId })}
+            onComment={
+              canComment
+                ? (x, y) =>
+                    orAsk(() => {
+                      setThread(null);
+                      setPinText('');
+                      setPinDraft({
+                        boardId: insideBoard.id,
+                        x: Math.min(1, Math.max(0, x)),
+                        y: Math.min(1, Math.max(0, y)),
+                        page: insideBoard.page,
+                        anchor: anchorFor(insideBoard, x, y),
+                      });
+                    })
+                : undefined
+            }
+            onLeave={() => void leaveFrame()}
+            onFail={(e) => {
+              void leaveFrame();
+              fail('Could not open the frame', e);
+            }}
+            say={say}
+          />
+        </FrameGuard>
       )}
       {pageBoards.map(frameMarks)}
       {canEdit &&

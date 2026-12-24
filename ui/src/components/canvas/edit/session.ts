@@ -4,10 +4,11 @@
  */
 import type { FrameStep } from './history';
 import { drawnPage, makeCopy } from './editCopy';
+import { UNREAD } from './freeze';
 import type { FrameStore, OpenFile } from './frameStore';
 import { moveKbEdits } from './kbEdits';
 import { applyTracked, byId } from './live';
-import { mustAsk, written } from './rules';
+import { mustAsk, rearranged, written } from './rules';
 import { SIZES, followParts, sizedParts, sizeAt, withSize, placeOf } from './sizes';
 import { EditError, applyEdits, headBlock, readHeadBlock, setStyle, together, type Change, type Live } from './source';
 
@@ -167,10 +168,16 @@ export class FrameSession {
     if (!doc) return null;
     if (/<style data-kb-edits>/.test(this.file.text)) {
       // The old editor's rules would win over what is set by hand, so they move onto their elements first
+      let moved: Change | null = null;
       try {
-        this.apply(doc, moveKbEdits(this.file.text));
+        moved = moveKbEdits(this.file.text);
       } catch (e) {
         if (!(e instanceof EditError)) throw e;
+      }
+      if (moved) {
+        // a change that is refused leaves no step of its own behind
+        make(applyEdits(this.file.text, moved.edits));
+        this.apply(doc, moved);
       }
     }
     return this.apply(doc, make(this.file.text), into);
@@ -243,6 +250,17 @@ export class FrameSession {
     return els.some((el) => !!el && el !== this.doc?.body && el !== this.doc?.documentElement && mustAsk(el, page));
   }
 
+  /** Whether a script put the things of any of these boxes in another order than the page has. */
+  shuffled(boxes: (Element | null)[]): boolean {
+    const page = this.writtenPage();
+    return boxes.some((box) => !!box && rearranged(box, page));
+  }
+
+  /** Whether the frame shows a drawing that cannot be read (made with a picture from another site), so not be kept. */
+  get unreadable(): boolean {
+    return !!this.doc?.querySelector(`[${UNREAD}]`);
+  }
+
   /** Give a part the frame draws itself a size: the frame keeps running. */
   sizeDrawn(el: Element, decls: Record<string, string>): number | null {
     const place = placeOf(el);
@@ -282,7 +300,7 @@ export class FrameSession {
    * @param els - Parts to find again in the new copy.
    * @throws When it could not be saved; the frame is then as it was.
    */
-  async keep(els: (Element | null)[]): Promise<{ els: (HTMLElement | null)[]; tag: number }> {
+  async keep(els: (Element | null)[]): Promise<{ els: (HTMLElement | null)[] | null; tag: number }> {
     const { store, boardId } = this.deps;
     const file = this.file;
     // What was changed before goes first, so that a refusal below leaves exactly that
@@ -300,7 +318,9 @@ export class FrameSession {
     const tag = newTag();
     this.deps.record({ kind: 'frame', boardId, path: file.entry, before, after: text, tag });
     await this.rebuild();
-    const doc = this.doc!;
+    const doc = this.doc;
+    // left meanwhile: the frame is kept, and there is nothing on screen to go on with
+    if (this.closed || !doc) return { tag, els: null };
     return { tag, els: places.map((id) => (id === null ? null : byId(doc, id))) };
   }
 

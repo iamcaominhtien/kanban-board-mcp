@@ -14,7 +14,7 @@ import {
   type ReactNode,
   type Ref,
 } from 'react';
-import { boardFileUrl, type CanvasBoard } from '../../../api/canvases';
+import { boardFileUrl, canvasFailure, type CanvasBoard } from '../../../api/canvases';
 import { AskDialog } from '../safety/AskDialog';
 import { FloatBar } from '../shell/PlaneBits';
 import { menuAt, menuAtPoint, type Entries, type MenuAt } from '../shell/PopMenu';
@@ -32,7 +32,7 @@ import { preview, restore, sizeTo, startSize, type Resized, type Start } from '.
 import { runIn, type Run, type Typing } from './runs';
 import { FrameSession, idOf, type Make } from './session';
 import { placeOf } from './sizes';
-import { EditError, duplicate, move, remove, reorder, setStyle, setText, together } from './source';
+import { EditError, duplicate, move, remove, reorder, setStyle, setText, together, applyEdits } from './source';
 import { TextBox } from './TextBox';
 import styles from './FrameEditor.module.css';
 
@@ -289,7 +289,7 @@ export function FrameEditor(props: Props) {
           // the place cannot be named any more
         }
         setSel(same);
-      } else if (selRef.current && !selRef.current.isConnected) setSel(null);
+      } else if (selRef.current && selRef.current.ownerDocument !== session.current?.doc) setSel(null);
       setHover(null);
       setRing(null);
       draw();
@@ -297,17 +297,26 @@ export function FrameEditor(props: Props) {
     [setSel],
   );
 
+  /** Whether a part belongs to the copy that is on screen now (one of a copy taken away still counts as connected). */
+  const here = (el: Element | null | undefined): el is Element =>
+    !!el && el.isConnected && el.ownerDocument === session.current?.doc;
+  // In the middle of typing or a drag nothing is taken from under the hand: `settled` counts their ends
+  const [settled, countSettled] = useReducer((n: number) => n + 1, 0);
+  const typingNow = useRef(false);
+  typingNow.current = !!typing;
+  const busy = useCallback(() => typingNow.current || !!act.current, []);
+
   // somebody else changed the frame, and there is nothing of ours to keep
   const rev = board.content?.rev ?? 0;
   useEffect(() => {
     const s = session.current;
     const f = now.current.store.get(boardId);
-    if (!ready || !s || !f || f.saver.dirty || rev <= f.saver.rev) return;
-    void now.current.store.load(boardId, rev).then(
-      () => again(() => s.rebuild()),
+    if (!ready || !s || !f || busy() || f.saver.dirty || rev <= f.saver.rev) return;
+    void now.current.store.load(boardId, rev, busy).then(
+      (got) => (got === f ? undefined : again(() => s.rebuild())),
       () => undefined,
     );
-  }, [rev, ready, boardId, again]);
+  }, [rev, ready, boardId, again, busy, typing, settled]);
 
   useLayoutEffect(() => {
     session.current?.resize(board.w, board.h);
@@ -354,6 +363,22 @@ export function FrameEditor(props: Props) {
     refusal.current = now.current.say(words, { label: 'OK', run: () => refusal.current?.() });
   };
 
+  // The Undo of that message is for this frame: gone when the frame is left
+  const keptSaid = useRef<(() => void) | null>(null);
+  useEffect(() => () => void keptSaid.current?.(), []);
+  /** Take the frame before a longer change to it. When somebody else has it, `stop` puts back what was begun. */
+  const claim = (stop: () => void) =>
+    void now.current.store
+      .get(boardId)
+      ?.saver.claim()
+      .catch((e: unknown) => {
+        const f = canvasFailure(e);
+        // without a connection the change is kept here and saved later
+        if (f.status !== 423 && !f.holder) return;
+        stop();
+        refuse(`${f.holder ?? 'Somebody else'} is editing this frame. Try again when they finish.`);
+      });
+
   const safely = (f: () => void) => {
     try {
       f();
@@ -366,13 +391,20 @@ export function FrameEditor(props: Props) {
 
   /**
    * Make a change to some parts, after the question when the frame draws one of them itself.
+   * @param boxes - Boxes whose order the change counts on.
    * @param f - Makes it; gets the same parts, which are new ones when the frame was kept as it looks.
    */
-  const change = (els: (Element | null)[], f: (els: (HTMLElement | null)[]) => void) => {
+  const change = (els: (Element | null)[], f: (els: (HTMLElement | null)[]) => void, boxes: Element[] = []) => {
     const s = session.current;
     if (!s) return;
-    if (!s.drawn(els)) return safely(() => f(els as (HTMLElement | null)[]));
+    // a part of a copy that is gone has a number that now belongs to another one
+    if (els.some((el) => el && !here(el))) return draw();
+    if (!s.drawn(els) && !s.shuffled(boxes)) return safely(() => f(els as (HTMLElement | null)[]));
     refusal.current?.();
+    if (s.unreadable) {
+      refuse('Part of this frame is a drawing that cannot be kept, so ask AI to change it instead.');
+      return;
+    }
     if (s.tooBig()) {
       refuse('This frame is too big to change by hand, so ask AI to change it instead.');
       return;
@@ -382,14 +414,18 @@ export function FrameEditor(props: Props) {
       setWorking(true);
       try {
         const kept = await s.keep(els);
-        setWorking(false);
-        setSel(kept.els[0]);
-        setHover(null);
-        now.current.say('This frame now stays as you see it.', {
+        const { undoTo } = now.current;
+        const closeSaid = now.current.say('This frame now stays as you see it.', {
           label: 'Undo',
-          run: () => now.current.undoTo(kept.tag),
+          run: () => undoTo(kept.tag),
         });
-        safely(() => f(kept.els));
+        const parts = kept.els;
+        if (!parts) return;
+        keptSaid.current = closeSaid;
+        setWorking(false);
+        setSel(parts[0]);
+        setHover(null);
+        safely(() => f(parts));
       } catch {
         setWorking(false);
         refuse('The frame could not be changed. Nothing was lost. Try again.');
@@ -408,35 +444,60 @@ export function FrameEditor(props: Props) {
       setRing(null);
       setHover(null);
       setTyping(same);
+      claim(() => {
+        setTyping(null);
+        now.current.store.unjot(boardId);
+      });
     });
   const textRun = (el: HTMLElement, child: number | null): Run | null => {
     if (child === null) return runIn(el);
     const node = Array.from(el.childNodes).filter((n): n is Text => n.nodeType === 3)[child];
     return node ? { el, node, child } : runIn(el);
   };
+  const wordsMake = (run: Run, words: string, t: Typing): Make => {
+    const { text, lines } = t.written(words);
+    return (src) =>
+      together(src, [
+        (x) => setText(x, idOf(run.el), text, run.child),
+        ...(lines ? t.others.map((o) => (x: string) => setText(x, idOf(o.el), o.text, o.child)) : []),
+        ...(lines ? [(x: string) => setStyle(x, idOf(run.el), 'white-space', 'pre-line')] : []),
+      ]);
+  };
+  const jot = (run: Run, words: string, t: Typing) => {
+    const f = now.current.store.get(boardId);
+    if (!f || !here(run.el)) return;
+    try {
+      now.current.store.jot(boardId, applyEdits(f.text, wordsMake(run, words, t)(f.text).edits));
+    } catch {
+      // words that cannot go there are told about when the typing ends
+    }
+  };
   const typed = (run: Run, words: string | null, t: Typing) => {
     setTyping(null);
     const s = session.current;
-    if (words === null || !s) return draw();
+    if (words === null || !s) {
+      now.current.store.unjot(boardId);
+      return draw();
+    }
+    if (!here(run.el)) return draw();
     safely(() => {
-      const { text, lines } = t.written(words);
-      s.commit((src) =>
-        together(src, [
-          (x) => setText(x, idOf(run.el), text, run.child),
-          ...(lines ? [(x: string) => setStyle(x, idOf(run.el), 'white-space', 'pre-line')] : []),
-        ]),
-      );
+      const { text } = t.written(words);
+      s.commit(wordsMake(run, words, t));
       if (!text && run.child === null) s.setEmpty(run.el);
     });
   };
 
   const drop = (el: HTMLElement, d: Drop) =>
-    change([el, d.parent, d.before], ([mine, parent, before]) => {
-      if (!mine || !parent) return;
-      session.current!.commit(placeMake(mine, parent, before));
-      // Moved on screen in a new copy the part is another one
-      if (mine.isConnected) setSel(mine);
-    });
+    change(
+      [el, d.parent, d.before],
+      ([mine, parent, before]) => {
+        if (!mine || !parent) return;
+        session.current!.commit(placeMake(mine, parent, before));
+        // Moved on screen in a new copy the part is another one
+        if (mine.isConnected) setSel(mine);
+      },
+      [el.parentElement, d.parent].filter((b): b is HTMLElement => !!b),
+    );
 
   const styleBy = (el: HTMLElement, decls: Record<string, string>, into?: number) =>
     session.current!.commit(session.current!.styles(el, decls), into);
@@ -739,6 +800,7 @@ export function FrameEditor(props: Props) {
         if (whole(a.el)) return;
         lift(a);
       } else a.moved = true;
+      claim(() => act.current === a && settle(a));
     }
     if (a.kind === 'resize') return pull(a, e);
     a.last = { x: e.clientX, y: e.clientY, ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey };
@@ -757,6 +819,7 @@ export function FrameEditor(props: Props) {
       a.ghost?.remove();
       a.el.removeAttribute('data-kb-lifted');
     }
+    countSettled();
     draw();
   };
 
@@ -772,7 +835,7 @@ export function FrameEditor(props: Props) {
     }
     if (a.kind === 'resize') {
       const { el, decls, drawn, out } = a;
-      if (!decls || !out) return;
+      if (!decls || !out || !here(el)) return;
       return safely(() => void (drawn ? session.current!.sizeDrawn(el, decls) : styleBy(el, decls)));
     }
     if (a.free) {
@@ -1012,17 +1075,16 @@ export function FrameEditor(props: Props) {
   const a = act.current;
   const dragging = !!a?.moved;
   const scaled = (b: Box) => ({ left: b.x * zoom, top: b.y * zoom, width: b.width * zoom, height: b.height * zoom });
-  const live = sel?.isConnected ? sel : null;
+  const live = here(sel) ? sel : null;
   const selBox = live && !entering ? scaled(boxOf(whole(live) ? live.ownerDocument.documentElement : live)) : null;
   if (selBox && live && whole(live))
     Object.assign(selBox, { left: 0, top: 0, width: board.w * zoom, height: board.h * zoom });
-  const pointed =
-    hover?.isConnected && hover !== sel && !dragging && !typing && !passive && !whole(hover) ? hover : null;
-  const ringed = ring?.isConnected ? ring : null;
+  const pointed = here(hover) && hover !== sel && !dragging && !typing && !passive && !whole(hover) ? hover : null;
+  const ringed = here(ring) ? ring : null;
   const resizing = a?.kind === 'resize' && a.moved ? a : null;
   const keyed = !!selBox && live === byKey && !typing && !dragging && !resizing;
   // The word of a guide stands where the badge of the part would
-  const guided = guides.some((g) => g.label && g.line.width === 0);
+  const guided = guides.some((g) => g.label);
   const badgeAt = (b: { left: number; top: number; width: number; height: number }) => {
     // under the part; where the plane ends, over it
     const below = at.top + b.top + b.height + 8;
@@ -1236,6 +1298,7 @@ export function FrameEditor(props: Props) {
             zoom={zoom}
             ender={ender}
             onDone={(words, t) => typed(typing, words, t)}
+            onJot={(words, t) => jot(typing, words, t)}
             onShown={draw}
           />
         )}

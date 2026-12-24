@@ -82,6 +82,20 @@ export function mustAsk(el: Element, source: Document): boolean {
   return !!writtenNothing && Array.from(el.querySelectorAll('*')).some((c) => difference(c, source));
 }
 
+/**
+ * Whether the written things in a box stand in another order than the page has them (a script sorted a list, or put
+ * something in or took it out): a place on screen then says nothing about a place in the page.
+ */
+export function rearranged(box: Element, source: Document): boolean {
+  const ids = (el: Element) =>
+    Array.from(el.children)
+      .map((c) => c.getAttribute('data-kb-id'))
+      .filter((id) => id !== null);
+  const id = box.getAttribute('data-kb-id');
+  const was = box.localName === 'body' ? source.body : id && source.querySelector(`[data-kb-id="${id}"]`);
+  return !!was && ids(box).join() !== ids(was).join();
+}
+
 /** The elements of a page a person could click on. */
 export function clickable(doc: Document): Element[] {
   return Array.from(doc.body?.querySelectorAll('*') ?? []).filter((el) => {
