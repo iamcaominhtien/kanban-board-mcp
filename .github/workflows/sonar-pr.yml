@@ -1,0 +1,49 @@
+name: Sonar
+
+# SonarQube Cloud on a pull request: the bugs, vulnerabilities and code smells in the code it adds or changes (the
+# config is sonar-project.properties). Coverage is slow to measure, so nightly-quality.yml measures it on main.
+#
+# It reports and does not block: the result is a check and a comment of SonarQube Cloud on the pull request.
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'server/**'
+      - 'ui/src/**'
+      - 'desktop/**'
+      - 'sonar-project.properties'
+      - '.github/workflows/sonar-pr.yml'
+
+concurrency:
+  group: sonar-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    name: Code smells
+    # a fork and Dependabot are not given the token
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # all commits, so Sonar knows what is new; the old files themselves are left out
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: |
+            server
+            ui
+            desktop
+      - name: Fetch main's side of the change
+        run: git diff --stat "origin/$GITHUB_BASE_REF...HEAD"
+      - uses: SonarSource/sonarqube-scan-action@v8
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        with:
+          # without this every new line would count as not covered
+          args: -Dsonar.coverage.exclusions=**

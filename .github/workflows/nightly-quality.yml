@@ -2,16 +2,16 @@ name: Nightly quality
 
 # Once a night on main: every test with coverage, the SonarQube Cloud analysis (config: sonar-project.properties),
 # then sonar-digest.py files the result in one GitHub issue labelled `sonarqube` and comments when new issues
-# appear. Pull requests wait only for the fast checks in ci.yml.
+# appear. A pull request gets the code smells of its own change from sonar-pr.yml, without coverage.
 #
 # A night with no new commit on main is skipped (SonarQube already analysed that commit). Run it by hand from the
 # Actions tab ("Run workflow"); tick "force" to analyse again anyway.
 
-# DISABLED: the nightly schedule is turned off (tests and SonarQube no longer run on their own). It can still be run
-# by hand. To turn it back on, restore the schedule below.
+# Started by hand on another branch it runs the tests and keeps their reports, and sends nothing to SonarQube Cloud.
+
 on:
-  # schedule:
-  #   - cron: "17 19 * * *" # 02:17 in Vietnam (UTC+7)
+  schedule:
+    - cron: "17 19 * * *" # 02:17 in Vietnam (UTC+7)
   workflow_dispatch:
     inputs:
       force:
@@ -88,9 +88,17 @@ jobs:
             ${{ env.SERVER_DIR }}/target
           key: cargo-cov-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-${{ hashFiles(format('{0}/Cargo.lock', env.SERVER_DIR)) }}
           restore-keys: cargo-cov-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-
+      # The tests that go through HTTP or MCP start target/debug/kanban-server and skip without it, so it is built
+      # first, and measured too (scripts/test.py runs several test programs at a time)
       - name: Tests with coverage
         working-directory: ${{ env.SERVER_DIR }}
-        run: cargo llvm-cov --workspace --lcov --output-path lcov.info
+        run: |
+          source <(cargo llvm-cov show-env --sh)
+          cargo llvm-cov clean --workspace
+          cargo build -p kanban-server -p kanban-mcp-stdio -p fake-claude
+          status=0; python3 scripts/test.py --workspace || status=$?
+          cargo llvm-cov report --lcov --output-path lcov.info
+          exit "$status"
       # Every clippy finding for SonarQube (ci.yml is the gate that fails on them): the compiler messages only, as
       # `cargo clippy --message-format=json` writes them
       - name: Clippy report
@@ -161,7 +169,7 @@ jobs:
   sonar:
     name: SonarQube Cloud and the report issue
     needs: [check, backend, frontend, desktop]
-    if: ${{ !cancelled() && needs.check.outputs.run == 'true' }}
+    if: ${{ !cancelled() && needs.check.outputs.run == 'true' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
