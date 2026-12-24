@@ -32,6 +32,7 @@ function useBackCloses(open: boolean, close: () => void) {
 
 /** Present on a phone: one frame at a time, the pages and comments in sheets from below. Read only. */
 export function PresentPhone({
+  title,
   name,
   position,
   pageName,
@@ -49,6 +50,8 @@ export function PresentPhone({
   onCopy,
   children,
 }: {
+  /** The canvas. */
+  title: string;
   name: string;
   /** "1 of 3" within the page. */
   position: string;
@@ -87,7 +90,7 @@ export function PresentPhone({
         <button type="button" className={styles.icon} aria-label="Close" onClick={onClose} data-testid="present-exit">
           <ShellIcon name="left" />
         </button>
-        <b>{pageName}</b>
+        <b>{title}</b>
         <button
           type="button"
           className={styles.icon}

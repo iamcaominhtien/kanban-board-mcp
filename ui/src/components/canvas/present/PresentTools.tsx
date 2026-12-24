@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import type { CommentDrawMode } from '../BoardAnnotator';
 import { AskDialog } from '../safety/AskDialog';
 import { PopMenu, menuAt, type Entries, type MenuAt } from '../shell/PopMenu';
@@ -14,7 +15,15 @@ export const COMMENT_WAYS: { mode: CommentDrawMode; label: string; icon: ShellIc
   { mode: 'freehand', label: 'Draw freehand', icon: 'line' },
 ];
 
-export type ToolsMenu = { what: 'size' | 'comment'; at: MenuAt };
+/** `layer`: where the menu is drawn. The bar is placed itself, so a menu inside it would be placed wrongly. */
+export type ToolsMenu = { what: 'size' | 'comment'; at: MenuAt; layer: HTMLElement };
+
+/** A menu of the bar, opened from one of its buttons. */
+export const toolsMenu = (what: ToolsMenu['what'], button: Element): ToolsMenu => ({
+  what,
+  at: menuAt(button),
+  layer: button.closest<HTMLElement>('[data-look]') ?? document.body,
+});
 
 interface Props {
   /** `false`: the frame does not change with width. */
@@ -143,7 +152,7 @@ export function PresentTools(p: Props) {
             aria-label="Frame size"
             aria-haspopup="menu"
             data-testid="present-size"
-            onClick={(e) => p.onMenu(p.menu?.what === 'size' ? null : { what: 'size', at: menuAt(e.currentTarget) })}
+            onClick={(e) => p.onMenu(p.menu?.what === 'size' ? null : toolsMenu('size', e.currentTarget))}
           >
             {Math.round(p.drawn.w)} × {Math.round(p.drawn.h)}
             <ShellIcon name="down" size={12} />
@@ -190,22 +199,24 @@ export function PresentTools(p: Props) {
           'pin',
           (el) => {
             if (p.commentTool) p.onCommentTool(null);
-            else p.onMenu(p.menu?.what === 'comment' ? null : { what: 'comment', at: menuAt(el) });
+            else p.onMenu(p.menu?.what === 'comment' ? null : toolsMenu('comment', el));
           },
           !!p.commentTool,
           { testId: 'present-comment', menu: true },
         )}
       {tool('Notes', 'note', p.onNotes, p.notes)}
       {tool('Focus', 'focus', p.onFocus, p.focus, { testId: 'present-focus' })}
-      {p.menu && (
-        <PopMenu
-          at={p.menu.at}
-          label={p.menu.what === 'size' ? 'Frame size' : 'Comment'}
-          testId={`present-menu-${p.menu.what}`}
-          entries={p.menu.what === 'size' ? sizes : ways}
-          onClose={() => p.onMenu(null)}
-        />
-      )}
+      {p.menu &&
+        createPortal(
+          <PopMenu
+            at={p.menu.at}
+            label={p.menu.what === 'size' ? 'Frame size' : 'Comment'}
+            testId={`present-menu-${p.menu.what}`}
+            entries={p.menu.what === 'size' ? sizes : ways}
+            onClose={() => p.onMenu(null)}
+          />,
+          p.menu.layer,
+        )}
       {custom && (
         <AskDialog
           testId="present-custom"

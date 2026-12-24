@@ -122,7 +122,7 @@ export function LinkSection({
         {!broken && doc.boards.length < 2 && <p className={styles.muted}>Add another frame to link to it.</p>}
         {broken && (
           <>
-            <p className={styles.warn} role="status">
+            <p className={styles.gone} role="status">
               {state?.kind === 'deleted'
                 ? 'The frame this went to was deleted. In Present, clicking says so.'
                 : 'The frame this went to is not on this canvas. In Present, clicking says so.'}

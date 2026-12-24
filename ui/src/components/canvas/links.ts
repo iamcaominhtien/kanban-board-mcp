@@ -10,9 +10,19 @@ const LINKED = `[${LINK}]`;
 /** The id of the frame an element goes to; empty when it goes nowhere. */
 export const linkOf = (el: Element): string => el.getAttribute(LINK)?.trim() ?? '';
 
+/** `closest` that goes on from inside a component (its shadow tree) to the element that holds it. */
+export const closestAcross = (el: Element | null, selector: string): Element | null => {
+  while (el) {
+    const found = el.closest?.(selector) ?? null;
+    if (found) return found;
+    el = (el.getRootNode?.() as ShadowRoot | undefined)?.host ?? null;
+  }
+  return null;
+};
+
 /** The closest element, from `el` outwards, that has a link. */
 export const linkedFrom = (el: Element | null): Element | null => {
-  const found = el?.closest?.(LINKED) ?? null;
+  const found = closestAcross(el, LINKED);
   return found && linkOf(found) ? found : null;
 };
 
@@ -62,26 +72,27 @@ export async function countLinks(
   ids: Set<string>,
   atHand: (b: CanvasBoard) => string | undefined = () => undefined,
 ): Promise<number> {
-  const counts = await Promise.all(
-    boards.map(async (b) => {
-      if (!b.content?.rev || !b.content.entry) return 0;
-      try {
-        let text = atHand(b);
-        if (text === undefined) {
-          const res = await fetch(boardFileUrl(canvasId, b.id, b.content.rev, b.content.entry), {
-            credentials: 'include',
-          });
-          if (!res.ok) return 0;
-          text = await res.text();
-        }
-        if (!text.includes(LINK)) return 0;
-        const page = new DOMParser().parseFromString(text, 'text/html');
-        return linkedIn(page).filter((el) => ids.has(linkOf(el))).length;
-      } catch {
-        return 0;
+  const counts: number[] = [];
+  const count = async (b: CanvasBoard) => {
+    if (!b.content?.rev || !b.content.entry) return 0;
+    try {
+      let text = atHand(b);
+      if (text === undefined) {
+        const res = await fetch(boardFileUrl(canvasId, b.id, b.content.rev, b.content.entry), {
+          credentials: 'include',
+        });
+        if (!res.ok) return 0;
+        text = await res.text();
       }
-    }),
-  );
+      if (!text.includes(LINK)) return 0;
+      const page = new DOMParser().parseFromString(text, 'text/html');
+      return linkedIn(page).filter((el) => ids.has(linkOf(el))).length;
+    } catch {
+      return 0;
+    }
+  };
+  // a few at a time: a canvas may have hundreds of frames
+  for (let i = 0; i < boards.length; i += 6) counts.push(...(await Promise.all(boards.slice(i, i + 6).map(count))));
   return counts.reduce((a, b) => a + b, 0);
 }
 

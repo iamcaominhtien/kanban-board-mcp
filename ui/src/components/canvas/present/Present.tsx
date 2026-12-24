@@ -41,11 +41,26 @@ import { wireFrame, type FrameHooks } from './frameWiring';
 import { LiveThumb } from './LiveThumb';
 import { PresentPhone, type Sheet } from './PresentPhone';
 import { PresentSide } from './PresentSide';
-import { PresentTools, type ToolsMenu } from './PresentTools';
+import { PresentTools, toolsMenu, type ToolsMenu } from './PresentTools';
 import { FRAME_SIZE, clampZoom, deviceOf, drawnSize, scaleFor, type Size, type Zoom } from './size';
 import styles from './Present.module.css';
 
 const PHONE = '(max-width: 760px)';
+
+const TABBED = 'button, a[href], input, textarea, select, iframe, [tabindex], [contenteditable="true"]';
+
+/** Tab goes round inside Present, not into the app behind it. */
+function keepTab(root: HTMLElement, e: KeyboardEvent): void {
+  const all = [...root.querySelectorAll<HTMLElement>(TABBED)].filter(
+    (el) => el.tabIndex >= 0 && !(el as HTMLButtonElement).disabled,
+  );
+  const [first, last] = [all[0], all[all.length - 1]];
+  const at = document.activeElement;
+  const next = e.shiftKey ? (at === first || at === root ? last : null) : at === last ? first : null;
+  if (!next) return;
+  e.preventDefault();
+  next.focus();
+}
 
 function usePhone(): boolean {
   const [phone, setPhone] = useState(() => !!window.matchMedia?.(PHONE).matches);
@@ -111,7 +126,15 @@ export function Present({ request, me, onClose, onEdit }: Props) {
   const flat = useMemo(() => (c ? orderedPages(c.doc.pages).flatMap((p) => orderedBoards(c.doc, p.id)) : []), [c]);
   const frames = useMemo(() => flat.map((b) => b.id), [flat]);
   const threadBoard = threads.find((t) => t.id === request.threadId)?.boardId;
-  const board: CanvasBoard | undefined = emptyPage
+  // asked to show a page that has no frames: that is what is shown, not a frame of another page
+  const askedEmpty =
+    !currentId && !request.boardId && !threadBoard && !!c?.doc.pages.some((p) => p.id === request.pageId)
+      ? flat.some((b) => b.page === request.pageId)
+        ? null
+        : (request.pageId ?? null)
+      : null;
+  const bare = emptyPage ?? askedEmpty;
+  const board: CanvasBoard | undefined = bare
     ? undefined
     : (flat.find((b) => b.id === currentId) ??
       flat.find((b) => b.id === request.boardId) ??
@@ -120,7 +143,7 @@ export function Present({ request, me, onClose, onEdit }: Props) {
       flat[0]);
   const index = board ? flat.indexOf(board) : -1;
   const pages = c ? orderedPages(c.doc.pages) : [];
-  const pageId = emptyPage ?? board?.page ?? pages[0]?.id ?? null;
+  const pageId = bare ?? board?.page ?? pages[0]?.id ?? null;
   const pageName = pages.find((p) => p.id === pageId)?.name ?? '';
   const onPage = board && c ? orderedBoards(c.doc, board.page) : [];
 
@@ -188,14 +211,27 @@ export function Present({ request, me, onClose, onEdit }: Props) {
     setEmptyPage(null);
     setGrid(false);
   };
+  // the way back is for links only: moving on by hand forgets it
+  const trail = useRef<string[]>([]);
+  const backSaid = useRef<(() => void) | null>(null);
+  const moveTo = (id: string) => {
+    trail.current = [];
+    backSaid.current?.();
+    show(id);
+  };
   const go = (dir: 1 | -1) => {
     const next = index < 0 ? undefined : flat[index + dir];
-    if (next) guard(() => show(next.id));
+    if (next) guard(() => moveTo(next.id));
+  };
+  /** A swipe on a phone stays on its page, as Back and Next do. */
+  const goOnPage = (dir: 1 | -1) => {
+    const next = board ? onPage[onPage.indexOf(board) + dir] : undefined;
+    if (next) guard(() => moveTo(next.id));
   };
   const goPage = (id: string) => {
     const first = c ? orderedBoards(c.doc, id)[0] : undefined;
     guard(() => {
-      if (first) show(first.id);
+      if (first) moveTo(first.id);
       else {
         setEmptyPage(id);
         setGrid(false);
@@ -205,11 +241,14 @@ export function Present({ request, me, onClose, onEdit }: Props) {
   const close = () => guard(onClose, true);
 
   // --- links --------------------------------------------------------------
-  const trail = useRef<string[]>([]);
   const back = () => {
-    const last = trail.current.pop();
+    const last = trail.current[trail.current.length - 1];
     setMessage(null);
-    if (last) guard(() => show(last));
+    if (last)
+      guard(() => {
+        trail.current.pop();
+        show(last);
+      });
   };
   const follow = async (to: string) => {
     if (!c || !board) return;
@@ -221,8 +260,8 @@ export function Present({ request, me, onClose, onEdit }: Props) {
         show(target.id);
         const action = { label: 'Back', run: () => backRef.current() };
         const page = pages.find((p) => p.id === target.page)?.name ?? '';
-        if (target.page !== board.page) say(`Went to “${target.name}” on the page ${page}.`, action);
-        else if (phone) say(`Went to “${target.name}”.`, action);
+        if (target.page !== board.page) backSaid.current = say(`Went to “${target.name}” on the page ${page}.`, action);
+        else if (phone) backSaid.current = say(`Went to “${target.name}”.`, action);
         else setMessage(null);
       });
     }
@@ -351,6 +390,7 @@ export function Present({ request, me, onClose, onEdit }: Props) {
     if (document.querySelector('[role="alertdialog"], [data-testid="canvas-image-lightbox"]')) return;
     if (rootRef.current?.querySelector('[role="menu"]')) return;
     const t = e.target as HTMLElement | null;
+    if (e.key === 'Tab' && t?.ownerDocument === document && rootRef.current) keepTab(rootRef.current, e);
     // a field of Present keeps its keys; from a field of the frame only Escape gets here, and it leaves
     if (t?.ownerDocument === document && t.closest('input, textarea, select, [contenteditable=true]')) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -393,7 +433,7 @@ export function Present({ request, me, onClose, onEdit }: Props) {
         c: () => {
           setSide(true);
           const button = rootRef.current?.querySelector('[data-testid="present-comment"]');
-          if (canComment && button) setMenu({ what: 'comment', at: menuAt(button) });
+          if (canComment && button) setMenu(toolsMenu('comment', button));
         },
       });
     if (run[letter]) {
@@ -442,7 +482,7 @@ export function Present({ request, me, onClose, onEdit }: Props) {
     key: (e) => keyRef.current(e),
     active: poke,
     zoom: zoomBy,
-    swipe: go,
+    swipe: phone ? goOnPage : go,
   };
   const loaded = () => {
     const doc = boxRef.current?.querySelector('iframe')?.contentDocument;
@@ -511,7 +551,7 @@ export function Present({ request, me, onClose, onEdit }: Props) {
               interactive
               onLoaded={loaded}
             />
-            {(side || tool) && !phone && (
+            {(side || tool || phone) && (
               <BoardAnnotator
                 boardW={drawn.w}
                 boardH={drawn.h}
@@ -522,9 +562,10 @@ export function Present({ request, me, onClose, onEdit }: Props) {
                 selectedThreadId={selected}
                 onSelectThread={(id) => {
                   setSelected(id);
-                  setSide(true);
+                  if (phone) setSheet('comments');
+                  else setSide(true);
                 }}
-                drawMode={canComment ? tool : null}
+                drawMode={canComment && !phone ? tool : null}
                 onCreate={(a) => {
                   setDraft({ ...a, boardId: board.id });
                   setBody('');
@@ -546,10 +587,11 @@ export function Present({ request, me, onClose, onEdit }: Props) {
       onGo={(t) =>
         guard(() => {
           setSelected(t.id);
-          if (t.boardId) show(t.boardId);
+          if (t.boardId) moveTo(t.boardId);
         })
       }
       onClose={() => (phone ? setSheet(null) : setSide(false))}
+      sheet={phone}
       loading={threadsQ.isLoading}
       ctx={ctx}
     />
@@ -579,7 +621,10 @@ export function Present({ request, me, onClose, onEdit }: Props) {
           <dl className={styles.keys}>
             {[
               ['Previous, next', '← → Space PgUp PgDn'],
+              ['Back after following a link', 'Backspace'],
               ['All frames', 'G'],
+              ['Comment', 'C'],
+              ['Zoom in, zoom out', '+ −'],
               ['Focus: top bar away, tools stay', 'F'],
               ['Back to the automatic fit', '0'],
               ['This list', '?'],
@@ -609,6 +654,7 @@ export function Present({ request, me, onClose, onEdit }: Props) {
     >
       {phone ? (
         <PresentPhone
+          title={c?.title ?? ''}
           name={board?.name ?? ''}
           position={board ? `${onPage.indexOf(board) + 1} of ${onPage.length}` : ''}
           pageName={pageName}
@@ -732,7 +778,7 @@ export function Present({ request, me, onClose, onEdit }: Props) {
                   canvasId={c.id}
                   doc={c.doc}
                   current={boardId}
-                  onPick={(id) => guard(() => show(id))}
+                  onPick={(id) => guard(() => moveTo(id))}
                   onBack={() => setGrid(false)}
                 />
               ) : (
@@ -792,9 +838,11 @@ export function Present({ request, me, onClose, onEdit }: Props) {
                   />
                 </div>
               )}
-              {messages}
+              {(grid || !c || !board) && messages}
               {!grid && c && board && (
                 <div className={styles.dock}>
+                  {/* in the flow of the bar, so that a message never covers it */}
+                  {messages}
                   {strip && onPage.length > 1 && (
                     <div className={styles.strip} data-testid="present-strip">
                       {onPage.map((b) => (
@@ -805,11 +853,12 @@ export function Present({ request, me, onClose, onEdit }: Props) {
                           aria-label={b.name}
                           title={b.name}
                           aria-current={b.id === board.id ? 'true' : undefined}
-                          onClick={() => guard(() => show(b.id))}
+                          onClick={() => guard(() => moveTo(b.id))}
                         >
                           <span className={styles.small}>
                             <LiveThumb canvasId={c.id} board={b} w={96} h={64} />
                           </span>
+                          <span>{b.name}</span>
                         </button>
                       ))}
                     </div>

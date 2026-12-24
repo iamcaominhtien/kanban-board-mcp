@@ -348,6 +348,12 @@ select.field:focus-visible {
   background: var(--lk-warn-soft);
   color: var(--lk-warn-text);
 }
+.gone {
+  margin: 0;
+  color: var(--lk-danger);
+  font-size: 12px;
+  line-height: 1.5;
+}
 .never {
   background: var(--lk-danger-soft);
   color: var(--lk-danger);

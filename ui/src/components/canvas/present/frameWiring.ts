@@ -3,7 +3,7 @@
  * tab, and the keys, the pointer and the wheel reach Present although the focus is inside the frame.
  * Nothing done here is written to the frame's page.
  */
-import { LINK, linkOf, linkedFrom, linkedIn } from '../links';
+import { LINK, closestAcross, linkOf, linkedFrom, linkedIn } from '../links';
 import { WEB } from '../props/LinkSection';
 
 export interface FrameHooks {
@@ -16,15 +16,45 @@ export interface FrameHooks {
   swipe: (dir: 1 | -1) => void;
 }
 
-/** Where typed characters and arrows belong to the field itself. */
+/** Where typed characters and arrows belong to the field itself, a widget of the frame's own included. */
 const TYPES_IN =
   'textarea, select, [contenteditable]:not([contenteditable="false"]), ' +
-  'input:not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="image"])';
+  'input:not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="image"]), ' +
+  ['slider', 'spinbutton', 'textbox', 'searchbox', 'combobox', 'listbox', 'menu', 'menubar', 'grid', 'tree']
+    .concat('tablist', 'radiogroup')
+    .map((role) => `[role="${role}"]`)
+    .join(', ');
 /** What Space and Enter already press. */
-const PRESSES = 'a[href], button, summary, label, input, [role="button"]';
+const PRESSES =
+  'a[href], button, summary, label, input, [role="button"], [role="tab"], [role="switch"], [role="checkbox"], ' +
+  '[role="menuitem"]';
 const FOCUSES = 'a[href], button, input, select, textarea, [tabindex]';
 
 const wired = new WeakSet<Document>();
+
+/** Where an ordinary link of the frame goes, and in which window; `null` for one with no address. */
+function addressOf(a: Element | null): { address: string; target: string } | null {
+  if (!a) return null;
+  const address = a.getAttribute('href') ?? a.getAttributeNS('http://www.w3.org/1999/xlink', 'href') ?? '';
+  const target = a.getAttribute('target') ?? a.ownerDocument.querySelector('base[target]')?.getAttribute('target');
+  return address ? { address: address.trim(), target: target ?? '' } : null;
+}
+
+/**
+ * Whether a link can be followed without leaving the frame: a place in its page, a script of its own, or another page
+ * file kept in the frame's folder. Any other would draw the app, or nothing, in the frame or over Present.
+ */
+function stays(doc: Document, { address, target }: { address: string; target: string }): boolean {
+  if (address.startsWith('#') || /^javascript:/i.test(address)) return true;
+  if (target && target !== '_self') return false;
+  try {
+    const folder = new URL('.', doc.baseURI).href;
+    const next = new URL(address, doc.baseURI);
+    return next.href.startsWith(folder) && /\.html?$/i.test(next.pathname);
+  } catch {
+    return false;
+  }
+}
 
 /** Wires one loaded page of a frame; a page that is already wired is left as it is. */
 export function wireFrame(doc: Document, hooks: () => FrameHooks, accent: string): void {
@@ -36,16 +66,27 @@ export function wireFrame(doc: Document, hooks: () => FrameHooks, accent: string
     `[${LINK}]:not([${LINK}=""]):hover,[${LINK}]:not([${LINK}=""]):focus-visible` +
     `{outline:2px solid ${accent}!important;outline-offset:2px!important}`;
   (doc.head ?? doc.documentElement).appendChild(style);
-  // Tab reaches every linked element, also one that is only a box or words
-  const reachable = () => {
-    for (const el of linkedIn(doc)) if (!el.matches(FOCUSES)) el.setAttribute('tabindex', '0');
+  const styled = new WeakSet<ShadowRoot>();
+  // Tab reaches every linked element, also one that is only a box or words, and one inside a component
+  const reachable = (root: Document | ShadowRoot = doc) => {
+    for (const el of linkedIn(root)) if (!el.matches(FOCUSES)) el.setAttribute('tabindex', '0');
+    for (const el of root.querySelectorAll('*')) {
+      const inside = el.shadowRoot;
+      if (!inside) continue;
+      if (!styled.has(inside)) {
+        styled.add(inside);
+        inside.appendChild(style.cloneNode(true));
+      }
+      reachable(inside);
+    }
   };
   reachable();
   const Observer = doc.defaultView?.MutationObserver;
-  if (Observer && doc.body) new Observer(reachable).observe(doc.body, { childList: true, subtree: true });
+  if (Observer && doc.body) new Observer(() => reachable()).observe(doc.body, { childList: true, subtree: true });
 
   const at = (e: Event) => {
-    const t = e.target as Node | null;
+    // the first of the path: from inside a component the target says only the component
+    const t = (e.composedPath()[0] ?? e.target) as Node | null;
     return (t && t.nodeType !== 1 ? t.parentElement : (t as Element | null)) ?? null;
   };
   doc.addEventListener(
@@ -59,11 +100,12 @@ export function wireFrame(doc: Document, hooks: () => FrameHooks, accent: string
         hooks().follow(linkOf(linked));
         return;
       }
-      const address = el?.closest('a[href]')?.getAttribute('href') ?? '';
-      if (WEB.test(address)) {
+      const to = addressOf(closestAcross(el, 'a, area'));
+      if (!to) return;
+      if (WEB.test(to.address)) {
         e.preventDefault();
-        window.open(address, '_blank', 'noopener,noreferrer');
-      }
+        window.open(to.address, '_blank', 'noopener,noreferrer');
+      } else if (!stays(doc, to)) e.preventDefault();
     },
     true,
   );
@@ -74,14 +116,14 @@ export function wireFrame(doc: Document, hooks: () => FrameHooks, accent: string
     (e) => {
       hooks().active();
       const el = at(e);
-      if (e.key !== 'Escape' && el?.closest(TYPES_IN)) return;
+      if (e.key !== 'Escape' && closestAcross(el, TYPES_IN)) return;
       const linked = linkedFrom(el);
-      if (e.key === 'Enter' && linked && linked === el && !el.matches(PRESSES)) {
+      if (e.key === 'Enter' && linked && linked === el && !el?.matches(PRESSES)) {
         e.preventDefault();
         hooks().follow(linkOf(linked));
         return;
       }
-      if ((e.key === ' ' || e.key === 'Enter') && el?.closest(PRESSES)) return;
+      if ((e.key === ' ' || e.key === 'Enter') && closestAcross(el, PRESSES)) return;
       hooks().key(e);
     },
     true,

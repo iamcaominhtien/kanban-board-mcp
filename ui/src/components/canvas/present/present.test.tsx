@@ -112,28 +112,29 @@ vi.mock('../../../api/client', () => ({
   },
 }));
 
-function Opener({ threadId }: { threadId?: string }) {
+function Opener({ threadId, pageId }: { threadId?: string; pageId?: string }) {
   const api = useCanvas();
   return (
-    <button type="button" onClick={() => api.present({ id: 'cv_12345678', threadId })}>
+    <button type="button" onClick={() => api.present({ id: 'cv_12345678', threadId, pageId })}>
       view
     </button>
   );
 }
 
-async function open(threadId?: string) {
+async function open(threadId?: string, pageId?: string) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={qc}>
       <ToastProvider>
         <CanvasProvider>
-          <Opener threadId={threadId} />
+          <Opener threadId={threadId} pageId={pageId} />
         </CanvasProvider>
       </ToastProvider>
     </QueryClientProvider>,
   );
   fireEvent.click(screen.getByText('view'));
-  await waitFor(() => expect(screen.getByTestId('present-board').querySelector('iframe')).toBeTruthy());
+  if (pageId) await screen.findByTestId('canvas-present');
+  else await waitFor(() => expect(screen.getByTestId('present-board').querySelector('iframe')).toBeTruthy());
 }
 
 const at = () => screen.getByTestId('present-position').textContent;
@@ -267,6 +268,16 @@ describe('moving through the frames', () => {
 });
 
 describe('links', () => {
+  test('moving on by hand forgets the way back', async () => {
+    await open();
+    await click(load('<b data-kb-link="b_cccccccc">Go</b>'), 'b');
+    press('ArrowLeft');
+    expect(here()).toBe('b_bbbbbbbb');
+    expect(screen.queryByTestId('present-message')).toBeNull();
+    press('Backspace');
+    expect(here()).toBe('b_bbbbbbbb');
+  });
+
   test('a linked element goes to its frame, and Backspace comes back', async () => {
     await open();
     const doc = load('<button data-kb-link="b_bbbbbbbb"><span>Sign in</span></button>');
@@ -331,6 +342,46 @@ describe('links', () => {
       doc.querySelector('input')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     });
     expect(screen.queryByTestId('canvas-present')).toBeNull();
+  });
+});
+
+describe('the view', () => {
+  test('a menu of the bar, and a message, are drawn where they do not move the view', async () => {
+    await open();
+    press('c');
+    const menu = await screen.findByTestId('present-menu-comment');
+    // a menu inside the bar would be placed from the bar, far below the window
+    expect(screen.getByTestId('present-tools').contains(menu)).toBe(false);
+    expect(screen.getByTestId('canvas-present').contains(menu)).toBe(true);
+    press('Escape', menu.querySelector('[role^="menuitem"]')!);
+    await click(load('<b data-kb-link="b_cccccccc">Go</b>'), 'b');
+    // the message is in the flow above the bar, not over it
+    expect(screen.getByTestId('present-message').parentElement).toBe(screen.getByTestId('present-tools').parentElement);
+  });
+
+  test('Tab goes round inside Present', async () => {
+    await open();
+    const root = screen.getByTestId('canvas-present');
+    const all = [...root.querySelectorAll<HTMLElement>('button, iframe, [tabindex]')].filter(
+      (el) => el.tabIndex >= 0 && !(el as HTMLButtonElement).disabled,
+    );
+    all[all.length - 1].focus();
+    press('Tab', all[all.length - 1]);
+    expect(document.activeElement).toBe(all[0]);
+    fireEvent.keyDown(all[0], { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(all[all.length - 1]);
+  });
+
+  test('the small frames are named', async () => {
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: 'Small frames' }));
+    expect(screen.getByTestId('present-strip').textContent).toBe('WelcomePassword');
+  });
+
+  test('a page with no frames says so, not the frame of another page', async () => {
+    await open(undefined, 'p_3');
+    expect(await screen.findByText('This page has no frames yet.')).toBeTruthy();
+    expect(screen.queryByTestId('present-board')).toBeNull();
   });
 });
 
@@ -404,9 +455,42 @@ describe('on a phone', () => {
     }));
   });
 
+  test('a swipe on the frame stops at the end of its page', async () => {
+    await open();
+    const swipe = async () => {
+      const doc = load('<p>x</p>');
+      const touch = (type: string, key: string, x: number) => {
+        const e = new Event(type, { bubbles: true });
+        Object.defineProperty(e, key, { value: [{ screenX: x, screenY: 100 }] });
+        doc.querySelector('p')!.dispatchEvent(e);
+      };
+      await act(async () => {
+        touch('touchstart', 'touches', 300);
+        touch('touchend', 'changedTouches', 100);
+      });
+    };
+    await swipe();
+    expect(here()).toBe('b_bbbbbbbb');
+    await swipe();
+    expect(here()).toBe('b_bbbbbbbb');
+  });
+
+  test('a pin opens its comment in the sheet', async () => {
+    threads = [thread('t1', 1, 'b_aaaaaaaa', 'bigger button')];
+    await open();
+    const pin = await waitFor(() => {
+      const found = screen.getByTestId('present-board').querySelector<HTMLElement>('button');
+      expect(found).toBeTruthy();
+      return found!;
+    });
+    fireEvent.click(pin);
+    expect(screen.getByTestId('present-comments').textContent).toContain('bigger button');
+  });
+
   test('one frame at a time within its page, with the pages in a sheet', async () => {
     await open();
     expect(screen.getByText('Read only on a phone. Edit on a computer.')).toBeTruthy();
+    expect(screen.getByText('Login redesign')).toBeTruthy();
     expect(at()).toBe('1 of 2');
     expect(screen.queryByTestId('present-tools')).toBeNull();
     expect((screen.getByRole('button', { name: /^Back$/ }) as HTMLButtonElement).disabled).toBe(true);
@@ -477,4 +561,52 @@ describe('the parts', () => {
     words.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
     expect(follow).toHaveBeenCalledWith('b_x');
   });
+});
+
+test('a link of the frame that would leave it does nothing; one inside it, or to its own pages, works', () => {
+  const doc = document.implementation.createHTMLDocument();
+  const base = doc.createElement('base');
+  base.href = 'http://here.test/canvases/cv_1/boards/b_1/r/2/index.html';
+  doc.head.append(base);
+  doc.body.innerHTML = [
+    '<a href="/pricing">a</a>',
+    '<a href="../nothing.html">b</a>',
+    '<a href="next.html" target="_top">c</a>',
+    '<a href="#part">d</a>',
+    '<a href="next.html">e</a>',
+    '<a href="javascript:void(0)">f</a>',
+  ].join('');
+  const hooks = { follow: vi.fn(), key: vi.fn(), active: vi.fn(), zoom: vi.fn(), swipe: vi.fn() };
+  wireFrame(doc, () => hooks, '#123456');
+  const stopped = [...doc.querySelectorAll('a')].map((a) => {
+    const e = new MouseEvent('click', { bubbles: true, cancelable: true });
+    // jsdom would follow what is not stopped: stop it after Present has looked
+    let was = false;
+    a.addEventListener('click', (ev) => {
+      was = ev.defaultPrevented;
+      ev.preventDefault();
+    });
+    a.dispatchEvent(e);
+    return was;
+  });
+  expect(stopped).toEqual([true, true, true, false, false, false]);
+});
+
+test('inside a component of a frame: a link is followed, a field keeps its keys, a tab widget its arrows', () => {
+  const doc = document.implementation.createHTMLDocument();
+  doc.body.innerHTML = '<div id="host"></div><div role="tablist"><span tabindex="0">one</span></div>';
+  const inside = doc.getElementById('host')!.attachShadow({ mode: 'open' });
+  inside.innerHTML = '<input><b data-kb-link="b_x">go</b>';
+  const hooks = { follow: vi.fn(), key: vi.fn(), active: vi.fn(), zoom: vi.fn(), swipe: vi.fn() };
+  wireFrame(doc, () => hooks, '#123456');
+  const key = (el: Element, k: string) =>
+    el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, composed: true, cancelable: true }));
+  key(inside.querySelector('input')!, 'g');
+  key(doc.querySelector('span')!, 'ArrowRight');
+  expect(hooks.key).not.toHaveBeenCalled();
+  expect(inside.querySelector('b')!.getAttribute('tabindex')).toBe('0');
+  inside
+    .querySelector('b')!
+    .dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, cancelable: true }));
+  expect(hooks.follow).toHaveBeenCalledWith('b_x');
 });

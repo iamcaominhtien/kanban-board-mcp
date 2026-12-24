@@ -42,6 +42,7 @@ export function PresentSide({
   onSelect,
   onGo,
   onClose,
+  sheet,
   loading,
   ctx,
 }: {
@@ -54,6 +55,8 @@ export function PresentSide({
   /** Show a comment that may be on another frame. */
   onGo: (t: CanvasThread) => void;
   onClose: () => void;
+  /** Shown as a sheet from below, on a phone. */
+  sheet?: boolean;
   loading: boolean;
   ctx: ThreadContext;
 }) {
@@ -81,7 +84,7 @@ export function PresentSide({
       <div className={styles.sideHead}>
         <h2>Comments</h2>
         <button type="button" className={styles.icon} aria-label="Close comments" onClick={onClose}>
-          <ShellIcon name="right" size={14} />
+          <ShellIcon name={sheet ? 'close' : 'right'} size={14} />
         </button>
       </div>
       <div className={styles.sideBody}>

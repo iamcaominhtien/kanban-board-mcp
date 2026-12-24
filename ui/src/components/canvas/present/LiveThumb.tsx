@@ -3,8 +3,8 @@ import { boardFileUrl, type CanvasBoard } from '../../../api/canvases';
 import { boardThumbUrl } from '../BoardFrame';
 
 /**
- * Lightweight live thumbnail for the filmstrip and All-boards grid: only mounts a scaled mini iframe
- * once scrolled into view, cropped to the thumbnail's aspect ratio so tall artboards stay fast.
+ * Lightweight live thumbnail for the filmstrip and All-boards grid: a scaled mini iframe is there only while it is
+ * near the view, cropped to the thumbnail's aspect ratio, so that a canvas with many tall frames stays fast.
  */
 export function LiveThumb({ canvasId, board, w, h }: { canvasId: string; board: CanvasBoard; w: number; h: number }) {
   const ref = useRef<HTMLSpanElement>(null);
@@ -12,23 +12,19 @@ export function LiveThumb({ canvasId, board, w, h }: { canvasId: string; board: 
 
   useEffect(() => {
     const el = ref.current;
-    if (!el || seen) return;
+    if (!el) return;
     if (typeof IntersectionObserver === 'undefined') {
       setSeen(true);
       return;
     }
     const io = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((e) => e.isIntersecting)) {
-          setSeen(true);
-          io.disconnect();
-        }
-      },
-      { rootMargin: '120px' },
+      // the last one says where it is now
+      (entries) => setSeen(entries[entries.length - 1].isIntersecting),
+      { rootMargin: '400px' },
     );
     io.observe(el);
     return () => io.disconnect();
-  }, [seen]);
+  }, [board.kind, board.content]);
 
   if (board.kind !== 'html' || !board.content) {
     return <img src={boardThumbUrl(canvasId, board)} alt="" loading="lazy" />;

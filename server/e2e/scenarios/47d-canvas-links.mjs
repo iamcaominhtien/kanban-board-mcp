@@ -158,6 +158,22 @@ export default {
         await present().waitFor({ state: 'detached' });
         await plane().waitFor();
       });
+      await s.step('the menus of the bar open beside their buttons and nothing scrolls away', async () => {
+        await presentFrom('home');
+        for (const [button, menu] of [['present-comment', 'present-menu-comment'], ['present-size', 'present-menu-size']]) {
+          if (!(await present().getByTestId(button).count())) continue;
+          await present().getByTestId(button).click();
+          const list = p.getByTestId(menu);
+          await list.waitFor();
+          const [at, box] = [await present().getByTestId(button).boundingBox(), await list.boundingBox()];
+          const moved = await present().evaluate((el) => el.scrollTop);
+          if (moved !== 0) throw new Error(`${menu}: the view scrolled by ${moved}`);
+          if (Math.abs(box.y + box.height - at.y) > 40) throw new Error(`${menu}: not beside its button (${box.y + box.height} and ${at.y})`);
+          await p.keyboard.press('Escape');
+          await list.waitFor({ state: 'detached' });
+        }
+        await closePresent();
+      });
       await s.step('a reload and the download keep the links', async () => {
         await show();
         const file = await api('GET', `/canvases/${cv}/download?board_id=${idOf.home}`);

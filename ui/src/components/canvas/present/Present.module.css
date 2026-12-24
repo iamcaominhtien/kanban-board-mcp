@@ -339,6 +339,25 @@
   gap: 6px;
   overflow-x: auto;
 }
+.strip .cell {
+  padding: 0;
+  border: 0;
+  align-items: center;
+}
+.strip .cell > span.small {
+  border: 2px solid transparent;
+}
+.strip .cell[aria-current] > span.small {
+  border-color: var(--lk-accent);
+}
+.strip .cell > span:last-child {
+  max-width: 100px;
+  font-size: 12px;
+  font-weight: 500;
+}
+.strip .cell[aria-current] > span:last-child {
+  font-weight: 800;
+}
 .sep {
   width: 1px;
   height: 20px;
@@ -422,6 +441,13 @@ p.bad {
   font-weight: 800;
   text-decoration: underline;
   cursor: pointer;
+}
+
+.dock > .warn,
+.dock > .toast {
+  position: static;
+  transform: none;
+  pointer-events: auto;
 }
 
 .composer {
