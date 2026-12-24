@@ -19,7 +19,9 @@ const STILL =
   '*, *::before, *::after { animation-delay: -1000s !important; animation-play-state: paused !important; transition: none !important; }';
 
 /** What the edit copy marks for `convert`, which is made from it: the page never sees these. */
-const MARKS = ['id', 'host', 'begin', 'amount', 'empty', 'scroll', 'lifted', 'unread'].map((m) => `data-kb-${m}`);
+const MARKS = ['id', 'host', 'begin', 'amount', 'empty', 'hollow', 'scroll', 'lifted', 'unread'].map(
+  (m) => `data-kb-${m}`,
+);
 
 function stillStyle(doc: Document): HTMLStyleElement {
   const el = styleElement(doc, STILL);

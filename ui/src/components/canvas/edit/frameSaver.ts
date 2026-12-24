@@ -119,6 +119,37 @@ export class FrameSaver {
     return ok && !this.dirty ? true : ok ? this.flush() : false;
   }
 
+  /**
+   * Let something else write the frame (a picture beside its page), in turn with the saves.
+   * @param job - Gets the revision to write over and the page as it is now; resolves to the new revision, and whether
+   *   that page went along.
+   * @throws What the server answered when the frame is somebody else's, or what `job` threw.
+   */
+  async beside<T extends { rev: number; page: boolean }>(job: (rev: number, text: string) => Promise<T>): Promise<T> {
+    while (this.saving) await this.saving;
+    this.rearmIdle();
+    const text = this.text;
+    const run = (async () => {
+      try {
+        await this.hold(true);
+        const out = await job(this.rev, text);
+        this.rev = out.rev;
+        if (out.page) this.saved = text;
+        // what is kept on this computer is now made over the new revision
+        if (this.dirty) this.deps.keep({ rev: this.rev, text: this.text });
+        else this.deps.forget();
+        return out;
+      } finally {
+        this.saving = null;
+      }
+    })();
+    this.saving = run.then(
+      () => true,
+      () => true,
+    );
+    return run;
+  }
+
   /** Try again after a refusal, from the revision the server holds now. */
   retry(rev = this.rev): Promise<boolean> {
     this.rev = rev;

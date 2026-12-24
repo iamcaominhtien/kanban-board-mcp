@@ -9,21 +9,24 @@ export interface Message {
   key: number;
   text: string;
   action?: { label: string; run: () => void };
+  /** It stays until it is answered: it tells about something that was not done. */
+  stay?: boolean;
 }
 
 /** The dark line above the tool bar that says what just happened, with its way back. */
 export function CanvasMessage({ message, onGone }: { message: Message; onGone: () => void }) {
   const [held, setHeld] = useState(false);
   useEffect(() => {
-    if (held) return;
+    if (held || message.stay) return;
     const t = window.setTimeout(onGone, MESSAGE_STAYS_MS);
     return () => window.clearTimeout(t);
-  }, [held, message.key, onGone]);
+  }, [held, message.key, message.stay, onGone]);
   return (
     <div
       className={`${styles.look} ${styles.toast}`}
       role="status"
       data-ui
+      data-message
       data-testid="canvas-message"
       onMouseEnter={() => setHeld(true)}
       onMouseLeave={() => setHeld(false)}
@@ -40,6 +43,11 @@ export function CanvasMessage({ message, onGone }: { message: Message; onGone: (
           }}
         >
           {message.action.label}
+        </button>
+      )}
+      {message.stay && message.action?.label !== 'OK' && (
+        <button type="button" className={styles.btn} onClick={onGone} data-testid="canvas-message-close">
+          Close
         </button>
       )}
     </div>

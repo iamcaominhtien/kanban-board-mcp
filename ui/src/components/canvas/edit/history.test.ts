@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import type { CanvasDoc } from '../../../api/canvases';
 import { CanvasHistory, diffDocs, type Outcome, type Step } from './history';
+import { COMING, applyEdits, duplicate, insert, remove } from './source';
 
 const board = (id: string, x: number, extra: Record<string, unknown> = {}) => ({
   id,
@@ -41,6 +42,92 @@ describe('one history, item by item', () => {
     h.record(step(start, moved));
     const theirs = doc([board('b_1', 100, { rev: 7 }), board('b_2', 900, { rev: 8 })]);
     expect(xs(done(h.undo({ doc: theirs })))).toEqual(['b_1:0', 'b_2:900']);
+  });
+
+  describe('a picture on its way', () => {
+    const hand = (tag: number, before: string, after: string): Step => ({
+      kind: 'frame',
+      boardId: 'b_1',
+      tag,
+      before,
+      after,
+      path: 'index.html',
+    });
+    const box = (mark: string) => `<img ${COMING}="${mark}" alt="" style="height:76px">`;
+    const none = '<img alt="" style="height:76px">';
+    const free = (tag: string) => tag.replace(/ data-kb-coming="[^"]*"/, '');
+    const shown = (tag: string) => free(tag).replace('alt=""', 'alt="a" src="a.png"');
+    const page = (inner: string) => `<body>\n<h1>T</h1>\n${inner}</body>`;
+    const put = (text: string, index: number, markup: string) =>
+      applyEdits(text, insert(text, 0, index, `${markup}\n`).edits);
+    /** The pages after each of: `none` inserted, `a` inserted, `b` inserted, the title taken out. */
+    const four = () => {
+      const h = new CanvasHistory();
+      const texts = [page('')];
+      const next = (text: string) => {
+        h.record(hand(texts.length, texts[texts.length - 1], text));
+        texts.push(text);
+      };
+      next(put(texts[0], 1, none));
+      next(put(texts[1], 2, box('a')));
+      next(put(texts[2], 3, box('b')));
+      next(applyEdits(texts[3], remove(texts[3], 1).edits));
+      return { h, texts };
+    };
+    const undo = (h: CanvasHistory, text: string) =>
+      (h.undo({ doc: doc([]), frameText: () => text }) as { frame: { text: string } }).frame.text;
+
+    test('belongs to the step that made its box, however many look the same, and undo never shows it empty', () => {
+      const { h, texts } = four();
+      const full = texts.map((t) => t.replace(box('b'), shown));
+      expect(h.settleFrame(3, 'b', shown)).toEqual({ boardId: 'b_1', text: full[4], last: false });
+      expect(h.textsOf('b_1')).toEqual([full[0], full[1], full[1], full[2], full[2], full[3], full[3], full[4]]);
+      expect(undo(h, full[4])).toBe(full[3]);
+      // one that was undone meanwhile gets it too
+      const both = full.map((t) => t.replace(box('a'), shown));
+      expect(h.settleFrame(2, 'a', shown)).toEqual({ boardId: 'b_1', text: both[3], last: false });
+      expect(h.textsOf('b_1')).toContain(both[4]);
+    });
+    test('takes its box with it when it does not come: only its own, with the line it stood in', () => {
+      const { h, texts } = four();
+      const left = texts.map((t) => t.replace(`${box('a')}\n`, ''));
+      expect(h.settleFrame(2, 'a', () => null)).toEqual({ boardId: 'b_1', text: left[4], last: false });
+      expect(h.textsOf('b_1')).toEqual([left[0], left[1], left[1], left[3], left[3], left[4]]);
+    });
+    test('is in no redo once it was undone, and nothing is asked', () => {
+      const { h, texts } = four();
+      undo(h, texts[4]);
+      undo(h, texts[3]);
+      expect(h.settleFrame(3, 'b', () => null)).toEqual({ boardId: 'b_1', text: texts[2], last: false });
+      const redone = h.redo({ doc: doc([]), frameText: () => texts[2] });
+      expect(redone.kind).toBe('done');
+      expect(h.canRedo()).toBe(false);
+      expect(h.settleFrame(9, 'b', () => null)).toBeNull();
+    });
+    test('is found by its mark in whatever tag it stands', () => {
+      for (const tag of [
+        `<IMG alt=it's ${COMING}="a" src=a.png>`,
+        `<img alt='>' title="<img src=x>" ${COMING}="a"\n src="b.png"/>`,
+        `<img src=a.png?x=1&y="2" ${COMING}="a">`,
+      ]) {
+        const h = new CanvasHistory();
+        h.record(hand(1, page(''), page(`<img alt="x">${tag}<img alt="y">`)));
+        expect(h.settleFrame(1, 'a', (t) => (t === tag ? '<b>' : t))?.text).toBe(page('<img alt="x"><b><img alt="y">'));
+      }
+    });
+    test('comes to the first box only when its box is duplicated', () => {
+      const text = page(`${box('a')}\n`);
+      const twice = applyEdits(text, duplicate(text, 2).edits);
+      expect(twice.split(COMING)).toHaveLength(2);
+      expect(twice.match(/<img/g)).toHaveLength(2);
+      expect(twice.indexOf(COMING)).toBeLessThan(twice.lastIndexOf('<img'));
+    });
+    test('for a box that was there before is a step of its own, gone when it does not come', () => {
+      const h = new CanvasHistory();
+      h.record(hand(1, page(none), page(box('a'))));
+      expect(h.settleFrame(1, 'a', free)).toEqual({ boardId: 'b_1', text: page(none), last: true });
+      expect(h.canUndo()).toBe(false);
+    });
   });
 
   test('a step on a frame changed since asks first; "Undo anyway" takes back only what the step changed', () => {

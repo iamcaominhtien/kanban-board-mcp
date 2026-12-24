@@ -49,6 +49,13 @@ const element = (n: Node): n is Element => 'tagName' in n;
 const textNode = (n: Node): n is TextNode => n.nodeName === '#text';
 const childrenOf = (n: Node): Node[] => ('childNodes' in n ? n.childNodes : []);
 
+/**
+ * A picture box that waits for its file carries this, with a name no other box has. It finds the box again in every page
+ * the history holds and in every copy, wherever it was moved and however many boxes look the same.
+ */
+export const COMING = 'data-kb-coming';
+/** A page without these marks: nothing is on its way in it. */
+export const unmarked = (page: string) => page.replace(new RegExp(`\\s${COMING}="[^"]*"`, 'g'), '');
 /** The page read once: the elements that are written in the text, by id. */
 export interface Page {
   source: string;
@@ -441,8 +448,8 @@ function rememberAttribute(page: Page, el: Element, name: string, value: string 
   page.source = applyEdits(page.source, [edit]);
 }
 
-/** Read the new start tag alone and refuse the change unless only `style` is different in it. */
-function checkStartTag(page: Page, el: Element, style: string | null, edit: Edit): void {
+/** Read the new start tag alone and refuse the change unless only the attribute `changed` is different in it. */
+function checkStartTag(page: Page, el: Element, changed: string, value: string | null, edit: Edit): void {
   const loc = el.sourceCodeLocation!.startTag!;
   const delta = edit.insert.length - edit.remove.length;
   const was = page.source.slice(loc.startOffset, loc.endOffset);
@@ -454,7 +461,7 @@ function checkStartTag(page: Page, el: Element, style: string | null, edit: Edit
     return probe?.tagName === 'x-probe' ? probe.attrs : null;
   };
   const others = (attrs: Element['attrs']) =>
-    JSON.stringify(attrs.filter((a) => a.name !== 'style').map((a) => [a.name, a.value]));
+    JSON.stringify(attrs.filter((a) => a.name !== changed).map((a) => [a.name, a.value]));
   const before = read(was);
   const after = read(tag);
   const same =
@@ -464,7 +471,7 @@ function checkStartTag(page: Page, el: Element, style: string | null, edit: Edit
     before &&
     after &&
     others(before) === others(after) &&
-    (after.find((a) => a.name === 'style')?.value ?? null) === style;
+    (after.find((a) => a.name === changed)?.value ?? null) === value;
   if (!same) throw new EditError('this element is written in a way that cannot be changed safely');
 }
 
@@ -486,9 +493,45 @@ export function setStyle(source: string, id: number, prop: string, value: string
   // What the browser will read from the new attribute, without reading the whole page again
   const made = parseFragment(`<p ${edit.insert.trim()}></p>`).childNodes[0] as Element | undefined;
   const now = made?.attrs.find((a) => a.name === 'style')?.value ?? null;
-  checkStartTag(page, el, now, edit);
+  checkStartTag(page, el, 'style', now, edit);
   rememberAttribute(page, el, 'style', now, edit);
   return { edits: [edit], live: [{ kind: 'attribute', id, name: 'style', value: now }] };
+}
+
+/** Set one attribute of an element, or take it away with `null`. For its style, use `setStyle`. */
+export function setAttribute(source: string, id: number, name: string, value: string | null): Change {
+  const page = readPage(source);
+  const el = get(page, id);
+  const quoted = value?.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+  const edit = attributeEdit(page, el, name, () => (quoted === undefined ? null : `${name}="${quoted}"`));
+  if (!edit) return { edits: [], live: [] };
+  checkStartTag(page, el, name, value, edit);
+  rememberAttribute(page, el, name, value, edit);
+  return { edits: [edit], live: [{ kind: 'attribute', id, name, value }] };
+}
+
+/**
+ * The page with its `<body>` tag written, when its author left it out: things can only be put in a box that is there.
+ * The page as it was when that would change anything in it.
+ */
+export function withBody(source: string): string {
+  const page = readPage(source);
+  const html = childrenOf(page.tree).filter(element)[0];
+  const body =
+    html &&
+    childrenOf(html)
+      .filter(element)
+      .find((e) => e.tagName === 'body');
+  if (!body || body.sourceCodeLocation?.startTag) return source;
+  const head = childrenOf(html)
+    .filter(element)
+    .find((e) => e.tagName === 'head');
+  const first = childrenOf(body)
+    .map((c) => (c as Element).sourceCodeLocation?.startOffset)
+    .find((o) => o !== undefined);
+  const at = head?.sourceCodeLocation?.endTag?.endOffset ?? first ?? endOf(html);
+  const made = `${source.slice(0, at)}<body>${source.slice(at)}`;
+  return alike(shape(page.tree), shape(parse(made, { sourceCodeLocationInfo: true }))) ? made : source;
 }
 
 /**
@@ -661,6 +704,8 @@ export function duplicate(source: string, id: number): Change {
     )
   )
     text = text.slice(0, loc.startOffset - c.start - 1) + text.slice(loc.endOffset - c.start);
+  // a picture on its way comes to the first one
+  text = unmarked(text);
   const space = /\s*$/.exec(source.slice(0, c.start))![0];
   const index = parent.childNodes.filter(element).indexOf(el) + 1;
   return insert(source, at, index, text + space);

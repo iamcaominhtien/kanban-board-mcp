@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FrameStore, readDraft } from './frameStore';
 
 const api = vi.hoisted(() => ({
+  addBoardFile: vi.fn(),
   fetchBoardSource: vi.fn(),
   heartbeatBoard: vi.fn(),
   lockBoard: vi.fn(),
@@ -30,6 +31,11 @@ beforeEach(() => {
   api.saveBoardContent.mockImplementation(() => {
     rev += 1;
     return Promise.resolve({ rev, board: { id: 'b_1', content: { rev } } });
+  });
+  api.addBoardFile.mockImplementation(() => {
+    rev += 1;
+    const src = 'added-pictures/a.png';
+    return Promise.resolve({ contentRev: rev, src, path: src, board: { id: 'b_1', content: { rev } } });
   });
   store = new FrameStore('cv_1', events);
 });
@@ -61,6 +67,91 @@ describe('the pages of the frames changed by hand', () => {
     expect(store.state()).toBe('saved');
     expect(readDraft('cv_1', 'b_1')).toBeNull();
     expect(events.saved).toHaveBeenCalledTimes(1);
+  });
+
+  it('adds a picture over the newest revision, and names the pictures that are still in use', async () => {
+    await store.load('b_1', 3);
+    store.set('b_1', '<img src="added-pictures/old.png">');
+    const file = new File(['x'], 'ảnh.png', { type: 'image/png' });
+    const made = await store.addPicture('b_1', file, { wanted: () => ['<img src="added-pictures/undone.png">'] });
+    expect(made.src).toBe('added-pictures/a.png');
+    const [, , sent, o] = api.addBoardFile.mock.calls[0];
+    expect(sent.name).toBe('anh.png');
+    expect(o).toMatchObject({ baseContentRev: 3, page: undefined, keep: ['undone.png', 'old.png'] });
+    expect(await flush()).toBe(true);
+    expect(api.saveBoardContent.mock.calls[0][2].baseContentRev).toBe(4);
+  });
+
+  it('starts an empty frame with a page of its own, sent along with its first picture', async () => {
+    await store.load('b_1', 0);
+    expect(api.fetchBoardSource).not.toHaveBeenCalled();
+    const page = store.get('b_1')!.text;
+    expect(page).toContain('<body>\n</body>');
+    await store.addPicture('b_1', new File(['x'], 'a.png'), { wanted: () => [] });
+    expect(api.addBoardFile.mock.calls[0][3]).toMatchObject({ baseContentRev: 0, page, keep: [] });
+  });
+
+  const conflict = { isAxiosError: true, response: { status: 409, data: { detail: { code: 'board_conflict' } } } };
+  const pic = new File(['x'], 'a.png');
+  it('names a picture the page does not have yet, so that the next one does not take its room', async () => {
+    await store.load('b_1', 3);
+    const first = store.addPicture('b_1', pic, { wanted: () => [] });
+    const second = store.addPicture('b_1', pic, { wanted: () => [] });
+    const { placed } = await first;
+    (await second).placed();
+    placed();
+    expect(api.addBoardFile.mock.calls.map((c) => c[3].keep)).toEqual([[], ['a.png']]);
+    await store.addPicture('b_1', pic, { wanted: () => [] });
+    expect(api.addBoardFile.mock.calls[2][3].keep).toEqual([]);
+  });
+
+  it('goes on after an answer that never came, with the next picture and with the next save', async () => {
+    await store.load('b_1', 3);
+    // given up when all of it was there already
+    api.addBoardFile.mockRejectedValueOnce(new Error('canceled'));
+    await expect(store.addPicture('b_1', pic, { wanted: () => [] })).rejects.toThrow('canceled');
+    rev = 8;
+    api.addBoardFile.mockRejectedValueOnce(conflict);
+    await store.addPicture('b_1', pic, { wanted: () => [] });
+    expect(api.addBoardFile.mock.calls.map((c) => c[3].baseContentRev)).toEqual([3, 3, 8]);
+
+    api.addBoardFile.mockRejectedValueOnce(new Error('canceled'));
+    await expect(store.addPicture('b_1', pic, { wanted: () => [] })).rejects.toThrow('canceled');
+    rev = 20;
+    api.saveBoardContent.mockRejectedValueOnce(conflict);
+    store.set('b_1', '<p>two</p>');
+    expect(await flush()).toBe(true);
+    expect(api.saveBoardContent.mock.calls.map((c) => c[2].baseContentRev)).toEqual([9, 20]);
+    expect(events.failed).not.toHaveBeenCalled();
+  });
+
+  it('knows the page that went along with a picture whose answer never came', async () => {
+    await store.load('b_1', 0);
+    const page = store.get('b_1')!.text.replace('</body>', '<p>mine</p></body>');
+    store.set('b_1', page);
+    api.addBoardFile.mockRejectedValueOnce(new Error('canceled'));
+    await expect(store.addPicture('b_1', pic, { wanted: () => [] })).rejects.toThrow('canceled');
+    api.fetchBoardSource.mockResolvedValueOnce({
+      files: [{ path: 'index.html', text: page }],
+      entry: 'index.html',
+      rev: 1,
+    });
+    api.saveBoardContent.mockRejectedValueOnce(conflict);
+    expect(await flush()).toBe(true);
+    expect(api.saveBoardContent.mock.calls.map((c) => c[2].baseContentRev)).toEqual([0, 1]);
+  });
+
+  it('does not write over a page somebody else wrote meanwhile', async () => {
+    await store.load('b_1', 3);
+    api.addBoardFile.mockRejectedValueOnce(new Error('canceled'));
+    await expect(store.addPicture('b_1', pic, { wanted: () => [] })).rejects.toThrow('canceled');
+    api.addBoardFile.mockRejectedValueOnce(conflict);
+    api.fetchBoardSource.mockResolvedValueOnce({
+      files: [{ path: 'index.html', text: 'hers' }],
+      entry: 'index.html',
+      rev: 20,
+    });
+    await expect(store.addPicture('b_1', pic, { wanted: () => [] })).rejects.toBe(conflict);
   });
 
   it('is loaded again only when somebody else saved in between', async () => {
@@ -114,6 +205,19 @@ describe('the pages of the frames changed by hand', () => {
     expect(store.leftBehind(f)).toEqual({ text: '<p>left</p>', older: false });
     draft(2);
     expect(store.leftBehind(f)).toEqual({ text: '<p>left</p>', older: true });
+  });
+
+  it('forgets that a picture was on its way when the page was closed', async () => {
+    localStorage.setItem(
+      'kanban-canvas-hand:cv_1:b_1',
+      JSON.stringify({
+        rev: 3,
+        entry: 'index.html',
+        files: [{ path: 'index.html', text: '<img data-kb-coming="x-1" alt="">' }, files[1]],
+        by: 'hand',
+      }),
+    );
+    expect(store.leftBehind(await store.load('b_1', 3))?.text).toBe('<img alt="">');
   });
 
   it('gives up a change that is not wanted and sends nothing', async () => {

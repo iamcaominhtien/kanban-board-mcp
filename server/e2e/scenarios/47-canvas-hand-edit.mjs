@@ -1,12 +1,13 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { ensureProject, addMember, createTicket } from '../lib/ui.mjs';
+import { ensureProject, addMember, createTicket, openDocs } from '../lib/ui.mjs';
 
 // Changing a frame directly on the canvas: going into it and out again, words, order, size, a thing placed freely, all
 // undone to the first bytes; the rules an earlier editor left in a frame; a frame that draws itself (asked first, kept as
 // it looks, its pin, its earlier version; a size alone asks nothing and the part keeps moving); the same controls inside
-// a narrow window. Left out: adding things and the panel of a part (they come later).
+// a narrow window; a sign-in screen put together from an empty frame with the insert list (clicks, a drag, a picture,
+// a layout), undone to the empty frame; pictures that do not get in. Left out: the panel of a part (it comes later).
 const page = (css, body, head = '') =>
   `<!doctype html>\n<html lang="vi">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width">\n<style>\n  body{margin:0;padding:24px;font-family:system-ui,sans-serif;background:#fff;color:#1c2620}\n  ${css}\n</style>${head}\n</head>\n<body>\n${body}\n</body>\n</html>\n`;
 const CARDS = `<h1>Chào mừng trở lại</h1>
@@ -628,6 +629,280 @@ export default {
         await leave();
         await until(async () => (await bytesOf('foreign')) === FRAMES.foreign.replace('Bản đồ', 'Bản đồ mới'), 'only the title');
       });
+      const insert = async (kind) => {
+        await p.getByTestId('canvas-insert').click();
+        await p.getByTestId(`canvas-insert-${kind}`).click();
+        await p.getByTestId('canvas-insert-panel').waitFor({ state: 'detached' });
+      };
+      const kinds = (sel) => look((d, q) => [...d.querySelector(q).children].map((e) => e.localName), sel);
+      const png = (name, bytes = DOT) => ({ name, mimeType: 'image/png', buffer: bytes });
+      const drop = async (file, over) => {
+        const b = await copy().boundingBox();
+        const at = { clientX: b.x + b.width / 2, clientY: b.y + b.height - 20, bubbles: true, cancelable: true };
+        const dataTransfer = await p.evaluateHandle(({ name, type, size, b64 }) => {
+          const bytes = new Uint8Array(size);
+          bytes.set(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)));
+          const d = new DataTransfer();
+          d.items.add(new File([bytes], name, { type }));
+          return d;
+        }, { name: file.name, type: file.mimeType, size: file.size ?? file.buffer.length, b64: file.buffer.toString('base64') });
+        for (const type of ['dragenter', 'dragover']) await p.getByTestId('frame-editor').dispatchEvent(type, { ...at, dataTransfer });
+        if (over) await over();
+        await p.getByTestId('frame-editor').dispatchEvent('drop', { ...at, dataTransfer });
+      };
+      const said = (text) => p.getByTestId('canvas-message').filter({ hasText: text });
+      let made = '';
+      await s.step('Insert with no frame open says what to do, and makes a frame that is open at once', async () => {
+        await plane().focus();
+        await p.keyboard.press('Escape');
+        await p.keyboard.press('/');
+        await p.getByTestId('canvas-insert-first').getByText('Open a frame first').waitFor();
+        await p.getByTestId('canvas-insert-new-frame').click();
+        await p.getByTestId('frame-empty-card').getByText('This frame is empty').waitFor();
+        await p.locator('[data-testid="frame-editor"][data-ready]').waitFor();
+        const doc = (await (await api('GET', `/canvases/${cv}`)).json()).doc;
+        made = doc.boards.find((b) => b.kind === 'empty').name;
+        idOf[made] = doc.boards.find((b) => b.name === made).id;
+      });
+      await s.step('the layout of the empty frame comes and goes with one Undo', async () => {
+        await p.getByTestId('frame-empty-signin').click();
+        await said('Added the Sign in layout.').waitFor();
+        same(await kinds('body'), ['h1', 'input', 'input', 'button', 'img'], 'the layout');
+        // its Undo goes with the next change, so that it never takes that change away instead
+        await insert('button');
+        await until(async () => (await said('Added the Sign in layout.').count()) === 0, 'the message is gone');
+        await until(async () => (await p.getByTestId('frame-badge').count()) === 0, 'the size is shown for a moment only');
+        await p.keyboard.press('Control+z');
+        await until(async () => (await kinds('body')).length === 5, 'the layout again');
+        await p.keyboard.press('Control+z');
+        await p.getByTestId('frame-empty-card').waitFor();
+        await p.getByTestId('frame-empty-blank').click();
+        await p.getByTestId('canvas-insert-tip').getByText('Press / or Insert to add elements').waitFor();
+      });
+      await s.step('a sign-in screen from the insert list: clicks, words, a search, a drag and a picture', async () => {
+        await insert('container');
+        await p.locator('[data-testid="frame-selected"][data-name="Container"]').waitFor();
+        await insert('text');
+        await p.getByTestId('frame-text-box').waitFor();
+        await p.keyboard.type('Đăng nhập');
+        await p.keyboard.press('Escape');
+        // the next one goes after what is selected, and the list says so
+        await p.keyboard.press('/');
+        await p.getByTestId('canvas-insert-foot').getByText('Goes after: Text').waitFor();
+        await p.keyboard.type('in');
+        await p.keyboard.press('Enter');
+        await insert('input');
+        await insert('button');
+        same(await kinds('body > div'), ['p', 'input', 'input', 'button'], 'in the container, in order');
+        // dragged from the list to just above the button
+        await p.getByTestId('canvas-insert').click();
+        const from = await p.getByTestId('canvas-insert-checkbox').boundingBox();
+        const button = await at('button');
+        await drag([from.x + 20, from.y + 20], [button.x + 40, button.y - 5], async () => p.getByTestId('frame-aim').waitFor());
+        await until(async () => (await kinds('body > div')).join() === 'p,input,input,label,button', 'the checkbox above the button');
+        // a picture from the computer, in the empty box that Image puts there
+        const [window] = await Promise.all([p.waitForEvent('filechooser'), insert('image')]);
+        await window.setFiles(png('ảnh bìa.png'));
+        await until(() => look((d) => d.images[0]?.getAttribute('src') === 'added-pictures/anh-bia.png' && d.images[0].naturalWidth > 0), 'the picture');
+        await leave();
+        await until(async () => (await bytesOf(made)).includes('anh-bia.png'), 'the server has it');
+        const now = await bytesOf(made);
+        for (const part of ['>Đăng nhập</p>', '<input type="text" placeholder="Type here"', '<button type="button"', '<input type="checkbox"', 'alt="ảnh bìa"'])
+          if (!now.includes(part)) throw new Error(`${part} is not in ${now}`);
+        if (/data-kb|data:|Insert into it/.test(now)) throw new Error(`the editor left something in ${now}`);
+      });
+      await s.step('Undo takes every step back to the empty frame, also for the next one to open it', async () => {
+        await open(made);
+        await undoAll();
+        await p.getByTestId('frame-empty-card').waitFor();
+        await leave();
+        await until(async () => /<body>\s*<\/body>/.test(await bytesOf(made)), 'an empty page');
+        await show();
+        await open(made);
+        await p.getByTestId('frame-empty-card').waitFor();
+        await leave();
+      });
+      await s.step('a picture that is too big, or is none, says so and changes nothing; one that fits is dropped in', async () => {
+        await open('still');
+        const was = [await bytesOf('still'), (await frameOf('still')).content.rev];
+        await drop({ ...png('big.png'), size: 6 * 1024 * 1024 }, async () => p.getByTestId('frame-file-over').waitFor());
+        await said('This picture is too big. Use one under 4 MB.').waitFor();
+        await p.waitForTimeout(6500); // longer than other messages stay
+        await said('This picture is too big. Use one under 4 MB.').getByRole('button', { name: 'OK' }).click();
+        await drop({ name: 'notes.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF') });
+        await said('This kind of file cannot go inside a frame.').getByRole('button', { name: 'OK' }).click();
+        same([await bytesOf('still'), (await frameOf('still')).content.rev], was, 'nothing changed');
+        same(await look((d) => d.images.length), 0, 'no empty box is left');
+        // no connection: it can be tried again, and is there once
+        await p.route('**/files', (r) => r.abort());
+        await drop(png('logo.png'));
+        await said('The picture was not added. Try again.').waitFor();
+        await p.unroute('**/files');
+        await said('The picture was not added. Try again.').getByRole('button', { name: 'Try again' }).click();
+        await until(() => look((d) => d.images.length === 1 && d.images[0].naturalWidth > 0), 'the picture, once');
+        await undoAll();
+        await leave();
+        await until(async () => (await bytesOf('still')) === was[0], 'the first bytes');
+      });
+      await s.step('two pictures there is no room for: the first stays, the second says so, also to somebody who is leaving', async () => {
+        await open('still');
+        const was = await bytesOf('still');
+        await p.route('**/files', async (r) => {
+          await new Promise((go) => setTimeout(go, 700));
+          await r.continue().catch(() => {});
+        });
+        await drop({ ...png('one.png'), size: 3 * 1024 * 1024 });
+        await drop({ ...png('two.png'), size: 3 * 1024 * 1024 });
+        await p.getByTestId('canvas-all-frames').click();
+        await said('This picture is too big. Use one under 1 MB.').waitFor();
+        // the frame is still open under those words, and the first picture is whole
+        same(await look((d) => [...d.images].map((i) => [i.getAttribute('src'), i.naturalWidth > 0])), [['added-pictures/one.png', true]], 'the first picture');
+        await said('This picture is too big. Use one under 1 MB.').getByRole('button', { name: 'OK' }).click();
+        await p.unroute('**/files');
+        // one press takes the picture back, with no empty box on the way
+        await p.keyboard.press('Control+z');
+        await until(() => look((d) => d.images.length === 0), 'no picture');
+        await leave();
+        await until(async () => (await bytesOf('still')) === was, 'the first bytes');
+      });
+      await s.step('each of several pictures on their way comes to its own box, whatever is undone or taken out meanwhile', async () => {
+        await open('still');
+        const was = await bytesOf('still');
+        const inner = () => look((d) => d.body.innerHTML).catch(() => null);
+        await until(async () => !!(await inner()), 'the frame');
+        const start = await inner();
+        // what stands in the page, a picture by its file
+        const row = () => look((d) => [...d.body.children].map((e) => (e.localName === 'img' ? (e.getAttribute('src') ?? 'empty').replace('added-pictures/', '') : e.localName)).join(' ')).catch(() => 'a new copy');
+        const is = (want, what) => until(async () => (await row()) === want, `${what}: ${want}`).catch(async (e) => {
+          throw new Error(`${e.message}, not ${await row()}`);
+        });
+        const plain = await row();
+        const go = {};
+        const refused = new Set();
+        await p.route('**/files', async (r) => {
+          const name = /filename="([^"]+)"/.exec(r.request().postDataBuffer().toString('latin1'))[1];
+          await new Promise((done) => (go[name] = done));
+          await (refused.has(name) ? r.abort() : r.continue()).catch(() => {});
+        });
+        const let_ = async (name) => {
+          await until(async () => !!go[name], `${name} is sent`);
+          go[name]();
+          delete go[name];
+        };
+        const two = async () => {
+          await drop(png('a.png'));
+          await is(`${plain} empty`, 'the first box');
+          await drop(png('b.png'));
+          await is(`${plain} empty empty`, 'the second box');
+        };
+        const show_ = (sel) => until(() => look((d, q) => (d.querySelector(q).scrollIntoView(), true), sel).catch(() => false), sel);
+        const take = async (sel) => {
+          await show_(sel);
+          await p.waitForTimeout(150); // the marks follow the scrolling
+          await pick(sel);
+          await p.keyboard.press('Delete');
+        };
+        const untitled = plain.replace('h1 ', '');
+        const end = async () => {
+          await undoAll();
+          await until(async () => (await inner()) === start, 'all of it undone');
+          same(await p.getByRole('alertdialog').count(), 0, 'nothing is asked');
+        };
+
+        await two();
+        await take('h1');
+        await is(`${untitled} empty empty`, 'no title');
+        await let_('a.png');
+        await is(`${untitled} a.png empty`, 'the first arrived');
+        await p.keyboard.press('Control+z');
+        await is(`${plain} a.png empty`, 'the title is back');
+        await let_('b.png');
+        await is(`${plain} a.png b.png`, 'the second came to its own box');
+        await p.keyboard.press('Control+z');
+        await is(`${plain} a.png`, 'the second undone');
+        await end();
+
+        // the first is refused: what stood before the second box is another thing then
+        await two();
+        await insert('button');
+        await take('h1');
+        refused.add('a.png');
+        await let_('a.png');
+        await is(`${untitled} empty button`, 'only one box left');
+        await p.keyboard.press('Control+z');
+        await is(`${plain} empty button`, 'the title is back');
+        await let_('b.png');
+        await is(`${plain} b.png button`, 'the second came to its own box');
+        refused.clear();
+        await end();
+
+        // the first is taken out by hand
+        await two();
+        await take('img');
+        await is(`${plain} empty`, 'one box');
+        await let_('b.png');
+        await is(`${plain} b.png`, 'the second arrived');
+        await p.keyboard.press('Control+z');
+        await is(plain, 'one press takes it back');
+        await end();
+
+        // another picture for one that is there: Undo gives it up and keeps the old one
+        delete go['a.png']; // the one that was given up
+        await drop(png('a.png'));
+        await let_('a.png');
+        await is(`${plain} a.png`, 'a picture');
+        await p.keyboard.press('Escape');
+        await show_('img');
+        await p.waitForTimeout(150);
+        await pick('img');
+        await p.evaluate((b64) => {
+          const d = new DataTransfer();
+          d.items.add(new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], 'b.png', { type: 'image/png' }));
+          document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true }));
+        }, DOT.toString('base64'));
+        await p.getByTestId('frame-uploading').waitFor();
+        await p.keyboard.press('Control+z');
+        await p.getByTestId('frame-uploading').waitFor({ state: 'detached' });
+        await is(`${plain} a.png`, 'the old picture');
+        await end();
+        await p.unroute('**/files');
+        await leave();
+        await until(async () => (await bytesOf('still')) === was, 'the first bytes');
+      });
+      await s.step('a picture given up on its way leaves nothing to undo or redo, and closing the page meanwhile asks', async () => {
+        await open('still');
+        const was = await bytesOf('still');
+        await p.route('**/files', () => {}); // no answer ever comes
+        await drop(png('never.png'));
+        await until(() => look((d) => d.images.length === 1), 'its place');
+        await p.keyboard.press('Control+z');
+        await until(() => look((d) => d.images.length === 0), 'no place');
+        for (const name of [/^Undo/, /^Redo/])
+          same(await p.getByRole('button', { name }).first().isEnabled(), false, `${name}`);
+        await drop(png('never.png'));
+        await until(() => look((d) => d.images.length === 1), 'its place');
+        await p.keyboard.press('Delete');
+        await until(() => look((d) => d.images.length === 0), 'deleted');
+        same(await p.getByRole('button', { name: /^Undo/ }).first().isEnabled(), false, 'Undo after Delete');
+        await drop(png('never.png'));
+        await until(() => look((d) => d.images.length === 1), 'its place again');
+        same(await p.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }))), true, 'closing asks');
+        await p.getByTestId('canvas-all-frames').click();
+        await said('The picture is still being added').getByRole('button', { name: 'Leave it out' }).click();
+        await until(async () => (await p.getByTestId('frame-editor').count()) === 0, 'left');
+        await p.unroute('**/files');
+        same(await bytesOf('still'), was, 'the first bytes');
+        same(await p.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }))), false, 'closing no longer asks');
+      });
+      await s.step('putting something into a frame that draws itself asks first; Cancel adds nothing', async () => {
+        await open('meter');
+        const was = await bytesOf('meter');
+        same(await p.getByTestId('frame-empty-card').count(), 0, 'it is not empty');
+        await insert('button');
+        await p.getByTestId('frame-edit-ask').getByRole('button', { name: 'Cancel' }).click();
+        await leave();
+        same(await bytesOf('meter'), was, 'nothing changed');
+      });
       await s.step('somebody else holds the frame, and a narrow window reaches every control', async () => {
         const b = await frameOf('still');
         await open('still');
@@ -646,6 +921,27 @@ export default {
         await leave();
         await until(async () => (await api('POST', `/canvases/${cv}/boards/${b.id}/lock`, undefined, 'Ada')).ok(), 'let go once it is left');
         await api('DELETE', `/canvases/${cv}/boards/${b.id}/lock`, undefined, 'Ada');
+      });
+      await s.step('on a Docs page, going to another page while a picture is on its way says that it was left out', async () => {
+        const moved = await (await api('POST', `/canvases/${cv}/move-to-docs`, { title: 'By hand page' })).json();
+        const projects = await (await api('GET', '/projects')).json();
+        const project = moved.canvas?.project_id ?? projects[0].id;
+        await api('POST', `/projects/${project}/docs/pages`, { title: 'Other page', markdown: 'x' });
+        const was = await bytesOf('still');
+        await p.goto(new URL('/', s.server.base).href);
+        await openDocs(s);
+        const pages = p.getByRole('complementary', { name: /^Docs space/ });
+        await pages.getByText('By hand page').first().click();
+        await plane().waitFor();
+        await open('still');
+        await p.route('**/files', () => {}); // no answer ever comes
+        await drop(png('late.png'));
+        await p.getByTestId('frame-uploading').waitFor();
+        await p.waitForTimeout(3000); // the page is saved with the box by then, or is about to be
+        await pages.getByText('Other page').first().click();
+        await p.getByText('A picture was left out').waitFor();
+        await until(async () => (await bytesOf('still')) === was, 'the page without the box');
+        await p.unroute('**/files');
       });
     } finally {
       fs.rmSync(folder, { recursive: true, force: true });

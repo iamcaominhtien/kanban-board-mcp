@@ -19,7 +19,7 @@ const ownText = (el: Element) =>
       .join(' '),
   );
 
-const NOT_SEEN = 'head, head *, script, style, template, noscript';
+const NOT_SEEN = 'head, head *, script, style, template, noscript, [data-kb-ghost], [data-kb-ghost] *';
 
 /** The page as written, with the same ids the edit copy carries. */
 export function written(source: string): Document {
@@ -32,6 +32,11 @@ function drawn(el: Element): boolean {
 
 /** Elements the parser puts around written content by itself. */
 const IMPLIED = 'tbody, colgroup';
+
+/** An element's own style as the browser reads it: `margin:0` and `margin: 0px` are one style, in any order. */
+const styleOf = (el: Element) => (el as HTMLElement).style?.cssText.split(/;\s*/).sort().join(';') ?? '';
+const sameStyle = (a: Element, b: Element) =>
+  (a.getAttribute('style') ?? '').trim() === (b.getAttribute('style') ?? '').trim() || styleOf(a) === styleOf(b);
 
 const attributes = (el: Element) =>
   JSON.stringify(
@@ -62,9 +67,7 @@ function difference(el: Element, source: Document): 'made' | 'words' | 'look' | 
   if (drawn(el) || ownText(el) !== ownText(was)) return 'words';
   // Only what a hand edit writes over: an element's own style, or how a drawing is drawn. A script adding a class (a
   // reveal on scroll, the active tab) does so again after an edit, so nothing is lost.
-  const look = el.closest('svg')
-    ? attributes(el) !== attributes(was)
-    : (el.getAttribute('style') ?? '').trim() !== (was.getAttribute('style') ?? '').trim();
+  const look = el.closest('svg') ? attributes(el) !== attributes(was) : !sameStyle(el, was);
   return look ? 'look' : null;
 }
 

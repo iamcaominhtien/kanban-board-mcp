@@ -2,15 +2,25 @@
  * One frame being edited by hand: its page text (in the store), its edit copy on screen, and what each step changed in
  * that copy, so that undo needs no reload.
  */
-import type { FrameStep } from './history';
+import type { FrameStep, Settle } from './history';
 import { drawnPage, makeCopy } from './editCopy';
 import { UNREAD } from './freeze';
 import type { FrameStore, OpenFile } from './frameStore';
 import { moveKbEdits } from './kbEdits';
 import { applyTracked, byId } from './live';
-import { mustAsk, rearranged, written } from './rules';
+import { makesContent, mustAsk, rearranged, written } from './rules';
 import { SIZES, followParts, sizedParts, sizeAt, withSize, placeOf } from './sizes';
-import { EditError, applyEdits, headBlock, readHeadBlock, setStyle, together, type Change, type Live } from './source';
+import {
+  COMING,
+  EditError,
+  applyEdits,
+  headBlock,
+  readHeadBlock,
+  setStyle,
+  together,
+  type Change,
+  type Live,
+} from './source';
 
 let tags = 0;
 /** A name for a step no other step has. */
@@ -30,6 +40,7 @@ export interface SessionDeps {
   limitBytes: number;
   record: (step: FrameStep) => void;
   merge: (tag: number, after: string) => boolean;
+  settle: SettleStep;
 }
 
 interface Back {
@@ -39,6 +50,9 @@ interface Back {
 }
 
 export type Make = (source: string) => Change;
+
+/** `CanvasHistory.settleFrame` of the canvas the frame is on. */
+export type SettleStep = (tag: number, mark: string, to: Settle) => { text: string; last: boolean } | null;
 
 /** The number of an element in the page text. Throws an `EditError` for one that a script made. */
 export const idOf = (el: Element) => {
@@ -51,6 +65,11 @@ export const idOf = (el: Element) => {
 const WORDY = 'h1, h2, h3, h4, h5, h6, p, button, a, label, li, td, th, blockquote, figcaption, legend, dt, dd';
 const EMPTY_CSS = `[data-kb-empty]::before { content: 'Empty text'; opacity: 0.7; }
 [data-kb-empty] { min-height: 1.2em; }
+[data-kb-hollow] { min-height: 64px; align-items: center; justify-content: center; border-radius: 8px;
+  outline: 1.5px dashed #8b938d; outline-offset: -1.5px; }
+img[data-kb-id]:not([src]):not([srcset]) {
+  content: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='0' height='0'/>"); }
+[data-kb-hollow]::before { content: 'Empty. Insert into it.'; font: 400 12px system-ui, sans-serif; color: #66736b; }
 [data-kb-lifted] { opacity: 0.3 !important; }
 [data-kb-lifted], [data-kb-lifted] * { pointer-events: none !important; }`;
 
@@ -63,6 +82,8 @@ export class FrameSession {
   /** Copies being made: until the last one is there, the one on screen is behind the text. */
   private pending = 0;
   private closed = false;
+  /** Parts somebody waits on (a picture on its way): each is found again when the copy is made anew. */
+  readonly tracked = new Set<{ el: HTMLElement | null; mark: string }>();
 
   constructor(private readonly deps: SessionDeps) {}
 
@@ -111,7 +132,9 @@ export class FrameSession {
     this.pending += 1;
     let frame: HTMLIFrameElement;
     try {
-      frame = await makeCopy({ host, source: file.text, url, tags: await this.deps.tags(url), width: w, height: h });
+      // a frame that was never saved is served nowhere yet
+      const tags = file.saver.rev ? await this.deps.tags(url) : '';
+      frame = await makeCopy({ host, source: file.text, url, tags, width: w, height: h });
     } finally {
       this.pending -= 1;
     }
@@ -125,6 +148,7 @@ export class FrameSession {
     style.textContent = EMPTY_CSS;
     doc.head.appendChild(style);
     const old = this.frame;
+    for (const t of this.tracked) t.el = doc.querySelector<HTMLElement>(`[${COMING}="${t.mark}"]`);
     old?.contentDocument?.querySelectorAll('[data-kb-id]').forEach((el) => {
       if (!el.scrollTop && !el.scrollLeft) return;
       const same = doc.querySelector(`[data-kb-id="${el.getAttribute('data-kb-id')}"]`);
@@ -150,6 +174,18 @@ export class FrameSession {
       if (empty && !drawnByCss) el.setAttribute('data-kb-empty', '');
       else if (!empty) el.removeAttribute('data-kb-empty');
     });
+    // A container nothing is in yet takes no room in the page: it shows itself only here
+    this.doc?.querySelectorAll<HTMLElement>('div[data-kb-id]').forEach((el) => {
+      const { display, flexDirection } = el.style;
+      const hollow = display === 'flex' && flexDirection === 'column' && !el.children.length && !el.textContent?.trim();
+      el.toggleAttribute('data-kb-hollow', hollow);
+    });
+  }
+
+  /** The frame has a newer revision with one more file: what is put in from now on is read from there. */
+  rebase(): void {
+    const file = this.file;
+    this.doc?.querySelector('base[data-kb-still]')?.setAttribute('href', this.deps.url(file.saver.rev, file.entry));
   }
 
   /** The element whose words were just taken out. */
@@ -160,10 +196,11 @@ export class FrameSession {
   /**
    * Make a change in the page and show it, as one undo step.
    * @param make - Makes it on the page as it is then; read element numbers inside, not before.
-   * @param into - Fold it into this step when it is still the last one.
+   * @param into - Fold it into this step when that can be done.
+   * @param box - The change writes this box of a picture anew: every page of the history gets it, not only this one.
    * @returns The step's tag, or `null` when nothing changed.
    */
-  commit(make: Make, into?: number): number | null {
+  commit(make: Make, into?: number, box?: { mark: string; to: Settle }): number | null {
     const doc = this.doc;
     if (!doc) return null;
     if (/<style data-kb-edits>/.test(this.file.text)) {
@@ -180,10 +217,10 @@ export class FrameSession {
         this.apply(doc, moved);
       }
     }
-    return this.apply(doc, make(this.file.text), into);
+    return this.apply(doc, make(this.file.text), into, box);
   }
 
-  private apply(doc: Document, change: Change, into?: number): number | null {
+  private apply(doc: Document, change: Change, into?: number, box?: { mark: string; to: Settle }): number | null {
     if (!change.edits.length) return null;
     const file = this.file;
     const before = file.text;
@@ -209,7 +246,14 @@ export class FrameSession {
     this.markEmpty();
     this.deps.store.set(this.deps.boardId, after);
     const old = into === undefined ? undefined : this.backs.get(into);
-    if (into !== undefined && old?.doc === doc && this.deps.merge(into, after)) {
+    let merged = false;
+    let last = true;
+    if (into !== undefined && box) {
+      const was = this.deps.settle(into, box.mark, box.to);
+      merged = !!was;
+      last = !!was?.last;
+    } else if (into !== undefined) merged = this.deps.merge(into, after);
+    if (into !== undefined && merged && last && old?.doc === doc) {
       const [first, second] = [old.back, back];
       this.backs.set(into, {
         doc,
@@ -221,10 +265,20 @@ export class FrameSession {
       });
       return into;
     }
+    if (into !== undefined && merged) {
+      // what was noted for the steps since speaks of a page that never was now: the copy is made again for those
+      this.backs.clear();
+      return into;
+    }
     const tag = newTag();
     this.backs.set(tag, { doc, live, back });
     this.deps.record({ kind: 'frame', boardId: this.deps.boardId, path: file.entry, before, after, tag });
     return tag;
+  }
+
+  /** The steps were changed behind the copy: the next undo or redo makes it again. */
+  forgetSteps(): void {
+    this.backs.clear();
   }
 
   /** An undo or a redo put another text in the store: show it. Resolves `true` when the copy had to be made again. */
@@ -254,6 +308,11 @@ export class FrameSession {
   shuffled(boxes: (Element | null)[]): boolean {
     const page = this.writtenPage();
     return boxes.some((box) => !!box && rearranged(box, page));
+  }
+
+  /** Whether a script makes any of what the frame shows: a new thing then has no sure place in the page. */
+  get makes(): boolean {
+    return !!this.doc && makesContent(this.doc, this.writtenPage());
   }
 
   /** Whether the frame shows a drawing that cannot be read (made with a picture from another site), so not be kept. */
@@ -342,6 +401,11 @@ export class FrameSession {
   /** Whether a copy is being made: nothing may be changed until it is there. */
   get making(): boolean {
     return this.pending > 0;
+  }
+
+  /** The frame is being left: nothing is shown any more. */
+  get closing(): boolean {
+    return this.closed;
   }
 
   close(): void {

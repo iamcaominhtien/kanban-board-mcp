@@ -288,6 +288,154 @@ pub async fn put_board_content(
     save_content(session, canvas_id, board_id, files, opts, earlier::Why::Edit).await
 }
 
+/// The page an empty frame starts with when the first thing added to it is a file.
+const BLANK_PAGE: &str = "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n\
+    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Frame</title>\n</head>\n<body>\n\
+    </body>\n</html>\n";
+
+/// The folder of a frame, beside its page, that holds the pictures added by hand.
+const PICTURES: &str = "added-pictures";
+
+/// A picture to add to a frame.
+#[derive(Debug, Clone)]
+pub struct AddFile<'a> {
+    /// What the person's file is called; only its letters, digits and dashes are kept.
+    pub name: &'a str,
+    /// Its bytes; they decide what kind of picture it is, not the name.
+    pub data: Vec<u8>,
+    /// The content revision the editor has (0 for an empty frame).
+    pub base_content_rev: i64,
+    /// The page to write first when the frame is empty; `None` for a plain empty page.
+    pub page: Option<&'a str>,
+    /// The names of the added pictures the editor still needs (its page, or its undo, names them). When given, and only
+    /// when the new picture would not fit otherwise, the added pictures that neither these nor a page of the frame name
+    /// are let go of. `None` lets go of nothing.
+    pub keep: Option<&'a [String]>,
+}
+
+/// Whether a file is an SVG drawing that starts with a byte-order mark, comments or a doctype, as drawing programs
+/// write them. `magic_image` keeps the narrower rule every other upload has.
+fn is_drawing(data: &[u8]) -> bool {
+    let Ok(text) = std::str::from_utf8(data) else { return false };
+    let mut rest = text.trim_start_matches('\u{feff}').trim_start();
+    loop {
+        let end = match rest {
+            r if r.starts_with("<!--") => "-->",
+            r if r.starts_with("<?") => "?>",
+            r if r.get(..9).is_some_and(|d| d.eq_ignore_ascii_case("<!doctype")) => ">",
+            r => return r.starts_with("<svg"),
+        };
+        let Some((_, after)) = rest.split_once(end) else { return false };
+        rest = after.trim_start();
+    }
+}
+
+/// Add one picture to a frame's files, beside its page, without touching the page. An empty frame gets its page first.
+/// Returns what `put_board_content` does, with the picture's `path` in the frame, the `src` to write in the page and
+/// the new `content_rev`. A lock the caller holds stays; one taken for this call is given back.
+///
+/// # Errors
+/// 422 `not_a_picture`, 413 `board_too_large` with the sizes, 423 `board_locked`, 409 `board_conflict`, and 422
+/// `not_editable_here` for a frame without a page of its own.
+pub async fn add_board_file(
+    session: &Session,
+    canvas_id: &str,
+    board_id: &str,
+    file: AddFile<'_>,
+) -> Result<Map<String, Value>> {
+    let Some(ext) = content::magic_image(&file.data).or_else(|| is_drawing(&file.data).then_some(".svg")) else {
+        return Err(DocsError::new(
+            422,
+            "not_a_picture",
+            "Only a PNG, JPG, GIF, WebP or SVG picture can be added to a frame.",
+        )
+        .into());
+    };
+    let _guard = serial(canvas_id).await;
+    let c = get_row(session, canvas_id, false).await?;
+    let doc = read_doc(&c.id)?;
+    let board = &list(&doc, "boards")[board_of(&doc, board_id)?];
+    let shown = board.get("content").filter(|v| pyjson::truthy(v));
+    let (mut files, entry) = match shown {
+        Some(now) => (
+            content::read_tree(&board_dir(&c.id, board_id, now.get("rev").map_or(0, as_int))?)?,
+            now.get("entry").and_then(Value::as_str).unwrap_or("index.html").to_string(),
+        ),
+        None => {
+            let page = file.page.filter(|p| !p.trim().is_empty()).unwrap_or(BLANK_PAGE);
+            (vec![("index.html".to_string(), page.as_bytes().to_vec())], "index.html".to_string())
+        }
+    };
+    let folder = match entry.rsplit_once('/') {
+        Some((dir, _)) => format!("{dir}/{PICTURES}/"),
+        None => format!("{PICTURES}/"),
+    };
+    let size = |files: &Files| files.iter().map(|(_, d)| d.len()).sum::<usize>() + file.data.len();
+    if let Some(keep) = file.keep.filter(|_| size(&files) > MAX_BOARD_BYTES) {
+        let pages: Vec<String> = files
+            .iter()
+            .filter(|(p, _)| {
+                !p.starts_with(&folder) && TEXT_EXT.contains(&kb_files::pathlib::suffix(p).to_lowercase().as_str())
+            })
+            .map(|(_, d)| String::from_utf8_lossy(d).into_owned())
+            .collect();
+        files.retain(|(path, _)| {
+            let Some(name) = path.strip_prefix(&folder) else { return true };
+            keep.iter().any(|k| k == name) || pages.iter().any(|p| p.contains(name))
+        });
+    }
+    let total = size(&files);
+    if total > MAX_BOARD_BYTES {
+        return Err(content::too_large_board(total).into());
+    }
+    let stem = picture_stem(file.name);
+    let mut path = format!("{folder}{stem}{ext}");
+    let mut n = 2;
+    // the same picture again is the same file; another one of that name gets a name of its own
+    while files.iter().any(|(p, d)| p.eq_ignore_ascii_case(&path) && *d != file.data) {
+        path = format!("{folder}{stem}-{n}{ext}");
+        n += 1;
+    }
+    let src = path[folder.len() - PICTURES.len() - 1..].to_string();
+    content::put_file(&mut files, path.clone(), file.data);
+    let actor = activity::current_actor();
+    let held = canvas_locks::locks_of(&c.id)
+        .iter()
+        .any(|lk| lk.get("board_id") == Some(&json!(board_id)) && lk.get("holder") == Some(&json!(actor)));
+    let opts = PutContent {
+        entry: Some(&entry),
+        base_content_rev: Some(file.base_content_rev),
+        release: !held,
+        ai_team: None,
+    };
+    let mut out = save_content(session, canvas_id, board_id, &files, opts, earlier::Why::Edit).await?;
+    out.insert("path".into(), json!(path));
+    out.insert("src".into(), json!(src));
+    let rev = out.get("board").and_then(|b| b.get("content")).and_then(|c| c.get("rev")).cloned();
+    out.insert("content_rev".into(), rev.unwrap_or(Value::Null));
+    Ok(out)
+}
+
+/// The name a picture is stored under, without its extension: small letters, digits and single dashes, so that it
+/// means the same in an address, in a ZIP and on any disk.
+fn picture_stem(name: &str) -> String {
+    let last = name.rsplit(['/', '\\']).next().unwrap_or(name);
+    let stem = last.rsplit_once('.').map_or(last, |(s, _)| s);
+    let mut out = String::new();
+    for ch in stem.chars() {
+        if ch.is_ascii_alphanumeric() {
+            out.push(ch.to_ascii_lowercase());
+        } else if !out.is_empty() && !out.ends_with('-') {
+            out.push('-');
+        }
+        if out.len() >= 60 {
+            break;
+        }
+    }
+    let out = out.trim_end_matches('-');
+    if out.is_empty() { "picture".to_string() } else { out.to_string() }
+}
+
 /// `put_board_content` for a caller that already holds the canvas (`serial`); `why` goes on the revision's record.
 pub(super) async fn save_content(
     session: &Session,

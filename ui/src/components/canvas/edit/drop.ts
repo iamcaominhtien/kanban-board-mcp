@@ -26,7 +26,8 @@ const HTML = 'http://www.w3.org/1999/xhtml';
 const css = (el: Element) => el.ownerDocument.defaultView!.getComputedStyle(el);
 /** Whether a part is placed freely, out of the row or column around it. */
 export const isFree = (el: Element) => /absolute|fixed/.test(css(el).position);
-const hasWords = (el: Element) =>
+/** Whether a box holds loose words of its own. */
+export const hasWords = (el: Element) =>
   Array.from(el.childNodes).some((n) => n.nodeType === 3 && !!n.nodeValue && !!n.nodeValue.trim());
 
 /** Which parts only stand inside certain others. */
@@ -38,14 +39,20 @@ function fits(parent: Element, el: Element): boolean {
   return true;
 }
 
-/** Whether a box can take `el` as one more thing in it. */
-function takes(box: Element, el: Element): boolean {
+/** In these a new thing would break the page, or a control: it goes beside them. */
+export const CLOSED =
+  'a, button, label, legend, summary, p, h1, h2, h3, h4, h5, h6, pre, svg, math, select, table, ul, ol, menu, dl, ' +
+  'picture, video, audio, object, iframe, canvas, [role="img"]';
+
+/** Whether a box can take `el` as one more thing in it. An `el` that stands nowhere yet is a new thing. */
+export function takes(box: Element, el: Element | null): boolean {
+  if (!el?.parentElement && box.closest(CLOSED)) return false;
   if (box.namespaceURI !== HTML || NO_CHILDREN.has(box.localName) || box.localName.includes('-')) return false;
-  if (!fits(box, el) || hasWords(box)) return false;
+  if ((el && !fits(box, el)) || hasWords(box)) return false;
   const style = css(box);
   if (style.display === 'inline' || style.display === 'contents') return false;
   // A dot or a coloured bar is a box without things too, but nobody means to put a card in it
-  if (!things(box, el).length && box.localName !== 'body') {
+  if (!things(box, el).length && box.localName !== 'body' && !box.hasAttribute('data-kb-hollow')) {
     const r = box.getBoundingClientRect();
     return r.width >= 40 && r.height >= 24;
   }
@@ -53,7 +60,7 @@ function takes(box: Element, el: Element): boolean {
 }
 
 /** What stands in a box in its flow, without the dragged part. */
-function things(box: Element, el: Element): Element[] {
+export function things(box: Element, el: Element | null): Element[] {
   return Array.from(box.children).filter((c) => {
     if (c === el || NOT_SHOWN.has(c.localName) || isFree(c)) return false;
     const r = c.getBoundingClientRect();

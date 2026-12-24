@@ -6,6 +6,7 @@
  * says so; the caller asks, then either forces the step or drops it.
  */
 import type { CanvasBoard, CanvasDoc } from '../../../api/canvases';
+import { COMING } from './source';
 
 const LISTS = ['pages', 'boards', 'notes', 'arrows', 'labels'] as const;
 /** The lists of the canvas file. */
@@ -61,6 +62,28 @@ export type Outcome =
   | { kind: 'done'; doc: CanvasDoc; frame?: { boardId: string; path: string; text: string; tag?: number } };
 
 const LIMIT = 100;
+
+/** Writes a box that waits anew, from its tag. `null` takes it out. */
+export type Settle = (tag: string) => string | null;
+
+/** The tag of the box `mark` in a page. */
+function boxIn(page: string, mark: string): string | undefined {
+  const at = page.indexOf(`${COMING}="${mark}"`);
+  if (at < 0) return undefined;
+  const start = /<img(?=[\s/])/gi;
+  const value = /=\s*(?:"[^"]*"|'[^']*'|[^\s>]*)/y;
+  for (let m = start.exec(page); m && m.index < at; m = start.exec(page)) {
+    // to the end of the tag; a value may hold `>`, `<img` or a lone quote
+    let i = m.index + 4;
+    while (i < page.length && page[i] !== '>') {
+      value.lastIndex = i;
+      i += value.exec(page)?.[0].length ?? 1;
+    }
+    if (i > at) return page.slice(m.index, i + 1);
+    start.lastIndex = i;
+  }
+  return undefined;
+}
 
 /** The same item, whatever order its keys came in and whatever revision it carries. */
 export function sameItem(a: Item | null, b: Item | null): boolean {
@@ -150,13 +173,57 @@ export class CanvasHistory {
     return undefined;
   }
 
-  /** Fold one more hand edit into the step `tag`, when it is the last one made (arrow keys pressed in a row). */
+  /**
+   * Fold one more hand edit into the step `tag` (arrow keys pressed in a row).
+   * @returns Whether the step was the last one made, so that it could be done.
+   */
   mergeFrame(tag: number, after: string): boolean {
     const step = this.done[this.done.length - 1];
     if (step?.kind !== 'frame' || step.tag !== tag) return false;
     step.after = after;
     this.undone = [];
     return true;
+  }
+
+  /**
+   * Write the box `mark` of a picture anew in every page undo and redo can bring back: its picture arrived, or it does
+   * not come. A step that then does nothing is forgotten.
+   * @param tag - The step that made the box, or gave it its mark.
+   * @returns The page as it is then, and whether nothing was done in the frame since; `null` when the step is gone.
+   */
+  settleFrame(tag: number, mark: string, to: Settle): { boardId: string; text: string; last: boolean } | null {
+    const all = [...this.done, ...[...this.undone].reverse()];
+    const at = all.findIndex((s) => s.kind === 'frame' && s.tag === tag);
+    const step = all[at];
+    if (step?.kind !== 'frame') return null;
+    const { boardId } = step;
+    // a box taken out goes with the line it came in
+    const made = boxIn(step.after, mark);
+    const line = !!made && step.after.replace(`${made}\n`, '') === step.before;
+    const settled = (page: string) => {
+      const tag = boxIn(page, mark);
+      if (!tag) return page;
+      const now = to(tag);
+      const old = now === null && line && page.includes(`${tag}\n`) ? `${tag}\n` : tag;
+      return page.replace(old, () => now ?? '');
+    };
+    const mine = (s: Step): s is FrameStep => s.kind === 'frame' && s.boardId === boardId;
+    const last = !all.slice(at + 1).some(mine) && this.done.includes(step);
+    const next = all.slice(this.done.length).find(mine);
+    const was = this.done.filter(mine).pop();
+    for (const s of all.slice(at).filter(mine)) [s.before, s.after] = [settled(s.before), settled(s.after)];
+    const text = was?.after ?? next!.before;
+    const does = (s: Step) => !mine(s) || !noop(s);
+    this.done = this.done.filter(does);
+    this.undone = this.undone.filter(does);
+    return { boardId, text, last };
+  }
+
+  /** Every page text of a frame that undo and redo can bring back. */
+  textsOf(boardId: string): string[] {
+    return [...this.done, ...this.undone].flatMap((s) =>
+      s.kind === 'frame' && s.boardId === boardId ? [s.before, s.after] : [],
+    );
   }
 
   /** Take back the step being made (a drag that was cancelled): the plane as it was, and nothing to redo. */

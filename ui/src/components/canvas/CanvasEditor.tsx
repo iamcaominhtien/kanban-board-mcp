@@ -25,6 +25,7 @@ import {
   type NoteColor,
   type Restored,
 } from '../../api/canvases';
+import { useToast } from '../Toast';
 import { useDiagrams } from '../diagrams/DiagramsContext';
 import { useSketch } from '../sketch/SketchContext';
 import { BoardFrame } from './BoardFrame';
@@ -211,6 +212,7 @@ export function CanvasEditor({
   const api = useCanvas();
   const look = useLook();
   const qc = useQueryClient();
+  const toast = useToast();
   const sketchApi = useSketch();
   const diagrams = useDiagrams();
   const isPage = variant === 'page';
@@ -265,6 +267,12 @@ export function CanvasEditor({
   insideRef.current = inside;
   const [entering, setEntering] = useState(false);
   const frameEditor = useRef<FrameEditorHandle>(null);
+  // the insert list of the open frame; the card that asks for a frame first; a blank frame that waits for its first part
+  const [inserting, setInserting] = useState(false);
+  const [askFrame, setAskFrame] = useState(false);
+  const [blankFrame, setBlankFrame] = useState(false);
+  // a frame just made, entered as soon as it is on the plane
+  const [enterNext, setEnterNext] = useState<string | null>(null);
   const [resizing, setResizing] = useState<string | null>(null);
   const [pinDraft, setPinDraft] = useState<{
     boardId: string | null;
@@ -304,10 +312,10 @@ export function CanvasEditor({
   }, []);
   /** Show a message. The function it gives takes it away again, and says whether it was still there. */
   const say = useCallback(
-    (text: string, action?: Message['action']) => {
+    (text: string, action?: Message['action'], stay = false) => {
       const key = (messages.current += 1);
       shownMessage.current = key;
-      setMessage({ key, text, action });
+      setMessage({ key, text, action, stay });
       return () => {
         const there = shownMessage.current === key;
         if (there) hideMessage();
@@ -343,6 +351,7 @@ export function CanvasEditor({
           void editor.current.reload().catch(() => undefined);
         },
         failed: () => undefined, // the card over the plane reads it from the store
+        nameOf: (id) => editor.current.current()?.boards.find((b) => b.id === id)?.name,
       }),
   );
   useEffect(() => () => void store.close(), [store]);
@@ -359,9 +368,23 @@ export function CanvasEditor({
     },
     lost: () => say('That change was in a frame that is not here any more, so it was left out.'),
   };
+  /** Wait for the pictures that are still on their way into the open frame. `false` when one was refused. */
+  const arrived = async (): Promise<boolean> => {
+    const coming = frameEditor.current?.uploads();
+    if (!coming) return true;
+    const close = say(
+      'The picture is still being added…',
+      { label: 'Leave it out', run: () => frameEditor.current?.leaveOut() },
+      true,
+    );
+    const all = await coming;
+    close();
+    return all;
+  };
   /** Save everything: what was typed in a frame, then the plane. */
   const saveAll = async () => {
     frameEditor.current?.finish();
+    await arrived();
     const pages = await store.flush();
     return (await editor.current.saveNow()) && pages;
   };
@@ -587,7 +610,7 @@ export function CanvasEditor({
 
   const doAddBoard = async (
     kind: CanvasBoard['kind'],
-    opts: { ref?: string; name?: string; files?: File[]; at?: Rect } = {},
+    opts: { ref?: string; name?: string; files?: File[]; at?: Rect; still?: boolean } = {},
   ) => {
     setBusy(true);
     try {
@@ -614,7 +637,7 @@ export function CanvasEditor({
           { history: false },
         );
       setSel([out.board.id]);
-      if (!at) fitSoon([out.board.id]);
+      if (!at && !opts.still) fitSoon([out.board.id]);
       return out.board;
     } catch (e) {
       fail('Could not add the frame', e);
@@ -711,7 +734,7 @@ export function CanvasEditor({
 
   const onPointerDown = (e: React.PointerEvent) => {
     const t = e.target as HTMLElement;
-    if (t.closest('[data-ui]')) return;
+    if (t.closest('[data-ui]') || spent.current === e.nativeEvent) return;
     if (pinDraft && pinText.trim()) {
       // once the press is over: the browser gives the focus to the plane first and would take it from the question
       window.setTimeout(() => orAsk(() => undefined), 0);
@@ -726,12 +749,14 @@ export function CanvasEditor({
     const p = toPlane(view, s);
     const base = { start: p, startScreen: s, startView: view, moved: false };
     if (e.button === 1 || tool === 'hand' || space) {
+      takeOver();
       drag.current = { kind: 'pan', ...base };
       setPanning(true);
       (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
       return;
     }
     if (e.button !== 0) return;
+    setAskFrame(false);
     if (inside && tool === 'select') {
       // beside the frame: first nothing is selected in it, then it is left
       if (frameEditor.current?.selected()) frameEditor.current.clear();
@@ -987,7 +1012,8 @@ export function CanvasEditor({
 
   const onWheel = (e: WheelEvent) => {
     e.preventDefault();
-    if (moving.current) return;
+    if (moving.current && !overtake.current) return;
+    takeOver();
     const s = local(e);
     if (e.ctrlKey || e.metaKey) setView((v) => zoomAt(v, Math.exp(-e.deltaY * 0.0022), s));
     else
@@ -1076,13 +1102,36 @@ export function CanvasEditor({
     if (moving.current) cancelAnimationFrame(moving.current);
     step();
   };
+  // The plane moves to show something: the person who moves it elsewhere meanwhile wins, and is told
+  const overtake = useRef<(() => void) | null>(null);
+  const takeOver = () => {
+    const lost = overtake.current;
+    if (!lost) return;
+    overtake.current = null;
+    if (moving.current) cancelAnimationFrame(moving.current);
+    moving.current = undefined;
+    lost();
+  };
+  const glideBy = (dx: number, dy: number, lost?: (back: () => void) => void) => {
+    const v = viewRef.current;
+    const to = { zoom: v.zoom, x: v.x - dx / v.zoom, y: v.y - dy / v.zoom };
+    const done = () => void (overtake.current = null);
+    overtake.current = () => lost?.(() => glideTo({ ...to, zoom: to.zoom }, () => undefined));
+    glideTo(to, done);
+  };
+  // a frame nobody has written yet opens as an empty page
   const canEnter = (b: CanvasBoard | null | undefined): boolean =>
-    canEdit && !!b && b.kind === 'html' && !!b.content && version === null;
-  const enter = (id: string) => {
+    canEdit && !!b && (b.kind === 'html' || b.kind === 'empty') && version === null;
+  /** Open a frame for editing. `false` when it cannot be, and that was said. */
+  const enter = (id: string): boolean => {
     const b = boardById(id);
-    if (!b || !canEnter(b) || inside === id) return;
+    if (!b || !canEnter(b)) return false;
+    if (inside === id) return true;
     const held = ed.locks.find((l) => l.boardId === id && l.holder !== me);
-    if (held) return say(`${held.holder} is editing this frame. Try again when they finish.`);
+    if (held) {
+      say(`${held.holder} is editing this frame. Try again when they finish.`);
+      return false;
+    }
     showPageOf(b);
     setTryId(null);
     setTool('select');
@@ -1098,7 +1147,7 @@ export function CanvasEditor({
       (b.y - v.y) * v.zoom >= 22 &&
       (b.x + b.w - v.x) * v.zoom <= freeW &&
       (b.y + b.h - v.y) * v.zoom <= win.h;
-    if (seen) return;
+    if (seen) return true;
     const to = viewFor([id]);
     if (to.zoom < EDIT_ZOOM) {
       // too long to show whole: its top
@@ -1108,10 +1157,57 @@ export function CanvasEditor({
     }
     setEntering(true);
     glideTo(to, () => setEntering(false));
+    return true;
   };
   // What was changed by hand in a frame and never reached the server is told about when the canvas opens
   const enterRef = useRef(enter);
   enterRef.current = enter;
+  useEffect(() => {
+    if (!enterNext || !doc?.boards.some((b) => b.id === enterNext)) return;
+    setEnterNext(null);
+    enterRef.current(enterNext);
+  }, [enterNext, doc]);
+  /** Make an empty frame, in the middle of the view when nothing stands there, and enter it. */
+  const newFrame = async () => {
+    setAskFrame(false);
+    const v = viewRef.current;
+    const at = {
+      x: Math.round(v.x + freeW / 2 / v.zoom - PHONE.w / 2),
+      y: Math.round(v.y + win.h / 2 / v.zoom - PHONE.h / 2),
+      ...PHONE,
+    };
+    const taken = [...pageBoards, ...pageNotes].some(
+      (b) => b.x < at.x + at.w && at.x < b.x + b.w && b.y < at.y + at.h && at.y < b.y + b.h,
+    );
+    const made = await doAddBoard('empty', taken ? { still: true } : { at });
+    if (made) setEnterNext(made.id);
+  };
+  /** The Insert button and its key: the list of the open frame, or of the one that is selected. */
+  const pressInsert = () => {
+    if (!canEdit || version !== null) return;
+    if (inside) {
+      setTool('select');
+      if (inserting) return closeInsert();
+      frameEditor.current?.finish();
+      return setInserting(true);
+    }
+    if (oneBoard && canEnter(oneBoard)) {
+      if (enter(oneBoard.id)) setInserting(true);
+      return;
+    }
+    setAskFrame((v) => !v);
+  };
+  /** The press that closed the list: it does nothing more on the plane. */
+  const spent = useRef<PointerEvent | null>(null);
+  const closeInsert = (press?: PointerEvent) => {
+    spent.current = press ?? null;
+    setInserting(false);
+    planeRef.current?.focus({ preventScroll: true });
+  };
+  useEffect(() => {
+    if (!inside) setInserting(false);
+    else setAskFrame(false);
+  }, [inside]);
   const looked = useRef(false);
   const here = useRef<OpenHere | null>(null);
   useEffect(() => {
@@ -1127,20 +1223,24 @@ export function CanvasEditor({
       if (await here.current?.elsewhere) return;
       const left: CanvasBoard[] = [];
       for (const b of doc.boards) {
-        if (b.kind !== 'html' || !b.content || !readDraft(canvasId, b.id)) continue;
-        const f = await store.load(b.id, b.content.rev).catch(() => null);
+        if (!['html', 'empty'].includes(b.kind) || !readDraft(canvasId, b.id)) continue;
+        const f = await store.load(b.id, b.content?.rev ?? 0).catch(() => null);
         if (f && store.leftBehind(f)) left.push(b);
       }
       if (!left.length || insideRef.current) return;
       const [first] = left;
       const names = left.map((b) => `“${b.name}”`).join(', ');
-      const close = say(`Changes to ${names} were not saved. They are kept on this computer.`, {
-        label: left.length > 1 ? `Open “${first.name}”` : 'Open the frame',
-        run: () => {
-          close();
-          enterRef.current(first.id);
+      const close = say(
+        `Changes to ${names} were not saved. They are kept on this computer.`,
+        {
+          label: left.length > 1 ? `Open “${first.name}”` : 'Open the frame',
+          run: () => {
+            close();
+            enterRef.current(first.id);
+          },
         },
-      });
+        true,
+      );
     })();
   }, [doc, canEdit, canvasId, store, say]);
   /** Take the edit copy away once the frame itself shows what was made in it. */
@@ -1167,13 +1267,28 @@ export function CanvasEditor({
   };
   const contentRevRef = useRef(contentRev);
   contentRevRef.current = contentRev;
-  const leaveFrame = () => {
+  /** Whether the open frame can stay open: nothing else took its place on the screen. */
+  const stays = useRef(false);
+  stays.current = version === null && tryId === null && !!inside && boardById(inside)?.page === pageId;
+  const leaveFrame = (): Promise<boolean> => {
     const id = insideRef.current;
     if (!id) return Promise.resolve(true);
+    // a picture still on its way goes with the frame, unless the frame itself is gone
+    if (frameEditor.current?.uploads() && editor.current.current()?.boards.some((b) => b.id === id))
+      return arrived().then((all) => {
+        if (insideRef.current !== id) return true;
+        // a picture was refused: the frame stays open, with what is said about it
+        if (!all && stays.current) {
+          setSel([id]);
+          return false;
+        }
+        return leaveFrameRef.current();
+      });
     frameEditor.current?.cancel();
     frameEditor.current?.finish();
     if (moving.current) cancelAnimationFrame(moving.current);
     moving.current = undefined;
+    overtake.current = null;
     insideRef.current = null;
     setEntering(false);
     setInside(null);
@@ -1481,6 +1596,9 @@ export function CanvasEditor({
   };
   const done = async () => {
     setBusy(true);
+    frameEditor.current?.finish();
+    // the message about a picture that was refused is read here, not lost with the canvas
+    if (!(await arrived())) return setBusy(false);
     const ok = await saveAll();
     if (!ok) {
       setBusy(false);
@@ -1510,7 +1628,10 @@ export function CanvasEditor({
   };
   const leave = async () => {
     frameEditor.current?.finish();
-    if (!isPage) await saveAll();
+    if (!isPage) {
+      if (!(await arrived())) return;
+      await saveAll();
+    }
     await store.close();
     void qc.invalidateQueries({ queryKey: canvasKeys.one(canvasId) });
     if (canvas) onClose({ id: canvas.id, title: canvas.title, markdown: canvasMarkdown(canvas), canvas });
@@ -1821,6 +1942,12 @@ export function CanvasEditor({
     });
   };
   const pickTool = (t: Tool) => {
+    // in a frame a text is one more thing in it
+    if (inside && t === 'label') {
+      setTool('select');
+      return frameEditor.current?.insert('text');
+    }
+    setAskFrame(false);
     setTool(t);
     setRubber(null);
     if (t !== 'select') setTryId(null);
@@ -1841,6 +1968,9 @@ export function CanvasEditor({
   const escape = () => {
     if (cancelDrag() || frameEditor.current?.cancel()) return;
     if (menu) setMenu(null);
+    else if (inserting) closeInsert();
+    else if (askFrame) setAskFrame(false);
+    else if (message?.stay) hideMessage();
     else if (tryId) setTryId(null);
     else if (pinDraft) closeDraft();
     else if (rubber) setRubber(null);
@@ -1932,6 +2062,8 @@ export function CanvasEditor({
           (key === 'enter' && !!t.closest('button, a, [role="button"]')) ||
           (key === 'tab' && t !== planeRef.current && t !== document.body);
         if (elsewhereOnScreen && (key === 'enter' || key === 'tab' || key.startsWith('arrow'))) return;
+        if (key === '/' && !mod) return (e.preventDefault(), pressInsert());
+        if (key === 't' && !mod && !e.altKey) return (e.preventDefault(), pickTool('label'));
         if (tool === 'select' && frameEditor.current?.key(e)) return e.preventDefault();
         if (key === 'e' && !mod && !e.shiftKey) return openCode(inside);
         if (key === 'tab' || (!mod && ['b', 'n', 'a', 't', 'delete', 'backspace', 'enter'].includes(key))) return;
@@ -1979,6 +2111,10 @@ export function CanvasEditor({
       if (key === 'f2' && oneBoard && canEdit) {
         e.preventDefault();
         return renameOnPlane(oneBoard);
+      }
+      if (key === '/' && canEdit) {
+        e.preventDefault(); // some browsers search the page with it
+        return pressInsert();
       }
       if (key === 'v') return pickTool('select');
       if (key === 'h') return pickTool('hand');
@@ -2084,7 +2220,8 @@ export function CanvasEditor({
   const oneLabel = canEdit && sel.length === 1 ? pageLabels.find((l) => l.id === sel[0]) : undefined;
   const insideBoard = inside ? pageBoards.find((b) => b.id === inside) : undefined;
   const troubled = store.failed();
-  const shownMap = showMap && !focus && !empty;
+  // the insert list needs the height
+  const shownMap = showMap && !focus && !empty && !inserting;
   const reorder = (list: 'pages' | 'boards', ids: string[]) =>
     ed.mutate((d) => {
       ids.forEach((id, i) => {
@@ -2569,7 +2706,7 @@ export function CanvasEditor({
           opacity: inside && inside !== b.id ? 0.45 : undefined,
         }}
       >
-        {(b.kind === 'empty' || (b.kind === 'html' && !b.content)) && (
+        {inside !== b.id && (b.kind === 'empty' || (b.kind === 'html' && !b.content)) && (
           <div className={planeStyles.none} data-testid="board-empty-label">
             {bw >= 90 && bh >= 30 ? 'Empty frame' : ''}
           </div>
@@ -2769,6 +2906,10 @@ export function CanvasEditor({
             host={() => planeRef.current?.querySelector<HTMLElement>(`[data-copy-host="${insideBoard.id}"]`) ?? null}
             record={ed.recordFrame}
             merge={ed.mergeFrame}
+            settle={ed.settleFrame}
+            onLost={() =>
+              toast.error('A picture was left out', 'You went on while it was still being added. Add it again.')
+            }
             undoTo={(tag) => {
               hideMessage();
               ed.undoFrameTo(insideBoard.id, tag);
@@ -2785,6 +2926,11 @@ export function CanvasEditor({
             }}
             onPan={(dx, dy) => setView((v) => ({ ...v, x: v.x - dx / v.zoom, y: v.y - dy / v.zoom }))}
             onMenu={(at, entries, label, testId) => showMenu({ at, entries, label, testId })}
+            inserting={inserting}
+            onInserting={(open, press) => (open ? setInserting(true) : closeInsert(press))}
+            onBlank={setBlankFrame}
+            onGlide={glideBy}
+            texts={() => ed.frameTexts(insideBoard.id)}
             onComment={
               canComment
                 ? (x, y) =>
@@ -3014,15 +3160,22 @@ export function CanvasEditor({
       onDragOver={(e) => {
         if (canEdit && Array.from(e.dataTransfer.types).includes('Files')) {
           e.preventDefault();
-          setDropping(true);
+          // over the open frame a picture goes into it; anywhere else files become frames
+          setDropping(!frameEditor.current?.over(e));
         }
       }}
-      onDragLeave={() => setDropping(false)}
+      onDragLeave={(e) => {
+        if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
+        setDropping(false);
+        frameEditor.current?.over(null);
+      }}
       onDrop={(e) => {
         if (!canEdit) return;
         e.preventDefault();
         setDropping(false);
-        void importDropped(Array.from(e.dataTransfer.files));
+        const files = Array.from(e.dataTransfer.files);
+        frameEditor.current?.over(null);
+        if (files.length && !frameEditor.current?.drop(files, e)) void importDropped(files);
       }}
     >
       {world}
@@ -3037,7 +3190,7 @@ export function CanvasEditor({
           canEdit={canEdit}
           whole={!doc.boards.length}
           focus={!pageNaming}
-          onAdd={() => void doAddBoard('empty')}
+          onAdd={() => void newFrame()}
           onFiles={() => fileInput.current?.click()}
         />
       )}
@@ -3446,6 +3599,10 @@ export function CanvasEditor({
                     canDiagram={!!diagrams && !!canvas.projectId}
                     onAdd={addFrom}
                     inside={!!inside}
+                    inserting={inserting}
+                    onInsert={pressInsert}
+                    tip={blankFrame && !!inside && !message}
+                    first={askFrame && !inside ? () => void newFrame() : undefined}
                   />
                 </>
               )}

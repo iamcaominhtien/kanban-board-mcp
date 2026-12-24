@@ -1188,7 +1188,11 @@ export default {
         await p.keyboard.press('Delete');
         await ed().getByTestId('canvas-empty').getByText('This canvas is empty').waitFor();
         await ed().getByTestId('canvas-empty').getByRole('button', { name: 'Add your first frame' }).click();
+        // it is open at once, and says how to begin
+        await ed().getByTestId('frame-empty-card').getByText('This frame is empty').waitFor();
+        await ed().getByTestId('canvas-all-frames').click();
         await plane().getByTestId('board-empty-label').waitFor();
+        await plane().locator('[data-frame-name]').first().click();
         await p.keyboard.press('Delete');
         const [chooser] = await Promise.all([p.waitForEvent('filechooser'), ed().getByTestId('canvas-empty').getByRole('button', { name: 'Start from files' }).click()]);
         await chooser.setFiles(fx.landing);

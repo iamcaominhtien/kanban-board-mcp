@@ -15,6 +15,7 @@ const GROUPS: { name: string; rows: Row[]; edit?: Row[] }[] = [
       ['Hand', 'H, or hold Space'],
     ],
     edit: [
+      ['Insert', '/'],
       ['Frame', 'B'],
       ['Text', 'T'],
       ['Note', 'N'],

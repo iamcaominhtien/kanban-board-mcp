@@ -4,6 +4,8 @@
   position: absolute;
   inset: 0;
   overflow: hidden;
+  /* never scrolled, not even by the browser showing what has the focus */
+  overflow: clip;
   background-color: var(--lk-plane);
   background-image: radial-gradient(var(--lk-plane-dot) 1.2px, transparent 1.2px);
   outline: none;
@@ -37,6 +39,7 @@
   position: absolute;
   inset: 0;
   overflow: hidden;
+  overflow: clip;
   pointer-events: none;
 }
 .frame {

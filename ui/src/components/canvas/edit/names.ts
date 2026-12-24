@@ -24,7 +24,7 @@ const NAMES: Record<string, string> = {
   ol: 'List',
   picture: 'Picture',
   section: 'Section',
-  select: 'Choice list',
+  select: 'Dropdown',
   svg: 'Drawing',
   table: 'Table',
   td: 'Cell',
@@ -74,6 +74,10 @@ export function nameOf(el: Element): string {
     if (tag === 'form') return title ? `${title} form` : 'Form';
     return title || NAMES[tag] || 'Group';
   }
+  // the label around a tick box is, to a person, the tick box
+  if (tag === 'label' && el.querySelector(':scope > input:is([type="checkbox"], [type="radio"])')) return 'Checkbox';
+  if (tag === 'svg' && said) return said;
+  if (el.hasAttribute('data-kb-hollow')) return 'Container';
   if (NAMES[tag]) return NAMES[tag];
   if (said) return said;
   if (/^(p|span|b|i|em|strong|small|code|pre|time|legend|figcaption|caption|dt|dd|summary)$/.test(tag)) return 'Text';
