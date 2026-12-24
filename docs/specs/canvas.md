@@ -113,13 +113,13 @@ copy, Load theirs; **Replace theirs** is `force`). A save that fails (offline) k
 **Undo** (`ui/src/components/canvas/edit/history.ts`) is one history of steps, each holding only the items it changed, so
 another person's change (and adding a frame, or renaming the canvas) keeps it. A step whose item was changed since asks
 first: **Keep their change** (the step is dropped) or **Undo anyway**, which takes back only the fields that step
-changed. A save in the source editor is not yet a step.
-`edit/frameSaver.ts` holds when a frame edited by hand is saved (30 s of quiet, at most 2 minutes apart, on flush) and
-locked; the canvas uses it once frames are edited in place.
+changed. A hand edit inside a frame is a step of the same history (page text before and after); a save in the code view is
+not. Undoing a hand edit in a frame that is not open loads its page first.
 
 ### Locks
 
-One lock per frame, **only while its content is open for changing** (the source editor). Moving, resizing, notes,
+One lock per frame, **only while its content is open for changing** (the code view, or a frame edited in place, from the
+first edit until it is left). Moving, resizing, notes,
 arrows and comments need no lock. In memory with a time limit (`services/canvas_locks.py`): ends on Save, Cancel, closing
 the editor, or **10 idle minutes** (the editor warns after 9, then lets the lock go and keeps the text). A frame
 somebody holds answers `423 board_locked` with the holder; it shows a blue ribbon and its Edit is off. A lost lock leaves
@@ -222,6 +222,49 @@ guides, multi-select and the **Boards** / **Comments** side panel. Frames are dr
 only those off screen are left out. Every page tab keeps its own position and zoom for each person
 (`localStorage`). The keys are listed under **?** (all of section I). A phone opens a canvas read only in the large view,
 one frame at a time.
+
+## Changing a frame on the canvas
+
+Double click a frame (or **Enter**, or **Open** in its menu) to go into it: the plane zooms to it (at least 40%), the other
+frames are dimmed, and what is drawn is an **edit copy** of the running page (`edit/editCopy.ts`: scripts inert, animations
+held still) in an iframe that takes no clicks. The overlay is `edit/FrameEditor.tsx`. Every change is written into the page's
+text by byte range (`edit/source.ts`) and shown in the copy without loading it again (`edit/session.ts`), so nothing else in
+the file changes and Undo gives back the same bytes.
+
+* **Select:** a click takes the smallest thing under the pointer, **Ctrl click** what lies under it (a drag moves what is selected,
+  also under something else), **Tab** the next one,
+  **Escape** what holds it. Escape does one thing at a time: a drag, a menu, a comment being written, typing, another tool, the
+  parent, nothing selected, out of the frame, the side panel, focus mode, the selection on the plane, the editor. **All frames**
+  and a click on the empty plane leave too.
+* **Words:** double click or **Enter**. Typing goes into an invisible text field of the editor (`edit/TextBox.tsx`), which draws
+  the caret and the selection over the copy. **Enter** ends it, **Shift Enter** makes a new line (in a paragraph, Enter does).
+* **Move:** a thing in a row, column or grid changes place there or goes into another box; a line or a box shows where. **Move
+  freely** (part menu, **Shift M**) places it exactly where it is dropped, with guides; it holds on to the left, the right or the
+  centre, whichever third it was put in, so it stays on a narrower screen (`edit/place.ts`). **In line** puts it back.
+* **Size:** eight handles; at the full width of its box it becomes "Fills the width". `edit/resize.ts` tries the size and adds a
+  declaration only when something stood in its way.
+* **A frame an earlier editor changed** (`<style data-kb-edits>`): its rules move onto their elements with the first change, as a
+  step of its own.
+* **A frame that draws itself** is asked about before the first change (`edit/rules.ts`). **Edit** saves the page as it looks now
+  as a new version of the same frame (scripts out, drawings as pictures); "Before you edited by hand" stays in its earlier
+  versions. **Size is the exception:** it asks nothing and the frame keeps running. The size is a rule in a
+  `<style data-kb-sizes>` block of the page, which finds the part by its place each time it is drawn (`edit/sizes.ts`). If the
+  frame later draws other things in front of the part, the rule can meet another one.
+  A list the page's script put in another order is asked about too before its order is changed.
+* **Too big:** when the page as it looks would pass the limit of a frame, the person is told to ask AI. So are they when a drawing
+  of the frame holds a picture from another site, which a browser lets nobody read; what is written in such a frame can be changed.
+* **The page runs once more, out of sight,** each time a frame is entered and after another person's change to it: the edit copy is
+  taken from that run. A page that sends something when it loads sends it then too.
+* **Saving:** 30 seconds after the last change, at least every 2 minutes, and before Done, Present, export, history, copy,
+  restore and closing (`edit/frameSaver.ts`, `edit/frameStore.ts`). A draft stays in `localStorage`
+  (`kanban-canvas-hand:…`, apart from the code view's, which only "Save to canvas" sends) until the server has it; it also
+  holds words that are still being typed. The lock is taken when typing or a drag begins and
+  let go when the frame is left or after 10 idle minutes. Somebody else's newer version is shown at once, but never in the middle
+  of typing or a drag, nor over a change that is not saved: saving that change asks whose to keep. Changes that never
+  reached the server are told about when the canvas is opened again.
+
+The **code view** (**E**) shows the text beside a preview; its visual mode is gone. A frame that is a Sketch or a Diagram opens in
+its own editor, and a picture is only zoomed to.
 
 ## Where it differs from the design
 

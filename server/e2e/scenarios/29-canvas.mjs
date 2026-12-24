@@ -90,8 +90,8 @@ export default {
       if (!(await v.getByTestId('canvas-filmstrip').count())) await v.getByTestId('viewer-filmstrip-toggle').click();
       return v.getByTestId('canvas-filmstrip');
     };
-    // the code view opens on the Visual view: the text is in the Split view
-    const splitView = async (src) => { await src.getByTestId('source-mode-split').click(); await src.getByRole('textbox', { name: /^Source of / }).waitFor(); };
+    // the code view opens with the text beside the preview (changing things on the page itself is scenario 47)
+    const splitView = async (src) => { await src.locator('[data-testid="source-mode-split"][aria-pressed="true"]').waitFor(); await src.getByRole('textbox', { name: /^Source of / }).waitFor(); };
     // The session turns every text/html answer to a fetch() into a 404 (the Rust server's SPA fallback). A board's page is
     // fetched once before it is drawn (BoardFrame) and is text/html, so it would always read "could not be drawn": let
     // those requests through untouched.
@@ -218,7 +218,7 @@ export default {
       await s.step('keys: the list of shortcuts from the ⋯ menu and from ?, closed with Escape', async () => {
         const k = p.getByRole('dialog', { name: 'Keyboard shortcuts' });
         await more('canvas-keys-btn');
-        await k.getByText('Next frame').waitFor();
+        await k.getByText('Next, previous').waitFor();
         await k.getByText('Undo', { exact: true }).waitFor();
         await p.keyboard.press('Escape');
         await k.waitFor({ state: 'detached' });
@@ -698,7 +698,7 @@ export default {
       await s.step('Escape leaves the code view, not the canvas', async () => {
         await codeOf('landing');
         const src = p.getByRole('dialog', { name: 'Edit landing' });
-        await src.getByTestId('source-mode-visual').waitFor();
+        await src.getByTestId('source-mode-split').waitFor();
         await p.keyboard.press('Escape');
         await src.waitFor({ state: 'detached' });
         await plane().waitFor();
@@ -706,8 +706,6 @@ export default {
       await s.step('source editor: open a board, change the width of the preview and the text, add a file', async () => {
         await codeOf('landing');
         const src = p.getByRole('dialog', { name: 'Edit landing' });
-        // it opens on the Visual view (the preview alone); Split shows the text beside it
-        await src.getByTestId('source-mode-visual').and(p.locator('[aria-pressed="true"]')).waitFor();
         await splitView(src);
         // opening the editor only reads the source: the board is locked at the first edit, so an AI can still
         // change it while someone just looks

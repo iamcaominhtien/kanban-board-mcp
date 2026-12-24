@@ -747,14 +747,18 @@ input.field:focus {
     bottom: 80px;
   }
 }
-.showLeft,
 .showRight {
   position: absolute;
   top: 12px;
   z-index: 40;
 }
-.showLeft {
+.chips {
+  position: absolute;
+  top: 12px;
   left: 12px;
+  z-index: 46;
+  display: flex;
+  gap: 8px;
 }
 .showRight {
   right: 12px;
@@ -1001,8 +1005,8 @@ input.field:focus {
 /* ---- keyboard shortcuts ---- */
 .keys {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 24px;
+  grid-template-columns: 0.7fr 1.3fr 1.1fr 1fr;
+  gap: 28px;
 }
 .keys h4 {
   margin: 0 0 8px;

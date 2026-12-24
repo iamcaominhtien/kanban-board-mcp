@@ -37,6 +37,7 @@ export function ToolBar({
   onAdd,
   canSketch,
   canDiagram,
+  inside = false,
 }: {
   tool: Tool;
   onTool: (tool: Tool) => void;
@@ -49,9 +50,15 @@ export function ToolBar({
   onAdd: (what: 'empty' | 'file' | 'sketch' | 'diagram') => void;
   canSketch: boolean;
   canDiagram: boolean;
+  /** A frame is open: the tools that put things on the plane step aside. */
+  inside?: boolean;
 }) {
   const shown = TOOLS.filter((t) =>
-    t.id === 'comment' ? canComment : canEdit || t.id === 'select' || t.id === 'hand',
+    inside && !['select', 'hand', 'comment'].includes(t.id)
+      ? false
+      : t.id === 'comment'
+        ? canComment
+        : canEdit || t.id === 'select' || t.id === 'hand',
   );
   const add = (what: Parameters<typeof onAdd>[0], label: string, off = false) => (
     <button

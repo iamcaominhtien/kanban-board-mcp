@@ -24,26 +24,31 @@ const GROUPS: { name: string; rows: Row[]; edit?: Row[] }[] = [
   {
     name: 'Selecting',
     rows: [
-      ['Next frame', 'Tab'],
-      ['Previous frame', 'Shift Tab'],
-      ['Add to the selection', 'Shift click'],
+      ['Next, previous', 'Tab, Shift Tab'],
+      ['Add or remove a frame', 'Shift click'],
       ['Menu', 'Shift F10'],
       ['Close or go back', 'Esc'],
+    ],
+    edit: [
+      ['Open a frame', 'Enter or double click'],
+      ['Select what holds it, then leave', 'Esc'],
+      ['Reach what is underneath', 'Ctrl click'],
+      ['Edit words', 'Enter'],
+      ['New line in words', 'Shift Enter'],
     ],
   },
   {
     name: 'Changing',
     rows: [['Try it', 'I']],
     edit: [
-      ['Edit', 'Enter'],
-      ['Code view', 'E'],
-      ['Rename', 'F2'],
-      ['Duplicate', 'Ctrl D'],
-      ['Move', 'Arrow keys'],
-      ['Move further', 'Shift arrow keys'],
-      ['Delete', 'Del'],
       ['Undo', 'Ctrl Z'],
       ['Redo', 'Ctrl Shift Z'],
+      ['Duplicate', 'Ctrl D'],
+      ['Delete', 'Del'],
+      ['Nudge', 'Arrows, Shift for more'],
+      ['Move freely, or in line', 'Shift M'],
+      ['Rename', 'F2'],
+      ['Code view', 'E'],
     ],
   },
   {
@@ -86,7 +91,7 @@ export function KeysDialog({
       <div
         ref={ref}
         className={safety.dialog}
-        style={{ width: 940 }}
+        style={{ width: 1000 }}
         role="dialog"
         aria-modal="true"
         aria-label="Keyboard shortcuts"

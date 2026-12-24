@@ -89,4 +89,16 @@ describe('saving a frame edited by hand', () => {
     expect(await saver.retry(5)).toBe(true);
     expect(save).toHaveBeenLastCalledWith('c', 5);
   });
+
+  test('a frame is taken when somebody starts typing, and the one who is refused is told by the caller', async () => {
+    const { deps, saver } = setup();
+    await saver.claim();
+    await saver.claim();
+    expect(deps.lock).toHaveBeenCalledTimes(1);
+    expect(saver.dirty).toBe(false);
+    const held = new Error('held');
+    const other = setup({ lock: vi.fn().mockRejectedValue(held) });
+    await expect(other.saver.claim()).rejects.toBe(held);
+    expect(other.deps.failed).not.toHaveBeenCalled();
+  });
 });

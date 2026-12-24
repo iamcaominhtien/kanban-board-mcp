@@ -14,7 +14,8 @@ export interface Choice {
 }
 
 interface Props {
-  title: string;
+  /** Left out when the text says it all. */
+  title?: string;
   children: ReactNode;
   choices: Choice[];
   /** Escape, or a click outside. */
@@ -52,10 +53,10 @@ export function AskDialog({ title, children, choices, onDismiss, wide, size, tes
         className={`${styles.dialog} ${wide ? styles.wide : ''} ${size ? styles[size] : ''}`}
         role="alertdialog"
         aria-modal="true"
-        aria-label={title}
+        aria-label={title ?? 'Question'}
         data-testid={testId}
       >
-        <h3>{title}</h3>
+        {title && <h3>{title}</h3>}
         {children}
         <div className={styles.actions}>
           {choices.map((c) => (

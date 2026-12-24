@@ -33,7 +33,8 @@ export interface FrameSaverDeps {
 
 /** The saving and locking of one frame. */
 export class FrameSaver {
-  private rev: number;
+  /** The content revision the next save is made over. */
+  rev: number;
   private text: string;
   private saved: string;
   private locking: Promise<unknown> | null = null;
@@ -58,6 +59,11 @@ export class FrameSaver {
     return this.text !== this.saved;
   }
 
+  /** The page as the server has it. */
+  get savedText(): string {
+    return this.saved;
+  }
+
   /** A change was made: the whole text of the file as it is now. */
   edit(text: string): void {
     this.text = text;
@@ -76,6 +82,26 @@ export class FrameSaver {
     clearTimeout(this.quiet);
     this.quiet = setTimeout(() => void this.flush(), QUIET_MS);
     this.max ??= setTimeout(() => void this.flush(), MAX_WAIT_MS);
+  }
+
+  /**
+   * Somebody starts on the frame (typing, dragging): take the lock now, so that nobody writes it meanwhile.
+   * @throws What the server answered when it was refused.
+   */
+  async claim(): Promise<void> {
+    this.rearmIdle();
+    await this.hold(true);
+  }
+
+  /** Somebody is still at it, though nothing was changed yet: the frame is not let go. */
+  touch(): void {
+    this.rearmIdle();
+  }
+
+  /** The frame turned out to be somebody else's after a change was made: nothing is saved until `retry`. */
+  refused(error: unknown): void {
+    this.stopped = true;
+    this.deps.failed?.(error);
   }
 
   /** Save now. Resolves `true` when the server has everything. */
@@ -100,6 +126,11 @@ export class FrameSaver {
     this.locking = null;
     this.hold();
     return this.flush();
+  }
+
+  /** Forget a refusal: the next change is saved as usual. */
+  again(): void {
+    this.stopped = false;
   }
 
   /** Leave the frame: save, then let go of the lock. A change that could not be saved stays in the draft. */
@@ -134,12 +165,13 @@ export class FrameSaver {
     return true;
   }
 
-  private hold(): Promise<unknown> {
+  /** @param quiet - The caller says itself when the lock is refused. */
+  private hold(quiet = false): Promise<unknown> {
     if (!this.locking) {
       this.locking = this.deps.lock();
       this.locking.catch((e: unknown) => {
         this.locking = null;
-        if (!this.saving) this.deps.failed?.(e);
+        if (!quiet && !this.saving) this.deps.failed?.(e);
       });
       this.beat ??= setInterval(() => void this.deps.heartbeat().catch(() => undefined), HEARTBEAT_MS);
     }

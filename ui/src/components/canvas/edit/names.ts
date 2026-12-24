@@ -1,0 +1,81 @@
+/** What a part of a frame is called on screen, in words a person uses. */
+
+const NAMES: Record<string, string> = {
+  a: 'Link',
+  article: 'Card',
+  aside: 'Side part',
+  blockquote: 'Quote',
+  body: 'Whole frame',
+  button: 'Button',
+  canvas: 'Drawing',
+  figure: 'Picture',
+  footer: 'Footer',
+  form: 'Form',
+  header: 'Header',
+  hr: 'Line',
+  html: 'Whole frame',
+  iframe: 'Embedded page',
+  img: 'Picture',
+  input: 'Field',
+  label: 'Label',
+  li: 'List item',
+  main: 'Main part',
+  nav: 'Menu',
+  ol: 'List',
+  picture: 'Picture',
+  section: 'Section',
+  select: 'Choice list',
+  svg: 'Drawing',
+  table: 'Table',
+  td: 'Cell',
+  textarea: 'Field',
+  th: 'Cell',
+  tr: 'Row',
+  ul: 'List',
+  video: 'Video',
+};
+
+const short = (s: string | null | undefined) => {
+  const words = (s ?? '').replace(/\s+/g, ' ').trim();
+  return words.length > 32 ? `${words.slice(0, 31).trimEnd()}…` : words;
+};
+
+/** The words that stand for a field: its label, or what it shows while empty. */
+function labelOf(el: Element): string {
+  const said = el.getAttribute('aria-label');
+  if (said) return short(said);
+  const by = el.getAttribute('aria-labelledby');
+  const labels = (el as HTMLInputElement).labels;
+  return short(
+    (by && el.ownerDocument.getElementById(by)?.textContent) ||
+      labels?.[0]?.textContent ||
+      el.getAttribute('placeholder'),
+  );
+}
+
+/** The name of a part, as the badge under a selection says it. */
+export function nameOf(el: Element): string {
+  const tag = el.localName;
+  if (tag === 'body' || tag === 'html') return 'Whole frame';
+  if (/^(input|select|textarea)$/.test(tag)) {
+    const type = el.getAttribute('type') ?? '';
+    if (/^(button|submit|reset)$/.test(type)) return 'Button';
+    const label = labelOf(el);
+    if (/^(checkbox|radio)$/.test(type)) return label || 'Tick box';
+    return label || NAMES[tag];
+  }
+  const role = el.getAttribute('role');
+  const said = short(el.getAttribute('aria-label'));
+  if (role === 'button') return 'Button';
+  if (/^h[1-6]$/.test(tag) || role === 'heading') return 'Heading';
+  if (tag === 'form' || tag === 'section' || tag === 'nav' || tag === 'dialog') {
+    if (said) return tag === 'form' && !/\bform$/i.test(said) ? `${said} form` : said;
+    const title = short(el.querySelector('h1, h2, h3, h4, legend')?.textContent);
+    if (tag === 'form') return title ? `${title} form` : 'Form';
+    return title || NAMES[tag] || 'Group';
+  }
+  if (NAMES[tag]) return NAMES[tag];
+  if (said) return said;
+  if (/^(p|span|b|i|em|strong|small|code|pre|time|legend|figcaption|caption|dt|dd|summary)$/.test(tag)) return 'Text';
+  return el.children.length || !el.textContent?.trim() ? 'Group' : 'Text';
+}

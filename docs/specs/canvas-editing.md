@@ -110,7 +110,8 @@ What can differ per copy: the words, and whatever the component is written to ta
 ## For the next pieces
 
 - **Edit copy:** the running page written down once (`freeze.ts`): scripts made inert, event attributes removed, animations held still (one that repeats for ever may stop at a moment where the element is faint or not visible), component content as declarative shadow DOM, canvases as pictures. Shown in `<iframe sandbox="allow-same-origin">`.
-- **Undo** restores the page text exactly; the edit copy has no backwards step, so after an undo it is made again from the text (and a frame that is not static runs once more).
+- **Undo** restores the page text exactly; the edit copy goes back with it (`applyTracked` in `live.ts` returns the way back). Only a step the copy on screen does not know is shown by making the copy again from the text (and a frame that is not static then runs once more).
+- **A size on a part a script draws** is a rule in a `<style data-kb-sizes>` block that finds the part by its place (`sizes.ts`), so the frame keeps running. Tried first on a block that is remade at every click and moved by a script: it kept moving and counting at the new size.
 - **Ids** are a position in the text. After adding, moving or removing, each change says which old id is which new one; never count the live page.
 - **A page without a written `<body>`** (a bare fragment) has no top level to add to; A6 has to write one.
 - **Dragging** reorders a flex or grid child only where screen order follows the page (also reversed rows). With `order`, a grid area or `wrap-reverse` it shifts the item instead. A link or bold word becomes a box of its own before it can be moved or sized.

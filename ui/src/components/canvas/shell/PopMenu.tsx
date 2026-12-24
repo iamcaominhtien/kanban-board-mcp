@@ -11,6 +11,8 @@ export interface Entry {
   danger?: boolean;
   /** Why it cannot be used now; the row is then greyed and says so. */
   off?: string;
+  /** What it does, for a row whose name does not say it. */
+  hint?: string;
   /** A tick before the current choice of a group. */
   checked?: boolean;
   run?: () => void;
@@ -165,7 +167,7 @@ function Row({
         className={`${styles.item} ${open ? styles.itemOpen : ''} ${e.danger ? styles.itemDanger : ''}`}
         data-at={at}
         data-testid={e.testId}
-        data-hint={e.off || undefined}
+        data-hint={e.off || e.hint || undefined}
         data-hint-side="right"
         onClick={(ev) => onAct(ev.detail === 0)}
         onPointerEnter={(ev) => ev.pointerType !== 'touch' && onPoint()}

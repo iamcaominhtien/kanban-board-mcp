@@ -33,6 +33,8 @@ export interface FrameStep {
   path: string;
   before: string;
   after: string;
+  /** Names the step through undo and redo, for what the open frame remembers about it. */
+  tag?: number;
 }
 export type Step = PlaneStep | FrameStep;
 
@@ -56,7 +58,7 @@ export interface Changed {
 export type Outcome =
   | { kind: 'none' }
   | { kind: 'conflict'; step: Step; changed: Changed[] }
-  | { kind: 'done'; doc: CanvasDoc; frame?: { boardId: string; path: string; text: string } };
+  | { kind: 'done'; doc: CanvasDoc; frame?: { boardId: string; path: string; text: string; tag?: number } };
 
 const LIMIT = 100;
 
@@ -139,6 +141,22 @@ export class CanvasHistory {
 
   canRedo(): boolean {
     return this.undone.some((s) => !noop(s));
+  }
+
+  /** The step the next undo or redo is about. */
+  next(dir: 'undo' | 'redo'): Step | undefined {
+    const from = dir === 'undo' ? this.done : this.undone;
+    for (let i = from.length - 1; i >= 0; i--) if (!noop(from[i])) return from[i];
+    return undefined;
+  }
+
+  /** Fold one more hand edit into the step `tag`, when it is the last one made (arrow keys pressed in a row). */
+  mergeFrame(tag: number, after: string): boolean {
+    const step = this.done[this.done.length - 1];
+    if (step?.kind !== 'frame' || step.tag !== tag) return false;
+    step.after = after;
+    this.undone = [];
+    return true;
   }
 
   /** Take back the step being made (a drag that was cancelled): the plane as it was, and nothing to redo. */
@@ -266,7 +284,11 @@ export class CanvasHistory {
       const made: FrameStep = { ...step, [expected]: current ?? step[expected] };
       from.splice(at, 1);
       to.push(made);
-      return { kind: 'done', doc: now.doc, frame: { boardId: step.boardId, path: step.path, text: step[target] } };
+      return {
+        kind: 'done',
+        doc: now.doc,
+        frame: { boardId: step.boardId, path: step.path, text: step[target], tag: step.tag },
+      };
     }
 
     const changed: Changed[] = [];

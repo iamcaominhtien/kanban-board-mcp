@@ -65,6 +65,10 @@
   border: 2px solid var(--lk-select);
   box-shadow: 0 0 0 1px var(--lk-select-halo);
 }
+.edgePointed {
+  border: 1px solid var(--lk-select);
+  box-shadow: 0 0 0 1px var(--lk-select-halo);
+}
 .edgeAi {
   border: 2px solid var(--lk-accent);
 }

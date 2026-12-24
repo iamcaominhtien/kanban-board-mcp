@@ -261,7 +261,8 @@ export function canvasFailure(err: unknown): CanvasFailure {
       message: String(d.message ?? 'Something went wrong'),
       status,
       // error bodies are not run through the snake→camel converter
-      latestRev: d.latest_rev as number | undefined,
+      // of the whole canvas, or of the one frame that was saved
+      latestRev: (d.latest_content_rev ?? d.latest_rev) as number | undefined,
       latestAuthor: d.latest_author as string | undefined,
       latestAt: d.latest_at as string | undefined,
       conflicts: d.conflicts as string[] | undefined,
