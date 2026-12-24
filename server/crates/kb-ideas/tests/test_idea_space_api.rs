@@ -1391,6 +1391,9 @@ async fn test_promote_carries_every_piece_of_evidence_and_links_evidence_tickets
         ("file", seen.as_str(), "Seen"),
         ("file", "/uploads/shot.png", "Shot"),
         ("file", "/uploads/files/x/report.pdf", "report [v2].pdf"),
+        ("file", "/uploads/notes-KAN-3-ab12.txt", "up notes"),
+        ("file", "[kept line](/uploads/plan-KAN-4.txt)", ""),
+        ("file", "/uploads/shot-KAN-5.png", "shot-KAN-5.png"),
         ("file", "mockups/a sheet.png", "a sheet.png"),
         ("link", "https://example.com/a (b)", "A page"),
         ("note", "2 runs compared", ""),
@@ -1418,6 +1421,10 @@ async fn test_promote_carries_every_piece_of_evidence_and_links_evidence_tickets
 
     for line in [
         "- [report (v2).pdf](/uploads/files/x/report.pdf)",
+        // a file name that reads like a ticket key: the editor must not read one inside the address
+        "- [up notes](/uploads/notes%2DKAN%2D3%2Dab12.txt)",
+        "- [kept line](/uploads/plan%2DKAN%2D4.txt)",
+        "- ![shot\u{2011}KAN\u{2011}5.png](/uploads/shot%2DKAN%2D5.png)",
         "- a sheet.png (workspace file `mockups/a sheet.png`)",
         &format!("- [Prior art](/tickets/{i}/workspace/file?path=research/prior%20art.md&download=1)"),
         &format!("- ![Seen](/tickets/{i}/workspace/file?path=shots/a.png)"),

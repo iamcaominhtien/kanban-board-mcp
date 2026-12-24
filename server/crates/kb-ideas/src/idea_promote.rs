@@ -85,6 +85,27 @@ fn is_markdown(reference: &str) -> bool {
     (line.starts_with("![") || line.starts_with('[')) && line.contains("](")
 }
 
+/// Whether the text holds something the ticket page's editor could take for a ticket key.
+fn reads_as_keyed(text: &str) -> bool {
+    text.as_bytes()
+        .windows(3)
+        .any(|w| (w[0].is_ascii_uppercase() || w[0].is_ascii_digit()) && w[1] == b'-' && w[2].is_ascii_digit())
+}
+
+/// The address as the ticket's description may hold it. One with a ticket key in it (`KAN-3` in a file name) gets its
+/// hyphens written as `%2D`, which a server reads the same: the editor turns such a key into a chip, also inside an
+/// address, and saving then breaks the link. Only paths and web addresses are touched.
+fn editor_safe(address: &str) -> String {
+    let web = address.starts_with('/') || address.starts_with("http://") || address.starts_with("https://");
+    if reads_as_keyed(address) && web { address.replace('-', "%2D") } else { address.to_string() }
+}
+
+/// A picture's caption as the description may hold it: a ticket key in it gets the non-breaking hyphen, which looks
+/// the same and is no key, because saving a caption with a chip in it breaks the picture.
+fn caption(title: &str) -> String {
+    if reads_as_keyed(title) { title.replace('-', "\u{2011}") } else { title.to_string() }
+}
+
 /// One markdown list item for a file, link or drawing: a picture shows, a file or link is a link, and a sketch or
 /// diagram keeps its own markdown line so it stays editable. A file that is no address (a path in the idea's
 /// workspace) is named, not linked: a link would lead nowhere.
@@ -101,7 +122,18 @@ fn attachment_line(e: &Map<String, Value>) -> String {
     };
     let title = link_title(if own.is_empty() { name } else { own });
     if is_markdown(reference) {
-        return format!("- {}", pytext::strip(reference));
+        let line = pytext::strip(reference);
+        let safe = match line.rsplit_once("](").and_then(|(head, tail)| Some((head, tail.split_once(')')?))) {
+            Some((head, (address, rest))) => {
+                let head = match head.strip_prefix("![") {
+                    Some(alt) => format!("![{}", caption(alt)),
+                    None => head.to_string(),
+                };
+                format!("{head}]({}){rest}", editor_safe(address))
+            }
+            None => line.to_string(),
+        };
+        return format!("- {safe}");
     }
     if kind == "file"
         && !workspace
@@ -119,8 +151,10 @@ fn attachment_line(e: &Map<String, Value>) -> String {
     };
     let picture = IMAGE_EXTENSIONS.iter().any(|ext| path.ends_with(ext))
         || (kind == "file" && IMAGE_EXTENSIONS.iter().any(|ext| own.to_lowercase().ends_with(ext)));
+    // a workspace address is written so when the ticket is known (see `workspace_addresses`)
+    let address = if workspace { address } else { editor_safe(&address) };
     if picture {
-        return format!("- ![{title}]({address})");
+        return format!("- ![{}]({address})", caption(&title));
     }
     // without it the app answers a workspace file with its preview data, not the file
     let download = if workspace && !lower.contains("&download=") { "&download=1" } else { "" };

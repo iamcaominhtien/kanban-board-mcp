@@ -591,6 +591,13 @@ export default {
       await p.route('**/api/idea-ai/prepare-ticket', (r) => r.fulfill({ json: {
         title: '', description: '', acceptance_criteria: [], sub_tickets: ['Profile the board', 'Cache the images'], member: 'Idea AI',
       } }));
+      // a file of the idea's workspace as evidence, by the address the app serves it at (as the API or MCP adds one)
+      await p.request.post(`${s.server.base}/tickets/IDEA-4/workspace/files`, {
+        multipart: { file: { name: 'notes-ALP-9.md', mimeType: 'text/markdown', buffer: Buffer.from('notes') } },
+      });
+      const kept = await api('POST', '/api/idea-tickets/IDEA-4/evidence', { assumption_ids: [(await idea('IDEA-4')).assumptions[0].id],
+        kind: 'file', ref: '/tickets/IDEA-4/workspace/file?path=notes-ALP-9.md', title: 'Notes' });
+      expect(kept.status === 201, 'workspace evidence: ' + kept.status);
       await p.getByTestId('promote').click();
       const d = dialog('Promote to ticket');
       await d.waitFor();
@@ -673,6 +680,23 @@ export default {
       await box.getByText(/no test yet/).waitFor();
       const byTicket = (await api('GET', '/api/idea-tickets/by-ticket/ALP-2')).body;
       expect(byTicket.from_idea && byTicket.from_idea.id === 'IDEA-4', 'by-ticket: ' + JSON.stringify(byTicket).slice(0, 300));
+      // the workspace file followed to the ticket, and its link survives two edits of the description
+      const linkOf = async () => (await api('GET', '/tickets/ALP-2')).body.description.match(/\[Notes\]\((\S+?)\)/)?.[1];
+      const link = await linkOf();
+      expect(link === '/tickets/ALP%2D2/workspace/file?path=notes%2DALP%2D9.md&download=1', 'the link of the file: ' + link);
+      for (const word of ['Once', 'Twice']) {
+        // a corner of the text: its middle holds a drawing, which would open instead
+        await m.getByRole('button', { name: 'Edit description' }).click({ position: { x: 4, y: 4 } });
+        const editor = m.locator('[contenteditable="true"]').first();
+        await editor.click();
+        await p.keyboard.press('Control+Home');
+        await p.keyboard.type(`${word} `);
+        await box.getByText('To check before closing').click();
+        await p.waitForFunction(async (w) => (await (await fetch('/tickets/ALP-2')).json()).description.includes(w), word);
+        expect((await linkOf()) === link, 'the link after an edit: ' + (await linkOf()));
+      }
+      const file = await p.request.get(s.server.base + link);
+      expect(file.status() === 200 && (await file.text()) === 'notes', 'the file opens from the ticket: ' + file.status());
       await box.getByRole('button', { name: /^Idea log/ }).click();
       await p.getByTestId('idea-page').waitFor();
       await p.getByTestId('tab-log').waitFor();
