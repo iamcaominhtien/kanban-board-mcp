@@ -25,7 +25,7 @@ const FRAMES = {
   styled: page('', CARDS, `\n<script>const s = document.createElement('style'); s.textContent = ${JSON.stringify(CARDS_CSS)}; document.head.appendChild(s);</script>`),
   oldedits: page(
     'h1{font-size:20px} .cta{background:#999;width:120px;height:44px;border:0;color:#fff}',
-    '<h1>Giá gói</h1>\n<p>Trả theo tháng.</p>\n<button class="cta" type="button">Chọn gói</button>',
+    '<h1>Giá gói</h1>\n<p>Trả theo tháng.</p>\n<button class="cta" type="button">Chọn gói</button>\n<div><p>Một năm</p><p id="last">Hai năm</p></div>',
     '\n<style data-kb-edits>\nh1 { color: rgb(180, 40, 20) !important; }\n.cta { background-color: rgb(20, 90, 160) !important; width: 220px !important; }\n</style>',
   ),
   drawn: page(
@@ -39,6 +39,11 @@ const FRAMES = {
   let n = 0;
   app.querySelector('button').onclick = (e) => { e.target.textContent = 'Bấm ' + (++n); };
 </script>`,
+  ),
+  // a button with another box over it
+  covered: page(
+    '.stage{position:relative;height:200px} .stage button{position:absolute;left:20px;top:20px;width:160px;height:36px} .cover{position:absolute;left:0;top:0;bottom:0;width:240px;background:rgba(40,90,60,.2)}',
+    '<h1>Che</h1>\n<div class="stage"><button type="button" id="under">Nút bị che</button><div class="cover"></div></div>',
   ),
   // the page has them in another order than the screen
   sorted: page(
@@ -136,6 +141,8 @@ export default {
       await p.mouse.click(...(point ?? mid(await at(sel))));
       await chosen().waitFor();
     };
+    /** Near the corner of a card, where nothing lies in it. */
+    const edge = async (sel) => { const b = await at(sel); return [b.x + b.w - 6, b.y + 6]; };
     /** Select a frame wherever the plane stands, and zoom to it. */
     const goTo = async (name) => {
       await plane().focus();
@@ -167,7 +174,9 @@ export default {
     const order = () => look((d) => [...d.querySelectorAll('.card')].map((c) => c.id));
     const show = async () => {
       // nothing on its way: the harness cannot answer a request of a page that is gone
-      await until(async () => s.pending === 0, 'every request is answered');
+      // (the count can stay up: a copy taken away while it loads never says how its requests ended)
+      let [n, since] = [s.pending, Date.now()];
+      await until(async () => { if (s.pending !== n) [n, since] = [s.pending, Date.now()]; return n === 0 || Date.now() - since > 2000; }, 'every request is answered');
       await p.goto(new URL(`/?canvas=${cv}`, s.server.base).href);
       await plane().waitFor({ timeout: 20000 });
       await p.locator('#kb-splash').waitFor({ state: 'detached', timeout: 20000 });
@@ -210,6 +219,10 @@ export default {
           await p.getByTestId('frame-part-bar').getByRole('button', { name: 'Edit text' }).waitFor();
           await p.keyboard.press('Escape');
           await until(async () => (await chosen().getAttribute('data-name')) === 'Group', 'what holds it');
+          // a bold title on a line of its own is a thing too
+          const card = (await chosen().boundingBox()).height;
+          await pick('#c1 b');
+          if ((await chosen().boundingBox()).height > card * 0.7) throw new Error('the card was taken, not its title');
           for (let i = 0; i < 5 && (await p.getByTestId('frame-editor').count()); i++) await p.keyboard.press('Escape');
           await p.getByTestId('frame-editor').waitFor({ state: 'detached' });
           // the canvas itself is still open
@@ -228,7 +241,7 @@ export default {
           let c = await at('#c2');
           const grip = [c.x + c.w - 30, c.y + c.h / 2];
           let a = await at('#c1');
-          await pick('#c2', grip);
+          await pick('#c2', await edge('#c2'));
           await drag(grip, [grip[0], a.y + 4], async () => {
             await p.getByTestId('frame-drop-line').waitFor();
             await p.keyboard.press('Escape');
@@ -237,7 +250,7 @@ export default {
           await drag(grip, [grip[0], a.y + 4]);
           await until(async () => JSON.stringify(await order()) === '["c2","c1","c3"]', 'the new order');
           // a corner
-          await pick('#c3');
+          await pick('#c3', await edge('#c3'));
           c = await at('#c3');
           await drag([c.x + c.w, c.y + c.h], [c.x + c.w - 60, c.y + c.h + 30]);
           a = await at('#c3');
@@ -257,6 +270,13 @@ export default {
           await p.getByTestId('frame-menu-free').click();
           a = await at('.badge');
           if (Math.abs(a.x - c.x) > 1 || Math.abs(a.y - c.y) > 1) throw new Error(`it jumped: ${JSON.stringify([c, a])}`);
+          // in line again it is the badge it was, in its card; and free once more
+          await p.keyboard.press('Shift+M');
+          a = await at('.badge');
+          if (Math.abs(a.x - c.x) > 1 || Math.abs(a.y - c.y) > 1 || Math.abs(a.w - c.w) > 1) throw new Error(`in line: ${JSON.stringify([c, a])}`);
+          same(await look((d) => d.querySelector('.badge').parentElement.id), 'c1', 'its card');
+          await p.keyboard.press('Shift+M');
+          a = await at('.badge');
           await drag(mid(a), [mid(a)[0] + 120, mid(a)[1] - 60]);
           const freed = await at('.badge');
           if (freed.x - a.x < 100) throw new Error(`it did not follow: ${JSON.stringify([a, freed])}`);
@@ -283,6 +303,11 @@ export default {
         });
         const was = await colours();
         same(was, ['rgb(180, 40, 20)', 'rgb(20, 90, 160)', '220px'], 'before');
+        // the last thing of the page first: moving the old rules changes the number of everything after them
+        await p.mouse.dblclick(...mid(await at('#last')));
+        await p.keyboard.type('Ba năm');
+        await p.keyboard.press('Escape');
+        same(await look((d) => d.querySelector('#last').textContent), 'Ba năm', 'the last words');
         await p.mouse.dblclick(...mid(await at('p')));
         await p.keyboard.type('Trả theo năm.');
         await p.keyboard.press('Enter');
@@ -398,6 +423,30 @@ export default {
         await until(async () => (await bytesOf('drawn')) === FRAMES.drawn, 'the first bytes');
       });
 
+      await s.step('somebody saves the frame while the question is open: theirs is not replaced, and the next Edit starts from it', async () => {
+        await open('drawn');
+        await p.mouse.dblclick(...mid(await at('h1')));
+        const edit = p.getByTestId('frame-edit-ask').getByRole('button', { name: 'Edit', exact: true });
+        await edit.waitFor();
+        const b = await frameOf('drawn');
+        const theirs = FRAMES.drawn.replace('Đơn mới', 'Đơn của Ada');
+        const q = await api('PUT', `/canvases/${cv}/boards/${b.id}/content`, { files: [{ path: 'index.html', text: theirs }], entry: 'index.html', base_content_rev: b.content.rev }, 'Ada');
+        if (!q.ok()) throw new Error('Ada: ' + (await q.text()));
+        await p.waitForTimeout(1500);
+        await edit.click();
+        await p.getByTestId('canvas-message').filter({ hasText: 'The frame could not be changed.' }).getByRole('button', { name: 'OK' }).click();
+        same(await bytesOf('drawn'), theirs, 'what Ada saved');
+        await until(() => look((d) => d.body.textContent.includes('Đơn của Ada')), 'her version is shown');
+        await p.locator('[data-testid="frame-editor"][data-ready]').waitFor();
+        await p.mouse.dblclick(...mid(await at('h1')));
+        await edit.click();
+        await p.getByTestId('frame-text-box').waitFor();
+        await p.keyboard.type('Của cả hai');
+        await p.keyboard.press('Enter');
+        await leave();
+        await until(async () => { const t = await bytesOf('drawn'); return t.includes('<h1>Của cả hai</h1>') && t.includes('Đơn của Ada'); }, 'both changes');
+      });
+
       await s.step('a size for a part the frame draws itself asks nothing, and the part still answers at that size', async () => {
         await open('meter');
         await pick('.mover');
@@ -438,7 +487,7 @@ export default {
       await s.step('a change made while a newer version is on its way is not swallowed: it asks whose to keep', async () => {
         const b = await frameOf('still');
         await open('still');
-        await pick('#c3');
+        await pick('#c3', await edge('#c3'));
         let free;
         const wait = new Promise((r) => (free = r));
         const source = (u) => u.pathname.endsWith(`/boards/${b.id}/source`);
@@ -476,6 +525,41 @@ export default {
         await deleted.getByRole('button', { name: 'Undo' }).click();
         await until(async () => (await bytesOf('still')).includes('<h1>Vừa sửa</h1>'), 'back, with the new title');
       });
+      await s.step('a drag moves what is selected, also under something else', async () => {
+        await open('covered');
+        const b = await at('#under');
+        await p.mouse.click(...mid(b));
+        await p.keyboard.down('Control');
+        await p.mouse.click(...mid(b));
+        await p.keyboard.up('Control');
+        const was = await at('.cover');
+        await drag(mid(b), [mid(b)[0] + 60, mid(b)[1] + 70]);
+        const [now, cover] = [await at('#under'), await at('.cover')];
+        if (Math.abs(now.x - b.x - 60) > 9 || Math.abs(now.y - b.y - 70) > 9) throw new Error(`the button: ${JSON.stringify([b, now])}`);
+        same(cover, was, 'the cover');
+        await leave();
+        await undoAll();
+        await until(async () => (await bytesOf('covered')) === FRAMES.covered, 'the first bytes');
+      });
+      await s.step('what could not be saved is told about when the canvas is opened again', async () => {
+        const content = (u) => u.pathname.endsWith('/content');
+        await open('covered');
+        await p.route(content, (r) => (r.request().method() === 'PUT' ? r.abort() : r.continue()));
+        await p.mouse.dblclick(...mid(await at('h1')));
+        await p.keyboard.type('Chưa gửi');
+        await p.keyboard.press('Enter');
+        await leave();
+        await p.getByTestId('canvas-frame-failed').waitFor();
+        await p.unroute(content);
+        p.once('dialog', (d) => void d.accept());
+        await show();
+        const told = p.getByTestId('canvas-message').filter({ hasText: 'Changes to “covered” were not saved.' });
+        await told.getByRole('button', { name: 'Open the frame' }).click();
+        await p.locator('[data-testid="frame-editor"][data-ready]').waitFor();
+        await until(() => look((d) => d.querySelector('h1').textContent === 'Chưa gửi'), 'the words are back');
+        await leave();
+        await until(async () => (await bytesOf('covered')).includes('<h1>Chưa gửi</h1>'), 'and saved');
+      });
       await s.step('a list the frame sorts itself asks before its order is changed', async () => {
         await open('sorted');
         await pick('#A');
@@ -489,7 +573,10 @@ export default {
         await open('foreign');
         same(await look((d) => d.querySelector('#made').textContent), 'Đã vẽ', 'the drawing was made');
         await p.mouse.dblclick(...mid(await at('#made')));
-        await p.getByTestId('canvas-message').filter({ hasText: 'a drawing that cannot be kept, so ask AI' }).getByRole('button', { name: 'OK' }).click();
+        await p.getByTestId('canvas-message').filter({ hasText: 'a drawing that cannot be kept, so ask AI' }).waitFor();
+        // Escape takes the message away first, and the frame stays open
+        await p.keyboard.press('Escape');
+        await p.getByTestId('canvas-message').waitFor({ state: 'detached' });
         await p.mouse.dblclick(...mid(await at('h1')));
         await p.getByTestId('frame-text-box').waitFor();
         await p.keyboard.type('Bản đồ mới');

@@ -149,7 +149,7 @@ export function typeOver(run: Run): Typing {
       const words = run.child === null && !kept ? typed.replace(/\n$/, '') : typed;
       const many = words.includes('\n') && !lines;
       const flat = (s: string) => (many || lines ? s.replace(/\s+/, run.child === null ? '' : ' ') : s);
-      return { text: words.trim() || kept ? flat(lead) + words + flat(tail) : '', lines: many };
+      return { text: words.trim() || kept ? flat(lead) + words + flat(tail) : '', lines: many && !!words.trim() };
     },
   };
 }

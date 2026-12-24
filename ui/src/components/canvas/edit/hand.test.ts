@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { applyTracked } from './live';
-import { dropAt, stepPlace, writtenIndex } from './drop';
+import { backInLine, dropAt, stepPlace, writtenIndex } from './drop';
 import { nameOf } from './names';
 import { holdOn, snap } from './place';
 import { runIn, typeOver } from './runs';
@@ -189,6 +189,7 @@ describe('spaces and line breaks while typing', () => {
     t.show('Hello there\nnew');
     expect(p.textContent).toBe('Hello there\nnew very bold and more');
     expect(t.others.map((o) => o.text)).toEqual([' and more', 'very bold']);
+    expect(t.written('\n')).toEqual({ text: '', lines: false });
     t.end();
     expect(p.innerHTML).toBe(was);
   });
@@ -241,6 +242,15 @@ describe('where a dragged thing lands', () => {
     over('c', 'list');
     expect(dropAt(c, { x: 50, y: 90 })!.same).toBe(true);
     expect(dropAt(c, { x: 5000, y: 90 })).toBeNull();
+  });
+  it('a badge put in line again goes back among its words, or to the same place in a card like its own', () => {
+    document.body.innerHTML =
+      '<div id="one" class="card"><b>A</b>2 days <span id="badge">New</span></div><div id="two" class="card"><b>B</b>3 days</div>';
+    const badge = document.getElementById('badge')!;
+    over('one');
+    expect(backInLine(badge, { x: 5, y: 5 })).toBeNull();
+    over('two');
+    expect(backInLine(badge, { x: 5, y: 5 })).toEqual({ parent: document.getElementById('two'), before: null });
   });
   it('steps one place with the arrow keys and stops at the end', () => {
     const [a, b, c] = ['a', 'b', 'c'].map((id) => document.getElementById(id)!);

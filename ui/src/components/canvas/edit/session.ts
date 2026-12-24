@@ -49,7 +49,7 @@ export const idOf = (el: Element) => {
 
 /** Tags a person expects words in: left without any, they say so while the frame is edited. */
 const WORDY = 'h1, h2, h3, h4, h5, h6, p, button, a, label, li, td, th, blockquote, figcaption, legend, dt, dd';
-const EMPTY_CSS = `[data-kb-empty]::before { content: 'Empty text'; color: #8a948d; }
+const EMPTY_CSS = `[data-kb-empty]::before { content: 'Empty text'; opacity: 0.7; }
 [data-kb-empty] { min-height: 1.2em; }
 [data-kb-lifted] { opacity: 0.3 !important; }
 [data-kb-lifted], [data-kb-lifted] * { pointer-events: none !important; }`;
@@ -175,8 +175,8 @@ export class FrameSession {
         if (!(e instanceof EditError)) throw e;
       }
       if (moved) {
-        // a change that is refused leaves no step of its own behind
-        make(applyEdits(this.file.text, moved.edits));
+        // tried on the page the copy is numbered for: a change that is refused leaves no step of its own behind
+        make(this.file.text);
         this.apply(doc, moved);
       }
     }
@@ -300,7 +300,7 @@ export class FrameSession {
    * @param els - Parts to find again in the new copy.
    * @throws When it could not be saved; the frame is then as it was.
    */
-  async keep(els: (Element | null)[]): Promise<{ els: (HTMLElement | null)[] | null; tag: number }> {
+  async keep(els: (Element | null)[]): Promise<{ els: (HTMLElement | null)[] | null; tag: number } | null> {
     const { store, boardId } = this.deps;
     const file = this.file;
     // What was changed before goes first, so that a refusal below leaves exactly that
@@ -308,6 +308,8 @@ export class FrameSession {
       store.back(boardId, file.text);
       throw new Error('not saved');
     }
+    // left meanwhile: nothing was asked of the frame yet but a save
+    if (this.closed) return null;
     const before = file.text;
     const { text, places } = this.asDrawn(els);
     store.set(boardId, text);

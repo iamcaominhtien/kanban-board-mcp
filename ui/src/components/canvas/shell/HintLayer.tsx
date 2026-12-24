@@ -72,6 +72,8 @@ export function HintLayer({ root }: { root: RefObject<HTMLElement | null> }) {
     let top = t.bottom + 6;
     if (side === 'right') {
       left = t.right + 8;
+      // no room there: the other side, not over what it is about
+      if (left + w > box.right - 4) left = t.left - w - 8;
       top = t.top + t.height / 2 - h / 2;
     } else if (side === 'top' || top + h > box.bottom - 4) top = t.top - h - 12;
     el.style.left = `${Math.max(4, Math.min(left - box.left, box.width - w - 4))}px`;

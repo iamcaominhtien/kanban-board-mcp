@@ -20,7 +20,7 @@ import { FloatBar } from '../shell/PlaneBits';
 import { menuAt, menuAtPoint, type Entries, type MenuAt } from '../shell/PopMenu';
 import { ShellIcon } from '../shell/ShellIcon';
 import shell from '../shell/Shell.module.css';
-import { axisOf, dropAt, isFree, stepPlace, writtenIndex, type Drop } from './drop';
+import { axisOf, backInLine, dropAt, isFree, stepPlace, writtenIndex, type Drop } from './drop';
 import { servedTags } from './editCopy';
 import type { FrameStore } from './frameStore';
 import { detachStyle, type Box } from './geometry';
@@ -120,6 +120,8 @@ interface Resizing {
   spot: ReturnType<typeof freeSpot> | null;
   out?: Resized;
   decls?: Record<string, string>;
+  /** It ended at the size it began with. */
+  kept?: boolean;
 }
 
 const ARROWS: Record<string, string> = { ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓' };
@@ -148,6 +150,9 @@ const ownWords = (el: Element) => Array.from(el.childNodes).some((n) => n.nodeTy
 const whole = (el: Element) => el.localName === 'body' || el.localName === 'html';
 const isMedia = (el: Element) => /^(img|svg|canvas|video|iframe)$/.test(el.localName);
 
+const inWords = (el: Element) =>
+  /^(inline|contents)/.test(el.ownerDocument.defaultView?.getComputedStyle(el).display || 'inline');
+
 /** The part a click takes: a drawing as a whole, and a sentence rather than one word set bold in it. */
 function outOf(el: Element): Element {
   let at = el;
@@ -156,7 +161,9 @@ function outOf(el: Element): Element {
       if (!at.parentElement) break;
       at = at.parentElement;
     }
-  while (MARKS.test(at.localName) && at.parentElement && ownWords(at.parentElement)) at = at.parentElement;
+  // a bold title on a line of its own is a thing, not a word in a sentence
+  while (MARKS.test(at.localName) && at.parentElement && ownWords(at.parentElement) && inWords(at))
+    at = at.parentElement;
   return at.localName === 'html' ? at.ownerDocument.body : at;
 }
 
@@ -304,7 +311,9 @@ export function FrameEditor(props: Props) {
   const [settled, countSettled] = useReducer((n: number) => n + 1, 0);
   const typingNow = useRef(false);
   typingNow.current = !!typing;
-  const busy = useCallback(() => typingNow.current || !!act.current, []);
+  const asking = useRef(false);
+  asking.current = !!ask || working;
+  const busy = useCallback(() => typingNow.current || asking.current || !!act.current, []);
 
   // somebody else changed the frame, and there is nothing of ours to keep
   const rev = board.content?.rev ?? 0;
@@ -316,7 +325,7 @@ export function FrameEditor(props: Props) {
       (got) => (got === f ? undefined : again(() => s.rebuild())),
       () => undefined,
     );
-  }, [rev, ready, boardId, again, busy, typing, settled]);
+  }, [rev, ready, boardId, again, busy, typing, ask, working, settled]);
 
   useLayoutEffect(() => {
     session.current?.resize(board.w, board.h);
@@ -360,7 +369,11 @@ export function FrameEditor(props: Props) {
   // Why the last change could not start: gone with its OK, or when another one starts
   const refusal = useRef<(() => void) | null>(null);
   const refuse = (words: string) => {
-    refusal.current = now.current.say(words, { label: 'OK', run: () => refusal.current?.() });
+    const close = now.current.say(words, { label: 'OK', run: () => refusal.current?.() });
+    refusal.current = () => {
+      refusal.current = null;
+      close();
+    };
   };
 
   // The Undo of that message is for this frame: gone when the frame is left
@@ -376,6 +389,9 @@ export function FrameEditor(props: Props) {
         // without a connection the change is kept here and saved later
         if (f.status !== 423 && !f.holder) return;
         stop();
+        const saver = now.current.store.get(boardId)?.saver;
+        // a change was made before the answer came: the card that says whose to keep tells it
+        if (saver?.dirty) return saver.refused(e);
         refuse(`${f.holder ?? 'Somebody else'} is editing this frame. Try again when they finish.`);
       });
 
@@ -411,9 +427,16 @@ export function FrameEditor(props: Props) {
     }
     const yes = async () => {
       setAsk(null);
+      if (s.making || els.some((el) => el && !here(el))) {
+        refuse('This frame changed a moment ago. Try again.');
+        return;
+      }
       setWorking(true);
+      // not only from the next drawing on: a newer version may arrive before it
+      asking.current = true;
       try {
         const kept = await s.keep(els);
+        if (!kept) return;
         const { undoTo } = now.current;
         const closeSaid = now.current.say('This frame now stays as you see it.', {
           label: 'Undo',
@@ -479,7 +502,7 @@ export function FrameEditor(props: Props) {
       now.current.store.unjot(boardId);
       return draw();
     }
-    if (!here(run.el)) return draw();
+    if (!here(run.el) || !now.current.store.get(boardId)) return draw();
     safely(() => {
       const { text } = t.written(words);
       s.commit(wordsMake(run, words, t));
@@ -528,14 +551,17 @@ export function FrameEditor(props: Props) {
       // A part its page places freely stays so unless its own style says otherwise
       const forced = isFree(mine);
       if (forced) mine.style.setProperty('position', 'static');
-      const d = dropAt(mine, { x: was.x + was.width / 2, y: was.y + was.height / 2 });
+      const d = backInLine(mine, { x: was.x + was.width / 2, y: was.y + was.height / 2 });
       restore(mine, old);
       const off = s.styles(mine, {
         ...Object.fromEntries(FREE.map((p) => [p, null])),
         ...(forced ? { position: 'static' } : {}),
       });
-      const goes = d && !d.same && d.parent.hasAttribute('data-kb-id') ? d : null;
-      s.commit((src) => together(src, [off, ...(goes ? [placeMake(mine, goes.parent, goes.before)] : [])]));
+      const goes = d?.parent.hasAttribute('data-kb-id') ? d : null;
+      const tag = s.commit((src) => together(src, [off, ...(goes ? [placeMake(mine, goes.parent, goes.before)] : [])]));
+      // A badge does not become a bar because a column stretches what is in it
+      if (tag && goes && mine.isConnected && boxOf(mine).width > Math.max(was.width * 1.5, was.width + 24))
+        styleBy(mine, { width: 'fit-content' }, tag);
     });
   const toggleFree = (el: Element) => (isFree(el) ? inLine(el as HTMLElement) : moveFreely(el as HTMLElement));
 
@@ -623,7 +649,8 @@ export function FrameEditor(props: Props) {
     }
     const hit = pick(p.x, p.y);
     if (!hit) return;
-    const within = cur && !whole(cur) && cur.contains(hit);
+    // What is selected is what a drag moves, also when it lies under something; a click takes what is on top
+    const within = cur && !whole(cur) && (cur.contains(hit) || stackAt(d, p.x, p.y).some((x) => outOf(x) === cur));
     const el = within ? cur : hit;
     if (!within) setSel(hit);
     layer.current?.setPointerCapture(e.pointerId);
@@ -767,7 +794,9 @@ export function FrameEditor(props: Props) {
         !high || (wide && Math.abs(w / start.width - 1) >= Math.abs(h / start.height - 1))
           ? w / start.width
           : h / start.height;
-      [w, h] = [Math.max(8, start.width * by), Math.max(8, start.height * by)];
+      // It cannot get wider than the box it is in, so there it does not get taller either
+      const most = start.room === null || a.drawn ? by : Math.max(1, start.room / start.width);
+      [w, h] = [start.width, start.height].map((n) => Math.max(8, n * Math.min(by, most)));
     }
     const both = e.shiftKey || isMedia(a.el);
     const want = { ...(wide || both ? { width: w } : {}), ...(high || both ? { height: h } : {}) };
@@ -810,6 +839,10 @@ export function FrameEditor(props: Props) {
 
   const settle = (a: Dragging | Resizing) => {
     act.current = null;
+    if (a.kind === 'resize') {
+      const { start, el } = a;
+      a.kept = Math.abs(el.offsetWidth - start.width) < 0.6 && Math.abs(el.offsetHeight - start.height) < 0.6;
+    }
     if (rolling.current !== undefined) cancelAnimationFrame(rolling.current);
     rolling.current = undefined;
     setGuides([]);
@@ -835,7 +868,8 @@ export function FrameEditor(props: Props) {
     }
     if (a.kind === 'resize') {
       const { el, decls, drawn, out } = a;
-      if (!decls || !out || !here(el)) return;
+      // pulled against the side of the box it is in, or back to where it began
+      if (!decls || !out || !here(el) || a.kept) return;
       return safely(() => void (drawn ? session.current!.sizeDrawn(el, decls) : styleBy(el, decls)));
     }
     if (a.free) {
@@ -960,9 +994,10 @@ export function FrameEditor(props: Props) {
     },
     cancel: () => {
       const a = act.current;
-      if (!a) return false;
-      settle(a);
-      return true;
+      const told = refusal.current;
+      if (a) settle(a);
+      told?.();
+      return !!a || !!told;
     },
     up: () => {
       if (ring) {

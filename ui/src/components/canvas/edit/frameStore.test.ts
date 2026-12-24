@@ -158,4 +158,35 @@ describe('the pages of the frames changed by hand', () => {
     expect(store.get('b_1')).toBeUndefined();
     expect(readDraft('cv_1', 'b_1')?.files[0].text).toBe('<p>two</p>');
   });
+
+  it('looking at words, or changing them, does not cost the draft of the code view', async () => {
+    const key = 'kanban-canvas-source:cv_1:b_1';
+    const code = JSON.stringify({
+      rev: 3,
+      entry: 'index.html',
+      files: [files[0], { path: 'site.css', text: 'p{color:red}' }],
+    });
+    localStorage.setItem(key, code);
+    const f = await store.load('b_1', 3);
+    expect(store.leftBehind(f)).toBeNull();
+    store.unjot('b_1');
+    expect(localStorage.getItem(key)).toBe(code);
+    store.jot('b_1', '<p>half</p>');
+    store.unjot('b_1');
+    expect(localStorage.getItem(key)).toBe(code);
+    store.set('b_1', '<p>two</p>');
+    expect(readDraft('cv_1', 'b_1')?.files[0].text).toBe('<p>two</p>');
+    await flush('b_1');
+    expect(localStorage.getItem(key)).toBe(code);
+  });
+
+  it('words still being typed stay kept when the change before them is saved', async () => {
+    await store.load('b_1', 3);
+    store.set('b_1', '<p>one more</p>');
+    store.jot('b_1', '<p>one more word</p>');
+    await flush('b_1');
+    expect(readDraft('cv_1', 'b_1')).toMatchObject({ rev: 4, files: [{ text: '<p>one more word</p>' }, files[1]] });
+    expect(store.orphan('b_1')).toBe(true);
+    expect(readDraft('cv_1', 'b_1')?.files[0].text).toBe('<p>one more word</p>');
+  });
 });

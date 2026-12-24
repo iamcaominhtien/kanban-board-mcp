@@ -72,7 +72,7 @@ import { openInNewWindow, openInWorkspaceTab } from '../workspace/workspaceWindo
 import { BoardAnnotator, type CommentDrawMode } from './BoardAnnotator';
 import { FrameGuard } from './edit/FrameGuard';
 import { FrameEditor, type FrameEditorHandle } from './edit/FrameEditor';
-import { FrameStore } from './edit/frameStore';
+import { FrameStore, readDraft } from './edit/frameStore';
 import type { CanvasFailure } from '../../api/canvases';
 import { CanvasCommentComposer } from './CanvasCommentComposer';
 import { DesignSystemPanel } from './DesignSystemPanel';
@@ -1095,6 +1095,29 @@ export function CanvasEditor({
     setEntering(true);
     glideTo(to, () => setEntering(false));
   };
+  // What was changed by hand in a frame and never reached the server is told about when the canvas opens
+  const enterRef = useRef(enter);
+  enterRef.current = enter;
+  const looked = useRef(false);
+  useEffect(() => {
+    if (!doc || !canEdit || looked.current) return;
+    looked.current = true;
+    void (async () => {
+      for (const b of doc.boards) {
+        if (b.kind !== 'html' || !b.content || !readDraft(canvasId, b.id)) continue;
+        const f = await store.load(b.id, b.content.rev).catch(() => null);
+        if (!f || insideRef.current || !store.leftBehind(f)) continue;
+        const close = say(`Changes to “${b.name}” were not saved. They are kept on this computer.`, {
+          label: 'Open the frame',
+          run: () => {
+            close();
+            enterRef.current(b.id);
+          },
+        });
+        return;
+      }
+    })();
+  }, [doc, canEdit, canvasId, store, say]);
   /** Take the edit copy away once the frame itself shows what was made in it. */
   const retire = (id: string) => {
     const host = planeRef.current?.querySelector(`[data-copy-host="${id}"]`);
@@ -1798,6 +1821,8 @@ export function CanvasEditor({
     else if (rubber) setRubber(null);
     else if (tool !== 'select') setTool('select');
     else if (thread?.place === 'card') setThread(null);
+    // a list opened over the frame goes before what is selected in it
+    else if (inside && fly) closeFly();
     else if (inside) {
       if (!frameEditor.current?.up()) void leaveFrame();
     } else if (version !== null) setVersion(null);

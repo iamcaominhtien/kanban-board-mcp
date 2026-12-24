@@ -66,10 +66,15 @@ export interface StoreEvents {
   failed: (boardId: string, failure: CanvasFailure) => void;
 }
 
+/** Added to the name of a draft of the code view that made room for one of a change by hand. */
+const ASIDE = ':code';
+
 /** The pages of the frames changed on one open canvas. */
 export class FrameStore {
   private readonly open = new Map<string, OpenFile>();
   private quiet = false;
+  /** Pages with the words that are being typed in them, not a change yet. */
+  private readonly typed = new Map<string, string>();
   private readonly loading = new Map<string, Promise<OpenFile>>();
 
   constructor(
@@ -146,8 +151,13 @@ export class FrameStore {
             });
             return saved;
           },
-          keep: (d) => this.keep(file, d),
-          forget: () => dropDraft(this.canvasId, boardId),
+          keep: (d) => this.keep(file, { rev: d.rev, text: this.typed.get(boardId) ?? d.text }),
+          forget: () => {
+            const text = this.typed.get(boardId);
+            // everything is saved but the words being typed
+            if (text === undefined) this.drop(boardId);
+            else this.keep(file, { rev: file.saver.rev, text });
+          },
           failed: (e) => {
             if (this.quiet) return;
             file.failure = canvasFailure(e);
@@ -166,8 +176,30 @@ export class FrameStore {
     return f.files.map((x) => (x.path === f.entry ? { path: x.path, text } : x));
   }
 
+  /** Whether a draft holds changes to the files beside the page: such a one is the code view's. */
+  private fromCode(f: OpenFile, d: StoredDraft): boolean {
+    return d.files.some((x) => x.path !== d.entry && f.files.find((y) => y.path === x.path)?.text !== x.text);
+  }
+
+  /** Take the draft away. One of the code view that had to make room comes back. */
+  private drop(boardId: string): void {
+    dropDraft(this.canvasId, boardId);
+    try {
+      const key = draftKey(this.canvasId, boardId);
+      const aside = localStorage.getItem(key + ASIDE);
+      if (aside === null) return;
+      localStorage.setItem(key, aside);
+      localStorage.removeItem(key + ASIDE);
+    } catch {
+      // nothing can be kept in this browser
+    }
+  }
+
   private keep(f: OpenFile, d: FrameDraft): boolean {
     try {
+      const key = draftKey(this.canvasId, f.boardId);
+      const there = readDraft(this.canvasId, f.boardId);
+      if (there && this.fromCode(f, there)) localStorage.setItem(key + ASIDE, localStorage.getItem(key)!);
       const draft: StoredDraft = { rev: d.rev, files: this.filesOf(f, d.text), entry: f.entry };
       localStorage.setItem(draftKey(this.canvasId, f.boardId), JSON.stringify(draft));
       return true;
@@ -179,14 +211,18 @@ export class FrameStore {
   /** Keep words that are still being typed, in case the page is closed before they are done. */
   jot(boardId: string, text: string): void {
     const f = this.open.get(boardId);
-    if (f) this.keep(f, { rev: f.saver.rev, text });
+    if (!f) return;
+    this.typed.set(boardId, text);
+    f.saver.touch();
+    this.keep(f, { rev: f.saver.rev, text });
   }
 
   /** The typing ended without a change: only what was changed before is kept. */
   unjot(boardId: string): void {
     const f = this.open.get(boardId);
-    if (f?.saver.dirty) this.jot(boardId, f.text);
-    else if (f) dropDraft(this.canvasId, boardId);
+    if (!this.typed.delete(boardId) || !f) return;
+    if (f.saver.dirty) this.keep(f, { rev: f.saver.rev, text: f.text });
+    else this.drop(boardId);
   }
 
   /** What is left on this computer from a time before that never reached the server. `older` when the frame moved on. */
@@ -195,11 +231,10 @@ export class FrameStore {
     const d = readDraft(this.canvasId, f.boardId);
     if (!d || d.entry !== f.entry) return null;
     const text = d.files.find((x) => x.path === d.entry)?.text;
-    // A draft of the files beside the page belongs to the code view, which offers it itself
-    const others = d.files.some((x) => x.path !== d.entry && f.files.find((y) => y.path === x.path)?.text !== x.text);
-    if (text === undefined || others) return null;
+    // the code view offers its own itself
+    if (text === undefined || this.fromCode(f, d)) return null;
     if (text === f.text) {
-      dropDraft(this.canvasId, f.boardId);
+      this.drop(f.boardId);
       return null;
     }
     return { text, older: d.rev !== f.saver.rev };
@@ -207,7 +242,7 @@ export class FrameStore {
 
   /** The person chose the frame as it is over what was left behind. */
   dropLeft(boardId: string): void {
-    dropDraft(this.canvasId, boardId);
+    this.drop(boardId);
   }
 
   /** A hand edit, an undo or a redo: the whole page as it is now. */
@@ -215,6 +250,7 @@ export class FrameStore {
     const f = this.open.get(boardId);
     if (!f) return;
     f.text = text;
+    this.typed.delete(boardId);
     f.saver.edit(text);
     this.events.changed();
   }
@@ -272,7 +308,7 @@ export class FrameStore {
    */
   orphan(boardId: string): boolean {
     const f = this.open.get(boardId);
-    const kept = f?.saver.dirty ? f.text : null;
+    const kept = this.typed.get(boardId) ?? (f?.saver.dirty ? f.text : null);
     this.forget(boardId);
     if (f && kept !== null) this.keep(f, { rev: f.saver.rev, text: kept });
     return kept !== null;
@@ -283,9 +319,10 @@ export class FrameStore {
     const f = this.open.get(boardId);
     if (!f) return;
     this.open.delete(boardId);
+    this.typed.delete(boardId);
+    // takes the draft away too
     f.saver.edit(f.saver.savedText);
     void f.saver.leave();
-    dropDraft(this.canvasId, boardId);
     this.events.changed();
   }
 

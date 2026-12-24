@@ -231,7 +231,8 @@ held still) in an iframe that takes no clicks. The overlay is `edit/FrameEditor.
 text by byte range (`edit/source.ts`) and shown in the copy without loading it again (`edit/session.ts`), so nothing else in
 the file changes and Undo gives back the same bytes.
 
-* **Select:** a click takes the smallest thing under the pointer, **Ctrl click** what lies under it, **Tab** the next one,
+* **Select:** a click takes the smallest thing under the pointer, **Ctrl click** what lies under it (a drag moves what is selected,
+  also under something else), **Tab** the next one,
   **Escape** what holds it. Escape does one thing at a time: a drag, a menu, a comment being written, typing, another tool, the
   parent, nothing selected, out of the frame, the side panel, focus mode, the selection on the plane, the editor. **All frames**
   and a click on the empty plane leave too.
@@ -258,7 +259,8 @@ the file changes and Undo gives back the same bytes.
   restore and closing (`edit/frameSaver.ts`, `edit/frameStore.ts`). A draft stays in `localStorage` until the server has it; it is
   the same draft as the code view's, and holds words that are still being typed. The lock is taken when typing or a drag begins and
   let go when the frame is left or after 10 idle minutes. Somebody else's newer version is shown at once, but never in the middle
-  of typing or a drag, nor over a change that is not saved: saving that change asks whose to keep.
+  of typing or a drag, nor over a change that is not saved: saving that change asks whose to keep. Changes that never
+  reached the server are told about when the canvas is opened again.
 
 The **code view** (**E**) shows the text beside a preview; its visual mode is gone. A frame that is a Sketch or a Diagram opens in
 its own editor, and a picture is only zoomed to.

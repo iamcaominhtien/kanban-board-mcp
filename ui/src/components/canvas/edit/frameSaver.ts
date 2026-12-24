@@ -93,6 +93,17 @@ export class FrameSaver {
     await this.hold(true);
   }
 
+  /** Somebody is still at it, though nothing was changed yet: the frame is not let go. */
+  touch(): void {
+    this.rearmIdle();
+  }
+
+  /** The frame turned out to be somebody else's after a change was made: nothing is saved until `retry`. */
+  refused(error: unknown): void {
+    this.stopped = true;
+    this.deps.failed?.(error);
+  }
+
   /** Save now. Resolves `true` when the server has everything. */
   async flush(): Promise<boolean> {
     if (this.saving) {

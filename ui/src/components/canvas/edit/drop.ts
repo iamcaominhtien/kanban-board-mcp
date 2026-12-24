@@ -118,6 +118,32 @@ export function dropAt(el: HTMLElement, point: { x: number; y: number }): Drop |
   return box ? placeIn(box as HTMLElement, el, point) : null;
 }
 
+/**
+ * Where a part that was placed freely goes in line again.
+ * @param el - The part, already back in the flow where the page has it.
+ * @param at - The middle of where it stood, in the frame's pixels.
+ * @returns `null` when it stays where the page has it.
+ */
+export function backInLine(
+  el: HTMLElement,
+  at: { x: number; y: number },
+): { parent: HTMLElement; before: Element | null } | null {
+  const home = el.parentElement;
+  // Among words (a badge in a card) no place can be pointed at: it goes where it was, or as far from the end in a
+  // box made alike
+  if (home && !takes(home, el)) {
+    const over = el.ownerDocument.elementsFromPoint(at.x, at.y);
+    if (over.includes(home)) return null;
+    const twin = over.find((e) => alike(e, home)) as HTMLElement | undefined;
+    if (twin) {
+      const behind = home.children.length - 1 - Array.from(home.children).indexOf(el);
+      return { parent: twin, before: twin.children[twin.children.length - behind] ?? null };
+    }
+  }
+  const d = dropAt(el, at);
+  return d && !d.same ? d : null;
+}
+
 /** The place among the things of one box. */
 export function placeIn(box: HTMLElement, el: Element, point: { x: number; y: number }): Drop | null {
   const kids = things(box, el);
