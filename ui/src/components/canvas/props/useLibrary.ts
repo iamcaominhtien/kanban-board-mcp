@@ -104,8 +104,11 @@ export function useLibrary(
       return void now.current.say('The update you put off was not made: this was changed since. Update it again.');
     const answer = await new Promise<Answer>((done) => setFought({ byAi: held.byAi, answer: done }));
     setFought(null);
-    if (answer === 'mine') await held.redo();
-    else if (answer === 'later') waiting.current = held;
+    if (answer === 'later') waiting.current = held;
+    if (answer !== 'mine') return;
+    // nor over what somebody did while the question was open
+    if (await held.still()) await held.redo();
+    else now.current.say('The update you put off was not made: this was changed since. Update it again.');
   }, []);
   /** Counts the changes made here, for whoever shows something worked out from them. */
   const [turn, setTurn] = useState(0);

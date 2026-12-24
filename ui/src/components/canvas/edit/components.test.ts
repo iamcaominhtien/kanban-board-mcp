@@ -25,7 +25,7 @@ import {
 } from './components';
 import { CanvasHistory, type Library, type LibraryStep } from './history';
 import { readPage } from './source';
-import { statesOf } from './states';
+import { mergeStates, STATES, statesOf } from './states';
 
 const button: DesignComponent = {
   tag: 'ds-button',
@@ -438,4 +438,42 @@ test('a rule of the selection for one of its parts names that part', async () =>
     `[data-kb-component="ds-row"]:hover [data-kb-part="${hint}"]{opacity:1!important}`,
   );
   document.head.innerHTML = '';
+});
+
+test('updating from a copy in a frame with other rules keeps the hover the component had', async () => {
+  document.head.innerHTML = '<style>.cta:hover { background: #111 }</style>';
+  document.body.innerHTML = '<button class="cta">Go</button>';
+  const first = await componentFrom(document.body.firstElementChild!, '', 'ds-go', 'Go');
+  if (!('component' in first)) throw new Error(first.problem);
+  // another frame: its own rule for every button that has the focus, and one that says something else of hover
+  document.head.innerHTML = '<style>:focus-visible { outline: 2px solid blue } button:hover { opacity: 0.9 }</style>';
+  document.body.innerHTML = copyMarkup(first.component);
+  const second = await componentFrom(document.body.firstElementChild!, '', 'ds-go', 'Go');
+  if (!('component' in second)) throw new Error(second.problem);
+  const css = retaken(first.component, second.component).css;
+  expect(css).toMatch(/:hover\{[^}]*background(-color)?:[^;}]*!important/);
+  expect(css).toContain('opacity:0.9!important');
+  expect(css).toContain(':focus-visible{');
+  expect(css.split(STATES)).toHaveLength(2);
+  document.head.innerHTML = '';
+});
+
+test('a state rule that never shows on the selection is not carried over, and the heavier one comes last', async () => {
+  document.head.innerHTML = `<style>
+    .nav .cta.p { background: blue } .cta:hover { background: red; color: white }
+    .nav .cta:hover { text-decoration: underline } .cta:hover { text-decoration: overline }
+  </style>`;
+  document.body.innerHTML = '<div class="nav"><button class="cta p" style="color: black">Go</button></div>';
+  const made = await componentFrom(document.querySelector('button')!, '', 'ds-go', 'Go');
+  if (!('component' in made)) throw new Error(made.problem);
+  const css = statesOf(made.component.css);
+  expect(css).not.toContain('red');
+  expect(css).not.toContain('white');
+  expect(css.indexOf('overline')).toBeLessThan(css.indexOf('underline'));
+  document.head.innerHTML = '';
+});
+
+test('rules too long for the server are left out whole', () => {
+  const block = `/*kb*/\n${STATES}\n[a]:hover{color:red!important}\n[a]:focus{background:url(data:${'x'.repeat(100)})!important}`;
+  expect(mergeStates(block, '', 80)).toBe(`\n${STATES}\n[a]:hover{color:red!important}`);
 });

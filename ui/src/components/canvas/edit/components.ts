@@ -11,7 +11,7 @@ import { clip, dressed, FONT } from './clipboard';
 import { toComponent } from './component';
 import { LINK, linkOf } from '../links';
 import { insertBeside, readPage, remove, setAttribute, textOf, applyEdits } from './source';
-import { statesFrom, statesOf } from './states';
+import { mergeStates, statesFrom, statesOf } from './states';
 
 export const COMPONENT = 'data-kb-component';
 export const SYNC = 'data-kb-sync';
@@ -343,12 +343,19 @@ export async function componentFrom(el: Element, vars: string, tag: string, name
 }
 
 /**
- * A component taken anew from one of its copies, with the states of the old one when the frame of that copy has no
- * rules of its own for them: they come from the component there.
+ * A component taken anew from one of its copies. The frame of that copy may have no rules of its own, or only some,
+ * for how it looks when pointed at: the component keeps the rest.
  */
 export function retaken(old: DesignComponent, made: DesignComponent): DesignComponent {
-  const css = statesOf(made.css) ? made.css : `${made.css}${statesOf(old.css) && `\n${statesOf(old.css)}`}`;
-  return { ...old, ...made, css, name: old.name, description: old.description };
+  const rest = statesOf(made.css);
+  const look = made.css.slice(0, made.css.length - rest.length).trimEnd();
+  return {
+    ...old,
+    ...made,
+    css: `${look}${mergeStates(old.css, made.css)}`,
+    name: old.name,
+    description: old.description,
+  };
 }
 
 /** The ids of the copies written in a page, those inside another copy of the same component aside. */
