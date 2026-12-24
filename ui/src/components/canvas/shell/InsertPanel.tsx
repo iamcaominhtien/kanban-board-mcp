@@ -30,9 +30,14 @@ export function InsertPanel({ foot, at, onPoint, onPick, onDrag, onDrop, onClose
   const [chip, setChip] = useState<{ kind: Kind; x: number; y: number } | null>(null);
   const panel = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
-  const now = useRef({ onDrag, onDrop, onClose });
-  now.current = { onDrag, onDrop, onClose };
+  const now = useRef({ onDrag, onDrop, onClose, onPoint });
+  now.current = { onDrag, onDrop, onClose, onPoint };
   const found = find(words);
+  /** What Enter takes, shown once something is looked for. */
+  const first = words.trim() ? best(found, words) : undefined;
+  const [inField, setInField] = useState(true);
+  const ready = inField ? first?.kind : undefined;
+  useEffect(() => now.current.onPoint(ready ?? null), [ready]);
 
   useLayoutEffect(() => field.current?.focus({ preventScroll: true }), []);
   // a press anywhere else closes it; the button that opens it does so itself
@@ -114,7 +119,7 @@ export function InsertPanel({ foot, at, onPoint, onPick, onDrag, onDrop, onClose
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.nativeEvent.isComposing) return;
     const t = e.target as HTMLElement;
-    const inField = t === field.current;
+    const atField = t === field.current;
     if (e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
@@ -122,17 +127,16 @@ export function InsertPanel({ foot, at, onPoint, onPick, onDrag, onDrop, onClose
         setWords('');
         field.current?.focus();
       } else onClose();
-    } else if (inField && e.key === 'Enter') {
+    } else if (atField && e.key === 'Enter') {
       e.preventDefault();
-      const first = best(found, words);
       if (first) onPick(first.kind);
-    } else if (inField && e.key === 'ArrowDown') {
+    } else if (atField && e.key === 'ArrowDown') {
       e.preventDefault();
       tiles()[0]?.focus();
-    } else if (!inField && e.key.startsWith('Arrow')) {
+    } else if (!atField && e.key.startsWith('Arrow')) {
       e.preventDefault();
       step(t, e.key)?.focus();
-    } else if (!inField && e.key.length === 1 && e.key !== ' ' && !e.ctrlKey && !e.metaKey && !e.altKey)
+    } else if (!atField && e.key.length === 1 && e.key !== ' ' && !e.ctrlKey && !e.metaKey && !e.altKey)
       // a letter typed on the grid goes on with the search
       field.current?.focus();
     // the keys of the canvas are not for whoever is looking for something here
@@ -144,10 +148,11 @@ export function InsertPanel({ foot, at, onPoint, onPick, onDrag, onDrop, onClose
       key={e.kind}
       type="button"
       className={styles.tile}
+      data-ready={ready === e.kind || undefined}
       data-insert-kind={e.kind}
       onPointerDown={(p) => press(p, e.kind)}
       onPointerEnter={() => onPoint(e.kind)}
-      onPointerLeave={() => onPoint(null)}
+      onPointerLeave={() => onPoint(ready ?? null)}
       onFocus={() => onPoint(e.kind)}
       onBlur={() => onPoint(null)}
       onClick={() => (dragged.current ? undefined : onPick(e.kind))}
@@ -178,6 +183,8 @@ export function InsertPanel({ foot, at, onPoint, onPick, onDrag, onDrop, onClose
             aria-label="Search what to insert"
             placeholder="Search"
             value={words}
+            onFocus={() => setInField(true)}
+            onBlur={() => setInField(false)}
             onChange={(e) => setWords(e.target.value)}
             data-testid="canvas-insert-search"
           />
@@ -201,6 +208,9 @@ export function InsertPanel({ foot, at, onPoint, onPick, onDrag, onDrop, onClose
         <div className={styles.foot} data-testid="canvas-insert-foot">
           {foot}
         </div>
+        <span className={styles.told} role="status">
+          {first ? `${found.length} found. Enter adds ${first.name}.` : ''}
+        </span>
       </div>
       {chip && (
         <div className={styles.chip} style={{ left: chip.x + 8, top: chip.y + 8 }} data-testid="canvas-insert-chip">

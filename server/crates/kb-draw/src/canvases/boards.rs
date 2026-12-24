@@ -313,6 +313,23 @@ pub struct AddFile<'a> {
     pub keep: Option<&'a [String]>,
 }
 
+/// Whether a file is an SVG drawing that starts with a byte-order mark, comments or a doctype, as drawing programs
+/// write them. `magic_image` keeps the narrower rule every other upload has.
+fn is_drawing(data: &[u8]) -> bool {
+    let Ok(text) = std::str::from_utf8(data) else { return false };
+    let mut rest = text.trim_start_matches('\u{feff}').trim_start();
+    loop {
+        let end = match rest {
+            r if r.starts_with("<!--") => "-->",
+            r if r.starts_with("<?") => "?>",
+            r if r.get(..9).is_some_and(|d| d.eq_ignore_ascii_case("<!doctype")) => ">",
+            r => return r.starts_with("<svg"),
+        };
+        let Some((_, after)) = rest.split_once(end) else { return false };
+        rest = after.trim_start();
+    }
+}
+
 /// Add one picture to a frame's files, beside its page, without touching the page. An empty frame gets its page first.
 /// Returns what `put_board_content` does, with the picture's `path` in the frame, the `src` to write in the page and
 /// the new `content_rev`. A lock the caller holds stays; one taken for this call is given back.
@@ -326,7 +343,7 @@ pub async fn add_board_file(
     board_id: &str,
     file: AddFile<'_>,
 ) -> Result<Map<String, Value>> {
-    let Some(ext) = content::magic_image(&file.data) else {
+    let Some(ext) = content::magic_image(&file.data).or_else(|| is_drawing(&file.data).then_some(".svg")) else {
         return Err(DocsError::new(
             422,
             "not_a_picture",

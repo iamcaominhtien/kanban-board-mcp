@@ -27,6 +27,7 @@ import { servedTags } from './editCopy';
 import {
   PICTURE_TYPES,
   altOf,
+  plainWords,
   entryOf,
   isPicture,
   markup,
@@ -82,8 +83,8 @@ export interface FrameEditorHandle {
   over: (at: { clientX: number; clientY: number } | null) => boolean;
   /** Files are let go there. `false` when that is not in the frame. */
   drop: (files: File[], at: { clientX: number; clientY: number }) => boolean;
-  /** Wait until every picture on its way is there or was refused; `null` when there is none. */
-  uploads: () => Promise<unknown> | null;
+  /** Wait until every picture on its way is there; `false` when one was refused. `null` when there is none. */
+  uploads: () => Promise<boolean> | null;
 }
 
 interface Props {
@@ -105,7 +106,7 @@ interface Props {
   entering: boolean;
   host: () => HTMLElement | null;
   record: (step: FrameStep) => void;
-  merge: (tag: number, after: string) => boolean;
+  merge: (tag: number, after: string, before: string) => 'last' | 'older' | null;
   /** Undo everything back to before this step. */
   undoTo: (tag: number) => void;
   /** A press inside the frame. `false` when something else has to be answered first. */
@@ -122,8 +123,8 @@ interface Props {
   onBlank: (blank: boolean) => void;
   /** Move the plane by so many screen pixels, in a moment. `lost`: the person moved it elsewhere meanwhile. */
   onGlide: (dx: number, dy: number, lost?: (back: () => void) => void) => void;
-  /** Take back this step when it is the last one, leaving nothing to redo; gives the page text before it. */
-  dropStep: (tag: number) => string | null;
+  /** Take back this step as if it was never made; gives the page text without it. `last`: nothing was done since. */
+  dropStep: (tag: number) => { text: string; last: boolean } | null;
   /** The page texts of this frame that undo can bring back. */
   texts: () => string[];
   onLeave: () => void;
@@ -178,7 +179,8 @@ interface Upload {
   /** How much of it has gone, 0 to 1. */
   part: number;
   stop: AbortController;
-  done: Promise<void>;
+  /** `false` when it was refused, and that was said. */
+  done: Promise<boolean>;
 }
 
 /** The place pointed at in the insert list, or under what is dragged. */
@@ -345,7 +347,7 @@ export function FrameEditor(props: Props) {
           .catch(() => ''),
       limitBytes: p.limitBytes,
       record: (step) => now.current.record(step),
-      merge: (tag, after) => now.current.merge(tag, after),
+      merge: (tag, after, before) => now.current.merge(tag, after, before),
     });
     session.current = s;
     let off = false;
@@ -413,13 +415,17 @@ export function FrameEditor(props: Props) {
     draw();
   }, [board.w, board.h]);
 
-  // pictures and fonts that arrive late move things
+  // pictures and fonts that arrive late move things, and so does scrolling
   const doc = ready ? session.current?.doc : null;
   useEffect(() => {
     if (!doc) return;
     const f = () => draw();
     doc.addEventListener('load', f, true);
-    return () => doc.removeEventListener('load', f, true);
+    doc.addEventListener('scroll', f, true);
+    return () => {
+      doc.removeEventListener('load', f, true);
+      doc.removeEventListener('scroll', f, true);
+    };
   }, [doc]);
 
   useEffect(() => {
@@ -783,10 +789,12 @@ export function FrameEditor(props: Props) {
   }, [ready]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const addLayout = () => {
-    const page = session.current?.doc?.body;
-    if (!open() || !page) return;
+    if (!open()) return;
     holding(() =>
       safely(() => {
+        const page = session.current?.doc?.body;
+        // pressed twice, or something was put in meanwhile
+        if (!page || !isEmptyPage(page.ownerDocument)) return;
         const made = write({ parent: page, before: null }, (room) => signIn(!room.space));
         if (!made) return;
         setSel(page);
@@ -823,11 +831,11 @@ export function FrameEditor(props: Props) {
   const send = (file: File, el: HTMLElement, tag?: number) => {
     const s = session.current!;
     const p = now.current;
-    const job: Upload = { el, part: 0, stop: new AbortController(), done: Promise.resolve() };
+    const job: Upload = { el, part: 0, stop: new AbortController(), done: Promise.resolve(true) };
     jobs.current.push(job);
     s.tracked.add(job);
     const sent = p.store.addPicture(boardId, file, {
-      wanted: p.texts(),
+      wanted: () => now.current.texts(),
       signal: job.stop.signal,
       onProgress: (part) => {
         job.part = part;
@@ -840,11 +848,17 @@ export function FrameEditor(props: Props) {
     };
     job.done = sent
       .then(
-        async ({ src }) => {
+        async ({ src, placed }) => {
           if (await rested()) safely(() => showPicture(job.el!, src, altOf(file.name), tag));
+          placed();
+          return true;
         },
         async (e: unknown) => {
-          if (await rested()) await notAdded(e, file, job.el!, tag);
+          // taking its box out makes the copy again: not under the hands of somebody typing or dragging
+          while (typingNow.current || act.current) await new Promise((r) => setTimeout(r, 100));
+          if (!(await rested())) return true;
+          await notAdded(e, file, job.el!, tag);
+          return false;
         },
       )
       .finally(() => {
@@ -870,12 +884,15 @@ export function FrameEditor(props: Props) {
       looks['align-self'] = 'flex-start';
     }
     el.addEventListener('load', () => here(el) && selRef.current === el && showPart(el), { once: true });
+    // words somebody wrote about the picture stay; those made from the name of the old file do not
+    const own = el.getAttribute('alt')?.trim();
+    const fromFile = own && (el.getAttribute('src') ?? '').includes(`/${plainWords(own)}`);
     s.commit((page) => {
       const id = idOf(el);
       const set = (name: string, value: string | null) => (x: string) => setAttribute(x, id, name, value);
       return together(page, [
         set('src', src),
-        set('alt', alt),
+        ...(own && !fromFile ? [] : [set('alt', alt)]),
         ...['srcset', 'sizes'].filter((a) => el.hasAttribute(a)).map((a) => set(a, null)),
         ...Object.entries(looks).map(
           ([name, v]) =>
@@ -894,8 +911,9 @@ export function FrameEditor(props: Props) {
       const was = p.dropStep(tag);
       if (was === null) safely(() => s.commit((src) => remove(src, idOf(el))));
       else {
-        p.store.set(boardId, was);
-        await again(() => s.travelled(tag, 'undo'));
+        p.store.set(boardId, was.text);
+        if (!was.last) el.remove();
+        await again(() => (was.last ? s.travelled(tag, 'undo') : s.rebuild()));
       }
     }
     const f = canvasFailure(e);
@@ -927,10 +945,10 @@ export function FrameEditor(props: Props) {
       return close();
     };
   };
+  /** The picture just added, until somebody presses on something. */
+  const lastAdded = useRef<Element | null>(null);
   /** Put picture files in at a place, one after the other. */
-  /** The picture just pasted, until somebody presses on something. */
-  const lastPasted = useRef<Element | null>(null);
-  const addPictures = (files: File[], place: Place, byPaste = false) => {
+  const addPictures = (files: File[], place: Place) => {
     const good = files.filter(isPicture);
     if (good.length)
       holding(() =>
@@ -941,7 +959,7 @@ export function FrameEditor(props: Props) {
               const made = write({ parent: parent!, before }, (room) => markup('image', room));
               if (!made) continue;
               setSel(made.el);
-              if (byPaste) lastPasted.current = made.el;
+              lastAdded.current = made.el;
               showPart(made.el);
               send(file, made.el, made.tag);
             }
@@ -959,6 +977,7 @@ export function FrameEditor(props: Props) {
       change([el], ([mine]) => {
         if (!mine) return;
         setSel(mine);
+        if (isBlank(mine)) lastAdded.current = mine;
         send(file, mine);
       }),
     );
@@ -980,8 +999,8 @@ export function FrameEditor(props: Props) {
     e.preventDefault();
     const el = selRef.current;
     // one pasted after another goes beside it: only a picture somebody chose is replaced
-    if (isPictureBox(el) && el !== lastPasted.current) replacePicture(files[0], el);
-    else addPictures(files, landing(el, session.current!.doc!), true);
+    if (isPictureBox(el) && el !== lastAdded.current) replacePicture(files[0], el);
+    else addPictures(files, landing(el, session.current!.doc!));
     if (isPicture(files[0])) setPasted(files[0].name || 'picture');
   };
   const pasteRef = useRef(paste);
@@ -1030,7 +1049,7 @@ export function FrameEditor(props: Props) {
   const press = (e: React.PointerEvent) => {
     if (e.button === 1) return;
     gripped.current = null;
-    lastPasted.current = null;
+    lastAdded.current = null;
     e.stopPropagation();
     if (!props.onPress() || e.button !== 0) return;
     const p = pointOf(e);
@@ -1450,10 +1469,20 @@ export function FrameEditor(props: Props) {
         return false;
       const d = session.current?.doc;
       if (!d || !open()) refuse('This frame is not ready yet. Try again.');
-      else addPictures(files, placeAt(where) ?? landing(null, d));
+      else {
+        // the empty box it is dropped on, or the one that asks for a picture, is what it is for
+        const p = pointOf(where);
+        const box = [stackAt(d, p.x, p.y)[0], selRef.current].find((x) => x && isBlank(x));
+        const [first, ...more] = files;
+        if (box && !jobs.current.some((j) => j.el === box)) {
+          replacePicture(first, box as HTMLElement);
+          if (more.length) addPictures(more, landing(box, d));
+        } else addPictures(files, placeAt(where) ?? landing(null, d));
+      }
       return true;
     },
-    uploads: () => (jobs.current.length ? Promise.all(jobs.current.map((j) => j.done)) : null),
+    uploads: () =>
+      jobs.current.length ? Promise.all(jobs.current.map((j) => j.done)).then((all) => all.every(Boolean)) : null,
   }));
 
   // ---- the menu of a part ----
@@ -1578,7 +1607,7 @@ export function FrameEditor(props: Props) {
   const barUnder = at.top + frameH + 52 < room.h - 70 && at.top + frameH > 0 ? at.top + frameH : 0;
   const showTools = !!selBox && !dragging && !typing && !shift && !passive && ready && !working;
   const toolRow: ReactNode =
-    showTools && live && !whole(live) ? (
+    showTools && live && !whole(live) && !isBlank(live) ? (
       <FloatBar
         at={{ left: at.left + Math.min(selBox.left, board.w * zoom), top: at.top - 22 }}
         under={barUnder}
@@ -1745,7 +1774,7 @@ export function FrameEditor(props: Props) {
         {keyed && !ringed && selBox && (
           <div className={`${styles.ring} ${styles.focus}`} style={grown(selBox, 3)} data-testid="frame-focus" />
         )}
-        {selBox && live && !ringed && !typing && !dropping && !guided && (
+        {selBox && live && !ringed && !typing && !dropping && !guided && !aimed && (
           <span className={styles.badge} style={badgeAt(selBox)} data-testid="frame-badge">
             {told ??
               (resizing

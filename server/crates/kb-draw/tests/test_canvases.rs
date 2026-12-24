@@ -1134,15 +1134,19 @@ async fn test_a_picture_added_to_a_frame_is_a_file_beside_its_page() {
     // a name with nothing usable, or a path, is not a way out of the folder
     let odd = add_picture(&srv, &path, &rev("5"), "../../日本.png", &png(6, 6, 0)).await.json();
     assert_eq!(odd["src"], "added-pictures/picture.png");
+    // a drawing as drawing programs write it: a byte-order mark, a comment and a doctype first
+    let svg = "\u{feff}<!-- Drawn -->\n<!DOCTYPE svg PUBLIC \"-//W3C//DTD SVG 1.1//EN\" \"x\">\n<svg xmlns='http://www.w3.org/2000/svg'/>";
+    let drawn = add_picture(&srv, &path, &rev("6"), "logo", svg.as_bytes()).await;
+    assert_eq!(drawn.json()["src"], "added-pictures/logo.svg", "{}", drawn.text());
     // saving the page keeps them
     let saved = c
         .put(
             &format!("/canvases/{cid}/boards/{bid}/content"),
-            json!({"files": [{"path": "index.html", "text": "<img src=added-pictures/picture.png>"}], "base_content_rev": 6}),
+            json!({"files": [{"path": "index.html", "text": "<img src=added-pictures/picture.png>"}], "base_content_rev": 7}),
         )
         .await;
     assert_eq!(saved.status, 200);
-    assert_eq!(get(&srv, &format!("/canvases/{cid}/boards/{bid}/r/7/added-pictures/picture.png")).await.status, 200);
+    assert_eq!(get(&srv, &format!("/canvases/{cid}/boards/{bid}/r/8/added-pictures/picture.png")).await.status, 200);
 }
 
 #[tokio::test]
@@ -1189,6 +1193,8 @@ async fn test_a_picture_that_cannot_be_added_changes_nothing() {
     assert!(big.status == 413 && big.json()["detail"]["code"] == "board_too_large", "{}", big.text());
     let text = add_picture(&srv, &path, &now, "a.png", b"not a picture").await;
     assert!(text.status == 422 && text.json()["detail"]["code"] == "not_a_picture", "{}", text.text());
+    let page = add_picture(&srv, &path, &now, "a.svg", b"<!-- a page --><html><svg></svg></html>").await;
+    assert!(page.status == 422, "{}", page.text());
     let stale = add_picture(&srv, &path, &[("base_content_rev", "1")], "a.png", &png(4, 3, 0)).await;
     assert!(stale.status == 409 && stale.json()["detail"]["code"] == "board_conflict", "{}", stale.text());
     assert_eq!(add_picture(&srv, &path, &[], "a.png", &png(4, 3, 0)).await.status, 422);

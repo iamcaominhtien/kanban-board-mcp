@@ -50,10 +50,58 @@ describe('one history, item by item', () => {
     h.record(hand(1, 'a', 'b'));
     h.record(hand(2, 'b', 'c'));
     expect(h.dropFrame(1)).toBeNull();
-    expect(h.dropFrame(2)).toEqual({ boardId: 'b_1', text: 'b' });
+    expect(h.dropFrame(2)).toEqual({ boardId: 'b_1', text: 'b', last: true });
     expect(h.textsOf('b_1')).toEqual(['a', 'b']);
     expect(h.textsOf('b_2')).toEqual([]);
     expect(h.canRedo()).toBe(false);
+  });
+
+  describe('a picture that arrives after something else was done', () => {
+    const hand = (tag: number, before: string, after: string): Step => ({
+      kind: 'frame',
+      boardId: 'b_1',
+      tag,
+      before,
+      after,
+      path: 'index.html',
+    });
+    const box = '<img alt="">';
+    const shown = '<img alt="a" src="a.png">';
+    const two = () => {
+      const h = new CanvasHistory();
+      h.record(hand(1, '<p>a</p>', `<p>a</p>${box}`));
+      h.record(hand(2, `<p>a</p>${box}`, `<p>a</p>${box}${box}`));
+      h.record(hand(3, `<p>a</p>${box}${box}`, `<p>b</p>${box}${box}`));
+      return h;
+    };
+    test('belongs to the step that made its box: undo never shows the empty box', () => {
+      const h = two();
+      expect(h.mergeFrame(1, `<p>b</p>${shown}${box}`, `<p>b</p>${box}${box}`)).toBe('older');
+      expect(h.mergeFrame(2, `<p>b</p>${shown}${shown}`, `<p>b</p>${shown}${box}`)).toBe('older');
+      expect(h.textsOf('b_1')).toEqual([
+        '<p>a</p>',
+        `<p>a</p>${shown}`,
+        `<p>a</p>${shown}`,
+        `<p>a</p>${shown}${shown}`,
+        `<p>a</p>${shown}${shown}`,
+        `<p>b</p>${shown}${shown}`,
+      ]);
+    });
+    test('leaves nothing behind when it was refused, also for what was undone', () => {
+      const h = two();
+      h.undo({ doc: doc([]), frameText: () => `<p>b</p>${box}${box}` });
+      expect(h.dropFrame(1)).toEqual({ boardId: 'b_1', text: `<p>a</p>${box}`, last: false });
+      expect(h.textsOf('b_1')).toEqual(['<p>a</p>', `<p>a</p>${box}`, `<p>a</p>${box}`, `<p>b</p>${box}`]);
+      expect(h.canRedo()).toBe(true);
+    });
+    test('changes nothing when its box was changed since', () => {
+      const h = two();
+      const wide = '<img alt="" width="9">';
+      h.record(hand(4, `<p>b</p>${box}${box}`, `<p>b</p>${box}${wide}`));
+      const was = h.textsOf('b_1');
+      expect(h.mergeFrame(2, `<p>b</p>${box}${shown}`, `<p>b</p>${box}${wide}`)).toBeNull();
+      expect(h.textsOf('b_1')).toEqual(was);
+    });
   });
 
   test('a step on a frame changed since asks first; "Undo anyway" takes back only what the step changed', () => {

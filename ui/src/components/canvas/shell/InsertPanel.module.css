@@ -36,8 +36,8 @@
   flex-direction: column;
   gap: 6px;
   min-height: 0;
-  padding: 2px;
-  margin: -2px;
+  padding: 3px;
+  margin: -3px;
   overflow: hidden auto;
 }
 .group h4 {
@@ -87,6 +87,7 @@
 .tile:active {
   background: var(--lk-panel-3);
 }
+.tile[data-ready],
 .tile:focus-visible {
   outline: 2px solid var(--lk-focus);
   outline-offset: 1px;
@@ -96,6 +97,14 @@
   z-index: 60;
   box-shadow: var(--lk-shadow);
   pointer-events: none;
+}
+.told {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 .nothing {
   margin: 0;

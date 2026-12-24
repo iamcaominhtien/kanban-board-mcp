@@ -251,7 +251,8 @@ the file changes and Undo gives back the same bytes.
 * **An empty frame** opens as an empty page and offers "Blank" or a "Sign in" layout. Its page is written with the first change.
 * **Pictures** are chosen, dropped or pasted, and saved as files of the frame in `added-pictures/`, never inside the page text.
   Undo keeps working because the editor names every picture that its history still speaks of; the server drops the others only
-  when room is short. A picture that does not get in says why and leaves no step behind. Leaving waits for one on its way.
+  when room is short. A picture that does not get in says why and leaves no step behind,
+  whatever was done since. Leaving waits for one on its way, and stays when it is refused.
 * **A frame an earlier editor changed** (`<style data-kb-edits>`): its rules move onto their elements with the first change, as a
   step of its own.
 * **A frame that draws itself** is asked about before the first change (`edit/rules.ts`). **Edit** saves the page as it looks now

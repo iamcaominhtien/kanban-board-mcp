@@ -738,6 +738,27 @@ export default {
         await leave();
         await until(async () => (await bytesOf('still')) === was[0], 'the first bytes');
       });
+      await s.step('two pictures there is no room for: the first stays, the second says so, also to somebody who is leaving', async () => {
+        await open('still');
+        const was = await bytesOf('still');
+        await p.route('**/files', async (r) => {
+          await new Promise((go) => setTimeout(go, 700));
+          await r.continue().catch(() => {});
+        });
+        await drop({ ...png('one.png'), size: 3 * 1024 * 1024 });
+        await drop({ ...png('two.png'), size: 3 * 1024 * 1024 });
+        await p.getByTestId('canvas-all-frames').click();
+        await said('This picture is too big. Use one under 1 MB.').waitFor();
+        // the frame is still open under those words, and the first picture is whole
+        same(await look((d) => [...d.images].map((i) => [i.getAttribute('src'), i.naturalWidth > 0])), [['added-pictures/one.png', true]], 'the first picture');
+        await said('This picture is too big. Use one under 1 MB.').getByRole('button', { name: 'OK' }).click();
+        await p.unroute('**/files');
+        // one press takes the picture back, with no empty box on the way
+        await p.keyboard.press('Control+z');
+        await until(() => look((d) => d.images.length === 0), 'no picture');
+        await leave();
+        await until(async () => (await bytesOf('still')) === was, 'the first bytes');
+      });
       await s.step('putting something into a frame that draws itself asks first; Cancel adds nothing', async () => {
         await open('meter');
         const was = await bytesOf('meter');

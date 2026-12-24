@@ -52,7 +52,9 @@ describe('what each thing is written as', () => {
 
 describe('looking something up', () => {
   it('finds by name first, then by other words, whatever the accents', () => {
-    expect(find('in').map((e) => e.name)).toEqual(['Container', 'Line', 'Link', 'Input']);
+    expect(find('in').map((e) => e.name)).toEqual(['Line', 'Link', 'Input']);
+    expect(find('text a').map((e) => e.name)).toEqual(['Text area']);
+    expect(find('box').map((e) => e.name)).toEqual(['Container', 'Rectangle', 'Checkbox']);
     expect(find('select').map((e) => e.name)).toEqual(['Dropdown']);
     expect(find('photo').map((e) => e.name)).toEqual(['Image']);
     expect(find('chart')).toEqual([]);

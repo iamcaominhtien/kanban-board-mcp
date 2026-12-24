@@ -20,14 +20,23 @@ test('lists everything in three groups, with the search ready and the place belo
   expect(screen.getByTestId('canvas-insert-foot').textContent).toBe('Goes after: Text');
 });
 
-test('Enter inserts the best match, and nothing when there is none', () => {
-  const { field, type, onPick } = setup();
+test('Enter inserts the best match, which is shown before, and nothing when there is none', () => {
+  const { field, type, onPick, onPoint } = setup();
   type('in');
-  expect(tiles()).toEqual(['Container', 'Line', 'Link', 'Input']);
+  expect(tiles()).toEqual(['Line', 'Link', 'Input']);
+  const ready = () => screen.getAllByRole('button').flatMap((b) => (b.dataset.ready ? [b.textContent] : []));
+  expect(ready()).toEqual(['Input']);
+  expect(onPoint).toHaveBeenLastCalledWith('input');
+  expect(screen.getByRole('status').textContent).toBe('3 found. Enter adds Input.');
+  fireEvent.blur(field);
+  expect(ready()).toEqual([]);
+  fireEvent.focus(field);
   fireEvent.keyDown(field, { key: 'Enter' });
   expect(onPick.mock.calls).toEqual([['input']]);
   type('chart');
-  expect(screen.getByRole('status').textContent).toBe('Nothing is called “chart”. Try “text”, “button” or “image”.');
+  expect(screen.getAllByRole('status')[0].textContent).toBe(
+    'Nothing is called “chart”. Try “text”, “button” or “image”.',
+  );
   fireEvent.keyDown(field, { key: 'Enter' });
   expect(onPick).toHaveBeenCalledTimes(1);
 });

@@ -29,7 +29,7 @@ export interface SessionDeps {
   /** The most a frame may hold. */
   limitBytes: number;
   record: (step: FrameStep) => void;
-  merge: (tag: number, after: string) => boolean;
+  merge: (tag: number, after: string, before: string) => 'last' | 'older' | null;
 }
 
 interface Back {
@@ -183,7 +183,7 @@ export class FrameSession {
   /**
    * Make a change in the page and show it, as one undo step.
    * @param make - Makes it on the page as it is then; read element numbers inside, not before.
-   * @param into - Fold it into this step when it is still the last one.
+   * @param into - Fold it into this step when that can be done.
    * @returns The step's tag, or `null` when nothing changed.
    */
   commit(make: Make, into?: number): number | null {
@@ -232,7 +232,8 @@ export class FrameSession {
     this.markEmpty();
     this.deps.store.set(this.deps.boardId, after);
     const old = into === undefined ? undefined : this.backs.get(into);
-    if (into !== undefined && old?.doc === doc && this.deps.merge(into, after)) {
+    const merged = into === undefined ? null : this.deps.merge(into, after, before);
+    if (into !== undefined && merged === 'last' && old?.doc === doc) {
       const [first, second] = [old.back, back];
       this.backs.set(into, {
         doc,
@@ -242,6 +243,11 @@ export class FrameSession {
           first();
         },
       });
+      return into;
+    }
+    if (into !== undefined && merged) {
+      // what was noted for the steps since speaks of a page that never was now: the copy is made again for those
+      this.backs.clear();
       return into;
     }
     const tag = newTag();

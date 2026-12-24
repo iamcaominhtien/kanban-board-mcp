@@ -366,13 +366,14 @@ export function CanvasEditor({
     },
     lost: () => say('That change was in a frame that is not here any more, so it was left out.'),
   };
-  /** Wait for the pictures that are still on their way into the open frame. */
-  const arrived = async () => {
+  /** Wait for the pictures that are still on their way into the open frame. `false` when one was refused. */
+  const arrived = async (): Promise<boolean> => {
     const coming = frameEditor.current?.uploads();
-    if (!coming) return;
+    if (!coming) return true;
     const close = say('The picture is still being added…', undefined, true);
-    await coming;
+    const all = await coming;
     close();
+    return all;
   };
   /** Save everything: what was typed in a frame, then the plane. */
   const saveAll = async () => {
@@ -1115,11 +1116,16 @@ export function CanvasEditor({
   // a frame nobody has written yet opens as an empty page
   const canEnter = (b: CanvasBoard | null | undefined): boolean =>
     canEdit && !!b && (b.kind === 'html' || b.kind === 'empty') && version === null;
-  const enter = (id: string) => {
+  /** Open a frame for editing. `false` when it cannot be, and that was said. */
+  const enter = (id: string): boolean => {
     const b = boardById(id);
-    if (!b || !canEnter(b) || inside === id) return;
+    if (!b || !canEnter(b)) return false;
+    if (inside === id) return true;
     const held = ed.locks.find((l) => l.boardId === id && l.holder !== me);
-    if (held) return say(`${held.holder} is editing this frame. Try again when they finish.`);
+    if (held) {
+      say(`${held.holder} is editing this frame. Try again when they finish.`);
+      return false;
+    }
     showPageOf(b);
     setTryId(null);
     setTool('select');
@@ -1135,7 +1141,7 @@ export function CanvasEditor({
       (b.y - v.y) * v.zoom >= 22 &&
       (b.x + b.w - v.x) * v.zoom <= freeW &&
       (b.y + b.h - v.y) * v.zoom <= win.h;
-    if (seen) return;
+    if (seen) return true;
     const to = viewFor([id]);
     if (to.zoom < EDIT_ZOOM) {
       // too long to show whole: its top
@@ -1145,6 +1151,7 @@ export function CanvasEditor({
     }
     setEntering(true);
     glideTo(to, () => setEntering(false));
+    return true;
   };
   // What was changed by hand in a frame and never reached the server is told about when the canvas opens
   const enterRef = useRef(enter);
@@ -1179,8 +1186,8 @@ export function CanvasEditor({
       return setInserting(true);
     }
     if (oneBoard && canEnter(oneBoard)) {
-      enter(oneBoard.id);
-      return setInserting(true);
+      if (enter(oneBoard.id)) setInserting(true);
+      return;
     }
     setAskFrame((v) => !v);
   };
@@ -1254,12 +1261,23 @@ export function CanvasEditor({
   };
   const contentRevRef = useRef(contentRev);
   contentRevRef.current = contentRev;
+  /** Whether the open frame can stay open: nothing else took its place on the screen. */
+  const stays = useRef(false);
+  stays.current = version === null && tryId === null && !!inside && boardById(inside)?.page === pageId;
   const leaveFrame = (): Promise<boolean> => {
     const id = insideRef.current;
     if (!id) return Promise.resolve(true);
     // a picture still on its way goes with the frame, unless the frame itself is gone
     if (frameEditor.current?.uploads() && editor.current.current()?.boards.some((b) => b.id === id))
-      return arrived().then(() => (insideRef.current === id ? leaveFrameRef.current() : true));
+      return arrived().then((all) => {
+        if (insideRef.current !== id) return true;
+        // a picture was refused: the frame stays open, with what is said about it
+        if (!all && stays.current) {
+          setSel([id]);
+          return false;
+        }
+        return leaveFrameRef.current();
+      });
     frameEditor.current?.cancel();
     frameEditor.current?.finish();
     if (moving.current) cancelAnimationFrame(moving.current);
@@ -1572,6 +1590,9 @@ export function CanvasEditor({
   };
   const done = async () => {
     setBusy(true);
+    frameEditor.current?.finish();
+    // the message about a picture that was refused is read here, not lost with the canvas
+    if (!(await arrived())) return setBusy(false);
     const ok = await saveAll();
     if (!ok) {
       setBusy(false);
@@ -1601,7 +1622,10 @@ export function CanvasEditor({
   };
   const leave = async () => {
     frameEditor.current?.finish();
-    if (!isPage) await saveAll();
+    if (!isPage) {
+      if (!(await arrived())) return;
+      await saveAll();
+    }
     await store.close();
     void qc.invalidateQueries({ queryKey: canvasKeys.one(canvasId) });
     if (canvas) onClose({ id: canvas.id, title: canvas.title, markdown: canvasMarkdown(canvas), canvas });

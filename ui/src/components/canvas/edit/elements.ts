@@ -46,7 +46,7 @@ export const ENTRIES: Entry[] = [
   { kind: 'input', name: 'Input', group: 'Form', icon: 'field', also: 'field' },
   { kind: 'textarea', name: 'Text area', group: 'Form', icon: 'longfield', also: 'textarea field' },
   { kind: 'checkbox', name: 'Checkbox', group: 'Form', icon: 'tick', also: 'tick box' },
-  { kind: 'select', name: 'Dropdown', group: 'Form', icon: 'dropdown', also: 'select choice combo menu' },
+  { kind: 'select', name: 'Dropdown', group: 'Form', icon: 'dropdown', also: 'select choice combo menu down' },
 ];
 
 /** The entry of one kind. */
@@ -60,11 +60,15 @@ const plain = (s: string) =>
     .toLowerCase()
     .trim();
 
-/** The entries that answer to some words, in the order of the list. */
+/**
+ * The entries that answer to some words, in the order of the list: by a word of the name, from its first or second
+ * letter ("in" finds Line and Input, not Container), else by what else it is called.
+ */
 export function find(words: string): Entry[] {
   const q = plain(words);
   if (!q) return ENTRIES;
-  const named = ENTRIES.filter((e) => plain(e.name).includes(q));
+  const near = (word: string) => word.startsWith(q) || word.startsWith(q, 1);
+  const named = ENTRIES.filter((e) => plain(e.name).startsWith(q) || plain(e.name).split(' ').some(near));
   return named.length ? named : ENTRIES.filter((e) => e.also.split(' ').some((w) => w && w.startsWith(q)));
 }
 
@@ -201,6 +205,12 @@ export const altOf = (name: string) =>
     .replace(/[_\s-]+/g, ' ')
     .trim()
     .slice(0, 120);
+
+/** Words as the server writes them in the name of a file. */
+export const plainWords = (s: string) =>
+  plain(s)
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
 
 /** What is said when a picture has no room. `room` in bytes. */
 export function tooBigWords(room: number): string {

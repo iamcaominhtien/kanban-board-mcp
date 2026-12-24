@@ -443,13 +443,16 @@ export function useCanvasEditor(canvasId: string) {
     history.current.record(step);
     setSteps((n) => n + 1);
   }, []);
-  /** Fold a hand edit into the step `tag`; false when that step is no longer the last one. */
-  const mergeFrame = useCallback((tag: number, after: string) => history.current.mergeFrame(tag, after), []);
-  /** Take back the hand edit `tag` when it is the last step, leaving nothing to redo. */
+  /** Fold a hand edit into the step `tag`; `null` when what was done since does not allow it. */
+  const mergeFrame = useCallback(
+    (tag: number, after: string, before?: string) => history.current.mergeFrame(tag, after, before),
+    [],
+  );
+  /** Take back the hand edit `tag`, as if it was never made. */
   const dropFrame = useCallback((tag: number) => {
     const was = history.current.dropFrame(tag);
     if (was) setSteps((n) => n + 1);
-    return was?.text ?? null;
+    return was;
   }, []);
   /** Undo back to before the hand edit `tag`, whatever was done in the frame since. */
   const undoFrameTo = useCallback((boardId: string, tag: number) => {
