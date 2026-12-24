@@ -127,7 +127,6 @@ export function SourceEditor({
   const layer = useRef<HTMLDivElement>(null);
   const touched = useRef(false); // a draft is written only once something was edited here
   const keepDraft = useRef<(() => void) | null>(null); // writes what the draft does not have yet
-  const byHand = useRef<object | null>(null); // the files of a draft of a change by hand, until they are changed here
   const overNewer = useRef(false); // saving will replace content this person has not seen
   const shown = useRef<{ files: { path: string; text: string }[]; entry: string }>({ files: [], entry: '' });
   const last = useRef(Date.now());
@@ -182,7 +181,6 @@ export function SourceEditor({
                   files: { path: string; text: string }[];
                   entry: string;
                   overNewer?: boolean;
-                  by?: 'hand';
                 })
               : null;
           } catch {
@@ -199,7 +197,6 @@ export function SourceEditor({
           : src.files.length
             ? src.files
             : [{ path: 'index.html', text: '<h1>New frame</h1>\n' }];
-        byHand.current = useDraft && saved.by === 'hand' ? list : null;
         setFiles(list);
         setServerFiles(Object.fromEntries(src.files.map((f) => [f.path, f.text])));
         setEntry(useDraft ? saved.entry : src.entry);
@@ -339,9 +336,7 @@ export function SourceEditor({
     if ((phase !== 'ready' && phase !== 'lost') || !touched.current || stale) return;
     keepDraft.current = () => {
       try {
-        // only looked at, a draft of a change by hand is still one
-        const by = byHand.current === files ? 'hand' : undefined;
-        const draft = { rev: contentRev, files, entry, overNewer: overNewer.current || undefined, by };
+        const draft = { rev: contentRev, files, entry, overNewer: overNewer.current || undefined };
         localStorage.setItem(draftKey(canvasId, board.id), JSON.stringify(draft));
         setDraftKept(true);
       } catch {

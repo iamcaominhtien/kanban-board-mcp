@@ -256,8 +256,9 @@ the file changes and Undo gives back the same bytes.
 * **The page runs once more, out of sight,** each time a frame is entered and after another person's change to it: the edit copy is
   taken from that run. A page that sends something when it loads sends it then too.
 * **Saving:** 30 seconds after the last change, at least every 2 minutes, and before Done, Present, export, history, copy,
-  restore and closing (`edit/frameSaver.ts`, `edit/frameStore.ts`). A draft stays in `localStorage` until the server has it; it is
-  the same draft as the code view's, and holds words that are still being typed. The lock is taken when typing or a drag begins and
+  restore and closing (`edit/frameSaver.ts`, `edit/frameStore.ts`). A draft stays in `localStorage`
+  (`kanban-canvas-hand:…`, apart from the code view's, which only "Save to canvas" sends) until the server has it; it also
+  holds words that are still being typed. The lock is taken when typing or a drag begins and
   let go when the frame is left or after 10 idle minutes. Somebody else's newer version is shown at once, but never in the middle
   of typing or a drag, nor over a change that is not saved: saving that change asks whose to keep. Changes that never
   reached the server are told about when the canvas is opened again.
