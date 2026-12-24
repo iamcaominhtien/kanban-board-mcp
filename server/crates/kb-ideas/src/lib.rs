@@ -18,3 +18,21 @@ pub mod schemas;
 
 pub use error::{Error, IdeaRuleError};
 pub use hooks::register;
+
+/// TEMPORARY: a smell for the trial scan.
+pub fn trial_smell(a: i32) -> i32 {
+    if a > 1 {
+        if a > 2 {
+            if a > 3 {
+                if a > 4 {
+                    if a > 5 {
+                        if a > 6 {
+                            return 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if a == a { 1 } else { 1 }
+}
