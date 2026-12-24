@@ -1,0 +1,46 @@
+name: CodeQL
+
+# The security scan of a pull request and main: the languages CodeQL scans in about 90 seconds. Rust has a file of its
+# own (codeql-rust.yml), at night.
+#
+# This replaces the default setup, which cannot run a language on a schedule alone. The two cannot be on together:
+# with the default setup on (Settings > Advanced Security), the uploads here are refused.
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  schedule: # new CodeQL queries find old faults
+    - cron: "53 18 * * 0" # Mondays at 01:53 in Vietnam (UTC+7)
+  workflow_dispatch:
+
+concurrency:
+  group: codeql-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  actions: read
+  security-events: write # upload the results
+
+jobs:
+  # main requires "Analyze (javascript-typescript)" and "Analyze (python)": keep the names, and no path filter, or a
+  # pull request waits for a check that never comes
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [actions, javascript-typescript, python]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+      - uses: github/codeql-action/analyze@v4
+        with:
+          category: /language:${{ matrix.language }} # as the default setup named it, so known alerts stay the same ones
