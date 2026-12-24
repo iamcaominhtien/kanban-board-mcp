@@ -47,7 +47,8 @@ export function CanvasPageView({ page, projectId, projectName, onAction, onOpenP
   const entries = useMemo(() => pageEntriesOf(onAction), [onAction]);
   const where = (
     <nav aria-label="Breadcrumb" style={{ display: 'contents' }}>
-      {projectName}
+      {/* its own box, so that it is cut with "…" like the parents after it */}
+      <span>{projectName}</span>
       {page.path.map((p) => (
         <Fragment key={p.id}>
           {' › '}

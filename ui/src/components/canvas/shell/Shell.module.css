@@ -178,6 +178,11 @@ input.name:focus {
   display: flex;
   white-space: pre;
 }
+.sub > span:has(button) span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .sub button {
   min-width: 0;
   overflow: hidden;
@@ -462,9 +467,22 @@ input.name:focus {
 }
 .frameRow {
   min-height: 44px;
+  /* tight: the size must fit beside the comment count and the menu that touch keeps shown */
+  gap: 2px;
+  padding: 0 4px;
+}
+.frameRow .rowMain {
+  gap: 4px;
+}
+.frameRow .thumb {
+  width: 40px;
+}
+.frameRow .bubbles {
+  gap: 2px;
+  padding: 0;
 }
 .order {
-  width: 18px;
+  width: 14px;
   flex: none;
   color: var(--lk-text-muted);
   font-size: 12px;
@@ -492,6 +510,11 @@ input.name:focus {
   flex-direction: column;
   min-width: 0;
   line-height: 1.25;
+}
+.sizeText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .frameSize {
   white-space: nowrap;

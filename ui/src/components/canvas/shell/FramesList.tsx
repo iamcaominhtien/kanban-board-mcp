@@ -135,7 +135,7 @@ export function FramesList(p: FramesProps) {
         >
           {at >= 0 && <span className={styles.order}>{at + 1}</span>}
           <span className={styles.thumb}>
-            <LiveBoardThumb canvasId={p.canvasId} board={b} w={44} h={34} />
+            <LiveBoardThumb canvasId={p.canvasId} board={b} w={38} h={34} />
           </span>
           {renaming !== b.id && (
             <span className={styles.frameText}>
@@ -146,7 +146,7 @@ export function FramesList(p: FramesProps) {
                 <span data-hint={kind.name} style={{ display: 'inline-flex' }}>
                   <ShellIcon name={kind.icon} size={12} />
                 </span>
-                {sizeOf(b)}
+                <span className={styles.sizeText}>{sizeOf(b)}</span>
               </span>
             </span>
           )}
