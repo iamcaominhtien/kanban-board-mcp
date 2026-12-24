@@ -16,6 +16,7 @@ import { actorName } from '../../../utils/relativeTime';
 import { StreamPill } from '../../workspace/StreamPill';
 import { BoardAnnotator, type CommentDrawMode, type CreatedAnnotation } from '../BoardAnnotator';
 import { BoardFrame } from '../BoardFrame';
+import canvasStyles from '../Canvas.module.css';
 import { CanvasCommentComposer } from '../CanvasCommentComposer';
 import type { ViewCanvasRequest } from '../CanvasContext';
 import { NOTE_BG } from '../CanvasStatic';
@@ -596,7 +597,7 @@ export function Present({ request, me, onClose, onEdit }: Props) {
   return createPortal(
     <div
       ref={rootRef}
-      className={`${safety.look} ${styles.root}`}
+      className={`${canvasStyles.root} ${safety.look} ${styles.root}`}
       data-look={look}
       data-canvas-layer
       role="dialog"

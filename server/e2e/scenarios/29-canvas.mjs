@@ -4,12 +4,12 @@ import { makeFixtures, cleanFixtures } from '../lib/fixtures.mjs';
 import { ensureProject, createTicket, openTicket, addMember, closeTicket, openDocs } from '../lib/ui.mjs';
 
 // Canvases: the editor (the lists of pages and frames, zoom, map, keys, Escape, the light and dark look, notes, texts,
-// arrows, the menu of a frame), comments with mentions, history, the code view, the large view and Present, embeds,
+// arrows, the menu of a frame), comments with mentions, history, the code view, Present and its links, embeds,
 // Move to Docs, a canvas page in Docs, "Open on a canvas", the earlier versions of one frame and the notice after AI (through MCP) changed it. Left out:
 // everything that needs an AI run (a team answering a mention, the "Written by AI" filter have no data here) and
 // drawing a diagram or a sketch (scenarios 30, 31).
 export default {
-  name: 'Canvas: editor, comments, history, source, viewer, Docs page',
+  name: 'Canvas: editor, comments, history, source, Present, Docs page',
   async run(s) {
     const p = s.page;
     const fx = makeFixtures();
@@ -80,16 +80,15 @@ export default {
     const pageMenu = async (name) => { await pageRow(name).hover(); await pageRow(name).getByTestId('canvas-page-more').click(); await p.getByTestId('canvas-page-row-menu').waitFor(); };
     const goPage = async (name) => { await pageRow(name).locator('button').first().click(); await pageRow(name).locator('[aria-current="page"]').waitFor(); };
     const discard = async (choice) => { const d = p.getByTestId('canvas-discard-comment'); await d.getByRole('button', { name: choice }).click(); await d.waitFor({ state: 'detached' }); };
-    // the large view: the header names the board shown (its title says which of how many), the dock counts it
-    const shownAt = async (v, n, name = '') => {
-      await v.getByTitle(new RegExp(`^${n} of \\d+ · ${name}`)).waitFor();
-      await v.getByTestId('viewer-dock').getByText(new RegExp(`^${n}/\\d+$`)).waitFor();
-    };
-    // the filmstrip is hidden until its button in the dock is used
+    // Present: the top bar counts the frames of every page, in order
+    const shownAt = async (v, n) => { await v.getByTestId('present-position').filter({ hasText: new RegExp(`^${n} of \\d+$`) }).waitFor(); };
+    const named = async (v, name) => { await v.getByTestId('present-bar').getByTitle(name, { exact: true }).waitFor(); };
+    // the small frames of the page are hidden until their button in the tools is used
     const film = async (v) => {
-      if (!(await v.getByTestId('canvas-filmstrip').count())) await v.getByTestId('viewer-filmstrip-toggle').click();
-      return v.getByTestId('canvas-filmstrip');
+      if (!(await v.getByTestId('present-strip').count())) await v.getByTestId('present-tools').getByRole('button', { name: 'Small frames' }).click();
+      return v.getByTestId('present-strip');
     };
+    const goFrame = async (v, name) => { await (await film(v)).getByRole('button', { name, exact: true }).click(); await named(v, name); };
     // the code view opens with the text beside the preview (changing things on the page itself is scenario 47)
     const splitView = async (src) => { await src.locator('[data-testid="source-mode-split"][aria-pressed="true"]').waitFor(); await src.getByRole('textbox', { name: /^Source of / }).waitFor(); };
     // The session turns every text/html answer to a fetch() into a 404 (the Rust server's SPA fallback). A board's page is
@@ -550,7 +549,7 @@ export default {
         await d.getByRole('button', { name: 'Cancel' }).click();
         await d.waitFor({ state: 'detached' });
       });
-      await s.step('leave the editor: the card shows one board, View full size opens the large view at it', async () => {
+      await s.step('leave the editor: the card shows one board, View full size opens Present at it', async () => {
         await dlg().getByRole('heading', { level: 2 }).click();
         await s.settle(2500);
         const emb = dlg().getByTestId('canvas-embed');
@@ -559,8 +558,8 @@ export default {
         await emb.hover();
         await emb.getByTestId('canvas-view').click();
         const v = p.getByRole('dialog', { name: 'Launch plan' });
-        await v.getByTitle(/^\d of \d · pattern$/).waitFor();
-        await v.getByTestId('canvas-viewer-close').click();
+        await named(v, 'pattern');
+        await v.getByTestId('present-exit').click();
         await v.waitFor({ state: 'detached' });
       });
       await s.step('embed settings: Whole canvas brings all boards back', async () => {
@@ -951,18 +950,18 @@ export default {
         await ed().getByTestId('canvas-done').click();
         await ed().waitFor({ state: 'detached' });
       });
-      await s.step('large view: step through the boards with the arrows, the keys and the filmstrip', async () => {
+      await s.step('Present: step through the frames with the buttons, the keys and the small frames', async () => {
         await dlg().getByRole('heading', { level: 2 }).click();
         await s.settle(2500);
         const emb = dlg().getByTestId('canvas-embed');
         await emb.hover();
         await emb.getByTestId('canvas-view').click();
         const v = p.getByRole('dialog', { name: 'Launch plan' });
-        const dock = v.getByTestId('viewer-dock');
+        const bar = v.getByTestId('present-bar');
         await shownAt(v, 1);
-        await dock.getByRole('button', { name: 'Next frame' }).click();
+        await bar.getByRole('button', { name: 'Next frame' }).click();
         await shownAt(v, 2);
-        await dock.getByRole('button', { name: 'Previous frame' }).click();
+        await bar.getByRole('button', { name: 'Previous frame' }).click();
         await shownAt(v, 1);
         await p.keyboard.press('ArrowRight');
         await shownAt(v, 2);
@@ -970,97 +969,76 @@ export default {
         await shownAt(v, 3);
         await p.keyboard.press('ArrowLeft');
         await shownAt(v, 2);
-        await (await film(v)).getByRole('button', { name: 'pattern' }).click();
-        await v.getByTitle(/^\d of \d+ · pattern$/).waitFor();
+        await goFrame(v, 'pattern');
       });
-      await s.step('large view: page width, all boards (G), page menu', async () => {
+      await s.step('Present: the width of a frame, All frames (G), the page menu', async () => {
         const v = p.getByRole('dialog', { name: 'Launch plan' });
-        const w = v.getByRole('group', { name: 'Viewport category' });
+        const tools = v.getByTestId('present-tools');
+        const width = () => v.getByTestId('present-board').locator('iframe').evaluate((e) => e.style.width);
         // a page with no width media query is a fixed frame: its size is written, there is nothing to switch
-        await (await film(v)).getByRole('button', { name: 'landing', exact: true }).click();
-        await v.getByTitle('Fixed-width frame').filter({ hasText: '1280 × 800' }).waitFor();
-        if (await w.count()) throw new Error('viewport buttons on a fixed frame');
+        await goFrame(v, 'landing');
+        await tools.getByTestId('present-fixed').filter({ hasText: 'Fixed width · 1280 × 800' }).waitFor();
+        if (await tools.getByTestId('present-phone').count()) throw new Error('device buttons on a fixed frame');
         // a responsive page (viewport tag and a width media query) can be seen at each width
-        await (await film(v)).getByRole('button', { name: 'Pricing v1', exact: true }).click();
-        for (const [cat, px] of [['phone', 390], ['tablet', 820], ['desktop', 1280]]) {
-          await w.getByTestId(`viewport-cat-${cat}`).click();
-          await w.getByTestId(`viewport-cat-${cat}`).and(p.locator('[aria-pressed="true"]')).waitFor();
-          await until(async () => (await v.getByTestId('canvas-viewer-board').locator('iframe').evaluate((e) => e.style.width)) === `${px}px`, `the page is ${px} wide`);
+        await goFrame(v, 'Pricing v1');
+        for (const [device, px] of [['phone', 390], ['tablet', 820], ['desktop', 1280]]) {
+          await tools.getByTestId(`present-${device}`).click();
+          await tools.getByTestId(`present-${device}`).and(p.locator('[aria-pressed="true"]')).waitFor();
+          await until(async () => (await width()) === `${px}px`, `the page is ${px} wide`);
         }
-        await v.getByTestId('viewer-dock').getByRole('button', { name: 'All frames in a grid' }).click();
-        const grid = v.getByTestId('canvas-grid');
+        await tools.getByRole('button', { name: 'All frames', exact: true }).click();
+        const grid = v.getByTestId('present-grid');
         await grid.getByRole('button', { name: /landing/ }).first().waitFor();
         await p.keyboard.press('g');
         await grid.waitFor({ state: 'detached' });
         await p.keyboard.press('g');
         await grid.getByRole('button', { name: /pattern/ }).click();
         await grid.waitFor({ state: 'detached' });
-        await v.getByTestId('viewer-page-menu-btn').click();
-        await p.getByTestId('viewer-page-menu').getByRole('menuitemradio', { name: /Ideas/ }).click();
+        await v.getByTestId('present-page').click();
+        await p.getByTestId('present-pages').getByRole('menuitemcheckbox', { name: /Ideas/ }).click();
         await v.getByText('This page has no frames yet.').waitFor();
-        await v.getByTestId('viewer-page-menu-btn').click();
-        await p.getByTestId('viewer-page-menu').getByRole('menuitemradio', { name: /^Page 1/ }).click();
-        await v.getByTestId('canvas-viewer-board').waitFor();
+        await v.getByTestId('present-page').click();
+        await p.getByTestId('present-pages').getByRole('menuitemcheckbox', { name: /^Page 1/ }).click();
+        await v.getByTestId('present-board').waitFor();
       });
-      await s.step('large view: Try it on the page, and Comments with a new comment and a mention', async () => {
+      await s.step('Present: comments beside the frame, a new one with a mention, and Notes', async () => {
         const v = p.getByRole('dialog', { name: 'Launch plan' });
-        await (await film(v)).getByRole('button', { name: 'landing', exact: true }).click();
-        const tryIt = v.getByTestId('canvas-interact');
-        await tryIt.click();
-        await v.getByTestId('canvas-interact').and(v.locator('[aria-pressed="true"]')).waitFor();
-        await tryIt.click();
-        // named since it has a title; its text is the count of open comments
-        await v.getByTestId('viewer-header').getByRole('button', { name: 'Comments' }).filter({ hasText: /^1$/ }).click();
-        const side = v.getByTestId('canvas-viewer-comments');
-        const group = side.getByRole('group', { name: 'Filter comments' });
-        for (const f of ['Open', 'Resolved', 'This frame']) await group.getByRole('button', { name: f }).waitFor();
-        if (await group.getByRole('button', { name: 'Mine' }).count()) throw new Error('the large view has no Mine filter');
-        await side.getByTestId('canvas-new-comment').waitFor();
-        await side.getByRole('textbox', { name: /^Comment on “landing”… .*@mention/ }).fill('Seen in the large view @Ad');
+        await goFrame(v, 'landing');
+        await v.getByTestId('present-comments-toggle').click();
+        const side = v.getByTestId('present-comments');
+        await side.getByTestId('present-comments-count').filter({ hasText: 'On this frame · 1' }).waitFor();
+        await v.getByTestId('present-comment').click();
+        await p.getByTestId('present-comment-pin').click();
+        await v.getByTestId('board-annotator').click({ position: { x: 60, y: 60 } });
+        const composer = v.getByTestId('present-composer');
+        await composer.getByRole('textbox').fill('Seen in Present @Ad');
         await p.getByRole('listbox', { name: 'Mention a member' }).getByRole('option', { name: /Ada/ }).click();
-        await side.getByRole('button', { name: 'Comment', exact: true }).click();
-        await side.getByTestId('canvas-thread').filter({ hasText: 'Seen in the large view' }).waitFor();
-        // both comments of this board have their pin on the page
-        const pins = v.getByTestId('canvas-viewer-board').getByRole('button', { name: /^Comment \d+$/ });
-        await until(async () => (await pins.count()) === 2, 'two pins on the board');
-        await group.getByRole('button', { name: 'This frame' }).click();
-        await side.getByTestId('canvas-thread').filter({ hasText: 'Seen in the large view' }).waitFor();
-        await group.getByRole('button', { name: 'Resolved' }).click();
-        await side.getByText('No comments here yet.').waitFor();
+        const send = composer.getByRole('button', { name: 'Send' });
+        // the button is painted (its colour is one of the canvas, which Present has to carry too)
+        await until(async () => (await send.evaluate((e) => getComputedStyle(e).backgroundColor)) !== 'rgba(0, 0, 0, 0)', 'Send has its colour');
+        await send.click();
+        await composer.waitFor({ state: 'detached' });
+        await side.getByText(/Seen in Present/).waitFor();
+        // both comments of this frame have their pin on the page
+        const pins = v.getByTestId('present-board').getByRole('button', { name: /^Comment \d+$/ });
+        await until(async () => (await pins.count()) === 2, 'two pins on the frame');
+        await side.getByRole('button', { name: 'Resolved', exact: true }).click();
+        await side.getByText('No resolved comments on this frame.').waitFor();
+        await v.getByTestId('present-comments-toggle').click();
+        await side.waitFor({ state: 'detached' });
+        const notes = v.getByTestId('present-tools').getByRole('button', { name: 'Notes' });
+        await notes.click();
+        await v.getByTestId('present-tools').getByRole('button', { name: 'Notes', pressed: true }).waitFor();
+        await notes.click();
+        await v.getByTestId('present-exit').click();
+        await v.waitFor({ state: 'detached' });
       });
-      await s.step('Present: the bar steps, Try it, Notes and Comments toggles, all boards, Exit', async () => {
-        const v = p.getByRole('dialog', { name: 'Launch plan' });
-        await v.getByRole('button', { name: 'Present' }).click();
-        const pr = p.getByRole('dialog', { name: 'Launch plan' });
-        await pr.getByTestId('present-position').waitFor();
-        const bar = pr.getByRole('toolbar', { name: 'Present' });
-        const pos = async () => (await bar.getByTestId('present-position').innerText()).trim();
-        const first = await pos();
-        await bar.getByRole('button', { name: 'Next', exact: true }).click();
-        await until(async () => (await pos()) !== first, 'Next moved on');
-        await bar.getByRole('button', { name: 'Previous', exact: true }).click();
-        await until(async () => (await pos()) === first, 'Previous moved back');
-        await bar.getByTestId('present-interact').click();
-        await bar.getByTestId('present-interact').and(p.locator('[aria-pressed="true"]')).waitFor();
-        await bar.getByTestId('present-interact').click();
-        await bar.getByRole('button', { name: 'Notes' }).click();
-        await bar.getByRole('button', { name: 'Notes', pressed: true }).waitFor();
-        await bar.getByRole('button', { name: 'Comments' }).click();
-        await bar.getByRole('button', { name: 'Comments', pressed: true }).waitFor();
-        await pr.locator('aside').getByText(/Seen in the large view/).waitFor();
-        await bar.getByRole('button', { name: 'Comments' }).click();
-        await bar.locator('button[title="All frames (G)"]').click();
-        await pr.getByTestId('canvas-grid').waitFor();
-        await bar.locator('button[title="All frames (G)"]').click();
-        await bar.getByTestId('present-exit').click();
-        await pr.waitFor({ state: 'detached' });
-      });
-      await s.step('large view: Open canvas goes to the editor at that board; Try it, Stop, Open and Present from the board', async () => {
+      await s.step('Present: Open canvas goes to the editor at that frame; Try it, Stop, and Present from the editor', async () => {
         const emb = dlg().getByTestId('canvas-embed');
         await emb.hover();
         await emb.getByTestId('canvas-view').click();
-        const v = p.getByTestId('canvas-viewer');
-        await (await film(v)).getByRole('button', { name: 'landing', exact: true }).click();
+        const v = p.getByTestId('canvas-present');
+        await goFrame(v, 'landing');
         await v.getByTestId('canvas-open-editor').click();
         await ed().waitFor();
         await v.waitFor({ state: 'detached' });
@@ -1075,17 +1053,18 @@ export default {
         await plane().getByTestId('canvas-try-stop').waitFor();
         await p.keyboard.press('Escape');
         await plane().getByTestId('canvas-try-stop').waitFor({ state: 'detached' });
-        await ed().getByTestId('canvas-board-open').click();
-        const big = p.getByTestId('canvas-viewer');
-        await big.waitFor();
-        await big.getByTestId('canvas-viewer-close').click();
-        await big.waitFor({ state: 'detached' });
+        // one way to view: no second button for a larger picture of the selected frame
+        if (await p.getByTestId('canvas-board-open').count()) throw new Error('a second view button is back');
         await plane().focus();
         await p.keyboard.press('p');
         const pr = p.getByTestId('canvas-present');
         await pr.waitFor();
-        await pr.getByTestId('present-exit').click();
+        await named(pr, 'landing');
+        // opened from the editor, it is already there: no "Open canvas", and Escape goes back to it
+        if (await pr.getByTestId('canvas-open-editor').count()) throw new Error('Open canvas over the editor');
+        await p.keyboard.press('Escape');
         await pr.waitFor({ state: 'detached' });
+        await ed().waitFor();
         // P is Present here and "mark as pending" on the ticket below: the ticket leaves it to the editor (it used to open
         // "Mark ALP-1 as pending" under the editor)
         if (await p.getByText('Mark ALP-1 as pending').count()) throw new Error('the ticket below heard P');
@@ -1308,7 +1287,7 @@ export default {
         await page.getByTestId('canvas-add-empty').click();
         await boards(4, page);
       });
-      await s.step('the ticket lists the canvas pages under Linked docs and opens one in the large view', async () => {
+      await s.step('the ticket lists the canvas pages under Linked docs and opens one in Present', async () => {
         // the board's view switch ("Board" also names a canvas tool), as a person would click it
         await p.locator('button[class*="viewBtn"]').filter({ hasText: /^Board$/ }).click();
         await openTicket(s, 'ALP-1');
@@ -1317,9 +1296,9 @@ export default {
         await docs.getByText('Launch plan board').first().waitFor();
         await docs.getByText('Whiteboard page').first().waitFor();
         await docs.getByText('Launch plan board').first().click();
-        await p.getByTestId('canvas-viewer').getByTitle(/^1 of \d+ · /).waitFor();
-        await p.getByTestId('canvas-viewer-close').click();
-        await p.getByTestId('canvas-viewer').waitFor({ state: 'detached' });
+        await shownAt(p.getByTestId('canvas-present'), 1);
+        await p.getByTestId('present-exit').click();
+        await p.getByTestId('canvas-present').waitFor({ state: 'detached' });
       });
       // ---- nothing is removed or written over without a way back (on a canvas of its own, with two frames) ----
       let safe = '';

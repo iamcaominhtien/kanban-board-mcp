@@ -145,6 +145,8 @@
   position: absolute;
   inset: 0;
   overflow: auto;
+  /* what is drawn over the frame (the comment layer) stays under the composer, the messages and the tools */
+  z-index: 0;
 }
 .inner {
   display: flex;
