@@ -8,8 +8,34 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/). Version
 
 ## [Unreleased]
 
+### Fixed
+- The window that signs an AI account in could miss a part of what the CLI printed, such as the sign-in link, when it opened at the moment the CLI printed it.
+- **AI team, project scan**: the packages of a repository are read in the order of their names. They were read in the order the disk lists the folders, so the same repository could get other test and build commands, and with more than twelve packages other packages, on another computer.
+- **AI team, CLI path**: a path that is a link made by a version manager (mise, Volta) starts Claude; the board started the file behind the link, which is the manager itself.
+- **Ticket branches**: the dates of commits have one form (`+00:00`) whatever git the computer has; a newer git writes a UTC date with `Z`.
+- Docs: **Discard** or **Reload** pressed while the editor was saving could leave the discarded draft on the page.
+- Accessibility: the comment marks of a Docs page have a role, a Docs page is no longer a second "main" landmark, and the Comments button of the large canvas view has a name.
+
+### Internal
+- **Releases**: each platform is released when its own build is done. One that fails or waits for a machine no longer holds back the others, on GitHub and on npm; a Mac gets the newest macOS package until its own is there.
+- The Rust tests run several test programs at a time (`server/scripts/test.py`): 424 s to about 160 s on 4 cores for everything but the database tests. CI runs the tests again: on a pull request and a merge those the change can break, and every night all of them.
+
+## [5.10.0] - 2026-12-23
+
 ### Added
+- **An AI listens for comments after changing a page or canvas**: the answer of `docs_write` now carries `watch`, with one `curl` command the AI runs in the background (`GET /comment-streams/{canvas|doc}/{id}/listen?agent=&session=` subscribes and waits in one call). It is left out when an AI is already waiting there, for runs the board started, and after a delete. Comments written while no AI was listening are queued for the next one; in Batch mode they still wait for **Send**. The board records its address in `server.json` in its config folder, so the stdio MCP server can give the command. The description of `docs_write` tells the AI to run that command without being asked.
+- Docs: the **AI Stream** button is also in the page editor, and a thread an AI has received shows "waiting for reply…" until it is answered.
 - **npm package**: `@iamcaominhtien1905/kanban-board-mcp` (macOS, Windows x64 and Linux x64 with glibc 2.35 or newer). `npx @iamcaominhtien1905/kanban-board-mcp --open` starts the board with its web UI; `... mcp-stdio` is the stdio MCP server for AI clients; `... mcp-config` prints the client entry; `... db` is `kanban-db`. A small main package picks the prebuilt programs (`kanban-server`, `kanban-mcp-stdio`, the built UI and the draw.io editor) from a per-platform package, so no Rust toolchain is needed. Built and published by `.github/workflows/npm-publish.yml` after each release (or by hand); needs the `NPM_TOKEN` repository secret. Tooling and tests are in `npm/`.
+
+### Fixed
+- A comment stream showed **Working** forever after an AI on stdio MCP had replied.
+- Comments an AI had not received when it went away were lost; they are queued again.
+- A comment added while an AI was working on its thread was dropped when the AI answered; it now waits for **Send**. Every comment a person wrote since the last answer in a thread is queued, not only the newest.
+- Restarting the app lost comments still waiting for an AI. The queue is now kept in `comment-queue.json` in the app's settings folder.
+- Resolving a thread and reopening it dropped its waiting comment.
+- After **×**, an AI asked for another change on the page listens again; finishing the comments it already had does not undo the **×**.
+- **Send** says "Queued" rather than "Sent" when no AI has a listen call open, and is shown in Realtime too when something is queued.
+- Only the **×** button reports "disconnected by the user". A second wait, or a listener that stopped, no longer does.
 
 ## [5.9.0] - 2026-12-21
 

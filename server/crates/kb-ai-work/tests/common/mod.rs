@@ -98,7 +98,9 @@ pub async fn init() -> MutexGuard<'static, ()> {
 /// A project with one person (`An Nguyen`), as `_project(c)` made through the routes: (project id, member id).
 pub async fn project() -> (String, String) {
     let session = database::session();
-    let prefix = format!("K{}", kb_base::time::uuid4_hex()[..4].to_uppercase());
+    // counted, not random: a prefix belongs to one project, and four random digits came out the same twice
+    static PROJECTS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
+    let prefix = format!("K{:04X}", PROJECTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
     let mut row = project::new();
     row.name = Set("Kanban Board".into());
     row.prefix = Set(prefix);

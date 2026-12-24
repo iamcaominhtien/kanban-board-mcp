@@ -1225,7 +1225,7 @@ export function DocsPageView({
                 className="dk-doc-col"
                 data-testid="page-column"
                 id="dk-page-main"
-                role="main"
+                role="region"
                 aria-label="The page"
                 tabIndex={-1}
               >

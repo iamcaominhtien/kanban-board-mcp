@@ -126,8 +126,9 @@ export default {
       await tool({ action: 'record_run', role: 'tester', status: 'pass', proof: 'screen checked', files: [log] });
       // the tab refreshes on its own (live sync); open the first case's details
       await dlg().getByRole('button', { name: 'Expand details' }).first().click();
-      const shotChip = dlg().getByRole('link', { name: /^evidence-shot\.png/ });
-      const logChip = dlg().getByRole('link', { name: /^run-output\.log/ });
+      const shotChip = dlg().getByRole('link', { name: /evidence-shot\.png/ });
+      // a file recorded with a run shows under that run and in the case's notes
+      const logChip = dlg().getByRole('link', { name: /run-output\.log/ }).first();
       await shotChip.waitFor();
       await logChip.waitFor();
       for (const [chip, want] of [[shotChip, shot], [logChip, log]]) {

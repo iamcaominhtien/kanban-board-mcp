@@ -26308,6 +26308,433 @@
      }
     }
    }
+  },
+  "/canvases/{canvas_id}/design-system": {
+   "get": {
+    "tags": [
+     "canvases"
+    ],
+    "summary": "Get Design System",
+    "operationId": "get_design_system_canvases__canvas_id__design_system_get",
+    "parameters": [
+     {
+      "name": "canvas_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Canvas Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response"
+     }
+    }
+   },
+   "put": {
+    "tags": [
+     "canvases"
+    ],
+    "summary": "Put Design System",
+    "operationId": "put_design_system_canvases__canvas_id__design_system_put",
+    "parameters": [
+     {
+      "name": "canvas_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Canvas Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response"
+     }
+    }
+   }
+  },
+  "/canvases/{canvas_id}/design-system.css": {
+   "get": {
+    "tags": [
+     "canvases"
+    ],
+    "summary": "Get Design System Css",
+    "operationId": "get_design_system_css_canvases__canvas_id__design_system_css_get",
+    "parameters": [
+     {
+      "name": "canvas_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Canvas Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response"
+     }
+    }
+   }
+  },
+  "/canvases/{canvas_id}/design-system.js": {
+   "get": {
+    "tags": [
+     "canvases"
+    ],
+    "summary": "Get Design System Js",
+    "operationId": "get_design_system_js_canvases__canvas_id__design_system_js_get",
+    "parameters": [
+     {
+      "name": "canvas_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Canvas Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response"
+     }
+    }
+   }
+  },
+  "/comment-streams/{target_kind}/{target_id}": {
+   "get": {
+    "tags": [
+     "comment-streams"
+    ],
+    "summary": "Get Stream",
+    "operationId": "get_stream_comment_streams__target_kind___target_id__get",
+    "parameters": [
+     {
+      "name": "target_kind",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Target Kind"
+      }
+     },
+     {
+      "name": "target_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Target Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response"
+     }
+    }
+   },
+   "patch": {
+    "tags": [
+     "comment-streams"
+    ],
+    "summary": "Patch Stream",
+    "operationId": "patch_stream_comment_streams__target_kind___target_id__patch",
+    "parameters": [
+     {
+      "name": "target_kind",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Target Kind"
+      }
+     },
+     {
+      "name": "target_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Target Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response"
+     }
+    }
+   }
+  },
+  "/comment-streams/{target_kind}/{target_id}/subscribe": {
+   "post": {
+    "tags": [
+     "comment-streams"
+    ],
+    "summary": "Post Subscribe",
+    "operationId": "post_subscribe_comment_streams__target_kind___target_id__subscribe_post",
+    "parameters": [
+     {
+      "name": "target_kind",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Target Kind"
+      }
+     },
+     {
+      "name": "target_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Target Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response"
+     }
+    }
+   }
+  },
+  "/comment-streams/{target_kind}/{target_id}/flush": {
+   "post": {
+    "tags": [
+     "comment-streams"
+    ],
+    "summary": "Post Flush",
+    "operationId": "post_flush_comment_streams__target_kind___target_id__flush_post",
+    "parameters": [
+     {
+      "name": "target_kind",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Target Kind"
+      }
+     },
+     {
+      "name": "target_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Target Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response"
+     }
+    }
+   }
+  },
+  "/comment-streams/{target_kind}/{target_id}/listen": {
+   "get": {
+    "tags": [
+     "comment-streams"
+    ],
+    "summary": "Get Listen",
+    "operationId": "get_listen_comment_streams__target_kind___target_id__listen_get",
+    "parameters": [
+     {
+      "name": "target_kind",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Target Kind"
+      }
+     },
+     {
+      "name": "target_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Target Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response"
+     }
+    }
+   }
+  },
+  "/comment-streams/{target_kind}/{target_id}/subscribers/{sub_id}": {
+   "patch": {
+    "tags": [
+     "comment-streams"
+    ],
+    "summary": "Patch Subscriber",
+    "operationId": "patch_subscriber_comment_streams__target_kind___target_id__subscribers__sub_id__patch",
+    "parameters": [
+     {
+      "name": "target_kind",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Target Kind"
+      }
+     },
+     {
+      "name": "target_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Target Id"
+      }
+     },
+     {
+      "name": "sub_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Sub Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response"
+     }
+    }
+   },
+   "delete": {
+    "tags": [
+     "comment-streams"
+    ],
+    "summary": "Delete Subscriber",
+    "operationId": "delete_subscriber_comment_streams__target_kind___target_id__subscribers__sub_id__delete",
+    "parameters": [
+     {
+      "name": "target_kind",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Target Kind"
+      }
+     },
+     {
+      "name": "target_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Target Id"
+      }
+     },
+     {
+      "name": "sub_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Sub Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response"
+     }
+    }
+   }
+  },
+  "/comment-streams/{target_kind}/{target_id}/subscribers/{sub_id}/wait": {
+   "get": {
+    "tags": [
+     "comment-streams"
+    ],
+    "summary": "Get Wait",
+    "operationId": "get_wait_comment_streams__target_kind___target_id__subscribers__sub_id__wait_get",
+    "parameters": [
+     {
+      "name": "target_kind",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Target Kind"
+      }
+     },
+     {
+      "name": "target_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Target Id"
+      }
+     },
+     {
+      "name": "sub_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Sub Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response"
+     }
+    }
+   }
+  },
+  "/tickets/{ticket_id}/test-cases/{tc_id}/runs": {
+   "post": {
+    "tags": [
+     "tickets"
+    ],
+    "summary": "Post Test Case Run",
+    "operationId": "post_test_case_run_tickets__ticket_id__test_cases__tc_id__runs_post",
+    "parameters": [
+     {
+      "name": "ticket_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Ticket Id"
+      }
+     },
+     {
+      "name": "tc_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Tc Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response"
+     }
+    }
+   }
   }
  },
  "components": {

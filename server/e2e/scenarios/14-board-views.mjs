@@ -95,7 +95,7 @@ export default {
       await row('ALP-2').waitFor();
       await row('ALP-3').waitFor();
       // the row shows key, title, assignee, priority, due date and status
-      await p.getByRole('button', { name: /^ALP-1 Plan release AL High .* Backlog$/ }).waitFor();
+      await p.getByRole('button', { name: /^ALP-1 Plan release Now AL High .* Backlog$/ }).waitFor();
       // by due date: the earliest first, a ticket without a date last
       const keys = (await p.getByRole('button', { name: /^ALP-\d+ / }).allInnerTexts()).map((t) => t.slice(0, 5));
       s.note('list order', keys);

@@ -1,12 +1,18 @@
 name: Auto Release on PR Merge
 
+# A push to main with a new version in desktop/package.json and its entry in CHANGELOG.md is a release.
+#
+# Each platform is released when its own build is done: the first one makes the GitHub release, the others add their
+# files. One that fails, or for which GitHub has no machine, leaves the others alone and the run red; "Re-run failed
+# jobs" adds it later. The app offers an update only when the release has a file for the computer it runs on.
+
 on:
   push:
     branches: [main]
   workflow_dispatch:
 
 permissions:
-  contents: write  # needed for gh release create
+  contents: write  # needed to make the release and add files to it
 
 env:
   NODE_VERSION: '20'
@@ -65,13 +71,14 @@ jobs:
     runs-on: ${{ matrix.os }}
     needs: [check-conditions]
     if: needs.check-conditions.outputs.should_release == 'true'
+    timeout-minutes: 90
     strategy:
+      fail-fast: false # a platform that fails does not stop the other
       matrix:
         os: [macos-latest, windows-latest]
     steps:
+      # the commit that started the run, also when a failed job is run again after main moved on
       - uses: actions/checkout@v4
-        with:
-          ref: main
 
       - uses: actions/setup-node@v4
         with:
@@ -98,10 +105,15 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: false
         run: bash build-desktop.sh
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: artifacts-${{ matrix.os }}
-          path: dist-desktop/
+      - name: Add the installers to the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ needs.check-conditions.outputs.version }}
+          NOTES: ${{ needs.check-conditions.outputs.release_notes }}
+        run: |
+          shopt -s nullglob
+          bash .github/scripts/add-to-release.sh dist-desktop/*.dmg dist-desktop/*Setup*.exe
 
   # The guide is attached to the release: the full PDF, and the stand-alone PDFs (quick start, shortcut sheet,
   # administration…) packed into one zip so the release page lists two guide files, not eight. A problem here never
@@ -114,8 +126,6 @@ jobs:
     continue-on-error: true
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: main
 
       - uses: actions/setup-node@v4
         with:
@@ -151,46 +161,33 @@ jobs:
             docs/guideline/guide/dist/kanban-board-guide-*.pdf
             docs/guideline/guide/dist/kanban-board-guide-sheets-*.zip
 
-  create-release:
+  # After the builds, whether they passed or not: the guide alone makes no release
+  add-guide:
+    name: Add the guide to the release
     runs-on: ubuntu-latest
-    needs: [build, guide, check-conditions]
-    if: needs.check-conditions.outputs.should_release == 'true'
+    needs: [check-conditions, build, guide]
+    if: ${{ !cancelled() && needs.check-conditions.outputs.should_release == 'true' }}
+    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
-
-      - name: Download all artifacts
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
-          path: release-artifacts/
-          pattern: artifacts-*
-          merge-multiple: true
-
-      - name: Create GitHub Release
+          name: artifacts-guide
+          path: guide
+      - name: Add the guide
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RELEASE_NOTES: ${{ needs.check-conditions.outputs.release_notes }}
-          RELEASE_VERSION: ${{ needs.check-conditions.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ needs.check-conditions.outputs.version }}
         run: |
-          VERSION="$RELEASE_VERSION"
-          # Write notes via env var to avoid shell injection from CHANGELOG content
-          printf '%s' "$RELEASE_NOTES" > /tmp/release_notes.md
-          # Use bash array to handle filenames with spaces (e.g. "Kanban Board 1.3.3.dmg")
-          mapfile -t ARTIFACTS < <(find release-artifacts/ \( -name "*.dmg" -o -name "*Setup*.exe" \) -type f)
-          if [ "${#ARTIFACTS[@]}" -eq 0 ]; then
-            echo "Error: No release installers found (.dmg or *Setup*.exe) in release-artifacts/." >&2
-            exit 1
-          fi
-          # The guide, when it was built: the full PDF and the zip of the stand-alone PDFs
-          mapfile -t GUIDE < <(find release-artifacts/ -type f \( -name "kanban-board-guide-*.pdf" -o -name "kanban-board-guide-sheets-*.zip" \))
-          gh release create "v$VERSION" "${ARTIFACTS[@]}" "${GUIDE[@]}" \
-            --title "v$VERSION" \
-            --notes-file /tmp/release_notes.md
+          gh release view "$TAG" >/dev/null
+          shopt -s nullglob globstar
+          bash .github/scripts/add-to-release.sh guide/**/*.pdf guide/**/*.zip
 
-  # The same version goes to npm after the release exists. A problem here never undoes the release; run
-  # "Publish to npm" by hand to try again.
+  # The same version goes to npm, at the same time: neither waits for the other. A problem in one never undoes the
+  # other; run "Publish to npm" by hand to try again.
   npm-publish:
     name: Publish to npm
-    needs: [create-release, check-conditions]
+    needs: check-conditions
     if: needs.check-conditions.outputs.should_release == 'true'
     permissions:
       contents: read

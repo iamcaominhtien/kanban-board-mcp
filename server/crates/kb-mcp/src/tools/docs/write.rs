@@ -2,7 +2,7 @@
 
 use serde_json::{Map, Value};
 
-use super::composite;
+use super::{composite, watch};
 use crate::common::{ToolError, ToolResult, arg_bool, arg_int, arg_object, arg_str, arg_text};
 use crate::operations as ops;
 use crate::tools::routing::{Op, batch, dispatch, params_of};
@@ -439,6 +439,14 @@ pub async fn run_write(action: String, given: Map<String, Value>) -> ToolResult 
 /// diagram_save, diagram_delete, diagram_restore, sketch_create, sketch_save, canvas_create, canvas_delete,
 /// canvas_restore, canvas_comment, canvas_update (the tool's description says what each takes).
 pub async fn docs_write(args: Map<String, Value>) -> ToolResult {
+    let change = watch::Change::before(&args).await;
+    let mut result = write(args).await?;
+    change.attach(&mut result).await;
+    Ok(result)
+}
+
+/// `docs_write` without its `watch` field.
+async fn write(args: Map<String, Value>) -> ToolResult {
     let action = arg_text(&args, "action");
     let mut given = params_of(args);
     // a big page is given as a file: its text becomes `markdown`

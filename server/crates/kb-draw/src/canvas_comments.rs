@@ -605,7 +605,9 @@ pub async fn reply_as(
     let new = new.insert(session).await?;
     session.commit().await?;
     if ai.is_some() {
-        crate::comment_streams::mark_replied("canvas", &c.id, &t.id);
+        if crate::comment_streams::mark_replied("canvas", &c.id, &t.id) {
+            kb_base::events::publish("invalidate", &[]).await;
+        }
     } else {
         let anchor_value = t.anchor.as_deref().filter(|a| !a.is_empty()).and_then(|a| serde_json::from_str(a).ok());
         let ds_rev = match crate::canvases::design_system::effective_rev(session, &c.id).await {
@@ -703,6 +705,9 @@ pub async fn set_status(session: &Session, thread_id: &str, status: &str) -> Res
     row.resolved_at = Set(resolved.then(canvases::now));
     let t = row.update(session).await?;
     session.commit().await?;
+    if !resolved {
+        crate::api::streams::thread_reopened("canvas", &c.id, &t.id).await;
+    }
     thread_out(session, &t).await
 }
 

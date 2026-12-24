@@ -6,6 +6,7 @@
 
 pub mod composite;
 pub mod read;
+mod watch;
 pub mod write;
 
 pub use read::{DOCS_READ_OPS, docs_read};

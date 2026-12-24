@@ -253,9 +253,12 @@ async fn reconcile_closes_what_no_longer_needs_a_person_and_says_why() {
     });
     add(needs("conflict", "merge_conflict"), &|_| {});
     add(needs("arbit", "arbitration"), &|_| {});
+    // all at once: the server looks on its own too, and rows of one target it sees apart close with an event each
+    let mut all = db.begin().await.expect("begin");
     for n in &list {
-        n.insert(&db).await;
+        n.insert(&mut *all).await;
     }
+    all.commit().await.expect("commit");
     let c = s.client();
 
     let first = rows(&c).await;

@@ -1,11 +1,11 @@
-//! The file helpers of `repo_scan.py` (lines 62-74: `_read`, `_json`) and the order in which Python's `pathlib` and
-//! `os.walk` visit a tree.
+//! The file helpers of `repo_scan.py` (lines 62-74: `_read`, `_json`) and the walks of a tree Python's `pathlib` and
+//! `os.walk` make.
 //!
-//! The order matters: `root.rglob("package.json")[:12]` keeps the first twelve manifests in the order the directories
-//! are read, and that order is the file system's. Both languages read a directory through the system (`scandir` /
-//! `read_dir`), so the same walk gives the same order; this file is that walk as Python 3.12's `pathlib` makes it
-//! (`_RecursiveWildcardSelector`: the root, then, for every directory in depth-first order, its sub-directories
-//! *before* the next level) and as `os.walk` makes it.
+//! The order matters: the scan keeps the first twelve `package.json`, and the commands it proposes name the first
+//! package that has a script. `walk_dirs` visits a tree as Python 3.12's `pathlib` does (`_RecursiveWildcardSelector`:
+//! the root, then, for every directory in depth-first order, its sub-directories *before* the next level), but takes
+//! the entries of a directory by name. Python took them as the file system listed them, so the same repository gave
+//! other commands on another computer.
 
 use std::path::{Path, PathBuf};
 
@@ -111,6 +111,8 @@ pub fn exists(path: &Path) -> bool {
     path.exists()
 }
 
+/// The entries of a directory with their kinds, sorted by name: the system lists a folder in an order of its own (it differs
+/// between file systems, and between two clones on the same one), and what the scan finds must not depend on it.
 fn names_of(dir: &Path) -> Option<Vec<(String, std::fs::FileType)>> {
     let entries = std::fs::read_dir(dir).ok()?;
     let mut out = Vec::new();
@@ -119,11 +121,12 @@ fn names_of(dir: &Path) -> Option<Vec<(String, std::fs::FileType)>> {
         let Ok(kind) = entry.file_type() else { continue };
         out.push((name, kind));
     }
+    out.sort_by(|a, b| a.0.cmp(&b.0));
     Some(out)
 }
 
 /// The directories `Path.rglob(...)` looks into, in its order (Python 3.12): the root, then for each directory the walk
-/// reaches (depth-first), its real sub-directories (a link to a directory is not one) in the order they are read.
+/// reaches (depth-first), its real sub-directories (a link to a directory is not one), by name.
 /// `prune(name)` drops a sub-directory with everything below it: only for names every caller filters out afterwards
 /// (the result is the same, the walk is shorter). Returns the directory and its path from the root (`""` for the root).
 pub fn walk_dirs(root: &Path, prune: &dyn Fn(&str) -> bool) -> Vec<(PathBuf, String)> {
@@ -143,7 +146,7 @@ pub fn walk_dirs(root: &Path, prune: &dyn Fn(&str) -> bool) -> Vec<(PathBuf, Str
     starts
 }
 
-/// The entries of a directory in the order they are read, with their names.
+/// The names of the entries of a directory, sorted.
 pub fn entry_names(dir: &Path) -> Vec<String> {
     names_of(dir).map(|v| v.into_iter().map(|(n, _)| n).collect()).unwrap_or_default()
 }

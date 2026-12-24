@@ -301,7 +301,7 @@ export default {
       if (measured.skip.transform !== 'none') throw new Error('the skip link does not show on focus');
       await p.keyboard.press('Enter');
       await p.waitForFunction(() => document.activeElement?.id === 'dk-page-main');
-      await p.getByRole('main', { name: 'The page' }).waitFor();
+      await p.getByRole('region', { name: 'The page' }).waitFor();
       s.note('skip', measured.skip);
     });
 
