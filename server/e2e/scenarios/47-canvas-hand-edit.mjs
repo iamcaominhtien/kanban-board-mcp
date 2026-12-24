@@ -594,6 +594,26 @@ export default {
         await leave();
         await until(async () => (await bytesOf('covered')).includes('<h1>Chưa gửi</h1>'), 'and saved');
       });
+      await s.step('words typed just before a reload are kept, and the frame is free for others at once', async () => {
+        await open('covered');
+        await p.mouse.dblclick(...mid(await at('h1')));
+        await p.getByTestId('frame-text-box').waitFor();
+        await p.keyboard.type('Gõ vội');
+        // at once: no pause after the last key
+        p.once('dialog', (d) => void d.accept());
+        await p.reload();
+        const lock = `/canvases/${cv}/boards/${idOf.covered}/lock`;
+        await until(async () => (await api('POST', lock, undefined, 'Ada')).ok(), 'another person can take the frame');
+        same((await api('DELETE', lock, undefined, 'Ada')).status(), 200, 'and lets go');
+        await plane().waitFor({ timeout: 20000 });
+        await p.locator('#kb-splash').waitFor({ state: 'detached', timeout: 20000 });
+        const told = p.getByTestId('canvas-message').filter({ hasText: 'Changes to “covered” were not saved.' });
+        await told.getByRole('button', { name: 'Open the frame' }).click();
+        await p.locator('[data-testid="frame-editor"][data-ready]').waitFor();
+        await until(() => look((d) => d.querySelector('h1').textContent === 'Gõ vội'), 'the words are back');
+        await leave();
+        await until(async () => (await bytesOf('covered')).includes('<h1>Gõ vội</h1>'), 'and saved');
+      });
       await s.step('what is half written in the code view stays there: going into the frame and out does not save it', async () => {
         const text = () => p.getByTestId('canvas-source-text');
         const half = '<h1>Xếp hạng nháp</h1>';
