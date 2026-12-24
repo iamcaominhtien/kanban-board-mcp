@@ -76,7 +76,7 @@ let look = 'light';
 try { look = localStorage.getItem('canvas-proto-look') || 'light'; } catch (e) { /* storage may be off */ }
 let S; let D; let past; let future;
 function reset(flow) {
-  const d = START[flow]();
+  const d = (Object.hasOwn(START, flow) ? START[flow] : Object.values(START)[0])();
   D = { frames: d.frames, comments: [], deleted: [], versions: [] };
   past = []; future = [];
   S = { flow, pages: d.pages, page: 0, sel: null, more: [], inside: null, tool: 'Select', insert: false, tab: 'Properties', menu: null,

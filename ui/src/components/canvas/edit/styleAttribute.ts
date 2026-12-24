@@ -79,7 +79,8 @@ interface Declaration {
 function read(value: string): Declaration[] {
   return splitDeclarations(value).ranges.flatMap(([start, end]) => {
     const raw = value.slice(start, end);
-    const m = /^(\s*(?:\/\*[\s\S]*?\*\/\s*)*)([^:\s]+)(\s*:\s*)([\s\S]*?)(\s*!\s*important)?\s*$/i.exec(raw);
+    // a comment ends at its first "*/": one that could run on would make a long pile of comments take for ever
+    const m = /^(\s*(?:\/\*(?:[^*]|\*(?!\/))*\*\/\s*)*)([^:\s]+)(\s*:\s*)([\s\S]*?)(\s*!\s*important)?\s*$/i.exec(raw);
     if (!m) return [];
     const from = start + m[1].length + m[2].length + m[3].length;
     const name = m[2].startsWith('--') ? m[2] : m[2].toLowerCase();

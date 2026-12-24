@@ -440,3 +440,14 @@ describe('wrap puts an element inside a new one', () => {
     expect(() => wrap(source, tag(source, 'b'), '<br>')).toThrow(EditError);
   });
 });
+
+describe('a style written with a great many comments', () => {
+  it('is read at once', () => {
+    // nothing after the comments is a declaration: a comment that could end at a later "*/" tried every split
+    const source = `<p style="${'/**/'.repeat(40)} red">x</p>`;
+    const started = performance.now();
+    const { edits } = setStyle(source, 0, 'color', 'blue');
+    expect(applyEdits(source, edits)).toContain('color: blue');
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+});
