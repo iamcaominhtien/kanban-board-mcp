@@ -86,6 +86,8 @@ export interface FrameEditorHandle {
   up: () => boolean;
   /** End the typing and keep the words. */
   finish: () => void;
+  /** Whether words are being typed or a part is being dragged in the frame. */
+  busy: () => boolean;
   /** Whether a part is selected. */
   selected: () => boolean;
   clear: () => void;
@@ -2407,6 +2409,7 @@ export function FrameEditor(props: Props) {
       return true;
     },
     finish: () => ender.current?.(),
+    busy: () => !!typing || !!act.current,
     selected: () => !!selRef.current || !!ender.current,
     clear: () => {
       ender.current?.();

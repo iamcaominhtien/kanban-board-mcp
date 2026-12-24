@@ -46,6 +46,8 @@ export interface FramePages {
   load: (boardId: string) => Promise<unknown>;
   /** Put a page back (or forward) as a step says. */
   apply: (frame: { boardId: string; path: string; text: string; tag?: number }, dir: 'undo' | 'redo') => void;
+  /** Whether somebody is typing or dragging in the frame, so that its page must not change under their hand. */
+  busy: (boardId: string) => boolean;
   /**
    * Give a shared style the value a step says, in every frame.
    * @param from - The value it must still have; `null` replaces whatever it is.
@@ -449,32 +451,30 @@ export function useCanvasEditor(canvasId: string) {
           return frames.shared(next.name, to, force ? null : from);
         };
         if (dir === 'redo') {
-          // The frame's part waits for the save. Until then the element keeps its own value, which looks the same as
-          // the shared one to come, so a save that fails leaves nothing to put back.
-          const { frame, ...bare } = next;
-          h.replace(next, bare);
-          if (!go('redo', now, from, bare)) return false;
-          const moved = h.next('undo') as SharedStep;
+          // The step stays where it is until the save. The element keeps its own value till then, which looks the same
+          // as the shared one to come, so a save that fails leaves nothing to put back.
+          const last = h.last();
           void save().then((done) => {
             const queue = waiting.current ?? [];
             waiting.current = null;
-            if (!docRef.current) return;
+            const doc = docRef.current;
+            if (!doc) return;
+            const there = h.next('redo') === next;
             if (done.kind === 'saved') {
-              const made = frame && same() ? { ...frame, before: text ?? frame.before } : undefined;
-              h.replace(moved, { ...moved, before: done.before, frame: made });
-              if (made)
-                frames.apply({ boardId: made.boardId, path: made.path, text: made.after, tag: made.tag }, 'redo');
+              const kept =
+                !page || (same() && !frames.busy(page.boardId) && doc.boards.some((b) => b.id === page.boardId));
+              if (!there || !kept || !go('redo', { ...now, doc }, done.before, next)) {
+                // the frame has moved on: only the shared style was changed, before what was done since
+                h.drop(next);
+                h.insert({ kind: 'shared', name: next.name, before: done.before, after: next.after }, last);
+              }
               setSteps((n) => n + 1);
               queue.forEach((f) => f());
               return;
             }
-            // the step waits to be done again, unless something was done since: that ends what can be done again
-            if (h.next('undo') === moved && h.undo({ ...now, doc: docRef.current }, true, moved).kind === 'done')
-              h.replace(h.next('redo')!, next);
-            else h.drop(moved);
             setSteps((n) => n + 1);
-            const step = h.next('redo');
-            if (done.kind === 'changed' && step) setAsk({ dir, step, changed: [{ list: 'shared', id: next.name }] });
+            if (done.kind === 'changed' && there)
+              setAsk({ dir, step: next, changed: [{ list: 'shared', id: next.name }] });
           });
           return true;
         }

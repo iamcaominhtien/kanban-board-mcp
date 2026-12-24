@@ -291,6 +291,18 @@ export class CanvasHistory {
     return step;
   }
 
+  /** The step made last; `undefined` when there is none. */
+  last(): Step | undefined {
+    return this.done[this.done.length - 1];
+  }
+
+  /** Add a step that was made right after `after`, before the steps that came since. Redo is left as it is. */
+  insert(step: Step, after: Step | undefined): void {
+    if (noop(step)) return;
+    this.done.splice(after ? this.done.lastIndexOf(after) + 1 : 0, 0, step);
+    if (this.done.length > LIMIT) this.done.shift();
+  }
+
   /** Start a step that `extend` fills, for a drag that reports many positions. */
   open(step: Step = { kind: 'plane', changes: [] }): Step {
     this.done.push(step);

@@ -389,6 +389,7 @@ export function CanvasEditor({
   ed.pages.current = {
     text: (id, path) => store.text(id, path, contentRev(id)),
     load: (id) => store.load(id, contentRev(id)),
+    busy: (id) => insideRef.current === id && !!frameEditor.current?.busy(),
     apply: ({ boardId, text, tag }, dir) => {
       store.set(boardId, text);
       if (insideRef.current === boardId && frameEditor.current) return frameEditor.current.travelled(tag, dir);

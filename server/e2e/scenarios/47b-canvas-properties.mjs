@@ -356,16 +356,19 @@ export default {
           await p.keyboard.press('Escape');
           await pick('h1');
           let asked = 0;
+          let letGo;
+          const held = new Promise((done) => (letGo = done));
           const slow = async (r) => {
             if (r.request().method() !== 'PUT') return r.continue();
             asked++;
-            await new Promise((done) => setTimeout(done, 1500));
+            await held;
             await (saves ? r.continue() : r.abort());
           };
           await s.context.route(url, slow);
           await p.keyboard.press('Control+Shift+z');
-          if (edits) await setTo('props-font-size', 40);
           await until(async () => asked === 1, 'the save to be asked for');
+          if (edits) await setTo('props-font-size', 40);
+          letGo();
           if (saves) await until(async () => (await accent()) === '#c2410c', 'the shared colour, changed again');
           else await p.getByText('Could not save the shared style.').waitFor();
           await p.waitForTimeout(400);
