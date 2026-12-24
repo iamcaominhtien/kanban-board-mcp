@@ -2356,10 +2356,12 @@ export function CanvasEditor({
   };
   const wide = useRef(win.w);
   useEffect(() => {
+    // while Present covers the editor it is not drawn: nothing on the plane is under a panel then
+    if (!measured) return;
     const seen = Math.max(wide.current, win.w);
     wide.current = win.w;
     if (rightOpen) underPanel.current(seen);
-  }, [rightOpen, win.w]);
+  }, [rightOpen, win.w, measured]);
   const openLayer = (id: number | null) => {
     const b = oneBoard;
     if (!b || !canEnter(b)) return;
