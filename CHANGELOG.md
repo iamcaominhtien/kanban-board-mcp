@@ -9,6 +9,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/). Version
 ## [Unreleased]
 
 ### Fixed
+- **Canvas**: *Replace content* right after a move or a resize of the same board no longer says that you saved a newer version yourself; the new content shows at once and the resize is kept.
 - The window that signs an AI account in could miss a part of what the CLI printed, such as the sign-in link, when it opened at the moment the CLI printed it.
 - **AI team, project scan**: the packages of a repository are read in the order of their names. They were read in the order the disk lists the folders, so the same repository could get other test and build commands, and with more than twelve packages other packages, on another computer.
 - **AI team, CLI path**: a path that is a link made by a version manager (mise, Volta) starts Claude; the board started the file behind the link, which is the manager itself.
