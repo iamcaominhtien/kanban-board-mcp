@@ -316,7 +316,9 @@ export function useLibrary(
         /** Where the selected copy is in its frame's page, while it is as it was when the look was taken. */
         const modelIn = (page: string) => {
           if (!model) return undefined;
-          return model.written === null ? model.id : copyWritten(page, tag, model.written, model.id);
+          // a copy whose tags cannot be told apart has nothing to be found by: only its place, while that stays so
+          if (model.written === null) return writtenIn(page, model.id) === null ? model.id : undefined;
+          return copyWritten(page, tag, model.written, model.id);
         };
         /** @param asked - Every copy as it was when a change that was put off was asked for. */
         const apply = async (asked?: ReadonlySet<string>) => {
