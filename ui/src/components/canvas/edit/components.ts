@@ -7,7 +7,7 @@
  * A component an AI wrote (with its own style rules) is used as `<ds-tag>` instead; the served script draws it.
  */
 import type { DesignComponent } from '../../../api/canvases';
-import { clip, dressed } from './clipboard';
+import { clip, dressed, FONT } from './clipboard';
 import { toComponent } from './component';
 import { insertBeside, readPage, remove, setAttribute, textOf, applyEdits } from './source';
 
@@ -285,12 +285,15 @@ export async function componentFrom(el: Element, vars: string, tag: string, name
     if (p === 'position' && !/absolute|fixed|sticky/.test(css.position)) continue;
     root.style.removeProperty(p);
   }
+  // a shared text style is one value for the whole font: written apart it says nothing
+  if (look?.font) root.style.setProperty('font', look.font);
   for (const p of INHERITED) {
+    if (look?.font && FONT.includes(p)) continue;
     const v = look?.shared[p] ?? look?.seen[p];
     if (v) root.style.setProperty(p, v);
   }
-  for (const x of all(root)) x.removeAttribute(WAS);
-  for (const a of [COMPONENT, SYNC, PART, ...OWN]) root.removeAttribute(a);
+  for (const x of all(root)) for (const a of [WAS, COMPONENT, SYNC]) x.removeAttribute(a);
+  for (const a of [PART, ...OWN]) root.removeAttribute(a);
   nameParts(root);
   const inner = toComponent(root, tag, '').component.html;
   if (inner.length > MAX_COMPONENT_HTML)
@@ -432,6 +435,9 @@ function remade(was: HTMLElement, c: DesignComponent): HTMLElement | null {
     const had = at.get(key);
     if (had?.localName !== x.localName) continue;
     for (const a of CONTENT) if (had.hasAttribute(a)) x.setAttribute(a, had.getAttribute(a)!);
+    // the page's own rules find it by these: its hover, the space under it
+    for (const a of ['class', 'id'])
+      if (had.hasAttribute(a) && !x.hasAttribute(a)) x.setAttribute(a, had.getAttribute(a)!);
     // words that came from the component stay the component's
     if (!own.has(key)) note(x);
   }
@@ -460,12 +466,15 @@ export type Which = 'every' | 'behind';
 const chosen = (source: string, c: DesignComponent, which: Which) =>
   copiesIn(source, c.tag).filter((id) => which === 'every' || stateOf(source, id, c) === 'behind');
 
-/** The page with those copies of a component equal to it, those `leftAlone` aside. */
-export function updated(source: string, c: DesignComponent, which: Which = 'every'): string {
+/**
+ * The page with those copies of a component equal to it, those `leftAlone` aside.
+ * @param model - The copy the component's look was taken from: it has that look already, so it is only noted as such.
+ */
+export function updated(source: string, c: DesignComponent, which: Which = 'every', model?: number): string {
   // from the last one: replacing an element leaves the numbers of those before it
   return chosen(source, c, which)
     .reverse()
-    .reduce((page, id) => renewed(page, id, c), source);
+    .reduce((page, id) => (id === model ? marked(page, id, c) : renewed(page, id, c)), source);
 }
 
 /** How many of those copies of a page hold words that the new look has no place for. */

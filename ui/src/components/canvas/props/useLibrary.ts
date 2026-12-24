@@ -49,6 +49,15 @@ export interface Copies {
 
 type Say = (text: string, action?: { label: string; run: () => void }) => unknown;
 
+/** How an element is written in its page; `null` when it is tangled with its neighbours, or is not there. */
+function writtenIn(page: string, id: number): string | null {
+  try {
+    return textOf(page, id);
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Every change made under "Shared styles": saved on the revision it was made on, and one step of the canvas history.
  */
@@ -158,6 +167,8 @@ export function useLibrary(
         const done = await commit(ds, next.library);
         if (done.kind !== 'saved') {
           if (done.kind === 'failed') now.current.say('Could not save. Nothing was changed. Try again.');
+          // the question was closed without an answer: what was asked for is not done, and will not be by itself
+          if (done.kind === 'later') now.current.say('Nothing was changed: the shared styles changed meanwhile.');
           return null;
         }
         // what was done in the open frame while the styles were being saved stays
@@ -209,15 +220,7 @@ export function useLibrary(
       trying(async () => {
         const id = el.getAttribute('data-kb-id');
         const file = now.current.frames.store().get(boardId);
-        // a part tangled with its neighbours cannot be read on its own: the component is saved all the same
-        const writtenAs = (page: string) => {
-          try {
-            return textOf(page, Number(id));
-          } catch {
-            return null;
-          }
-        };
-        const was = file && id !== null ? writtenAs(file.text) : null;
+        const was = file && id !== null ? writtenIn(file.text, Number(id)) : null;
         const ds = await known();
         const vars = ds.tokens.map((t) => `${t.name}: ${t.value};`).join(' ');
         const made = await componentFrom(
@@ -240,7 +243,8 @@ export function useLibrary(
           if (page !== undefined && id !== null)
             try {
               // only while it still is the element that was selected
-              if (was !== null && writtenAs(page) === was) next.set(boardId, marked(page, Number(id), made.component));
+              if (was !== null && writtenIn(page, Number(id)) === was)
+                next.set(boardId, marked(page, Number(id), made.component));
             } catch {
               // the part is not written in the page (a script draws it): the component is saved, the part stays as it is
             }
@@ -258,7 +262,7 @@ export function useLibrary(
    * A component from another canvas is not changed here (`el` is `null`): its copies nobody changed take its look.
    */
   const updateCopies = useCallback(
-    (tag: string, el: Element | null) =>
+    (tag: string, el: Element | null, boardId?: string) =>
       trying(async () => {
         const ds = await known();
         const old = ds.components.find((c) => c.tag === tag);
@@ -266,7 +270,12 @@ export function useLibrary(
         const borrowed = !ownPart(ds).components.some((c) => c.tag === tag);
         const which = borrowed ? 'behind' : 'every';
         let component = old;
+        // the selected copy, when the look is taken from it
+        let model: { id: number; written: string | null } | null = null;
         if (!borrowed && el && !isBehind(el, old)) {
+          const id = el.getAttribute('data-kb-id');
+          const file = boardId ? now.current.frames.store().get(boardId) : undefined;
+          if (file && id !== null) model = { id: Number(id), written: writtenIn(file.text, Number(id)) };
           const vars = ds.tokens.map((t) => `${t.name}: ${t.value};`).join(' ');
           const made = await componentFrom(el, vars, tag, old.name);
           if ('problem' in made) return void now.current.say(made.problem);
@@ -285,7 +294,14 @@ export function useLibrary(
               library: borrowed
                 ? own
                 : { ...own, components: own.components.map((c) => (c.tag === tag ? component : c)) },
-              pages: new Map([...pages].map(([id, page]) => [id, updated(page, component, which)])),
+              pages: new Map(
+                [...pages].map(([id, page]) => {
+                  // only while it still is as it was when the look was taken
+                  const kept =
+                    model && id === boardId && writtenIn(page, model.id) === model.written ? model.id : undefined;
+                  return [id, updated(page, component, which, kept)];
+                }),
+              ),
             };
           },
         );

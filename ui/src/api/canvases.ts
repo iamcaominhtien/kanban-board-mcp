@@ -710,7 +710,8 @@ export interface CanvasDesignSystem {
 
 /** Fetch the effective Design System of a canvas. */
 export async function fetchDesignSystem(canvasId: string): Promise<CanvasDesignSystem> {
-  return (await client.get<CanvasDesignSystem>(`/canvases/${canvasId}/design-system`)).data;
+  // keys as the server sends them: renamed, `source_canvas_id` and `shared_css` were read as absent and saved as such
+  return (await client.get<CanvasDesignSystem>(`/canvases/${canvasId}/design-system`, { keepKeys: true })).data;
 }
 
 /**
@@ -723,7 +724,8 @@ export async function saveDesignSystem(
   canvasId: string,
   payload: Omit<CanvasDesignSystem, 'rev'> & { base_rev?: number },
 ): Promise<CanvasDesignSystem> {
-  return (await client.put<CanvasDesignSystem>(`/canvases/${canvasId}/design-system`, payload)).data;
+  const url = `/canvases/${canvasId}/design-system`;
+  return (await client.put<CanvasDesignSystem>(url, payload, { keepKeys: true })).data;
 }
 
 /** Query the Design System of a canvas. */

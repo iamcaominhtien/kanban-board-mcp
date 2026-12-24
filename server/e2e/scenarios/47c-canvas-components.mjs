@@ -194,6 +194,7 @@ export default {
         const radius = async (name) => (await bytesOf(name)).match(/<button[^>]*border-radius: 3px/g)?.length ?? 0;
         await until(async () => (await radius('reset')) === 2 && (await radius('signin')) === 1, 'every copy has the new corners');
         yes((await bytesOf('reset')).includes('Gửi liên kết'), 'the words of a copy stay');
+        yes((await bytesOf('signin')).includes('class="cta"'), 'the copy the look was taken from keeps its class');
         await components();
         await until(async () => (await t(`ds-comp-update-${TAG}`).isDisabled()), 'nothing left to update');
         await plane().focus();
@@ -343,6 +344,10 @@ export default {
         await p.keyboard.press('Escape');
         await ask.waitFor({ state: 'detached' });
         same(await accent(), '#c2410c', 'nothing is saved without an answer');
+        // and it is not lost by leaving
+        await p.getByRole('button', { name: 'Done', exact: true }).click();
+        await p.getByText('A change of the shared styles is not saved.').waitFor();
+        yes(await plane().isVisible(), 'the canvas stays open');
         await t('ds-save-now').click();
         await ask.getByRole('button', { name: 'Keep mine' }).click();
         await until(async () => (await accent()) === '#7e22ce', '"Save now" saves it');
@@ -405,6 +410,54 @@ export default {
         await components();
         await until(async () => await t(`ds-comp-update-${TAG}`).isDisabled(), 'nothing left to catch up with');
         cv = from;
+      });
+
+      await s.step('a shared text style stays one style in a component, and a pasted copy stays a copy', async () => {
+        const from = cv;
+        const type = fs.mkdtempSync(path.join(os.tmpdir(), 'kb-type-'));
+        fs.mkdirSync(path.join(type, 'title'));
+        fs.writeFileSync(path.join(type, 'title', 'index.html'), page('<p style="font: var(--text-title); margin: 0">Tiêu đề</p>\n<div style="height: 40px"></div>'));
+        const made = await mcp({ action: 'canvas_create', owner_kind: 'ticket', owner_id: 'ALP-1', title: 'Type', path: type });
+        fs.rmSync(type, { recursive: true, force: true });
+        cv = /cv_[0-9a-f]{8}/.exec(made)[0];
+        const now = await (await api('GET', `/canvases/${cv}`)).json();
+        idOf.title = now.doc.boards[0].id;
+        yes((await api('PATCH', `/canvases/${cv}`, { base_rev: now.rev, upsert: { boards: [{ ...now.doc.boards[0], x: 0, y: 0, w: 390, h: 480 }] } })).ok(), 'size');
+        const title = (value) => ({ ...STYLES, tokens: [{ name: '--text-title', value, group: 'type', label: 'Title' }] });
+        yes((await api('PUT', `/canvases/${cv}/design-system`, title('700 20px/1.3 serif'))).ok(), 'the text style');
+        const openHere = async () => {
+          await p.goto(new URL(`/?canvas=${cv}`, s.server.base).href);
+          await plane().waitFor();
+          await p.locator('#kb-splash').waitFor({ state: 'detached' });
+          await open('title');
+        };
+        const fonts = () => inFrame((d) => Array.from(d.querySelectorAll('p'), (x) => { const c = d.defaultView.getComputedStyle(x); return `${c.fontWeight} ${c.fontSize} ${c.fontFamily}`; }));
+        await openHere();
+        await pick('p', { button: 'right' });
+        await t('frame-menu-component').click();
+        await t('ds-save-component').getByLabel('Name').fill('Tiêu đề');
+        await t('ds-save-component').getByRole('button', { name: 'Save', exact: true }).click();
+        await until(async () => (await styles()).components.length === 1, 'the component on the server');
+        yes((await styles()).components[0].html.includes('font: var(--text-title)'), 'the style is kept as one value');
+        await components();
+        await t('ds-comp-insert-ds-tieu-de').click();
+        await until(async () => (await fonts()).length === 2, 'the insert');
+        same(await fonts(), ['700 20px serif', '700 20px serif'], 'the copy is written in the style');
+        await pick('p');
+        await p.keyboard.press('Control+c');
+        await p.keyboard.press('Control+v');
+        await until(async () => (await fonts()).length === 3, 'the paste');
+        await leave();
+        await until(async () => (await bytesOf('title')).split('data-kb-component="ds-tieu-de"').length === 4, 'three copies, the pasted one too');
+        const linked = await styles();
+        yes((await api('PUT', `/canvases/${cv}/design-system`, { ...linked, tokens: title('700 28px/1.3 serif').tokens })).ok(), 'the style changed');
+        await openHere();
+        same(await fonts(), ['700 28px serif', '700 28px serif', '700 28px serif'], 'every copy follows the style');
+        await leave();
+        cv = from;
+        await p.goto(new URL(`/?canvas=${cv}`, s.server.base).href);
+        await plane().waitFor();
+        await p.locator('#kb-splash').waitFor({ state: 'detached' });
       });
 
       await s.step('the panel is whole at the widths the editor is used at', async () => {

@@ -1748,6 +1748,8 @@ export function CanvasEditor({
         count: number;
         follows: boolean;
         borrowed: boolean;
+        /** The frame the selected copy is in. */
+        boardId?: string;
       }
     | null
   >(null);
@@ -1765,7 +1767,8 @@ export function CanvasEditor({
     if (!borrowed && !element) return;
     const count = (borrowed ? copies.get(tag)?.behind : copies.get(tag)?.count) ?? 0;
     const follows = !element || isBehind(element, component);
-    setComponentAsk({ kind: 'update', element, tag, name: component.name, count, follows, borrowed });
+    const boardId = partsRef.current?.boardId;
+    setComponentAsk({ kind: 'update', element, tag, name: component.name, count, follows, borrowed, boardId });
   };
   /** A component to put into a frame as soon as that frame is open. */
   const coming = useRef<{ thing: `component:${string}`; boardId: string } | null>(null);
@@ -1807,7 +1810,20 @@ export function CanvasEditor({
       pageId: (from && boardById(from)?.page) || pageId || undefined,
     });
   };
+  /** Whether leaving would lose a change of the shared styles that could not be saved; then it is said first. */
+  const stylesUnsaved = (leaveAnyway: () => void) => {
+    if (!library.kept.current) return false;
+    say('A change of the shared styles is not saved. Save it under “Shared styles” first.', {
+      label: 'Leave without it',
+      run: () => {
+        library.kept.current = null;
+        leaveAnyway();
+      },
+    });
+    return true;
+  };
   const done = async () => {
+    if (stylesUnsaved(() => void done())) return;
     setBusy(true);
     frameEditor.current?.finish();
     // the message about a picture that was refused is read here, not lost with the canvas
@@ -1902,7 +1918,9 @@ export function CanvasEditor({
     setDiscard(null);
     backToWords('canvas-pin-draft');
   };
-  const close = () => leaveOrAsk(() => void leave());
+  const close = () => {
+    if (!stylesUnsaved(() => close())) leaveOrAsk(() => void leave());
+  };
   // for the button of a message: it is pressed later, when other words may have been typed than when it was made
   const later = useRef({ leaveOrAsk, goPage: (_pid: string) => {} });
   const saveCopyOfCanvas = async () => {
@@ -4285,7 +4303,7 @@ export function CanvasEditor({
             borrowed={componentAsk.borrowed}
             onUpdate={() => {
               setComponentAsk(null);
-              void library.updateCopies(componentAsk.tag, componentAsk.element);
+              void library.updateCopies(componentAsk.tag, componentAsk.element, componentAsk.boardId);
             }}
             onClose={() => setComponentAsk(null)}
           />

@@ -41,7 +41,7 @@ export function SaveComponentDialog({
       submit="Save"
       problem={([v]) =>
         !v.trim()
-          ? 'Type a name for the component.'
+          ? ''
           : taken.some((n) => n.trim().toLowerCase() === v.trim().toLowerCase())
             ? 'There is already a component with this name.'
             : null
