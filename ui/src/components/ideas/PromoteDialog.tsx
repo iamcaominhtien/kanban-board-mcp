@@ -140,7 +140,7 @@ export function PromoteDialog({ idea, projects, onClose, onOpenTicket, onPromote
     }
     const next = withNotesOf(description, before.text, fresh.text, fresh.project !== before.project);
     setDescription(next.text);
-    if (next.rebuilt) setAiNote('The notes and comments were rebuilt for the new project.');
+    if (next.rebuilt) setAiNote('The notes and comments were rebuilt for the new project. Check what you typed there.');
     // only a new preview changes the text: the edits are read, not followed
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [p, preview.isPlaceholderData]);

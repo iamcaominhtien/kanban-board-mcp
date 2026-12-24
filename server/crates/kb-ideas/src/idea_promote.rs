@@ -91,13 +91,18 @@ fn is_markdown(reference: &str) -> bool {
 fn attachment_line(e: &Map<String, Value>) -> String {
     let (reference, kind) = (evidence_text(e, "ref"), evidence_text(e, "kind"));
     let own = evidence_text(e, "title");
-    let title = link_title(if own.is_empty() { reference } else { own });
-    if is_markdown(reference) {
-        return format!("- {}", pytext::strip(reference));
-    }
     let lower = reference.to_lowercase();
     // the address of a file in a workspace, as the app serves it
     let workspace = lower.starts_with("/tickets/") && lower.contains("/workspace/file?");
+    // untitled, such a file is named by its path: the address as a name would hold the ticket key
+    let name = match reference.split_once("?path=") {
+        Some((_, file)) if workspace => file.split('&').next().unwrap_or(file),
+        _ => reference,
+    };
+    let title = link_title(if own.is_empty() { name } else { own });
+    if is_markdown(reference) {
+        return format!("- {}", pytext::strip(reference));
+    }
     if kind == "file"
         && !workspace
         && !lower.starts_with("/uploads/")
@@ -178,6 +183,23 @@ async fn full_texts(session: &Session, idea: &Idea, project: Option<&str>) -> Re
         }
     }
     Ok(full)
+}
+
+/// The text with each address of a file in the workspace of `from` pointed at the one of `to`, its hyphens written as
+/// `%2D`: the ticket page's editor turns a ticket key it can read into a chip, also inside an address, and saving then
+/// breaks the link. The server reads the address the same either way.
+fn workspace_addresses(text: &str, from: &str, to: &str) -> String {
+    let mark = format!("/tickets/{from}/workspace/file?");
+    let mut parts = text.split(&mark);
+    let mut out = parts.next().unwrap_or_default().to_string();
+    for part in parts {
+        let end = part.find(|c: char| c == ')' || c.is_whitespace()).unwrap_or(part.len());
+        let (query, rest) = part.split_at(end);
+        let address = format!("/tickets/{to}/workspace/file?{query}");
+        out.push_str(&address.replace('-', "%2D"));
+        out.push_str(rest);
+    }
+    out
 }
 
 /// Whether the page already places the piece, so that the ticket would show it twice.
@@ -485,11 +507,9 @@ async fn promote_in_one_transaction(
     let mut linked = kb_db::edit(created.clone());
     linked.from_idea_id = Set(Some(idea.row.id.clone()));
     linked.sub_tasks = Set(dumps(&checklist));
-    if args.workspace != "leave" {
-        // the files go to the new ticket, so an address of one of them follows
-        let address = |id: &str| format!("/tickets/{id}/workspace/file?");
-        linked.description = Set(created.description.replace(&address(&idea.row.id), &address(&created.id)));
-    }
+    // the files go to the new ticket unless they are left, so an address of one of them follows
+    let holder = if args.workspace == "leave" { &idea.row.id } else { &created.id };
+    linked.description = Set(workspace_addresses(&created.description, &idea.row.id, holder));
     let mut parent = linked.update(session).await?;
     link_evidence_tickets(session, &idea, &parent).await?;
     if let Some(stored) = ticket::Entity::find_by_id(parent.id.as_str()).one(session).await? {

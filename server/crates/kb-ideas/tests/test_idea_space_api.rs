@@ -1433,7 +1433,9 @@ async fn test_promote_carries_every_piece_of_evidence_and_links_evidence_tickets
     }
     assert_eq!(text.matches("/uploads/shot.png").count(), 1, "the page already shows it: {text}");
     // the files moved to the ticket, so their addresses name it
-    let moved = text.replace(&format!("/tickets/{i}/"), &format!("/tickets/{}/", id(&made["ticket"])));
+    // and their hyphens are written as %2D, so that the editor does not read a ticket key inside them
+    let at = format!("/tickets/{}/", id(&made["ticket"]).replace('-', "%2D"));
+    let moved = text.replace(&format!("/tickets/{i}/"), &at);
     assert_ne!(moved, text);
     assert_eq!(made["ticket"]["description"], json!(moved));
     let targets = |t: &Value| -> Vec<Value> {
