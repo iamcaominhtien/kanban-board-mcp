@@ -314,6 +314,7 @@ pub async fn create_idea_ticket(session: &Session, project_id: Option<&str>, new
     row.created_at = Set(now.clone());
     row.updated_at = Set(now);
     row.insert(session).await?;
+    crate::idea_space::source::adopt_drawings(session, &ticket_id, project_id, new.description).await?;
     session.commit().await?;
     reload(session, &ticket_id).await
 }

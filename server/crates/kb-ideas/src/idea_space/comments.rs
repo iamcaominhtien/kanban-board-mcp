@@ -42,6 +42,8 @@ pub async fn add_comment(
     let created_at = now();
     row.created_at = Set(created_at.clone());
     let comment = row.insert(session).await?;
+    // Quick add's "Add to it instead" brings its drawings along
+    super::source::adopt_drawings(session, &idea.row.id, idea.row.project_id.as_deref(), body).await?;
     let mut touched = idea.row.clone();
     touched.updated_at = created_at;
     save_model(session, &idea.loaded, touched).await?;

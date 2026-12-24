@@ -63,8 +63,15 @@ pub async fn merge(session: &Session, source_id: &str, target_id: &str, author: 
         let reference = json_or(&source.row.source_ref, json!({}));
         let quote = get(&reference, "quote");
         if pyjson::truthy(quote) {
-            piece.push_str(&format!("\n\n> {}", pyjson::py_str(quote)));
+            // the page of an idea made from a highlight already starts with it
+            let quote = format!("> {}", pyjson::py_str(quote).replace('\n', "\n> "));
+            if !piece.contains(&quote) {
+                piece.push_str(&format!("\n\n{quote}"));
+            }
         }
+    }
+    if let Some(line) = super::source::source_line(session, &source.row).await? {
+        piece.push_str(&format!("\n\n{line}"));
     }
     let merged = pytext::strip(&format!("{}{piece}", target.row.body)).to_string();
     write_body(&mut target.row, merged, author);

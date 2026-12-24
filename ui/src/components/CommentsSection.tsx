@@ -31,6 +31,7 @@ import {
   type QueuedComment,
 } from './comments/commentUtils';
 import { LineIcon } from './ui/LineIcon';
+import { ideaPlace } from './ideas/ideaSource';
 
 interface CommentsSectionProps {
   ticketId: string;
@@ -387,6 +388,11 @@ export function CommentsSection({
     if (!id) return;
     const el = rootRef.current?.querySelector<HTMLElement>(`[data-comment-id="${CSS.escape(id)}"]`);
     if (!el) {
+      // one of the folded older comments: unfold them, then this runs again
+      if (comments.some((c) => c.id === id) && !expandedMiddle) {
+        setExpandedMiddle(true);
+        return;
+      }
       if (focusCommentId) toast.info('That comment was deleted');
       onFocusHandled?.();
       return;
@@ -402,7 +408,7 @@ export function CommentsSection({
     });
     onFocusHandled?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [focusCommentId, comments.length]);
+  }, [focusCommentId, comments.length, expandedMiddle]);
 
   function copyLink(c: Comment) {
     const url = `${window.location.origin}${window.location.pathname}?ticket=${ticketId}#comment-${c.id}`;
@@ -462,6 +468,7 @@ export function CommentsSection({
         className="cm-row"
         data-comment-id={c.id}
         data-testid="comment"
+        {...ideaPlace({ source: 'comment', id: ticketId, label: ticketId, projectId, anchor: `comment-${c.id}` })}
         style={{
           position: 'relative',
           display: 'flex',
@@ -694,7 +701,7 @@ export function CommentsSection({
     <div
       ref={rootRef}
       data-testid="comments"
-      data-idea-source={JSON.stringify({ source: 'comment', id: ticketId, label: ticketId })}
+      {...ideaPlace({ source: 'comment', id: ticketId, label: ticketId, projectId })}
       id="comments"
       style={{
         display: 'flex',

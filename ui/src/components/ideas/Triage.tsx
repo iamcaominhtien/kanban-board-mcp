@@ -3,7 +3,7 @@ import {
   ideaRuleError,
   useIdeaList,
   useParkMany,
-  useSimilar,
+  useBestMatches,
   useTagSuggestions,
   useUndoIdeaMove,
   useEditIdeaPage,
@@ -15,9 +15,13 @@ import type { IdeaAdvice } from '../../api/ideaAi';
 import { relativeTime } from '../../utils/relativeTime';
 import { useToast } from '../Toast';
 import { plural } from '../docs/docsShared';
-import { AiChip, Kbd, StagePill, StateCard, dateIn, sourceLine } from './ideaShared';
+import { AiChip, Kbd, StagePill, StateCard, archivedLine, dateIn, demandLine, sourceLine } from './ideaShared';
+import { openIdeaSource, sourceLinkLabel } from './ideaSource';
 import { useIdeaMoves, type Decision, type FromAdvice } from './useIdeaMoves';
-import { useIdeaCapture } from './IdeaCapture';
+import { useIdeaCapture } from './captureContext';
+import { pageEvidence } from './pageEvidence';
+import { MarkdownRenderer } from '../MarkdownRenderer';
+import { useProjectRights } from './ideaRights';
 import { AdviceBar, AdviceCard, AdviceSwitch, RowAdvice, useAcceptAdvice } from './IdeaAiExtras';
 import { IdeaIcon, type IdeaIconName } from './ideaIcons';
 
@@ -54,7 +58,7 @@ export function Triage({
 }: Props) {
   const toast = useToast();
   const capture = useIdeaCapture();
-  const list = useIdeaList({ scope, projectId, stages: ['inbox'], sort: 'created' });
+  const list = useIdeaList({ scope, projectId, stages: ['inbox'], sort: 'created', similar: true });
   const parkMany = useParkMany();
   const undo = useUndoIdeaMove();
   const edit = useEditIdeaPage();
@@ -78,12 +82,18 @@ export function Triage({
     },
   });
 
-  const similar = useSimilar(current ? `${current.title} ${current.body || current.description}` : '', {
+  const best = useBestMatches(current ? `${current.title} ${current.body || current.description}` : '', {
     exclude: current?.id,
     projectId: current?.projectId,
-  }).data;
-  const dup = similar?.find((s) => s.kind === 'idea' && s.score >= 0.4);
-  const relatedTicket = similar?.find((s) => s.kind === 'ticket');
+    source: current?.sourceRef.id,
+  });
+  const dup = best.idea && best.idea.score >= 0.4 ? best.idea : undefined;
+  const { ticket: relatedTicket, doc: relatedDoc } = best;
+  const backTo = current && sourceLinkLabel(current);
+  const focusText = current && textBesideQuote(current.body || current.description, current.sourceRef.quote);
+  const dupRights = useProjectRights(dup?.projectId ?? null);
+  // the server merges only into an idea that is still open
+  const canMerge = !!current?.canEdit && !!dup?.stage && ['inbox', 'exploring', 'ready', 'parked'].includes(dup.stage);
   const tagHints = (
     useTagSuggestions(current ? `${current.title} ${current.body}` : '', current?.id).data ?? []
   ).filter((t) => !current?.tags.includes(t));
@@ -267,6 +277,12 @@ export function Triage({
                   >
                     <span className="is-inbox-name">
                       {i.title} {i.source === 'ai' && <AiChip />}
+                      {i.similar && (
+                        <span className="is-warn is-warn-similar">
+                          <IdeaIcon name="merge" size={11} strokeWidth={2} />
+                          Similar
+                        </span>
+                      )}{' '}
                       {!i.projectId && scope !== 'project' && <span className="is-warn is-warn-grey">No project</span>}
                     </span>
                     <span className="is-muted is-inbox-meta">
@@ -315,6 +331,14 @@ export function Triage({
             <span className="is-mono is-muted">{current.id}</span>
           </div>
           {current.sourceRef.quote && <blockquote className="is-quote">“{current.sourceRef.quote}”</blockquote>}
+          {backTo && (
+            <div className="is-muted is-source-link">
+              {current.sourceRef.quote ? 'Quoted text. ' : ''}
+              <button type="button" className="is-link" onClick={() => openIdeaSource(current)}>
+                {backTo}
+              </button>
+            </div>
+          )}
           {current.sourceRef.why && (
             <div className="is-banner is-banner-ai">
               <div>
@@ -322,38 +346,53 @@ export function Triage({
               </div>
             </div>
           )}
-          {!current.sourceRef.quote && (current.body || current.description) && (
-            <p className="is-focus-body">{current.body || current.description}</p>
-          )}
+          {focusText && <FocusBody text={focusText} />}
 
           {dup && (
             <div className="is-dup" data-testid="duplicate">
               <div className="is-label" style={{ color: '#7a5a06', display: 'flex', alignItems: 'center', gap: 6 }}>
                 <IdeaIcon name="merge" size={14} />
-                Possible duplicate · {Math.round(dup.score * 100)}% similar
+                {dup.stage === 'archived' ? 'Looks like an archived idea' : 'Possible duplicate'} ·{' '}
+                {Math.round(dup.score * 100)}% similar
               </div>
               <div className="is-row-title">{dup.title}</div>
-              <div className="is-muted">
-                {dup.stage && `${dup.stage[0].toUpperCase()}${dup.stage.slice(1)}`}
-                {dup.votes ? ` · ${plural(dup.votes, 'person', 'people')} want it` : ''}
-              </div>
+              <div className="is-muted">{dup.stage === 'archived' ? archivedLine(dup) : demandLine(dup)}</div>
               <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
                 <button type="button" className="is-btn is-btn-sm" onClick={() => onOpenIdea(dup.id)}>
                   Open
                 </button>
-                {current.canEdit && (
-                  <button type="button" className="is-btn is-btn-sm" onClick={() => decide('merge')}>
-                    Merge into it
-                  </button>
-                )}
+                {dup.stage === 'archived'
+                  ? dupRights.write && (
+                      <button
+                        type="button"
+                        className="is-btn is-btn-sm"
+                        onClick={() =>
+                          void moves.request(
+                            { ...current, ...dup, projectId: dup.projectId ?? null, stage: 'archived' },
+                            'exploring',
+                          )
+                        }
+                      >
+                        Restore it
+                      </button>
+                    )
+                  : canMerge && (
+                      <button type="button" className="is-btn is-btn-sm" onClick={() => decide('merge')}>
+                        Merge into it
+                      </button>
+                    )}
               </div>
-              <div className="is-muted" style={{ marginTop: 6 }}>
-                Merging adds this text and its source to that idea and counts you as a +1. Nothing is lost.
-              </div>
+              {(canMerge || dup.stage === 'archived') && (
+                <div className="is-muted" style={{ marginTop: 6 }}>
+                  {dup.stage === 'archived'
+                    ? 'Restore it to work on it again. After that this one can be merged into it.'
+                    : 'Merging adds this text and its source to that idea and counts you as a +1. Nothing is lost.'}
+                </div>
+              )}
             </div>
           )}
 
-          {((tagHints.length > 0 && current.canEdit) || relatedTicket) && (
+          {((tagHints.length > 0 && current.canEdit) || relatedTicket || relatedDoc) && (
             <div className="is-suggest-tags" style={{ marginTop: 12 }}>
               {current.canEdit && tagHints.length > 0 && <span className="is-muted">Suggested tags</span>}
               {(current.canEdit ? tagHints : []).map((t) => (
@@ -368,9 +407,23 @@ export function Triage({
               ))}
               {relatedTicket && (
                 <span className="is-muted">
-                  · related ticket{' '}
+                  {current.canEdit && tagHints.length > 0 && '· '}related ticket{' '}
                   <button type="button" className="is-link is-mono" onClick={() => onOpenTicket(relatedTicket.id)}>
                     {relatedTicket.id}
+                  </button>
+                </span>
+              )}
+              {relatedDoc && (
+                <span className="is-muted">
+                  {((current.canEdit && tagHints.length > 0) || relatedTicket) && '· '}related Doc{' '}
+                  <button
+                    type="button"
+                    className="is-link"
+                    onClick={() =>
+                      openIdeaSource({ source: 'doc', sourceRef: { id: relatedDoc.id, label: relatedDoc.title } })
+                    }
+                  >
+                    {relatedDoc.title}
                   </button>
                 </span>
               )}
@@ -407,7 +460,7 @@ export function Triage({
               k="M"
               icon="merge"
               tone="merge"
-              suggested={!!dup}
+              suggested={!!dup && canMerge}
               label="Merge"
               hint="Into a similar idea"
               onClick={() => decide('merge')}
@@ -470,5 +523,24 @@ function DecisionButton({
       <span className="is-muted">{hint}</span>
       <Kbd>{k}</Kbd>
     </button>
+  );
+}
+
+/** The text of an idea without the highlight it starts with (as a quote or as plain text), which has its own place. */
+function textBesideQuote(text: string, quote: string | undefined): string {
+  if (!quote) return text;
+  const plain = text.trim();
+  return (
+    plain.startsWith(quote.trim()) ? plain.slice(quote.trim().length) : plain.replace(/^(?:>.*(?:\n|$))+/, '')
+  ).trim();
+}
+
+/** What the idea says. A text with pictures, drawings or links shows them instead of their Markdown. */
+function FocusBody({ text }: { text: string }) {
+  if (pageEvidence(text).length === 0) return <p className="is-focus-body">{text}</p>;
+  return (
+    <div className="is-focus-body is-focus-body-rich" data-testid="focus-body">
+      <MarkdownRenderer>{text}</MarkdownRenderer>
+    </div>
   );
 }

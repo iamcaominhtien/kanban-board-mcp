@@ -38,8 +38,9 @@ export async function seed(server, { picture }) {
   const migration = await ticket('Migration from other trackers', { status: 'done' });
   const doc = await api('POST', `/projects/${projects.KAN.id}/docs/pages`, {
     title: 'AI limits',
-    content: '# AI limits\n\nPeople keep asking what a run cost before they start it, so we could show the cost estimate on the run card.\n',
+    markdown: 'Each run stops when it reaches the cap. People keep asking what a run cost before they start it, so we could show the cost estimate on the run card. The estimate needs the token price table.\n',
   });
+  await api('POST', `/docs/pages/${doc.id}/publish`, { base_version: 0 });
 
   const ideas = {};
   /** Ages to write into the database once every call has been made: idea key to milliseconds ago. */

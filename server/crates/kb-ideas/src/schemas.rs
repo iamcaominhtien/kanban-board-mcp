@@ -542,6 +542,9 @@ pub struct IdeaListRow {
     #[serde(flatten)]
     pub idea: IdeaTicketRead,
     pub warnings: Vec<String>,
+    /// Whether another idea looks the same; only there when the list was asked for it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub similar: Option<bool>,
 }
 
 // ── api/idea_tickets.py ────────────────────────────────────────────────────

@@ -89,6 +89,13 @@ const IDEA_PATHS = {
     </>
   ),
   brush: <path d="M20 4c-5 1-9 5-10 9l2 2c4-1 8-5 8-11zM10 13c-3 0-5 2-5 5 0 1.5-1 2-2 2 3 2 9 1 9-4" />,
+  shapes: (
+    <>
+      <rect x="3" y="3" width="8" height="8" rx="1.5" />
+      <circle cx="17" cy="7" r="4" />
+      <path d="M12 14l5 7H7l5-7z" />
+    </>
+  ),
   book: <path d="M5 4h10a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h10" />,
   doc: (
     <>

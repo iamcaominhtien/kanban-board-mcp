@@ -1,6 +1,7 @@
 import { useDialogFocus } from '../hooks/useDialogFocus';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { StartedAsIdea, TestsAssumption } from './ideas/ideaLinks';
+import { ideaPlace } from './ideas/ideaSource';
 import { useResolveAssumption } from '../api/ideas';
 import type { IssueType, Member, Priority, Status, Ticket, TicketBranch } from '../types';
 import {
@@ -2049,7 +2050,12 @@ function TicketModalInner({
                         {/* Description */}
                         <div
                           className={styles.descSection}
-                          data-idea-source={JSON.stringify({ source: 'ticket', id: ticket.id, label: ticket.id })}
+                          {...ideaPlace({
+                            source: 'ticket',
+                            id: ticket.id,
+                            label: ticket.id,
+                            projectId: ticket.projectId,
+                          })}
                         >
                           <div className={styles.sectionLabel}>Description</div>
                           <MarkdownEditor

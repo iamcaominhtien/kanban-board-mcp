@@ -49,6 +49,33 @@ async function quickAdd(p, title) {
   if (title) await box.fill(title);
 }
 
+/** Highlights a sentence of the "AI limits" Doc, as the board does. */
+async function highlightInDoc(p, data) {
+  await p.goto(`${new URL(p.url()).origin}/?proj=${data.projects.KAN.id}&docs=${data.doc.id}`);
+  const text = p.locator('[data-idea-source]').getByText('People keep asking').first();
+  await text.waitFor();
+  // nothing can be highlighted under the splash
+  await p.waitForFunction(() => !document.getElementById('root').hasAttribute('inert'));
+  // the page is drawn piece by piece, and a piece that is drawn again drops the highlight: highlight until it stays
+  const stays = () => p.evaluate(() => getSelection().toString().startsWith('People keep'));
+  for (let i = 0; i < 20 && !(await stays()); i += 1) {
+    await highlight(text);
+    await p.waitForTimeout(400);
+  }
+  await see(p.getByRole('button', { name: 'Make idea' }));
+}
+
+const highlight = (text) => text.evaluate((el) => {
+  const node = el.firstChild;
+  const from = node.data.indexOf('People keep asking');
+  const range = document.createRange();
+  range.setStart(node, from);
+  range.setEnd(node, node.data.indexOf('run card.') + 'run card.'.length);
+  window.getSelection().removeAllRanges();
+  window.getSelection().addRange(range);
+  el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+});
+
 async function promoteDialog(p, title, filter) {
   if (filter) await openFromFilter(p, filter, title);
   else await openIdea(p, title);
@@ -146,7 +173,9 @@ export const STATES = [
   { name: 'comments', board: 'idea-page/04', go: async (p) => { await ideaTab(p, 'comments'); await see(p.getByText('I want this for reviews.')); } },
 
   { name: 'quick-add', board: 'idea-capture-triage/02', go: async (p) => quickAdd(p, '') },
-  { name: 'quick-similar', board: 'idea-capture-triage/02', go: async (p) => { await quickAdd(p, 'Show cost on every AI card'); await see(p.getByRole('dialog').getByText(/similar/i)); } },
+  { name: 'quick-similar', board: 'idea-capture-triage/02', go: async (p) => { await quickAdd(p, 'Show every run cost: people choose a model by price'); await see(p.getByRole('dialog').getByText('2 of 4 assumptions tested')); } },
+  { name: 'quick-picture', board: 'idea-capture-triage/02', go: async (p) => { await quickAdd(p, ''); await p.getByTestId('quick-add-file').setInputFiles({ name: 'sign-in.svg.png', mimeType: 'image/png', buffer: await p.getByRole('navigation').or(p.locator('body')).first().screenshot() }); await see(p.getByRole('button', { name: 'Draw on it' })); } },
+  { name: 'make-idea', board: 'idea-capture-triage/02', go: highlightInDoc },
 
   { name: 'triage', board: 'idea-capture-triage/04', go: async (p) => { await switchScope(p, 'All projects'); await openTriage(p); await see(p.getByRole('region', { name: 'Idea in focus' })); } },
   { name: 'triage-keep', board: 'idea-capture-triage/06', go: async (p) => triageKey(p, 'k', 'Keep this idea') },

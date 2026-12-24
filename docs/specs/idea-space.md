@@ -23,6 +23,14 @@ The stage follows readiness between two stages only: an Exploring idea that beco
 
 "Active" is Exploring, Ready, Building and Parked. A search matches the reason and note of an archived idea too, and the List shows archived matches after the others under Active; Stages, Matrix and the Ready filter show no archived idea.
 
+## Capture, sources and similar ideas
+
+- **Quick add** (`Alt+N`, or New idea): a title is enough. A picture, sketch, diagram, canvas or link can come with it. A picture is stored only when the idea is added; if that fails nothing is added and the dialog keeps everything. Drawings are deleted on Cancel, the files of a sketch too, unless the server gave no answer and the text may be saved. Escape or a click outside asks first when more than a title was entered. `Alt+N` does nothing while you type in a field or an editor; on text highlighted anywhere else in the places below it makes an idea of it.
+- **Make idea** shows on text highlighted in a Doc, a ticket description, a ticket comment or a Docs comment. The idea quotes the text and keeps its place, so its source leads back there ("Go to the place in the Doc"). When the source was deleted or changed, a message says so.
+- **Evidence**: pictures, drawings and links alone on their line are listed in the Evidence tab from the start, as "not used by an assumption yet".
+- **Similar ideas**: a likely duplicate shows its stage, how many assumptions were tested and how many people want it. "Add to it instead" writes the text and its source as a comment and counts you as a +1. An archived match says why it was archived and offers to restore it. Related tickets and Docs are links; a Doc also matches when the text says its title, in whole words. A Doc is a match only for people of its project.
+- **Merging** adds the text and a line saying where it came from.
+
 ## The views
 
 - **Header**: one row for all four views: the project switcher, the view tabs, search, and the actions. List shows the filter chips, the Source and Tag filters and the sort; Stages and Matrix show only what they use.
@@ -47,7 +55,7 @@ Migration `f4a6b8c0d2e4` converts the old ideas once, after saving a copy of the
 
 | Route | Does |
 |---|---|
-| `GET /space?scope=project\|all\|none&project_id&stage&active&q&source&tag&sort` | The list, stages and matrix views |
+| `GET /space?scope=project\|all\|none&project_id&stage&active&q&source&tag&sort&similar` | The list, stages and matrix views |
 | `GET /counts`, `GET /similar`, `GET /tag-suggestions`, `GET /by-ticket/{ticket}` | Switcher and badge counts, local duplicate search (no model), the ticket side |
 | `POST /{id}/stage`, `/undo`, `/merge`, `/undo-merge`, `/vote`, `/outcome`; `POST /park-many` | Keep, Park, Archive, Restore, Merge, undo, votes |
 | `PATCH /{id}/page`, `PUT /{id}/project` | Page body, details, title, tags, owner, effort guess, workspace retention; project |

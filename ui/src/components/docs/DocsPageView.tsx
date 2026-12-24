@@ -68,6 +68,8 @@ import { PrintDialog } from './PrintDialog';
 import { openDocsFind } from './FindInPage';
 import { DEFAULT_PRINT, isPrinting, mountPrintSheet, printPage, type PrintOptions, type PrintParts } from './printPage';
 import { AskAiButton } from '../assist/AssistEntry';
+import { MakeIdeaAction } from '../ideas/MakeIdea';
+import { ideaPlace } from '../ideas/ideaSource';
 import { threadPlace } from './comments/blockAnchor';
 import { ThreadCard } from './comments/ThreadCard';
 import { NotificationBellButton } from '../notifications/NotificationsHost';
@@ -1370,7 +1372,7 @@ export function DocsPageView({
                   {!older && (published || page.draft) && (
                     <div
                       style={{ display: 'contents' }}
-                      data-idea-source={JSON.stringify({ source: 'doc', id: page.id, label: page.title })}
+                      {...ideaPlace({ source: 'doc', id: page.id, label: page.title, projectId })}
                     >
                       {richDoc && !translated ? (
                         <RichDocView
@@ -1706,6 +1708,7 @@ export function DocsPageView({
           hideComment={!canComment}
           lead={hl.selectionLead}
           card={hl.selectionCard}
+          makeIdea={older ? undefined : (close) => <MakeIdeaAction onDone={close} />}
           extra={
             aiOn || askable
               ? (pick, close) => (

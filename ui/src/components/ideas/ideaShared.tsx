@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
-import type { Idea, IdeaAssumption, IdeaReadiness, IdeaStage } from '../../types/idea';
-import { READINESS_LABELS, STAGE_LABELS } from '../../types/idea';
+import type { Idea, IdeaAssumption, IdeaReadiness, IdeaStage, SimilarItem } from '../../types/idea';
+import { ARCHIVE_REASON_LABELS, READINESS_LABELS, STAGE_LABELS } from '../../types/idea';
 import { Avatar } from '../docs/docsShared';
 import { IdeaIcon, STAGE_ICONS, type IdeaIconName } from './ideaIcons';
 import './ideas.css';
@@ -130,6 +130,24 @@ export function sourceLine(idea: Pick<Idea, 'source' | 'sourceRef' | 'createdBy'
     default:
       return null;
   }
+}
+
+/** "Exploring · 2 of 4 assumptions tested · 4 people want it": what a similar idea has gathered so far. */
+export function demandLine(match: SimilarItem): string {
+  const { stage, assumptionsTotal: total, assumptionsTested: tested, votes } = match;
+  return [
+    stage && STAGE_LABELS[stage],
+    total ? `${tested ?? 0} of ${total} assumptions tested` : '',
+    votes ? (votes === 1 ? '1 person wants it' : `${votes} people want it`) : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+/** "Archived: Not now. “wait for v5”": why a similar idea was put away. */
+export function archivedLine(match: SimilarItem): string {
+  const reason = match.archiveReason ? ARCHIVE_REASON_LABELS[match.archiveReason] : null;
+  return `Archived${reason ? `: ${reason}` : ''}.${match.archiveNote ? ` “${match.archiveNote}”` : ''}`;
 }
 
 /** Why an idea counts as ready, for the side rail: with no high-impact assumption, all of them had to be validated. */

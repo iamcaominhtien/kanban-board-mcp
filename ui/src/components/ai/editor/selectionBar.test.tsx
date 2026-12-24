@@ -8,6 +8,7 @@ vi.mock('../../../api/client', () => ({ client: http }));
 
 import type { EditorSurface } from '../../../api/editorAi';
 import { ToastProvider } from '../../Toast';
+import { CaptureContext, type CaptureApi } from '../../ideas/captureContext';
 import type { EditorAdapter } from './types';
 import { EditorAiSelectionBar, useEditorAi } from './useEditorAi';
 
@@ -32,7 +33,7 @@ function Bar({ surface }: { surface: EditorSurface }) {
 
 const CAP = "Today's AI budget for ideas is used up. It resets tomorrow.";
 
-async function show(surface: EditorSurface, code: string) {
+async function show(surface: EditorSurface, code: string, capture?: CaptureApi) {
   http.get.mockResolvedValue({
     data: {
       surface,
@@ -47,7 +48,13 @@ async function show(surface: EditorSurface, code: string) {
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <ToastProvider>
-        <Bar surface={surface} />
+        {capture ? (
+          <CaptureContext.Provider value={capture}>
+            <Bar surface={surface} />
+          </CaptureContext.Provider>
+        ) : (
+          <Bar surface={surface} />
+        )}
       </ToastProvider>
     </QueryClientProvider>,
   );
@@ -64,6 +71,27 @@ afterEach(() => {
   cleanup();
   root.remove();
   vi.clearAllMocks();
+});
+
+describe('Make idea in the AI bar (gh-400)', () => {
+  it('is offered after the AI actions, and only where ideas can be made', async () => {
+    const open = vi.fn();
+    await show('doc', 'ok');
+    expect(screen.queryByTestId('make-idea')).toBeNull();
+    cleanup();
+    const place = JSON.stringify({ source: 'ticket', id: 'KAN-1', label: 'KAN-1' });
+    root.setAttribute('data-idea-source', place);
+    root.textContent = 'Offline mode for the board';
+    const claimed = vi.fn(() => () => undefined);
+    Range.prototype.getBoundingClientRect = () => new DOMRect(10, 10, 100, 20);
+    window.getSelection()!.selectAllChildren(root);
+    await show('ticket_description', 'ok', { open, claim: claimed, available: true });
+    fireEvent.click(screen.getByTestId('make-idea'));
+    root.removeAttribute('data-idea-source');
+    root.textContent = '';
+    expect(claimed).toHaveBeenCalled();
+    expect(open.mock.calls[0][0]).toMatchObject({ description: '> Offline mode for the board', source: 'ticket' });
+  });
 });
 
 describe('the AI bar on a selection (gh-395)', () => {

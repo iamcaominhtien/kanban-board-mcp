@@ -31,7 +31,7 @@ Pictures are 1368x880, with the sidebar at rest; a long screen shows its top (`p
 | State | Board | State | Board |
 |---|---|---|---|
 | `list` | `idea-space-views/04` | `quick-add` | `idea-capture-triage/02` |
-| `switcher`, `list-all` | `idea-space-views/06` | `quick-similar` | `idea-capture-triage/02` |
+| `switcher`, `list-all` | `idea-space-views/06` | `quick-similar`, `quick-picture`, `make-idea` | `idea-capture-triage/02` |
 | `stages` | `idea-space-views/08` | `triage` | `idea-capture-triage/04` |
 | `matrix` | `idea-space-views/10` | `triage-keep`, `-park`, `-merge`, `-archive` | `idea-capture-triage/06` |
 | `archived`, `search-empty` | `idea-space-views/04` | `triage-empty`, `triage-back-from-parked` | `idea-capture-triage/08` |
@@ -45,8 +45,7 @@ Pictures are 1368x880, with the sidebar at rest; a long screen shows its top (`p
 | `activity` | `idea-research-log-workspace-activity/08` | `digest` | `idea-ai-help/05` |
 | | | `settings` | `idea-ai-help/06` |
 
-Screens the boards draw that the app does not have yet (for example "Make idea" from a selection, the
-viewer's triage) have no state; the change that builds one adds it to `states.mjs`.
+Screens the boards draw that the app does not have yet (for example the viewer's triage) have no state; the change that builds one adds it to `states.mjs`.
 
 The data is in `seed.mjs`. Ages are relative to the moment of the run (ideas, and the run-cost idea's log, evidence,
 comments and activity), so stale and parked ideas look the same next month. Shortly after midnight UTC an entry "2 hours
@@ -54,7 +53,8 @@ ago" falls under Yesterday in the activity list.
 
 Where the pictures differ from the boards because of the data, not the app:
 
-- `quick-similar` names the Inbox copy of the idea, which the board's quick add had not created yet.
+- `quick-similar` types more than the board does: its title alone is closest to the Inbox copy of the idea, which the
+  board's quick add had not created yet.
 - `page-viewer` has no picture of its own: it is the page of `idea-page/02` with the card of the read-only states.
 - `shape` shows the panel before the first message; the board shows a conversation.
 - The stand-in AI gives every Inbox idea the same advice (Park).

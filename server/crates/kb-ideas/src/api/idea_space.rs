@@ -24,7 +24,7 @@ use super::idea_space_log;
 use super::{Entry, delete, get, patch, post, put};
 use crate::error::{Error, IdeaRuleError};
 use crate::idea_promote;
-use crate::idea_similarity::{MIN_SCORE, find_similar, suggest_tags};
+use crate::idea_similarity::{MIN_SCORE, find_similar, ideas_with_a_duplicate, suggest_tags};
 use crate::idea_space::{self as space, ListFilter, MoveStage, PageChanges};
 use crate::idea_tickets::{self as base, TestTicket};
 use crate::model::{IDEA_SOURCES, Idea};
@@ -304,6 +304,9 @@ struct SpaceQuery {
     tag: Option<String>,
     #[serde(default)]
     sort: Option<Sort>,
+    /// Also say of each idea whether another one looks the same (Triage's "Similar" chip).
+    #[serde(default)]
+    similar: Option<QueryBool>,
 }
 
 /// List ideas for the Idea Space views: one project, all projects, or ideas with no project.
@@ -332,7 +335,17 @@ async fn list_space(Query(query): Query<SpaceQuery>) -> ApiResult<Json<Vec<IdeaL
     };
     let ideas = space::list_ideas(&session, &filter).await.map_err(caught)?;
     let rows = reads(&session, &ideas).await?;
-    Ok(Json(rows.into_iter().zip(&ideas).map(|(idea, i)| IdeaListRow { idea, warnings: space::warnings(i) }).collect()))
+    let similar = if query.similar.is_some_and(|s| s.0) {
+        Some(ideas_with_a_duplicate(&session, &ideas).await.map_err(uncaught)?)
+    } else {
+        None
+    };
+    let row = |(idea, i): (IdeaTicketRead, &Idea)| IdeaListRow {
+        idea,
+        warnings: space::warnings(i),
+        similar: similar.as_ref().map(|found| found.contains(&i.row.id)),
+    };
+    Ok(Json(rows.into_iter().zip(&ideas).map(row).collect()))
 }
 
 /// Counts for the project switcher, stage filters and the sidebar badge.
@@ -413,7 +426,8 @@ fn query_limit(text: Option<&str>) -> ApiResult<usize> {
     Ok(n as usize)
 }
 
-/// Ideas, tickets and Docs that look like the text (local search, no model).
+/// Ideas, tickets and Docs that look like the text (local search, no model). A Doc of a project the person is not in is
+/// left out.
 async fn get_similar(Query(query): Query<SimilarQuery>) -> ApiResult<Json<Vec<Map<String, Value>>>> {
     let limit = query_limit(query.limit.as_deref())?;
     let session = kb_db::session();
@@ -428,12 +442,29 @@ async fn get_similar(Query(query): Query<SimilarQuery>) -> ApiResult<Json<Vec<Ma
         query.exclude.as_deref(),
         query.project_id.as_deref(),
         &kinds,
-        limit,
+        usize::MAX,
         MIN_SCORE,
     )
     .await
     .map_err(uncaught)?;
-    Ok(Json(found))
+    let mut inside: HashMap<String, bool> = HashMap::new();
+    let mut shown = Vec::new();
+    for item in found {
+        if shown.len() == limit {
+            break;
+        }
+        if item.get("kind").and_then(Value::as_str) == Some("doc") {
+            let project = item.get("project_id").and_then(Value::as_str).unwrap_or("").to_string();
+            if !inside.contains_key(&project) {
+                inside.insert(project.clone(), is_in_project(&session, &project, &actor()).await?);
+            }
+            if !inside[&project] {
+                continue;
+            }
+        }
+        shown.push(item);
+    }
+    Ok(Json(shown))
 }
 
 /// The query of `GET /tag-suggestions`.

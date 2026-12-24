@@ -1,4 +1,4 @@
-import { ensureProject, openDocs, newDocPage, setMarkdown, publishDoc } from '../lib/ui.mjs';
+import { ensureProject, openDocs, newDocPage, setMarkdown, publishDoc, highlight, makeIdea, openIdeaAndGoBack } from '../lib/ui.mjs';
 
 // Docs comments (edit, copy link, delete, resolve, reopen, attach, retry), what two people see of each other (comments,
 // a conflicting publish), orphaned comments, no network (the editor's offline banners) and Docs in a window of its own.
@@ -568,6 +568,41 @@ export default {
       await badge.waitFor();
       const block = await badge.evaluate((el) => el.closest('[data-block-id]')?.getAttribute('data-block-id'));
       if (block !== 'b-000003') throw new Error(`the thread is drawn on ${block}, it was made on b-000003`);
+    });
+
+    await s.step('"Make idea" on a paragraph: the idea quotes it and "Go to the place in the Doc" comes back, past the comment number', async () => {
+      const call = async (method, path, data) => {
+        const r = await a.request.fetch(`${s.server.base}${path}`, { method, data });
+        if (!r.ok()) throw new Error(`${method} ${path}: ${r.status()}`);
+        return r.json();
+      };
+      const pid = (await call('GET', '/projects'))[0].id;
+      const pg = await call('POST', `/projects/${pid}/docs/pages`, { title: 'AI limits', markdown: 'Every run stops at the cap. People keep asking what a run costs.\n' });
+      await call('POST', `/docs/pages/${pg.id}/publish`, { base_version: 0 });
+      await call('POST', `/docs/pages/${pg.id}/comments`, { kind: 'inline', body: 'Which cap is meant here?', anchor: { quote: 'Every run stops at the cap.' } });
+      await call('POST', `/docs/pages/${pg.id}/comments`, { kind: 'page', body: 'Show the price in my currency.' });
+      await openTreePage(a, 'AI limits');
+      const para = a.locator('[data-idea-source] p').filter({ hasText: 'People keep asking' });
+      await para.locator('[data-testid="comment-badge"]').waitFor();
+      // over the whole paragraph, across the comment's number in it
+      await para.hover();
+      await highlight(a, para);
+      await a.getByTestId('make-idea').click();
+      const quick = a.getByTestId('quick-add');
+      await quick.getByText('from Doc “AI limits”').waitFor();
+      await quick.getByRole('button', { name: 'Add to Inbox' }).click();
+      const id = (await a.getByText(/^Added IDEA-\d+/).first().textContent()).match(/IDEA-\d+/)[0];
+      const made = await call('GET', `/api/idea-tickets/${id}`);
+      if (made.description !== '> Every run stops at the cap. People keep asking what a run costs.') throw new Error(`the quote is not the text: ${made.description}`);
+      await openIdeaAndGoBack(a, 'People keep asking');
+    });
+    await s.step('ideas of a page comment and of an inline comment lead back to the comment', async () => {
+      await makeIdea(a, a.getByTestId('page-comments').getByText('Show the price in my currency.'));
+      await openIdeaAndGoBack(a, 'Show the price in my currency.');
+      await openPanel();
+      await makeIdea(a, panel().getByText('Which cap is meant here?'));
+      await openIdeaAndGoBack(a, 'Which cap is meant here?');
+      await panel().getByText('Which cap is meant here?').waitFor();
     });
   },
 };

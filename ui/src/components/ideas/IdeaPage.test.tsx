@@ -375,6 +375,32 @@ describe('changing the project', () => {
   });
 });
 
+describe('where an idea came from', () => {
+  const fromDoc = {
+    source: 'doc' as const,
+    sourceRef: { id: 'd1', label: 'AI limits', quote: 'Every run stops', url: '/?docs=d1' },
+  };
+
+  it('leads back to the place, and says nothing to press for an idea that was typed', () => {
+    const asked = vi.fn();
+    window.addEventListener('kanban:open-idea-source', asked);
+    show(fromDoc);
+    fireEvent.click(screen.getByTestId('open-source'));
+    window.removeEventListener('kanban:open-idea-source', asked);
+    expect((asked.mock.calls[0][0] as CustomEvent).detail).toMatchObject({ kind: 'doc', id: 'd1', label: 'AI limits' });
+    cleanup();
+    show({});
+    expect(screen.queryByTestId('open-source')).toBeNull();
+  });
+
+  it('counts and lists the picture of the page as evidence', () => {
+    show({ body: '![shot.png](/uploads/a.png)' });
+    fireEvent.click(screen.getByRole('tab', { name: /^Evidence\s*1$/ }));
+    expect(screen.getByAltText('shot.png')).toBeTruthy();
+    expect(screen.getByText(/not used by an assumption yet/)).toBeTruthy();
+  });
+});
+
 describe('mentionedTickets', () => {
   it('reads each key once, in order', () => {
     expect(mentionedTickets('KAN-2 then KAN-1, KAN-2.\n- MOB-10')).toEqual(['KAN-2', 'KAN-1', 'MOB-10']);

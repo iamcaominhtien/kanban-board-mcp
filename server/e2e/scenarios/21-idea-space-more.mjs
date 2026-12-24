@@ -362,5 +362,50 @@ export default {
       await backToIdea();
       await p.getByTestId('ask-ai-button').waitFor();
     });
+    await s.step('Quick add: a pasted picture and a link are evidence of the new idea, before it has an assumption', async () => {
+      await p.keyboard.press('Alt+n');
+      const box = p.getByTestId('quick-add');
+      await box.getByRole('textbox', { name: 'Idea title' }).fill('Sign in shows a 401');
+      await box.getByRole('textbox', { name: 'Idea title' }).evaluate(async (el) => {
+        const c = document.createElement('canvas');
+        c.width = 64; c.height = 36;
+        c.getContext('2d').fillRect(0, 0, 32, 36);
+        const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
+        const dt = new DataTransfer();
+        dt.items.add(new File([blob], 'login.png', { type: 'image/png' }));
+        el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+      });
+      await box.getByTestId('quick-add-preview').getByRole('button', { name: 'Draw on it' }).waitFor();
+      await box.getByRole('button', { name: 'Link', exact: true }).click();
+      await box.getByRole('textbox', { name: 'Link address' }).fill('example.com/bug');
+      // Escape is easily a slip: it asks before the picture is thrown away
+      await p.keyboard.press('Escape');
+      await box.getByRole('button', { name: 'Keep writing' }).click();
+      await box.getByRole('button', { name: 'Add to Inbox' }).click();
+      await p.getByText(/^Added IDEA-\d+ to the Inbox/).waitFor();
+      await p.getByRole('alert').getByRole('button', { name: 'Open', exact: true }).first().click();
+      await p.getByRole('textbox', { name: 'Idea title' }).waitFor();
+      await p.getByRole('tab', { name: /^Evidence\s*2$/ }).click();
+      await p.getByRole('img', { name: 'login.png' }).waitFor();
+      await p.getByText('https://example.com/bug').first().waitFor();
+    });
+    await s.step('Quick add says how far a similar idea is, and Triage marks the pair as similar', async () => {
+      const ideas = await (await p.request.get(new URL('/api/idea-tickets/space?scope=all', p.url()).href)).json();
+      const known = ideas.find((i) => i.assumptions?.length === 2) ?? ideas.find((i) => i.assumptions?.length);
+      await p.keyboard.press('Escape');
+      await p.getByRole('heading', { name: 'Readiness' }).or(p.getByText('READINESS')).first().click().catch(() => {});
+      await p.evaluate(() => document.activeElement?.blur());
+      await p.keyboard.press('Alt+n');
+      const box = p.getByTestId('quick-add');
+      await box.getByRole('textbox', { name: 'Idea title' }).fill(known.title);
+      await box.getByText(/Looks like/).waitFor();
+      await box.getByText(new RegExp(`\\d of ${known.assumptions.length} assumptions? tested`)).waitFor();
+      await box.getByRole('button', { name: 'Add to Inbox' }).click();
+      await box.waitFor({ state: 'detached' });
+      await p.getByRole('button', { name: 'Back to Idea Space' }).click();
+      await p.getByTestId('inbox-button').click();
+      await p.getByRole('complementary', { name: 'Inbox' }).getByText('Similar', { exact: true }).first().waitFor();
+      await p.getByTestId('duplicate').getByText(new RegExp(`of ${known.assumptions.length} assumptions? tested`)).waitFor();
+    });
   },
 };

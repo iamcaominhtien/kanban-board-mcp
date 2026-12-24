@@ -30,6 +30,7 @@ mod listing;
 mod log;
 mod merge;
 mod page;
+pub(crate) mod source;
 mod stages;
 
 pub use crate::error::IdeaRuleError;

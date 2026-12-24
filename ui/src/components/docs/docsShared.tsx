@@ -115,9 +115,10 @@ export function useEscape(onEscape: () => void, enabled = true) {
     if (!enabled) return undefined;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
-      // the sketch and diagram editors sit over the dialog and take Esc themselves
-      if ((e.target as HTMLElement | null)?.closest?.('[data-sketch-layer], [data-diagram-layer]')) return;
-      if (document.querySelector('[data-sketch-layer]')) return;
+      // the sketch, canvas and diagram editors sit over the dialog and take Esc themselves
+      if ((e.target as HTMLElement | null)?.closest?.('[data-sketch-layer], [data-canvas-layer], [data-diagram-layer]'))
+        return;
+      if (document.querySelector('[data-sketch-layer], [data-canvas-layer], [data-diagram-layer]')) return;
       e.stopPropagation();
       onEscape();
     };
@@ -183,6 +184,8 @@ interface ModalShellProps {
   boardFrame?: boolean;
   /** Keeps Tab and Shift+Tab inside the dialog. */
   trapFocus?: boolean;
+  /** Only the title over the content: no close button, no rules, a white footer (Quick add). */
+  plain?: boolean;
 }
 
 /**
@@ -199,6 +202,7 @@ interface ModalShellProps {
  * @param props.zIndex - Stacking order of the scrim.
  * @param props.testId - `data-testid` of the dialog.
  * @param props.trapFocus - Keep Tab inside the dialog.
+ * @param props.plain - Only the title over the content (see `ModalShellProps.plain`).
  * @param props.boardFrame - Draw the Tree board's dialog frame (see `ModalShellProps.boardFrame`).
  */
 export function ModalShell({
@@ -216,6 +220,7 @@ export function ModalShell({
   testId,
   boardFrame = false,
   trapFocus = false,
+  plain = false,
 }: ModalShellProps) {
   const b = boardFrame;
   useEscape(onClose);
@@ -265,8 +270,8 @@ export function ModalShell({
             display: 'flex',
             alignItems: b ? 'center' : 'flex-start',
             gap: 12,
-            padding: '16px 22px',
-            borderBottom: '1px solid #E3E8E5',
+            padding: plain ? '20px 22px 0' : '16px 22px',
+            borderBottom: plain ? undefined : '1px solid #E3E8E5',
             flexShrink: 0,
           }}
         >
@@ -293,7 +298,7 @@ export function ModalShell({
               <div style={{ fontSize: b ? 12.5 : 12, color: '#5B6B60', marginTop: b ? 1 : 2 }}>{subtitle}</div>
             )}
           </div>
-          <CloseButton onClick={onClose} size={b ? 30 : 28} color={b ? '#5B6B60' : '#9AA8A0'} />
+          {!plain && <CloseButton onClick={onClose} size={b ? 30 : 28} color={b ? '#5B6B60' : '#9AA8A0'} />}
         </div>
         <div style={{ overflowY: 'auto', minHeight: 0, ...bodyStyle }}>{children}</div>
         {footer && (
@@ -302,9 +307,9 @@ export function ModalShell({
               display: 'flex',
               alignItems: 'center',
               gap: b ? 10 : 8,
-              padding: '14px 22px',
-              borderTop: '1px solid #E3E8E5',
-              background: '#FBFCFB',
+              padding: plain ? '0 22px 20px' : '14px 22px',
+              borderTop: plain ? undefined : '1px solid #E3E8E5',
+              background: plain ? '#FFFFFF' : '#FBFCFB',
               flexShrink: 0,
             }}
           >

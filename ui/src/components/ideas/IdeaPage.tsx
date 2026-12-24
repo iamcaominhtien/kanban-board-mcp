@@ -43,6 +43,8 @@ import {
   statusLabel,
   sourceLine,
 } from './ideaShared';
+import { openIdeaSource, sourceLinkLabel } from './ideaSource';
+import { unusedPageEvidence } from './pageEvidence';
 import { IdeaIcon, type IdeaIconName } from './ideaIcons';
 import { RelatedTickets } from './ideaLinks';
 import { IdeaProjectDialog, ProjectPill } from './TriageDialogs';
@@ -199,7 +201,7 @@ export function IdeaPage({
   const tabs: { id: Tab; label: string; n?: number }[] = [
     { id: 'page', label: 'Page' },
     { id: 'assumptions', label: 'Assumptions', n: idea.assumptions.length },
-    { id: 'evidence', label: 'Evidence', n: idea.evidenceCount },
+    { id: 'evidence', label: 'Evidence', n: idea.evidenceCount + unusedPageEvidence(idea).length },
     { id: 'comments', label: 'Comments', n: idea.commentCount },
   ];
 
@@ -391,7 +393,18 @@ export function IdeaPage({
                   name={idea.source === 'ai' ? 'sparkle' : idea.source === 'comment' ? 'comment' : 'book'}
                   size={12}
                 />
-                {from}
+                {sourceLinkLabel(idea) ? (
+                  <button
+                    type="button"
+                    className="is-link is-source-line"
+                    title={sourceLinkLabel(idea)!}
+                    onClick={() => openIdeaSource(idea)}
+                  >
+                    {from}
+                  </button>
+                ) : (
+                  from
+                )}
               </span>
             )}
             {idea.source === 'ai' && <AiChip />}
@@ -625,20 +638,23 @@ export function IdeaPage({
                 ))}
               {idea.source !== 'manual' && (idea.sourceRef.label || idea.sourceRef.id) && (
                 <div className="is-linked-row">
-                  {idea.source === 'ticket' && idea.sourceRef.id ? (
+                  {sourceLinkLabel(idea) ? (
                     <button
                       type="button"
-                      className="is-ticket-chip is-chip-btn"
-                      onClick={() => onOpenTicket(idea.sourceRef.id!)}
+                      className={`${idea.source === 'ticket' ? 'is-ticket-chip' : 'is-doc-chip'} is-chip-btn`}
+                      title={sourceLinkLabel(idea)!}
+                      aria-label={`${idea.sourceRef.label ?? idea.sourceRef.id}: ${sourceLinkLabel(idea)}`}
+                      onClick={() => openIdeaSource(idea)}
+                      data-testid="open-source"
                     >
-                      {idea.sourceRef.id}
+                      {idea.source !== 'ticket' && (
+                        <IdeaIcon name={idea.source === 'doc' ? 'doc' : 'comment'} size={12} />
+                      )}
+                      {idea.sourceRef.label ?? idea.sourceRef.id}
                     </button>
                   ) : (
                     <span className="is-doc-chip" title={idea.sourceRef.quote ?? undefined}>
-                      <IdeaIcon
-                        name={idea.source === 'doc' ? 'doc' : idea.source === 'comment' ? 'comment' : 'link'}
-                        size={12}
-                      />
+                      <IdeaIcon name="link" size={12} />
                       {idea.sourceRef.label ?? idea.sourceRef.id}
                     </span>
                   )}

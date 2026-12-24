@@ -17628,6 +17628,8 @@
           "stage": "exploring",
           "project_id": "<uuid:1>",
           "votes": 2,
+          "assumptions_total": 2,
+          "assumptions_tested": 1,
           "score": 0.63
         }
       ]
@@ -17643,6 +17645,8 @@
           "stage": "exploring",
           "project_id": "<uuid:1>",
           "votes": 2,
+          "assumptions_total": 2,
+          "assumptions_tested": 1,
           "score": 0.63
         }
       ]
@@ -17658,6 +17662,8 @@
           "stage": "exploring",
           "project_id": "<uuid:1>",
           "votes": 2,
+          "assumptions_total": 2,
+          "assumptions_tested": 1,
           "score": 0.63
         }
       ]
@@ -20072,7 +20078,7 @@
         "park_until": null,
         "archive_reason": null,
         "source": "manual",
-        "body": "T\n\n---\n**Merged from IDEA-9: Cost in members**\n\nS text\n\n> q",
+        "body": "T\n\n---\n**Merged from IDEA-9: Cost in members**\n\nS text\n\n> q\n\nSource: from a Doc",
         "details": "",
         "votes": 3,
         "voters": [

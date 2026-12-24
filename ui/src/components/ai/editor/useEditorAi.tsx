@@ -23,6 +23,8 @@ import { wordDiff } from './diff';
 import type { EditorAdapter, EditorCapture } from './types';
 import './editorAi.css';
 import { LineIcon } from '../../ui/LineIcon';
+import { MakeIdeaAction } from '../../ideas/MakeIdea';
+import { pickedText } from '../../ideas/ideaSource';
 
 /** Options of `useEditorAi`. */
 export interface UseEditorAiOptions {
@@ -1210,6 +1212,8 @@ export function EditorAiSelectionBar({ ai, adapter }: { ai: EditorAi; adapter: E
       events.forEach((ev) => target?.removeEventListener(ev, update));
     };
   }, [ai.available, adapter]);
+  const [canMakeIdea, setCanMakeIdea] = useState(false);
+  useEffect(() => setCanMakeIdea(!!rect && !!pickedText()), [rect]);
   if (!ai.available || !ai.idle || !rect || !ai.bar.length) return null;
   return (
     <Floating where={() => rect} width={Math.min(420, window.innerWidth - 16)} testId="ea-bar" className="ea-bar-wrap">
@@ -1239,6 +1243,7 @@ export function EditorAiSelectionBar({ ai, adapter }: { ai: EditorAi; adapter: E
             {b.label}
           </button>
         ))}
+        {canMakeIdea && <MakeIdeaAction onDone={() => setRect(null)} />}
         {ai.blockedReason && (
           <span id={whyId} className="ea-bar-why" role="status">
             {ai.blockedReason}

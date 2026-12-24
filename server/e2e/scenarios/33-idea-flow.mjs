@@ -47,7 +47,7 @@ export default {
     const inbox = () => p.getByRole('complementary', { name: 'Inbox' });
     const focus = () => p.getByRole('region', { name: 'Idea in focus' });
     const pick = async (title) => {
-      await inbox().getByRole('button', { name: new RegExp(`^${title}\\s+(?:No project\\s+)?(You|from|just|\\d)`) }).click();
+      await inbox().getByRole('button', { name: new RegExp(`^${title}\\s+(?:Similar\\s+)?(?:No project\\s+)?(You|from|just|\\d)`) }).click();
       await focus().getByRole('heading', { name: title, exact: true }).waitFor();
     };
     const dialog = (name) => p.getByRole('dialog', { name });
@@ -79,16 +79,17 @@ export default {
     });
 
     // ---- Quick idea
-    await s.step('Quick idea: the Markdown hint appears with "Add details or paste a picture"; the idea keeps its details', async () => {
+    await s.step('Quick idea: "Details" opens a field with the Markdown hint; the idea keeps its details', async () => {
       await p.getByTestId('new-idea').click();
       await quick().waitFor();
       expect(!(await quick().getByRole('textbox', { name: 'Details' }).count()) && !(await quick().locator('textarea').count()), 'details should start closed');
       await quick().getByRole('textbox', { name: 'Idea title' }).fill('Offline mode for the board');
-      await quick().getByRole('button', { name: 'Add details or paste a picture' }).click();
+      await quick().getByRole('button', { name: 'Paste a picture' }).click();
+      await quick().getByRole('button', { name: 'Details', exact: true }).click();
       const box = quick().locator('textarea');
       await box.waitFor();
       expect((await box.getAttribute('placeholder')) === 'Markdown. Paste a screenshot with Ctrl+V.', 'the Markdown hint is missing');
-      await quick().getByRole('button', { name: 'Add details or paste a picture' }).waitFor({ state: 'detached' });
+      await quick().getByRole('button', { name: 'Details', exact: true }).waitFor({ state: 'detached' });
       await box.fill('Work on a train without signal.\n\n- queue edits\n- sync later');
       await quick().getByRole('button', { name: 'Add to Inbox' }).click();
       await p.getByText('Added IDEA-1 to the Inbox').waitFor();
@@ -114,10 +115,10 @@ export default {
       await toastClose();
     });
 
-    await s.step('Quick idea: "Start with a sketch" draws in the editor and puts the sketch in the details; the source becomes picture', async () => {
+    await s.step('Quick idea: "Start a sketch" draws in the editor and shows the sketch; the idea owns it and its source is a picture', async () => {
       await p.getByTestId('new-idea').click();
       await quick().getByRole('textbox', { name: 'Idea title' }).fill('Sketch of the sync screen');
-      await quick().getByRole('button', { name: 'Start with a sketch' }).click();
+      await quick().getByRole('button', { name: 'Start a sketch' }).click();
       await p.getByRole('button', { name: 'Start drawing' }).click();
       const cv = p.locator('[data-testid="sketch-editor"] canvas').first();
       await cv.waitFor();
@@ -131,40 +132,39 @@ export default {
       await ed.getByRole('textbox', { name: 'Name of the sketch' }).fill('Sync screen');
       await ed.getByRole('button', { name: 'Done' }).click();
       await ed.waitFor({ state: 'detached' });
-      const box = quick().locator('textarea');
-      await box.waitFor();
-      await p.waitForFunction(() => /sketch:sk_[0-9a-f]{8}/.test(document.querySelector('[data-testid="quick-add"] textarea')?.value || ''));
-      expect(/Sync screen/.test(await box.inputValue()), 'the sketch line should carry its name');
+      await quick().getByRole('img', { name: 'Sync screen' }).waitFor();
       await quick().getByRole('button', { name: 'Add to Inbox' }).click();
       await p.getByText(/Added IDEA-2 to the Inbox/).waitFor();
       const i = await idea('IDEA-2');
       expect(i.source === 'picture', 'source should be picture, got ' + i.source);
-      expect(/sketch:sk_/.test(i.description), 'the sketch is not in the idea');
+      const sk = /sketch:(sk_[0-9a-f]{8})/.exec(i.description)?.[1];
+      expect(sk, 'the sketch is not in the idea');
+      const owned = (await api('GET', `/sketches/${sk}`)).body;
+      expect(JSON.stringify(owned).includes('IDEA-2'), 'the sketch should belong to IDEA-2: ' + JSON.stringify(owned).slice(0, 300));
       await toastClose();
     });
-    await s.step('Quick idea: "Start with a canvas" makes a board and puts it in the details', async () => {
+    await s.step('Quick idea: "Canvas" makes a board that comes with the idea', async () => {
       await p.getByTestId('new-idea').click();
       await quick().getByRole('textbox', { name: 'Idea title' }).fill('Canvas of the sharing flow');
-      await quick().getByRole('button', { name: 'Start with a canvas' }).click();
+      await quick().getByRole('button', { name: 'Paste a picture' }).click();
+      await quick().getByTestId('quick-add-canvas').click();
       await p.getByPlaceholder('Login redesign').fill('Share flow');
       await p.getByRole('button', { name: 'Create canvas' }).click();
       const cv = p.getByRole('dialog', { name: 'Canvas Share flow' });
       await cv.waitFor();
       await cv.getByRole('button', { name: 'Done' }).click();
       await cv.waitFor({ state: 'detached' });
-      await p.waitForFunction(() => /canvas:cv_[0-9a-f]{8}/.test(document.querySelector('[data-testid="quick-add"] textarea')?.value || ''));
+      await quick().getByTestId('quick-add-preview').getByText('Canvas: Share flow').waitFor();
       await quick().getByRole('button', { name: 'Add to Inbox' }).click();
       await p.getByText(/Added IDEA-3 to the Inbox/).waitFor();
       const i = await idea('IDEA-3');
       expect(i.source === 'picture' && /canvas:cv_/.test(i.description), 'canvas idea: ' + i.source);
       await toastClose();
     });
-    await s.step('Quick idea: pasting a picture uploads it into the details', async () => {
+    await s.step('Quick idea: a pasted picture shows, and is stored with the idea', async () => {
       await p.getByTestId('new-idea').click();
       await quick().getByRole('textbox', { name: 'Idea title' }).fill('Screenshot of the slow board');
-      await quick().getByRole('button', { name: 'Add details or paste a picture' }).click();
-      const box = quick().locator('textarea');
-      await box.waitFor();
+      const box = quick().getByRole('textbox', { name: 'Idea title' });
       await box.evaluate(async (el) => {
         const c = document.createElement('canvas');
         c.width = 8; c.height = 8;
@@ -174,7 +174,7 @@ export default {
         dt.items.add(new File([blob], 'slow.png', { type: 'image/png' }));
         el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
       });
-      await p.waitForFunction(() => /\]\(.+\)/.test(document.querySelector('[data-testid="quick-add"] textarea')?.value || ''));
+      await quick().getByRole('img', { name: 'slow.png' }).waitFor();
       await quick().getByRole('button', { name: 'Add to Inbox' }).click();
       await p.getByText(/Added IDEA-4 to the Inbox/).waitFor();
       const i = await idea('IDEA-4');
@@ -193,6 +193,20 @@ export default {
       await p.getByTestId('inbox-button').click();
       await p.getByRole('heading', { name: 'Triage' }).waitFor();
       await inbox().getByText('7 to sort').waitFor();
+    });
+    await s.step('Triage: all of a drawing shows, not only its top', async () => {
+      await p.getByRole('complementary', { name: 'Inbox' }).getByText('Sketch of the sync screen').click();
+      const img = p.getByTestId('focus-body').getByRole('img', { name: 'Sync screen' });
+      await img.evaluate((el) => el.complete || new Promise((r) => el.addEventListener('load', r, { once: true })));
+      // a short window too: the column scrolls, the card does not shrink
+      const size = p.viewportSize();
+      await p.setViewportSize({ width: size.width, height: 560 });
+      const cut = await img.evaluate((el) => {
+        const box = el.closest('[data-testid="focus-body"]');
+        return box.scrollHeight - box.clientHeight;
+      });
+      await p.setViewportSize(size);
+      expect(cut <= 0, `${cut} px of the drawing's card are cut off`);
     });
     await s.step('Triage: a possible duplicate offers "Merge into it"; the merge dialog finds the target by search', async () => {
       await pick('Offline mode for the board app');
@@ -499,7 +513,9 @@ export default {
       await p.getByRole('textbox', { name: 'Idea title' }).waitFor();
       await sections().getByRole('tab', { name: /^Evidence/ }).click();
       const tab = p.getByTestId('evidence-tab');
-      await tab.getByRole('heading', { name: 'No evidence yet' }).waitFor();
+      // the screenshot pasted in Quick idea is evidence already, although no assumption uses it
+      await tab.getByRole('img', { name: 'slow.png' }).waitFor();
+      await tab.getByText(/not used by an assumption yet/).waitFor();
       const form = tab.getByTestId('evidence-form');
       // one assumption only: it is chosen for you, there are no checkboxes
       expect(!(await form.getByRole('checkbox').count()), 'a single assumption needs no checkbox');
@@ -513,7 +529,7 @@ export default {
       await item.getByText('Supports: The picture really is slow').waitFor();
       const ev = (await api('GET', '/api/idea-tickets/IDEA-4/evidence')).body;
       expect(ev.length === 1 && ev[0].kind === 'ticket' && ev[0].ref === 'ALP-1', 'ticket evidence: ' + JSON.stringify(ev));
-      await sections().getByRole('tab', { name: /^Evidence 1/ }).waitFor();
+      await sections().getByRole('tab', { name: /^Evidence 2/ }).waitFor();
     });
     await s.step('Evidence: a note, then "Draw a sketch" adds a sketch as evidence with a thumbnail', async () => {
       const tab = p.getByTestId('evidence-tab');
@@ -542,7 +558,7 @@ export default {
       await tab.getByRole('listitem').filter({ has: p.getByRole('img', { name: 'Slow board timeline' }) }).getByText(/Sketch · used by 1 assumption/).waitFor();
       const ev = (await api('GET', '/api/idea-tickets/IDEA-4/evidence')).body;
       expect(ev.length === 3 && ev.some((e) => e.kind === 'sketch' && /sketch:sk_/.test(e.ref)), 'sketch evidence: ' + JSON.stringify(ev.map((e) => e.kind)));
-      await sections().getByRole('tab', { name: /^Evidence 3/ }).waitFor();
+      await sections().getByRole('tab', { name: /^Evidence 4/ }).waitFor();
     });
 
     // ---- Promote
