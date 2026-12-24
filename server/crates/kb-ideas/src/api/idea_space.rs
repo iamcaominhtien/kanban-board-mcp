@@ -542,6 +542,8 @@ async fn post_stage(Path(idea_id): Path<String>, Body(body): Body<StageBody>) ->
     let session = kb_db::session();
     let current = need_edit(&session, &idea_id).await?;
     let author = actor();
+    let before = (body.tags.is_some() || body.project_id.is_some())
+        .then(|| space::PageBefore { project_id: current.project_id.clone(), tags: current.tags.clone() });
     // a move that keeps the idea closed must not rewrite its tags or project on the way
     if (body.tags.is_some() || body.project_id.is_some()) && space::CLOSED_STAGES.contains(&body.to.as_str()) {
         need_open(&current)?;
@@ -562,16 +564,25 @@ async fn post_stage(Path(idea_id): Path<String>, Body(body): Body<StageBody>) ->
         archive_note: body.archive_note.as_deref(),
         force: body.force,
         via: body.via.as_deref(),
+        before,
     };
     let idea = space::move_stage(&session, &idea_id, body.to.as_str(), &args).await.map_err(caught)?;
     done(&session, &idea).await
 }
 
+/// The query of `POST /{idea_id}/undo`.
+#[derive(Debug, Deserialize)]
+struct UndoQuery {
+    /// The `stage_changed_at` the move answered with: only that move is taken back.
+    #[serde(default)]
+    at: Option<String>,
+}
+
 /// Take back the last stage move.
-async fn post_undo(Path(idea_id): Path<String>) -> ApiResult<Json<IdeaTicketRead>> {
+async fn post_undo(Path(idea_id): Path<String>, Query(query): Query<UndoQuery>) -> ApiResult<Json<IdeaTicketRead>> {
     let session = kb_db::session();
     need_edit(&session, &idea_id).await?;
-    let idea = space::undo_last_move(&session, &idea_id, Some(&actor())).await.map_err(caught)?;
+    let idea = space::undo_last_move(&session, &idea_id, query.at.as_deref(), Some(&actor())).await.map_err(caught)?;
     done(&session, &idea).await
 }
 
@@ -597,11 +608,23 @@ async fn post_merge(Path(idea_id): Path<String>, Body(body): Body<MergeBody>) ->
     done(&session, &target).await
 }
 
+/// The query of `POST /{idea_id}/undo-merge`.
+#[derive(Debug, Deserialize)]
+struct UndoMergeQuery {
+    /// The merged idea to take out again; the last one when it is left out.
+    #[serde(default)]
+    source: Option<String>,
+}
+
 /// Undo the last merge into this idea (within 10 minutes).
-async fn post_undo_merge(Path(idea_id): Path<String>) -> ApiResult<Json<IdeaTicketRead>> {
+async fn post_undo_merge(
+    Path(idea_id): Path<String>,
+    Query(query): Query<UndoMergeQuery>,
+) -> ApiResult<Json<IdeaTicketRead>> {
     let session = kb_db::session();
     need_edit(&session, &idea_id).await?;
-    let target = space::undo_merge(&session, &idea_id, Some(&actor())).await.map_err(caught)?;
+    let target =
+        space::undo_merge(&session, &idea_id, query.source.as_deref(), Some(&actor())).await.map_err(caught)?;
     done(&session, &target).await
 }
 

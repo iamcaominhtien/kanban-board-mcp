@@ -5991,6 +5991,22 @@
        "type": "string",
        "title": "Idea Id"
       }
+     },
+     {
+      "name": "at",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "At"
+      }
      }
     ],
     "responses": {
@@ -6132,6 +6148,22 @@
       "schema": {
        "type": "string",
        "title": "Idea Id"
+      }
+     },
+     {
+      "name": "source",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Source"
       }
      }
     ],

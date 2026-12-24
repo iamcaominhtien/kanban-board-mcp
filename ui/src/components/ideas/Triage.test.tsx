@@ -55,8 +55,6 @@ function show(similar: Partial<SimilarItem>[], over: object = {}) {
           onBack={none}
           onOpenSettings={none}
           switcher={null}
-          views={null}
-          actions={null}
         />
       </ToastProvider>
     </QueryClientProvider>,
@@ -127,6 +125,7 @@ describe('Triage: where the text is from and what already exists (gh-400)', () =
     '<!-- unclosed note\ncode text',
     'if a </b> then <title> x',
     'costs $5 or $10',
+    'Path is $HOME/$USER and costs $5',
     '<span data-'.repeat(20000),
   ])('shows typed text as it is: %s', async (body) => {
     show([], { source: 'you', sourceRef: {}, body });
@@ -157,9 +156,10 @@ describe('Triage: where the text is from and what already exists (gh-400)', () =
       { kind: 'doc', id: 'd2', title: 'Token prices', score: 0.5 },
     ]);
     expect(await screen.findByText('Exploring · 2 of 4 assumptions tested · 4 people want it')).toBeTruthy();
-    expect(await button('Merge into it')).toBeTruthy();
-    expect(await button('Token prices')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'AI limits' })).toBeNull();
+    const doc = await screen.findByTestId('duplicate-doc');
+    expect(doc.textContent).toContain('Token pricesDoc · 50% similar');
+    expect(screen.queryByText('AI limits')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Merge into it' })).toBeNull();
   });
 
   it('offers to restore an archived match, not to merge into it', async () => {

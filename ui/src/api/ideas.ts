@@ -324,9 +324,23 @@ export function useMoveIdea() {
   );
 }
 
-/** Mutation: take back the last stage move of an idea. */
-export function useUndoIdeaMove() {
-  return useIdeaMutation(async (id: string) => (await client.post<Idea>(`${BASE}/${id}/undo`)).data);
+/**
+ * Mutation: take back the stage moves of some ideas, one after the other. It never throws: the answer says how many
+ * came back and why the others did not.
+ * @param moves - Each idea with the `stageChangedAt` its move answered with; a later move is then left alone.
+ */
+export function useUndoIdeaMoves() {
+  return useIdeaMutation(async (moves: { id: string; at: string | null }[]) => {
+    const refused: (IdeaRuleError & { id: string })[] = [];
+    for (const { id, at } of moves) {
+      try {
+        await client.post<Idea>(`${BASE}/${id}/undo`, undefined, { params: at ? { at } : undefined });
+      } catch (e) {
+        refused.push({ id, ...ideaRuleError(e) });
+      }
+    }
+    return { undone: moves.length - refused.length, refused };
+  });
 }
 
 /** Mutation: park several ideas until the same date. */
@@ -345,9 +359,12 @@ export function useMergeIdea() {
   );
 }
 
-/** Mutation: undo the last merge into an idea (within 10 minutes). */
+/** Mutation: undo the merge of `sourceId` into an idea (within 10 minutes); answers with that idea. */
 export function useUndoMerge() {
-  return useIdeaMutation(async (targetId: string) => (await client.post<Idea>(`${BASE}/${targetId}/undo-merge`)).data);
+  return useIdeaMutation(
+    async (v: { targetId: string; sourceId: string }) =>
+      (await client.post<Idea>(`${BASE}/${v.targetId}/undo-merge`, undefined, { params: { source: v.sourceId } })).data,
+  );
 }
 
 /** Mutation: add or remove your "I want this" on an idea. */

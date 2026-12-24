@@ -307,7 +307,7 @@ const DIAGRAM_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 580 50
 /**
  * Writes the dates the boards show straight into the sandbox database (the API stamps "now"): the age of each idea, the
  * history of the run-cost idea (log, evidence, comments, sketch, activity) and the park of the voice-notes idea, which
- * was parked a month ago and is due again.
+ * was parked a month ago and came back to the Inbox this morning.
  */
 function setDates(server, ideas, ages, history) {
   const stamp = (ago) => new Date(Date.now() - ago).toISOString();
@@ -323,7 +323,7 @@ function setDates(server, ideas, ages, history) {
     // activity: how the idea started days ago (a minute before its first log entry, so Created is always the oldest),
     // the test and its status today, the rest yesterday
     activity: { older: stamp(4 * DAY + 60_000), yesterday: stamp(DAY), today: [stamp(3 * HOUR), stamp(2 * HOUR)] },
-    voice: [ideas.voice.id, inDays(-1), stamp(30 * DAY)],
+    voice: [ideas.voice.id, stamp(4 * HOUR), stamp(30 * DAY)],
   };
   const script = `
 import json, sqlite3, sys
@@ -378,12 +378,14 @@ for entry, (_, iso) in zip(logged, d['log']):
 # the board shows the effort as an AI estimate
 next(e for e in entries if e['label'].startswith('Effort guess'))['ai'] = True
 write_trail(d['cost'], sorted(entries + last, key=lambda e: e['at']))
-voice, yesterday, parked = d['voice']
+voice, back, parked = d['voice']
 entries = read_trail(voice)
 for entry in entries:
     entry['at'] = stamp(parked)
+# what the server writes when the date of a parked idea has come
+entries.append({'id': 'back-voice', 'label': 'Back in the Inbox: the park-until date has come', 'at': stamp(back), 'author': 'system'})
 write_trail(voice, entries)
-one("update idea_ticket set park_until=?, stage_changed_at=? where id=?", yesterday, stamp(parked), voice)
+one("update idea_ticket set stage='inbox', park_until=null, stage_changed_at=? where id=?", stamp(back), voice)
 c.commit()
 `;
   execFileSync('python3', ['-I', '-c', script, JSON.stringify(input)], { stdio: ['ignore', 'inherit', 'inherit'] });

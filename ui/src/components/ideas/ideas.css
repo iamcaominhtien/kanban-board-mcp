@@ -317,6 +317,17 @@ html[data-theme='bw'] .is-dot-disproved:not(.is-dot-sel, :hover) {
   padding: 0 9px;
   font-size: 12px;
 }
+.is-btn-md {
+  height: 28px;
+  padding: 0 12px;
+  font-size: 12.5px;
+}
+.is-btn-danger-solid,
+.is-btn-danger-solid:hover:not(:disabled) {
+  border-color: #c4432a;
+  background: #c4432a;
+  color: #fff;
+}
 .is-link {
   border: none;
   background: none;
@@ -628,50 +639,27 @@ html[data-theme='bw'] .is-dot-disproved:not(.is-dot-sel, :hover) {
     clip-path: inset(50%);
   }
 }
-/* the triage header carries more: the hint and the progress bar go first, the count last */
+/* the triage header: the bar gets shorter, then the hint goes, then the bar; the count last */
 .is-triage-progress.is-bar {
-  width: 160px;
+  width: 200px;
 }
-@container is-triage-head (max-width: 1640px) {
+@container is-triage-head (max-width: 1080px) {
+  .is-triage-progress.is-bar {
+    width: 110px;
+  }
+}
+@container is-triage-head (max-width: 980px) {
   .is-triage-sub {
     display: none;
   }
 }
-@container is-triage-head (max-width: 1326px) {
-  .is-triage-progress.is-bar {
-    width: 80px;
-  }
-  .is-switch-name {
-    max-width: 110px;
-  }
-}
-@container is-triage-head (max-width: 1246px) {
-  .is-hd-kbd {
-    display: none;
-  }
-}
-@container is-triage-head (max-width: 1218px) {
-  .is-triage-progress.is-bar {
-    display: none;
-  }
-}
-@container is-triage-head (max-width: 1180px) {
-  .is-tab .is-tab-t,
-  .is-hd-opt {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-}
-@container is-triage-head (max-width: 1000px) {
+@container is-triage-head (max-width: 760px) {
+  .is-triage-progress.is-bar,
   .is-advice-switch > .is-muted {
     display: none;
   }
 }
-@container is-triage-head (max-width: 840px) {
+@container is-triage-head (max-width: 480px) {
   .is-triage-count {
     display: none;
   }
@@ -1055,32 +1043,170 @@ html[data-theme='bw'] .is-dot-disproved:not(.is-dot-sel, :hover) {
   background: var(--color-mint);
   color: var(--color-forest);
 }
-.is-pick-list {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  max-height: 260px;
-  overflow: auto;
+
+/* ── the four decisions (design/images/idea-capture-triage/06) ── */
+
+/* the dialog itself takes the focus when it opens, and is no control */
+[role='dialog']:has(.is-decide):focus {
+  outline: none;
 }
-.is-pick {
+
+.is-dlg-body.is-decide {
   display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 9px 11px;
-  border: 1px solid var(--color-border);
-  border-radius: 10px;
-  background: #fff;
-  text-align: left;
-  cursor: pointer;
+  flex: none;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 22px 16px;
+  background: transparent;
+}
+.is-decide .is-field {
+  gap: 6px;
+  margin: 0;
+}
+.is-decide .is-muted {
+  font-size: 12px;
+  line-height: 1.5;
+}
+.is-decide .is-choice {
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  color: #5b6b60;
+}
+.is-decide .is-choice:hover {
+  border-color: #9aa8a0;
+}
+.is-decide .is-choice[aria-pressed='true'],
+.is-decide .is-choice[aria-checked='true'] {
+  border-color: #2e6f40;
+  background: #f1f8f3;
+  color: #1e2a22;
+}
+.is-decide .is-input,
+.is-decide .is-select,
+.is-decide .is-date-field {
+  min-height: 34px;
+  border-color: #c7d2cb;
   font-size: 13px;
 }
-.is-pick[aria-checked='true'] {
-  border-color: var(--color-forest);
-  background: var(--color-mint);
+.is-decide .is-textarea {
+  min-height: 58px;
+  border-color: #c7d2cb;
+  font-size: 13px;
 }
-.is-pick .is-grow {
-  flex: 1;
+.is-decide-error {
+  font-size: 12px;
+  line-height: 1.5;
+  color: #a5321e;
+}
+.is-project-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.is-project-field > .is-select {
+  appearance: none;
+  width: 100%;
+  padding-right: 30px;
+}
+.is-project-field-dot > .is-select {
+  padding-left: 28px;
+}
+.is-project-field > .is-dot,
+.is-project-field > svg {
+  position: absolute;
+  pointer-events: none;
+}
+.is-project-field > .is-dot {
+  left: 11px;
+}
+.is-project-field > svg {
+  right: 11px;
+}
+.is-keep-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: 22px;
+}
+.is-keep-tags .is-tagin {
+  flex: none;
+  width: 90px;
+  border-bottom: 1px solid #2e6f40;
+  font-size: 12px;
+}
+.is-tag-add {
+  padding: 0 4px;
+  border: none;
+  background: none;
+  color: #5b6b60;
+  font-size: 11px;
   font-weight: 600;
+  cursor: pointer;
+}
+.is-tag-add:hover {
+  color: #2e6f40;
+}
+.is-advice-switch.is-keep-ai {
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  background: #f6faf7;
+  font-size: 12.5px;
+}
+.is-merge-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.is-merge-search > svg {
+  position: absolute;
+  left: 11px;
+}
+.is-merge-search > .is-input {
+  padding-left: 32px;
+}
+.is-merge-search > .is-input:focus {
+  outline: none;
+  border-color: #2e6f40;
+  box-shadow: 0 0 0 3px #dceee1;
+}
+.is-merge-list {
+  max-height: 260px;
+  overflow: auto;
+  border: 1px solid #e3e8e5;
+  border-radius: 8px;
+}
+.is-merge-pick {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding: 9px 11px;
+  border: none;
+  background: none;
+  text-align: left;
+  font-size: 12.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.is-merge-pick + .is-merge-pick {
+  border-top: 1px solid #eef3ef;
+}
+.is-merge-pick .is-muted {
+  font-size: 11.5px;
+}
+.is-merge-pick:hover {
+  background: #f6faf7;
+}
+.is-merge-pick[aria-checked='true'] {
+  background: #f1f8f3;
+  box-shadow: inset 3px 0 0 #2e6f40;
+}
+.is-merge-pick:focus-visible {
+  outline-offset: -2px;
 }
 
 /* ── tags ── */
@@ -1544,9 +1670,6 @@ button.is-tcard:focus-visible {
 .is-triage-head > .is-grow {
   flex-shrink: 1;
 }
-.is-focus > .is-link {
-  align-self: flex-start;
-}
 .is-triage-count {
   font-size: 12px;
   font-weight: 700;
@@ -1557,6 +1680,9 @@ button.is-tcard:focus-visible {
   gap: 8px;
   padding: 10px 22px;
   border-bottom: 1px solid #eef3ef;
+}
+.is-triage-notes:empty {
+  display: none;
 }
 .is-triage {
   display: flex;
@@ -1578,6 +1704,9 @@ button.is-tcard:focus-visible {
   gap: 8px;
   padding: 14px 16px 12px;
   font-size: 14px;
+}
+.is-inbox-title > .is-muted {
+  font-size: 12px;
 }
 .is-count-amber {
   display: inline-flex;
@@ -1630,6 +1759,14 @@ button.is-tcard:focus-visible {
   align-items: center;
   gap: 10px;
   font-size: 11.5px;
+}
+.is-inbox-meta .is-row-who {
+  min-width: 0;
+}
+.is-inbox-src {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .is-inbox-foot {
   padding: 10px 16px;
@@ -1699,44 +1836,259 @@ button.is-tcard:focus-visible {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 22px 28px;
-  overflow: auto;
   background: #fff;
 }
-.is-focus > * {
+/* what the idea says scrolls; the four decisions stay where they are, also in a low window */
+.is-focus-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 22px 28px 12px;
+}
+.is-focus-scroll > * {
+  flex-shrink: 0;
   margin-top: 0;
   margin-bottom: 0;
+}
+.is-focus-scroll > .is-link,
+.is-focus-text > .is-link {
+  align-self: flex-start;
+  font-size: 12px;
+}
+.is-focus-foot {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 8px 28px 20px;
+}
+.is-focus-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.is-focus-head > .is-grow {
+  min-width: 0;
 }
 .is-focus-title {
   font-size: 20px;
   font-weight: 800;
   line-height: 1.3;
   margin: 0;
+  overflow-wrap: anywhere;
+}
+.is-focus-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-top: 6px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: #5b6b60;
+}
+.is-focus-open {
+  width: 32px;
+  padding: 0;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.is-focus-quote {
+  padding: 12px 14px;
+  border-left: 3px solid #e8b93a;
+  border-radius: 0 8px 8px 0;
+  background: #fffbef;
+  font-size: 13px;
+  font-style: italic;
+  line-height: 1.55;
+  color: #3a4a3e;
+  overflow-wrap: anywhere;
+}
+.is-focus-quote footer {
+  margin-top: 4px;
+  font-size: 12px;
+  font-style: normal;
+  color: #5b6b60;
+}
+.is-focus-quote button {
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.is-focus-text {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 .is-focus-body {
   line-height: 1.55;
   color: var(--color-text-body);
-  white-space: pre-wrap;
   max-height: 160px;
   overflow: auto;
+  overflow-wrap: anywhere;
+}
+.is-focus-body > p {
+  margin: 0;
+  white-space: pre-wrap;
 }
 .is-focus-body-rich {
-  /* in a short window the column scrolls; the picture is not cut */
-  flex-shrink: 0;
   max-height: 300px;
-  white-space: normal;
+}
+.is-focus-body-more {
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 40px), transparent);
 }
 /* over the size a sketch card gives its drawing: all of it shows without scrolling */
 .is-focus-body-rich img {
   max-height: 200px !important;
   width: auto;
 }
+.is-returned {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+  border: 1px solid #c9ddf0;
+  border-radius: 10px;
+  background: #f2f8fd;
+  font-size: 13px;
+}
+.is-returned .is-muted {
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.is-returned-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #244e78;
+}
+.is-returned-do {
+  display: flex;
+  gap: 8px;
+}
 .is-dup {
-  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
   border: 1px solid #f0dba8;
   border-radius: 10px;
-  background: #fffbef;
+  background: #fef6e7;
+}
+.is-dup-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #7a5a06;
+}
+.is-dup-match {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  border: 1px solid #f0dba8;
+  border-radius: 8px;
+  background: #fff;
+}
+.is-dup-match > .is-grow {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  font-size: 13px;
+}
+.is-dup-match .is-muted {
+  font-size: 11.5px;
+}
+.is-dup-note {
+  font-size: 12px;
+  line-height: 1.5;
+  color: #7a5a06;
+}
+.is-focus-hints {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+.is-focus-hints .is-ticket-chip {
+  height: 20px;
+}
+/* a tag as the boards draw it, to click: Triage adds it, Keep takes it off */
+.is-tag-solid {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 19px;
+  padding: 0 7px;
+  border: none;
+  border-radius: 5px;
+  background: #f1f5f2;
+  color: #3a4a3e;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.is-tag-solid:hover {
+  background: #dfe9e2;
+}
+.is-undo-strips {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 40%;
+  overflow: auto;
+  padding: 10px 12px;
+}
+.is-empty .is-undo-strips {
+  width: 380px;
+  max-width: 100%;
+  margin: 18px auto 0;
+  max-height: none;
+  text-align: left;
+}
+.is-undo-strip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: #1e2a22;
+  color: #fff;
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+.is-undo-strip > .is-undo-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.is-undo-strip button {
+  flex-shrink: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  font-weight: 700;
+  color: #8fd3a2;
+  cursor: pointer;
+}
+.is-undo-strip button:hover {
+  text-decoration: underline;
 }
 .is-decisions {
   display: grid;
@@ -1777,9 +2129,12 @@ button.is-tcard:focus-visible {
   border-color: #2e6f40;
   background: #f6faf7;
 }
+/* Keep is the board's first answer; an inset line keeps the four the same size */
+.is-decision-keep,
 .is-decision-keep:hover,
 .is-decision-keep:focus-visible {
-  border: 1.5px solid #2e6f40;
+  border-color: #2e6f40;
+  box-shadow: inset 0 0 0 0.5px #2e6f40;
   background: #f1f8f3;
 }
 .is-decision-keep .is-decision-icon {
@@ -1798,6 +2153,7 @@ button.is-tcard:focus-visible {
 .is-decisions:disabled .is-decision {
   border: 1px solid #e3e8e5;
   background: #fff;
+  box-shadow: none;
   opacity: 0.4;
   cursor: default;
 }

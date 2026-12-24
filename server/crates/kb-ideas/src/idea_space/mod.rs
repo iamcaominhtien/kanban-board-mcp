@@ -44,7 +44,7 @@ pub use log::{LogChanges, add_log_entry, delete_log_entry, list_log, log_entry_a
 pub use merge::{MERGE_UNDO_MINUTES, merge, undo_merge, vote};
 pub(crate) use page::record_project;
 pub use page::{PageChanges, Sent, assign_project, record_outcome, update_page};
-pub use stages::{MoveStage, move_stage, park_many, undo_last_move};
+pub use stages::{MoveStage, PageBefore, move_stage, park_many, undo_last_move};
 pub(crate) use stages::{WITHOUT_CHECKS, follow_readiness};
 
 /// The stages an idea is open in (`OPEN_STAGES`).

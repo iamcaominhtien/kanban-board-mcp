@@ -34,7 +34,7 @@ Pictures are 1368x880, with the sidebar at rest; a long screen shows its top (`p
 | `switcher`, `list-all` | `idea-space-views/06` | `quick-similar`, `quick-picture`, `make-idea` | `idea-capture-triage/02` |
 | `stages` | `idea-space-views/08` | `triage` | `idea-capture-triage/04` |
 | `matrix` | `idea-space-views/10` | `triage-keep`, `-park`, `-merge`, `-archive` | `idea-capture-triage/06` |
-| `archived`, `search-empty` | `idea-space-views/04` | `triage-empty`, `triage-back-from-parked` | `idea-capture-triage/08` |
+| `archived`, `search-empty` | `idea-space-views/04` | `triage-empty`, `triage-back-from-parked`, `triage-viewer` | `idea-capture-triage/08` |
 | `page` | `idea-page/02` | `promote` | `idea-promote-migration/02` |
 | `page-embeds` | `idea-page/10` | `promote-not-ready` | `idea-promote-migration/14` |
 | `page-no-assumptions`, `-stale`, `-disproved`, `-test-closed`, `-shipped`, `-no-project`, `-viewer` | `idea-page/08` | `promoted` | `idea-promote-migration/04` |
@@ -45,7 +45,7 @@ Pictures are 1368x880, with the sidebar at rest; a long screen shows its top (`p
 | `activity` | `idea-research-log-workspace-activity/08` | `digest` | `idea-ai-help/05` |
 | | | `settings` | `idea-ai-help/06` |
 
-Screens the boards draw that the app does not have yet (for example the viewer's triage) have no state; the change that builds one adds it to `states.mjs`.
+Screens the boards draw that the app does not have yet have no state; the change that builds one adds it to `states.mjs`.
 
 The data is in `seed.mjs`. Ages are relative to the moment of the run (ideas, and the run-cost idea's log, evidence,
 comments and activity), so stale and parked ideas look the same next month. Shortly after midnight UTC an entry "2 hours

@@ -299,6 +299,110 @@ async fn test_merge_adds_text_and_votes_and_can_be_undone() {
 }
 
 #[tokio::test]
+async fn a_building_idea_takes_a_merge_in_but_is_not_merged_away() {
+    guard!("a_building_idea_takes_a_merge_in_but_is_not_merged_away");
+    let s = Server::start().await;
+    let c = s.client();
+    let p = create_project(&c).await;
+    let target = id(&create_idea(&c, &id(&p), json!({"title": "Built", "description": "T"})).await);
+    let source = id(&create_idea(&c, &id(&p), json!({"title": "Same", "description": "S text"})).await);
+    exec(&s, "UPDATE idea_ticket SET stage = 'building' WHERE id = ?", &[json!(target)]).await;
+
+    let away = c.post(&format!("{API}/{target}/merge"), json!({"into_id": source})).await;
+    let merged = c.post(&format!("{API}/{source}/merge"), json!({"into_id": target})).await;
+
+    assert_eq!((away.status, code(&away)), (409, json!("not_allowed")));
+    assert_eq!(merged.status, 200, "{}", merged.text());
+    assert_eq!(merged.json()["stage"], "building");
+    let undone = c.post_empty(&format!("{API}/{target}/undo-merge")).await.json();
+    assert_eq!((undone["stage"].clone(), undone["body"].clone()), (json!("building"), json!("T")));
+}
+
+#[tokio::test]
+async fn undoing_a_keep_takes_back_its_project_and_tags_and_the_place_in_the_inbox() {
+    guard!("undoing_a_keep_takes_back_its_project_and_tags_and_the_place_in_the_inbox");
+    let s = Server::start().await;
+    let c = s.client();
+    let p = create_project(&c).await;
+    let idea = c.post(API, json!({"title": "No project yet", "tags": ["old"]})).await.json();
+    let path = format!("{API}/{}", id(&idea));
+    let keep = json!({"to": "exploring", "project_id": id(&p), "tags": ["old", "new"]});
+
+    let kept = c.post(&format!("{path}/stage"), keep.clone()).await.json();
+    let undone = c.post_empty(&format!("{path}/undo")).await.json();
+    assert_eq!((kept["project_id"].clone(), kept["tags"].clone()), (p["id"].clone(), json!(["old", "new"])));
+    for field in ["stage", "project_id", "tags", "stage_changed_at"] {
+        assert_eq!(undone[field], idea[field], "{field}");
+    }
+
+    // tags written after the decision are not the undo's to take
+    c.post(&format!("{path}/stage"), keep).await;
+    c.patch(&format!("{path}/page"), json!({"tags": ["mine"]})).await;
+    let undone = c.post_empty(&format!("{path}/undo")).await.json();
+    assert_eq!((undone["stage"].clone(), undone["tags"].clone()), (json!("inbox"), json!(["mine"])));
+}
+
+#[tokio::test]
+async fn an_undo_that_names_its_move_leaves_a_later_one_alone() {
+    guard!("an_undo_that_names_its_move_leaves_a_later_one_alone");
+    let s = Server::start().await;
+    let c = s.client();
+    let p = create_project(&c).await;
+    let path = format!("{API}/{}", id(&create_idea(&c, &id(&p), json!({"title": "Two people"})).await));
+    let kept = c.post(&format!("{path}/stage"), json!({"to": "exploring"})).await.json();
+    let theirs = c.post(&format!("{path}/stage"), json!({"to": "ready", "force": true})).await.json();
+    let at = |idea: &Value| idea["stage_changed_at"].as_str().expect("time").replace('+', "%2B");
+
+    let refused = c.post_empty(&format!("{path}/undo?at={}", at(&kept))).await;
+    assert_eq!((refused.status, code(&refused)), (409, json!("nothing_to_undo")));
+    assert_eq!(c.get(&path).await.json()["stage"], "ready");
+    let undone = c.post_empty(&format!("{path}/undo?at={}", at(&theirs))).await;
+    assert_eq!(undone.json()["stage"], "exploring");
+}
+
+#[tokio::test]
+async fn parking_several_ideas_parks_all_or_none() {
+    guard!("parking_several_ideas_parks_all_or_none");
+    let s = Server::start().await;
+    let c = s.client();
+    let p = create_project(&c).await;
+    let one = id(&create_idea(&c, &id(&p), json!({"title": "Waiting"})).await);
+    let gone = id(&create_idea(&c, &id(&p), json!({"title": "Archived meanwhile"})).await);
+    c.post(&format!("{API}/{gone}/stage"), json!({"to": "archived", "archive_reason": "other"})).await;
+
+    let body = json!({"ids": [one, gone], "park_until": "2999-01-01"});
+    let refused = c.post(&format!("{API}/park-many"), body).await;
+
+    assert_eq!((refused.status, code(&refused)), (409, json!("not_allowed")));
+    assert_eq!(c.get(&format!("{API}/{one}")).await.json()["stage"], "inbox");
+}
+
+#[tokio::test]
+async fn an_idea_back_from_parked_enters_the_inbox_the_day_it_returns() {
+    guard!("an_idea_back_from_parked_enters_the_inbox_the_day_it_returns");
+    let s = Server::start().await;
+    let c = s.client();
+    let p = create_project(&c).await;
+    let idea = id(&create_idea(&c, &id(&p), json!({"title": "Voice notes"})).await);
+    let old = kb_base::time::iso(&(Utc::now() - Duration::days(40)));
+    c.post(&format!("{API}/{idea}/stage"), json!({"to": "parked", "park_until": "2999-01-01", "park_note": "wait"}))
+        .await;
+    exec(
+        &s,
+        "UPDATE idea_ticket SET park_until = '2020-01-01', created_at = ?, stage_changed_at = ? WHERE id = ?",
+        &[json!(old), json!(old), json!(idea)],
+    )
+    .await;
+
+    let rows = c.get(&format!("{API}/space?scope=all&stage=inbox")).await.json();
+
+    let row = &rows.as_array().expect("rows")[0];
+    assert_eq!((row["stage"].clone(), row["park_note"].clone()), (json!("inbox"), json!("wait")));
+    assert!(row["stage_changed_at"].as_str().expect("time") > old.as_str(), "{row}");
+    assert_eq!(row["warnings"], json!([]), "it has not been waiting for 40 days");
+}
+
+#[tokio::test]
 async fn test_a_merge_cannot_be_undone_after_ten_minutes() {
     guard!("test_a_merge_cannot_be_undone_after_ten_minutes");
     let s = Server::start().await;

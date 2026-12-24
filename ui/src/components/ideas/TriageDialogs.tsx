@@ -1,6 +1,5 @@
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { extractError } from '../../api/extractError';
 import {
   ideaRuleError,
   useIdeaList,
@@ -11,13 +10,14 @@ import {
   useTagSuggestions,
 } from '../../api/ideas';
 import { useProjects } from '../../api/projects';
-import type { ArchiveReason, Idea } from '../../types/idea';
+import type { ArchiveReason, Idea, IdeaStage } from '../../types/idea';
 import { ARCHIVE_REASON_LABELS, STAGE_LABELS } from '../../types/idea';
 import { FooterNote, ModalShell, Spacer } from '../docs/docsShared';
-import { StagePill, dateIn } from './ideaShared';
+import { dateIn, shortDate } from './ideaShared';
+import type { Undoable } from './ideaUndo';
 import { LineIcon } from '../ui/LineIcon';
 import { MenuSelect, type MenuOption } from '../ui/MenuSelect';
-import { IdeaIcon } from './ideaIcons';
+import { IdeaIcon, type IdeaIconName } from './ideaIcons';
 import { keptKey, useIdeaAiStatus } from '../../api/ideaAi';
 import { useSuggestOnKeep } from './IdeaAiPanel';
 
@@ -26,8 +26,96 @@ type Subject = Pick<Idea, 'id' | 'title' | 'projectId' | 'tags' | 'body' | 'desc
 interface DialogProps {
   idea: Subject;
   onClose: () => void;
-  /** Called after the server accepted the decision, with the toast text for the Undo. */
-  onDone: (message: string, undo?: 'move' | 'merge', targetId?: string) => void;
+  /** Called after the server accepted the decision, with what it takes to undo it. */
+  onDone: (done: Undoable) => void;
+}
+
+/** What undoes the move the server just answered with. */
+function moved(message: string, idea: Subject, answer: Idea): Undoable {
+  return {
+    kind: 'move',
+    message,
+    ideas: [{ id: idea.id, title: idea.title, at: answer.stageChangedAt }],
+    when: Date.now(),
+  };
+}
+
+/**
+ * The frame of the four decisions (design/images/idea-capture-triage/06): the question, its fields, Cancel and the
+ * decision. Enter decides from anywhere but another button, a list or a note, so a decision needs no mouse.
+ */
+function DecisionDialog({
+  title,
+  subtitle,
+  action,
+  icon,
+  danger,
+  disabled,
+  error,
+  onSubmit,
+  onClose,
+  children,
+}: {
+  title: string;
+  subtitle: string;
+  /** The word on the button that decides. */
+  action: string;
+  icon?: IdeaIconName;
+  danger?: boolean;
+  disabled: boolean;
+  error: string | null;
+  onSubmit: () => void;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <ModalShell
+      width={360}
+      ariaLabel={title}
+      title={title}
+      subtitle={subtitle}
+      onClose={onClose}
+      plain
+      trapFocus
+      footer={
+        <>
+          <Spacer />
+          <button type="button" className="is-btn is-btn-md" onClick={onClose}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className={`is-btn is-btn-md ${danger ? 'is-btn-danger-solid' : 'is-btn-primary'}`}
+            onClick={onSubmit}
+            disabled={disabled}
+          >
+            {icon && <IdeaIcon name={icon} size={13} strokeWidth={2} />}
+            {action}
+          </button>
+        </>
+      }
+    >
+      <div
+        className="is-root is-dlg-body is-decide"
+        onKeyDown={(e) => {
+          const t = e.target as HTMLElement;
+          // a pill already picked has nothing left to do with Enter
+          const picked = t.getAttribute('aria-pressed') === 'true' || t.getAttribute('aria-checked') === 'true';
+          if (e.key !== 'Enter' || e.defaultPrevented || e.nativeEvent.isComposing) return;
+          if (/^(TEXTAREA|SELECT)$/.test(t.tagName) || (t.tagName === 'BUTTON' && !picked)) return;
+          e.preventDefault();
+          if (!disabled) onSubmit();
+        }}
+      >
+        {children}
+        {error && (
+          <span className="is-decide-error" role="alert">
+            {error}
+          </span>
+        )}
+      </div>
+    </ModalShell>
+  );
 }
 
 /** The select that picks a project, or "No project". */
@@ -37,17 +125,20 @@ export function ProjectSelect({
   autoFocus,
   noneLabel = 'No project',
   label = 'Project',
+  dot,
 }: {
   value: string | null;
   onChange: (id: string | null) => void;
   autoFocus?: boolean;
+  /** Draws the project's colour before its name and leaves out the key, as the Keep dialog does. */
+  dot?: boolean;
   /** What the empty choice reads ("Choose a project…" where one has to be picked). */
   noneLabel?: string;
   /** The field's accessible name. */
   label?: string;
 }) {
   const { data: projects = [] } = useProjects();
-  return (
+  const select = (
     <select
       className="is-select"
       autoFocus={autoFocus}
@@ -59,10 +150,19 @@ export function ProjectSelect({
       <option value="">{noneLabel}</option>
       {projects.map((p) => (
         <option key={p.id} value={p.id}>
-          {p.name} ({p.prefix})
+          {dot ? p.name : `${p.name} (${p.prefix})`}
         </option>
       ))}
     </select>
+  );
+  if (!dot) return select;
+  const color = projects.find((p) => p.id === value)?.color;
+  return (
+    <span className={`is-project-field ${color ? 'is-project-field-dot' : ''}`}>
+      {color && <span className="is-dot" style={{ background: color }} />}
+      {select}
+      <LineIcon name="chevronDown" size={13} />
+    </span>
   );
 }
 
@@ -276,89 +376,124 @@ export function TagInput({
   );
 }
 
+/** The tags of Keep: chips to click away, and "+ tag", which turns into a field when it is wanted. */
+function KeepTags({ tags, onChange }: { tags: string[]; onChange: (tags: string[]) => void }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const add = () => {
+    const t = (draft ?? '').trim().toLowerCase();
+    if (t && !tags.includes(t)) onChange([...tags, t]);
+    setDraft(null);
+  };
+  return (
+    <div className="is-keep-tags">
+      {tags.map((t) => (
+        <button
+          key={t}
+          type="button"
+          className="is-tag-solid"
+          aria-label={`Remove ${t}`}
+          title={`Remove ${t}`}
+          onClick={() => onChange(tags.filter((x) => x !== t))}
+        >
+          {t}
+          <LineIcon name="close" size={10} />
+        </button>
+      ))}
+      {draft === null ? (
+        <button type="button" className="is-tag-add" onClick={() => setDraft('')}>
+          + tag
+        </button>
+      ) : (
+        <input
+          className="is-tagin"
+          aria-label="Add a tag"
+          autoFocus
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={add}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ',') {
+              e.preventDefault();
+              add();
+            }
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+/** How many suggested tags Keep starts with. */
+const KEEP_TAGS = 3;
+
 /**
- * Keep: start exploring the idea. The project and tags can be set in the same step. While AI help is on, a switch
- * (off by default, ICT-5) asks the Idea AI to draft the problem and assumptions once it is kept: the same Shape
- * requests as Shape with AI, whose drafts wait on the idea's page.
+ * Keep: start exploring the idea. The project and tags can be set in the same step; an idea without tags starts with
+ * the suggested ones. While AI help is on, a switch (off by default, ICT-5) asks the Idea AI to draft the problem and
+ * assumptions once it is kept: the same Shape requests as Shape with AI, whose drafts wait on the idea's page.
  */
 export function KeepDialog({ idea, onClose, onDone }: DialogProps) {
   const move = useMoveIdea();
   const [projectId, setProjectId] = useState<string | null>(idea.projectId);
-  const [tags, setTags] = useState<string[]>(idea.tags);
+  // null: not touched yet, so what is suggested shows
+  const [picked, setPicked] = useState<string[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [suggest, setSuggest] = useState(false);
   const ai = useIdeaAiStatus(projectId).data;
   const aiOn = ai?.state === 'on';
   const suggestOnKeep = useSuggestOnKeep();
-  const suggestions = useTagSuggestions(`${idea.title} ${idea.description}`, idea.id).data ?? [];
+  const suggestions = useTagSuggestions(`${idea.title} ${idea.body || idea.description}`, idea.id).data ?? [];
+  const tags = picked ?? (idea.tags.length ? idea.tags : suggestions.slice(0, KEEP_TAGS));
 
   async function submit() {
     setError(null);
     try {
-      await move.mutateAsync({
+      const kept = await move.mutateAsync({
         id: idea.id,
         to: 'exploring',
         via: 'Keep',
         projectId: projectId && projectId !== idea.projectId ? projectId : undefined,
         tags: tags.join() === idea.tags.join() ? undefined : tags,
       });
-      onDone(`Kept “${idea.title}”: Exploring`, 'move');
+      onDone(moved(`Kept “${idea.title}”`, idea, kept));
       if (suggest && aiOn) void suggestOnKeep(idea.id, idea.title);
     } catch (e) {
-      setError(extractError(e));
+      setError(ideaRuleError(e).message);
     }
   }
 
   return (
-    <ModalShell
-      width={440}
-      ariaLabel="Keep this idea"
+    <DecisionDialog
       title="Keep this idea"
       subtitle="It moves to Exploring. You can open the page right away."
+      action="Keep"
+      disabled={move.isPending}
+      error={error}
+      onSubmit={submit}
       onClose={onClose}
-      footer={
-        <>
-          {error && <FooterNote>{error}</FooterNote>}
-          <Spacer />
-          <button type="button" className="is-btn" onClick={onClose}>
-            Cancel
-          </button>
-          <button type="button" className="is-btn is-btn-primary" onClick={submit} disabled={move.isPending}>
-            Keep
-          </button>
-        </>
-      }
     >
-      <div className="is-root is-dlg-body" style={{ flex: 'none', background: 'transparent' }}>
-        <div className="is-field">
-          <span className="is-label">Project</span>
-          <ProjectSelect value={projectId} onChange={setProjectId} />
-          <span className="is-muted">
-            Or “No project”. You can explore it either way, but promoting needs a project.
-          </span>
-        </div>
-        <div className="is-field">
-          <span className="is-label">Tags</span>
-          <TagInput tags={tags} onChange={setTags} suggestions={suggestions} />
-        </div>
-        {aiOn && (
-          <label
-            className="is-advice-switch"
-            style={{ padding: '9px 10px', borderRadius: 8, background: '#F6FAF7', gap: 10, fontSize: 12.5 }}
-          >
-            <input
-              type="checkbox"
-              role="switch"
-              checked={suggest}
-              onChange={(e) => setSuggest(e.target.checked)}
-              data-testid="keep-suggest"
-              aria-label="Ask the Idea AI to suggest a problem statement and assumptions"
-            />
-            <span>Ask the Idea AI to suggest a problem statement and assumptions</span>
-          </label>
-        )}
+      <div className="is-field">
+        <span className="is-dlg-label">Project</span>
+        <ProjectSelect dot value={projectId} onChange={setProjectId} />
+        <span className="is-muted">Or “No project”. You can explore it either way, but promoting needs a project.</span>
       </div>
-    </ModalShell>
+      <div className="is-field">
+        <span className="is-dlg-label">Tags</span>
+        <KeepTags tags={tags} onChange={setPicked} />
+      </div>
+      {aiOn && (
+        <label className="is-advice-switch is-keep-ai">
+          <input
+            type="checkbox"
+            role="switch"
+            checked={suggest}
+            onChange={(e) => setSuggest(e.target.checked)}
+            data-testid="keep-suggest"
+            aria-label="Ask an AI member to suggest a problem statement and assumptions"
+          />
+          <span>Ask an AI member to suggest a problem statement and assumptions</span>
+        </label>
+      )}
+    </DecisionDialog>
   );
 }
 
@@ -369,14 +504,16 @@ function longDate(iso: string): string {
   return d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
 }
 
+/** "In a month", which is also what "Park all for a month" means. */
+export const PARK_MONTH = 30;
 const PARK_CHOICES = [
   { label: 'Next week', days: 7 },
-  { label: 'In a month', days: 30 },
+  { label: 'In a month', days: PARK_MONTH },
   { label: 'In 3 months', days: 90 },
 ];
 
 /** Park: "for good ideas at a bad time". It returns to the Inbox on the chosen date. */
-export function ParkDialog({ idea, days = 7, onClose, onDone }: DialogProps & { days?: number }) {
+export function ParkDialog({ idea, days = PARK_MONTH, onClose, onDone }: DialogProps & { days?: number }) {
   const move = useMoveIdea();
   const [date, setDate] = useState(dateIn(days));
   const dateRef = useRef<HTMLInputElement>(null);
@@ -386,283 +523,273 @@ export function ParkDialog({ idea, days = 7, onClose, onDone }: DialogProps & { 
   async function submit() {
     setError(null);
     try {
-      await move.mutateAsync({
+      const parked = await move.mutateAsync({
         id: idea.id,
         to: 'parked',
         parkUntil: date,
         parkNote: note.trim() || undefined,
         via: 'Park',
       });
-      onDone(`Parked “${idea.title}” until ${date}`, 'move');
+      onDone(moved(`Parked “${idea.title}” until ${shortDate(date)}`, idea, parked));
     } catch (e) {
-      setError(extractError(e));
+      setError(ideaRuleError(e).message);
     }
   }
 
   return (
-    <ModalShell
-      width={420}
-      ariaLabel="Park this idea"
+    <DecisionDialog
       title="Park this idea"
       subtitle="For good ideas at a bad time."
+      action="Park"
+      icon="bars"
+      disabled={move.isPending || !date}
+      error={error}
+      onSubmit={submit}
       onClose={onClose}
-      footer={
-        <>
-          {error && <FooterNote>{error}</FooterNote>}
-          <Spacer />
-          <button type="button" className="is-btn" onClick={onClose}>
-            Cancel
-          </button>
-          <button type="button" className="is-btn is-btn-primary" onClick={submit} disabled={move.isPending || !date}>
-            Park
-          </button>
-        </>
-      }
     >
-      <div className="is-root is-dlg-body" style={{ flex: 'none', background: 'transparent' }}>
-        <div className="is-field">
-          <span className="is-label">Bring it back</span>
-          <div className="is-radio-row">
-            {PARK_CHOICES.map((c) => (
-              <button
-                key={c.label}
-                type="button"
-                className="is-choice"
-                aria-pressed={date === dateIn(c.days)}
-                onClick={() => setDate(dateIn(c.days))}
-              >
-                {c.label}
-              </button>
-            ))}
+      <div className="is-field">
+        <span className="is-dlg-label">Bring it back</span>
+        <div className="is-radio-row">
+          {PARK_CHOICES.map((c) => (
             <button
+              key={c.label}
               type="button"
               className="is-choice"
-              aria-pressed={!PARK_CHOICES.some((c) => date === dateIn(c.days))}
-              data-testid="park-pick-date"
-              onClick={() => {
-                const input = dateRef.current;
-                if (!input) return;
-                input.focus();
-                try {
-                  input.showPicker?.();
-                } catch {
-                  /* the browser has no picker to show: the field has the focus */
-                }
-              }}
+              aria-pressed={date === dateIn(c.days)}
+              onClick={() => setDate(dateIn(c.days))}
             >
-              Pick a date
+              {c.label}
             </button>
-          </div>
-          <label className="is-date-field">
-            <IdeaIcon name="calendar" size={14} color="#5B6B60" />
-            <span className="is-date-text">{longDate(date)}</span>
-            <input
-              ref={dateRef}
-              className="is-date-native"
-              type="date"
-              value={date}
-              min={dateIn(0)}
-              onChange={(e) => setDate(e.target.value)}
-              aria-label="Pick a date"
-            />
-          </label>
+          ))}
+          <button
+            type="button"
+            className="is-choice"
+            aria-pressed={!PARK_CHOICES.some((c) => date === dateIn(c.days))}
+            data-testid="park-pick-date"
+            onClick={() => {
+              const input = dateRef.current;
+              if (!input) return;
+              input.focus();
+              try {
+                input.showPicker?.();
+              } catch {
+                /* the browser has no picker to show: the field has the focus */
+              }
+            }}
+          >
+            Pick a date
+          </button>
         </div>
-        <div className="is-field">
-          <span className="is-label">Note (optional)</span>
-          <input
-            className="is-input"
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            placeholder="Why now is a bad time"
-          />
-        </div>
-        <span className="is-muted">
-          It leaves the lists and returns to your Inbox on that day, marked “Back from parked”.
-        </span>
       </div>
-    </ModalShell>
+      <label className="is-date-field">
+        <IdeaIcon name="calendar" size={14} color="#5B6B60" />
+        <span className="is-date-text">{longDate(date)}</span>
+        <input
+          ref={dateRef}
+          className="is-date-native"
+          type="date"
+          value={date}
+          min={dateIn(0)}
+          onChange={(e) => setDate(e.target.value)}
+          aria-label="Pick a date"
+        />
+      </label>
+      <input
+        className="is-input"
+        value={note}
+        onChange={(e) => setNote(e.target.value)}
+        aria-label="Note (optional)"
+        placeholder="Add a note (optional)"
+      />
+      <span className="is-muted">
+        It leaves the lists and returns to your Inbox on that day, marked “Back from parked”.
+      </span>
+    </DecisionDialog>
   );
 }
 
 /** Archive: not doing it. The reason is kept so the same idea is not rebuilt by accident. */
 export function ArchiveDialog({ idea, onClose, onDone }: DialogProps) {
   const move = useMoveIdea();
-  const [reason, setReason] = useState<ArchiveReason | null>(null);
+  const [reason, setReason] = useState<ArchiveReason>('already_exists');
   const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   async function submit() {
-    if (!reason) return;
     setError(null);
     try {
-      await move.mutateAsync({
+      const archived = await move.mutateAsync({
         id: idea.id,
         to: 'archived',
         archiveReason: reason,
         archiveNote: note.trim() || undefined,
         via: 'Archive',
       });
-      onDone(`Archived “${idea.title}”`, 'move');
+      onDone(moved(`Archived “${idea.title}”`, idea, archived));
     } catch (e) {
-      setError(extractError(e));
+      setError(ideaRuleError(e).message);
     }
   }
 
   return (
-    <ModalShell
-      width={440}
-      ariaLabel="Archive this idea"
+    <DecisionDialog
       title="Archive this idea"
       subtitle="The reason is kept so the same idea is not rebuilt by accident."
+      action="Archive"
+      icon="archive"
+      danger
+      disabled={move.isPending}
+      error={error}
+      onSubmit={submit}
       onClose={onClose}
-      footer={
-        <>
-          {error && <FooterNote>{error}</FooterNote>}
-          <Spacer />
-          <button type="button" className="is-btn" onClick={onClose}>
-            Cancel
-          </button>
-          <button type="button" className="is-btn is-btn-danger" onClick={submit} disabled={!reason || move.isPending}>
-            Archive
-          </button>
-        </>
-      }
     >
-      <div className="is-root is-dlg-body" style={{ flex: 'none', background: 'transparent' }}>
-        <div className="is-field">
-          <span className="is-label">Why?</span>
-          <div className="is-radio-row" role="radiogroup" aria-label="Reason">
-            {(Object.keys(ARCHIVE_REASON_LABELS) as ArchiveReason[]).map((r) => (
-              <button
-                key={r}
-                type="button"
-                role="radio"
-                aria-checked={reason === r}
-                className="is-choice"
-                aria-pressed={reason === r}
-                onClick={() => setReason(r)}
-              >
-                {ARCHIVE_REASON_LABELS[r]}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="is-field">
-          <span className="is-label">Note (optional)</span>
-          <textarea
-            className="is-textarea"
-            rows={3}
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            placeholder="Others will see it when they search."
-          />
+      <div className="is-field">
+        <span className="is-dlg-label">Why?</span>
+        <div className="is-radio-row" role="radiogroup" aria-label="Reason">
+          {(Object.keys(ARCHIVE_REASON_LABELS) as ArchiveReason[]).map((r) => (
+            <button
+              key={r}
+              type="button"
+              role="radio"
+              aria-checked={reason === r}
+              className="is-choice"
+              onClick={() => setReason(r)}
+            >
+              {ARCHIVE_REASON_LABELS[r]}
+            </button>
+          ))}
         </div>
       </div>
-    </ModalShell>
+      <textarea
+        className="is-textarea"
+        rows={2}
+        value={note}
+        onChange={(e) => setNote(e.target.value)}
+        aria-label="Note (optional)"
+        placeholder="Add a note (optional). Others will see it when they search."
+      />
+    </DecisionDialog>
   );
 }
+
+/** The stages an idea can be merged into: a Building idea still takes text in, a closed one does not. */
+export const MERGE_TARGETS: IdeaStage[] = ['inbox', 'exploring', 'ready', 'building', 'parked'];
+
+/** How alike two ideas have to be to be offered as the same one. */
+export const SAME_IDEA = 0.4;
 
 /** Merge into another idea: its text and source are added there and you count as a +1. */
 export function MergeDialog({ idea, onClose, onDone }: DialogProps) {
   const merge = useMergeIdea();
   const [q, setQ] = useState('');
-  const [target, setTarget] = useState<string | null>(null);
+  const [picked, setPicked] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const searching = q.trim().length > 1;
   const similarQuery = useSimilar(`${idea.title} ${idea.body || idea.description}`, {
     exclude: idea.id,
     kinds: ['idea'],
+    limit: 20,
   });
   const similar = useMemo(() => similarQuery.data ?? [], [similarQuery.data]);
-  const search = useIdeaList({ scope: 'all', q, sort: 'updated' }, q.trim().length > 1);
+  const search = useIdeaList({ scope: 'all', q, sort: 'updated' }, searching);
   const scores = useMemo(() => new Map(similar.map((s) => [s.id, s.score])), [similar]);
 
   const candidates = useMemo(() => {
-    const fromSearch = (search.data ?? []).filter(
-      (i) => i.id !== idea.id && !['archived', 'building', 'shipped'].includes(i.stage),
-    );
-    if (q.trim().length > 1) return fromSearch.map((i) => ({ id: i.id, title: i.title, stage: i.stage }));
-    return similar
-      .filter((s) => s.stage && !['archived', 'building', 'shipped'].includes(s.stage))
-      .map((s) => ({ id: s.id, title: s.title, stage: s.stage! }));
-  }, [search.data, similar, q, idea.id]);
+    const found: { id: string; title: string; stage?: IdeaStage; canEdit?: boolean }[] = searching
+      ? [...(search.data ?? [])].sort((a, b) => (scores.get(b.id) ?? 0) - (scores.get(a.id) ?? 0))
+      : similar.slice(0, 5);
+    return found.filter((i) => i.id !== idea.id && i.canEdit !== false && i.stage && MERGE_TARGETS.includes(i.stage));
+  }, [search.data, similar, scores, searching, idea.id]);
+  // the best match stands ready; with no search and nothing much alike, nobody is picked for you
+  const first = candidates[0];
+  const ready = first && (searching || (scores.get(first.id) ?? 0) >= SAME_IDEA) ? first : undefined;
+  const target = candidates.find((c) => c.id === picked) ?? ready;
+  // rows of the search before are still shown while the next ones load: they are not what was asked for
+  const stale = searching && search.isPlaceholderData;
 
   async function submit() {
     if (!target) return;
     setError(null);
     try {
-      await merge.mutateAsync({ id: idea.id, intoId: target });
-      onDone(`Merged “${idea.title}” into ${target}`, 'merge', target);
+      await merge.mutateAsync({ id: idea.id, intoId: target.id });
+      onDone({
+        kind: 'merge',
+        message: `Merged “${idea.title}” into “${target.title}”`,
+        ideas: [{ id: idea.id, title: idea.title, at: null }],
+        targetId: target.id,
+        when: Date.now(),
+      });
     } catch (e) {
-      setError(extractError(e));
+      setError(ideaRuleError(e).message);
     }
   }
 
+  function step(by: number) {
+    const at = candidates.findIndex((c) => c.id === target?.id);
+    const next = candidates[Math.max(0, Math.min(candidates.length - 1, at + by))];
+    if (!next) return;
+    setPicked(next.id);
+    listRef.current?.querySelector(`[data-pick="${next.id}"]`)?.scrollIntoView({ block: 'nearest' });
+  }
+
   return (
-    <ModalShell
-      width={480}
-      ariaLabel="Merge into another idea"
+    <DecisionDialog
       title="Merge into another idea"
       subtitle="Also works across Inbox and active ideas."
+      action="Merge"
+      icon="merge"
+      disabled={!target || stale || merge.isPending}
+      error={error}
+      onSubmit={submit}
       onClose={onClose}
-      footer={
-        <>
-          {error ? (
-            <FooterNote>{error}</FooterNote>
-          ) : (
-            <FooterNote>You can undo a merge for 10 minutes after.</FooterNote>
-          )}
-          <Spacer />
-          <button type="button" className="is-btn" onClick={onClose}>
-            Cancel
-          </button>
-          <button
-            type="button"
-            className="is-btn is-btn-primary"
-            onClick={submit}
-            disabled={!target || merge.isPending}
-          >
-            Merge
-          </button>
-        </>
-      }
     >
-      <div className="is-root is-dlg-body" style={{ flex: 'none', background: 'transparent' }}>
+      <div className="is-merge-search">
+        <IdeaIcon name="search" size={14} color="#5B6B60" />
         <input
           className="is-input"
           value={q}
           onChange={(e) => setQ(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+            e.preventDefault();
+            step(e.key === 'ArrowDown' ? 1 : -1);
+          }}
           placeholder="Search ideas to merge into"
           aria-label="Search ideas"
           autoFocus
         />
-        <div className="is-pick-list" role="radiogroup" aria-label="Idea to merge into" style={{ marginTop: 10 }}>
-          {candidates.length === 0 && (
-            <span className="is-muted">
-              {q.trim().length > 1 ? 'No idea found.' : 'No similar idea found. Search by title.'}
-            </span>
-          )}
+      </div>
+      {candidates.length === 0 ? (
+        <span className="is-muted" role="status">
+          {searching
+            ? search.isFetching
+              ? 'Searching…'
+              : 'No idea found.'
+            : 'No similar idea found. Search by title.'}
+        </span>
+      ) : (
+        <div ref={listRef} className="is-merge-list" role="radiogroup" aria-label="Idea to merge into">
           {candidates.map((c) => (
             <button
               key={c.id}
               type="button"
               role="radio"
-              aria-checked={target === c.id}
-              className="is-pick"
-              onClick={() => setTarget(c.id)}
+              aria-checked={target?.id === c.id}
+              className="is-merge-pick"
+              data-pick={c.id}
+              onClick={() => setPicked(c.id)}
             >
-              <span className="is-grow">{c.title}</span>
-              <StagePill stage={c.stage} />
-              {scores.has(c.id) && (
-                <span className="is-muted">{Math.round((scores.get(c.id) ?? 0) * 100)}% similar</span>
-              )}
+              <b>{c.title}</b>
+              <span className="is-muted">
+                {c.stage && STAGE_LABELS[c.stage]}
+                {scores.has(c.id) && ` · ${Math.round((scores.get(c.id) ?? 0) * 100)}% similar`}
+              </span>
             </button>
           ))}
         </div>
-        <p className="is-muted" style={{ marginTop: 10 }}>
-          Merging adds this text and its source to that idea and counts you as a +1. Nothing is lost: this idea is
-          archived as merged ({STAGE_LABELS[idea.stage]} now).
-        </p>
-      </div>
-    </ModalShell>
+      )}
+      <span className="is-muted">You can undo a merge for 10 minutes after.</span>
+    </DecisionDialog>
   );
 }

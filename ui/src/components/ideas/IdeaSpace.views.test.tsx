@@ -26,6 +26,8 @@ const row = (n: number, stage: IdeaStage, over: Partial<IdeaRow> = {}): IdeaRow 
     source: 'manual',
     sourceRef: {},
     tags: [],
+    activityTrail: [],
+    createdAt: new Date().toISOString(),
     voters: [],
     warnings: [],
     assumptions: [],
@@ -46,9 +48,11 @@ let rows: IdeaRow[] = [];
 /** The projects the server has counts for: those with an idea. */
 let counted: string[] = [];
 const ok = (data: unknown) => Promise.resolve({ data });
-/** What the last call of the list route asked for. */
+/** What the last call of the list route asked for, beside the Inbox (read only to say what has waited too long). */
 const asked = () =>
-  http.get.mock.calls.filter(([u]) => String(u).endsWith('/space')).slice(-1)[0][1].params as Record<string, unknown>;
+  http.get.mock.calls
+    .filter(([u, o]) => String(u).endsWith('/space') && String(o.params.stage) !== 'inbox')
+    .slice(-1)[0][1].params as Record<string, unknown>;
 
 function open(currentProjectId = 'p1', onOpenTicket = vi.fn()) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });

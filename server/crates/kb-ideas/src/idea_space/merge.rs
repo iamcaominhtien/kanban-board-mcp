@@ -9,9 +9,7 @@ use kb_doctext::pystr::rstrip;
 use serde_json::{Map, Value, json};
 
 use super::stages::{close_advice, snapshot};
-use super::{
-    get, get_for_edit, get_or_raise, json_or, legacy_status_for_stage, now, record_set_aside, save, write_body,
-};
+use super::{get, get_for_edit, get_or_raise, json_or, legacy_status_for_stage, now, save, write_body};
 use crate::error::{Error, rule_error, value_error};
 use crate::idea_tickets::{add_trail, reload};
 use crate::model::Idea;
@@ -20,9 +18,11 @@ use crate::model::Idea;
 pub const MERGE_UNDO_MINUTES: i64 = 10;
 
 /// Merge an idea into another: its text and source are added to the target, the votes carry over, and the source is
-/// archived as merged. The merge can be undone for `MERGE_UNDO_MINUTES`. Returns the target idea.
+/// archived as merged. The merge can be undone for `MERGE_UNDO_MINUTES`, also when others follow it into the same
+/// target. Returns the target idea.
 ///
-/// Fails with `IdeaRuleError`: `merge_self`, `not_allowed` (either idea is Building, Shipped or Archived).
+/// Fails with `IdeaRuleError`: `merge_self`, `not_allowed` (the source is Building, or either idea is Shipped or
+/// Archived). A Building idea can take another one in: its page stays open while the ticket is worked on.
 pub async fn merge(session: &Session, source_id: &str, target_id: &str, author: Option<&str>) -> Result<Idea, Error> {
     if source_id == target_id {
         return rule_error("merge_self", "An idea cannot be merged into itself");
@@ -35,8 +35,9 @@ pub async fn merge(session: &Session, source_id: &str, target_id: &str, author: 
     }
     let mut source = get_or_raise(session, source_id).await?;
     let mut target = get_or_raise(session, target_id).await?;
-    for idea in [&source, &target] {
-        if !super::OPEN_STAGES.contains(&idea.row.stage.as_str()) {
+    for (idea, takes) in [(&source, false), (&target, true)] {
+        let stage = idea.row.stage.as_str();
+        if !super::OPEN_STAGES.contains(&stage) && !(takes && stage == "building") {
             return rule_error("not_allowed", format!("{} is {} and cannot be merged", idea.row.id, idea.row.stage));
         }
     }
@@ -74,6 +75,11 @@ pub async fn merge(session: &Session, source_id: &str, target_id: &str, author: 
         piece.push_str(&format!("\n\n{line}"));
     }
     let merged = pytext::strip(&format!("{}{piece}", target.row.body)).to_string();
+    undo.insert("piece".into(), json!(pytext::strip(&piece)));
+    let earlier = still_undoable(&target.row.merge_undo);
+    if !earlier.is_empty() {
+        undo.insert("earlier".into(), json!(earlier));
+    }
     write_body(&mut target.row, merged, author);
     undo.insert("rev".into(), json!(target.row.body_rev));
     for voter in &added {
@@ -108,34 +114,106 @@ pub async fn merge(session: &Session, source_id: &str, target_id: &str, author: 
     reload(session, &target.row.id).await
 }
 
-/// Undo the last merge into `target_id`, within `MERGE_UNDO_MINUTES` of it.
+/// The merges into an idea that its `merge_undo` holds, newest first, each as one record without the ones before it.
+fn records(merge_undo: &str) -> Vec<Value> {
+    let mut newest = json_or(merge_undo, json!({}));
+    if !pyjson::truthy(&newest) {
+        return Vec::new();
+    }
+    let earlier = newest.as_object_mut().and_then(|record| record.remove("earlier"));
+    let mut out = vec![newest];
+    if let Some(Value::Array(earlier)) = earlier {
+        out.extend(earlier);
+    }
+    out
+}
+
+/// `records` that are young enough to be undone. The target's whole text is kept with the newest merge only: an older
+/// one is taken out of the text by its own piece.
+fn still_undoable(merge_undo: &str) -> Vec<Value> {
+    let mut out = records(merge_undo);
+    out.retain(|record| merged_at(record).is_ok_and(|at| !is_expired(at)));
+    for record in out.iter_mut().filter_map(Value::as_object_mut) {
+        record.remove("target_body");
+    }
+    out
+}
+
+/// When a recorded merge was made.
+fn merged_at(record: &Value) -> Result<chrono::DateTime<chrono::Utc>, Error> {
+    let Some(text) = get(record, "at").as_str() else {
+        return Err(Error::Other("KeyError: 'at'".to_string()));
+    };
+    match time::parse_iso(text) {
+        None => value_error(format!("Invalid isoformat string: {}", pytext::repr(text))),
+        Some(time::Parsed::Aware(at)) => Ok(at.with_timezone(&chrono::Utc)),
+        Some(_) => Err(Error::Other("can't subtract offset-naive and offset-aware datetimes".to_string())),
+    }
+}
+
+/// Whether a merge made at `at` is too old to undo.
+fn is_expired(at: chrono::DateTime<chrono::Utc>) -> bool {
+    chrono::Utc::now() - at > Duration::minutes(MERGE_UNDO_MINUTES)
+}
+
+/// `body` without the `piece` a merge added to it, or None when the piece is not there as it was written.
 ///
-/// Fails with `IdeaRuleError`: `nothing_to_undo` or `undo_expired`.
-pub async fn undo_merge(session: &Session, target_id: &str, author: Option<&str>) -> Result<Idea, Error> {
+/// The page editor lays a text out again when it saves (blank lines, line breaks, escapes), so spaces and backslashes
+/// are not compared. The piece has to fill whole lines: words typed into it or at the end of it make it another text.
+fn without_piece(body: &str, piece: &str) -> Option<String> {
+    let counts = |c: &char| !c.is_whitespace() && *c != '\\';
+    let wanted: Vec<char> = piece.chars().filter(counts).collect();
+    let have: Vec<(usize, char)> = body.char_indices().filter(|(_, c)| counts(c)).collect();
+    if wanted.is_empty() {
+        return None;
+    }
+    let at = have.windows(wanted.len()).rposition(|part| part.iter().map(|(_, c)| c).eq(&wanted))?;
+    let start = have[at].0;
+    let (last, c) = have[at + wanted.len() - 1];
+    let (before, after) = (&body[..start], &body[last + c.len_utf8()..]);
+    let same_line = |text: &str| !text.trim_matches([' ', '\t', '\r', '\\']).is_empty();
+    if same_line(before.rsplit('\n').next().unwrap_or("")) || same_line(after.split('\n').next().unwrap_or("")) {
+        return None;
+    }
+    let rest = after.split_once('\n').map_or("", |(_, rest)| rest).trim_start_matches(['\n', '\r']);
+    let before = before.trim_end();
+    Some(match (before.is_empty(), rest.trim().is_empty()) {
+        (_, true) => before.to_string(),
+        (true, false) => rest.to_string(),
+        (false, false) => format!("{before}\n\n{rest}"),
+    })
+}
+
+/// Undo a merge into `target_id`, within `MERGE_UNDO_MINUTES` of it: the last one, or the one of `source_id` when it is
+/// given. What was written in the target since stays: only the text the merge added is taken out, and when somebody has
+/// changed that text it stays too. A source that was brought back by hand in the meantime keeps its stage.
+///
+/// Fails with `IdeaRuleError`: `nothing_to_undo` or `undo_expired`. Nothing is changed when it fails.
+pub async fn undo_merge(
+    session: &Session,
+    target_id: &str,
+    source_id: Option<&str>,
+    author: Option<&str>,
+) -> Result<Idea, Error> {
+    let find = |merge_undo: &str| {
+        let records = records(merge_undo);
+        let at = records.iter().position(|r| source_id.is_none_or(|id| get(r, "source").as_str() == Some(id)))?;
+        Some((records, at))
+    };
     // both rows, in id order like `merge`, so a merge and an undo on one pair cannot wait for each other
     let seen = get_or_raise(session, target_id).await?;
-    let merged = json_or(&seen.row.merge_undo, json!({}));
     let mut ids = vec![target_id.to_string()];
-    ids.extend(get(&merged, "source").as_str().map(str::to_string));
+    ids.extend(find(&seen.row.merge_undo).and_then(|(all, at)| get(&all[at], "source").as_str().map(str::to_string)));
     ids.sort_unstable();
     for id in &ids {
         session.read_for_edit::<idea_ticket::Entity, _>(id.as_str()).await?;
     }
     let mut target = get_for_edit(session, target_id).await?;
-    let undo = json_or(&target.row.merge_undo, json!({}));
-    if !pyjson::truthy(&undo) {
+    let Some((mut records, position)) = find(&target.row.merge_undo) else {
         return rule_error("nothing_to_undo", "There is no merge to undo");
-    }
-    let Some(at_text) = get(&undo, "at").as_str() else {
-        return Err(Error::Other("KeyError: 'at'".to_string()));
     };
-    let Some(parsed) = time::parse_iso(at_text) else {
-        return value_error(format!("Invalid isoformat string: {}", pytext::repr(at_text)));
-    };
-    let time::Parsed::Aware(at) = parsed else {
-        return Err(Error::Other("can't subtract offset-naive and offset-aware datetimes".to_string()));
-    };
-    if chrono::Utc::now() - at.with_timezone(&chrono::Utc) > Duration::minutes(MERGE_UNDO_MINUTES) {
+    let undo = records.remove(position);
+    if is_expired(merged_at(&undo)?) {
         return rule_error(
             "undo_expired",
             format!("A merge can be undone for {MERGE_UNDO_MINUTES} minutes; after that, split it by hand"),
@@ -145,14 +223,23 @@ pub async fn undo_merge(session: &Session, target_id: &str, author: Option<&str>
     let key = |name: &str| -> Result<&Value, Error> {
         undo.get(name).ok_or_else(|| Error::Other(format!("KeyError: '{name}'")))
     };
-    let restored = key("target_body")?.as_str().unwrap_or("").to_string();
-    // text written since the merge is not the merge's to throw away: it is kept whole before the old text returns
-    let since = undo.get("rev").and_then(Value::as_i64) != Some(i64::from(target.row.body_rev));
-    if since && !target.row.body.is_empty() && target.row.body != restored {
-        let current = target.row.body.clone();
-        record_set_aside(&mut target.row, &current, &now, author);
+    let source_id = key("source")?.as_str().unwrap_or("").to_string();
+    let snap = key("source_snapshot")?;
+    let Some(stage) = get(snap, "stage").as_str() else {
+        return Err(Error::Other("KeyError: 'stage'".to_string()));
+    };
+    // read before anything is written: with the source gone, the target holds the only copy of its text
+    let mut source = get_for_edit(session, &source_id).await?;
+
+    let as_merged = undo.get("rev").and_then(Value::as_i64) == Some(i64::from(target.row.body_rev));
+    let restored = match get(&undo, "target_body").as_str().filter(|_| as_merged) {
+        Some(body) => Some(body.to_string()),
+        None => get(&undo, "piece").as_str().and_then(|piece| without_piece(&target.row.body, piece)),
+    };
+    let stays = restored.is_none() && target.row.body.contains(&format!("Merged from {source_id}:"));
+    if let Some(body) = restored {
+        write_body(&mut target.row, body, author);
     }
-    write_body(&mut target.row, restored, author);
     let voters: Vec<&str> =
         key("votes")?.as_array().map(|v| v.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
     for vote in target.vote_records.clone() {
@@ -160,32 +247,41 @@ pub async fn undo_merge(session: &Session, target_id: &str, author: Option<&str>
             vote.delete(session).await?;
         }
     }
-    target.row.merge_undo = "{}".to_string();
-    let source_id = key("source")?.as_str().unwrap_or("").to_string();
-    let label = format!("Undid the merge of {source_id}");
+    target.row.merge_undo = if records.is_empty() {
+        "{}".to_string()
+    } else {
+        let mut newest = records.remove(0).as_object().cloned().unwrap_or_default();
+        if !records.is_empty() {
+            newest.insert("earlier".into(), json!(records));
+        }
+        super::dumps_map(&newest)
+    };
+    let mut label = format!("Undid the merge of {source_id}");
+    if stays {
+        label.push_str("; its text was changed here, so it stays");
+    }
     let mut meta = Map::new();
     meta.insert("source".into(), json!(source_id));
     meta.insert("undo".into(), json!(true));
     add_trail(&mut target.row, &label, &now, author, Some("merge"), Some(meta), false);
     save(session, &mut target).await?;
 
-    let mut source = get_for_edit(session, &source_id).await?;
-    let snap = key("source_snapshot")?;
-    let Some(stage) = get(snap, "stage").as_str() else {
-        return Err(Error::Other("KeyError: 'stage'".to_string()));
-    };
-    source.row.stage = stage.to_string();
-    source.row.idea_status = match get(snap, "idea_status").as_str().filter(|s| !s.is_empty()) {
-        Some(status) => status.to_string(),
-        None => legacy_status_for_stage(stage)?.to_string(),
-    };
-    let text = |name: &str| get(snap, name).as_str().map(str::to_string);
-    source.row.park_until = text("park_until");
-    source.row.archive_reason = text("archive_reason");
-    source.row.archive_note = text("archive_note");
+    let still_merged = source.row.stage == "archived" && source.row.merged_into_id.as_deref() == Some(target_id);
+    if still_merged {
+        source.row.stage = stage.to_string();
+        source.row.idea_status = match get(snap, "idea_status").as_str().filter(|s| !s.is_empty()) {
+            Some(status) => status.to_string(),
+            None => legacy_status_for_stage(stage)?.to_string(),
+        };
+        let text = |name: &str| get(snap, name).as_str().map(str::to_string);
+        source.row.park_until = text("park_until");
+        source.row.archive_reason = text("archive_reason");
+        source.row.archive_note = text("archive_note");
+        // back where it was: in the Inbox it stands at its old place, not among what came in today
+        source.row.stage_changed_at = text("stage_changed_at").or_else(|| Some(now.clone()));
+    }
     source.row.merged_into_id = None;
     source.row.merged_at = None;
-    source.row.stage_changed_at = Some(now.clone());
     let label = format!("Merge into {} undone", target.row.id);
     let mut meta = Map::new();
     meta.insert("target".into(), json!(target.row.id));
@@ -224,4 +320,39 @@ pub async fn vote(session: &Session, idea_id: &str, voter: &str, on: bool) -> Re
         return Ok(idea);
     }
     save(session, &mut idea).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::without_piece;
+
+    const PIECE: &str = "---\n**Merged from IDEA-2: snake_case “ghi chú”**\n\none\ntwo\n\nSource: added by An";
+
+    #[test]
+    fn only_the_merged_piece_is_taken_out() {
+        let page = format!("mine\n\n{PIECE}\n\nwritten after");
+        assert_eq!(without_piece(&page, PIECE).as_deref(), Some("mine\n\nwritten after"));
+        assert_eq!(without_piece(PIECE, PIECE).as_deref(), Some(""));
+        assert_eq!(without_piece(&format!("{PIECE}\n\n    code"), PIECE).as_deref(), Some("    code"));
+    }
+
+    #[test]
+    fn the_layout_of_the_editor_does_not_hide_the_piece() {
+        let saved =
+            "mine, longer\n\n---\n\n**Merged from IDEA-2: snake\\_case “ghi chú”**\n\none two\n\nSource: added by An\n";
+        assert_eq!(without_piece(saved, PIECE).as_deref(), Some("mine, longer"));
+    }
+
+    #[test]
+    fn a_piece_somebody_wrote_in_stays() {
+        for page in [
+            format!("mine\n\n{PIECE} and me"),
+            format!("mine {PIECE}"),
+            PIECE.replace("two", "two and a half"),
+            "mine".to_string(),
+        ] {
+            assert_eq!(without_piece(&page, PIECE), None, "{page}");
+        }
+        assert_eq!(without_piece("mine", ""), None);
+    }
 }
