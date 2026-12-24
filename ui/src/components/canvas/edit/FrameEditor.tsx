@@ -52,6 +52,7 @@ import { preview, restore, sizeTo, startSize, type Resized, type Start } from '.
 import { runIn, type Run, type Typing } from './runs';
 import { FrameSession, idOf, type Make, type SettleStep } from './session';
 import { SIZES, placeOf, sizeAt, withSize } from './sizes';
+import { changedSince, pictureOf, type Picture } from './changed';
 import { HIDDEN, LOCKED, isGroup, isHidden, isLocked, kindOf, layerName, layersOf, outermost, underLock } from './tree';
 import {
   COMING,
@@ -1853,8 +1854,9 @@ export function FrameEditor(props: Props) {
       return;
     }
     const mine = all.length > 1 ? all.find((x) => x.contains(hit)) : undefined;
-    // the empty part of the page, or of a box that is not selected: a frame is drawn around things from here
-    if (!mine && !cur?.contains(hit) && (whole(hit) || (kindOf(hit) === 'container' && layersOf(hit).length)))
+    // the empty part of the page, or of a box that fills it: a frame is drawn around things from here. A drag on the
+    // empty part of any other box moves that box, selected or not
+    if (!mine && !cur?.contains(hit) && (whole(hit) || (layersOf(hit).length > 0 && fillsScreen(hit))))
       return band(e, hit, all);
     if (!mine && whole(hit) && (!cur || whole(cur))) return band(e, hit, all);
     // What is selected is what a drag moves, also when it lies under something; a click takes what is on top
@@ -1873,6 +1875,12 @@ export function FrameEditor(props: Props) {
       old: null,
       group: mine ? all : undefined,
     };
+  };
+  /** A box as large as the screen is the page to the person: they do not see a thing to move there. */
+  const fillsScreen = (el: Element) => {
+    if (kindOf(el) !== 'container') return false;
+    const b = boxOf(el);
+    return b.width >= now.current.board.w * 0.9 && b.height >= now.current.board.h * 0.9;
   };
   const band = (e: React.PointerEvent, hit: Element, was: Element[]) => {
     layer.current?.setPointerCapture(e.pointerId);
@@ -2232,6 +2240,19 @@ export function FrameEditor(props: Props) {
     if (a.drop && !a.drop.same) drop(a.el, a.drop);
   };
 
+  /** Select what an undo or a redo changed and bring it into view, so that it is seen to have done something. */
+  const showChanged = (before: Picture) => {
+    const doc = session.current?.doc;
+    if (!doc || typingNow.current || act.current) return;
+    const parts = [...new Set(changedSince(before, doc).map(outOf))].filter((el) => !whole(el) && !underLock(el));
+    // the outermost ones: what is inside them came with them
+    const top = parts.filter((el) => !parts.some((other) => other !== el && other.contains(el)));
+    if (!top.length) return;
+    setMany(top);
+    showPart(top[0]);
+    draw();
+  };
+
   // ---- keyboard ----
   /** What Tab goes through, in the order of the page. */
   const stops = (): Element[] => {
@@ -2449,7 +2470,11 @@ export function FrameEditor(props: Props) {
       nudged.current = null;
       setFight(null);
       unshow();
-      void again(() => session.current?.travelled(tag, dir) ?? Promise.resolve(false));
+      const doc = tag === undefined ? null : session.current?.doc;
+      const before = doc ? pictureOf(doc) : null;
+      void again(() => session.current?.travelled(tag, dir) ?? Promise.resolve(false)).then(() => {
+        if (before) showChanged(before);
+      });
     },
     insert: insertKind,
     dragThing,

@@ -553,6 +553,21 @@ export default {
         await undoAll();
         await until(async () => (await bytesOf('covered')) === FRAMES.covered, 'the first bytes');
       });
+      await s.step('a drag on the empty part of a card moves it, selected or not; Undo selects what it took back', async () => {
+        await open('still');
+        const was = await order();
+        const [c1, c3] = [await at('#c1'), await at('#c3')];
+        same(await chosen().count(), 0, 'nothing is selected');
+        await drag(await edge('#c1'), [c1.x + c1.w - 6, c3.y + c3.h - 4], async () => same(await p.getByTestId('frame-band').count(), 0, 'no frame drawn around things'));
+        await until(async () => (await order()).join() !== was.join(), 'the card is somewhere else');
+        for (let i = 0; i < 3 && (await chosen().count()); i++) await p.keyboard.press('Escape');
+        same(await chosen().count(), 0, 'nothing is selected again');
+        await p.keyboard.press('Control+z');
+        await until(async () => (await order()).join() === was.join() && (await chosen().count()) === 1, 'taken back, and selected');
+        const [box, card] = [await chosen().boundingBox(), await at('#c1')];
+        if (Math.abs(box.y - card.y) > 9 || Math.abs(box.height - card.h) > 9) throw new Error(`what is selected: ${JSON.stringify([box, card])}`);
+        await leave();
+      });
       await s.step('what could not be saved is told about when the canvas is opened again', async () => {
         const content = (u) => u.pathname.endsWith('/content');
         await open('covered');
