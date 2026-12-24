@@ -14,6 +14,7 @@ pub struct Running {
     db_watcher: JoinHandle<()>,
     rescans: JoinHandle<()>,
     docs_convert: JoinHandle<()>,
+    idea_digests: JoinHandle<()>,
 }
 
 /// Bring the database up and start the background work.
@@ -37,7 +38,8 @@ pub async fn startup() -> Result<Running, DatabaseError> {
     kb_ai_work::github::start();
     let rescans = tokio::spawn(rescan_loop());
     let docs_convert = tokio::spawn(docs_convert_loop());
-    Ok(Running { follow, sweeper, db_watcher, rescans, docs_convert })
+    let idea_digests = tokio::spawn(kb_assist::assistant::idea_digest::digest_loop());
+    Ok(Running { follow, sweeper, db_watcher, rescans, docs_convert, idea_digests })
 }
 
 const DOCS_CONVERT_EVERY: Duration = Duration::from_secs(5 * 60);
@@ -82,6 +84,7 @@ pub async fn shutdown(running: Running) {
     kb_ai_work::github::stop().await;
     running.rescans.abort();
     running.docs_convert.abort();
+    running.idea_digests.abort();
     kb_notify::stop().await;
     // No CLI process outlives the board: cancel the AI runs and kill their process trees
     kb_ai_run::schedules::stop_scheduler().await;

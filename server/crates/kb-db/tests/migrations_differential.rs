@@ -71,10 +71,11 @@ fn allowed_differences() -> Vec<(&'static str, &'static str, &'static Regex, &'s
 
 /// Post-Python Rust migrations add columns that the 4.x Python expected dumps do not have: the table, the column and
 /// what the column adds to the table's SQL on SQLite.
-const POST_PYTHON: [(&str, &str, &str); 3] = [
+const POST_PYTHON: [(&str, &str, &str); 4] = [
     ("ticket", "block_done_if_tester_incomplete", ", block_done_if_tester_incomplete BOOLEAN DEFAULT 0 NOT NULL"),
     ("idea_ticket", "body_rev", ", body_rev INTEGER DEFAULT 0 NOT NULL"),
     ("idea_ticket", "body_by", ", body_by VARCHAR"),
+    ("idea_ai_settings", "weekly_grooming_at", ", weekly_grooming_at VARCHAR"),
 ];
 
 /// Asserts that each post-Python column is present on `actual`, then strips it before the 4.x baseline is compared.
@@ -115,7 +116,19 @@ fn strip_post_python_columns(dump: &mut Value) {
     }
 }
 
+/// c1e3a5b7d9f2 turns weekly grooming off in every row, which the Python server never did.
+fn forget_weekly_grooming(dump: &mut Value) {
+    let Some(entry) = dump["data"].get_mut("idea_ai_settings") else { return };
+    let Some(at) = entry["columns"].as_array().and_then(|c| c.iter().position(|n| n == "weekly_grooming")) else {
+        return;
+    };
+    for row in entry["rows"].as_array_mut().unwrap() {
+        row[at] = Value::String("<off>".into());
+    }
+}
+
 fn normalize(dump: &mut Value) {
+    forget_weekly_grooming(dump);
     for (table, column, pattern, mark) in allowed_differences() {
         let Some(entry) = dump["data"].get_mut(table) else { continue };
         let Some(at) = entry["columns"].as_array().and_then(|c| c.iter().position(|name| name == column)) else {

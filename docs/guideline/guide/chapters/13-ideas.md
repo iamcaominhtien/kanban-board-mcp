@@ -44,7 +44,7 @@ An idea is a page you write in the Docs editor. It also holds:
 **Promote** shows a preview of the ticket. Evidence is carried over and the idea’s folder can be moved, copied or left. The ticket gets a small lightbulb, a “Started as an idea” block, and a **From an idea** filter. When the ticket is Done, the idea moves to Shipped.
 
 !!! ai
-    AI helpers (triage advice, **Shape with AI**, an **Ask** panel, a draft ticket on promote, a weekly digest) are on by default and can be switched off per project in {menu:Settings › Idea Space}. They use the project’s Board AI member with a daily cap of their own.
+    AI helpers (triage advice, **Shape with AI**, an **Ask** panel, a draft ticket on promote) are on by default and can be switched off per project in {menu:Settings › Idea Space}. The **weekly digest** is off until someone turns it on, there or in the Inbox: every Monday at 9:00 the board lists what is stale, repeated or waiting, and the AI adds one sentence. They use the project’s Board AI member with a daily cap of their own.
 
 @figure settings-ideas "Settings › Idea Space: the AI helpers, who answers, and the cost cap."
 

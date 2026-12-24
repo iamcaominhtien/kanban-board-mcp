@@ -99,7 +99,7 @@ pub const DEFAULTS: &[(&str, &str, Default)] = &[
     ("idea_ai_settings", "project_id", Default::Str("")),
     ("idea_ai_settings", "enabled", Default::Bool(true)),
     ("idea_ai_settings", "triage_advice", Default::Bool(true)),
-    ("idea_ai_settings", "weekly_grooming", Default::Bool(true)),
+    ("idea_ai_settings", "weekly_grooming", Default::Bool(false)),
     ("idea_ai_settings", "ask", Default::Bool(true)),
     ("idea_ai_settings", "read_docs", Default::Bool(true)),
     ("idea_ai_settings", "read_repo", Default::Bool(true)),

@@ -307,7 +307,9 @@ export default {
       await set.waitFor();
       for (const l of ['Enable AI help', 'Triage advice', 'Weekly grooming', 'Ask about ideas', 'Read Docs and tickets', 'Read the linked repository']) {
         await set.getByRole('switch', { name: l, exact: true }).waitFor();
-        if ((await set.getByRole('switch', { name: l, exact: true }).isChecked()) !== true) throw new Error(l + ' should start on');
+        // the weekly run may spend money, so a person turns it on
+        const wanted = l !== 'Weekly grooming';
+        if ((await set.getByRole('switch', { name: l, exact: true }).isChecked()) !== wanted) throw new Error(l + ` should start ${wanted ? 'on' : 'off'}`);
       }
       await set.getByRole('switch', { name: 'Read ideas, assumptions and evidence' }).isDisabled();
       if (!(await set.getByRole('switch', { name: 'Use the web' }).isDisabled())) throw new Error('web switch must be disabled');

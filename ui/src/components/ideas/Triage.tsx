@@ -25,6 +25,7 @@ import { useIdeaCapture } from './captureContext';
 import { pageEvidence } from './pageEvidence';
 import { MarkdownRenderer } from '../MarkdownRenderer';
 import { useProjectRights } from './ideaRights';
+import { DigestCard } from './DigestCard';
 import { AdviceBar, AdviceCard, AdviceSwitch, RowAdvice, useAcceptAdvice } from './IdeaAiExtras';
 import { IdeaIcon, type IdeaIconName } from './ideaIcons';
 
@@ -175,6 +176,19 @@ export function Triage({
     </div>
   );
 
+  const digest = scope !== 'all' && (
+    <div className="is-triage-digest">
+      <DigestCard
+        key={projectId ?? ''}
+        place="inbox"
+        projectId={aiProject}
+        onOpenInbox={(id) => id && setSelectedId(id)}
+        onOpenIdea={onOpenIdea}
+        onOpenTicket={onOpenTicket}
+      />
+    </div>
+  );
+
   if (list.isLoading)
     return (
       <div className="is-triage-root">
@@ -187,6 +201,7 @@ export function Triage({
     return (
       <div className="is-triage-root">
         {head}
+        {digest}
         <div className="is-body">
           <div className="is-empty" data-testid="inbox-empty">
             <span className="is-empty-icon" aria-hidden="true">
@@ -227,6 +242,7 @@ export function Triage({
   return (
     <div className="is-triage-root" data-testid="triage">
       {head}
+      {digest}
       {(waiting.length > 0 || !current.canEdit) && (
         <div className="is-triage-notes">
           {waiting.length > 0 && (

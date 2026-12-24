@@ -2305,15 +2305,38 @@ button.is-tcard:focus-visible {
 }
 .is-set-row {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
-  padding: 10px 0;
+  padding: 14px 0;
   border-top: 1px solid #eef2ef;
   cursor: pointer;
 }
-.is-set-row:first-of-type {
-  margin-top: 6px;
+/* the first row of a card has no line above it */
+.is-set-card > p + .is-set-row {
+  border-top: none;
+}
+.is-set-card > .is-set-row:last-child {
+  padding-bottom: 0;
+}
+.is-set-stack {
+  flex-direction: column;
+  gap: 5px;
+  font-size: 13px;
+  cursor: default;
+}
+.is-set-card > .is-set-today + .is-set-row {
+  margin-top: 14px;
+}
+.is-set-today b {
+  color: #1e2a22;
+}
+.is-set-change {
+  margin-left: 6px;
+  text-decoration: none;
+}
+.is-set-change:hover {
+  text-decoration: underline;
 }
 .is-set-hint {
   display: block;
@@ -2330,10 +2353,10 @@ button.is-tcard:focus-visible {
   flex-direction: column;
   gap: 8px;
   margin-bottom: 12px;
-  padding: 12px 16px;
-  border: 1px solid #d9cff3;
+  padding: 16px;
+  border: 1px solid #d9ccf3;
   border-radius: 12px;
-  background: #faf8fe;
+  background: #faf7ff;
   font-size: 13px;
   color: #1e2a22;
 }
@@ -2371,15 +2394,62 @@ button.is-tcard:focus-visible {
 .is-digest-row > svg {
   margin-top: 2px;
 }
-.is-digest-id {
-  margin-left: 6px;
-  font-size: 11px;
+.is-digest-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.is-digest-row > .is-btn {
+  flex-shrink: 0;
+}
+.is-digest-targets {
+  margin: 4px 0 2px;
+  padding: 0;
+  max-height: 180px;
+  overflow: auto;
+  list-style: none;
+}
+.is-digest-targets .is-link {
+  text-align: left;
+  font-size: 12.5px;
+}
+.is-digest-do {
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.is-digest-do:hover {
+  color: #1e2a22;
+}
+.is-digest-do:disabled {
+  cursor: default;
+  text-decoration: none;
+}
+/* in the Inbox the digest gives way to the ideas being sorted: it scrolls on its own */
+.is-triage-digest {
+  flex-shrink: 0;
+  max-height: 42%;
+  overflow: auto;
+  padding: 10px 22px 0;
+}
+.is-triage-digest:empty {
+  display: none;
 }
 .is-digest-note {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
   color: #3a4a3e;
 }
 .is-digest-note p {
   margin: 0;
+  font-size: 13px;
 }
 .is-digest-foot {
   font-size: 11.5px;

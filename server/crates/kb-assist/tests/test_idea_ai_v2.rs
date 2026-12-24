@@ -12,7 +12,7 @@
 
 mod common;
 
-use kb_assist::assistant::ideas;
+use kb_assist::assistant::{idea_digest, ideas};
 use kb_db::database;
 use kb_db::entities::idea_ticket;
 use kb_db::sea_orm::{ActiveModelTrait, EntityTrait, Set};
@@ -142,7 +142,6 @@ async fn test_shape_ask_prepare_and_digest() {
         "idea-shape": {"assumptions": [{"text": "People work at night", "impact": "high", "cheapest_test": "Ask five users"}]},
         "idea-ask": {"answer": "Test Dark mode first.", "sources": [{"id": "IDEA_A"}], "actions": []},
         "idea-prepare-ticket": {"title": "Add a dark theme", "description": "Do it.", "acceptance_criteria": ["Toggle in settings"], "sub_tickets": []},
-        "idea-digest": {"text": "Two ideas, one duplicate.", "items": [{"kind": "ready", "idea_ids": ["IDEA_A", "ghost"], "text": "Dark mode is ready."}]},
     }))
     .await;
     let s = database::session();
@@ -168,15 +167,15 @@ async fn test_shape_ask_prepare_and_digest() {
             && prepared["acceptance_criteria"] == json!(["Toggle in settings"])
             && prepared["cost"] == 0.02
     );
-    assert!(ideas::latest_digest(&s, Some(&pid)).await.expect("digest").is_none());
-    let d = ideas::groom(&s, Some(&pid), BY).await.expect("groom");
-    let out = ideas::digest_out(&d);
+    assert!(idea_digest::latest_digest(&s, Some(&pid)).await.expect("digest").is_none());
+    let d = idea_digest::groom(&s, Some(&pid), BY).await.expect("groom");
+    let out = idea_digest::digest_out(&d);
     assert!(
-        out["text"] == "Two ideas, one duplicate."
+        out["text"] == "**Weekly digest** · read 2 ideas\n\n- Nothing needs attention this week."
             && out["ideas_read"] == 2
-            && out["items"][0]["idea_ids"] == json!([])
+            && out["items"] == json!([])
     );
-    let latest = ideas::latest_digest(&s, Some(&pid)).await.expect("digest").expect("a digest");
+    let latest = idea_digest::latest_digest(&s, Some(&pid)).await.expect("digest").expect("a digest");
     assert_eq!(latest.id, d.id);
-    assert_eq!(ideas::status(&s, Some(&pid)).await.expect("status")["spent_today"], 0.08);
+    assert_eq!(ideas::status(&s, Some(&pid)).await.expect("status")["spent_today"], 0.06);
 }

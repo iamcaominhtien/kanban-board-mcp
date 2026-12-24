@@ -24,7 +24,7 @@ const status = (state: IdeaAiStatus['state'] = 'on'): IdeaAiStatus => ({
   settings: {
     enabled: state !== 'off',
     triageAdvice: true,
-    weeklyGrooming: true,
+    weeklyGrooming: false,
     ask: true,
     readDocs: true,
     readRepo: false,

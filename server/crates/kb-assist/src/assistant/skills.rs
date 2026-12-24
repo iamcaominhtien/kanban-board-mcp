@@ -253,19 +253,7 @@ pub static SCHEMAS: LazyLock<Map<String, Value>> = LazyLock::new(|| {
             &["title", "description"],
         ),
     );
-    put(
-        "idea-digest",
-        obj(
-            json!({
-                "text": s(),
-                "items": {
-                    "type": "array",
-                    "items": obj(json!({"kind": s(), "idea_ids": a(), "text": s()}), &[]),
-                },
-            }),
-            &["text"],
-        ),
-    );
+    put("idea-digest", obj(json!({"text": s()}), &["text"]));
     put("editor-write", obj(json!({"text": s()}), &["text"]));
     put("idea-write", obj(json!({"text": s()}), &["text"]));
     put(

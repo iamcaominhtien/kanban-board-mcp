@@ -579,7 +579,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/f06a13f1f4b3",
+        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -730,7 +730,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/f06a13f1f4b3",
+        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--resume",
@@ -876,7 +876,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/f06a13f1f4b3",
+        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--resume",
@@ -1024,7 +1024,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/f06a13f1f4b3",
+        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--resume",
@@ -1178,7 +1178,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/f06a13f1f4b3",
+        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--resume",
@@ -1381,7 +1381,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/f06a13f1f4b3",
+        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--resume",
@@ -1534,7 +1534,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/f06a13f1f4b3",
+        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--resume",
@@ -1682,7 +1682,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/f06a13f1f4b3",
+        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--resume",
@@ -1848,7 +1848,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/f06a13f1f4b3",
+        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--resume",
@@ -2002,7 +2002,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/f06a13f1f4b3",
+        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--resume",
@@ -2189,7 +2189,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/f06a13f1f4b3",
+        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--resume",
@@ -2354,7 +2354,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/f06a13f1f4b3",
+        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--resume",
@@ -2509,7 +2509,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/f06a13f1f4b3",
+        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--resume",
@@ -2661,7 +2661,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/f06a13f1f4b3",
+        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -2834,7 +2834,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/f06a13f1f4b3",
+        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--resume",
@@ -3465,7 +3465,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/f06a13f1f4b3",
+        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -3673,7 +3673,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/f06a13f1f4b3",
+        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -3862,7 +3862,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/f06a13f1f4b3",
+        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--resume",
@@ -4049,7 +4049,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/f06a13f1f4b3",
+        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -4231,7 +4231,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/f06a13f1f4b3",
+        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -4426,7 +4426,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/f06a13f1f4b3",
+        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--resume",
@@ -4570,7 +4570,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/f06a13f1f4b3",
+        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--resume",
@@ -5167,7 +5167,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/f06a13f1f4b3",
+        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -5341,7 +5341,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/f06a13f1f4b3",
+        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--resume",
@@ -5513,7 +5513,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/f06a13f1f4b3",
+        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--resume",
@@ -5700,7 +5700,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/f06a13f1f4b3",
+        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--resume",
@@ -5884,7 +5884,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/f06a13f1f4b3",
+        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--resume",
@@ -6048,7 +6048,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/f06a13f1f4b3",
+        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -6219,7 +6219,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/f06a13f1f4b3",
+        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--resume",
@@ -6374,7 +6374,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/f06a13f1f4b3",
+        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--resume",
@@ -7912,7 +7912,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/f06a13f1f4b3",
+        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -10060,7 +10060,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/f06a13f1f4b3",
+        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -10242,7 +10242,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/f06a13f1f4b3",
+        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -16173,7 +16173,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/f06a13f1f4b3",
+        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -16273,7 +16273,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/f06a13f1f4b3",
+        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--resume",
@@ -16447,7 +16447,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/f06a13f1f4b3",
+        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -16608,7 +16608,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/f06a13f1f4b3",
+        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -16763,7 +16763,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/f06a13f1f4b3",
+        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -16863,7 +16863,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/f06a13f1f4b3",
+        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--resume",
@@ -16961,7 +16961,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/f06a13f1f4b3",
+        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--resume",
@@ -17175,7 +17175,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/f06a13f1f4b3",
+        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -17316,7 +17316,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/f06a13f1f4b3",
+        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -17457,7 +17457,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/f06a13f1f4b3",
+        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -17598,7 +17598,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/f06a13f1f4b3",
+        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -17886,7 +17886,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/f06a13f1f4b3",
+        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -18411,7 +18411,7 @@
        "settings": {
         "enabled": true,
         "triage_advice": true,
-        "weekly_grooming": true,
+        "weekly_grooming": false,
         "ask": true,
         "read_docs": true,
         "read_repo": false,
@@ -18433,7 +18433,7 @@
       "[\"update\", \"p-ideas_status\", {\"enabled\": false}]": {
        "enabled": false,
        "triage_advice": true,
-       "weekly_grooming": true,
+       "weekly_grooming": false,
        "ask": true,
        "read_docs": true,
        "read_repo": true,
@@ -18442,7 +18442,7 @@
       "[\"update\", \"p-ideas_status\", {\"enabled\": true, \"daily_cap\": 0.0, \"ask\": null, \"read_repo\": 0, \"moon\": 1}]": {
        "enabled": true,
        "triage_advice": true,
-       "weekly_grooming": true,
+       "weekly_grooming": false,
        "ask": true,
        "read_docs": true,
        "read_repo": false,
@@ -18451,7 +18451,7 @@
       "[\"update\", \"p-ideas_status\", {\"daily_cap\": 5.0}]": {
        "enabled": true,
        "triage_advice": true,
-       "weekly_grooming": true,
+       "weekly_grooming": false,
        "ask": true,
        "read_docs": true,
        "read_repo": false,
@@ -18463,7 +18463,7 @@
        "settings": {
         "enabled": true,
         "triage_advice": true,
-        "weekly_grooming": true,
+        "weekly_grooming": false,
         "ask": true,
         "read_docs": true,
         "read_repo": true,
@@ -18488,7 +18488,7 @@
        "settings": {
         "enabled": true,
         "triage_advice": true,
-        "weekly_grooming": true,
+        "weekly_grooming": false,
         "ask": true,
         "read_docs": true,
         "read_repo": true,
@@ -22331,136 +22331,36 @@
      }
     },
     {
-     "launches": [
-      {
-       "args": [
-        "<ROOT>/tools/recorder",
-        "-p",
-        "An Nguyen is asking.\n\nTask: `kanban-assistant:idea-digest` (its instructions are in your system prompt).\n\nproject_id: p-ideas_turns\nideas:\n[\n {\n  \"id\": \"ideas_turns-IDEA-1\",\n  \"title\": \"Offline mode\",\n  \"stage\": \"inbox\",\n  \"summary\": \"Work without a network.\",\n  \"last_touched_at\": \"<TIME>\",\n  \"votes\": 0,\n  \"new_votes\": 0,\n  \"new_comments\": 0\n },\n {\n  \"id\": \"ideas_turns-IDEA-2\",\n  \"title\": \"Dark theme\",\n  \"stage\": \"inbox\",\n  \"summary\": \"\",\n  \"last_touched_at\": \"<TIME>\",\n  \"votes\": 0,\n  \"new_votes\": 0,\n  \"new_comments\": 0\n }\n]",
-        "--output-format",
-        "stream-json",
-        "--verbose",
-        "--forward-subagent-text",
-        "--include-hook-events",
-        "--permission-mode",
-        "dontAsk",
-        "--settings",
-        "{\"permissions\": {\"deny\": [\"Bash(git push --force*)\", \"Bash(git push -f *)\", \"Bash(git push -f)\", \"Bash(git push * --force*)\", \"Bash(git push * -f)\", \"Bash(git push * -f *)\", \"Bash(rm -rf /*)\", \"Bash(rm -rf ~*)\", \"Read\"]}}",
-        "--mcp-config",
-        "{\"mcpServers\": {}}",
-        "--strict-mcp-config",
-        "--append-system-prompt-file",
-        "<ROOT>/data/ai-v2/runs/<RUN>/system.md",
-        "--append-subagent-system-prompt-file",
-        "<ROOT>/data/ai-v2/runs/<RUN>/subagent-system.md",
-        "--system-prompt-snapshot",
-        "off",
-        "--setting-sources",
-        "",
-        "--tools",
-        "",
-        "--json-schema",
-        "{\"type\": \"object\", \"properties\": {\"text\": {\"type\": \"string\"}, \"items\": {\"type\": \"array\", \"items\": {\"type\": \"object\", \"properties\": {\"kind\": {\"type\": \"string\"}, \"idea_ids\": {\"type\": \"array\", \"items\": {\"type\": \"string\"}}, \"text\": {\"type\": \"string\"}}, \"required\": []}}}, \"required\": [\"text\"]}",
-        "--session-id",
-        "<UUID>",
-        "--name",
-        "idea-digest:p-ideas_turns",
-        "--model",
-        "haiku",
-        "--debug-file",
-        "<ROOT>/data/ai-v2/runs/<RUN>/debug.log"
-       ],
-       "cwd": "<ROOT>/data/ai-v2/assistant-cwd",
-       "env": {
-        "set": {
-         "CLAUDE_CODE_DISABLE_ATTACHMENTS": "1",
-         "MCP_TOOL_TIMEOUT": "900000"
-        },
-        "removed": [
-         "CLAUDECODE",
-         "CLAUDE_CODE_ENTRYPOINT",
-         "CLAUDE_CODE_SESSION_ID"
-        ]
-       },
-       "mcp": {
-        "mcpServers": {}
-       },
-       "settings": {
-        "permissions": {
-         "deny": [
-          "Bash(git push --force*)",
-          "Bash(git push -f *)",
-          "Bash(git push -f)",
-          "Bash(git push * --force*)",
-          "Bash(git push * -f)",
-          "Bash(git push * -f *)",
-          "Bash(rm -rf /*)",
-          "Bash(rm -rf ~*)",
-          "Read"
-         ]
-        }
-       },
-       "schema": {
-        "type": "object",
-        "properties": {
-         "text": {
-          "type": "string"
-         },
-         "items": {
-          "type": "array",
-          "items": {
-           "type": "object",
-           "properties": {
-            "kind": {
-             "type": "string"
-            },
-            "idea_ids": {
-             "type": "array",
-             "items": {
-              "type": "string"
-             }
-            },
-            "text": {
-             "type": "string"
-            }
-           },
-           "required": []
-          }
-         }
-        },
-        "required": [
-         "text"
-        ]
-       },
-       "system": {
-        "sha256": "4431c626cd2220ad88fe2e82293c8e8665fe5a8f8ff225385db54b4bde038f57",
-        "chars": 1326
-       },
-       "sub_system": "You help the board's assistant with one sub-task: do it and answer concretely.",
-       "resumed": false
-      }
-     ],
+     "launches": [],
      "gave": {
       "[\"groom\", \"p-ideas_turns\"]": {
        "id": "<UUID>",
        "project_id": "p-ideas_turns",
-       "text": "Weekly.",
+       "text": "**Weekly digest** · read 2 ideas\n\n- 2 ideas have waited in the Inbox for 14 days or more: Offline mode, Dark theme.",
        "items": [
         {
-         "kind": "stale",
+         "kind": "waiting",
          "idea_ids": [
-          "ideas_turns-IDEA-1"
+          "ideas_turns-IDEA-1",
+          "ideas_turns-IDEA-2"
          ],
-         "text": "Old"
-        },
-        {
-         "kind": "note",
-         "idea_ids": [],
-         "text": "5"
+         "text": "2 ideas have waited in the Inbox for 14 days or more: Offline mode, Dark theme.",
+         "targets": [
+          {
+           "type": "idea",
+           "id": "ideas_turns-IDEA-1",
+           "title": "Offline mode"
+          },
+          {
+           "type": "idea",
+           "id": "ideas_turns-IDEA-2",
+           "title": "Dark theme"
+          }
+         ]
         }
        ],
-       "ai": true,
-       "cost": 0.0312,
+       "ai": false,
+       "cost": 0.0,
        "ideas_read": 2,
        "created_at": "<TIME>"
       }
@@ -22472,146 +22372,87 @@
       "[\"latest\", \"p-ideas_turns\"]": {
        "id": "<UUID>",
        "project_id": "p-ideas_turns",
-       "text": "Weekly.",
+       "text": "**Weekly digest** · read 2 ideas\n\n- 2 ideas have waited in the Inbox for 14 days or more: Offline mode, Dark theme.",
        "items": [
         {
-         "kind": "stale",
+         "kind": "waiting",
          "idea_ids": [
-          "ideas_turns-IDEA-1"
+          "ideas_turns-IDEA-1",
+          "ideas_turns-IDEA-2"
          ],
-         "text": "Old"
-        },
-        {
-         "kind": "note",
-         "idea_ids": [],
-         "text": "5"
+         "text": "2 ideas have waited in the Inbox for 14 days or more: Offline mode, Dark theme.",
+         "targets": [
+          {
+           "type": "idea",
+           "id": "ideas_turns-IDEA-1",
+           "title": "Offline mode"
+          },
+          {
+           "type": "idea",
+           "id": "ideas_turns-IDEA-2",
+           "title": "Dark theme"
+          }
+         ]
         }
        ],
-       "ai": true,
-       "cost": 0.0312,
+       "ai": false,
+       "cost": 0.0,
        "ideas_read": 2,
        "created_at": "<TIME>"
       }
      }
     },
     {
-     "launches": [
-      {
-       "args": [
-        "<ROOT>/tools/recorder",
-        "-p",
-        "An Nguyen is asking.\n\nTask: `kanban-assistant:idea-digest` (its instructions are in your system prompt).\n\nideas:\n[\n {\n  \"id\": \"ideas_status-IDEA-4\",\n  \"title\": \"No project\",\n  \"stage\": \"inbox\",\n  \"summary\": \"x\",\n  \"last_touched_at\": \"<TIME>\",\n  \"votes\": 0,\n  \"new_votes\": 0,\n  \"new_comments\": 0\n },\n {\n  \"id\": \"ideas_turns-IDEA-4\",\n  \"title\": \"No project\",\n  \"stage\": \"inbox\",\n  \"summary\": \"x\",\n  \"last_touched_at\": \"<TIME>\",\n  \"votes\": 0,\n  \"new_votes\": 0,\n  \"new_comments\": 0\n }\n]",
-        "--output-format",
-        "stream-json",
-        "--verbose",
-        "--forward-subagent-text",
-        "--include-hook-events",
-        "--permission-mode",
-        "dontAsk",
-        "--settings",
-        "{\"permissions\": {\"deny\": [\"Bash(git push --force*)\", \"Bash(git push -f *)\", \"Bash(git push -f)\", \"Bash(git push * --force*)\", \"Bash(git push * -f)\", \"Bash(git push * -f *)\", \"Bash(rm -rf /*)\", \"Bash(rm -rf ~*)\", \"Read\"]}}",
-        "--mcp-config",
-        "{\"mcpServers\": {}}",
-        "--strict-mcp-config",
-        "--append-system-prompt-file",
-        "<ROOT>/data/ai-v2/runs/<RUN>/system.md",
-        "--append-subagent-system-prompt-file",
-        "<ROOT>/data/ai-v2/runs/<RUN>/subagent-system.md",
-        "--system-prompt-snapshot",
-        "off",
-        "--setting-sources",
-        "",
-        "--tools",
-        "",
-        "--json-schema",
-        "{\"type\": \"object\", \"properties\": {\"text\": {\"type\": \"string\"}, \"items\": {\"type\": \"array\", \"items\": {\"type\": \"object\", \"properties\": {\"kind\": {\"type\": \"string\"}, \"idea_ids\": {\"type\": \"array\", \"items\": {\"type\": \"string\"}}, \"text\": {\"type\": \"string\"}}, \"required\": []}}}, \"required\": [\"text\"]}",
-        "--session-id",
-        "<UUID>",
-        "--name",
-        "idea-digest:all",
-        "--model",
-        "haiku",
-        "--debug-file",
-        "<ROOT>/data/ai-v2/runs/<RUN>/debug.log"
-       ],
-       "cwd": "<ROOT>/data/ai-v2/assistant-cwd",
-       "env": {
-        "set": {
-         "CLAUDE_CODE_DISABLE_ATTACHMENTS": "1",
-         "MCP_TOOL_TIMEOUT": "900000"
-        },
-        "removed": [
-         "CLAUDECODE",
-         "CLAUDE_CODE_ENTRYPOINT",
-         "CLAUDE_CODE_SESSION_ID"
-        ]
-       },
-       "mcp": {
-        "mcpServers": {}
-       },
-       "settings": {
-        "permissions": {
-         "deny": [
-          "Bash(git push --force*)",
-          "Bash(git push -f *)",
-          "Bash(git push -f)",
-          "Bash(git push * --force*)",
-          "Bash(git push * -f)",
-          "Bash(git push * -f *)",
-          "Bash(rm -rf /*)",
-          "Bash(rm -rf ~*)",
-          "Read"
-         ]
-        }
-       },
-       "schema": {
-        "type": "object",
-        "properties": {
-         "text": {
-          "type": "string"
-         },
-         "items": {
-          "type": "array",
-          "items": {
-           "type": "object",
-           "properties": {
-            "kind": {
-             "type": "string"
-            },
-            "idea_ids": {
-             "type": "array",
-             "items": {
-              "type": "string"
-             }
-            },
-            "text": {
-             "type": "string"
-            }
-           },
-           "required": []
-          }
-         }
-        },
-        "required": [
-         "text"
-        ]
-       },
-       "system": {
-        "sha256": "5c0c9000fdf93521167996f8ff8f45fd1c9c167a9df1198438109669d758dc33",
-        "chars": 1325
-       },
-       "sub_system": "You help the board's assistant with one sub-task: do it and answer concretely.",
-       "resumed": false
-      }
-     ],
+     "launches": [],
      "gave": {
       "[\"groom\", null]": {
        "id": "<UUID>",
        "project_id": null,
-       "text": "Two tickets are open: **KAN-1** and KAN-2.",
-       "items": [],
-       "ai": true,
-       "cost": 0.0312,
+       "text": "**Weekly digest** · read 2 ideas\n\n- 1 pair looks the same: No project / No project.\n- 2 ideas have waited in the Inbox for 14 days or more: No project, No project.",
+       "items": [
+        {
+         "kind": "merge",
+         "idea_ids": [
+          "ideas_status-IDEA-4",
+          "ideas_turns-IDEA-4"
+         ],
+         "text": "1 pair looks the same: No project / No project.",
+         "targets": [
+          {
+           "type": "idea",
+           "id": "ideas_status-IDEA-4",
+           "title": "No project"
+          },
+          {
+           "type": "idea",
+           "id": "ideas_turns-IDEA-4",
+           "title": "No project"
+          }
+         ]
+        },
+        {
+         "kind": "waiting",
+         "idea_ids": [
+          "ideas_status-IDEA-4",
+          "ideas_turns-IDEA-4"
+         ],
+         "text": "2 ideas have waited in the Inbox for 14 days or more: No project, No project.",
+         "targets": [
+          {
+           "type": "idea",
+           "id": "ideas_status-IDEA-4",
+           "title": "No project"
+          },
+          {
+           "type": "idea",
+           "id": "ideas_turns-IDEA-4",
+           "title": "No project"
+          }
+         ]
+        }
+       ],
+       "ai": false,
+       "cost": 0.0,
        "ideas_read": 2,
        "created_at": "<TIME>"
       }
@@ -22623,10 +22464,51 @@
       "[\"latest\", null]": {
        "id": "<UUID>",
        "project_id": null,
-       "text": "Two tickets are open: **KAN-1** and KAN-2.",
-       "items": [],
-       "ai": true,
-       "cost": 0.0312,
+       "text": "**Weekly digest** · read 2 ideas\n\n- 1 pair looks the same: No project / No project.\n- 2 ideas have waited in the Inbox for 14 days or more: No project, No project.",
+       "items": [
+        {
+         "kind": "merge",
+         "idea_ids": [
+          "ideas_status-IDEA-4",
+          "ideas_turns-IDEA-4"
+         ],
+         "text": "1 pair looks the same: No project / No project.",
+         "targets": [
+          {
+           "type": "idea",
+           "id": "ideas_status-IDEA-4",
+           "title": "No project"
+          },
+          {
+           "type": "idea",
+           "id": "ideas_turns-IDEA-4",
+           "title": "No project"
+          }
+         ]
+        },
+        {
+         "kind": "waiting",
+         "idea_ids": [
+          "ideas_status-IDEA-4",
+          "ideas_turns-IDEA-4"
+         ],
+         "text": "2 ideas have waited in the Inbox for 14 days or more: No project, No project.",
+         "targets": [
+          {
+           "type": "idea",
+           "id": "ideas_status-IDEA-4",
+           "title": "No project"
+          },
+          {
+           "type": "idea",
+           "id": "ideas_turns-IDEA-4",
+           "title": "No project"
+          }
+         ]
+        }
+       ],
+       "ai": false,
+       "cost": 0.0,
        "ideas_read": 2,
        "created_at": "<TIME>"
       }
@@ -23056,11 +22938,35 @@
      "launches": [],
      "gave": {
       "[\"groom\", \"p-ideas_off\"]": {
-       "error": {
-        "type": "IdeaAiError",
-        "message": "AI help is off for these ideas.",
-        "code": "off"
-       }
+       "id": "<UUID>",
+       "project_id": "p-ideas_off",
+       "text": "**Weekly digest** · read 2 ideas\n\n- 2 ideas have waited in the Inbox for 14 days or more: Offline mode, Dark theme.",
+       "items": [
+        {
+         "kind": "waiting",
+         "idea_ids": [
+          "ideas_off-IDEA-1",
+          "ideas_off-IDEA-2"
+         ],
+         "text": "2 ideas have waited in the Inbox for 14 days or more: Offline mode, Dark theme.",
+         "targets": [
+          {
+           "type": "idea",
+           "id": "ideas_off-IDEA-1",
+           "title": "Offline mode"
+          },
+          {
+           "type": "idea",
+           "id": "ideas_off-IDEA-2",
+           "title": "Dark theme"
+          }
+         ]
+        }
+       ],
+       "ai": false,
+       "cost": 0.0,
+       "ideas_read": 2,
+       "created_at": "<TIME>"
       }
      }
     },
@@ -23478,11 +23384,35 @@
      "launches": [],
      "gave": {
       "[\"groom\", \"p-ideas_switches\"]": {
-       "error": {
-        "type": "IdeaAiError",
-        "message": "This helper is off for these ideas.",
-        "code": "off"
-       }
+       "id": "<UUID>",
+       "project_id": "p-ideas_switches",
+       "text": "**Weekly digest** · read 2 ideas\n\n- 2 ideas have waited in the Inbox for 14 days or more: Offline mode, Dark theme.",
+       "items": [
+        {
+         "kind": "waiting",
+         "idea_ids": [
+          "ideas_switches-IDEA-1",
+          "ideas_switches-IDEA-2"
+         ],
+         "text": "2 ideas have waited in the Inbox for 14 days or more: Offline mode, Dark theme.",
+         "targets": [
+          {
+           "type": "idea",
+           "id": "ideas_switches-IDEA-1",
+           "title": "Offline mode"
+          },
+          {
+           "type": "idea",
+           "id": "ideas_switches-IDEA-2",
+           "title": "Dark theme"
+          }
+         ]
+        }
+       ],
+       "ai": false,
+       "cost": 0.0,
+       "ideas_read": 2,
+       "created_at": "<TIME>"
       }
      }
     },
@@ -23942,7 +23872,7 @@
        "settings": {
         "enabled": true,
         "triage_advice": true,
-        "weekly_grooming": true,
+        "weekly_grooming": false,
         "ask": true,
         "read_docs": true,
         "read_repo": true,
@@ -24267,7 +24197,7 @@
        "settings": {
         "enabled": true,
         "triage_advice": true,
-        "weekly_grooming": true,
+        "weekly_grooming": false,
         "ask": true,
         "read_docs": true,
         "read_repo": true,

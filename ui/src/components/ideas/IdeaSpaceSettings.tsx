@@ -45,14 +45,11 @@ interface CapRowProps {
 function CapRow({ label, hint, name, value, disabled, onSave }: CapRowProps) {
   const [typed, setTyped] = useState<string | null>(null);
   return (
-    <div className="is-set-row">
-      <span>
-        <b>{label}</b>
-        <span className="is-muted is-set-hint">{hint}</span>
-      </span>
+    <div className="is-set-row is-set-stack">
+      <b>{label}</b>
       <input
         className="is-input"
-        style={{ width: 90 }}
+        style={{ width: 120, fontFamily: "'JetBrains Mono', monospace" }}
         type="number"
         min={0.01}
         step={0.25}
@@ -66,11 +63,12 @@ function CapRow({ label, hint, name, value, disabled, onSave }: CapRowProps) {
           if (n > 0 && n !== value) onSave(n);
         }}
       />
+      <span className="is-muted is-set-hint">{hint}</span>
     </div>
   );
 }
 
-/** Settings › Idea Space: four switches, one team, what it can read, one cap. All on by default. */
+/** Settings › Idea Space: four switches, one team, what it can read, one cap. All on by default but weekly grooming. */
 export function IdeaSpaceSettings({ projectId, onManageAi }: { projectId: string; onManageAi?: () => void }) {
   const status = useIdeaAiStatus(projectId).data;
   const update = useUpdateIdeaAiSettings(projectId);
@@ -130,20 +128,18 @@ export function IdeaSpaceSettings({ projectId, onManageAi }: { projectId: string
       <section className="is-set-card" data-setting="idea-ai-member" data-toc="Who and what it may use">
         <h3>Who and what it may use</h3>
         <p className="is-muted">The team and the data it can read.</p>
-        <div className="is-set-row">
-          <span>
-            <b>Team</b>
-            <span className="is-muted is-set-hint">
-              Uses that team’s own limits and Permission mode: the first team of this project.
-            </span>
-          </span>
+        <div className="is-set-row is-set-stack">
+          <b>Team</b>
           <span>
             {status.member ?? 'None chosen'}{' '}
             {onManageAi && (
-              <button type="button" className="is-link" onClick={onManageAi}>
+              <button type="button" className="is-link is-set-change" onClick={onManageAi}>
                 Change
               </button>
             )}
+          </span>
+          <span className="is-muted is-set-hint">
+            Uses that team’s own limits and Permission mode: the first team of this project.
           </span>
         </div>
         <SwitchRow
@@ -187,8 +183,8 @@ export function IdeaSpaceSettings({ projectId, onManageAi }: { projectId: string
           disabled={off}
           onSave={(dailyCap) => set({ dailyCap })}
         />
-        <div className="is-muted" style={{ marginTop: 8 }}>
-          Today: ${status.spentToday.toFixed(2)} of ${status.cap.toFixed(2)}.
+        <div className="is-muted is-set-today">
+          Today: <b>${status.spentToday.toFixed(2)}</b> of ${status.cap.toFixed(2)}.
         </div>
         {loose && (
           <>
@@ -202,8 +198,8 @@ export function IdeaSpaceSettings({ projectId, onManageAi }: { projectId: string
                 updateLoose.mutate({ dailyCap }, { onError: (e) => setError(extractError(e)) });
               }}
             />
-            <div className="is-muted" style={{ marginTop: 8 }}>
-              Today: ${loose.spentToday.toFixed(2)} of ${loose.cap.toFixed(2)}.
+            <div className="is-muted is-set-today">
+              Today: <b>${loose.spentToday.toFixed(2)}</b> of ${loose.cap.toFixed(2)}.
             </div>
           </>
         )}

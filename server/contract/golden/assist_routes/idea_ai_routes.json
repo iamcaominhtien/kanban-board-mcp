@@ -280,58 +280,40 @@
   "digest": {
     "status": 200,
     "json": {
-      "ai": true,
-      "cost": 0.02,
+      "ai": false,
+      "cost": 0.0,
       "created_at": "<time>",
       "id": "<uuid:1>",
       "ideas_read": 2,
-      "items": [
-        {
-          "idea_ids": [],
-          "kind": "ready",
-          "text": "Dark mode is ready."
-        }
-      ],
+      "items": [],
       "project_id": "<uuid:2>",
-      "text": "Two ideas, one duplicate."
+      "text": "**Weekly digest** · read 2 ideas\n\n- Nothing needs attention this week."
     }
   },
   "digest/run": {
     "status": 201,
     "json": {
-      "ai": true,
-      "cost": 0.02,
+      "ai": false,
+      "cost": 0.0,
       "created_at": "<time>",
       "id": "<uuid:1>",
       "ideas_read": 2,
-      "items": [
-        {
-          "idea_ids": [],
-          "kind": "ready",
-          "text": "Dark mode is ready."
-        }
-      ],
+      "items": [],
       "project_id": "<uuid:2>",
-      "text": "Two ideas, one duplicate."
+      "text": "**Weekly digest** · read 2 ideas\n\n- Nothing needs attention this week."
     }
   },
   "digest/run: everywhere": {
     "status": 201,
     "json": {
-      "ai": true,
-      "cost": 0.02,
+      "ai": false,
+      "cost": 0.0,
       "created_at": "<time>",
       "id": "<uuid:1>",
       "ideas_read": 0,
-      "items": [
-        {
-          "idea_ids": [],
-          "kind": "ready",
-          "text": "Dark mode is ready."
-        }
-      ],
+      "items": [],
       "project_id": null,
-      "text": "Two ideas, one duplicate."
+      "text": "**Weekly digest** · read 0 ideas\n\n- Nothing needs attention this week."
     }
   },
   "digest/run: not a member": {
@@ -361,12 +343,16 @@
     }
   },
   "off: digest/run": {
-    "status": 409,
+    "status": 201,
     "json": {
-      "detail": {
-        "code": "off",
-        "message": "AI help is off for these ideas."
-      }
+      "ai": false,
+      "cost": 0.0,
+      "created_at": "<time>",
+      "id": "<uuid:1>",
+      "ideas_read": 2,
+      "items": [],
+      "project_id": "<uuid:2>",
+      "text": "**Weekly digest** · read 2 ideas\n\n- Nothing needs attention this week."
     }
   },
   "off: prepare-ticket": {
@@ -451,7 +437,7 @@
         "read_docs": true,
         "read_repo": true,
         "triage_advice": true,
-        "weekly_grooming": true
+        "weekly_grooming": false
       },
       "spent_today": 0.0,
       "state": "on"
@@ -479,7 +465,7 @@
         "read_docs": true,
         "read_repo": true,
         "triage_advice": true,
-        "weekly_grooming": true
+        "weekly_grooming": false
       },
       "spent_today": 0.0,
       "state": "on"
@@ -507,7 +493,7 @@
         "read_docs": false,
         "read_repo": true,
         "triage_advice": false,
-        "weekly_grooming": true
+        "weekly_grooming": false
       },
       "spent_today": 0.0,
       "state": "on"
@@ -544,7 +530,7 @@
         "read_docs": false,
         "read_repo": true,
         "triage_advice": true,
-        "weekly_grooming": true
+        "weekly_grooming": false
       },
       "spent_today": 0.0,
       "state": "on"
@@ -594,7 +580,7 @@
         "read_docs": true,
         "read_repo": true,
         "triage_advice": true,
-        "weekly_grooming": true
+        "weekly_grooming": false
       },
       "spent_today": 0.0,
       "state": "on"
@@ -622,7 +608,7 @@
         "read_docs": false,
         "read_repo": true,
         "triage_advice": false,
-        "weekly_grooming": true
+        "weekly_grooming": false
       },
       "spent_today": 0.0,
       "state": "on"
@@ -745,7 +731,7 @@
         "read_docs": true,
         "read_repo": true,
         "triage_advice": true,
-        "weekly_grooming": true
+        "weekly_grooming": false
       },
       "spent_today": 0.0,
       "state": "on"
@@ -773,9 +759,9 @@
         "read_docs": false,
         "read_repo": true,
         "triage_advice": true,
-        "weekly_grooming": true
+        "weekly_grooming": false
       },
-      "spent_today": 0.14,
+      "spent_today": 0.12,
       "state": "on"
     }
   },
@@ -801,7 +787,7 @@
         "read_docs": true,
         "read_repo": true,
         "triage_advice": true,
-        "weekly_grooming": true
+        "weekly_grooming": false
       },
       "spent_today": 0.0,
       "state": "on"
@@ -829,7 +815,7 @@
         "read_docs": true,
         "read_repo": true,
         "triage_advice": true,
-        "weekly_grooming": true
+        "weekly_grooming": false
       },
       "spent_today": 0.0,
       "state": "on"

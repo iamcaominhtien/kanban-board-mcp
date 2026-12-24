@@ -95,11 +95,28 @@ export interface PreparedTicket {
   cost: number;
 }
 
+/** What the Review of a finding opens. */
+export interface DigestTarget {
+  type: 'idea' | 'ticket';
+  id: string;
+  title: string;
+}
+
+/** One finding of a digest: "stale", "merge", "tests", "parked" or "waiting". */
+export interface DigestItem {
+  kind: string;
+  ideaIds: string[];
+  text: string;
+  /** Absent in digests of an older app. */
+  targets?: DigestTarget[];
+}
+
 export interface IdeaDigest {
   id: string;
   projectId: string | null;
   text: string;
-  items: { kind: string; ideaIds: string[]; text: string }[];
+  items: DigestItem[];
+  /** The AI added a sentence. */
   ai: boolean;
   cost: number;
   ideasRead: number;

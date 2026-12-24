@@ -1303,6 +1303,7 @@ CREATE TABLE idea_ai_settings (
 	read_repo BOOLEAN NOT NULL, 
 	daily_cap FLOAT NOT NULL, 
 	updated_at VARCHAR NOT NULL, 
+	weekly_grooming_at VARCHAR, 
 	PRIMARY KEY (project_id)
 );
 

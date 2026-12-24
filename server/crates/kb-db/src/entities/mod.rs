@@ -2437,6 +2437,14 @@ pub const META: &[TableMeta] = &[
                 long_text: true,
                 foreign_key: None,
             },
+            ColumnMeta {
+                name: "weekly_grooming_at",
+                kind: "str",
+                nullable: true,
+                primary_key: false,
+                long_text: true,
+                foreign_key: None,
+            },
         ],
     },
     TableMeta {
