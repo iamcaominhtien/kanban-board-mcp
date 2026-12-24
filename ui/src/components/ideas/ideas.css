@@ -1722,6 +1722,8 @@ button.is-tcard:focus-visible {
   overflow: auto;
 }
 .is-focus-body-rich {
+  /* in a short window the column scrolls; the picture is not cut */
+  flex-shrink: 0;
   max-height: 300px;
   white-space: normal;
 }

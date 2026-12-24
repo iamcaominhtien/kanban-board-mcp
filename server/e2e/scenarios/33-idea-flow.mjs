@@ -198,10 +198,14 @@ export default {
       await p.getByRole('complementary', { name: 'Inbox' }).getByText('Sketch of the sync screen').click();
       const img = p.getByTestId('focus-body').getByRole('img', { name: 'Sync screen' });
       await img.evaluate((el) => el.complete || new Promise((r) => el.addEventListener('load', r, { once: true })));
+      // a short window too: the column scrolls, the card does not shrink
+      const size = p.viewportSize();
+      await p.setViewportSize({ width: size.width, height: 560 });
       const cut = await img.evaluate((el) => {
         const box = el.closest('[data-testid="focus-body"]');
         return box.scrollHeight - box.clientHeight;
       });
+      await p.setViewportSize(size);
       expect(cut <= 0, `${cut} px of the drawing's card are cut off`);
     });
     await s.step('Triage: a possible duplicate offers "Merge into it"; the merge dialog finds the target by search', async () => {
