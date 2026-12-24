@@ -1,0 +1,59 @@
+name: Sonar
+
+# SonarQube Cloud on a pull request: the bugs, vulnerabilities and code smells in the code it adds or changes (the
+# config is sonar-project.properties). It reads only the files that changed: the whole project takes 5 minutes, and
+# Sonar shows no more than what is new anyway. nightly-quality.yml reads all of it on main, with coverage.
+#
+# It reports and does not block: the result is a check and a comment of SonarQube Cloud on the pull request.
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'server/**'
+      - 'ui/src/**'
+      - 'desktop/**'
+      - 'sonar-project.properties'
+      - '.github/workflows/sonar-pr.yml'
+
+concurrency:
+  group: sonar-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    name: Code smells
+    # a fork and Dependabot are not given the token
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # all commits, so Sonar knows what is new; the old files themselves are left out
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: |
+            server
+            ui
+            desktop
+      # The files replace the folders of sonar-project.properties; what is a test is still told by its patterns there.
+      # This also fetches main's side of the change, which Sonar compares with.
+      - name: Read only the files that changed
+        id: changed
+        run: |
+          git diff --stat "origin/$GITHUB_BASE_REF...HEAD"
+          files=$(git -c core.quotePath=false diff --name-only --diff-filter=d "origin/$GITHUB_BASE_REF...HEAD" -- \
+            server ui/src desktop | { grep -E '\.(rs|tsx?|m?js|css|html|py|sh)$' || true; } | paste -sd,)
+          echo "any=$([ -n "$files" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          printf '\nsonar.sources=%s\nsonar.tests=%s\n' "$files" "$files" >> sonar-project.properties
+      - if: steps.changed.outputs.any == 'true'
+        uses: SonarSource/sonarqube-scan-action@v8
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        with:
+          # without this every new line would count as not covered
+          args: -Dsonar.coverage.exclusions=**

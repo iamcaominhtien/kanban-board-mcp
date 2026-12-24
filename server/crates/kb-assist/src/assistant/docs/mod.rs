@@ -38,7 +38,9 @@ mod tickets;
 
 pub use preview::write_preview;
 pub use since::{Change, Changed, MAX_DIGEST_PAGES, NEW_PAGE_DAYS, changed_since_viewed};
-pub use threads::{THREAD_KINDS, annotate, deliver, docs_ai_on, member_rows, start_route_job, start_thread_job};
+pub use threads::{
+    THREAD_KINDS, annotate, deliver, docs_ai_on, member_rows, ready_for_job, start_route_job, start_thread_job,
+};
 pub use tickets::{LineKeys, create_tickets, undo_tickets};
 
 /// The longest question the Docs UI sends.
