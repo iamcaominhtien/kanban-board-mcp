@@ -53,6 +53,8 @@ const EMPTY_CSS = `[data-kb-empty]::before { content: 'Empty text'; opacity: 0.7
 [data-kb-empty] { min-height: 1.2em; }
 [data-kb-hollow] { min-height: 64px; align-items: center; justify-content: center; border-radius: 8px;
   outline: 1.5px dashed #8b938d; outline-offset: -1.5px; }
+img[data-kb-id]:not([src]):not([srcset]) {
+  content: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='0' height='0'/>"); }
 [data-kb-hollow]::before { content: 'Empty. Insert into it.'; font: 400 12px system-ui, sans-serif; color: #66736b; }
 [data-kb-lifted] { opacity: 0.3 !important; }
 [data-kb-lifted], [data-kb-lifted] * { pointer-events: none !important; }`;
@@ -254,6 +256,11 @@ export class FrameSession {
     this.backs.set(tag, { doc, live, back });
     this.deps.record({ kind: 'frame', boardId: this.deps.boardId, path: file.entry, before, after, tag });
     return tag;
+  }
+
+  /** The steps were changed behind the copy: the next undo or redo makes it again. */
+  forgetSteps(): void {
+    this.backs.clear();
   }
 
   /** An undo or a redo put another text in the store: show it. Resolves `true` when the copy had to be made again. */

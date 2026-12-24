@@ -370,7 +370,11 @@ export function CanvasEditor({
   const arrived = async (): Promise<boolean> => {
     const coming = frameEditor.current?.uploads();
     if (!coming) return true;
-    const close = say('The picture is still being added…', undefined, true);
+    const close = say(
+      'The picture is still being added…',
+      { label: 'Leave it out', run: () => frameEditor.current?.leaveOut() },
+      true,
+    );
     const all = await coming;
     close();
     return all;
@@ -2921,6 +2925,7 @@ export function CanvasEditor({
             onBlank={setBlankFrame}
             onGlide={glideBy}
             dropStep={ed.dropFrame}
+            dropGone={ed.dropGone}
             texts={() => ed.frameTexts(insideBoard.id)}
             onComment={
               canComment
@@ -3592,7 +3597,7 @@ export function CanvasEditor({
                     inside={!!inside}
                     inserting={inserting}
                     onInsert={pressInsert}
-                    tip={blankFrame && !!inside}
+                    tip={blankFrame && !!inside && !message}
                     first={askFrame && !inside ? () => void newFrame() : undefined}
                   />
                 </>

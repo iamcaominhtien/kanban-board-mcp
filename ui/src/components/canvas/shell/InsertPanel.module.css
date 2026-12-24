@@ -219,10 +219,9 @@
 .blank {
   position: absolute;
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: 8px;
   overflow: hidden;
   color: #56655b;
   font-size: 12px;

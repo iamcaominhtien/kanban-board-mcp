@@ -62,6 +62,14 @@ export type Outcome =
 
 const LIMIT = 100;
 
+/** What a step put into the page, or `''` when it did something else. */
+function addedText({ before, after }: FrameStep): string {
+  let i = 0;
+  while (i < before.length && before[i] === after[i]) i++;
+  const added = after.slice(i, i + Math.max(0, after.length - before.length));
+  return before.slice(0, i) + added + before.slice(i) === after ? added : '';
+}
+
 /** The one tag that differs between two pages, before and after, and which of its kind it is on the page. */
 function changedTag(before: string, after: string): { from: string; to: string; nth: number } | null {
   if (before === after) return null;
@@ -214,21 +222,41 @@ export class CanvasHistory {
     const at = this.done.findIndex((s) => s.kind === 'frame' && s.tag === tag);
     const step = this.done[at];
     if (step?.kind !== 'frame') return null;
-    const { boardId, before, after } = step;
+    const { boardId, before } = step;
     const same = (s: Step) => s.kind === 'frame' && s.boardId === boardId;
     if (![...this.done.slice(at + 1), ...this.undone].some(same)) {
       this.done.splice(at, 1);
       return { boardId, text: before, last: true };
     }
-    let i = 0;
-    while (i < before.length && before[i] === after[i]) i++;
-    const added = after.slice(i, i + after.length - before.length);
-    if (!added || before.slice(0, i) + added + before.slice(i) !== after || !this.rewrite(at, added, '', 0))
-      return null;
+    const added = addedText(step);
+    if (!added || !this.rewrite(at, added, '', 0)) return null;
     this.done.splice(at, 1);
     const now = this.done.filter(same).pop();
     const made = this.done.slice(at).some(same);
     return { boardId, text: made && now?.kind === 'frame' ? now.after : before, last: false };
+  }
+
+  /**
+   * What the hand edit `tag` put in was taken out again before it was whole (a picture given up on its way): no undo or
+   * redo shows it any more. `false` when nothing was changed.
+   */
+  dropGone(tag: number): boolean {
+    const all = [...this.done, ...[...this.undone].reverse()];
+    const at = all.findIndex((s) => s.kind === 'frame' && s.tag === tag);
+    const step = all[at];
+    if (step?.kind !== 'frame') return false;
+    const added = addedText(step);
+    if (!added) return false;
+    const without = (text: string) => {
+      const i = text.indexOf(added);
+      return i < 0 ? text : text.slice(0, i) + text.slice(i + added.length);
+    };
+    for (const s of all.slice(at + 1))
+      if (s.kind === 'frame' && s.boardId === step.boardId) [s.before, s.after] = [without(s.before), without(s.after)];
+    this.drop(step);
+    this.done = this.done.filter((s) => !noop(s) || s.kind === 'plane');
+    this.undone = this.undone.filter((s) => !noop(s) || s.kind === 'plane');
+    return true;
   }
 
   /** Every page text of a frame that undo and redo can bring back. */

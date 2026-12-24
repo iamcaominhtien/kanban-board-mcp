@@ -454,6 +454,12 @@ export function useCanvasEditor(canvasId: string) {
     if (was) setSteps((n) => n + 1);
     return was;
   }, []);
+  /** What the hand edit `tag` put in is gone again: no step brings it back. */
+  const dropGone = useCallback((tag: number) => {
+    const dropped = history.current.dropGone(tag);
+    if (dropped) setSteps((n) => n + 1);
+    return dropped;
+  }, []);
   /** Undo back to before the hand edit `tag`, whatever was done in the frame since. */
   const undoFrameTo = useCallback((boardId: string, tag: number) => {
     for (let i = 0; i < 100; i++) {
@@ -567,6 +573,7 @@ export function useCanvasEditor(canvasId: string) {
     mergeFrame,
     undoFrameTo,
     dropFrame,
+    dropGone,
     /** Every page text of a frame that undo and redo can bring back. */
     frameTexts: (id: string) => history.current.textsOf(id),
     /** Whether the server still has a frame, as far as this editor was told. */

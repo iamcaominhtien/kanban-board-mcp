@@ -94,6 +94,20 @@ describe('one history, item by item', () => {
       expect(h.textsOf('b_1')).toEqual(['<p>a</p>', `<p>a</p>${box}`, `<p>a</p>${box}`, `<p>b</p>${box}`]);
       expect(h.canRedo()).toBe(true);
     });
+    test('is forgotten when it was taken out on its way, by Delete and by Undo', () => {
+      const h = new CanvasHistory();
+      h.record(hand(1, '<p>a</p>', `<p>a</p>${box}`));
+      h.record(hand(2, `<p>a</p>${box}`, `<p>b</p>${box}`));
+      h.record(hand(3, `<p>b</p>${box}`, '<p>b</p>'));
+      expect(h.dropGone(1)).toBe(true);
+      expect(h.textsOf('b_1')).toEqual(['<p>a</p>', '<p>b</p>']);
+
+      h.record(hand(4, '<p>b</p>', `<p>b</p>${box}`));
+      h.undo({ doc: doc([]), frameText: () => `<p>b</p>${box}` });
+      expect(h.dropGone(4)).toBe(true);
+      expect(h.canRedo()).toBe(false);
+      expect(h.dropGone(9)).toBe(false);
+    });
     test('changes nothing when its box was changed since', () => {
       const h = two();
       const wide = '<img alt="" width="9">';

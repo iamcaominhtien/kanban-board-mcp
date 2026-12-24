@@ -252,7 +252,8 @@ the file changes and Undo gives back the same bytes.
 * **Pictures** are chosen, dropped or pasted, and saved as files of the frame in `added-pictures/`, never inside the page text.
   Undo keeps working because the editor names every picture that its history still speaks of; the server drops the others only
   when room is short. A picture that does not get in says why and leaves no step behind,
-  whatever was done since. Leaving waits for one on its way, and stays when it is refused.
+  whatever was done since. Leaving waits for one on its way
+  (or leaves it out, when asked to), and stays when it is refused; one that was given up is in no undo or redo.
 * **A frame an earlier editor changed** (`<style data-kb-edits>`): its rules move onto their elements with the first change, as a
   step of its own.
 * **A frame that draws itself** is asked about before the first change (`edit/rules.ts`). **Edit** saves the page as it looks now

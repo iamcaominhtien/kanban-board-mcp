@@ -668,6 +668,12 @@ export default {
         await p.getByTestId('frame-empty-signin').click();
         await said('Added the Sign in layout.').waitFor();
         same(await kinds('body'), ['h1', 'input', 'input', 'button', 'img'], 'the layout');
+        // its Undo goes with the next change, so that it never takes that change away instead
+        await insert('button');
+        await until(async () => (await said('Added the Sign in layout.').count()) === 0, 'the message is gone');
+        await until(async () => (await p.getByTestId('frame-badge').count()) === 0, 'the size is shown for a moment only');
+        await p.keyboard.press('Control+z');
+        await until(async () => (await kinds('body')).length === 5, 'the layout again');
         await p.keyboard.press('Control+z');
         await p.getByTestId('frame-empty-card').waitFor();
         await p.getByTestId('frame-empty-blank').click();
@@ -758,6 +764,26 @@ export default {
         await until(() => look((d) => d.images.length === 0), 'no picture');
         await leave();
         await until(async () => (await bytesOf('still')) === was, 'the first bytes');
+      });
+      await s.step('a picture given up on its way leaves nothing to undo or redo, and closing the page meanwhile asks', async () => {
+        await open('still');
+        const was = await bytesOf('still');
+        await p.route('**/files', () => {}); // no answer ever comes
+        await drop(png('never.png'));
+        await until(() => look((d) => d.images.length === 1), 'its place');
+        await p.keyboard.press('Control+z');
+        await until(() => look((d) => d.images.length === 0), 'no place');
+        for (const name of [/^Undo/, /^Redo/])
+          same(await p.getByRole('button', { name }).first().isEnabled(), false, `${name}`);
+        await drop(png('never.png'));
+        await until(() => look((d) => d.images.length === 1), 'its place again');
+        same(await p.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }))), true, 'closing asks');
+        await p.getByTestId('canvas-all-frames').click();
+        await said('The picture is still being added').getByRole('button', { name: 'Leave it out' }).click();
+        await until(async () => (await p.getByTestId('frame-editor').count()) === 0, 'left');
+        await p.unroute('**/files');
+        same(await bytesOf('still'), was, 'the first bytes');
+        same(await p.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }))), false, 'closing no longer asks');
       });
       await s.step('putting something into a frame that draws itself asks first; Cancel adds nothing', async () => {
         await open('meter');
