@@ -477,7 +477,9 @@ function remade(was: HTMLElement, c: DesignComponent): HTMLElement | null {
     // a copy inside keeps its own tie and its own notes
     if (inner) {
       if (alike || own.has(key)) carry(WAS);
-      if (x.hasAttribute(COMPONENT) || had.hasAttribute(COMPONENT)) for (const a of [COMPONENT, SYNC]) carry(a);
+      // its stamp stays the new markup's: it says which look is in it, so that its own component can bring it up
+      if (x.hasAttribute(COMPONENT) || had.hasAttribute(COMPONENT)) carry(COMPONENT);
+      if (!x.hasAttribute(COMPONENT)) x.removeAttribute(SYNC);
     }
     // the page's own rules find it by these: its hover, the space under it
     for (const a of ['class', 'id'])
@@ -570,6 +572,16 @@ export function marked(source: string, id: number, c: DesignComponent): string {
   const tagged = wanted.reduce((s, w) => applyEdits(s, setAttribute(s, w.id, w.name, w.value).edits), source);
   const el = writtenAt(tagged, id);
   return el ? applyEdits(tagged, setAttribute(tagged, id, SYNC, syncOf(c, el)).edits) : source;
+}
+
+/** A component's markup with the copies of a deleted component in it left as ordinary elements. */
+export function freed(html: string, tag: string): string {
+  if (!html.includes(`${COMPONENT}="${tag}"`)) return html;
+  const holder = document.implementation.createHTMLDocument('').createElement('template');
+  holder.innerHTML = html;
+  for (const copy of Array.from(holder.content.querySelectorAll(`[${COMPONENT}="${tag}"]`)))
+    for (const x of all(copy)) for (const a of [COMPONENT, SYNC, PART, WAS, GIVEN]) x.removeAttribute(a);
+  return holder.innerHTML;
 }
 
 /** Markup with no tie to any component: for a part pasted into a canvas whose components may share names. */

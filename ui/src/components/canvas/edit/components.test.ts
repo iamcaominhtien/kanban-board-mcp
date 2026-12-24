@@ -7,6 +7,7 @@ import {
   copiesIn,
   copyMarkup,
   countIn,
+  freed,
   isBehind,
   leftAlone,
   loosened,
@@ -262,6 +263,22 @@ test('a component made around copies leaves them their own names, words and pict
   }
   // the outer component goes away: the copies inside still follow theirs
   expect(copiesIn(loosened(tied, list), 'ds-row')).toHaveLength(2);
+});
+
+test('the outer component brings an older inner look as behind, and lets go of a deleted one', async () => {
+  document.body.innerHTML = `<section>${copyMarkup(row)}</section>`;
+  const made = await componentFrom(document.body.firstElementChild!, '', 'ds-list', 'List');
+  if (!('component' in made)) throw new Error(made.problem);
+  const list = made.component;
+  const next = { ...row, html: row.html.replace('padding: 4px', 'padding: 9px') };
+  const current = updated(page(copyMarkup(list)), next);
+  const back = updated(current, { ...list, html: list.html.replace('<section', '<section title="x"') });
+  // not "changed by hand": its own component can bring it up again
+  expect(copiesIn(back, 'ds-row').map((id) => stateOf(back, id, next))).toEqual(['behind']);
+
+  const alone = { ...list, html: freed(list.html, 'ds-row') };
+  expect(countIn(page(copyMarkup(alone)), 'ds-row')).toBe(0);
+  expect(copyMarkup(alone)).toContain('>Name<');
 });
 
 test('a picture the person chose or added is never dropped', () => {

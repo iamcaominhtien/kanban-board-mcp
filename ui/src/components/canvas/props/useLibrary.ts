@@ -6,12 +6,13 @@ import {
   componentFrom,
   copiesIn,
   countIn,
+  freed,
   isBehind,
   isMadeHere,
   leftAlone,
-  reached,
   loosened,
   marked,
+  reached,
   stateOf,
   tagFor,
   updated,
@@ -307,7 +308,9 @@ export function useLibrary(
         );
         // a frame that could not be saved says so itself
         if (!done?.all) return;
-        const rest = left ? ` ${left} left as ${left === 1 ? 'it is' : 'they are'}: no place for the words.` : '';
+        const rest = left
+          ? ` ${left} left as ${left === 1 ? 'it is' : 'they are'}: no place for what you changed.`
+          : '';
         now.current.say(
           `${count} ${count === 1 ? 'copy' : 'copies'} updated.${rest}`.replace(/updated\.$/, 'updated'),
           {
@@ -334,7 +337,11 @@ export function useLibrary(
           (fresh, pages) => {
             const own = ownPart(fresh);
             return {
-              library: { ...own, components: own.components.filter((c) => c.tag !== tag) },
+              library: {
+                ...own,
+                // a component made around copies of this one lets go of them too
+                components: own.components.flatMap((c) => (c.tag === tag ? [] : [{ ...c, html: freed(c.html, tag) }])),
+              },
               pages: new Map([...pages].map(([id, page]) => [id, loosened(page, component)])),
             };
           },
