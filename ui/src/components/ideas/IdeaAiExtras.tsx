@@ -650,7 +650,9 @@ function AnswerText({ answer, projectId }: { answer: string; projectId?: string 
   const box = useRef<HTMLDivElement>(null);
   const [plain, setPlain] = useState(false);
   useLayoutEffect(() => {
-    if (box.current && !box.current.textContent?.trim()) setPlain(true);
+    // a picture or a drawing has no text and is still something to read
+    const el = box.current;
+    if (el && !el.textContent?.trim() && !el.querySelector('img, svg, canvas, video, iframe')) setPlain(true);
   }, [answer]);
   return (
     <div ref={box} className={plain ? 'is-answer-plain' : undefined}>

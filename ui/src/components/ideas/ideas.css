@@ -5476,7 +5476,8 @@ pre.is-diff {
 .is-body-list {
   overflow-x: auto;
 }
-.is-table {
+/* the list's own table only: the assumptions table of an idea has this class too */
+.is-body-list .is-table {
   min-width: 800px;
 }
 .is-inbox-name,
