@@ -39,6 +39,20 @@ const PATHS = {
   diagram: 'M3 4h7v5H3zM14 15h7v5h-7zM6.5 9v8.5H14',
   eye: 'M2 12c3-5 6-7 10-7s7 2 10 7c-3 5-6 7-10 7s-7-2-10-7zM15 12a3 3 0 11-6 0 3 3 0 016 0z',
   spark: 'M12 4l2 6 6 2-6 2-2 6-2-6-6-2 6-2z',
+  // what the insert list offers
+  container: 'M4 4h16v16H4zM4 10h16',
+  rectangle: 'M5 5h14v14H5z',
+  ellipse: 'M20 12a8 8 0 11-16 0 8 8 0 0116 0z',
+  slant: 'M4 20L20 4',
+  words: 'M5 7V4h14v3M12 4v16M9 20h6',
+  star: 'M12 4l2.5 5 5.5.8-4 3.9 1 5.5-5-2.6-5 2.6 1-5.5-4-3.9 5.5-.8z',
+  bullets: 'M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01',
+  cells: 'M4 5h16v14H4zM4 10h16M4 15h16M10 5v14',
+  pushbutton: 'M4 8h16v8H4zM9 12h6',
+  field: 'M3 8h18v8H3zM7 10v4',
+  longfield: 'M3 5h18v14H3zM7 9h7M7 12h10M18 16l1-1',
+  tick: 'M5 5h14v14H5zM8 12l3 3 5-6',
+  dropdown: 'M4 8h16v8H4zM14 11l2 2 2-2',
   more: '',
 } as const;
 

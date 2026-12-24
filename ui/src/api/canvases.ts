@@ -500,6 +500,37 @@ export async function replaceBoard(id: string, boardId: string, files: File[], b
   for (const file of files) f.append('files', file, file.name);
   return (await client.post<{ board: CanvasBoard; rev: number }>(`/canvases/${id}/boards/${boardId}/replace`, f)).data;
 }
+/**
+ * Add one picture to the files of a frame.
+ * @param o.page - The page the frame gets when it has none yet.
+ * @param o.keep - Names of the pictures added before that are still wanted; the others may go when there is no room.
+ * @returns `src` is the address to write in the page.
+ */
+export async function addBoardFile(
+  id: string,
+  boardId: string,
+  file: File,
+  o: {
+    baseContentRev: number;
+    page?: string;
+    keep: string[];
+    onProgress?: (part: number) => void;
+    signal?: AbortSignal;
+  },
+) {
+  const f = new FormData();
+  f.append('base_content_rev', String(o.baseContentRev));
+  if (o.page !== undefined) f.append('page', o.page);
+  for (const name of o.keep.length ? o.keep : ['']) f.append('keep', name);
+  f.append('file', file, file.name || 'picture');
+  return (
+    await client.post<{ board: CanvasBoard; rev: number; path: string; src: string; contentRev: number }>(
+      `/canvases/${id}/boards/${boardId}/files`,
+      f,
+      { signal: o.signal, onUploadProgress: (e) => o.onProgress?.(e.total ? e.loaded / e.total : 0) },
+    )
+  ).data;
+}
 /** Copy a board next to the original. */
 export async function duplicateBoard(id: string, boardId: string) {
   return (await client.post<{ board: CanvasBoard; rev: number }>(`/canvases/${id}/boards/${boardId}/duplicate`)).data;

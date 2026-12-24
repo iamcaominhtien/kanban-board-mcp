@@ -8,7 +8,7 @@ import { UNREAD } from './freeze';
 import type { FrameStore, OpenFile } from './frameStore';
 import { moveKbEdits } from './kbEdits';
 import { applyTracked, byId } from './live';
-import { mustAsk, rearranged, written } from './rules';
+import { makesContent, mustAsk, rearranged, written } from './rules';
 import { SIZES, followParts, sizedParts, sizeAt, withSize, placeOf } from './sizes';
 import { EditError, applyEdits, headBlock, readHeadBlock, setStyle, together, type Change, type Live } from './source';
 
@@ -51,6 +51,9 @@ export const idOf = (el: Element) => {
 const WORDY = 'h1, h2, h3, h4, h5, h6, p, button, a, label, li, td, th, blockquote, figcaption, legend, dt, dd';
 const EMPTY_CSS = `[data-kb-empty]::before { content: 'Empty text'; opacity: 0.7; }
 [data-kb-empty] { min-height: 1.2em; }
+[data-kb-hollow] { min-height: 64px; align-items: center; justify-content: center; border-radius: 8px;
+  outline: 1.5px dashed #8b938d; outline-offset: -1.5px; }
+[data-kb-hollow]::before { content: 'Empty. Insert into it.'; font: 400 12px system-ui, sans-serif; color: #66736b; }
 [data-kb-lifted] { opacity: 0.3 !important; }
 [data-kb-lifted], [data-kb-lifted] * { pointer-events: none !important; }`;
 
@@ -63,6 +66,8 @@ export class FrameSession {
   /** Copies being made: until the last one is there, the one on screen is behind the text. */
   private pending = 0;
   private closed = false;
+  /** Parts somebody waits on (a picture on its way): each is found again when the copy is made anew. */
+  readonly tracked = new Set<{ el: HTMLElement | null }>();
 
   constructor(private readonly deps: SessionDeps) {}
 
@@ -111,7 +116,9 @@ export class FrameSession {
     this.pending += 1;
     let frame: HTMLIFrameElement;
     try {
-      frame = await makeCopy({ host, source: file.text, url, tags: await this.deps.tags(url), width: w, height: h });
+      // a frame that was never saved is served nowhere yet
+      const tags = file.saver.rev ? await this.deps.tags(url) : '';
+      frame = await makeCopy({ host, source: file.text, url, tags, width: w, height: h });
     } finally {
       this.pending -= 1;
     }
@@ -125,6 +132,10 @@ export class FrameSession {
     style.textContent = EMPTY_CSS;
     doc.head.appendChild(style);
     const old = this.frame;
+    for (const t of this.tracked) {
+      const place = t.el?.isConnected ? placeOf(t.el) : null;
+      t.el = place === null ? null : doc.querySelector<HTMLElement>(place);
+    }
     old?.contentDocument?.querySelectorAll('[data-kb-id]').forEach((el) => {
       if (!el.scrollTop && !el.scrollLeft) return;
       const same = doc.querySelector(`[data-kb-id="${el.getAttribute('data-kb-id')}"]`);
@@ -150,6 +161,18 @@ export class FrameSession {
       if (empty && !drawnByCss) el.setAttribute('data-kb-empty', '');
       else if (!empty) el.removeAttribute('data-kb-empty');
     });
+    // A container nothing is in yet takes no room in the page: it shows itself only here
+    this.doc?.querySelectorAll<HTMLElement>('div[data-kb-id]').forEach((el) => {
+      const { display, flexDirection } = el.style;
+      const hollow = display === 'flex' && flexDirection === 'column' && !el.children.length && !el.textContent?.trim();
+      el.toggleAttribute('data-kb-hollow', hollow);
+    });
+  }
+
+  /** The frame has a newer revision with one more file: what is put in from now on is read from there. */
+  rebase(): void {
+    const file = this.file;
+    this.doc?.querySelector('base[data-kb-still]')?.setAttribute('href', this.deps.url(file.saver.rev, file.entry));
   }
 
   /** The element whose words were just taken out. */
@@ -254,6 +277,11 @@ export class FrameSession {
   shuffled(boxes: (Element | null)[]): boolean {
     const page = this.writtenPage();
     return boxes.some((box) => !!box && rearranged(box, page));
+  }
+
+  /** Whether a script makes any of what the frame shows: a new thing then has no sure place in the page. */
+  get makes(): boolean {
+    return !!this.doc && makesContent(this.doc, this.writtenPage());
   }
 
   /** Whether the frame shows a drawing that cannot be read (made with a picture from another site), so not be kept. */

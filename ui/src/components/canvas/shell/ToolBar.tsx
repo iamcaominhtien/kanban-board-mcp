@@ -3,6 +3,7 @@ import type { CommentDrawMode } from '../BoardAnnotator';
 import { ZOOM_MAX, ZOOM_MIN } from '../planeMath';
 import { ShellIcon, type ShellIconName } from './ShellIcon';
 import { IconButton } from './TopBar';
+import insert from './InsertPanel.module.css';
 import styles from './Shell.module.css';
 
 export type Tool = 'select' | 'hand' | 'board' | 'label' | 'note' | 'arrow' | 'comment';
@@ -38,6 +39,10 @@ export function ToolBar({
   canSketch,
   canDiagram,
   inside = false,
+  inserting = false,
+  onInsert,
+  tip = false,
+  first,
 }: {
   tool: Tool;
   onTool: (tool: Tool) => void;
@@ -52,9 +57,16 @@ export function ToolBar({
   canDiagram: boolean;
   /** A frame is open: the tools that put things on the plane step aside. */
   inside?: boolean;
+  /** The insert list is open. */
+  inserting?: boolean;
+  onInsert?: () => void;
+  /** Say how to add the first element of a blank frame. */
+  tip?: boolean;
+  /** Insert was pressed with no frame to insert into: make one. */
+  first?: () => void;
 }) {
   const shown = TOOLS.filter((t) =>
-    inside && !['select', 'hand', 'comment'].includes(t.id)
+    inside && !['select', 'hand', 'label', 'comment'].includes(t.id)
       ? false
       : t.id === 'comment'
         ? canComment
@@ -115,6 +127,41 @@ export function ToolBar({
             </button>
           ))}
         </div>
+      )}
+      {tip && !inserting && (
+        <span className={insert.tip} role="status" data-testid="canvas-insert-tip">
+          Press / or Insert to add elements
+        </span>
+      )}
+      {first && (
+        <div className={`${styles.float} ${insert.first}`} data-insert data-testid="canvas-insert-first">
+          <h3>Open a frame first</h3>
+          <p>Elements go inside a frame. Double click one, or make a new one.</p>
+          <button
+            type="button"
+            className={`${styles.btn} ${styles.primary}`}
+            onClick={first}
+            data-testid="canvas-insert-new-frame"
+          >
+            <ShellIcon name="frame" /> New frame
+          </button>
+        </div>
+      )}
+      {canEdit && onInsert && (
+        <button
+          type="button"
+          className={`${styles.tool} ${insert.insert} ${tip ? insert.pulse : ''}`}
+          aria-label="Insert"
+          aria-expanded={inserting}
+          data-insert
+          data-hint="Insert"
+          data-hint-keys="/"
+          data-hint-side="top"
+          onClick={onInsert}
+          data-testid="canvas-insert"
+        >
+          <ShellIcon name="plus" size={18} />
+        </button>
       )}
       {shown.map((t) => (
         <button

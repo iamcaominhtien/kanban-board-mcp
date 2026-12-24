@@ -445,6 +445,12 @@ export function useCanvasEditor(canvasId: string) {
   }, []);
   /** Fold a hand edit into the step `tag`; false when that step is no longer the last one. */
   const mergeFrame = useCallback((tag: number, after: string) => history.current.mergeFrame(tag, after), []);
+  /** Take back the hand edit `tag` when it is the last step, leaving nothing to redo. */
+  const dropFrame = useCallback((tag: number) => {
+    const was = history.current.dropFrame(tag);
+    if (was) setSteps((n) => n + 1);
+    return was?.text ?? null;
+  }, []);
   /** Undo back to before the hand edit `tag`, whatever was done in the frame since. */
   const undoFrameTo = useCallback((boardId: string, tag: number) => {
     for (let i = 0; i < 100; i++) {
@@ -557,6 +563,9 @@ export function useCanvasEditor(canvasId: string) {
     recordFrame,
     mergeFrame,
     undoFrameTo,
+    dropFrame,
+    /** Every page text of a frame that undo and redo can bring back. */
+    frameTexts: (id: string) => history.current.textsOf(id),
     /** Whether the server still has a frame, as far as this editor was told. */
     onServer: (id: string) => !!baseRef.current?.boards.some((b) => b.id === id),
     ask,

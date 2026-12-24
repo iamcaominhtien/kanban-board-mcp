@@ -19,7 +19,7 @@ const ownText = (el: Element) =>
       .join(' '),
   );
 
-const NOT_SEEN = 'head, head *, script, style, template, noscript';
+const NOT_SEEN = 'head, head *, script, style, template, noscript, [data-kb-ghost], [data-kb-ghost] *';
 
 /** The page as written, with the same ids the edit copy carries. */
 export function written(source: string): Document {

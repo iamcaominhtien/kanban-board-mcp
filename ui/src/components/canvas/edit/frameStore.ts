@@ -3,6 +3,7 @@
  * `FrameSaver`, and still there after the frame is left, so that Undo can reach back into it.
  */
 import {
+  addBoardFile,
   canvasFailure,
   fetchBoardSource,
   heartbeatBoard,
@@ -12,7 +13,9 @@ import {
   type CanvasBoard,
   type CanvasFailure,
 } from '../../../api/canvases';
+import { blankPage, picturesIn } from './elements';
 import { FrameSaver, type FrameDraft } from './frameSaver';
+import { withBody } from './source';
 
 type TextFile = { path: string; text: string };
 
@@ -67,6 +70,8 @@ export interface StoreEvents {
   saved: (board: CanvasBoard) => void;
   /** A frame could not be saved or taken hold of. */
   failed: (boardId: string, failure: CanvasFailure) => void;
+  /** What a frame is called. */
+  nameOf?: (boardId: string) => string | undefined;
 }
 
 /** The pages of the frames changed on one open canvas. */
@@ -99,6 +104,7 @@ export class FrameStore {
 
   /**
    * Load a frame's page unless it is at hand and nobody changed it since.
+   * A frame that was never written (`rev` 0) opens with an empty page, which is only kept once something is in it.
    * @param busy - Whether somebody is in the middle of a change to the page that is at hand; it then stays.
    */
   load(boardId: string, rev: number, busy: () => boolean = () => false): Promise<OpenFile> {
@@ -106,9 +112,14 @@ export class FrameStore {
     if (had && (had.saver.dirty || rev <= had.saver.rev)) return Promise.resolve(had);
     const running = this.loading.get(boardId);
     if (running) return running;
+    if (!rev) {
+      const text = blankPage(this.events.nameOf?.(boardId) ?? 'Frame');
+      return Promise.resolve(this.put(boardId, 'index.html', [{ path: 'index.html', text }], text, 0));
+    }
     const next = fetchBoardSource(this.canvasId, boardId)
       .then((src) => {
-        const text = src.files.find((x) => x.path === src.entry)?.text;
+        const page = src.files.find((x) => x.path === src.entry)?.text;
+        const text = page === undefined ? undefined : withBody(page);
         if (text === undefined) throw new Error('This frame has no page to edit');
         // Changed here while the newer page was on its way: that change stays, and saving it asks whose to keep
         if (had && this.open.get(boardId) === had && (had.saver.dirty || busy())) return had;
@@ -245,6 +256,56 @@ export class FrameStore {
     this.quiet = false;
     this.events.changed();
     return done.every(Boolean);
+  }
+
+  /**
+   * Put a picture among the files of a frame, in turn with the saves of its page.
+   * @param wanted - Page texts whose pictures must stay (what undo can bring back).
+   * @returns The address to write in the page.
+   * @throws What the server answered, or that it could not be reached.
+   */
+  async addPicture(
+    boardId: string,
+    file: File,
+    o: { wanted: string[]; onProgress?: (part: number) => void; signal?: AbortSignal },
+  ): Promise<{ src: string; board: CanvasBoard }> {
+    const f = this.open.get(boardId);
+    if (!f) throw new Error('the frame is not open');
+    const send = () =>
+      f.saver.beside(async (rev, text) => {
+        const out = await addBoardFile(this.canvasId, boardId, file, {
+          baseContentRev: rev,
+          page: rev ? undefined : text,
+          keep: picturesIn([...o.wanted, f.text, text]),
+          onProgress: o.onProgress,
+          signal: o.signal,
+        });
+        // a drawing in text form is one of the files a save of the page sends along
+        if (/\.svg$/i.test(out.path) && !f.files.some((x) => x.path === out.path))
+          f.files.push({ path: out.path, text: await file.text() });
+        return { rev: out.contentRev, page: !rev, src: out.src, board: out.board };
+      });
+    let made: Awaited<ReturnType<typeof send>>;
+    try {
+      made = await send();
+    } catch (e) {
+      // The answer to an earlier picture was lost on its way: the page is still ours, only its revision is newer
+      if (canvasFailure(e).status !== 409 || !(await this.catchUp(f))) throw e;
+      made = await send();
+    }
+    this.events.saved(made.board);
+    this.events.changed();
+    return made;
+  }
+
+  /** Go on from the newest revision when nobody changed the page itself. */
+  private async catchUp(f: OpenFile): Promise<boolean> {
+    const now = await fetchBoardSource(this.canvasId, f.boardId).catch(() => null);
+    const page = now?.files.find((x) => x.path === now.entry)?.text;
+    if (!now?.rev || now.entry !== f.entry || page === undefined || withBody(page) !== f.saver.savedText) return false;
+    f.saver.rev = now.rev;
+    f.files = now.files;
+    return true;
   }
 
   /** Save and let others in. */

@@ -18,21 +18,47 @@ import { boardFileUrl, canvasFailure, type CanvasBoard } from '../../../api/canv
 import { AskDialog } from '../safety/AskDialog';
 import { FloatBar } from '../shell/PlaneBits';
 import { menuAt, menuAtPoint, type Entries, type MenuAt } from '../shell/PopMenu';
+import { InsertPanel } from '../shell/InsertPanel';
+import insertStyles from '../shell/InsertPanel.module.css';
 import { ShellIcon } from '../shell/ShellIcon';
 import shell from '../shell/Shell.module.css';
 import { axisOf, backInLine, dropAt, isFree, stepPlace, writtenIndex, type Drop } from './drop';
 import { servedTags } from './editCopy';
+import {
+  PICTURE_TYPES,
+  altOf,
+  entryOf,
+  isPicture,
+  markup,
+  signIn,
+  tooBigWords,
+  type Kind,
+  type Room,
+} from './elements';
 import type { FrameStore } from './frameStore';
 import { detachStyle, type Box } from './geometry';
 import { liftGhost, type Ghost } from './ghost';
 import type { FrameStep } from './history';
+import { landing, markAt, placeWords, roomAt, type Place } from './landing';
 import { nameOf } from './names';
 import { freeSpot, holdOn, snap, type Guide, type Named } from './place';
 import { preview, restore, sizeTo, startSize, type Resized, type Start } from './resize';
 import { runIn, type Run, type Typing } from './runs';
 import { FrameSession, idOf, type Make } from './session';
 import { placeOf } from './sizes';
-import { EditError, duplicate, move, remove, reorder, setStyle, setText, together, applyEdits } from './source';
+import {
+  EditError,
+  applyEdits,
+  duplicate,
+  insert,
+  move,
+  remove,
+  reorder,
+  setAttribute,
+  setStyle,
+  setText,
+  together,
+} from './source';
 import { TextBox } from './TextBox';
 import styles from './FrameEditor.module.css';
 
@@ -50,6 +76,14 @@ export interface FrameEditorHandle {
   clear: () => void;
   /** Undo or redo put another page text in the store. */
   travelled: (tag: number | undefined, dir: 'undo' | 'redo') => void;
+  /** Put a new thing in, where the insert list would. */
+  insert: (kind: Kind) => void;
+  /** Files are held over a place of the screen (`null`: not any more). `false` when that is not in the frame. */
+  over: (at: { clientX: number; clientY: number } | null) => boolean;
+  /** Files are let go there. `false` when that is not in the frame. */
+  drop: (files: File[], at: { clientX: number; clientY: number }) => boolean;
+  /** Wait until every picture on its way is there or was refused; `null` when there is none. */
+  uploads: () => Promise<unknown> | null;
 }
 
 interface Props {
@@ -81,10 +115,22 @@ interface Props {
   onMenu: (at: MenuAt, entries: Entries, label: string, testId: string) => void;
   /** Start a comment at a place of the frame (0 to 1 each way); without it nobody may comment. */
   onComment?: (x: number, y: number) => void;
+  /** The insert list is open. */
+  inserting: boolean;
+  onInserting: (open: boolean) => void;
+  /** The frame is empty and its owner wants it so: the tool bar says how to go on. */
+  onBlank: (blank: boolean) => void;
+  /** Move the plane by so many screen pixels, in a moment. `lost`: the person moved it elsewhere meanwhile. */
+  onGlide: (dx: number, dy: number, lost?: (back: () => void) => void) => void;
+  /** Take back this step when it is the last one, leaving nothing to redo; gives the page text before it. */
+  dropStep: (tag: number) => string | null;
+  /** The page texts of this frame that undo can bring back. */
+  texts: () => string[];
   onLeave: () => void;
   /** The frame could not be opened for editing. */
   onFail: (error: unknown) => void;
-  say: (text: string, action?: { label: string; run: () => void }) => () => boolean;
+  /** @param stay - Until it is answered, not only for a moment. */
+  say: (text: string, action?: { label: string; run: () => void }, stay?: boolean) => () => boolean;
 }
 
 type Side = 'nw' | 'n' | 'ne' | 'w' | 'e' | 'sw' | 's' | 'se';
@@ -125,6 +171,35 @@ interface Resizing {
 }
 
 const ARROWS: Record<string, string> = { ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓' };
+
+/** A picture on its way to the server, and the element that is to show it. */
+interface Upload {
+  el: HTMLElement | null;
+  /** How much of it has gone, 0 to 1. */
+  part: number;
+  stop: AbortController;
+  done: Promise<void>;
+}
+
+/** The place pointed at in the insert list, or under what is dragged. */
+interface Aim {
+  words: string;
+  mark: ReturnType<typeof markAt>;
+  /** Where the words stand: beside the mark, or under the frame. */
+  under: boolean;
+  files?: boolean;
+}
+
+/** The insert list is this wide, with the room it keeps on both sides. */
+const PANEL = 322 + 24;
+
+const isPictureBox = (el: Element | null | undefined): el is HTMLImageElement => el?.localName === 'img';
+const isBlank = (el: Element | null | undefined) => isPictureBox(el) && !el.getAttribute('src');
+/** Whether the page shows nothing at all. */
+const isEmptyPage = (doc: Document) =>
+  !!doc.body &&
+  !doc.body.textContent?.trim() &&
+  !Array.from(doc.body.children).some((c) => !c.matches('style, link, template, meta, [data-kb-ghost]'));
 
 type Ask = { kind: 'question'; yes: () => void } | { kind: 'older'; text: string };
 
@@ -248,6 +323,11 @@ export function FrameEditor(props: Props) {
   const nudged = useRef<{ tag: number; at: number; el: Element } | null>(null);
   const session = useRef<FrameSession | null>(null);
   const boardId = board.id;
+  const jobs = useRef<Upload[]>([]);
+  const [aimed, setAimed] = useState<Aim | null>(null);
+  /** "Blank" was pressed: the card does not come back in this visit. */
+  const [blank, setBlank] = useState(false);
+  const [pasted, setPasted] = useState<string | null>(null);
 
   // ---- opening and leaving ----
   useEffect(() => {
@@ -280,6 +360,7 @@ export function FrameEditor(props: Props) {
     return () => {
       off = true;
       s.close();
+      jobs.current.forEach((j) => j.stop.abort());
     };
   }, [boardId]);
 
@@ -313,7 +394,7 @@ export function FrameEditor(props: Props) {
   typingNow.current = !!typing;
   const asking = useRef(false);
   asking.current = !!ask || working;
-  const busy = useCallback(() => typingNow.current || asking.current || !!act.current, []);
+  const busy = useCallback(() => typingNow.current || asking.current || !!act.current || !!jobs.current.length, []);
 
   // somebody else changed the frame, and there is nothing of ours to keep
   const rev = board.content?.rev ?? 0;
@@ -370,7 +451,7 @@ export function FrameEditor(props: Props) {
   /** Takes the message away; `false` when it was not there any more. */
   const refusal = useRef<(() => boolean) | null>(null);
   const refuse = (words: string) => {
-    const close = now.current.say(words, { label: 'OK', run: () => void refusal.current?.() });
+    const close = now.current.say(words, { label: 'OK', run: () => void refusal.current?.() }, true);
     refusal.current = () => {
       refusal.current = null;
       return close();
@@ -410,13 +491,20 @@ export function FrameEditor(props: Props) {
    * Make a change to some parts, after the question when the frame draws one of them itself.
    * @param boxes - Boxes whose order the change counts on.
    * @param f - Makes it; gets the same parts, which are new ones when the frame was kept as it looks.
+   * @param adds - Something new is put in: asked for in every frame that makes a part of itself.
    */
-  const change = (els: (Element | null)[], f: (els: (HTMLElement | null)[]) => void, boxes: Element[] = []) => {
+  const change = (
+    els: (Element | null)[],
+    f: (els: (HTMLElement | null)[]) => void,
+    boxes: Element[] = [],
+    adds = false,
+  ) => {
     const s = session.current;
     if (!s) return;
     // a part of a copy that is gone has a number that now belongs to another one
     if (els.some((el) => el && !here(el))) return draw();
-    if (!s.drawn(els) && !s.shuffled(boxes)) return safely(() => f(els as (HTMLElement | null)[]));
+    if (!(adds && s.makes) && !s.drawn(els) && !s.shuffled(boxes))
+      return safely(() => f(els as (HTMLElement | null)[]));
     refusal.current?.();
     if (s.unreadable) {
       refuse('Part of this frame is a drawing that cannot be kept, so ask AI to change it instead.');
@@ -602,6 +690,309 @@ export function FrameEditor(props: Props) {
     else styleBy(el, decls);
   };
 
+  // ---- putting something in ----
+  const input = useRef<HTMLInputElement>(null);
+  const chooseFor = useRef<HTMLElement | null>(null);
+  /** Something was picked while the frame was still being opened. */
+  const waiting = useRef<Kind | null>(null);
+
+  /** Bring a part into view: in the frame, then the frame on the plane. */
+  const showPart = (el: Element, added?: Kind) => {
+    reveal(el);
+    const { at: where, zoom: z, room: r, onGlide, say } = now.current;
+    const b = el.getBoundingClientRect();
+    const near = (from: number, to: number, least: number, most: number) =>
+      from < least ? least - from : to > most ? Math.max(least - from, most - to) : 0;
+    const dx = near(where.left + b.left * z, where.left + b.right * z, 8, r.w - 8);
+    const dy = near(where.top + b.top * z, where.top + b.bottom * z, 60, r.h - 110);
+    if (!dx && !dy) return;
+    onGlide(dx, dy, (back) => {
+      if (!added) return;
+      const name = entryOf(added).name.toLowerCase();
+      const close = say(
+        `Added ${/^[aeiou]/.test(name) ? 'an' : 'a'} ${name} ${dy > 0 ? 'above' : 'below'} what you see.`,
+        {
+          label: 'Show it',
+          run: () => {
+            close();
+            back();
+          },
+        },
+      );
+    });
+  };
+
+  /** Write new markup at a place. Gives its first element and the step. */
+  const write = (p: Place, make: (room: Room) => string): { el: HTMLElement; tag: number } | null => {
+    const s = session.current!;
+    const index = writtenIndex(p.parent, null, p.before);
+    const text = make(roomAt(p));
+    let id = '';
+    const tag = s.commit((src) => {
+      const made = insert(src, idOf(p.parent), index ?? 0, `${text}\n`);
+      const live = made.live[0];
+      id = (live.kind === 'insert' && /data-kb-id="(\d+)"/.exec(live.html)?.[1]) || '';
+      return made;
+    });
+    const el = s.doc?.querySelector<HTMLElement>(`[data-kb-id="${id}"]`);
+    return tag && el ? { el, tag } : null;
+  };
+
+  /** Take the frame, then do it. Somebody else has it: say so, and nothing is changed. */
+  const holding = (run: () => void) => {
+    const saver = now.current.store.get(boardId)?.saver;
+    if (!saver) return;
+    refusal.current?.();
+    saver.claim().then(run, (e: unknown) => {
+      const f = canvasFailure(e);
+      if (f.status !== 423 && !f.holder) return run();
+      refuse(`${f.holder ?? 'Somebody else'} is editing this frame. Try again when they finish.`);
+    });
+  };
+
+  const put = (kind: Kind, place: Place) =>
+    holding(() =>
+      change(
+        [place.parent, place.before],
+        ([parent, before]) => {
+          const made = parent && write({ parent, before }, (room) => markup(kind, room));
+          if (!made) return;
+          setRing(null);
+          setHover(null);
+          setSel(made.el);
+          showPart(made.el, kind);
+          const run = kind === 'text' ? runIn(made.el) : null;
+          if (run) type(run);
+          if (kind === 'image') choose(made.el);
+        },
+        [place.parent],
+        true,
+      ),
+    );
+  /** Put a new thing where the insert list says it goes. */
+  const insertKind = (kind: Kind) => {
+    now.current.onInserting(false);
+    setAimed(null);
+    if (!ready) waiting.current = kind;
+    else if (open()) put(kind, landing(selRef.current, session.current!.doc!));
+  };
+  useEffect(() => {
+    const kind = waiting.current;
+    waiting.current = null;
+    if (ready && kind) insertKind(kind);
+  }, [ready]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const addLayout = () => {
+    const page = session.current?.doc?.body;
+    if (!open() || !page) return;
+    holding(() =>
+      safely(() => {
+        const made = write({ parent: page, before: null }, (room) => signIn(!room.space));
+        if (!made) return;
+        setSel(page);
+        const { undoTo, say } = now.current;
+        say('Added the Sign in layout.', { label: 'Undo', run: () => undoTo(made.tag) });
+      }),
+    );
+  };
+
+  /** The place under a point of the screen for something new, and how it is shown. */
+  const placeAt = (e: { clientX: number; clientY: number }): (Place & { aim: Aim }) | null => {
+    const d = session.current?.doc;
+    const r = layer.current?.getBoundingClientRect();
+    if (!d || !r || !open()) return null;
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return null;
+    const to = dropAt(d.createElement('div'), pointOf(e));
+    if (!to) return null;
+    const place = { parent: to.parent, before: to.before };
+    return { ...place, aim: { words: placeWords(place), mark: { line: to.line, box: to.box }, under: true } };
+  };
+
+  // ---- pictures ----
+  const choose = (el: HTMLElement) => {
+    chooseFor.current = el;
+    if (input.current) input.current.value = '';
+    input.current?.click();
+  };
+  const WRONG_KIND = 'This kind of file cannot go inside a frame.';
+
+  /**
+   * Send a picture and show it in `el`.
+   * @param tag - The step that made its empty box: taken back when the picture is refused.
+   */
+  const send = (file: File, el: HTMLElement, tag?: number) => {
+    const s = session.current!;
+    const p = now.current;
+    const job: Upload = { el, part: 0, stop: new AbortController(), done: Promise.resolve() };
+    jobs.current.push(job);
+    s.tracked.add(job);
+    const sent = p.store.addPicture(boardId, file, {
+      wanted: p.texts(),
+      signal: job.stop.signal,
+      onProgress: (part) => {
+        job.part = part;
+        draw();
+      },
+    });
+    const rested = async () => {
+      while (s.making) await new Promise((r) => setTimeout(r, 50));
+      return !job.stop.signal.aborted && !!job.el?.isConnected;
+    };
+    job.done = sent
+      .then(
+        async ({ src }) => {
+          if (await rested()) safely(() => showPicture(job.el!, src, altOf(file.name), tag));
+        },
+        async (e: unknown) => {
+          if (await rested()) await notAdded(e, file, job.el!, tag);
+        },
+      )
+      .finally(() => {
+        s.tracked.delete(job);
+        jobs.current = jobs.current.filter((j) => j !== job);
+        countSettled();
+      });
+    draw();
+  };
+  const showPicture = (el: HTMLElement, src: string, alt: string, tag?: number) => {
+    const s = session.current!;
+    s.rebase();
+    const { style } = el;
+    // the look of the empty box goes, a size somebody gave it stays
+    const looks: Record<string, string | null> = {};
+    if (isBlank(el)) {
+      looks.background = looks['border-radius'] = null;
+      if (style.height === '76px') looks.height = 'auto';
+      else looks['object-fit'] = 'cover';
+      if (style.width === '100%') looks.width = null;
+      if (style.flexBasis === '120px') looks.flex = null;
+      looks['max-width'] = '100%';
+      looks['align-self'] = 'flex-start';
+    }
+    el.addEventListener('load', () => here(el) && selRef.current === el && showPart(el), { once: true });
+    s.commit((page) => {
+      const id = idOf(el);
+      const set = (name: string, value: string | null) => (x: string) => setAttribute(x, id, name, value);
+      return together(page, [
+        set('src', src),
+        set('alt', alt),
+        ...['srcset', 'sizes'].filter((a) => el.hasAttribute(a)).map((a) => set(a, null)),
+        ...Object.entries(looks).map(
+          ([name, v]) =>
+            (x: string) =>
+              setStyle(x, id, name, v),
+        ),
+      ]);
+    }, tag);
+  };
+  const notAdded = async (e: unknown, file: File, el: HTMLElement, tag?: number) => {
+    const s = session.current!;
+    const p = now.current;
+    const place = { parent: el.parentElement!, before: el.nextElementSibling };
+    if (tag !== undefined) {
+      if (selRef.current === el) setSel(null);
+      const was = p.dropStep(tag);
+      if (was === null) safely(() => s.commit((src) => remove(src, idOf(el))));
+      else {
+        p.store.set(boardId, was);
+        await again(() => s.travelled(tag, 'undo'));
+      }
+    }
+    const f = canvasFailure(e);
+    if (f.status === 413 && f.limitBytes && f.sizeBytes)
+      return refuse(tooBigWords(f.limitBytes - (f.sizeBytes - file.size)));
+    if (f.code === 'not_a_picture') return refuse(WRONG_KIND);
+    if (f.status === 423)
+      return refuse(`${f.holder ?? 'Somebody else'} is editing this frame. Try again when they finish.`);
+    const saver = p.store.get(boardId)?.saver;
+    if (f.status === 409) {
+      if (saver?.dirty) return saver.refused(e);
+      return refuse('This frame changed a moment ago. Try again.');
+    }
+    const close = p.say(
+      'The picture was not added. Try again.',
+      {
+        label: 'Try again',
+        run: () => {
+          close();
+          if (!open()) return;
+          if (tag === undefined && here(el)) send(file, el);
+          else addPictures([file], here(place.parent) ? place : landing(selRef.current, session.current!.doc!));
+        },
+      },
+      true,
+    );
+    refusal.current = () => {
+      refusal.current = null;
+      return close();
+    };
+  };
+  /** Put picture files in at a place, one after the other. */
+  const addPictures = (files: File[], place: Place) => {
+    const good = files.filter(isPicture);
+    if (good.length)
+      holding(() =>
+        change(
+          [place.parent, place.before],
+          ([parent, before]) => {
+            for (const file of parent ? good : []) {
+              const made = write({ parent: parent!, before }, (room) => markup('image', room));
+              if (!made) continue;
+              setSel(made.el);
+              showPart(made.el);
+              send(file, made.el, made.tag);
+            }
+          },
+          [place.parent],
+          true,
+        ),
+      );
+    if (good.length < files.length) refuse(WRONG_KIND);
+  };
+  /** Show another picture in the place of this one. */
+  const replacePicture = (file: File, el: HTMLElement) => {
+    if (!isPicture(file)) return refuse(WRONG_KIND);
+    holding(() =>
+      change([el], ([mine]) => {
+        if (!mine) return;
+        setSel(mine);
+        send(file, mine);
+      }),
+    );
+  };
+  // Taken out while it was on its way (Delete, Undo): it is not wanted any more
+  useEffect(() => {
+    if (!session.current?.making) jobs.current.forEach((j) => j.el?.isConnected || j.stop.abort());
+  });
+
+  const paste = (e: ClipboardEvent) => {
+    const t = e.target instanceof Element ? e.target : null;
+    const root = layer.current?.closest('[data-look]');
+    if (!root || t?.closest('input, textarea, select, [contenteditable=true]')) return;
+    if (t && t !== document.body && !root.contains(t)) return;
+    if (Array.from(document.querySelectorAll('[data-canvas-layer]')).some((l) => l !== root && !l.contains(root)))
+      return;
+    const files = Array.from(e.clipboardData?.files ?? []);
+    if (!files.length || !open() || typing || act.current) return;
+    e.preventDefault();
+    const el = selRef.current;
+    if (isPictureBox(el)) replacePicture(files[0], el);
+    else addPictures(files, landing(el, session.current!.doc!));
+    if (isPicture(files[0])) setPasted(files[0].name || 'picture');
+  };
+  const pasteRef = useRef(paste);
+  pasteRef.current = paste;
+  useEffect(() => {
+    const f = (e: ClipboardEvent) => pasteRef.current(e);
+    window.addEventListener('paste', f);
+    return () => window.removeEventListener('paste', f);
+  }, []);
+  useEffect(() => {
+    if (!pasted) return;
+    const t = window.setTimeout(() => setPasted(null), 2500);
+    return () => window.clearTimeout(t);
+  }, [pasted]);
+
   // ---- pointer ----
   const pointOf = (e: { clientX: number; clientY: number }) => {
     const r = layer.current!.getBoundingClientRect();
@@ -617,6 +1008,7 @@ export function FrameEditor(props: Props) {
     const d = session.current?.doc;
     const deep = d && stackAt(d, x, y)[0];
     if (!deep) return;
+    if (isBlank(deep)) return choose(deep as HTMLElement);
     const run = runIn(deep, { x, y }) ?? runIn(outOf(deep), { x, y });
     if (run) type(run);
   };
@@ -947,6 +1339,7 @@ export function FrameEditor(props: Props) {
   };
 
   const enterOn = (el: Element) => {
+    if (isPictureBox(el)) return choose(el);
     const run = runIn(el);
     if (run) type(run);
   };
@@ -1023,6 +1416,39 @@ export function FrameEditor(props: Props) {
       nudged.current = null;
       void again(() => session.current?.travelled(tag, dir) ?? Promise.resolve(false));
     },
+    insert: insertKind,
+    over: (where) => {
+      const to = where && placeAt(where);
+      const r = layer.current?.getBoundingClientRect();
+      const inFrame =
+        !!where &&
+        !!r &&
+        where.clientX >= r.left &&
+        where.clientX <= r.right &&
+        where.clientY >= r.top &&
+        where.clientY <= r.bottom;
+      setAimed(
+        inFrame
+          ? {
+              ...(to?.aim ?? { mark: { line: null, box: null }, under: true }),
+              words: 'Drop to add the picture',
+              files: true,
+            }
+          : null,
+      );
+      return inFrame;
+    },
+    drop: (files, where) => {
+      setAimed(null);
+      const r = layer.current?.getBoundingClientRect();
+      if (!r || where.clientX < r.left || where.clientX > r.right || where.clientY < r.top || where.clientY > r.bottom)
+        return false;
+      const d = session.current?.doc;
+      if (!d || !open()) refuse('This frame is not ready yet. Try again.');
+      else addPictures(files, placeAt(where) ?? landing(null, d));
+      return true;
+    },
+    uploads: () => (jobs.current.length ? Promise.all(jobs.current.map((j) => j.done)) : null),
   }));
 
   // ---- the menu of a part ----
@@ -1040,6 +1466,17 @@ export function FrameEditor(props: Props) {
               keys: 'Enter',
               run: () => enterOn(el),
               testId: 'frame-menu-text',
+            },
+          ]
+        : []),
+      ...(isPictureBox(el)
+        ? [
+            {
+              label: isBlank(el) ? 'Choose a picture…' : 'Replace picture…',
+              icon: 'picture' as const,
+              keys: 'Enter',
+              run: () => choose(el),
+              testId: 'frame-menu-picture',
             },
           ]
         : []),
@@ -1188,8 +1625,39 @@ export function FrameEditor(props: Props) {
 
   const dropping = a?.kind === 'move' && a.moved && !a.free ? a : null;
   const none = dropping && !dropping.drop;
-  const line = dropping?.drop?.line;
-  const target = dropping?.drop && (!line || dropping.drop.box) ? dropping.drop.box : null;
+  const line = dropping?.drop?.line ?? (dropping ? null : aimed?.mark.line);
+  const target =
+    dropping?.drop && (!line || dropping.drop.box) ? dropping.drop.box : dropping ? null : (aimed?.mark.box ?? null);
+  // ---- what is said about putting things in ----
+  const emptyPage = !!doc && isEmptyPage(doc);
+  const tip = emptyPage && blank && !ask && !working;
+  useEffect(() => now.current.onBlank(tip), [tip]);
+  useEffect(() => () => now.current.onBlank(false), []);
+  const { left: frameL, right: frameR } = { left: at.left, right: at.left + board.w * zoom };
+  const panelLeft = frameL >= PANEL || frameL >= room.w - frameR;
+  const corner = panelLeft ? props.clear.left : props.clear.right;
+  const panelTop = corner > 8 ? props.clear.height : 8;
+  // Room beside the frame for the list, when there is some to be had
+  useEffect(() => {
+    if (!props.inserting || entering) return;
+    const lack = panelLeft ? PANEL - frameL : PANEL - (room.w - frameR);
+    const spare = panelLeft ? room.w - frameR - 8 : frameL - 8;
+    if (lack > 0 && spare >= lack) props.onGlide(panelLeft ? lack : -lack, 0);
+  }, [props.inserting, entering]); // eslint-disable-line react-hooks/exhaustive-deps
+  const newPlace = props.inserting && doc ? landing(live, doc) : null;
+  const aim = (kind: Kind | null) => {
+    const d = session.current?.doc;
+    if (!kind || !d || !open()) return setAimed(null);
+    const place = landing(selRef.current, d);
+    setAimed({ words: `${entryOf(kind).name} goes here`, mark: markAt(place), under: false });
+  };
+  const sending = jobs.current.filter((j) => here(j.el));
+  const blanks = doc ? Array.from(doc.querySelectorAll('img[data-kb-id]:not([src])')) : [];
+  const picked =
+    live && isBlank(live) && !sending.some((j) => j.el === live) && !dragging && !props.inserting && !aimed;
+  const pictureTop = selBox && picked ? at.top + selBox.top - 8 - 116 : 0;
+  const mark = aimed?.mark;
+  const aimBox = mark?.line ?? mark?.box;
   const lastAt = dropping && layer.current ? pointOf({ clientX: dropping.last.x, clientY: dropping.last.y }) : null;
 
   return (
@@ -1327,6 +1795,58 @@ export function FrameEditor(props: Props) {
             Cannot drop here
           </span>
         )}
+        {blanks.map((el) => (
+          <div
+            key={el.getAttribute('data-kb-id')}
+            className={insertStyles.blank}
+            style={scaled(boxOf(el))}
+            data-testid="frame-picture-blank"
+          >
+            <ShellIcon name="picture" size={22} />
+            {boxOf(el).height * zoom >= 50 && 'Choose a picture'}
+          </div>
+        ))}
+        {sending.map((j, i) => (
+          <div
+            key={i}
+            className={insertStyles.sending}
+            style={scaled(boxOf(j.el!))}
+            role="status"
+            data-testid="frame-uploading"
+          >
+            Uploading… {Math.round(j.part * 100)}%
+            <span>
+              <i style={{ width: `${j.part * 100}%` }} />
+            </span>
+          </div>
+        ))}
+        {aimed?.files && <div className={insertStyles.dropping} data-testid="frame-file-over" />}
+        {aimed && (aimed.under || aimBox) && (
+          <span
+            className={`${insertStyles.badge} ${aimed.files ? insertStyles.under : ''}`}
+            style={
+              aimed.under
+                ? {
+                    left: aimed.files ? (board.w * zoom) / 2 : 0,
+                    top: Math.min(frameH + 12, room.h - 110 - at.top),
+                  }
+                : { left: aimBox!.x * zoom, top: (aimBox!.y + aimBox!.height) * zoom + 8 }
+            }
+            data-testid="frame-aim"
+          >
+            {aimed.words}
+          </span>
+        )}
+        {pasted && selBox && live && isPictureBox(live) && (
+          <span
+            className={insertStyles.pasted}
+            style={{ left: selBox.left, top: badgeAt(selBox).top + 28 }}
+            role="status"
+            data-testid="frame-pasted"
+          >
+            Pasted: {pasted}
+          </span>
+        )}
         {guides.map((g, i) => (
           <GuideLine key={i} guide={g} zoom={zoom} under={selBox ? badgeAt(selBox).top : null} />
         ))}
@@ -1349,6 +1869,103 @@ export function FrameEditor(props: Props) {
         )}
       </div>
       {toolRow}
+      <input
+        ref={input}
+        type="file"
+        accept={PICTURE_TYPES}
+        hidden
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          const el = chooseFor.current;
+          if (file && here(el) && open()) replacePicture(file, el as HTMLElement);
+        }}
+        data-testid="frame-picture-input"
+      />
+      {props.inserting && !passive && (
+        <InsertPanel
+          at={{
+            left: panelLeft ? 12 : Math.max(12, room.w - PANEL + 12),
+            top: panelTop,
+            // the tools below stay free; in a narrow plane the zoom stands above them
+            maxHeight: Math.max(200, room.h - panelTop - (!panelLeft && room.w < 780 ? 142 : 78)),
+          }}
+          foot={newPlace ? placeWords(newPlace) : 'The frame is being opened…'}
+          onPoint={aim}
+          onPick={insertKind}
+          onDrag={(_, e) => setAimed(placeAt(e)?.aim ?? null)}
+          onDrop={(kind, e) => {
+            const to = e && placeAt(e);
+            setAimed(null);
+            props.onInserting(false);
+            if (to) put(kind, { parent: to.parent, before: to.before });
+          }}
+          onClose={() => {
+            setAimed(null);
+            props.onInserting(false);
+          }}
+        />
+      )}
+      {emptyPage && !blank && !ask && !working && !entering && !aimed && (
+        <div
+          className={insertStyles.empty}
+          style={{
+            left: Math.min(Math.max((frameL + frameR) / 2, 162), Math.max(162, room.w - 162)),
+            top: Math.min(Math.max(at.top + frameH * 0.46, 130), room.h - 70 - 116),
+          }}
+          data-ui
+          data-testid="frame-empty-card"
+        >
+          <h3>This frame is empty</h3>
+          <p>Press Insert to add your first element, or start with a layout.</p>
+          <div className={insertStyles.ways}>
+            <button
+              type="button"
+              className={shell.btn}
+              onClick={() => {
+                setBlank(true);
+                props.onPress();
+              }}
+              data-testid="frame-empty-blank"
+            >
+              <ShellIcon name="rectangle" /> Blank
+            </button>
+            <button
+              type="button"
+              className={shell.btn}
+              onClick={() => {
+                props.onPress();
+                addLayout();
+              }}
+              data-testid="frame-empty-signin"
+            >
+              <ShellIcon name="field" /> Sign in
+            </button>
+          </div>
+        </div>
+      )}
+      {picked && selBox && !typing && !ask && (
+        <div
+          className={insertStyles.picture}
+          style={{
+            left: Math.min(Math.max(8, at.left + selBox.left), Math.max(8, room.w - 308)),
+            // over the box; where the plane begins, under it and its badge
+            top: pictureTop >= 60 ? pictureTop : Math.min(at.top + selBox.top + selBox.height + 40, room.h - 200),
+          }}
+          data-ui
+          data-testid="frame-picture-card"
+        >
+          <b>Add a picture</b>
+          <button
+            type="button"
+            className={`${shell.btn} ${shell.primary}`}
+            onClick={() => open() && choose(live as HTMLElement)}
+            data-testid="frame-picture-choose"
+          >
+            <ShellIcon name="upload" /> Choose a file
+          </button>
+          <p>Or drop it on the frame, or paste with Ctrl + V.</p>
+        </div>
+      )}
       {ask && (
         <Question
           ask={ask}

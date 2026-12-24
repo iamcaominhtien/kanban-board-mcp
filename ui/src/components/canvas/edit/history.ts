@@ -159,6 +159,24 @@ export class CanvasHistory {
     return true;
   }
 
+  /**
+   * Take back a hand edit that came to nothing (a picture that was refused): the page as it was, and nothing to redo.
+   * `null` when something was done since.
+   */
+  dropFrame(tag: number): { boardId: string; text: string } | null {
+    const step = this.done[this.done.length - 1];
+    if (step?.kind !== 'frame' || step.tag !== tag) return null;
+    this.done.pop();
+    return { boardId: step.boardId, text: step.before };
+  }
+
+  /** Every page text of a frame that undo and redo can bring back. */
+  textsOf(boardId: string): string[] {
+    return [...this.done, ...this.undone].flatMap((s) =>
+      s.kind === 'frame' && s.boardId === boardId ? [s.before, s.after] : [],
+    );
+  }
+
   /** Take back the step being made (a drag that was cancelled): the plane as it was, and nothing to redo. */
   cancel(now: Now): CanvasDoc | null {
     const step = this.done[this.done.length - 1];

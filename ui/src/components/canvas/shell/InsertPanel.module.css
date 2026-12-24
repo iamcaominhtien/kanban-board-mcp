@@ -1,0 +1,314 @@
+/* The insert list of an open frame and what belongs to it (boards EditInsert, EditInsert2, EditElements). */
+.panel {
+  position: absolute;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 322px;
+  max-width: calc(100% - 24px);
+  padding: 10px;
+  border: 1px solid var(--lk-border);
+  border-radius: 12px;
+  background: var(--lk-panel);
+  color: var(--lk-text);
+  box-shadow: var(--lk-shadow);
+  pointer-events: auto;
+  animation: rise 180ms ease-out;
+}
+/* still there, so that the finger that drags from it is not lost */
+.away {
+  visibility: hidden;
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+.search {
+  height: 32px;
+  flex: none;
+  min-width: 0;
+}
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+  padding: 2px;
+  margin: -2px;
+  overflow: hidden auto;
+}
+.group h4 {
+  margin: 0;
+  padding: 6px 0;
+  color: var(--lk-text-muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.tiles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.tile,
+.chip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 96px;
+  height: 46px;
+  padding: 0;
+  border: 1px solid var(--lk-border);
+  border-radius: 8px;
+  background: var(--lk-panel);
+  color: var(--lk-text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.tile {
+  cursor: pointer;
+  /* a finger scrolls the list up and down, and drags an entry sideways out of it */
+  touch-action: pan-y;
+  user-select: none;
+}
+.tile:hover {
+  border-color: var(--lk-border-strong);
+  background: var(--lk-panel-2);
+}
+.tile:active {
+  background: var(--lk-panel-3);
+}
+.tile:focus-visible {
+  outline: 2px solid var(--lk-focus);
+  outline-offset: 1px;
+}
+.chip {
+  position: absolute;
+  z-index: 60;
+  box-shadow: var(--lk-shadow);
+  pointer-events: none;
+}
+.nothing {
+  margin: 0;
+  padding: 10px 2px;
+  color: var(--lk-text-muted);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.foot {
+  flex: none;
+  padding: 8px 0 0;
+  overflow: hidden;
+  border-top: 1px solid var(--lk-border);
+  color: var(--lk-text-muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- over the frame ---- */
+.empty {
+  position: absolute;
+  z-index: 44;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 300px;
+  max-width: calc(100% - 24px);
+  padding: 24px;
+  border: 1px solid var(--lk-border);
+  border-radius: 16px;
+  background: var(--lk-panel);
+  color: var(--lk-text);
+  box-shadow: var(--lk-shadow);
+  text-align: center;
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+}
+.empty h3,
+.first h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+.empty p,
+.first p {
+  margin: 0;
+  color: var(--lk-text-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.ways {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+.first {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 8px);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  width: 320px;
+  max-width: calc(100cqw - 24px);
+  padding: 14px 16px;
+  transform: translateX(-50%);
+}
+.tip {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 8px);
+  padding: 5px 9px;
+  border-radius: 8px;
+  background: var(--lk-text);
+  color: var(--lk-panel);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.badge {
+  position: absolute;
+  z-index: 7;
+  max-width: 300px;
+  padding: 5px 9px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--lk-text);
+  color: var(--lk-panel);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.under {
+  transform: translateX(-50%);
+}
+.dropping {
+  position: absolute;
+  inset: -4px;
+  border: 2px dashed var(--lk-guide);
+  border-radius: 4px;
+  pointer-events: none;
+}
+/* on the white of the frame, in both looks */
+.blank {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  overflow: hidden;
+  color: #56655b;
+  font-size: 12px;
+  line-height: 1.2;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.sending {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: #e6eae6;
+  color: #1c2620;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.sending span {
+  width: 80px;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: #c4cbc5;
+}
+.sending i {
+  display: block;
+  height: 100%;
+  background: #2e6f40;
+}
+.picture {
+  position: absolute;
+  z-index: 46;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  width: 300px;
+  padding: 12px;
+  border: 1px solid var(--lk-border);
+  border-radius: 12px;
+  background: var(--lk-panel);
+  color: var(--lk-text);
+  box-shadow: var(--lk-shadow);
+  pointer-events: auto;
+}
+.picture p {
+  margin: 0;
+  color: var(--lk-text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.pasted {
+  position: absolute;
+  z-index: 7;
+  max-width: 280px;
+  padding: 8px 12px;
+  overflow: hidden;
+  border: 1px solid var(--lk-border);
+  border-radius: 12px;
+  background: var(--lk-panel);
+  color: var(--lk-text);
+  box-shadow: var(--lk-shadow);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.insert {
+  margin-right: 6px;
+  background: var(--lk-accent);
+  color: var(--lk-on-accent);
+}
+.insert:hover {
+  background: var(--lk-accent-hover);
+}
+.pulse {
+  animation: pulse 900ms ease-out 1;
+}
+@keyframes pulse {
+  30% {
+    box-shadow: 0 0 0 8px color-mix(in srgb, var(--lk-accent) 35%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 14px transparent;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .panel,
+  .pulse {
+    animation: none;
+  }
+}
