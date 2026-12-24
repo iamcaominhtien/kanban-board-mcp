@@ -20,6 +20,8 @@ interface Props {
   onBringBack: (entry: EarlierEntry, baseContentRev: number | null) => Promise<void>;
   /** Keep what is there now: the notice goes. */
   onKeep: () => void;
+  /** Closed without choosing (Escape, a click outside): the notice stays. */
+  onClose: () => void;
   /** The person asked for the whole list. */
   onAll: () => void;
   /** The two versions cannot be read or the earlier one is not listed: show the list, the notice stays. */
@@ -30,7 +32,7 @@ const WIDTH = 270;
 const HEIGHT = 330;
 
 /** "See what AI changed": the version AI replaced beside what is there now. */
-export function AiChanges({ canvasId, board, me, onBringBack, onKeep, onAll, onUnavailable }: Props) {
+export function AiChanges({ canvasId, board, me, onBringBack, onKeep, onClose, onAll, onUnavailable }: Props) {
   const [list, setList] = useState<EarlierList | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -87,7 +89,7 @@ export function AiChanges({ canvasId, board, me, onBringBack, onKeep, onAll, onU
       testId="canvas-ai-changes"
       title="See what AI changed"
       size="compare"
-      onDismiss={onKeep}
+      onDismiss={onClose}
       choices={[
         { label: 'All earlier versions', tone: 'quiet', run: onAll },
         { label: 'Keep what is here now', run: onKeep },

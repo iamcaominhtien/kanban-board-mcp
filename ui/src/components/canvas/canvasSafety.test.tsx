@@ -708,18 +708,25 @@ test('AI changed a frame: seeing the earlier one and bringing my version back', 
   expect(posts()[0]).toMatchObject({ url: `${BOARD}/earlier/1/restore`, body: { baseContentRev: 2 } });
 });
 
-test('AI changed a frame: keeping it, or opening all versions, also ends the notice', async () => {
+test('AI changed a frame: closing the comparison keeps the notice; "Keep what is here now" ends it', async () => {
   marked();
   handlers[`GET ${BOARD}/earlier`] = () => earlier(LINES);
-  await open();
+  const view = await open();
+  fireEvent.click(screen.getByRole('button', { name: 'See the earlier one' }));
+  await screen.findByTestId('canvas-ai-changes');
+  view.key('Escape');
+  await waitFor(() => expect(screen.queryByTestId('canvas-ai-changes')).toBeNull());
+  expect(screen.getByTestId('canvas-ai-notice')).toBeTruthy();
+  expect(deletes()).toEqual([]);
+  fireEvent.click(screen.getByRole('button', { name: 'See the earlier one' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'All earlier versions' }));
+  expect(await screen.findByTestId('canvas-earlier')).toBeTruthy();
+  expect(deletes()).toEqual([]);
+  view.key('Escape');
   fireEvent.click(screen.getByRole('button', { name: 'See the earlier one' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Keep what is here now' }));
   expect(screen.queryByTestId('canvas-ai-changes')).toBeNull();
   expect(deletes()).toEqual([DISMISS]);
-  fireEvent.click(screen.getByRole('button', { name: 'See the earlier one' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'All earlier versions' }));
-  expect(await screen.findByTestId('canvas-earlier')).toBeTruthy();
-  expect(deletes()).toHaveLength(2);
 });
 
 test('AI changed a frame: when the two versions cannot be read, the list opens and the notice stays', async () => {

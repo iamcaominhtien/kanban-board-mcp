@@ -4422,9 +4422,10 @@ export function CanvasEditor({
               setComparing(null);
               dismissNotice(comparing);
             }}
+            onClose={() => setComparing(null)}
             onAll={() => {
+              // nothing is decided yet: the notice stays until a version is brought back or it is dismissed
               setComparing(null);
-              dismissNotice(comparing);
               setEarlierFor(comparing);
             }}
             onUnavailable={() => {

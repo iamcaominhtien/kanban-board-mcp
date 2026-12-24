@@ -166,8 +166,8 @@ what the stored versions say about them.
 
 When an AI saves over content that a person saved last, a notice under the frame says **AI changed this frame**, for
 people who may edit. **See the earlier one** puts the two side by side: **Bring back my version** (or the other person's),
-**Keep what is here now**, **All earlier versions**. **Dismiss** ends the notice, and so does any save by a person or a
-restore from History. A frame that an AI saved also carries the AI's name on the plane.
+**Keep what is here now**, **All earlier versions**. **Dismiss** and **Keep what is here now** end the notice, and so
+does any save by a person or a restore from History; closing the comparison without choosing keeps it. A frame that an AI saved also carries the AI's name on the plane.
 
 ### Deleting and bringing back
 
