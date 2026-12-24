@@ -303,6 +303,17 @@ export default {
         });
         const was = await colours();
         same(was, ['rgb(180, 40, 20)', 'rgb(20, 90, 160)', '220px'], 'before');
+        // a size as the very first change, against an old rule that is marked important: seen while pulled, and kept
+        await pick('.cta');
+        const wide = await at('.cta');
+        const k = wide.w / 220;
+        let pulled = 0;
+        await drag([wide.x + wide.w, wide.y + wide.h / 2], [wide.x + wide.w - 60 * k, wide.y + wide.h / 2], async () => { pulled = (await at('.cta')).w / k; });
+        if (Math.abs(pulled - 160) > 3) throw new Error(`while it is pulled it is ${pulled} wide`);
+        await until(async () => Math.abs((await at('.cta')).w / k - 160) <= 3, 'the new width stays');
+        await p.keyboard.press('Control+z');
+        await until(async () => Math.abs((await at('.cta')).w / k - 220) < 1, 'the old width');
+        same(await colours(), was, 'after Undo');
         // the last thing of the page first: moving the old rules changes the number of everything after them
         await p.mouse.dblclick(...mid(await at('#last')));
         await p.keyboard.type('Ba năm');
@@ -548,6 +559,13 @@ export default {
         await p.mouse.dblclick(...mid(await at('h1')));
         await p.keyboard.type('Chưa gửi');
         await p.keyboard.press('Enter');
+        // another window does not take work going on here for work left behind
+        const other = await s.context.newPage();
+        await other.goto(new URL(`/?canvas=${cv}`, s.server.base).href);
+        await other.getByTestId('canvas-plane').waitFor({ timeout: 20000 });
+        await other.waitForTimeout(1500);
+        same(await other.getByText('were not saved').count(), 0, 'a second window');
+        await other.close();
         await leave();
         await p.getByTestId('canvas-frame-failed').waitFor();
         await p.unroute(content);

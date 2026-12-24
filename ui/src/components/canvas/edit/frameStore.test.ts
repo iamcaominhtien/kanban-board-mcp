@@ -189,4 +189,19 @@ describe('the pages of the frames changed by hand', () => {
     expect(store.orphan('b_1')).toBe(true);
     expect(readDraft('cv_1', 'b_1')?.files[0].text).toBe('<p>one more word</p>');
   });
+
+  it('the draft of the code view stays when a change comes to nothing, and when the frame is deleted', async () => {
+    const key = 'kanban-canvas-source:cv_1:b_1';
+    const code = JSON.stringify({
+      rev: 3,
+      entry: 'index.html',
+      files: [files[0], { path: 'site.css', text: 'p{color:red}' }],
+    });
+    localStorage.setItem(key, code);
+    await store.load('b_1', 3);
+    store.set('b_1', files[0].text);
+    expect(localStorage.getItem(key)).toBe(code);
+    expect(store.orphan('b_1')).toBe(false);
+    expect(localStorage.getItem(key)).toBe(code);
+  });
 });

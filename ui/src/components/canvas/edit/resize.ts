@@ -111,7 +111,7 @@ export function sizeTo(
     (want.height === undefined || Math.abs(el.offsetHeight - target.height) <= 1);
   const all = () => {
     const d: Record<string, string> = { ...base, ...start.also };
-    if (start.also['!']) {
+    if ('!' in d) {
       delete d['!'];
       for (const p of ['width', 'height']) if (d[p]) d[p] += ' !important';
     }
@@ -133,6 +133,7 @@ export function sizeTo(
     { flex: 'none' },
     ...(want.width !== undefined ? [{ 'max-width': 'none' }, { 'min-width': '0' }] : []),
     ...(want.height !== undefined ? [{ 'max-height': 'none' }, { 'min-height': '0' }] : []),
+    // the mark for `!important` on the size, over a rule of the page that has it
     { '!': '' },
   ];
   if (!holds()) {

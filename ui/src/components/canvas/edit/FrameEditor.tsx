@@ -84,7 +84,7 @@ interface Props {
   onLeave: () => void;
   /** The frame could not be opened for editing. */
   onFail: (error: unknown) => void;
-  say: (text: string, action?: { label: string; run: () => void }) => () => void;
+  say: (text: string, action?: { label: string; run: () => void }) => () => boolean;
 }
 
 type Side = 'nw' | 'n' | 'ne' | 'w' | 'e' | 'sw' | 's' | 'se';
@@ -367,17 +367,18 @@ export function FrameEditor(props: Props) {
   const open = () => ready && !working && !ask && !session.current?.making;
 
   // Why the last change could not start: gone with its OK, or when another one starts
-  const refusal = useRef<(() => void) | null>(null);
+  /** Takes the message away; `false` when it was not there any more. */
+  const refusal = useRef<(() => boolean) | null>(null);
   const refuse = (words: string) => {
-    const close = now.current.say(words, { label: 'OK', run: () => refusal.current?.() });
+    const close = now.current.say(words, { label: 'OK', run: () => void refusal.current?.() });
     refusal.current = () => {
       refusal.current = null;
-      close();
+      return close();
     };
   };
 
   // The Undo of that message is for this frame: gone when the frame is left
-  const keptSaid = useRef<(() => void) | null>(null);
+  const keptSaid = useRef<(() => boolean) | null>(null);
   useEffect(() => () => void keptSaid.current?.(), []);
   /** Take the frame before a longer change to it. When somebody else has it, `stop` puts back what was begun. */
   const claim = (stop: () => void) =>
@@ -508,6 +509,8 @@ export function FrameEditor(props: Props) {
       s.commit(wordsMake(run, words, t));
       if (!text && run.child === null) s.setEmpty(run.el);
     });
+    // words that were refused, or came out the same, do not come back later
+    now.current.store.unjot(boardId);
   };
 
   const drop = (el: HTMLElement, d: Drop) =>
@@ -738,12 +741,13 @@ export function FrameEditor(props: Props) {
     const spot = a.spot!;
     a.to = { x: spot.x + dx / spot.scale, y: spot.y + dy / spot.scale };
     preview(a.el, a.old, {
-      left: `${a.to.x}px`,
-      top: `${a.to.y}px`,
-      right: 'auto',
-      bottom: 'auto',
-      width: `${spot.width}px`,
-      'box-sizing': 'border-box',
+      // over any rule of the page: this is only what is seen while it is dragged
+      left: `${a.to.x}px !important`,
+      top: `${a.to.y}px !important`,
+      right: 'auto !important',
+      bottom: 'auto !important',
+      width: `${spot.width}px !important`,
+      'box-sizing': 'border-box !important',
     });
     setGuides(near?.guides ?? []);
     draw();
@@ -994,10 +998,9 @@ export function FrameEditor(props: Props) {
     },
     cancel: () => {
       const a = act.current;
-      const told = refusal.current;
       if (a) settle(a);
-      told?.();
-      return !!a || !!told;
+      const told = refusal.current?.() ?? false;
+      return !!a || told;
     },
     up: () => {
       if (ring) {

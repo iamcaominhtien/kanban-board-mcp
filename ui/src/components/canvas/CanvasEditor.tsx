@@ -73,6 +73,7 @@ import { BoardAnnotator, type CommentDrawMode } from './BoardAnnotator';
 import { FrameGuard } from './edit/FrameGuard';
 import { FrameEditor, type FrameEditorHandle } from './edit/FrameEditor';
 import { FrameStore, readDraft } from './edit/frameStore';
+import { openHere, type OpenHere } from './edit/windows';
 import type { CanvasFailure } from '../../api/canvases';
 import { CanvasCommentComposer } from './CanvasCommentComposer';
 import { DesignSystemPanel } from './DesignSystemPanel';
@@ -296,12 +297,25 @@ export function CanvasEditor({
   const [earlierFor, setEarlierFor] = useState<string | null>(null);
   const [comparing, setComparing] = useState<string | null>(null);
   const messages = useRef(0);
-  const say = useCallback((text: string, action?: Message['action']) => {
-    const key = (messages.current += 1);
-    setMessage({ key, text, action });
-    return () => setMessage((m) => (m?.key === key ? null : m));
+  const shownMessage = useRef<number | null>(null);
+  const hideMessage = useCallback(() => {
+    shownMessage.current = null;
+    setMessage(null);
   }, []);
-  const hideMessage = useCallback(() => setMessage(null), []);
+  /** Show a message. The function it gives takes it away again, and says whether it was still there. */
+  const say = useCallback(
+    (text: string, action?: Message['action']) => {
+      const key = (messages.current += 1);
+      shownMessage.current = key;
+      setMessage({ key, text, action });
+      return () => {
+        const there = shownMessage.current === key;
+        if (there) hideMessage();
+        return there;
+      };
+    },
+    [hideMessage],
+  );
   const [busy, setBusy] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const noteColor = useRef<NoteColor>('yellow');
@@ -1099,23 +1113,34 @@ export function CanvasEditor({
   const enterRef = useRef(enter);
   enterRef.current = enter;
   const looked = useRef(false);
+  const here = useRef<OpenHere | null>(null);
+  useEffect(() => {
+    const mine = openHere(canvasId);
+    here.current = mine;
+    return () => mine.leave();
+  }, [canvasId]);
   useEffect(() => {
     if (!doc || !canEdit || looked.current) return;
     looked.current = true;
     void (async () => {
+      // another window may be in the middle of it
+      if (await here.current?.elsewhere) return;
+      const left: CanvasBoard[] = [];
       for (const b of doc.boards) {
         if (b.kind !== 'html' || !b.content || !readDraft(canvasId, b.id)) continue;
         const f = await store.load(b.id, b.content.rev).catch(() => null);
-        if (!f || insideRef.current || !store.leftBehind(f)) continue;
-        const close = say(`Changes to “${b.name}” were not saved. They are kept on this computer.`, {
-          label: 'Open the frame',
-          run: () => {
-            close();
-            enterRef.current(b.id);
-          },
-        });
-        return;
+        if (f && store.leftBehind(f)) left.push(b);
       }
+      if (!left.length || insideRef.current) return;
+      const [first] = left;
+      const names = left.map((b) => `“${b.name}”`).join(', ');
+      const close = say(`Changes to ${names} were not saved. They are kept on this computer.`, {
+        label: left.length > 1 ? `Open “${first.name}”` : 'Open the frame',
+        run: () => {
+          close();
+          enterRef.current(first.id);
+        },
+      });
     })();
   }, [doc, canEdit, canvasId, store, say]);
   /** Take the edit copy away once the frame itself shows what was made in it. */
