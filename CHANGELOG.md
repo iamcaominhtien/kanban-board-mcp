@@ -8,8 +8,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/). Version
 
 ## [Unreleased]
 
+## [5.11.0] - 2026-12-24
+
 ### Added
-- **Canvas, editing by hand**: double click a frame and change the real page: words, order, size, free placement. Undo gives the file back as it was.
+- **Canvas, editing by hand**: double click a frame and change the real page: words, order, size, free placement. Drag a box to move it. Undo selects what it took back and gives the file back as it was.
 - **Canvas, Insert**: elements, pictures and the canvas's components, by click, search or drag; an empty frame can start from a sign-in layout.
 - **Canvas, Properties and Layers**: change an element's fields, align and space evenly, group, copy between frames, and "Change all" for a shared style.
 - **Canvas, components**: save a selection as a component, insert copies, and **Update copies** while each copy keeps its own words, links and pictures.
