@@ -709,6 +709,29 @@ describe('Found by the tester (gh-406)', () => {
     expect(onDone.mock.calls[0][0].targetId).toBe('IDEA-9');
   });
 
+  it('at the cap the banner does not offer a Try again that is not there', async () => {
+    http.post.mockImplementation(() => {
+      aiState = 'cap';
+      return Promise.reject({ response: { data: { detail: { code: 'cap', message: 'The budget is used up.' } } } });
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <ToastProvider>
+          <AdviceBar projectId="p1" ideaIds={['IDEA-1']} />
+        </ToastProvider>
+      </QueryClientProvider>,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Get advice' }));
+    await screen.findByTestId('no-answer');
+    await client.invalidateQueries();
+    await screen.findByTestId('ai-unavailable');
+    const banner = screen.getByTestId('no-answer');
+    expect(within(banner).queryByRole('button')).toBeNull();
+    expect(banner.textContent).toContain('You can sort by hand.');
+    expect(banner.textContent).not.toContain('Try again');
+  });
+
   it('a starter chip leaves the focus in the panel, so Esc still closes it', async () => {
     http.post.mockImplementation(() =>
       ok({

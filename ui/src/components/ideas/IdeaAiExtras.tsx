@@ -84,7 +84,8 @@ function NoAnswer({
         </b>
         <div>
           {message && SAID.includes(code ?? '') ? `${message} ` : ''}
-          {note ? `${note} ` : ''}Nothing was changed.{byHand ? ' Try again, or sort by hand.' : ''}
+          {note ? `${note} ` : ''}Nothing was changed.
+          {byHand && (onRetry ? ' Try again, or sort by hand.' : ' You can sort by hand.')}
         </div>
         {onRetry && (
           <button type="button" className="is-btn is-btn-sm" onClick={onRetry} disabled={busy}>
