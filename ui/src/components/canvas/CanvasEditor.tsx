@@ -391,6 +391,11 @@ export function CanvasEditor({
       }),
   );
   useEffect(() => () => void store.close(), [store]);
+  useEffect(() => {
+    const away = () => store.letGo();
+    window.addEventListener('pagehide', away);
+    return () => window.removeEventListener('pagehide', away);
+  }, [store]);
   const shared = useShared(canvasId, canEdit, {
     boards: () => ed.current()?.boards ?? [],
     textOf: (b) => {

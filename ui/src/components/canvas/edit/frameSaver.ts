@@ -164,6 +164,18 @@ export class FrameSaver {
     this.stopped = false;
   }
 
+  /**
+   * Give the lock up without saving or waiting. The next change takes it again.
+   * @returns Whether one was held, so that the server is to be told.
+   */
+  drop(): boolean {
+    const held = !!this.locking;
+    this.locking = null;
+    clearInterval(this.beat);
+    this.beat = undefined;
+    return held;
+  }
+
   /** Leave the frame: save, then let go of the lock. A change that could not be saved stays in the draft. */
   async leave(): Promise<boolean> {
     const ok = await this.flush();

@@ -9,6 +9,7 @@ const api = vi.hoisted(() => ({
   lockBoard: vi.fn(),
   saveBoardContent: vi.fn(),
   unlockBoard: vi.fn(),
+  unlockBoardNow: vi.fn(),
 }));
 vi.mock('../../../api/canvases', async (real) => ({ ...(await real<object>()), ...api }));
 
@@ -319,5 +320,27 @@ describe('the pages of the frames changed by hand', () => {
     store.set('b_1', '<p>three</p>');
     store.orphan('b_1');
     expect(localStorage.getItem(key)).toBe(code);
+  });
+
+  it('is not "saved" while words are being typed', async () => {
+    await store.load('b_1', 3);
+    store.jot('b_1', '<p>half</p>');
+    expect(store.state()).toBe('saving');
+    expect(events.changed).toHaveBeenCalled();
+    store.unjot('b_1');
+    expect(store.state()).toBe('saved');
+  });
+
+  it('gives the locks back when the page goes away, keeps what was not saved, and takes one again after', async () => {
+    await store.load('b_1', 3);
+    store.set('b_1', '<p>two</p>');
+    store.letGo();
+    expect(api.unlockBoardNow).toHaveBeenCalledWith('cv_1', 'b_1');
+    expect(readDraft('cv_1', 'b_1')?.files[0].text).toBe('<p>two</p>');
+    store.letGo();
+    expect(api.unlockBoardNow).toHaveBeenCalledTimes(1);
+    // the page came back from the browser's cache: the next change takes the lock again
+    store.set('b_1', '<p>three</p>');
+    expect(api.lockBoard).toHaveBeenCalledTimes(2);
   });
 });

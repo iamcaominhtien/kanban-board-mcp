@@ -10,6 +10,7 @@ import {
   lockBoard,
   saveBoardContent,
   unlockBoard,
+  unlockBoardNow,
   type CanvasBoard,
   type CanvasFailure,
 } from '../../../api/canvases';
@@ -218,9 +219,11 @@ export class FrameStore {
   jot(boardId: string, text: string): void {
     const f = this.open.get(boardId);
     if (!f) return;
+    const first = !this.typed.has(boardId);
     this.typed.set(boardId, text);
     f.saver.touch();
     this.keep(f, { rev: f.saver.rev, text });
+    if (first) this.events.changed();
   }
 
   /** The typing ended without a change: only what was changed before is kept. */
@@ -229,6 +232,7 @@ export class FrameStore {
     if (!this.typed.delete(boardId) || !f) return;
     if (f.saver.dirty) this.keep(f, { rev: f.saver.rev, text: f.text });
     else dropDraft(this.canvasId, boardId);
+    this.events.changed();
   }
 
   /** What is left on this computer from a time before that never reached the server. `older` when the frame moved on. */
@@ -345,6 +349,14 @@ export class FrameStore {
     return ok;
   }
 
+  /**
+   * The page is going away (a reload, the tab closed): others must not wait for a lock that nobody is left to give back.
+   * What was not saved is in the draft on this computer.
+   */
+  letGo(): void {
+    for (const f of this.open.values()) if (f.saver.drop()) unlockBoardNow(this.canvasId, f.boardId);
+  }
+
   /** Save and let go of everything: the canvas is closed. */
   async close(): Promise<void> {
     await Promise.all([...this.open.values()].map((f) => f.saver.leave()));
@@ -395,7 +407,8 @@ export class FrameStore {
   }
 
   state(): StoreState {
-    let out: StoreState = 'saved';
+    // words being typed have not been sent either
+    let out: StoreState = this.typed.size ? 'saving' : 'saved';
     for (const f of this.open.values()) {
       if (f.failure) return 'failed';
       if (f.saver.dirty) out = 'saving';

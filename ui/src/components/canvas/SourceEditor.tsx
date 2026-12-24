@@ -13,6 +13,7 @@ import {
   makeVersion,
   saveBoardContent,
   unlockBoard,
+  unlockBoardNow,
   useDesignSystem,
   type CanvasBoard,
   type CanvasFailure,
@@ -295,6 +296,19 @@ export function SourceEditor({
 
   // whatever closes it (Escape, somebody else's lock, the frame deleted elsewhere), the last words typed are kept
   useEffect(() => () => keepDraft.current?.(), []);
+
+  // a reload or a closed tab: others must not wait for the lock
+  useEffect(() => {
+    const away = () => {
+      keepDraft.current?.();
+      if (!has.current) return;
+      has.current = false;
+      setLocked(false);
+      unlockBoardNow(canvasId, board.id);
+    };
+    window.addEventListener('pagehide', away);
+    return () => window.removeEventListener('pagehide', away);
+  }, [canvasId, board.id]);
 
   // heartbeat while the person is here; stop when they have been idle, so the lock can end
   useEffect(() => {

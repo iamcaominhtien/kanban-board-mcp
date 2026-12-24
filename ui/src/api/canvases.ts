@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { client } from './client';
+import { apiSecretOf, client } from './client';
 import { resolveOrigin } from './resolveOrigin';
 
 export type CanvasOwnerKind = 'idea' | 'ticket' | 'doc' | 'comment' | 'page';
@@ -549,6 +549,20 @@ export async function heartbeatBoard(id: string, boardId: string) {
 /** Let go of the lock on a board. */
 export async function unlockBoard(id: string, boardId: string) {
   return (await client.delete(`/canvases/${id}/boards/${boardId}/lock`)).data;
+}
+/** Let go of the lock while the page is going away: the request is still sent after the page is gone. */
+export function unlockBoardNow(id: string, boardId: string): void {
+  const headers: Record<string, string> = {};
+  const secret = apiSecretOf();
+  if (secret) headers['X-Kanban-Secret'] = secret;
+  try {
+    const actor = localStorage.getItem('kanbanActor');
+    if (actor) headers['X-Actor'] = actor;
+  } catch {
+    /* storage unavailable */
+  }
+  const url = `${resolveOrigin()}/canvases/${id}/boards/${boardId}/lock`;
+  void fetch(url, { method: 'DELETE', headers, keepalive: true }).catch(() => undefined);
 }
 /** The text files of an HTML board, for the source editor. */
 export async function fetchBoardSource(id: string, boardId: string) {
