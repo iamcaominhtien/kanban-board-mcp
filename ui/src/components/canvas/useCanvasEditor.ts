@@ -462,8 +462,12 @@ export function useCanvasEditor(canvasId: string) {
           // nothing was saved, so nothing was undone, unless the frame was changed again since
           const then = { ...now, doc: docRef.current };
           const same = !page || frames.text(page.boardId, page.path) === text;
-          if (!(moved && h.next(back) === moved && same && go(back, then, to, moved)) && dir === 'undo')
-            h.record({ kind: 'shared', name: next.name, before: next.before, after: next.after });
+          if (!(moved && h.next(back) === moved && same && go(back, then, to, moved))) {
+            if (dir === 'undo') h.record({ kind: 'shared', name: next.name, before: next.before, after: next.after });
+            // only the frame's part was done again
+            else if (moved?.kind === 'shared' && moved.frame) h.replace(moved, moved.frame);
+            else if (moved) h.drop(moved);
+          }
           setSteps((n) => n + 1);
           const step = h.next(dir);
           if (done.kind === 'changed' && step) setAsk({ dir, step, changed: [{ list: 'shared', id: next.name }] });

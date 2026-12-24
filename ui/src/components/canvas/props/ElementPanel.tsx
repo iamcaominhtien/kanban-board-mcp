@@ -981,7 +981,7 @@ export function ElementPanel({
       lastRun.current = {
         on,
         at: 0,
-        child: on.children.length ? on.childNodes.length : null,
+        child: on.children.length ? Array.from(on.childNodes).filter((n) => n.nodeType === 3).length : null,
         place: on.children.length,
         room: ['', ''],
       };
