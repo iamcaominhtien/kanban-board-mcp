@@ -76,6 +76,8 @@ export interface Frames {
   busy: (boardId: string) => boolean;
   /** Draw the open frame again from the page in the store. */
   redraw: (boardId: string) => void;
+  /** End what is being typed in the open frame, so that it is part of the page. */
+  settle: (boardId: string) => void;
 }
 
 const contentRev = (b: CanvasBoard) => b.content?.rev ?? 0;
@@ -110,9 +112,11 @@ export async function pagesOf(frames: Frames): Promise<{ board: CanvasBoard; tex
 
 /** Frames taken hold of, to be written together or not at all. */
 export interface Held {
-  /** The page of each, by frame id, as it was when it was taken. */
+  /** The page of each, by frame id, as it was when it was taken or last read. */
   pages: Map<string, { path: string; text: string }>;
-  /** Write new pages; `false` when one could not be saved (it is kept and tried again). */
+  /** Read them again: what was done in the open frame meanwhile is in them. Write before anything else is awaited. */
+  refresh: () => void;
+  /** Write new pages; `false` when one could not be saved (the frame says so and can be tried again). */
   write: (next: Map<string, string>) => Promise<boolean>;
   release: () => Promise<void>;
 }
@@ -150,15 +154,22 @@ export async function hold(frames: Frames, ids: string[]): Promise<Held> {
   return {
     pages,
     release,
+    refresh: () => {
+      for (const [id, page] of pages) {
+        frames.settle(id);
+        const text = store.get(id)?.text;
+        if (text !== undefined) pages.set(id, { ...page, text });
+      }
+    },
     write: async (next) => {
-      let all = true;
-      for (const [id, text] of next) {
-        if (pages.get(id)?.text === text) continue;
+      const changed = [...next].filter(([id, text]) => pages.get(id)?.text !== text);
+      // all at once, so that nothing is done in a frame between its page being read and written
+      for (const [id, text] of changed) {
         store.set(id, text);
         if (frames.inside() === id) frames.redraw(id);
-        all = (await store.flush(id, true)) && all;
       }
-      return all;
+      const done = await Promise.all(changed.map(([id]) => store.flush(id)));
+      return done.every(Boolean);
     },
   };
 }

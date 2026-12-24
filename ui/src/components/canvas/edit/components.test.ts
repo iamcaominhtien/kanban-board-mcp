@@ -7,6 +7,8 @@ import {
   copiesIn,
   copyMarkup,
   countIn,
+  isBehind,
+  leftAlone,
   loosened,
   marked,
   stateOf,
@@ -62,6 +64,56 @@ test('updating gives every copy the new look and keeps its words, its place and 
   expect(after).toContain('Đăng nhập');
   expect(after).toContain('data-kb-name="Send"');
   expect(after).toContain('<p>Other</p>');
+});
+
+const card = (inner: string): DesignComponent => ({
+  ...button,
+  tag: 'ds-card',
+  html: `<div>${inner}</div>`,
+});
+const slot = (n: number, words: string) => `<slot name="t${n}">${words}</slot>`;
+const oldCard = card(`<h3>${slot(1, 'Title')}</h3><p>${slot(2, 'Desc')}</p>`);
+const written = (title: string, desc: string) =>
+  page(copyMarkup(oldCard).replace('>Title<', `>${title}<`).replace('>Desc<', `>${desc}<`));
+const shown = (source: string) => wordsOf(new DOMParser().parseFromString(source, 'text/html').body.firstElementChild!);
+
+test('words stay with their own element when the component gains or loses one', () => {
+  const mine = written('Pro plan', 'For teams');
+  const badge = card(`<span>${slot(1, 'New')}</span><h3>${slot(2, 'Title')}</h3><p>${slot(3, 'Desc')}</p>`);
+  expect(shown(updated(mine, badge, oldCard))).toEqual(['New', 'Pro plan', 'For teams']);
+  const noTitle = card(`<p>${slot(1, 'Desc')}</p>`);
+  // a title the person never wrote goes with its element
+  expect(shown(updated(written('Title', 'For teams'), noTitle, oldCard))).toEqual(['For teams']);
+  expect(leftAlone(written('Title', 'For teams'), noTitle, oldCard)).toBe(0);
+});
+
+test('a copy whose words have no place in the new look is left as it is', () => {
+  const mine = written('Pro plan', 'For teams');
+  const noTitle = card(`<p>${slot(1, 'Desc')}</p>`);
+  expect(leftAlone(mine, noTitle, oldCard)).toBe(1);
+  expect(updated(mine, noTitle, oldCard)).toBe(mine);
+  // one word of the description made bold: the sentence the person wrote cannot be split for them
+  const bold = card(`<h3>${slot(1, 'Title')}</h3><p>${slot(2, 'De')}<b>${slot(3, 'sc')}</b></p>`);
+  expect(updated(mine, bold, oldCard)).toBe(mine);
+  expect(shown(updated(written('Title', 'Desc'), bold, oldCard))).toEqual(['Title', 'De', 'sc']);
+});
+
+test('a copy keeps its own link and picture, and takes the new look around them', () => {
+  const old = card('<a href="/a" style="color: red">Go</a><img src="a.png" alt="A">');
+  const mine = page(copyMarkup(old).replace('/a', '/b').replace('a.png', 'b.png').replace('"A"', '"B"'));
+  const after = updated(mine, card('<a href="/a" style="color: blue">Go</a><img src="a.png" alt="A">'), old);
+  expect(after).toContain('href="/b"');
+  expect(after).toContain('src="b.png"');
+  expect(after).toContain('alt="B"');
+  expect(after).toContain('color: blue');
+});
+
+test('an unchanged copy of a component that moved on is behind, one restyled by hand is not', () => {
+  const moved = { ...button, html: button.html.replace('padding: 8px', 'padding: 20px') };
+  const copy = copyMarkup(button);
+  expect(isBehind(parse(copy), moved)).toBe(true);
+  expect(isBehind(parse(copy), button)).toBe(false);
+  expect(isBehind(parse(copy.replace('padding: 8px', 'padding: 9px')), moved)).toBe(false);
 });
 
 test('a copy restyled by hand reads as changed; new words or a new place do not', () => {

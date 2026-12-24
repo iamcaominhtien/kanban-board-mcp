@@ -168,10 +168,31 @@ async function inline(src: string): Promise<string | null> {
   }
 }
 
+/** A background picture of the frame as part of the markup, like any other picture. */
+async function backgrounds(root: HTMLElement, base: string): Promise<boolean> {
+  for (const x of [root, ...Array.from(root.querySelectorAll<HTMLElement>('*'))]) {
+    const was = x.style?.backgroundImage ?? '';
+    let now = was;
+    for (const [whole, , address] of was.matchAll(/url\((["']?)(.*?)\1\)/g)) {
+      if (/^data:|^#/i.test(address)) continue;
+      const url = new URL(address, base);
+      // a picture from somewhere else on the web stays where it is
+      if (url.origin !== new URL(base).origin) continue;
+      const data = await inline(url.href);
+      if (!data) return false;
+      now = now.replace(whole, `url("${data}")`);
+    }
+    if (now !== was) x.style.backgroundImage = now;
+  }
+  return true;
+}
+
 /** A page with nothing but the shared values, to see what an element needs written on it to look as it does. */
 function blank(vars: string): { body: HTMLElement; done: () => void } {
   const frame = document.createElement('iframe');
   frame.setAttribute('aria-hidden', 'true');
+  // the markup put in it is never run
+  frame.setAttribute('sandbox', 'allow-same-origin');
   frame.tabIndex = -1;
   frame.style.cssText = 'position:fixed;left:-10000px;width:800px;height:600px;border:0;visibility:hidden';
   document.body.append(frame);
@@ -209,6 +230,8 @@ export async function componentFrom(el: Element, vars: string, tag: string, name
   }
   const root = parsed(markup);
   if (!root) return { problem: 'This cannot be saved as a component.' };
+  if (!(await backgrounds(root, el.baseURI)))
+    return { problem: 'A picture in this selection could not be read. Try again.' };
   const css = win.getComputedStyle(el);
   const look = copied.looks[0];
   for (const p of PLACED) {
@@ -277,11 +300,77 @@ function swap(source: string, id: number, markup: string): string {
   return applyEdits(added, remove(added, id).edits);
 }
 
+/** What a person fills in: it is the copy's own, like its words. */
+const CONTENT = ['href', 'src', 'alt', 'value', 'placeholder'];
+
+/** Where an element stands inside a component: the tags, each with its number among its like, from the top down. */
+function pathOf(root: Element, el: Element): string {
+  const steps: string[] = [];
+  for (let x = el; x !== root && x.parentElement; x = x.parentElement) {
+    let n = 0;
+    for (let b = x.previousElementSibling; b; b = b.previousElementSibling) if (b.localName === x.localName) n++;
+    steps.unshift(`${x.localName}:${n}`);
+  }
+  return steps.join('/');
+}
+
+/** The runs of words of an element, each named by where it stands. */
+function placed(root: Element): Map<string, Text> {
+  const at = new Map<string, Text>();
+  const seen = new Map<string, number>();
+  for (const t of runs(root)) {
+    const path = pathOf(root, t.parentElement!);
+    const n = seen.get(path) ?? 0;
+    seen.set(path, n + 1);
+    at.set(`${path}#${n}`, t);
+  }
+  return at;
+}
+
+/** The places for words under one element. */
+const under = (at: Map<string, Text>, path: string): string =>
+  [...at.keys()]
+    .filter((k) => !path || k.startsWith(`${path}#`) || k.startsWith(`${path}/`))
+    .sort()
+    .join();
+
+/**
+ * A copy made equal to its component. Its words stay where they stood, wherever the new look has the same place for
+ * them; `null` when words the person wrote have no such place, so that the copy is better left as it is.
+ * @param old - The component as it was, which tells the words the person wrote from the component's own.
+ */
+function remade(was: HTMLElement, c: DesignComponent, old: DesignComponent): HTMLElement | null {
+  const next = filled(c, []);
+  const before = filled(old, []);
+  if (!next || !before) return null;
+  const mine = placed(was);
+  const fresh = placed(next);
+  const prior = placed(before);
+  const alike = under(mine, '') === under(fresh, '');
+  const wrote = (k: string) => mine.get(k)!.data.trim() !== prior.get(k)?.data.trim();
+  if (!alike)
+    for (const k of mine.keys()) {
+      const path = k.slice(0, k.indexOf('#'));
+      if (wrote(k) && (!fresh.has(k) || under(mine, path) !== under(fresh, path))) return null;
+    }
+  for (const [k, run] of fresh) {
+    const own = mine.get(k);
+    if (own && (alike || wrote(k))) run.data = own.data;
+  }
+  const at = new Map([was, ...Array.from(was.querySelectorAll('*'))].map((x) => [pathOf(was, x), x]));
+  for (const x of [next, ...Array.from(next.querySelectorAll('*'))]) {
+    const own = at.get(pathOf(next, x));
+    if (own?.localName !== x.localName) continue;
+    for (const a of CONTENT) if (own.hasAttribute(a)) x.setAttribute(a, own.getAttribute(a)!);
+  }
+  return next;
+}
+
 /** The page with one copy made equal to its component; its words, its place and its layer name stay. */
-function renewed(source: string, id: number, c: DesignComponent): string {
+function renewed(source: string, id: number, c: DesignComponent, old: DesignComponent): string {
   const was = writtenAt(source, id);
   if (!was) return source;
-  const next = filled(c, wordsOf(was));
+  const next = remade(was, c, old);
   if (!next) return source;
   for (const p of PLACED) {
     const v = was.style.getPropertyValue(p);
@@ -293,12 +382,26 @@ function renewed(source: string, id: number, c: DesignComponent): string {
   return swap(source, id, next.outerHTML);
 }
 
-/** The page with every copy of a component equal to it. */
-export function updated(source: string, c: DesignComponent): string {
+/** The page with every copy of a component equal to it, those `leftAlone` aside. */
+export function updated(source: string, c: DesignComponent, old: DesignComponent = c): string {
   // from the last one: replacing an element leaves the numbers of those before it
   return copiesIn(source, c.tag)
     .reverse()
-    .reduce((page, id) => renewed(page, id, c), source);
+    .reduce((page, id) => renewed(page, id, c, old), source);
+}
+
+/** How many copies of a page hold words that the new look has no place for. */
+export function leftAlone(source: string, c: DesignComponent, old: DesignComponent = c): number {
+  return copiesIn(source, c.tag).filter((id) => {
+    const was = writtenAt(source, id);
+    return !!was && !remade(was, c, old);
+  }).length;
+}
+
+/** Whether a copy was not changed by hand and the component moved on since: it is the one to follow. */
+export function isBehind(el: Element, c: DesignComponent): boolean {
+  const [stamp, form] = (el.getAttribute(SYNC) ?? '').split(':');
+  return form === formOf(el) && stamp !== stampOf(c);
 }
 
 /** The page with an element marked as a copy that is equal to the component: the selection it was made from. */

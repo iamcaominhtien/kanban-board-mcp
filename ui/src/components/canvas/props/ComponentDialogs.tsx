@@ -62,11 +62,14 @@ export function SaveComponentDialog({
 export function UpdateCopiesDialog({
   name,
   count,
+  follows,
   onUpdate,
   onClose,
 }: {
   name: string;
   count: number;
+  /** The selected copy was not changed and the component was: the copies take the component's look. */
+  follows?: boolean;
   onUpdate: () => void;
   onClose: () => void;
 }) {
@@ -82,8 +85,9 @@ export function UpdateCopiesDialog({
       ]}
     >
       <p>
-        {count === 1 ? 'The copy' : `The ${count} copies`} of “{name}” {count === 1 ? 'takes' : 'take'} the look of the
-        one you selected. Words you changed on a copy stay.
+        {count === 1 ? 'The copy' : `The ${count} copies`} of “{name}” {count === 1 ? 'takes' : 'take'}{' '}
+        {follows ? 'the new look of the component' : 'the look of the one you selected'}. Words you changed on a copy
+        stay.
       </p>
     </AskDialog>
   );

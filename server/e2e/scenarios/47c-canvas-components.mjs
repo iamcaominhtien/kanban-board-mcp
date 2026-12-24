@@ -218,6 +218,77 @@ export default {
         await plane().focus();
         await p.keyboard.press('Control+z');
         await until(async () => (await accent()) === '#2e6f40', 'Undo gives the colour back');
+        // and the frames on the plane show it, not only the server
+        await until(async () => {
+          const drawn = await Promise.all(
+            p.frames().filter((f) => f.url().includes('/r/')).map((f) => f.evaluate(() => Array.from(document.querySelectorAll('button'), (b) => getComputedStyle(b).backgroundColor))),
+          );
+          return drawn.flat().length === 3 && drawn.flat().every((c) => c === 'rgb(46, 111, 64)');
+        }, 'the frames on the plane to show the colour again');
+      });
+
+      await s.step('"Undo anyway" takes back only my change: what somebody else added stays', async () => {
+        await open('signin');
+        await t('canvas-tab-design-system').click();
+        await t('ds-subtab-tokens').click();
+        await t('ds-tile---color-accent').click();
+        await t('ds-editor').getByLabel('Value of Accent').fill('#7c2d12');
+        await until(async () => (await accent()) === '#7c2d12', 'the colour on the server');
+        const now = await styles();
+        yes((await mcp({ action: 'canvas_design_system', canvas_id: cv, data: { tokens: [...now.tokens, { name: '--color-added', value: '#111111', group: 'color' }], components: now.components } })).includes('rev'), 'another writer');
+        await leave();
+        await plane().focus();
+        await p.keyboard.press('Control+z');
+        await p.getByRole('button', { name: 'Undo anyway' }).click();
+        await until(async () => (await accent()) === '#2e6f40', 'my change taken back');
+        yes((await styles()).tokens.some((x) => x.name === '--color-added'), 'their colour stays');
+      });
+
+      await s.step('what is done while "Update copies" saves stays; a frame that cannot be saved says so', async () => {
+        const restyle = async (radius) => {
+          await open('signin');
+          await pick('button');
+          await t('canvas-tab-properties').click();
+          await t('props-radius').fill(radius);
+          await t('props-radius').press('Enter');
+          await components();
+          await until(async () => !(await t(`ds-comp-update-${TAG}`).isDisabled()), 'something to update');
+          await t(`ds-comp-update-${TAG}`).click();
+        };
+        await restyle('7');
+        const slow = async (r) => {
+          if (r.request().method() === 'PUT') await new Promise((done) => setTimeout(done, 1500));
+          await r.continue();
+        };
+        await p.route('**/design-system', slow);
+        await t('ds-update-copies').getByRole('button', { name: /^Update/ }).click();
+        // the open frame is still a person's to edit
+        await pick('button');
+        await p.keyboard.press('Delete');
+        await p.getByText('2 copies updated').waitFor();
+        await p.unroute('**/design-system');
+        same((await looks()).length, 0, 'what was deleted meanwhile does not come back');
+        await leave();
+        await until(async () => (await copiesIn('signin')) === 0, 'the deletion on the server');
+        await plane().focus();
+        await p.keyboard.press('Control+z');
+        await p.keyboard.press('Control+z');
+
+        const down = (r) => r.abort();
+        await restyle('9');
+        await p.route('**/boards/*/content', down);
+        await t('ds-update-copies').getByRole('button', { name: /^Update/ }).click();
+        await p.getByRole('button', { name: 'Try again' }).first().waitFor();
+        same(await p.getByText(/cop(y|ies) updated/).count(), 0, 'no success is claimed');
+        await p.unroute('**/boards/*/content');
+        // one card for each frame that could not be saved, one after the other
+        for (let i = 0; i < 3; i++) {
+          const again = p.getByRole('button', { name: 'Try again' }).first();
+          if (await again.isVisible()) await again.click();
+          await p.waitForTimeout(500);
+        }
+        await until(async () => /<button[^>]*border-radius: 9px/.test(await bytesOf('reset')), 'the frame saved after all');
+        await leave();
       });
 
       await s.step('an AI changes the styles meanwhile: asked, "Keep mine" keeps both, "Use theirs" drops mine', async () => {

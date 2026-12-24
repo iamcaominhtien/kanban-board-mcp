@@ -7,6 +7,7 @@ import {
   addThread,
   bringBack,
   canvasDownloadUrl,
+  type CanvasDesignSystem,
   canvasFailure,
   canvasKeys,
   canvasMarkdown,
@@ -71,7 +72,7 @@ import { useShared } from './props/useShared';
 import { useCopies, useLibrary } from './props/useLibrary';
 import { FoughtDialog, SaveComponentDialog, UpdateCopiesDialog } from './props/ComponentDialogs';
 import type { Frames } from './props/library';
-import { COMPONENT } from './edit/components';
+import { COMPONENT, isBehind, isMadeHere } from './edit/components';
 import { LABEL_SIZES, type FrameActions } from './props/PlanePanel';
 import { LayersTree } from './shell/LayersTree';
 import { AiChanges } from './safety/AiChanges';
@@ -403,12 +404,27 @@ export function CanvasEditor({
     redraw: (id) => {
       if (insideRef.current === id) frameEditor.current?.travelled(undefined, 'redo');
     },
+    settle: (id) => {
+      if (insideRef.current === id) frameEditor.current?.finish();
+    },
+  };
+  /** Show in every frame what another version of the shared styles changes. */
+  const showStyles = (was: CanvasDesignSystem, now: CanvasDesignSystem) => {
+    const before = new Map(was.tokens.map((t) => [t.name, t.value]));
+    const changed = now.tokens.filter((t) => before.get(t.name) !== t.value);
+    if (changed.length) shared.show(Object.fromEntries(changed.map((t) => [t.name, t.value])));
+    // what a frame is served with; a copy made here is in the page itself
+    const served = (d: CanvasDesignSystem) =>
+      JSON.stringify([d.source_canvas_id, d.shared_css, d.components.filter((c) => !isMadeHere(c))]);
+    const gone = was.tokens.some((t) => !now.tokens.some((n) => n.name === t.name));
+    if (gone || served(was) !== served(now)) setReloadKey((k) => k + 1);
   };
   const library = useLibrary(canvasId, {
     frames,
     record: ed.recordLibrary,
     say,
     undo: (step) => void ed.undo(step),
+    shown: showStyles,
   });
   ed.pages.current = {
     library: library.travel,
@@ -1724,7 +1740,7 @@ export function CanvasEditor({
   );
   const [componentAsk, setComponentAsk] = useState<
     | { kind: 'save'; element: Element; boardId: string }
-    | { kind: 'update'; element: Element; tag: string; name: string; count: number }
+    | { kind: 'update'; element: Element; tag: string; name: string; count: number; follows: boolean }
     | null
   >(null);
   const askSave = () => {
@@ -1736,21 +1752,26 @@ export function CanvasEditor({
     const component = components.find((c) => c.tag === tag);
     if (!copyRoot || !component) return;
     const count = copies.get(tag)?.count ?? 0;
-    setComponentAsk({ kind: 'update', element: copyRoot, tag, name: component.name, count });
+    const follows = isBehind(copyRoot, component);
+    setComponentAsk({ kind: 'update', element: copyRoot, tag, name: component.name, count, follows });
   };
   /** A component to put into a frame as soon as that frame is open. */
-  const coming = useRef<`component:${string}` | null>(null);
+  const coming = useRef<{ thing: `component:${string}`; boardId: string } | null>(null);
   const insertComponent = (tag: string) => {
     const thing = `component:${tag}` as const;
     if (inside && frameEditor.current) return frameEditor.current.insert(thing);
     if (!oneBoard || !enter(oneBoard.id)) return void say('Select a frame first');
-    coming.current = thing;
+    coming.current = { thing, boardId: oneBoard.id };
   };
   useEffect(() => {
-    const thing = coming.current;
-    if (!thing || !parts || parts.boardId !== inside) return;
-    coming.current = null;
-    frameEditor.current?.insert(thing);
+    const waiting = coming.current;
+    if (!waiting) return;
+    // the frame did not open, or another one did: it is not put there later
+    if (inside !== waiting.boardId) coming.current = null;
+    else if (parts?.boardId === inside) {
+      coming.current = null;
+      frameEditor.current?.insert(waiting.thing);
+    }
   }, [parts, inside]);
 
   const changedBy = (ask: NonNullable<typeof ed.ask>) => {
@@ -3789,6 +3810,7 @@ export function CanvasEditor({
                 selection={picked}
                 copies={copies}
                 onSaveAsComponent={askSave}
+                canInsert={!!inside || !!oneBoard}
                 onInsert={insertComponent}
                 onDrag={(tag, at) => frameEditor.current?.dragThing(`component:${tag}`, at)}
                 onDrop={(tag, at) => frameEditor.current?.dropThing(`component:${tag}`, at)}
@@ -4247,6 +4269,7 @@ export function CanvasEditor({
           <UpdateCopiesDialog
             name={componentAsk.name}
             count={componentAsk.count}
+            follows={componentAsk.follows}
             onUpdate={() => {
               setComponentAsk(null);
               void library.updateCopies(componentAsk.tag, componentAsk.element);
