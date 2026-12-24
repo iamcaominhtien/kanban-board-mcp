@@ -253,7 +253,8 @@ async fn post_advice(Body(body): Body<AdviceBody>) -> Res<Json<Value>> {
             Err(other) => return Err(uncaught(other)),
         }
     }
-    let advice = idea_ai::advice_for(&session, &body.idea_ids, false).await?;
+    let advice =
+        idea_ai::advice_for(&session, &body.idea_ids, false, &activity::current_actor()).await.map_err(uncaught)?;
     Ok(Json(json!({"advice": advice, "none": none, "errors": errors})))
 }
 
@@ -279,7 +280,9 @@ async fn get_advice(Query(q): Query<AdviceQuery>) -> Res<Json<Value>> {
         }
     };
     let session = kb_db::session();
-    Ok(Json(Value::Array(idea_ai::advice_for(&session, &q.idea_ids, include_none).await?)))
+    let advice =
+        idea_ai::advice_for(&session, &q.idea_ids, include_none, &activity::current_actor()).await.map_err(uncaught)?;
+    Ok(Json(Value::Array(advice)))
 }
 
 /// What happened to a piece of advice.

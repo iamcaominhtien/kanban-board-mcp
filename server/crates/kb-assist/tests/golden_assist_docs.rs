@@ -814,10 +814,9 @@ async fn ideas_call(call: &Value) -> Value {
             "advice_for" => {
                 let ids: Vec<String> =
                     step[1].as_array().expect("ids").iter().map(|i| i.as_str().unwrap_or("").to_string()).collect();
-                ideas::advice_for(&session, &ids, step.get(2).and_then(Value::as_bool).unwrap_or(false))
+                ideas::advice_for(&session, &ids, step.get(2).and_then(Value::as_bool).unwrap_or(false), "user")
                     .await
                     .map(Value::Array)
-                    .map_err(Into::into)
             }
             "advice_state" => ideas::set_advice_state(&session, id(1), id(2)).await.map(|a| json!(a.state)),
             "ask" => ideas::ask(&session, id(1), s(2), id(3), "An Nguyen").await.map(Value::Object),

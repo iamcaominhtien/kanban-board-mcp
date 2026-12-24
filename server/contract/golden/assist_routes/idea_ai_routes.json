@@ -9,13 +9,19 @@
           "confidence": "high",
           "cost": 0.02,
           "created_at": "<time>",
+          "docs_read": 0,
           "id": "<uuid:1>",
           "idea_id": "IDEA-2",
+          "ideas_read": 2,
           "park_days": null,
           "reason": "Same as Dark mode.",
+          "reasons": [],
+          "similarity": null,
           "stale": false,
           "target_id": "IDEA-1",
-          "target_title": "Dark mode"
+          "target_stage": "inbox",
+          "target_title": "Dark mode",
+          "target_votes": 0
         }
       ],
       "errors": [
@@ -48,13 +54,19 @@
         "confidence": "high",
         "cost": 0.02,
         "created_at": "<time>",
+        "docs_read": 0,
         "id": "<uuid:1>",
         "idea_id": "IDEA-2",
+        "ideas_read": 2,
         "park_days": null,
         "reason": "Same as Dark mode.",
+        "reasons": [],
+        "similarity": null,
         "stale": false,
         "target_id": "IDEA-1",
-        "target_title": "Dark mode"
+        "target_stage": "inbox",
+        "target_title": "Dark mode",
+        "target_votes": 0
       }
     ]
   },
@@ -89,13 +101,19 @@
         "confidence": "high",
         "cost": 0.02,
         "created_at": "<time>",
+        "docs_read": 0,
         "id": "<uuid:1>",
         "idea_id": "IDEA-2",
+        "ideas_read": 2,
         "park_days": null,
         "reason": "Same as Dark mode.",
+        "reasons": [],
+        "similarity": null,
         "stale": false,
         "target_id": "IDEA-1",
-        "target_title": "Dark mode"
+        "target_stage": "inbox",
+        "target_title": "Dark mode",
+        "target_votes": 0
       },
       {
         "action": "none",
@@ -103,13 +121,19 @@
         "confidence": "low",
         "cost": 0.02,
         "created_at": "<time>",
+        "docs_read": 0,
         "id": "<uuid:2>",
         "idea_id": "IDEA-1",
+        "ideas_read": 2,
         "park_days": null,
         "reason": "Not sure.",
+        "reasons": [],
+        "similarity": null,
         "stale": false,
         "target_id": null,
-        "target_title": null
+        "target_stage": null,
+        "target_title": null,
+        "target_votes": 0
       }
     ]
   },
@@ -211,6 +235,7 @@
     "json": {
       "actions": [],
       "answer": "Test Dark mode first.",
+      "assumptions_read": 0,
       "cost": 0.02,
       "ideas_read": 2,
       "member": "Board AI",

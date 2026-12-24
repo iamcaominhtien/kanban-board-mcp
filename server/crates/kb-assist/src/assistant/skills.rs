@@ -223,6 +223,7 @@ pub static SCHEMAS: LazyLock<Map<String, Value>> = LazyLock::new(|| {
             json!({
                 "action": {"type": "string", "enum": ["keep", "park", "merge", "archive", "none"]},
                 "reason": s(),
+                "reasons": a(),
                 "confidence": {"type": "string", "enum": ["high", "medium", "low"]},
                 "target_id": s(),
                 "park_days": {"type": "integer"},
@@ -237,10 +238,13 @@ pub static SCHEMAS: LazyLock<Map<String, Value>> = LazyLock::new(|| {
         obj(
             json!({
                 "answer": s(),
-                "sources": {"type": "array", "items": obj(json!({"id": s(), "title": s()}), &[])},
+                "sources": {"type": "array", "items": obj(json!({"id": s()}), &[])},
                 "actions": {
                     "type": "array",
-                    "items": obj(json!({"label": s(), "kind": s(), "idea_ids": a()}), &[]),
+                    "items": obj(
+                        json!({"kind": s(), "idea_id": s(), "idea_ids": a(), "assumption_id": s(), "title": s()}),
+                        &[],
+                    ),
                 },
             }),
             &["answer"],

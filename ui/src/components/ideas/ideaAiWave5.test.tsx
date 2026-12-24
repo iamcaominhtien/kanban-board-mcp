@@ -10,7 +10,7 @@ vi.mock('../../api/client', () => ({ client: http }));
 import { keptKey, type IdeaAdvice, type IdeaAiStatus } from '../../api/ideaAi';
 import type { Idea } from '../../types/idea';
 import { ToastProvider } from '../Toast';
-import { AdviceBar, AskPanel, RowAdvice } from './IdeaAiExtras';
+import { AdviceBar, AdviceCard, AdviceCount, AskPanel, RowAdvice } from './IdeaAiExtras';
 import { failureText, ShapePanel } from './IdeaAiPanel';
 
 import { IdeaSpaceSettings } from './IdeaSpaceSettings';
@@ -193,12 +193,12 @@ describe('Triage advice (IAI-1)', () => {
       advice({ ideaId: 'IDEA-4', action: 'none' }),
     ];
     http.post.mockImplementation(() => ok(idea()));
+    const ids = ['IDEA-1', 'IDEA-2', 'IDEA-3', 'IDEA-4'];
     wrap(
-      <AdviceBar
-        projectId="p1"
-        ideaIds={['IDEA-1', 'IDEA-2', 'IDEA-3', 'IDEA-4']}
-        titles={{ 'IDEA-1': 'Cost on the card', 'IDEA-2': 'Voice notes' }}
-      />,
+      <>
+        <AdviceCount projectId="p1" ideaIds={ids} fallback="newest first" />
+        <AdviceBar projectId="p1" ideaIds={ids} titles={{ 'IDEA-1': 'Cost on the card', 'IDEA-2': 'Voice notes' }} />
+      </>,
     );
     const bulk = await screen.findByTestId('bulk-accept');
     expect(bulk.textContent).toContain('Accept Merge and Park');
@@ -247,7 +247,9 @@ describe('Ask about ideas: answer actions (IAI-3)', () => {
         });
       return ok({ idea: idea(), ticket: { id: 'KAN-9' } });
     });
-    wrap(<AskPanel projectId="p1" scope="project" onClose={() => {}} onOpenIdea={onOpenIdea} />);
+    wrap(
+      <AskPanel projectId="p1" scope="project" onClose={() => {}} onOpenIdea={onOpenIdea} onOpenTicket={() => {}} />,
+    );
     fireEvent.click(await screen.findByRole('button', { name: 'What should we test next?' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Open the idea' }));
     expect(onOpenIdea).toHaveBeenCalledWith('IDEA-1');
@@ -268,7 +270,7 @@ describe('Ask about ideas: answer actions (IAI-3)', () => {
     http.post.mockImplementation(() =>
       ok({ answer: 'Nothing to add.', sources: [], ideasRead: 1, member: 'Claude Code', cost: 0 }),
     );
-    wrap(<AskPanel projectId="p1" scope="project" onClose={() => {}} onOpenIdea={() => {}} />);
+    wrap(<AskPanel projectId="p1" scope="project" onClose={() => {}} onOpenIdea={() => {}} onOpenTicket={() => {}} />);
     fireEvent.click(await screen.findByRole('button', { name: 'What should we test next?' }));
     expect(await screen.findByText('Nothing to add.')).toBeTruthy();
     expect(screen.queryByTestId('ask-actions')).toBeNull();
@@ -468,5 +470,153 @@ describe('Settings › Idea Space: ideas with no project', () => {
     await waitFor(() => expect(http.put).toHaveBeenCalled());
     expect(http.put.mock.calls[0][1]).toEqual({ dailyCap: 2.5 });
     expect(http.put.mock.calls[0][2].params.project_id).toBeUndefined();
+  });
+});
+
+const refuse = (code: string, message: string) =>
+  Promise.reject({ response: { status: 409, data: { detail: { code, message } } } });
+
+const posted = (end: string) => http.post.mock.calls.filter((c) => String(c[0]).endsWith(end)).map((c) => c[1]);
+
+describe('Triage advice: failures, many ideas and the cap (gh-406)', () => {
+  const ids = (n: number) => Array.from({ length: n }, (_, i) => `IDEA-${i + 1}`);
+
+  it('a bad answer is said with Try again, not as "0 suggestions", and only the failed ideas are asked again', async () => {
+    http.post.mockImplementation(() =>
+      ok({ advice: [], none: [], errors: [{ ideaId: 'IDEA-2', code: 'bad_answer', message: 'raw words' }] }),
+    );
+    wrap(<AdviceBar projectId="p1" ideaIds={ids(2)} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Get advice' }));
+    const banner = await screen.findByTestId('no-answer');
+    expect(banner.textContent).toContain('did not answer');
+    expect(banner.textContent).toContain('1 of 2 ideas got no advice. Nothing was changed.');
+    expect(banner.textContent).not.toContain('raw words');
+    expect(screen.queryByText('0 suggestions')).toBeNull();
+    fireEvent.click(within(banner).getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(posted('/advice')).toHaveLength(2));
+    expect(posted('/advice')[1]).toEqual({ ideaIds: ['IDEA-2'] });
+  });
+
+  it('sends more than 30 ideas in chunks; a refused chunk keeps what came and leaves the rest', async () => {
+    let n = 0;
+    http.post.mockImplementation(() => {
+      n += 1;
+      return n === 2 ? refuse('cap', 'The budget is used up.') : ok({ advice: [], none: ['IDEA-1'], errors: [] });
+    });
+    wrap(<AdviceBar projectId="p1" ideaIds={ids(65)} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Get advice' }));
+    const banner = await screen.findByTestId('no-answer');
+    expect(posted('/advice').map((b) => b.ideaIds.length)).toEqual([30, 30]);
+    expect(banner.textContent).toContain('The budget is used up.');
+    expect(banner.textContent).toContain('35 of 65 ideas got no advice.');
+  });
+
+  it('at the cap the advice already made stays, with nothing that would start a paid turn', async () => {
+    aiState = 'cap';
+    adviceRows = [advice({ action: 'park', parkDays: 30 })];
+    const accept = vi.fn();
+    wrap(
+      <>
+        <AdviceBar projectId="p1" ideaIds={['IDEA-1']} />
+        <RowAdvice projectId="p1" ideaId="IDEA-1" ideaIds={['IDEA-1']} onAccept={accept} />
+      </>,
+    );
+    const banner = await screen.findByTestId('ai-unavailable');
+    expect(banner.textContent).toContain('This project used its $1.00 daily cap');
+    expect(banner.textContent).toContain('midnight UTC');
+    expect(await screen.findByText('Clear and small')).toBeTruthy();
+    expect(screen.getByTestId('bulk-accept').textContent).toContain('Accept Park');
+    expect(screen.queryByRole('button', { name: /Get advice|Ask again/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Accept' }));
+    expect(accept).toHaveBeenCalled();
+  });
+
+  it('the card gives the reasons, the idea to merge into and what was read', async () => {
+    adviceRows = [
+      advice({
+        action: 'merge',
+        targetId: 'IDEA-9',
+        targetTitle: 'Show cost on every run card',
+        targetStage: 'exploring',
+        targetVotes: 4,
+        similarity: 0.82,
+        reasons: ['Same goal.', 'Same source.'],
+        ideasRead: 14,
+        docsRead: 3,
+      }),
+    ];
+    const open = vi.fn();
+    wrap(<AdviceCard projectId="p1" ideaId="IDEA-1" onAccept={() => {}} onOpenIdea={open} />);
+    const card = await screen.findByTestId('advice-card');
+    expect(card.textContent).toContain('Why Claude Code suggests Merge');
+    expect(
+      within(card)
+        .getAllByRole('listitem')
+        .map((li) => li.textContent),
+    ).toEqual(['Same goal.', 'Same source.']);
+    expect(card.textContent).toContain('Exploring · 4 people want it');
+    expect(card.textContent).toContain('Read 14 ideas and 3 Docs · ');
+    expect(within(card).getByRole('button', { name: 'Merge into it' })).toBeTruthy();
+    fireEvent.click(within(card).getByRole('button', { name: 'Open' }));
+    expect(open).toHaveBeenCalledWith('IDEA-9');
+  });
+
+  it('the card says when the AI had no suggestion', async () => {
+    adviceRows = [advice({ action: 'none' })];
+    wrap(<AdviceCard projectId="p1" ideaId="IDEA-1" onAccept={() => {}} onOpenIdea={() => {}} />);
+    expect((await screen.findByTestId('advice-none')).textContent).toContain('so it left this one to you');
+  });
+});
+
+describe('Ask about ideas: sources, failures and starters (gh-406)', () => {
+  const panel = (onOpenTicket = (_id: string) => {}) =>
+    wrap(
+      <AskPanel projectId="p1" scope="project" onClose={() => {}} onOpenIdea={() => {}} onOpenTicket={onOpenTicket} />,
+    );
+  const answer = {
+    answer: 'Test the price table next.',
+    sources: [
+      { kind: 'idea', id: 'IDEA-1', title: 'Show cost', stage: 'exploring' },
+      { kind: 'ticket', id: 'KAN-241', title: 'Test the price', status: 'testing' },
+      { kind: 'doc', id: 'd1', title: 'AI limits' },
+    ],
+    actions: [],
+    ideasRead: 14,
+    assumptionsRead: 9,
+    member: 'Claude Code',
+    cost: 0,
+  };
+
+  it('lists ideas, tickets and Docs, says what it read and keeps the other starters', async () => {
+    http.post.mockImplementation(() => ok(answer));
+    const openTicket = vi.fn();
+    panel(openTicket);
+    fireEvent.click(await screen.findByRole('button', { name: 'What should we test next?' }));
+    const card = await screen.findByTestId('ask-answer');
+    expect(card.textContent).toContain('Read 14 ideas, 9 assumptions. Answers can be wrong; check the sources.');
+    expect(within(card).getByRole('button', { name: 'Doc: AI limits' })).toBeTruthy();
+    fireEvent.click(within(card).getByRole('button', { name: 'KAN-241' }));
+    expect(openTicket).toHaveBeenCalledWith('KAN-241');
+    expect(screen.getByRole('button', { name: 'Which ideas are stale?' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'What is ready to promote?' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'What should we test next?' })).toBeNull();
+  });
+
+  it('a failed answer says nothing was changed and Try again replaces it', async () => {
+    let n = 0;
+    http.post.mockImplementation(() => {
+      n += 1;
+      return n === 1 ? refuse('failed', 'stack trace from the CLI') : ok(answer);
+    });
+    panel();
+    fireEvent.click(await screen.findByRole('button', { name: 'What should we test next?' }));
+    const banner = await screen.findByTestId('no-answer');
+    expect(banner.textContent).toContain('did not answer');
+    expect(banner.textContent).toContain('Nothing was changed.');
+    expect(banner.textContent).not.toContain('stack trace');
+    fireEvent.click(within(banner).getByRole('button', { name: 'Try again' }));
+    await screen.findByTestId('ask-answer');
+    expect(screen.queryByTestId('no-answer')).toBeNull();
+    expect(screen.getAllByText('What should we test next?')).toHaveLength(1);
   });
 });

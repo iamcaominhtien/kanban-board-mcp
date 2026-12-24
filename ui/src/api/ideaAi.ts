@@ -1,7 +1,7 @@
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { client } from './client';
-import { ideaKeys } from './ideas';
-import type { ArchiveReason, AssumptionImpact, IdeaScope, SimilarItem } from '../types/idea';
+import { ideaKeys, ideaRuleError } from './ideas';
+import type { ArchiveReason, AssumptionImpact, IdeaScope, IdeaStage, SimilarItem } from '../types/idea';
 
 const BASE = '/api/idea-ai';
 
@@ -41,8 +41,17 @@ export interface IdeaAdvice {
   parkDays: number | null;
   cost: number;
   createdAt: string;
-  /** The idea changed after the AI read it. */
+  /** The idea changed after the AI read it, or the idea to merge into is not open any more. */
   stale: boolean;
+  /** The short points behind the action; empty for older advice and for a person who may not read its sources. */
+  reasons?: string[];
+  /** How many ideas and Docs pages the AI was given; no count for older advice. */
+  ideasRead?: number | null;
+  docsRead?: number;
+  /** How alike the idea and the one to merge into are, 0 to 1. */
+  similarity?: number | null;
+  targetStage?: IdeaStage | null;
+  targetVotes?: number;
 }
 
 export interface ShapeResult {
@@ -76,9 +85,20 @@ export interface AskAction {
   title?: string;
 }
 
+/** An idea, ticket or Docs page an answer used, with the board's own title. */
+export interface AskSource {
+  /** Absent in answers from before sources had kinds: an idea. */
+  kind?: 'idea' | 'ticket' | 'doc';
+  id: string;
+  title: string;
+  stage?: IdeaStage;
+  status?: string;
+}
+
 export interface AskResult {
   answer: string;
-  sources: { id: string; title: string }[];
+  sources: AskSource[];
+  assumptionsRead?: number;
   /** Absent in answers from before IAI-3. */
   actions?: AskAction[];
   ideasRead: number;
@@ -176,22 +196,53 @@ export function useIdeaAdvice(ideaIds: string[], enabled: boolean, includeNone =
   });
 }
 
-/** Mutation: read Inbox ideas and suggest Keep, Park, Merge or Archive for each. Nothing is applied. */
+/** The most ideas one advice request takes. */
+export const ADVICE_CHUNK = 30;
+
+/** What came of asking for advice on any number of ideas. */
+export interface AdviceOutcome {
+  advice: IdeaAdvice[];
+  /** Ids the AI read and was not sure about. */
+  none: string[];
+  errors: { ideaId: string; code: string; message: string }[];
+  /** The ids with no advice because a request failed: ask these again. */
+  left: string[];
+  /** Why the requests stopped before the end, when one was refused or did not come back. */
+  stopped?: { code: string; message: string };
+}
+
+/**
+ * Mutation: read Inbox ideas and suggest Keep, Park, Merge or Archive for each, `ADVICE_CHUNK` ideas at a time.
+ * Nothing is applied. It does not throw: what was received stays, and what failed is in the outcome.
+ */
 export function useRequestAdvice() {
   const qc = useQueryClient();
+  const refresh = () => {
+    qc.invalidateQueries({ queryKey: ['ideas', 'ai'] });
+    qc.invalidateQueries({ queryKey: ideaKeys.counts });
+  };
   return useMutation({
-    mutationFn: async (ideaIds: string[]) =>
-      (
-        await client.post<{
-          advice: IdeaAdvice[];
-          none: string[];
-          errors: { ideaId: string; code: string; message: string }[];
-        }>(`${BASE}/advice`, { ideaIds })
-      ).data,
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['ideas', 'ai'] });
-      qc.invalidateQueries({ queryKey: ideaKeys.counts });
+    mutationFn: async (v: { ids: string[]; onProgress?: (done: number) => void }): Promise<AdviceOutcome> => {
+      const out: AdviceOutcome = { advice: [], none: [], errors: [], left: [] };
+      for (let at = 0; at < v.ids.length; at += ADVICE_CHUNK) {
+        const ideaIds = v.ids.slice(at, at + ADVICE_CHUNK);
+        v.onProgress?.(at);
+        try {
+          const res = (await client.post<Omit<AdviceOutcome, 'left' | 'stopped'>>(`${BASE}/advice`, { ideaIds })).data;
+          out.advice.push(...res.advice);
+          out.none.push(...res.none);
+          out.errors.push(...res.errors);
+          out.left.push(...res.errors.map((e) => e.ideaId));
+          refresh();
+        } catch (e) {
+          out.stopped = ideaRuleError(e);
+          out.left.push(...v.ids.slice(at));
+          break;
+        }
+      }
+      return out;
     },
+    onSettled: refresh,
   });
 }
 

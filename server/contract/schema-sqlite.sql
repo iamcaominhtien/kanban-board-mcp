@@ -1088,7 +1088,7 @@ CREATE TABLE idea_advice (
 	member_id VARCHAR, 
 	cost FLOAT DEFAULT '0' NOT NULL, 
 	state VARCHAR DEFAULT 'open' NOT NULL, 
-	created_at VARCHAR NOT NULL, 
+	created_at VARCHAR NOT NULL, facts VARCHAR, 
 	PRIMARY KEY (id), 
 	FOREIGN KEY(idea_id) REFERENCES idea_ticket (id)
 );

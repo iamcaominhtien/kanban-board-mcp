@@ -225,7 +225,7 @@
     "session-summary",
     "sketch-ask"
    ],
-   "version": "94804f9abf9f",
+   "version": "d8dbfc961cf8",
    "texts": {
     "board-ask": {
      "sha256": "163a002dfa2759b8f642bf396d8e20dcc65071c0e8678cecce984bbfbce9274f",
@@ -296,8 +296,8 @@
      "chars": 1735
     },
     "idea-ask": {
-     "sha256": "d9ad119df47a20897111e7aef0346e4b13c6c2bdce3cd5d439c78def46650673",
-     "chars": 986
+     "sha256": "45001284c22505f10cdeb716d22075917c8bcff27d29ac17a957656a18a5a73c",
+     "chars": 1428
     },
     "idea-chat": {
      "sha256": "045972369c71b41453ee56bc8c703181c20b5e4e1deb6ceddd77473f120d355c",
@@ -316,8 +316,8 @@
      "chars": 1653
     },
     "idea-triage": {
-     "sha256": "c9ce352a743d53eb06147869cc1769344a028117b19931a5730ed6330b96e44e",
-     "chars": 1126
+     "sha256": "81604d8c2e3bc255c2d9905876f53b8c0aeb7bb92ffa5bfadb3d20fdf24ee42c",
+     "chars": 1488
     },
     "idea-write": {
      "sha256": "6cea08209669338181ceceb5db5b8bc5aef8ef5dc18c94f402f2c12a55bad09c",
@@ -474,7 +474,7 @@
      "{\"type\": \"object\", \"properties\": {\"text\": {\"type\": \"string\"}}, \"required\": [\"text\"]}"
     ]
    ],
-   "plugin_dir": "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
+   "plugin_dir": "<ROOT>/data/ai-v2/assistant-skills/d8dbfc961cf8",
    "plugin_files": {
     ".claude-plugin/plugin.json": {
      "sha256": "79d67126f90c7ff7f58daed1aa9981ef9b81ab16be8b2ef7bf699536b7a33598",
@@ -553,8 +553,8 @@
      "bytes": 1741
     },
     "skills/idea-ask/SKILL.md": {
-     "sha256": "d9ad119df47a20897111e7aef0346e4b13c6c2bdce3cd5d439c78def46650673",
-     "bytes": 986
+     "sha256": "45001284c22505f10cdeb716d22075917c8bcff27d29ac17a957656a18a5a73c",
+     "bytes": 1428
     },
     "skills/idea-chat/SKILL.md": {
      "sha256": "045972369c71b41453ee56bc8c703181c20b5e4e1deb6ceddd77473f120d355c",
@@ -573,8 +573,8 @@
      "bytes": 1665
     },
     "skills/idea-triage/SKILL.md": {
-     "sha256": "c9ce352a743d53eb06147869cc1769344a028117b19931a5730ed6330b96e44e",
-     "bytes": 1126
+     "sha256": "81604d8c2e3bc255c2d9905876f53b8c0aeb7bb92ffa5bfadb3d20fdf24ee42c",
+     "bytes": 1488
     },
     "skills/idea-write/SKILL.md": {
      "sha256": "6cea08209669338181ceceb5db5b8bc5aef8ef5dc18c94f402f2c12a55bad09c",
@@ -6695,7 +6695,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
+        "<ROOT>/data/ai-v2/assistant-skills/d8dbfc961cf8",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -7024,7 +7024,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
+        "<ROOT>/data/ai-v2/assistant-skills/d8dbfc961cf8",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--resume",
@@ -7489,7 +7489,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
+        "<ROOT>/data/ai-v2/assistant-skills/d8dbfc961cf8",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -7986,7 +7986,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
+        "<ROOT>/data/ai-v2/assistant-skills/d8dbfc961cf8",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -8438,7 +8438,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
+        "<ROOT>/data/ai-v2/assistant-skills/d8dbfc961cf8",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -9390,7 +9390,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
+        "<ROOT>/data/ai-v2/assistant-skills/d8dbfc961cf8",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -9903,7 +9903,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
+        "<ROOT>/data/ai-v2/assistant-skills/d8dbfc961cf8",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -10535,7 +10535,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
+        "<ROOT>/data/ai-v2/assistant-skills/d8dbfc961cf8",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -10974,7 +10974,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
+        "<ROOT>/data/ai-v2/assistant-skills/d8dbfc961cf8",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -11249,7 +11249,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
+        "<ROOT>/data/ai-v2/assistant-skills/d8dbfc961cf8",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--resume",
@@ -11604,7 +11604,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
+        "<ROOT>/data/ai-v2/assistant-skills/d8dbfc961cf8",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -11669,9 +11669,6 @@
            "properties": {
             "id": {
              "type": "string"
-            },
-            "title": {
-             "type": "string"
             }
            },
            "required": []
@@ -11682,10 +11679,10 @@
           "items": {
            "type": "object",
            "properties": {
-            "label": {
+            "kind": {
              "type": "string"
             },
-            "kind": {
+            "idea_id": {
              "type": "string"
             },
             "idea_ids": {
@@ -11693,6 +11690,12 @@
              "items": {
               "type": "string"
              }
+            },
+            "assumption_id": {
+             "type": "string"
+            },
+            "title": {
+             "type": "string"
             }
            },
            "required": []
@@ -11917,7 +11920,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
+        "<ROOT>/data/ai-v2/assistant-skills/d8dbfc961cf8",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -12191,7 +12194,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
+        "<ROOT>/data/ai-v2/assistant-skills/d8dbfc961cf8",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -12475,7 +12478,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
+        "<ROOT>/data/ai-v2/assistant-skills/d8dbfc961cf8",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -12644,7 +12647,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
+        "<ROOT>/data/ai-v2/assistant-skills/d8dbfc961cf8",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -12950,7 +12953,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
+        "<ROOT>/data/ai-v2/assistant-skills/d8dbfc961cf8",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -13126,7 +13129,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
+        "<ROOT>/data/ai-v2/assistant-skills/d8dbfc961cf8",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--resume",
@@ -13302,7 +13305,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
+        "<ROOT>/data/ai-v2/assistant-skills/d8dbfc961cf8",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -13584,7 +13587,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
+        "<ROOT>/data/ai-v2/assistant-skills/d8dbfc961cf8",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -13870,7 +13873,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
+        "<ROOT>/data/ai-v2/assistant-skills/d8dbfc961cf8",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -14170,7 +14173,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
+        "<ROOT>/data/ai-v2/assistant-skills/d8dbfc961cf8",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -14348,7 +14351,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
+        "<ROOT>/data/ai-v2/assistant-skills/d8dbfc961cf8",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--resume",
@@ -14628,7 +14631,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
+        "<ROOT>/data/ai-v2/assistant-skills/d8dbfc961cf8",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -14894,7 +14897,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
+        "<ROOT>/data/ai-v2/assistant-skills/d8dbfc961cf8",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -15158,7 +15161,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
+        "<ROOT>/data/ai-v2/assistant-skills/d8dbfc961cf8",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -15412,7 +15415,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
+        "<ROOT>/data/ai-v2/assistant-skills/d8dbfc961cf8",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -15671,7 +15674,7 @@
         "--plugin-dir",
         "<ROOT>/data/ai-v2/board-plugin/2.1.2",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
+        "<ROOT>/data/ai-v2/assistant-skills/d8dbfc961cf8",
         "--plugin-dir",
         "<ROOT>/data/board-skills-46ae66171c",
         "--session-id",
@@ -15950,7 +15953,7 @@
          "chars": 357
         },
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
+        "<ROOT>/data/ai-v2/assistant-skills/d8dbfc961cf8",
         "--disallowedTools",
         "Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch,Task,Agent",
         "--session-id",
@@ -16085,7 +16088,7 @@
         "--json-schema",
         "{\"type\": \"object\", \"properties\": {\"title\": {\"type\": \"string\"}, \"summary\": {\"type\": \"string\"}}, \"required\": [\"title\", \"summary\"]}",
         "--plugin-dir",
-        "<ROOT>/data/ai-v2/assistant-skills/94804f9abf9f",
+        "<ROOT>/data/ai-v2/assistant-skills/d8dbfc961cf8",
         "--disallowedTools",
         "Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch,Task,Agent",
         "--session-id",
@@ -16169,8 +16172,8 @@
   "75608e506291dc6878c47f5233dddacdee71628d2c134c173280cd04a075cb3a": "{\"type\": \"object\", \"properties\": {\"drafts\": {\"type\": \"array\", \"items\": {\"type\": \"object\", \"properties\": {\"title\": {\"type\": \"string\"}, \"text\": {\"type\": \"string\"}, \"type\": {\"type\": \"string\"}, \"line\": {\"type\": \"string\"}}, \"required\": [\"title\"]}}, \"skipped\": {\"type\": \"array\", \"items\": {\"type\": \"object\", \"properties\": {\"line\": {\"type\": \"string\"}, \"why\": {\"type\": \"string\"}}, \"required\": []}}}, \"required\": [\"drafts\"]}",
   "6d798dd24c50c5719a0e98bfa16080348d9c94eef84715fd4dabc37d4a3d612d": "{\"type\": \"object\", \"properties\": {\"state\": {\"type\": \"string\", \"enum\": [\"ok\", \"stale\"]}, \"reasons\": {\"type\": \"array\", \"items\": {\"type\": \"object\", \"properties\": {\"quote\": {\"type\": \"string\"}, \"source\": {\"type\": \"string\"}, \"why\": {\"type\": \"string\"}}, \"required\": []}}}, \"required\": [\"state\"]}",
   "1dd4d7408f6165af4fdbae8f7a11549e2eab2817db103da1a4bcfbd430919793": "{\"type\": \"object\", \"properties\": {\"insights\": {\"type\": \"array\", \"items\": {\"type\": \"object\", \"properties\": {\"kind\": {\"type\": \"string\"}, \"ticket_id\": {\"type\": \"string\"}, \"title\": {\"type\": \"string\"}, \"detail\": {\"type\": \"string\"}, \"score\": {\"type\": \"integer\"}, \"data\": {\"type\": \"object\"}}, \"required\": [\"kind\", \"title\"]}}, \"summary\": {\"type\": \"string\"}}, \"required\": [\"insights\"]}",
-  "85f49f11c4846326e9f3be48a4a1b892409adb31da1fe78cf2193f5dcefe3aa9": "{\"type\": \"object\", \"properties\": {\"action\": {\"type\": \"string\", \"enum\": [\"keep\", \"park\", \"merge\", \"archive\", \"none\"]}, \"reason\": {\"type\": \"string\"}, \"confidence\": {\"type\": \"string\", \"enum\": [\"high\", \"medium\", \"low\"]}, \"target_id\": {\"type\": \"string\"}, \"park_days\": {\"type\": \"integer\"}, \"archive_reason\": {\"type\": \"string\"}}, \"required\": [\"action\", \"reason\", \"confidence\"]}",
-  "7752f1cd56b3854e3204e8076f0ba04b36602201d6ce937642ffb340686b0b9a": "{\"type\": \"object\", \"properties\": {\"answer\": {\"type\": \"string\"}, \"sources\": {\"type\": \"array\", \"items\": {\"type\": \"object\", \"properties\": {\"id\": {\"type\": \"string\"}, \"title\": {\"type\": \"string\"}}, \"required\": []}}, \"actions\": {\"type\": \"array\", \"items\": {\"type\": \"object\", \"properties\": {\"label\": {\"type\": \"string\"}, \"kind\": {\"type\": \"string\"}, \"idea_ids\": {\"type\": \"array\", \"items\": {\"type\": \"string\"}}}, \"required\": []}}}, \"required\": [\"answer\"]}",
+  "85f49f11c4846326e9f3be48a4a1b892409adb31da1fe78cf2193f5dcefe3aa9": "{\"type\": \"object\", \"properties\": {\"action\": {\"type\": \"string\", \"enum\": [\"keep\", \"park\", \"merge\", \"archive\", \"none\"]}, \"reason\": {\"type\": \"string\"}, \"reasons\": {\"type\": \"array\", \"items\": {\"type\": \"string\"}}, \"confidence\": {\"type\": \"string\", \"enum\": [\"high\", \"medium\", \"low\"]}, \"target_id\": {\"type\": \"string\"}, \"park_days\": {\"type\": \"integer\"}, \"archive_reason\": {\"type\": \"string\"}}, \"required\": [\"action\", \"reason\", \"confidence\"]}",
+  "7752f1cd56b3854e3204e8076f0ba04b36602201d6ce937642ffb340686b0b9a": "{\"type\": \"object\", \"properties\": {\"answer\": {\"type\": \"string\"}, \"sources\": {\"type\": \"array\", \"items\": {\"type\": \"object\", \"properties\": {\"id\": {\"type\": \"string\"}}, \"required\": []}}, \"actions\": {\"type\": \"array\", \"items\": {\"type\": \"object\", \"properties\": {\"kind\": {\"type\": \"string\"}, \"idea_id\": {\"type\": \"string\"}, \"idea_ids\": {\"type\": \"array\", \"items\": {\"type\": \"string\"}}, \"assumption_id\": {\"type\": \"string\"}, \"title\": {\"type\": \"string\"}}, \"required\": []}}}, \"required\": [\"answer\"]}",
   "e6609e70369e3b21d4d9c43ba462de21626aa2f11a9d6116c88e11a16dc35666": "{\"type\": \"object\", \"properties\": {\"title\": {\"type\": \"string\"}, \"description\": {\"type\": \"string\"}, \"acceptance_criteria\": {\"type\": \"array\", \"items\": {\"type\": \"string\"}}, \"sub_tickets\": {\"type\": \"array\", \"items\": {\"type\": \"string\"}}}, \"required\": [\"title\", \"description\"]}",
   "32c82c00bf901f42b2c4d4209afb2ba140bce6bb6a1ebf5e64b04bf1231d6e4e": "{\"type\": \"object\", \"properties\": {\"text\": {\"type\": \"string\"}, \"items\": {\"type\": \"array\", \"items\": {\"type\": \"object\", \"properties\": {\"kind\": {\"type\": \"string\"}, \"idea_ids\": {\"type\": \"array\", \"items\": {\"type\": \"string\"}}, \"text\": {\"type\": \"string\"}}, \"required\": []}}}, \"required\": [\"text\"]}",
   "d44fec7ad222904eee4b2fd0c603a5df2547388edd12e3203ffd25d96a6aca31": "{\"type\": \"object\", \"properties\": {\"answer\": {\"type\": \"string\"}, \"ideas\": {\"type\": \"array\", \"items\": {\"type\": \"string\"}}, \"shapes\": {\"type\": \"array\", \"items\": {\"type\": \"object\"}}}, \"required\": [\"answer\"]}",

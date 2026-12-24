@@ -73,6 +73,8 @@ try {
   server.fake({ FAKE_CLAUDE_MODE: 'assistant', FAKE_CLAUDE_ASSISTANT_BY_SKILL: JSON.stringify(AI_ANSWERS) });
   browser = await chromium.launch();
   const data = await seed(server, { picture: await runCardPicture(browser) });
+  // the states that ask the stand-in AI change what it answers
+  data.server = server;
 
   for (const state of chosen) {
     const context = await browser.newContext({ viewport: VIEWPORT, timezoneId: 'UTC', locale: 'en-US' });

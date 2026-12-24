@@ -209,8 +209,8 @@ export const STATES = [
   { name: 'settings', board: 'idea-ai-help/06', go: async (p) => { await p.getByRole('button', { name: 'Settings' }).first().click(); await p.getByRole('button', { name: 'Idea Space' }).last().click(); await see(p.getByTestId('idea-settings')); } },
 
   // These ask the stand-in AI, which writes advice, an answer and a digest into the data.
-  { name: 'ask-answer', board: 'idea-ai-help/04', writes: true, go: async (p) => { await p.getByTestId('ask-button').click(); await p.getByTestId('ask-panel').getByText('What should we test next?').click(); await see(p.getByText('Start with the price question.')); } },
-  { name: 'triage-advice', board: 'idea-ai-help/03', writes: true, go: async (p) => { await openTriage(p); await p.getByTestId('advice-bar').getByRole('button', { name: /Get advice|Ask again/ }).click(); await see(p.getByTestId('advice-card')); await p.locator('output').first().waitFor(); await p.locator('output').first().waitFor({ state: 'detached', timeout: 15000 }); } },
+  { name: 'ask-answer', board: 'idea-ai-help/04', writes: true, go: async (p, data) => { await answerAsBoard(p, data); await p.getByTestId('ask-button').click(); await p.getByTestId('ask-panel').getByText('What should we test next?').click(); await see(p.getByTestId('ask-answer').getByText('Create test ticket')); } },
+  { name: 'triage-advice', board: 'idea-ai-help/03', writes: true, go: async (p, data) => { await adviseAsBoard(p, data); await openTriage(p); await see(p.getByTestId('advice-card')); } },
   { name: 'digest', board: 'idea-ai-help/05', writes: true, go: async (p) => { await openTriage(p); await writeDigest(p); await p.getByTestId('triage-back').click(); await see(p.getByTestId('digest-card').getByText('Two ideas have not moved for a month.')); } },
 
   // Closes the test ticket of the run-cost idea; the states after it only promote the idea.
@@ -221,6 +221,46 @@ export const STATES = [
   { name: 'ticket', board: 'idea-promote-migration/08', writes: true, go: async (p, data) => { await openPromotedTicket(p, data); await see(p.getByRole('dialog').getByTestId('started-as-idea')); } },
   { name: 'board', board: 'idea-promote-migration/06', writes: true, go: async (p, data) => { await openPromotedTicket(p, data); await p.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click(); await p.getByRole('dialog').waitFor({ state: 'detached' }); await see(p.getByRole('button', { name: 'New Ticket' })); await see(p.getByText(COST)); } },
 ];
+
+/** Sets what the stand-in AI answers from now on: AI_ANSWERS with `more` over it. */
+function answers(data, more = {}) {
+  data.server.fake({ FAKE_CLAUDE_MODE: 'assistant', FAKE_CLAUDE_ASSISTANT_BY_SKILL: JSON.stringify({ ...AI_ANSWERS, ...more }) });
+}
+
+/** The advice the triage board draws, one idea per request so that each gets its own. */
+async function adviseAsBoard(p, data) {
+  const { cost, cost2, voice, guests, split } = data.ideas;
+  const advice = [
+    [cost2, { action: 'merge', target_id: cost.id, confidence: 'high', reason: 'Both ask for cost on the run card.', reasons: ['Same goal: show cost on the run card.', 'Same source: both come from questions about the cost of a run.', 'The older idea already has 1 of 4 assumptions tested; this one adds a new quote.'] }],
+    [voice, { action: 'park', park_days: 90, confidence: 'medium', reason: 'You parked this before for \u201cwait for the mobile app\u201d, and mobile voice is not started.' }],
+    [guests, { action: 'archive', archive_reason: 'done', confidence: 'high', reason: 'Guests can already comment through a shared link, so this is covered.' }],
+    [split, { action: 'none', confidence: 'low', reason: 'Too little to judge.' }],
+  ];
+  for (const [idea, answer] of advice) {
+    answers(data, { 'idea-triage': answer });
+    const res = await p.request.post(`${data.server.base}/api/idea-ai/advice`, { data: { idea_ids: [idea.id] } });
+    if (!res.ok()) throw new Error(`advice ${res.status()} ${await res.text()}`);
+  }
+  answers(data);
+  await p.reload();
+  await p.getByRole('button', { name: 'Idea Space' }).click();
+}
+
+/** The answer the Ask board draws, with the ids of the seeded ideas. */
+async function answerAsBoard(p, data) {
+  const idea = await (await p.request.get(`${data.server.base}/api/idea-tickets/${data.ideas.cost.id}`)).json();
+  const rows = idea.assumption_records ?? idea.assumptions;
+  const price = rows.find((a) => a.text === 'The price table can be kept up to date');
+  const choose = rows.find((a) => a.text === 'People choose a model by price');
+  const test = choose.test_ticket_id;
+  answers(data, {
+    'idea-ask': {
+      answer: `Test **\u201cthe price table can be kept up to date\u201d** next. It is high impact, it has no evidence, and no test exists yet.\n\nThe other open high-impact assumption, **\u201cpeople choose a model by price\u201d**, is already being tested${test ? ` in ${test}` : ''}.`,
+      sources: [{ id: idea.id }, ...(test ? [{ id: test }] : []), { id: data.doc.id }],
+      actions: [{ kind: 'create_test_ticket', assumption_id: price.id }, { kind: 'open_idea', idea_id: idea.id }],
+    },
+  });
+}
 
 /** What the stand-in AI answers, by skill. */
 export const AI_ANSWERS = {
