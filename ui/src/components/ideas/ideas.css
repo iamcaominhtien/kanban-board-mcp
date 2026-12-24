@@ -1681,6 +1681,9 @@ button.is-tcard:focus-visible {
   padding: 10px 22px;
   border-bottom: 1px solid #eef3ef;
 }
+.is-body > .is-scard {
+  margin-bottom: 12px;
+}
 .is-triage-notes:empty {
   display: none;
 }
@@ -1864,6 +1867,13 @@ button.is-tcard:focus-visible {
   flex-direction: column;
   gap: 12px;
   padding: 8px 28px 20px;
+}
+/* in a low window what the idea says is cut by the decisions: a line says it goes on under them */
+@media (max-height: 760px) {
+  .is-focus-foot {
+    padding-top: 12px;
+    border-top: 1px solid #e3e8e5;
+  }
 }
 .is-focus-head {
   display: flex;
