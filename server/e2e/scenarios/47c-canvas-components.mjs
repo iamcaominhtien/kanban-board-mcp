@@ -469,8 +469,11 @@ export default {
         }, 'the put-off update is asked about');
         const now = await styles();
         const components = now.components.map((c) => (c.tag === TAG ? { ...c, css: `${c.css}\n:host { outline: 1px solid red }` } : c));
+        // the window must have heard of it before the answer: it hears late on a busy machine
+        const heard = p.waitForResponse((r) => r.url().endsWith('/design-system') && r.request().method() === 'GET');
         yes((await mcp({ action: 'canvas_design_system', canvas_id: cv, data: { tokens: now.tokens, components } })).includes('rev'), 'somebody else changes the component');
-        await p.waitForTimeout(2000);
+        await (await heard).finished();
+        await p.waitForTimeout(500);
         await keep.click();
         await p.getByText('The update you put off was not made').waitFor();
         yes((await styles()).components.find((c) => c.tag === TAG).css.includes('outline: 1px solid red'), 'what they wrote stays');
