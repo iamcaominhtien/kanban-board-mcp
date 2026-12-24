@@ -1,0 +1,180 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { ToastProvider } from '../Toast';
+import { PromoteDialog } from './PromoteDialog';
+
+const promote = vi.fn();
+const prepare = vi.fn();
+const assumption = (id: string, impact: string, state: string) => ({ id, impact, state, text: id, evidence: [] });
+let preview: Record<string, unknown>;
+let idea: Record<string, unknown>;
+
+vi.mock('../../api/ideas', () => ({
+  usePromoteIdea: () => ({ mutateAsync: promote, isPending: false }),
+  usePromotePreview: () => ({ data: preview, isLoading: false, isError: false }),
+  useIdea: () => ({ data: idea }),
+  ideaRuleError: (e: { code?: string; message?: string; status?: number; extra?: object }) => ({
+    code: 'error',
+    message: '',
+    status: 0,
+    extra: {},
+    ...e,
+  }),
+}));
+vi.mock('../../api/ideaAi', () => ({
+  useIdeaAiStatus: () => ({ data: { state: 'on' } }),
+  usePrepareTicket: () => ({ mutateAsync: prepare, isPending: false }),
+}));
+vi.mock('../../api/tickets', () => ({ useTicketWorkspace: () => ({ data: { exists: true, fileCount: 2 } }) }));
+vi.mock('../MarkdownRenderer', () => ({ MarkdownRenderer: ({ children }: { children: string }) => <p>{children}</p> }));
+
+beforeEach(() => {
+  preview = {
+    alreadyPromotedTicket: null,
+    blockers: [],
+    notReady: { state: 'growing', highOpen: 2 },
+    projectId: 'p1',
+    readiness: { state: 'growing' },
+    carried: { openAssumptions: 2, validatedAssumptions: 1, disprovedAssumptions: 0, evidence: 1, logEntries: 0 },
+    draft: {
+      description: 'Prose.\n\n### Already confirmed\n\n- ✓ Fits\n\n_From idea `IDEA-1`_',
+      demand: null,
+      checklist: [{ assumptionId: 'a', text: 'People pay', testTicketId: 'KAN-3', status: 'testing' }],
+    },
+  };
+  idea = {
+    body: 'Prose.',
+    assumptions: [assumption('a', 'high', 'testing'), assumption('b', 'high', 'untested')],
+  };
+});
+
+afterEach(() => {
+  cleanup();
+  promote.mockReset();
+  prepare.mockReset();
+});
+
+function open() {
+  const spies = { onPromoted: vi.fn(), onOpenTicket: vi.fn(), onTestFirst: vi.fn() };
+  render(
+    <ToastProvider>
+      <PromoteDialog
+        idea={{ id: 'IDEA-1', title: 'Cost', projectId: 'p1', stage: 'exploring' }}
+        projects={[{ id: 'p1', name: 'Kanban Board', prefix: 'KAN' } as never]}
+        onClose={vi.fn()}
+        {...spies}
+      />
+    </ToastProvider>,
+  );
+  return spies;
+}
+
+const button = (name: string | RegExp) => screen.getByRole('button', { name });
+const tick = () => fireEvent.click(screen.getByRole('checkbox', { name: 'I understand, promote anyway' }));
+
+describe('Promote dialog', () => {
+  it('names the open assumptions and offers to test them first', () => {
+    const { onTestFirst } = open();
+    expect(screen.getByTestId('not-ready').textContent).toContain(
+      '2 high-impact assumptions are not validated yet (1 testing, 1 untested). You can promote anyway; they are carried over as checklist items.',
+    );
+    fireEvent.click(button('Test them first'));
+    expect(onTestFirst).toHaveBeenCalled();
+    expect(promote).not.toHaveBeenCalled();
+  });
+
+  it('shows what is still to check inside the preview, and says where each thing goes', () => {
+    open();
+    const box = screen.getByTestId('description-preview').textContent ?? '';
+    expect(box.indexOf('Already confirmed')).toBeLessThan(box.indexOf('Still to check'));
+    expect(box.indexOf('Still to check')).toBeLessThan(box.indexOf('From idea IDEA-1'));
+    expect(screen.getByText('Kanban Board (the idea’s project)')).toBeTruthy();
+    // no evidence and no drawing on this idea
+    expect(screen.getAllByText('None yet', { exact: false })).toHaveLength(2);
+  });
+
+  it('keeps the edits after a failure and tries again', async () => {
+    promote.mockRejectedValueOnce({ status: 500, message: 'boom' });
+    promote.mockResolvedValueOnce({ ticket: { id: 'KAN-9' } });
+    const { onPromoted } = open();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Ticket title' }), { target: { value: 'Edited' } });
+    tick();
+    fireEvent.click(button('Create ticket'));
+
+    const failed = await screen.findByTestId('promote-failed');
+    expect(failed.textContent).toContain('Could not create the ticket');
+    expect(failed.textContent).toContain('Nothing was changed. Your edits in the dialog are kept.');
+    expect(failed.textContent).not.toContain('boom');
+    fireEvent.click(button('Try again'));
+    await vi.waitFor(() => expect(onPromoted).toHaveBeenCalledWith('KAN-9'));
+    expect(promote.mock.calls[1][0]).toMatchObject({ title: 'Edited', acknowledgeNotReady: true });
+  });
+
+  it('does not claim that nothing changed when no answer came', async () => {
+    promote.mockRejectedValueOnce({});
+    open();
+    tick();
+    fireEvent.click(button('Create ticket'));
+    const failed = await screen.findByTestId('promote-failed');
+    expect(failed.textContent).toContain('No answer from the server');
+    expect(failed.textContent).not.toContain('Nothing was changed');
+  });
+
+  it('says the idea already became a ticket, and opens it', async () => {
+    promote.mockRejectedValueOnce({ status: 409, code: 'already_promoted', extra: { ticketId: 'KAN-4' } });
+    const { onOpenTicket } = open();
+    tick();
+    fireEvent.click(button('Create ticket'));
+    expect((await screen.findByTestId('already-promoted')).textContent).toContain('This idea became KAN-4.');
+    fireEvent.click(button('Open KAN-4'));
+    expect(onOpenTicket).toHaveBeenCalledWith('KAN-4');
+    expect(button('Create ticket')).toHaveProperty('disabled', true);
+  });
+
+  it('tells someone who may no longer promote', async () => {
+    promote.mockRejectedValueOnce({ status: 403, code: 'read_only' });
+    open();
+    tick();
+    fireEvent.click(button('Create ticket'));
+    expect(await screen.findByText('Only members can promote')).toBeTruthy();
+  });
+
+  it('starts a split with one empty row, under the parent', () => {
+    open();
+    fireEvent.click(button('Ticket with sub-tickets'));
+    expect(screen.getByTestId('split').textContent).toContain('Suggested split (you can rename or remove each):');
+    expect(screen.getByTestId('split').textContent).toContain('Parent: Cost');
+    expect(screen.getByRole('textbox', { name: 'Sub-ticket 1' })).toHaveProperty('value', '');
+    expect(screen.queryByRole('textbox', { name: 'Sub-ticket 2' })).toBeNull();
+    tick();
+    expect(button('Create ticket')).toHaveProperty('disabled', true);
+  });
+
+  it('lets an AI draft replace the prose only', async () => {
+    prepare.mockResolvedValue({
+      title: '',
+      description: 'Drafted.',
+      acceptanceCriteria: ['Cost shows'],
+      subTickets: [],
+      member: 'Claude',
+    });
+    open();
+    fireEvent.click(screen.getByTestId('draft-with-ai'));
+    await screen.findByText(/Drafted by Claude/);
+    fireEvent.click(screen.getByTestId('description-preview'));
+    const text = (screen.getByRole('textbox', { name: 'Ticket description' }) as HTMLTextAreaElement).value;
+    expect(text).toBe(
+      'Drafted.\n\n### Acceptance criteria\n\n- [ ] Cost shows\n\n### Already confirmed\n\n- ✓ Fits\n\n_From idea `IDEA-1`_',
+    );
+  });
+
+  it('keeps the workspace choice behind the row', () => {
+    open();
+    expect(screen.queryByTestId('workspace-choice')).toBeNull();
+    fireEvent.click(button('you can copy or leave it'));
+    expect(screen.getByTestId('workspace-choice').textContent).toContain('workspace with 2 files');
+    fireEvent.click(screen.getByRole('radio', { name: /Leave it with the idea/ }));
+    expect(screen.getByText('Left with the idea', { exact: false })).toBeTruthy();
+  });
+});

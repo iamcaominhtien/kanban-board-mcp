@@ -240,6 +240,28 @@ describe('the idea page: the state cards', () => {
     fireEvent.click(card.getByRole('button', { name: 'Open the ticket' }));
     expect(onOpenTicket).toHaveBeenCalledWith('KAN-3');
   });
+
+  it('after shipping, asks about each assumption that is still open', () => {
+    show({
+      stage: 'shipped',
+      shippedAt: now,
+      assumptions: [
+        assumption({ id: 'a1', text: 'They pay', state: 'testing' }),
+        assumption({ id: 'a2', text: 'They read it' }),
+        assumption({ id: 'a3', text: 'Known', state: 'validated' }),
+        assumption({ id: 'a4', text: 'Answered not sure' }),
+      ],
+      activityTrail: [
+        { id: 't1', label: 'Not sure yet about “Answered not sure”', at: now, meta: { assumption: 'a4' } },
+      ],
+    });
+    const open = within(screen.getByTestId('shipped-assumptions'));
+    expect(open.getAllByRole('group').map((g) => g.getAttribute('aria-label'))).toEqual(['They pay', 'They read it']);
+    fireEvent.click(
+      within(open.getByRole('group', { name: 'They read it' })).getByRole('button', { name: 'Disproved' }),
+    );
+    expect(h.resolve.mock.calls[0][0]).toEqual({ id: 'IDEA-1', assumptionId: 'a2', outcome: 'disproved' });
+  });
 });
 
 describe('the idea page: the side rail', () => {

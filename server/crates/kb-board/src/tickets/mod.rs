@@ -59,7 +59,7 @@ pub use branches::{
 pub use comments::{add_comment, delete_comment, restore_comment, update_comment};
 pub use criteria::{add_acceptance_criterion, delete_acceptance_criterion, toggle_acceptance_criterion};
 pub use delete::delete_ticket;
-pub use links::{VALID_RELATION_TYPES, add_ticket_link, remove_ticket_link};
+pub use links::{VALID_RELATION_TYPES, add_ticket_link, link_tickets, remove_ticket_link};
 pub use reopen::{
     MAX_REASON_LEN, PendingReason, ReopenOptions, clear_pending, reopen_ticket, set_pending, undo_reopen,
 };

@@ -46,6 +46,22 @@ pub async fn add_ticket_link(
     target_id: &str,
     relation_type: &str,
 ) -> Result<Value, Error> {
+    let link = link_tickets(session, ticket_id, target_id, relation_type).await?;
+    session.commit().await?;
+    Ok(link)
+}
+
+/// [`add_ticket_link`] without the commit, for a caller that links as one step of its own transaction.
+///
+/// # Errors
+///
+/// As [`add_ticket_link`].
+pub async fn link_tickets(
+    session: &Session,
+    ticket_id: &str,
+    target_id: &str,
+    relation_type: &str,
+) -> Result<Value, Error> {
     if ticket_id == target_id {
         return value_error("A ticket cannot link to itself");
     }
@@ -103,7 +119,6 @@ pub async fn add_ticket_link(
 
     save(session, &ticket_stored, ticket).await?;
     save(session, &target_stored, target).await?;
-    session.commit().await?;
     Ok(new_link)
 }
 

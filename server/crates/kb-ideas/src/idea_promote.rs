@@ -4,7 +4,7 @@
 //! its status; the ticket is an ordinary ticket with a small mark (`from_idea_id`).
 
 use kb_base::{pyjson, pytext, time};
-use kb_board::tickets::{NewTicket, insert_ticket};
+use kb_board::tickets::{NewTicket, insert_ticket, link_tickets};
 use kb_db::Session;
 use kb_db::entities::{idea_assumption, idea_ticket, project, ticket};
 use kb_db::sea_orm::{ActiveValue::Set, ColumnTrait, EntityTrait, QueryFilter};
@@ -64,25 +64,77 @@ fn split_assumptions(idea: &Idea) -> Result<Groups<'_>, Error> {
     Ok(groups)
 }
 
-const IMAGE_EXTENSIONS: [&str; 6] = [".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg"];
+const IMAGE_EXTENSIONS: [&str; 8] = [".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".avif", ".bmp"];
 
-/// One markdown list item for a piece of evidence: a picture shows, a file or link is a link, and a sketch or
-/// diagram keeps its own markdown line so it stays editable.
+/// The text of one field of a piece of evidence; empty when it has none.
+fn evidence_text<'a>(e: &'a Map<String, Value>, key: &str) -> &'a str {
+    e.get(key).and_then(Value::as_str).unwrap_or("")
+}
+
+/// A title that can stand between the brackets of a Markdown link.
+fn link_title(title: &str) -> String {
+    title.replace(['\r', '\n'], " ").replace('[', "(").replace(']', ")")
+}
+
+/// A piece that is already a line of Markdown: a drawing, or what an upload answered with.
+fn is_markdown(reference: &str) -> bool {
+    let line = lstrip(reference);
+    (line.starts_with("![") || line.starts_with('[')) && line.contains("](")
+}
+
+/// One markdown list item for a file, link or drawing: a picture shows, a file or link is a link, and a sketch or
+/// diagram keeps its own markdown line so it stays editable. A file that is no address (a path in the idea's
+/// workspace) is named, not linked: a link would lead nowhere.
 fn attachment_line(e: &Map<String, Value>) -> String {
-    let text = |key: &str| e.get(key).and_then(Value::as_str).unwrap_or("");
-    let (reference, kind) = (text("ref"), text("kind"));
-    let title = if text("title").is_empty() { reference } else { text("title") }.replace('\n', " ");
-    if (kind == "sketch" || kind == "diagram")
-        && (lstrip(reference).starts_with("![") || lstrip(reference).starts_with('['))
-    {
+    let (reference, kind) = (evidence_text(e, "ref"), evidence_text(e, "kind"));
+    let own = evidence_text(e, "title");
+    let title = link_title(if own.is_empty() { reference } else { own });
+    if is_markdown(reference) {
         return format!("- {}", pytext::strip(reference));
     }
-    let path = reference.to_lowercase();
-    let path = path.split('?').next().unwrap_or("");
-    if IMAGE_EXTENSIONS.iter().any(|ext| path.ends_with(ext)) {
-        return format!("- ![{title}]({reference})");
+    let lower = reference.to_lowercase();
+    if kind == "file"
+        && !lower.starts_with("/uploads/")
+        && !lower.starts_with("http://")
+        && !lower.starts_with("https://")
+    {
+        return format!("- {title} (workspace file `{}`)", reference.replace('`', "'"));
     }
-    format!("- [{title}]({reference})")
+    // an address with a space or a bracket would end the link early
+    let address = reference.replace(' ', "%20").replace('(', "%28").replace(')', "%29");
+    let path = lower.split(['?', '#']).next().unwrap_or("");
+    let picture = IMAGE_EXTENSIONS.iter().any(|ext| path.ends_with(ext))
+        || (kind == "file" && IMAGE_EXTENSIONS.iter().any(|ext| own.to_lowercase().ends_with(ext)));
+    if picture {
+        return format!("- ![{title}]({address})");
+    }
+    format!("- [{title}]({address})")
+}
+
+/// One markdown list item for a note, comment or ticket kept as evidence: its own words, whole.
+fn note_line(e: &Map<String, Value>) -> String {
+    let (reference, kind, title) = (evidence_text(e, "ref"), evidence_text(e, "kind"), evidence_text(e, "title"));
+    let text = match kind {
+        // a finding of the research log is told by its title; the log stays with the idea
+        "note" if reference.starts_with("log:") => format!("{title} (research log)"),
+        "note" if !title.is_empty() && title != reference => format!("{title}: {reference}"),
+        "note" => reference.to_string(),
+        _ if title.is_empty() => reference.to_string(),
+        _ => title.to_string(),
+    };
+    // further lines stay inside the list item
+    format!("- {}", pytext::strip(&text).replace("\r\n", "\n").replace('\n', "\n  "))
+}
+
+/// Whether the page already places the piece, so that the ticket would show it twice.
+fn on_page(page: &str, e: &Map<String, Value>) -> bool {
+    let reference = pytext::strip(evidence_text(e, "ref"));
+    let address = if is_markdown(reference) {
+        reference.rsplit_once("](").and_then(|(_, rest)| rest.split_once(')')).map(|(address, _)| address)
+    } else {
+        Some(reference)
+    };
+    address.filter(|a| !a.is_empty()).is_some_and(|a| page.contains(&format!("]({a})")))
 }
 
 /// The ticket text built from the idea: its page, what was already confirmed, and where it came from.
@@ -99,13 +151,16 @@ pub fn build_description(idea: &Idea) -> Result<String, Error> {
         let lines: Vec<String> = groups.validated.iter().map(|a| format!("- ✓ {}", a.row.text)).collect();
         parts.push(format!("### Already confirmed\n\n{}", lines.join("\n")));
     }
-    let attachments: Vec<Map<String, Value>> = space::list_evidence(idea)
+    let (attachments, notes): (Vec<_>, Vec<_>) = space::list_evidence(idea)
         .into_iter()
-        .filter(|e| matches!(e["kind"].as_str(), Some("file" | "sketch" | "diagram" | "link")))
-        .collect();
-    if !attachments.is_empty() {
-        let lines: Vec<String> = attachments.iter().map(attachment_line).collect();
+        .partition(|e| matches!(evidence_text(e, "kind"), "file" | "sketch" | "diagram" | "link"));
+    let lines: Vec<String> = attachments.iter().filter(|e| !on_page(&first, e)).map(attachment_line).collect();
+    if !lines.is_empty() {
         parts.push(format!("### Attachments from the idea\n\n{}", lines.join("\n")));
+    }
+    if !notes.is_empty() {
+        let lines: Vec<String> = notes.iter().map(note_line).collect();
+        parts.push(format!("### Notes and comments from the idea\n\n{}", lines.join("\n")));
     }
     let mut footer = format!("From idea `{}`", idea.row.id);
     if let Some(demand) = demand_note(idea) {
@@ -113,6 +168,22 @@ pub fn build_description(idea: &Idea) -> Result<String, Error> {
     }
     parts.push(format!("_{footer}_"));
     Ok(parts.join("\n\n"))
+}
+
+/// Link the new ticket to every ticket that is evidence of the idea and lives in the same project (a ticket link
+/// cannot cross projects; the description names those). Does not commit.
+async fn link_evidence_tickets(session: &Session, idea: &Idea, ticket: &ticket::Model) -> Result<(), Error> {
+    for e in space::list_evidence(idea) {
+        if evidence_text(&e, "kind") != "ticket" {
+            continue;
+        }
+        let key = pytext::strip(evidence_text(&e, "ref"));
+        let Some(other) = ticket::Entity::find_by_id(key).one(session).await? else { continue };
+        if other.project_id == ticket.project_id && other.id != ticket.id {
+            link_tickets(session, &ticket.id, &other.id, "relates_to").await?;
+        }
+    }
+    Ok(())
 }
 
 /// What Promote would create, before anything is created (nothing is written).
@@ -349,7 +420,11 @@ async fn promote_in_one_transaction(
     let mut linked = kb_db::edit(created.clone());
     linked.from_idea_id = Set(Some(idea.row.id.clone()));
     linked.sub_tasks = Set(dumps(&checklist));
-    let parent = linked.update(session).await?;
+    let mut parent = linked.update(session).await?;
+    link_evidence_tickets(session, &idea, &parent).await?;
+    if let Some(stored) = ticket::Entity::find_by_id(parent.id.as_str()).one(session).await? {
+        parent = stored;
+    }
     let mut children: Vec<ticket::Model> = Vec::new();
     for child_title in sub_tickets {
         let new = NewTicket {

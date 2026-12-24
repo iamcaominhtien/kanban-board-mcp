@@ -1366,3 +1366,113 @@ async fn text_of(s: &Server, table: &str, i: &str) -> String {
     let sql = format!("SELECT owner_id || ' ' || COALESCE(project_id, '-') FROM {table} WHERE id = ?");
     text(s, &sql, &[json!(i)]).await.expect("the drawing")
 }
+
+// ── what Promote carries (gh-402) ──────────────────────────────────────────
+
+#[tokio::test]
+async fn test_promote_carries_every_piece_of_evidence_and_links_evidence_tickets() {
+    guard!("test_promote_carries_every_piece_of_evidence_and_links_evidence_tickets");
+    let s = Server::start().await;
+    let c = s.client();
+    let p = create_project(&c).await;
+    let q = create_project(&c).await;
+    let near = c.post(&format!("/projects/{}/tickets", id(&p)), json!({"title": "Near"})).await.json();
+    let far = c.post(&format!("/projects/{}/tickets", id(&q)), json!({"title": "Far"})).await.json();
+    let idea = create_idea(&c, &id(&p), json!({"title": "Proof"})).await;
+    let i = id(&idea);
+    c.patch(&format!("{API}/{i}/page"), json!({"body": "Words\n\n![Shot](/uploads/shot.png)"})).await;
+    let a = assumption(&c, &i, "They pay", "high").await;
+    let (near_id, far_id) = (id(&near), id(&far));
+    for (kind, reference, title) in [
+        ("file", "/uploads/shot.png", "Shot"),
+        ("file", "/uploads/files/x/report.pdf", "report [v2].pdf"),
+        ("file", "mockups/a sheet.png", "a sheet.png"),
+        ("link", "https://example.com/a (b)", "A page"),
+        ("note", "2 runs compared", ""),
+        ("note", "first line\nsecond line", "Talk"),
+        ("comment", "c-1", "“Yes” · Mai"),
+        ("ticket", near_id.as_str(), "Near ticket"),
+        ("ticket", far_id.as_str(), "Far ticket"),
+    ] {
+        let r = c
+            .post(
+                &format!("{API}/{i}/evidence"),
+                json!({"assumption_ids": [id(&a)], "kind": kind, "ref": reference, "title": title}),
+            )
+            .await;
+        assert_eq!(r.status, 201, "{}", r.text());
+    }
+
+    let preview = c.get(&format!("{API}/{i}/promote/preview")).await.json();
+    let text = preview["draft"]["description"].as_str().expect("description").to_string();
+    let made = c.post(&format!("{API}/{i}/promote"), json!({"acknowledge_not_ready": true})).await.json();
+    let ticket = c.get(&format!("/tickets/{}", id(&made["ticket"]))).await.json();
+    let other = c.get(&format!("/tickets/{near_id}")).await.json();
+    let outside = c.get(&format!("/tickets/{far_id}")).await.json();
+
+    for line in [
+        "- [report (v2).pdf](/uploads/files/x/report.pdf)",
+        "- a sheet.png (workspace file `mockups/a sheet.png`)",
+        "- [A page](https://example.com/a%20%28b%29)",
+        "### Notes and comments from the idea",
+        "- 2 runs compared",
+        "- Talk: first line\n  second line",
+        "- “Yes” · Mai",
+        "- Near ticket",
+        "- Far ticket",
+    ] {
+        assert!(text.contains(line), "missing {line:?} in {text}");
+    }
+    assert_eq!(text.matches("/uploads/shot.png").count(), 1, "the page already shows it: {text}");
+    assert_eq!(made["ticket"]["description"], json!(text));
+    let targets = |t: &Value| -> Vec<Value> {
+        t["links"].as_array().expect("links").iter().map(|l| l["target_id"].clone()).collect()
+    };
+    assert_eq!(targets(&ticket), [json!(near_id)]);
+    assert_eq!(ticket["links"][0]["relation_type"], "relates_to");
+    assert_eq!(targets(&other), [ticket["id"].clone()]);
+    assert!(targets(&outside).is_empty(), "a link cannot cross projects");
+}
+
+#[tokio::test]
+async fn test_promote_that_fails_halfway_creates_nothing() {
+    guard!("test_promote_that_fails_halfway_creates_nothing");
+    let s = Server::start().await;
+    let c = s.client();
+    let p = create_project(&c).await;
+    let idea = create_idea(&c, &id(&p), json!({"title": "Halfway"})).await;
+    let i = id(&idea);
+    c.post_empty(&format!("/tickets/{i}/workspace/init")).await;
+    c.upload(
+        &format!("/tickets/{i}/workspace/files"),
+        "file",
+        "notes.md",
+        "text/markdown",
+        b"keep me".to_vec(),
+        &[("directory", "")],
+    )
+    .await;
+    common::exec(
+        &s,
+        "CREATE TRIGGER halfway BEFORE INSERT ON ticket WHEN NEW.title = 'FAIL' BEGIN SELECT RAISE(ABORT, 'no'); END",
+        &[],
+    )
+    .await;
+    let body =
+        |second: &str| json!({"acknowledge_not_ready": true, "workspace": "move", "sub_tickets": ["ok", second]});
+
+    let failed = c.post(&format!("{API}/{i}/promote"), body("FAIL")).await;
+    let tickets = c.get(&format!("/projects/{}/tickets", id(&p))).await.json();
+    let after = c.get(&format!("{API}/{i}")).await.json();
+    let kept = c.get(&format!("/tickets/{i}/workspace")).await.json();
+    common::exec(&s, "DROP TRIGGER halfway", &[]).await;
+    let again = c.post(&format!("{API}/{i}/promote"), body("fine")).await;
+    let all = c.get(&format!("/projects/{}/tickets", id(&p))).await.json();
+
+    assert!(failed.status >= 400, "{}", failed.text());
+    assert_eq!(tickets.as_array().expect("list").len(), 0, "{tickets}");
+    assert!(after["stage"] != "building" && after["promoted_to_ticket_id"].is_null(), "{after}");
+    assert_eq!(kept["files"][0]["name"], "notes.md");
+    assert_eq!(again.status, 201, "{}", again.text());
+    assert_eq!(all.as_array().expect("list").len(), 3);
+}
