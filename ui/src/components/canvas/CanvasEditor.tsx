@@ -1743,7 +1743,8 @@ export function CanvasEditor({
         }
         const back = await bringBack(canvasId, boardId, dir === 'undo' ? before : after, there.rev);
         ed.ownSave(back.board);
-        void reload().catch(() => undefined);
+        // waited for: an Undo pressed again at once would still see the frame as it was, and ask about "their change"
+        await reload().catch(() => undefined);
         return 'done' as const;
       } catch (e) {
         fail('Could not undo that', e);
@@ -1943,18 +1944,13 @@ export function CanvasEditor({
       leavingAnyway.current = false;
     };
     const putOff = library.putOff();
-    if (putOff) {
-      say(`“Update copies” of “${putOff}” was put off and is not made yet. Press it again under “Shared styles”.`, {
-        label: 'Leave without it',
-        run: anyway,
-      });
-      return true;
-    }
-    if (!library.kept.current) return false;
-    say('A change of the shared styles is not saved. Save it under “Shared styles” first.', {
-      label: 'Leave without it',
-      run: anyway,
-    });
+    const unsaved = !!library.kept.current;
+    if (!putOff && !unsaved) return false;
+    const update = putOff && `“Update copies” of “${putOff}” was put off and is not made yet.`;
+    const styles = unsaved && 'A change of the shared styles is not saved.';
+    const what = [update, styles].filter(Boolean).join(' ');
+    const how = putOff ? 'Press it again under “Shared styles”.' : 'Save it under “Shared styles” first.';
+    say(`${what} ${how}`, { label: 'Leave without it', run: anyway });
     return true;
   };
   const done = async () => {
@@ -4437,7 +4433,14 @@ export function CanvasEditor({
             }}
           />
         )}
-        {message && <CanvasMessage message={message} onGone={hideMessage} aside={rightOpen ? RIGHT_WIDTH : 0} />}
+        {message && (
+          // beside the right panel only where the line still has room there
+          <CanvasMessage
+            message={message}
+            onGone={hideMessage}
+            aside={rightOpen && win.w >= RIGHT_WIDTH + 480 ? RIGHT_WIDTH : 0}
+          />
+        )}
         {componentAsk?.kind === 'save' && (
           <SaveComponentDialog
             element={componentAsk.element}

@@ -135,13 +135,26 @@ export function kindWords(el: Element): { name: string; icon: ShellIconName } {
 
 const tidy = (s: string | null | undefined) => (s ?? '').replace(/\s+/g, ' ').trim().slice(0, 200);
 
+/** The words of a part as they are read: those of two blocks inside it do not run together. */
+function wordsOf(el: Element): string {
+  const view = el.ownerDocument.defaultView;
+  const read = (node: Node): string => {
+    if (node.nodeType === 3) return node.nodeValue ?? '';
+    if (!(node instanceof (view?.Element ?? Element))) return '';
+    const inside = Array.from(node.childNodes, read).join('');
+    const display = view?.getComputedStyle(node as Element).display;
+    return !display || /^(inline|contents)/.test(display) ? inside : ` ${inside} `;
+  };
+  return Array.from(el.childNodes, read).join('');
+}
+
 /** The name of a row nobody named: its words, else what it is. */
 export function automaticName(el: Element): string {
   const kind = kindOf(el);
   if (kind === 'frame') return 'Screen';
   if (isGroup(el)) return 'Group';
   if (/^(text|button|link|checkbox)$/.test(kind)) {
-    const own = tidy(el.localName === 'input' ? el.getAttribute('value') : el.textContent);
+    const own = tidy(el.localName === 'input' ? el.getAttribute('value') : wordsOf(el));
     return own || kindWords(el).name;
   }
   if (/^(input|textarea|select)$/.test(kind)) {

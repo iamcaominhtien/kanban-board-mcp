@@ -11,7 +11,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/). Version
 ## [5.11.0] - 2026-12-24
 
 ### Added
-- **Canvas, editing by hand**: double click a frame and change the real page: words, order, size, free placement. Drag a box to move it. Undo selects what it took back and gives the file back as it was.
+- **Canvas, editing by hand**: double click a frame and change the real page: words, order, size, free placement. Drag a box to move it. Inside a frame, Undo selects what it brought back; it gives the file back as it was.
 - **Canvas, Insert**: elements, pictures and the canvas's components, by click, search or drag; an empty frame can start from a sign-in layout.
 - **Canvas, Properties and Layers**: change an element's fields, align and space evenly, group, copy between frames, and "Change all" for a shared style.
 - **Canvas, components**: save a selection as a component, insert copies, and **Update copies** while each copy keeps its own words, links and pictures.
@@ -23,7 +23,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/). Version
 ### Changed
 - **Canvas, new layout**: a top bar, a left panel (pages, frames, layers) that folds to a rail, a right panel (properties, comments, shared styles, History) and a tool bar at the bottom. "Design System" is now **Shared styles**.
 - **Canvas, Present** is the one way to view a canvas: every frame is live, with comments and sizes.
-- **Canvas, safety**: Undo keeps what others changed and asks before undoing what they changed since; the code view in two tabs asks which to keep; restoring a version keeps the current one first and waits for frames that others hold; Escape closes one thing at a time.
+- **Canvas, safety**: Undo keeps what others changed and asks before undoing what they changed since; the code view in two tabs asks which to keep; restoring a version keeps the current one first and is refused while somebody else is editing a frame; Escape closes one thing at a time.
 
 ### Removed
 - **Canvas**: the code view's **Visual** mode (edit on the canvas instead; **Split** and **Code** remain) and the separate large view (now Present).
@@ -36,7 +36,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/). Version
 - **AI team, CLI path**: a path that is a link made by a version manager (mise, Volta) starts Claude; the board started the file behind the link, which is the manager itself.
 - **Ticket branches**: the dates of commits have one form (`+00:00`) whatever git the computer has; a newer git writes a UTC date with `Z`.
 - Docs: **Discard** or **Reload** pressed while the editor was saving could leave the discarded draft on the page.
-- Accessibility: the comment marks of a Docs page have a role, a Docs page is no longer a second "main" landmark, and the Comments button of the large canvas view has a name.
+- Accessibility: the comment marks of a Docs page have a role, and a Docs page is no longer a second "main" landmark.
 
 ### Internal
 - **Releases**: each platform is released when its own build is done. One that fails or waits for a machine no longer holds back the others, on GitHub and on npm; a Mac gets the newest macOS package until its own is there.

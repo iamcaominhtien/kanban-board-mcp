@@ -8,6 +8,7 @@ import { moveKbEdits } from './kbEdits';
 import { kindOf, mustAsk, rearranged, written } from './rules';
 import { applyEdits, History } from './source';
 import { followTyping } from './textInput';
+import { automaticName } from './tree';
 
 const parsed = (html: string) => new DOMParser().parseFromString(html, 'text/html');
 
@@ -227,5 +228,14 @@ describe('toComponent', () => {
       '<div style="padding: 8px"><b><slot name="t1">Title</slot></b><p><slot name="t2">Body</slot></p></div>',
     );
     expect(instance).toBe('<ds-note><span slot="t1">Title</span><span slot="t2">Body</span></ds-note>');
+  });
+});
+
+describe('the name of a part made of blocks', () => {
+  it('does not run the words of one block into the next', () => {
+    // in the page on screen, where a block is known to be one
+    document.body.innerHTML = '<div><div>Kiểm thử</div>3 ngày</div>';
+    expect(automaticName(document.body.firstElementChild!)).toBe('Kiểm thử 3 ngày');
+    document.body.innerHTML = '';
   });
 });
