@@ -87,13 +87,24 @@ export function IdeaBulb({ ticketId, ideaId }: { ticketId: string; ideaId?: stri
           )}
           <button
             type="button"
-            className="is-link"
+            className="is-hovercard-open"
             onClick={(e) => {
               e.stopPropagation();
               setOpen(null);
               openIdea(ideaId);
             }}
           >
+            <svg
+              width="13"
+              height="13"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              aria-hidden="true"
+            >
+              <path d="M5 19L19 5M10 5h9v9" />
+            </svg>
             Open the idea
           </button>
         </span>

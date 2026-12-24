@@ -36,9 +36,7 @@ describe('saving a description keeps drawings', () => {
     `- [a](canvas:cv_11111111) and [b](canvas:cv_22222222)`,
   ])('%s', (md) => {
     setKeyPrefix('KAN');
-    const out = saved(md);
-    // a whole-line diagram is stored without the "!" by the block it becomes
-    expect(out).toBe(md === `![Cost flow](diagram:${DG})` ? `[Cost flow](diagram:${DG})` : md);
+    expect(saved(md)).toBe(md);
   });
 
   it('keeps an apostrophe in the title of a sketch on its own line', () => {
@@ -108,6 +106,8 @@ describe('saving keeps what was written inside names and addresses', () => {
     '![a](https://other.test/uploads/a.png)',
     '![a](/uploads/a.png?x=1)',
     '![a](/uploads/a.png "title")',
+    '[Run card link](sketch:sk_0a1b2c3d)',
+    '![Cost flow](diagram:dg_0a1b2c3d)',
     '`/api/uploads/a.png`',
   ])('%s', (md) => {
     expect(saved(md)).toBe(md);

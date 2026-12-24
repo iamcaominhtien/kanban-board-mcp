@@ -48,4 +48,15 @@ describe('clicks on the rendered description', () => {
     fireEvent(editing()!, single);
     expect(single.defaultPrevented).toBe(false);
   });
+
+  it('the second click of a double click opens nothing that moved under the pointer', () => {
+    renderEditor('words to double click');
+    fireEvent.click(view());
+    const reached = vi.fn();
+    editing()!.addEventListener('click', reached);
+    fireEvent.click(editing()!, { detail: 2 });
+    expect(reached).not.toHaveBeenCalled();
+    fireEvent.click(editing()!, { detail: 1 });
+    expect(reached).toHaveBeenCalledTimes(1);
+  });
 });

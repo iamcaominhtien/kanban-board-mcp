@@ -93,6 +93,13 @@ describe('IdeaRail', () => {
     ]);
   });
 
+  it('says what is checked now once more is checked than when the ticket was made', () => {
+    renderRail({ ...FULL, assumptionsChecked: 3 });
+    const card = screen.getByTestId('started-as-idea');
+    expect(card.textContent).toContain('3 of 4 assumptions checked');
+    expect(card.textContent).not.toContain('checked first');
+  });
+
   it('counts the ticked checklist items, ticks one and opens a test of another project', () => {
     const { toggle, openTicket } = renderRail(FULL, [true, false]);
     const card = screen.getByTestId('to-check');

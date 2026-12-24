@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { sketchDownloadUrl, sketchPngUrl } from '../../api/sketches';
 import { SketchIcon } from './SketchIcon';
@@ -15,6 +15,14 @@ interface Props {
  * @param props.onClose - Called on Close or Esc.
  */
 export function SketchViewer({ sketch, onClose }: Props) {
+  // read while rendering: the Close button takes the focus before any effect runs
+  const [opener] = useState(() => document.activeElement);
+  useEffect(
+    () => () => {
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+    },
+    [opener],
+  );
   useEffect(() => {
     const esc = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;

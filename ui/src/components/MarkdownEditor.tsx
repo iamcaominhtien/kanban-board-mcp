@@ -177,15 +177,21 @@ export function MarkdownEditor({
   const clickedOpenAt = useRef(0);
 
   // A double click opens the editor with its first press, so the second lands on whatever text now sits under the
-  // pointer: that press selects nothing, or typing would replace words the person never chose
+  // pointer: that press selects nothing, or typing would replace words the person never chose, and it opens nothing,
+  // or a drawing that moved under the pointer would fill the screen
   useEffect(() => {
     if (!isEditing) return;
-    const onDown = (e: MouseEvent) => {
+    const swallow = (e: MouseEvent) => {
       if (e.detail < 2 || Date.now() - clickedOpenAt.current > DOUBLE_CLICK_MS) return;
-      if (containerRef.current?.contains(e.target as Node)) e.preventDefault();
+      if (!containerRef.current?.contains(e.target as Node)) return;
+      e.preventDefault();
+      if (e.type !== 'mousedown') e.stopPropagation();
     };
-    document.addEventListener('mousedown', onDown, true);
-    return () => document.removeEventListener('mousedown', onDown, true);
+    const kinds = ['mousedown', 'click', 'dblclick'] as const;
+    for (const kind of kinds) document.addEventListener(kind, swallow, true);
+    return () => {
+      for (const kind of kinds) document.removeEventListener(kind, swallow, true);
+    };
   }, [isEditing]);
 
   useEffect(() => {

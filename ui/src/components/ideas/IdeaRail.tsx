@@ -100,8 +100,10 @@ export function IdeaRail({
 
 function StartedAsIdea({ idea }: { idea: FromIdea }) {
   const { openIdea } = useIdeaLinks();
+  // "first" is what was checked before the ticket was made; once that changes, the line says what is true now
+  const first = idea.assumptionsChecked === idea.checkedFirst ? ' first' : '';
   const checked = idea.assumptionsTotal
-    ? `${idea.checkedFirst} of ${idea.assumptionsTotal} assumptions checked first`
+    ? `${idea.assumptionsChecked} of ${idea.assumptionsTotal} assumptions checked${first}`
     : '';
   const summary = summaryOf(idea.votes, checked);
   const button = (icon: string, label: ReactNode, tab?: string) => (

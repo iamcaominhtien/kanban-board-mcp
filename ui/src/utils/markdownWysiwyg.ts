@@ -554,7 +554,10 @@ export function markdownToHtml(md: string): string {
     // A sketch on its own line: ![label](sketch:sk_…)
     const sketchLine = SKETCH_LINE.exec(line.trim());
     if (sketchLine) {
-      htmlParts.push(sketchBlockElement(sketchLine[2], sketchLine[1]).outerHTML);
+      const block = sketchBlockElement(sketchLine[2], sketchLine[1]);
+      // written with or without "!", and saved the same way
+      block.setAttribute('data-bang', line.trim().startsWith('!') ? '1' : '0');
+      htmlParts.push(block.outerHTML);
       continue;
     }
 
@@ -568,7 +571,8 @@ export function markdownToHtml(md: string): string {
     // A diagram on its own line: [label](diagram:dg_…)
     const diagramLine = DIAGRAM_LINE.exec(line.trim());
     if (diagramLine) {
-      htmlParts.push(diagramBlockHtml(diagramLine[2], diagramLine[1]));
+      const bang = line.trim().startsWith('!') ? '1' : '0';
+      htmlParts.push(diagramBlockHtml(diagramLine[2], diagramLine[1]).replace('<div ', `<div data-bang="${bang}" `));
       continue;
     }
 
@@ -675,9 +679,15 @@ export function htmlToMarkdown(root: HTMLElement): string {
     return /^(?:[^[\]]|\[[^[\]]*\])*$/.test(label) ? label : label.replace(/[[\]]+/g, ' ');
   };
 
+  /** The "!" a drawing line was written with; `usual` for one the editor inserted itself. */
+  const bangOf = (el: HTMLElement, usual: '!' | '') => {
+    const written = el.getAttribute('data-bang');
+    return written === null ? usual : written === '1' ? '!' : '';
+  };
+
   // the id is checked against the real id shape, so nothing but dg_xxxxxxxx can come back out of the DOM
   const diagramLink = (el: HTMLElement, id: string) =>
-    /^dg_[0-9a-f]{8}$/.test(id) ? `[${labelOf(el, 'Diagram')}](diagram:${id})` : '';
+    /^dg_[0-9a-f]{8}$/.test(id) ? `${bangOf(el, '')}[${labelOf(el, 'Diagram')}](diagram:${id})` : '';
 
   const embedLink = (el: HTMLElement, kind: string) => {
     const id = el.getAttribute('data-id') ?? '';
@@ -693,7 +703,7 @@ export function htmlToMarkdown(root: HTMLElement): string {
   };
 
   const sketchLink = (el: HTMLElement, id: string) =>
-    /^sk_[0-9a-f]{8}$/.test(id) ? `![${labelOf(el, 'Sketch')}](sketch:${id})` : '';
+    /^sk_[0-9a-f]{8}$/.test(id) ? `${bangOf(el, '!')}[${labelOf(el, 'Sketch')}](sketch:${id})` : '';
 
   function serializeInline(node: Node): string {
     if (node.nodeType === Node.TEXT_NODE) {
