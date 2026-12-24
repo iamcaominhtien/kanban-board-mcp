@@ -61,7 +61,13 @@ export interface LibraryStep {
   after: Library;
   frames: FrameStep[];
 }
-export type Step = PlaneStep | FrameStep | SharedStep | LibraryStep;
+/** Something only the server can take back: a frame brought back to an earlier version. */
+export interface ServerStep {
+  kind: 'server';
+  /** Takes it back (`undo`) or does it again; `gone` when it must not be done any more, `failed` to try later. */
+  run: (dir: 'undo' | 'redo') => Promise<'done' | 'gone' | 'failed'>;
+}
+export type Step = PlaneStep | FrameStep | SharedStep | LibraryStep | ServerStep;
 
 /** What is on the canvas at the moment of an undo or a redo. */
 export interface Now {
@@ -185,6 +191,7 @@ export function diffDocs(before: CanvasDoc, after: CanvasDoc): ItemChange[] {
 const noop = (step: Step): boolean => {
   if (step.kind === 'plane') return step.changes.every((c) => sameItem(c.before, c.after));
   if (step.kind === 'library') return !step.frames.length && JSON.stringify(step.before) === JSON.stringify(step.after);
+  if (step.kind === 'server') return false;
   return step.before === step.after && (step.kind === 'frame' || !step.frame || noop(step.frame));
 };
 
@@ -439,8 +446,8 @@ export class CanvasHistory {
     const at = step ? from.lastIndexOf(step) : -1;
     if (!step || at < 0) return { kind: 'none' };
 
-    // its styles and frames are written by the caller, which has looked for changes of others first
-    if (step.kind === 'library') {
+    // written by the caller, which has looked for changes of others first
+    if (step.kind === 'library' || step.kind === 'server') {
       from.splice(at, 1);
       to.push(step);
       return { kind: 'done', doc: now.doc };

@@ -576,6 +576,8 @@ test('earlier versions: the list, the choice with the arrow keys, bringing one b
   handlers[`GET ${BOARD}/earlier`] = () => earlier(LINES);
   handlers[`POST ${BOARD}/earlier/1/restore`] = restored;
   handlers[`POST ${BOARD}/earlier/2/restore`] = restored;
+  handlers[`GET ${BOARD}/source`] = () =>
+    reply({ boardId: 'b_aaaaaaaa', rev: 7, entry: 'index.html', files: [{ path: 'index.html', text: '<p>a</p>' }] });
   await openEarlier();
   await waitFor(() => expect(rows()).toHaveLength(3));
   expect(rows().map((r) => r.querySelector('b')?.textContent)).toEqual(['Now', 'Your edits', "Hoa Mai's edits"]);
@@ -596,6 +598,31 @@ test('earlier versions: the list, the choice with the arrow keys, bringing one b
   fireEvent.click(messageUndo());
   await waitFor(() => expect(posts()).toHaveLength(2));
   expect(posts()[1]).toMatchObject({ url: `${BOARD}/earlier/2/restore`, body: { baseContentRev: 7 } });
+});
+
+test('earlier versions: Ctrl+Z takes back what was brought back, and Ctrl+Shift+Z brings it again', async () => {
+  handlers[`GET ${BOARD}/earlier`] = () => earlier(LINES);
+  handlers[`POST ${BOARD}/earlier/1/restore`] = restored;
+  handlers[`POST ${BOARD}/earlier/2/restore`] = restored;
+  handlers[`POST ${BOARD}/earlier/7/restore`] = restored;
+  let page = '<p>a</p>';
+  handlers[`GET ${BOARD}/source`] = () =>
+    reply({ boardId: 'b_aaaaaaaa', rev: 7, entry: 'index.html', files: [{ path: 'index.html', text: page }] });
+  const view = await openEarlier();
+  await waitFor(() => expect(rows()).toHaveLength(3));
+  fireEvent.click(bringButton());
+  await screen.findByTestId('canvas-message');
+  view.key('z', true);
+  await waitFor(() => expect(posts()).toHaveLength(2));
+  expect(posts()[1].url).toBe(`${BOARD}/earlier/2/restore`);
+  fireEvent.keyDown(view.plane, { key: 'z', ctrlKey: true, shiftKey: true });
+  await waitFor(() => expect(posts()).toHaveLength(3));
+  expect(posts()[2].url).toBe(`${BOARD}/earlier/7/restore`);
+  // somebody else wrote the frame since: Undo leaves their work and says so
+  page = '<p>theirs</p>';
+  view.key('z', true);
+  await waitFor(() => expect(screen.getByTestId('canvas-message').textContent).toContain('was changed since'));
+  expect(posts()).toHaveLength(3);
 });
 
 test('earlier versions: refused while somebody else edits, and the list stays', async () => {

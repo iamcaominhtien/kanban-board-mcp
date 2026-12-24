@@ -16,6 +16,7 @@ import {
   type Changed,
   type FrameStep,
   type Item,
+  type ServerStep,
   type Settle,
   type LibraryStep,
   type SharedStep,
@@ -438,6 +439,22 @@ export function useCanvasEditor(canvasId: string) {
         }
       }
       const now = { doc: cur, frameText: (id: string, path: string) => frames?.text(id, path) };
+      if (next?.kind === 'server') {
+        waiting.current = [];
+        void next.run(dir).then((done) => {
+          const queue = waiting.current ?? [];
+          waiting.current = null;
+          const at = { ...now, doc: docRef.current ?? cur };
+          // something done while it ran is kept, and the step is over
+          if (done === 'done' && h.next(dir) === next) {
+            if (dir === 'undo') h.undo(at, true, next);
+            else h.redo(at, true);
+          } else if (done !== 'failed') h.drop(next);
+          setSteps((n) => n + 1);
+          queue.forEach((f) => f());
+        });
+        return true;
+      }
       if (next?.kind === 'library' && frames) {
         waiting.current = [];
         void frames.library(next, dir, force).then((done) => {
@@ -571,6 +588,13 @@ export function useCanvasEditor(canvasId: string) {
   const recordLibrary = useCallback((step: LibraryStep, join = false) => {
     if (!(join && history.current.joinLibrary(step))) history.current.record(step);
     setSteps((n) => n + 1);
+  }, []);
+  /** Something was done on the server that Undo can ask it to take back. */
+  const recordServer = useCallback((run: ServerStep['run']) => {
+    const step: ServerStep = { kind: 'server', run };
+    history.current.record(step);
+    setSteps((n) => n + 1);
+    return step;
   }, []);
   /** A shared style was changed, with the hand edit `tag` made for it as one step. */
   const recordShared = useCallback((step: SharedStep, tag?: number) => {
@@ -721,6 +745,7 @@ export function useCanvasEditor(canvasId: string) {
     pages,
     isLast: (step: Step | null) => history.current.isLast(step),
     recordFrame,
+    recordServer,
     recordShared,
     recordLibrary,
     mergeFrame,

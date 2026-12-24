@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { createPortal, flushSync } from 'react-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import {
+  fetchBoardSource,
   fetchDeleted,
   addBoard,
   addThread,
@@ -94,6 +95,7 @@ import { countLinks, lostLinks } from './links';
 import { FrameGuard } from './edit/FrameGuard';
 import { FrameEditor, type FrameEditorHandle } from './edit/FrameEditor';
 import { FrameStore, readDraft } from './edit/frameStore';
+import { unmarked, withBody } from './edit/source';
 import { openHere, type OpenHere } from './edit/windows';
 import type { CanvasFailure } from '../../api/canvases';
 import { CanvasCommentComposer } from './CanvasCommentComposer';
@@ -1665,6 +1667,7 @@ export function CanvasEditor({
   const bringFrameBack = async (boardId: string, entry: EarlierEntry, base: number | null) => {
     await saveAll();
     const name = boardById(boardId)?.name ?? 'the frame';
+    const was = await pageOf(boardId).catch(() => null);
     const out = await bringBack(canvasId, boardId, entry.rev, base);
     ed.ownSave(out.board);
     setEarlierFor(null);
@@ -1672,23 +1675,51 @@ export function CanvasEditor({
     // the save worked: say so and offer Undo even if reading the canvas again fails (the poll reads it later)
     void reload().catch(() => undefined);
     const now = out.board.content?.rev;
+    const step = base && now && base !== now ? ed.recordServer(broughtBack(boardId, name, was, base, now)) : null;
     say(
       `Brought back “${entryTitle(entry, me)}” in “${name}”. No other frame changed.`,
-      base && now && base !== now
+      step
         ? {
             label: 'Undo',
             run: () => {
               hideMessage();
-              void bringBack(canvasId, boardId, base, now)
-                .then((back) => {
-                  ed.ownSave(back.board);
-                  return reload();
-                })
-                .catch((e: unknown) => fail('Could not undo', e));
+              ed.undo(step);
             },
           }
         : undefined,
     );
+  };
+  /** The page of a frame as the server has it, in the form it is edited in, and the revision it is of. */
+  const pageOf = async (boardId: string) => {
+    const src = await fetchBoardSource(canvasId, boardId);
+    const page = src.files.find((f) => f.path === src.entry)?.text ?? '';
+    return { text: unmarked(withBody(page)), rev: src.rev };
+  };
+  /**
+   * Undo and redo of an earlier version that was brought back: the server is asked for the other one, unless the frame
+   * was changed since by somebody else.
+   * @param was - The page before; `null` when it could not be read, and then nothing is checked on redo.
+   */
+  const broughtBack = (boardId: string, name: string, was: { text: string } | null, before: number, after: number) => {
+    const made = pageOf(boardId).catch(() => null);
+    return async (dir: 'undo' | 'redo') => {
+      try {
+        await saveAll();
+        const there = await pageOf(boardId);
+        const expected = dir === 'undo' ? (await made)?.text : was?.text;
+        if (expected !== undefined && there.text !== expected) {
+          say(`“${name}” was changed since, so it was left as it is. Its earlier versions are all kept.`);
+          return 'gone' as const;
+        }
+        const back = await bringBack(canvasId, boardId, dir === 'undo' ? before : after, there.rev);
+        ed.ownSave(back.board);
+        void reload().catch(() => undefined);
+        return 'done' as const;
+      } catch (e) {
+        fail('Could not undo that', e);
+        return 'failed' as const;
+      }
+    };
   };
   const dismissNotice = (boardId: string) => {
     const seen = boardById(boardId)?.aiChanged?.beforeRev;
