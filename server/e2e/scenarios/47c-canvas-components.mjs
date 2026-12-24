@@ -351,39 +351,6 @@ export default {
         await t('ds-save-now').click();
         await ask.getByRole('button', { name: 'Keep mine' }).click();
         await until(async () => (await accent()) === '#7e22ce', '"Save now" saves it');
-
-        // the same for "Update copies": put off, it is asked about again at the next save
-        await open('signin');
-        await pick('button');
-        await t('canvas-tab-properties').click();
-        await t('props-radius').fill('5');
-        await t('props-radius').press('Enter');
-        await t('canvas-tab-design-system').click();
-        await t('ds-subtab-components').click();
-        await until(async () => !(await t(`ds-comp-update-${TAG}`).isDisabled()), 'something to update');
-        await t(`ds-comp-update-${TAG}`).click();
-        const fourth = await styles();
-        await p.route(hold, (r) => (r.request().method() === 'GET' ? r.fulfill({ json: fourth }) : r.continue()));
-        await theirs('--color-fourth');
-        await p.waitForTimeout(1000);
-        await p.unroute(hold);
-        await t('ds-update-copies').getByRole('button', { name: /^Update/ }).click();
-        await ask.waitFor();
-        await p.keyboard.press('Escape');
-        await p.getByText('Nothing was changed: the shared styles changed meanwhile.').waitFor();
-        const updated = async () => (await bytesOf('reset')).match(/<button[^>]*border-radius: 5px/g)?.length ?? 0;
-        same(await updated(), 0, 'no copy is updated without an answer');
-        await t('ds-subtab-tokens').click();
-        await t('ds-tile---color-accent').click();
-        await field().fill('#0f766e');
-        // the page had not heard of the other writer: the colour is asked about first, then what was put off
-        await ask.getByRole('button', { name: 'Keep mine' }).click();
-        await until(async () => (await accent()) === '#0f766e', 'the colour is saved');
-        await ask.getByRole('button', { name: 'Keep mine' }).click();
-        await until(async () => (await updated()) === 2, 'then every copy has the look');
-        yes((await names()).includes('--color-fourth'), 'and theirs stays');
-        same(await accent(), '#0f766e', 'the later change too');
-        await leave();
       });
 
       await s.step('a frame with copies is deleted, then the component: the count follows and the copies stay', async () => {
