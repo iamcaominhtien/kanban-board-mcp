@@ -28,7 +28,7 @@ export type Committed =
   /** The person chose what somebody else saved; their change here is dropped. */
   | { kind: 'theirs'; theirs: CanvasDesignSystem }
   /** The question was put away: nothing was saved, and it is asked again at the next save. */
-  | { kind: 'later' }
+  | { kind: 'later'; byAi: boolean }
   | { kind: 'failed' };
 
 type Answer = 'mine' | 'theirs' | 'later';
@@ -89,6 +89,17 @@ export function useLibrary(
   /** The part of the panel that is open. */
   const view = useRef<'colours' | 'text' | 'components'>('colours');
   const [fought, setFought] = useState<Fought | null>(null);
+  /** A change whose question was closed without an answer: it is asked about again at the next save. */
+  const waiting = useRef<{ byAi: boolean; redo: () => unknown } | null>(null);
+  const askAgain = useCallback(async () => {
+    const held = waiting.current;
+    if (!held) return;
+    waiting.current = null;
+    const answer = await new Promise<Answer>((done) => setFought({ byAi: held.byAi, answer: done }));
+    setFought(null);
+    if (answer === 'mine') await held.redo();
+    else if (answer === 'later') waiting.current = held;
+  }, []);
   /** Counts the changes made here, for whoever shows something worked out from them. */
   const [turn, setTurn] = useState(0);
   const key = useCallback(() => ['canvas-design-system', canvasId] as const, [canvasId]);
@@ -109,6 +120,7 @@ export function useLibrary(
           qc.setQueryData(key(), saved);
           now.current.shown(first, saved);
           setTurn((n) => n + 1);
+          void askAgain();
           return { kind: 'saved', saved, base };
         } catch (error) {
           const conflict = changedSince(error);
@@ -121,7 +133,7 @@ export function useLibrary(
           }
           const answer = await new Promise<Answer>((done) => setFought({ byAi: conflict.byAi, answer: done }));
           setFought(null);
-          if (answer === 'later') return { kind: 'later' };
+          if (answer === 'later') return { kind: 'later', byAi: conflict.byAi };
           if (answer === 'theirs') {
             qc.setQueryData(key(), theirs);
             now.current.shown(first, theirs);
@@ -133,7 +145,7 @@ export function useLibrary(
         }
       }
     },
-    [canvasId, qc, key],
+    [canvasId, qc, key, askAgain],
   );
 
   /** Record what a save without frames did. */
@@ -154,6 +166,8 @@ export function useLibrary(
     async (
       ids: string[],
       change: (ds: CanvasDesignSystem, pages: Map<string, string>) => { library: Library; pages: Map<string, string> },
+      /** Keeps the change for later when the question is closed without an answer. */
+      redo?: () => unknown,
     ): Promise<{ step: LibraryStep; all: boolean } | null> => {
       let held;
       try {
@@ -169,7 +183,10 @@ export function useLibrary(
         if (done.kind !== 'saved') {
           if (done.kind === 'failed') now.current.say('Could not save. Nothing was changed. Try again.');
           // the question was closed without an answer: what was asked for is not done, and will not be by itself
-          if (done.kind === 'later') now.current.say('Nothing was changed: the shared styles changed meanwhile.');
+          if (done.kind === 'later') {
+            now.current.say('Nothing was changed: the shared styles changed meanwhile.');
+            if (redo) waiting.current = { byAi: done.byAi, redo };
+          }
           return null;
         }
         // what was done in the open frame while the styles were being saved stays
@@ -282,40 +299,45 @@ export function useLibrary(
           if ('problem' in made) return void now.current.say(made.problem);
           component = { ...old, ...made.component, name: old.name, description: old.description };
         }
-        const where = await using(tag);
-        let count = 0;
-        let left = 0;
-        const done = await together(
-          where.map((p) => p.board.id),
-          (fresh, pages) => {
-            const own = ownPart(fresh);
-            // the selected copy, only while it still is as it was when the look was taken
-            const kept = (id: string, page: string) =>
-              model && id === boardId && writtenIn(page, model.id) === model.written ? model.id : undefined;
-            const sum = (counted: typeof reached) =>
-              [...pages].reduce((n, [id, page]) => n + counted(page, component, which, kept(id, page)), 0);
-            count = sum(reached);
-            left = sum(leftAlone);
-            return {
-              library: borrowed
-                ? own
-                : { ...own, components: own.components.map((c) => (c.tag === tag ? component : c)) },
-              pages: new Map([...pages].map(([id, page]) => [id, updated(page, component, which, kept(id, page))])),
-            };
-          },
-        );
-        // a frame that could not be saved says so itself
-        if (!done?.all) return;
-        const rest = left
-          ? ` ${left} left as ${left === 1 ? 'it is' : 'they are'}: no place for what you changed.`
-          : '';
-        now.current.say(
-          `${count} ${count === 1 ? 'copy' : 'copies'} updated.${rest}`.replace(/updated\.$/, 'updated'),
-          {
-            label: 'Undo',
-            run: () => now.current.undo(done.step),
-          },
-        );
+        const apply = async () => {
+          const where = await using(tag);
+          let count = 0;
+          let left = 0;
+          const done = await together(
+            where.map((p) => p.board.id),
+            (fresh, pages) => {
+              const own = ownPart(fresh);
+              // the selected copy, only while it still is as it was when the look was taken
+              const kept = (id: string, page: string) =>
+                model && id === boardId && writtenIn(page, model.id) === model.written ? model.id : undefined;
+              const sum = (counted: typeof reached) =>
+                [...pages].reduce((n, [id, page]) => n + counted(page, component, which, kept(id, page)), 0);
+              count = sum(reached);
+              left = sum(leftAlone);
+              return {
+                library: borrowed
+                  ? own
+                  : { ...own, components: own.components.map((c) => (c.tag === tag ? component : c)) },
+                pages: new Map([...pages].map(([id, page]) => [id, updated(page, component, which, kept(id, page))])),
+              };
+            },
+            // nothing of it needs the frame to be open still
+            () => trying(apply, undefined),
+          );
+          // a frame that could not be saved says so itself
+          if (!done?.all) return;
+          const rest = left
+            ? ` ${left} left as ${left === 1 ? 'it is' : 'they are'}: no place for what you changed.`
+            : '';
+          now.current.say(
+            `${count} ${count === 1 ? 'copy' : 'copies'} updated.${rest}`.replace(/updated\.$/, 'updated'),
+            {
+              label: 'Undo',
+              run: () => now.current.undo(done.step),
+            },
+          );
+        };
+        await apply();
       }, undefined),
     [known, together, trying, using],
   );
