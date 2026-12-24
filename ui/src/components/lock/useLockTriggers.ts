@@ -38,8 +38,9 @@ export function useLockTriggers(minutes: number, locked: boolean, onLock: () => 
       e.preventDefault();
       lock.current();
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    // capture: the editors drawn over the page (sketch) stop keys from going further
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
   }, [locked]);
 
   useEffect(() => {

@@ -116,6 +116,8 @@ export default {
       await home().waitFor();
       const overflow = await home().evaluate((el) => el.scrollWidth > el.clientWidth);
       expect(!overflow, 'no sideways scroll on Home');
+      await p.mouse.click(300, 790);
+      await until(async () => (await home().evaluate((el) => el.clientWidth)) >= 300, 'Home to keep its width');
       await s.shot('home-phone');
       await p.getByTestId('sidebar-home').click();
       await home().waitFor({ state: 'detached' });
@@ -176,7 +178,7 @@ export default {
       const caret = () => p.evaluate(() => window.getSelection().anchorOffset);
       await until(async () => {
         await p.keyboard.press('Home');
-        for (let i = 0; i < 'alpha'.length; i++) await p.keyboard.press('ArrowRight');
+        for (const _ of 'alpha') await p.keyboard.press('ArrowRight');
         await p.waitForTimeout(300);
         return (await caret()) === 'alpha'.length;
       }, 'the caret after "alpha"');

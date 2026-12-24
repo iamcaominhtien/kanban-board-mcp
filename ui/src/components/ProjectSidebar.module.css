@@ -526,6 +526,14 @@
   color: #ffffff;
 }
 
+.sidebarIconBtn:disabled,
+.sidebarIconBtn:disabled:hover {
+  opacity: 0.4;
+  cursor: default;
+  background: none;
+  color: #b7c9be;
+}
+
 .navLabel {
   opacity: 0;
   max-width: 0;

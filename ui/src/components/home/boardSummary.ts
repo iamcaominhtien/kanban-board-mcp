@@ -17,6 +17,8 @@ export interface BoardSummary {
   waiting: SummaryRow[];
   inProgress: SummaryRow[];
   blocked: SummaryRow[];
+  /** Every ticket of the project, closed ones too. */
+  total: number;
   /** Tickets finished today. */
   doneToday: number;
   /** AI runs queued, starting or running. */
@@ -70,6 +72,7 @@ export function boardSummary(
     waiting: [],
     inProgress: [],
     blocked: [],
+    total: tickets.length,
     doneToday: tickets.filter(
       (t) => t.status === 'done' && t.completedAt && localDay(new Date(t.completedAt)) === today,
     ).length,

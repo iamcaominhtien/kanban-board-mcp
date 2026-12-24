@@ -102,6 +102,15 @@ describe('useLockTriggers', () => {
     expect(onLock).toHaveBeenCalled();
   });
 
+  it('locks on Alt+L although an editor over the page stops its keys', () => {
+    mount(0);
+    const stop = (e: Event) => e.stopPropagation();
+    window.addEventListener('keydown', stop, true);
+    fireEvent.keyDown(document.body, { code: 'KeyL', altKey: true });
+    window.removeEventListener('keydown', stop, true);
+    expect(onLock).toHaveBeenCalledTimes(1);
+  });
+
   it('locks on Alt+L, but not from a text field or with Ctrl', () => {
     mount(0);
     const input = document.body.appendChild(document.createElement('input'));

@@ -47,6 +47,13 @@ describe('HomeView', () => {
     expect(screen.queryByRole('region', { name: 'In progress' })).toBeNull();
   });
 
+  it('says where tickets come from on a board without any, and leads to the board', () => {
+    mount();
+    expect(screen.getByText('Tickets you add to the board show up here.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Open the board' }));
+    expect(onShowBoard).toHaveBeenCalled();
+  });
+
   it('shows a loading line, and no numbers, before the first tickets', () => {
     q.tickets = { data: undefined, isError: false };
     mount();

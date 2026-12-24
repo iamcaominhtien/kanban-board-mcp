@@ -257,3 +257,11 @@ select:disabled {
   flex: 1;
   min-width: 0;
 }
+
+/* Home on a small window: the sidebar opens over it, so the page keeps its width */
+@media (max-width: 700px) {
+  .kb-home-shown > aside:hover,
+  .kb-home-shown > aside:focus-within {
+    margin-right: -180px;
+  }
+}

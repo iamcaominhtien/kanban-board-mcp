@@ -14,6 +14,8 @@ let locked: Lock | null = null;
 let swallowing: string | null = null;
 /** True while focus moves into or out of the overlay: no handler may see it (several save on blur). */
 let moving = false;
+/** A mouse or finger went down on the lock screen: one held from before must not unlock when released. */
+let pressed = false;
 /** When a click unlocked: the rest of a double click must not act on what was under the screen. */
 let clickUnlockedAt = -Infinity;
 const DOUBLE_CLICK_MS = 1000;
@@ -109,8 +111,11 @@ function onOther(event: Event): void {
     return;
   }
   event.stopImmediatePropagation();
+  if (event.type === 'pointerdown' || event.type === 'mousedown' || event.type === 'touchstart') pressed = true;
   if (event.type === 'click') {
     event.preventDefault();
+    // a counted click with no press here is the release of a button held while locking
+    if (clicks > 0 && !pressed) return;
     // the second click of a double click on the Lock button must not unlock at once
     if (clicks > 1) return;
     clickUnlockedAt = performance.now();
@@ -157,6 +162,7 @@ export function engageLock(overlay: HTMLElement, onUnlock: () => void): () => vo
     overlay.focus({ preventScroll: true });
   });
   locked = { overlay, onUnlock };
+  pressed = false;
 
   return () => {
     if (locked?.overlay === overlay) locked = null;

@@ -2,7 +2,7 @@
 import { NightLake } from '../scene/NightLake';
 import { sceneState } from '../scene/sceneState';
 import type { SummaryRow } from './boardSummary';
-import { useHomeData } from './useHomeData';
+import { useHomeData, type HomeData } from './useHomeData';
 import styles from './HomeView.module.css';
 
 /** Rows shown in a group before "+N more". */
@@ -27,11 +27,13 @@ interface GroupProps {
   title: string;
   rows: SummaryRow[];
   empty?: string;
+  /** A second line under `empty`, for a board with no tickets at all. */
+  hint?: string;
   onOpenTicket: (ticketId: string) => void;
   onShowBoard: () => void;
 }
 
-function Group({ title, rows, empty, onOpenTicket, onShowBoard }: GroupProps) {
+function Group({ title, rows, empty, hint, onOpenTicket, onShowBoard }: GroupProps) {
   if (!rows.length && !empty) return null;
   const hidden = rows.length - GROUP_LIMIT;
   return (
@@ -41,6 +43,7 @@ function Group({ title, rows, empty, onOpenTicket, onShowBoard }: GroupProps) {
         {rows.length > 0 && <span className={styles.count}>{rows.length}</span>}
       </h2>
       {rows.length === 0 && <p className={styles.empty}>{empty}</p>}
+      {rows.length === 0 && hint && <p className={styles.empty}>{hint}</p>}
       <ul className={styles.rows}>
         {rows.slice(0, GROUP_LIMIT).map(({ ticket, reason }) => (
           <li key={ticket.id}>
@@ -64,11 +67,61 @@ function Group({ title, rows, empty, onOpenTicket, onShowBoard }: GroupProps) {
 function Notice({ text, onRetry }: { text: string; onRetry: () => void }) {
   return (
     <section className={styles.notice}>
-      <span role="status">{text}</span>
+      <output>{text}</output>
       <button type="button" className={styles.more} onClick={onRetry}>
         Retry
       </button>
     </section>
+  );
+}
+
+interface BoardProps {
+  data: HomeData;
+  failed?: boolean;
+  onRetry?: () => void;
+  onOpenTicket: (ticketId: string) => void;
+  onShowBoard: () => void;
+}
+
+/** The three groups, or what stands in for them while the tickets are not there. */
+function Board({ data, failed, onRetry, onOpenTicket, onShowBoard }: BoardProps) {
+  const { summary } = data;
+  if (failed) {
+    return (
+      <div className={styles.groups}>
+        <section className={styles.card}>
+          <p className={styles.empty} role="alert">
+            Couldn&apos;t load your tickets
+          </p>
+          <button type="button" className={styles.more} onClick={onRetry}>
+            Retry
+          </button>
+        </section>
+      </div>
+    );
+  }
+  if (!summary) {
+    return (
+      <div className={styles.groups}>
+        <section className={styles.card}>
+          <output className={styles.empty}>Loading your board…</output>
+        </section>
+      </div>
+    );
+  }
+  const groupProps = { onOpenTicket, onShowBoard };
+  return (
+    <div className={styles.groups}>
+      <Group
+        title="Waiting on you"
+        rows={summary.waiting}
+        empty={data.aiUnknown ? undefined : 'Nothing is waiting on you.'}
+        hint={summary.total ? undefined : 'Tickets you add to the board show up here.'}
+        {...groupProps}
+      />
+      <Group title="In progress" rows={summary.inProgress} {...groupProps} />
+      <Group title="Blocked" rows={summary.blocked} {...groupProps} />
+    </div>
   );
 }
 
@@ -98,7 +151,6 @@ export function HomeView({
   const { now, summary } = data;
   const failed = data.loadFailed || projectsFailed;
   const scene = sceneState(summary, now);
-  const groupProps = { onOpenTicket, onShowBoard };
 
   return (
     <div className={styles.home} data-testid="home-view">
@@ -111,43 +163,20 @@ export function HomeView({
             {dateText(now)}
             {projectName && <> · {projectName}</>}
           </p>
+          <button type="button" className={styles.more} onClick={onShowBoard}>
+            Open the board
+          </button>
         </header>
 
-        <div className={styles.groups}>
-          {failed ? (
-            <section className={styles.card}>
-              <p className={styles.empty} role="alert">
-                Couldn&apos;t load your tickets
-              </p>
-              <button
-                type="button"
-                className={styles.more}
-                onClick={projectsFailed ? onRetryProjects : data.retryTickets}
-              >
-                Retry
-              </button>
-            </section>
-          ) : !summary ? (
-            <section className={styles.card}>
-              <p className={styles.empty} role="status">
-                Loading your board…
-              </p>
-            </section>
-          ) : (
-            <>
-              {data.refreshFailed && <Notice text="Could not refresh" onRetry={data.retryTickets} />}
-              {data.aiFailed && <Notice text="AI status unavailable" onRetry={data.retryAi} />}
-              <Group
-                title="Waiting on you"
-                rows={summary.waiting}
-                empty={data.aiUnknown ? undefined : 'Nothing is waiting on you.'}
-                {...groupProps}
-              />
-              <Group title="In progress" rows={summary.inProgress} {...groupProps} />
-              <Group title="Blocked" rows={summary.blocked} {...groupProps} />
-            </>
-          )}
-        </div>
+        {summary && !failed && data.refreshFailed && <Notice text="Could not refresh" onRetry={data.retryTickets} />}
+        {summary && !failed && data.aiFailed && <Notice text="AI status unavailable" onRetry={data.retryAi} />}
+        <Board
+          data={data}
+          failed={failed}
+          onRetry={projectsFailed ? onRetryProjects : data.retryTickets}
+          onOpenTicket={onOpenTicket}
+          onShowBoard={onShowBoard}
+        />
 
         {summary && !failed && (
           <p className={styles.legend}>

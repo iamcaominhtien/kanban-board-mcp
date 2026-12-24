@@ -78,6 +78,9 @@ const PALETTES: Record<Sky, Palette> = {
   },
 };
 
+/** How far down the sun or moon stands, as a share of the height. */
+const ORB_HEIGHT: Record<Sky, number> = { dawn: 0.42, day: 0.14, dusk: 0.42, night: 0.19 };
+
 /** A small seeded random (mulberry32): the same seed gives the same numbers. */
 export function seeded(seed: number): () => number {
   let a = seed;
@@ -188,7 +191,8 @@ function lantern(ctx: CanvasRenderingContext2D, x: number, y: number, s: number,
  */
 export function drawNightLake(ctx: CanvasRenderingContext2D, w: number, h: number, state: SceneState, t: number): void {
   const palette = PALETTES[state.sky];
-  const water = h * 0.6;
+  // low enough that eight rows of cards leave the house and its windows in view
+  const water = h * 0.68;
   const unit = Math.max(8, Math.min(w, h * 1.6) / 90);
 
   const sky = ctx.createLinearGradient(0, 0, 0, water);
@@ -210,7 +214,7 @@ export function drawNightLake(ctx: CanvasRenderingContext2D, w: number, h: numbe
   }
 
   const orbX = w * 0.72;
-  const orbY = state.sky === 'day' ? h * 0.14 : state.sky === 'night' ? h * 0.19 : h * 0.38;
+  const orbY = h * ORB_HEIGHT[state.sky];
   const orbR = unit * 2.6;
   glow(ctx, orbX, orbY, orbR * 6, palette.orbGlow, 0.3);
   ctx.fillStyle = palette.orb;
@@ -290,10 +294,10 @@ export function drawNightLake(ctx: CanvasRenderingContext2D, w: number, h: numbe
     const x = cx + Math.sin(t * 0.35 + phase) * unit * 3;
     const y = cy + Math.sin(t * 0.6 + phase * 2) * unit * 1.6;
     const pulse = 0.55 + 0.45 * Math.sin(t * 2.2 + phase * 3);
-    glow(ctx, x, y, unit * 1.6, '214, 255, 140', 0.75 * pulse);
+    glow(ctx, x, y, unit * 2.6, '214, 255, 140', 0.85 * pulse);
     ctx.fillStyle = `rgba(245, 255, 200, ${0.6 + 0.4 * pulse})`;
     ctx.beginPath();
-    ctx.arc(x, y, Math.max(1.4, unit * 0.16), 0, Math.PI * 2);
+    ctx.arc(x, y, Math.max(2.2, unit * 0.28), 0, Math.PI * 2);
     ctx.fill();
   }
 

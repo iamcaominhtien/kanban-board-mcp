@@ -938,6 +938,7 @@ export default function App() {
     overlayPage = (
       <SettingsPage
         onClose={() => setSettingsTarget(null)}
+        backLabel={activeBoard === 'home' ? 'Back to Home' : undefined}
         theme={theme}
         onToggleTheme={toggleTheme}
         projectId={currentProjectId}
@@ -1004,6 +1005,8 @@ export default function App() {
     setNotifPage(false);
     setSidebarDrawer(false);
     setActiveBoard('home');
+    // the sidebar stays wide while it has the focus: on a small window that would sit on top of Home
+    if (narrowWindow && document.activeElement instanceof HTMLElement) document.activeElement.blur();
   }
   const sidebarProps: Parameters<typeof SidebarWithAssist>[0] = {
     projectId: currentProjectId,
@@ -1088,7 +1091,10 @@ export default function App() {
               setSettingsTarget({ page: 'notifications' });
             }}
           >
-            <div style={{ display: 'flex', height: '100vh', overflow: 'hidden' }}>
+            <div
+              className={homeShown ? 'kb-home-shown' : undefined}
+              style={{ display: 'flex', height: '100vh', overflow: 'hidden' }}
+            >
               <Splash status={backendStatus} errorMessage={backendError} onRetryBackend={retryBackend} />
               <UpdateNotice />
               <DesktopMenuHost

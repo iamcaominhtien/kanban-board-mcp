@@ -40,7 +40,8 @@ export function readHomePrefs(): HomePrefs {
 /** Stores one setting and tells every reader. */
 export function writeHomePref<K extends keyof HomePrefs>(key: K, value: HomePrefs[K]): void {
   try {
-    localStorage.setItem(KEYS[key], typeof value === 'boolean' ? (value ? '1' : '0') : String(value));
+    // switches are kept as 1 and 0
+    localStorage.setItem(KEYS[key], String(Number(value)));
   } catch {
     /* storage full or blocked: the setting does not stick */
   }

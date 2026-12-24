@@ -118,6 +118,16 @@ describe('LockScreen', () => {
     expect(isLocked()).toBe(false);
   });
 
+  it('does not unlock on the release of a button held while locking', () => {
+    render(<Page />);
+    lock();
+    fireEvent.click(dialog()!, { detail: 1 });
+    expect(dialog()).toBeTruthy();
+    fireEvent.mouseDown(dialog()!);
+    fireEvent.click(dialog()!, { detail: 1 });
+    expect(dialog()).toBeNull();
+  });
+
   it('gives back the focus and the caret, without a blur the field could save on', () => {
     render(<Page />);
     const input = editTitle();
@@ -147,6 +157,7 @@ describe('LockScreen', () => {
     lock();
     fireEvent.click(dialog()!, { detail: 2 });
     expect(dialog()).toBeTruthy();
+    fireEvent.mouseDown(dialog()!);
     fireEvent.click(dialog()!, { detail: 1 });
     appClicks.mockClear();
     fireEvent.click(document.body, { detail: 2 });

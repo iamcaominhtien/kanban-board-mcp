@@ -36,6 +36,8 @@ export interface SettingsTarget {
 }
 
 interface SettingsPageProps {
+  /** What the way back says, when what is behind is not the board. */
+  backLabel?: string;
   onClose: () => void;
   theme: Theme;
   onToggleTheme: () => void;
@@ -121,6 +123,7 @@ function useUpdateReady(): boolean {
  */
 export function SettingsPage({
   onClose,
+  backLabel = 'Back to board',
   theme,
   onToggleTheme,
   projectId,
@@ -159,7 +162,8 @@ export function SettingsPage({
   function go(id: SettingsPageId, setting?: string) {
     setPage(id);
     setPendingSetting(setting ?? null);
-    localStorage.setItem(LAST_PAGE_KEY, id);
+    // only a page the app has goes into storage
+    if (isSettingsPageId(id)) localStorage.setItem(LAST_PAGE_KEY, id);
     syncUrl(id);
     if (!setting) contentRef.current?.scrollTo({ top: 0 });
   }
@@ -484,7 +488,7 @@ export function SettingsPage({
       <div className={styles.topbar}>
         <button type="button" className={styles.btn} onClick={onClose}>
           <SIcon d={ICONS.back} size={14} />
-          Back to board
+          {backLabel}
         </button>
         <h2 className={styles.pageHeading}>Settings</h2>
         <span className={styles.spacer} />
@@ -653,6 +657,12 @@ export function SettingsPage({
   );
 }
 
+/** "Off", "1 minute", "5 minutes". */
+function idleLabel(minutes: IdleMinutes): string {
+  if (minutes === 0) return 'Off';
+  return minutes === 1 ? '1 minute' : `${minutes} minutes`;
+}
+
 /** Appearance › Home and lock screen: where the app opens and what the lock screen does. */
 function HomeLockSection() {
   const prefs = useHomePrefs();
@@ -679,7 +689,7 @@ function HomeLockSection() {
         >
           {IDLE_CHOICES.map((minutes) => (
             <option key={minutes} value={minutes}>
-              {minutes === 0 ? 'Off' : minutes === 1 ? '1 minute' : `${minutes} minutes`}
+              {idleLabel(minutes)}
             </option>
           ))}
         </select>
