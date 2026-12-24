@@ -578,6 +578,32 @@ export default {
         await leave();
         await until(async () => (await bytesOf('covered')).includes('<h1>Chưa gửi</h1>'), 'and saved');
       });
+      await s.step('what is half written in the code view stays there: going into the frame and out does not save it', async () => {
+        const text = () => p.getByTestId('canvas-source-text');
+        const half = '<h1>Xếp hạng nháp</h1>';
+        const code = async () => { await goTo('sorted'); await p.keyboard.press('e'); await text().waitFor(); };
+        await show();
+        await code();
+        await text().fill((await text().inputValue()).replace('<h1>Xếp hạng</h1>', half));
+        await until(() => p.evaluate((k) => Object.entries(localStorage).some(([n, v]) => n.startsWith('kanban-canvas-source:') && v.includes(k)), 'Xếp hạng nháp'), 'the draft is kept');
+        await show();
+        await open('sorted');
+        same(await look((d) => d.querySelector('h1').textContent), 'Xếp hạng', 'the frame as it is saved');
+        // typed and taken back: a change that comes to nothing
+        await p.mouse.dblclick(...mid(await at('h1')));
+        await p.getByTestId('frame-text-box').waitFor();
+        await p.keyboard.press('End');
+        await p.keyboard.type('x');
+        await p.keyboard.press('Backspace');
+        await p.keyboard.press('Enter');
+        await leave();
+        await until(async () => s.pending === 0, 'every request is answered').catch(() => {});
+        same(await bytesOf('sorted'), FRAMES.sorted, 'nothing was saved');
+        await code();
+        if (!(await text().inputValue()).includes(half)) throw new Error('the draft is gone');
+        await p.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('kanban-canvas-source:')).forEach((k) => localStorage.removeItem(k)));
+        await show();
+      });
       await s.step('a list the frame sorts itself asks before its order is changed', async () => {
         await open('sorted');
         await pick('#A');

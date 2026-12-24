@@ -102,7 +102,12 @@ describe('the pages of the frames changed by hand', () => {
     const draft = (r: number) =>
       localStorage.setItem(
         'kanban-canvas-source:cv_1:b_1',
-        JSON.stringify({ rev: r, entry: 'index.html', files: [{ path: 'index.html', text: '<p>left</p>' }, files[1]] }),
+        JSON.stringify({
+          rev: r,
+          entry: 'index.html',
+          files: [{ path: 'index.html', text: '<p>left</p>' }, files[1]],
+          by: 'hand',
+        }),
       );
     draft(3);
     const f = await store.load('b_1', 3);
@@ -203,5 +208,24 @@ describe('the pages of the frames changed by hand', () => {
     expect(localStorage.getItem(key)).toBe(code);
     expect(store.orphan('b_1')).toBe(false);
     expect(localStorage.getItem(key)).toBe(code);
+  });
+
+  it('a draft of the code view that changed only the page is not taken for a change by hand, which saves itself', async () => {
+    const key = 'kanban-canvas-source:cv_1:b_1';
+    const page = { path: 'index.html', text: '<p>half writ' };
+    const code = JSON.stringify({ rev: 3, entry: 'index.html', files: [page, files[1]] });
+    localStorage.setItem(key, code);
+    const f = await store.load('b_1', 3);
+    expect(store.leftBehind(f)).toBeNull();
+    store.dropLeft('b_1');
+    expect(localStorage.getItem(key)).toBe(code);
+    // a change by hand is saved without it, and it is there again after that
+    store.set('b_1', '<p>two</p>');
+    expect(readDraft('cv_1', 'b_1')).toMatchObject({ by: 'hand', files: [{ text: '<p>two</p>' }, files[1]] });
+    await flush('b_1');
+    expect(vi.mocked(api.saveBoardContent).mock.lastCall![2].files[0].text).toBe('<p>two</p>');
+    expect(localStorage.getItem(key)).toBe(code);
+    await store.leave('b_1');
+    expect(api.saveBoardContent).toHaveBeenCalledTimes(1);
   });
 });

@@ -23,6 +23,11 @@ interface StoredDraft {
   rev: number;
   files: TextFile[];
   entry: string;
+  /**
+   * Set on a draft of a change by hand. One without it was typed in the code view, where only "Save to canvas" sends it,
+   * so it is never taken for a change by hand: that is saved by itself.
+   */
+  by?: 'hand';
 }
 
 /** What was typed in a frame and never reached the server, or `null`. */
@@ -37,7 +42,7 @@ export function readDraft(canvas: string, board: string): StoredDraft | null {
 }
 
 /** Forget what was kept of a frame on this computer. */
-export function dropDraft(canvas: string, board: string): void {
+function dropDraft(canvas: string, board: string): void {
   try {
     localStorage.removeItem(draftKey(canvas, board));
   } catch {
@@ -155,7 +160,7 @@ export class FrameStore {
           forget: () => {
             const text = this.typed.get(boardId);
             // everything is saved but the words being typed
-            if (text === undefined) this.drop(file);
+            if (text === undefined) this.drop(boardId);
             else this.keep(file, { rev: file.saver.rev, text });
           },
           failed: (e) => {
@@ -176,16 +181,10 @@ export class FrameStore {
     return f.files.map((x) => (x.path === f.entry ? { path: x.path, text } : x));
   }
 
-  /** Whether a draft holds changes to the files beside the page: such a one is the code view's. */
-  private fromCode(f: OpenFile, d: StoredDraft): boolean {
-    return d.files.some((x) => x.path !== d.entry && f.files.find((y) => y.path === x.path)?.text !== x.text);
-  }
-
   /** Take the draft of a change by hand away. One of the code view stays, or comes back when it had to make room. */
-  private drop(f: OpenFile): void {
-    const { boardId } = f;
+  private drop(boardId: string): void {
     const there = readDraft(this.canvasId, boardId);
-    if (there && this.fromCode(f, there)) return;
+    if (there && there.by !== 'hand') return;
     dropDraft(this.canvasId, boardId);
     try {
       const key = draftKey(this.canvasId, boardId);
@@ -202,8 +201,8 @@ export class FrameStore {
     try {
       const key = draftKey(this.canvasId, f.boardId);
       const there = readDraft(this.canvasId, f.boardId);
-      if (there && this.fromCode(f, there)) localStorage.setItem(key + ASIDE, localStorage.getItem(key)!);
-      const draft: StoredDraft = { rev: d.rev, files: this.filesOf(f, d.text), entry: f.entry };
+      if (there && there.by !== 'hand') localStorage.setItem(key + ASIDE, localStorage.getItem(key)!);
+      const draft: StoredDraft = { rev: d.rev, files: this.filesOf(f, d.text), entry: f.entry, by: 'hand' };
       localStorage.setItem(draftKey(this.canvasId, f.boardId), JSON.stringify(draft));
       return true;
     } catch {
@@ -225,19 +224,19 @@ export class FrameStore {
     const f = this.open.get(boardId);
     if (!this.typed.delete(boardId) || !f) return;
     if (f.saver.dirty) this.keep(f, { rev: f.saver.rev, text: f.text });
-    else this.drop(f);
+    else this.drop(boardId);
   }
 
   /** What is left on this computer from a time before that never reached the server. `older` when the frame moved on. */
   leftBehind(f: OpenFile): { text: string; older: boolean } | null {
     if (f.saver.dirty) return null;
     const d = readDraft(this.canvasId, f.boardId);
-    if (!d || d.entry !== f.entry) return null;
-    const text = d.files.find((x) => x.path === d.entry)?.text;
     // the code view offers its own itself
-    if (text === undefined || this.fromCode(f, d)) return null;
+    if (!d || d.by !== 'hand' || d.entry !== f.entry) return null;
+    const text = d.files.find((x) => x.path === d.entry)?.text;
+    if (text === undefined) return null;
     if (text === f.text) {
-      this.drop(f);
+      this.drop(f.boardId);
       return null;
     }
     return { text, older: d.rev !== f.saver.rev };
@@ -245,9 +244,7 @@ export class FrameStore {
 
   /** The person chose the frame as it is over what was left behind. */
   dropLeft(boardId: string): void {
-    const f = this.open.get(boardId);
-    if (f) this.drop(f);
-    else dropDraft(this.canvasId, boardId);
+    this.drop(boardId);
   }
 
   /** A hand edit, an undo or a redo: the whole page as it is now. */
