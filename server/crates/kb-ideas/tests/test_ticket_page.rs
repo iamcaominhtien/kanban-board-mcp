@@ -78,6 +78,11 @@ async fn the_ticket_page_is_told_what_to_check_and_what_the_idea_holds() {
     c.patch(&format!("{API}/{i}/assumption-records/{}", id(&table)), json!({"status": "validated"})).await;
     let after = c.get(&format!("{API}/by-ticket/{}", id(&ticket))).await.json();
     let split = c.get(&format!("{API}/by-ticket/{}", id(&child))).await.json();
+    // the words change on the idea, and a late assumption is validated: the box stays linked, the count stays
+    c.patch(&format!("{API}/{i}/assumption-records/{}", id(&price)), json!({"text": "People pick by price"})).await;
+    let late = assumption(&c, &i, "Added later", "low").await;
+    c.patch(&format!("{API}/{i}/assumption-records/{}", id(&late)), json!({"status": "validated"})).await;
+    let reworded = c.get(&format!("{API}/by-ticket/{}", id(&ticket))).await.json();
 
     let from = &before["from_idea"];
     assert_eq!(
@@ -103,6 +108,10 @@ async fn the_ticket_page_is_told_what_to_check_and_what_the_idea_holds() {
     );
     assert_eq!(after["from_idea"]["to_check"][1]["status"], "validated");
     assert_eq!(after["from_idea"]["checked_first"], 1);
+    let row = &reworded["from_idea"]["to_check"][0];
+    assert_eq!(row["text"], "People pick by price");
+    assert_eq!(row["checklist_item_id"], ticket["sub_tasks"][0]["id"]);
+    assert_eq!(reworded["from_idea"]["checked_first"], 1);
     assert_eq!(split["from_idea"]["id"], i.as_str());
     assert_eq!(split["from_idea"]["to_check"], json!([]));
     assert_eq!(split["from_idea"]["attachments"], json!([]));

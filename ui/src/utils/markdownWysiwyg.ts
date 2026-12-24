@@ -260,9 +260,6 @@ function formatInlineMarkdown(source: string): string {
   // eslint-disable-next-line no-control-regex -- NUL is the delimiter below, so none may come in
   let text = source.replace(/\u0000/g, '').replace(/!\[Uploading [^\]]*\]\(uploading:[^)]+\)/g, '');
 
-  // Normalize /api/uploads/ to /uploads/
-  text = text.replace(/\/api\/uploads\//g, '/uploads/');
-
   // Convert Pandoc/Kramdown/Obsidian style image attributes: ![alt](url){width=...} -> ![alt|width](url)
   text = text.replace(
     /!\[([^\]]*)\]\(([^)]+)\)\{(?:width=)?(\d+(?:%|px)?)[^}]*\}/gi,
@@ -270,13 +267,25 @@ function formatInlineMarkdown(source: string): string {
   );
 
   const kept: string[] = [];
-  const keep = (html: string) => `\u0000${kept.push(html) - 1}\u0000`;
+  const sources: string[] = [];
+  /** `s` with everything set aside put back as it was written: what an attribute or an address must hold, never HTML. */
+  // eslint-disable-next-line no-control-regex -- NUL is the placeholder delimiter
+  const raw = (s: string): string => s.replace(/\u0000(\d+)\u0000/g, (_m, i) => sources[Number(i)]);
+  const keep = (html: string, source: string) => {
+    sources.push(raw(source));
+    return `\u0000${kept.push(html) - 1}\u0000`;
+  };
 
   // Inline code: `text`, literal
-  text = text.replace(/`([^`\n]+)`/g, (_m, code: string) => keep(`<code>${escapeHtml(code)}</code>`));
+  text = text.replace(/`([^`\n]+)`/g, (m, code: string) => keep(`<code>${escapeHtml(code)}</code>`, m));
+
+  // Normalize /api/uploads/ to /uploads/, outside code
+  text = text.replace(/\/api\/uploads\//g, '/uploads/');
 
   // Docs references [[Page#Section|label]] become non-editable chips
-  text = text.replace(/\[\[([^\]|#]+?)(?:#([^\]|]+?))?(?:\|([^\]]+?))?\]\]/g, (m) => keep(refChipHtml(m.slice(2, -2))));
+  text = text.replace(/\[\[([^\]|#]+?)(?:#([^\]|]+?))?(?:\|([^\]]+?))?\]\]/g, (m) =>
+    keep(refChipHtml(raw(m).slice(2, -2)), m),
+  );
 
   /** A reference to a drawing object, as a chip; null for any other address. */
   const drawing = (label: string, url: string, image: boolean): string | null => {
@@ -294,13 +303,16 @@ function formatInlineMarkdown(source: string): string {
   };
 
   // Images: ![alt](url) or ![alt|width](url)
-  text = text.replace(IMAGE_RE, (match, rawAlt: string, url: string) => {
+  text = text.replace(IMAGE_RE, (m, altPart: string, urlPart: string) => {
+    const [match, rawAlt, url] = [raw(m), raw(altPart), raw(urlPart)];
     if (url.startsWith('uploading:')) return '';
     const chip = drawing(rawAlt, url, true);
-    if (chip) return keep(chip);
+    if (chip) return keep(chip, m);
     // an address the editor will not load stays as the text that was written
-    if (!isSafeUrl(url)) return keep(escapeHtml(match));
-    const src = url.startsWith('/uploads/') ? `${resolveOrigin()}${url}` : url;
+    if (!isSafeUrl(url)) return keep(escapeHtml(match), m);
+    // a title is not part of the address the picture loads from; data-md-src keeps all that was written
+    const address = url.replace(/\s+"[^"]*"$/, '');
+    const src = address.startsWith('/uploads/') ? `${resolveOrigin()}${address}` : address;
 
     let alt = rawAlt;
     let widthAttr = '';
@@ -323,21 +335,24 @@ function formatInlineMarkdown(source: string): string {
       widthStyle = `style="width: ${parsedW}; max-width: 100%; height: auto;"`;
     }
 
-    return keep(`<img src="${escapeHtml(src)}" alt="${escapeHtml(alt)}" ${widthAttr} ${widthStyle} />`);
+    const written = `data-md-src="${escapeHtml(url)}" data-md-shown="${escapeHtml(src)}"`;
+    return keep(`<img src="${escapeHtml(src)}" ${written} alt="${escapeHtml(alt)}" ${widthAttr} ${widthStyle} />`, m);
   });
 
   // Links: [text](url). Only the label is formatted.
-  text = text.replace(LINK_RE, (match, label: string, url: string) => {
-    const chip = drawing(label, url, false);
-    if (chip) return keep(chip);
-    if (!isSafeUrl(url)) return keep(escapeHtml(match));
-    return `${keep(`<a href="${escapeHtml(url)}">`)}${label}${keep('</a>')}`;
+  text = text.replace(LINK_RE, (m, label: string, urlPart: string) => {
+    const url = raw(urlPart);
+    const chip = drawing(raw(label), url, false);
+    if (chip) return keep(chip, m);
+    if (!isSafeUrl(url)) return keep(escapeHtml(raw(m)), m);
+    return `${keep(`<a href="${escapeHtml(url)}">`, '[')}${label}${keep('</a>', `](${url})`)}`;
   });
 
   // Addresses written as they are (trailing punctuation belongs to the sentence)
   text = text.replace(BARE_RE, (url) => {
     const tail = /[*~=_.,;:!?'")\]]*$/.exec(url)?.[0] ?? '';
-    return `${keep(escapeHtml(url.slice(0, url.length - tail.length)))}${tail}`;
+    const address = url.slice(0, url.length - tail.length);
+    return `${keep(escapeHtml(address), address)}${tail}`;
   });
 
   // Escape raw HTML so user text can never inject markup
@@ -345,7 +360,7 @@ function formatInlineMarkdown(source: string): string {
 
   // Ticket keys (KAN-12) become pills too
   const keyRe = keyPattern();
-  if (keyRe) text = text.replace(keyRe, (key) => keep(keyChipHtml(key)));
+  if (keyRe) text = text.replace(keyRe, (key) => keep(keyChipHtml(key), key));
 
   // Bold: **text**
   text = text.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
@@ -427,11 +442,11 @@ function renderTable(header: string[], aligns: string[], rows: string[][]): stri
     const attr = a ? ` style="text-align: ${a};" data-align="${a}"` : '';
     return `<${tag}${attr}>${formatInlineMarkdown(text)}</${tag}>`;
   };
-  const head = `<thead><tr>${header.map((h, i) => cell('th', h, i)).join('')}</tr></thead>`;
+  // a row with more cells than the header widens the table, so no cell is dropped
+  const columns = Array.from({ length: Math.max(header.length, ...rows.map((r) => r.length)) }, (_, i) => i);
+  const head = `<thead><tr>${columns.map((i) => cell('th', header[i] ?? '', i)).join('')}</tr></thead>`;
   const body = rows.length
-    ? `<tbody>${rows
-        .map((r) => `<tr>${header.map((_, i) => cell('td', r[i] ?? '', i)).join('')}</tr>`)
-        .join('')}</tbody>`
+    ? `<tbody>${rows.map((r) => `<tr>${columns.map((i) => cell('td', r[i] ?? '', i)).join('')}</tr>`).join('')}</tbody>`
     : '';
   return `<table>${head}${body}</table>`;
 }
@@ -479,6 +494,9 @@ export function markdownToHtml(md: string): string {
     return `<pre><code${cls}>${escapeHtml(codeBlockContent.join('\n'))}</code></pre>`;
   };
 
+  /** Whether a `:::` line follows, so an align block opened on line `from` has an end. */
+  const closesAlign = (from: number) => lines.slice(from + 1).some((l) => l.trim() === ':::');
+
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
 
@@ -508,12 +526,12 @@ export function markdownToHtml(md: string): string {
     }
 
     // Align container ::: center / ::: right / :::
-    if (line.trim() === '::: center') {
+    if (line.trim() === '::: center' && closesAlign(i)) {
       inAlign = 'center';
       alignContent = [];
       continue;
     }
-    if (line.trim() === '::: right') {
+    if (line.trim() === '::: right' && closesAlign(i)) {
       inAlign = 'right';
       alignContent = [];
       continue;
@@ -651,8 +669,11 @@ export function markdownToHtml(md: string): string {
  * Traverses an HTMLElement and serializes its content into clean, standard Markdown.
  */
 export function htmlToMarkdown(root: HTMLElement): string {
-  const labelOf = (el: HTMLElement, fallback: string) =>
-    (el.getAttribute('data-label') || fallback).replace(/[<>[\]\n]+/g, ' ');
+  const labelOf = (el: HTMLElement, fallback: string) => {
+    const label = (el.getAttribute('data-label') || fallback).replace(/\n+/g, ' ');
+    // brackets stay as written when they pair up; a lone one would break the reference
+    return /^(?:[^[\]]|\[[^[\]]*\])*$/.test(label) ? label : label.replace(/[[\]]+/g, ' ');
+  };
 
   // the id is checked against the real id shape, so nothing but dg_xxxxxxxx can come back out of the DOM
   const diagramLink = (el: HTMLElement, id: string) =>
@@ -724,16 +745,19 @@ export function htmlToMarkdown(root: HTMLElement): string {
       case 'img': {
         let src = el.getAttribute('src') || '';
         if (!src || src.startsWith('uploading:')) return '';
-        try {
-          if (src.startsWith('http://') || src.startsWith('https://')) {
-            const urlObj = new URL(src);
-            if (urlObj.pathname.startsWith('/uploads/')) {
-              src = urlObj.pathname;
+        const written = el.getAttribute('data-md-src');
+        if (written && src === el.getAttribute('data-md-shown')) src = written;
+        else
+          try {
+            if (src.startsWith('http://') || src.startsWith('https://')) {
+              const urlObj = new URL(src);
+              if (urlObj.pathname.startsWith('/uploads/')) {
+                src = urlObj.pathname;
+              }
             }
+          } catch {
+            // ignore
           }
-        } catch {
-          // ignore
-        }
         const alt = el.getAttribute('alt') || '';
 
         // Extract width if resized

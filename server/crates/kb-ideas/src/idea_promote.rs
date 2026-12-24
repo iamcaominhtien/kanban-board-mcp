@@ -17,6 +17,7 @@ use serde_json::{Map, Value, json};
 use crate::error::{Error, rule_error_with, value_error};
 use crate::idea_promoted::{PROMOTED_LABEL, earlier_ticket, keep_ticket_files, locked_idea_of, note};
 use crate::idea_space::{self as space, IdeaRuleError};
+use crate::idea_ticket_view::check_item_id;
 use crate::idea_tickets::{DEFAULT_AUTHOR, add_trail, dumps, safe_json, select_ideas};
 use crate::model::{AssumptionRecord, Idea, idea_readiness};
 use kb_db::save_model;
@@ -539,7 +540,7 @@ async fn promote_in_one_transaction(
             Some(test) => format!("{} (test {test})", a.row.text),
             None => a.row.text.clone(),
         };
-        checklist.push(json!({"id": time::uuid4(), "text": head(&text, 300), "done": false}));
+        checklist.push(json!({"id": check_item_id(&a.row.id), "text": head(&text, 300), "done": false}));
     }
     let mut linked = kb_db::edit(created.clone());
     linked.from_idea_id = Set(Some(idea.row.id.clone()));

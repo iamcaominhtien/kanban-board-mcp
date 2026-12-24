@@ -10,7 +10,7 @@ use serde_json::{Map, Value, json};
 
 use crate::error::Error;
 use crate::idea_promote::IMAGE_EXTENSIONS;
-use crate::idea_promoted::promotion_of;
+use crate::idea_promoted::{PROMOTED_LABEL, promotion_of};
 use crate::idea_space as space;
 use crate::idea_tickets::safe_json;
 use crate::model::Idea;
@@ -37,9 +37,13 @@ pub(crate) async fn add_page_facts(
     let mut used: HashSet<usize> = HashSet::new();
     let mut matched: Vec<(usize, Value)> = Vec::new();
     let mut added: Vec<Value> = Vec::new();
-    let mut checked_first = 0;
+    let mut checked_first: usize = 0;
     for a in idea.assumptions() {
-        let item = items.iter().position(|item| item["text"].as_str().is_some_and(|text| is_item_of(text, &a.text)));
+        // by the id Promote derives from the assumption; by the words for a ticket made before it did
+        let own = check_item_id(&a.id);
+        let item = items.iter().position(|item| item["id"] == own.as_str()).or_else(|| {
+            items.iter().position(|item| item["text"].as_str().is_some_and(|text| is_item_of(text, &a.text)))
+        });
         let item = item.filter(|at| used.insert(*at));
         if item.is_none() && a.status == "validated" {
             checked_first += 1;
@@ -79,10 +83,42 @@ pub(crate) async fn add_page_facts(
         None => Vec::new(),
     };
 
+    // what was true when the ticket was made, not what has been validated since
+    let checked_first = checked_before(idea, &ticket.id).unwrap_or(checked_first);
+
     out.insert("checked_first".into(), json!(checked_first));
     out.insert("to_check".into(), Value::Array(to_check));
     out.insert("attachments".into(), Value::Array(attachments));
     Ok(())
+}
+
+/// The id of the checklist item Promote writes for an assumption. It is derived from the assumption's id (every hex
+/// digit flipped, the version and variant digits kept), so rewording either one keeps the two linked with nothing
+/// more stored.
+pub(crate) fn check_item_id(assumption_id: &str) -> String {
+    assumption_id
+        .char_indices()
+        .map(|(at, c)| match c.to_digit(16) {
+            Some(digit) if at != 14 && at != 19 => char::from_digit(digit ^ 0xf, 16).unwrap_or(c),
+            _ => c,
+        })
+        .collect()
+}
+
+/// How many assumptions were validated when `ticket_id` was made, read back from the idea's activity: the status then
+/// is the one the first later change started from. None when the activity has no entry of that Promote.
+fn checked_before(idea: &Idea, ticket_id: &str) -> Option<usize> {
+    let trail = safe_json(&idea.row.activity_trail);
+    let label = format!("{PROMOTED_LABEL}{ticket_id}");
+    let promoted = trail.iter().rposition(|entry| entry["label"] == label.as_str())?;
+    let later = &trail[promoted + 1..];
+    let validated_then = idea.assumptions().filter(|a| {
+        let mut own = later.iter().filter(|entry| entry["meta"]["assumption"] == a.id.as_str()).peekable();
+        let added_later =
+            own.peek().is_some_and(|entry| entry["label"].as_str().is_some_and(|l| l.starts_with("Assumption added")));
+        !added_later && own.find_map(|entry| entry["meta"]["from"].as_str()).unwrap_or(&a.status) == "validated"
+    });
+    Some(validated_then.count())
 }
 
 /// Whether a checklist item of the ticket is the one Promote wrote for the assumption `text`: the text itself, or

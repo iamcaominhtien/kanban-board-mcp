@@ -95,3 +95,39 @@ describe('saving a description keeps addresses', () => {
     expect([...root.querySelectorAll('[data-key]')].map((e) => e.getAttribute('data-key'))).toEqual(['KAN-5']);
   });
 });
+
+describe('saving keeps what was written inside names and addresses', () => {
+  it.each([
+    '![Run `npm test`](/uploads/a.png)',
+    '![see [[Page]] x](/uploads/a.png)',
+    '[a](x`y`z)',
+    '[a](https://x.test/[[P]])',
+    'x ![see `x` y](sketch:sk_0a1b2c3d) y',
+    '![Run [v2]](sketch:sk_0a1b2c3d)',
+    'see [Flow [v2]](diagram:dg_0a1b2c3d) here',
+    '![a](https://other.test/uploads/a.png)',
+    '![a](/uploads/a.png?x=1)',
+    '![a](/uploads/a.png "title")',
+    '`/api/uploads/a.png`',
+  ])('%s', (md) => {
+    expect(saved(md)).toBe(md);
+  });
+
+  it('never lets an address close its attribute', () => {
+    const root = document.createElement('div');
+    root.innerHTML = markdownToHtml('[a](![x](/uploads/a onfocus=window.hit=1 tabindex=1 autofocus ))');
+    expect(root.querySelector('[onfocus], [autofocus], [tabindex]')).toBeNull();
+    expect(saved('[a](![x](/uploads/a onfocus=window.hit=1 tabindex=1 autofocus ))')).toBe(
+      '[a](![x](/uploads/a onfocus=window.hit=1 tabindex=1 autofocus ))',
+    );
+  });
+
+  it('keeps the text after a ::: that is never closed', () => {
+    expect(saved('::: center\n\nfirst\n\nsecond')).toBe('::: center\n\nfirst\n\nsecond');
+  });
+
+  it('keeps the extra cells of a table row', () => {
+    const out = saved('| a | b |\n|---|---|\n| 1 | 2 | 3 |');
+    expect(out).toContain('| 1 | 2 | 3 |');
+  });
+});
