@@ -438,6 +438,7 @@ export function IdeaSpace({
       type="button"
       className="is-btn"
       aria-pressed={askOpen}
+      title="Ask about ideas"
       onClick={() => setAskOpen(!askOpen)}
       data-testid="ask-button"
     >
@@ -662,6 +663,8 @@ export function IdeaSpace({
                   onClear={clearFilters}
                   archived={(list.data ?? []).filter((r) => r.stage === 'archived').length}
                   onShowArchived={() => setShowArchived(true)}
+                  waiting={(list.data ?? []).filter((r) => r.stage === 'inbox').length}
+                  onTriage={() => setTriage(true)}
                 />
               ) : (
                 <IdeaStages

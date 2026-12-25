@@ -446,8 +446,13 @@ export function NoMatch({
   onClear,
   archived = 0,
   onShowArchived,
+  waiting = 0,
+  onTriage,
 }: {
   onClear: () => void;
+  /** How many ideas still in the Inbox the search does find. */
+  waiting?: number;
+  onTriage?: () => void;
   /** How many archived ideas the search does find, where they are not shown. */
   archived?: number;
   onShowArchived?: () => void;
@@ -460,6 +465,13 @@ export function NoMatch({
           {archived === 1 ? '1 archived idea matches' : `${archived} archived ideas match`}.{' '}
           <button type="button" className="is-link" onClick={onShowArchived}>
             Show archived
+          </button>
+        </div>
+      ) : waiting > 0 ? (
+        <div>
+          {waiting === 1 ? '1 idea in Triage matches' : `${waiting} ideas in Triage match`}.{' '}
+          <button type="button" className="is-link" onClick={onTriage}>
+            Open Triage
           </button>
         </div>
       ) : (

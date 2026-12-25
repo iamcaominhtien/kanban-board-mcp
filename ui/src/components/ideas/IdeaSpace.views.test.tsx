@@ -411,6 +411,16 @@ describe('an empty view that knows where the ideas are (gh-390, K10 and K11)', (
     stages.inbox = 1;
   });
 
+  it('points a Stages search that finds only an Inbox idea to Triage', async () => {
+    rows = [row(3, 'inbox')];
+    open();
+    tab('Stages');
+    fireEvent.change(screen.getByPlaceholderText(/Search/), { target: { value: 'cache' } });
+    expect(await screen.findByText(/1 idea in Triage matches/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Open Triage' }));
+    await waitFor(() => expect(screen.queryByText(/idea in Triage matches/)).toBeNull());
+  });
+
   it('points a Stages search that finds only archived ideas to them', async () => {
     rows = [row(3, 'archived')];
     open();

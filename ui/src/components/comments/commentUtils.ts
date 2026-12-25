@@ -78,7 +78,7 @@ function claimOldDrafts(): void {
     if (localStorage.getItem(CLAIMED)) return;
     const mine = person();
     for (const key of mine ? Object.keys(localStorage) : []) {
-      if (!/^kanban\.commentDraft\.[^.]+$/.test(key) || key === CLAIMED) continue;
+      if (!/^kanban\.comment(Draft|Queue)\.[^.]+$/.test(key) || key === CLAIMED) continue;
       if (localStorage.getItem(`${key}${mine}`) == null)
         localStorage.setItem(`${key}${mine}`, localStorage.getItem(key)!);
       localStorage.removeItem(key);
@@ -95,8 +95,11 @@ export const draftKey = (ticketId: string) => {
 };
 /** Local-storage key for a ticket's comments that were sent and not yet confirmed: they survive a reload as "Not sent". */
 export const unsentKey = (ticketId: string) => `kanban.commentUnsent.${ticketId}${person()}`;
-/** Local-storage key for a ticket's offline comment queue. */
-export const queueKey = (ticketId: string) => `kanban.commentQueue.${ticketId}`;
+/** Local-storage key for a ticket's offline comment queue: sent only while the one who wrote it is at the browser. */
+export const queueKey = (ticketId: string) => {
+  claimOldDrafts();
+  return `kanban.commentQueue.${ticketId}${person()}`;
+};
 
 /**
  * Read JSON from local storage, falling back on any error.

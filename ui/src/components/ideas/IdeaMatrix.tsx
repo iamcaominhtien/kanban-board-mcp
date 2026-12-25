@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ideaRuleError, useEditAssumption } from '../../api/ideas';
 import type { AssumptionImpact, AssumptionState, IdeaAssumption, IdeaRow, IdeaStage } from '../../types/idea';
+import { STAGE_LABELS } from '../../types/idea';
 import { useToast } from '../Toast';
 import { AssumptionStatus, EvidenceSummary, TicketMiniCard } from './ideaCards';
 import { IdeaIcon } from './ideaIcons';
@@ -304,6 +305,11 @@ export function IdeaMatrix({ ideas, stage, initialDot, filtered, onClear, onOpen
             <p className="is-matrix-text">{current.assumption.text}</p>
             <div className="is-muted">Idea: {current.idea.title}</div>
             <dl className="is-dl">
+              <dt>Stage</dt>
+              <dd>
+                {/* also in words: the dot's colour alone says little in Black & white */}
+                <b>{STAGE_LABELS[current.idea.stage]}</b>
+              </dd>
               <dt>Impact if wrong</dt>
               <dd>
                 <b>{current.assumption.impact[0].toUpperCase() + current.assumption.impact.slice(1)}</b>

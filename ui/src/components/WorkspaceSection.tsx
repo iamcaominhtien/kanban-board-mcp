@@ -393,7 +393,7 @@ export function WorkspaceSection({ ticketId, readOnly = false, viewOnly = false,
             type="button"
             className={styles.actionBtn}
             onClick={openFolder}
-            disabled={viewOnly || (!ws?.exists && readOnly)}
+            disabled={viewOnly || gone || (!ws?.exists && readOnly)}
           >
             {idea ? (
               <LineIcon name="external" size={14} />

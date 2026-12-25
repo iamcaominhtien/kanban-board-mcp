@@ -1412,7 +1412,8 @@ html[data-theme='bw'] .is-dot-disproved:not(.is-dot-sel, :hover) {
 }
 .is-matrix {
   position: relative;
-  min-height: 600px;
+  /* the axis label under it stays on screen on a small laptop (1024x700) */
+  min-height: clamp(460px, 100vh - 230px, 600px);
   margin: 0 0 26px 26px;
   isolation: isolate;
   border: 1px solid #e3e8e5;

@@ -1,5 +1,5 @@
-import { leaveAsk, rememberedTurns } from './askMemory';
-import { useRef, useState, useLayoutEffect } from 'react';
+import { keepAsk, keptAsk, leaveAsk } from './askMemory';
+import { useEffect, useRef, useState, useLayoutEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   ADVICE_CHUNK,
@@ -762,9 +762,9 @@ export function AskPanel({
   const status = useIdeaAiStatus(projectId ?? null).data;
   const ask = useAskIdeas();
   const rights = useProjectRights(projectId ?? null);
-  const [q, setQ] = useState('');
   const memory = `${scope} ${projectId ?? ''}`;
-  const [turns, setTurns] = useState<AskTurn[]>(() => rememberedTurns<AskTurn>(memory));
+  const [q, setQ] = useState(() => keptAsk(memory).q);
+  const [turns, setTurns] = useState<AskTurn[]>(() => keptAsk<AskTurn>(memory).turns);
   const [creating, setCreating] = useState<AskAction | null>(null);
   // the test tickets made from here, by assumption, so that a button is not pressed for a second one
   const [made, setMade] = useState<Record<string, string>>({});
@@ -772,6 +772,21 @@ export function AskPanel({
   const asking = useRef(false);
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  // closing the panel loses neither the answers nor the question; one still being answered goes back into the box
+  useEffect(() => {
+    const waiting = turns.find((t) => !t.a && !t.error)?.q;
+    keepAsk(
+      memory,
+      turns.filter((t) => t.a || t.error),
+      q || waiting || '',
+    );
+  }, [memory, turns, q]);
+  // Esc still closes the panel after a click beside it has taken the focus out
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && e.target === document.body && !creating && onClose();
+    window.addEventListener('keydown', esc);
+    return () => window.removeEventListener('keydown', esc);
+  }, [creating, onClose]);
 
   async function send(text: string, again?: number) {
     // the button that was pressed goes away or is disabled: the focus stays in the panel, so Esc still closes it
@@ -802,7 +817,7 @@ export function AskPanel({
       className="is-ai-panel is-ai-panel-docked is-ask-panel"
       aria-label="Ask about ideas"
       data-testid="ask-panel"
-      onKeyDown={(e) => e.key === 'Escape' && !creating && onClose()}
+      onKeyDown={(e) => e.key === 'Escape' && !e.nativeEvent.isComposing && !creating && onClose()}
     >
       <header className="is-ai-head">
         <IdeaIcon name="sparkle" size={15} color="#6D5DD3" />
@@ -836,7 +851,14 @@ export function AskPanel({
                   <IdeaIcon name="sparkle" size={13} />
                   {status?.member ?? t.a.member}
                 </div>
-                <AnswerText answer={t.a.answer} projectId={projectId} onOpenTicket={onOpenTicket} />
+                <AnswerText
+                  answer={t.a.answer}
+                  projectId={projectId}
+                  onOpenTicket={(id) => {
+                    leaveAsk();
+                    onOpenTicket(id);
+                  }}
+                />
                 {t.a.sources.length > 0 && (
                   <div className="is-source-chips">
                     {t.a.sources.map((s) => (
@@ -845,11 +867,7 @@ export function AskPanel({
                         type="button"
                         className="is-source-chip"
                         onClick={() => {
-                          if (s.kind !== 'idea')
-                            leaveAsk(
-                              memory,
-                              turns.filter((x) => x.a || x.error),
-                            );
+                          if (s.kind !== 'idea') leaveAsk();
                           if (s.kind === 'ticket') onOpenTicket(s.id);
                           else if (s.kind === 'doc')
                             openIdeaSource({ source: 'doc', sourceRef: { id: s.id, label: s.title } });

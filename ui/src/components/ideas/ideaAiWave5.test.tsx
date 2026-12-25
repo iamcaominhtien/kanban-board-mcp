@@ -11,7 +11,7 @@ import { keptKey, type IdeaAdvice, type IdeaAiStatus } from '../../api/ideaAi';
 import type { Idea } from '../../types/idea';
 import { ToastProvider } from '../Toast';
 import { AdviceBar, AdviceCard, AdviceCount, AskPanel, RowAdvice } from './IdeaAiExtras';
-import { awayFromAsk, backAtAsk, LEFT_ASK_EVENT } from './askMemory';
+import { awayFromAsk, forgetAsks, LEFT_ASK_EVENT } from './askMemory';
 import { AiRailCard, failureText, ShapePanel } from './IdeaAiPanel';
 
 import { IdeaSpaceSettings } from './IdeaSpaceSettings';
@@ -92,7 +92,7 @@ beforeEach(() => {
   });
 });
 // the Ask panel keeps what a source was opened from until Idea Space is back, which no test here mounts
-afterEach(backAtAsk);
+afterEach(forgetAsks);
 afterEach(cleanup);
 
 describe('Keep: ask an AI member for a problem statement and assumptions (ICT-5)', () => {
@@ -874,5 +874,26 @@ describe('Ask keeps its place (gh-428)', () => {
     wrap(panel());
     expect(await screen.findByText('Look at it.')).toBeTruthy();
     window.removeEventListener(LEFT_ASK_EVENT, left);
+  });
+});
+
+describe('Ask keeps what was typed when it is closed (gh-390)', () => {
+  it('brings back the question not yet sent, and closes on Esc after the focus left it, not while composing', async () => {
+    const onClose = vi.fn();
+    const panel = () => (
+      <AskPanel projectId="p1" scope="project" onClose={onClose} onOpenIdea={() => {}} onOpenTicket={() => {}} />
+    );
+    const { unmount } = wrap(panel());
+    const box = () => screen.getByLabelText('Ask about your ideas') as HTMLInputElement;
+    await screen.findByLabelText('Ask about your ideas');
+    fireEvent.change(box(), { target: { value: 'ý tưởng nào cũ?' } });
+    fireEvent.keyDown(box(), { key: 'Escape', isComposing: true });
+    expect(onClose).not.toHaveBeenCalled();
+    (document.activeElement as HTMLElement | null)?.blur();
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    unmount();
+    wrap(panel());
+    expect(((await screen.findByLabelText('Ask about your ideas')) as HTMLInputElement).value).toBe('ý tưởng nào cũ?');
   });
 });
