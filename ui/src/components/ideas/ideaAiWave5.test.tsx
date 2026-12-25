@@ -11,7 +11,7 @@ import { keptKey, type IdeaAdvice, type IdeaAiStatus } from '../../api/ideaAi';
 import type { Idea } from '../../types/idea';
 import { ToastProvider } from '../Toast';
 import { AdviceBar, AdviceCard, AdviceCount, AskPanel, RowAdvice } from './IdeaAiExtras';
-import { failureText, ShapePanel } from './IdeaAiPanel';
+import { AiRailCard, failureText, ShapePanel } from './IdeaAiPanel';
 
 import { IdeaSpaceSettings } from './IdeaSpaceSettings';
 import { KeepDialog, MergeDialog } from './TriageDialogs';
@@ -660,6 +660,15 @@ describe('Triage advice: failures, many ideas and the cap (gh-406)', () => {
     adviceRows = [advice({ action: 'none' })];
     wrap(<AdviceCard projectId="p1" ideaId="IDEA-1" onAccept={() => {}} onOpenIdea={() => {}} />);
     expect((await screen.findByTestId('advice-none')).textContent).toContain('so it left this one to you');
+  });
+});
+
+describe('The rail card at the cap (gh-428)', () => {
+  it('says the cap is this project’s', async () => {
+    aiState = 'cap';
+    wrap(<AiRailCard idea={idea()} onOpen={() => {}} />);
+    const card = await screen.findByTestId('ai-rail-card');
+    expect(card.textContent).toContain('This project used its $1.00 daily cap.');
   });
 });
 

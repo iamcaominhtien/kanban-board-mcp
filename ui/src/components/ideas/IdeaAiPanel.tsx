@@ -650,7 +650,7 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
             <div>
               <b>This idea is not in a project</b>
               <div>
-                {runner} can still read the idea{readsDocs ? ' and workspace Docs' : ''}, but there is no repository, so
+                {runner} can still read the idea{readsDocs ? ' and related tickets and Docs' : ''}, but there is no repository, so
                 no effort guess. Choose a project for the full help.
               </div>
               {onChooseProject && (
@@ -858,7 +858,7 @@ export function AiRailCard({ idea, onOpen }: { idea: Idea; onOpen: () => void })
         {status.state === 'on'
           ? `Chat with ${status.runner ?? status.member ?? 'the Idea AI'} about this idea. It drafts the problem, assumptions and tests; you add what you want.`
           : status.state === 'cap'
-            ? `Idea Space used its $${status.cap.toFixed(2)} cap. Suggestions already made are still there.`
+            ? `${status.limited ? 'Ideas outside one project used their' : 'This project used its'} $${status.cap.toFixed(2)} daily cap. Suggestions already made are still there.`
             : status.message}
       </p>
       <button
