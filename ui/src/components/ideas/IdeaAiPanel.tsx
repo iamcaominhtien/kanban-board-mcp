@@ -348,10 +348,11 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
       await work();
     } finally {
       setBusy(null);
-      // the button pressed is gone or off now: the keyboard stays in the panel. Not when the person has moved on while
-      // it was saved: what they type must not land in the question box.
+      // the button pressed is gone or off now: the keyboard stays in the panel. Not when the person has moved on to
+      // a field while it was saved, in the page or in another draft: what they type must not land in the question box.
       const held = document.activeElement;
-      if (held === document.body || panelBox.current?.contains(held)) input.current?.focus();
+      const onButton = held?.tagName === 'BUTTON' && !!panelBox.current?.contains(held);
+      if (held === document.body || onButton) input.current?.focus();
     }
   }
 

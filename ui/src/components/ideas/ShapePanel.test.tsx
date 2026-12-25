@@ -451,6 +451,35 @@ describe('Shape with AI: nothing is lost or sent twice', () => {
     expect(document.activeElement).toBe(button('toggle'));
   });
 
+  it('leaves the keyboard in the draft field the person is typing in when an Add is saved', async () => {
+    let saved: (v: unknown) => void = () => {};
+    http.post.mockImplementation((url: string) =>
+      url.endsWith('/shape') ? ok(shaped) : new Promise((r) => (saved = r)),
+    );
+    show();
+    await draftAll();
+    fireEvent.click(button('Edit'));
+    const second = await screen.findByLabelText('Assumption 2');
+    fireEvent.click(screen.getAllByRole('button', { name: /^Add$/ })[0]);
+    await waitFor(() => expect(http.post).toHaveBeenCalledTimes(2));
+    second.focus();
+    saved({ data: idea() });
+    await screen.findByRole('button', { name: 'Add the other 2' });
+    expect(document.activeElement).toBe(screen.getByLabelText('Assumption 2'));
+  });
+
+  it('keeps the effort choice open while it passes over the size the idea has', async () => {
+    shaped = { ...by, kind: 'effort', effort: 'L', why: 'w', files: [] };
+    show({ effortGuess: 'M (AI estimate)' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Guess the effort from the code' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    fireEvent.change(await screen.findByLabelText('Effort'), { target: { value: 'M' } });
+    await screen.findByDisplayValue('M');
+    fireEvent.change(screen.getByLabelText('Effort'), { target: { value: 'S' } });
+    await screen.findByDisplayValue('S');
+    button('Use as effort guess');
+  });
+
   it('keeps the keyboard in the panel after a question is started and after Add', async () => {
     show();
     await draftAll();
