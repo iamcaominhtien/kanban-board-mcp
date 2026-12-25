@@ -17,6 +17,8 @@ export interface EditorEnv {
   onOpenTicket?: (ticketId: string) => void;
   /** The text alone on the page it sits in: a drawing's Edit button names its tool. */
   bare?: boolean;
+  /** Where a drawing edited here is saved, as its editor's header names it. */
+  saveTo?: string;
 }
 
 /** Editor environment: reference resolver and open callbacks. */

@@ -977,9 +977,10 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
   const keyState = useSyncExternalStore(keyHost.subscribe, keyHost.getSnapshot);
   const hashState = useSyncExternalStore(hashHost.subscribe, hashHost.getSnapshot);
 
+  const saveTo = sketchOwnerKind === 'idea' ? `idea “${pageTitle || 'Untitled'}”` : `Docs › ${pageTitle || 'Untitled'}`;
   const env = useMemo<EditorEnv>(
-    () => ({ projectId, currentPageId, resolver, onOpenPage, onOpenTicket, bare }),
-    [projectId, currentPageId, resolver, onOpenPage, onOpenTicket, bare],
+    () => ({ projectId, currentPageId, resolver, onOpenPage, onOpenTicket, bare, saveTo }),
+    [projectId, currentPageId, resolver, onOpenPage, onOpenTicket, bare, saveTo],
   );
 
   // inline comment highlights follow the threads and the active one

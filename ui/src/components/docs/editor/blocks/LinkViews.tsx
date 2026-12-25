@@ -369,6 +369,7 @@ export function DiagramBlockView({ node, selected, editor, getPos, updateAttribu
           label={label}
           readOnly={!editable}
           editLabel={env?.bare ? 'Edit diagram' : undefined}
+          saveTo={env?.saveTo}
           onReplace={(newId, newLabel) => updateAttributes({ id: newId, label: newLabel })}
           onChanged={(d) => d.label !== label && updateAttributes({ label: d.label })}
         />

@@ -1,3 +1,4 @@
+import { loadFailure } from '../../utils/loadFailure';
 import { useEffect, useRef, useState } from 'react';
 import { diagramSvgUrl, useDiagram, type Diagram } from '../../api/diagrams';
 import { relativeTime, actorName } from '../../utils/relativeTime';
@@ -89,8 +90,10 @@ export function DiagramEmbed({
     return (
       <span className={cls} data-testid="diagram-missing" role="note" onClick={(e) => e.stopPropagation()}>
         <span className={styles.state}>
-          <span className={styles.stateTitle}>Diagram not found</span>
-          <span className={styles.stateText}>It was deleted, or you do not have access. Alt text: “{label}”.</span>
+          <span className={styles.stateTitle}>{loadFailure(q.error, 'diagram').title}</span>
+          <span className={styles.stateText}>
+            {loadFailure(q.error, 'diagram').text} Alt text: “{label}”.
+          </span>
         </span>
       </span>
     );
