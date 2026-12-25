@@ -110,8 +110,9 @@ export default {
       const first = await bar.evaluate((el) => el.firstElementChild?.getAttribute('data-testid'));
       if (first !== 'hl-swatches') throw new Error('the colours should lead the bar, got ' + first);
       await bar.getByTestId('selection-comment').waitFor();
-      // the reader's bubble is a 292 px card: the colours, then Copy, Comment, Link, then who will see it (Reader 75)
-      expect('the bubble', await box(bar), { w: 292, radius: '12px' });
+      // the reader's bubble is a 292 px card (Reader 75): the colours, then Copy, Comment, Link, then who will see it.
+      // With the "Make idea" tile of Idea Space beside them it is 336 px (ideas/makeIdea.css).
+      expect('the bubble', await box(bar), { w: 336, radius: '12px' });
       await bar.getByTestId('selection-copy').waitFor();
       await bar.getByTestId('selection-link').waitFor();
       expect('Copy', await box(bar.getByTestId('selection-copy')), { h: 50, font: '600 11px' });
