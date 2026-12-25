@@ -422,7 +422,11 @@ export default {
 
     // Page B edits the page in its own editor and publishes (what the other person does in the conflict steps)
     const publishFromB = async (markdown) => {
-      await b.getByRole('button', { name: /^(Edit|Continue editing)$/ }).click();
+      // A and B are one person here, and a person has one draft of a page: B would now and then go on from A's
+      // unpublished text and publish it as its own, so it starts from the published page every time
+      const dropped = await b.request.delete(`${new URL(s.server.base).origin}/docs/pages/${pageId}/draft`);
+      if (!dropped.ok()) throw new Error(`could not discard A's draft: ${dropped.status()}`);
+      await b.getByRole('button', { name: 'Edit', exact: true }).click();
       await b.getByRole('textbox', { name: 'Page title' }).waitFor();
       await typeEnd(b, markdown);
       await b.getByTestId('publish').click();
