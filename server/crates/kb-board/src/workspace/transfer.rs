@@ -142,6 +142,39 @@ pub async fn keep_copy(session: &Session, from_id: &str, to_id: &str, label: &st
     Ok(to_thread(move || copy_kept(&src, &dst, &label)).await?)
 }
 
+/// Whether [`keep_copy`] could copy the folder of `from_id` into that of `to_id`, found out without writing: every
+/// file can be read and nothing that is not a folder stands where the folder has to go.
+///
+/// # Errors
+/// When it could not; the message names the path.
+pub async fn can_keep_copy(session: &Session, from_id: &str, to_id: &str) -> Result<(), Error> {
+    let settings = get_workspace_settings(session).await?;
+    let src = folder_for(&settings.root_path, from_id).await?;
+    let dst = folder_for(&settings.root_path, to_id).await?;
+    Ok(to_thread(move || check_kept(&src, &dst)).await?)
+}
+
+fn check_kept(src: &Path, dst: &Path) -> io::Result<()> {
+    if !src.is_dir() {
+        return Ok(());
+    }
+    for entry in std::fs::read_dir(src).map_err(at(src))? {
+        let entry = entry.map_err(at(src))?;
+        let from = entry.path();
+        let kind = entry.file_type().map_err(at(&from))?;
+        // only what has something to copy needs the folder
+        if (kind.is_file() || kind.is_symlink() || kind.is_dir()) && dst.exists() && !dst.is_dir() {
+            return Err(at(dst)(io::ErrorKind::NotADirectory.into()));
+        }
+        if kind.is_dir() {
+            check_kept(&from, &dst.join(entry.file_name()))?;
+        } else if kind.is_file() {
+            std::fs::File::open(&from).map_err(at(&from))?;
+        }
+    }
+    Ok(())
+}
+
 /// `error` with the path it happened on, which `std::io` leaves out.
 fn at(path: &Path) -> impl Fn(io::Error) -> io::Error + '_ {
     move |error| io::Error::new(error.kind(), format!("{}: {error}", path.display()))
@@ -251,16 +284,13 @@ fn create_new(from: &Path, to: &Path, link: bool) -> io::Result<bool> {
     created.map(|()| true)
 }
 
-/// For a file system without hard links: `to` is created new and filled, and removed again if that fails.
+/// For a file system without hard links: the name `to` is taken first, so that nothing is replaced, and the whole
+/// copy `from` then takes its place in one step: a crash leaves an empty file at most, never half of one.
 fn copy_without_links(from: &Path, to: &Path) -> io::Result<()> {
-    let mut source = std::fs::File::open(from)?;
-    let mut target = std::fs::OpenOptions::new().write(true).create_new(true).open(to)?;
-    let filled = io::copy(&mut source, &mut target).map(|_| ());
-    if filled.is_err() {
-        drop(target);
+    std::fs::OpenOptions::new().write(true).create_new(true).open(to)?;
+    std::fs::rename(from, to).inspect_err(|_| {
         let _ = std::fs::remove_file(to);
-    }
-    filled
+    })
 }
 
 /// Whether two files hold the same bytes.
@@ -337,6 +367,20 @@ mod keep_copy_tests {
         assert_eq!(refused.kind(), ErrorKind::AlreadyExists);
         assert_eq!(std::fs::read_to_string(&to).expect("read"), "uploaded meanwhile");
         assert_eq!(std::fs::read_dir(dir.path()).expect("list").count(), 2, "no temporary file is left");
+    }
+
+    #[test]
+    fn without_hard_links_the_whole_copy_takes_a_free_name() {
+        let dir = tempfile::tempdir().expect("temporary folder");
+        let (part, to) = (dir.path().join("part"), dir.path().join("to"));
+        std::fs::write(&part, "whole").expect("write");
+        super::copy_without_links(&part, &to).expect("copied");
+        assert_eq!(std::fs::read_to_string(&to).expect("read"), "whole");
+        assert!(!part.exists(), "the copy itself took the name: nothing was written a second time");
+        std::fs::write(&part, "other").expect("write");
+        let refused = super::copy_without_links(&part, &to).expect_err("refused");
+        assert_eq!(refused.kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(std::fs::read_to_string(&to).expect("read"), "whole");
     }
 
     #[test]

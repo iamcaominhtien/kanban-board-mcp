@@ -24,7 +24,7 @@ pub use files::{
     read_text_preview, read_text_preview_async, resolve_file, save_text, save_upload, save_upload_limited,
 };
 pub use sweep::{SWEEP_INTERVAL_SECONDS, sweep_expired, sweep_loop};
-pub use transfer::{keep_copy, move_to_ticket, transfer_workspace};
+pub use transfer::{can_keep_copy, keep_copy, move_to_ticket, transfer_workspace};
 
 /// What a function of this module fails with.
 #[derive(Debug)]

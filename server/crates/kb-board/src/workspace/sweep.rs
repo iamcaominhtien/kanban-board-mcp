@@ -53,7 +53,14 @@ pub async fn sweep_expired(session: &Session, dry_run: bool) -> Result<Vec<Value
         if now - owner.retention_start(found.latest) < days as f64 * 86400.0 {
             continue;
         }
-        if !dry_run {
+        if dry_run {
+            // a preview lists only what the sweep would remove: not a folder whose files could not be saved
+            if let (Owner::Ticket(ticket), Some(ideas)) = (&owner, hooks::idea_promote()) {
+                if ticket.status == "wont_do" && ideas.check_ticket_files(session, ticket).await.is_err() {
+                    continue;
+                }
+            }
+        } else {
             // a dropped ticket's files go back to its idea before its folder goes; if they cannot, the folder stays
             if let (Owner::Ticket(ticket), Some(ideas)) = (&owner, hooks::idea_promote()) {
                 if ticket.status == "wont_do" {

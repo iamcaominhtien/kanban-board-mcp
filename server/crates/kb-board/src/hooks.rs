@@ -131,6 +131,11 @@ pub trait IdeaPromoteHook: Send + Sync {
     /// Copies the Workspace files of a ticket that is being dropped or deleted back to the idea that was promoted to
     /// it, when they came from there. `Err` is the reason in words for a person: the ticket's folder must then stay.
     async fn keep_ticket_files(&self, session: &Session, ticket: &ticket::Model) -> Result<(), String>;
+
+    /// `Err` when [`Self::keep_ticket_files`] could not copy the files; writes nothing (for a preview).
+    async fn check_ticket_files(&self, _session: &Session, _ticket: &ticket::Model) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 static IDEA_PROMOTE: OnceLock<Box<dyn IdeaPromoteHook>> = OnceLock::new();

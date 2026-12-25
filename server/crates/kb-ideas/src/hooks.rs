@@ -40,6 +40,10 @@ impl kb_board::hooks::IdeaPromoteHook for Promote {
     async fn keep_ticket_files(&self, session: &Session, ticket: &ticket::Model) -> Result<(), String> {
         idea_promoted::keep_ticket_files(session, ticket).await
     }
+
+    async fn check_ticket_files(&self, session: &Session, ticket: &ticket::Model) -> Result<(), String> {
+        idea_promoted::check_ticket_files(session, ticket).await
+    }
 }
 
 /// Register idea promotion with the ticket code (once, at startup; the app calls this).

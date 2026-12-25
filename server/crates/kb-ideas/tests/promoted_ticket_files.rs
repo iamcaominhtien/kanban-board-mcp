@@ -272,7 +272,9 @@ async fn a_restore_links_again(board: &Board) {
     move_stage(&session, &idea, "parked", &park).await.expect("parked");
     set_status(&session, &first, "backlog").await;
     assert_eq!(state(&idea).await, ("parked".to_string(), None));
-    assert!(labels(&idea).await.contains(&format!("{first} was restored; not linked because the idea is parked")));
+    let why = format!("{first} was restored; not linked because the idea is parked");
+    let said = format!("{why}. A copy of its files stays on this idea");
+    assert!(labels(&idea).await.contains(&said), "{:?}", labels(&idea).await);
     move_stage(&session, &idea, "exploring", &MoveStage::default()).await.expect("unparked");
     let asked = promoted(&idea, "move", false).await.expect_err("asked");
     assert_eq!(asked, format!("{first} was already made from this idea. Create a second ticket anyway?"));
@@ -285,9 +287,8 @@ async fn a_restore_links_again(board: &Board) {
     let second = promoted(&idea, "move", true).await.expect("second");
     set_status(&session, &first, "backlog").await;
     assert_eq!(state(&idea).await, ("building".to_string(), Some(second.clone())));
-    assert!(
-        labels(&idea).await.contains(&format!("{first} was restored; not linked because the idea became {second}"))
-    );
+    let why = format!("{first} was restored; not linked because the idea became {second}");
+    assert!(labels(&idea).await.iter().any(|label| label.starts_with(&why)));
     // the first ticket goes: the files are on the idea and still on the second ticket
     assert!(delete_ticket(&session, &first).await.expect("deleted"));
     assert_eq!(board.files(&idea), ["notes.md=x"]);
@@ -305,10 +306,16 @@ async fn the_sweep_keeps_what_it_cannot_copy(board: &Board) {
     std::fs::write(board.root.join(&idea), "block").expect("blocker");
     set_status(&session, &ticket, "wont_do").await;
     board.age(&ticket, 60);
+    // the preview does not promise what the sweep will not do, and writes nothing
+    let preview = sweep_expired(&session, true).await.expect("preview");
+    assert!(!preview.iter().any(|r| r["ticket_id"] == ticket.as_str()), "{preview:?}");
     let removed = sweep_expired(&session, false).await.expect("sweep");
     assert!(!removed.iter().any(|r| r["ticket_id"] == ticket.as_str()), "{removed:?}");
     assert_eq!(board.files(&ticket), ["notes.md=from idea"]);
     std::fs::remove_file(board.root.join(&idea)).expect("unblock");
+    let preview = sweep_expired(&session, true).await.expect("preview");
+    assert!(preview.iter().any(|r| r["ticket_id"] == ticket.as_str()), "{preview:?}");
+    assert!(board.files(&idea).is_empty(), "a preview copies nothing");
     let removed = sweep_expired(&session, false).await.expect("sweep");
     assert!(removed.iter().any(|r| r["ticket_id"] == ticket.as_str()), "{removed:?}");
     assert!(!board.root.join(&ticket).exists());
