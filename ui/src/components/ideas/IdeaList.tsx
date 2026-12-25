@@ -202,6 +202,9 @@ interface ListProps {
   onOpen: (id: string) => void;
   onOpenTicket: (ticketId: string) => void;
   emptyAction?: ReactNode;
+  /** How many ideas of this scope are still in the Inbox, and the way to them: an empty list says so. */
+  waiting?: number;
+  onTriage?: () => void;
   /** Clears the search and every filter: the way back from "No idea matches". */
   onClear: () => void;
   /** Filters are on: say "no match" instead of "no ideas yet". */
@@ -218,6 +221,8 @@ export function IdeaList({
   onOpen,
   onOpenTicket,
   emptyAction,
+  waiting = 0,
+  onTriage,
   onClear,
   filtered,
 }: ListProps) {
@@ -292,7 +297,16 @@ export function IdeaList({
       <div className="is-empty">
         {/* an h3 for its style (.is-empty h3), announced as the level under the page's h1 */}
         <h3 aria-level={2}>No ideas here yet</h3>
-        <div>Press C to write one down. It goes to the Inbox first.</div>
+        {waiting > 0 ? (
+          <div>
+            {waiting === 1 ? '1 idea is' : `${waiting} ideas are`} waiting in Triage.{' '}
+            <button type="button" className="is-link" onClick={onTriage}>
+              Open Triage
+            </button>
+          </div>
+        ) : (
+          <div>Press C to write one down. It goes to the Inbox first.</div>
+        )}
         <div style={{ marginTop: 14 }}>{emptyAction}</div>
       </div>
     );
@@ -416,11 +430,29 @@ export function ReadinessLegend() {
 }
 
 /** A search or a filter that nothing matches, with the way back to every idea. */
-export function NoMatch({ onClear }: { onClear: () => void }) {
+export function NoMatch({
+  onClear,
+  archived = 0,
+  onShowArchived,
+}: {
+  onClear: () => void;
+  /** How many archived ideas the search does find, where they are not shown. */
+  archived?: number;
+  onShowArchived?: () => void;
+}) {
   return (
     <div className="is-empty">
       <h3 aria-level={2}>No idea matches</h3>
-      <div>Try another filter or search.</div>
+      {archived > 0 ? (
+        <div>
+          {archived === 1 ? '1 archived idea matches' : `${archived} archived ideas match`}.{' '}
+          <button type="button" className="is-link" onClick={onShowArchived}>
+            Show archived
+          </button>
+        </div>
+      ) : (
+        <div>Try another filter or search.</div>
+      )}
       <div style={{ marginTop: 14 }}>
         <button type="button" className="is-btn" onClick={onClear}>
           Clear search and filters
