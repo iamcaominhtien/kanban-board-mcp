@@ -36,6 +36,14 @@
      403
     ],
     [
+     "not_member",
+     403
+    ],
+    [
+     "idea_closed",
+     409
+    ],
+    [
      "conflict",
      409
     ],
