@@ -1,4 +1,4 @@
-import { useCallback, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ideaRuleError, useMoveIdea, useParkMany, useUndoIdeaMoves, useUndoMerge } from '../../api/ideas';
 import type { Idea, IdeaStage } from '../../types/idea';
 import { STAGE_LABELS } from '../../types/idea';
@@ -174,10 +174,12 @@ export function useIdeaMoves({ onPromote, onChanged, ownUndo }: Options) {
   );
 
   const close = () => setDialog(null);
+  const focusBack = useRef<number>();
+  useEffect(() => () => window.clearTimeout(focusBack.current), []);
   const finished = (advice?: FromAdvice) => (what: Undoable) => {
     close();
     // what opened the dialog can be gone with the idea: the keyboard stays where the next one is, not on the page
-    window.setTimeout(() => {
+    focusBack.current = window.setTimeout(() => {
       if (document.activeElement === document.body)
         document.querySelector<HTMLElement>('[data-testid="triage"]')?.focus();
     }, 50);

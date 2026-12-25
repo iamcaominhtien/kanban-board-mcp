@@ -216,9 +216,7 @@ export function CommentsSection({
   const working = aiRuns.find((r) => ['queued', 'starting', 'running', 'needs_input'].includes(r.state));
   const rootRef = useRef<HTMLDivElement>(null);
   const [composing, setComposing] = useState(false);
-  // A mention put in the box by Ask on a hover card
-  const [prefill, setPrefill] = useState<string | undefined>(undefined);
-  // the text of an unsent comment, put below what the open box holds
+  // the text of an unsent comment, or a mention from a hover card, put below what the open box holds
   const [added, setAdded] = useState<{ n: number; text: string }>();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [confirmId, setConfirmId] = useState<string | null>(null);
@@ -375,7 +373,6 @@ export function CommentsSection({
   }, [delivered]);
   function closeComposer() {
     setComposing(false);
-    setPrefill(undefined);
   }
   // Ask on an AI's hover card: open the box with its mention in it
   useEffect(() => {
@@ -383,16 +380,18 @@ export function CommentsSection({
       const d = (e as CustomEvent<{ ticketId: string; memberId: string }>).detail;
       const ai = d && d.ticketId === ticketId ? aiMembers.get(d.memberId) : undefined;
       if (!ai) return;
-      setPrefill(`@[${ai.name}](member:${ai.id}) `);
-      setComposing(true);
+      const mention = `@[${ai.name}](member:${ai.id}) `;
+      // the box keeps the mention as it is shown (@PM), a draft from elsewhere as it is stored
+      const box = readJson<string>(draftKey(ticketId), '');
+      if (box.includes(`@${ai.name}`) || box.includes(mention.trim())) setComposing(true);
+      else takeIntoBox(mention);
       requestAnimationFrame(() => rootRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
     };
     window.addEventListener(ASK_AI_EVENT, onAsk);
     return () => window.removeEventListener(ASK_AI_EVENT, onAsk);
-  }, [ticketId, aiMembers]);
+  }, [ticketId, aiMembers, composing]);
   const composerAi = {
     defaultAskId: aiAssignee,
-    prefill,
   };
 
   // ---- delete with 10 s undo ---------------------------------------------
@@ -870,7 +869,6 @@ export function CommentsSection({
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               {composing ? (
                 <Composer
-                  key={prefill ?? ''}
                   ticketId={ticketId}
                   projectId={projectId}
                   me={me}
@@ -1158,7 +1156,6 @@ export function CommentsSection({
           {sortOrder === 'oldest' &&
             (composing ? (
               <Composer
-                key={prefill ?? ''}
                 ticketId={ticketId}
                 projectId={projectId}
                 me={me}

@@ -1017,6 +1017,13 @@ html[data-theme='bw'] .is-dot-disproved:not(.is-dot-sel, :hover) {
   color: var(--color-text-pri);
   margin-bottom: 4px;
 }
+/* The log's own empty state is a card (board research-log 10). */
+.is-empty.is-log-empty {
+  padding: 16px 18px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  text-align: left;
+}
 
 /* ── dialogs ── */
 

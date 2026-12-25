@@ -26,6 +26,15 @@ function split(node: JSONContent): JSONContent[] {
       run = [];
       return;
     }
+    // the spaces that stood against the picture would open or close a line of their own
+    const ends = [0, run.length - 1];
+    run = run
+      .map((n, i) => {
+        if (n.type !== 'text' || !ends.includes(i)) return n;
+        const text = (n.text ?? '').replace(i === 0 ? /^ +/ : /(?!)/, '');
+        return { ...n, text: i === run.length - 1 ? text.replace(/ +$/, '') : text };
+      })
+      .filter((n) => n.type !== 'text' || n.text);
     // the first piece stays the block it was (a comment or link points at its id); what follows is plain text
     out.push(first ? { ...node, content: run } : { type: 'paragraph', attrs: { blockId: null }, content: run });
     first = false;

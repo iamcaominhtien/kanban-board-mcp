@@ -52,6 +52,12 @@ describe('what the editor cannot hold (gh-390)', () => {
     for (const word of ['see', 'now', 'u.png', 'http://l.example']) expect(JSON.stringify(doc)).toContain(word);
   });
 
+  it('leaves no stray space where the picture was taken out', () => {
+    const doc = fitEditor(markdownToDoc('see ![x](u.png) now'));
+    const lines = (doc.content ?? []).map((b) => (b.content ?? []).map((n) => n.text ?? '').join(''));
+    expect(lines).toEqual(['see', '', 'now']);
+  });
+
   it('leaves a page it can hold as it is', () => {
     const doc = markdownToDoc('# T\n\n![x](u.png)\n\n> q\n\n- a');
     expect(fitEditor(doc)).toBe(doc);

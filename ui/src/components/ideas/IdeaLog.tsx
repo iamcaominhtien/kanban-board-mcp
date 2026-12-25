@@ -835,7 +835,7 @@ export function IdeaLog({
         </div>
       )}
       {list.isSuccess && all.length === 0 && (
-        <div className="is-empty">
+        <div className="is-empty is-log-empty">
           <h3>Nothing logged yet</h3>
           <div>
             Write down what you find, try or decide while you explore. It is the memory of how the idea got here.

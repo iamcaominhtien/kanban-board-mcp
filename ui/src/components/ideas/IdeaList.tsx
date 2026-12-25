@@ -205,6 +205,9 @@ interface ListProps {
   /** How many ideas of this scope are still in the Inbox, and the way to them: an empty list says so. */
   waiting?: number;
   onTriage?: () => void;
+  /** How many ideas of this scope are archived, and the way to them: an empty list says so. */
+  archived?: number;
+  onShowArchived?: () => void;
   /** Clears the search and every filter: the way back from "No idea matches". */
   onClear: () => void;
   /** Filters are on: say "no match" instead of "no ideas yet". */
@@ -223,6 +226,8 @@ export function IdeaList({
   emptyAction,
   waiting = 0,
   onTriage,
+  archived = 0,
+  onShowArchived,
   onClear,
   filtered,
 }: ListProps) {
@@ -302,6 +307,13 @@ export function IdeaList({
             {waiting === 1 ? '1 idea is' : `${waiting} ideas are`} waiting in Triage.{' '}
             <button type="button" className="is-link" onClick={onTriage}>
               Open Triage
+            </button>
+          </div>
+        ) : archived > 0 ? (
+          <div>
+            {archived === 1 ? '1 idea is' : `${archived} ideas are`} archived.{' '}
+            <button type="button" className="is-link" onClick={onShowArchived}>
+              Show archived
             </button>
           </div>
         ) : (

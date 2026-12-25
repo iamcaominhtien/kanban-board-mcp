@@ -1333,6 +1333,7 @@ export function DocsEditScreen({
             pageChanged={false}
             readOnly={false}
             words={{
+              title: 'Another version of your text is kept here.',
               hint: `The editor shows the saved draft. Putting yours back keeps that one here, so you can swap again.${
                 asideCopy.title === title ? '' : ` The title you typed: “${asideCopy.title}”.`
               }`,

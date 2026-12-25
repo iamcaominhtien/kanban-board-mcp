@@ -217,6 +217,18 @@ function openCommentAt(node: PlacedNode, source: string): number {
   return -1;
 }
 
+/** Put between `<!` and `--` so the parser reads words; never shown, `dropStandIn` takes it out again. */
+const STAND_IN = '\uE000';
+
+function dropStandIn(node: object): void {
+  const fields = node as Record<string, unknown>;
+  for (const key of ['value', 'alt', 'title', 'url', 'lang', 'meta', 'label', 'identifier']) {
+    const v = fields[key];
+    if (typeof v === 'string') fields[key] = v.split(STAND_IN).join('');
+  }
+  for (const child of (fields.children as object[] | undefined) ?? []) dropStandIn(child);
+}
+
 /**
  * Remark plugin for the read views: a comment left open (no `-->`) is words, not a block that runs to the end of the
  * text and takes all of it out of sight. The Docs converters keep the same rule (`richdoc/htmlComments.ts`).
@@ -225,14 +237,14 @@ export function remarkOpenCommentStaysWords(this: unknown) {
   const processor = this as { parser: (source: string, file: unknown) => PlacedNode };
   const parse = processor.parser;
   processor.parser = (source, file) => {
-    let text = source;
-    let tree = parse(text, file);
-    // each pass writes one `<!--` as words, so the text after it is read as Markdown again
-    for (let at = openCommentAt(tree, text); at >= 0; at = openCommentAt(tree, text)) {
-      text = `${text.slice(0, at)}\\${text.slice(at)}`;
-      tree = parse(text, file);
-    }
-    return tree;
+    const tree = parse(source, file);
+    const at = openCommentAt(tree, source);
+    if (at < 0) return tree;
+    // with no `-->` after this one, none after any later `<!--` either: one more pass reads them all as words
+    // (one pass each froze the page on a few hundred of them)
+    const fixed = parse(source.slice(0, at) + source.slice(at).split('<!--').join(`<!${STAND_IN}--`), file);
+    dropStandIn(fixed);
+    return fixed;
   };
 }
 

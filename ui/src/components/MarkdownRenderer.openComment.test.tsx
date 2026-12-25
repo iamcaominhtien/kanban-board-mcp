@@ -35,4 +35,12 @@ describe('a comment left open in a read view (gh-390, K17)', () => {
     expect(c.querySelector('code')?.textContent).toBe('<!--\n');
     expect(read('a <!-- hidden --> b\n\n<!-- hidden too -->').textContent).not.toContain('hidden');
   });
+
+  it('reads hundreds of them without taking seconds each', () => {
+    const before = performance.now();
+    const text = read(Array.from({ length: 1000 }, (_, i) => `<!-- a${i}`).join('\n')).textContent!;
+    expect(performance.now() - before).toBeLessThan(5000);
+    expect(text).toContain('<!-- a999');
+    expect(text).not.toContain('\uE000');
+  });
 });

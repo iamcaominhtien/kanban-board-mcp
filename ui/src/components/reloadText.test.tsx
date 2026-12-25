@@ -11,8 +11,9 @@ vi.mock('./sketch/useSketchStarter', () => ({ useSketchStarter: () => ({ availab
 vi.mock('./canvas/useCanvasStarter', () => ({ useCanvasStarter: () => ({ available: false }) }));
 vi.mock('./ai/MentionPlan', () => ({ MentionPlan: () => null }));
 vi.mock('./ai/ComposerAi', () => ({ AskSplit: () => null, mentionedAi: () => [] }));
+const aiTeam = vi.hoisted(() => new Map<string, object>());
 vi.mock('./ai/aiUi', () => ({
-  useAiBoardState: () => ({ members: new Map() }),
+  useAiBoardState: () => ({ members: aiTeam }),
   AiAvatar: () => null,
 }));
 vi.mock('./ai/useMentionList', () => ({ useAiSuggest: () => [] }));
@@ -23,6 +24,7 @@ vi.mock('./ai/editor/useEditorAi', () => ({
 }));
 
 import type { DocsPage } from '../types/docs';
+import { ASK_AI_EVENT } from './ai/AiTicketContext';
 import { CommentsSection } from './CommentsSection';
 import { Composer } from './comments/Composer';
 import { draftKey } from './comments/commentUtils';
@@ -69,6 +71,25 @@ describe('an unsent ticket comment', () => {
     fireEvent.click(screen.getByTestId('comment-draft-discard'));
     expect(localStorage.getItem(draftKey('KAN-1'))).toBeNull();
     expect(screen.getByTestId('comment-collapsed').textContent).toContain('Add a comment');
+  });
+
+  it('adds the mention of Ask to the draft it has, once, and never replaces it (gh-390)', () => {
+    aiTeam.set('m2', { id: 'm2', name: 'PM', kind: 'ai', status: { code: 'ready' } });
+    localStorage.setItem(draftKey('KAN-1'), JSON.stringify('half a thought'));
+    section();
+    const ask = () =>
+      act(() => {
+        window.dispatchEvent(new CustomEvent(ASK_AI_EVENT, { detail: { ticketId: 'KAN-1', memberId: 'm2' } }));
+      });
+    const box = () => screen.getByTestId('comment-textarea') as HTMLTextAreaElement;
+    ask();
+    expect(box().value).toBe('half a thought\n\n@PM ');
+    ask();
+    expect(box().value).toBe('half a thought\n\n@PM ');
+    fireEvent.change(box(), { target: { value: 'typed over' } });
+    ask();
+    expect(box().value).toBe('typed over\n\n@PM ');
+    aiTeam.clear();
   });
 
   it('puts an unsent comment under what the box holds, open or closed (gh-390, K5)', async () => {

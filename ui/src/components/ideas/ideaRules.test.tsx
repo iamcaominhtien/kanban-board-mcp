@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { AssumptionImpact, AssumptionState, IdeaActivityEntry, IdeaReadiness } from '../../types/idea';
@@ -208,6 +209,11 @@ describe('what Activity and an archived idea say (gh-390, K6 and K12)', () => {
     const archive = (author: string) => entry({ kind: 'stage', author, meta: { from: 'inbox', to: 'archived' } });
     expect(archivedBy({ activityTrail: [archive('An'), archive('Mia')] })).toBe('Mia');
     expect(archivedBy({ activityTrail: [archive('user')] })).toBe('you');
+    // a named person reads "you" for their own only, never for what somebody without a name did
+    localStorage.setItem('kanbanActor', 'Mia');
+    expect(archivedBy({ activityTrail: [archive('mia')] })).toBe('you');
+    expect(archivedBy({ activityTrail: [archive('user')] })).toBe('someone else');
+    localStorage.removeItem('kanbanActor');
     expect(archivedBy({ activityTrail: [entry({ kind: 'merge', author: 'Mia' })] })).toBeNull();
     expect(archivedBy({ activityTrail: [] })).toBeNull();
   });

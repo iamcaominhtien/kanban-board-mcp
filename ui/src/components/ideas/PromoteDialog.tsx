@@ -72,7 +72,6 @@ const COLUMNS = [
 /** How long the answer to the second-ticket question stays off after the question appears. */
 const ARM_DELAY_MS = 700;
 
-/** Promote: a preview of the ticket before anything is created. Nothing is written until Create. */
 /** The small dialog that picks the project of the ticket (design/images/idea-promote-migration/12). */
 function ProjectChoice({
   title,
@@ -146,6 +145,7 @@ function ProjectChoice({
   );
 }
 
+/** Promote: a preview of the ticket before anything is created. Nothing is written until Create. */
 export function PromoteDialog({ idea, projects, onClose, onOpenTicket, onPromoted, onTestFirst }: Props) {
   const toast = useToast();
   const promote = usePromoteIdea();
@@ -418,7 +418,8 @@ export function PromoteDialog({ idea, projects, onClose, onOpenTicket, onPromote
                 }}
                 aria-label="Project"
               >
-                <option value="">Choose a project…</option>
+                {/* taking the choice back would drop the dialog, and what was typed in it, for the small one */}
+                {!target && <option value="">Choose a project…</option>}
                 {projects.map((x) => (
                   <option key={x.id} value={x.id}>
                     {x.id === idea.projectId ? `${x.name} (the idea’s project)` : x.name}

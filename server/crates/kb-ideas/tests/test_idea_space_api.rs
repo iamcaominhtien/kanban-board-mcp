@@ -892,6 +892,12 @@ async fn an_impact_change_says_from_what_it_was_to_what() {
     let entry = entry.clone().find(|e| e["kind"] == "assumption").expect("entry");
     assert_eq!(entry["label"], "Assumption edited");
     assert_eq!((&entry["meta"]["impact_from"], &entry["meta"]["impact_to"]), (&json!("low"), &json!("high")));
+    // with the status changed in the same edit, the trail says the status: the impact would hide it
+    let both = json!({"impact": "medium", "status": "validated"});
+    let edited = c.patch(&format!("{API}/{i}/assumption-records/{a}"), both).await.json();
+    let entry = edited["activity_trail"].as_array().expect("trail").iter().rev();
+    let entry = entry.clone().find(|e| e["kind"] == "assumption").expect("entry");
+    assert_eq!((&entry["meta"]["to"], entry["meta"].get("impact_from")), (&json!("validated"), None));
 }
 
 // ── promote and the ticket side ────────────────────────────────────────────

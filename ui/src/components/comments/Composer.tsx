@@ -40,9 +40,7 @@ interface Props {
   /** Called with the comment text, and how to send it when the person chose (the Ask button). */
   onSubmit: (text: string, opts?: SendOpts) => void;
   onCancel: () => void;
-  /** Starting text for a new comment (a mention put there by Ask on a hover card); replaces the saved draft. */
-  prefill?: string;
-  /** Text to put below what is in the box ("Edit" on an unsent comment); a new `n` adds it once. */
+  /** Text to put below what is in the box ("Edit" on an unsent comment, Ask on a hover card); a new `n` adds it once. */
   added?: { n: number; text: string };
   /** The team the Send to button offers first (the ticket's AI assignee). */
   defaultAskId?: string | null;
@@ -95,7 +93,6 @@ const kb = {
  * @param props.autoFocus - Focus the box on mount.
  * @param props.onSubmit - Called with the comment text and, when chosen, how to send it (the Ask button).
  * @param props.onCancel - Called when the box is dismissed.
- * @param props.prefill - Starting text for a new comment (replaces the saved draft).
  * @param props.defaultAskId - AI member the Ask button asks first.
  */
 export function Composer({
@@ -108,12 +105,11 @@ export function Composer({
   autoFocus = true,
   onSubmit,
   onCancel,
-  prefill,
   added,
   defaultAskId,
 }: Props) {
   // the box shows a mention as @PM; the comment is saved with the member's id (`stored`)
-  const [start] = useState(() => (editing ? initial : (prefill ?? readJson<string>(draftKey(ticketId), ''))));
+  const [start] = useState(() => (editing ? initial : readJson<string>(draftKey(ticketId), '')));
   const [text, setText] = useState(() => toFriendly(start));
   const people = useMemo(
     () => [...members, ...mentionRefs(start), ...mentionRefs(added?.text ?? '')],

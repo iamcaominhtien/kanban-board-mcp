@@ -304,5 +304,8 @@ describe('the project of the ticket (board promote F)', () => {
     pick('p2');
     fireEvent.click(button('Continue'));
     expect(screen.getByRole('dialog', { name: 'Promote to ticket' })).toBeTruthy();
+    // no way back to "no project": it would swap the preview, with what was typed in it, for the small dialog
+    const project = screen.getByRole('combobox', { name: 'Project' }) as HTMLSelectElement;
+    expect([...project.options].map((o) => o.value)).not.toContain('');
   });
 });

@@ -424,7 +424,7 @@ export function WorkspaceSection({ ticketId, readOnly = false, viewOnly = false,
             !readOnly && (
               <button
                 type="button"
-                className={styles.actionBtn}
+                className={`${styles.actionBtn} ${styles.primaryBtn}`}
                 onClick={() => initMut.mutate(undefined, { onError: fail })}
                 disabled={initMut.isPending}
               >

@@ -648,6 +648,8 @@ export function IdeaSpace({
                 onClear={clearFilters}
                 waiting={inboxHere}
                 onTriage={() => setTriage(true)}
+                archived={bucket?.stages.archived ?? 0}
+                onShowArchived={() => setStage('archived')}
                 emptyAction={
                   <button type="button" className="is-btn is-btn-primary" onClick={newIdea}>
                     New idea
