@@ -1,3 +1,4 @@
+import { textAttachments } from '../utils/ticketAttachments';
 import { useDialogFocus } from '../hooks/useDialogFocus';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { IdeaBulb, TestsAssumption, useIdeaLinks } from './ideas/ideaLinks';
@@ -45,9 +46,7 @@ import { CommentsSection } from './CommentsSection';
 import { MarkdownEditor } from './MarkdownEditor';
 import { itemFromUpload, usePreview } from './preview/PreviewContext';
 import { SketchOwnerContext } from './sketch/SketchContext';
-import { sketchIdOf } from './sketch/sketchRefs';
 import { CanvasOwnerContext } from './canvas/CanvasContext';
-import { canvasRefOf } from './canvas/canvasRefs';
 import { FileCategoryIcon, getFileTypeMeta, formatFileSize } from '../utils/fileIcons';
 import { AcceptanceCriteriaSection } from './AcceptanceCriteriaSection';
 import { RelationsSection } from './RelationsSection';
@@ -2401,61 +2400,12 @@ function TicketModalInner({
 
                         {/* Consolidated Attachments Zone (matching Attachments.dc.html - placed after Comments) */}
                         {(() => {
-                          interface ExtractedAttachment {
-                            type: 'image' | 'file';
-                            name: string;
-                            src: string;
-                            origin: string;
-                            size?: number;
-                          }
-
-                          const allAttachments: ExtractedAttachment[] = [];
-
-                          function scanText(text: string, origin: string) {
-                            if (!text) return;
-                            // Images: ![alt](url)
-                            const imgRegex = /!\[(.*?)\]\((.*?)\)/g;
-                            let m: RegExpExecArray | null;
-                            while ((m = imgRegex.exec(text)) !== null) {
-                              const [, alt, rawSrc] = m;
-                              // a sketch is attached as its PNG
-                              const sketchId = sketchIdOf(rawSrc);
-                              // a canvas is attached as its overview picture
-                              const canvasRef = canvasRefOf(rawSrc);
-                              const src = sketchId
-                                ? `/uploads/sketches/${sketchId}.png`
-                                : canvasRef
-                                  ? `/uploads/canvases/${canvasRef.id}/overview.png`
-                                  : rawSrc;
-                              // a diagram has no picture file to list: it is drawn where it stands in the text
-                              if (src && !src.startsWith('uploading:') && !src.startsWith('diagram:')) {
-                                allAttachments.push({
-                                  type: 'image',
-                                  name: alt || 'image',
-                                  src,
-                                  origin,
-                                });
-                              }
-                            }
-                            // Non-image files: [name](url) not preceded by !
-                            const linkRegex = /(?<!!)\[([^\]]+)\]\(([^)]+)\)/g;
-                            while ((m = linkRegex.exec(text)) !== null) {
-                              const [, name, src] = m;
-                              if (src && (src.startsWith('/uploads/') || src.includes('/uploads/'))) {
-                                allAttachments.push({
-                                  type: 'file',
-                                  name: name || 'file',
-                                  src,
-                                  origin,
-                                });
-                              }
-                            }
-                          }
-
-                          scanText(ticket.description || '', 'in Description');
-                          (ticket.comments || []).forEach((c) => {
-                            scanText(c.text || '', `in comment · ${c.author || 'user'}`);
-                          });
+                          const allAttachments = [
+                            ...textAttachments(ticket.description || '', 'in Description'),
+                            ...(ticket.comments || []).flatMap((c) =>
+                              textAttachments(c.text || '', `in comment · ${c.author || 'user'}`),
+                            ),
+                          ];
 
                           if (allAttachments.length === 0 && uploadingFiles.length === 0) return null;
 
