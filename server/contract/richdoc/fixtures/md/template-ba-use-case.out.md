@@ -1,4 +1,4 @@
-## Use case: <goal, as a verb phrase>
+## Use case: &lt;goal, as a verb phrase>
 
 - **Primary actor:** who wants the goal.
 - **Other actors / systems:** who else takes part.

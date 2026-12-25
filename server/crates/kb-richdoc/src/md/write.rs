@@ -1364,7 +1364,7 @@ fn is_fence_line(line: &str) -> bool {
 /// `pictureLinkAddress`: a picture's link as `[![alt](picture)](address)` can hold it.
 ///
 /// Parentheses in pairs stay; with one that has no partner, or pairs inside pairs, all of them are percent-encoded,
-/// as is white space, or the address would be cut there.
+/// as are white space, `<` and `>`, or the address would be cut or misread there.
 fn picture_link_address(href: &str) -> String {
     let mut depth = 0i32;
     let mut paired = true;
@@ -1382,7 +1382,7 @@ fn picture_link_address(href: &str) -> String {
     let encode_parens = !paired || depth != 0;
     let mut out = String::with_capacity(href.len());
     for c in trim(href).chars() {
-        if is_space(c) || (encode_parens && matches!(c, '(' | ')')) {
+        if is_space(c) || matches!(c, '<' | '>') || (encode_parens && matches!(c, '(' | ')')) {
             let mut buf = [0u8; 4];
             for byte in c.encode_utf8(&mut buf).bytes() {
                 out.push_str(&format!("%{byte:02X}"));
@@ -1394,71 +1394,50 @@ fn picture_link_address(href: &str) -> String {
     out
 }
 
-/// One attribute of a tag, as marked (CommonMark) reads it.
-const ATTRIBUTE: &str = r#"\s+[A-Za-z_:][A-Za-z0-9_.:-]*(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?"#;
-
-/// The patterns of `readsAsTag`, each read from just after a `<`.
-struct TagRules {
-    /// A whole tag or autolink.
-    tag: Regex,
-    /// A tag the line ends in the middle of.
-    open: Regex,
-    /// What HTML may start a block with at the start of a line.
-    block_start: Regex,
-    /// `<!--`, `<!DOCTYPE`, `<![CDATA[` and `<?`.
-    declaration: Regex,
-    /// A line that so far holds only the markers of a quote, a list item or a heading.
-    only_markers: Regex,
+/// A line so far holding only the markers of quotes, list items, tasks or headings: HTML can start a block there.
+fn only_markers(before: &str) -> bool {
+    static RULE: OnceLock<Regex> = OnceLock::new();
+    RULE.get_or_init(|| Regex::new(r"^(?:[\s>]|(?:[-*+]|[0-9]+[.)]|#{1,6}|\[[ xX]\])\s)*$").expect("a fixed pattern"))
+        .is_match(before)
 }
 
-fn tag_rules() -> &'static TagRules {
-    static RULES: OnceLock<TagRules> = OnceLock::new();
-    let re = |p: &str| Regex::new(p).expect("a fixed pattern");
-    RULES.get_or_init(|| TagRules {
-        tag: re(&format!(
-            r"^(?:/[A-Za-z][A-Za-z0-9_:-]*\s*>|[A-Za-z][A-Za-z0-9_:-]*(?:{ATTRIBUTE})*\s*/?>|[A-Za-z][A-Za-z0-9+.-]{{1,31}}:[^\s<>]*>|[A-Za-z0-9_.!#$%&'*+/=?^`{{|}}~-]+@[A-Za-z0-9_.-]+>)"
-        )),
-        open: re(&format!(
-            r#"^/?[A-Za-z][A-Za-z0-9_:-]*(?:{ATTRIBUTE})*(?:\s+[A-Za-z0-9_.:-]+\s*=\s*["'][^"'>]*)?\s*/?$"#
-        )),
-        block_start: re(r"^/?[A-Za-z][A-Za-z0-9_-]*(?:[\s/>]|$)"),
-        declaration: re(r"^(?:!(?:--|\[CDATA\[|[A-Za-z])|\?)"),
-        only_markers: re(r"^[\s>]*(?:(?:[-*+]|[0-9]+[.)]|#{1,6})\s+)?$"),
-    })
+/// Where a line's `<` may be closed: what is known about the text after it.
+#[derive(Clone, Copy)]
+struct Closing {
+    /// Byte offset of the line's last `>` or `&gt;`.
+    last: Option<usize>,
+    /// A later line of the same paragraph holds one.
+    later: bool,
 }
 
-fn decoded(s: &str) -> String {
-    s.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
-}
-
-/// Whether the `<` written between `before` and `after` must stay `&lt;`: raw, it would be read as HTML and not as the
-/// text typed. `closed_later`: a later line of the same paragraph holds a `>`.
-fn reads_as_tag(before: &str, after: &str, closed_later: bool) -> bool {
-    let rules = tag_rules();
-    let rest = decoded(after);
-    rules.declaration.is_match(&rest)
-        || rules.tag.is_match(&rest)
-        || (rules.only_markers.is_match(before) && rules.block_start.is_match(&rest))
-        || (closed_later && rules.open.is_match(&rest))
+/// Whether the `<` at byte `at` of `line`, written `&lt;`, must stay so: raw, it could be read as HTML and not as the
+/// text typed. That is before `!`, `?` or `/`, and before a letter that starts a block or has a `>` somewhere after it.
+fn stays_escaped(line: &str, at: usize, closing: Closing) -> bool {
+    match line[at + "&lt;".len()..].chars().next() {
+        Some('!' | '?' | '/') => true,
+        Some(c) if c.is_ascii_alphabetic() => {
+            closing.later || closing.last.is_some_and(|gt| gt > at) || only_markers(&line[..at])
+        }
+        _ => false,
+    }
 }
 
 /// Undoes the entities of `line[from..to]`, a stretch outside code.
-fn unescape_part(line: &str, from: usize, to: usize, closed_later: bool) -> String {
+fn unescape_part(line: &str, from: usize, to: usize, closing: Closing) -> String {
     let part = &line[from..to];
     let mut a = String::with_capacity(part.len());
     let mut done = 0;
     for (i, entity) in part.match_indices("&lt;") {
         a.push_str(&part[done..i]);
-        let stays = reads_as_tag(&line[..from + i], &line[from + i + entity.len()..], closed_later);
-        a.push_str(if stays { entity } else { "<" });
+        a.push_str(if stays_escaped(line, from + i, closing) { entity } else { "<" });
         done = i + entity.len();
     }
     a.push_str(&part[done..]);
     a.replace("&gt;", ">").replace("&amp;", "&")
 }
 
-/// `cleanEditorMarkdown`: undo the editor's `&amp;`, `&lt;` and `&gt;` outside code, but for a `<` that would be read
-/// as a tag or a comment.
+/// `cleanEditorMarkdown`: undo the editor's `&amp;`, `&lt;` and `&gt;` outside code, but for a `<` that could be read
+/// as HTML.
 pub fn clean_editor_markdown(md: &str) -> String {
     let lines: Vec<&str> = md.split('\n').collect();
     // for each line, whether a later line of its paragraph holds a `>` (a quote's own markers aside)
@@ -1477,15 +1456,16 @@ pub fn clean_editor_markdown(md: &str) -> String {
             out.push((*line).to_string());
         } else {
             let mut s = String::with_capacity(line.len());
+            let closing = Closing { last: line.rfind('>').max(line.rfind("&gt;")), later: closed_later[n] };
             let mut at = 0;
             loop {
                 let code =
                     line[at..].find('`').and_then(|a| line[at + a + 1..].find('`').map(|b| (at + a, at + a + b + 2)));
                 let Some((open, close)) = code else {
-                    s.push_str(&unescape_part(line, at, line.len(), closed_later[n]));
+                    s.push_str(&unescape_part(line, at, line.len(), closing));
                     break;
                 };
-                s.push_str(&unescape_part(line, at, open, closed_later[n]));
+                s.push_str(&unescape_part(line, at, open, closing));
                 s.push_str(&line[open..close]);
                 at = close;
             }

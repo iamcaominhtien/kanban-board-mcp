@@ -150,28 +150,37 @@ export function Composer({
   // Text already sent: the box stays open while the comment is posted, and a save still waiting must not put
   // that text back as the draft (it came back the next time the box was opened)
   const sentText = useRef<string | null>(null);
+  // what the last Send took with it: it stays in the box until that comment arrives. `text` is null once the box no
+  // longer starts with it, which is the person writing something else.
+  const onItsWay = useRef<{ text: string | null; chips: string[] } | null>(null);
   useEffect(() => {
     if (!added || added.n === taken.current) return;
     taken.current = added.n;
     const more = toFriendly(added.text);
     // what the box still shows of a comment on its way is not draft: that comment is kept as unsent until it arrives
-    const sent = sentText.current;
-    if (sent !== null) {
-      sentText.current = null;
-      setChips((all) => all.filter((c) => c.status !== 'done'));
-    }
+    const sent = onItsWay.current;
+    onItsWay.current = null;
+    sentText.current = null;
+    if (sent) setChips((all) => all.filter((c) => !sent.chips.includes(c.id)));
     setText((now) => {
-      const box = sent !== null && (now === sent || now.startsWith(`${sent}\n`)) ? now.slice(sent.length).trim() : now;
-      return !box.trim() || box.trim() === more.trim() ? more : `${box}\n\n${more}`;
+      const took = sent?.text;
+      const gone = !!took && now.startsWith(took) && /^(\s|$)/.test(now.slice(took.length));
+      const box = gone ? now.slice(took.length).trim() : now;
+      const next = !box.trim() || box.trim() === more.trim() ? more : `${box}\n\n${more}`;
+      // written here too: a text equal to what the box held changes nothing, and the send cleared the draft
+      if (!editing) writeJson(draftKey(ticketId), next.trim() ? next : null);
+      return next;
     });
     setTab('write');
     ta.current?.focus();
-  }, [added]);
+  }, [added, editing, ticketId]);
 
   // the draft is kept per ticket on this device while typing
   const draftTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     if (editing) return;
+    const took = onItsWay.current?.text;
+    if (took && !text.startsWith(took)) onItsWay.current!.text = null;
     if (sentText.current !== null && text === sentText.current) return;
     sentText.current = null;
     // stored at once: a reload can come before any pause
@@ -290,6 +299,7 @@ export function Composer({
       if (draftTimer.current) clearTimeout(draftTimer.current);
       draftTimer.current = null;
       sentText.current = text;
+      onItsWay.current = { text, chips: chips.filter((c) => c.status === 'done').map((c) => c.id) };
       writeJson(draftKey(ticketId), null);
       setSaved(false);
     }

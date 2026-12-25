@@ -46,7 +46,7 @@ Idea Space is rebuilt. Read **Upgrading** first if you already use it or if your
 - **Ask** on an AI team's card adds its mention to your unsent comment instead of replacing it.
 - A picture added to an idea page keeps its file name, extension included.
 - A picture that links somewhere (`[![a](picture)](address)`) keeps its address when its page is edited, in Docs and on idea pages, and the API and MCP tools return it with the link.
-- A `<` typed before a letter, as in `x<y`, stays `<` in Docs and idea Markdown instead of coming back as `&lt;`.
+- A `<` as in `x<y` stays `<` in Docs and idea Markdown instead of coming back as `&lt;`, unless it could be read as HTML.
 - People whose name is not plain ASCII are recognised, in the web app and the desktop app.
 
 ## [5.11.0] - 2026-12-24

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { cleanEditorMarkdown } from '../utils/docsMarkdown';
 import { describe, expect, it } from 'vitest';
 import { docToMarkdown, markdownToDoc, seqIds } from '.';
 import { fitEditor } from './fitEditor';
@@ -75,13 +76,15 @@ describe('a typed `<` is stored as `<` unless it would be read as HTML', () => {
       }),
     );
 
-  it.each(['a < b', 'x<5', '<-', 'x<y', 'if x<y then, a>b', 'nhỏ hơn <5, 価格<100', 'a </ b', 'n<m'])('%s', (text) => {
+  it.each(['a < b', 'x<5', '<-', 'x<y', 'if x<y then', 'nhỏ hơn <5, 価格<100', 'n<m'])('%s', (text) => {
     expect(stored(text)).toBe(text);
     expect(keptToDoc(text).content?.[0]?.content?.[0]?.text).toBe(text);
   });
 
   it.each([
     'List<String> ok',
+    'if x<y then, a>b',
+    'a </ b',
     '<div> here',
     'a <b>x</b>',
     '</p>',
@@ -98,5 +101,39 @@ describe('a typed `<` is stored as `<` unless it would be read as HTML', () => {
         .content?.[0]?.content?.map((n) => n.text)
         .join(''),
     ).toBe(text);
+  });
+});
+
+describe('a `<` never costs the formatting or the words around it', () => {
+  const bold = (text: string) => ({ type: 'text', text, marks: [{ type: 'bold' }] });
+  const plain = (text: string) => ({ type: 'text', text });
+  const br = { type: 'hardBreak' };
+  const words = (nodes: { type?: string; text?: string; marks?: { type: string }[] }[] = []) =>
+    nodes.filter((n) => n.type === 'text').map((n) => [n.text, n.marks?.map((m) => m.type) ?? []]);
+
+  it.each([
+    [[bold('a<b'), plain(' and c>d')]],
+    [[plain('x<y '), bold('bold'), plain(' z>w')]],
+    [[bold('q <a'), br, plain('b>c')]],
+    [[bold('<a title="it\'s'), br, bold('ok">z')]],
+    [[plain('<a href='), br, plain('"x">w')]],
+    [[plain('<a title="x>y'), br, plain('z">w')]],
+  ])('%j', (content) => {
+    const md = docToKept(keptSchema().nodeFromJSON({ type: 'doc', content: [{ type: 'paragraph', content }] }));
+    expect(words(keptToDoc(md).content?.[0]?.content as never)).toEqual(words(content));
+  });
+
+  it.each(['- - &lt;div here', '- > &lt;div here', '> 1. > &lt;script', '- [ ] &lt;table x', '## &lt;pre'])(
+    'stays escaped where it would start a block: %s',
+    (md) => {
+      expect(cleanEditorMarkdown(md)).toBe(md);
+    },
+  );
+
+  it('takes a long line of them in one pass', () => {
+    const line = `x ${'a&lt;b '.repeat(20000)}`;
+    const started = performance.now();
+    expect(cleanEditorMarkdown(line)).toBe(line.replace(/&lt;/g, '<'));
+    expect(performance.now() - started).toBeLessThan(1000);
   });
 });

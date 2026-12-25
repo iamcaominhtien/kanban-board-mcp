@@ -20,5 +20,5 @@ export function markdownAddress(href: string): string {
  * @param href - The address the picture links to.
  */
 export function pictureLinkAddress(href: string): string {
-  return markdownAddress(href.trim()).replace(/\s/g, (c) => encodeURIComponent(c));
+  return markdownAddress(href.trim()).replace(/[\s<>]/g, (c) => encodeURIComponent(c));
 }

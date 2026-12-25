@@ -35,6 +35,9 @@ fn an_address_is_written_so_that_it_reads_back() {
     let image = json!({"type": "image", "attrs": {"src": "/x.png", "alt": "a", "href": "https://e.com/a b)"}});
     let doc = json!({"type": "doc", "content": [image]});
     assert_eq!(doc_to_markdown(&doc).trim(), "[![a](/x.png)](https://e.com/a%20b%29)");
+    let angle = json!({"type": "image", "attrs": {"src": "/x.png", "alt": "a", "href": "<x>"}});
+    let doc = json!({"type": "doc", "content": [angle]});
+    assert_eq!(doc_to_markdown(&doc).trim(), "[![a](/x.png)](%3Cx%3E)");
 }
 
 #[test]
@@ -56,12 +59,14 @@ fn written(text: &str) -> String {
 
 #[test]
 fn a_typed_angle_bracket_stays_unless_it_would_be_read_as_html() {
-    for text in ["a < b", "x<5", "<-", "x<y", "if x<y then, a>b", "nhỏ hơn <5, 価格<100", "a </ b", "n<m"] {
+    for text in ["a < b", "x<5", "<-", "x<y", "if x<y then", "nhỏ hơn <5, 価格<100", "n<m"] {
         assert_eq!(written(text), text);
         assert_eq!(read(text)["content"][0]["content"][0]["text"], text);
     }
     for text in [
         "List<String> ok",
+        "if x<y then, a>b",
+        "a </ b",
         "<div> here",
         "a <b>x</b>",
         "</p>",
@@ -73,4 +78,37 @@ fn a_typed_angle_bracket_stays_unless_it_would_be_read_as_html() {
     ] {
         assert!(written(text).contains("&lt;"), "{text}: {}", written(text));
     }
+}
+
+#[test]
+fn a_bracket_never_costs_formatting_or_words_and_a_long_line_takes_one_pass() {
+    let bold = |t: &str| json!({"type": "text", "text": t, "marks": [{"type": "bold"}]});
+    let plain = |t: &str| json!({"type": "text", "text": t});
+    let br = || json!({"type": "hardBreak"});
+    let words = |doc: &Value| -> Vec<(String, bool)> {
+        let nodes = doc["content"][0]["content"].as_array().expect("inline nodes");
+        nodes
+            .iter()
+            .filter(|n| n["type"] == "text")
+            .map(|n| (n["text"].as_str().unwrap_or("").to_string(), n["marks"][0]["type"] == "bold"))
+            .collect()
+    };
+    for content in [
+        vec![bold("a<b"), plain(" and c>d")],
+        vec![plain("x<y "), bold("bold"), plain(" z>w")],
+        vec![bold("q <a"), br(), plain("b>c")],
+        vec![plain("<a href="), br(), plain("\"x\">w")],
+        vec![plain("<a title=\"x>y"), br(), plain("z\">w")],
+    ] {
+        let doc = json!({"type": "doc", "content": [{"type": "paragraph", "content": content}]});
+        assert_eq!(words(&read(&doc_to_markdown(&doc))), words(&doc), "{}", doc_to_markdown(&doc));
+    }
+    let p = json!({"type": "paragraph", "content": [plain("<div here")]});
+    let list = json!({"type": "bulletList", "content": [{"type": "listItem", "content": [p]}]});
+    let quote = json!({"type": "doc", "content": [{"type": "blockquote", "content": [list]}]});
+    assert_eq!(doc_to_markdown(&quote).trim(), "> - &lt;div here");
+    let line = format!("x {}", "a<b ".repeat(20_000));
+    let started = std::time::Instant::now();
+    assert_eq!(written(&line), line.trim_end());
+    assert!(started.elapsed().as_secs() < 5, "{:?}", started.elapsed());
 }
