@@ -5742,6 +5742,16 @@ pre.is-diff {
 .is-empty-chat .is-starter > span:last-child {
   color: var(--color-text-sec);
 }
+/* a wide table of an answer scrolls in its own box instead of breaking its words */
+.is-shape .is-answer table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+}
+.is-shape .is-answer :is(td, th) {
+  overflow-wrap: normal;
+  word-break: normal;
+}
 /* the send button sits inside the field */
 .is-shape .is-ai-inrow {
   position: relative;

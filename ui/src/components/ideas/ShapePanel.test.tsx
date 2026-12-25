@@ -198,6 +198,28 @@ describe('Shape with AI: the panel as the design draws it', () => {
   });
 });
 
+describe('Shape with AI: what it says it reads', () => {
+  it('names no Docs or tickets when there are none', async () => {
+    http.get.mockImplementation((url: string) => {
+      if (url.endsWith('/status')) return ok(aiStatus);
+      if (url.includes('/reading/')) return ok({ docs: 0, tickets: 0, repo: null });
+      return ok([]);
+    });
+    show();
+    await screen.findByText('It reads the idea.');
+  });
+
+  it('names only the kind it found', async () => {
+    http.get.mockImplementation((url: string) => {
+      if (url.endsWith('/status')) return ok(aiStatus);
+      if (url.includes('/reading/')) return ok({ docs: 0, tickets: 2, repo: 'r' });
+      return ok([]);
+    });
+    show();
+    await screen.findByText('It reads the idea, related tickets, and the repository (read only).');
+  });
+});
+
 describe('Shape with AI: drafts', () => {
   it('adds one, then the others, each once, with the purple AI mark', async () => {
     show();
@@ -392,6 +414,38 @@ describe('Shape with AI: nothing is lost or sent twice', () => {
     toggle();
     expect(button('Posted to comments')).toHaveProperty('disabled', true);
     expect(http.post.mock.calls.filter((c) => String(c[0]).endsWith('/comments'))).toHaveLength(1);
+  });
+
+  it('shows a page draft the page already says as added, and adds only what is missing', async () => {
+    shaped = { ...by, kind: 'problem', problem: 'Cost is unknown.', idea: 'Show it on the card.' };
+    const view = show({ body: '## Problem\n\nCost  is unknown.\n\n## Idea\n\nShow it on the card.' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Draft the problem and the idea' }));
+    expect(await screen.findByRole('button', { name: 'Added' })).toHaveProperty('disabled', true);
+    view.change({ body: '## Problem\n\nCost is unknown.' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Add to the page' }));
+    await waitFor(() => expect(http.patch).toHaveBeenCalled());
+    const sent = (http.patch.mock.calls[0][1] as { body: string }).body;
+    expect(sent.match(/Cost is unknown/g)).toHaveLength(1);
+    expect(sent).toContain('Show it on the card.');
+  });
+
+  it('makes no second test ticket for an assumption that has one', async () => {
+    shaped = { ...by, kind: 'tests', tests: [{ assumptionId: 'a1', test: 'ask' }] };
+    show({ assumptions: [{ id: 'a1', text: 'One', state: 'testing', testTicketId: 'KAN-9' } as never] });
+    fireEvent.click(await screen.findByRole('button', { name: 'Cheapest test for each' }));
+    expect(await screen.findByRole('button', { name: 'Created' })).toHaveProperty('disabled', true);
+  });
+
+  it('keeps the keyboard in the panel after a question is started and after Add', async () => {
+    show();
+    await draftAll();
+    const input = screen.getByLabelText('Ask about this idea');
+    expect(document.activeElement).toBe(input);
+    const add = screen.getAllByRole('button', { name: /^Add$/ })[0];
+    add.focus();
+    fireEvent.click(add);
+    await screen.findByRole('button', { name: 'Add the other 2' });
+    await waitFor(() => expect(document.activeElement).toBe(input));
   });
 
   it('warns that moving the idea clears edited drafts', async () => {

@@ -1301,13 +1301,9 @@ fn keep_entries(result: &mut Map<String, Value>, key: &str, keep: impl Fn(&mut M
     had_none || !entries.is_empty()
 }
 
-/// Leaves of a drafted answer only what the panel can show and save: the model writes it, so any value may be of the
-/// wrong type. False when it answered with the keys of `kind` and nothing usable is left; an answer with none of those
-/// keys is passed on empty, as it always was.
+/// Leaves of a drafted answer only what the panel can show and save: the model writes it, so any value may be missing
+/// or of the wrong type. False when nothing usable is left.
 fn usable(kind: &str, result: &mut Map<String, Value>) -> bool {
-    if result.is_empty() {
-        return true;
-    }
     for key in ["problem", "idea", "effort", "why", "summary", "answer"] {
         if result.get(key).is_some_and(|value| !value.is_string()) {
             result.shift_remove(key);
@@ -1337,7 +1333,11 @@ fn usable(kind: &str, result: &mut Map<String, Value>) -> bool {
             matches!(result.get("effort").and_then(Value::as_str), Some("XS" | "S" | "M" | "L" | "XL"))
         }
         "ask" => some_words(result.get("answer")).is_some(),
-        _ => true,
+        // "exists": a summary, or a list of what was found
+        _ => {
+            some_words(result.get("summary")).is_some()
+                || ["found", "items"].iter().any(|key| result.get(*key).is_some_and(Value::is_array))
+        }
     }
 }
 

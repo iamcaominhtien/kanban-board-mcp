@@ -33,6 +33,7 @@ import {
   EffortDraft,
   hasUnsavedEdits,
   isAdded,
+  onPage,
   ProblemDraft,
   sameAs,
   TestsDraft,
@@ -241,6 +242,7 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
   const turns = useShapeTurns(idea.id);
   const [question, setQuestion] = useTypedQuestion(idea.id);
   const body = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLInputElement>(null);
   // whose Add is being saved: its buttons wait
   const [busy, setBusy] = useState<number | null>(null);
 
@@ -278,6 +280,7 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
   const now = (id: number) => readShapeTurns(qc, idea.id).find((t) => t.id === id);
 
   async function run(kind: ShapeResult['kind'], title: string, q?: string, retryId?: number) {
+    input.current?.focus();
     const all = readShapeTurns(qc, idea.id);
     // the same request is not paid for twice because a button was pressed twice
     if (all.some((t) => working(t) && t.kind === kind && t.question === q)) return;
@@ -344,13 +347,17 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
       await work();
     } finally {
       setBusy(null);
+      // the button pressed is gone or off now: the keyboard stays in the panel
+      input.current?.focus();
     }
   }
 
   const addProblem = (turn: ShapeTurn) =>
     adding(turn.id, () => {
-      const problem = (turn.edit?.problem ?? turn.result?.problem ?? '').trim();
-      const text = (turn.edit?.idea ?? turn.result?.idea ?? '').trim();
+      const drafted = (part: 'problem' | 'idea') => (turn.edit?.[part] ?? turn.result?.[part] ?? '').trim();
+      // only what the page does not say yet
+      const [problem, text] = [drafted('problem'), drafted('idea')].map((words) => (onPage(idea, words) ? '' : words));
+      if (!problem && !text) return Promise.resolve();
       const page = [problem && `## Problem\n\n${problem}`, text && `## Idea\n\n${text}`].filter(Boolean).join('\n\n');
       return apply(turn.id, 'problem', 'Could not add', () => appendToPage(edit.mutateAsync, idea, page));
     });
@@ -382,7 +389,9 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
 
   /** The buttons under one drafted test. */
   const testActions = (turn: ShapeTurn) => (assumptionId: string, assumption: string, test: string) => {
-    const made = turn.added?.includes(`t${assumptionId}`) ?? false;
+    const made =
+      (turn.added?.includes(`t${assumptionId}`) ?? false) ||
+      !!idea.assumptions.find((a) => a.id === assumptionId)?.testTicketId;
     const posted = turn.added?.includes(`c${assumptionId}`) ?? false;
     const saving = (part: string) => turn.pending?.includes(part) ?? false;
     return (
@@ -506,9 +515,15 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
     return true;
   });
   const rows = STARTERS.filter((s) => offered.includes(s));
-  const scope = ['the idea', readsDocs && 'related Docs and tickets', readsRepo && 'the repository (read only)'].filter(
-    Boolean,
-  ) as string[];
+  // only what a request would really be given is named, as the chips above do
+  const related = !reading
+    ? readsDocs && 'related Docs and tickets'
+    : [reading.docs && 'Docs', reading.tickets && 'tickets'].filter(Boolean).join(' and ');
+  const scope = [
+    'the idea',
+    related && (related.startsWith('related') ? related : `related ${related}`),
+    (reading ? !!reading.repo : readsRepo) && 'the repository (read only)',
+  ].filter(Boolean) as string[];
   const sees =
     scope.length > 2 ? `${scope.slice(0, -1).join(', ')}, and ${scope[scope.length - 1]}` : scope.join(' and ');
 
@@ -665,6 +680,7 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
                       <b>{runner} could not answer</b>
                       <div>
                         {t.error}
+                        {/[.!?]$/.test(t.error.trim()) ? '' : '.'}
                         {/nothing was (run|changed)/i.test(t.error) ? '' : ' Nothing was changed.'}
                       </div>
                       <div className="is-shape-actions">
@@ -713,6 +729,7 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
           </div>
           <div className="is-ai-inrow">
             <input
+              ref={input}
               className="is-input"
               value={question}
               onChange={(e) => setQuestion(e.target.value)}

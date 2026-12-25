@@ -203,6 +203,12 @@ async fn an_answer_with_values_of_the_wrong_type_is_cleaned_or_refused() {
         ("tests", json!({"tests": [{"assumption_id": "a"}]})),
         ("effort", json!({"effort": 3, "why": "w"})),
         ("ask", json!({"answer": ["x"]})),
+        // the wrong keys for what was asked: no empty card either
+        ("problem", json!({"answer": "x"})),
+        ("effort", json!({"answer": "x"})),
+        ("ask", json!({"why": "x"})),
+        ("tests", json!({"answer": "x"})),
+        ("exists", json!({"answer": "x"})),
     ] {
         answer(value.clone());
         let s = database::session();

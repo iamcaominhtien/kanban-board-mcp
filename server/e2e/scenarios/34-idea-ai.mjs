@@ -340,7 +340,7 @@ export default {
       await panel.getByTestId('shape-runner').getByText(/· local runner$/).waitFor();
       await panel.getByTestId('shape-reading').getByText('This idea').waitFor();
       await panel.getByTestId('shape-empty').getByText(/^Shape this idea with /).waitFor();
-      await panel.getByTestId('shape-empty').getByText(/^It reads the idea, related Docs and tickets/).waitFor();
+      await panel.getByTestId('shape-empty').getByText(/^It reads the idea/).waitFor();
       for (const l of ['Draft the problem and the idea', 'Suggest assumptions and cheapest tests', 'Check what already exists', 'Guess the effort from the code']) await starter(l).waitFor();
       // no assumption yet: no "Cheapest test" starter
       if (await starter('Cheapest test for each').count()) throw new Error('tests starter without assumptions');

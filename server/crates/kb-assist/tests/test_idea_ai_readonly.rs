@@ -71,7 +71,7 @@ async fn setup() -> (String, String) {
 fn record() -> String {
     let record = common::record_file();
     let answer = json!({"title": "t", "description": "d", "acceptance_criteria": [], "sub_tickets": [],
-        "assumptions": [], "effort": "M", "answer": "a", "action": "keep", "reason": "r", "text": "d", "items": []});
+        "problem": "p", "tests": [], "assumptions": [], "effort": "M", "answer": "a", "action": "keep", "reason": "r", "text": "d", "items": []});
     common::fake(&[("FAKE_CLAUDE_PROMPTS", &record), ("FAKE_CLAUDE_ASSISTANT_JSON", &answer.to_string())]);
     record
 }

@@ -11,6 +11,18 @@ const EFFORTS = ['XS', 'S', 'M', 'L', 'XL'];
 /** The text an added assumption is matched by: spaces and the opening "We believe" do not make it another one. */
 export const sameAs = (text: string) => beliefText(text).replace(/\s+/g, ' ').toLowerCase();
 
+/** A paragraph as the page keeps it: the editor may add backslashes and change the spacing when it saves. */
+const paragraph = (text: string) => text.replace(/\\/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+
+/** Whether every paragraph of `text` is already a paragraph of the idea's page. */
+export function onPage(idea: Idea, text: string): boolean {
+  const there = new Set(idea.body.split(/\n\s*\n/).map(paragraph));
+  return text
+    .split(/\n\s*\n/)
+    .map(paragraph)
+    .every((p) => !p || there.has(p));
+}
+
 /** An assumption of a draft as it will be added: the person's words where they changed them. */
 export const draftAssumptions = (turn: ShapeTurn) => turn.edit?.assumptions ?? turn.result?.assumptions ?? [];
 
@@ -88,14 +100,20 @@ function Field({ label, value, onChange }: { label: string; value: string; onCha
 export function ProblemDraft({
   turn,
   result,
+  idea,
   busy,
   onAdd,
   onEdit,
   onEditing,
 }: DraftProps & { busy: boolean; onAdd: () => void }) {
-  const added = turn.added?.includes('problem') ?? false;
   const problem = turn.edit?.problem ?? result.problem ?? '';
   const text = turn.edit?.idea ?? result.idea ?? '';
+  // the same words drafted again, or pasted by hand, are on the page already. Not looked for while the person is
+  // changing them.
+  const changing = turn.editing && (problem !== (result.problem ?? '') || text !== (result.idea ?? ''));
+  const added =
+    (turn.added?.includes('problem') ?? false) ||
+    (!changing && !!(problem.trim() || text.trim()) && onPage(idea, problem) && onPage(idea, text));
   return (
     <div className="is-draft">
       <div className="is-label">Draft · problem and idea</div>
@@ -121,6 +139,7 @@ export function ProblemDraft({
         </button>
         {!added && <EditButton turn={turn} onEditing={onEditing} />}
       </div>
+      {!added && !!idea.body.trim() && <div className="is-muted">It is added below what the page already says.</div>}
     </div>
   );
 }
@@ -279,13 +298,14 @@ export function TestsDraft({
 export function EffortDraft({
   turn,
   result,
+  idea,
   busy,
   onAdd,
   onEdit,
   onEditing,
 }: DraftProps & { busy: boolean; onAdd: () => void }) {
-  const added = turn.added?.includes('effort') ?? false;
   const effort = turn.edit?.effort ?? result.effort ?? '';
+  const added = (turn.added?.includes('effort') ?? false) || idea.effortGuess === `${effort} (AI estimate)`;
   const files = result.files ?? [];
   return (
     <div className="is-draft">
