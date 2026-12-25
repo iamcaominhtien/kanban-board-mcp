@@ -525,7 +525,10 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
     }
     return (
       <div className="is-answer">
-        <MarkdownRenderer untrusted docs={idea.projectId ? { projectId: idea.projectId } : undefined}>
+        <MarkdownRenderer
+          untrusted
+          docs={idea.projectId ? { projectId: idea.projectId, onOpenTicket, ticketsAsText: true } : undefined}
+        >
           {r.answer ?? ''}
         </MarkdownRenderer>
         <AiSave

@@ -62,6 +62,8 @@ export interface DocsRenderOptions {
   projectId: string;
   onOpenPage?: (pageId: string, anchor?: string | null) => void;
   onOpenTicket?: (ticketId: string) => void;
+  /** Writes a ticket key in the sentence as plain text that opens it, as the boards draw an AI answer; no chip. */
+  ticketsAsText?: boolean;
 }
 
 const NO_REFS: DocsRefRequest[] = [];
@@ -337,6 +339,21 @@ function MarkdownRendererImpl({ children, docs: docsProp, plain, inline, untrust
             // a key found in plain text (`dockey:` is only written by linkifyDocs) that is neither a ticket nor
             // has a project's prefix, like a screen id `MH-005`, stays text instead of a "not found" chip
             if (!isDetectedTicket(key, resolvedTickets.get(key)?.status, projects)) return <>{children}</>;
+            if (docs.ticketsAsText) {
+              // one the person cannot reach stays words: there is nothing to open
+              const found = resolvedTickets.get(key);
+              if (found && found.status !== 'ok') return <>{children}</>;
+              return (
+                <button
+                  type="button"
+                  className="is-ticket-text"
+                  data-testid={`ref-ticket-${key}`}
+                  onClick={() => docs.onOpenTicket?.(key)}
+                >
+                  {key}
+                </button>
+              );
+            }
             return (
               <RefChip
                 kind="ticket"

@@ -706,7 +706,15 @@ function sourceDot(source: AskSource): string {
 }
 
 /** The answer as Markdown; as plain text when that leaves nothing to read (it was all raw HTML). */
-function AnswerText({ answer, projectId }: { answer: string; projectId?: string }) {
+function AnswerText({
+  answer,
+  projectId,
+  onOpenTicket,
+}: {
+  answer: string;
+  projectId?: string;
+  onOpenTicket: (id: string) => void;
+}) {
   const box = useRef<HTMLDivElement>(null);
   const [plain, setPlain] = useState(false);
   useLayoutEffect(() => {
@@ -719,7 +727,7 @@ function AnswerText({ answer, projectId }: { answer: string; projectId?: string 
       {plain ? (
         answer
       ) : (
-        <MarkdownRenderer untrusted docs={projectId ? { projectId } : undefined}>
+        <MarkdownRenderer untrusted docs={projectId ? { projectId, onOpenTicket, ticketsAsText: true } : undefined}>
           {answer}
         </MarkdownRenderer>
       )}
@@ -828,7 +836,7 @@ export function AskPanel({
                   <IdeaIcon name="sparkle" size={13} />
                   {status?.member ?? t.a.member}
                 </div>
-                <AnswerText answer={t.a.answer} projectId={projectId} />
+                <AnswerText answer={t.a.answer} projectId={projectId} onOpenTicket={onOpenTicket} />
                 {t.a.sources.length > 0 && (
                   <div className="is-source-chips">
                     {t.a.sources.map((s) => (

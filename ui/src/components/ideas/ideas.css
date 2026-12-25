@@ -5942,3 +5942,17 @@ html[data-theme='bw'] .is-draft-card {
 :root[data-ask-ai-narrow] .is-page-main > .is-rail {
   display: none;
 }
+
+/* a ticket named in an AI answer reads as words, and opens on a press */
+.is-ticket-text {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+.is-ticket-text:hover,
+.is-ticket-text:focus-visible {
+  text-decoration: underline;
+}
