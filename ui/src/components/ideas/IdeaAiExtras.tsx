@@ -299,6 +299,8 @@ export function AdviceBar({
   const qc = useQueryClient();
   // one request at a time, also for two clicks in the same instant
   const asking = useRef(false);
+  // the advice there was when the last request was sent: only what came after it was read by that request
+  const before = useRef(new Set<string | number>());
   if (!status || !adviceShown(status)) return null;
   const on = status.state === 'on';
   const read = advice.data ?? [];
@@ -311,6 +313,7 @@ export function AdviceBar({
   async function ask(ids: string[]) {
     if (asking.current) return;
     asking.current = true;
+    before.current = new Set((advice.data ?? []).map((a) => a.id));
     setFailure(null);
     setDone(0);
     try {
@@ -331,7 +334,8 @@ export function AdviceBar({
   /** Try again: what was read before the answer was lost is shown, not paid for again. */
   async function retry(ids: string[]) {
     const read = await readAdvice(ids).catch((): IdeaAdvice[] => []);
-    const unread = ids.filter((id) => !read.some((a) => a.ideaId === id && !a.stale));
+    const got = (a: IdeaAdvice) => !a.stale && !before.current.has(a.id);
+    const unread = ids.filter((id) => !read.some((a) => a.ideaId === id && got(a)));
     if (unread.length) return ask(unread);
     setFailure(null);
     await qc.invalidateQueries({ queryKey: ['ideas', 'ai'] });
@@ -352,6 +356,7 @@ export function AdviceBar({
           <IdeaIcon name="sparkle" size={14} color="#6D5DD3" />
           <div className="is-grow">
             {line}
+            {on && status.runner && <span className="is-muted"> Runs on {status.runner}.</span>}
             {on && read.length > 0 && !request.isPending && (
               <>
                 {' '}
@@ -778,7 +783,10 @@ export function AskPanel({
         <IdeaIcon name="sparkle" size={15} color="#6D5DD3" />
         <b>Ask about ideas</b>
         <span style={{ flex: 1 }} />
-        {status?.member && <span className="is-muted">{status.member}</span>}
+        {/* the team that would answer is named before anything is sent: with the first one paused it is another */}
+        {status?.member && (
+          <span className="is-muted">{status.runner ? `${status.member} · ${status.runner}` : status.member}</span>
+        )}
         <button type="button" className="is-btn is-btn-ghost is-btn-sm" onClick={onClose} aria-label="Close">
           <LineIcon name="close" size={14} />
         </button>

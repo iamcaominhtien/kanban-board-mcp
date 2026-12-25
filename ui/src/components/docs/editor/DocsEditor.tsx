@@ -185,6 +185,13 @@ function markdownOf(ed: Editor): string {
   return compactMarkdown(cleanEditorMarkdown(ed.getMarkdown()));
 }
 
+/** Gives the editor the keyboard back when the drawing layer that closes leaves it on the page. */
+function holdKeyboard(editor: Editor) {
+  window.setTimeout(() => {
+    if (!editor.isDestroyed && document.activeElement === document.body) editor.view.focus();
+  }, 100);
+}
+
 /**
  * Tiptap WYSIWYG editor. A Docs page is edited as rich JSON (`content` / `onContentChange`, format 1); an idea page
  * as Markdown (`markdown` / `onChange`), which keeps every format (richdoc/kept.ts).
@@ -352,6 +359,7 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
       .run();
     // the caret goes on past the drawing: left selected, it would be what the next letter replaces
     stepPast(editorRef.current);
+    holdKeyboard(editorRef.current);
   }, []);
   const diagramStarter = useDiagramStarter({
     projectId,
@@ -375,6 +383,7 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
       .run();
     // the caret goes on past the drawing: left selected, it would be what the next letter replaces
     stepPast(editorRef.current);
+    holdKeyboard(editorRef.current);
   }, []);
   const sketchStarter = useSketchStarter({
     ownerKind: sketchOwnerKind,
@@ -397,6 +406,7 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
       .run();
     // the caret goes on past the drawing: left selected, it would be what the next letter replaces
     stepPast(editorRef.current);
+    holdKeyboard(editorRef.current);
   }, []);
   const canvasStarter = useCanvasStarter({
     ownerKind: sketchOwnerKind,

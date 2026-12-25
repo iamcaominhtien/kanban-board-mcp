@@ -121,7 +121,7 @@ export function IdeaComments({
                 </div>
               </>
             ) : (
-              <MarkdownRenderer>{c.body}</MarkdownRenderer>
+              <MarkdownRenderer untrusted={c.ai}>{c.body}</MarkdownRenderer>
             )}
           </div>
         </div>

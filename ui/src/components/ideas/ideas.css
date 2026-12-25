@@ -5894,3 +5894,8 @@ html[data-theme='bw'] .is-draft-card {
 .is-page [data-testid^='assumption-']:focus-within {
   background: rgb(109 93 211 / 8%);
 }
+
+/* beside the Ask AI panel in a narrow window the header buttons wrap instead of going under it */
+.is-page-head {
+  margin-right: var(--is-head-dock-w, 0px);
+}

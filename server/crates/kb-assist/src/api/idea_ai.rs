@@ -218,6 +218,7 @@ fn error_text(code: &str) -> &'static str {
         "failed" => "The AI could not answer. Try again.",
         "bad_answer" => "The AI gave an answer that could not be used.",
         "moved" => "The idea moved to another project. Ask for advice again.",
+        "idea_closed" => "The idea is closed: reopen it to ask the AI about it.",
         _ => "The AI could not finish this idea.",
     }
 }

@@ -117,15 +117,21 @@ export function IdeaChat({ idea, onClose }: { idea: Idea; onClose: () => void })
     const panel = dock.current;
     if (!panel) return undefined;
     const root = document.documentElement;
-    // a panel over most of the window is read on its own: the page is not squeezed under it
-    const leave = () =>
-      root.style.setProperty('--as-dock-w', `${panel.offsetWidth < window.innerWidth * 0.6 ? panel.offsetWidth : 0}px`);
+    // With room to spare the whole page leaves the panel's width free. With less, only the header does, so that the
+    // text is not squeezed to a sliver; a panel over most of the window is read on its own.
+    const leave = () => {
+      const width = panel.offsetWidth < window.innerWidth * 0.6 ? panel.offsetWidth : 0;
+      const roomy = window.innerWidth - width >= 900;
+      root.style.setProperty('--as-dock-w', `${roomy ? width : 0}px`);
+      root.style.setProperty('--is-head-dock-w', `${roomy ? 0 : width}px`);
+    };
     leave();
     const watch = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(leave);
     watch?.observe(panel);
     return () => {
       watch?.disconnect();
       root.style.removeProperty('--as-dock-w');
+      root.style.removeProperty('--is-head-dock-w');
     };
   }, []);
   return (
