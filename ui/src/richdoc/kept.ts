@@ -19,7 +19,7 @@
  * and compared with the original, so a block that a simpler form would damage takes the next one.
  */
 
-import type { JSONContent, MarkdownToken } from '@tiptap/core';
+import type { JSONContent, MarkdownToken, MarkdownTokenizer } from '@tiptap/core';
 import { Extension, getSchema } from '@tiptap/core';
 import { MarkdownManager } from '@tiptap/markdown';
 import type { Node as PMNode, Schema } from '@tiptap/pm/model';
@@ -207,6 +207,20 @@ function keptCallout(ext: ReturnType<typeof buildExtensions>[number]) {
   } as never);
 }
 
+/** `$HOME/$USER` is two shell names: on an idea's page a formula does not close against a letter. */
+function noNameAfterMath(ext: ReturnType<typeof buildExtensions>[number]) {
+  const usual = ext.config.markdownTokenizer as MarkdownTokenizer;
+  return ext.extend({
+    markdownTokenizer: {
+      ...usual,
+      tokenize(src: string, tokens: MarkdownToken[], lexer: Parameters<MarkdownTokenizer['tokenize']>[2]) {
+        const found = usual.tokenize(src, tokens, lexer);
+        return found && /^[\p{L}_]/u.test(src.slice(found.raw?.length ?? 0)) ? undefined : found;
+      },
+    },
+  } as never);
+}
+
 /** An inline node that writes its text as it is: a text block already written by {@link inlineAsTags}. */
 const KeptRaw = Extension.create({
   name: 'keptRaw',
@@ -216,6 +230,7 @@ const KeptRaw = Extension.create({
 const extensions = () => [
   ...buildExtensions({ isTicket: () => true, onLink: () => {} }).map((ext) => {
     if (ext.name === 'callout') return keptCallout(ext);
+    if (ext.name === 'mathInline') return noNameAfterMath(ext);
     if (ext.name === 'link') {
       const write = ext.config.renderMarkdown as (node: JSONContent, h: unknown) => string;
       return ext.extend({

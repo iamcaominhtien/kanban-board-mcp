@@ -536,6 +536,20 @@ export function BubbleToolbar({
                 ...(touch ? ([['Strikethrough', () => toggleMark(editor, 'strike')]] as const) : []),
                 ['Superscript', () => toggleMark(editor, 'superscript')],
                 ['Subscript', () => toggleMark(editor, 'subscript')],
+                // the page of an idea has no toolbar with a formula button: the selected words become one
+                ...(bare
+                  ? ([
+                      [
+                        'Formula',
+                        () => {
+                          const { from, to } = editor.state.selection;
+                          const latex = editor.state.doc.textBetween(from, to, ' ').trim();
+                          if (latex)
+                            editor.chain().focus().insertContent({ type: 'mathInline', attrs: { latex } }).run();
+                        },
+                      ],
+                    ] as const)
+                  : []),
                 ['Clear formatting', () => clearFormatting(editor, 'text')],
                 ['Format painter', () => startPainter(editor, false)],
                 ...(touch && onAiBar ? ([['AI on the selection', onAiBar]] as const) : []),

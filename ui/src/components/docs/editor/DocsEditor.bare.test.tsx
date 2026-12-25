@@ -98,6 +98,18 @@ describe('DocsEditor bare (the page of an idea)', () => {
     expect(editor.state.doc.textContent).toBe('alpha beta gamma');
   });
 
+  it('turns the selected words into a formula from the selection bar', async () => {
+    Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+    Range.prototype.getBoundingClientRect = () => new DOMRect();
+    await open(true, 'area x^2 here');
+    const { editor } = document.querySelector('.ProseMirror') as unknown as { editor: Editor };
+    act(() => void editor.commands.focus());
+    act(() => void editor.commands.setTextSelection({ from: 6, to: 9 }));
+    fireEvent.click(await screen.findByRole('button', { name: 'More formatting' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Formula' }));
+    expect(editor.getJSON().content?.[0].content?.map((n) => n.type)).toContain('mathInline');
+  });
+
   it('keeps the toolbar everywhere else', async () => {
     await open();
     expect(document.querySelector('.dk-bare')).toBeNull();

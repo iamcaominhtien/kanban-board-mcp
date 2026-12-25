@@ -114,3 +114,12 @@ describe('a callout with a title (gh-428)', () => {
     expect(ticket('> [!NOTE]\n> x')).toBe('> [!NOTE]\n> x');
   });
 });
+
+describe('dollars on an idea page (gh-428)', () => {
+  it('leaves shell names as text and formulas as formulas', () => {
+    const kinds = (md: string) => (keptToDoc(md).content?.[0].content ?? []).map((n) => n.type);
+    expect(kinds('cd $HOME/$USER now')).not.toContain('mathInline');
+    expect(kinds('area $x^2$, and $a$.')).toContain('mathInline');
+    expect(page('cd $HOME/$USER now')).toBe('cd $HOME/$USER now');
+  });
+});
