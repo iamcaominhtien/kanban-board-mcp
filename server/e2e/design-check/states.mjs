@@ -205,11 +205,12 @@ export const STATES = [
   { name: 'activity', board: 'idea-research-log-workspace-activity/08', go: async (p) => { await ideaTab(p, 'activity'); await see(p.getByTestId('activity-tab')); const changes = p.getByRole('button', { name: 'Show changes' }); if (await changes.count()) await changes.first().click(); } },
 
   { name: 'ask', board: 'idea-ai-help/04', go: async (p) => { await p.getByTestId('ask-button').click(); await see(p.getByTestId('ask-panel')); } },
-  { name: 'shape', board: 'idea-page/06', go: async (p) => { await openIdea(p, COST); await p.getByTestId('shape-button').click(); await see(p.getByTestId('shape-panel')); } },
+  { name: 'shape-empty', board: 'idea-page/06', go: async (p) => { await openIdea(p, COST); await p.getByTestId('shape-button').click(); await see(p.getByTestId('shape-empty')); await see(p.getByTestId('shape-reading').getByText(/related ticket|repo /)); } },
   { name: 'settings', board: 'idea-ai-help/06', go: async (p) => { await p.getByRole('button', { name: 'Settings' }).first().click(); await p.getByRole('button', { name: 'Idea Space' }).last().click(); await see(p.getByTestId('idea-settings')); } },
 
   // These ask the stand-in AI, which writes advice, an answer and a digest into the data.
   { name: 'ask-answer', board: 'idea-ai-help/04', writes: true, go: async (p, data) => { await answerAsBoard(p, data); await p.getByTestId('ask-button').click(); await p.getByTestId('ask-panel').getByText('What should we test next?').click(); await see(p.getByTestId('ask-answer').getByText('Create test ticket')); } },
+  { name: 'shape', board: 'idea-page/06', writes: true, go: shapeAsBoard },
   { name: 'triage-advice', board: 'idea-ai-help/03', writes: true, go: async (p, data) => { await adviseAsBoard(p, data); await openTriage(p); await see(p.getByTestId('advice-card')); } },
   { name: 'digest', board: 'idea-ai-help/05', writes: true, go: async (p) => { await openTriage(p); await writeDigest(p); await p.getByTestId('triage-back').click(); await see(p.getByTestId('digest-card').getByText('Two ideas have not moved for a month.')); } },
 
@@ -225,6 +226,30 @@ export const STATES = [
 /** Sets what the stand-in AI answers from now on: AI_ANSWERS with `more` over it. */
 function answers(data, more = {}) {
   data.server.fake({ FAKE_CLAUDE_MODE: 'assistant', FAKE_CLAUDE_ASSISTANT_BY_SKILL: JSON.stringify({ ...AI_ANSWERS, ...more }) });
+}
+
+/** The conversation the Shape with AI board draws: drafts with one added, then a question. */
+async function shapeAsBoard(p, data) {
+  answers(data, {
+    'idea-shape': {
+      assumptions: [
+        { text: 'People choose a model by price, so showing cost will change which they pick.', impact: 'high' },
+        { text: 'The token price table can be kept up to date without manual work.', impact: 'high' },
+        { text: 'Estimates are close enough to real cost that nobody feels misled.', impact: 'medium' },
+      ],
+    },
+  });
+  await ideaTab(p, 'assumptions');
+  await p.getByTestId('shape-button').click();
+  const panel = p.getByTestId('shape-panel');
+  await panel.getByRole('button', { name: 'Suggest assumptions', exact: true }).click();
+  await panel.getByRole('button', { name: 'Add', exact: true }).first().click();
+  await see(panel.getByRole('button', { name: 'Add the other 2' }));
+  answers(data, { 'idea-shape': { answer: 'Ask 3 members which model they picked last week and why. It takes one afternoon and needs no code. If fewer than 2 say price mattered, the idea is weaker than it looks.' } });
+  await panel.getByRole('textbox', { name: 'Ask about this idea' }).fill('What is the cheapest test for the first one?');
+  await panel.getByRole('button', { name: 'Send' }).click();
+  await see(panel.getByText('Ask 3 members which model'));
+  answers(data);
 }
 
 /** The advice the triage board draws, one idea per request so that each gets its own. */

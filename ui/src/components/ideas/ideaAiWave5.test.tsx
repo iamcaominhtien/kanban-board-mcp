@@ -297,7 +297,7 @@ describe('Shape with AI: the panel says only what the AI is given (gh-395)', () 
     panel();
     expect(await screen.findByText(/No effort guess: “Read the linked repository” is off/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Guess the effort from the code' })).toBeNull();
-    expect(screen.getByTestId('shape-reading').textContent).toContain('related Docs and tickets');
+    expect(await screen.findByText(/It reads the idea and related Docs and tickets\./)).toBeTruthy();
   });
 
   it('with both switches on it offers the effort guess and no explanation', async () => {
@@ -329,7 +329,8 @@ describe('Shape with AI: the panel says only what the AI is given (gh-395)', () 
     settings(false, true);
     panel();
     await screen.findByRole('button', { name: 'Guess the effort from the code' });
-    expect(screen.getByTestId('shape-reading').textContent).not.toContain('related Docs and tickets');
+    expect(screen.getByTestId('shape-empty').textContent).not.toContain('Docs and tickets');
+    expect(screen.getByTestId('shape-empty').textContent).toContain('the repository (read only)');
   });
 });
 
@@ -393,7 +394,7 @@ describe('Shape with AI: what is sent again', () => {
     const sent = () => http.post.mock.calls.filter((c) => c[0] === '/api/idea-ai/shape').map((c) => c[1].earlier);
 
     await ask('first');
-    await screen.findByText('Idea AI did not answer.');
+    await screen.findByText('Claude Code could not answer');
     await ask('second');
     await screen.findByText('answer to second');
     // trying the first one again does not send what was said after it
@@ -403,7 +404,9 @@ describe('Shape with AI: what is sent again', () => {
 
     docs = false;
     await qc.invalidateQueries();
-    await waitFor(() => expect(screen.getByTestId('shape-reading').textContent).not.toContain('Docs and tickets'));
+    await waitFor(() => expect(http.get.mock.calls.some((c) => String(c[0]).includes('/reading/'))).toBe(true));
+    // the settings have been read again when the chips are asked for again with the switch off
+    await waitFor(() => expect(qc.getQueryCache().findAll({ queryKey: ['ideas', 'ai', 'reading'] })).toHaveLength(2));
     await ask('third');
     await screen.findByText('answer to third');
     expect(sent()[3]).toEqual([]);

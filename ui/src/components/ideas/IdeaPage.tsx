@@ -15,7 +15,7 @@ import {
   useVote,
 } from '../../api/ideas';
 import { useTicket } from '../../api/tickets';
-import { keptKey, useIdeaAiStatus, type KeptTurn } from '../../api/ideaAi';
+import { readShapeTurns, useIdeaAiStatus } from '../../api/ideaAi';
 import type { Project } from '../../types';
 import type { Idea, IdeaActivityEntry, IdeaStage } from '../../types/idea';
 import { STAGE_LABELS } from '../../types/idea';
@@ -58,18 +58,6 @@ import { LineIcon } from '../ui/LineIcon';
 
 type Tab = 'page' | 'assumptions' | 'evidence' | 'comments' | 'log' | 'workspace' | 'activity';
 type SaveState = PageStatus | 'refused' | 'readonly';
-
-/**
- * Returns how many times the idea left a project while its page is open. A first project is not a change of project:
- * nothing was made for another one.
- */
-function useProjectsLeft(projectId: string | null | undefined): number {
-  const [seen, setSeen] = useState({ projectId, left: 0 });
-  if (seen.projectId === projectId) return seen.left;
-  const next = { projectId, left: seen.left + (seen.projectId ? 1 : 0) };
-  setSeen(next);
-  return next.left;
-}
 
 /** The three tools of the header. Each takes the page: the title block and the side rail step aside. */
 const TOOLS = ['log', 'workspace', 'activity'] as const;
@@ -124,7 +112,6 @@ export function IdeaPage({
   const outcome = useRecordOutcome();
   const del = useDeleteIdea();
   const [tab, setTab] = useState<Tab>('page');
-  const projectsLeft = useProjectsLeft(idea?.projectId);
   // where the Assumptions tab opens when something on the page points at one
   const [focus, setFocus] = useState<AssumptionFocus | null>(null);
   // the project dialog, with the project picked in the Details card (null: "No project")
@@ -150,7 +137,7 @@ export function IdeaPage({
       ) ?? 'page',
     );
     // suggestions asked for when the idea was kept (ICT-5) wait in Shape with AI: it opens with them
-    setShapeOpen((qc.getQueryData<KeptTurn[]>(keptKey(ideaId)) ?? []).length > 0);
+    setShapeOpen(readShapeTurns(qc, ideaId).some((t) => t.unseen));
     setAskOpen(false);
     setFocus(null);
     setMoveTo(null);
@@ -267,7 +254,7 @@ export function IdeaPage({
             Park
           </button>
         )}
-        {!viewer && (
+        {!readOnly && (
           <ShapeButton
             projectId={idea.projectId}
             active={shapeOpen}
@@ -366,358 +353,387 @@ export function IdeaPage({
         )}
       </header>
 
-      <div className={`is-page-main${isTool(tab) ? ' is-page-main-tool' : ''}`}>
-        <div className="is-page-col">
-          {!isTool(tab) && (
-            <>
-              <TitleField
-                idea={idea}
-                readOnly={readOnly}
-                onSave={(title) =>
-                  edit.mutate(
-                    { id: idea.id, title },
-                    { onError: (e) => toast.error('Could not rename', ideaRuleError(e).message) },
-                  )
-                }
-              />
-              <div className="is-row-sub is-page-meta">
-                <StagePill stage={idea.stage} />
-                <ReadinessBadge readiness={idea.readiness} />
-                {(idea.owner ?? idea.createdBy) && (
-                  <span className="is-row-who">
-                    <Avatar name={idea.owner ?? idea.createdBy ?? ''} size={20} />
-                    {(idea.owner ?? idea.createdBy) === 'user' ? 'You' : (idea.owner ?? idea.createdBy)}
-                  </span>
-                )}
-                {from && (
-                  <span className="is-row-who">
-                    <IdeaIcon
-                      name={idea.source === 'ai' ? 'sparkle' : idea.source === 'comment' ? 'comment' : 'book'}
-                      size={12}
-                    />
-                    {sourceLinkLabel(idea) ? (
-                      <button
-                        type="button"
-                        className="is-link is-source-line"
-                        title={sourceLinkLabel(idea)!}
-                        onClick={() => openIdeaSource(idea)}
-                      >
-                        {from}
-                      </button>
-                    ) : (
-                      from
-                    )}
-                  </span>
-                )}
-                {idea.source === 'ai' && <AiChip />}
-                {idea.tags.map((t) => (
-                  <span key={t} className="is-tag">
-                    {t}
-                  </span>
-                ))}
-              </div>
-              <div className="is-row-sub is-page-demand">
+      <div className="is-page-row">
+        <div
+          className={`is-page-main${isTool(tab) ? ' is-page-main-tool' : ''}${shapeOpen && !readOnly ? ' is-with-ai' : ''}`}
+        >
+          <div className="is-page-col">
+            {!isTool(tab) && (
+              <>
+                <TitleField
+                  idea={idea}
+                  readOnly={readOnly}
+                  onSave={(title) =>
+                    edit.mutate(
+                      { id: idea.id, title },
+                      { onError: (e) => toast.error('Could not rename', ideaRuleError(e).message) },
+                    )
+                  }
+                />
+                <div className="is-row-sub is-page-meta">
+                  <StagePill stage={idea.stage} />
+                  <ReadinessBadge readiness={idea.readiness} />
+                  {(idea.owner ?? idea.createdBy) && (
+                    <span className="is-row-who">
+                      <Avatar name={idea.owner ?? idea.createdBy ?? ''} size={20} />
+                      {(idea.owner ?? idea.createdBy) === 'user' ? 'You' : (idea.owner ?? idea.createdBy)}
+                    </span>
+                  )}
+                  {from && (
+                    <span className="is-row-who">
+                      <IdeaIcon
+                        name={idea.source === 'ai' ? 'sparkle' : idea.source === 'comment' ? 'comment' : 'book'}
+                        size={12}
+                      />
+                      {sourceLinkLabel(idea) ? (
+                        <button
+                          type="button"
+                          className="is-link is-source-line"
+                          title={sourceLinkLabel(idea)!}
+                          onClick={() => openIdeaSource(idea)}
+                        >
+                          {from}
+                        </button>
+                      ) : (
+                        from
+                      )}
+                    </span>
+                  )}
+                  {idea.source === 'ai' && <AiChip />}
+                  {idea.tags.map((t) => (
+                    <span key={t} className="is-tag">
+                      {t}
+                    </span>
+                  ))}
+                </div>
+                <div className="is-row-sub is-page-demand">
+                  <button
+                    type="button"
+                    className="is-btn is-btn-sm"
+                    aria-pressed={voted}
+                    onClick={() => vote.mutate({ id: idea.id, on: !voted })}
+                    data-testid="vote"
+                  >
+                    <IdeaIcon name={voted ? 'check' : 'thumb'} size={13} />
+                    {voted ? 'You want this' : 'I want this'}
+                  </button>
+                  <Demand voters={idea.voters} max={4} />
+                  {idea.voters.length > 0 && (
+                    <span>{plural(idea.voters.length, 'person wants', 'people want')} this</span>
+                  )}
+                </div>
+
+                <Banners
+                  idea={idea}
+                  viewer={viewer}
+                  staleDays={staleDays}
+                  disproved={disproved.map((a) => a.text)}
+                  onPark={() => moves.request(idea, 'parked')}
+                  onArchive={() => moves.request(idea, 'archived')}
+                  onReopen={() => moves.request(idea, 'exploring')}
+                  onChooseProject={() => setMoveTo({ projectId: null })}
+                  onPromote={() => onPromote(idea)}
+                  onOutcome={(o) => outcome.mutate({ id: idea.id, outcome: o })}
+                  onOpenTicket={onOpenTicket}
+                  onSeeEvidence={() => openTab('assumptions', disproved[0] && { id: disproved[0].id })}
+                  projects={projects}
+                />
+              </>
+            )}
+
+            <div className="is-utabs" role="tablist" aria-label="Idea sections">
+              {tabs.map((t) => (
                 <button
+                  key={t.id}
                   type="button"
-                  className="is-btn is-btn-sm"
-                  aria-pressed={voted}
-                  onClick={() => vote.mutate({ id: idea.id, on: !voted })}
-                  data-testid="vote"
+                  role="tab"
+                  className="is-utab"
+                  aria-selected={tab === t.id}
+                  onClick={() => openTab(t.id)}
+                  data-testid={`tab-${t.id}`}
                 >
-                  <IdeaIcon name={voted ? 'check' : 'thumb'} size={13} />
-                  {voted ? 'You want this' : 'I want this'}
+                  {t.label} {t.n ? <span className="is-muted">{t.n}</span> : null}
                 </button>
-                <Demand voters={idea.voters} max={4} />
-                {idea.voters.length > 0 && (
-                  <span>{plural(idea.voters.length, 'person wants', 'people want')} this</span>
-                )}
-              </div>
+              ))}
+            </div>
 
-              <Banners
-                idea={idea}
-                viewer={viewer}
-                staleDays={staleDays}
-                disproved={disproved.map((a) => a.text)}
-                onPark={() => moves.request(idea, 'parked')}
-                onArchive={() => moves.request(idea, 'archived')}
-                onReopen={() => moves.request(idea, 'exploring')}
-                onChooseProject={() => setMoveTo({ projectId: null })}
-                onPromote={() => onPromote(idea)}
-                onOutcome={(o) => outcome.mutate({ id: idea.id, outcome: o })}
-                onOpenTicket={onOpenTicket}
-                onSeeEvidence={() => openTab('assumptions', disproved[0] && { id: disproved[0].id })}
-                projects={projects}
-              />
-            </>
-          )}
-
-          <div className="is-utabs" role="tablist" aria-label="Idea sections">
-            {tabs.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                role="tab"
-                className="is-utab"
-                aria-selected={tab === t.id}
-                onClick={() => openTab(t.id)}
-                data-testid={`tab-${t.id}`}
-              >
-                {t.label} {t.n ? <span className="is-muted">{t.n}</span> : null}
-              </button>
-            ))}
-          </div>
-
-          <div className="is-page-body">
-            {tab === 'page' && (
-              <PageTab
-                key={idea.id}
-                idea={idea}
-                projects={projects}
-                readOnly={readOnly}
-                onOpenTicket={onOpenTicket}
-                ticketProject={ticketProject}
-                onStatus={setSaveState}
-              />
-            )}
-            {tab === 'assumptions' && (
-              <IdeaAssumptions
-                key={idea.id}
-                idea={idea}
-                readOnly={readOnly}
-                onOpenTicket={onOpenTicket}
-                onOpenTab={openTab}
-                ticketProject={ticketProject}
-                focus={focus}
-                onSuggest={suggest}
-              />
-            )}
-            {tab === 'evidence' && (
-              <IdeaEvidenceTab
-                key={idea.id}
-                idea={idea}
-                readOnly={readOnly}
-                ticketProject={ticketProject}
-                onOpenTicket={onOpenTicket}
-                onOpenTab={openTab}
-              />
-            )}
-            {tab === 'comments' && <IdeaComments key={idea.id} idea={idea} readOnly={false} canAttach={!readOnly} />}
-            {tab === 'log' && (
-              <IdeaLog
-                key={idea.id}
-                idea={idea}
-                fallbackProjectId={projects[0]?.id}
-                readOnly={viewer}
-                closed={closed}
-              />
-            )}
-            {tab === 'workspace' && (
-              <IdeaWorkspaceTab idea={idea} closed={closed} viewer={viewer} onOpenSettings={onOpenWorkspaceSettings} />
-            )}
-            {tab === 'activity' && <IdeaActivityTab idea={idea} />}
-          </div>
-        </div>
-
-        {!isTool(tab) && (
-          <aside className="is-rail" aria-label="Decide">
-            <section className="is-rail-card" data-testid="readiness-card">
-              <div className="is-rail-head">
-                <span className="is-label is-grow">Readiness</span>
-                <ReadinessBadge readiness={idea.readiness} />
-              </div>
-              {idea.readiness.total > 0 && (
-                <div className="is-rail-bar">
-                  <ReadinessBar idea={idea} />
+            <div className="is-page-body">
+              {tab === 'page' && pageByAi(idea) && (
+                <div className="is-page-ai" data-testid="page-ai-chip">
+                  <span className="is-added-ai" title="Gone once a person edits the page text">
+                    <IdeaIcon name="sparkle" size={12} /> AI · Added from AI chat
+                  </span>
                 </div>
               )}
-              <p className="is-rail-text">
-                {idea.readiness.total === 0
-                  ? 'A bare idea is never promoted by accident.'
-                  : idea.readiness.state === 'ready'
-                    ? readySentence(idea.assumptions)
-                    : idea.readiness.state === 'at_risk'
-                      ? 'A high-impact assumption was disproved. Rethink before promoting.'
-                      : openSentence(idea.readiness, idea.assumptions)}
-                {/* not while a disproved one is what the sentence above is about, and what "Go to it" opens */}
-                {next && pointAt === next && (
-                  <>
-                    {' '}
-                    Start with <b>“{next.text}”</b>
-                  </>
-                )}
-              </p>
-              {pointAt && (
-                <button
-                  type="button"
-                  className="is-btn is-btn-sm is-rail-go"
-                  onClick={() => openTab('assumptions', { id: pointAt.id })}
-                >
-                  <IdeaIcon name="arrowUpRight" size={13} />
-                  Go to it
-                </button>
-              )}
-            </section>
-
-            {idea.readiness.total === 0 && tab !== 'assumptions' && (
-              <section className="is-rail-card">
-                <div className="is-label">Assumptions</div>
-                <NoAssumptions
-                  projectId={idea.projectId}
+              {tab === 'page' && (
+                <PageTab
+                  key={idea.id}
+                  idea={idea}
+                  projects={projects}
                   readOnly={readOnly}
-                  onAdd={() => openTab('assumptions', { id: 'new' })}
+                  onOpenTicket={onOpenTicket}
+                  ticketProject={ticketProject}
+                  onStatus={setSaveState}
+                />
+              )}
+              {tab === 'assumptions' && (
+                <IdeaAssumptions
+                  key={idea.id}
+                  idea={idea}
+                  readOnly={readOnly}
+                  onOpenTicket={onOpenTicket}
+                  onOpenTab={openTab}
+                  ticketProject={ticketProject}
+                  focus={focus}
                   onSuggest={suggest}
                 />
-              </section>
-            )}
+              )}
+              {tab === 'evidence' && (
+                <IdeaEvidenceTab
+                  key={idea.id}
+                  idea={idea}
+                  readOnly={readOnly}
+                  ticketProject={ticketProject}
+                  onOpenTicket={onOpenTicket}
+                  onOpenTab={openTab}
+                />
+              )}
+              {tab === 'comments' && <IdeaComments key={idea.id} idea={idea} readOnly={false} canAttach={!readOnly} />}
+              {tab === 'log' && (
+                <IdeaLog
+                  key={idea.id}
+                  idea={idea}
+                  fallbackProjectId={projects[0]?.id}
+                  readOnly={viewer}
+                  closed={closed}
+                />
+              )}
+              {tab === 'workspace' && (
+                <IdeaWorkspaceTab
+                  idea={idea}
+                  closed={closed}
+                  viewer={viewer}
+                  onOpenSettings={onOpenWorkspaceSettings}
+                />
+              )}
+              {tab === 'activity' && <IdeaActivityTab idea={idea} />}
+            </div>
+          </div>
 
-            <section className="is-rail-card">
-              <div className="is-label">Details</div>
-              <dl className="is-dl is-details">
-                <dt>Project</dt>
-                <dd>
-                  <ProjectPill
-                    plain
-                    disabled={viewer || idea.stage === 'shipped'}
-                    value={idea.projectId}
-                    onChange={(id) => id !== idea.projectId && setMoveTo({ projectId: id })}
-                  />
-                </dd>
-                <dt>Stage</dt>
-                <dd className="is-dd-row">
-                  <StagePill stage={idea.stage} />
-                  {idea.parkUntil ? <span className="is-muted">until {shortDate(idea.parkUntil)}</span> : null}
-                </dd>
-                <dt>Owner</dt>
-                <dd>
-                  <ClickToEdit
-                    key={`${idea.id}-${idea.owner}`}
-                    value={idea.owner ?? ''}
-                    label="Owner"
-                    placeholder="Nobody yet"
-                    disabled={readOnly}
-                    display={
-                      idea.owner ? (
-                        <span className="is-row-who">
-                          <Avatar name={idea.owner} size={20} />
-                          {idea.owner}
-                        </span>
-                      ) : null
-                    }
-                    onSave={(v) => edit.mutate({ id: idea.id, owner: v || null })}
-                  />
-                </dd>
-                <dt>Effort guess</dt>
-                <dd>
-                  <ClickToEdit
-                    key={`${idea.id}-e-${idea.effortGuess}`}
-                    value={idea.effortGuess ?? ''}
-                    label="Effort guess"
-                    placeholder="Small, medium, big…"
-                    disabled={readOnly}
-                    display={
-                      idea.effortGuess ? (
-                        <span>
-                          <b>{idea.effortGuess}</b>{' '}
-                          {effortByAi(idea) && <span className="is-muted">(AI estimate)</span>}
-                        </span>
-                      ) : null
-                    }
-                    onSave={(v) => edit.mutate({ id: idea.id, effortGuess: v || null })}
-                  />
-                </dd>
-                <dt>Last touched</dt>
-                <dd>{longAge(idea.updatedAt)}</dd>
-              </dl>
-            </section>
-
-            <section className="is-rail-card">
-              <div className="is-label">Linked</div>
-              <div className="is-linked">
-                {idea.ticket && (
-                  <div className="is-linked-row">
-                    <button
-                      type="button"
-                      className="is-ticket-chip is-chip-btn"
-                      onClick={() => onOpenTicket(idea.ticket!.id)}
-                      title={ticketHint(idea.ticket)}
-                    >
-                      <span
-                        className="is-dot"
-                        style={{ background: idea.stage === 'shipped' ? '#2E6F40' : '#E8861A' }}
-                      />
-                      {idea.ticket.id}
-                    </button>
-                    <span className="is-muted">
-                      ticket{idea.ticket.status ? ` · ${statusLabel(idea.ticket.status)}` : ''}
-                    </span>
+          {!isTool(tab) && (
+            <aside className="is-rail" aria-label="Decide">
+              <section className="is-rail-card" data-testid="readiness-card">
+                <div className="is-rail-head">
+                  <span className="is-label is-grow">Readiness</span>
+                  <ReadinessBadge readiness={idea.readiness} />
+                </div>
+                {idea.readiness.total > 0 && (
+                  <div className="is-rail-bar">
+                    <ReadinessBar idea={idea} />
                   </div>
                 )}
-                <RelatedTickets idea={idea} projectOf={ticketProject} onOpen={onOpenTicket} />
-                {idea.assumptions
-                  .filter((a) => a.testTicketId)
-                  .map((a) => (
-                    <div key={a.id} className="is-linked-row">
+                <p className="is-rail-text">
+                  {idea.readiness.total === 0
+                    ? 'A bare idea is never promoted by accident.'
+                    : idea.readiness.state === 'ready'
+                      ? readySentence(idea.assumptions)
+                      : idea.readiness.state === 'at_risk'
+                        ? 'A high-impact assumption was disproved. Rethink before promoting.'
+                        : openSentence(idea.readiness, idea.assumptions)}
+                  {/* not while a disproved one is what the sentence above is about, and what "Go to it" opens */}
+                  {next && pointAt === next && (
+                    <>
+                      {' '}
+                      Start with <b>“{next.text}”</b>
+                    </>
+                  )}
+                </p>
+                {pointAt && (
+                  <button
+                    type="button"
+                    className="is-btn is-btn-sm is-rail-go"
+                    onClick={() => openTab('assumptions', { id: pointAt.id })}
+                  >
+                    <IdeaIcon name="arrowUpRight" size={13} />
+                    Go to it
+                  </button>
+                )}
+              </section>
+
+              {idea.readiness.total === 0 && tab !== 'assumptions' && (
+                <section className="is-rail-card">
+                  <div className="is-label">Assumptions</div>
+                  <NoAssumptions
+                    projectId={idea.projectId}
+                    readOnly={readOnly}
+                    onAdd={() => openTab('assumptions', { id: 'new' })}
+                    onSuggest={suggest}
+                  />
+                </section>
+              )}
+
+              <section className="is-rail-card">
+                <div className="is-label">Details</div>
+                <dl className="is-dl is-details">
+                  <dt>Project</dt>
+                  <dd>
+                    <ProjectPill
+                      plain
+                      disabled={viewer || idea.stage === 'shipped'}
+                      value={idea.projectId}
+                      onChange={(id) => id !== idea.projectId && setMoveTo({ projectId: id })}
+                    />
+                  </dd>
+                  <dt>Stage</dt>
+                  <dd className="is-dd-row">
+                    <StagePill stage={idea.stage} />
+                    {idea.parkUntil ? <span className="is-muted">until {shortDate(idea.parkUntil)}</span> : null}
+                  </dd>
+                  <dt>Owner</dt>
+                  <dd>
+                    <ClickToEdit
+                      key={`${idea.id}-${idea.owner}`}
+                      value={idea.owner ?? ''}
+                      label="Owner"
+                      placeholder="Nobody yet"
+                      disabled={readOnly}
+                      display={
+                        idea.owner ? (
+                          <span className="is-row-who">
+                            <Avatar name={idea.owner} size={20} />
+                            {idea.owner}
+                          </span>
+                        ) : null
+                      }
+                      onSave={(v) => edit.mutate({ id: idea.id, owner: v || null })}
+                    />
+                  </dd>
+                  <dt>Effort guess</dt>
+                  <dd>
+                    <ClickToEdit
+                      key={`${idea.id}-e-${idea.effortGuess}`}
+                      value={idea.effortGuess ?? ''}
+                      label="Effort guess"
+                      placeholder="Small, medium, big…"
+                      disabled={readOnly}
+                      display={
+                        idea.effortGuess ? (
+                          <span>
+                            <b>{idea.effortGuess}</b>{' '}
+                            {effortByAi(idea) && !idea.effortGuess.includes('(AI estimate)') && (
+                              <span className="is-muted">(AI estimate)</span>
+                            )}
+                          </span>
+                        ) : null
+                      }
+                      onSave={(v) => edit.mutate({ id: idea.id, effortGuess: v || null })}
+                    />
+                  </dd>
+                  <dt>Last touched</dt>
+                  <dd>{longAge(idea.updatedAt)}</dd>
+                </dl>
+              </section>
+
+              <section className="is-rail-card">
+                <div className="is-label">Linked</div>
+                <div className="is-linked">
+                  {idea.ticket && (
+                    <div className="is-linked-row">
                       <button
                         type="button"
                         className="is-ticket-chip is-chip-btn"
-                        onClick={() => onOpenTicket(a.testTicketId!)}
-                        title={a.text}
+                        onClick={() => onOpenTicket(idea.ticket!.id)}
+                        title={ticketHint(idea.ticket)}
                       >
-                        <TestDot ticketId={a.testTicketId!} />
-                        {a.testTicketId}
+                        <span
+                          className="is-dot"
+                          style={{ background: idea.stage === 'shipped' ? '#2E6F40' : '#E8861A' }}
+                        />
+                        {idea.ticket.id}
                       </button>
-                      <span className="is-muted">test</span>
+                      <span className="is-muted">
+                        ticket{idea.ticket.status ? ` · ${statusLabel(idea.ticket.status)}` : ''}
+                      </span>
                     </div>
-                  ))}
-                {idea.source !== 'manual' && (idea.sourceRef.label || idea.sourceRef.id) && (
-                  <div className="is-linked-row">
-                    {sourceLinkLabel(idea) ? (
+                  )}
+                  <RelatedTickets idea={idea} projectOf={ticketProject} onOpen={onOpenTicket} />
+                  {idea.assumptions
+                    .filter((a) => a.testTicketId)
+                    .map((a) => (
+                      <div key={a.id} className="is-linked-row">
+                        <button
+                          type="button"
+                          className="is-ticket-chip is-chip-btn"
+                          onClick={() => onOpenTicket(a.testTicketId!)}
+                          title={a.text}
+                        >
+                          <TestDot ticketId={a.testTicketId!} />
+                          {a.testTicketId}
+                        </button>
+                        <span className="is-muted">test</span>
+                      </div>
+                    ))}
+                  {idea.source !== 'manual' && (idea.sourceRef.label || idea.sourceRef.id) && (
+                    <div className="is-linked-row">
+                      {sourceLinkLabel(idea) ? (
+                        <button
+                          type="button"
+                          className={`${idea.source === 'ticket' ? 'is-ticket-chip' : 'is-doc-chip'} is-chip-btn`}
+                          title={sourceLinkLabel(idea)!}
+                          aria-label={`${idea.sourceRef.label ?? idea.sourceRef.id}: ${sourceLinkLabel(idea)}`}
+                          onClick={() => openIdeaSource(idea)}
+                          data-testid="open-source"
+                        >
+                          {idea.source !== 'ticket' && (
+                            <IdeaIcon name={idea.source === 'doc' ? 'doc' : 'comment'} size={12} />
+                          )}
+                          {idea.sourceRef.label ?? idea.sourceRef.id}
+                        </button>
+                      ) : (
+                        <span className="is-doc-chip" title={idea.sourceRef.quote ?? undefined}>
+                          <IdeaIcon name="link" size={12} />
+                          {idea.sourceRef.label ?? idea.sourceRef.id}
+                        </span>
+                      )}
+                      <span className="is-muted">source</span>
+                    </div>
+                  )}
+                  {idea.mergedIntoId && (
+                    <div className="is-linked-row">
                       <button
                         type="button"
-                        className={`${idea.source === 'ticket' ? 'is-ticket-chip' : 'is-doc-chip'} is-chip-btn`}
-                        title={sourceLinkLabel(idea)!}
-                        aria-label={`${idea.sourceRef.label ?? idea.sourceRef.id}: ${sourceLinkLabel(idea)}`}
-                        onClick={() => openIdeaSource(idea)}
-                        data-testid="open-source"
+                        className="is-ticket-chip is-chip-btn"
+                        onClick={() => onOpenIdea(idea.mergedIntoId!)}
                       >
-                        {idea.source !== 'ticket' && (
-                          <IdeaIcon name={idea.source === 'doc' ? 'doc' : 'comment'} size={12} />
-                        )}
-                        {idea.sourceRef.label ?? idea.sourceRef.id}
+                        {idea.mergedIntoId}
                       </button>
-                    ) : (
-                      <span className="is-doc-chip" title={idea.sourceRef.quote ?? undefined}>
-                        <IdeaIcon name="link" size={12} />
-                        {idea.sourceRef.label ?? idea.sourceRef.id}
-                      </span>
-                    )}
-                    <span className="is-muted">source</span>
-                  </div>
-                )}
-                {idea.mergedIntoId && (
-                  <div className="is-linked-row">
-                    <button
-                      type="button"
-                      className="is-ticket-chip is-chip-btn"
-                      onClick={() => onOpenIdea(idea.mergedIntoId!)}
-                    >
-                      {idea.mergedIntoId}
-                    </button>
-                    <span className="is-muted">merged into</span>
-                  </div>
-                )}
-                {!idea.ticket && (
-                  <div className="is-muted">
-                    No ticket yet.{' '}
-                    {idea.projectId
-                      ? `Promote creates one in ${project?.name ?? 'the project'}.`
-                      : 'Choose a project, then promote.'}
-                  </div>
-                )}
-              </div>
-            </section>
-            {!viewer && <AiRailCard idea={idea} onOpen={suggest} />}
-          </aside>
+                      <span className="is-muted">merged into</span>
+                    </div>
+                  )}
+                  {!idea.ticket && (
+                    <div className="is-muted">
+                      No ticket yet.{' '}
+                      {idea.projectId
+                        ? `Promote creates one in ${project?.name ?? 'the project'}.`
+                        : 'Choose a project, then promote.'}
+                    </div>
+                  )}
+                </div>
+              </section>
+              {!readOnly && <AiRailCard idea={idea} onOpen={suggest} />}
+            </aside>
+          )}
+        </div>
+        {shapeOpen && !readOnly && (
+          <ShapePanel
+            key={idea.id}
+            idea={idea}
+            onClose={() => setShapeOpen(false)}
+            onOpenIdea={onOpenIdea}
+            onOpenTicket={onOpenTicket}
+            onOpenSettings={onOpenSettings}
+            onChooseProject={() => setMoveTo({ projectId: null })}
+          />
         )}
       </div>
       <AskAiShortcut
@@ -728,21 +744,15 @@ export function IdeaPage({
         }}
       />
       {askOpen && <IdeaChat idea={idea} onClose={() => setAskOpen(false)} />}
-      {shapeOpen && !viewer && (
-        <ShapePanel
-          // the idea left a project: the drafts made for it go
-          key={`${idea.id} ${projectsLeft}`}
-          idea={idea}
-          onClose={() => setShapeOpen(false)}
-          onOpenIdea={onOpenIdea}
-          onOpenTicket={onOpenTicket}
-          onOpenSettings={onOpenSettings}
-        />
-      )}
       {moveTo && <IdeaProjectDialog idea={idea} to={moveTo.projectId} onClose={() => setMoveTo(null)} />}
       {moves.dialogs}
     </div>
   );
+}
+
+/** Whether the newest change of the page text was made by the AI: its chip stays until a person edits the text. */
+function pageByAi(idea: Idea): boolean {
+  return !![...idea.activityTrail].reverse().find((e) => e.label.startsWith('Page text edited'))?.ai;
 }
 
 /** Whether the effort guess the idea has now was made by the AI. */

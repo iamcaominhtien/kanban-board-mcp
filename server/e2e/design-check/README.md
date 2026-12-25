@@ -39,7 +39,7 @@ Pictures are 1368x880, with the sidebar at rest; a long screen shows its top (`p
 | `page-embeds` | `idea-page/10` | `promote-not-ready` | `idea-promote-migration/14` |
 | `page-no-assumptions`, `-stale`, `-disproved`, `-test-closed`, `-shipped`, `-no-project`, `-viewer` | `idea-page/08` | `promoted` | `idea-promote-migration/04` |
 | `assumptions`, `assumption-open`, `evidence`, `comments` | `idea-page/04` | `board` | `idea-promote-migration/06` |
-| `shape` | `idea-page/06` | `ticket` | `idea-promote-migration/08` |
+| `shape-empty`, `shape` | `idea-page/06` | `ticket` | `idea-promote-migration/08` |
 | `log` | `idea-research-log-workspace-activity/04` | `triage-advice` | `idea-ai-help/03` |
 | `workspace` | `idea-research-log-workspace-activity/06` | `ask`, `ask-answer` | `idea-ai-help/04` |
 | `activity` | `idea-research-log-workspace-activity/08` | `digest` | `idea-ai-help/05` |
@@ -56,7 +56,7 @@ Where the pictures differ from the boards because of the data, not the app:
 - `quick-similar` types more than the board does: its title alone is closest to the Inbox copy of the idea, which the
   board's quick add had not created yet.
 - `page-viewer` has no picture of its own: it is the page of `idea-page/02` with the card of the read-only states.
-- `shape` shows the panel before the first message; the board shows a conversation.
+- `shape-empty` is the panel before the first message; `shape` is the board's conversation, with the stand-in AI's answers.
 - The stand-in AI gives every Inbox idea the same advice (Park).
 - The matrix holds more dots than the board: the list boards need those assumptions for their readiness counts. Where
   they crowd, the app can draw a low-impact dot in the upper half; that is the app's placing, not the seed's.

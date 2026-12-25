@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { extractError } from '../../api/extractError';
+import type { AiSaved } from '../../api/ideaAi';
 import { useAddLogEntry, useSaveToWorkspace } from '../../api/ideas';
 import type { Idea } from '../../types/idea';
 import { LineIcon } from '../ui/LineIcon';
@@ -31,27 +32,33 @@ function isFileThere(err: unknown): boolean {
  * @param props.text - The answer, as Markdown.
  * @param props.aiMember - The AI that wrote it; it is named as the author of what is saved.
  * @param props.onPostComment - Posts the answer as a comment.
+ * @param props.kept - What was done with this answer, when the caller keeps it past this component's life.
+ * @param props.onKeep - Records a change to it.
  */
 export function AiSave({
   idea,
   text,
   aiMember,
   onPostComment,
+  kept,
+  onKeep,
 }: {
   idea: Idea;
   text: string;
   aiMember?: string;
   onPostComment: () => Promise<unknown>;
+  kept?: AiSaved;
+  onKeep?: (change: AiSaved) => void;
 }) {
   const qc = useQueryClient();
   const save = useSaveToWorkspace();
   const addLog = useAddLogEntry();
-  const [path, setPath] = useState(() => suggestedPath(text));
-  const [savedAs, setSavedAs] = useState<string | null>(null);
+  const [own, setOwn] = useState<AiSaved>({});
+  const done = (onKeep ? kept : own) ?? {};
+  const keep = (change: AiSaved) => (onKeep ? onKeep(change) : setOwn((now) => ({ ...now, ...change })));
+  const [path, setPath] = useState(() => done.savedAs ?? suggestedPath(text));
   const [taken, setTaken] = useState(false);
   const [choosing, setChoosing] = useState(false);
-  const [logged, setLogged] = useState<'research' | 'finding' | null>(null);
-  const [posted, setPosted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // a viewer may comment; a closed idea takes no new file or entry
@@ -72,21 +79,40 @@ export function AiSave({
 
   const toWorkspace = (overwrite: boolean) =>
     run(async () => {
-      const done = await save.mutateAsync({ id: idea.id, path: path.trim(), content: text, overwrite, aiMember });
-      setSavedAs(done.path);
-      setPath(done.path);
+      const written = await save.mutateAsync({ id: idea.id, path: path.trim(), content: text, overwrite, aiMember });
+      keep({ savedAs: written.path });
+      setPath(written.path);
       setTaken(false);
       await qc.invalidateQueries({ queryKey: ['ticket_workspace', idea.id] });
     });
 
   const toLog = (kind: 'research' | 'finding') =>
     run(async () => {
-      await addLog.mutateAsync({ id: idea.id, kind, body: text, ai: true, aiMember });
-      setLogged(kind);
-      setChoosing(false);
+      // marked before it is sent: the panel closed and opened again must not send it a second time
+      keep({ logging: true });
+      try {
+        await addLog.mutateAsync({ id: idea.id, kind, body: text, ai: true, aiMember });
+        keep({ logging: false, logged: kind });
+        setChoosing(false);
+      } catch (e) {
+        keep({ logging: false });
+        throw e;
+      }
     });
 
-  const saved = savedAs !== null && (savedAs === path.trim() || path.trim() === '');
+  const toComments = () =>
+    run(async () => {
+      keep({ posting: true });
+      try {
+        await onPostComment();
+        keep({ posting: false, posted: true });
+      } catch (e) {
+        keep({ posting: false });
+        throw e;
+      }
+    });
+
+  const saved = !!done.savedAs && (done.savedAs === path.trim() || path.trim() === '');
 
   return (
     <div className="is-ai-save" data-testid="ai-save">
@@ -128,24 +154,19 @@ export function AiSave({
           <button
             type="button"
             className="is-btn is-btn-sm"
-            disabled={locked || logged !== null}
+            disabled={locked || !!done.logged || !!done.logging}
             onClick={() => setChoosing(true)}
           >
-            <LineIcon name="page" size={13} /> {logged ? 'Saved to the log' : 'Save to log'}
+            <LineIcon name="page" size={13} /> {done.logged ? 'Saved to the log' : 'Save to log'}
           </button>
         )}
         <button
           type="button"
           className="is-btn is-btn-sm"
-          disabled={busy || posted}
-          onClick={() =>
-            void run(async () => {
-              await onPostComment();
-              setPosted(true);
-            })
-          }
+          disabled={busy || !!done.posted || !!done.posting}
+          onClick={() => void toComments()}
         >
-          <LineIcon name="chat" size={13} /> {posted ? 'Posted to comments' : 'Post to comments'}
+          <LineIcon name="chat" size={13} /> {done.posted ? 'Posted to comments' : 'Post to comments'}
         </button>
       </div>
       {!locked && (

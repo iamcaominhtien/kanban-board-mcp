@@ -160,6 +160,7 @@ pub async fn create_test_ticket(
     assumption_id: &str,
     title: Option<&str>,
     assignee: Option<&str>,
+    test: Option<&str>,
     author: Option<&str>,
 ) -> Result<(Idea, ticket::Model), Error> {
     let idea = get_or_raise(session, idea_id).await?;
@@ -180,6 +181,10 @@ pub async fn create_test_ticket(
         "Tests an assumption of idea `{}` “{}”:\n\n> {}\n\nWhen this ticket is Done, say whether the assumption is validated or disproved.",
         idea.row.id, idea.row.title, a.row.text
     );
+    let description = match test.map(str::trim).filter(|t| !t.is_empty()) {
+        Some(test) => format!("{description}\n\nThe test: {test}"),
+        None => description,
+    };
     let tags = [json!("idea-test")];
     let new = NewTicket { description: &description, tags: Some(&tags), assignee, ..NewTicket::new(&title) };
     let created = create_ticket(session, &project_id, new).await?;

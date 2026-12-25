@@ -18,8 +18,9 @@ import type { Undoable } from './ideaUndo';
 import { LineIcon } from '../ui/LineIcon';
 import { MenuSelect, type MenuOption } from '../ui/MenuSelect';
 import { IdeaIcon, type IdeaIconName } from './ideaIcons';
-import { keptKey, useIdeaAiStatus } from '../../api/ideaAi';
+import { keptKey, readShapeTurns, useIdeaAiStatus } from '../../api/ideaAi';
 import { useSuggestOnKeep } from './IdeaAiPanel';
+import { hasUnsavedEdits } from './ShapeDrafts';
 
 type Subject = Pick<Idea, 'id' | 'title' | 'projectId' | 'tags' | 'body' | 'description' | 'stage'>;
 
@@ -192,6 +193,7 @@ export function IdeaProjectDialog({
   const [picked, setPicked] = useState(to);
   const [error, setError] = useState<string | null>(null);
   const first = idea.projectId === null;
+  const unsaved = !first && readShapeTurns(qc, idea.id).some(hasUnsavedEdits);
 
   async function submit() {
     setError(null);
@@ -214,7 +216,9 @@ export function IdeaProjectDialog({
       subtitle={
         first
           ? 'This idea does not belong to a project yet.'
-          : 'Its page, assumptions, evidence and history move with it.'
+          : unsaved
+            ? 'Its page, assumptions, evidence and history move with it. The Shape with AI drafts do not: add the ones you edited first, or they are lost.'
+            : 'Its page, assumptions, evidence and history move with it.'
       }
       onClose={onClose}
       trapFocus

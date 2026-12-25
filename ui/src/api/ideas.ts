@@ -492,13 +492,14 @@ export function useDeleteAssumption() {
 /** Mutation: create a ticket that tests an assumption, linked both ways. */
 export function useCreateTestTicket() {
   return useIdeaMutation(
-    async (v: { id: string; assumptionId: string; title?: string; assignee?: string }) =>
+    async (v: { id: string; assumptionId: string; title?: string; assignee?: string; test?: string }) =>
       (
         await client.post<{ idea: Idea; ticket: Ticket }>(
           `${BASE}/${v.id}/assumption-records/${v.assumptionId}/test-ticket`,
           {
             title: v.title,
             assignee: v.assignee,
+            test: v.test,
           },
         )
       ).data,

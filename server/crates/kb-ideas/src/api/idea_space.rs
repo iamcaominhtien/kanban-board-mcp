@@ -805,6 +805,7 @@ async fn post_test_ticket(
         &assumption_id,
         body.title.as_deref(),
         body.assignee.as_deref(),
+        body.test.as_deref(),
         Some(&actor()),
     )
     .await

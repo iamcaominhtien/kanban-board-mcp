@@ -32,6 +32,8 @@ pub fn routes() -> Routes {
         .post("/api/idea-ai/ask", post_ask)
         .post("/api/idea-ai/shape", post_shape)
         .post("/api/idea-ai/shape/{request_id}/stop", post_shape_stop)
+        .get("/api/idea-ai/shape/{request_id}/progress", get_shape_progress)
+        .get("/api/idea-ai/reading/{idea_id}", get_reading)
         .post("/api/idea-ai/prepare-ticket", post_prepare_ticket)
         .get("/api/idea-ai/digest", get_digest)
         .post("/api/idea-ai/digest/run", post_digest_run)
@@ -139,8 +141,16 @@ struct ProjectQuery {
 
 /// Whether AI help is available for the project (or for ideas with no project), and why not.
 async fn get_status(Query(q): Query<ProjectQuery>) -> Res<Json<Value>> {
-    let session = kb_db::session();
-    obj(idea_ai::status(&session, q.project_id.as_deref()).await.map_err(uncaught)?)
+    status_for(&kb_db::session(), q.project_id.as_deref()).await
+}
+
+/// The status as the caller may see it: the answering team and its pause or spent cap are told to members only.
+async fn status_for(session: &Session, project_id: Option<&str>) -> Res<Json<Value>> {
+    if need_member(session, project_id).await.is_ok() {
+        obj(idea_ai::status(session, project_id).await.map_err(uncaught)?)
+    } else {
+        obj(idea_ai::availability(session, project_id).await.map_err(uncaught)?)
+    }
 }
 
 /// Switches of the AI helpers; omitted values stay as they are.
@@ -164,8 +174,7 @@ struct SettingsBody {
 
 /// The AI settings and whether the assistant can answer.
 async fn get_settings_route(Query(q): Query<ProjectQuery>) -> Res<Json<Value>> {
-    let session = kb_db::session();
-    obj(idea_ai::status(&session, q.project_id.as_deref()).await.map_err(uncaught)?)
+    status_for(&kb_db::session(), q.project_id.as_deref()).await
 }
 
 /// Change the AI switches of a project (admins).
@@ -410,6 +419,24 @@ async fn post_shape(Body(body): Body<ShapeBody>) -> Res<Json<Value>> {
         Err(Error::Assist(exc)) => Err(fail(400, "invalid", &exc.message)),
         Err(other) => Err(uncaught(other)),
     }
+}
+
+/// What a running shape request has done so far. Empty for a request that is not running.
+async fn get_shape_progress(Path(request_id): Path<String>) -> Res<Json<Value>> {
+    let session = kb_db::session();
+    let person = activity::current_actor();
+    obj(idea_ai::progress(&session, &request_id, &person).await.map_err(uncaught)?)
+}
+
+/// What a shape request on the idea would be given to read.
+async fn get_reading(Path(idea_id): Path<String>) -> Res<Json<Value>> {
+    let session = kb_db::session();
+    let Some(idea) = idea_ticket::Entity::find_by_id(idea_id.as_str()).one(&session).await? else {
+        return Err(fail(404, "not_found", &format!("Idea ticket '{idea_id}' not found")));
+    };
+    need_member(&session, idea.project_id.as_deref()).await?;
+    let person = activity::current_actor();
+    obj(idea_ai::reading(&session, &idea_id, &person).await.map_err(uncaught)?)
 }
 
 /// Stop a running shape request. `stopped` is false when it had already ended.

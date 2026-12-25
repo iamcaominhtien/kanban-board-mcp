@@ -25484,6 +25484,96 @@
     }
    }
   },
+  "/api/idea-ai/shape/{request_id}/progress": {
+   "get": {
+    "tags": [
+     "idea-ai"
+    ],
+    "summary": "Get Shape Progress",
+    "description": "What a running shape request has done so far. Empty for a request that is not running.",
+    "operationId": "get_shape_progress_api_idea_ai_shape__request_id__progress_get",
+    "parameters": [
+     {
+      "name": "request_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Request Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Get Shape Progress"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/idea-ai/reading/{idea_id}": {
+   "get": {
+    "tags": [
+     "idea-ai"
+    ],
+    "summary": "Get Reading",
+    "description": "What a shape request on the idea would be given to read.",
+    "operationId": "get_reading_api_idea_ai_reading__idea_id__get",
+    "parameters": [
+     {
+      "name": "idea_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Idea Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Get Reading"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/idea-ai/shape/{request_id}/stop": {
    "post": {
     "tags": [
@@ -33781,6 +33871,18 @@
        }
       ],
       "title": "Assignee"
+     },
+     "test": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 4000
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Test"
      }
     },
     "type": "object",
