@@ -342,7 +342,7 @@ Not built. Each is how it works today.
 
 | id | fault | state |
 |---|---|---|
-| K1 | Docs Markdown: text after an unclosed `<!--` is dropped, so is code in a bullet with an empty first line; a bullet that starts with code cannot be saved; a window left offline can send its text over a newer draft (all older than this story) | open: another session is fixing these (branch `claude/run-gh-428-5`) |
+| K1 | Docs Markdown: text after an unclosed `<!--` was dropped, so was code under an empty bullet; a bullet starting with code could not be saved; an offline window could send its text over a newer draft | fixed (#458, gh-428, merged into the story branch during this pass; not re-checked by this pass) |
 | K2 | Comment drafts are shared between people who use one browser profile | open: older than the story |
 | K3 | Task boxes cannot be ticked in the ticket's read view; the ticket description editor has no Markdown shortcuts | open: older than the story |
 | K4 | Minor Markdown shapes: `- 1. a` and `- - a` display flat; the `<…>` link form and a picked `[[` link are stored in a block wrapper; code that shows fences can lose an empty line; plain export has no column markers | open: minor |
@@ -358,3 +358,4 @@ Not built. Each is how it works today.
 | K14 | Pasting with a sketch selected replaces the sketch; Undo brings it back | open: minor |
 | K15 | An attached picture's name loses `.png` in the list and is stored in ASCII | open: minor; the downloaded name was not checked |
 | K16 | Triage: the Park and Archive dialogs drop a typed note on Escape or a click outside, without asking | open: minor, found in the last test round |
+| K17 | Left open by #458: two online windows can still overwrite a Docs draft; the ticket and idea page reader still drops text after an unclosed `<!--`; some Markdown shapes (listed in its report) | open: older than the story or minor; the server refusing a stale save needs your yes |
