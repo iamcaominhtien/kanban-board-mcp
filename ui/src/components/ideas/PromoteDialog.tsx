@@ -89,6 +89,8 @@ export function PromoteDialog({ idea, projects, onClose, onOpenTicket, onPromote
   const [subs, setSubs] = useState<string[]>(['']);
   const [ack, setAck] = useState(false);
   const [aiNote, setAiNote] = useState<string | null>(null);
+  // a model wrote some of the text: its preview draws no picture from another host
+  const [drafted, setDrafted] = useState(false);
   const [workspace, setWorkspace] = useState<'move' | 'copy' | 'leave'>('move');
   const idea_ws = useTicketWorkspace(idea.id).data;
   const wsFiles = idea_ws?.exists ? idea_ws.fileCount : 0;
@@ -186,6 +188,7 @@ export function PromoteDialog({ idea, projects, onClose, onOpenTicket, onPromote
         setSubs(r.subTickets);
       }
       setAiNote(`Drafted by ${r.member}. Edit what you want before Create.`);
+      setDrafted(true);
     } catch (e) {
       setError(`${ideaRuleError(e).message} Nothing was changed.`);
     }
@@ -253,7 +256,9 @@ export function PromoteDialog({ idea, projects, onClose, onOpenTicket, onPromote
   const column = COLUMNS.find((c) => c.id === status)?.label;
   const parts = splitDescription(description ?? '');
   const markdown = (text: string) => (
-    <MarkdownRenderer docs={target ? { projectId: target } : undefined}>{text}</MarkdownRenderer>
+    <MarkdownRenderer untrusted={drafted} docs={target ? { projectId: target } : undefined}>
+      {text}
+    </MarkdownRenderer>
   );
 
   const body = (() => {

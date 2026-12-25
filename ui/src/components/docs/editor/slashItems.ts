@@ -440,6 +440,8 @@ export const SLASH_ITEMS: SlashItem[] = [
     label: 'Table of contents',
     desc: "List of this page's headings",
     tile: { icon: 'i42' },
+    // its rows are links into a Docs page: on an idea page they would all be broken
+    richOnly: true,
     run: toc,
   },
   {

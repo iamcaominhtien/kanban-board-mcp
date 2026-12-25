@@ -129,7 +129,7 @@ export function commentParts(title: string): { quote: string; ticketId?: string 
 export function beliefText(text: string): string {
   const rest = text.trim().replace(/^we believe\b[\s:,]*/i, '');
   return rest.replace(
-    /^(The|A|An|This|That|These|Those|It|They|People|Users|Members|Teams|Customers|Most|Many|Some|Every|Each|Our|No|One|There)(?=\s)/,
+    /^(The|A|An|This|That|These|Those|It|They|People|Users|Members|Teams|Customers|Most|Many|Some|Every|Each|Our|No|One|There|[A-Z][a-z]{2,}ing)(?=\s)/,
     (w) => w.toLowerCase(),
   );
 }

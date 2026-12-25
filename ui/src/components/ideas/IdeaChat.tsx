@@ -7,6 +7,7 @@ import { useAiBoardState } from '../ai/aiUi';
 import { ScopedChat } from '../assist/ScopedChat';
 import { LineIcon } from '../ui/LineIcon';
 import { AiSave } from './AiSave';
+import { linkOutsidePictures } from '../../utils/outsidePictures';
 
 /**
  * The "Ask AI" button of the idea page header. Nothing is drawn while AI help is off for the project, like
@@ -88,7 +89,7 @@ export function IdeaChat({ idea, onClose }: { idea: Idea; onClose: () => void })
         idea={idea}
         text={msg.text}
         aiMember={author ?? 'Board AI'}
-        onPostComment={() => comment({ id: idea.id, body: msg.text })}
+        onPostComment={() => comment({ id: idea.id, body: linkOutsidePictures(msg.text) })}
       />
     ),
     [idea, comment],

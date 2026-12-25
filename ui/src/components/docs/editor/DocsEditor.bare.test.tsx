@@ -73,6 +73,17 @@ describe('DocsEditor bare (the page of an idea)', () => {
     expect(editor.getAttributes('orderedList').start).toBe(5);
   });
 
+  it('puts the ticket after the selected words, which stay', async () => {
+    Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+    Range.prototype.getBoundingClientRect = () => new DOMRect();
+    await open(true, 'alpha beta gamma');
+    const { editor } = document.querySelector('.ProseMirror') as unknown as { editor: Editor };
+    act(() => void editor.commands.focus());
+    act(() => void editor.commands.setTextSelection({ from: 1, to: 11 }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Ticket' }));
+    expect(editor.state.doc.textContent).toMatch(/^alpha beta \[\[.*- gamma$/);
+  });
+
   it('keeps the toolbar everywhere else', async () => {
     await open();
     expect(document.querySelector('.dk-bare')).toBeNull();

@@ -23,6 +23,7 @@ import { useResizablePanel } from '../../hooks/useResizablePanel';
 import { PanelMaxButton, PanelResizer, panelSizing } from '../PanelResizer';
 import { useToast } from '../Toast';
 import { AiSave } from './AiSave';
+import { linkOutsidePictures } from '../../utils/outsidePictures';
 import { IdeaIcon } from './ideaIcons';
 import { LineIcon, type LineIconName } from '../ui/LineIcon';
 import { openIdeaSource } from './ideaSource';
@@ -361,9 +362,12 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
       const drafted = (part: 'problem' | 'idea') => (turn.edit?.[part] ?? turn.result?.[part] ?? '').trim();
       // only what the page does not say yet
       const [problem, text] = [drafted('problem'), drafted('idea')].map((words) => (onPage(idea, words) ? '' : words));
-      if (!problem && !text) return Promise.resolve();
+      if (!problem && !text) {
+        toast.info('Already on the page', 'The page already says these words.');
+        return Promise.resolve();
+      }
       const page = [problem && `## Problem\n\n${problem}`, text && `## Idea\n\n${text}`].filter(Boolean).join('\n\n');
-      return apply(turn.id, 'problem', 'Could not add', () => appendToPage(edit.mutateAsync, idea, page));
+      return apply(turn.id, 'problem', 'Could not add', () => appendToPage(edit.mutateAsync, idea, linkOutsidePictures(page)));
     });
 
   const addAssumptions = (turn: ShapeTurn, indexes: number[]) =>
@@ -386,8 +390,9 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
   const addEffort = (turn: ShapeTurn) =>
     adding(turn.id, () => {
       const effort = turn.edit?.effort ?? turn.result?.effort;
+      const source = effort === turn.result?.effort ? ' (AI estimate)' : '';
       return apply(turn.id, 'effort', 'Could not save', () =>
-        edit.mutateAsync({ id: idea.id, effortGuess: `${effort} (AI estimate)`, ai: true }),
+        edit.mutateAsync({ id: idea.id, effortGuess: `${effort}${source}`, ai: true }),
       );
     });
 
@@ -428,7 +433,10 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
           disabled={posted || saving(`c${assumptionId}`) || !test.trim()}
           onClick={() =>
             void apply(turn.id, `c${assumptionId}`, 'Could not post', async () => {
-              await addComment.mutateAsync({ id: idea.id, body: `Cheapest test for “${assumption}”: ${test.trim()}` });
+              await addComment.mutateAsync({
+                id: idea.id,
+                body: linkOutsidePictures(`Cheapest test for “${assumption}”: ${test.trim()}`),
+              });
               toast.success('Posted to comments');
             })
           }
@@ -502,7 +510,7 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
           idea={idea}
           text={r.answer ?? ''}
           aiMember={r.member ?? status?.member ?? undefined}
-          onPostComment={() => addComment.mutateAsync({ id: idea.id, body: r.answer ?? '' })}
+          onPostComment={() => addComment.mutateAsync({ id: idea.id, body: linkOutsidePictures(r.answer ?? '') })}
           kept={turn.saved}
           onKeep={(change) => patch(turn.id, (t) => ({ saved: { ...t.saved, ...change } }))}
         />

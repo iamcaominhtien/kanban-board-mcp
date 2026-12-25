@@ -413,7 +413,19 @@ export function BubbleToolbar({
                 >
                   <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 12 }}>[[</span>
                 </Btn>
-                <Btn label="Ticket" onClick={() => editor.chain().focus().insertContent(`[[${ticketPrefix}-`).run()}>
+                <Btn
+                  label="Ticket"
+                  // after the selected words, which stay
+                  onClick={() => {
+                    const { to, empty } = editor.state.selection;
+                    editor
+                      .chain()
+                      .focus()
+                      .setTextSelection(to)
+                      .insertContent(`${empty ? '' : ' '}[[${ticketPrefix}-`)
+                      .run();
+                  }}
+                >
                   <Icon name="i13" size={15} />
                 </Btn>
               </>

@@ -587,7 +587,9 @@ function Entry({
             />
           </div>
         ) : (
-          <MarkdownRenderer docs={projectId ? { projectId } : undefined}>{e.body}</MarkdownRenderer>
+          <MarkdownRenderer untrusted={!!e.ai} docs={projectId ? { projectId } : undefined}>
+            {e.body}
+          </MarkdownRenderer>
         )}
       </div>
       {!editing && (

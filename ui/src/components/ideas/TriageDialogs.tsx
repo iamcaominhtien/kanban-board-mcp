@@ -14,6 +14,7 @@ import type { ArchiveReason, Idea, IdeaStage } from '../../types/idea';
 import { ARCHIVE_REASON_LABELS, STAGE_LABELS } from '../../types/idea';
 import { FooterNote, ModalShell, Spacer } from '../docs/docsShared';
 import { dateIn, shortDate } from './ideaShared';
+import { useProjectRights } from './ideaRights';
 import type { Undoable } from './ideaUndo';
 import { LineIcon } from '../ui/LineIcon';
 import { MenuSelect, type MenuOption } from '../ui/MenuSelect';
@@ -193,6 +194,9 @@ export function IdeaProjectDialog({
   const [picked, setPicked] = useState(to);
   const [error, setError] = useState<string | null>(null);
   const first = idea.projectId === null;
+  // said before the move: afterwards the person could not move it back
+  const rights = useProjectRights(picked);
+  const cannotEdit = picked !== idea.projectId && !rights.write;
   const unsaved = !first && readShapeTurns(qc, idea.id).some(hasUnsavedEdits);
 
   async function submit() {
@@ -251,6 +255,11 @@ export function IdeaProjectDialog({
             noneLabel={first ? 'Choose a project…' : undefined}
           />
         </div>
+        {cannotEdit && (
+          <span role="alert" className="is-dlg-caution">
+            You can only view that project: after the move you cannot change this idea, or move it back.
+          </span>
+        )}
         <span className="is-muted">
           {first
             ? 'Its page, assumptions and evidence stay as they are.'

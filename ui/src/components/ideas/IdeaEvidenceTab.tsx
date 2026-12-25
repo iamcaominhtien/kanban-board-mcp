@@ -59,7 +59,8 @@ export function IdeaEvidenceTab({
     } catch (err) {
       toast.error('Could not remove the evidence', ideaRuleError(err).message);
     } finally {
-      removing.current = false;
+      // the next card has moved under the pointer: the second click of a double click must not take it too
+      setTimeout(() => (removing.current = false), 600);
     }
   }
 

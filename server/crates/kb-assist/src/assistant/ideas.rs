@@ -1382,12 +1382,22 @@ fn usable(kind: &str, result: &mut Map<String, Value>) -> bool {
             result.shift_remove(key);
         }
     }
+    // a model writes "m" or "High" as often as "M" or "high": the same answer
+    if let Some(size) = result.get("effort").and_then(Value::as_str).map(str::to_uppercase) {
+        result.insert("effort".into(), json!(size));
+    }
+    // a found item is shown and opened by its id, which is text or nothing
+    for key in ["found", "items"] {
+        if let Some(Value::Array(found)) = result.get_mut(key) {
+            found.retain(|item| item.get("id").is_none_or(|id| id.is_string() || id.is_null()));
+        }
+    }
     match kind {
         "problem" => some_words(result.get("problem")).is_some() || some_words(result.get("idea")).is_some(),
         "assumptions" => keep_entries(result, "assumptions", |entry| {
-            if !matches!(entry.get("impact").and_then(Value::as_str), Some("high" | "medium" | "low")) {
-                entry.insert("impact".into(), json!("medium"));
-            }
+            let impact = entry.get("impact").and_then(Value::as_str).map(str::to_lowercase);
+            let impact = impact.filter(|i| matches!(i.as_str(), "high" | "medium" | "low"));
+            entry.insert("impact".into(), json!(impact.as_deref().unwrap_or("medium")));
             if entry.get("cheapest_test").is_some_and(|value| !value.is_string()) {
                 entry.shift_remove("cheapest_test");
             }

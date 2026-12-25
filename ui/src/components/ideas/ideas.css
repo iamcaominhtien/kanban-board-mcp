@@ -5860,3 +5860,14 @@ html[data-theme='bw'] .is-limited,
 html[data-theme='bw'] .is-draft-card {
   border-color: #000;
 }
+
+/* said before an idea is moved somewhere the person cannot change it */
+.is-dlg-caution {
+  display: block;
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  background: #fef6e7;
+  color: #7a5a06;
+}
