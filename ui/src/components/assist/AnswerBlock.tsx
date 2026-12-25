@@ -255,8 +255,8 @@ export function AnswerBlock({
           // a passage selected here can be replied to (quoteReplies.tsx)
           <div className="as-quotable">
             <MarkdownRenderer untrusted docs={{ projectId, onOpenTicket: ctx?.onOpenTicket }}>
-          {msg.text}
-        </MarkdownRenderer>
+              {msg.text}
+            </MarkdownRenderer>
           </div>
         )}
         {msg.state === 'stopped' && <div className="ai-muted">Stopped · the partial answer is kept.</div>}

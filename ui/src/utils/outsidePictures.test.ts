@@ -6,8 +6,12 @@ import { linkOutsidePictures } from './outsidePictures';
 describe('model text that is kept', () => {
   it('turns a picture from another host into a link', () => {
     expect(linkOutsidePictures('![p](http://probe.invalid/p.png)')).toBe('[p](http://probe.invalid/p.png)');
-    expect(linkOutsidePictures('![a [b]](//probe.invalid/p.png) ![x][1]')).toBe('[a [b]](//probe.invalid/p.png) [x][1]');
-    expect(linkOutsidePictures('<img src="http://probe.invalid/i.png">')).toBe('&lt;img src="http://probe.invalid/i.png">');
+    expect(linkOutsidePictures('![a [b]](//probe.invalid/p.png) ![x][1]')).toBe(
+      '[a [b]](//probe.invalid/p.png) [x][1]',
+    );
+    expect(linkOutsidePictures('<img src="http://probe.invalid/i.png">')).toBe(
+      '&lt;img src="http://probe.invalid/i.png">',
+    );
   });
 
   it("leaves the app's own pictures and code alone", () => {
