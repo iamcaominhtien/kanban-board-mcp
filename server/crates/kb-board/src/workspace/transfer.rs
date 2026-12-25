@@ -40,6 +40,12 @@ pub async fn move_to_ticket(
     if !folder.is_dir() {
         return Err(Error::Workspace("This ticket has no workspace folder to move".to_string()));
     }
+    // files that came from an idea go back to it first: under another ticket nothing would keep them on delete
+    if mode == "move" {
+        if let Some(ideas) = crate::hooks::idea_promote() {
+            ideas.keep_ticket_files(session, &source).await.map_err(Error::Workspace)?;
+        }
+    }
     let done = transfer_workspace(session, &source.id, &target.id, mode).await?;
     let settings = get_workspace_settings(session).await?;
     let dest = folder_for(&settings.root_path, &target.id).await?;

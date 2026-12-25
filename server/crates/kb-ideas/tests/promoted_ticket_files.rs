@@ -7,8 +7,8 @@ use std::time::{Duration, SystemTime};
 
 use kb_board::projects::{create_project, delete_project};
 use kb_board::schemas::ProjectCreate;
-use kb_board::tickets::{TicketUpdate, delete_ticket, get_ticket, update_ticket};
-use kb_board::workspace::{get_ticket_workspace, sweep_expired};
+use kb_board::tickets::{NewTicket, TicketUpdate, create_ticket, delete_ticket, get_ticket, update_ticket};
+use kb_board::workspace::{get_ticket_workspace, move_to_ticket, sweep_expired};
 use kb_db::{Session, database};
 use kb_ideas::idea_promote::{Promote, promote};
 use kb_ideas::idea_space::{MoveStage, get_or_raise, move_stage};
@@ -154,6 +154,7 @@ async fn a_promoted_idea_keeps_its_files_and_its_ticket() {
         a_drop_copies_without_replacing(&board).await;
         a_delete_that_cannot_copy_is_refused(&board).await;
         only_moved_files_come_back(&board).await;
+        files_moved_to_another_ticket_stay_with_the_idea(&board).await;
         a_restore_links_again(&board).await;
         the_sweep_keeps_what_it_cannot_copy(&board).await;
         an_archived_idea_counts_from_the_archive_day(&board).await;
@@ -236,6 +237,17 @@ async fn only_moved_files_come_back(board: &Board) {
     board.write(&child, "child.md", "y");
     assert!(delete_ticket(&session, &parent.id).await.expect("deleted"));
     assert!(delete_ticket(&session, &child).await.expect("deleted"));
+    assert_eq!(board.files(&idea), ["notes.md=x"]);
+}
+
+/// Files moved on from the promoted ticket to another one are still the idea's when that ticket is deleted.
+async fn files_moved_to_another_ticket_stay_with_the_idea(board: &Board) {
+    let session = database::session();
+    let idea = board.idea("Moved on", &[("notes.md", "x")]).await;
+    let ticket = promoted(&idea, "move", false).await.expect("promoted");
+    let other = create_ticket(&session, &board.project, NewTicket::new("Elsewhere")).await.expect("ticket").id;
+    move_to_ticket(&session, &ticket, &other, "move").await.expect("moved");
+    assert!(delete_ticket(&session, &other).await.expect("deleted"));
     assert_eq!(board.files(&idea), ["notes.md=x"]);
 }
 
