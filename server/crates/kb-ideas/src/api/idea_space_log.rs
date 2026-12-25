@@ -82,6 +82,13 @@ async fn need_own_entry(session: &Session, idea_id: &str, entry_id: &str, words:
     Ok(())
 }
 
+/// Whether the text may show a picture or a player loaded from another host: any such syntax beside a `//` address.
+fn holds_outside_picture(body: &str) -> bool {
+    let body = body.to_ascii_lowercase();
+    let embeds = ["![", "<img", "<picture", "<source", "<video", "<audio", "<iframe", "<image"];
+    body.contains("//") && embeds.iter().any(|mark| body.contains(mark))
+}
+
 /// Edit a comment.
 pub(super) async fn patch_comment(
     Path((idea_id, comment_id)): Path<(String, String)>,
@@ -93,7 +100,13 @@ pub(super) async fn patch_comment(
     let idea = idea_ticket::Entity::find_by_id(idea_id.as_str()).one(&session).await?;
     let projects: Vec<&str> = idea.as_ref().and_then(|idea| idea.project_id.as_deref()).into_iter().collect();
     let name = actor();
-    let ai = body.ai || BUILT_IN_AI.contains(&name.as_str()) || is_ai_actor(&session, &projects, &name).await?;
+    // a person's edit takes the AI mark off, but not while the text still holds a picture from outside: without the
+    // mark it would load unasked, and it may be the AI's
+    let found = idea_comment::Entity::find_by_id(comment_id.as_str()).one(&session).await?;
+    let ai = body.ai
+        || BUILT_IN_AI.contains(&name.as_str())
+        || is_ai_actor(&session, &projects, &name).await?
+        || (found.is_some_and(|found| found.ai) && holds_outside_picture(&body.body));
     let c = space::edit_comment(&session, &idea_id, &comment_id, &body.body, ai).await.map_err(caught)?;
     events::publish("invalidate", &[]).await;
     Ok(Json(comment(&c)))
