@@ -525,3 +525,33 @@ fn a_linked_picture_keeps_its_address() {
     // the words keep their link and the picture keeps it too; the address is never added as words
     assert_eq!(words.trim(), "[see](https://x.io) [![a](/uploads/b.png)](https://x.io)", "{words}");
 }
+
+/// A typed `\$` or `\==` stays text (gh-390): the signs are not taken for a formula or a highlight.
+#[test]
+fn typed_signs_after_a_backslash_read_back_as_typed() {
+    for typed in [
+        r"a \$x$ b",
+        r"a \$x\$ b",
+        r"a \$$x$$ b",
+        r"\$a$ and $b$",
+        r"\$x$y$",
+        r"\==h== i",
+        r"\====h== i",
+        r"costs \$5 and $6",
+    ] {
+        let doc =
+            json!({"type": "doc", "content": [{"type": "paragraph", "content": [{"type": "text", "text": typed}]}]});
+        let back = markdown_to_doc(&doc_to_markdown(&doc), &mut SeqIds(1));
+        assert_eq!(back["content"][0]["content"], doc["content"][0]["content"], "{typed}");
+    }
+    // a sign that opens nothing is written as before
+    let doc = json!({"type": "doc", "content": [{"type": "paragraph", "content": [{"type": "text", "text": r"C:\== x, \$5"}]}]});
+    assert_eq!(doc_to_markdown(&doc), r"C:\\== x, \\$5");
+}
+
+#[test]
+fn comments_on_one_line_stay_where_they_are() {
+    let md = "<!-- x --> w <!-- y --> z\nnext line";
+    let written = doc_to_markdown(&markdown_to_doc(md, &mut SeqIds(1)));
+    assert_eq!(written, "<!-- x --> w <!-- y --> z\n\nnext line");
+}

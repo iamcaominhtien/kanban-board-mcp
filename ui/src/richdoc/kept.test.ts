@@ -504,3 +504,55 @@ describe('plain Markdown survives a save (gh-428)', () => {
     expect(save(saved)).toBe(saved);
   });
 });
+
+describe('comments stay in place and typed signs stay (gh-428)', () => {
+  const plain = (md: string) => docToMarkdown(markdownToDoc(md));
+  const kept = (md: string) => write(keptToDoc(md));
+
+  it.each([
+    ['two comments on a line', '<!-- x --> w <!-- y --> z'],
+    ['three comments on a line', '<!-- x --> w <!-- y --> z <!-- q --> r'],
+    ['a comment in code after one', '<!-- x --> `<!-- y -->` z'],
+  ])('keeps %s where they are, with a line after it', (_, line) => {
+    // a line that starts with a comment is a block of its own, so a blank line follows it
+    const saved = `${line}\n\nnext line`;
+    for (const save of [plain, kept]) {
+      expect(save(`${line}\nnext line`)).toBe(saved);
+      expect(save(saved)).toBe(saved);
+    }
+  });
+
+  it('keeps a comment that runs past the line of the first one', () => {
+    expect(plain('<!-- x --> w <!-- y\n--> z\nnext line')).toBe('<!-- x --> w <!-- y\n--> z\n\nnext line');
+  });
+
+  it.each([
+    'a \\$x$ b',
+    'a \\$x\\$ b',
+    'a \\$$x$$ b',
+    '\\$a$ and $b$',
+    '\\$x$y$',
+    '\\==h== i',
+    '\\====h== i',
+    'costs \\$5 and $6',
+  ])('reads typed %s back as it was typed', (typed) => {
+    const doc = page(p(typed));
+    for (const back of [markdownToDoc(docToMarkdown(doc)), keptToDoc(write(doc))])
+      expect(canon(back)).toEqual(canon(doc));
+  });
+
+  it('writes a sign that opens nothing as before', () => {
+    expect(docToMarkdown(page(p('costs \\$5 and $6, C:\\== x')))).toBe('costs \\\\$5 and $6, C:\\\\== x');
+  });
+
+  it.each(['te <!-- c --> | a | b |', 'te<!-- c -->| a | b |', 'text <!-- c --> more <!-- d --> | a | b |'])(
+    'keeps the comment of %s, which is no table header',
+    (header) => {
+      const md = `${header}\n| - | - |\n| 1 | 2 |`;
+      for (const saved of [plain(md), kept(md)]) {
+        for (const comment of header.match(/<!-- \w -->/g)!) expect(saved.split(comment)).toHaveLength(2);
+        expect(saved).not.toMatch(/[\u2E00\u2E01\uE000]/);
+      }
+    },
+  );
+});

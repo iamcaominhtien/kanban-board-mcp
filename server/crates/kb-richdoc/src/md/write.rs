@@ -180,6 +180,46 @@ fn annotate_marks(n: &Value, depth: usize) -> Value {
     Value::Object(out)
 }
 
+/// Keeps a typed `\$` or `\==` as text. The writer escapes the backslash but leaves the sign, so the reader would take
+/// it for the start of a formula or a highlight and the signs would be gone from the page. When that would happen, the
+/// signs of that kind in the text are escaped too; any other text is returned as it is. `escaped` is a text already
+/// escaped by the writer, so a backslash before `$` or `=` is one the person typed. The UI's `keepTypedSigns`.
+fn keep_typed_signs(escaped: String) -> String {
+    if !escaped.contains("\\$") && !escaped.contains("\\=") {
+        return escaped;
+    }
+    let c: Vec<char> = escaped.chars().collect();
+    // `==…==` with no `=` between, as the reader takes a highlight
+    let marked = |i: usize| {
+        c[i..].starts_with(&['=', '=']) && {
+            let inner = c[i + 2..].iter().take_while(|x| **x != '=').count();
+            inner > 0 && c[i + 2 + inner..].starts_with(&['=', '='])
+        }
+    };
+    let opens = |sign: char, rule: &dyn Fn(usize) -> bool| {
+        (1..c.len()).any(|i| c[i] == sign && c[i - 1] == '\\' && (i..c.len()).take_while(|&k| c[k] == sign).any(rule))
+    };
+    let dollars = opens('$', &|i| super::inline::math_at(&c, i));
+    let equals = opens('=', &marked);
+    if !dollars && !equals {
+        return escaped;
+    }
+    let mut out = String::with_capacity(escaped.len() + 8);
+    for (i, &x) in c.iter().enumerate() {
+        let paired = (i > 0 && c[i - 1] == x) || c.get(i + 1) == Some(&x);
+        let needed = match x {
+            '$' => dollars && (paired || super::inline::math_at(&c, i)),
+            '=' => equals && paired,
+            _ => false,
+        };
+        if needed {
+            out.push('\\');
+        }
+        out.push(x);
+    }
+    out
+}
+
 /// Escapes text so the annotated reader reads it back as text: `$` that would start math, `==` that would start a
 /// highlight, ticket-key hyphens, bare URLs and e-mails, tag-like `<` and entity-like `&` (on Markdown-escaped text).
 fn annotated_escape(s: &str) -> String {
@@ -708,7 +748,7 @@ impl Writer {
             return annotated_escape(&escape_markdown_text(text));
         }
         let enc = text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
-        escape_markdown_text(&enc)
+        keep_typed_signs(escape_markdown_text(&enc))
     }
 
     /// `renderNodes` on an array: mark boundaries tracked across the nodes.

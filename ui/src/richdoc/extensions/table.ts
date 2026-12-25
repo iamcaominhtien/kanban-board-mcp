@@ -6,6 +6,7 @@
 
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { Table, TableView } from '@tiptap/extension-table';
+import { heldTail } from '../htmlComments';
 import { embedLine, hasMergedCells, mergedCellsTitle } from '../plain';
 
 /**
@@ -75,8 +76,22 @@ export class RichTableView extends TableView {
   }
 }
 
+/**
+ * TipTap's table tokenizer. Its `start` answers 0 for a line that then turns out to be no table header, and the words
+ * before it are read one character at a time; a held comment among them stays in one piece.
+ */
+const tableTokenizer = Table.config.markdownTokenizer!;
+const usualStart = tableTokenizer.start as (src: string) => number;
+
 /** `Table` whose Markdown is a placeholder line when a cell is merged, GFM otherwise (as before). */
 export const RichTable = Table.extend({
+  markdownTokenizer: {
+    ...tableTokenizer,
+    start: (src: string) => {
+      const at = usualStart(src);
+      return at === 0 ? heldTail(src) : at;
+    },
+  },
   addOptions() {
     return { ...(this.parent?.() ?? {}), View: RichTableView } as ReturnType<NonNullable<typeof this.parent>>;
   },

@@ -51,6 +51,9 @@ Idea Space is rebuilt. Read **Upgrading** first if you already use it or if your
 - People whose name is not plain ASCII are recognised, in the web app and the desktop app.
 - An HTML comment over several lines is no longer dropped from a Docs page when a backtick that opens no code stands before it, and Triage no longer shows it as part of the idea.
 - An uploaded file whose name holds `[` or `]` stays a link in a description after saving.
+- Two HTML comments on one line stay where you put them; the words after them are no longer copied onto a second line when the page is saved.
+- A `$` or `==` you type after a backslash (`\$x$`, `\==h==`) stays as typed instead of turning into a formula or a highlight when the page is read back.
+- An HTML comment in a line that looks like a table heading but is not one is no longer lost.
 - The changed lines in an idea's Activity are set in the app's font, as designed.
 
 ## [5.11.0] - 2026-12-24
