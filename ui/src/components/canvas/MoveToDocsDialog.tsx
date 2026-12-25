@@ -55,14 +55,15 @@ export function MoveToDocsDialog({ projectId, defaultName, busy, error, onMove, 
     return d;
   };
   return (
-    <div className={`${styles.scrim} ${styles.root}`} data-look={look} data-canvas-layer onClick={onCancel}>
+    <div className={`${styles.scrim} ${styles.root}`} data-look={look} data-canvas-layer>
+      {/* a click beside the dialog closes it; by keyboard that is Escape */}
+      <button type="button" className={styles.backdrop} tabIndex={-1} aria-label="Close" onClick={onCancel} />
       <div
         ref={ref}
         className={styles.dialog}
         role="dialog"
         aria-modal="true"
         aria-label="Move to Docs"
-        onClick={(e) => e.stopPropagation()}
         data-testid="canvas-move-docs"
       >
         <div className={styles.dialogHead}>Move to Docs</div>

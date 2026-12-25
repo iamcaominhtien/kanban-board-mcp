@@ -77,6 +77,13 @@ const made = new Map();
 let hits = [];
 const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript' };
 let harness = '';
+// every fixture by its address: what is asked for is looked up, never made into a path on this computer
+const files = new Map(
+  fs
+    .readdirSync(FIXTURES, { recursive: true })
+    .map((name) => [`/f/${name.split(path.sep).join('/')}`, path.join(FIXTURES, name)])
+    .filter(([, file]) => fs.statSync(file).isFile()),
+);
 
 const server = http.createServer((req, res) => {
   const url = decodeURIComponent(req.url.split('?')[0]);
@@ -91,10 +98,8 @@ const server = http.createServer((req, res) => {
     return send('', 'text/plain');
   }
   if (made.has(url)) return send(made.get(url), TYPES['.html']);
-  const ds = url.startsWith('/canvases/spike/') ? path.join(FIXTURES, '_ds', path.basename(url)) : null;
-  const file = ds ?? (url.startsWith('/f/') ? path.join(FIXTURES, path.normalize(url.slice(3))) : null);
-  if (file && file.startsWith(FIXTURES) && fs.existsSync(file) && fs.statSync(file).isFile())
-    return send(fs.readFileSync(file), TYPES[path.extname(file)] ?? 'application/octet-stream');
+  const file = files.get(url.startsWith('/canvases/spike/') ? `/f/_ds/${path.posix.basename(url)}` : url);
+  if (file) return send(fs.readFileSync(file), TYPES[path.extname(file)] ?? 'application/octet-stream');
   res.writeHead(404);
   res.end();
 });

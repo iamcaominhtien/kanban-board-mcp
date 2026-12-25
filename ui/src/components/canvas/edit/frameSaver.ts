@@ -74,7 +74,7 @@ export class FrameSaver {
       return;
     }
     const kept = this.deps.keep({ rev: this.rev, text });
-    this.hold();
+    void this.hold();
     if (!kept) {
       void this.flush();
       return;
@@ -155,7 +155,7 @@ export class FrameSaver {
     this.rev = rev;
     this.stopped = false;
     this.locking = null;
-    this.hold();
+    void this.hold();
     return this.flush();
   }
 
@@ -208,7 +208,10 @@ export class FrameSaver {
     return true;
   }
 
-  /** @param quiet - The caller says itself when the lock is refused. */
+  /**
+   * Take the lock unless it is held. A refusal is handled here, so a caller may leave the result.
+   * @param quiet - The caller says itself when the lock is refused.
+   */
   private hold(quiet = false): Promise<unknown> {
     if (!this.locking) {
       this.locking = this.deps.lock();

@@ -66,7 +66,10 @@ export default {
     const copy = () => t('board-edit-copy');
     const frame = () => t('frame-editor');
     const label = (name) => plane().locator('[data-frame-name]').filter({ hasText: name }).first();
-    const inFrame = (fn, arg) => copy().evaluate((f, [src, a]) => new Function('d', 'a', `return (${src})(d, a)`)(f.contentDocument, a), [fn.toString(), arg]);
+    const inFrame = async (fn, arg) => {
+      const frame = await (await copy().elementHandle()).contentFrame();
+      return (await frame.evaluateHandle(() => document)).evaluate(fn, arg);
+    };
     /** How every button of the open frame looks. */
     const looks = () => inFrame((d, props) => Array.from(d.querySelectorAll('button'), (b) => props.map((x) => d.defaultView.getComputedStyle(b).getPropertyValue(x))), LOOK);
     const pick = async (q, how = {}) => {

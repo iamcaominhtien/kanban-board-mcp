@@ -7,6 +7,7 @@
  */
 import type { CanvasBoard, CanvasDoc, DesignComponent, DesignToken } from '../../../api/canvases';
 import { COMING } from './source';
+import { byText } from './order';
 
 const LISTS = ['pages', 'boards', 'notes', 'arrows', 'labels'] as const;
 /** The lists of the canvas file. */
@@ -131,7 +132,7 @@ export function sameItem(a: Item | null, b: Item | null): boolean {
       const o = v as Record<string, unknown>;
       return `{${Object.keys(o)
         .filter((k) => o[k] !== undefined && !(top && k === 'rev'))
-        .sort()
+        .sort(byText)
         .map((k) => `${k}:${stable(o[k], false)}`)
         .join(',')}}`;
     }

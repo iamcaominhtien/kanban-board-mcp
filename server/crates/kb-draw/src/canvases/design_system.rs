@@ -492,7 +492,10 @@ pub fn render_js(ds: &Map<String, Value>) -> String {
     try {{ customElements.define(c.tag, KbDsElement); }} catch (e) {{}}
   }});
   window.addEventListener('message', function(ev) {{
-    var d = ev && ev.data;
+    // only the board that shows this frame: a page of the same server, or of the desktop app, which is a file
+    if (ev.source !== window.parent) return;
+    if (ev.origin !== window.location.origin && ev.origin !== 'null' && ev.origin !== 'file://') return;
+    var d = ev.data;
     if (!d || typeof d !== 'object') return;
     if (d.type === 'kb-ds-tokens' && d.tokens && typeof d.tokens === 'object') {{
       var rootStyle = document.documentElement.style;

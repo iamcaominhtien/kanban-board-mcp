@@ -123,7 +123,10 @@ export default {
     const label = (name) => plane().locator('[data-frame-name]').filter({ has: p.locator('[data-cut]').filter({ hasText: new RegExp(`^${name}$`) }) }).first();
     const board = (name) => plane().locator(`[data-testid="canvas-board"][data-item="${idOf[name]}"]`);
     /** Look into the edit copy: `fn(document, arg)`. */
-    const look = (fn, arg) => copy().evaluate((f, [src, a]) => new Function('d', 'a', `return (${src})(d, a)`)(f.contentDocument, a), [fn.toString(), arg]);
+    const look = async (fn, arg) => {
+      const frame = await (await copy().elementHandle()).contentFrame();
+      return (await frame.evaluateHandle(() => document)).evaluate(fn, arg);
+    };
     /** Where a part of the open frame is on the screen. */
     const at = async (sel) => {
       const o = await copy().boundingBox();

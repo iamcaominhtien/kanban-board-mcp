@@ -282,6 +282,8 @@ ${BASE_HEAD}
     .catch(function () {});
 
   window.addEventListener('message', function (ev) {
+    if (ev.source !== window.parent) return;
+    if (ev.origin !== window.location.origin && ev.origin !== 'null' && ev.origin !== 'file://') return;
     if (!ev.data || ev.data.type !== 'kb-ds-tokens' || !ev.data.tokens) return;
     var map = ev.data.tokens;
     state.tokens = (state.tokens || []).map(function (t) {

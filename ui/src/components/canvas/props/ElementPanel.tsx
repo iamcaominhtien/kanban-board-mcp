@@ -239,7 +239,7 @@ export function ElementPanel({
         } else setOffer(null);
       }
     } else setOffer(null);
-    api.look(els, decls, step);
+    void api.look(els, decls, step);
   };
   /** Show what "Change all" would change, in every frame. */
   const point = (of: Offer | null) => {

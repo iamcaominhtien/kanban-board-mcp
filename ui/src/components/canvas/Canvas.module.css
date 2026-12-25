@@ -670,6 +670,16 @@
   background: rgba(20, 28, 23, 0.55);
   padding: 20px;
 }
+.backdrop {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  background: transparent;
+  cursor: default;
+}
+.backdrop + * {
+  position: relative;
+}
 .dialog {
   width: min(560px, 100%);
   max-height: 90vh;

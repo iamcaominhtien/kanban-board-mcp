@@ -1561,7 +1561,7 @@ export function CanvasEditor({
     const first = settleFrames(ids);
     // what could not be saved is told by its own card, and the frame stays
     if (first) return void first.then((ok) => ok && removeSelectionRef.current(only));
-    const frames = only.map(boardById).filter((b): b is CanvasBoard => !!b);
+    const frames = only.map((id) => boardById(id)).filter((b): b is CanvasBoard => !!b);
     const carried = frames.some(
       (b) => commentsByBoard[b.id] || doc?.arrows.some((a) => a.from === b.id || a.to === b.id),
     );
