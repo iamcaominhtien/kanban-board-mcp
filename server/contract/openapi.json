@@ -6297,6 +6297,60 @@
     }
    }
   },
+  "/api/idea-tickets/{idea_id}/editing": {
+   "post": {
+    "tags": [
+     "idea-space"
+    ],
+    "summary": "Post Editing",
+    "description": "Say whether the reader of an idea page is writing on it, and get who else is.",
+    "operationId": "post_editing_api_idea_tickets__idea_id__editing_post",
+    "parameters": [
+     {
+      "name": "idea_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Idea Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/EditingBody"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "title": "Response Post Editing"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/idea-tickets/{idea_id}/page": {
    "patch": {
     "tags": [
@@ -29209,6 +29263,18 @@
     ],
     "title": "EditorBody",
     "description": "One request from an editor: where it is, what to do, the text around the cursor and what to read besides."
+   },
+   "EditingBody": {
+    "properties": {
+     "typing": {
+      "type": "boolean",
+      "title": "Typing",
+      "default": false
+     }
+    },
+    "type": "object",
+    "title": "EditingBody",
+    "description": "What an open idea page says about its reader, every few seconds."
    },
    "EvidenceBody": {
     "properties": {

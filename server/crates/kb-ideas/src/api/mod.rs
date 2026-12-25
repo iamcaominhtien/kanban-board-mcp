@@ -9,6 +9,7 @@
 use axum::routing::{self, MethodRouter};
 use kb_base::Routes;
 
+mod idea_editing;
 pub mod idea_space;
 mod idea_space_log;
 pub mod idea_tickets;

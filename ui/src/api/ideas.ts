@@ -109,6 +109,22 @@ export function useIdeaList(params: IdeaListParams, enabled = true) {
   });
 }
 
+/** How often an open idea page says whether its reader is writing, and asks who else is. */
+export const EDITING_BEAT_MS = 4000;
+
+/** Who else is writing on the idea's page. The same call says that this person is, while `typing()` holds. */
+export function usePageEditors(ideaId: string, typing: () => boolean, enabled: boolean) {
+  return useQuery({
+    queryKey: ['idea-editing', ideaId],
+    queryFn: async () =>
+      (await client.post<{ editors: string[] }>(`${BASE}/${ideaId}/editing`, { typing: typing() })).data.editors,
+    refetchInterval: EDITING_BEAT_MS,
+    enabled,
+    retry: false,
+    gcTime: 0,
+  });
+}
+
 /** Counts for the project switcher, the stage filters and the sidebar badge. */
 export function useIdeaCounts() {
   return useQuery({

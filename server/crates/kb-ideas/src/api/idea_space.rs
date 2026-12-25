@@ -20,6 +20,7 @@ use kb_db::sea_orm::{ColumnTrait, DbErr, EntityTrait, QueryFilter};
 use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value, json};
 
+use super::idea_editing;
 use super::idea_space_log;
 use super::{Entry, delete, get, patch, post, put};
 use crate::error::{Error, IdeaRuleError};
@@ -30,8 +31,8 @@ use crate::idea_ticket_view;
 use crate::idea_tickets::{self as base, TestTicket};
 use crate::model::{IDEA_SOURCES, Idea};
 use crate::schemas::{
-    AssumptionCreate, ClosedTest, EvidenceBody, IdeaListRow, IdeaTicketRead, Kind, MergeBody, OutcomeBody, PageBody,
-    ParkManyBody, ProjectBody, ResolveBody, Scope, Sort, Stage, StageBody, TestTicketBody, VoteBody,
+    AssumptionCreate, ClosedTest, EditingBody, EvidenceBody, IdeaListRow, IdeaTicketRead, Kind, MergeBody, OutcomeBody,
+    PageBody, ParkManyBody, ProjectBody, ResolveBody, Scope, Sort, Stage, StageBody, TestTicketBody, VoteBody,
 };
 use kb_board::idea_access::{IDEA_READ_ONLY, is_in_project, may_change_words, may_edit_idea};
 use kb_board::schemas::TicketRead;
@@ -53,6 +54,7 @@ pub(super) fn entries() -> Vec<Entry> {
         post("/api/idea-tickets/{idea_id}/vote", post_vote),
         post("/api/idea-tickets/{idea_id}/outcome", post_outcome),
         patch("/api/idea-tickets/{idea_id}/page", patch_page),
+        post("/api/idea-tickets/{idea_id}/editing", post_editing),
         put("/api/idea-tickets/{idea_id}/project", put_project),
         post("/api/idea-tickets/{idea_id}/assumption-records", post_assumption_record),
         patch("/api/idea-tickets/{idea_id}/assumption-records/{assumption_id}", patch_assumption_record),
@@ -673,6 +675,17 @@ async fn post_outcome(Path(idea_id): Path<String>, Body(body): Body<OutcomeBody>
 }
 
 // ── page, project ──────────────────────────────────────────────────────────
+
+/// Says whether the reader of an idea page is writing on it, and returns who else is (`{"editors": [name]}`).
+/// Only somebody who may edit the idea is ever named.
+async fn post_editing(Path(idea_id): Path<String>, Body(body): Body<EditingBody>) -> ApiResult<Json<Value>> {
+    let session = kb_db::session();
+    let Some(idea) = idea_ticket::Entity::find_by_id(idea_id.as_str()).one(&session).await? else {
+        return Err(fail(404, "not_found", &format!("Idea ticket '{idea_id}' not found"), &Map::new()));
+    };
+    let typing = body.typing && can_edit(&session, &idea).await?;
+    Ok(Json(json!({ "editors": idea_editing::heartbeat(&idea.id, &actor(), typing) })))
+}
 
 /// Edit the page (markdown body), details, title, tags, owner, effort guess or workspace retention.
 async fn patch_page(Path(idea_id): Path<String>, Body(body): Body<PageBody>) -> ApiResult<Json<IdeaTicketRead>> {

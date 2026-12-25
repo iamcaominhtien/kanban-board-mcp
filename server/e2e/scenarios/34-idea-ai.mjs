@@ -414,6 +414,13 @@ export default {
       if (a.length !== 2) throw new Error('Add all duplicated or missed: ' + JSON.stringify(a.map((x) => x.text)));
       if (a.some((x) => x.ai !== true)) throw new Error('assumptions added from a draft should carry the AI mark: ' + JSON.stringify(a.map((x) => x.ai)));
       if (a[1].text !== 'Sync conflicts are rare in practice') throw new Error('not the edited words ' + a[1].text);
+      // the price of an answer stands under the box once a run has told it
+      await panel.getByText(/About \$\d+\.\d+ per answer · suggestions are drafts/).waitFor();
+      await closePanel();
+      await p.getByRole('tab', { name: /^Assumptions/ }).click();
+      await p.getByText('An assumption added from the chat keeps a purple AI chip until you edit it. Then it is yours.').waitFor();
+      await p.getByRole('tab', { name: 'Page' }).click();
+      await openPanel();
     });
     await s.step('Cheapest test for each assumption: create a test ticket and post one to the comments', async () => {
       const a = (await idea2()).assumptions;

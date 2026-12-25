@@ -10,6 +10,7 @@ import {
   useEditIdeaPage,
   useIdea,
   useIdeaActivity,
+  usePageEditors,
   useRecordOutcome,
   useResolveAssumption,
   useVote,
@@ -144,6 +145,7 @@ export function IdeaPage({
     setAskOpen(false);
     setFocus(null);
     setMoveTo(null);
+    setMenuOpen(false);
   }, [ideaId, initialTab, qc]);
 
   // after the effect above, which puts a newly opened idea on its page tab
@@ -188,6 +190,8 @@ export function IdeaPage({
   const openTab = (to: Tab, at: AssumptionFocus | null = null) => {
     setFocus(at);
     setTab(to);
+    // the menu is not drawn beside an open tool: it must not come back open with the page
+    setMenuOpen(false);
   };
   const suggest = () => {
     setAskOpen(false);
@@ -262,7 +266,7 @@ export function IdeaPage({
             setAskOpen(!askOpen);
           }}
         />
-        {!readOnly && idea.stage !== 'building' && idea.stage !== 'parked' && (
+        {!isTool(tab) && !readOnly && idea.stage !== 'building' && idea.stage !== 'parked' && (
           <button type="button" className="is-btn" onClick={() => moves.request(idea, 'parked')}>
             <IdeaIcon name="bars" size={14} />
             Park
@@ -289,7 +293,7 @@ export function IdeaPage({
             Open {idea.ticket.id}
           </button>
         ) : null}
-        {!viewer && (
+        {!isTool(tab) && !viewer && (
           <div className="is-switch">
             <button
               type="button"
@@ -1283,6 +1287,31 @@ function savedByAi(items: IdeaActivityEntry[]): Map<string, { by: string; at: st
   return saved;
 }
 
+/** How long after the last key a person still counts as writing on the page. */
+const WRITING_MS = 20000;
+
+/** The board's "… is editing this page": somebody else has typed into this page a moment ago. */
+function EditingNotice({ idea, lastTyped }: { idea: Idea; lastTyped: () => number }) {
+  const open = idea.stage !== 'shipped' && idea.stage !== 'archived';
+  const { data: editors, isError } = usePageEditors(idea.id, () => Date.now() - lastTyped() < WRITING_MS, open);
+  // a server that stopped answering leaves the last names behind: they may be long gone
+  if (!open || isError || !editors?.length) return null;
+  // the board's own user has no name to show
+  const names = editors.map((who) => (who === 'user' ? 'Someone else' : who));
+  const who = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
+  return (
+    <div style={{ marginBottom: 10 }}>
+      <StateCard
+        icon="people"
+        title={`${who} ${names.length > 1 ? 'are' : 'is'} editing this page`}
+        testId="page-editors"
+      >
+        You can keep reading. Saving will ask which version to keep if both of you change the same text.
+      </StateCard>
+    </div>
+  );
+}
+
 /** The page itself: the Docs editor on the idea's markdown body, saved as you type. */
 function PageTab({
   idea,
@@ -1324,6 +1353,7 @@ function PageTab({
 
   return (
     <div className="is-editor" data-testid="idea-editor">
+      <EditingNotice idea={idea} lastTyped={page.lastTyped} />
       {page.offer && (
         <PageDraftOffer
           draft={page.offer}

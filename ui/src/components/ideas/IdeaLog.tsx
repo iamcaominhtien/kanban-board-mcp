@@ -195,8 +195,11 @@ function Composer({ idea, projectId }: { idea: Idea; projectId: string | undefin
     if (!readDraft(`log:${idea.id}`)) setRound((n) => n + 1);
   };
 
+  // a ref, not the mutation's state: two clicks can both come before the page is drawn again
+  const posting = useRef(false);
   async function submit() {
-    if (!body.trim() || add.isPending) return;
+    if (!body.trim() || posting.current) return;
+    posting.current = true;
     try {
       await add.mutateAsync({
         id: idea.id,
@@ -208,6 +211,8 @@ function Composer({ idea, projectId }: { idea: Idea; projectId: string | undefin
       clear({ body, meta });
     } catch (e) {
       setError(ideaRuleError(e).message);
+    } finally {
+      posting.current = false;
     }
   }
 

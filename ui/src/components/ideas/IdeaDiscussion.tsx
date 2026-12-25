@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useCopy } from './PageClash';
 import { extractError } from '../../api/extractError';
 import { useAddComment, useDeleteComment, useEditComment, useIdeaActivity, useIdeaComments } from '../../api/ideas';
@@ -42,14 +42,19 @@ export function IdeaComments({
   const comments = list.data ?? [];
   const mayChange = useMayChangeWords(idea);
 
+  // a ref, not the mutation's state: two clicks can both come before the page is drawn again
+  const posting = useRef(false);
   async function post() {
-    if (!body.trim()) return;
+    if (!body.trim() || posting.current) return;
+    posting.current = true;
     try {
       await add.mutateAsync({ id: idea.id, body });
       clearBody(body);
       setError(null);
     } catch (e) {
       setError(extractError(e));
+    } finally {
+      posting.current = false;
     }
   }
 

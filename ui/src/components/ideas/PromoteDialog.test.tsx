@@ -84,6 +84,10 @@ describe('Promote dialog', () => {
     creating = true;
     open();
     expect((button('Cancel') as HTMLButtonElement).disabled).toBe(true);
+    // neither has Esc: the ticket is being created, so nothing may say that it will not be (gh-408)
+    fireEvent.change(screen.getByLabelText('Ticket title'), { target: { value: 'My own title' } });
+    fireEvent.keyDown(screen.getByLabelText('Ticket title'), { key: 'Escape' });
+    expect(screen.queryByText(/Close without creating a ticket/)).toBeNull();
   });
 
   it('names the open assumptions and offers to test them first', () => {
@@ -228,5 +232,36 @@ describe('Promote dialog', () => {
     expect(screen.getByTestId('workspace-choice').textContent).toContain('workspace with 2 files');
     fireEvent.click(screen.getByRole('radio', { name: /Leave it with the idea/ }));
     expect(screen.getByText('Left with the idea', { exact: false })).toBeTruthy();
+  });
+});
+
+describe('Promote dialog: what was typed', () => {
+  it('asks before Esc throws an edited title away, and closes at once when nothing was typed (gh-408)', () => {
+    const onClose = vi.fn();
+    render(
+      <ToastProvider>
+        <PromoteDialog
+          idea={{ id: 'IDEA-1', title: 'Cost', projectId: 'p1', stage: 'exploring' }}
+          projects={[{ id: 'p1', name: 'Kanban Board', prefix: 'KAN' } as never]}
+          onClose={onClose}
+          onPromoted={vi.fn()}
+          onOpenTicket={vi.fn()}
+          onTestFirst={vi.fn()}
+        />
+      </ToastProvider>,
+    );
+    const escape = () => fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    escape();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    fireEvent.change(screen.getByLabelText('Ticket title'), { target: { value: 'My own title' } });
+    screen.getByLabelText('Ticket title').focus();
+    escape();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+    expect((screen.getByLabelText('Ticket title') as HTMLInputElement).value).toBe('My own title');
+    screen.getByLabelText('Ticket title').focus();
+    escape();
+    fireEvent.click(screen.getByText('Close', { selector: '.is-qa-leave button' }));
+    expect(onClose).toHaveBeenCalledTimes(2);
   });
 });

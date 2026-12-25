@@ -670,6 +670,14 @@ pub struct VoteBody {
     pub on: bool,
 }
 
+/// What an open idea page says about its reader, every few seconds (`EditingBody`).
+#[derive(Debug, Clone, Deserialize)]
+pub struct EditingBody {
+    /// Whether the person has typed into the page lately.
+    #[serde(default)]
+    pub typing: bool,
+}
+
 /// The answer to "Did it work as expected?" after an idea shipped (`OutcomeBody`).
 #[derive(Debug, Clone, Deserialize)]
 pub struct OutcomeBody {

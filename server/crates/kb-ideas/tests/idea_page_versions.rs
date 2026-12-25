@@ -278,3 +278,27 @@ async fn set_aside(c: &Client, idea: &str) -> Vec<String> {
         .filter_map(|e| e["meta"]["text"].as_str().map(str::to_string))
         .collect()
 }
+
+#[tokio::test]
+async fn the_others_are_told_who_is_writing_and_a_viewer_is_never_named() {
+    guard!("the_others_are_told_who_is_writing_and_a_viewer_is_never_named");
+    let s = Server::start().await;
+    let c = s.client();
+    let idea = two_writers(&c).await;
+    let project = page(&c, &idea).await["project_id"].clone();
+    add_member(&c, project.as_str().expect("the idea's project"), "Vera", "viewer").await;
+    let path = format!("{API}/{idea}/editing");
+    let say = |name: &'static str, typing: bool| {
+        let (c, path) = (who(&c, name), path.clone());
+        async move {
+            let answer = c.post(&path, json!({"typing": typing})).await;
+            assert_eq!(answer.status, 200, "{}", answer.text());
+            answer.json()["editors"].clone()
+        }
+    };
+
+    assert_eq!(say("Mia", true).await, json!([]));
+    assert_eq!(say("Vera", true).await, json!(["Mia"]), "a viewer is told");
+    assert_eq!(say("Max", false).await, json!(["Mia"]), "and is not named herself");
+    assert_eq!(c.post(&format!("{API}/IDEA-999/editing"), json!({})).await.status, 404);
+}

@@ -251,6 +251,8 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
   const addComment = useAddComment();
   const createTest = useCreateTestTicket();
   const turns = useShapeTurns(idea.id);
+  // the price under the box is the newest one a run reported; before the first there is none to show
+  const lastCost = turns.reduce((cost, t) => (t.result && t.result.cost > 0 ? t.result.cost : cost), 0);
   const [question, setQuestion] = useTypedQuestion(idea.id);
   const body = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -783,7 +785,9 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
             </div>
           )}
           <div className="is-muted is-ai-foot">
-            <span className="is-grow">suggestions are drafts</span>
+            <span className="is-grow">
+              {lastCost > 0 ? `About ${money(lastCost)} per answer · ` : ''}suggestions are drafts
+            </span>
             <span>
               <kbd>Enter</kbd> send
             </span>

@@ -165,6 +165,20 @@ describe('the list', () => {
     expect((screen.getByRole('combobox', { name: 'Tag' }) as HTMLSelectElement).value).toBe('');
   });
 
+  it('says why an archived idea was put away, and counts the tags it does not show (gh-408)', async () => {
+    rows = [
+      row(1, 'archived', {
+        archiveReason: 'not_now',
+        archiveNote: 'wait for v5',
+        tags: ['a', 'b', 'c', 'd', 'e', 'f'],
+      }),
+    ];
+    open();
+    const first = await screen.findByTestId('idea-row-IDEA-1');
+    expect(first.textContent).toContain('Not now · wait for v5');
+    expect(within(first).getByText('+2').getAttribute('title')).toBe('e, f');
+  });
+
   it('offers Assign in the No project list, and says where the idea went', async () => {
     rows = [row(1, 'exploring', { projectId: null }), row(2, 'exploring', { projectId: null, canEdit: false })];
     http.put.mockImplementation(() => ok({}));

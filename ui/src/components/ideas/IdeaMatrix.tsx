@@ -8,7 +8,7 @@ import { NoMatch } from './IdeaList';
 
 const IMPACT_Y: Record<AssumptionImpact, number> = { high: 0.82, medium: 0.6, low: 0.22 };
 /** One colour per idea. No red: a red dot always means disproved. */
-const PALETTE = ['#2f6fb0', '#e2793d', '#6d5dd3', '#2e6f40', '#b4791e', '#b0446e', '#3a8f8f', '#6b7a70'];
+const PALETTE = ['#2f6fb0', '#e2793d', '#6d5dd3', '#2e6f40', '#b4791e', '#8a5a9e', '#3a8f8f', '#6b7a70'];
 const DISPROVED = '#c4432a';
 
 interface Dot {

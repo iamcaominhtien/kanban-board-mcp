@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SimilarItem } from '../../types/idea';
@@ -300,6 +300,21 @@ describe('Quick add', () => {
     expect(http.delete).toHaveBeenCalledWith('/sketches/sk_0123abcd');
     expect(screen.queryByTestId('quick-add')).toBeNull();
     expect(http.post).not.toHaveBeenCalled();
+  });
+
+  it('asks before Escape throws a typed title away, and adds one idea for two presses (gh-408)', async () => {
+    show();
+    start();
+    fireEvent.change(field(), { target: { value: 'Half a thought' } });
+    fireEvent.keyDown(field(), { key: 'Escape' });
+    fireEvent.click(await within(dialog()).findByRole('button', { name: 'Keep writing' }));
+    expect(field().value).toBe('Half a thought');
+    act(() => {
+      button('Add to Inbox').click();
+      button('Add to Inbox').click();
+    });
+    await waitFor(() => expect(screen.queryByTestId('quick-add')).toBeNull());
+    expect(http.post.mock.calls.filter((c) => String(c[0]).startsWith('/api/idea-tickets'))).toHaveLength(1);
   });
 
   it('does not delete a drawing when the server may have saved the idea without an answer', async () => {
