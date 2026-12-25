@@ -536,7 +536,8 @@
   color: #7a8a80;
 }
 
-.wysiwygArea li[data-task] {
+/* the checkbox replaces the bullet; a numbered task keeps its number */
+.wysiwygArea ul > li[data-task] {
   list-style: none;
   margin-left: -18px;
 }
