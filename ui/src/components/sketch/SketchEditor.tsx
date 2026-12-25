@@ -67,6 +67,9 @@ function isTyping(el: EventTarget | null): boolean {
   return false;
 }
 
+/** After this long, a save that has not answered no longer keeps the editor open. */
+const HUNG_MS = 10_000;
+
 /**
  * The full-screen sketch editor: tools, colour, layers and the page, with every state of saving.
  * @param props.request - What to open and where it belongs.
@@ -273,9 +276,10 @@ export function SketchEditor({ request, onClose }: Props) {
     },
     [onClose],
   );
+  const savingSince = useRef(0);
   const requestClose = useCallback(() => {
-    // a save in progress closes the editor itself, or says why it could not
-    if (saving) return;
+    // a save in progress closes the editor itself, or says why it could not; one that hangs can be left
+    if (saving && Date.now() - savingSince.current < HUNG_MS) return;
     if (phase === 'ready' && dirty) setConfirmClose(true);
     else finish(lastResult);
   }, [saving, phase, dirty, finish, lastResult]);
@@ -306,6 +310,7 @@ export function SketchEditor({ request, onClose }: Props) {
     async (mode: 'save' | 'copy' | 'replace', thenClose: boolean) => {
       if (!sketcher || saving) return;
       setSaving(true);
+      savingSince.current = Date.now();
       setBanner(null);
       setConfirmClose(false);
       // what is typed after "Done" belongs to the text the drawing goes back to

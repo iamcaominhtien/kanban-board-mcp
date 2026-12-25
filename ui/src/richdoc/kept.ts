@@ -729,6 +729,9 @@ function unmerged(node: JSONContent): JSONContent {
 
 const trimLines = (text: string) => text.replace(/^(?:[ \t]*\n)+|\s+$/g, '');
 
+/** What a written block reads back as, by the reader that opens pages. */
+const reread = (text: string) => readBlocks(listFences(text.split('\n')));
+
 /** The marker that gives back what `text` alone does not, with the text; null when that cannot be read back. */
 function withMarker(block: JSONContent, text: string): string | null {
   const back = canonical(parsePlain(text));
@@ -740,7 +743,7 @@ function withMarker(block: JSONContent, text: string): string | null {
     if (JSON.stringify(own.attrs?.[k]) !== JSON.stringify(from[k])) attrs[k] = own.attrs?.[k] ?? null;
   const type = own.type === 'pullQuote' ? 'pullQuote' : null;
   const out = Object.keys(attrs).length || type ? `${marker(type, own.type ?? '', attrs)}\n${text}` : text;
-  return sameBlocks(readBlocks(out.split('\n')), [block]) ? out : null;
+  return sameBlocks(reread(out), [block]) ? out : null;
 }
 
 /** A callout's title stays on the `> [!KIND]` line, where every reader sees it; `titled` tells it from the first line of the text. */
@@ -757,7 +760,7 @@ function writeTitled(block: JSONContent, text: string): string | null {
     `${body[0]} ${title}`,
     ...body.slice(1),
   ].join('\n');
-  return sameBlocks(readBlocks(out.split('\n')), [block]) ? out : null;
+  return sameBlocks(reread(out), [block]) ? out : null;
 }
 
 /** An empty line between two blocks, which Markdown would drop. */
@@ -808,7 +811,7 @@ function writeBlock(block: JSONContent): { text: string; plain: boolean } {
     ]
       .filter(Boolean)
       .join('\n\n');
-    if (sameBlocks(readBlocks(text.split('\n')), [block])) return { text, plain: false };
+    if (sameBlocks(reread(text), [block])) return { text, plain: false };
   }
   const untitled = block.type === 'callout' ? { ...block, attrs: { ...block.attrs, title: null } } : block;
   const text = trimLines(plainOf([untitled])) || (block.type === 'paragraph' ? EMPTY_LINE : '');
@@ -937,14 +940,33 @@ function closerOf(lines: string[], from: number, quote: string, column: number, 
   return deeper;
 }
 
+/** The line that ends the fence opened on line `from` inside a quote, or -1. */
+function quotedCloser(lines: string[], from: number, depth: number, fence: string): number {
+  for (let i = from + 1; i < lines.length; i += 1) {
+    const [, q, rest] = QUOTED.exec(lines[i])!;
+    if (q.replace(/[^>]/g, '').length < depth) return -1;
+    const end = rest.trim();
+    if (end.startsWith(fence) && end === fence[0].repeat(end.length)) return i;
+  }
+  return -1;
+}
+
+/** The last line of the block marker on line `i` whose body is as it was written, or -1. */
+function markedEnd(lines: string[], i: number): number {
+  const block = lines[i].startsWith('<!-- block ') ? BLOCK.exec(lines[i]) : null;
+  if (!block) return -1;
+  const last = i + Number(block[1]);
+  return hash(lines.slice(i + 1, last + 1).join('\n')) === block[2] ? last : -1;
+}
+
 /**
  * The lines with every code block of a list item at the column of the item's words. The list reader drops a block
  * that is indented further, with its code, and takes a fence after a task box for words.
  */
 function listFences(lines: string[]): string[] {
   const out: string[] = [];
-  let columns: number[] = [];
-  let quote = '';
+  /** The columns of the open list items, for the page and for each quote inside it. */
+  const stacks: number[][] = [[]];
   let comment = false;
   for (let i = 0; i < lines.length; i += 1) {
     const [, q, rest] = QUOTED.exec(lines[i])!;
@@ -954,21 +976,50 @@ function listFences(lines: string[]): string[] {
       out.push(lines[i]);
       continue;
     }
-    if (marks !== quote) {
-      quote = marks;
-      columns = [];
+    // what a marker names is checked against its own bytes, and stays them
+    const marked = markedEnd(lines, i);
+    if (marked >= 0) {
+      out.push(...lines.slice(i, marked + 1));
+      i = marked;
+      continue;
     }
+    const depth = marks.length;
+    if (depth >= stacks.length) {
+      // a quote left of an item's words ends the item
+      const outer = stacks[stacks.length - 1];
+      while (stacks.length === 1 && outer.length && indentOf(q) < outer[outer.length - 1]) outer.pop();
+      while (stacks.length <= depth) stacks.push([]);
+    } else stacks.length = depth + 1;
+    const columns = stacks[depth];
     const indent = indentOf(rest);
     while (columns.length && indent < columns[columns.length - 1]) columns.pop();
     const base = columns[columns.length - 1] ?? 0;
-    const item = indent - base < 4 ? ITEM.exec(rest) : null;
-    const words = item ? rest.slice(item[0].length) : rest.trimStart();
+    let words = rest.trimStart();
     let column = base;
-    if (item) {
+    let item: RegExpExecArray | null = null;
+    /** Where the marker of the item read last starts. */
+    let start = indent;
+    // `1. - a` opens two items on one line
+    let next = indent - base < 4 && !/^([-*_])( *\1){2,} *$/.test(words) ? ITEM.exec(rest) : null;
+    while (next) {
+      if (item) start = column;
+      item = next;
+      words = (item.input ?? '').slice(item[0].length);
       // five or more spaces after a marker are one space and code
-      column = indent + item[2].length + (item[3].length < 5 ? item[3].length : 1);
+      column = start + item[2].length + (item[3].length < 5 ? item[3].length : 1);
       columns.push(column);
-    } else if (words.startsWith('<!--') && !words.includes('-->')) comment = true;
+      next = item[3].length < 5 ? ITEM.exec(words) : null;
+    }
+    if (!item && words.startsWith('<!--') && !words.includes('-->')) comment = true;
+    // a fence in a quote on the line of an item: the block is the quote's, and stays as it is
+    const [, inner, quoted] = QUOTED.exec(words)!;
+    const example = inner && OPENER.exec(quoted)?.[1];
+    const quoteEnd = example ? quotedCloser(lines, i, depth + inner.replace(/[^>]/g, '').length, example) : -1;
+    if (quoteEnd >= 0) {
+      out.push(...lines.slice(i, quoteEnd + 1));
+      i = quoteEnd;
+      continue;
+    }
     const boxed = !!item?.[4] && BOX_OPENER.test(words);
     const fence = (item || indent - base < 4) && OPENER.exec(words)?.[1];
     if (!fence) {
@@ -976,7 +1027,7 @@ function listFences(lines: string[]): string[] {
       continue;
     }
     // under a box the block stands where the item's words would without the box
-    if (boxed) column = indent + item![2].length + 1;
+    if (boxed) column = start + item![2].length + 1;
     const end = closerOf(lines, i, marks, column, fence);
     if (end < 0) {
       out.push(lines[i]);
@@ -984,16 +1035,21 @@ function listFences(lines: string[]): string[] {
       if (!columns.length) return [...out, ...lines.slice(i + 1)];
       continue;
     }
-    const closer = indentOf(QUOTED.exec(lines[end])![2]);
-    const extra = boxed ? closer - column : item ? 0 : indent - column;
+    const inside = lines.slice(i + 1, end).map((line) => QUOTED.exec(line)![2]);
+    const least = Math.min(...inside.filter((body) => body.trim()).map(indentOf));
+    // under a box the closing fence says how far the code was set in, never past its least indented line
+    const extra = boxed ? Math.min(indentOf(QUOTED.exec(lines[end])![2]), least) - column : item ? 0 : indent - column;
     const moved = (line: string) => {
       const [, m, body] = QUOTED.exec(line)!;
       if (!body.trim() || extra <= 0) return line;
       return m + ' '.repeat(column) + outdent(outdent(body, column), extra);
     };
-    if (boxed) out.push(`${q}${item![1]}${item![2]} ${item![4].trimEnd()} `, q + ' '.repeat(column) + words);
+    if (boxed) out.push(`${q}${rest.slice(0, rest.length - words.length).trimEnd()} `, q + ' '.repeat(column) + words);
     else out.push(moved(lines[i]));
-    out.push(...lines.slice(i + 1, end + 1).map(moved));
+    out.push(...lines.slice(i + 1, end).map(moved));
+    // the closing fence at the item's words: further in than three columns it would close nothing
+    const [, endMarks, closing] = QUOTED.exec(lines[end])!;
+    out.push(extra > 0 ? endMarks + ' '.repeat(column) + closing.trimStart() : lines[end]);
     i = end;
   }
   return out;

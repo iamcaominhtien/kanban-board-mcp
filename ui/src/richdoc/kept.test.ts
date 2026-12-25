@@ -436,6 +436,33 @@ describe('a code block opened on the line of a task box (gh-428)', () => {
     expect(write(keptToDoc(md))).toBe(md);
   });
 
+  const F = '```';
+  it.each([
+    ['a quote in the item', `- step\n  > note\n\n  ${F}\n  x\n  ${F}\n- next`],
+    ['a quote in a numbered item', `1. step\n   > note\n\n   ${F}\n   x\n   ${F}\n2. next`],
+    ['a quote in a task', `- [ ] step\n  > note\n\n  ${F}\n  x\n  ${F}\n- [ ] next`],
+    ['two markers on a number', `1. - a\n     ${F}\n     x\n     ${F}\n   - b\n2. c`],
+    ['two bullets', `- - a\n    ${F}\n    x\n    ${F}\n  - b`],
+  ])('leaves the code in its item after %s', (_, md) => {
+    expect(codeOf(keptToDoc(md))).toEqual([':x']);
+    const items = (n: JSONContent): boolean => n.type === 'codeBlock' || (n.content ?? []).some(items);
+    // one list still holds everything, with the code inside it
+    const blocks = keptToDoc(md).content!.filter((b) => b.type !== 'paragraph');
+    expect(blocks).toHaveLength(1);
+    expect(items(blocks[0])).toBe(true);
+    const saved = write(keptToDoc(md));
+    expect(keptToDoc(saved)).toEqual(keptToDoc(md));
+  });
+
+  it('keeps the levels of code whose closing fence is set in further', () => {
+    expect(codeOf(keptToDoc(`- [ ] ${F}py\n    if a:\n        b\n        ${F}`))).toEqual(['py:if a:\n    b']);
+  });
+
+  it('takes fences shown in a quoted example for words of the example', () => {
+    const md = `- > ${F}\`md\n  > - a\n  >     ${F}\n  >     q\n  >     ${F}\n  > ${F}\``;
+    expect(codeOf(keptToDoc(md))).toEqual([`md:- a\n    ${F}\n    q\n    ${F}`]);
+  });
+
   it('keeps a list nested after an unclosed block in an item', () => {
     const saved = write(keptToDoc('- a\n  ```\n  x\n\nafter\n\n- p\n\t- q'));
     expect(saved).toContain('- p\n  - q');
