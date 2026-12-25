@@ -124,5 +124,46 @@ export default {
       await p.getByTestId('page-draft').getByText('offline-words').waitFor();
       if ((await draft()).trim() !== 'saved by the other window') throw new Error(`written over: ${await draft()}`);
     });
+
+    // gh-390: a linked picture keeps its address, a list with a picture stays plain Markdown and `x<y` stays typed
+    const pictures =
+      'see [![badge](/logo.svg)](https://example.com/wiki/A_(b)) here\n\n- item ![pic](/logo.svg)\n\n'
+      + '[![\u1ea2nh](/logo.svg)](https://example.com/g)\n\nend words';
+    const stillThere = (md) => {
+      for (const part of ['](https://example.com/wiki/A_(b))', '](https://example.com/g)', 'if x<y', '- item', '![pic](/logo.svg)'])
+        if (!md.includes(part)) throw new Error(`${part} is gone: ${md}`);
+      if (md.includes('<!-- block') || md.includes('&lt;')) throw new Error(`not plain Markdown: ${md}`);
+    };
+    const typeAtEnd = async (save) => {
+      await editor.getByText('end words').click();
+      await p.keyboard.press('End');
+      const saved = p.waitForResponse(save);
+      await p.keyboard.type(' if x<y');
+      const status = (await saved).status();
+      if (status !== 200) throw new Error(`the save answered ${status}`);
+      await s.settle(1500);
+    };
+
+    await s.step('a Docs page with linked pictures is edited: every address stays, in plain Markdown', async () => {
+      const made = await api('POST', `/projects/${ids.project}/docs/pages`, { title: 'Linked pictures', markdown: pictures });
+      await p.reload();
+      await openDocs(s);
+      await p.getByRole('tree').getByRole('treeitem', { name: /Linked pictures/ }).first().click();
+      await p.getByRole('button', { name: /^(Edit|Continue editing)$/ }).first().click();
+      await typeAtEnd((r) => r.request().method() === 'PUT' && r.url().endsWith('/draft'));
+      stillThere((await api('GET', `/docs/pages/${made.id}`)).draft.markdown);
+    });
+
+    await s.step('an idea page with linked pictures is edited: every address stays, in plain Markdown', async () => {
+      const made = await api('POST', '/api/idea-tickets', { title: 'Pictured idea', project_id: ids.project });
+      await api('POST', `/api/idea-tickets/${made.id}/stage`, { to: 'exploring' });
+      await api('PATCH', `/api/idea-tickets/${made.id}/page`, { body: pictures });
+      await p.reload();
+      await p.getByRole('button', { name: 'Idea Space' }).click();
+      await p.getByText('Pictured idea', { exact: true }).first().click();
+      await p.getByRole('textbox', { name: 'Idea title' }).waitFor();
+      await typeAtEnd((r) => r.request().method() === 'PATCH' && r.url().endsWith('/page'));
+      stillThere((await api('GET', `/api/idea-tickets/${made.id}`)).body);
+    });
   },
 };
