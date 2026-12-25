@@ -60,6 +60,7 @@ import { PageHeader, titleClass } from './PageHeader';
 import { RichDocView } from './RichDocView';
 import { BottomSheet, DocsDrawer } from './DocsSheets';
 import { isWidePage, lookClass, lookVars, readPageLook } from './pageSettings';
+import { useQueryClient } from '@tanstack/react-query';
 import { client } from '../../api/client';
 import { canonicalDoc, docToText } from '../../richdoc';
 import { applyChoices, changedBlocks, type BlockChoice } from '../../richdoc/merge';
@@ -186,6 +187,13 @@ export function DocsEditScreen({
   });
   // the draft the server holds, as far as this editor knows: kept with the copy in this browser
   const draftAt = useRef(page.draft?.updatedAt ?? null);
+  // after this window was offline, or a save of it failed, the draft may have been saved from somewhere else: the
+  // server's draft is read before anything is sent again
+  const lapsed = useRef(Boolean(localDraft) || !navigator.onLine);
+  const tried = useRef<{ content: RichDoc; title: string } | null>(null);
+  const [elsewhere, setElsewhere] = useState<DocsPage | null>(null);
+  const held = useRef<DocsPage | null>(null);
+  const queryClient = useQueryClient();
   useEditingLock(page.id);
   // the page is edited as rich JSON; its plain Markdown is kept beside it for the diffs, the heading note and the AI
   const [content, setContent] = useState<RichDoc>(() => localDraft?.content ?? editableDoc(page));
@@ -297,13 +305,64 @@ export function DocsEditScreen({
     return true;
   }, []);
 
+  useEffect(() => {
+    const down = () => {
+      lapsed.current = true;
+    };
+    window.addEventListener('offline', down);
+    return () => window.removeEventListener('offline', down);
+  }, []);
+
+  /**
+   * The page as the server has it when its draft was saved by somebody else since this window last saved or read it,
+   * else null. It asks the server only after a lapse, and throws when the server cannot be asked.
+   */
+  const savedElsewhere = useCallback(async () => {
+    if (!lapsed.current) return null;
+    const live = (await client.get<DocsPage>(`/docs/pages/${page.id}`)).data;
+    const theirs = live.draft;
+    if (theirs && theirs.updatedAt !== draftAt.current) {
+      const form = (doc: RichDoc) => JSON.stringify(canonicalDoc(doc));
+      const saved = theirs.content ? form(theirs.content) : null;
+      // the same words are no loss: a save of ours that arrived although its answer did not, say
+      const same = [tried.current, latest.current].some(
+        (mine) => mine && mine.title === theirs.title && form(mine.content) === saved,
+      );
+      if (!same) return live;
+    }
+    lapsed.current = false;
+    return null;
+  }, [page.id]);
+
+  /** Stop sending: the text stays in this browser until the person says which draft stands. */
+  const hold = useCallback(
+    (live: DocsPage) => {
+      held.current = live;
+      setElsewhere(live);
+      if (dirty.current) keepLocal();
+      setSaveState('dirty');
+      setSync(null);
+    },
+    [keepLocal],
+  );
+
   const flush = useCallback(async () => {
     if (timer.current) clearTimeout(timer.current);
     editor.current?.flushContent();
     if (!dirty.current || discarding.current) return true;
+    if (held.current) {
+      keepLocal();
+      return false;
+    }
     setSaveState('saving');
     try {
+      const live = await savedElsewhere();
+      if (live) {
+        hold(live);
+        return false;
+      }
       const sent = latest.current.content;
+      tried.current = { content: sent, title: latest.current.title };
       const request = saveDraft.mutateAsync({
         pageId: page.id,
         content: sent,
@@ -330,6 +389,7 @@ export function DocsEditScreen({
       setOnline(true);
       return true;
     } catch (err) {
+      lapsed.current = true;
       keepLocal();
       setSaveState('error');
       setFailures((n) => n + 1);
@@ -346,7 +406,7 @@ export function DocsEditScreen({
       return false;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page.id, keepLocal]);
+  }, [page.id, keepLocal, savedElsewhere, hold]);
 
   // "Retry now" of the offline banner: the banner goes only when the server answers. With an edit to save, the save
   // is the check; with nothing to save, flush() sends nothing, so the server's health is asked instead.
@@ -400,15 +460,19 @@ export function DocsEditScreen({
   // a pending draft is saved when the screen goes away (e.g. another page is opened)
   useEffect(
     () => () => {
-      if (dirty.current) {
+      if (dirty.current && !held.current) {
         const { content, title, baseVersion } = latest.current;
-        void saveDraft.mutateAsync({ pageId: page.id, content, title, baseVersion }).then(
-          // saved: a copy left in this browser would be offered later, and could write over newer words
-          () => {
-            if (JSON.stringify(readLocalDraft(page.id)?.content) === JSON.stringify(content)) clearLocalDraft(page.id);
-          },
-          () => undefined,
-        );
+        void savedElsewhere()
+          // saved elsewhere meanwhile: not sent, the copy kept in this browser is offered on the reading view
+          .then((live) => (live ? null : saveDraft.mutateAsync({ pageId: page.id, content, title, baseVersion })))
+          .then(
+            // saved: a copy left in this browser would be offered later, and could write over newer words
+            (saved) => {
+              if (saved && JSON.stringify(readLocalDraft(page.id)?.content) === JSON.stringify(content))
+                clearLocalDraft(page.id);
+            },
+            () => undefined,
+          );
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -495,6 +559,13 @@ export function DocsEditScreen({
   /** Back online with changes queued: read the page, merge with what others published meanwhile, then save. */
   const syncBack = useCallback(async () => {
     editor.current?.flushContent();
+    if (held.current) return;
+    // asked before anything else: with nothing typed here, this window still shows the older draft
+    const passed = await savedElsewhere().catch(() => null);
+    if (passed) {
+      hold(passed);
+      return;
+    }
     if (!dirty.current) {
       setSync((cur) => (cur && cur.kind !== 'synced' ? cur : { kind: 'synced' }));
       return;
@@ -515,7 +586,7 @@ export function DocsEditScreen({
       setSync(null);
       setSaveState('error');
     }
-  }, [page.id, joinNewer, flush]);
+  }, [page.id, joinNewer, flush, savedElsewhere, hold]);
 
   // reconnect (and opening a page whose changes were kept in this browser): send what is queued
   const syncRef = useRef(syncBack);
@@ -539,6 +610,13 @@ export function DocsEditScreen({
     }
     const doc = override ?? editor.current?.flushContent() ?? latest.current.content;
     try {
+      // publishing would take the place of a draft saved elsewhere too
+      const passed = held.current ?? (await savedElsewhere());
+      if (passed) {
+        setPublishOpen(false);
+        hold(passed);
+        return;
+      }
       const updated = await publish.mutateAsync({
         pageId: page.id,
         baseVersion: base,
@@ -572,6 +650,29 @@ export function DocsEditScreen({
     }
   }
 
+  /** The draft saved elsewhere stands: what was typed here waits on the reading view. */
+  async function keepSaved() {
+    if (dirty.current) {
+      keepLocal();
+      setAsideLocalDraft(page.id);
+      dirty.current = false;
+    }
+    if (timer.current) clearTimeout(timer.current);
+    await queryClient.invalidateQueries({ queryKey: ['docs'] });
+    onExit();
+  }
+
+  /** What was typed here replaces the draft saved elsewhere, as the person asked. */
+  function replaceSaved() {
+    // read again before sending: a draft saved once more since then is asked about again
+    draftAt.current = held.current?.draft?.updatedAt ?? draftAt.current;
+    lapsed.current = true;
+    held.current = null;
+    setElsewhere(null);
+    dirty.current = true;
+    void flush();
+  }
+
   async function doDiscard() {
     // a save that reaches the server after the delete would bring the draft back: send no more, wait for the rest
     discarding.current = true;
@@ -599,7 +700,7 @@ export function DocsEditScreen({
     : undefined;
 
   const openPublish = () => {
-    if (conflict || !online || sync?.kind === 'merging') return;
+    if (conflict || elsewhere || !online || sync?.kind === 'merging') return;
     void flush().then(async () => {
       // comments whose text the edits removed would be orphaned: warn first
       try {
@@ -868,7 +969,7 @@ export function DocsEditScreen({
               type="button"
               className="st-btn st-btn-primary"
               style={{ height: 40, boxSizing: 'border-box', margin: '0 2px' }}
-              disabled={Boolean(conflict) || !online || sync?.kind === 'merging'}
+              disabled={Boolean(conflict) || Boolean(elsewhere) || !online || sync?.kind === 'merging'}
               onClick={openPublish}
               data-testid="publish"
             >
@@ -1021,7 +1122,7 @@ export function DocsEditScreen({
               <button
                 type="button"
                 className="st-btn st-btn-primary"
-                disabled={Boolean(conflict) || !online || sync?.kind === 'merging'}
+                disabled={Boolean(conflict) || Boolean(elsewhere) || !online || sync?.kind === 'merging'}
                 onClick={openPublish}
                 data-testid="publish"
               >
@@ -1050,6 +1151,26 @@ export function DocsEditScreen({
             />
           )}
           {!online && <OfflineBanner phone={phone} onRetry={retryNow} checking={checkingConnection} />}
+          {elsewhere && (
+            <StateBar
+              tone="amber"
+              icon="warn"
+              role="alert"
+              testId="draft-elsewhere-bar"
+              title="This draft was saved somewhere else"
+              text="Another window saved it while this one could not. Nothing typed here has been sent over it."
+              actions={
+                <>
+                  <button type="button" className="st-btn st-btn-sm st-btn-primary" onClick={() => void keepSaved()}>
+                    Keep the saved draft
+                  </button>
+                  <button type="button" className="st-btn st-btn-sm" onClick={replaceSaved}>
+                    Replace it with mine
+                  </button>
+                </>
+              }
+            />
+          )}
           {online && sessionEnded && (
             <StateBar
               tone="amber"
