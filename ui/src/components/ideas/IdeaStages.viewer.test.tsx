@@ -45,3 +45,9 @@ describe('IdeaStages for someone who may not move ideas', () => {
     expect(html).not.toContain('view-only');
   });
 });
+
+describe('IdeaStages with no idea at all', () => {
+  it('does not ask to drop one', () => {
+    expect(render([])).not.toContain('Drop an idea here');
+  });
+});

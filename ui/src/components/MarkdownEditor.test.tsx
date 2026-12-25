@@ -60,3 +60,18 @@ describe('clicks on the rendered description', () => {
     expect(reached).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('the composer of a log entry', () => {
+  it('puts its toolbar after the text, for the Tab key too', () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ToastProvider>
+          <MarkdownEditor value="" onChange={vi.fn()} startInEditMode composerFooter={<span>files</span>} />
+        </ToastProvider>
+      </QueryClientProvider>,
+    );
+    const bold = screen.getByRole('button', { name: 'Bold' });
+    const text = editing() ?? document.querySelector('textarea')!;
+    expect(text.compareDocumentPosition(bold) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});

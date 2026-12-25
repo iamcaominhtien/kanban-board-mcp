@@ -565,6 +565,20 @@ describe('Triage advice: failures, many ideas and the cap (gh-406)', () => {
     expect(posted('/advice')[1]).toEqual({ ideaIds: ['IDEA-2', 'IDEA-3'] });
   });
 
+  it('Try again after a dropped connection shows what was read and asks only for the rest', async () => {
+    // the server read the first idea and saved its advice before the connection went
+    http.post.mockImplementation(() => {
+      adviceRows = [advice({ ideaId: 'IDEA-1', action: 'park', parkDays: 30 })];
+      return Promise.reject(new Error('Network Error'));
+    });
+    wrap(<AdviceBar projectId="p1" ideaIds={ids(2)} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Get advice' }));
+    const banner = await screen.findByTestId('no-answer');
+    fireEvent.click(within(banner).getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(posted('/advice')).toHaveLength(2));
+    expect(posted('/advice')[1]).toEqual({ ideaIds: ['IDEA-2'] });
+  });
+
   it('Try again leaves out an idea that was sorted meanwhile', async () => {
     http.post.mockImplementation(() =>
       ok({
@@ -657,6 +671,14 @@ describe('Triage advice: failures, many ideas and the cap (gh-406)', () => {
     expect(card.textContent).toContain('something you cannot open');
     expect(card.textContent).toContain('The idea it would merge into is no longer open.');
     expect(card.textContent).not.toContain('was edited');
+  });
+
+  it('tells somebody who may only read that the advice is out of date', async () => {
+    adviceRows = [advice({ action: 'park', parkDays: 30, stale: true })];
+    wrap(<AdviceCard projectId="p1" ideaId="IDEA-1" onAccept={() => {}} onOpenIdea={() => {}} readOnly />);
+    const card = await screen.findByTestId('advice-card');
+    expect(card.querySelector('.is-banner-warn')).toBeTruthy();
+    expect(card.textContent).not.toContain('Ask again before accepting');
   });
 
   it('the card says when the AI had no suggestion', async () => {

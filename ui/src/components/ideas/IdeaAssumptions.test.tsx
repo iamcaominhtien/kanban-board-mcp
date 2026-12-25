@@ -688,4 +688,19 @@ describe('use as evidence', () => {
     fireEvent.click(within(quote).getByRole('button', { name: 'used by 1 assumption' }));
     expect(quote.textContent).toContain('Supports: people pay');
   });
+
+  it('takes one piece for a double click on its ×, not the next one that moves under the pointer', async () => {
+    h.evidence = [
+      { ...PROOF[0], ids: ['e1'], assumptions: [] },
+      { ...PROOF[1], ids: ['e2'], assumptions: [] },
+    ];
+    h.delEvidence.mockResolvedValue({});
+    show('evidence', [assumption({})]);
+    const [first, second] = screen.getAllByRole('listitem');
+    fireEvent.click(within(first).getByRole('button', { name: /^Remove / }));
+    await waitFor(() => expect(h.delEvidence).toHaveBeenCalledTimes(1));
+    fireEvent.click(within(second).getByRole('button', { name: /^Remove / }));
+    await Promise.resolve();
+    expect(h.delEvidence).toHaveBeenCalledTimes(1);
+  });
 });

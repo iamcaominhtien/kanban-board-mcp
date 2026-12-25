@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -427,6 +427,19 @@ describe('Shape with AI: nothing is lost or sent twice', () => {
     const sent = (http.patch.mock.calls[0][1] as { body: string }).body;
     expect(sent.match(/Cost is unknown/g)).toHaveLength(1);
     expect(sent).toContain('Show it on the card.');
+  });
+
+  it('says so when the words the person typed are on the page already', async () => {
+    shaped = { ...by, kind: 'problem', problem: 'Cost is unknown.', idea: '' };
+    show({ body: '## Problem\n\nPeople do not see the cost.' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Draft the problem and the idea' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    fireEvent.change(await screen.findByLabelText('Problem'), { target: { value: 'People do not see the cost.' } });
+    // the conversation hands the edit back to the panel a moment later
+    await act(() => new Promise((r) => setTimeout(r, 20)));
+    fireEvent.click(button('Add to the page'));
+    expect(await screen.findByText(/Already on the page/)).toBeTruthy();
+    expect(http.patch).not.toHaveBeenCalled();
   });
 
   it('makes no second test ticket for an assumption that has one', async () => {

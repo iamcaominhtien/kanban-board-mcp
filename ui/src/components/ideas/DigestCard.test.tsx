@@ -126,6 +126,17 @@ describe('DigestCard', () => {
     expect(open.inbox).toHaveBeenCalledWith('IDEA-9');
   });
 
+  it('keeps a list unfolded after going away and back', async () => {
+    const first = show();
+    const [stale] = await screen.findAllByRole('button', { name: 'Review' });
+    // another test of this file may have left it unfolded
+    if (!screen.queryByRole('button', { name: 'Gamified onboarding' })) fireEvent.click(stale);
+    expect(screen.getByRole('button', { name: 'Gamified onboarding' })).toBeTruthy();
+    first.unmount();
+    show();
+    expect(await screen.findByRole('button', { name: 'Gamified onboarding' })).toBeTruthy();
+  });
+
   it('shows the sentence the AI added, marked, with what it cost', async () => {
     digest = written({ ai: true, cost: 0.02, text: `${written().text}\n\nMerge the two cost ideas first.` });
     show();
