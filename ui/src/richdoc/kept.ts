@@ -29,6 +29,7 @@ import { CALLOUT_STYLE, type CalloutKind } from '../components/docs/editor/const
 import { CalloutMarker } from '../components/docs/editor/extensions/CalloutMarker';
 import { buildExtensions } from '../components/docs/editor/extensions';
 import { BulletList, OrderedList } from '@tiptap/extension-list';
+import { listFences } from './listFences';
 import { resolveOrigin } from '../api/resolveOrigin';
 import { cleanEditorMarkdown } from '../utils/docsMarkdown';
 import { markdownAddress } from '../utils/linkAddress';
@@ -730,7 +731,7 @@ function unmerged(node: JSONContent): JSONContent {
 const trimLines = (text: string) => text.replace(/^(?:[ \t]*\n)+|\s+$/g, '');
 
 /** What a written block reads back as, by the reader that opens pages. */
-const reread = (text: string) => readBlocks(listFences(text.split('\n')));
+const reread = (text: string) => readBlocks(fenced(text.split('\n')));
 
 /** The marker that gives back what `text` alone does not, with the text; null when that cannot be read back. */
 function withMarker(block: JSONContent, text: string): string | null {
@@ -889,68 +890,6 @@ function outsideCode(lines: string[]): boolean[] {
   });
 }
 
-// ── code blocks under list items, put where the list reader looks for them ──
-
-/** A line's quote marks, and what follows them. */
-const QUOTED = /^((?: {0,3}>[ \t]?)*)([\s\S]*)$/;
-/** A list item's marker, the spaces after it and its task box. */
-const ITEM = /^([ \t]*)([-*+]|\d{1,9}[.)])( +)(\[[ xX]\] +)?/;
-const OPENER = /^(`{3,}(?=[^`]*$)|~{3,})/;
-/** A fence that is safe to move under its box: at most one word after it, so that it is not words about code. */
-const BOX_OPENER = /^(`{3,}|~{3,})[\w#+.-]* *$/;
-
-/** The columns of the white space a line starts with (a tab goes to the next fourth column). */
-function indentOf(line: string): number {
-  let width = 0;
-  for (const c of line) {
-    if (c === ' ') width += 1;
-    else if (c === '\t') width += 4 - (width % 4);
-    else break;
-  }
-  return width;
-}
-
-/** The line without the first `columns` columns of its white space. */
-function outdent(line: string, columns: number): string {
-  let width = 0;
-  let at = 0;
-  while (width < columns && (line[at] === ' ' || line[at] === '\t')) {
-    width += line[at] === ' ' ? 1 : 4 - (width % 4);
-    at += 1;
-  }
-  return ' '.repeat(Math.max(width - columns, 0)) + line.slice(at);
-}
-
-/**
- * The line that closes the fence opened on line `from`, under the same quote marks and at least `column` in; -1 when
- * the block is not closed there. A line at most three columns further in is taken before one that is deeper.
- */
-function closerOf(lines: string[], from: number, quote: string, column: number, fence: string): number {
-  let deeper = -1;
-  for (let i = from + 1; i < lines.length; i += 1) {
-    const [, q, rest] = QUOTED.exec(lines[i])!;
-    if (!rest.trim()) continue;
-    if (q.replace(/[^>]/g, '') !== quote || indentOf(rest) < column) break;
-    const end = rest.trim();
-    if (end.startsWith(fence) && end === fence[0].repeat(end.length)) {
-      if (indentOf(rest) - column <= 3) return i;
-      if (deeper < 0) deeper = i;
-    }
-  }
-  return deeper;
-}
-
-/** The line that ends the fence opened on line `from` inside a quote, or -1. */
-function quotedCloser(lines: string[], from: number, depth: number, fence: string): number {
-  for (let i = from + 1; i < lines.length; i += 1) {
-    const [, q, rest] = QUOTED.exec(lines[i])!;
-    if (q.replace(/[^>]/g, '').length < depth) return -1;
-    const end = rest.trim();
-    if (end.startsWith(fence) && end === fence[0].repeat(end.length)) return i;
-  }
-  return -1;
-}
-
 /** The last line of the block marker on line `i` whose body is as it was written, or -1. */
 function markedEnd(lines: string[], i: number): number {
   const block = lines[i].startsWith('<!-- block ') ? BLOCK.exec(lines[i]) : null;
@@ -959,101 +898,8 @@ function markedEnd(lines: string[], i: number): number {
   return hash(lines.slice(i + 1, last + 1).join('\n')) === block[2] ? last : -1;
 }
 
-/**
- * The lines with every code block of a list item at the column of the item's words. The list reader drops a block
- * that is indented further, with its code, and takes a fence after a task box for words.
- */
-function listFences(lines: string[]): string[] {
-  const out: string[] = [];
-  /** The columns of the open list items, for the page and for each quote inside it. */
-  const stacks: number[][] = [[]];
-  let comment = false;
-  for (let i = 0; i < lines.length; i += 1) {
-    const [, q, rest] = QUOTED.exec(lines[i])!;
-    const marks = q.replace(/[^>]/g, '');
-    if (comment || !rest.trim()) {
-      if (comment) comment = !rest.includes('-->');
-      out.push(lines[i]);
-      continue;
-    }
-    // what a marker names is checked against its own bytes, and stays them
-    const marked = markedEnd(lines, i);
-    if (marked >= 0) {
-      out.push(...lines.slice(i, marked + 1));
-      i = marked;
-      continue;
-    }
-    const depth = marks.length;
-    if (depth >= stacks.length) {
-      // a quote left of an item's words ends the item
-      const outer = stacks[stacks.length - 1];
-      while (stacks.length === 1 && outer.length && indentOf(q) < outer[outer.length - 1]) outer.pop();
-      while (stacks.length <= depth) stacks.push([]);
-    } else stacks.length = depth + 1;
-    const columns = stacks[depth];
-    const indent = indentOf(rest);
-    while (columns.length && indent < columns[columns.length - 1]) columns.pop();
-    const base = columns[columns.length - 1] ?? 0;
-    let words = rest.trimStart();
-    let column = base;
-    let item: RegExpExecArray | null = null;
-    /** Where the marker of the item read last starts. */
-    let start = indent;
-    // `1. - a` opens two items on one line
-    let next = indent - base < 4 && !/^([-*_])( *\1){2,} *$/.test(words) ? ITEM.exec(rest) : null;
-    while (next) {
-      if (item) start = column;
-      item = next;
-      words = (item.input ?? '').slice(item[0].length);
-      // five or more spaces after a marker are one space and code
-      column = start + item[2].length + (item[3].length < 5 ? item[3].length : 1);
-      columns.push(column);
-      next = item[3].length < 5 ? ITEM.exec(words) : null;
-    }
-    if (!item && words.startsWith('<!--') && !words.includes('-->')) comment = true;
-    // a fence in a quote on the line of an item: the block is the quote's, and stays as it is
-    const [, inner, quoted] = QUOTED.exec(words)!;
-    const example = inner && OPENER.exec(quoted)?.[1];
-    const quoteEnd = example ? quotedCloser(lines, i, depth + inner.replace(/[^>]/g, '').length, example) : -1;
-    if (quoteEnd >= 0) {
-      out.push(...lines.slice(i, quoteEnd + 1));
-      i = quoteEnd;
-      continue;
-    }
-    const boxed = !!item?.[4] && BOX_OPENER.test(words);
-    const fence = (item || indent - base < 4) && OPENER.exec(words)?.[1];
-    if (!fence) {
-      out.push(lines[i]);
-      continue;
-    }
-    // under a box the block stands where the item's words would without the box
-    if (boxed) column = start + item![2].length + 1;
-    const end = closerOf(lines, i, marks, column, fence);
-    if (end < 0) {
-      out.push(lines[i]);
-      // at the top, everything under an unclosed fence is code
-      if (!columns.length) return [...out, ...lines.slice(i + 1)];
-      continue;
-    }
-    const inside = lines.slice(i + 1, end).map((line) => QUOTED.exec(line)![2]);
-    const least = Math.min(...inside.filter((body) => body.trim()).map(indentOf));
-    // under a box the closing fence says how far the code was set in, never past its least indented line
-    const extra = boxed ? Math.min(indentOf(QUOTED.exec(lines[end])![2]), least) - column : item ? 0 : indent - column;
-    const moved = (line: string) => {
-      const [, m, body] = QUOTED.exec(line)!;
-      if (!body.trim() || extra <= 0) return line;
-      return m + ' '.repeat(column) + outdent(outdent(body, column), extra);
-    };
-    if (boxed) out.push(`${q}${rest.slice(0, rest.length - words.length).trimEnd()} `, q + ' '.repeat(column) + words);
-    else out.push(moved(lines[i]));
-    out.push(...lines.slice(i + 1, end).map(moved));
-    // the closing fence at the item's words: further in than three columns it would close nothing
-    const [, endMarks, closing] = QUOTED.exec(lines[end])!;
-    out.push(extra > 0 ? endMarks + ' '.repeat(column) + closing.trimStart() : lines[end]);
-    i = end;
-  }
-  return out;
-}
+/** The page's code blocks set under their list items; what a block marker names is checked byte for byte and stays. */
+const fenced = (lines: string[]) => listFences(lines, (i) => markedEnd(lines, i));
 
 /** Whether the editor can hold this block. */
 function fits(node: JSONContent): boolean {
@@ -1253,7 +1099,7 @@ function writeKept(doc: PMNode): string {
  * @param text - The stored page.
  */
 export function keptToDoc(text: string): JSONContent {
-  const lines = listFences(withBoardHost(text).split('\n'));
+  const lines = fenced(withBoardHost(text).split('\n'));
   links = {};
   found = [];
   try {

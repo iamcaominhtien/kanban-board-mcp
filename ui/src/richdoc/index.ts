@@ -9,6 +9,7 @@ import { Editor, type JSONContent } from '@tiptap/core';
 import type { Schema } from '@tiptap/pm/model';
 import { buildExtensions } from '../components/docs/editor/extensions';
 import { compactMarkdown } from '../components/docs/editor/compactMarkdown';
+import { listFences } from './listFences';
 import { cleanEditorMarkdown } from '../utils/docsMarkdown';
 import { ensureBlockIds, randomBlockId, stripBlockIds, type BlockIdGenerator } from './ids';
 
@@ -111,7 +112,7 @@ export function canonicalDoc(doc: JSONContent): JSONContent {
  */
 export function markdownToDoc(md: string, newId: BlockIdGenerator = randomBlockId): JSONContent {
   const ed = converter();
-  ed.commands.setContent(md, { contentType: 'markdown', emitUpdate: false });
+  ed.commands.setContent(listFences(md.split('\n')).join('\n'), { contentType: 'markdown', emitUpdate: false });
   return canonicalDoc(ensureBlockIds(stripBlockIds(ed.getJSON()), newId));
 }
 

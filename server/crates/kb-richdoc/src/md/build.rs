@@ -2,6 +2,7 @@
 //! `MarkdownManager` (implicit empty paragraphs, mark application, inline HTML), then what ProseMirror does when
 //! the editor takes the JSON (adjacent text joined, marks in schema order, the trailing paragraph).
 
+use super::fences::list_fences;
 use std::collections::HashMap;
 
 use serde_json::{Map, Value, json};
@@ -19,7 +20,7 @@ pub const PM_MARK_RANK: &[&str] =
 /// Reads plain Markdown into the editor's JSON (not yet canonical, without block ids).
 pub fn parse(md: &str) -> Value {
     let mut lexer = Lexer::new();
-    let tokens = lexer.lex(md);
+    let tokens = lexer.lex(&list_fences(md));
     let links = std::mem::take(&mut lexer.links);
     let mut b = Builder { links: &links, depth: 0, annotated: false, errors: Vec::new() };
     let mut content = b.parse_tokens(&tokens, true);
@@ -43,7 +44,7 @@ struct Builder<'a> {
 /// attributes are read too. Returns the blocks and the broken spans found.
 pub fn parse_blocks(md: &str, annotated: bool) -> (Vec<Value>, Vec<String>) {
     let mut lexer = Lexer::new();
-    let tokens = lexer.lex(md);
+    let tokens = lexer.lex(&list_fences(md));
     let links = std::mem::take(&mut lexer.links);
     let mut b = Builder { links: &links, depth: 0, annotated, errors: Vec::new() };
     let mut content = b.parse_tokens(&tokens, true);
