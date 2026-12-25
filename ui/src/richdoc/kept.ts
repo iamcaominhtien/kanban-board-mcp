@@ -822,7 +822,10 @@ function writeBlocks(all: JSONContent[], write = writeBlock): string {
 
 // ── reading ──
 
-const FENCE = /^(?:[ >]|[-*+] |\d+[.)] )*(`{3,}|~{3,})/;
+/** A fence, also one on the line of a list item or of its task box. A backtick fence names no backtick after it. */
+const FENCE = /^(?:[ >]|(?:[-*+]|\d+[.)]) +(?:\[[ xX]\] +)?)*(`{3,}(?=[^`]*$)|~{3,})/;
+/** `1. [ ] ```js`: the list marker, the box, and the fence on the same line. */
+const FENCE_AFTER_BOX = /^([ >]*(?:[-*+]|\d{1,9}[.)]) +)(\[[ xX]\]) +(`{3,}[^`]*|~{3,}.*)$/;
 
 /** Whether each line is outside fenced code (also inside a list or a quote) and outside a comment of several lines. */
 function outsideCode(lines: string[]): boolean[] {
@@ -846,6 +849,20 @@ function outsideCode(lines: string[]): boolean[] {
     }
     if (f && f[0] === fence[0] && f.length >= fence.length && line.trim().replace(/^[> ]+/, '') === f) fence = null;
     return false;
+  });
+}
+
+/**
+ * The lines with a code block that opens on the line of a task box moved under the box: both readers take the fence
+ * after a box for words, and its closing fence then opens an empty block.
+ */
+function fenceUnderBoxes(lines: string[]): string[] {
+  const free = outsideCode(lines);
+  return lines.flatMap((line, i) => {
+    const m = free[i] ? FENCE_AFTER_BOX.exec(line) : null;
+    if (!m) return [line];
+    const [, lead, box, fence] = m;
+    return [`${lead}${box} `, lead.replace(/[^ >]/g, ' ') + fence];
   });
 }
 
@@ -1046,7 +1063,7 @@ function writeKept(doc: PMNode): string {
  * @param text - The stored page.
  */
 export function keptToDoc(text: string): JSONContent {
-  const lines = withBoardHost(text).split('\n');
+  const lines = fenceUnderBoxes(withBoardHost(text).split('\n'));
   links = {};
   found = [];
   try {

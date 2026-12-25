@@ -384,3 +384,28 @@ describe('kept Markdown: code and words in lists (gh-428)', () => {
     expect(items(keptToDoc(trip(md)))).toBe(md.match(/\d\. /g)!.length);
   });
 });
+
+describe('a code block opened on the line of a task box (gh-428)', () => {
+  const codeOf = (n: JSONContent): string[] => [
+    ...(n.type === 'codeBlock' ? [`${n.attrs?.language ?? ''}:${(n.content ?? []).map((t) => t.text).join('')}`] : []),
+    ...(n.content ?? []).flatMap(codeOf),
+  ];
+
+  it.each([
+    ['numbered', '1. [ ] ```js\n   const a = 1;\n   ```\n2. [x] two', 'js:const a = 1;'],
+    ['bulleted', '- [ ] ```js\n  const a = 1;\n  ```', 'js:const a = 1;'],
+    ['nested, with tildes', '- a\n  - [x] ~~~\n    x\n    ~~~', ':x'],
+    ['quoted', '> - [ ] ```js\n>   x\n>   ```', 'js:x'],
+  ])('is one code block: %s', (_, md, code) => {
+    expect(codeOf(keptToDoc(md))).toEqual([code]);
+    const saved = write(keptToDoc(md));
+    expect(codeOf(keptToDoc(saved))).toEqual([code]);
+    expect(saved).not.toContain('\\`');
+    expect(write(keptToDoc(saved))).toBe(saved);
+  });
+
+  it('leaves such a line alone inside a code block', () => {
+    const md = '````md\n1. [ ] ```js\n   x\n   ```\n````';
+    expect(write(keptToDoc(md))).toBe(md);
+  });
+});
