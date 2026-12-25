@@ -15,7 +15,14 @@ import type { DocsPage, DocsTreeNode, RichDoc } from '../../types/docs';
 import { StreamPill } from '../workspace/StreamPill';
 import { reportSavedEmbeds } from './embeds/cleanedHtml';
 import { docToMarkdown, markdownToDoc } from '../../richdoc';
-import { clearLocalDraft, editableDoc, isStaleDraft, readLocalDraft, writeLocalDraft } from './richPage';
+import {
+  clearLocalDraft,
+  editableDoc,
+  isStaleDraft,
+  readLocalDraft,
+  setAsideLocalDraft,
+  writeLocalDraft,
+} from './richPage';
 import { useEditingLock } from './editingLock';
 import { useToast } from '../Toast';
 import { ConflictBanner } from './ConflictBanner';
@@ -173,8 +180,12 @@ export function DocsEditScreen({
   // a copy the draft was saved after is not loaded (and so never sent by itself): the reading view offers it
   const [localDraft] = useState(() => {
     const found = readLocalDraft(page.id);
-    return found && !isStaleDraft(found, page) ? found : null;
+    if (!found || !isStaleDraft(found, page)) return found;
+    setAsideLocalDraft(page.id);
+    return null;
   });
+  // the draft the server holds, as far as this editor knows: kept with the copy in this browser
+  const draftAt = useRef(page.draft?.updatedAt ?? null);
   useEditingLock(page.id);
   // the page is edited as rich JSON; its plain Markdown is kept beside it for the diffs, the heading note and the AI
   const [content, setContent] = useState<RichDoc>(() => localDraft?.content ?? editableDoc(page));
@@ -273,7 +284,7 @@ export function DocsEditScreen({
 
   const keepLocal = useCallback(() => {
     const { content, title, baseVersion } = latest.current;
-    writeLocalDraft(page.id, { content, title, baseVersion });
+    writeLocalDraft(page.id, { content, title, baseVersion, draftAt: draftAt.current });
   }, [page.id]);
 
   /** Take the editor's text as it is now (the editor reports edits after a short debounce). */
@@ -308,7 +319,9 @@ export function DocsEditScreen({
       setSessionEnded(null);
       // a change typed while this save was on its way is still to be sent
       dirty.current = latest.current.content !== sent;
+      draftAt.current = (saved as DocsPage | undefined)?.draft?.updatedAt ?? draftAt.current;
       if (!dirty.current) clearLocalDraft(page.id);
+      else keepLocal();
       setSavedAt(new Date());
       setSaveState(dirty.current ? 'dirty' : 'saved');
       setFailures(0);

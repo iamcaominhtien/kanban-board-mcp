@@ -27,7 +27,7 @@ import { CommentsSection } from './CommentsSection';
 import { Composer } from './comments/Composer';
 import { draftKey } from './comments/commentUtils';
 import { LocalDraftNotice } from './docs/LocalDraftNotice';
-import { readLocalDraft, writeLocalDraft } from './docs/richPage';
+import { isStaleDraft, leftDraftId, readLocalDraft, setAsideLocalDraft, writeLocalDraft } from './docs/richPage';
 import { ToastProvider } from './Toast';
 import { useDescriptionDraft } from './useDescriptionDraft';
 
@@ -189,5 +189,17 @@ describe('a Docs page', () => {
     localStorage.setItem('kanbanActor', 'Binh');
     expect(readLocalDraft('p1')).toBeNull();
     expect(draftKey('KAN-1')).toBe('kanban.commentDraft.KAN-1.binh');
+  });
+
+  it('does not send a copy over a draft that was saved after it was typed', () => {
+    const at = '2026-01-01T10:00:00.000Z';
+    writeLocalDraft('p1', { content: para('mine'), title: 'Plan', baseVersion: 3, draftAt: at });
+    const copy = readLocalDraft('p1')!;
+    const draft = (updatedAt: string) => ({ ...page, draft: { ...page.draft!, updatedAt } }) as DocsPage;
+    expect(isStaleDraft(copy, draft(at))).toBe(false);
+    expect(isStaleDraft(copy, draft('2026-01-01T10:00:01.000Z'))).toBe(true);
+    setAsideLocalDraft('p1');
+    expect(readLocalDraft('p1')).toBeNull();
+    expect(readLocalDraft(leftDraftId('p1'))?.content).toEqual(para('mine'));
   });
 });

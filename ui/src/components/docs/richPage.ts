@@ -67,6 +67,8 @@ export interface LocalDraft {
   at: string;
   /** The published version it was typed on; a newer one is merged with it, not written over. */
   baseVersion?: number;
+  /** When the server saved the draft it was typed on (the server's own time); null when there was no draft. */
+  draftAt?: string | null;
 }
 
 /**
@@ -85,13 +87,16 @@ export function readLocalDraft(pageId: string): LocalDraft | null {
       at?: unknown;
       baseVersion?: unknown;
       actor?: unknown;
+      draftAt?: unknown;
     };
     // another person's unsent words are not shown to this one
     if (currentActor() !== (typeof v.actor === 'string' ? v.actor : 'user')) return null;
     const title = typeof v.title === 'string' ? v.title : '';
     const at = typeof v.at === 'string' ? v.at : '';
     const baseVersion = typeof v.baseVersion === 'number' ? v.baseVersion : undefined;
-    if (v.content && typeof v.content === 'object') return { content: v.content as RichDoc, title, at, baseVersion };
+    const draftAt = typeof v.draftAt === 'string' || v.draftAt === null ? v.draftAt : undefined;
+    if (v.content && typeof v.content === 'object')
+      return { content: v.content as RichDoc, title, at, baseVersion, draftAt };
     if (typeof v.markdown === 'string') return { content: markdownToDoc(v.markdown), title, at };
     return null;
   } catch {
@@ -112,6 +117,7 @@ export function writeLocalDraft(pageId: string, draft: Omit<LocalDraft, 'at'>): 
         content: draft.content,
         title: draft.title,
         baseVersion: draft.baseVersion,
+        draftAt: draft.draftAt,
         at: new Date().toISOString(),
         actor: currentActor() === 'user' ? undefined : currentActor(),
       }),
@@ -121,9 +127,27 @@ export function writeLocalDraft(pageId: string, draft: Omit<LocalDraft, 'at'>): 
   }
 }
 
-/** Whether the server's draft was saved after this copy was kept (with a minute for the two clocks). */
-export const isStaleDraft = (copy: LocalDraft, page: DocsPage) =>
-  !!page.draft && Date.parse(page.draft.updatedAt) > Date.parse(copy.at) + 60_000;
+/** Whether the server's draft was saved by somebody since this copy was typed: it must not be sent over it. */
+export function isStaleDraft(copy: LocalDraft, page: DocsPage): boolean {
+  if (!page.draft) return false;
+  if (copy.draftAt !== undefined) return copy.draftAt !== page.draft.updatedAt;
+  return Date.parse(page.draft.updatedAt) > Date.parse(copy.at);
+}
+
+/** The name under which a copy that the draft has passed is kept, out of the way of what is typed next. */
+export const leftDraftId = (pageId: string) => `left:${pageId}`;
+
+/** Moves the copy of a page aside, so the editor's next words do not write over it. */
+export function setAsideLocalDraft(pageId: string): void {
+  try {
+    const raw = localStorage.getItem(localDraftKey(pageId));
+    if (!raw) return;
+    localStorage.setItem(localDraftKey(leftDraftId(pageId)), raw);
+    localStorage.removeItem(localDraftKey(pageId));
+  } catch {
+    /* storage full or blocked: the copy stays where it is */
+  }
+}
 
 /** Forget the draft kept on this device for a page. */
 export function clearLocalDraft(pageId: string): void {

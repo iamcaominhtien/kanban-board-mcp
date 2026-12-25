@@ -8,7 +8,7 @@ import type { DocsPage } from '../../types/docs';
 import '../ideas/ideas.css';
 import { PageDraftOffer } from '../ideas/PageClash';
 import { useOpenElsewhere } from './editingLock';
-import { clearLocalDraft, editableDoc, isStaleDraft, readLocalDraft } from './richPage';
+import { clearLocalDraft, editableDoc, isStaleDraft, leftDraftId, readLocalDraft } from './richPage';
 
 /**
  * @param props.page - The page being read.
@@ -16,16 +16,20 @@ import { clearLocalDraft, editableDoc, isStaleDraft, readLocalDraft } from './ri
  * @param props.onOpen - Opens the editor, which starts with the stored text and saves or merges it.
  */
 export function LocalDraftNotice({ page, canEdit, onOpen }: { page: DocsPage; canEdit: boolean; onOpen: () => void }) {
-  const [, setDiscarded] = useState(false);
+  const [, setDiscarded] = useState(0);
   // another window that is editing the page keeps its own copy there: nothing is lost
   const openElsewhere = useOpenElsewhere(page.id);
-  const local = readLocalDraft(page.id);
+  const current = readLocalDraft(page.id);
+  // else a copy the draft has passed, set aside when the editor was opened
+  const id = current ? page.id : leftDraftId(page.id);
+  const local = current ?? readLocalDraft(id);
   if (!local || openElsewhere) return null;
+  const passed = !current || isStaleDraft(local, page);
   const text = docToMarkdown(local.content);
   const title = page.draft?.title ?? page.title;
   // the server holds it after all: nothing is left to offer
   if (text === docToMarkdown(editableDoc(page)) && local.title === title) {
-    clearLocalDraft(page.id);
+    clearLocalDraft(id);
     return null;
   }
   const renamed = local.title === title ? '' : ` The title you typed: “${local.title}”.`;
@@ -35,15 +39,15 @@ export function LocalDraftNotice({ page, canEdit, onOpen }: { page: DocsPage; ca
       pageChanged={false}
       readOnly={!canEdit}
       words={{
-        hint: isStaleDraft(local, page)
+        hint: passed
           ? `The draft was saved after this, and the editor shows that one: copy yours first if you need it.${renamed}`
           : `It is kept in this browser. Open the editor to save it, or discard it.${renamed}`,
         use: 'Open the editor',
       }}
       onUse={onOpen}
       onDiscard={() => {
-        clearLocalDraft(page.id);
-        setDiscarded(true);
+        clearLocalDraft(id);
+        setDiscarded((n) => n + 1);
       }}
     />
   );
