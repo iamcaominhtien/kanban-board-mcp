@@ -462,6 +462,11 @@ export default {
       await t.getByRole('heading', { name: 'No activity yet' }).waitFor();
       await t.getByRole('button', { name: /^All/ }).click();
       await t.locator('.is-activity-row').first().waitFor();
+      // an open tool keeps only Shape with AI and Promote beside the icons; Park and "⋯" are back on the page
+      const extra = p.getByRole('button', { name: /^(Park|More actions)$/ });
+      if (await extra.count()) throw new Error('Park or More actions is drawn while a tool is open');
+      await toolbar('Activity').click();
+      await p.getByRole('button', { name: 'More actions' }).waitFor();
     });
 
     // ---- assumptions

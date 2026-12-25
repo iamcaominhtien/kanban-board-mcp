@@ -482,6 +482,11 @@ export function IdeaAssumptions({ idea, readOnly, onOpenTicket, onOpenTab, ticke
           </div>
         )}
       </div>
+      {!readOnly && idea.assumptions.some((a) => a.ai) && (
+        <div className="is-muted is-atable-note">
+          An assumption added from the chat keeps a purple <b>AI</b> chip until you edit it. Then it is yours.
+        </div>
+      )}
     </div>
   );
 }

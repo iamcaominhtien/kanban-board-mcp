@@ -27,6 +27,10 @@ describe('layout of the Idea Space', () => {
     expect(readFileSync('index.html', 'utf8')).toMatch(/http-equiv="x-dns-prefetch-control" content="off"/);
   });
 
+  it('writes a ticket named in an AI answer as its key, in the line (gh-408)', () => {
+    expect(rule('.is-answer .dk-chip-ticket-title')).toContain('display: none');
+  });
+
   it('keeps the arrival mark of a comment off its author line (N66)', () => {
     const links = readFileSync('src/components/docs/links/links.css', 'utf8');
     expect(links).toMatch(/\[data-idea-source\*='"source":"comment"'\] \.dk-link-arrive \{/);

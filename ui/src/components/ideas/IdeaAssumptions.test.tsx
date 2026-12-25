@@ -168,6 +168,19 @@ describe('the assumptions table', () => {
     expect(within(row()).queryByRole('button', { name: 'Create test' })).toBeNull();
   });
 
+  it('says what the AI chip means, only under a table that has one and to somebody who can edit (gh-408)', () => {
+    const note = 'An assumption added from the chat keeps a purple AI chip until you edit it. Then it is yours.';
+    const has = () => screen.getByTestId('assumptions-tab').textContent?.includes(note);
+    show('assumptions', [assumption({ ai: true })]);
+    expect(has()).toBe(true);
+    cleanup();
+    show('assumptions', [assumption({})]);
+    expect(has()).toBe(false);
+    cleanup();
+    show('assumptions', [assumption({ ai: true })], true);
+    expect(has()).toBe(false);
+  });
+
   it('changes a status with the keyboard alone, without opening the row', async () => {
     show('assumptions', [assumption({})]);
     fireEvent.keyDown(button('Status'), { key: 'Enter' });

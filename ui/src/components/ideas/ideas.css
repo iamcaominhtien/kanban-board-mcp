@@ -5478,6 +5478,14 @@ pre.is-diff {
 .is-composer .is-composer-link span {
   color: var(--color-text-pri);
 }
+/* drawn as the other buttons of the composer's row, without a box of its own */
+.is-composer .is-composer-link {
+  border-color: transparent;
+  background: transparent;
+}
+.is-composer .is-composer-link:hover {
+  background: #f1f3f1;
+}
 .is-log-ai-chip {
   display: inline-flex;
   align-items: center;
@@ -5503,6 +5511,13 @@ pre.is-diff {
 }
 .is-answer-plain {
   white-space: pre-wrap;
+}
+/* a ticket named inside an answer is its key, in the line, as the board writes it; the title is in the hover card */
+.is-answer .dk-chip-ticket-title {
+  display: none;
+}
+.is-atable-note {
+  margin-top: 8px;
 }
 .is-answer-do .is-source-chip-t {
   max-width: 220px;

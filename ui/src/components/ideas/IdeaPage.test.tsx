@@ -151,6 +151,18 @@ describe('the idea page: the page itself', () => {
     expect(h.editor.mock.calls[0][0]).toMatchObject({ bare: true, readOnly: false });
   });
 
+  it('leaves only Shape with AI and Promote beside the icons of an open tool, as drawn (gh-408)', () => {
+    show({});
+    button('More actions');
+    fireEvent.click(screen.getByRole('button', { name: /^Research log/ }));
+    noButton('Park');
+    noButton('More actions');
+    button('Promote');
+    fireEvent.click(screen.getByRole('button', { name: /^Research log/ }));
+    button('Park');
+    button('More actions');
+  });
+
   it('offers Park unless the idea is parked already', () => {
     show({});
     button('Park');

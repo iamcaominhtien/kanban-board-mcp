@@ -262,7 +262,7 @@ export function IdeaPage({
             setAskOpen(!askOpen);
           }}
         />
-        {!readOnly && idea.stage !== 'building' && idea.stage !== 'parked' && (
+        {!isTool(tab) && !readOnly && idea.stage !== 'building' && idea.stage !== 'parked' && (
           <button type="button" className="is-btn" onClick={() => moves.request(idea, 'parked')}>
             <IdeaIcon name="bars" size={14} />
             Park
@@ -289,7 +289,7 @@ export function IdeaPage({
             Open {idea.ticket.id}
           </button>
         ) : null}
-        {!viewer && (
+        {!isTool(tab) && !viewer && (
           <div className="is-switch">
             <button
               type="button"

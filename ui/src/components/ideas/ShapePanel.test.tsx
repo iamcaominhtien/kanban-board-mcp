@@ -149,6 +149,13 @@ describe('Shape with AI: the panel as the design draws it', () => {
     expect(button('New chat')).toHaveProperty('disabled', true);
   });
 
+  it('says what an answer costs once a run has told it (gh-408)', async () => {
+    shaped = { ...drafted, cost: 0.02 };
+    show();
+    await draftAll();
+    screen.getByText('About $0.02 per answer · suggestions are drafts');
+  });
+
   it('keeps the starter chips after an answer', async () => {
     show();
     await draftAll();
