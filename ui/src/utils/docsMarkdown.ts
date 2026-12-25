@@ -237,14 +237,19 @@ export function remarkOpenCommentStaysWords(this: unknown) {
   const processor = this as { parser: (source: string, file: unknown) => PlacedNode };
   const parse = processor.parser;
   processor.parser = (source, file) => {
-    const tree = parse(source, file);
-    const at = openCommentAt(tree, source);
-    if (at < 0) return tree;
-    // with no `-->` after this one, none after any later `<!--` either: one more pass reads them all as words
-    // (one pass each froze the page on a few hundred of them)
-    const fixed = parse(source.slice(0, at) + source.slice(at).split('<!--').join(`<!${STAND_IN}--`), file);
-    dropStandIn(fixed);
-    return fixed;
+    let text = source;
+    let tree = parse(text, file);
+    for (let pass = 0, at = openCommentAt(tree, text); at >= 0; pass++, at = openCommentAt(tree, text)) {
+      // after the last `-->` every `<!--` is open: all are read as words at once (one pass each froze the page on a
+      // few hundred of them). Before it, one left open in a quote or a list item ends with that block, so a hidden
+      // comment further down stays hidden; a page with very many of those gets the rest as words.
+      const rest = pass < 20 ? Math.max(at + 4, text.lastIndexOf('-->') + 1) : at + 4;
+      const words = (part: string) => part.split('<!--').join(`<!${STAND_IN}--`);
+      text = text.slice(0, at) + words(text.slice(at, at + 4)) + text.slice(at + 4, rest) + words(text.slice(rest));
+      tree = parse(text, file);
+    }
+    if (text !== source) dropStandIn(tree);
+    return tree;
   };
 }
 

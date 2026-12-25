@@ -1,4 +1,4 @@
-import { keepAsk, keptAsk, leaveAsk } from './askMemory';
+import { answerKept, keepAsk, keptAsk, leaveAsk } from './askMemory';
 import { useEffect, useRef, useState, useLayoutEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
@@ -51,7 +51,7 @@ const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const adviceShown = (status?: IdeaAiStatus) => !!status?.settings.triageAdvice && status.state !== 'off';
 
 /** The failures whose own words tell the person what to do; anything else is just "did not answer". */
-const SAID = ['cap', 'off', 'paused', 'limit', 'unavailable', 'old_cli', 'not_member', 'moved'];
+const SAID = ['cap', 'off', 'paused', 'limit', 'unavailable', 'old_cli', 'not_member', 'moved', 'closed'];
 
 /**
  * "Idea AI did not answer. Nothing was changed." with Try again. What the model or the CLI printed is never shown.
@@ -767,20 +767,22 @@ export function AskPanel({
   const [turns, setTurns] = useState<AskTurn[]>(() => keptAsk<AskTurn>(memory).turns);
   const [creating, setCreating] = useState<AskAction | null>(null);
   // the test tickets made from here, by assumption, so that a button is not pressed for a second one
-  const [made, setMade] = useState<Record<string, string>>({});
+  const [made, setMade] = useState<Record<string, string>>(() => keptAsk(memory).made);
   // one question at a time, also for two presses in the same instant
   const asking = useRef(false);
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
-  // closing the panel loses neither the answers nor the question; one still being answered goes back into the box
+  // closing the panel loses neither the answers nor the questions
   useEffect(() => {
-    const waiting = turns.find((t) => !t.a && !t.error)?.q;
+    // one still waiting can be asked again, if its answer has not come by the time the panel is opened
+    const left = { code: 'closed', message: 'The panel was closed before the answer came.' };
     keepAsk(
       memory,
-      turns.filter((t) => t.a || t.error),
-      q || waiting || '',
+      turns.map((t) => (t.a || t.error ? t : { ...t, error: left })),
+      q,
+      made,
     );
-  }, [memory, turns, q]);
+  }, [memory, turns, q, made]);
   // Esc still closes the panel after a click beside it has taken the focus out
   useEffect(() => {
     const esc = (e: KeyboardEvent) => e.key === 'Escape' && e.target === document.body && !creating && onClose();
@@ -795,7 +797,10 @@ export function AskPanel({
     asking.current = true;
     setBusy(true);
     const id = again ?? Date.now();
-    const put = (turn: AskTurn) => setTurns((t) => t.map((x) => (x.id === id ? turn : x)));
+    const put = (turn: AskTurn) => {
+      setTurns((t) => t.map((x) => (x.id === id ? turn : x)));
+      answerKept(memory, turn);
+    };
     if (again === undefined) setTurns((t) => [...t, { id, q: text }]);
     else put({ id, q: text });
     try {
@@ -910,7 +915,11 @@ export function AskPanel({
                           type="button"
                           className="is-btn is-btn-sm"
                           title={ticket ? `Open ${ticket}` : act.assumptionText}
-                          onClick={() => (ticket ? onOpenTicket(ticket) : setCreating(act))}
+                          onClick={() => {
+                            if (!ticket) return setCreating(act);
+                            leaveAsk();
+                            onOpenTicket(ticket);
+                          }}
                         >
                           <IdeaIcon name={ticket ? 'check' : 'flask'} size={13} />
                           {ticket ? `Created ${ticket}` : 'Create test ticket'}

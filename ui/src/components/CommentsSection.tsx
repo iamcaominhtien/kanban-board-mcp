@@ -383,7 +383,9 @@ export function CommentsSection({
       const mention = `@[${ai.name}](member:${ai.id}) `;
       // the box keeps the mention as it is shown (@PM), a draft from elsewhere as it is stored
       const box = readJson<string>(draftKey(ticketId), '');
-      if (box.includes(`@${ai.name}`) || box.includes(mention.trim())) setComposing(true);
+      // the whole name: "@PM2" in the draft is not a mention of PM
+      const name = ai.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      if (box.includes(mention.trim()) || new RegExp(`@${name}(?![\\p{L}\\p{N}_])`, 'u').test(box)) setComposing(true);
       else takeIntoBox(mention);
       requestAnimationFrame(() => rootRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
     };

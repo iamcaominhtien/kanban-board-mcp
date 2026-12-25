@@ -36,6 +36,16 @@ describe('a comment left open in a read view (gh-390, K17)', () => {
     expect(read('a <!-- hidden --> b\n\n<!-- hidden too -->').textContent).not.toContain('hidden');
   });
 
+  it.each([['> <!-- open\n\nx\n\n<!-- secret note -->\n\nend'], ['- <!-- open\n\nx\n\n<!-- secret note -->\n\nend']])(
+    'keeps a closed comment hidden below one left open in a quote or list: %j',
+    (md) => {
+      const text = read(md).textContent;
+      expect(text).toContain('<!-- open');
+      expect(text).toContain('end');
+      expect(text).not.toContain('secret');
+    },
+  );
+
   it('reads hundreds of them without taking seconds each', () => {
     const before = performance.now();
     const text = read(Array.from({ length: 1000 }, (_, i) => `<!-- a${i}`).join('\n')).textContent!;

@@ -89,6 +89,9 @@ describe('an unsent ticket comment', () => {
     fireEvent.change(box(), { target: { value: 'typed over' } });
     ask();
     expect(box().value).toBe('typed over\n\n@PM ');
+    fireEvent.change(box(), { target: { value: 'for @PM2 only' } });
+    ask();
+    expect(box().value).toBe('for @PM2 only\n\n@PM ');
     aiTeam.clear();
   });
 
