@@ -4659,6 +4659,14 @@ a.is-entry-chip:hover {
 .is-qa-leave .is-btn {
   flex-shrink: 0;
 }
+/* A narrow dialog: the question takes the first line, its answers the next. */
+.is-leave-stack {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.is-leave-stack > span {
+  flex-basis: 100%;
+}
 .is-similar-facts {
   margin-top: 2px;
   font-size: 12px;

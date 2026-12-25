@@ -112,9 +112,8 @@ function DecisionDialog({
       trapFocus
       footer={
         leaving ? (
-          <div className="is-qa-leave" role="alert">
+          <div className="is-qa-leave is-leave-stack" role="alert">
             <span>Close without deciding? What you wrote is not kept.</span>
-            <Spacer />
             <button type="button" className="is-btn" autoFocus onClick={stay}>
               Keep writing
             </button>
