@@ -707,7 +707,13 @@ export function PromoteDialog({ idea, projects, onClose, onOpenTicket, onPromote
       ariaLabel="Promote to ticket"
       title="Promote to ticket"
       subtitle={closed ? undefined : 'Preview. Nothing is created until you press Create.'}
-      onClose={() => (leaving ? setLeaving(false) : closed || !typed.current ? onClose() : setLeaving(true))}
+      // a ticket being created is created whatever is pressed, so the dialog waits for it (Cancel is off too)
+      onClose={() => {
+        if (promote.isPending) return;
+        if (leaving) setLeaving(false);
+        else if (closed || !typed.current) onClose();
+        else setLeaving(true);
+      }}
       zIndex={1250}
       testId="promote-dialog"
       footer={

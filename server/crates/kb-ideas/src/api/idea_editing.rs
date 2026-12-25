@@ -7,8 +7,8 @@ use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-/// How long a person counts as writing after the last time their page said so.
-const TTL: Duration = Duration::from_secs(20);
+/// How long a person stays named after their page last said they were writing: a little over two heartbeats.
+const TTL: Duration = Duration::from_secs(10);
 
 /// Idea id → person → when their page last said they were writing.
 type Writers = HashMap<String, HashMap<String, Instant>>;

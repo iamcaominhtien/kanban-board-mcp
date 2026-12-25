@@ -84,6 +84,10 @@ describe('Promote dialog', () => {
     creating = true;
     open();
     expect((button('Cancel') as HTMLButtonElement).disabled).toBe(true);
+    // neither has Esc: the ticket is being created, so nothing may say that it will not be (gh-408)
+    fireEvent.change(screen.getByLabelText('Ticket title'), { target: { value: 'My own title' } });
+    fireEvent.keyDown(screen.getByLabelText('Ticket title'), { key: 'Escape' });
+    expect(screen.queryByText(/Close without creating a ticket/)).toBeNull();
   });
 
   it('names the open assumptions and offers to test them first', () => {

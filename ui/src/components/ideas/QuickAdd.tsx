@@ -252,9 +252,9 @@ export function QuickAdd({
     return lines;
   }
 
-  /** Runs one way of saving; what is in the dialog stays there when it fails. */
   // a ref as well as `busy`: two clicks can both come before the dialog is drawn again
   const saving = useRef(false);
+  /** Runs one way of saving; what is in the dialog stays there when it fails. */
   async function save(run: (list: Attachment[]) => Promise<void>) {
     if (busy || saving.current) return;
     let list = items;

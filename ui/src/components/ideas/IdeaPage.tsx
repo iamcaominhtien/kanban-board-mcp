@@ -1287,15 +1287,15 @@ function savedByAi(items: IdeaActivityEntry[]): Map<string, { by: string; at: st
   return saved;
 }
 
-/** The page itself: the Docs editor on the idea's markdown body, saved as you type. */
 /** How long after the last key a person still counts as writing on the page. */
 const WRITING_MS = 20000;
 
 /** The board's "… is editing this page": somebody else has typed into this page a moment ago. */
 function EditingNotice({ idea, lastTyped }: { idea: Idea; lastTyped: () => number }) {
   const open = idea.stage !== 'shipped' && idea.stage !== 'archived';
-  const editors = usePageEditors(idea.id, () => Date.now() - lastTyped() < WRITING_MS, open).data;
-  if (!open || !editors?.length) return null;
+  const { data: editors, isError } = usePageEditors(idea.id, () => Date.now() - lastTyped() < WRITING_MS, open);
+  // a server that stopped answering leaves the last names behind: they may be long gone
+  if (!open || isError || !editors?.length) return null;
   // the board's own user has no name to show
   const names = editors.map((who) => (who === 'user' ? 'Someone else' : who));
   const who = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
@@ -1312,6 +1312,7 @@ function EditingNotice({ idea, lastTyped }: { idea: Idea; lastTyped: () => numbe
   );
 }
 
+/** The page itself: the Docs editor on the idea's markdown body, saved as you type. */
 function PageTab({
   idea,
   projects,

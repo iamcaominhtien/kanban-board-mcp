@@ -116,6 +116,18 @@ export default {
       await editor.click();
       await p.keyboard.type('mine first');
       await becomes('the first save', (b) => b.includes('mine first'));
+      // typing in the real editor is what tells the others (the step above only receives a name)
+      let told = [];
+      for (let i = 0; i < 100 && !told.includes('user'); i++) {
+        const asked = await p.request.fetch(`${base}${path}/editing`, {
+          method: 'POST',
+          headers: { 'X-Actor': 'Linh Pham' },
+          data: { typing: false },
+        });
+        told = (await asked.json()).editors;
+        if (!told.includes('user')) await p.waitForTimeout(100);
+      }
+      if (!told.includes('user')) throw new Error('nobody is told that this page is being written: ' + JSON.stringify(told));
       // someone else writes while our next save is still waiting for the pause in typing
       await p.keyboard.type(' and more');
       await send('PATCH', `${path}/page`, { body: 'their words' });
