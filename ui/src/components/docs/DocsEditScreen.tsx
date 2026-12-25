@@ -319,7 +319,10 @@ export function DocsEditScreen({
    */
   const savedElsewhere = useCallback(async () => {
     if (!lapsed.current) return null;
+    const known = draftAt.current;
     const live = (await client.get<DocsPage>(`/docs/pages/${page.id}`)).data;
+    // a save of this window ended while the server was asked: what came back may be older than that save
+    if (draftAt.current !== known) return null;
     const theirs = live.draft;
     if (theirs && theirs.updatedAt !== draftAt.current) {
       const form = (doc: RichDoc) => JSON.stringify(canonicalDoc(doc));
