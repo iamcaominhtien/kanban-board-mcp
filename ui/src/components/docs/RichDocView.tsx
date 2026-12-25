@@ -688,7 +688,8 @@ function block(node: Node, r: Render, key: string): ReactNode {
         </li>
       ) : (
         <li key={key} {...blockAttrs(node, r)}>
-          <div style={{ float: 'left', marginRight: 8 }}>
+          {/* flex: the empty box is a span, which takes a size only as a flex item */}
+          <div style={{ float: 'left', display: 'flex', marginRight: 8 }}>
             <Checkbox checked={!!a.checked} />
           </div>
           <div
