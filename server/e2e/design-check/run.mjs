@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Screenshots of the Idea Space screens with the data the design boards draw, to compare the two side by side.
 // See README.md beside this file.
-//   node server/e2e/design-check/run.mjs [--only list,matrix] [--out <folder>] [--theme color|bw]
+//   node server/e2e/design-check/run.mjs [--only list,matrix] [--out <folder>] [--theme color|bw] [--size 1024x700]
 // Exit codes: 0 every state shot, 1 a state (or the set-up) failed, 2 wrong arguments or nothing built.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -17,21 +17,25 @@ const THEMES = ['color', 'bw'];
 
 function usage(message) {
   if (message) console.error(message);
-  console.error('usage: node server/e2e/design-check/run.mjs [--only a,b] [--out <folder>] [--theme color|bw]');
+  console.error('usage: node server/e2e/design-check/run.mjs [--only a,b] [--out <folder>] [--theme color|bw] [--size WxH]');
   console.error('states: ' + STATES.map((s) => s.name).join(', '));
   process.exit(message ? 2 : 0);
 }
 
 const args = process.argv.slice(2);
-const opts = { only: null, out: path.join(os.tmpdir(), 'idea-shots'), theme: 'color' };
+const opts = { only: null, out: path.join(os.tmpdir(), 'idea-shots'), theme: 'color', size: VIEWPORT };
 for (let i = 0; i < args.length; i++) {
   const [flag, value] = [args[i], args[i + 1]];
   if (flag === '--help' || flag === '-h') usage();
-  if (!['--only', '--out', '--theme'].includes(flag)) usage(`unknown argument: ${flag}`);
+  if (!['--only', '--out', '--theme', '--size'].includes(flag)) usage(`unknown argument: ${flag}`);
   if (value === undefined || value === '' || value.startsWith('--')) usage(`${flag} needs a value`);
   if (flag === '--only') opts.only = value.split(',').filter(Boolean);
   if (flag === '--out') opts.out = path.resolve(value);
   if (flag === '--theme') opts.theme = value;
+  if (flag === '--size') {
+    const [, width, height] = /^(\d{3,4})x(\d{3,4})$/.exec(value) ?? usage(`--size is WIDTHxHEIGHT, not ${value}`);
+    opts.size = { width: Number(width), height: Number(height) };
+  }
   i++;
 }
 if (!THEMES.includes(opts.theme)) usage(`unknown theme: ${opts.theme} (the app has ${THEMES.join(' and ')})`);
@@ -77,7 +81,7 @@ try {
   data.server = server;
 
   for (const state of chosen) {
-    const context = await browser.newContext({ viewport: VIEWPORT, timezoneId: 'UTC', locale: 'en-US' });
+    const context = await browser.newContext({ viewport: opts.size, timezoneId: 'UTC', locale: 'en-US' });
     const page = await context.newPage();
     page.setDefaultTimeout(8000);
     const errors = [];
@@ -86,7 +90,7 @@ try {
       await openIdeaSpace(page, server, data);
       await state.go(page, data);
       // the sidebar opens on hover: leave the pointer in the bottom right corner so it is at rest in every picture
-      await page.mouse.move(VIEWPORT.width - 1, VIEWPORT.height - 1);
+      await page.mouse.move(opts.size.width - 1, opts.size.height - 1);
       await settle(page);
       // a click can scroll a row that does not fit sideways: every picture starts at the left edge
       await page.evaluate(() => document.querySelectorAll('*').forEach((e) => e.scrollLeft && (e.scrollLeft = 0)));
