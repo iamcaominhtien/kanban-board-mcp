@@ -24,6 +24,7 @@ import { chatScopeId, newChatKey } from './engine/chatFiles';
 import { NewSketchDialog } from './NewSketchDialog';
 import { SketchAiPanel, sketchAiVisible } from './SketchAiPanel';
 import { ColourPanel, LayersPanel, OptionsBar, TOOLS } from './SketchPanels';
+import { holdTyping } from './holdTyping';
 import { SketchIcon } from './SketchIcon';
 import { Sketcher, type ToolId } from './sketcher';
 import type { OpenSketchRequest, SketchResult } from './SketchContext';
@@ -304,6 +305,8 @@ export function SketchEditor({ request, onClose }: Props) {
       setSaving(true);
       setBanner(null);
       setConfirmClose(false);
+      // what is typed after "Done" belongs to the text the drawing goes back to
+      const held = thenClose ? holdTyping() : null;
       try {
         const files = await filesNow();
         if (!files) return;
@@ -342,8 +345,10 @@ export function SketchEditor({ request, onClose }: Props) {
         sketcher.markSaved();
         const r = resultOf(out);
         setLastResult(r);
-        if (thenClose) finish(r);
-        else say(mode === 'copy' ? `Saved a copy: “${out.title}”. You are now editing the copy.` : 'Saved.');
+        if (thenClose) {
+          finish(r);
+          held?.release(true);
+        } else say(mode === 'copy' ? `Saved a copy: “${out.title}”. You are now editing the copy.` : 'Saved.');
       } catch (err) {
         const f = sketchFailure(err);
         if (f.code === 'sketch_conflict') setBanner({ kind: 'conflict', failure: f });
@@ -352,6 +357,7 @@ export function SketchEditor({ request, onClose }: Props) {
         else if (f.code === 'read_only') setBanner({ kind: 'save', message: f.message });
         else setBanner({ kind: 'save', message: f.status ? f.message : 'Check the connection and try again.' });
       } finally {
+        held?.release(false);
         setSaving(false);
       }
     },
