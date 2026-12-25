@@ -19,8 +19,9 @@ pub const PM_MARK_RANK: &[&str] =
 
 /// Reads plain Markdown into the editor's JSON (not yet canonical, without block ids).
 pub fn parse(md: &str) -> Value {
+    let (md, held) = hold_code_tabs(md);
     let mut lexer = Lexer::new();
-    let tokens = lexer.lex(&list_fences(md));
+    let tokens = lexer.lex(&list_fences(&md));
     let links = std::mem::take(&mut lexer.links);
     let mut b = Builder { links: &links, depth: 0, annotated: false, errors: Vec::new() };
     let mut content = b.parse_tokens(&tokens, true);
@@ -30,7 +31,11 @@ pub fn parse(md: &str) -> Value {
     if !last_is_para {
         content.push(json!({"type": "paragraph"}));
     }
-    json!({"type": "doc", "content": content})
+    let mut doc = json!({"type": "doc", "content": content});
+    if held {
+        put_back_tabs(&mut doc);
+    }
+    doc
 }
 
 struct Builder<'a> {
@@ -43,13 +48,85 @@ struct Builder<'a> {
 /// Reads Markdown into blocks without the trailing paragraph; with `annotated`, spans and page-reference
 /// attributes are read too. Returns the blocks and the broken spans found.
 pub fn parse_blocks(md: &str, annotated: bool) -> (Vec<Value>, Vec<String>) {
+    let (md, held) = hold_code_tabs(md);
     let mut lexer = Lexer::new();
-    let tokens = lexer.lex(&list_fences(md));
+    let tokens = lexer.lex(&list_fences(&md));
     let links = std::mem::take(&mut lexer.links);
     let mut b = Builder { links: &links, depth: 0, annotated, errors: Vec::new() };
     let mut content = b.parse_tokens(&tokens, true);
     normalize_children(&mut content);
+    if held {
+        content.iter_mut().for_each(put_back_tabs);
+    }
     (content, b.errors)
+}
+
+/// Stands for a tab of code while the Markdown is read: the list reader would make spaces of it.
+const TAB: char = '\u{E002}';
+
+/// Sets the tabs of fenced code aside (the UI's `holdTabs`), leaving those of the indentation before the fence. The
+/// `bool` says whether any was; a text that already holds the placeholder is left alone.
+fn hold_code_tabs(md: &str) -> (std::borrow::Cow<'_, str>, bool) {
+    if !md.contains('\t') || md.contains(TAB) {
+        return (md.into(), false);
+    }
+    let mut fence: Option<(char, usize, usize)> = None;
+    let mut held = false;
+    let lines: Vec<String> = md
+        .split('\n')
+        .map(|line| {
+            let rest = line.trim_start_matches([' ', '\t', '>']);
+            let rest = after_list_marker(rest);
+            let mark = rest.chars().next().filter(|c| matches!(c, '`' | '~'));
+            let run = mark.map_or(0, |m| rest.chars().take_while(|c| *c == m).count());
+            match fence {
+                None => {
+                    if let Some(m) = mark.filter(|&m| run >= 3 && (m == '~' || !rest[run..].contains('`'))) {
+                        fence = Some((m, run, line.len() - rest.len()));
+                    }
+                    line.to_string()
+                }
+                Some((m, n, _)) if mark == Some(m) && run >= n && rest[run..].trim().is_empty() => {
+                    fence = None;
+                    line.to_string()
+                }
+                Some((.., indent)) => {
+                    let at = line.char_indices().nth(indent).map_or(line.len(), |(i, _)| i);
+                    held |= line[at..].contains('\t');
+                    format!("{}{}", &line[..at], line[at..].replace('\t', &TAB.to_string()))
+                }
+            }
+        })
+        .collect();
+    (lines.join("\n").into(), held)
+}
+
+/// What follows a list marker and its task box; the text itself when it starts with none.
+fn after_list_marker(rest: &str) -> &str {
+    let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+    let marker = match rest.as_bytes().get(digits) {
+        Some(b'.' | b')') if (1..=9).contains(&digits) => digits + 1,
+        Some(b'-' | b'*' | b'+') if digits == 0 => 1,
+        _ => return rest,
+    };
+    if !rest[marker..].starts_with([' ', '\t']) {
+        return rest;
+    }
+    let mut after = rest[marker..].trim_start_matches([' ', '\t']);
+    for task in ["[ ] ", "[x] ", "[X] "] {
+        after = after.strip_prefix(task).unwrap_or(after);
+    }
+    after
+}
+
+/// Makes the held tabs tabs again, in every text of the page.
+fn put_back_tabs(value: &mut Value) {
+    match value {
+        Value::String(s) if s.contains(TAB) => *s = s.replace(TAB, "\t"),
+        Value::Array(items) => items.iter_mut().for_each(put_back_tabs),
+        Value::Object(map) => map.values_mut().for_each(put_back_tabs),
+        _ => {}
+    }
 }
 
 /// A token or a blank-line run split off a token's end (`extractAbsorbedBlankLines`).

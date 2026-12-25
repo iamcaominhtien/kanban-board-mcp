@@ -10,6 +10,7 @@ import type { Schema } from '@tiptap/pm/model';
 import { buildExtensions } from '../components/docs/editor/extensions';
 import { compactMarkdown } from '../components/docs/editor/compactMarkdown';
 import { listFences } from './listFences';
+import { holdCodeTabs } from './codeTabs';
 import { hideComments, holdComments } from './htmlComments';
 import { cleanEditorMarkdown } from '../utils/docsMarkdown';
 import { ensureBlockIds, randomBlockId, stripBlockIds, type BlockIdGenerator } from './ids';
@@ -113,12 +114,13 @@ export function canonicalDoc(doc: JSONContent): JSONContent {
  */
 export function markdownToDoc(md: string, newId: BlockIdGenerator = randomBlockId): JSONContent {
   const ed = converter();
-  const comments = hideComments(md);
+  const tabs = holdCodeTabs(md);
+  const comments = hideComments(tabs.md);
   ed.commands.setContent(listFences(comments.md.split('\n')).join('\n'), {
     contentType: 'markdown',
     emitUpdate: false,
   });
-  return canonicalDoc(ensureBlockIds(stripBlockIds(comments.restore(ed.getJSON())), newId));
+  return canonicalDoc(ensureBlockIds(stripBlockIds(tabs.restore(comments.restore(ed.getJSON()))), newId));
 }
 
 /**

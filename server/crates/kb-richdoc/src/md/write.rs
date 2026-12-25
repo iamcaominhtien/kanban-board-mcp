@@ -960,9 +960,9 @@ impl Writer {
             "codeBlock" => {
                 let lang = attr(node, "language");
                 let lang = if truthy(lang) { js_num(lang) } else { String::new() };
-                // the annotated flavour fences code holding a ``` line with a longer run, so it reads back
+                // code holding a ``` line is fenced with a longer run, so it reads back
                 let body = children("", level);
-                let fence = if self.annotated { "`".repeat(fence_len(&body)) } else { "```".to_string() };
+                let fence = "`".repeat(fence_len(&body));
                 if !has_content(node) {
                     format!("{fence}{lang}\n\n{fence}")
                 } else {

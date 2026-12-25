@@ -1,3 +1,4 @@
+import type { JSONContent } from '@tiptap/core';
 import CodeBlockLowlight from '@tiptap/extension-code-block-lowlight';
 import { NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from '@tiptap/react';
 import { common, createLowlight } from 'lowlight';
@@ -290,6 +291,13 @@ function CodeBlockView({ node, updateAttributes, editor }: NodeViewProps) {
  * language, Settings and Copy, and the rich options (line numbers, wrap, theme, highlighted lines, diff).
  */
 export const CodeBlock = CodeBlockLowlight.extend({
+  // the usual writer fences with three backticks, which code that shows a fence would close early
+  renderMarkdown(node: JSONContent, h: { renderChildren: (content: JSONContent[]) => string }) {
+    const body = node.content ? h.renderChildren(node.content) : '';
+    const runs = [...body.matchAll(/^ {0,3}(`{3,})/gm)].map((m) => m[1].length + 1);
+    const fence = '`'.repeat(Math.max(3, ...runs));
+    return `${fence}${node.attrs?.language || ''}\n${body}\n${fence}`;
+  },
   addNodeView() {
     return ReactNodeViewRenderer(CodeBlockView);
   },

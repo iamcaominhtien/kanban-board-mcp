@@ -1252,13 +1252,13 @@ mark.docs-find-mark.docs-find-cur {
   border-radius: 2px;
   padding: 0 1px;
 }
-.dk-rich td > p,
-.dk-rich th > p,
 /* a ticked task: its words are struck, not the code or the list under them */
 .dk-task-body.is-done > p {
   color: #5b6b60;
   text-decoration: line-through;
 }
+.dk-rich td > p,
+.dk-rich th > p,
 .dk-rich .dk-task-body > p {
   margin: 0;
 }
