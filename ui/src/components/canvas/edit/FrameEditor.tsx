@@ -187,6 +187,9 @@ interface Props {
 type Side = 'nw' | 'n' | 'ne' | 'w' | 'e' | 'sw' | 's' | 'se';
 const SIDES: Side[] = ['nw', 'n', 'ne', 'w', 'e', 'sw', 's', 'se'];
 
+/** Said when a change to the page could not be made. */
+const CANNOT = 'This part cannot be changed here. Ask AI to change it instead.';
+
 /** A frame drawn with the pointer around what is to be selected. */
 interface Banding {
   kind: 'band';
@@ -647,7 +650,7 @@ export function FrameEditor(props: Props) {
       f();
     } catch (e) {
       if (!(e instanceof EditError) && !(e instanceof Error)) throw e;
-      now.current.say('This part cannot be changed here. Ask AI to change it instead.');
+      now.current.say(CANNOT);
     }
     draw();
   };
@@ -1042,7 +1045,7 @@ export function FrameEditor(props: Props) {
   };
   const write: PartsApi['write'] = (els, make, step, then) => {
     if (!open()) return;
-    holding(() =>
+    void holding(() =>
       change(els, (parts) => {
         const mine = only(parts);
         stepped(step, session.current!.commit(make(mine), step?.tag));
@@ -1055,7 +1058,7 @@ export function FrameEditor(props: Props) {
   const force = () => {
     const f = fight;
     if (!f || f.state !== 'lost' || !open()) return;
-    holding(() =>
+    void holding(() =>
       safely(() => {
         const els = f.els.filter(here);
         const s = session.current!;
@@ -1112,7 +1115,7 @@ export function FrameEditor(props: Props) {
   const lineUp = (to: (boxes: Box[], parts: HTMLElement[]) => { x: number; y: number }[]) => {
     const els = chosen();
     if (!els.length || !open()) return;
-    holding(() =>
+    void holding(() =>
       change(els, (parts) => {
         const mine = only(parts);
         const were = mine.map(boxOf);
@@ -1142,7 +1145,7 @@ export function FrameEditor(props: Props) {
   const group = () => {
     const els = chosen();
     if (why('group') || !open()) return;
-    holding(() =>
+    void holding(() =>
       change(
         els,
         (parts) => {
@@ -1193,7 +1196,7 @@ export function FrameEditor(props: Props) {
   const ungroup = () => {
     const [el] = chosen();
     if (why('ungroup') || !open()) return;
-    holding(() =>
+    void holding(() =>
       change([el], ([mine]) => {
         if (!mine) return;
         const kids = Array.from(mine.children).filter((k) => !k.matches(NOT_SEEN)) as HTMLElement[];
@@ -1212,7 +1215,7 @@ export function FrameEditor(props: Props) {
   const hide = (els: Element[], on: boolean) => {
     const parts = els.filter((el) => here(el) && !whole(el) && isHidden(el) !== on) as HTMLElement[];
     if (!parts.length || !open()) return;
-    holding(() =>
+    void holding(() =>
       safely(() => {
         // the page may be a newer one by now, where the same numbers are of other parts
         if (!parts.every(here)) return draw();
@@ -1305,7 +1308,7 @@ export function FrameEditor(props: Props) {
     if (!parts.length || parts.some((el) => el.contains(parent)) || !open()) return;
     let next = before;
     while (next && parts.includes(next as HTMLElement)) next = next.nextElementSibling;
-    holding(() =>
+    void holding(() =>
       change(
         [parent, next, ...parts],
         ([box, first, ...rest]) => {
@@ -1354,7 +1357,7 @@ export function FrameEditor(props: Props) {
   const cut = () => {
     const els = chosen();
     if (!open() || !copyParts(els)) return;
-    holding(() => {
+    void holding(() => {
       erase(els, true);
       tell(`Cut ${called(els)}`);
     });
@@ -1509,7 +1512,10 @@ export function FrameEditor(props: Props) {
     return tag && el ? { el, tag } : null;
   };
 
-  /** Take the frame, then do it. Somebody else has it: say so, and nothing is changed. */
+  /**
+   * Take the frame, then do it. Somebody else has it: say so, and nothing is changed. Resolves whether it was done;
+   * never rejects, so a caller may leave the result.
+   */
   const holding = (run: () => void): Promise<boolean> => {
     const saver = now.current.store.get(boardId)?.saver;
     if (!saver) return Promise.resolve(false);
@@ -1518,12 +1524,22 @@ export function FrameEditor(props: Props) {
       run();
       return true;
     };
-    return saver.claim().then(go, (e: unknown) => {
+    const refused = (e: unknown) => {
       const f = canvasFailure(e);
       if (f.status !== 423 && !f.holder) return go();
       refuse(`${f.holder ?? 'Somebody else'} is editing this frame. Try again when they finish.`);
       return false;
-    });
+    };
+    return saver
+      .claim()
+      .then(go, refused)
+      .catch((e: unknown) => {
+        // the change itself failed: it is not left unsaid
+        console.error(e);
+        now.current.say(CANNOT);
+        draw();
+        return false;
+      });
   };
 
   /** The page text of a thing for a place. */
@@ -1532,7 +1548,7 @@ export function FrameEditor(props: Props) {
     return component ? copyMarkup(component, marginOf(room)) : markup(thing as Kind, room);
   };
   const put = (kind: Thing, place: Place) =>
-    holding(() =>
+    void holding(() =>
       change(
         [place.parent, place.before],
         ([parent, before]) => {
@@ -1556,7 +1572,7 @@ export function FrameEditor(props: Props) {
     now.current.onInserting(false);
     setAimed(null);
     if (!ready) waiting.current = kind;
-    else if (open()) put(kind, landing(selRef.current, session.current!.doc!));
+    else if (open()) void put(kind, landing(selRef.current, session.current!.doc!));
   };
   useEffect(() => {
     const kind = waiting.current;
@@ -1568,7 +1584,7 @@ export function FrameEditor(props: Props) {
   const layoutSaid = useRef<(() => boolean) | null>(null);
   const addLayout = () => {
     if (!open()) return;
-    holding(() =>
+    void holding(() =>
       safely(() => {
         const page = session.current?.doc?.body;
         // pressed twice, or something was put in meanwhile
@@ -1747,7 +1763,7 @@ export function FrameEditor(props: Props) {
   const addPictures = (files: File[], place: Place) => {
     const good = files.filter(isPicture);
     if (good.length)
-      holding(() =>
+      void holding(() =>
         change(
           [place.parent, place.before],
           ([parent, before]) => {
@@ -1772,7 +1788,7 @@ export function FrameEditor(props: Props) {
   /** Show another picture in the place of this one. */
   const replacePicture = (file: File, el: HTMLElement) => {
     if (!isPicture(file)) return refuse(WRONG_KIND);
-    holding(() =>
+    void holding(() =>
       change([el], ([mine]) => {
         if (!mine) return;
         setSel(mine);
@@ -2413,7 +2429,7 @@ export function FrameEditor(props: Props) {
   const dropThing = (thing: Thing, where: { clientX: number; clientY: number } | null) => {
     const to = where && placeAt(where);
     setAimed(null);
-    if (to) put(thing, { parent: to.parent, before: to.before });
+    if (to) void put(thing, { parent: to.parent, before: to.before });
   };
   useImperativeHandle(handle, () => ({
     key: (e) => {

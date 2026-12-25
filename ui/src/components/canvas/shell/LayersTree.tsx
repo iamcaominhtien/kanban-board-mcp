@@ -70,7 +70,7 @@ export function LayersTree({
   const turn = view?.turn;
   const sel = useMemo(() => new Set<Element>(view?.sel ?? []), [view?.sel]);
   // what a person opened or closed; the rows of a new page begin with the first level open
-  const [opened, setOpened] = useState<WeakMap<Element, boolean>>(() => new WeakMap());
+  const [opened] = useState<WeakMap<Element, boolean>>(() => new WeakMap());
   const [, redraw] = useState(0);
   const [drop, setDrop] = useState<Drop | null>(null);
   const [dragged, setDragged] = useState<Element | null>(null);
@@ -85,7 +85,6 @@ export function LayersTree({
   const isOpen = (el: Element, level: number) => opened.get(el) ?? level < 2;
   const open = (el: Element, on: boolean) => {
     opened.set(el, on);
-    setOpened(opened);
     redraw((n) => n + 1);
   };
   // what is selected is always in sight

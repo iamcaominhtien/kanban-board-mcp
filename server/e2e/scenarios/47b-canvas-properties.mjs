@@ -85,7 +85,10 @@ export default {
     const copy = () => t('board-edit-copy');
     const frame = () => t('frame-editor');
     const label = (name) => plane().locator(`[data-testid="canvas-board"][data-item="${idOf[name]}"] [data-frame-name], [data-frame-name]`).filter({ hasText: name }).first();
-    const look = (fn, arg) => copy().evaluate((f, [src, a]) => new Function('d', 'a', `return (${src})(d, a)`)(f.contentDocument, a), [fn.toString(), arg]);
+    const look = async (fn, arg) => {
+      const frame = await (await copy().elementHandle()).contentFrame();
+      return (await frame.evaluateHandle(() => document)).evaluate(fn, arg);
+    };
     const rects = (list) => look((d, l) => l.map((q) => { const b = d.querySelector(q).getBoundingClientRect(); return [b.x, b.y, b.width, b.height]; }), list);
     const styleOf = (q, prop) => look((d, [x, y]) => d.defaultView.getComputedStyle(d.querySelector(x)).getPropertyValue(y), [q, prop]);
     const text = () => look((d) => d.body.innerHTML.replace(/ data-kb-id="\d+"/g, '').replace(/ style=""/g, ''));
@@ -834,6 +837,45 @@ export default {
         await p.unroute('**/lock');
         await leave();
         same(await bytesOf('reset'), FRAMES.reset, 'the page');
+      });
+
+      await s.step('a shared colour being typed shows in a frame before it is saved, and only the board can show it', async () => {
+        if (await frame().count()) await leave();
+        await plane().focus();
+        await p.keyboard.press('0');
+        await label('reset').click();
+        await p.keyboard.press('2');
+        const served = async () => (await (await plane().locator(`[data-item="${idOf.reset}"] iframe`).first().elementHandle()).contentFrame());
+        const seen = async () => (await served()).evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--color-accent').trim().toLowerCase());
+        const was = await accent();
+        await until(async () => (await seen()) === was, 'the frame with the saved colour');
+        if (!(await t('ds-toggle-raw-tokens').isVisible())) await t('canvas-tab-design-system').click();
+        await t('ds-toggle-raw-tokens').click();
+        // the save waits, so that only the preview can change what the frame shows
+        let send;
+        const held = new Promise((done) => (send = done));
+        const url = (u) => u.pathname.endsWith('/design-system');
+        const hold = async (r) => {
+          if (r.request().method() === 'PUT') await held;
+          await r.continue();
+        };
+        await s.context.route(url, hold);
+        try {
+          await t('ds-token-value---color-accent').fill('#7a1fa2');
+          await until(async () => (await seen()) === '#7a1fa2', 'the preview in the frame');
+          same(await accent(), was, 'nothing saved yet');
+          // the frame's own page is not the board: what it sends itself is not taken
+          await (await served()).evaluate(() => window.postMessage({ type: 'kb-ds-tokens', tokens: { '--color-accent': '#000000' } }, window.location.origin));
+          await p.waitForTimeout(400);
+          same(await seen(), '#7a1fa2', 'a message that is not from the board');
+        } finally {
+          send();
+          await s.context.unroute(url, hold);
+        }
+        await until(async () => (await accent()) === '#7a1fa2', 'saved');
+        await t('ds-token-value---color-accent').fill(was);
+        await until(async () => (await accent()) === was, 'the colour as before');
+        await t('canvas-tab-properties').click();
       });
 
       await s.step('every width: the panel, the picker, the menu and the layers are whole, nothing scrolls sideways', async () => {

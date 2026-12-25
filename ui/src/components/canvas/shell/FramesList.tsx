@@ -275,14 +275,14 @@ export function FramesList(p: FramesProps) {
             return here.length ? (
               <li key={page.id} style={{ display: 'contents' }}>
                 <div className={styles.group}>{page.name}</div>
-                <ul style={{ display: 'contents', listStyle: 'none' }}>{here.map(row)}</ul>
+                <ul style={{ display: 'contents', listStyle: 'none' }}>{here.map((b, i) => row(b, i))}</ul>
               </li>
             ) : null;
           })}
         </ul>
       ) : (
         <ul ref={list} className={`${styles.list} ${styles.frames}`}>
-          {shown.map(row)}
+          {shown.map((b, i) => row(b, i))}
         </ul>
       )}
       {!shown.length && (

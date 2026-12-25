@@ -280,7 +280,7 @@ export function lineOf(el: HTMLElement): Line & { colour: string } {
   const drawn = wide > 0 && (down ? el.clientWidth : el.clientHeight) < 1;
   const style = css.getPropertyValue(`border-${edge}-style`);
   return {
-    thick: Math.max(1, Math.round(drawn ? (down ? w : h) : down ? w : h)),
+    thick: Math.max(1, Math.round(down ? w : h)),
     style: drawn && /^(dashed|dotted)$/.test(style) ? (style as 'dashed') : 'solid',
     down,
     length: Math.round(Math.max(w, h)),

@@ -6,6 +6,7 @@
  * frame's movement and buttons keep working.
  */
 import { annotate } from './source';
+import { byText } from './order';
 
 /** How much of a frame its scripts make. */
 export type FrameKind = 'static' | 'runtime-styled' | 'script-rendered';
@@ -34,7 +35,7 @@ function drawn(el: Element): boolean {
 const IMPLIED = 'tbody, colgroup';
 
 /** An element's own style as the browser reads it: `margin:0` and `margin: 0px` are one style, in any order. */
-const styleOf = (el: Element) => (el as HTMLElement).style?.cssText.split(/;\s*/).sort().join(';') ?? '';
+const styleOf = (el: Element) => (el as HTMLElement).style?.cssText.split(/;\s*/).sort(byText).join(';') ?? '';
 const sameStyle = (a: Element, b: Element) =>
   (a.getAttribute('style') ?? '').trim() === (b.getAttribute('style') ?? '').trim() || styleOf(a) === styleOf(b);
 
@@ -45,7 +46,7 @@ const attributes = (el: Element) =>
       // An empty style is what a passing change leaves behind
       .filter((a) => a.name !== 'style' || a.value.trim())
       .map((a) => [a.name, a.value])
-      .sort(),
+      .sort(([a], [b]) => byText(a, b)),
   );
 
 /**

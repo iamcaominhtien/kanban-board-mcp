@@ -12,6 +12,7 @@ import { toComponent } from './component';
 import { LINK, linkOf } from '../links';
 import { insertBeside, readPage, remove, setAttribute, textOf, applyEdits } from './source';
 import { mergeStates, statesFrom, statesOf } from './states';
+import { byText } from './order';
 
 export const COMPONENT = 'data-kb-component';
 export const SYNC = 'data-kb-sync';
@@ -471,7 +472,7 @@ const under = (at: Map<string, Run>, key: string): string =>
   [...at]
     .filter(([, run]) => run.within.has(key))
     .map(([place]) => place)
-    .sort()
+    .sort(byText)
     .join();
 
 /**

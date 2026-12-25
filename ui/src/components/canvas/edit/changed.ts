@@ -3,6 +3,7 @@
  * where nothing is selected looks as if the key did nothing.
  */
 import { placeOf } from './sizes';
+import { byText } from './order';
 
 /** What the editor itself puts on the elements of the edit copy; no change of the page. */
 const OURS = /^data-kb-(id|empty|lifted|coming)$/;
@@ -35,7 +36,7 @@ function ownOf(el: Element): string {
   const attributes = Array.from(el.attributes)
     .filter((a) => !OURS.test(a.name))
     .map((a) => `${a.name}=${a.value}`)
-    .sort();
+    .sort(byText);
   const words = Array.from(el.childNodes)
     .filter((n) => n.nodeType === 3)
     .map((n) => n.nodeValue)

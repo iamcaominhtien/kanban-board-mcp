@@ -88,7 +88,8 @@ export function useShared(
       tell(ways.current.editing);
       for (const f of ways.current.frames())
         try {
-          f.contentWindow?.postMessage({ type: 'kb-ds-tokens', tokens: changed }, '*');
+          // a copy written into the page has no address and runs nothing: `tell` above is how it hears
+          if (f.src) f.contentWindow?.postMessage({ type: 'kb-ds-tokens', tokens: changed }, new URL(f.src).origin);
         } catch {
           // a frame that is just going away
         }
