@@ -354,6 +354,21 @@ describe('writing assumptions quickly', () => {
     expect(edit()).toBeNull();
   });
 
+  it('a refused edit still says why after another tab', async () => {
+    const again = () => (cleanup(), show('assumptions', [assumption({})]));
+    h.edit.mockImplementationOnce(() => Promise.reject(refusal));
+    again();
+    click('Assumption actions');
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Edit' }));
+    const field = screen.getByRole('textbox', { name: 'Assumption text' });
+    fireEvent.change(field, { target: { value: 'People choose by habit' } });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(await screen.findByText('No')).toBeTruthy();
+    again();
+    expect(screen.getByText('No')).toBeTruthy();
+    click('Cancel');
+  });
+
   it('creates one test however fast the button is clicked', async () => {
     h.test.mockResolvedValue({ ticket: { id: 'KAN-9' } });
     show('assumptions', [assumption({})]);
