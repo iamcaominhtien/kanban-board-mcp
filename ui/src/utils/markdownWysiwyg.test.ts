@@ -144,6 +144,7 @@ describe('a mark written with its backslash (gh-428)', () => {
     ['brackets before an address in round ones', '\\[ext\\](link)', '[ext](link)'],
     ['a star and an underscore', 'a \\*b\\* c\\_d\\_', 'a *b* c_d_'],
     ['a backslash itself', 'C:\\\\temp', 'C:\\temp'],
+    ['round brackets', 'area \\(x\\) here', 'area (x) here'],
   ])('shows %s and saves what was written', (_what, md, shown) => {
     expect(both(md)).toEqual({ shown, saved: md });
   });
@@ -160,5 +161,7 @@ describe('a mark written with its backslash (gh-428)', () => {
     root.querySelector('[data-md-esc]')!.textContent = 'a *';
     expect(htmlToMarkdown(root)).toBe('a \\*not italic*');
     expect(both('[a](b\\)c)').saved).toBe('[a](b\\)c)');
+    const linked = 'see [a](/x\\(1\\)) and https://example.com/\\(y\\)';
+    expect(both(linked).saved).toBe(linked);
   });
 });

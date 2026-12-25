@@ -369,6 +369,9 @@ function formatInlineMarkdown(source: string): string {
     return `${keep(escapeHtml(address), address)}${tail}`;
   });
 
+  // `\(` and `\)` too, now that the addresses that may hold them are set aside
+  text = text.replace(/\\([()])/g, (m, mark: string) => keep(`<span data-md-esc="${mark}">${mark}</span>`, m));
+
   // Escape raw HTML so user text can never inject markup
   text = escapeHtml(text);
 
