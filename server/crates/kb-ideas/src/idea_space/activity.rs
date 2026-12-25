@@ -45,7 +45,14 @@ pub fn activity(idea: &Idea, filter: Option<&str>) -> Result<Vec<Value>, Error> 
         Some("ai") => items.into_iter().filter(|i| kb_base::pyjson::truthy(get(i, "ai"))).collect(),
         Some(filter) => {
             let wanted = kinds_of(filter);
-            items.into_iter().filter(|i| get(i, "kind").as_str().is_some_and(|k| wanted.contains(&k))).collect()
+            // an effort guess is written with the page and is no part of its text
+            let effort = |i: &Value| {
+                filter == "page" && get(i, "label").as_str().is_some_and(|l| l.starts_with("Effort guess:"))
+            };
+            items
+                .into_iter()
+                .filter(|i| get(i, "kind").as_str().is_some_and(|k| wanted.contains(&k)) && !effort(i))
+                .collect()
         }
         None => items,
     })

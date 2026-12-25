@@ -4,9 +4,10 @@ import type { IdeaIconName } from './ideaIcons';
 /** The first line of a markdown text as plain words, for places that show one line of it. */
 export function plainText(markdown: string): string {
   const line = markdown
-    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+    // an address may hold a pair of brackets itself: `javascript:alert(1)`, `…/A_(b)`
+    .replace(/!\[([^\]]*)\]\((?:[^()]|\([^()]*\))*\)/g, '$1')
     .replace(/\[\[([^\]]*)\]\]/g, '$1')
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/\[([^\]]*)\]\((?:[^()]|\([^()]*\))*\)/g, '$1')
     .split('\n')
     .map((l) => l.replace(/^\s*(?:#{1,6}|>|[-*+](?=\s)|\d+\.|:::\s*\w*)\s*/, ''))
     .find((l) => l.trim());
