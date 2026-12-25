@@ -197,6 +197,24 @@ describe('the assumptions table', () => {
     expect(button('Open the assumption')).toBeTruthy();
   });
 
+  it('leaves the row shut for a click on what acts on its own, and in the box being typed in', async () => {
+    const calls = show('assumptions', [assumption({ testTicketId: 'KAN-241', state: 'testing' })]);
+    click('KAN-241');
+    expect(calls.onOpenTicket).toHaveBeenCalledWith('KAN-241');
+    expect(button('Open the assumption')).toBeTruthy();
+    cleanup();
+    show('assumptions', [assumption({})]);
+    click('Create test');
+    expect(button('Open the assumption')).toBeTruthy();
+    click('Assumption actions');
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Edit' }));
+    fireEvent.click(screen.getByRole('textbox', { name: 'Assumption text' }));
+    click('Cancel');
+    expect(button('Open the assumption')).toBeTruthy();
+    fireEvent.click(screen.getByText('people choose by price', { exact: false }));
+    expect(button('Close the assumption')).toBeTruthy();
+  });
+
   it('is only text for a reader: no menus, no way to add', () => {
     show('assumptions', [assumption({ evidence: PROOF })], true);
     open();

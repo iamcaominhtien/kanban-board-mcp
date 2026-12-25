@@ -36,3 +36,7 @@ describe('layout of the Idea Space', () => {
     expect(links).toMatch(/\[data-idea-source\*='"source":"comment"'\] \.dk-link-arrive \{/);
   });
 });
+
+it('gives every font shorthand a family a browser reads: "inherit" inside one drops the whole line', () => {
+  expect(css.match(/\bfont:[^;]*\S[ \t]+inherit\b[^;]*;/g)).toBeNull();
+});

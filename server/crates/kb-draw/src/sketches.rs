@@ -542,7 +542,7 @@ pub async fn delete_sketch(session: &Session, sketch_id: &str) -> Result<Map<Str
         sketch::Entity::delete_by_id(s.id.as_str()).exec(session).await?;
         session.commit().await?;
         for path in [png_path(&s.id), source_path(&s.id)] {
-            if let Err(e) = std::fs::remove_file(&path) {
+            if let Err(e) = tokio::fs::remove_file(&path).await {
                 tracing::warn!("sketch file {} was not removed: {e}", path.display());
             }
         }

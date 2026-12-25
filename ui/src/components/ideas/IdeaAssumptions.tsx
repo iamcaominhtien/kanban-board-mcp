@@ -322,8 +322,9 @@ export function IdeaAssumptions({ idea, readOnly, onOpenTicket, onOpenTab, ticke
                 <tbody key={a.id} className={open ? 'is-open' : undefined}>
                   <tr
                     className={`is-row${a.ai ? ' is-row-ai' : ''}${open && focus?.id === a.id ? ' is-row-target' : ''}`}
-                    onClick={() => {
-                      if (editingId === a.id) return;
+                    onClick={(e) => {
+                      // a row being edited, and what acts on its own, leave the row as it is
+                      if (editingId === a.id || (e.target as Element).closest('[data-own-click]')) return;
                       setHalfWritten((ids) => ids.filter((id) => id !== a.id));
                       setOpenId(open ? null : a.id);
                     }}
@@ -397,7 +398,7 @@ export function IdeaAssumptions({ idea, readOnly, onOpenTicket, onOpenTab, ticke
                         ) : (
                           <span className="is-hint">No evidence</span>
                         )}
-                        <span onClick={(e) => e.stopPropagation()}>
+                        <span data-own-click>
                           {a.testTicketId ? (
                             <TicketChip ticketId={a.testTicketId} onOpen={onOpenTicket} />
                           ) : (

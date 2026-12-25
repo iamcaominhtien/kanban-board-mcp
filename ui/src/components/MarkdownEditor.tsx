@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { MarkdownRenderer } from './MarkdownRenderer';
-import { markdownToHtml, htmlToMarkdown, diagramBlockElement } from '../utils/markdownWysiwyg';
+import { markdownToHtml, htmlToMarkdown, diagramBlockElement, isSafeUrl } from '../utils/markdownWysiwyg';
 import type { EditorSurface } from '../api/editorAi';
 import { indentListItem } from '../utils/listIndent';
 import { contentEditableAdapter } from './ai/editor/adapters';
@@ -802,17 +802,19 @@ export function MarkdownEditor({
         img.src = safeSrc;
         img.alt = alt;
         insertNode = img;
-      } else if (linkMatch) {
-        const [, label, href] = linkMatch;
-        const a = document.createElement('a');
-        a.href = href;
-        a.textContent = label || file.name;
-        insertNode = a;
-      } else if ('url' in res && (res as { url: string }).url) {
-        const a = document.createElement('a');
-        a.href = (res as { url: string }).url;
-        a.textContent = (res as { name?: string }).name || file.name;
-        insertNode = a;
+      } else {
+        // the server's own address first: a file's name stands in the Markdown too, and can read like an address
+        const { url, name } = res as { url?: string; name?: string };
+        const href = url || (linkMatch && isSafeUrl(linkMatch[2]) ? normalizeUrl(linkMatch[2]) : null);
+        if (href) {
+          const a = document.createElement('a');
+          a.href = href;
+          const label = name || linkMatch?.[1] || file.name;
+          a.textContent = label;
+          // a bracket in the name would end the label early: store it escaped, as the text shows it
+          if (/[[\]]/.test(label)) a.dataset.mdLabel = label.replace(/[\\[\]]/g, '\\$&');
+          insertNode = a;
+        }
       }
 
       if (insertNode) {

@@ -30,7 +30,7 @@ export function WaitingBanner({
 }) {
   const waiting = tooLong(inbox);
   if (waiting.length === 0) return null;
-  const oldest = waiting.reduce((a, b) => (Date.parse(inboxSince(b)) < Date.parse(inboxSince(a)) ? b : a));
+  const oldest = waiting.reduce((a, b) => (Date.parse(inboxSince(b)) < Date.parse(inboxSince(a)) ? b : a), waiting[0]);
   return (
     <StateCard
       tone="warn"

@@ -460,7 +460,7 @@ describe('changing the project', () => {
     fireEvent.change(screen.getByRole('combobox', { name: 'Project' }), { target: { value: 'p1' } });
     fireEvent.click(button('Choose'));
     await screen.findByText('boom');
-    screen.getByRole('dialog', { name: 'Choose a project' });
+    expect(screen.getByRole('dialog', { name: 'Choose a project' })).toBeTruthy();
   });
 });
 

@@ -132,7 +132,8 @@ const OPENING_VERBS =
   'Moving Naming Offering Opening Paying Putting Raising Reading Reducing Removing Replacing Reusing Running Saving ' +
   'Selling Sending Setting Sharing Shipping Showing Sorting Splitting Starting Stopping Storing Supporting Switching ' +
   'Taking Teaching Telling Testing Tracking Training Turning Using Warning Writing';
-const OPENING_WORD = new RegExp(`^(?:${`${OPENERS} ${OPENING_VERBS}`.split(' ').join('|')})(?=\\s)`);
+const OPENING_WORDS = [...OPENERS.split(' '), ...OPENING_VERBS.split(' ')].join('|');
+const OPENING_WORD = new RegExp(String.raw`^(?:${OPENING_WORDS})(?=\s)`);
 
 /** The words of an assumption after "We believe", which every row says itself. A first word that is only capital
  * because it opened the sentence is written small; a name keeps its capital. A word in "-ing" counts as such an opener

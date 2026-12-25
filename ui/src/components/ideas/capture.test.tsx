@@ -30,7 +30,7 @@ import { ToastProvider } from '../Toast';
 import { IdeaCaptureProvider, useIdeaCapture } from './IdeaCapture';
 import { ideaPlace } from './ideaSource';
 import { MakeIdeaAction } from './MakeIdea';
-import { linkAddress } from './QuickAdd';
+import { asAddress, linkAddress } from './QuickAdd';
 
 const TEXT = 'Guests cannot see why a board is locked. We tell them nothing.';
 
@@ -436,6 +436,18 @@ describe('Quick add', () => {
     altN();
     await within(dialog()).findByRole('link', { name: 'AI limits' });
     expect(within(dialog()).queryByRole('link', { name: 'Its own page' })).toBeNull();
+  });
+});
+
+describe('asAddress', () => {
+  it.each([
+    'blob:http://127.0.0.1:8000/0b7c-1f',
+    'blob:http://[::1]:8000/0b7c-1f',
+    'http://[::1]:8000/sketches/sk_0123abcd/png?v=2',
+  ])('leaves the address of a preview as it is: %s', (url) => expect(asAddress(url)).toBe(url));
+
+  it('writes what could end an attribute as codes', () => {
+    expect(asAddress('a"<b> c')).toBe('a%22%3Cb%3E%20c');
   });
 });
 

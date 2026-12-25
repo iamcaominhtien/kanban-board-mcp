@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import { editorSchema } from '../richdoc';
+import { docToMarkdown, editorSchema, markdownToDoc, seqIds } from '../richdoc';
 import { docToKept, keptSchema, keptToDoc } from '../richdoc/kept';
 import { htmlToMarkdown, markdownToHtml } from './markdownWysiwyg';
 
@@ -102,7 +102,7 @@ describe("a save of an idea's page keeps what somebody wrote", () => {
       const saved = docToKept(keptSchema().nodeFromJSON(doc));
       const box = document.createElement('div');
       box.innerHTML = markdownToHtml(saved);
-      expect(box.querySelector('a')?.getAttribute('href')).toBe(href.replace('(', '%28').replace(')', '%29'));
+      expect(box.querySelector('a')?.getAttribute('href')).toBe(href.replace(/\(/g, '%28').replace(/\)/g, '%29'));
       expect(htmlToMarkdown(box)).toBe(saved);
     }
   });
@@ -209,5 +209,36 @@ describe('a callout that only the JSON can hold', () => {
     const once = docToKept(keptSchema().nodeFromJSON(doc));
     expect(once).toContain('[!CAUTION]');
     expect(docToKept(keptSchema().nodeFromJSON(keptToDoc(once)))).toBe(once);
+  });
+});
+
+describe('a comment over several lines is kept on a Docs page (gh-428)', () => {
+  const docs = (md: string) => docToMarkdown(markdownToDoc(md, seqIds()));
+
+  // a backtick that opens no code must not let the comment after it be dropped
+  it.each(['[x](a`b) words <!-- one\ntwo --> and `code`', 'see http://a.b/` then <!-- one\ntwo --> ` end'])(
+    '%j',
+    (md) => expect(docs(md)).toContain('<!-- one\ntwo -->'),
+  );
+
+  // a comment over several lines is held only where it is part of one paragraph
+  it.each([
+    'a `<!-- one\n# two -->` b',
+    'text `<!-- one\n- two -->` end',
+    '1. a `<!-- x\n2. y -->` b',
+    'a `<!-- one\n```\ntwo -->` b\n```',
+  ])('leaves the blocks of %j as they are read without it', (md) => {
+    const read = (text: string) => markdownToDoc(text, seqIds()).content?.map((b) => b.type);
+    expect(read(md)).toEqual(read(md.replace(/<!--/g, '<!~~').replace(/-->/g, '~~>')));
+  });
+
+  // a comment that starts its line ends the paragraph, so it is no words of a code span
+  it('never shows a comment block as code', () => {
+    expect(docs('Use ` then\n<!-- one\ntwo -->\nand ` end')).not.toContain('<!-- one two -->');
+  });
+
+  it('reads a comment that is code as the code it is', () => {
+    expect(docs('a `<!-- one\ntwo -->` b')).toBe('a `<!-- one two -->` b');
+    expect(docs('> `<!-- one\n> two -->`')).toBe('> `<!-- one two -->`\n');
   });
 });

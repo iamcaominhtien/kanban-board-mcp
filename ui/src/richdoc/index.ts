@@ -32,6 +32,12 @@ export {
 } from './ids';
 export { docToText } from './text';
 
+/** Orders texts as the Rust writer does: by code unit, whatever the reader's language. */
+export function byCodeUnit(a: string, b: string): number {
+  if (a === b) return 0;
+  return a < b ? -1 : 1;
+}
+
 /** The format version of schema.json. */
 export const FORMAT_VERSION = 1;
 
@@ -89,7 +95,7 @@ function lettersOf(doc: JSONContent): string[] {
     }
   };
   walk(doc, '');
-  return found.sort();
+  return found.sort(byCodeUnit);
 }
 
 /**

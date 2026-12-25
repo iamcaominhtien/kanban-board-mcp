@@ -39,7 +39,7 @@ pub async fn remove_unused(session: &Session, urls: &[&str]) -> usize {
         let Some(path) = uploads::resolve_upload_path(&name) else {
             continue;
         };
-        if !fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_file()) {
+        if !tokio::fs::symlink_metadata(&path).await.is_ok_and(|meta| meta.is_file()) {
             continue;
         }
         match used_in_database(session, &token).await {

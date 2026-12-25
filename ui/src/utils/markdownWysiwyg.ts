@@ -230,10 +230,10 @@ const EMBED_ID = { sketch: /^sk_[0-9a-f]{8}$/, diagram: /^dg_[0-9a-f]{8}$/ } as 
  */
 function embedChipElement(kind: 'sketch' | 'diagram', id: string, label: string, image: boolean): HTMLElement {
   const chip = document.createElement('span');
-  chip.setAttribute('data-embed-chip', kind);
-  chip.setAttribute('data-id', id);
-  if (image) chip.setAttribute('data-image', '1');
-  chip.setAttribute('data-label', label);
+  chip.dataset.embedChip = kind;
+  chip.dataset.id = id;
+  if (image) chip.dataset.image = '1';
+  chip.dataset.label = label;
   chip.setAttribute('contenteditable', 'false');
   chip.setAttribute(
     'style',
@@ -370,7 +370,9 @@ function formatInlineMarkdown(source: string): string {
   });
 
   // `\(` and `\)` too, now that the addresses that may hold them are set aside
-  text = text.replace(/\\([()])/g, (m, mark: string) => keep(`<span data-md-esc="${mark}">${mark}</span>`, m));
+  text = text.replace(/\\([()])/g, (m, mark: string) =>
+    keep(`<span data-md-esc="${escapeHtml(mark)}">${escapeHtml(mark)}</span>`, m),
+  );
 
   // Escape raw HTML so user text can never inject markup
   text = escapeHtml(text);
@@ -680,7 +682,7 @@ export function markdownToHtml(md: string): string {
         const bodyParas = [...(first ? [first] : []), ...paras.slice(1)];
         // the word it was written with (NOTE, IMPORTANT), which the editor draws as one of its own kinds
         htmlParts.push(
-          `<blockquote data-callout="${kind}" data-marker="${callout[1].toUpperCase()}"${callout[2] ? ' data-titled="true"' : ''}>${(bodyParas.length ? bodyParas : ['']).map((p) => `<p>${p || '<br>'}</p>`).join('')}</blockquote>`,
+          `<blockquote data-callout="${kind}" data-marker="${escapeHtml(callout[1].toUpperCase())}"${callout[2] ? ' data-titled="true"' : ''}>${(bodyParas.length ? bodyParas : ['']).map((p) => `<p>${p || '<br>'}</p>`).join('')}</blockquote>`,
         );
         continue;
       }
@@ -796,7 +798,8 @@ export function htmlToMarkdown(root: HTMLElement): string {
   /** The "!" a drawing line was written with; `usual` for one the editor inserted itself. */
   const bangOf = (el: HTMLElement, usual: '!' | '') => {
     const written = el.getAttribute('data-bang');
-    return written === null ? usual : written === '1' ? '!' : '';
+    if (written === null) return usual;
+    return written === '1' ? '!' : '';
   };
 
   // the id is checked against the real id shape, so nothing but dg_xxxxxxxx can come back out of the DOM
@@ -964,7 +967,7 @@ export function htmlToMarkdown(root: HTMLElement): string {
     const rows = Array.from(table.querySelectorAll('tr'));
     if (!rows.length) return '';
     const cellText = (c: Element) =>
-      Array.from(c.childNodes).map(serializeInline).join('').trim().replace(/\n/g, ' ').replace(/\|/g, '\\|');
+      Array.from(c.childNodes).map(serializeInline).join('').trim().replace(/\n/g, ' ').split('|').join('\\|');
     const matrix = rows.map((r) => Array.from(r.children).map((c) => c as HTMLElement));
     const cols = Math.max(...matrix.map((r) => r.length));
     const pad = (cells: string[]) => Array.from({ length: cols }, (_, i) => cells[i] ?? '');

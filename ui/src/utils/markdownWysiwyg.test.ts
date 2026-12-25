@@ -237,3 +237,35 @@ it('a ~~~ block that shows backtick fences stays one block, with what follows it
   expect(d.querySelectorAll('pre')).toHaveLength(1);
   expect(htmlToMarkdown(d)).toBe('````\n```\n````\n\nafter');
 });
+
+describe('text somebody else wrote never becomes markup (gh-428)', () => {
+  const HOSTILE = [
+    '<img src=x onerror="a()">',
+    '<script>a()</script>',
+    '<svg onload=a()>',
+    '[x](javascript:a())',
+    '[x](JaVaScRiPt:a())',
+    '[x](data:text/html,<script>a()</script>)',
+    '![x](x" onerror="a())',
+    '[x](" onmouseover="a())',
+    '![<img src=x onerror=a()>](/uploads/a.png)',
+    '```"><img src=x onerror=a()>\ncode\n```',
+    '> [!NOTE] <img src=x onerror=a()>\n> x',
+    '<!--><img src=x onerror=a()>-->',
+    '<<!-- -->img src=x onerror=a()>',
+    '\\(<img src=x onerror=a()>\\)',
+    '| <img src=x onerror=a()> |\n| --- |\n| [y](javascript:a()) |',
+    '- [ ] <img src=x onerror=a()>',
+    '[[<img src=x onerror=a()>]]',
+  ];
+  it.each(HOSTILE)('%j', (md) => {
+    const root = document.createElement('div');
+    root.innerHTML = markdownToHtml(md);
+    expect(root.querySelector('script, svg[onload]')).toBeNull();
+    for (const el of root.querySelectorAll('*'))
+      for (const { name, value } of el.attributes) {
+        expect(name).not.toMatch(/^on/i);
+        if (name === 'href' || name === 'src') expect(value).not.toMatch(/^\s*(javascript|data):/i);
+      }
+  });
+});

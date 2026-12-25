@@ -21,10 +21,10 @@ export default {
     // a real diagram, made by the ticket step and used again by the last one
     let flow = null;
     const fail = (m) => { throw new Error(m); };
-    const expect = (cond, m) => { if (!cond) fail(m); };
+    const must = (cond, m) => { if (!cond) fail(m); };
     const mk = async (title, extra = {}) => {
       const r = await api('POST', '/api/idea-tickets', { title, project_id: await projectId('ALP'), ...extra });
-      expect(r.status < 300, `create ${title}: ${r.status}`);
+      must(r.status < 300, `create ${title}: ${r.status}`);
       return r.body;
     };
     // the shortcuts work when no field has the focus; a click on "empty" space may land on a row of the list
@@ -90,20 +90,20 @@ export default {
     await s.step('Quick idea: "Details" opens a field with the Markdown hint; the idea keeps its details', async () => {
       await p.getByTestId('new-idea').click();
       await quick().waitFor();
-      expect(!(await quick().getByRole('textbox', { name: 'Details' }).count()) && !(await quick().locator('textarea').count()), 'details should start closed');
+      must(!(await quick().getByRole('textbox', { name: 'Details' }).count()) && !(await quick().locator('textarea').count()), 'details should start closed');
       await quick().getByRole('textbox', { name: 'Idea title' }).fill('Offline mode for the board');
       await quick().getByRole('button', { name: 'Paste a picture' }).click();
       await quick().getByRole('button', { name: 'Details', exact: true }).click();
       const box = quick().locator('textarea');
       await box.waitFor();
-      expect((await box.getAttribute('placeholder')) === 'Markdown. Paste a screenshot with Ctrl+V.', 'the Markdown hint is missing');
+      must((await box.getAttribute('placeholder')) === 'Markdown. Paste a screenshot with Ctrl+V.', 'the Markdown hint is missing');
       await quick().getByRole('button', { name: 'Details', exact: true }).waitFor({ state: 'detached' });
       await box.fill('Work on a train without signal.\n\n- queue edits\n- sync later');
       await quick().getByRole('button', { name: 'Add to Inbox' }).click();
       await p.getByText('Added IDEA-1 to the Inbox').waitFor();
       const i = await idea('IDEA-1');
-      expect(i.stage === 'inbox' && /queue edits/.test(i.description || i.body), 'details not saved: ' + JSON.stringify(i.description));
-      expect(i.project_id, 'the idea should start in the project you are in: ' + JSON.stringify(i));
+      must(i.stage === 'inbox' && /queue edits/.test(i.description || i.body), 'details not saved: ' + JSON.stringify(i.description));
+      must(i.project_id, 'the idea should start in the project you are in: ' + JSON.stringify(i));
       await toastClose();
     });
     await s.step('Quick idea: a similar idea shows "Add to it instead", which adds a comment and a +1', async () => {
@@ -117,9 +117,9 @@ export default {
       await p.getByText('Added to IDEA-1').waitFor();
       await quick().waitFor({ state: 'detached' });
       const c = (await api('GET', '/api/idea-tickets/IDEA-1/comments')).body;
-      expect(c.length === 1 && /Offline mode for the board/.test(c[0].body), 'the text should be a comment: ' + JSON.stringify(c));
-      expect((await idea('IDEA-1')).voters.length === 1, 'the +1 is missing');
-      expect((await api('GET', '/api/idea-tickets/space?scope=all')).body.length === 1, 'no second idea may be created');
+      must(c.length === 1 && /Offline mode for the board/.test(c[0].body), 'the text should be a comment: ' + JSON.stringify(c));
+      must((await idea('IDEA-1')).voters.length === 1, 'the +1 is missing');
+      must((await api('GET', '/api/idea-tickets/space?scope=all')).body.length === 1, 'no second idea may be created');
       await toastClose();
     });
 
@@ -144,11 +144,11 @@ export default {
       await quick().getByRole('button', { name: 'Add to Inbox' }).click();
       await p.getByText(/Added IDEA-2 to the Inbox/).waitFor();
       const i = await idea('IDEA-2');
-      expect(i.source === 'picture', 'source should be picture, got ' + i.source);
+      must(i.source === 'picture', 'source should be picture, got ' + i.source);
       const sk = /sketch:(sk_[0-9a-f]{8})/.exec(i.description)?.[1];
-      expect(sk, 'the sketch is not in the idea');
+      must(sk, 'the sketch is not in the idea');
       const owned = (await api('GET', `/sketches/${sk}`)).body;
-      expect(JSON.stringify(owned).includes('IDEA-2'), 'the sketch should belong to IDEA-2: ' + JSON.stringify(owned).slice(0, 300));
+      must(JSON.stringify(owned).includes('IDEA-2'), 'the sketch should belong to IDEA-2: ' + JSON.stringify(owned).slice(0, 300));
       await toastClose();
     });
     await s.step('Quick idea: "Canvas" makes a board that comes with the idea', async () => {
@@ -166,7 +166,7 @@ export default {
       await quick().getByRole('button', { name: 'Add to Inbox' }).click();
       await p.getByText(/Added IDEA-3 to the Inbox/).waitFor();
       const i = await idea('IDEA-3');
-      expect(i.source === 'picture' && /canvas:cv_/.test(i.description), 'canvas idea: ' + i.source);
+      must(i.source === 'picture' && /canvas:cv_/.test(i.description), 'canvas idea: ' + i.source);
       await toastClose();
     });
     await s.step('Quick idea: a pasted picture shows, and is stored with the idea', async () => {
@@ -186,7 +186,7 @@ export default {
       await quick().getByRole('button', { name: 'Add to Inbox' }).click();
       await p.getByText(/Added IDEA-4 to the Inbox/).waitFor();
       const i = await idea('IDEA-4');
-      expect(i.source === 'picture' && /!\[/.test(i.description), 'picture idea: ' + i.source + ' ' + i.description);
+      must(i.source === 'picture' && /!\[/.test(i.description), 'picture idea: ' + i.source + ' ' + i.description);
       await toastClose();
     });
 
@@ -214,7 +214,7 @@ export default {
         return box.scrollHeight - box.clientHeight;
       });
       await p.setViewportSize(size);
-      expect(cut <= 0, `${cut} px of the drawing's card are cut off`);
+      must(cut <= 0, `${cut} px of the drawing's card are cut off`);
     });
     await s.step('Triage: a possible duplicate is named; the merge dialog finds the target by search', async () => {
       await pick('Offline mode for the board app');
@@ -226,7 +226,7 @@ export default {
       await d.waitFor();
       await d.getByRole('textbox', { name: 'Search ideas' }).fill('nothing is called this');
       await d.getByText('No idea found.').waitFor();
-      expect(await d.getByRole('button', { name: 'Merge', exact: true }).isDisabled(), 'Merge needs a target');
+      must(await d.getByRole('button', { name: 'Merge', exact: true }).isDisabled(), 'Merge needs a target');
       await d.getByRole('textbox', { name: 'Search ideas' }).fill('Offline');
       const choices = d.getByRole('radiogroup', { name: 'Idea to merge into' }).getByRole('radio');
       await choices.first().waitFor();
@@ -234,33 +234,33 @@ export default {
       await d.getByRole('button', { name: 'Merge', exact: true }).click();
       await p.getByText('Merged “Offline mode for the board app” into “Offline mode for the board”').waitFor();
       const merged = (await api('GET', '/api/idea-tickets/IDEA-7')).body;
-      expect(merged.stage === 'archived' && merged.merged_into_id === 'IDEA-1', 'IDEA-7 should be merged into IDEA-1: ' + merged.stage + ' ' + merged.merged_into_id);
+      must(merged.stage === 'archived' && merged.merged_into_id === 'IDEA-1', 'IDEA-7 should be merged into IDEA-1: ' + merged.stage + ' ' + merged.merged_into_id);
     });
     await s.step('Undo merge undoes the merge: the idea is back in the Inbox', async () => {
       await p.getByTestId('undo-strips').getByRole('button', { name: 'Undo merge' }).click();
       await inbox().getByText(/\d+ to sort/).waitFor();
       await p.waitForFunction(async () => (await (await fetch('/api/idea-tickets/IDEA-7')).json()).stage === 'inbox');
       const back = await idea('IDEA-7');
-      expect(!back.merged_into_id, 'merged_into_id should be cleared');
+      must(!back.merged_into_id, 'merged_into_id should be cleared');
       await toastClose();
     });
     await s.step('Triage: Archive IDEA-7 as "Already exists", with a note; Z undoes it', async () => {
       await pick('Offline mode for the board app');
       await p.getByTestId('decide-archive').click();
       const d = dialog('Archive this idea');
-      expect(await d.getByRole('radio', { name: 'Already exists' }).isChecked(), 'the first reason is picked');
+      must(await d.getByRole('radio', { name: 'Already exists' }).isChecked(), 'the first reason is picked');
       await d.getByRole('textbox').fill('Same as IDEA-1');
       await d.getByRole('button', { name: 'Archive', exact: true }).click();
       await p.getByText('Archived “Offline mode for the board app”').waitFor();
       let i = await idea('IDEA-7');
-      expect(i.stage === 'archived' && i.archive_reason === 'already_exists' && i.archive_note === 'Same as IDEA-1', 'archive: ' + JSON.stringify([i.stage, i.archive_reason, i.archive_note]));
+      must(i.stage === 'archived' && i.archive_reason === 'already_exists' && i.archive_note === 'Same as IDEA-1', 'archive: ' + JSON.stringify([i.stage, i.archive_reason, i.archive_note]));
       await toastClose();
       await p.getByRole('region', { name: 'Idea in focus' }).click({ position: { x: 5, y: 5 } });
       await p.keyboard.press('z');
       await p.getByText('Archive undone: “Offline mode for the board app” is back').waitFor();
       await p.waitForFunction(async () => (await (await fetch('/api/idea-tickets/IDEA-7')).json()).stage === 'inbox');
       i = await idea('IDEA-7');
-      expect(!i.archive_reason, 'the reason should be cleared after undo');
+      must(!i.archive_reason, 'the reason should be cleared after undo');
       await toastClose();
     });
     await s.step('Triage: Park with "Next week", then Undo under the list; park again with a picked date', async () => {
@@ -272,7 +272,7 @@ export default {
       await d.getByRole('button', { name: 'Park', exact: true }).click();
       await p.getByText(`Parked “Weekly digest email of what changed” until ${shown(7)}`).waitFor();
       let i = await idea('IDEA-6');
-      expect(i.stage === 'parked' && String(i.park_until).startsWith(dateIn(7)), 'park: ' + i.stage + ' ' + i.park_until);
+      must(i.stage === 'parked' && String(i.park_until).startsWith(dateIn(7)), 'park: ' + i.stage + ' ' + i.park_until);
       await p.getByTestId('undo-strips').getByRole('button', { name: 'Undo', exact: true }).click();
       await p.waitForFunction(async () => (await (await fetch('/api/idea-tickets/IDEA-6')).json()).stage === 'inbox');
       await toastClose();
@@ -284,7 +284,7 @@ export default {
       await d.getByRole('button', { name: 'Park', exact: true }).click();
       await p.getByText(`Parked “Weekly digest email of what changed” until ${shown(45)}`).waitFor();
       i = await idea('IDEA-6');
-      expect(i.stage === 'parked' && String(i.park_until).startsWith(dateIn(45)), 'park: ' + i.stage + ' ' + i.park_until);
+      must(i.stage === 'parked' && String(i.park_until).startsWith(dateIn(45)), 'park: ' + i.stage + ' ' + i.park_until);
       await toastClose();
     });
     await s.step('Triage: Keep with another project and a tag; the idea moves to Exploring there', async () => {
@@ -298,7 +298,7 @@ export default {
       await d.getByRole('button', { name: 'Keep', exact: true }).click();
       await p.getByText(/^Kept “Sketch of the sync screen”/).waitFor();
       const i = await idea('IDEA-2');
-      expect(i.stage === 'exploring' && i.project_id === (await projectId('BET')) && i.tags.includes('sync'), 'keep: ' + JSON.stringify([i.stage, i.project_id, i.tags]));
+      must(i.stage === 'exploring' && i.project_id === (await projectId('BET')) && i.tags.includes('sync'), 'keep: ' + JSON.stringify([i.stage, i.project_id, i.tags]));
       await toastClose();
     });
     await s.step('Triage: keep the rest by the K key; the two without a project stay without one', async () => {
@@ -315,7 +315,7 @@ export default {
       await p.getByTestId('inbox-empty').waitFor();
       await p.getByTestId('inbox-empty').getByText(/You sorted \d+ ideas this week: .*kept/).waitFor();
       const all = (await api('GET', '/api/idea-tickets/space?scope=all')).body;
-      expect(all.filter((x) => x.stage === 'exploring').length === 6, 'six ideas should be exploring: ' + all.map((x) => x.id + x.stage));
+      must(all.filter((x) => x.stage === 'exploring').length === 6, 'six ideas should be exploring: ' + all.map((x) => x.id + x.stage));
     });
 
     await s.step('Triage: ideas waiting more than 14 days: "Park all for a month" parks them in one call', async () => {
@@ -338,18 +338,18 @@ export default {
         q.on('request', (r) => { if (/park-many/.test(r.url())) calls.push(r.postData()); });
         await banner.getByRole('button', { name: 'Park all for a month' }).click();
         await q.getByText('Parked 2 ideas for a month').waitFor();
-        expect(calls.length === 1 && /Old idea|IDEA-/.test(calls[0] || '') && /park_until/.test(calls[0]), 'one park-many call expected: ' + JSON.stringify(calls));
+        must(calls.length === 1 && /Old idea|IDEA-/.test(calls[0] || '') && /park_until/.test(calls[0]), 'one park-many call expected: ' + JSON.stringify(calls));
         await q.getByTestId('inbox-empty').waitFor();
       } finally { await ctx.close(); }
       const all = (await api('GET', '/api/idea-tickets/space?scope=all&stage=parked')).body;
       const old = all.filter((x) => /^Old idea/.test(x.title));
-      expect(old.length === 2 && old.every((x) => x.stage === 'parked' && x.park_until), 'both old ideas should be parked: ' + JSON.stringify(old.map((x) => [x.id, x.stage, x.park_until])));
+      must(old.length === 2 && old.every((x) => x.stage === 'parked' && x.park_until), 'both old ideas should be parked: ' + JSON.stringify(old.map((x) => [x.id, x.stage, x.park_until])));
     });
 
     // ---- the list, the idea page
     await s.step('List, All projects: "Assign" puts an idea without a project into one', async () => {
       const i = await mk('Billing by seat', { project_id: null });
-      expect((await api('POST', `/api/idea-tickets/${i.id}/stage`, { to: 'exploring', via: 'Keep' })).status < 300, 'move to Exploring');
+      must((await api('POST', `/api/idea-tickets/${i.id}/stage`, { to: 'exploring', via: 'Keep' })).status < 300, 'move to Exploring');
       await reload();
       await openSpace('All projects');
       await filter('Exploring');
@@ -360,16 +360,16 @@ export default {
       const menu = r.getByLabel('Project', { exact: true });
       await menu.press('ArrowDown');
       await r.getByRole('button', { name: 'Move', exact: true }).waitFor();
-      expect((await idea(i.id)).project_id === null, 'an arrow key must not move the idea');
+      must((await idea(i.id)).project_id === null, 'an arrow key must not move the idea');
       await menu.press('Escape');
       await r.getByRole('button', { name: 'Assign' }).click();
       await r.getByLabel('Project', { exact: true }).selectOption({ label: 'Beta Project (BET)' });
       await r.getByText('Beta Project', { exact: true }).waitFor();
       await r.getByRole('button', { name: 'Assign' }).waitFor({ state: 'detached' });
-      expect((await idea(i.id)).project_id === (await projectId('BET')), 'the idea should be in Beta now');
+      must((await idea(i.id)).project_id === (await projectId('BET')), 'the idea should be in Beta now');
       // the one that is already in a project has no Assign
       await row('IDEA-1').getByText('Alpha', { exact: true }).waitFor();
-      expect(!(await row('IDEA-1').getByRole('button', { name: 'Assign' }).count()), 'Assign only for ideas without a project');
+      must(!(await row('IDEA-1').getByRole('button', { name: 'Assign' }).count()), 'Assign only for ideas without a project');
       // the other one without a project still offers it
       await row('IDEA-5').getByRole('button', { name: 'Assign' }).waitFor();
       // and so does the list of the ideas without a project
@@ -405,11 +405,11 @@ export default {
       await p.getByRole('button', { name: 'Choose a project', exact: true }).click();
       const d = dialog('Choose a project');
       await d.getByRole('combobox', { name: 'Project' }).selectOption({ label: 'Alpha (ALP)' });
-      expect((await idea('IDEA-5')).project_id === null, 'nothing is assigned before Choose');
+      must((await idea('IDEA-5')).project_id === null, 'nothing is assigned before Choose');
       await d.getByRole('button', { name: 'Choose', exact: true }).click();
       await d.waitFor({ state: 'detached' });
       await p.getByText('This idea is not in a project').waitFor({ state: 'detached' });
-      expect((await idea('IDEA-5')).project_id === (await projectId('ALP')), 'IDEA-5 should be in Alpha');
+      must((await idea('IDEA-5')).project_id === (await projectId('ALP')), 'IDEA-5 should be in Alpha');
       await p.getByText(/Promote creates one in Alpha/).waitFor();
     });
     await s.step('idea page: "Merge into another idea…" from More actions, then Undo from the toast', async () => {
@@ -427,13 +427,13 @@ export default {
       await d.getByRole('button', { name: 'Merge', exact: true }).click();
       await p.getByText('Merged “Offline mode for the board app” into “Offline mode for the board”').waitFor();
       let i = await idea('IDEA-7');
-      expect(i.stage === 'archived' && i.merged_into_id === 'IDEA-1', 'merge from the page: ' + i.stage + ' ' + i.merged_into_id);
+      must(i.stage === 'archived' && i.merged_into_id === 'IDEA-1', 'merge from the page: ' + i.stage + ' ' + i.merged_into_id);
       await p.getByText('merged into', { exact: true }).waitFor();
-      expect((await idea('IDEA-1')).voters.length >= 1, 'merging counts as a +1');
+      must((await idea('IDEA-1')).voters.length >= 1, 'merging counts as a +1');
       await p.getByRole('alert').filter({ hasText: /^Merged/ }).getByRole('button', { name: 'Undo' }).click();
       await p.waitForFunction(async () => (await (await fetch('/api/idea-tickets/IDEA-7')).json()).stage === 'exploring');
       i = await idea('IDEA-7');
-      expect(!i.merged_into_id, 'undo-merge clears merged_into_id');
+      must(!i.merged_into_id, 'undo-merge clears merged_into_id');
       await p.getByText('merged into', { exact: true }).waitFor({ state: 'detached' });
       await toastClose();
     });
@@ -447,24 +447,24 @@ export default {
       await col('exploring').getByTestId('idea-card-IDEA-3').waitFor();
       await col('parked').getByTestId('idea-card-IDEA-6').waitFor();
       await col('building').getByText('Promoted. Follows the ticket.').waitFor();
-      expect(!(await col('building').getByText('Drop an idea here').count()), 'Building cannot take a dropped idea by hand');
+      must(!(await col('building').getByText('Drop an idea here').count()), 'Building cannot take a dropped idea by hand');
       await drag('IDEA-3', 'parked');
       const d = dialog('Park this idea');
       await d.waitFor();
       await d.getByRole('button', { name: 'In a month' }).click();
       await d.getByRole('button', { name: 'Park', exact: true }).click();
       await col('parked').getByTestId('idea-card-IDEA-3').waitFor();
-      { const pu = String((await idea('IDEA-3')).park_until); expect(pu.startsWith(dateIn(30)), 'parked for a month: ' + pu + ' vs ' + dateIn(30)); }
+      { const pu = String((await idea('IDEA-3')).park_until); must(pu.startsWith(dateIn(30)), 'parked for a month: ' + pu + ' vs ' + dateIn(30)); }
       await col('parked').getByTestId('idea-card-IDEA-3').getByText(/^Back /).waitFor();
       await p.getByRole('alert').filter({ hasText: /^Parked/ }).getByRole('button', { name: 'Undo' }).click();
       await col('exploring').getByTestId('idea-card-IDEA-3').waitFor();
-      expect((await stageOf('IDEA-3')) === 'exploring', 'Undo moves it back');
+      must((await stageOf('IDEA-3')) === 'exploring', 'Undo moves it back');
       await toastClose();
     });
     await s.step('Stages: Building and Shipped refuse a drop; Shipped says why', async () => {
       await drag('IDEA-3', 'shipped');
       await p.getByText('Shipped follows the ticket').waitFor();
-      expect((await stageOf('IDEA-3')) === 'exploring', 'still exploring');
+      must((await stageOf('IDEA-3')) === 'exploring', 'still exploring');
       await toastClose();
       // Building is reached by Promote: the dialog opens, nothing is created until Create
       await drag('IDEA-3', 'building');
@@ -472,18 +472,18 @@ export default {
       await d.waitFor();
       await d.getByRole('button', { name: 'Cancel' }).click();
       await d.waitFor({ state: 'detached' });
-      expect((await stageOf('IDEA-3')) === 'exploring', 'Cancel keeps it');
+      must((await stageOf('IDEA-3')) === 'exploring', 'Cancel keeps it');
     });
     await s.step('Stages: a parked idea dropped on Exploring comes back at once', async () => {
       await drag('IDEA-6', 'exploring');
       await col('exploring').getByTestId('idea-card-IDEA-6').waitFor();
-      expect((await stageOf('IDEA-6')) === 'exploring', 'IDEA-6 exploring');
+      must((await stageOf('IDEA-6')) === 'exploring', 'IDEA-6 exploring');
       await p.getByText('Moved “Weekly digest email of what changed” to Exploring').waitFor();
       await toastClose();
     });
     await s.step('Stages: a move to Ready with an open high-impact assumption asks first; Cancel, then Move anyway, then Undo', async () => {
       const a = await api('POST', '/api/idea-tickets/IDEA-4/assumption-records', { text: 'The picture really is slow', impact: 'high' });
-      expect(a.status < 300, 'assumption: ' + a.status);
+      must(a.status < 300, 'assumption: ' + a.status);
       await reload();
       await openSpace('Alpha');
       await view('Stages').click();
@@ -493,16 +493,16 @@ export default {
       await d.getByText(/Not every high-impact assumption/).waitFor();
       await d.getByRole('button', { name: 'Cancel' }).click();
       await d.waitFor({ state: 'detached' });
-      expect((await stageOf('IDEA-4')) === 'exploring', 'Cancel keeps it exploring');
+      must((await stageOf('IDEA-4')) === 'exploring', 'Cancel keeps it exploring');
       await drag('IDEA-4', 'ready');
       await d.getByRole('button', { name: 'Move anyway' }).click();
       await col('ready').getByTestId('idea-card-IDEA-4').waitFor();
-      expect((await stageOf('IDEA-4')) === 'ready', 'forced to ready');
+      must((await stageOf('IDEA-4')) === 'ready', 'forced to ready');
       const log = (await api('GET', '/api/idea-tickets/IDEA-4/activity')).body;
-      expect(JSON.stringify(log).includes('exploring → ready without the checks'), 'the move is recorded in the history: ' + JSON.stringify(log).slice(0, 600));
+      must(JSON.stringify(log).includes('exploring → ready without the checks'), 'the move is recorded in the history: ' + JSON.stringify(log).slice(0, 600));
       await p.getByRole('alert').filter({ hasText: /to Ready/ }).getByRole('button', { name: 'Undo' }).click();
       await col('exploring').getByTestId('idea-card-IDEA-4').waitFor();
-      expect((await stageOf('IDEA-4')) === 'exploring', 'Undo of a move');
+      must((await stageOf('IDEA-4')) === 'exploring', 'Undo of a move');
       await toastClose();
     }, { expectConsole: true }); // the first move is refused (409): the idea has an open high-impact assumption
 
@@ -527,7 +527,7 @@ export default {
       await tab.getByRole('button', { name: 'Add comment, file, link or sketch' }).click();
       const form = tab.getByTestId('evidence-form');
       // one assumption only: it is chosen for you, there are no checkboxes
-      expect(!(await form.getByRole('checkbox').count()), 'a single assumption needs no checkbox');
+      must(!(await form.getByRole('checkbox').count()), 'a single assumption needs no checkbox');
       await form.getByRole('button', { name: 'Ticket', exact: true }).click();
       await form.getByRole('searchbox', { name: 'Find a ticket' }).fill('board load');
       await form.getByRole('button', { name: /ALP-1/ }).click();
@@ -536,7 +536,7 @@ export default {
       await item.getByRole('button', { name: 'used by 1 assumption' }).click();
       await item.getByText('Supports: the picture really is slow').waitFor();
       const ev = (await api('GET', '/api/idea-tickets/IDEA-4/evidence')).body;
-      expect(ev.length === 1 && ev[0].kind === 'ticket' && ev[0].ref === 'ALP-1', 'ticket evidence: ' + JSON.stringify(ev));
+      must(ev.length === 1 && ev[0].kind === 'ticket' && ev[0].ref === 'ALP-1', 'ticket evidence: ' + JSON.stringify(ev));
       await sections().getByRole('tab', { name: /^Evidence 2/ }).waitFor();
     });
     await s.step('Evidence: a note, then "Draw a sketch" adds a sketch as evidence; the picture of the page is used with one click', async () => {
@@ -545,7 +545,7 @@ export default {
       const add = tab.getByRole('button', { name: 'Add comment, file, link or sketch' });
       await add.click();
       await form.getByRole('button', { name: 'Note', exact: true }).click();
-      expect(!(await form.getByRole('button', { name: 'Draw a sketch' }).count()), 'Draw a sketch is for the Sketch kind');
+      must(!(await form.getByRole('button', { name: 'Draw a sketch' }).count()), 'Draw a sketch is for the Sketch kind');
       await form.getByRole('textbox', { name: 'Note' }).fill('Support says the board takes ten seconds');
       await form.getByRole('button', { name: 'Add', exact: true }).click();
       await tab.getByRole('listitem').filter({ hasText: 'Support says the board takes ten seconds' }).getByText(/Note · used by 1 assumption/).waitFor();
@@ -573,7 +573,7 @@ export default {
       await p.keyboard.press('Escape');
       await ed.waitFor({ state: 'detached' });
       const ev = (await api('GET', '/api/idea-tickets/IDEA-4/evidence')).body;
-      expect(ev.length === 3 && ev.some((e) => e.kind === 'sketch' && /sketch:sk_/.test(e.ref)), 'sketch evidence: ' + JSON.stringify(ev.map((e) => e.kind)));
+      must(ev.length === 3 && ev.some((e) => e.kind === 'sketch' && /sketch:sk_/.test(e.ref)), 'sketch evidence: ' + JSON.stringify(ev.map((e) => e.kind)));
       await sections().getByRole('tab', { name: /^Evidence 4/ }).waitFor();
       const shot = tab.getByRole('listitem').filter({ hasText: 'slow.png' });
       await shot.getByRole('button', { name: 'Use as evidence' }).click();
@@ -599,7 +599,7 @@ export default {
       });
       const kept = await api('POST', '/api/idea-tickets/IDEA-4/evidence', { assumption_ids: [(await idea('IDEA-4')).assumptions[0].id],
         kind: 'file', ref: '/tickets/IDEA-4/workspace/file?path=notes-ALP-9.md', title: 'Notes' });
-      expect(kept.status === 201, 'workspace evidence: ' + kept.status);
+      must(kept.status === 201, 'workspace evidence: ' + kept.status);
       await p.getByTestId('promote').click();
       const d = dialog('Promote to ticket');
       await d.waitFor();
@@ -619,16 +619,16 @@ export default {
       await p.getByRole('tab', { name: 'Page', exact: true }).click();
       await p.getByTestId('promote').click();
       await d.waitFor();
-      expect(await create.isDisabled(), 'Create ticket should wait for the acknowledgement');
+      must(await create.isDisabled(), 'Create ticket should wait for the acknowledgement');
       await d.getByText('Tick this to turn on Create ticket.').waitFor();
       await d.getByRole('button', { name: 'Ticket with sub-tickets' }).click();
-      expect(await create.isDisabled(), 'a split needs a sub-ticket title');
+      must(await create.isDisabled(), 'a split needs a sub-ticket title');
       // one empty row until the AI suggests a split
-      expect((await d.getByRole('textbox', { name: /^Sub-ticket \d/ }).count()) === 1, 'one empty row');
+      must((await d.getByRole('textbox', { name: /^Sub-ticket \d/ }).count()) === 1, 'one empty row');
       await d.getByTestId('draft-with-ai').click();
       await d.getByText('Drafted by Idea AI. Edit what you want before Create.').waitFor();
-      expect((await d.getByRole('textbox', { name: 'Sub-ticket 1' }).inputValue()) === 'Profile the board', 'suggested split 1');
-      expect((await d.getByRole('textbox', { name: 'Sub-ticket 2' }).inputValue()) === 'Cache the images', 'suggested split 2');
+      must((await d.getByRole('textbox', { name: 'Sub-ticket 1' }).inputValue()) === 'Profile the board', 'suggested split 1');
+      must((await d.getByRole('textbox', { name: 'Sub-ticket 2' }).inputValue()) === 'Cache the images', 'suggested split 2');
       // a removed row leaves the keyboard in the dialog
       await d.getByRole('button', { name: '+ Add a sub-ticket' }).click();
       await d.getByRole('button', { name: 'Remove sub-ticket 3' }).press('Enter');
@@ -644,7 +644,7 @@ export default {
       await d.getByTestId('description-done').click();
       await d.getByTestId('description-preview').getByText('Acceptance: under two seconds.').waitFor();
       await d.getByRole('checkbox', { name: 'I understand, promote anyway' }).check();
-      expect(!(await create.isDisabled()), 'Create ticket should be on');
+      must(!(await create.isDisabled()), 'Create ticket should be on');
       await d.getByText('Creates a ticket in Alpha · To do').waitFor();
       // the server breaks once: the dialog says so, keeps the edits and tries again
       await p.route('**/api/idea-tickets/IDEA-4/promote', (r) => r.fulfill({ status: 500, contentType: 'application/json', body: '{"detail":"e2e"}' }), { times: 1 });
@@ -652,19 +652,19 @@ export default {
       const failed = d.getByTestId('promote-failed');
       await failed.getByText('Could not create the ticket').waitFor();
       await failed.getByText(/Nothing was changed\. Your edits in the dialog are kept\./).waitFor();
-      expect((await d.getByRole('textbox', { name: 'Sub-ticket 2' }).inputValue()) === 'Cache the images', 'the edits are kept');
+      must((await d.getByRole('textbox', { name: 'Sub-ticket 2' }).inputValue()) === 'Cache the images', 'the edits are kept');
       // the keyboard is on the way to try again, not behind the dialog
       await p.waitForFunction(() => document.activeElement?.textContent?.trim() === 'Try again');
       await p.keyboard.press('Enter');
       await p.getByText('Created ALP-2').waitFor();
       await d.waitFor({ state: 'detached' });
       const t = (await api('GET', '/tickets/ALP-2')).body;
-      expect(t.title === 'Make the board fast' && t.type === 'bug' && t.priority === 'high' && t.status === 'todo', 'ticket: ' + JSON.stringify([t.title, t.type, t.priority, t.status]));
-      expect(/Acceptance: under two seconds\./.test(t.description), 'the edited description is used');
-      expect(/!\[slow\.png\]\(\/uploads\//.test(t.description), 'the picture of the evidence is on the ticket: ' + t.description);
-      expect((await api('GET', '/tickets/ALP-3')).body.title === 'Profile the board' && (await api('GET', '/tickets/ALP-4')).body.title === 'Cache the images', 'sub-tickets exist');
+      must(t.title === 'Make the board fast' && t.type === 'bug' && t.priority === 'high' && t.status === 'todo', 'ticket: ' + JSON.stringify([t.title, t.type, t.priority, t.status]));
+      must(/Acceptance: under two seconds\./.test(t.description), 'the edited description is used');
+      must(/!\[slow\.png\]\(\/uploads\//.test(t.description), 'the picture of the evidence is on the ticket: ' + t.description);
+      must((await api('GET', '/tickets/ALP-3')).body.title === 'Profile the board' && (await api('GET', '/tickets/ALP-4')).body.title === 'Cache the images', 'sub-tickets exist');
       const i = await idea('IDEA-4');
-      expect(i.stage === 'building', 'the idea is Building: ' + i.stage);
+      must(i.stage === 'building', 'the idea is Building: ' + i.stage);
       await toastClose();
       await p.getByTestId('promoted-card').getByText('ALP-2', { exact: true }).waitFor();
       await p.unroute('**/api/idea-ai/status*');
@@ -687,13 +687,13 @@ export default {
       await check.getByText('1 of 1').waitFor();
       await check.getByRole('checkbox', { name: 'The picture really is slow' }).click();
       await check.getByText('0 of 1').waitFor();
-      expect((await m.locator('.is-bulb').count()) === 1, 'the bulb beside the key at the top of the ticket');
+      must((await m.locator('.is-bulb').count()) === 1, 'the bulb beside the key at the top of the ticket');
       const byTicket = (await api('GET', '/api/idea-tickets/by-ticket/ALP-2')).body;
-      expect(byTicket.from_idea && byTicket.from_idea.id === 'IDEA-4', 'by-ticket: ' + JSON.stringify(byTicket).slice(0, 300));
+      must(byTicket.from_idea && byTicket.from_idea.id === 'IDEA-4', 'by-ticket: ' + JSON.stringify(byTicket).slice(0, 300));
       // the workspace file followed to the ticket, and its link survives two edits of the description
       const linkOf = async () => (await api('GET', '/tickets/ALP-2')).body.description.match(/\[Notes\]\((\S+?)\)/)?.[1];
       const link = await linkOf();
-      expect(link === '/tickets/ALP%2D2/workspace/file?path=notes%2DALP%2D9.md&download=1', 'the link of the file: ' + link);
+      must(link === '/tickets/ALP%2D2/workspace/file?path=notes%2DALP%2D9.md&download=1', 'the link of the file: ' + link);
       for (const word of ['Once', 'Twice']) {
         // a corner of the text: its middle holds a drawing, which would open instead
         await m.getByRole('button', { name: 'Edit description' }).click({ position: { x: 4, y: 4 } });
@@ -703,18 +703,18 @@ export default {
         await p.keyboard.type(`${word} `);
         await box.getByText('Started as an idea').click();
         await p.waitForFunction(async (w) => (await (await fetch('/tickets/ALP-2')).json()).description.includes(w), word);
-        expect((await linkOf()) === link, 'the link after an edit: ' + (await linkOf()));
+        must((await linkOf()) === link, 'the link after an edit: ' + (await linkOf()));
       }
       const file = await p.request.get(s.server.base + link);
-      expect(file.status() === 200 && (await file.text()) === 'notes', 'the file opens from the ticket: ' + file.status());
+      must(file.status() === 200 && (await file.text()) === 'notes', 'the file opens from the ticket: ' + file.status());
       // a click on a link in the text is for the link; a double click selects nothing in the editor it opens
       const view = m.getByRole('button', { name: 'Edit description' });
       const [popup] = await Promise.all([p.waitForEvent('popup'), view.getByRole('link', { name: 'Notes' }).click()]);
       await popup.close();
-      expect((await m.locator('[contenteditable="true"]').count()) === 0, 'a link click leaves the text as it is');
+      must((await m.locator('[contenteditable="true"]').count()) === 0, 'a link click leaves the text as it is');
       await view.getByText(/Once/).first().dblclick();
       await m.locator('[contenteditable="true"]').first().waitFor();
-      expect((await p.evaluate(() => String(window.getSelection()))) === '', 'a double click selects nothing');
+      must((await p.evaluate(() => String(window.getSelection()))) === '', 'a double click selects nothing');
       // drawings in a list or a sentence survive an edit
       const alphaId = (await api('GET', '/projects')).body.find((x) => x.name === 'Alpha').id;
       flow = (await api('POST', `/projects/${alphaId}/diagrams`, { label: 'Load flow',
@@ -734,7 +734,7 @@ export default {
       await box.getByText('Started as an idea').click();
       await p.waitForFunction(async () => (await (await fetch('/tickets/ALP-2')).json()).description.includes('Thrice'));
       const kept = (await api('GET', '/tickets/ALP-2')).body.description;
-      for (const ref of refs) expect(kept.includes(ref), 'kept ' + ref + ': ' + kept);
+      for (const ref of refs) must(kept.includes(ref), 'kept ' + ref + ': ' + kept);
       await box.getByRole('button', { name: /^Idea log/ }).click();
       await p.getByTestId('idea-page').waitFor();
       await p.getByTestId('tab-log').waitFor();
@@ -762,7 +762,7 @@ export default {
       await tip.getByText(/0 of 1 assumptions checked/).waitFor();
       await tip.getByRole('button', { name: 'Open the idea' }).click();
       await p.getByRole('textbox', { name: 'Idea title' }).waitFor();
-      expect((await p.getByRole('textbox', { name: 'Idea title' }).inputValue()) === 'Screenshot of the slow board', 'IDEA-4 should open');
+      must((await p.getByRole('textbox', { name: 'Idea title' }).inputValue()) === 'Screenshot of the slow board', 'IDEA-4 should open');
     });
 
     await s.step('Stages: Promote on a Ready card makes one ticket; the card moves to Building with the ticket on it', async () => {
@@ -779,12 +779,12 @@ export default {
       const d = dialog('Promote to ticket');
       await d.waitFor();
       await d.getByRole('textbox', { name: 'Ticket title' }).waitFor();
-      expect((await d.getByRole('textbox', { name: 'Ticket title' }).inputValue()) === 'Canvas of the sharing flow', 'the title starts as the idea title');
+      must((await d.getByRole('textbox', { name: 'Ticket title' }).inputValue()) === 'Canvas of the sharing flow', 'the title starts as the idea title');
       await d.getByText('Open assumptions', { exact: true }).waitFor();
       await d.getByRole('button', { name: 'One ticket' }).click();
       const create = d.getByTestId('create-ticket');
       await d.getByText(/No assumptions were written/).waitFor();
-      expect(await create.isDisabled(), 'no assumptions: Create waits for the acknowledgement');
+      must(await create.isDisabled(), 'no assumptions: Create waits for the acknowledgement');
       await d.getByRole('checkbox', { name: 'I understand, promote anyway' }).check();
       await toastClose();
       await create.scrollIntoViewIfNeeded();
@@ -792,11 +792,11 @@ export default {
       await p.getByText('Created ALP-5').waitFor();
       await d.waitFor({ state: 'detached' });
       await col('building').getByTestId('idea-card-IDEA-3').getByText('ALP-5', { exact: true }).waitFor();
-      expect((await stageOf('IDEA-3')) === 'building', 'IDEA-3 is Building');
+      must((await stageOf('IDEA-3')) === 'building', 'IDEA-3 is Building');
       // a Building idea cannot be dragged away by hand
       await drag('IDEA-3', 'parked');
       await p.getByText('Not allowed while the ticket is open').waitFor();
-      expect((await stageOf('IDEA-3')) === 'building', 'still Building');
+      must((await stageOf('IDEA-3')) === 'building', 'still Building');
       await toastClose();
     }, { expectConsole: true }); // the move to Ready is refused first (409): nothing was tested
     await s.step('closing the ticket ships the idea; "Did it work as expected?" records an outcome', async () => {
@@ -820,7 +820,7 @@ export default {
       await filter('Shipped');
       await row('IDEA-3').click();
       await p.getByRole('textbox', { name: 'Idea title' }).waitFor();
-      expect(/Shipped as\s*ALP-5/.test(await p.getByTestId('shipped-card').innerText()), 'the card names the ticket');
+      must(/Shipped as\s*ALP-5/.test(await p.getByTestId('shipped-card').innerText()), 'the card names the ticket');
       await p.getByText('Did it work as expected?').waitFor();
       await p.getByRole('button', { name: 'Partly', exact: true }).click();
       await p.getByText('Outcome: partly').waitFor();
@@ -829,14 +829,14 @@ export default {
       await open.getByRole('group', { name: 'People share a canvas' }).getByRole('button', { name: 'Validated', exact: true }).click();
       await open.waitFor({ state: 'detached' });
       await p.getByText(/Validated: People share a canvas/).waitFor();
-      expect((await idea('IDEA-3')).assumptions[0].state === 'validated', 'the answer updated the assumption');
+      must((await idea('IDEA-3')).assumptions[0].state === 'validated', 'the answer updated the assumption');
       const i = await idea('IDEA-3');
-      expect(i.outcome === 'partly', 'outcome: ' + i.outcome);
+      must(i.outcome === 'partly', 'outcome: ' + i.outcome);
     });
 
     await s.step('Promote an idea that is in no project: a project is asked for first, and choosing one assigns the idea to it', async () => {
       const i = await mk('Spike: export a board to PDF', { project_id: null });
-      expect((await api('POST', `/api/idea-tickets/${i.id}/stage`, { to: 'exploring', via: 'Keep' })).status < 300, 'to Exploring');
+      must((await api('POST', `/api/idea-tickets/${i.id}/stage`, { to: 'exploring', via: 'Keep' })).status < 300, 'to Exploring');
       await reload();
       await openSpace('No project');
       await filter('Exploring');
@@ -846,8 +846,8 @@ export default {
       // board 12: an idea with no project is asked for one first, in a small dialog
       const ask = dialog('Choose a project to promote');
       await ask.getByText(/does not belong to a project yet/).waitFor();
-      expect(await ask.getByRole('button', { name: 'Continue' }).isDisabled(), 'Continue needs a project');
-      expect((await dialog('Promote to ticket').count()) === 0, 'the preview opens before a project is chosen');
+      must(await ask.getByRole('button', { name: 'Continue' }).isDisabled(), 'Continue needs a project');
+      must((await dialog('Promote to ticket').count()) === 0, 'the preview opens before a project is chosen');
       await ask.getByLabel('Project', { exact: true }).selectOption({ label: 'Beta Project' });
       await ask.getByRole('button', { name: 'Continue' }).click();
       const d = dialog('Promote to ticket');
@@ -859,7 +859,7 @@ export default {
       await p.getByText('Created BET-1').waitFor();
       await d.waitFor({ state: 'detached' });
       const got = await idea(i.id);
-      expect(got.stage === 'building' && got.project_id === (await projectId('BET')), 'promoted into Beta: ' + got.stage + ' ' + got.project_id);
+      must(got.stage === 'building' && got.project_id === (await projectId('BET')), 'promoted into Beta: ' + got.stage + ' ' + got.project_id);
       await toastClose();
     });
 
@@ -872,7 +872,7 @@ export default {
       await blur();
       await p.keyboard.press('/');
       await p.getByRole('textbox', { name: 'Search ideas' }).waitFor();
-      expect(await p.getByRole('textbox', { name: 'Search ideas' }).evaluate((e) => e === document.activeElement), '/ focuses the search');
+      must(await p.getByRole('textbox', { name: 'Search ideas' }).evaluate((e) => e === document.activeElement), '/ focuses the search');
       await p.keyboard.type('Offline');
       await row('IDEA-1').waitFor();
       await row('IDEA-7').waitFor();
@@ -897,8 +897,8 @@ export default {
       // the filters of the list stay in the list: Stages is not narrowed by a chip it does not show
       await view('Stages').click();
       await col('exploring').getByTestId('idea-card-IDEA-2').waitFor();
-      expect(!(await p.getByRole('button', { name: /^(Active|Parked) \d/ }).count()), 'no stage chips over Stages');
-      expect(!(await p.getByLabel('Source', { exact: true }).count()), 'no source filter over Stages');
+      must(!(await p.getByRole('button', { name: /^(Active|Parked) \d/ }).count()), 'no stage chips over Stages');
+      must(!(await p.getByLabel('Source', { exact: true }).count()), 'no source filter over Stages');
       await view('List').click();
       await filter('Building');
       await row('IDEA-4').getByRole('button', { name: 'ALP-2' }).waitFor();
@@ -917,7 +917,7 @@ export default {
         return titles.length >= 3 && JSON.stringify(titles) === JSON.stringify([...titles].sort((a, b) => a.localeCompare(b)));
       });
       const titles = await p.getByRole('table', { name: 'Ideas' }).locator('.is-row-title > span:first-child').allInnerTexts();
-      expect(titles.length >= 3 && JSON.stringify(titles) === JSON.stringify([...titles].sort((a, b) => a.localeCompare(b))), 'sorted by title: ' + titles.join(' | '));
+      must(titles.length >= 3 && JSON.stringify(titles) === JSON.stringify([...titles].sort((a, b) => a.localeCompare(b))), 'sorted by title: ' + titles.join(' | '));
       await blur();
       await p.keyboard.press('j');
       await p.keyboard.press('j');
@@ -967,7 +967,7 @@ export default {
       await dup.getByText('Measure how long the board takes to load', { exact: true }).waitFor();
       await dup.getByRole('button', { name: 'Open', exact: true }).click();
       await p.getByRole('textbox', { name: 'Idea title' }).waitFor();
-      expect((await p.getByRole('textbox', { name: 'Idea title' }).inputValue()) === 'Measure how long the board takes to load', 'Open shows the other idea');
+      must((await p.getByRole('textbox', { name: 'Idea title' }).inputValue()) === 'Measure how long the board takes to load', 'Open shows the other idea');
       await p.getByRole('button', { name: 'Back to Idea Space' }).click();
       await p.getByTestId('inbox-button').click();
       await focus().waitFor();
@@ -978,7 +978,7 @@ export default {
       await focus().getByRole('heading', { name: 'Measure how long the board takes to load on slow networks', exact: true }).waitFor();
       await focus().getByRole('button', { name: 'Open the page' }).click();
       await p.getByRole('textbox', { name: 'Idea title' }).waitFor();
-      expect((await p.getByRole('textbox', { name: 'Idea title' }).inputValue()).endsWith('slow networks'), 'Open the page');
+      must((await p.getByRole('textbox', { name: 'Idea title' }).inputValue()).endsWith('slow networks'), 'Open the page');
       await p.getByRole('button', { name: 'Back to Idea Space' }).click();
       await p.getByTestId('inbox-button').click();
       await p.getByRole('heading', { name: 'Triage' }).click();
@@ -1022,7 +1022,7 @@ export default {
       await view('Stages').click();
       await p.getByRole('list', { name: 'Stages' }).waitFor();
       await col('exploring').waitFor();
-      expect(!(await col('archived').count()), 'no Archived column unless the filter is on');
+      must(!(await col('archived').count()), 'no Archived column unless the filter is on');
       await p.getByTestId('stages-archived').click();
       await col('archived').getByText('Kept with their reason.').waitFor();
       await card('IDEA-5').waitFor();
@@ -1037,13 +1037,13 @@ export default {
       await d.getByRole('button', { name: 'Archive', exact: true }).click();
       await col('archived').getByTestId('idea-card-IDEA-5').waitFor();
       const i = await idea('IDEA-5');
-      expect(i.stage === 'archived' && i.archive_reason === 'not_now', 'archived: ' + i.stage + ' ' + i.archive_reason);
+      must(i.stage === 'archived' && i.archive_reason === 'not_now', 'archived: ' + i.stage + ' ' + i.archive_reason);
       await toastClose();
       await card('IDEA-5').click();
       await p.getByText('This idea is archived (not now)').waitFor();
       await p.getByRole('button', { name: 'Reopen', exact: true }).click();
       await p.getByText('This idea is archived (not now)').waitFor({ state: 'detached' });
-      expect((await stageOf('IDEA-5')) === 'exploring', 'Reopen goes to Exploring');
+      must((await stageOf('IDEA-5')) === 'exploring', 'Reopen goes to Exploring');
       await toastClose();
     });
 
@@ -1078,7 +1078,7 @@ export default {
       await openSpace('Alpha');
       await filter('Active');
       await row(live.id).waitFor();
-      expect(!(await row(gone.id).count()), 'an archived idea is not listed without a search');
+      must(!(await row(gone.id).count()), 'an archived idea is not listed without a search');
       const counts = (await api('GET', '/api/idea-tickets/counts')).body.projects.find((x) => x.project_id === live.project_id);
       await p.getByText(`${counts.active} active idea`).waitFor();
       await p.getByPlaceholder(/Search/).fill('khách không cần');
@@ -1103,7 +1103,7 @@ export default {
       page = (await mk('A page to write on')).id;
       await api('POST', `/api/idea-tickets/${page}/stage`, { to: 'exploring' });
       await openPage(page);
-      expect(!(await p.getByTestId('idea-editor').getByRole('toolbar').count()), 'the page has no toolbar');
+      must(!(await p.getByTestId('idea-editor').getByRole('toolbar').count()), 'the page has no toolbar');
       await sheet().click();
       await p.keyboard.type('Read ALP-1 first');
       await p.keyboard.press('Enter');
@@ -1143,7 +1143,7 @@ export default {
       // how to edit it shows without the pointer on it
       await p.mouse.move(2, 2);
       const opacity = () => drawing.getByRole('toolbar').evaluate((e) => getComputedStyle(e).opacity);
-      expect((await opacity()) === '1' && (await drawing.getByRole('button', { name: 'Edit sketch' }).isVisible()), 'Edit sketch is always there');
+      must((await opacity()) === '1' && (await drawing.getByRole('button', { name: 'Edit sketch' }).isVisible()), 'Edit sketch is always there');
     });
     await s.step('idea page: "Numbered list options" in the selection bar changes where a list starts', async () => {
       // the caret is still after "And on it goes"
@@ -1171,16 +1171,16 @@ export default {
     await s.step('idea page: a closed test asks what it showed; "No, disproved" is written on the assumption', async () => {
       const a = (await idea(page)).assumptions[0];
       const t = await api('POST', `/api/idea-tickets/${page}/assumption-records/${a.id}/test-ticket`, { title: 'Watch five readers' });
-      expect(t.status < 300, 'test ticket: ' + t.status);
+      must(t.status < 300, 'test ticket: ' + t.status);
       const id = (await idea(page)).assumptions[0].test_ticket_id;
       await api('PATCH', `/tickets/${id}`, { status: 'done' });
       await openPage(page);
       const card_ = p.getByTestId('test-result');
       await card_.getByText('Readers finish the page').waitFor();
-      expect((await card_.innerText()).includes(id), 'the card names the ticket');
+      must((await card_.innerText()).includes(id), 'the card names the ticket');
       await card_.getByRole('button', { name: 'No, disproved' }).click();
       await card_.waitFor({ state: 'detached' });
-      expect((await idea(page)).assumptions[0].state === 'disproved', 'disproved');
+      must((await idea(page)).assumptions[0].state === 'disproved', 'disproved');
       await p.waitForFunction(() => document.activeElement?.getAttribute('role') === 'tab');
       await toastClose();
     });
@@ -1192,21 +1192,21 @@ export default {
       await d.getByText(/AI suggestions and drafts made for the old project are cleared/).waitFor();
       await d.getByRole('button', { name: 'Cancel' }).click();
       await d.waitFor({ state: 'detached' });
-      expect((await idea(page)).project_id === (await projectId('ALP')), 'still in Alpha');
+      must((await idea(page)).project_id === (await projectId('ALP')), 'still in Alpha');
       await pill.click();
       await p.getByRole('option', { name: /Beta Project/ }).click();
       await d.getByRole('button', { name: 'Move idea' }).click();
       await d.waitFor({ state: 'detached' });
-      expect((await idea(page)).project_id === (await projectId('BET')), 'now in Beta');
+      must((await idea(page)).project_id === (await projectId('BET')), 'now in Beta');
     });
     await s.step('idea page: a ticket set to Won\'t do, then a deleted one, say so and offer the way on', async () => {
       const promote = async () => {
         const r = await api('POST', `/api/idea-tickets/${page}/promote`, { acknowledge_not_ready: true, second_ticket: true });
-        expect(r.status < 300, 'promote: ' + JSON.stringify(r));
+        must(r.status < 300, 'promote: ' + JSON.stringify(r));
         return (await idea(page)).promoted_to_ticket_id;
       };
       const first = await promote();
-      expect((await api('PATCH', `/tickets/${first}`, { status: 'wont_do', wont_do_reason: 'no time' })).status < 300, 'dropped');
+      must((await api('PATCH', `/tickets/${first}`, { status: 'wont_do', wont_do_reason: 'no time' })).status < 300, 'dropped');
       await openPage(page, 'Beta');
       const lost = p.getByTestId('ticket-lost');
       await lost.getByText(`${first} was dropped`).waitFor();
@@ -1214,7 +1214,7 @@ export default {
       await dialog('Promote to ticket').waitFor();
       await p.keyboard.press('Escape');
       const second = await promote();
-      expect((await api('DELETE', `/tickets/${second}`)).status < 300, 'deleted');
+      must((await api('DELETE', `/tickets/${second}`)).status < 300, 'deleted');
       await openPage(page, 'Beta', 'Ready');
       await lost.getByText(`${second} was deleted`).waitFor();
       await lost.getByRole('button', { name: 'Promote again' }).waitFor();
@@ -1222,7 +1222,7 @@ export default {
     await s.step('idea page: formatted text, columns, a pull quote, a callout and a formula are there after a reload', async () => {
       const r = await api('POST', '/api/idea-tickets', { title: 'Formatted page', project_id: await projectId('ALP') });
       const id = r.body.id;
-      expect((await api('POST', `/api/idea-tickets/${id}/stage`, { to: 'exploring' })).status < 300, 'exploring');
+      must((await api('POST', `/api/idea-tickets/${id}/stage`, { to: 'exploring' })).status < 300, 'exploring');
       await openPage(id);
       // the text is selected in the editor itself: arrow keys can be pressed faster than it follows them
       const select = (word, at = 0) => sheet().evaluate((e, [w, n]) => {
@@ -1265,7 +1265,7 @@ export default {
         await p.waitForTimeout(250);
         saved = (await idea(id)).body;
       }
-      expect(saved.includes('H<sub>2</sub>O and x<sup>2</sup> <u>underlined</u>'), 'readable: ' + JSON.stringify(saved));
+      must(saved.includes('H<sub>2</sub>O and x<sup>2</sup> <u>underlined</u>'), 'readable: ' + JSON.stringify(saved));
       await reload();
       await openPage(id);
       const seen = await sheet().evaluate((e) => ({
@@ -1278,11 +1278,11 @@ export default {
         latex: e.editor.getJSON().content.find((n) => n.type === 'mathBlock')?.attrs.latex,
         kind: e.editor.getJSON().content.find((n) => n.type === 'callout')?.attrs.kind,
       }));
-      expect(seen.sub === '2' && seen.sup === '2' && seen.u === 'underlined' && seen.align === 'center', JSON.stringify(seen));
-      expect(['pullQuote', 'callout', 'mathBlock', 'columns'].every((t) => seen.nodes.includes(t)), JSON.stringify(seen));
-      expect(seen.latex === '\\frac{a}{b}' && seen.kind === 'custom', JSON.stringify(seen));
-      expect(['Ship small', 'Budget is capped', 'left text'].every((t) => seen.text.includes(t)), JSON.stringify(seen));
-      expect((await idea(id)).body === saved, 'opening the page does not change it');
+      must(seen.sub === '2' && seen.sup === '2' && seen.u === 'underlined' && seen.align === 'center', JSON.stringify(seen));
+      must(['pullQuote', 'callout', 'mathBlock', 'columns'].every((t) => seen.nodes.includes(t)), JSON.stringify(seen));
+      must(seen.latex === '\\frac{a}{b}' && seen.kind === 'custom', JSON.stringify(seen));
+      must(['Ship small', 'Budget is capped', 'left text'].every((t) => seen.text.includes(t)), JSON.stringify(seen));
+      must((await idea(id)).body === saved, 'opening the page does not change it');
     });
     // last: it takes a ticket number, which the steps above count on
     await s.step('the ticket page: the missing test ticket is made from the card, the idea\'s drawings are listed', async () => {

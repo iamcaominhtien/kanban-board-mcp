@@ -50,7 +50,10 @@ const label = (text: string) => text.replace(/[[\]\n\\]+/g, ' ').trim();
 
 /** A key for something attached. `crypto.randomUUID` is missing on a plain http address. */
 let keys = 0;
-const newKey = () => `new-${(keys += 1)}`;
+const newKey = () => {
+  keys += 1;
+  return `new-${keys}`;
+};
 
 /** "example.com" and "https://example.com" as an address, or null when it is none. */
 export function linkAddress(text: string): string | null {
@@ -660,6 +663,9 @@ function Chip({
   );
 }
 
+/** `url` with what cannot stand in an address written as codes; the brackets of an IPv6 host stay. */
+export const asAddress = (url: string) => encodeURI(url).replace(/%5B/g, '[').replace(/%5D/g, ']');
+
 /** A picture or drawing that will come with the idea. */
 function Preview({
   item,
@@ -678,7 +684,7 @@ function Preview({
   return (
     <figure className="is-qa-preview" data-testid="quick-add-preview">
       {src ? (
-        <img src={src} alt={name} />
+        <img src={asAddress(src)} alt={name} />
       ) : (
         <span className="is-qa-drawn">
           <IdeaIcon name={item.kind === 'canvas' ? 'frame' : 'shapes'} size={18} />

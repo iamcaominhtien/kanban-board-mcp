@@ -188,7 +188,7 @@ describe('DigestCard', () => {
   it('still shows the findings when AI help is at its cap or not set up', async () => {
     state = 'cap';
     show();
-    await screen.findByText(/no AI cost/);
+    expect(await screen.findByText(/no AI cost/)).toBeTruthy();
   });
 
   it('says that a new one is being written', async () => {
