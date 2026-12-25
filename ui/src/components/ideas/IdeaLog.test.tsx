@@ -147,7 +147,7 @@ describe('research log', () => {
 
   it('does not blame somebody else when Save is pressed again before the list has reloaded', async () => {
     state.me = 'Mia';
-    let saved: (v: { data: unknown }) => void = () => {};
+    let saved: (v: { data: object }) => void = () => {};
     state.patch.mockImplementationOnce(() => new Promise((resolve) => (saved = resolve)));
     show([entry()]);
     await openMenu();
