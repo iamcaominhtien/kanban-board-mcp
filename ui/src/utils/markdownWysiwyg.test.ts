@@ -153,4 +153,12 @@ describe('a mark written with its backslash (gh-428)', () => {
     const table = '| a \\| b | c |\n| --- | --- |\n| 1 | 2 |';
     expect(both(table).saved).toBe(table);
   });
+
+  it('keeps the backslash when words are typed in front of the mark, and an address with one', () => {
+    const root = document.createElement('div');
+    root.innerHTML = markdownToHtml('\\*not italic*');
+    root.querySelector('[data-md-esc]')!.textContent = 'a *';
+    expect(htmlToMarkdown(root)).toBe('a \\*not italic*');
+    expect(both('[a](b\\)c)').saved).toBe('[a](b\\)c)');
+  });
 });

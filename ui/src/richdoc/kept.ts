@@ -280,11 +280,29 @@ const KeptRaw = Extension.create({
 });
 
 /** A check box in a numbered list is words, as the editor has no numbered task list. */
-function boxAsWords(item: MarkdownToken): MarkdownToken {
-  const [box, first, ...rest] = item.tokens ?? [];
-  if (box?.type !== 'checkbox' || !first) return item;
-  const words = { type: 'text', raw: box.raw, text: box.raw };
-  return { ...item, tokens: [{ ...first, tokens: [words, ...(first.tokens ?? [])] }, ...rest] };
+function boxAsWords(item: MarkdownToken & { task?: boolean; checked?: boolean }): MarkdownToken {
+  if (!item.task) return item;
+  // `marked` puts the box before the item's words, or inside their paragraph in a list with empty lines
+  const bare = (tokens: MarkdownToken[] = []): MarkdownToken[] =>
+    tokens.filter((t) => t.type !== 'checkbox').map((t) => (t.tokens ? { ...t, tokens: bare(t.tokens) } : t));
+  const [first, ...rest] = bare(item.tokens);
+  const raw = item.checked ? '[x] ' : '[ ] ';
+  const box = { type: 'text', raw, text: raw };
+  const words = first?.type === 'paragraph' || first?.type === 'text';
+  const led = words
+    ? [{ ...first, tokens: [box, ...(first.tokens ?? [])] }]
+    : [{ type: 'paragraph', raw, text: raw, tokens: [box] }, ...(first ? [first] : [])];
+  return { ...item, tokens: [...led, ...rest] };
+}
+
+/**
+ * An item that holds a list starting on its own line (`1. 1. a`, then `2. b` under it) is read as that list: the
+ * editor's reader makes one paragraph of its source. A list of one item stays words (`1. 2024. The year`).
+ */
+function listAsList(item: MarkdownToken): MarkdownToken {
+  const [only, ...more] = item.tokens ?? [];
+  const list = !more.length && only?.type === 'list' && (only.items?.length ?? 0) > 1;
+  return list ? { ...item, text: '' } : item;
 }
 
 /**
@@ -307,7 +325,7 @@ function numbersByMarked() {
       const items = token.items as (MarkdownToken & { task?: boolean })[] | undefined;
       if (!token.ordered || items?.[0]?.task === undefined) return read(token, h);
       const attrs = token.start && token.start !== 1 ? { attrs: { start: token.start } } : {};
-      return { type: 'orderedList', ...attrs, content: h.parseChildren(items.map(boxAsWords)) };
+      return { type: 'orderedList', ...attrs, content: h.parseChildren(items.map((i) => listAsList(boxAsWords(i)))) };
     },
   } as never);
 }

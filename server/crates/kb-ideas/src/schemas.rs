@@ -611,6 +611,9 @@ pub struct StageBody {
     pub clear_project: bool,
     #[serde(default)]
     pub tags: Option<Vec<String>>,
+    /// Yes to a `project_id` the person can only view (as on `PUT .../project`).
+    #[serde(default)]
+    pub accept_view_only: bool,
 }
 
 /// `Field(min_length=MIN, max_length=MAX)` of a list.

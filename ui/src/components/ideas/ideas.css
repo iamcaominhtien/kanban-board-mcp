@@ -1023,6 +1023,9 @@ html[data-theme='bw'] .is-dot-disproved:not(.is-dot-sel, :hover) {
 .is-dlg-body {
   padding: 18px 22px;
 }
+.is-dlg-body > .is-dlg-caution {
+  margin-bottom: 12px;
+}
 .is-radio-row {
   display: flex;
   gap: 6px;

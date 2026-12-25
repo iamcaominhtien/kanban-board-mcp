@@ -362,4 +362,18 @@ describe('kept Markdown: code and words in lists (gh-428)', () => {
   it('keeps the formatting of the words after a stray "<!"', () => {
     expect(trip('if a <!b then **bold** stays')).toContain('**bold**');
   });
+
+  it.each([
+    ['with empty lines between', '1. [ ] a\n\n2. [x] b', 2],
+    ['nested', '1. a\n   1. [ ] x\n\n   2. [x] y', 2],
+    ['with a second paragraph', '1. [ ] a\n\n   more\n2. [x] b', 2],
+  ])('keeps every box of a numbered list %s', (_, md, boxes) => {
+    expect(trip(trip(md)).match(/\\?\[[ x]\\?\]/g)).toHaveLength(boxes);
+  });
+
+  it.each([['1. 1. a\n   2. b'], ['1. x\n2. 1. a\n   2. b']])('keeps a list that starts on its number: %j', (md) => {
+    const items = (n: JSONContent): number =>
+      (n.type === 'listItem' ? 1 : 0) + (n.content ?? []).reduce((sum, c) => sum + items(c), 0);
+    expect(items(keptToDoc(trip(md)))).toBe(md.match(/\d\. /g)!.length);
+  });
 });

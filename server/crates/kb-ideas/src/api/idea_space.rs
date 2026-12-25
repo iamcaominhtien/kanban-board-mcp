@@ -559,6 +559,9 @@ async fn post_stage(Path(idea_id): Path<String>, Body(body): Body<StageBody>) ->
         need_open(&current)?;
     }
     if let Some(project_id) = body.project_id.as_deref() {
+        if !body.accept_view_only {
+            may_leave_for(&session, &current, project_id).await?;
+        }
         space::assign_project(&session, &idea_id, Some(project_id), Some(&author)).await.map_err(caught)?;
     }
     if body.project_id.is_none() && body.clear_project {
@@ -724,6 +727,20 @@ async fn patch_page(Path(idea_id): Path<String>, Body(body): Body<PageBody>) -> 
     done(&session, &idea).await
 }
 
+/// Refuses (409 `view_only_project`) to move `idea` into another project where the actor could not change it again.
+async fn may_leave_for(session: &Session, idea: &idea_ticket::Model, project_id: &str) -> Result<(), ApiError> {
+    if idea.project_id.as_deref() == Some(project_id) {
+        return Ok(());
+    }
+    let mut there = idea.clone();
+    there.project_id = Some(project_id.to_string());
+    if may_edit_idea(session, &there, &actor()).await? {
+        return Ok(());
+    }
+    let why = "You can only view that project: after the move you cannot change this idea, or move it back.";
+    Err(fail(409, "view_only_project", why, &Map::new()))
+}
+
 /// Choose the project of an idea.
 async fn put_project(Path(idea_id): Path<String>, Body(body): Body<ProjectBody>) -> ApiResult<Json<IdeaTicketRead>> {
     let session = kb_db::session();
@@ -734,14 +751,8 @@ async fn put_project(Path(idea_id): Path<String>, Body(body): Body<ProjectBody>)
     }
     if let Some(target) = body.project_id.as_deref()
         && !body.accept_view_only
-        && current.project_id.as_deref() != Some(target)
     {
-        let mut there = current.clone();
-        there.project_id = Some(target.to_string());
-        if !may_edit_idea(&session, &there, &actor()).await? {
-            let why = "You can only view that project: after the move you cannot change this idea, or move it back.";
-            return Err(fail(409, "view_only_project", why, &Map::new()));
-        }
+        may_leave_for(&session, &current, target).await?;
     }
     let idea =
         space::assign_project(&session, &idea_id, body.project_id.as_deref(), Some(&actor())).await.map_err(caught)?;

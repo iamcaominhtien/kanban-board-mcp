@@ -354,6 +354,12 @@ async fn a_move_into_a_project_one_can_only_view_needs_a_yes() {
     assert_eq!(refused.detail()["code"], "view_only_project");
     assert_eq!(c.get(&format!("{API}/{i}")).await.json()["project_id"], json!(mine));
 
+    // Keep is the other way in
+    let keep = json!({"to": "exploring", "project_id": other});
+    let refused = mia.post(&format!("{API}/{i}/stage"), keep).await;
+    assert_eq!(refused.status, 409, "{}", refused.text());
+    assert_eq!(refused.detail()["code"], "view_only_project");
+
     let moved = mia.put(&path, json!({"project_id": other, "accept_view_only": true})).await;
     assert_eq!(moved.status, 200, "{}", moved.text());
     assert_eq!(moved.json()["project_id"], json!(other));

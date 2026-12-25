@@ -178,12 +178,12 @@ async fn credited(session: &Session, idea: &idea_ticket::Model, ai_member: Optio
     Err(fail(400, "not_an_ai_member", &format!("'{name}' is not an AI member"), &Map::new()))
 }
 
-/// Save text the AI wrote as a file in the idea's workspace folder. A file that is there is replaced only when the
 /// A system error without its "(os error 13)", which says nothing to a reader.
 fn without_code(error: &str) -> String {
     error.split(" (os error").next().unwrap_or(error).to_string()
 }
 
+/// Save text the AI wrote as a file in the idea's workspace folder. A file that is there is replaced only when the
 /// request says so (409 `file_exists` otherwise), and nothing is ever written outside the folder.
 pub(super) async fn post_workspace_save(
     Path(idea_id): Path<String>,

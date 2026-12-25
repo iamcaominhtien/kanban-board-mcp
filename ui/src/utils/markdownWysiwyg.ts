@@ -284,8 +284,8 @@ function formatInlineMarkdown(source: string): string {
   text = text.replace(/`([^`\n]+)`/g, (m, code: string) => keep(`<code>${escapeHtml(code)}</code>`, m));
 
   // `\[` is the mark itself, as the page shows it; it is saved with its backslash again. Not `\|`: a table's cell
-  // is written with that by itself.
-  text = text.replace(/\\([!-/:-@[-`{}~])/g, (m, mark: string) =>
+  // is written with that by itself. Not `\(` or `\)`: they may stand in a link's address.
+  text = text.replace(/\\([!-'*-/:-@[-`{}~])/g, (m, mark: string) =>
     keep(`<span data-md-esc="${escapeHtml(mark)}">${escapeHtml(mark)}</span>`, m),
   );
 
@@ -770,8 +770,8 @@ export function htmlToMarkdown(root: HTMLElement): string {
     const childrenText = Array.from(el.childNodes).map(serializeInline).join('');
 
     const escaped = el.getAttribute('data-md-esc');
-    // words typed at the end of it stay after the mark
-    if (escaped) return childrenText.startsWith(escaped) ? `\\${childrenText}` : childrenText;
+    // words typed beside it stay where they are, and the mark keeps its backslash
+    if (escaped) return childrenText.replace(escaped, () => `\\${escaped}`);
 
     switch (tag) {
       case 'strong':

@@ -42,7 +42,12 @@ export function ToolButton({
     const ws = workspace.data;
     if (ws && !ws.enabled) held = 'not set up';
     else if (ws)
-      held = ws.exists ? `${plural(ws.fileCount, 'file')} · ${formatBytesWhole(ws.totalBytes)}` : 'no folder yet';
+      held = ws.exists
+        ? `${plural(ws.fileCount, 'file')} · ${formatBytesWhole(ws.totalBytes)}`
+        : // one that was there and was removed by hand is not one still to be made
+          ws.made
+          ? 'the folder is gone'
+          : 'no folder yet';
   } else if (activity.data) held = plural(activity.data.counts.all ?? 0, 'change');
 
   return (

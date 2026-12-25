@@ -330,6 +330,8 @@ export interface StageMove {
   force?: boolean;
   via?: string;
   projectId?: string;
+  /** Yes to a `projectId` the person can only view. */
+  acceptViewOnly?: boolean;
   /** Takes the idea out of its project ("No project"). */
   clearProject?: boolean;
   tags?: string[];

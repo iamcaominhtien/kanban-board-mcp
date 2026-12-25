@@ -1692,13 +1692,18 @@ async fn a_keep_that_is_refused_saves_no_tags_however_close_the_other_move_comes
     let c = s.client();
     let p = id(&create_project(&c).await);
     let mut refused = 0;
-    for _ in 0..30 {
+    for turn in 0..30 {
         let path = format!("{API}/{}", id(&create_idea(&c, &p, json!({})).await));
         let stage = format!("{path}/stage");
-        let (keep, archive) = tokio::join!(
-            c.post(&stage, json!({"to": "exploring", "from": "inbox", "tags": ["kept"]})),
-            c.post(&stage, json!({"to": "archived", "from": "inbox", "archive_reason": "too_big"})),
-        );
+        let keeping = c.post(&stage, json!({"to": "exploring", "from": "inbox", "tags": ["kept"]}));
+        let archiving = c.post(&stage, json!({"to": "archived", "from": "inbox", "archive_reason": "too_big"}));
+        // each of the two is sent first every other time
+        let (keep, archive) = if turn % 2 == 0 {
+            tokio::join!(keeping, archiving)
+        } else {
+            let (archive, keep) = tokio::join!(archiving, keeping);
+            (keep, archive)
+        };
         assert!(keep.status < 300 || archive.status < 300, "{} {}", keep.text(), archive.text());
         if keep.status >= 300 {
             refused += 1;

@@ -214,17 +214,21 @@ export function IdeaProjectDialog({
   // said before the move: afterwards the person could not move it back
   const rights = useProjectRights(picked);
   const cannotEdit = picked !== idea.projectId && !rights.write;
+  // the server says so when this window's list of members is behind: the next press is the yes
+  const [told, setTold] = useState(false);
   const unsaved = !first && readShapeTurns(qc, idea.id).some(hasUnsavedEdits);
 
   async function submit() {
     setError(null);
     try {
-      await setProject.mutateAsync({ id: idea.id, projectId: picked, acceptViewOnly: cannotEdit || undefined });
+      await setProject.mutateAsync({ id: idea.id, projectId: picked, acceptViewOnly: cannotEdit || told || undefined });
       // the server clears its advice; the drafts waiting for Shape with AI are only in this window
       if (!first) qc.removeQueries({ queryKey: keptKey(idea.id) });
       onClose();
     } catch (e) {
-      setError(ideaRuleError(e).message);
+      const refused = ideaRuleError(e);
+      if (refused.code === 'view_only_project') setTold(true);
+      setError(refused.message);
     }
   }
 
@@ -480,6 +484,9 @@ export function KeepDialog({ idea, onClose, onDone }: DialogProps) {
   const suggestOnKeep = useSuggestOnKeep();
   const suggestions = useTagSuggestions(`${idea.title} ${idea.body || idea.description}`, idea.id).data ?? [];
   const tags = picked ?? (idea.tags.length ? idea.tags : suggestions.slice(0, KEEP_TAGS));
+  // said before the move, as in the project dialog
+  const rights = useProjectRights(projectId);
+  const cannotEdit = !!projectId && projectId !== idea.projectId && !rights.write;
 
   async function submit() {
     setError(null);
@@ -491,6 +498,7 @@ export function KeepDialog({ idea, onClose, onDone }: DialogProps) {
         via: 'Keep',
         projectId: projectId && projectId !== idea.projectId ? projectId : undefined,
         clearProject: (!projectId && !!idea.projectId) || undefined,
+        acceptViewOnly: cannotEdit || undefined,
         tags: tags.join() === idea.tags.join() ? undefined : tags,
       });
       onDone(moved('Keep', `Kept “${idea.title}”`, idea, kept));
@@ -513,6 +521,11 @@ export function KeepDialog({ idea, onClose, onDone }: DialogProps) {
       <div className="is-field">
         <span className="is-dlg-label">Project</span>
         <ProjectSelect dot value={projectId} onChange={setProjectId} />
+        {cannotEdit && (
+          <span role="alert" className="is-dlg-caution">
+            You can only view that project: after Keep you cannot change this idea, or move it back.
+          </span>
+        )}
         <span className="is-muted">Or “No project”. You can explore it either way, but promoting needs a project.</span>
       </div>
       <div className="is-field">
