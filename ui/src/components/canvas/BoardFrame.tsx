@@ -146,7 +146,10 @@ export function BoardFrame({
             title={board.name}
             src={entryUrl ?? undefined}
             tabIndex={interactive ? 0 : -1}
-            onLoad={onLoaded}
+            onLoad={(e) => {
+              e.currentTarget.dataset.loaded = '';
+              onLoaded?.();
+            }}
             data-testid="board-iframe"
             style={{
               display: 'block',

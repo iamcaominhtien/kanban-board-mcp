@@ -5,7 +5,8 @@ import reactHooks from 'eslint-plugin-react-hooks';
 import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
-  { ignores: ['dist', 'node_modules'] },
+  // The editing spike's test pages and the libraries they load are kept as they are
+  { ignores: ['dist', 'node_modules', 'src/components/canvas/edit/spike/fixtures'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {

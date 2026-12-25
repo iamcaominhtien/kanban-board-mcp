@@ -4,6 +4,8 @@
 
 > Words, states and conditions follow the code of branch `claude/ai-team-architecture-7a1efc`; the layout is designed here and is not the layout of the current screens. Names, ids, costs and times in the mock-ups are sample data. **Check the code before building from this: the file named in each part is the truth, not the picture.**
 
+> Since then the editor, editing by hand and viewing were redesigned: [canvas-redesign.md](canvas-redesign.md) replaces the parts it names, and [docs/specs/canvas.md](../../docs/specs/canvas.md) says what the code does now.
+
 ## SCREEN — AI V2
 
 ![SCREEN — AI V2](../images/canvas/01-screen-ai-v2.png)

@@ -420,14 +420,16 @@ export default {
       await c.getByTestId('orphan-notice').waitFor({ state: 'detached' });
     });
 
-    // Page B edits the page in its own editor and publishes (what the other person does in the conflict steps)
-    const publishFromB = async (markdown) => {
-      // A and B are one person here, and a person has one draft of a page: B would now and then go on from A's
-      // unpublished text and publish it as its own, so it starts from the published page every time
+    // Page B edits the page in its own editor and publishes (what the other person does in the conflict steps). Both
+    // pages are the same person here, who has one draft: B starts from the published page (no draft of A's left over)
+    // and opens the editor before A types, or it starts with A's text and publishes it as its own
+    const openEditorInB = async () => {
       const dropped = await b.request.delete(`${new URL(s.server.base).origin}/docs/pages/${pageId}/draft`);
       if (!dropped.ok()) throw new Error(`could not discard A's draft: ${dropped.status()}`);
       await b.getByRole('button', { name: 'Edit', exact: true }).click();
       await b.getByRole('textbox', { name: 'Page title' }).waitFor();
+    };
+    const publishFromB = async (markdown) => {
       await typeEnd(b, markdown);
       await b.getByTestId('publish').click();
       const d = b.getByRole('dialog', { name: 'Publish page' });
@@ -445,6 +447,7 @@ export default {
     const banner = () => a.getByTestId('conflict-banner');
 
     await s.step('A edits the page while B publishes a newer version: A\'s Publish ends in the conflict banner', async () => {
+      await openEditorInB();
       await editInA(body('Edit made in A.'));
       await publishFromB(body('Edit made in B.'));
       await a.getByTestId('publish').click();
@@ -475,8 +478,9 @@ export default {
     });
 
     await s.step('a second conflict: Reload drops A\'s edit and shows B\'s version', async () => {
-      await editInA(body('Second edit in A.'));
       await b.getByText('Edit made in A.').first().waitFor({ timeout: 10000 });
+      await openEditorInB();
+      await editInA(body('Second edit in A.'));
       await publishFromB(body('Second edit in B.'));
       await a.getByTestId('publish').click();
       await a.getByRole('dialog', { name: 'Publish page' }).getByRole('button', { name: /^Publish v\d+/ }).click();

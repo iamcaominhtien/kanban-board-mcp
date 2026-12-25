@@ -166,7 +166,7 @@ export function NotificationsHost({
         // open, reply
         if (row.kind === 'day_card') p.onOpenPage();
         else if (row.targetKind === 'canvas_thread' && typeof row.data?.canvasId === 'string')
-          canvasRef.current.openViewer({
+          canvasRef.current.present({
             id: row.data.canvasId,
             boardId: typeof row.data.boardId === 'string' ? row.data.boardId : undefined,
             threadId: row.targetId ?? undefined,

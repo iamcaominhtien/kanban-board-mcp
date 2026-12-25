@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Old hand edits</title>
+    <style>
+      body { margin: 0; padding: 32px; font-family: system-ui, sans-serif; }
+      #panel { border: 1px solid #dce6df; border-radius: 10px; padding: 20px; max-width: 420px; }
+      #panel h2 { color: #1e2a22; font-size: 20px; }
+      .item { padding: 8px 12px; margin: 6px 0; background: #eef3ef; }
+      button { padding: 8px 14px; }
+    </style>
+  <style data-kb-edits>
+  #panel > h2 { color: #2e6f40 !important; font-size: 28px !important; }
+  div.item { border-radius: 8px !important; }
+  #panel > div:nth-of-type(2) { background: #fff1c2 !important; }
+  button[data-testid="save"] { background: #2e6f40 !important; color: #ffffff !important; border: 0 !important; }
+  button[data-testid="save"]:hover { background: #276036 !important; }
+</style>
+  </head>
+  <body>
+    <div id="panel">
+      <h2>Settings</h2>
+      <div class="item">Name</div>
+      <div class="item">Language</div>
+      <button type="button" data-testid="save" style="margin-top: 8px">Save</button>
+    </div>
+</body>
+</html>

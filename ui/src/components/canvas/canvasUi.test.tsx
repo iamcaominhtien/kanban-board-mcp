@@ -6,8 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Canvas, CanvasBoard, CanvasDoc } from '../../api/canvases';
 import { ToastProvider } from '../Toast';
 import { BoardFrame } from './BoardFrame';
-import { CanvasContext, useCanvas, type CanvasApi } from './CanvasContext';
-import { CanvasProvider } from './CanvasProvider';
+import { CanvasContext, type CanvasApi } from './CanvasContext';
 import { CanvasEmbed } from './CanvasEmbed';
 import { StillCanvases } from './still';
 import { CanvasEditor } from './CanvasEditor';
@@ -107,7 +106,6 @@ function wrap(children: ReactNode, api?: Partial<CanvasApi>) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const canvasApi: CanvasApi = {
     openCanvas: vi.fn(() => Promise.resolve(null)),
-    openViewer: vi.fn(),
     present: vi.fn(),
     available: true,
     ...api,
@@ -145,67 +143,10 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-// ---- Present and the large view, through the real provider ----
-
-function OpenViewer() {
-  const api = useCanvas();
-  return (
-    <button type="button" onClick={() => api.openViewer({ id: 'cv_12345678' })}>
-      open the large view
-    </button>
-  );
-}
-function withProvider() {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return (
-    <QueryClientProvider client={qc}>
-      <ToastProvider>
-        <CanvasProvider>
-          <OpenViewer />
-        </CanvasProvider>
-      </ToastProvider>
-    </QueryClientProvider>
-  );
-}
-
-test('Present in the large view really presents (the viewer is replaced, not closed)', async () => {
-  render(withProvider());
-  fireEvent.click(screen.getByText('open the large view'));
-  await screen.findByTestId('canvas-viewer');
-  fireEvent.click(await screen.findByTitle('Present (P)'));
-  await screen.findByTestId('canvas-present');
-  expect(screen.queryByTestId('canvas-viewer')).toBeNull();
-  // leaving Present closes it
-  fireEvent.click(screen.getByTestId('present-exit'));
-  await waitFor(() => expect(screen.queryByTestId('canvas-present')).toBeNull());
-});
-
-test('the large view names each board under its picture in the filmstrip, the current one marked', async () => {
-  render(withProvider());
-  fireEvent.click(screen.getByText('open the large view'));
-  fireEvent.click(await screen.findByTestId('viewer-filmstrip-toggle'));
-  const strip = await screen.findByTestId('canvas-filmstrip');
-  const items = Array.from(strip.querySelectorAll('button'));
-  expect(items.map((b) => b.textContent)).toEqual(['Sign in', 'Sign in: phone']);
-  expect(items[0].getAttribute('aria-current')).toBe('true');
-  fireEvent.click(items[1]);
-  await waitFor(() => expect(items[1].getAttribute('aria-current')).toBe('true'));
-});
-
-test('the P key in the large view presents too', async () => {
-  render(withProvider());
-  fireEvent.click(screen.getByText('open the large view'));
-  await screen.findByTestId('canvas-viewer');
-  await screen.findByTitle('Present (P)');
-  fireEvent.keyDown(document.body, { key: 'p' });
-  await screen.findByTestId('canvas-present');
-  expect(screen.queryByTestId('canvas-viewer')).toBeNull();
-});
-
 // ---- the card in a text ----
 
 test('the embed shows the boards, the footer and the hover actions', async () => {
-  const api: Partial<CanvasApi> = { openViewer: vi.fn() };
+  const api: Partial<CanvasApi> = { present: vi.fn() };
   render(wrap(<CanvasEmbed id="cv_12345678" label="Login redesign" />, api));
   await screen.findByTestId('canvas-embed');
   expect(await screen.findByText('Login redesign')).toBeTruthy();
@@ -217,22 +158,22 @@ test('the embed shows the boards, the footer and the hover actions', async () =>
   expect(toolbar.textContent).toContain('Download');
   expect((screen.getByTestId('canvas-download') as HTMLAnchorElement).href).toContain('/canvases/cv_12345678/download');
   fireEvent.click(screen.getByTestId('canvas-view'));
-  expect(api.openViewer).toHaveBeenCalledWith({ id: 'cv_12345678', boardId: undefined, pageId: undefined });
+  expect(api.present).toHaveBeenCalledWith({ id: 'cv_12345678', boardId: undefined, pageId: undefined });
   fireEvent.click(screen.getByTestId('canvas-copy-link'));
   await waitFor(() =>
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith('![Login redesign](canvas:cv_12345678)'),
   );
 });
 
-test('one frame in a text is a working page: it takes the clicks, and View full size opens the large view', async () => {
-  const api: Partial<CanvasApi> = { openViewer: vi.fn() };
+test('one frame in a text is a working page: it takes the clicks, and View full size opens Present', async () => {
+  const api: Partial<CanvasApi> = { present: vi.fn() };
   render(wrap(<CanvasEmbed id="cv_12345678" label="Login redesign" boardId="b_aaaaaaaa" />, api));
   const stage = await screen.findByTestId('canvas-embed-stage');
   expect(stage.getAttribute('data-interactive')).toBe('true');
   fireEvent.click(stage);
-  expect(api.openViewer).not.toHaveBeenCalled();
+  expect(api.present).not.toHaveBeenCalled();
   fireEvent.click(screen.getByTestId('canvas-view'));
-  expect(api.openViewer).toHaveBeenCalledWith({ id: 'cv_12345678', boardId: 'b_aaaaaaaa', pageId: undefined });
+  expect(api.present).toHaveBeenCalledWith({ id: 'cv_12345678', boardId: 'b_aaaaaaaa', pageId: undefined });
 });
 
 test('a canvas that is only shown starts no page: pictures stand for its frames', async () => {
@@ -326,7 +267,24 @@ test('a view only person gets no tools to change anything', async () => {
   await screen.findByTestId('canvas-view-only');
   expect(screen.queryByTestId('canvas-done')).toBeNull();
   expect(screen.queryByTestId('canvas-tool-note')).toBeNull();
-  expect(screen.getByTestId('canvas-tool-comment')).toBeTruthy(); // they can comment where they can comment on the page
+  // the server takes no comment of a viewer, so none is offered
+  expect(screen.queryByTestId('canvas-tool-comment')).toBeNull();
+  cleanup();
+  // someone who may comment but not change this canvas (a member, on a canvas closed to changes)
+  handlers['GET /canvases/cv_12345678'] = () => reply({ ...CANVAS, canEdit: false });
+  render(
+    wrap(
+      <CanvasEditor
+        canvasId="cv_12345678"
+        request={{ ownerKind: 'ticket', ownerId: 'KAN-1' }}
+        me="user"
+        onClose={() => undefined}
+      />,
+    ),
+  );
+  await screen.findByTestId('canvas-view-only');
+  expect(screen.queryByTestId('canvas-tool-note')).toBeNull();
+  expect(screen.getByTestId('canvas-tool-comment')).toBeTruthy();
 });
 
 test('"someone saved in the meantime": the same item changed by both shows the card, and Load theirs takes the server plane', async () => {
@@ -393,12 +351,12 @@ test('when saving fails the canvas is kept as a draft on this computer', async (
   });
   const card = await screen.findByTestId('canvas-save-failed');
   expect(card.textContent).toContain('Could not save');
-  expect(card.textContent).toContain('kept as a draft on this computer');
+  expect(card.textContent).toContain('Your changes are kept on this computer');
   expect(localStorage.getItem('kanban-canvas-draft:cv_12345678')).toContain('b_aaaaaaaa');
   expect(screen.getByTestId('canvas-draft-kept')).toBeTruthy();
 });
 
-test('a board somebody else is editing has a blue ribbon and its Edit is off', async () => {
+test('a board somebody else is editing has a ribbon with the name, and what would change it is off', async () => {
   handlers['GET /canvases/cv_12345678'] = () =>
     reply({
       ...CANVAS,
@@ -426,8 +384,10 @@ test('a board somebody else is editing has a blue ribbon and its Edit is off', a
   );
   const ribbon = await screen.findByTestId('canvas-lock-ribbon');
   expect(ribbon.textContent).toContain('An Nguyen is editing');
-  const edit = await screen.findByTestId('canvas-board-edit');
-  expect((edit as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(await screen.findByTestId('canvas-board-menu-btn'));
+  const replace = screen.getByTestId('canvas-menu-replace');
+  expect(replace.getAttribute('aria-disabled')).toBe('true');
+  expect(replace.dataset.hint).toBe('An Nguyen is editing it.');
 });
 
 test('Try it in the editor lets the selected page take clicks, and Stop gives it back to the plane', async () => {
@@ -445,8 +405,9 @@ test('Try it in the editor lets the selected page take clicks, and Stop gives it
       />,
     ),
   );
-  const tryIt = (await screen.findByTestId('canvas-board-try')) as HTMLButtonElement;
-  expect(tryIt.disabled).toBe(false);
+  fireEvent.click(await screen.findByTestId('canvas-board-menu-btn'));
+  const tryIt = screen.getByTestId('canvas-board-try');
+  expect(tryIt.getAttribute('aria-disabled')).toBeNull();
   const frames = () => Array.from(document.querySelectorAll<HTMLIFrameElement>('iframe[data-testid=board-iframe]'));
   await waitFor(() => expect(frames().length).toBeGreaterThan(0));
   expect(frames().every((f) => f.style.pointerEvents === 'none')).toBe(true);
@@ -603,7 +564,7 @@ test('a refresh of the plane while the source is open does not drop and take the
   expect(calls.filter((c) => c.method === 'DELETE')).toHaveLength(0);
 });
 
-test('when the frame changed while the editor sat unlocked, the first edit loads the latest source instead of overwriting it', async () => {
+test('when the frame changed while the editor sat unlocked, the first edit asks and overwrites nothing', async () => {
   handlers['POST /canvases/cv_12345678/boards/b_aaaaaaaa/lock'] = () => reply({ holder: 'user' });
   let rev = 2;
   handlers['GET /canvases/cv_12345678/boards/b_aaaaaaaa/source'] = () =>
@@ -629,8 +590,11 @@ test('when the frame changed while the editor sat unlocked, the first edit loads
   await waitFor(() => expect(text.value).toBe('<h1>v2</h1>'));
   rev = 3; // the AI updated it meanwhile
   fireEvent.change(text, { target: { value: '<h1>mine</h1>' } });
-  await screen.findByTestId('canvas-source-notice');
+  // what was typed is kept in hand while the person picks
+  await screen.findByTestId('canvas-stale-draft');
   await waitFor(() => expect(text.value).toBe('<h1>v3</h1>'));
+  fireEvent.click(screen.getByRole('button', { name: 'Use what I typed' }));
+  expect(text.value).toBe('<h1>mine</h1>');
 });
 
 test('Ctrl Z does not undo or delete what other people did meanwhile', async () => {

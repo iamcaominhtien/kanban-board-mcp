@@ -5,6 +5,8 @@ Redesign reference for the Kanban Board app (React UI in `ui/`), exported from t
 - **Canvas (design source of truth):** https://claude.ai/artifact/B3jiFjnoEL9erRN7QYRHj2
 - **Canvas version exported:** `1794110641-1323` (82 desktop/web artboards; the newest — Docs comments, Diagrams, AI schedules, the two Preview boards, the two Settings boards (which replace the old Settings modal design), and the new Idea Space boards, the Sketch tool, AI where you work, the AI Team boards, the AI paused board, the AI Team Resources board, the AI accounts board, the Docs AI boards, the desktop menu bar, the guideline design, the Notifications board, the three AI wave boards the Story, Flow and Live commentary board and the AI sets up the commands board — are proposals; docs for earlier ones keep their original header version; docs for unchanged artboards keep their original header version, each `sha256` in the doc header and `MANIFEST.json` is authoritative) — see [`MANIFEST.json`](MANIFEST.json) for per-file sha256, size and export date.
 
+> The **Canvas redo** page (gh-376, version `1797981347-e0c9`) is a proposal waiting for approval: [screens and states](screens/canvas-redesign.md), [named values](foundations/canvas-redesign-values.md), [clickable prototype](prototype/canvas/index.html), made by [`scripts/canvas-redesign/`](scripts/canvas-redesign/README.md).
+
 > The canvas also has a **Mobile** page (iOS-first designs for every screen). Those artboards are not exported to this folder yet.
 
 ## Implementing from these docs
@@ -28,6 +30,7 @@ Each doc's header links to its source file and records the canvas version and sh
 ### Foundations
 
 - [Theme & Typography](foundations/theme-and-typography.md)
+- [Canvas redesign: named values](foundations/canvas-redesign-values.md)
 
 ### Components
 
@@ -75,6 +78,7 @@ Each doc's header links to its source file and records the canvas version and sh
 - [AI where you work — ticket chat, @mentions & editor](screens/ai-where-you-work.md)
 - [App loading](screens/app-loading.md)
 - [Canvas — boards, notes and comments on one large plane](screens/canvas.md)
+- [Canvas, redesigned: every screen and state (proposal)](screens/canvas-redesign.md)
 - [Desktop — menu bar (macOS, Windows)](screens/desktop-menu.md)
 - [Diagrams — draw.io](screens/diagrams-drawio.md)
 - [Docs — page actions & history](screens/docs-actions.md)

@@ -241,7 +241,9 @@ export function layoutChanges(base: CanvasDoc, now: CanvasDoc) {
     const after = new Map((now[list] as unknown as Item[]).map((i) => [i.id, i]));
     for (const [id, item] of after) {
       const old = before.get(id);
-      if (list === 'boards' && !old) continue; // a board is added with its content, not through a layout save
+      // a board is added with its content, not through a layout save; one without a revision is a deleted one that
+      // is being brought back, and the server still has its content
+      if (list === 'boards' && !old && item.rev !== undefined) continue;
       if (!old || !same(old, item)) (upsert[list] ??= []).push(item);
     }
     for (const id of before.keys()) if (!after.has(id)) remove.push(id);

@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Script-built content with components</title>
+    <style>body { margin: 0; padding: 32px; font-family: system-ui, sans-serif; background: #eef3ef; } ds-card { display: block; max-width: 420px; margin-bottom: 16px; }</style>
+    <link rel="stylesheet" data-kb-ds href="/canvases/spike/design-system.css?v=1">
+    <script defer data-kb-ds src="/canvases/spike/design-system.js?v=1"></script>
+    <script src="vendor/react.production.min.js"></script>
+    <script src="vendor/react-dom.production.min.js"></script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script>
+      const h = React.createElement;
+      const card = (title, text, action) =>
+        h('ds-card', { key: title }, h('span', { slot: 'title' }, title), h('p', null, text), h('ds-button', null, action));
+      ReactDOM.createRoot(document.getElementById('root')).render(
+        h(React.Fragment, null, h('h1', null, 'Projects'), card('Kanban', '12 open tickets', 'Open'), card('Docs', '4 pages', 'Read')),
+      );
+    </script>
+  </body>
+</html>

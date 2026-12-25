@@ -1,0 +1,75 @@
+/* The links of the open frame on the plane (boards MomentLinks, MomentLinks2). */
+.layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 5;
+}
+.arrow {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.arrow path {
+  fill: none;
+  stroke: var(--lk-accent);
+  stroke-width: 1.6;
+}
+.arrow > path {
+  stroke-dasharray: 6 5;
+}
+.pill {
+  position: absolute;
+  transform: translateX(-50%);
+  max-width: min(360px, 90%);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--lk-accent);
+  border-radius: 8px;
+  background: var(--lk-accent-soft);
+  color: var(--lk-text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.pill span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pill svg {
+  flex: none;
+}
+.pill:disabled {
+  cursor: default;
+}
+.pill.broken {
+  border-color: var(--lk-danger);
+  background: var(--lk-danger-soft);
+  color: var(--lk-danger);
+}
+.badge {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 20px;
+  height: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--lk-accent);
+  color: var(--lk-on-accent);
+  pointer-events: auto;
+}
+.badge.broken {
+  background: var(--lk-danger);
+  color: var(--lk-panel);
+}

@@ -148,7 +148,7 @@ make a test pass; change one only when the behavior was meant to change.
 ## `e2e/`
 
 A Playwright check of the real UI against the server: headless Chromium, one server per scenario on its own temporary
-folders, 42 scenarios and about 1,020 steps. Each server gets a stand-in AI (`fake-claude` behind a `claude` script on its
+folders, 50 scenarios and over 1,000 steps. Each server gets a stand-in AI (`fake-claude` behind a `claude` script on its
 `PATH`, a signed-in account, a sample git repository), so the AI screens run without tokens. It needs the built server
 and stand-in (`cargo build -p kanban-server -p kanban-mcp-stdio -p fake-claude`), the built UI (`cd ui && npm ci &&
 npm run build`) and Playwright installed globally (`NODE_PATH`).
@@ -164,7 +164,8 @@ npm run build`) and Playwright installed globally (`NODE_PATH`).
 | 22 | appearance, workspace, database wizard, MCP integrations, logs, keyboard, follow bell, notification settings |
 | 23–25 | a ticket's details (comments edited, deleted and restored, reopen undo), projects (edit name and colour, delete) and Stories, workspace and branches |
 | 26–28 | Docs page actions (duplicate, move, rename, delete), history, diffs and the search page, comments and live edits, offline |
-| 29–31 | canvases, sketches (`ai`), diagrams (a stand-in draw.io editor served by the scenario) |
+| 29 | the canvas editor: new canvas, pages and frames, zoom and map, keys and Escape, light and dark, notes, texts, arrows, the frame menu, comments, History, the code view (also in two tabs, with a lock), Present, embeds, Move to Docs, a Docs canvas page, Recently deleted and Undo, earlier versions and the notice after an AI change |
+| 30–31 | sketches (`ai`), diagrams (a stand-in draw.io editor served by the scenario) |
 | 32–34 | Idea Space: comments, research log, assumptions and test tickets, delete; capture, triage, merge, park, stages, promote, outcome; the Idea AI (`ai`: triage advice, Shape with AI, Draft with AI) |
 | 35–37 (`ai`) | AI runs that fail, hang, are stopped, retried, restarted or messaged, sessions, accounts; the assistants (Board AI chats and insights, editor AI, Docs AI Ask, Write and history); knowledge base, lessons, notes, role packs, plugins, the repository scan, schedules, worktrees, the team page |
 | 38 (`ai`) | a ticket's AI activity: the run card and the hand-over of its worktree (outputs to the Workspace, commit, the route changed per ticket, Merge, a conflict with main, discard) |
@@ -173,7 +174,11 @@ npm run build`) and Playwright installed globally (`NODE_PATH`).
 | 42 | tablet widths (1024×768, 768×1024) and both looks (Color, Black & white): no sideways page scroll, the key controls reachable, text contrast (WCAG AA) on the main screens |
 | 43 | accessibility: axe (WCAG 2.1 A/AA) on nine screens, a keyboard-only walk (ticket, Docs page, Settings, every dialog with Esc), focus visible, returned and in order |
 | 44–46 | rich Docs: highlights (select and highlight, the bubble, the list, Undo, limits, tablet and phone), links (to headings and blocks, the block hover card, the arrival mark, a gone block, Referenced by per block, `[[Page#` headings and blocks, search markers), states (save status, offline queue, merge and conflict by block, save failed, viewer) |
-| 47 | text kept: a word typed just before a reload (description, unsent comment), HTML comments in a page made from Markdown, numbered tasks as boxes |
+| 47 | a frame changed by hand on the canvas: into it and out, words, order, size, a thing placed freely, Undo to the first bytes; the rules of the earlier editor; a frame that draws itself (asked first, kept as it looks, its pin and its earlier version; a size alone keeps it running); a sign-in screen made from an empty frame with the insert list, with a picture, undone again; pictures that do not get in |
+| 47b | the Properties tab, the layers and arranging inside a frame: every field of a button and Undo to the first bytes; align and equal gaps to one pixel; one colour, then "Change all" in every frame; rename, move, hide, lock, group; copy into another frame; keys inside a frame and on the plane; an overridden value; a frame that draws itself; a frame somebody else has; six window sizes |
+| 47c | components and shared styles: a selection saved as a component, copies from the panel and the Insert list, hover in another frame, "Update copies" keeping each copy's words with one Undo; a shared colour and its Undo; an AI changing the styles meanwhile (Keep mine, Use theirs); deleting a component; one from another canvas; the panel's widths |
+| 47d | links between frames: set in the editor, followed in Present (also to another page, with Back), kept after a reload, in the download and after an AI wrote the frame again; a link to a deleted frame says so and the frame is brought back; the same links on a phone |
+| 48 | text kept: a word typed just before a reload (description, unsent comment), HTML comments in a page made from Markdown, numbered tasks as boxes |
 
 Not covered: the real draw.io editor (not in the checkout), a real Claude sign-in. The desktop-only parts (OS
 notifications, the dock/taskbar badge, the update flow) have their own check in `desktop/e2e`, run with
