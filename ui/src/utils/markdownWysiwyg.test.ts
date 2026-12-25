@@ -230,3 +230,10 @@ describe('code under a numbered item after a blank line', () => {
     expect(htmlToMarkdown(div)).toBe('1. step\n   ```\n   a\n       b\n   ```\n2. next');
   });
 });
+
+it('a ~~~ block that shows backtick fences stays one block, with what follows it', () => {
+  const d = document.createElement('div');
+  d.innerHTML = markdownToHtml('~~~\n```\n~~~\n\nafter');
+  expect(d.querySelectorAll('pre')).toHaveLength(1);
+  expect(htmlToMarkdown(d)).toBe('````\n```\n````\n\nafter');
+});
