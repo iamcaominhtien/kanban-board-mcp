@@ -165,3 +165,38 @@ describe('a mark written with its backslash (gh-428)', () => {
     expect(both(linked).saved).toBe(linked);
   });
 });
+
+describe('a code block inside a list item (gh-428)', () => {
+  const trip = (md: string) => {
+    const root = document.createElement('div');
+    root.innerHTML = markdownToHtml(md);
+    return htmlToMarkdown(root);
+  };
+  const code = (md: string) => {
+    const root = document.createElement('div');
+    root.innerHTML = markdownToHtml(md);
+    return Array.from(root.querySelectorAll('li pre'), (p) => p.textContent);
+  };
+  const F = '```';
+  const js = 'function f() {\n    return 1;\n}';
+  const block = (inset: number) =>
+    js
+      .split('\n')
+      .map((l) => ' '.repeat(inset) + l)
+      .join('\n');
+
+  it.each([
+    ['on a numbered task, set to the item', `1. [ ] ${F}js\n${block(3)}\n   ${F}\n2. [ ] next`],
+    ['on a numbered task, set to the fence', `1. [ ] ${F}js\n${block(7)}\n       ${F}\n2. [ ] next`],
+    ['on a bulleted task', `- [ ] ${F}js\n${block(2)}\n  ${F}\n- [ ] next`],
+    ['on a plain item', `- ${F}js\n${block(2)}\n  ${F}\n- next`],
+    ['under the words of an item', `- [x] step\n  ${F}js\n${block(2)}\n  ${F}\n- [ ] next`],
+  ])('stays in its item %s', (_, md) => {
+    const source = `${md}\n\ntail`;
+    expect(code(source)).toEqual([js]);
+    const saved = trip(source);
+    expect(code(saved)).toEqual([js]);
+    expect(saved).toContain('next\n\ntail');
+    expect(trip(saved)).toBe(saved);
+  });
+});

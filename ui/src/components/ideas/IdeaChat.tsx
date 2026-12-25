@@ -82,7 +82,7 @@ function ChatAnswerSave({ idea, msg, author }: { idea: Idea; msg: ChatMessage; a
       idea={idea}
       text={msg.text}
       aiMember={author ?? 'Board AI'}
-      onPostComment={() => comment({ id: idea.id, body: linkOutsidePictures(msg.text) })}
+      onPostComment={() => comment({ id: idea.id, body: linkOutsidePictures(msg.text), ai: true })}
       kept={kept}
       onKeep={(change) => {
         const next = { ...qc.getQueryData<AiSaved>(key), ...change };

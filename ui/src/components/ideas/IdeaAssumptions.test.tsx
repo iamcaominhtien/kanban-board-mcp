@@ -29,7 +29,7 @@ const h = vi.hoisted(() => {
         .then(on?.onSuccess, on?.onError);
     },
   });
-  return { ...calls, calls, mutation, evidence: [] as unknown[] };
+  return { ...calls, calls, mutation, evidence: [] as unknown[], comments: [] as unknown[] };
 });
 
 vi.mock('../../api/ideas', async (original) => ({
@@ -41,7 +41,12 @@ vi.mock('../../api/ideas', async (original) => ({
   useAddEvidence: h.mutation('addEvidence'),
   useDeleteEvidence: h.mutation('delEvidence'),
   useIdeaEvidence: () => ({ data: h.evidence, isSuccess: true }),
-  useIdeaComments: () => ({ data: [{ id: 'c9', author: 'Hoang Minh', body: 'Price first', createdAt: '2026-12-01' }] }),
+  useIdeaComments: () => ({
+    data: h.comments.length
+      ? h.comments
+      : [{ id: 'c9', author: 'Hoang Minh', body: 'Price first', createdAt: '2026-12-01' }],
+  }),
+  useEditComment: h.mutation('edit'),
 }));
 vi.mock('../../api/tickets', async (original) => ({
   ...(await original<typeof import('../../api/tickets')>()),
@@ -143,6 +148,7 @@ const open = () => click('Open the assumption');
 beforeEach(() => {
   Object.values(h.calls).forEach((f) => f.mockReset());
   h.evidence = [];
+  h.comments = [];
 });
 afterEach(() => {
   cleanup();
@@ -717,5 +723,19 @@ describe('use as evidence', () => {
     fireEvent.click(within(second).getByRole('button', { name: /^Remove / }));
     await Promise.resolve();
     expect(h.delEvidence).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a person edits a comment the AI wrote (gh-428)', () => {
+  it('turns its outside pictures into links, so none loads once the AI mark is gone', async () => {
+    h.comments = [{ id: 'c1', author: 'Hoang Minh', body: 'old ![p](http://probe.invalid/a.png)', ai: true }];
+    show('comments', []);
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Edit comment' }), {
+      target: { value: 'new ![p](http://probe.invalid/a.png)' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(h.edit).toHaveBeenCalled());
+    expect(h.edit.mock.calls[0][0].body).toBe('new ! [p](http://probe.invalid/a.png)');
   });
 });

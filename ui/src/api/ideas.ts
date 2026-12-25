@@ -562,8 +562,8 @@ export function useDeleteEvidence() {
 /** Mutation: comment on an idea. */
 export function useAddComment() {
   return useIdeaMutation(
-    async (v: { id: string; body: string }) =>
-      (await client.post<IdeaComment>(`${BASE}/${v.id}/comments`, { body: v.body })).data,
+    async (v: { id: string; body: string; ai?: boolean }) =>
+      (await client.post<IdeaComment>(`${BASE}/${v.id}/comments`, { body: v.body, ai: v.ai })).data,
   );
 }
 
