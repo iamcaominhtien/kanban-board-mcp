@@ -269,9 +269,15 @@ const ACTIVITY_KINDS: Record<string, { word: string; icon: IdeaIconName; tint: s
   link: { word: 'Linked', icon: 'link', tint: '#F1F3F1', ink: '#3A4A3E' },
   ai: { word: 'AI', icon: 'sparkle', tint: '#EFE8FB', ink: '#5B3AA6' },
   workspace: { word: 'Workspace', icon: 'folder', tint: '#F1F3F1', ink: '#3A4A3E' },
+  outcome: { word: 'Outcome', icon: 'target', tint: '#FEF6E7', ink: '#7A5A06' },
 };
 const STAGE_WORDS = new Set(['inbox', 'exploring', 'ready', 'building', 'parked', 'shipped', 'archived']);
-const STATE_WORDS = new Set(['untested', 'testing', 'validated', 'disproved']);
+const STATE_WORDS = new Set(['untested', 'testing', 'validated', 'disproved', 'low', 'medium', 'high']);
+
+// the answer to "did it work?" after shipping is stored as a stage entry and moves no stage
+const kindOf = (entry: IdeaActivityEntry) =>
+  entry.kind === 'stage' && typeof entry.meta?.outcome === 'string' ? 'outcome' : (entry.kind ?? '');
+const OUTCOME_WORDS: Record<string, string> = { worked: 'Worked', partly: 'Partly', no: 'Did not work' };
 
 /** A before or after value as a chip: a stage pill for a stage, a coloured chip for an assumption state. */
 function ValueChip({ value }: { value: string }) {
@@ -295,8 +301,10 @@ export function activityParts(entry: IdeaActivityEntry): {
   let label = entry.label;
   // the server keeps the first 60 characters of a quote or of an entry's text
   label = label.replace(/“([^”]{60})”/g, '“$1…”').replace(/^(Log entry \([a-z]+\): )(.{60})$/s, '$1$2…');
-  const word = ACTIVITY_KINDS[entry.kind ?? '']?.word;
+  const word = ACTIVITY_KINDS[kindOf(entry)]?.word;
   const meta = entry.meta ?? {};
+  if (kindOf(entry) === 'outcome')
+    return { subject: 'after shipping', to: OUTCOME_WORDS[String(meta.outcome)] ?? String(meta.outcome) };
   // the words of the readiness badge, not the stored state names
   if (entry.kind === 'readiness') {
     const name = (state: unknown) => READINESS_LABELS[state as ReadinessState] ?? String(state);
@@ -310,6 +318,8 @@ export function activityParts(entry: IdeaActivityEntry): {
   const named = entry.kind === 'assumption' && text ? /^Assumption (marked as \w+|.+)$/.exec(entry.label) : null;
   if (named) {
     const quoted = `“${text.length > 60 ? `${text.slice(0, 60)}…` : text}”`;
+    if (typeof meta.impactFrom === 'string' && typeof meta.impactTo === 'string')
+      return { subject: `impact of ${quoted}`, from: meta.impactFrom, to: meta.impactTo };
     if (named[1].startsWith('marked as') && typeof meta.to === 'string' && meta.to)
       return { subject: quoted, from: typeof meta.from === 'string' ? meta.from || undefined : undefined, to: meta.to };
     return { subject: `${named[1]} ${quoted}` };
@@ -423,7 +433,7 @@ export function IdeaActivityTab({ idea }: { idea: Idea }) {
           {g.items.map((i) => {
             const k = i.ai
               ? ACTIVITY_KINDS.ai
-              : (ACTIVITY_KINDS[i.kind ?? ''] ?? {
+              : (ACTIVITY_KINDS[kindOf(i)] ?? {
                   word: '',
                   icon: 'info' as IdeaIconName,
                   tint: '#F1F3F1',
@@ -440,7 +450,7 @@ export function IdeaActivityTab({ idea }: { idea: Idea }) {
                     {parts.ticket ? (
                       <b>Test ticket</b>
                     ) : (
-                      (ACTIVITY_KINDS[i.kind ?? '']?.word ?? '') && <b>{ACTIVITY_KINDS[i.kind ?? ''].word}</b>
+                      (ACTIVITY_KINDS[kindOf(i)]?.word ?? '') && <b>{ACTIVITY_KINDS[kindOf(i)].word}</b>
                     )}
                     {parts.subject && (
                       <span className="is-activity-subject" title={i.label}>

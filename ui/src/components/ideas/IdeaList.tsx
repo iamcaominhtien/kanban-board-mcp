@@ -7,7 +7,17 @@ import type { Project } from '../../types';
 import { useToast } from '../Toast';
 import { displayName } from '../docs/docsShared';
 import { ProjectSelect } from './TriageDialogs';
-import { AiChip, Demand, ReadinessBar, StagePill, ageLabel, backDate, sourceLine, warningLabel } from './ideaShared';
+import {
+  AiChip,
+  Demand,
+  ReadinessBar,
+  StagePill,
+  ageLabel,
+  backDate,
+  sourceLine,
+  warningLabel,
+  archivedBy,
+} from './ideaShared';
 import { IdeaIcon, type IdeaIconName } from './ideaIcons';
 
 export type StageFilter = 'active' | IdeaStage;
@@ -92,7 +102,8 @@ function TicketChip({ idea, onOpenTicket }: { idea: IdeaRow; onOpenTicket: (tick
 
 /** Title, warnings and what the row says about a parked or archived idea. */
 function IdeaTitle({ idea, children }: { idea: IdeaRow; children?: ReactNode }) {
-  const why = [idea.archiveReason && ARCHIVE_REASON_LABELS[idea.archiveReason], idea.archiveNote]
+  const by = idea.stage === 'archived' ? archivedBy(idea) : null;
+  const why = [idea.archiveReason && ARCHIVE_REASON_LABELS[idea.archiveReason], by && `by ${by}`, idea.archiveNote]
     .filter(Boolean)
     .join(' · ');
   return (

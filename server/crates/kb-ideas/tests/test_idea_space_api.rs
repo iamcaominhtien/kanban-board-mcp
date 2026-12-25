@@ -879,6 +879,21 @@ async fn test_activity_has_authors_kinds_and_filter_counts() {
     assert_eq!(bad.status, 422);
 }
 
+#[tokio::test]
+async fn an_impact_change_says_from_what_it_was_to_what() {
+    guard!("an_impact_change_says_from_what_it_was_to_what");
+    let s = Server::start().await;
+    let c = s.client();
+    let p = create_project(&c).await;
+    let i = id(&create_idea(&c, &id(&p), json!({})).await);
+    let a = id(&assumption(&c, &i, "They pay", "low").await);
+    let edited = c.patch(&format!("{API}/{i}/assumption-records/{a}"), json!({"impact": "high"})).await.json();
+    let entry = edited["activity_trail"].as_array().expect("trail").iter().rev();
+    let entry = entry.clone().find(|e| e["kind"] == "assumption").expect("entry");
+    assert_eq!(entry["label"], "Assumption edited");
+    assert_eq!((&entry["meta"]["impact_from"], &entry["meta"]["impact_to"]), (&json!("low"), &json!("high")));
+}
+
 // ── promote and the ticket side ────────────────────────────────────────────
 
 #[tokio::test]

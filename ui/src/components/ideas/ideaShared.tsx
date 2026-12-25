@@ -6,6 +6,15 @@ import { Avatar } from '../docs/docsShared';
 import { IdeaIcon, STAGE_ICONS, type IdeaIconName } from './ideaIcons';
 import './ideas.css';
 
+/** Who archived an idea, as Activity names them; null when the trail does not say (a merge, or an old idea). */
+export function archivedBy(idea: Pick<Idea, 'activityTrail'>): string | null {
+  const entry = [...(idea.activityTrail ?? [])]
+    .reverse()
+    .find((e) => e.kind === 'stage' && e.meta?.to === 'archived' && !e.meta.undo);
+  if (!entry?.author) return null;
+  return entry.author === 'user' ? 'you' : entry.author === 'agent' ? 'an AI agent' : entry.author;
+}
+
 /** Pill with the stage's icon and name, coloured by stage. */
 export function StagePill({ stage, icon = STAGE_ICONS[stage] }: { stage: IdeaStage; icon?: IdeaIconName }) {
   return (

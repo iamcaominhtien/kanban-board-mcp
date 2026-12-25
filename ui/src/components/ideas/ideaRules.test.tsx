@@ -2,7 +2,15 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { AssumptionImpact, AssumptionState, IdeaActivityEntry, IdeaReadiness } from '../../types/idea';
 import { activityParts } from './IdeaDiscussion';
-import { ReadinessBadge, longAge, openSentence, readySentence, sourceLine, statusLabel } from './ideaShared';
+import {
+  archivedBy,
+  ReadinessBadge,
+  longAge,
+  openSentence,
+  readySentence,
+  sourceLine,
+  statusLabel,
+} from './ideaShared';
 import { sourceName } from './ideaSource';
 
 const entry = (e: Partial<IdeaActivityEntry>): IdeaActivityEntry => ({
@@ -177,5 +185,30 @@ describe('what the board did by itself (gh-428)', () => {
       expect(activityParts(entry({ kind, label: 'Added: **bold** [text](https://a.com)' })).subject).toBe(
         'Added: bold text',
       );
+  });
+});
+
+describe('what Activity and an archived idea say (gh-390, K6 and K12)', () => {
+  it('names a changed impact and an outcome answer for what they are', () => {
+    const impact = activityParts(
+      entry({
+        kind: 'assumption',
+        label: 'Assumption edited',
+        meta: { assumptionText: 'They pay', impactFrom: 'low', impactTo: 'high' },
+      }),
+    );
+    expect(impact).toEqual({ subject: 'impact of “They pay”', from: 'low', to: 'high' });
+    const answer = activityParts(
+      entry({ kind: 'stage', label: 'Outcome after shipping: partly', meta: { outcome: 'partly' } }),
+    );
+    expect(answer).toEqual({ subject: 'after shipping', to: 'Partly' });
+  });
+
+  it('knows who archived an idea last, and says nothing when the trail does not', () => {
+    const archive = (author: string) => entry({ kind: 'stage', author, meta: { from: 'inbox', to: 'archived' } });
+    expect(archivedBy({ activityTrail: [archive('An'), archive('Mia')] })).toBe('Mia');
+    expect(archivedBy({ activityTrail: [archive('user')] })).toBe('you');
+    expect(archivedBy({ activityTrail: [entry({ kind: 'merge', author: 'Mia' })] })).toBeNull();
+    expect(archivedBy({ activityTrail: [] })).toBeNull();
   });
 });
