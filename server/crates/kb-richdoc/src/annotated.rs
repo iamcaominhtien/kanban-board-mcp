@@ -440,7 +440,7 @@ fn markdown_held(node_type: &str) -> &'static [&'static str] {
         "codeBlock" => &["language"],
         "orderedList" => &["start", "type"],
         "taskItem" | "listItem" => &["checked"],
-        "image" => &["src", "alt", "title", "width"],
+        "image" => &["src", "alt", "title", "width", "href"],
         "callout" => &["kind"],
         "diagram" | "sketch" => &["id", "label"],
         "canvas" => &["id", "label", "fragment"],

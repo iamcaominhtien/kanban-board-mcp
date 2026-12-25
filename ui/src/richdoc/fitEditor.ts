@@ -9,11 +9,10 @@
 
 import type { JSONContent } from '@tiptap/core';
 
-/** The link around a picture, which a block cannot carry: it stays as a linked address under the picture. */
-function linkOf(image: JSONContent): JSONContent[] {
-  const link = image.marks?.find((m) => m.type === 'link');
-  const href = link?.attrs?.href;
-  return typeof href === 'string' && href ? [{ type: 'text', text: href, marks: [link!] }] : [];
+/** The attributes of a picture block: a link mark around the picture, which a block cannot carry, is its `href`. */
+function attrsOf(image: JSONContent): JSONContent['attrs'] {
+  const href = image.marks?.find((m) => m.type === 'link')?.attrs?.href;
+  return typeof href === 'string' && href ? { ...image.attrs, href } : image.attrs;
 }
 
 /** The blocks a paragraph or heading with pictures in it becomes, in reading order. */
@@ -32,7 +31,7 @@ function split(node: JSONContent): JSONContent[] {
       .map((n, i) => {
         if (n.type !== 'text' || !ends.includes(i)) return n;
         const text = (n.text ?? '').replace(i === 0 ? /^ +/ : /(?!)/, '');
-        return { ...n, text: i === run.length - 1 ? text.replace(/ +$/, '') : text };
+        return { ...n, text: i === run.length - 1 ? text.replace(/\s+$/, '') : text };
       })
       .filter((n) => n.type !== 'text' || n.text);
     // the first piece stays the block it was (a comment or link points at its id); what follows is plain text
@@ -46,8 +45,7 @@ function split(node: JSONContent): JSONContent[] {
       continue;
     }
     flush();
-    out.push({ type: 'image', attrs: child.attrs });
-    run.push(...linkOf(child));
+    out.push({ type: 'image', attrs: attrsOf(child) });
   }
   flush();
   return out;

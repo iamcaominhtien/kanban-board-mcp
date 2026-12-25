@@ -42,6 +42,7 @@ import {
   Underline,
   Video,
   richLink,
+  richParagraph,
 } from '../../../../richdoc/extensions';
 
 export interface ExtensionOptions {
@@ -113,7 +114,10 @@ export function buildExtensions(opts: ExtensionOptions): AnyExtension[] {
       listItem: false,
       // the link comes from richLink: the same extension, storing only href and title (schema.json)
       link: false,
+      // richParagraph: the same node, which also reads a linked picture
+      paragraph: false,
     }),
+    richParagraph(),
     richLink({
       openOnClick: false,
       autolink: true,

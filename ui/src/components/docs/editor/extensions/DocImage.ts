@@ -1,6 +1,7 @@
 import Image from '@tiptap/extension-image';
+import { pictureLinkAddress } from '../../../../utils/linkAddress';
 
-/** Image whose width round-trips as `![alt|480](url)`. */
+/** Image whose width round-trips as `![alt|480](url)`, and its link as `[![alt](url)](address)`. */
 export const DocImage = Image.extend({
   addAttributes() {
     const parent = this.parent?.() as Record<string, object> | undefined;
@@ -35,6 +36,7 @@ export const DocImage = Image.extend({
   renderMarkdown(node) {
     const a = node.attrs ?? {};
     const alt = `${a.alt ?? ''}${a.width ? `|${a.width}` : ''}`;
-    return `![${alt}](${a.src ?? ''}${a.title ? ` "${a.title}"` : ''})`;
+    const picture = `![${alt}](${a.src ?? ''}${a.title ? ` "${a.title}"` : ''})`;
+    return a.href ? `[${picture}](${pictureLinkAddress(String(a.href))})` : picture;
   },
 }).configure({ inline: false, allowBase64: false });

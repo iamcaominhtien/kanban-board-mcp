@@ -2,7 +2,9 @@
 //! `@tiptap/markdown`'s serializer (mark boundaries, escaping), then `cleanEditorMarkdown` and `compactMarkdown`.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::OnceLock;
 
+use regex::Regex;
 use serde_json::{Map, Value};
 
 use super::build::PM_MARK_RANK;
@@ -987,7 +989,9 @@ impl Writer {
                 let src = js_num(attr(node, "src"));
                 let title = attr(node, "title");
                 let title = if truthy(title) { format!(" \"{}\"", js_num(title)) } else { String::new() };
-                format!("![{alt}{w}]({src}{title})")
+                let picture = format!("![{alt}{w}]({src}{title})");
+                let href = attr(node, "href");
+                if truthy(href) { format!("[{picture}]({})", picture_link_address(&js_num(href))) } else { picture }
             }
             "table" => {
                 if has_merged_cells(node) {
@@ -1357,60 +1361,138 @@ fn is_fence_line(line: &str) -> bool {
     t.starts_with("```") || t.starts_with("~~~")
 }
 
-/// `cleanEditorMarkdown`: undo the editor's `&amp;`, `&lt;` and `&gt;` outside code.
+/// `pictureLinkAddress`: a picture's link as `[![alt](picture)](address)` can hold it.
+///
+/// Parentheses in pairs stay; with one that has no partner, or pairs inside pairs, all of them are percent-encoded,
+/// as is white space, or the address would be cut there.
+fn picture_link_address(href: &str) -> String {
+    let mut depth = 0i32;
+    let mut paired = true;
+    for c in href.chars() {
+        depth += match c {
+            '(' => 1,
+            ')' => -1,
+            _ => 0,
+        };
+        if !(0..=1).contains(&depth) {
+            paired = false;
+            break;
+        }
+    }
+    let encode_parens = !paired || depth != 0;
+    let mut out = String::with_capacity(href.len());
+    for c in trim(href).chars() {
+        if is_space(c) || (encode_parens && matches!(c, '(' | ')')) {
+            let mut buf = [0u8; 4];
+            for byte in c.encode_utf8(&mut buf).bytes() {
+                out.push_str(&format!("%{byte:02X}"));
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// One attribute of a tag, as marked (CommonMark) reads it.
+const ATTRIBUTE: &str = r#"\s+[A-Za-z_:][A-Za-z0-9_.:-]*(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?"#;
+
+/// The patterns of `readsAsTag`, each read from just after a `<`.
+struct TagRules {
+    /// A whole tag or autolink.
+    tag: Regex,
+    /// A tag the line ends in the middle of.
+    open: Regex,
+    /// What HTML may start a block with at the start of a line.
+    block_start: Regex,
+    /// `<!--`, `<!DOCTYPE`, `<![CDATA[` and `<?`.
+    declaration: Regex,
+    /// A line that so far holds only the markers of a quote, a list item or a heading.
+    only_markers: Regex,
+}
+
+fn tag_rules() -> &'static TagRules {
+    static RULES: OnceLock<TagRules> = OnceLock::new();
+    let re = |p: &str| Regex::new(p).expect("a fixed pattern");
+    RULES.get_or_init(|| TagRules {
+        tag: re(&format!(
+            r"^(?:/[A-Za-z][A-Za-z0-9_:-]*\s*>|[A-Za-z][A-Za-z0-9_:-]*(?:{ATTRIBUTE})*\s*/?>|[A-Za-z][A-Za-z0-9+.-]{{1,31}}:[^\s<>]*>|[A-Za-z0-9_.!#$%&'*+/=?^`{{|}}~-]+@[A-Za-z0-9_.-]+>)"
+        )),
+        open: re(&format!(
+            r#"^/?[A-Za-z][A-Za-z0-9_:-]*(?:{ATTRIBUTE})*(?:\s+[A-Za-z0-9_.:-]+\s*=\s*["'][^"'>]*)?\s*/?$"#
+        )),
+        block_start: re(r"^/?[A-Za-z][A-Za-z0-9_-]*(?:[\s/>]|$)"),
+        declaration: re(r"^(?:!(?:--|\[CDATA\[|[A-Za-z])|\?)"),
+        only_markers: re(r"^[\s>]*(?:(?:[-*+]|[0-9]+[.)]|#{1,6})\s+)?$"),
+    })
+}
+
+fn decoded(s: &str) -> String {
+    s.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+}
+
+/// Whether the `<` written between `before` and `after` must stay `&lt;`: raw, it would be read as HTML and not as the
+/// text typed. `closed_later`: a later line of the same paragraph holds a `>`.
+fn reads_as_tag(before: &str, after: &str, closed_later: bool) -> bool {
+    let rules = tag_rules();
+    let rest = decoded(after);
+    rules.declaration.is_match(&rest)
+        || rules.tag.is_match(&rest)
+        || (rules.only_markers.is_match(before) && rules.block_start.is_match(&rest))
+        || (closed_later && rules.open.is_match(&rest))
+}
+
+/// Undoes the entities of `line[from..to]`, a stretch outside code.
+fn unescape_part(line: &str, from: usize, to: usize, closed_later: bool) -> String {
+    let part = &line[from..to];
+    let mut a = String::with_capacity(part.len());
+    let mut done = 0;
+    for (i, entity) in part.match_indices("&lt;") {
+        a.push_str(&part[done..i]);
+        let stays = reads_as_tag(&line[..from + i], &line[from + i + entity.len()..], closed_later);
+        a.push_str(if stays { entity } else { "<" });
+        done = i + entity.len();
+    }
+    a.push_str(&part[done..]);
+    a.replace("&gt;", ">").replace("&amp;", "&")
+}
+
+/// `cleanEditorMarkdown`: undo the editor's `&amp;`, `&lt;` and `&gt;` outside code, but for a `<` that would be read
+/// as a tag or a comment.
 pub fn clean_editor_markdown(md: &str) -> String {
+    let lines: Vec<&str> = md.split('\n').collect();
+    // for each line, whether a later line of its paragraph holds a `>` (a quote's own markers aside)
+    let mut closed_later = vec![false; lines.len()];
+    for i in (0..lines.len().saturating_sub(1)).rev() {
+        let next = lines[i + 1].trim_start_matches(|c: char| c == '>' || is_space(c));
+        closed_later[i] = !next.is_empty() && (closed_later[i + 1] || next.contains('>') || next.contains("&gt;"));
+    }
     let mut out: Vec<String> = Vec::new();
     let mut fenced = false;
-    for line in md.split('\n') {
+    for (n, line) in lines.iter().enumerate() {
         if is_fence_line(line) {
             fenced = !fenced;
-            out.push(line.to_string());
+            out.push((*line).to_string());
         } else if fenced {
-            out.push(line.to_string());
+            out.push((*line).to_string());
         } else {
             let mut s = String::with_capacity(line.len());
-            let mut rest = line;
+            let mut at = 0;
             loop {
-                match rest.find('`') {
-                    Some(a) => match rest[a + 1..].find('`') {
-                        Some(b) => {
-                            s.push_str(&unescape_entities(&rest[..a]));
-                            s.push_str(&rest[a..a + 1 + b + 1]);
-                            rest = &rest[a + b + 2..];
-                        }
-                        None => {
-                            s.push_str(&unescape_entities(rest));
-                            break;
-                        }
-                    },
-                    None => {
-                        s.push_str(&unescape_entities(rest));
-                        break;
-                    }
-                }
+                let code =
+                    line[at..].find('`').and_then(|a| line[at + a + 1..].find('`').map(|b| (at + a, at + a + b + 2)));
+                let Some((open, close)) = code else {
+                    s.push_str(&unescape_part(line, at, line.len(), closed_later[n]));
+                    break;
+                };
+                s.push_str(&unescape_part(line, at, open, closed_later[n]));
+                s.push_str(&line[open..close]);
+                at = close;
             }
             out.push(s);
         }
     }
     out.join("\n")
-}
-
-fn unescape_entities(s: &str) -> String {
-    // &lt; not followed by [A-Za-z/!?] → <, then &gt; → >, then &amp; → &
-    let mut a = String::with_capacity(s.len());
-    let mut rest = s;
-    while let Some(i) = rest.find("&lt;") {
-        a.push_str(&rest[..i]);
-        let after = &rest[i + 4..];
-        if after.chars().next().is_some_and(|c| c.is_ascii_alphabetic() || matches!(c, '/' | '!' | '?')) {
-            a.push_str("&lt;");
-        } else {
-            a.push('<');
-        }
-        rest = after;
-    }
-    a.push_str(rest);
-    a.replace("&gt;", ">").replace("&amp;", "&")
 }
 
 /// `compactMarkdown`: compact tables, single blank lines (fenced code untouched).

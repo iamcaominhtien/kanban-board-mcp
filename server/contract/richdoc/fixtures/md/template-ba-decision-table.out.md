@@ -7,7 +7,7 @@ What the table decides, in one sentence. Link the ticket and the spec.
 One row per combination that matters. Write every column; "any" (–) only when the condition truly does not change
 the outcome. A row is one acceptance criterion and one test case.
 
-| # | &lt;condition 1> | &lt;condition 2> | &lt;condition 3> | Outcome |
+| # | <condition 1> | <condition 2> | <condition 3> | Outcome |
 | --- | --- | --- | --- | --- |
 | 1 | yes | yes | – | &lt;result> |
 | 2 | yes | no | yes | &lt;result> |

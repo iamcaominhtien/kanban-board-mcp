@@ -31,9 +31,10 @@ import { buildExtensions } from '../components/docs/editor/extensions';
 import { BulletList } from '@tiptap/extension-list';
 import { listAsList } from '../components/docs/editor/extensions/numbered';
 import { listFences } from './listFences';
+import { fitEditor } from './fitEditor';
 import { resolveOrigin } from '../api/resolveOrigin';
 import { cleanEditorMarkdown } from '../utils/docsMarkdown';
-import { markdownAddress } from '../utils/linkAddress';
+import { markdownAddress, pictureLinkAddress } from '../utils/linkAddress';
 import { canonicalDoc, editorSchema } from '.';
 import { stripBlockIds } from './ids';
 
@@ -484,8 +485,15 @@ function normal(node: JSONContent): unknown {
   return { ...own, content: out };
 }
 
+/** A picture's link as it is written is the same link (`a b` is stored as `a%20b`). */
+function asWritten(node: JSONContent): JSONContent {
+  const href = node.type === 'image' ? node.attrs?.href : null;
+  if (href) return { ...node, attrs: { ...node.attrs, href: pictureLinkAddress(String(href)) } };
+  return node.content ? { ...node, content: node.content.map(asWritten) } : node;
+}
+
 const canonical = (blocks: JSONContent[]) =>
-  canonicalDoc(stripBlockIds({ type: 'doc', content: blocks })).content ?? [];
+  canonicalDoc(stripBlockIds({ type: 'doc', content: blocks.map(asWritten) })).content ?? [];
 const sameBlocks = (a: JSONContent[], b: JSONContent[]) =>
   JSON.stringify(canonical(a).map(normal)) === JSON.stringify(canonical(b).map(normal));
 
@@ -676,6 +684,15 @@ const trimLines = (text: string) => text.replace(/^(?:[ \t]*\n)+|\s+$/g, '');
 /** What a written block reads back as, by the reader that opens pages. */
 const reread = (text: string) => readBlocks(fenced(text.split('\n')));
 
+/**
+ * Whether `text` opens as this block in the editor, which takes a picture inside a line as a block of its own: the
+ * line under a list item's words that holds a picture needs no marker.
+ */
+function opensAs(text: string, block: JSONContent): boolean {
+  const read = reread(text);
+  return sameBlocks(read, [block]) || sameBlocks(fitEditor({ type: 'doc', content: read }).content ?? [], [block]);
+}
+
 /** The marker that gives back what `text` alone does not, with the text; null when that cannot be read back. */
 function withMarker(block: JSONContent, text: string): string | null {
   const back = canonical(parsePlain(text));
@@ -687,7 +704,7 @@ function withMarker(block: JSONContent, text: string): string | null {
     if (JSON.stringify(own.attrs?.[k]) !== JSON.stringify(from[k])) attrs[k] = own.attrs?.[k] ?? null;
   const type = own.type === 'pullQuote' ? 'pullQuote' : null;
   const out = Object.keys(attrs).length || type ? `${marker(type, own.type ?? '', attrs)}\n${text}` : text;
-  return sameBlocks(reread(out), [block]) ? out : null;
+  return opensAs(out, block) ? out : null;
 }
 
 /** A callout's title stays on the `> [!KIND]` line, where every reader sees it; `titled` tells it from the first line of the text. */
@@ -704,7 +721,7 @@ function writeTitled(block: JSONContent, text: string): string | null {
     `${body[0]} ${title}`,
     ...body.slice(1),
   ].join('\n');
-  return sameBlocks(reread(out), [block]) ? out : null;
+  return opensAs(out, block) ? out : null;
 }
 
 /** An empty line between two blocks, which Markdown would drop. */

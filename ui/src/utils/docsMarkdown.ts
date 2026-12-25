@@ -423,32 +423,74 @@ export function remarkDocs(options?: RemarkDocsOptions) {
   };
 }
 
+// marked's (CommonMark's) inline tag and `<address>` rules
+const ATTRIBUTE = String.raw`\s+[A-Za-z_:][\w.:-]*(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>\x60]+))?`;
+/** A whole tag or autolink, read from just after its `<`. */
+const TAG = new RegExp(
+  String.raw`^(?:/[A-Za-z][\w:-]*\s*>|[A-Za-z][\w:-]*(?:${ATTRIBUTE})*\s*/?>|[A-Za-z][A-Za-z0-9+.-]{1,31}:[^\s<>]*>|[\w.!#$%&'*+/=?^\x60{|}~-]+@[\w.-]+>)`,
+);
+/** A tag the line ends in the middle of: it may be closed on a later one. */
+const TAG_OPEN = new RegExp(String.raw`^/?[A-Za-z][\w:-]*(?:${ATTRIBUTE})*(?:\s+[\w.:-]+\s*=\s*["'][^"'>]*)?\s*/?$`);
+/** What HTML may start a block with at the start of a line, closed or not. */
+const BLOCK_START = /^\/?[A-Za-z][\w-]*(?=[\s/>]|$)/;
+/** `<!--`, `<!DOCTYPE`, `<![CDATA[` and `<?`, which may take the rest of the page with them. */
+const DECLARATION = /^(?:!(?:--|\[CDATA\[|[A-Za-z])|\?)/;
+/** A line that so far holds only the markers of a quote, a list item or a heading: HTML can start a block there. */
+const ONLY_MARKERS = /^[\s>]*(?:(?:[-*+]|\d+[.)]|#{1,6})\s+)?$/;
+
+const decoded = (s: string) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+
+/**
+ * Whether the `<` written before `after` must stay `&lt;`: raw, it would be read as HTML and not as the text typed.
+ * `x<y` with nothing to close it is text to every reader.
+ * @param before - The line up to the `<`.
+ * @param after - The line after it.
+ * @param closedLater - Whether a later line of the same paragraph holds a `>`.
+ */
+function readsAsTag(before: string, after: string, closedLater: boolean): boolean {
+  const rest = decoded(after);
+  if (DECLARATION.test(rest) || TAG.test(rest)) return true;
+  if (ONLY_MARKERS.test(before) && BLOCK_START.test(rest)) return true;
+  return closedLater && TAG_OPEN.test(rest);
+}
+
 /**
  * Undo the HTML escaping the editor's Markdown serializer applies to text: `&` comes out as `&amp;` (and `<`, `>`
  * as `&lt;`, `&gt;`), which would end up in the stored page and change heading slugs. Code spans and fenced code
- * are left as they are, and a `<` that would start a tag stays escaped.
+ * are left as they are, and a `<` that would be read as a tag or a comment stays escaped ({@link readsAsTag}).
  * @param md - Markdown from `editor.getMarkdown()`.
  */
 export function cleanEditorMarkdown(md: string): string {
-  const unescape = (s: string) =>
+  const lines = md.split('\n');
+  // for each line, whether a later line of its paragraph holds a `>` (a quote's own markers aside)
+  const closedLater = new Array<boolean>(lines.length).fill(false);
+  for (let i = lines.length - 2; i >= 0; i -= 1) {
+    const next = lines[i + 1].replace(/^[\s>]*/, '');
+    closedLater[i] = next !== '' && (closedLater[i + 1] || /&gt;|>/.test(next));
+  }
+  const unescape = (s: string, line: string, at: number, later: boolean) =>
     s
-      .replace(/&lt;(?![A-Za-z/!?])/g, '<')
+      .replace(/&lt;/g, (entity, i: number) =>
+        readsAsTag(line.slice(0, at + i), line.slice(at + i + entity.length), later) ? entity : '<',
+      )
       .replace(/&gt;/g, '>')
       .replace(/&amp;/g, '&');
   const out: string[] = [];
   let fenced = false;
-  for (const line of md.split('\n')) {
+  for (const [n, line] of lines.entries()) {
     if (/^\s*(```|~~~)/.test(line)) {
       fenced = !fenced;
       out.push(line);
     } else if (fenced) out.push(line);
-    else
-      out.push(
-        line
-          .split(/(`[^`]*`)/)
-          .map((part, i) => (i % 2 ? part : unescape(part)))
-          .join(''),
-      );
+    else {
+      let at = 0;
+      const parts = line.split(/(`[^`]*`)/).map((part, i) => {
+        const from = at;
+        at += part.length;
+        return i % 2 ? part : unescape(part, line, from, closedLater[n]);
+      });
+      out.push(parts.join(''));
+    }
   }
   return out.join('\n');
 }
