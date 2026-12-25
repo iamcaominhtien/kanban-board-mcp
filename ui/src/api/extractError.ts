@@ -13,8 +13,16 @@ export function extractError(err: unknown): string {
       const messages = detail.map((d) => d?.msg).filter((m) => typeof m === 'string');
       if (messages.length) return messages.join('. ');
     }
-    const text = [detail, e?.response?.data?.traceback, e?.message].find((t) => t && typeof t === 'string');
-    return text ?? 'Unknown error';
+    const text = [detail, e?.message].find((t) => t && typeof t === 'string');
+    return plain(text ?? 'Unknown error');
   }
   return String(err);
+}
+
+/** The words of the request library and of the browser say nothing to a reader: these say what happened. */
+function plain(text: string): string {
+  if (/^(Network Error|Failed to fetch|timeout of \d+ms exceeded)$/.test(text))
+    return 'The server did not answer. Check that it is running, then try again.';
+  const status = /^Request failed with status code (\d+)$/.exec(text)?.[1];
+  return status ? `The server could not do it (error ${status}).` : text;
 }

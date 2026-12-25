@@ -12,4 +12,11 @@ describe('extractError', () => {
     expect(extractError(refused({ odd: 1 }))).toBe('Request failed');
     expect(extractError('plain')).toBe('plain');
   });
+
+  it('says in plain words what the request library and a crash say in theirs', () => {
+    expect(extractError(new Error('Network Error'))).toMatch(/^The server did not answer\./);
+    expect(extractError(new Error('timeout of 15000ms exceeded'))).toMatch(/^The server did not answer\./);
+    const crashed = { message: 'Request failed with status code 500', response: { data: { traceback: 'at x.rs:1' } } };
+    expect(extractError(crashed)).toBe('The server could not do it (error 500).');
+  });
 });
