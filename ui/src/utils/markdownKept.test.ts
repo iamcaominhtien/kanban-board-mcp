@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import { editorSchema } from '../richdoc';
-import { docToKept, keptToDoc } from '../richdoc/kept';
+import { docToKept, keptSchema, keptToDoc } from '../richdoc/kept';
 import { htmlToMarkdown, markdownToHtml } from './markdownWysiwyg';
 
 /** What a save of a ticket description writes after its editor read `md`. */
@@ -12,7 +12,7 @@ function ticket(md: string): string {
 }
 
 /** What a save of an idea's page writes after its editor read `md`. */
-const page = (md: string) => docToKept(editorSchema().nodeFromJSON(keptToDoc(md)));
+const page = (md: string) => docToKept(keptSchema().nodeFromJSON(keptToDoc(md)));
 
 describe('a save of a ticket description keeps what was written', () => {
   it.each(['> [!NOTE]\n> x', '> [!IMPORTANT]\n> x', '5. five\n6. six', '````\n```\nx\n```\n````', 'a\nb'])('%j', (md) =>
@@ -59,5 +59,51 @@ describe('an address typed on an idea page, in a ticket description', () => {
     box.innerHTML = markdownToHtml(md);
     expect(box.querySelector('a')?.textContent).toBe(href);
     expect(htmlToMarkdown(box)).toBe(md);
+  });
+});
+
+describe("a save of an idea's page keeps what somebody wrote", () => {
+  it.each([
+    'a\n\n<!-- keep me -->\n\nb',
+    'a <!-- in line --> b',
+    '<!-- multi\nline -->\n\nb',
+    '- x\n\n  <!-- in a list -->',
+    '> <!-- in a quote -->',
+    '<!-- todo=fix -->\n\nb',
+    '<!-- first --> then text',
+    '**bold <!-- c --> text**',
+    '<!-- align=center -->\ncentred\n\n<!-- note -->',
+    '> [!IMPORTANT]\n> x',
+    '> [!NOTE]\n> x',
+    '> [!TIP]\n> x',
+  ])('%j', (md) => {
+    const saved = page(md);
+    for (const part of md.match(/<!--[\s\S]*?-->|\[!\w+\]/g) ?? []) expect(saved).toContain(part);
+    expect(page(saved)).toBe(saved);
+  });
+
+  it('writes plain ones byte for byte', () => {
+    for (const md of ['a\n\n<!-- keep me -->\n\nb', 'a <!-- in line --> b', '> [!IMPORTANT]\n> x'])
+      expect(page(md)).toBe(md);
+  });
+
+  it('writes a comment typed on the page as text', () => {
+    const doc = {
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [{ type: 'text', text: 'a <!-- typed --> b' }] }],
+    };
+    expect(docToKept(keptSchema().nodeFromJSON(doc))).toBe('a &lt;!-- typed --> b');
+  });
+
+  it('keeps an address with a lone parenthesis whole through the page and a ticket description', () => {
+    for (const href of ['https://x.example/a)b', 'https://x.example/a(b']) {
+      const text = { type: 'text', text: 'here', marks: [{ type: 'link', attrs: { href } }] };
+      const doc = { type: 'doc', content: [{ type: 'paragraph', content: [text] }] };
+      const saved = docToKept(keptSchema().nodeFromJSON(doc));
+      const box = document.createElement('div');
+      box.innerHTML = markdownToHtml(saved);
+      expect(box.querySelector('a')?.getAttribute('href')).toBe(href.replace('(', '%28').replace(')', '%29'));
+      expect(htmlToMarkdown(box)).toBe(saved);
+    }
   });
 });

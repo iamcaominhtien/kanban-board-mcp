@@ -32,6 +32,7 @@ import { EditorEnvContext, RefResolver, type EditorEnv, type TicketLite } from '
 import { EditorToc } from './EditorToc';
 import { EditorToolbar, type ToolbarVariant } from './EditorToolbar';
 import { buildExtensions } from './extensions';
+import { CalloutMarker } from './extensions/CalloutMarker';
 import { commentHighlightKey, type HighlightThread } from './extensions/CommentHighlights';
 import { sharedHighlightKey, type EditHighlight } from './extensions/SharedHighlights';
 import { useCommentShortcut, type Pick } from '../comments/SelectionComment';
@@ -656,6 +657,7 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
           onCommentSelect: (id) => live.current.onCommentSelect?.(id),
         }),
       ),
+      ...(rich ? [] : [CalloutMarker]),
       BlockKit,
       slash,
       ref,
@@ -666,7 +668,7 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
         onShortcuts: () => live.current.openShortcuts?.(),
       }),
     ];
-  }, [slashHost, refHost, keyHost, hashHost, pickImage, openAi, projectId, qc, resolver]);
+  }, [rich, slashHost, refHost, keyHost, hashHost, pickImage, openAi, projectId, qc, resolver]);
 
   // push the edits since the last call to the caller (nothing while the text is as it was loaded)
   const emit = useCallback(() => {

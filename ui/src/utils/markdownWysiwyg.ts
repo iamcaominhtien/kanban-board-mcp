@@ -3,6 +3,7 @@
  * Strictly mirrors the styling and formatting from DescriptionMarkdown.dc.html.
  */
 
+import { markdownAddress } from './linkAddress';
 import { keyChipHtml, keyPattern, refChipHtml } from './docRefTokens';
 import { resolveOrigin } from '../api/resolveOrigin';
 import { DIAGRAM_LINE } from '../components/diagrams/diagramRefs';
@@ -783,8 +784,9 @@ export function htmlToMarkdown(root: HTMLElement): string {
       case 'a': {
         const href = el.getAttribute('href') || '#';
         const written = el.getAttribute('data-md-label');
-        if (written && unescapeMarks(written) === el.textContent) return `[${written}](${href})`;
-        return `[${childrenText || 'link'}](${href})`;
+        const address = markdownAddress(href);
+        if (written && unescapeMarks(written) === el.textContent) return `[${written}](${address})`;
+        return `[${childrenText || 'link'}](${address})`;
       }
       case 'img': {
         let src = el.getAttribute('src') || '';

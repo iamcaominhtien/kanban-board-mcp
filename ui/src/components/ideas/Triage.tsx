@@ -10,7 +10,7 @@ import {
 } from '../../api/ideas';
 import type { IdeaActivityEntry, IdeaRow, IdeaScope, SimilarItem } from '../../types/idea';
 import type { IdeaAdvice } from '../../api/ideaAi';
-import { keptToDoc } from '../../richdoc/kept';
+import { COMMENT_MARK, keptToDoc } from '../../richdoc/kept';
 import { RichDocView } from '../docs/RichDocView';
 import { plural } from '../docs/docsShared';
 import {
@@ -774,7 +774,10 @@ function withoutEmbeds(node: JSONContent): JSONContent {
     const text = `HTML embed${title && typeof title === 'string' ? `: ${title}` : ''} (open the page to see it)`;
     return { type: 'paragraph', content: [{ type: 'text', text }] };
   }
-  return node.content ? { ...node, content: node.content.map(withoutEmbeds) } : node;
+  // a comment is shown on the page only, where it can be edited
+  return node.content
+    ? { ...node, content: node.content.filter((c) => !c.text?.startsWith(COMMENT_MARK)).map(withoutEmbeds) }
+    : node;
 }
 
 /** A line or a span of markdown that a plain paragraph would show as typed. */
