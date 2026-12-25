@@ -759,14 +759,24 @@ function textBesideQuote(text: string, quote: string | undefined): string {
 }
 
 // a "$" that leads into a word closes no formula: "$HOME/$USER" are two names
-const FORMATTED_LINE =
-  /^(?:<!--\s(?:[\s\S]*?\s)?-->|&nbsp;|> \[!\w+\].*|\$\$.*)\s*$|\$[^\s$](?:[^$\n]*[^\s$])?\$(?![\p{L}\d_])/mu;
+const FORMATTED_LINE = /^(?:&nbsp;|> \[!\w+\].*|\$\$.*)\s*$|\$[^\s$](?:[^$\n]*[^\s$])?\$(?![\p{L}\d_])/mu;
 const TWO_NAMES = /(?<![\\$])\$([^\s$](?:[^$\n]*[^\s$])?)\$(?=[\p{L}_])/gu;
 const TAG = /<(u|sup|sub|b|i|s|mark|span)(?: data-[^<>]*)?>/g;
 
+/** Whether a comment stands on lines of its own, one or several: it starts a line and its end closes one. */
+function hasCommentLines(text: string): boolean {
+  let open = false;
+  for (const line of text.split('\n')) {
+    if (!open && !/^<!--(?:\s|$)/.test(line)) continue;
+    open = !line.includes('-->');
+    if (!open && /(?:^|\s)-->$/.test(line.trimEnd())) return true;
+  }
+  return false;
+}
+
 /** Whether the text has what a formatted page keeps: comment lines, tags, a callout's kind, a formula (kept.ts). */
 function isFormatted(text: string): boolean {
-  if (FORMATTED_LINE.test(text)) return true;
+  if (FORMATTED_LINE.test(text) || hasCommentLines(text)) return true;
   const names = new Map<string, number>();
   for (const m of text.matchAll(TAG)) if (!names.has(m[1])) names.set(m[1], m.index);
   return [...names].some(([name, at]) => text.lastIndexOf(`</${name}>`) > at);

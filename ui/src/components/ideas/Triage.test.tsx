@@ -108,6 +108,13 @@ describe('Triage: where the text is from and what already exists (gh-400)', () =
     expect(body.textContent).not.toMatch(/secret|<!--|-->/);
   });
 
+  it('reads a long text of comments in no time', async () => {
+    const started = Date.now();
+    show([], { source: 'you', sourceRef: {}, body: '<!-- a\n'.repeat(20000) });
+    await screen.findByTestId('focus-body');
+    expect(Date.now() - started).toBeLessThan(3000);
+  });
+
   it('draws a callout and formulas, not the signs they are stored with', async () => {
     show([], {
       source: 'you',

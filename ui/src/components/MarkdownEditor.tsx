@@ -789,8 +789,6 @@ export function MarkdownEditor({
       const linkMatch = res.markdown?.match(/\[(.*?)\]\((.*?)\)/);
 
       let insertNode: HTMLElement | null = null;
-      // a file's name stands in the label, so what reads as the link's address may be part of that name
-      const address = linkMatch && isSafeUrl(linkMatch[2]) ? normalizeUrl(linkMatch[2]) : null;
 
       if (imgMatch) {
         const [, alt, src] = imgMatch;
@@ -804,16 +802,16 @@ export function MarkdownEditor({
         img.src = safeSrc;
         img.alt = alt;
         insertNode = img;
-      } else if (linkMatch && address) {
-        const a = document.createElement('a');
-        a.href = address;
-        a.textContent = linkMatch[1] || file.name;
-        insertNode = a;
-      } else if ('url' in res && (res as { url: string }).url) {
-        const a = document.createElement('a');
-        a.href = (res as { url: string }).url;
-        a.textContent = (res as { name?: string }).name || file.name;
-        insertNode = a;
+      } else {
+        // the server's own address first: a file's name stands in the Markdown too, and can read like an address
+        const { url, name } = res as { url?: string; name?: string };
+        const href = url || (linkMatch && isSafeUrl(linkMatch[2]) ? normalizeUrl(linkMatch[2]) : null);
+        if (href) {
+          const a = document.createElement('a');
+          a.href = href;
+          a.textContent = name || linkMatch?.[1] || file.name;
+          insertNode = a;
+        }
       }
 
       if (insertNode) {

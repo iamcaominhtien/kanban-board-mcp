@@ -32,13 +32,13 @@ export {
 } from './ids';
 export { docToText } from './text';
 
-/** The format version of schema.json. */
 /** Orders texts as the Rust writer does: by code unit, whatever the reader's language. */
 export function byCodeUnit(a: string, b: string): number {
   if (a === b) return 0;
   return a < b ? -1 : 1;
 }
 
+/** The format version of schema.json. */
 export const FORMAT_VERSION = 1;
 
 /** The order of marks on a text node in canonical JSON (schema.json `marks`). */

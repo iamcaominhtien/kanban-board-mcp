@@ -26,6 +26,12 @@ export const openCommentStaysWords = {
   },
 };
 
+/** A line that ends the paragraph above it: a heading, a list, a quote, a fence, a tag, a table or a rule. */
+const STARTS_BLOCK =
+  /^[ \t]*(?:#{1,6}(?:[ \t]|$)|(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)|`{3}|~{3}|[<>|]|=+[ \t]*$|-[ \t]*$|(?:[-*_:|][ \t]*){2,}$)/;
+/** The line under a table's header. */
+const TABLE_RULE = /^(?:[ \t]*>)*[ \t]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-*:?[ \t]*)*$/;
+
 /** Whether a comment has words in it; an empty one only separates two lists. */
 const saysSomething = (comment: string) => comment.slice(4, -3).trim() !== '';
 
@@ -87,12 +93,28 @@ export function hideComments(md: string): { md: string; restore: (doc: JSONConte
     }
   };
   /**
+   * Whether the comment over several lines at `start` stands inside one paragraph, as words in a code span do. One
+   * that does not is left alone: held, it would pull a heading or a list item into the paragraph.
+   */
+  const withinParagraph = (start: number, comment: string) => {
+    const head = md.slice(md.lastIndexOf('\n', start - 1) + 1, start);
+    const prefix = PREFIX.exec(head)![0];
+    // a comment that starts its line is a block of its own
+    if (prefix.length === head.length) return false;
+    const quoted = new RegExp(`^(?:[ \\t]*>){0,${(prefix.match(/>/g) ?? []).length}}`);
+    const later = comment.split('\n').slice(1);
+    const end = lineEnd(start + comment.length);
+    const next = md.slice(end + 1, lineEnd(end + 1));
+    return !later.some((line) => STARTS_BLOCK.test(line.replace(quoted, ''))) && !TABLE_RULE.test(next);
+  };
+  /**
    * Holds the comments in what is passed over as code, over several lines too. Real code gets them back as they
    * stand; and what was taken for code wrongly loses nothing.
    */
   const passOver = (from: number, to: number) => {
     for (const m of md.slice(from, to).matchAll(COMMENT)) {
       const start = from + m.index;
+      if (m[0].includes('\n') && !withinParagraph(start, m[0])) continue;
       if (start >= done && !/(?<!\\)(?:\\\\)*\\$/.test(md.slice(0, start))) take(start, start + m[0].length, false);
     }
   };

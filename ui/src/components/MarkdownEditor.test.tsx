@@ -101,4 +101,8 @@ describe('a file added to the text', () => {
     expect(a.getAttribute('href')).toBe('/uploads/a-0123456789ab.txt');
     expect(a.textContent).toBe('x](javascript:alert%281%29).txt');
   });
+
+  it('links to where it is stored even when its name reads like another address', async () => {
+    expect((await upload('x](foo).txt')).getAttribute('href')).toBe('/uploads/a-0123456789ab.txt');
+  });
 });

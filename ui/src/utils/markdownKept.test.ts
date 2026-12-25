@@ -221,6 +221,22 @@ describe('a comment over several lines is kept on a Docs page (gh-428)', () => {
     (md) => expect(docs(md)).toContain('<!-- one\ntwo -->'),
   );
 
+  // a comment over several lines is held only where it is part of one paragraph
+  it.each([
+    'a `<!-- one\n# two -->` b',
+    'text `<!-- one\n- two -->` end',
+    '1. a `<!-- x\n2. y -->` b',
+    'a `<!-- one\n```\ntwo -->` b\n```',
+  ])('leaves the blocks of %j as they are read without it', (md) => {
+    const read = (text: string) => markdownToDoc(text, seqIds()).content?.map((b) => b.type);
+    expect(read(md)).toEqual(read(md.replace(/<!--/g, '<!~~').replace(/-->/g, '~~>')));
+  });
+
+  // a comment that starts its line ends the paragraph, so it is no words of a code span
+  it('never shows a comment block as code', () => {
+    expect(docs('Use ` then\n<!-- one\ntwo -->\nand ` end')).not.toContain('<!-- one two -->');
+  });
+
   it('reads a comment that is code as the code it is', () => {
     expect(docs('a `<!-- one\ntwo -->` b')).toBe('a `<!-- one two -->` b');
     expect(docs('> `<!-- one\n> two -->`')).toBe('> `<!-- one two -->`\n');
