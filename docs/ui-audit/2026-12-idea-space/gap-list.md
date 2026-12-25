@@ -295,6 +295,7 @@ Nobody has agreed to these, so each is open. Each is cheap to change either way.
 | O19 | With the log, workspace or activity open, "Park" and "⋯" are gone as the Work board draws, so the three tool icons move right under the pointer and the tooltip shown is another icon's | open: keeping the icons still means keeping a space, or the two buttons, the board does not draw |
 | O20 | Board Promote F draws "Promote into another project" and "Choose a project to promote" as their own small dialogs; the app has a Project picker inside the Promote dialog, with a shorter sentence under it | open: one dialog instead of two; the note that the idea page will show the ticket of the other project is not said |
 | O21 | State boards: "Delete this entry?" also says files something else uses are kept and quotes the entry; "The folder is gone" has a folder icon, not a warning triangle; an empty log shows the composer open above "Nothing logged yet" | open: the first is what really happens to the files; the other two are small and nobody has agreed to them |
+| O22 | "Claude Code not found": the button reads "Open Members"; board AI F draws "Open settings" | open: the sentence above it says to add an AI team in Members, so the button goes there |
 
 ## Open: choices left for you to decide
 

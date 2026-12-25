@@ -102,7 +102,7 @@ Choices the build made:
 - **A diagram** on the page keeps a "Text summary" row for people who cannot see it.
 - **Settings**, under Team, says "The first team of this project that is not paused": idea turns are read-only whatever the team's Permission mode.
 - **Promoting into another project**, or an idea with no project, uses the Project picker inside the Promote dialog, not the two small dialogs of board 12.
-- **Small state differences:** the delete question of a log entry says more than the board, "The folder is gone" has another icon, and an empty log shows the composer open.
+- **Small state differences:** the delete question of a log entry says more than the board, "The folder is gone" has another icon, an empty log shows the composer open, and "Claude Code not found" offers "Open Members", not "Open settings".
 - **Headers** show the app's notifications bell. With the log, workspace or activity open, "Park" and "⋯" are not there, so the tool icons move.
 - **"Ask about ideas"** is docked beside the list, not over it, and list cells wrap while it is open.
 - **Triage** advice leaves the quote and the duplicate card under it, and Quick add with a similar idea also shows its related ticket and status.
