@@ -102,6 +102,10 @@ describe('where Idea Space opens', () => {
     expect(screen.getByTestId('idea-switcher').textContent).toContain('Kanban Board');
   });
 
+  it('opens on the ideas with no project when there is no project at all', () => {
+    expect(loadScope('')).toEqual({ scope: 'none' });
+  });
+
   it('remembers All projects until the current project changes', () => {
     open('p1');
     pickScope(/^All projects/);

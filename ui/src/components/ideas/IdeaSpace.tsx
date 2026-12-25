@@ -37,6 +37,8 @@ const STORAGE_KEY = 'ideaSpaceScope';
  * another project.
  */
 export function loadScope(currentProjectId: string): ScopeState {
+  // with no project at all there are only the ideas of no project
+  if (!currentProjectId) return { scope: 'none' };
   try {
     const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null') as { scope?: IdeaScope; at?: string } | null;
     if (raw?.at === currentProjectId && (raw.scope === 'all' || raw.scope === 'none')) return { scope: raw.scope };

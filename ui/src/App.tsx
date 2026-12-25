@@ -1218,14 +1218,14 @@ export default function App() {
                           setActiveAssignee(id);
                         }}
                       />
-                    ) : noProjects ? (
+                    ) : noProjects && activeBoard !== 'idea' ? (
                       <FirstRun
                         onCreate={async (data) => {
                           const created = await createProjectMutation.mutateAsync(data);
                           setCurrentProjectId(created.id);
                         }}
                       />
-                    ) : activeBoard === 'idea' && !boardLoadState ? (
+                    ) : activeBoard === 'idea' && (!boardLoadState || noProjects) ? (
                       <IdeaSpace
                         projects={apiProjects}
                         currentProjectId={currentProjectId ?? ''}
