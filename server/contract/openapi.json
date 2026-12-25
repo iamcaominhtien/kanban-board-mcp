@@ -36236,6 +36236,12 @@
       "maxLength": 20000,
       "minLength": 1,
       "title": "Body"
+     },
+     "ai": {
+      "type": "boolean",
+      "title": "Ai",
+      "description": "An AI wrote the text, so its outside pictures are not fetched unasked. An edit by an AI member keeps the mark without it.",
+      "default": false
      }
     },
     "type": "object",
