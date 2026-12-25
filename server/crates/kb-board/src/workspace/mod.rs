@@ -563,6 +563,8 @@ pub async fn get_workspace_path(session: &Session, ticket_id: &str, create: bool
         .is_some_and(|idea| IDEA_CLOSED_STAGES.contains(&idea.stage.as_str()));
     if settings.enabled && create && !closed {
         mkdir_parents(&folder).await?;
+        // noted now: removed before anyone listed it, it would read as never made
+        note_made(&settings.root_path, ticket_id).await;
     }
     Ok(Some(json!({"enabled": settings.enabled, "path": folder.to_string_lossy(), "exists": folder.is_dir()})))
 }

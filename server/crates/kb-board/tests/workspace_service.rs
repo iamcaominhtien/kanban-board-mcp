@@ -61,6 +61,8 @@ async fn the_service_functions_the_tools_call() {
     let info = workspace::get_workspace_path(&session, "WS-1", true).await.unwrap();
     assert_eq!(info, Some(json!({"enabled": true, "path": shown("WS-1"), "exists": true})));
     assert!(root.join("WS-1").is_dir());
+    // noted as made: removed before anyone lists it, it reads as gone
+    assert!(root.join(".made").join("WS-1").is_file());
     let info = workspace::get_workspace_path(&session, "WS-2", false).await.unwrap();
     assert_eq!(info, Some(json!({"enabled": true, "path": shown("WS-2"), "exists": false})));
     assert!(!root.join("WS-2").exists());
