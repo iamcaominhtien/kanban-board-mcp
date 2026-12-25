@@ -91,7 +91,7 @@ pub(super) async fn run(run: &ai_run::Model, out: &mut Turn, args: RunArgs<'_>) 
     // a read-only turn cannot open a file: its caller puts what matters into the inputs
     for (fname, data) in files.iter().filter(|_| !read_only) {
         let target = folder.join(file_name(fname));
-        std::fs::write(&target, data).map_err(said)?;
+        tokio::fs::write(&target, data).await.map_err(said)?;
         saved.push(target.to_string_lossy().into_owned());
     }
     if !saved.is_empty() {
@@ -106,9 +106,10 @@ pub(super) async fn run(run: &ai_run::Model, out: &mut Turn, args: RunArgs<'_>) 
         Access::Board => system_prompt(member_name, by, project_name, skill),
         Access::ReadOnly { list_files } => read_only_prompt(member_name, by, project_name, skill, list_files),
     };
-    std::fs::write(&system_file, system).map_err(said)?;
+    tokio::fs::write(&system_file, system).await.map_err(said)?;
     let sub_file = text_path("subagent-system.md");
-    std::fs::write(&sub_file, "You help the board's assistant with one sub-task: do it and answer concretely.")
+    tokio::fs::write(&sub_file, "You help the board's assistant with one sub-task: do it and answer concretely.")
+        .await
         .map_err(said)?;
     let mut plugin_dirs = Vec::new();
     if !read_only {

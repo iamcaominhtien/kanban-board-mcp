@@ -471,7 +471,7 @@ async fn note_made(root_path: &str, id: &str) {
         && let Some(folder) = marker.parent()
         && mkdir_parents(folder).await.is_ok()
     {
-        let _ = std::fs::write(marker, b"");
+        let _ = tokio::fs::write(marker, b"").await;
     }
 }
 
@@ -484,7 +484,7 @@ pub(crate) async fn note_written(session: &Session, id: &str) {
 
 /// Forgets the folder of `id`: the app removed or moved it itself.
 pub(crate) async fn forget_made(root_path: &str, id: &str) {
-    let _ = std::fs::remove_file(made_marker(root_path, id).await);
+    let _ = tokio::fs::remove_file(made_marker(root_path, id).await).await;
 }
 
 fn retention_label(days: Option<i32>) -> String {

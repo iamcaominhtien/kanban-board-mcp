@@ -97,6 +97,31 @@ pub async fn save_upload_limited(
     Ok(json!({"name": relative_to_folder(&folder, &target).await, "size": size}))
 }
 
+/// Writes `bytes` to `path`, making its folders. Returns `false`, having written nothing, when something already
+/// stands at that name and `overwrite` is off; with it the file is replaced as a whole.
+fn write_file(path: &Path, bytes: &[u8], overwrite: bool) -> std::io::Result<bool> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    if overwrite {
+        let part = path.with_file_name(format!(".part-{}", kb_base::time::uuid4_hex()));
+        std::fs::write(&part, bytes)?;
+        return match std::fs::rename(&part, path) {
+            Ok(()) => Ok(true),
+            Err(error) => {
+                let _ = std::fs::remove_file(&part);
+                Err(error)
+            }
+        };
+    }
+    // `create_new` also refuses a link at that name, wherever it leads
+    match std::fs::OpenOptions::new().write(true).create_new(true).open(path) {
+        Ok(mut file) => file.write_all(bytes).map(|()| true),
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
 /// What `save_text` did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SavedText {
@@ -130,29 +155,7 @@ pub async fn save_text(
     }
     let size = text.len();
     let path = target.clone();
-    let written = to_thread(move || {
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        if overwrite {
-            let part = path.with_file_name(format!(".part-{}", kb_base::time::uuid4_hex()));
-            std::fs::write(&part, text.as_bytes())?;
-            return match std::fs::rename(&part, &path) {
-                Ok(()) => Ok(true),
-                Err(error) => {
-                    let _ = std::fs::remove_file(&part);
-                    Err(error)
-                }
-            };
-        }
-        // `create_new` also refuses a link at that name, wherever it leads
-        match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
-            Ok(mut file) => file.write_all(text.as_bytes()).map(|()| true),
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
-            Err(error) => Err(error),
-        }
-    })
-    .await?;
+    let written = to_thread(move || write_file(&path, text.as_bytes(), overwrite)).await?;
     note_written(session, ticket_id).await;
     let path = relative_to_folder(&folder, &target).await;
     Ok(if written { SavedText::Written { path, size } } else { SavedText::Exists { path } })
