@@ -601,7 +601,7 @@ export function AdviceCard({
           </button>
         </div>
       )}
-      {!readOnly && advice.stale && (
+      {advice.stale && (
         <div className="is-banner is-banner-warn">
           <div style={{ flex: 1 }}>
             {advice.targetGone ? (
@@ -612,9 +612,9 @@ export function AdviceCard({
                 it.
               </>
             )}{' '}
-            Ask again before accepting.
+            {!readOnly && 'Ask again before accepting.'}
           </div>
-          {on && (
+          {on && !readOnly && (
             <button
               type="button"
               className="is-btn is-btn-sm"

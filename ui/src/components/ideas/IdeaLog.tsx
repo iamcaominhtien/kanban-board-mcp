@@ -451,12 +451,16 @@ function Entry({
     if (now) setDraft(JSON.stringify({ ...JSON.parse(now), ...next }));
   };
 
+  // the entry as it was before this window's last save: seeing it again means the list has not reloaded yet, not that
+  // somebody else changed it
+  const before = useRef<ReturnType<typeof fieldsOf> | null>(null);
   const save = () => {
     if (!editing || !editing.body.trim()) return;
     // only what was changed here is sent, so words nobody touched are never written again
     const mine = FIELDS.filter((f) => !same(editing[f], editing.base[f]) && !same(editing[f], e[f]));
     if (!mine.length) return clearDraft();
-    if (mine.some((f) => !same(e[f], editing.base[f]))) {
+    const theirsIn = (f: (typeof FIELDS)[number]) => !before.current || !same(e[f], before.current[f]);
+    if (mine.some((f) => !same(e[f], editing.base[f]) && theirsIn(f))) {
       // both changed it: take in what was not touched here, say so, and let a second Save decide
       const theirs = Object.fromEntries(FIELDS.filter((f) => !mine.includes(f)).map((f) => [f, e[f]]));
       patch({ ...theirs, base: fieldsOf(e), clash: true });
@@ -464,6 +468,7 @@ function Entry({
       return;
     }
     const sent = readDraft(draftKey);
+    before.current = fieldsOf(e);
     edit.mutate(
       { id: idea.id, entryId: e.id, ...Object.fromEntries(mine.map((f) => [f, editing[f]])) },
       {
@@ -642,12 +647,11 @@ function Entry({
           }}
           onDelete={() => {
             setAsking(false);
-            del.mutate(
-              { id: idea.id, entryId: e.id },
-              {
-                onSuccess: () => clearDraft(),
-                onError: (err) => toast.error('Could not delete the entry', ideaRuleError(err).message),
-              },
+            // not `mutate`: its callbacks are dropped when the deleted entry unmounts, and an edit left open
+            // would keep Edit off the other entries
+            void del.mutateAsync({ id: idea.id, entryId: e.id }).then(
+              () => clearDraft(),
+              (err) => toast.error('Could not delete the entry', ideaRuleError(err).message),
             );
           }}
         />
