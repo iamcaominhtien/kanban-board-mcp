@@ -15,6 +15,17 @@ const HIDDEN = /\u2E00\uE000(\d+)\u2E01/g;
 const PREFIX = /^(?:[ \t]*>)*[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?)?[ \t]*/;
 const FENCE = /^(`{3,}(?=[^`]*$)|~{3,})/;
 
+/**
+ * For `marked`: a comment left open (no `-->` anywhere after it) is words, not a block that runs to the end of the
+ * page and takes it all along. The Rust lexer does the same.
+ */
+export const openCommentStaysWords = {
+  tokenizer: {
+    // `false` leaves it to the usual rule
+    html: (src: string) => (/^ {0,3}<!--/.test(src) && src.indexOf('-->', 2) < 0 ? undefined : (false as const)),
+  },
+};
+
 /** Whether a comment has words in it; an empty one only separates two lists. */
 const saysSomething = (comment: string) => comment.slice(4, -3).trim() !== '';
 

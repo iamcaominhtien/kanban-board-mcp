@@ -842,7 +842,7 @@ function markedEnd(lines: string[], i: number): number {
 }
 
 /** The page's code blocks set under their list items; what a block marker names is checked byte for byte and stays. */
-const fenced = (lines: string[]) => listFences(lines, (i) => markedEnd(lines, i));
+const fenced = (lines: string[]) => listFences(lines, (i) => markedEnd(lines, i), 'marked', 'comment');
 
 /** Whether the editor can hold this block. */
 function fits(node: JSONContent): boolean {

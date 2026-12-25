@@ -14,7 +14,8 @@ import { buildExtensions } from '../components/docs/editor/extensions';
 import { compactMarkdown } from '../components/docs/editor/compactMarkdown';
 import { listFences } from './listFences';
 import { holdCodeTabs } from './codeTabs';
-import { hideComments, holdComments } from './htmlComments';
+import { hideComments, holdComments, openCommentStaysWords } from './htmlComments';
+import { setInFences } from '../components/docs/editor/extensions/CodeBlock';
 import { cleanEditorMarkdown } from '../utils/docsMarkdown';
 import { ensureBlockIds, randomBlockId, stripBlockIds, type BlockIdGenerator } from './ids';
 
@@ -63,7 +64,7 @@ function formerConverter(): Editor {
   if (!former || former.isDestroyed) {
     // a `marked` of its own: the tokenizers of an editor stay on the instance it was given
     const own = Markdown.configure({
-      marked: new Marked() as unknown as typeof marked,
+      marked: new Marked(openCommentStaysWords) as unknown as typeof marked,
       markedOptions: { gfm: true, breaks: false },
     });
     const usual: Record<string, AnyExtension> = { markdown: own, orderedList: OrderedList };
@@ -101,6 +102,13 @@ function holdsEveryWord(now: JSONContent, then: JSONContent): boolean {
     while (at < left.length && left[at] < c) at += 1;
     return left[at++] === c;
   });
+}
+
+/** The editor's own reading of a numbered list can leave an item that starts with a block, which cannot be saved. */
+function startWithWords(node: JSONContent): JSONContent {
+  const content = (node.content ?? []).map(startWithWords);
+  if (node.type === 'listItem' && content[0]?.type !== 'paragraph') content.unshift({ type: 'paragraph' });
+  return node.content || content.length ? { ...node, content } : node;
 }
 
 /** The ProseMirror schema of the Docs editor (for checks against schema.json). */
@@ -169,11 +177,23 @@ export function markdownToDoc(md: string, newId: BlockIdGenerator = randomBlockI
     ed.commands.setContent(source, { contentType: 'markdown', emitUpdate: false });
     return ed.getJSON();
   };
-  let read = readBy(converter(), 'marked');
+  let read: JSONContent;
   if (/^[ \t>*+-]*\d+[.)]/m.test(md)) {
-    const then = readBy(formerConverter(), 'editor');
-    if (!holdsEveryWord(read, then)) read = then;
-  }
+    // which reading stands is settled without the code of set-in fences, so that keeping it changes no page's choice
+    setInFences.keep = false;
+    setInFences.left = false;
+    let former = false;
+    try {
+      read = readBy(converter(), 'marked');
+      const then = readBy(formerConverter(), 'editor');
+      former = !holdsEveryWord(read, then);
+      if (former) read = then;
+    } finally {
+      setInFences.keep = true;
+    }
+    if (setInFences.left) read = former ? readBy(formerConverter(), 'editor') : readBy(converter(), 'marked');
+    if (former) read = startWithWords(read);
+  } else read = readBy(converter(), 'marked');
   return canonicalDoc(ensureBlockIds(stripBlockIds(tabs.restore(comments.restore(read))), newId));
 }
 

@@ -103,12 +103,12 @@ export const NumberedItem = ListItem.extend({
     let node = read(token, h);
     // words never stand loose among the blocks of an item
     if (node.content?.some((c) => INLINE.has(c.type ?? ''))) node = { ...node, content: inParagraphs(node.content) };
-    if (!token.numbered) return node;
     // an item starts with a line of words: a block on the marker's own line (code, a list, a heading, a quote) goes
-    // under an empty one
+    // under an empty one, or the page cannot be saved
     const blocks = node.content ?? [];
     const content = blocks[0]?.type === 'paragraph' ? blocks : [{ type: 'paragraph' }, ...blocks];
-    return token.task ? { ...node, content, attrs: { ...node.attrs, checked: !!token.checked } } : { ...node, content };
+    if (!token.numbered || !token.task) return { ...node, content };
+    return { ...node, content, attrs: { ...node.attrs, checked: !!token.checked } };
   },
   renderMarkdown(node: JSONContent, h: unknown, ctx: unknown) {
     const write = ListItem.config.renderMarkdown as (node: JSONContent, h: unknown, ctx: unknown) => string;
@@ -118,6 +118,8 @@ export const NumberedItem = ListItem.extend({
       const [line, under] = node.content ?? [];
       const wordless = line?.type === 'paragraph' && !line.content?.length;
       if (!wordless || !under || under.type === 'paragraph') return out;
+      // a table's writing starts with indented empty lines: under a bullet it goes on the marker's line all the same
+      if (/^[-*+] /.test(out) && under.type === 'table') return out.replace(/^(\S+) (?:[ \t]*\n)+[ \t]*/, '$1 ');
       // `1. ` and nothing else on the line starts no list: code goes under the marker alone, and any other block
       // starts on the marker's line, as it was read
       return under.type === 'codeBlock' ? out.replace(/^(\S+) (?=\n)/, '$1') : out.replace(/^(\S+) \n+ */, '$1 ');

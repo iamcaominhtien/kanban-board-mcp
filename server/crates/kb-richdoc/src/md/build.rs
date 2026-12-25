@@ -30,13 +30,25 @@ pub fn parse(md: &str) -> Value {
 /// Reads Markdown into blocks without the trailing paragraph; with `annotated`, spans and page-reference
 /// attributes are read too. Returns the blocks and the broken spans found.
 pub fn parse_blocks(md: &str, annotated: bool) -> (Vec<Value>, Vec<String>) {
-    let new = read(md, annotated, Numbers::ByMarked);
     if !has_numbered_line(md) {
-        return new;
+        return read(md, annotated, Numbers::ByMarked, SetInCode::Keep).0;
     }
-    // `marked` drops text in some shapes: its reading stands only when it holds every word of the editor's own
-    let old = read(md, annotated, Numbers::ByEditor);
-    if holds_every_word(&new.0, &old.0) { new } else { old }
+    // `marked` drops text in some shapes: its reading stands only when it holds every word of the editor's own. Which
+    // one stands is settled without the code of set-in fences, so that keeping that code changes no page's choice.
+    let new = read(md, annotated, Numbers::ByMarked, SetInCode::Drop);
+    let old = read(md, annotated, Numbers::ByEditor, SetInCode::Drop);
+    let (numbers, (page, dropped)) =
+        if holds_every_word(&new.0.0, &old.0.0) { (Numbers::ByMarked, new) } else { (Numbers::ByEditor, old) };
+    if dropped { read(md, annotated, numbers, SetInCode::Keep).0 } else { page }
+}
+
+/// What becomes of a fenced block whose fence is set in by a space or more where no list item accounts for it.
+#[derive(Clone, Copy, PartialEq)]
+enum SetInCode {
+    /// Kept, as a page should.
+    Keep,
+    /// Left out, as the editor's own code block rule does: only to choose between the two readings of numbered lists.
+    Drop,
 }
 
 /// Whether a line of the Markdown may start a numbered item.
@@ -79,20 +91,28 @@ fn holds_every_word(new: &[Value], old: &[Value]) -> bool {
     seen.values().all(|n| *n >= 0)
 }
 
-/// One reading of the Markdown, with numbered lists read by the given rule.
-fn read(md: &str, annotated: bool, numbers: Numbers) -> (Vec<Value>, Vec<String>) {
+/// One reading of the Markdown, with numbered lists read by the given rule. The `bool` says whether code was left out.
+fn read(md: &str, annotated: bool, numbers: Numbers, code: SetInCode) -> ((Vec<Value>, Vec<String>), bool) {
     let (md, held) = hold_code_tabs(md);
     let mut lexer = Lexer::new();
     lexer.numbers = numbers;
     let tokens = lexer.lex(&list_fences(&md, numbers));
     let links = std::mem::take(&mut lexer.links);
-    let mut b = Builder { links: &links, depth: 0, annotated, errors: Vec::new() };
+    let mut b = Builder { links: &links, depth: 0, annotated, errors: Vec::new(), code, dropped: false };
     let mut content = b.parse_tokens(&tokens, true);
     normalize_children(&mut content);
     if held {
         content.iter_mut().for_each(put_back_tabs);
     }
-    (content, b.errors)
+    ((content, b.errors), b.dropped)
+}
+
+/// An item starts with a line of words: a block on the marker's own line (code, a list, a heading, a quote) goes
+/// under an empty one, or the page cannot be saved.
+fn starts_with_words(content: &mut Vec<Value>) {
+    if content.first().is_none_or(|c| c["type"] != "paragraph") {
+        content.insert(0, paragraph(Vec::new()));
+    }
 }
 
 struct Builder<'a> {
@@ -100,6 +120,8 @@ struct Builder<'a> {
     depth: usize,
     annotated: bool,
     errors: Vec<String>,
+    code: SetInCode,
+    dropped: bool,
 }
 
 /// Stands for a tab of code while the Markdown is read: the list reader would make spaces of it.
@@ -433,8 +455,9 @@ impl Builder<'_> {
                 let toks = self.inline(text);
                 vec![node("heading", Some(json!({"level": depth})), Some(self.parse_inline(&toks)))]
             }
-            Block::Code { text, lang, indented, fenced_at_col0, .. } => {
-                if !*indented && !*fenced_at_col0 {
+            Block::Code { text, lang, set_in, .. } => {
+                if *set_in && self.code == SetInCode::Drop {
+                    self.dropped = true;
                     return Vec::new();
                 }
                 let lang = lang.clone().filter(|l| !l.is_empty());
@@ -631,9 +654,7 @@ impl Builder<'_> {
             }
         }
         in_paragraphs(&mut content);
-        if content.is_empty() {
-            content.push(paragraph(Vec::new()));
-        }
+        starts_with_words(&mut content);
         node("listItem", None, Some(content))
     }
 
@@ -656,10 +677,8 @@ impl Builder<'_> {
         let Some(content) = node["content"].as_array_mut() else { return node };
         if bare.is_some() {
             content[0] = paragraph(Vec::new());
-        } else if content.first().is_none_or(|c| c["type"] != "paragraph") {
-            // an item starts with a line of words: a block on the marker's own line (code, a list, a heading, a
-            // quote) goes under an empty one
-            content.insert(0, paragraph(Vec::new()));
+        } else {
+            starts_with_words(content);
         }
         if let Some(checked) = checked {
             node["attrs"] = json!({"checked": checked});
@@ -676,6 +695,7 @@ impl Builder<'_> {
                 _ => content.extend(self.parse_tokens(std::slice::from_ref(t), false)),
             }
         }
+        starts_with_words(&mut content);
         node("listItem", None, Some(content))
     }
 

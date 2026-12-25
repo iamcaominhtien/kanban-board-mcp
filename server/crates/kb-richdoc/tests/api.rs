@@ -407,3 +407,99 @@ fn a_numbered_list_marked_reads_short_loses_no_code() {
         assert!(doc_to_markdown(&doc).contains("c0"), "{md:?}");
     }
 }
+
+#[test]
+fn a_comment_left_open_takes_nothing_with_it() {
+    for md in
+        ["<!--\nK1\n\nK2", "- <!--\n- K1\n\nK2", "> <!--\n> K1\n\nK2", "<!--\r\nK1\r\n\r\nK2", "K0\n<!--\n\nK1 K2"]
+    {
+        let doc = markdown_to_doc(md, &mut SeqIds(1));
+        let written = doc_to_markdown(&doc);
+        assert!(written.contains("K1") && written.contains("K2"), "{md:?} {written:?}");
+        validate(&doc).unwrap();
+    }
+    // a list in a list item after it keeps its code
+    let doc = markdown_to_doc("<!--\n\n- a\n\n      ```\n      c0\n      ```", &mut SeqIds(1));
+    assert!(doc_to_markdown(&doc).contains("c0"));
+}
+
+#[test]
+fn code_under_an_empty_bullet_or_set_in_by_a_space_is_kept() {
+    for md in [
+        "- \n  ```\n  c0\n  ```",
+        "* \n  ~~~\n  c0\n  ~~~",
+        "+ \n\n  ```\n  c0\n  ```",
+        "- \r\n  ```\r\n  c0\r\n  ```",
+        "- a\n- \n  ```\n  c0\n  ```\n- b",
+        "1. x\n\n- \n\n  ```\n  c0\n  ```",
+    ] {
+        let doc = markdown_to_doc(md, &mut SeqIds(1));
+        validate(&doc).unwrap();
+        assert!(doc_to_markdown(&doc).contains("c0"), "{md:?}");
+    }
+}
+
+#[test]
+fn a_bulleted_item_that_starts_with_a_block_can_be_saved_and_reads_back() {
+    for md in [
+        "- ```\n  c0\n  ```\n- d",
+        "* # c0",
+        "- ## c0\n  more",
+        "- > c0",
+        "- - c0",
+        "- |c0|b|\n  |-|-|\n  |1|2|",
+        "- top\n  - ```\n    c0\n    ```",
+        "1. [ ] ```\n   c0\n   ```",
+    ] {
+        let doc = markdown_to_doc(md, &mut SeqIds(1));
+        validate(&doc).unwrap_or_else(|e| panic!("{md:?} {e}"));
+        let written = doc_to_markdown(&doc);
+        assert!(written.contains("c0"), "{md:?} {written:?}");
+        assert_eq!(doc_to_markdown(&markdown_to_doc(&written, &mut SeqIds(1))), written, "{md:?}");
+    }
+}
+
+/// The same page, block for block, as `ui/src/richdoc/bulletBlocks.test.ts` expects of the browser's reader.
+#[test]
+fn a_page_with_a_comment_left_open_reads_block_for_block() {
+    let md = "Before.\n\n<!--\nAfter.\n\n# Head\n\n- <!--\n- more\n\n> <!--\n> quoted\n\nWith <!-- in a line.";
+    let doc = markdown_to_doc(md, &mut SeqIds(1));
+    let blocks: Vec<_> = top_level_blocks(&doc)
+        .iter()
+        .map(|b| format!("{} {}", b["type"], doc_to_text(&json!({"type": "doc", "content": [b]}))))
+        .collect();
+    assert_eq!(
+        blocks,
+        [
+            "\"paragraph\" Before.",
+            "\"paragraph\" <!--\nAfter.",
+            "\"heading\" Head",
+            "\"bulletList\" - <!--\n- more",
+            "\"blockquote\" <!--\nquoted",
+            "\"paragraph\" With <!-- in a line.",
+        ]
+    );
+}
+
+#[test]
+fn blocks_under_bullets_read_back_from_what_is_written() {
+    for md in [
+        "- - ```\n    c1\n    # c2\n    ```\n\nEND",
+        "- > ```\n  > c1\n  > ```\n\nEND",
+        "- - n\n    ```\n    c1\n    ```",
+        "- ## H\n  ```\n  c1\n  ```",
+        "- \n  ```\n  c1\n  ```\n\n```\n&lt;b&gt;\n|x|y|\n\n\nend\n```",
+    ] {
+        let doc = markdown_to_doc(md, &mut SeqIds(1));
+        validate(&doc).unwrap();
+        let back = markdown_to_doc(&doc_to_markdown(&doc), &mut SeqIds(1));
+        assert_eq!(back, doc, "{md:?}");
+    }
+}
+
+#[test]
+fn a_dash_in_code_that_nothing_closes_stays_a_dash() {
+    let doc = markdown_to_doc("- a\n  ```js\n  x\n  -\n  ```js\n  y", &mut SeqIds(1));
+    let written = doc_to_markdown(&doc);
+    assert!(!written.contains('*') && written.contains("x\n"), "{written:?}");
+}

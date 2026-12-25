@@ -21,12 +21,17 @@ export function useOpenElsewhere(pageId: string): boolean {
   const [open, setOpen] = useState(false);
   useEffect(() => {
     let gone = false;
-    void navigator.locks?.query().then(
-      ({ held = [] }) => !gone && setOpen(held.some((lock) => lock.name === nameOf(pageId))),
-      () => undefined,
-    );
+    const ask = () =>
+      void navigator.locks?.query().then(
+        ({ held = [] }) => !gone && setOpen(held.some((lock) => lock.name === nameOf(pageId))),
+        () => undefined,
+      );
+    ask();
+    // an editor this window has just left lets go a moment after the reading view has asked
+    const again = setTimeout(ask, 500);
     return () => {
       gone = true;
+      clearTimeout(again);
     };
   }, [pageId]);
   return open;
