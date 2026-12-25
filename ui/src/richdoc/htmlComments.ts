@@ -29,8 +29,8 @@ export const openCommentStaysWords = {
 /** A line that ends the paragraph above it: a heading, a list, a quote, a fence, a tag, a table or a rule. */
 const STARTS_BLOCK =
   /^[ \t]*(?:#{1,6}(?:[ \t]|$)|(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)|`{3}|~{3}|[<>|]|=+[ \t]*$|-[ \t]*$|(?:[-*_:|][ \t]*){2,}$)/;
-/** The line under a table's header. */
-const TABLE_RULE = /^(?:[ \t]*>)*[ \t]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-*:?[ \t]*)*$/;
+/** The line under a table's header. A run of spaces can be read one way only, or a long line takes forever. */
+const TABLE_RULE = /^(?:[ \t]*>)*[ \t]*(?:\|[ \t]*)?:?-+:?[ \t]*(?:\|[ \t]*(?:(?::-*:?|-+:?)[ \t]*)?)*$/;
 
 /** Whether a comment has words in it; an empty one only separates two lists. */
 const saysSomething = (comment: string) => comment.slice(4, -3).trim() !== '';

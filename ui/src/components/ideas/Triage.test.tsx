@@ -105,7 +105,7 @@ describe('Triage: where the text is from and what already exists (gh-400)', () =
     show([], { source: 'you', sourceRef: {}, body: 'Visible one\n\n<!-- secret1\nsecret2 -->\n\nVisible two' });
     const body = await screen.findByTestId('focus-body');
     expect(body.textContent).toContain('Visible two');
-    expect(body.textContent).not.toMatch(/secret|<!--|-->/);
+    for (const hidden of ['secret', '<!--', '-->']) expect(body.textContent).not.toContain(hidden);
   });
 
   it('reads a long text of comments in no time', async () => {

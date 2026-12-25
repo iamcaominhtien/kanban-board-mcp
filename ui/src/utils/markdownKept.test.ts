@@ -229,12 +229,20 @@ describe('a comment over several lines is kept on a Docs page (gh-428)', () => {
     'a `<!-- one\n```\ntwo -->` b\n```',
   ])('leaves the blocks of %j as they are read without it', (md) => {
     const read = (text: string) => markdownToDoc(text, seqIds()).content?.map((b) => b.type);
-    expect(read(md)).toEqual(read(md.replace(/<!--/g, '<!~~').replace(/-->/g, '~~>')));
+    expect(read(md)).toEqual(read(md.replaceAll('<!--', '<!~~').replaceAll('-->', '~~>')));
   });
 
   // a comment that starts its line ends the paragraph, so it is no words of a code span
   it('never shows a comment block as code', () => {
     expect(docs('Use ` then\n<!-- one\ntwo -->\nand ` end')).not.toContain('<!-- one two -->');
+  });
+
+  // the line after the comment is matched against the shape of a table rule, which must not backtrack
+  it('reads quickly a long line that only looks like a table rule', () => {
+    const line = `| - ${'|   '.repeat(15)}x`;
+    const started = performance.now();
+    expect(docs(`[x](a\`b) words <!-- one\ntwo --> and \`code\`\n${line}`)).toContain('one');
+    expect(performance.now() - started).toBeLessThan(2000);
   });
 
   it('reads a comment that is code as the code it is', () => {
