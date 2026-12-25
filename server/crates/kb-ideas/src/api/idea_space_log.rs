@@ -53,7 +53,7 @@ pub(super) async fn post_comment(
     Body(body): Body<CommentBody>,
 ) -> ApiResult<(StatusCode, Json<Map<String, Value>>)> {
     let session = kb_db::session();
-    let c = space::add_comment(&session, &idea_id, &body.body, Some(&actor()), false, None).await.map_err(caught)?;
+    let c = space::add_comment(&session, &idea_id, &body.body, Some(&actor()), body.ai, None).await.map_err(caught)?;
     events::publish("invalidate", &[]).await;
     Ok((StatusCode::CREATED, Json(comment(&c))))
 }

@@ -786,6 +786,18 @@ async fn evidence_put_back_by_who_removed_it_keeps_its_author_and_time() {
 // ── comments, log, activity ────────────────────────────────────────────────
 
 #[tokio::test]
+async fn a_comment_posted_as_ai_is_kept_as_ai() {
+    guard!("a_comment_posted_as_ai_is_kept_as_ai");
+    let s = Server::start().await;
+    let c = s.client();
+    let p = create_project(&c).await;
+    let i = id(&create_idea(&c, &id(&p), json!({})).await);
+    let ai = c.post(&format!("{API}/{i}/comments"), json!({"body": "from the agent", "ai": true})).await.json();
+    let mine = c.post(&format!("{API}/{i}/comments"), json!({"body": "from me"})).await.json();
+    assert_eq!((&ai["ai"], &mine["ai"]), (&json!(true), &json!(false)));
+}
+
+#[tokio::test]
 async fn test_comments_and_the_research_log() {
     guard!("test_comments_and_the_research_log");
     let s = Server::start().await;

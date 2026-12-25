@@ -777,6 +777,9 @@ pub struct EvidenceBody {
 pub struct CommentBody {
     #[serde(deserialize_with = "chars_between::<_, 1, 20000>")]
     pub body: String,
+    /// The text was written by an AI, so its pictures are not fetched unasked. Read when a comment is posted only.
+    #[serde(default)]
+    pub ai: bool,
 }
 
 fn note() -> LogKind {
