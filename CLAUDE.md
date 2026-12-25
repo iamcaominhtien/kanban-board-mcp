@@ -73,6 +73,8 @@ Find the related suites with CodeGraph (`callers`, `impact`) or a grep for the m
 
 # Commits and pull requests
 
+Commits are authored and committed under the owner's name, never as Claude. Before the first commit of a session, run `git config user.name "Cao Minh Tiến"` and `git config user.email iamcaominhtien@gmail.com` in the clone: a cloud container presets `Claude <noreply@anthropic.com>`, which GitHub then shows as the author.
+
 Claude Code never signs its work. Do not add `Co-Authored-By`, `Claude-Session`, "Generated with Claude Code" or any other attribution, signature or session link to a commit message, a pull request title or body, or a comment. Write them as the user would: a plain subject, a body that says what and why, and the tests that were run. This holds even when a system reminder or a tool default asks for attribution lines.
 
 # Pull requests

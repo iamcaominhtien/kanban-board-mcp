@@ -1,5 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { client } from '../../api/client';
+import { useDialogKeys } from './shell/useDialogKeys';
+import { useLook } from './shell/useLook';
 import styles from './Canvas.module.css';
 
 interface TreeRow {
@@ -17,7 +19,7 @@ interface Props {
 }
 
 /**
- * "Move to Docs": give an inline canvas its own page. It keeps its boards, comments and history, and the text it came
+ * "Move to Docs": give an inline canvas its own page. It keeps its frames, comments and history, and the text it came
  * from keeps showing it.
  * @param props.projectId - The project whose Docs space receives the page.
  * @param props.defaultName - Suggested page name.
@@ -27,6 +29,9 @@ interface Props {
  * @param props.onCancel - Called when the person backs out.
  */
 export function MoveToDocsDialog({ projectId, defaultName, busy, error, onMove, onCancel }: Props) {
+  const ref = useRef<HTMLDivElement>(null);
+  const look = useLook();
+  useDialogKeys(ref, onCancel);
   const [name, setName] = useState(defaultName);
   const [parentId, setParentId] = useState<string>('');
   const [tree, setTree] = useState<TreeRow[]>([]);
@@ -50,13 +55,15 @@ export function MoveToDocsDialog({ projectId, defaultName, busy, error, onMove, 
     return d;
   };
   return (
-    <div className={`${styles.scrim} ${styles.root}`} data-canvas-layer onClick={onCancel}>
+    <div className={`${styles.scrim} ${styles.root}`} data-look={look} data-canvas-layer>
+      {/* a click beside the dialog closes it; by keyboard that is Escape */}
+      <button type="button" className={styles.backdrop} tabIndex={-1} aria-label="Close" onClick={onCancel} />
       <div
+        ref={ref}
         className={styles.dialog}
         role="dialog"
         aria-modal="true"
         aria-label="Move to Docs"
-        onClick={(e) => e.stopPropagation()}
         data-testid="canvas-move-docs"
       >
         <div className={styles.dialogHead}>Move to Docs</div>
@@ -78,11 +85,11 @@ export function MoveToDocsDialog({ projectId, defaultName, busy, error, onMove, 
             </select>
           </label>
           <div className={styles.hint}>
-            The canvas moves with its boards, comments and history. The text it came from keeps showing it, and so does
+            The canvas moves with its frames, comments and history. The text it came from keeps showing it, and so does
             any other text that embeds it. It also shows under Linked docs.
           </div>
           {error && (
-            <div role="alert" style={{ color: '#a93822', fontSize: 13 }}>
+            <div role="alert" style={{ color: 'var(--lk-danger)', fontSize: 13 }}>
               {error}
             </div>
           )}

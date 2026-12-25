@@ -322,18 +322,71 @@ fn merge_with_master(
     out
 }
 
+/// Who is saving a Design System, so that a refused save can say who changed it first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SavedBy {
+    /// The editor, or anything else that uses the HTTP route.
+    Person,
+    /// An agent, through MCP.
+    Ai,
+}
+
+/// The canvas.json key that holds the local `rev` an agent wrote last. It is beside `designSystem`, not inside it, so
+/// that no reader of the Design System sees it.
+const AI_REV: &str = "designSystemAiRev";
+
+/// Refuses the save when `payload.base_rev` is not the revision a reader would see now.
+async fn check_base(session: &Session, canvas_id: &str, doc: &Doc, payload: &Value) -> Result<()> {
+    let base = match payload.get("base_rev") {
+        None | Some(Value::Null) => return Ok(()),
+        Some(v) => v
+            .as_i64()
+            .ok_or_else(|| DocsError::new(422, "invalid_design_system", "base_rev must be a whole number."))?,
+    };
+    let now = resolve_from_doc(session, canvas_id, doc).await?.get("rev").and_then(Value::as_i64).unwrap_or(0);
+    if base == now {
+        return Ok(());
+    }
+    let local = raw_from_doc(doc).and_then(|m| m.get("rev")).and_then(Value::as_i64);
+    let by_ai = local.is_some() && doc.get(AI_REV).and_then(Value::as_i64) == local;
+    Err(DocsError::new(
+        409,
+        "design_system_changed",
+        "The shared styles were changed since you read them. Nothing was saved.",
+    )
+    .with("rev", now)
+    .with("by_ai", by_ai)
+    .into())
+}
+
+/// The parts of a Design System a write can name.
+const SECTIONS: [&str; 4] = ["source_canvas_id", "tokens", "shared_css", "components"];
+
 /// Update a canvas's Design System and persist `canvas.json`. Returns the resolved Design System object.
 ///
+/// A section `payload` leaves out (`source_canvas_id`, `tokens`, `shared_css`, `components`) stays as it was; one it
+/// names replaces the whole section, also when it is named empty.
+///
+/// `payload` may carry `base_rev`, the `rev` the caller read: the save is then refused when somebody saved since.
+/// Without it the last write wins.
+///
 /// # Errors
-/// Fails with 403 for viewers, 404 if canvas or `source_canvas_id` does not exist, or 422 on invalid payload.
-pub async fn put_design_system(session: &Session, canvas_id: &str, payload: &Value) -> Result<Map<String, Value>> {
+/// Fails with 403 for viewers, 404 if canvas or `source_canvas_id` does not exist, 409 `design_system_changed` on a
+/// stale `base_rev`, or 422 on invalid payload.
+pub async fn put_design_system(
+    session: &Session,
+    canvas_id: &str,
+    payload: &Value,
+    by: SavedBy,
+) -> Result<Map<String, Value>> {
     let _guard = serial(canvas_id).await;
     let mut c = get_row(session, canvas_id, false).await?;
     let read = c.clone();
     member_role(session, &c).await?;
     let mut doc = read_doc(&c.id)?;
+    check_base(session, &c.id, &doc, payload).await?;
     let prev_rev = raw_from_doc(&doc).and_then(|m| m.get("rev")).and_then(Value::as_i64).unwrap_or(0);
-    let cleaned = clean_design_system(payload, &c.id, prev_rev)?;
+    let mut cleaned = clean_design_system(payload, &c.id, prev_rev)?;
     if let Some(src) = cleaned.get("source_canvas_id").and_then(Value::as_str) {
         // Verify the linked master canvas exists, is accessible, and belongs to the same project when scoped.
         let master = get_row(session, src, false).await?;
@@ -346,6 +399,19 @@ pub async fn put_design_system(session: &Session, canvas_id: &str, payload: &Val
             )
             .into());
         }
+    }
+    // after the master check: a link that is only carried over must not refuse a write that does not touch it
+    if let Some(stored) = raw_from_doc(&doc) {
+        for section in SECTIONS {
+            if payload.get(section).is_none()
+                && let Some(value) = stored.get(section)
+            {
+                cleaned.insert(section.into(), value.clone());
+            }
+        }
+    }
+    if by == SavedBy::Ai {
+        doc.insert(AI_REV.into(), json!(prev_rev.max(0) + 1));
     }
     doc.insert("designSystem".into(), Value::Object(cleaned));
     write_doc(&c.id, &doc)?;
@@ -379,7 +445,24 @@ pub fn render_css(ds: &Map<String, Value>) -> String {
         out.push_str(&shared.replace("</style", "<\\/style"));
         out.push('\n');
     }
+    for c in ds.get("components").and_then(Value::as_array).into_iter().flatten() {
+        if let Some(rules) = state_rules(c) {
+            out.push('\n');
+            out.push_str(&rules.replace("</style", "<\\/style"));
+            out.push('\n');
+        }
+    }
     out
+}
+
+/// Returns the hover, focus and press rules of a component made from a selection, which the editor keeps after a mark
+/// in the component's `css`; its copies are ordinary elements of a frame, so these rules go to every frame.
+fn state_rules(component: &Value) -> Option<&str> {
+    let css = component.get("css")?.as_str()?;
+    if !css.starts_with("/*kb*/") {
+        return None;
+    }
+    css.split_once("/*kb-states*/").map(|(_, rules)| rules.trim()).filter(|rules| !rules.is_empty())
 }
 
 /// Render the Design System's reusable custom-element definitions and live token `postMessage` listener.
@@ -409,7 +492,10 @@ pub fn render_js(ds: &Map<String, Value>) -> String {
     try {{ customElements.define(c.tag, KbDsElement); }} catch (e) {{}}
   }});
   window.addEventListener('message', function(ev) {{
-    var d = ev && ev.data;
+    // only the board that shows this frame: a page of the same server, or of the desktop app, which is a file
+    if (ev.source !== window.parent) return;
+    if (ev.origin !== window.location.origin && ev.origin !== 'null' && ev.origin !== 'file://') return;
+    var d = ev.data;
     if (!d || typeof d !== 'object') return;
     if (d.type === 'kb-ds-tokens' && d.tokens && typeof d.tokens === 'object') {{
       var rootStyle = document.documentElement.style;
@@ -643,6 +729,26 @@ mod tests {
             lint_hardcoded_tokens(&ds, &vec![("index.html".into(), b"<div style='color:#2e6f40'>x</div>".to_vec())]);
         assert_eq!(hints.len(), 1);
         assert!(hints[0].contains("--color-primary"));
+    }
+
+    #[test]
+    fn a_component_made_from_a_selection_takes_its_hover_rules_to_every_frame() {
+        let made =
+            "/*kb*/:host{display:block}\n/*kb-states*/\n[data-kb-component=\"ds-go\"]:hover{color:red!important}";
+        let ds = clean_design_system(
+            &json!({ "components": [
+                { "tag": "ds-go", "name": "Go", "html": "<button>Go</button>", "css": made },
+                // an AI's component keeps its rules to itself
+                { "tag": "ds-own", "name": "Own", "html": "<b></b>", "css": "b{}\n/*kb-states*/\nb:hover{color:blue}" }
+            ] }),
+            "cv_12345678",
+            0,
+        )
+        .unwrap();
+        let css = render_css(&ds);
+        assert!(css.contains("[data-kb-component=\"ds-go\"]:hover{color:red!important}"));
+        assert!(!css.contains(":host"));
+        assert!(!css.contains("color:blue"));
     }
 
     #[test]

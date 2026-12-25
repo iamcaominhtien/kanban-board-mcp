@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<HTML lang=en><head><meta charset=utf-8><title>Malformed</title>
+<style>body{font-family:system-ui;margin:24px} .box{border:1px solid #999;padding:8px;margin:8px 0}</style></head>
+<body>
+<div class=box><p>First paragraph, never closed
+<p>Second <b>bold <i>both</b> italic</i> done
+</div>
+<ul><li>one<li>two<li>three</ul>
+<table><tr><th>A<th>B<tr><td>cell A<td>cell B</table>
+<span style='color:#a33;'>unquoted & raw < ampersand</span></section>
+<div class=box data-x=1>Last box<br><img alt="nothing here" width=40 height=40 src="data:image/gif;base64,R0lGODlhAQABAIAAAC5vQP///yH5BAAAAAAALAAAAAABAAEAAAICRAEAOw==">
+</body>

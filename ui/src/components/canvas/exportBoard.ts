@@ -19,7 +19,7 @@ export function printBoards(canvasId: string, title: string, boards: CanvasBoard
     .join('');
   const safeTitle = title.replace(/[<&]/g, ' ');
   win.document.write(
-    `<!doctype html><title>${safeTitle}</title><style>@page{margin:10mm}body{margin:0}</style>${pages || '<p>No HTML boards to print.</p>'}`,
+    `<!doctype html><title>${safeTitle}</title><style>@page{margin:10mm}body{margin:0}</style>${pages || '<p>There is no page to print.</p>'}`,
   );
   win.document.close();
   const frames = Array.from(win.document.querySelectorAll('iframe'));

@@ -2,7 +2,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { inlineBoard } from './sourcePreview';
-import { PageMenu } from './PageMenu';
 import { DeviceFrame, ViewportControls, defaultViewportFor, effectiveViewportDims } from './ViewportControls';
 
 afterEach(cleanup);
@@ -28,55 +27,6 @@ describe('sourcePreview dirtyPaths & Design System injection', () => {
     expect(out).toContain('<base href="');
     expect(out).toContain('design-system.css?v=2');
     expect(out).toContain('design-system.js?v=2');
-  });
-});
-
-describe('PageMenu', () => {
-  it('shows search input when >= 6 pages and filters Vietnamese page names', () => {
-    const pages = [
-      { id: 'p_1', name: 'Nền tảng (Foundation)', rev: 1 },
-      { id: 'p_2', name: 'Thành phần', rev: 1 },
-      { id: 'p_3', name: 'Màn chính', rev: 1 },
-      { id: 'p_4', name: 'Cài đặt', rev: 1 },
-      { id: 'p_5', name: 'Báo cáo', rev: 1 },
-      { id: 'p_6', name: 'Tài liệu', rev: 1 },
-    ];
-    const onSelect = vi.fn();
-    render(
-      <PageMenu
-        pages={pages}
-        boards={[]}
-        pageId="p_1"
-        canEdit
-        direction="up"
-        testIdPrefix="canvas"
-        onSelect={onSelect}
-        onDelete={vi.fn()}
-      />,
-    );
-    fireEvent.click(screen.getByTestId('canvas-page-menu-btn'));
-    const search = screen.getByTestId('canvas-page-search');
-    fireEvent.change(search, { target: { value: 'Cài đặt' } });
-    expect(screen.getByText('Cài đặt')).toBeTruthy();
-    expect(screen.queryByText('Báo cáo')).toBeNull();
-  });
-
-  it('disables delete button when only one page exists', () => {
-    render(
-      <PageMenu
-        pages={[{ id: 'p_only', name: 'Page 1', rev: 1 }]}
-        boards={[]}
-        pageId="p_only"
-        canEdit
-        direction="up"
-        testIdPrefix="canvas"
-        onSelect={vi.fn()}
-        onDelete={vi.fn()}
-      />,
-    );
-    fireEvent.click(screen.getByTestId('canvas-page-menu-btn'));
-    const delBtn = screen.getByTestId('canvas-page-delete-p_only') as HTMLButtonElement;
-    expect(delBtn.disabled).toBe(true);
   });
 });
 

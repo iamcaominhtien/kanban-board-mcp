@@ -18,6 +18,7 @@ const PATHS: Record<string, string> = {
   edit: '<path d="M16.5 3.5A2.1 2.1 0 0 1 19.5 6.5L7 19L3 20L4 16Z"/><path d="M14 6L18 10"/>',
   spark:
     '<path d="M12 3L13.8 9.2L20 11L13.8 12.8L12 19L10.2 12.8L4 11L10.2 9.2Z"/><path d="M19 3.5V6.5"/><path d="M17.5 5H20.5"/>',
+  sparkle: '<path d="M12 3L14 9L20 11L14 13L12 19L10 13L4 11L10 9Z"/>',
   history: '<path d="M4 12A8 8 0 1 0 7 5.8"/><path d="M4 4V8.5H8.5"/><path d="M12 8V12L15 14"/>',
   present:
     '<rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M12 16V20"/><path d="M8 20H16"/><path d="M10.5 7.5L14.5 10L10.5 12.5Z"/>',

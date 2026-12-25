@@ -1,0 +1,68 @@
+name: Canvas editing spike
+
+# The checks of ui/src/components/canvas/edit in the other two browser engines (the Canvas redesign's browser gate),
+# plus its unit tests, which CI's switched-off UI test job would otherwise not run.
+
+on:
+  pull_request:
+    paths:
+      - 'ui/src/components/canvas/edit/**'
+      - 'ui/package-lock.json'
+      - '.github/workflows/canvas-spike.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: canvas-spike-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  PLAYWRIGHT_VERSION: '1.63.0'
+
+jobs:
+  browser:
+    name: Checks in ${{ matrix.browser }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [firefox, webkit]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+          sparse-checkout: |
+            ui
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - run: npm ci
+        working-directory: ui
+      - name: Unit checks 1 to 3
+        run: npx vitest run src/components/canvas/edit
+        working-directory: ui
+      - name: Install Playwright
+        run: |
+          npm install -g "playwright@$PLAYWRIGHT_VERSION"
+          npx -y "playwright@$PLAYWRIGHT_VERSION" install --with-deps ${{ matrix.browser }}
+          # A software 3D driver: the runner has no graphics card
+          sudo apt-get install -y libgl1-mesa-dri libegl1
+      - name: Browser checks 4 to 11
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        # Headless Firefox draws no 3D on a runner, so it gets a virtual screen; WebKit crashes on large pages with one
+        run: |
+          export NODE_PATH="$(npm root -g)"
+          run=(node ui/src/components/canvas/edit/spike/run.mjs --browser ${{ matrix.browser }} --out "$RUNNER_TEMP/spike")
+          if [ "${{ matrix.browser }}" = firefox ]; then xvfb-run -a "${run[@]}" --headed; else "${run[@]}"; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: canvas-spike-${{ matrix.browser }}
+          path: ${{ runner.temp }}/spike
+          retention-days: 14

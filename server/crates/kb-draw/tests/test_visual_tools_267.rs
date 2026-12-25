@@ -113,6 +113,16 @@ fn test_the_diagram_and_sketch_guides_are_skills_and_the_same_text_through_docs_
 }
 
 #[test]
+fn test_the_design_guide_tells_an_agent_about_links_and_the_skill_file_is_the_same_text() {
+    for needle in ["data-kb-link=\"<board_id>\"", "`data-kb-name`", "`data-kb-locked`"] {
+        assert!(canvas_design::GUIDE.contains(needle), "{needle}");
+    }
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../.claude/skills/canvas-design/SKILL.md");
+    let file = std::fs::read_to_string(path).expect("the repository's skill file");
+    assert_eq!(file, format!("{}{}", canvas_design::SKILL_HEADER, canvas_design::GUIDE));
+}
+
+#[test]
 fn test_flow_is_suggested_and_the_draw_io_guide_says_how_its_files_reach_the_board() {
     // the plugin catalogue (`ai.plugins.CATALOGUE`) is part of the AI port; the guide's half runs here
     for needle in ["**With Flow.**", "flow.py build", "flow:author", "flow:edit-drawio", "node-<id>"] {

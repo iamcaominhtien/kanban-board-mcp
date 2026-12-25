@@ -2,3 +2,4 @@ dist
 node_modules
 *.md
 package-lock.json
+src/components/canvas/edit/spike/fixtures
