@@ -9,6 +9,9 @@ const ITEM = /^([ \t]*)([-*+]|\d{1,9}[.)])( +)(\[[ xX]\] +)?/;
 const OPENER = /^(`{3,}(?=[^`]*$)|~{3,})/;
 /** A fence that is safe to move under its box: at most one word after it, so that it is not words about code. */
 const BOX_OPENER = /^(`{3,}|~{3,})[\w#+.-]* *$/;
+// white space is these three alone, as on the server: `trim` would disagree with it on U+FEFF and U+0085
+const trimStart = (text: string) => text.replace(/^[ \t\r]+/, '');
+const trimBoth = (text: string) => trimStart(text).replace(/[ \t\r]+$/, '');
 
 /** The columns of the white space a line starts with (a tab goes to the next fourth column). */
 function indentOf(line: string): number {
@@ -40,9 +43,9 @@ function closerOf(lines: string[], from: number, quote: string, column: number, 
   let deeper = -1;
   for (let i = from + 1; i < lines.length; i += 1) {
     const [, q, rest] = QUOTED.exec(lines[i])!;
-    if (!rest.trim()) continue;
+    if (!trimBoth(rest)) continue;
     if (q.replace(/[^>]/g, '') !== quote || indentOf(rest) < column) break;
-    const end = rest.trim();
+    const end = trimBoth(rest);
     if (end.startsWith(fence) && end === fence[0].repeat(end.length)) {
       if (indentOf(rest) - column <= 3) return i;
       if (deeper < 0) deeper = i;
@@ -56,7 +59,7 @@ function quotedCloser(lines: string[], from: number, depth: number, fence: strin
   for (let i = from + 1; i < lines.length; i += 1) {
     const [, q, rest] = QUOTED.exec(lines[i])!;
     if (q.replace(/[^>]/g, '').length < depth) return -1;
-    const end = rest.trim();
+    const end = trimBoth(rest);
     if (end.startsWith(fence) && end === fence[0].repeat(end.length)) return i;
   }
   return -1;
@@ -77,7 +80,7 @@ export function listFences(lines: string[], asWritten: (from: number) => number 
   for (let i = 0; i < lines.length; i += 1) {
     const [, q, rest] = QUOTED.exec(lines[i])!;
     const marks = q.replace(/[^>]/g, '');
-    if (comment || !rest.trim()) {
+    if (comment || !trimBoth(rest)) {
       if (comment) comment = !rest.includes('-->');
       out.push(lines[i]);
       continue;
@@ -99,7 +102,7 @@ export function listFences(lines: string[], asWritten: (from: number) => number 
     const indent = indentOf(rest);
     while (columns.length && indent < columns[columns.length - 1]) columns.pop();
     const base = columns[columns.length - 1] ?? 0;
-    let words = rest.trimStart();
+    let words = trimStart(rest);
     let column = base;
     let item: RegExpExecArray | null = null;
     /** Where the marker of the item read last starts. */
@@ -141,12 +144,12 @@ export function listFences(lines: string[], asWritten: (from: number) => number 
       continue;
     }
     const inside = lines.slice(i + 1, end).map((line) => QUOTED.exec(line)![2]);
-    const least = Math.min(...inside.filter((body) => body.trim()).map(indentOf));
+    const least = Math.min(...inside.filter((body) => trimBoth(body)).map(indentOf));
     // under a box the closing fence says how far the code was set in, never past its least indented line
     const extra = boxed ? Math.min(indentOf(QUOTED.exec(lines[end])![2]), least) - column : item ? 0 : indent - column;
     const moved = (line: string) => {
       const [, m, body] = QUOTED.exec(line)!;
-      if (!body.trim() || extra <= 0) return line;
+      if (!trimBoth(body) || extra <= 0) return line;
       return m + ' '.repeat(column) + outdent(outdent(body, column), extra);
     };
     if (boxed) out.push(`${q}${rest.slice(0, rest.length - words.length).trimEnd()} `, q + ' '.repeat(column) + words);
@@ -154,7 +157,7 @@ export function listFences(lines: string[], asWritten: (from: number) => number 
     out.push(...lines.slice(i + 1, end).map(moved));
     // the closing fence at the item's words: further in than three columns it would close nothing
     const [, endMarks, closing] = QUOTED.exec(lines[end])!;
-    out.push(extra > 0 ? endMarks + ' '.repeat(column) + closing.trimStart() : lines[end]);
+    out.push(extra > 0 ? endMarks + ' '.repeat(column) + trimStart(closing) : lines[end]);
     i = end;
   }
   return out;

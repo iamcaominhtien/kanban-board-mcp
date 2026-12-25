@@ -17,6 +17,9 @@ static ITEM: LazyLock<Regex> = LazyLock::new(|| re(r"^[ \t]*([-*+]|[0-9]{1,9}[.)
 /// A fence that is safe to move under its box: at most one word after it, so that it is not words about code.
 static BOX_OPENER: LazyLock<Regex> = LazyLock::new(|| re(r"^(?:`{3,}|~{3,})[0-9A-Za-z_#+.-]* *$"));
 
+/// White space here is these three alone, as in the browser: `str::trim` differs from it on U+FEFF and U+0085.
+const SPACE: [char; 3] = [' ', '\t', '\r'];
+
 /// The quote marks a line starts with, and the rest of it.
 fn quoted(line: &str) -> (&str, &str) {
     line.split_at(QUOTE.find(line).map_or(0, |m| m.end()))
@@ -36,7 +39,7 @@ fn opener(words: &str) -> Option<&str> {
 
 /// Whether the line ends a block opened by `fence`.
 fn closes(rest: &str, fence: &str) -> bool {
-    let end = rest.trim();
+    let end = rest.trim_matches(SPACE);
     end.starts_with(fence) && fence.chars().next().is_some_and(|mark| end.chars().all(|c| c == mark))
 }
 
@@ -78,7 +81,7 @@ fn closer_of(lines: &[&str], from: usize, depth: usize, column: usize, fence: &s
     let mut deeper = None;
     for (i, line) in lines.iter().enumerate().skip(from + 1) {
         let (marks, rest) = quoted(line);
-        if rest.trim().is_empty() {
+        if rest.trim_matches(SPACE).is_empty() {
             continue;
         }
         if depth_of(marks) != depth || indent_of(rest) < column {
@@ -119,7 +122,7 @@ pub(super) fn list_fences(md: &str) -> String {
     while i < lines.len() {
         let line = lines[i];
         let (marks, rest) = quoted(line);
-        if comment || rest.trim().is_empty() {
+        if comment || rest.trim_matches(SPACE).is_empty() {
             comment = comment && !rest.contains("-->");
             out.push(line.to_string());
             i += 1;
@@ -144,7 +147,7 @@ pub(super) fn list_fences(md: &str) -> String {
             columns.pop();
         }
         let base = columns.last().copied().unwrap_or(0);
-        let mut words = rest.trim_start();
+        let mut words = rest.trim_start_matches(SPACE);
         let mut column = base;
         // where the marker of the item read last starts, and whether it has a box
         let mut start = indent;
@@ -197,7 +200,12 @@ pub(super) fn list_fences(md: &str) -> String {
             }
             continue;
         };
-        let least = lines[i + 1..end].iter().map(|l| quoted(l).1).filter(|b| !b.trim().is_empty()).map(indent_of).min();
+        let least = lines[i + 1..end]
+            .iter()
+            .map(|l| quoted(l).1)
+            .filter(|b| !b.trim_matches(SPACE).is_empty())
+            .map(indent_of)
+            .min();
         // under a box the closing fence says how far the code was set in, never past its least indented line
         let extra = if boxed {
             let closer = indent_of(quoted(lines[end]).1);
@@ -209,13 +217,13 @@ pub(super) fn list_fences(md: &str) -> String {
         };
         let moved = |line: &str| {
             let (marks, body) = quoted(line);
-            if body.trim().is_empty() || extra == 0 {
+            if body.trim_matches(SPACE).is_empty() || extra == 0 {
                 return line.to_string();
             }
             format!("{marks}{}{}", " ".repeat(column), outdent(&outdent(body, column), extra))
         };
         if boxed {
-            out.push(format!("{marks}{} ", rest[..rest.len() - words.len()].trim_end()));
+            out.push(format!("{marks}{} ", rest[..rest.len() - words.len()].trim_end_matches(SPACE)));
             out.push(format!("{marks}{}{words}", " ".repeat(column)));
         } else {
             out.push(moved(line));
@@ -224,7 +232,7 @@ pub(super) fn list_fences(md: &str) -> String {
         // the closing fence at the item's words: further in than three columns it would close nothing
         let (end_marks, closing) = quoted(lines[end]);
         out.push(if extra > 0 {
-            format!("{end_marks}{}{}", " ".repeat(column), closing.trim_start())
+            format!("{end_marks}{}{}", " ".repeat(column), closing.trim_start_matches(SPACE))
         } else {
             lines[end].to_string()
         });

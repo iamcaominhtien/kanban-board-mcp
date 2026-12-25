@@ -49,11 +49,12 @@ export function SketchProvider({ children }: { children: ReactNode }) {
   }, []);
   useEffect(refreshDrafts, [refreshDrafts]);
 
-  const close = (result: SketchResult | null) => {
-    const o = openRef.current;
+  // tied to its own request: a save that answers after its editor was left must not close the next one
+  const close = (o: typeof open, result: SketchResult | null) => {
+    if (!o || openRef.current !== o) return;
     openRef.current = null;
     setOpen(null);
-    o?.resolve(result);
+    o.resolve(result);
     refreshDrafts();
   };
 
@@ -82,7 +83,7 @@ export function SketchProvider({ children }: { children: ReactNode }) {
       {children}
       {open && (
         <Suspense fallback={null}>
-          <SketchEditor request={open.request} onClose={close} />
+          <SketchEditor request={open.request} onClose={(result) => close(open, result)} />
         </Suspense>
       )}
       {viewer && <SketchViewer sketch={viewer} onClose={() => setViewer(null)} />}

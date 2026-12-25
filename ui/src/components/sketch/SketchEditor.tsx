@@ -318,7 +318,7 @@ export function SketchEditor({ request, onClose }: Props) {
       heldRef.current = held;
       try {
         const files = await filesNow();
-        if (!files) return;
+        if (!files || goneRef.current) return;
         const id = current.current.id;
         let out: Sketch;
         if (!id) {
@@ -341,6 +341,8 @@ export function SketchEditor({ request, onClose }: Props) {
         } else {
           out = await updateSketch(id, current.current.version, files, mode === 'replace');
         }
+        // left while it was saving: the drawing is stored, and whatever is open now is not this one's business
+        if (goneRef.current) return void queryClient.invalidateQueries({ queryKey: ['sketch', out.id] });
         await deleteDraft(key);
         if (id) await deleteDraft(draftKey({ ownerKind: out.ownerKind, ownerId: out.ownerId, sketchId: id }));
         queryClient.setQueryData(['sketch', out.id], out);
@@ -359,6 +361,7 @@ export function SketchEditor({ request, onClose }: Props) {
           held?.release(true);
         } else say(mode === 'copy' ? `Saved a copy: “${out.title}”. You are now editing the copy.` : 'Saved.');
       } catch (err) {
+        if (goneRef.current) return;
         const f = sketchFailure(err);
         if (f.code === 'sketch_conflict') setBanner({ kind: 'conflict', failure: f });
         else if (f.code === 'sketch_too_large' || f.code === 'too_many_layers')
@@ -372,8 +375,15 @@ export function SketchEditor({ request, onClose }: Props) {
     },
     [sketcher, saving, filesNow, request, key, queryClient, savedTitle, finish, say],
   );
-  // the editor taken away in the middle of a save keeps no keys
-  useEffect(() => () => heldRef.current?.release(false), []);
+  // the editor taken away in the middle of a save keeps no keys, and its save does nothing more on the screen
+  const goneRef = useRef(false);
+  useEffect(() => {
+    goneRef.current = false;
+    return () => {
+      goneRef.current = true;
+      heldRef.current?.release(false);
+    };
+  }, []);
   const saveRef = useRef(save);
   saveRef.current = save;
   const requestCloseRef = useRef(requestClose);

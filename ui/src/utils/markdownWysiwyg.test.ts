@@ -199,4 +199,25 @@ describe('a code block inside a list item (gh-428)', () => {
     expect(saved).toContain('next\n\ntail');
     expect(trip(saved)).toBe(saved);
   });
+
+  it('keeps the words after a code block after it', () => {
+    const md = `1. Run this:\n   ${F}sh\n   make\n   ${F}\n   Then check the log.\n2. Stop`;
+    const saved = trip(md);
+    expect(saved.indexOf('make')).toBeLessThan(saved.indexOf('Then check the log.'));
+    expect(saved.indexOf('Then check the log.')).toBeLessThan(saved.indexOf('Stop'));
+    expect(trip(saved)).toBe(saved);
+  });
+
+  it('keeps the tabs of code in an item', () => {
+    const md = `- a\n  ${F}\n  all:\n  \tcc x\n  ${F}`;
+    expect(trip(md)).toContain('\tcc x');
+  });
+
+  it('keeps a box over code a box for the read view', () => {
+    const md = `- [ ] ${F}\n  x\n  ${F}\n- [ ] next`;
+    const saved = trip(md);
+    expect(saved).toBe(`- [ ] &nbsp;\n  ${F}\n  x\n  ${F}\n- [ ] next`);
+    expect(trip(saved)).toBe(saved);
+    expect(markdownToHtml(saved)).not.toContain('nbsp');
+  });
 });

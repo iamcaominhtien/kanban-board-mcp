@@ -430,6 +430,14 @@ function codeHtml(lang: string, code: string): string {
 
 const leading = (line: string) => indentWidth(/^[ \t]*/.exec(line)![0]);
 
+/** The line without its first `columns` columns of white space; what is left of it stays as written, tabs too. */
+function outdent(line: string, columns: number): string {
+  let width = 0;
+  let at = 0;
+  while (width < columns && (line[at] === ' ' || line[at] === '\t')) width += line[at++] === ' ' ? 1 : 4;
+  return ' '.repeat(Math.max(0, width - columns)) + line.slice(at);
+}
+
 /**
  * The code block of a list item, opened on line `from`: on the item's own line or indented under it. `column` is where
  * the item's words start, and no line of the block stands left of it.
@@ -443,7 +451,7 @@ function itemCode(lines: string[], from: number, marks: string, column: number) 
     if (text.startsWith(marks) && text === marks[0].repeat(text.length)) {
       // code set in as far as its closing fence loses that much, never more than its least indented line has
       const cut = Math.max(column, Math.min(leading(lines[i]), ...body.filter((l) => l.trim()).map(leading)));
-      const code = body.map((l) => l.replace(/^[ \t]*/, (ws) => ' '.repeat(Math.max(0, indentWidth(ws) - cut))));
+      const code = body.map((l) => outdent(l, cut));
       return { code: code.join('\n'), end: i };
     }
     body.push(lines[i]);
@@ -516,10 +524,12 @@ function renderListLevel(items: ListItem[], state: { i: number }, indent: number
     const task = item.text.match(/^\[( |x|X)\]\s+(.*)$/);
     let inner: string;
     let liAttr = '';
+    // what stands for the words of a task that holds only code
+    const words = task && item.code && task[2] === '&nbsp;' ? '' : (task?.[2] ?? '');
     if (task) {
       const checked = task[1].toLowerCase() === 'x';
       liAttr = ' data-task="1"';
-      inner = `<input type="checkbox" contenteditable="false"${checked ? ' checked' : ''}> ${formatInlineMarkdown(task[2])}`;
+      inner = `<input type="checkbox" contenteditable="false"${checked ? ' checked' : ''}> ${formatInlineMarkdown(words)}`;
     } else {
       inner = formatInlineMarkdown(item.text);
     }
@@ -704,7 +714,9 @@ export function markdownToHtml(md: string): string {
         const m = lines[i].match(LIST_RE);
         // an indented line of plain words goes on with the item above it
         // (not after a line that ends in a hard break, which joining would take away)
-        if (!m && items.length && /^\s{2,}[^\s>|#`:![<]/.test(lines[i]) && !/(?: {2}|\\)$/.test(lines[i - 1])) {
+        // (nor after its code block: joined to the words, it would move above the code)
+        const open = items.length && !items[items.length - 1].code;
+        if (!m && open && /^\s{2,}[^\s>|#`:![<]/.test(lines[i]) && !/(?: {2}|\\)$/.test(lines[i - 1])) {
           items[items.length - 1].text += ` ${lines[i].trim()}`;
           i++;
           continue;
@@ -924,7 +936,8 @@ export function htmlToMarkdown(root: HTMLElement): string {
         .flatMap((c) => serializeBlock(c).trimEnd().split('\n'));
       const inset = indent + ' '.repeat(marker.length);
       // with no words and no box the block opens on the item's own line
-      const first = !text && !task ? (code.shift() ?? '') : text;
+      // and a box needs words to be a box in the read view (GFM), so an invisible one stands for them
+      const first = text || (!code.length ? '' : task ? '&nbsp;' : (code.shift() ?? ''));
       lines.push(`${indent}${prefix}${first}`);
       lines.push(...code.map((line) => (line ? inset + line : line)));
       for (const child of Array.from(li.children)) {

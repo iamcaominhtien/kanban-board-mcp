@@ -155,7 +155,13 @@ export default {
       await p.getByTestId('page-save-failed').waitFor();
       await p.context().setOffline(false);
       await p.getByTestId('page-save-failed').waitFor({ state: 'detached' });
-      if (!(await get(path)).body.includes('offline words')) throw new Error('the text never arrived');
+      // the warning goes when the retry starts: the text is there once the server has answered it
+      let arrived = false;
+      for (let i = 0; i < 40 && !arrived; i += 1) {
+        arrived = (await get(path)).body.includes('offline words');
+        if (!arrived) await p.waitForTimeout(250);
+      }
+      if (!arrived) throw new Error('the text never arrived');
     }, { expectConsole: true });
 
     await s.step('a second window is not offered what another is still holding, and is once that one has closed', async () => {
