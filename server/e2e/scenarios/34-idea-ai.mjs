@@ -420,6 +420,7 @@ export default {
       await p.getByRole('tab', { name: /^Assumptions/ }).click();
       await p.getByText('An assumption added from the chat keeps a purple AI chip until you edit it. Then it is yours.').waitFor();
       await p.getByRole('tab', { name: 'Page' }).click();
+      await openPanel();
     });
     await s.step('Cheapest test for each assumption: create a test ticket and post one to the comments', async () => {
       const a = (await idea2()).assumptions;

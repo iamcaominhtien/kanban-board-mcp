@@ -160,7 +160,12 @@ describe('the idea page: the page itself', () => {
     button('Promote');
     fireEvent.click(screen.getByRole('button', { name: /^Research log/ }));
     button('Park');
-    button('More actions');
+    // a menu that was open when the tool was opened does not come back with the page
+    fireEvent.click(button('More actions'));
+    screen.getByRole('menu');
+    fireEvent.click(screen.getByRole('button', { name: /^Research log/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Research log/ }));
+    expect(screen.queryByRole('menu')).toBeNull();
   });
 
   it('offers Park unless the idea is parked already', () => {

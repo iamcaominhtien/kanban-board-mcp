@@ -173,6 +173,7 @@ describe('the assumptions table', () => {
     const has = () => screen.getByTestId('assumptions-tab').textContent?.includes(note);
     show('assumptions', [assumption({ ai: true })]);
     expect(has()).toBe(true);
+    expect(row().classList.contains('is-row-ai')).toBe(true);
     cleanup();
     show('assumptions', [assumption({})]);
     expect(has()).toBe(false);

@@ -321,7 +321,7 @@ export function IdeaAssumptions({ idea, readOnly, onOpenTicket, onOpenTab, ticke
               return (
                 <tbody key={a.id} className={open ? 'is-open' : undefined}>
                   <tr
-                    className={`is-row${open && focus?.id === a.id ? ' is-row-target' : ''}`}
+                    className={`is-row${a.ai ? ' is-row-ai' : ''}${open && focus?.id === a.id ? ' is-row-target' : ''}`}
                     onClick={() => {
                       if (editingId === a.id) return;
                       setHalfWritten((ids) => ids.filter((id) => id !== a.id));

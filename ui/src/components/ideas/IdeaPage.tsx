@@ -144,6 +144,7 @@ export function IdeaPage({
     setAskOpen(false);
     setFocus(null);
     setMoveTo(null);
+    setMenuOpen(false);
   }, [ideaId, initialTab, qc]);
 
   // after the effect above, which puts a newly opened idea on its page tab
@@ -188,6 +189,8 @@ export function IdeaPage({
   const openTab = (to: Tab, at: AssumptionFocus | null = null) => {
     setFocus(at);
     setTab(to);
+    // the menu is not drawn beside an open tool: it must not come back open with the page
+    setMenuOpen(false);
   };
   const suggest = () => {
     setAskOpen(false);
