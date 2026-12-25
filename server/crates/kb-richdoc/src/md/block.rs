@@ -547,7 +547,6 @@ impl<'a> LazyLines<'a> {
 
 // ---------------------------------------------------------------- the lexer
 
-/// marked's lexer state for one document.
 /// Which rule reads numbered lists.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Numbers {
@@ -557,13 +556,14 @@ pub(super) enum Numbers {
     ByEditor,
 }
 
+/// marked's lexer state for one document.
 pub struct Lexer {
     /// Paragraphs are only read at the top of a block context (marked's `state.top`).
     pub top: bool,
     /// Link reference definitions: label → (href, title).
     pub links: HashMap<String, (String, Option<String>, usize)>,
     depth: usize,
-    /// Numbered lists are left to `marked`'s own rule; false reads them as the editor's rule does.
+    /// The rule that reads numbered lists here and in every lexer made from this one.
     pub(super) numbers: Numbers,
 }
 
