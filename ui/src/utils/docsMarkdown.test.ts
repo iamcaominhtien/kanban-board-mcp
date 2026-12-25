@@ -89,3 +89,9 @@ describe('a callout title when it is read (gh-428)', () => {
     expect(lines('[!NOTE]\none\ntwo')).toEqual(['one\ntwo']);
   });
 });
+
+describe('internalPageLink: files of the board (gh-428)', () => {
+  it('does not take a workspace file for a page', () => {
+    expect(internalPageLink('/tickets/KAN-1/workspace/file?path=a.md')).toBeNull();
+  });
+});
