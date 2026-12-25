@@ -29,6 +29,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/). Version
 - **Canvas**: the code view's **Visual** mode (edit on the canvas instead; **Split** and **Code** remain) and the separate large view (now Present).
 
 ### Fixed
+- **Shared styles**: a write that names only some sections (an AI changing just the colours, for one) keeps the others. It used to clear them, including the link to the canvas the styles come from.
 - **Docs AI**: comments sent to the page's assistant get their "Sent to the page's assistant" line before the assistant reads the thread; it could start without it.
 - **Canvas**: *Replace content* right after a move or a resize of the same board no longer says that you saved a newer version yourself; the new content shows at once and the resize is kept.
 - The window that signs an AI account in could miss a part of what the CLI printed, such as the sign-in link, when it opened at the moment the CLI printed it.
