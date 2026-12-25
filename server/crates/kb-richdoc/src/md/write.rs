@@ -1146,11 +1146,6 @@ impl Writer {
         let main = self.render_nodes(std::slice::from_ref(first), Some(node), "", level);
         // an empty bullet item is `-` alone: `- ` with nothing after it does not start a list
         let prefix = if self.annotated && main.is_empty() && prefix == "- " { "-".to_string() } else { prefix };
-        // `1. ` and nothing else on the line starts no list: code goes under the marker alone, and any other block
-        // starts on the marker's line, as it was read
-        let wordless = align && main.is_empty() && task_box.is_empty();
-        let under = rest.first().map(ty).filter(|_| wordless);
-        let bare_number = under == Some("codeBlock");
         // `1. ` or `- ` and nothing else on the line starts no list: code goes under the marker alone, and any other
         // block starts on the marker's line, as it was read
         let bullet = !align && ty(node) == "listItem";
