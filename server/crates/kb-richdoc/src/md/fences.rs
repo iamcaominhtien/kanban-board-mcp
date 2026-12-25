@@ -6,6 +6,8 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
+use super::block::Numbers;
+
 fn re(pattern: &str) -> Regex {
     Regex::new(pattern).expect("a fixed pattern")
 }
@@ -112,7 +114,7 @@ fn quoted_closer(lines: &[&str], from: usize, depth: usize, fence: &str) -> Opti
 }
 
 /// `md` with every code block of a list item at the column of the item's words.
-pub(super) fn list_fences(md: &str) -> String {
+pub(super) fn list_fences(md: &str, numbers: Numbers) -> String {
     let lines: Vec<&str> = md.split('\n').collect();
     let mut out: Vec<String> = Vec::with_capacity(lines.len());
     // the columns of the open list items, for the page and for each quote inside it
@@ -143,6 +145,7 @@ pub(super) fn list_fences(md: &str) -> String {
         }
         let columns = &mut stacks[depth];
         let indent = indent_of(rest);
+        let in_list = !columns.is_empty();
         while columns.last().is_some_and(|column| indent < *column) {
             columns.pop();
         }
@@ -154,9 +157,16 @@ pub(super) fn list_fences(md: &str) -> String {
         let mut item: Option<(usize, bool)> = None;
         // `1. - a` opens two items on one line
         let mut source = (indent - base < 4 && !thematic_break(words)).then_some(rest);
+        // under a paragraph's line a marker with nothing after it starts no item: a fence below is the page's own
+        let under_text = !in_list
+            && i.checked_sub(1).is_some_and(|j| {
+                let above = quoted(lines[j]).1;
+                !above.trim_matches(SPACE).is_empty() && !ITEM.is_match(above)
+            });
         // a number alone on its line starts an item too (a bullet there is left as it was: it may underline a heading)
         while let Some((text, found)) = source.and_then(|text| ITEM.captures(text).map(|found| (text, found))) {
-            if found[2].is_empty() && !found[1].ends_with(['.', ')']) {
+            let nothing = text[found.get(0).map_or(0, |m| m.end())..].trim_matches(SPACE).is_empty();
+            if (found[2].is_empty() && !found[1].ends_with(['.', ')'])) || (nothing && under_text) {
                 break;
             }
             if item.is_some() {
@@ -186,7 +196,17 @@ pub(super) fn list_fences(md: &str) -> String {
         let boxed = item.is_some_and(|(_, has_box)| has_box) && BOX_OPENER.is_match(words);
         let fence = if item.is_some() || indent - base < 4 { opener(words) } else { None };
         let Some(fence) = fence else {
-            out.push(line.to_string());
+            // `marked` starts no item at `1. ` and nothing else when a fence stands under it: the spaces go
+            let bare = numbers == Numbers::ByMarked
+                && item.is_some()
+                && words.trim().is_empty()
+                && line.trim_end().ends_with(['.', ')'])
+                && lines.get(i + 1).is_some_and(|next| {
+                    let under = quoted(next).1;
+                    let code = under.trim_start_matches(' ');
+                    under.len() - code.len() >= 2 && (code.starts_with("```") || code.starts_with("~~~"))
+                });
+            out.push(if bare { line.trim_end().to_string() } else { line.to_string() });
             i += 1;
             continue;
         };

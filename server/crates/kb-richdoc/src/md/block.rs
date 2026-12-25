@@ -548,12 +548,23 @@ impl<'a> LazyLines<'a> {
 // ---------------------------------------------------------------- the lexer
 
 /// marked's lexer state for one document.
+/// Which rule reads numbered lists.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Numbers {
+    /// `marked`'s: items hold blocks, and `1. [ ]` is a task.
+    ByMarked,
+    /// The editor's own, kept for the Markdown `marked` reads short.
+    ByEditor,
+}
+
 pub struct Lexer {
     /// Paragraphs are only read at the top of a block context (marked's `state.top`).
     pub top: bool,
     /// Link reference definitions: label → (href, title).
     pub links: HashMap<String, (String, Option<String>, usize)>,
     depth: usize,
+    /// Numbered lists are left to `marked`'s own rule; false reads them as the editor's rule does.
+    pub(super) numbers: Numbers,
 }
 
 impl Default for Lexer {
@@ -565,7 +576,7 @@ impl Default for Lexer {
 impl Lexer {
     /// A lexer for a new document.
     pub fn new() -> Self {
-        Lexer { top: true, links: HashMap::new(), depth: 0 }
+        Lexer { top: true, links: HashMap::new(), depth: 0, numbers: Numbers::ByMarked }
     }
 
     /// Reads a whole document.
@@ -848,7 +859,7 @@ impl Lexer {
         if pre == candidate {
             return None;
         }
-        let mut sub = Lexer { top: self.top, links: HashMap::new(), depth: self.depth };
+        let mut sub = Lexer { top: self.top, links: HashMap::new(), depth: self.depth, numbers: self.numbers };
         let mut toks = Vec::new();
         sub.block_tokens(&pre, &mut toks, false);
         // the editor runs this on the same lexer, whose blockTokens leaves `top` set
@@ -962,7 +973,7 @@ impl Lexer {
         let first = first_line(src);
         ordered_item_line(first)?;
         // numbered lists are read as `marked` reads them; letters and roman numbers are the editor's
-        if first.trim_start().starts_with(|c: char| c.is_ascii_digit()) {
+        if self.numbers == Numbers::ByMarked && first.trim_start().starts_with(|c: char| c.is_ascii_digit()) {
             return None;
         }
         let mut lines = LazyLines::new(src);

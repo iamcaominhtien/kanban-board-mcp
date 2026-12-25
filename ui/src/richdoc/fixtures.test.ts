@@ -104,3 +104,16 @@ it('leaves a comment in fenced code exactly as written, pipes included', () => {
   const md = '```\n| a | <!-- x \\| y --> |\n```';
   expect(docToMarkdown(markdownToDoc(md, seqIds()))).toContain('| a | <!-- x \\| y --> |');
 });
+
+it('keeps the code under a number that has a space after it and nothing else', () => {
+  expect(docToMarkdown(markdownToDoc('1. \n   ```\n   code\n   ```\n2. c', seqIds()))).toContain('code\n');
+});
+
+it.each([
+  'text\n1. \n   ```\n   c0\n   ```',
+  '1.  ~~~\n   c0\n   ~~~\n- c1',
+  'text\n1) [ ] a\n> 1. 1. b\n2) d\n\n   ```\n   c0\n   ```',
+  'text\n1.\n   ```\n   c0\n   ```\n\nend',
+])('drops no code where marked reads a numbered list short: %j', (md) => {
+  expect(docToMarkdown(markdownToDoc(md, seqIds()))).toContain('c0');
+});

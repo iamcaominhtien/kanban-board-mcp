@@ -387,3 +387,23 @@ fn the_annotated_view_keeps_a_comment_readable_without_turning_it_into_a_marker(
     let back = annotated_to_doc(&view, Some(&doc), &mut SeqIds(9)).unwrap();
     assert_eq!(doc_to_markdown(&back), doc_to_markdown(&doc));
 }
+
+#[test]
+fn code_under_a_number_with_nothing_but_a_space_after_it_is_kept() {
+    let doc = markdown_to_doc("1. \n   ```\n   code\n   ```\n2. c", &mut SeqIds(1));
+    assert!(doc_to_markdown(&doc).contains("code\n"));
+    validate(&doc).unwrap();
+}
+
+#[test]
+fn a_numbered_list_marked_reads_short_loses_no_code() {
+    for md in [
+        "text\n1. \n   ```\n   c0\n   ```",
+        "1.  ~~~\n   c0\n   ~~~\n- c1",
+        "text\n1) [ ] a\n> 1. 1. b\n2) d\n\n   ```\n   c0\n   ```",
+        "text\n1.\n   ```\n   c0\n   ```\n\nend",
+    ] {
+        let doc = markdown_to_doc(md, &mut SeqIds(1));
+        assert!(doc_to_markdown(&doc).contains("c0"), "{md:?}");
+    }
+}

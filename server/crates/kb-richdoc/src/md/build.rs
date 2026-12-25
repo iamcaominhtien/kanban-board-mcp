@@ -7,7 +7,7 @@ use std::collections::HashMap;
 
 use serde_json::{Map, Value, json};
 
-use super::block::Lexer;
+use super::block::{Lexer, Numbers};
 use super::html;
 use super::inline::InlineLexer;
 use super::token::{Block, ITok, Inline, List, OrderedList, TaskItem};
@@ -19,38 +19,72 @@ pub const PM_MARK_RANK: &[&str] =
 
 /// Reads plain Markdown into the editor's JSON (not yet canonical, without block ids).
 pub fn parse(md: &str) -> Value {
-    let (md, held) = hold_code_tabs(md);
-    let mut lexer = Lexer::new();
-    let tokens = lexer.lex(&list_fences(&md));
-    let links = std::mem::take(&mut lexer.links);
-    let mut b = Builder { links: &links, depth: 0, annotated: false, errors: Vec::new() };
-    let mut content = b.parse_tokens(&tokens, true);
-    normalize_children(&mut content);
+    let (mut content, _) = parse_blocks(md, false);
     // StarterKit's trailing node: an empty paragraph after a last block that is not a paragraph
-    let last_is_para = content.last().is_some_and(|n| n["type"] == "paragraph");
-    if !last_is_para {
+    if !content.last().is_some_and(|n| n["type"] == "paragraph") {
         content.push(json!({"type": "paragraph"}));
     }
-    let mut doc = json!({"type": "doc", "content": content});
-    if held {
-        put_back_tabs(&mut doc);
-    }
-    doc
-}
-
-struct Builder<'a> {
-    links: &'a HashMap<String, (String, Option<String>, usize)>,
-    depth: usize,
-    annotated: bool,
-    errors: Vec<String>,
+    json!({"type": "doc", "content": content})
 }
 
 /// Reads Markdown into blocks without the trailing paragraph; with `annotated`, spans and page-reference
 /// attributes are read too. Returns the blocks and the broken spans found.
 pub fn parse_blocks(md: &str, annotated: bool) -> (Vec<Value>, Vec<String>) {
+    let new = read(md, annotated, Numbers::ByMarked);
+    if !has_numbered_line(md) {
+        return new;
+    }
+    // `marked` drops text in some shapes: its reading stands only when it holds every word of the editor's own
+    let old = read(md, annotated, Numbers::ByEditor);
+    if holds_every_word(&new.0, &old.0) { new } else { old }
+}
+
+/// Whether a line of the Markdown may start a numbered item.
+fn has_numbered_line(md: &str) -> bool {
+    md.lines().any(|line| {
+        let rest = line.trim_start_matches([' ', '\t', '>', '-', '*', '+']);
+        let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+        digits > 0 && matches!(rest.as_bytes().get(digits), Some(b'.' | b')'))
+    })
+}
+
+/// What one reading keeps as words and the other reads as syntax: a fence and its language, a number, a box.
+static SYNTAX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(r"(?:`{3,}|~{3,})[\w+#.-]*|\b\d{1,9}[.)](?:\s|$)|\[[ xX]\]").expect("a fixed pattern")
+});
+
+/// Whether `new` holds every letter and digit of the words and links of `old` (the UI's `holdsEveryWord`).
+fn holds_every_word(new: &[Value], old: &[Value]) -> bool {
+    fn count(v: &Value, by: i64, seen: &mut HashMap<char, i64>) {
+        match v {
+            Value::Object(map) => {
+                for (key, value) in map {
+                    match value {
+                        Value::String(s) if key == "text" || key == "href" => {
+                            for c in SYNTAX.replace_all(s, " ").chars().filter(|c| c.is_alphanumeric()) {
+                                *seen.entry(c).or_default() += by;
+                            }
+                        }
+                        _ => count(value, by, seen),
+                    }
+                }
+            }
+            Value::Array(items) => items.iter().for_each(|item| count(item, by, seen)),
+            _ => {}
+        }
+    }
+    let mut seen = HashMap::new();
+    new.iter().for_each(|block| count(block, 1, &mut seen));
+    old.iter().for_each(|block| count(block, -1, &mut seen));
+    seen.values().all(|n| *n >= 0)
+}
+
+/// One reading of the Markdown, with numbered lists read by the given rule.
+fn read(md: &str, annotated: bool, numbers: Numbers) -> (Vec<Value>, Vec<String>) {
     let (md, held) = hold_code_tabs(md);
     let mut lexer = Lexer::new();
-    let tokens = lexer.lex(&list_fences(&md));
+    lexer.numbers = numbers;
+    let tokens = lexer.lex(&list_fences(&md, numbers));
     let links = std::mem::take(&mut lexer.links);
     let mut b = Builder { links: &links, depth: 0, annotated, errors: Vec::new() };
     let mut content = b.parse_tokens(&tokens, true);
@@ -59,6 +93,13 @@ pub fn parse_blocks(md: &str, annotated: bool) -> (Vec<Value>, Vec<String>) {
         content.iter_mut().for_each(put_back_tabs);
     }
     (content, b.errors)
+}
+
+struct Builder<'a> {
+    links: &'a HashMap<String, (String, Option<String>, usize)>,
+    depth: usize,
+    annotated: bool,
+    errors: Vec<String>,
 }
 
 /// Stands for a tab of code while the Markdown is read: the list reader would make spaces of it.
