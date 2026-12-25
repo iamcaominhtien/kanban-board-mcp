@@ -120,6 +120,7 @@ pub(super) fn list_fences(md: &str, numbers: Numbers) -> String {
     // the columns of the open list items, for the page and for each quote inside it
     let mut stacks: Vec<Vec<usize>> = vec![Vec::new()];
     let mut comment = false;
+    let last_close = lines.iter().rposition(|line| line.contains("-->"));
     let mut i = 0;
     while i < lines.len() {
         let line = lines[i];
@@ -180,8 +181,9 @@ pub(super) fn list_fences(md: &str, numbers: Numbers) -> String {
             columns.push(column);
             source = (spaces < 5).then_some(words);
         }
+        // a comment nothing closes is words
         if item.is_none() && words.starts_with("<!--") && !words.contains("-->") {
-            comment = true;
+            comment = last_close.is_some_and(|close| close > i);
         }
         // a fence in a quote on the line of an item: the block is the quote's, and stays as it is
         let (inner, under) = quoted(words);
@@ -196,16 +198,17 @@ pub(super) fn list_fences(md: &str, numbers: Numbers) -> String {
         let boxed = item.is_some_and(|(_, has_box)| has_box) && BOX_OPENER.is_match(words);
         let fence = if item.is_some() || indent - base < 4 { opener(words) } else { None };
         let Some(fence) = fence else {
-            // `marked` starts no item at `1. ` and nothing else when a fence stands under it: the spaces go
-            let bare = numbers == Numbers::ByMarked
-                && item.is_some()
-                && words.trim().is_empty()
-                && line.trim_end().ends_with(['.', ')'])
-                && lines.get(i + 1).is_some_and(|next| {
-                    let under = quoted(next).1;
-                    let code = under.trim_start_matches(' ');
-                    under.len() - code.len() >= 2 && (code.starts_with("```") || code.starts_with("~~~"))
-                });
+            // `marked` starts no item at `- ` or `1. ` and nothing else when a fence stands under it: the spaces go
+            let bare = item.is_some() && words.trim_matches(SPACE).is_empty() && {
+                let bullet = line.trim_end().ends_with(['-', '*', '+']);
+                let mut under = lines.iter().skip(i + 1).map(|next| quoted(next).1);
+                let next = if bullet { under.find(|u| !u.trim_matches(SPACE).is_empty()) } else { under.next() };
+                (bullet || (numbers == Numbers::ByMarked && line.trim_end().ends_with(['.', ')'])))
+                    && next.is_some_and(|under| {
+                        let code = under.trim_start_matches(' ');
+                        under.len() - code.len() >= 2 && (code.starts_with("```") || code.starts_with("~~~"))
+                    })
+            };
             out.push(if bare { line.trim_end().to_string() } else { line.to_string() });
             i += 1;
             continue;

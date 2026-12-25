@@ -407,3 +407,54 @@ fn a_numbered_list_marked_reads_short_loses_no_code() {
         assert!(doc_to_markdown(&doc).contains("c0"), "{md:?}");
     }
 }
+
+#[test]
+fn a_comment_left_open_takes_nothing_with_it() {
+    for md in
+        ["<!--\nK1\n\nK2", "- <!--\n- K1\n\nK2", "> <!--\n> K1\n\nK2", "<!--\r\nK1\r\n\r\nK2", "K0\n<!--\n\nK1 K2"]
+    {
+        let doc = markdown_to_doc(md, &mut SeqIds(1));
+        let written = doc_to_markdown(&doc);
+        assert!(written.contains("K1") && written.contains("K2"), "{md:?} {written:?}");
+        validate(&doc).unwrap();
+    }
+    // a list in a list item after it keeps its code
+    let doc = markdown_to_doc("<!--\n\n- a\n\n      ```\n      c0\n      ```", &mut SeqIds(1));
+    assert!(doc_to_markdown(&doc).contains("c0"));
+}
+
+#[test]
+fn code_under_an_empty_bullet_or_set_in_by_a_space_is_kept() {
+    for md in [
+        "- \n  ```\n  c0\n  ```",
+        "* \n  ~~~\n  c0\n  ~~~",
+        "+ \n\n  ```\n  c0\n  ```",
+        "- \r\n  ```\r\n  c0\r\n  ```",
+        "- a\n- \n  ```\n  c0\n  ```\n- b",
+        "1. x\n\n- \n\n  ```\n  c0\n  ```",
+    ] {
+        let doc = markdown_to_doc(md, &mut SeqIds(1));
+        validate(&doc).unwrap();
+        assert!(doc_to_markdown(&doc).contains("c0"), "{md:?}");
+    }
+}
+
+#[test]
+fn a_bulleted_item_that_starts_with_a_block_can_be_saved_and_reads_back() {
+    for md in [
+        "- ```\n  c0\n  ```\n- d",
+        "* # c0",
+        "- ## c0\n  more",
+        "- > c0",
+        "- - c0",
+        "- |c0|b|\n  |-|-|\n  |1|2|",
+        "- top\n  - ```\n    c0\n    ```",
+        "1. [ ] ```\n   c0\n   ```",
+    ] {
+        let doc = markdown_to_doc(md, &mut SeqIds(1));
+        validate(&doc).unwrap_or_else(|e| panic!("{md:?} {e}"));
+        let written = doc_to_markdown(&doc);
+        assert!(written.contains("c0"), "{md:?} {written:?}");
+        assert_eq!(doc_to_markdown(&markdown_to_doc(&written, &mut SeqIds(1))), written, "{md:?}");
+    }
+}

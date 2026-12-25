@@ -1151,7 +1151,15 @@ impl Writer {
         let wordless = align && main.is_empty() && task_box.is_empty();
         let under = rest.first().map(ty).filter(|_| wordless);
         let bare_number = under == Some("codeBlock");
-        let on_the_line = under.is_some_and(|t| t != "codeBlock" && t != "paragraph");
+        // a bullet takes any block on its line, code too: `-` alone would leave it outside. A rule would take the
+        // marker with it (`- ---`), so that one stays under.
+        let bullet_block =
+            (prefix.starts_with('-') && ty(node) == "listItem" && main.is_empty() && task_box.is_empty())
+                .then(|| rest.first().map(ty))
+                .flatten()
+                .filter(|t| *t != "paragraph" && *t != "horizontalRule");
+        let prefix = if bullet_block.is_some() { "- ".to_string() } else { prefix };
+        let on_the_line = bullet_block.is_some() || under.is_some_and(|t| t != "codeBlock" && t != "paragraph");
         let mut out = if bare_number { prefix.trim_end().to_string() } else { format!("{prefix}{task_box}{main}") };
         let indent = if align && js_len(&prefix) > 2 { " ".repeat(js_len(&prefix)) } else { "  ".to_string() };
         for (k, ch) in rest.iter().enumerate() {

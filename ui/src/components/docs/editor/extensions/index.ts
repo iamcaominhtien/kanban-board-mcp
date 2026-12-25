@@ -1,5 +1,7 @@
 import { InputRule, type AnyExtension } from '@tiptap/core';
 import { Markdown, MarkdownManager } from '@tiptap/markdown';
+import { marked } from 'marked';
+import { openCommentStaysWords } from '../../../../richdoc/htmlComments';
 import StarterKit from '@tiptap/starter-kit';
 import { TaskItem, TaskList } from '@tiptap/extension-list';
 import { TableKit } from '@tiptap/extension-table';
@@ -96,6 +98,9 @@ const TAG = /<\/?\s*([A-Za-z][\w-]*)/g;
 // manager has no option for it, so its check for unknown HTML is widened once, for every editor.
 const manager = MarkdownManager.prototype as unknown as { isUnrecognizedHtml: (html: string) => boolean };
 manager.isUnrecognizedHtml = (html: string) => [...html.matchAll(TAG)].some((m) => !KEPT_HTML.has(m[1].toLowerCase()));
+
+// the editors read Markdown with the shared `marked`, so this holds for a page read and for text pasted
+marked.use(openCommentStaysWords);
 
 /** Assemble the Tiptap extensions for the Docs editor. */
 export function buildExtensions(opts: ExtensionOptions): AnyExtension[] {

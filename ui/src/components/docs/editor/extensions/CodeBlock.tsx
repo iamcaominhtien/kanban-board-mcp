@@ -287,10 +287,29 @@ function CodeBlockView({ node, updateAttributes, editor }: NodeViewProps) {
 }
 
 /**
+ * Whether a fence with spaces before it, where no list item accounts for them, is read as a code block. `false` only
+ * while the page reader chooses between its two readings of numbered lists; `left` says that one was left out.
+ */
+export const setInFences = { keep: true, left: false };
+
+/**
  * Fenced code with lowlight highlighting (palette in editor.css: mc-k/s/p/c/f), a header with the file name, the
  * language, Settings and Copy, and the rich options (line numbers, wrap, theme, highlighted lines, diff).
  */
 export const CodeBlock = CodeBlockLowlight.extend({
+  // the usual reader drops a fence that is set in by a space or more, with its code
+  parseMarkdown: (token, helpers) => {
+    const setIn = token.codeBlockStyle !== 'indented' && !/^(```|~~~)/.test(token.raw ?? '');
+    if (setIn && !setInFences.keep) {
+      setInFences.left = true;
+      return [];
+    }
+    return helpers.createNode(
+      'codeBlock',
+      { language: token.lang || null },
+      token.text ? [helpers.createTextNode(token.text)] : [],
+    );
+  },
   // the usual writer fences with three backticks, which code that shows a fence would close early
   renderMarkdown(node: JSONContent, h: { renderChildren: (content: JSONContent[]) => string }) {
     const body = node.content ? h.renderChildren(node.content) : '';

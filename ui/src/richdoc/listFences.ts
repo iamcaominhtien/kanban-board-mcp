@@ -71,16 +71,22 @@ function quotedCloser(lines: string[], from: number, depth: number, fence: strin
  * (`kb-richdoc` `md/fences.rs`).
  * @param lines - The Markdown, line by line.
  * @param asWritten - The last line of a stretch that starts on a line and must stay byte for byte, or -1.
+ * @param numbers - Whose rule reads the numbered lists.
+ * @param openComment - What a comment that nothing closes is to the reader of the result: the page's reader takes it
+ * for words, the ticket's for a comment that runs to the end.
  */
 export function listFences(
   lines: string[],
   asWritten: (from: number) => number = () => -1,
   numbers: 'marked' | 'editor' = 'marked',
+  openComment: 'words' | 'comment' = 'words',
 ): string[] {
   const out: string[] = [];
   /** The columns of the open list items, for the page and for each quote inside it. */
   const stacks: number[][] = [[]];
   let comment = false;
+  let lastClose = lines.length - 1;
+  while (lastClose >= 0 && !lines[lastClose].includes('-->')) lastClose -= 1;
   for (let i = 0; i < lines.length; i += 1) {
     const [, q, rest] = QUOTED.exec(lines[i])!;
     const marks = q.replace(/[^>]/g, '');
@@ -128,7 +134,8 @@ export function listFences(
       columns.push(column);
       next = item[3].length < 5 ? ITEM.exec(words) : null;
     }
-    if (!item && words.startsWith('<!--') && !words.includes('-->')) comment = true;
+    if (!item && words.startsWith('<!--') && !words.includes('-->'))
+      comment = openComment === 'comment' || lastClose > i;
     // a fence in a quote on the line of an item: the block is the quote's, and stays as it is
     const [, inner, quoted] = QUOTED.exec(words)!;
     const example = inner && OPENER.exec(quoted)?.[1];
@@ -141,13 +148,16 @@ export function listFences(
     const boxed = !!item?.[4] && BOX_OPENER.test(words);
     const fence = (item || indent - base < 4) && OPENER.exec(words)?.[1];
     if (!fence) {
-      // `marked` starts no item at `1. ` and nothing else when a fence stands under it: the spaces go
-      const bare =
-        numbers === 'marked' &&
-        !!item &&
-        !trimBoth(words) &&
-        /[.)]$/.test(lines[i].trimEnd()) &&
-        /^ {2,}(```|~~~)/.test(QUOTED.exec(lines[i + 1] ?? '')![2]);
+      // `marked` starts no item at `- ` or `1. ` and nothing else when a fence stands under it: the spaces go
+      let bare = false;
+      if (item && !trimBoth(words)) {
+        const bullet = /[-*+]$/.test(lines[i].trimEnd());
+        let under = i + 1;
+        while (bullet && under < lines.length && !trimBoth(QUOTED.exec(lines[under])![2])) under += 1;
+        bare =
+          (bullet || (numbers === 'marked' && /[.)]$/.test(lines[i].trimEnd()))) &&
+          /^ {2,}(```|~~~)/.test(QUOTED.exec(lines[under] ?? '')![2]);
+      }
       out.push(bare ? lines[i].trimEnd() : lines[i]);
       continue;
     }
