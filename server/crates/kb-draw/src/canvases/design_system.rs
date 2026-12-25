@@ -359,7 +359,13 @@ async fn check_base(session: &Session, canvas_id: &str, doc: &Doc, payload: &Val
     .into())
 }
 
+/// The parts of a Design System a write can name.
+const SECTIONS: [&str; 4] = ["source_canvas_id", "tokens", "shared_css", "components"];
+
 /// Update a canvas's Design System and persist `canvas.json`. Returns the resolved Design System object.
+///
+/// A section `payload` leaves out (`source_canvas_id`, `tokens`, `shared_css`, `components`) stays as it was; one it
+/// names replaces the whole section, also when it is named empty.
 ///
 /// `payload` may carry `base_rev`, the `rev` the caller read: the save is then refused when somebody saved since.
 /// Without it the last write wins.
@@ -380,7 +386,7 @@ pub async fn put_design_system(
     let mut doc = read_doc(&c.id)?;
     check_base(session, &c.id, &doc, payload).await?;
     let prev_rev = raw_from_doc(&doc).and_then(|m| m.get("rev")).and_then(Value::as_i64).unwrap_or(0);
-    let cleaned = clean_design_system(payload, &c.id, prev_rev)?;
+    let mut cleaned = clean_design_system(payload, &c.id, prev_rev)?;
     if let Some(src) = cleaned.get("source_canvas_id").and_then(Value::as_str) {
         // Verify the linked master canvas exists, is accessible, and belongs to the same project when scoped.
         let master = get_row(session, src, false).await?;
@@ -392,6 +398,16 @@ pub async fn put_design_system(
                 "Linked master canvas must belong to the same project.",
             )
             .into());
+        }
+    }
+    // after the master check: a link that is only carried over must not refuse a write that does not touch it
+    if let Some(stored) = raw_from_doc(&doc) {
+        for section in SECTIONS {
+            if payload.get(section).is_none()
+                && let Some(value) = stored.get(section)
+            {
+                cleaned.insert(section.into(), value.clone());
+            }
         }
     }
     if by == SavedBy::Ai {

@@ -30,16 +30,20 @@ Source: [canvas-redesign-plan.md](canvas-redesign-plan.md) (what was asked and a
 - **Spike gate (after A1):** if check 1, 2, 3, 5, 7, 8 or 11 fails, the run stops and reports, and A3 onward are re-planned. If check 6 fails for runtime-styled frames, the run stops and asks in terms of what the person loses, for example: "More frames would stop moving when edited by hand. Accept, or look for another way?"
 - **Browser gate (before A3):** a GitHub Actions job runs the spike in Firefox and WebKit on the pull request; the user is told only the result and runs nothing. A failure is reported and decided before A3. A2 does not wait, so a late failure of check 5 can affect an approved design.
 - **Design gates (in A2):** the run stops twice, first for the user to pick a style, then for the user to approve the design after watching the video. No code piece (A3 onward) starts before the approval.
-- **Roles:** each child session takes the model of the session that opens it (nothing is set when it is opened). Its helpers keep the kit's own defaults, the advisor being the one on Opus. At most two tester rounds.
+- **Roles:** from piece A4 on, each child session is opened with the model and effort the user chose (2026-12-23); earlier pieces took those of the session that opened them. Its helpers keep the kit's own defaults. At most two tester rounds.
 - **Minute limit per piece:** 180 (a stop limit, not an estimate).
 - **User's answers (2026-12-22):** children merge into the story branch only, never into `main` by the run; children run in cloud sessions; reject the result, even with every criterion passing, if it has many bugs, still looks ugly, is still hard to use by hand, or breaks what works today. The user chose "Create and ship" on 2026-12-22.
+- **Two looks (user, 2026-12-22):** the user picked styles A and B. The Canvas has a light look (B, "Giấy sáng") and a dark look (A, "Studio đêm"), with a switch on the Canvas to change at any time to rest the eyes. The choice is remembered on this computer; the first time it is light. It changes the editor around the frames, never the frames. A2 draws both, A4 builds the switch, every piece from A4 on shows its controls correctly in both.
+- **The approved design (user, 2026-12-23):** every code piece builds from the design canvas (page "Canvas redo (gh-376)" of https://claude.ai/artifact/B3jiFjnoEL9erRN7QYRHj2), opening each board's picture and HTML before writing it, plus `design/foundations/canvas-redesign-values.md`. Where the canvas and the prototype (`design/prototype/canvas/`) differ, the canvas wins; what no board draws comes from the prototype and is not dropped. The known differences are listed in the report on gh-376.
+- **Responsive (user, 2026-12-23):** the editor is checked at 1920x1080, 1440x900, 1280x800, 1100 px and inside Docs; a phone (below 760 px) stays read only and a tablet keeps the editor, as today; what a person builds in a frame does not overflow at 390, 820 and 1440 wide. Each code ticket carries these as criteria.
+- **CI (user, 2026-12-23):** a piece's pull request merges into the story branch without waiting for GitHub CI (30 to 45 minutes). The building session still runs the related tests, and a check that has already failed is fixed before the merge. The merge into `main` waits for CI.
 - **Money:** none beyond the plan's normal usage. No paid services.
 - **Allowed without asking:** commit, push, open pull requests, merge each child into the story branch when the merge gates hold. **Not allowed:** merge into `main`, publish a release, close an issue.
 - **Open findings:** after the second tester round, a finding outside the written cases that is not severe is reported, not fixed. New severe behaviour the plan asks for is built as the safe choice and listed. Severe behaviour that already ships is left and listed.
 
 ## Open questions (each has a default)
 
-1. **Some frames draw their content while they run, so a hand edit cannot keep their movement.** Default: the person clicks and edits as in any frame. The first time, one question: "If you edit this frame by hand, it stays as it looks now: its movement and buttons stop working for everyone. You can bring the old one back from the frame's menu, without the changes you make now." with "Edit" and "Cancel". The same frame changes; no second frame appears.
+1. **Some frames draw their content while they run.** The approved design (A2, 2026-12-23): changing the colour or size of such a part keeps it running and asks nothing; changing its text or moving it asks first. The A1 spike did not try keeping a colour or size change on a running part, so A5 tries that before building the rest, and stops and asks if it cannot be done. Default: the person clicks and edits as in any frame. The first time, one question: "If you edit this frame by hand, it stays as it looks now: its movement and buttons stop working for everyone. You can bring the old one back from the frame's menu, without the changes you make now." with "Edit" and "Cancel". The same frame changes; no second frame appears.
 2. **Something you place freely, on a narrow screen.** Default: it stays near the left, right or centre as the screen gets narrower. You cannot set a separate position for phones yet.
 3. **AI in Story A.** Default: AI works as it does today; nothing new.
 4. **Old versions of a frame.** Default: they are never deleted, so the app uses more disk space over time. A10 reports how much.
@@ -161,21 +165,22 @@ sequenceDiagram
 - **Why:** the user finds the current interface not efficient, not friendly and not good looking, and reviews the new one before it is built. The design is delivered once, complete.
 - **Where:** new board(s) in the design artifact <https://claude.ai/artifact/B3jiFjnoEL9erRN7QYRHj2>, saying which sections of `Canvas.dc.html` they replace; then the export in `design/`. Read first: `canvas-redesign-plan.md`, `docs/specs/canvas-editing.md`, `docs/specs/canvas.md`, the two tables and diagrams above.
 - **Steps**
-  1. Research comparable editors and record sources; have the advisor challenge the direction; show 2 or 3 style tiles (a sheet of colours, type and a few controls). **Stop: the user picks one.**
+  1. Research comparable editors and record sources; have the advisor challenge the direction; show 2 or 3 style tiles (a sheet of colours, type and a few controls). **Stop: the user picks one.** Done on 2026-12-22: A and B, with a switch between them.
   2. User flows and page map for: empty canvas, build a screen by hand, edit an AI-made frame, comment and review, present.
-  3. Wireframes, then every screen in the chosen style: shell; left panel (pages, frames, layers, recently deleted); right panel (properties, comments, design, history); insert tools and every element type of A6; context menu; empty, loading, error, locked, read-only states; the question of A5 step 5; "Earlier versions of this frame"; the "AI changed this frame" notice; the two-tab message; the "Undo anyway" or "Keep their change" question; full window, inside a Docs page, and a 1100 px window.
+  3. Wireframes, then every screen, in both the light and the dark look, with every state of every control and element (resting, pointed at, pressed, selected, several selected, keyboard focus, dragging with its drop mark, resizing, typing, unavailable, open and closed, saving and saved), covering the controls of A3 to A9: shell; left panel (pages, frames, layers, recently deleted); right panel (properties, comments, design, history); insert tools and every element type of A6; context menu; empty, loading, error, locked, read-only states; the question of A5 step 5; "Earlier versions of this frame"; the "AI changed this frame" notice; the two-tab message; the "Undo anyway" or "Keep their change" question; full window, inside a Docs page, and a 1100 px window.
   4. A clickable prototype of the five flows, as a local HTML page.
   5. A walkthrough video of the prototype with Vietnamese narration, made with the `demo-video` skill pointed at the prototype served on localhost. The skill's rule that every scene must work in the shipped board does not apply here. Send the MP4 to the user in the chat session, not to a public issue.
   6. Change what the user asks. **Stop: the user approves.**
 - **Examples:** the walkthrough shows "insert a button, drag it under the inputs, change its colour, undo".
 - **Edge cases:** long names, Vietnamese text, 80 frames (there is no frame limit), several elements selected, a frame locked by an AI edit.
 - **How a user will try it:** watches the video, clicks the prototype, comments on the artifact.
-- **Do not touch:** product code. The dark plane was the user's earlier choice; change it only if the chosen style does.
+- **Do not touch:** product code. The user chose both styles with a switch (2026-12-22), so the dark plane stays in the dark look only.
 - **Criteria**
   1. Every screen and state in step 3 is on the artifact; a checklist in the pull request names the board for each.
   2. The MP4 shows all five flows; a contact sheet of its frames is sent with it.
   3. Every label and message on the designs follows the product rule.
   4. The user says the design is approved.
+  5. For each screen a table says, for every control and element, each state it can be in, what causes it and what happens next; colours, sizes, spacing and animation times are named values with one value per look, so that whoever builds a screen does not have to guess.
 - **Links:** waits for A1.
 
 ### A3. Edit engine: operations, one undo history, safe deletes
@@ -229,6 +234,7 @@ sequenceDiagram
   2. Move comments, history, design system and export into it; every action that exists today stays reachable.
   3. Escape follows the table above; the minimap is not clipped.
   4. Replace the browser `prompt` and `confirm` boxes with the app's dialogs.
+  5. A switch between the light and the dark look, as approved in A2, remembered on this computer; the first time it is light.
 - **Examples:** press Escape with the history panel open: the panel closes, the canvas stays.
 - **Edge cases:** 1100 px window; inside a Docs page; 80 frames with long names (there is no frame limit).
 - **How a user will try it:** a returning user looking for the old actions, and a viewer who may only read and comment. Journeys: find a frame by name; open comments and reply; save a copy. Stuck: an action gone, a panel covering the selection, Escape leaving the editor, a tiny plane in Docs, unlabeled icons, edit controls shown to a viewer. Kinds: UI, journey, neighbours, exploratory ("explore every old header action to find a missing one", 20 minutes); API, CLI, data n/a. Only a person can judge: whether it matches the design and looks good.
@@ -236,8 +242,9 @@ sequenceDiagram
 - **Criteria** (check: vitest on `src/components/canvas`, e2e `--only 29` updated)
   1. A list in the pull request shows where every header action of today went; a test clicks each.
   2. Escape never closes the editor while a panel, menu or dialog is open.
-  3. Screenshots at 1440 and 1100 px are sent to the user beside the design; the user says they match.
+  3. Screenshots at 1440 and 1100 px in both looks are sent to the user beside the design; the user reviews them with the final build, not mid-way (user, 2026-12-23).
   4. A test reads every visible label and message outside the code view and "Advanced", as whole words, skipping text the user typed (frame names, comments): none uses a word the product rule bans.
+  5. The switch changes every part of the editor around the frames and no frame; after closing and reopening, the chosen look is still there; a test checks text contrast of at least 4.5:1 in both looks.
 - **Links:** waits for A2 and A3b.
 
 ### A5. Edit directly on the canvas
@@ -249,7 +256,7 @@ sequenceDiagram
   2. Double click edits text in place.
   3. Drag moves: a flow child reorders, "Move freely" takes it out of the flow; handles resize; snapping guides show.
   4. On first edit of a frame with `<style data-kb-edits>`, move those rules onto the elements as one undoable step.
-  5. When A1's rule says so, the first change of any kind on a script-rendered frame (text, move, resize; A6 to A8 add insert, paste, layers, properties, components) asks the question of open question 1. On "Edit", save the page as drawn after its scripts ran (scripts removed, canvas and WebGL drawings turned into images, the injected `data-kb-ds` tags removed so the server adds them again) as a new version of the same frame, as one undoable step, then apply the change.
+  5. A change of size (and, in A7, of colour) on a part a script-rendered frame draws itself keeps the part running and asks nothing (approved design, A2); try this first, because the A1 spike did not, and stop and ask if it cannot be done. When A1's rule says so, the first other change on a script-rendered frame (text, move; A6 to A8 add insert, paste, layers, components) asks the question of open question 1. On "Edit", save the page as drawn after its scripts ran (scripts removed, canvas and WebGL drawings turned into images, the injected `data-kb-ds` tags removed so the server adds them again) as a new version of the same frame, as one undoable step, then apply the change.
 - **Examples:** drag the second card above the first: the two blocks are swapped in the source and nothing else changes.
 - **Edge cases:** nested flex, grid, transformed parents, scrolled frames, an element covered by another, a frame whose converted page would be over 5 MB (one plain sentence that says to ask AI to change it instead).
 - **How a user will try it:** someone fixing an AI-made screen; a viewer. Journeys: change a heading; reorder cards; detach a badge into a corner. Stuck: cannot select the wanted element, a drag jumps, a change does not show, the frame scrolls instead of dragging, no way out, flash and lost selection on save, a viewer seeing handles. Kinds: UI, data, journey, neighbours, exploratory ("explore drag on grid and nested flex to find broken layouts", 30 minutes); API, CLI n/a. Only a person can judge: whether dragging feels like a design tool.
@@ -258,6 +265,7 @@ sequenceDiagram
   1. Select, edit text, move, resize, reorder and detach work on a static and a runtime-styled frame and undo to the original bytes.
   2. Converting old `data-kb-edits` leaves the frame looking the same, and undo restores the block.
   3. On an AI-made script-rendered frame with a comment pinned on it, on a canvas outside Docs: "Cancel" changes nothing; after "Edit" the frame looks as before (under 1% of pixels differ), the pin stays on its element, the heading can be edited, and both undo and "Earlier versions of this frame" after a page reload bring back the original bytes.
+  4. Resizing a part that a script-rendered frame draws itself asks nothing, and after the save and a reload the part still moves and reacts as before, at the new size.
 - **Links:** waits for A3b and A4.
 
 ### A6. Insert elements

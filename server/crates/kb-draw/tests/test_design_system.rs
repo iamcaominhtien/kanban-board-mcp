@@ -44,3 +44,48 @@ async fn test_a_save_from_an_old_revision_is_refused_and_changes_nothing() {
 
     c.put(&path, json!({"base_rev": "3"})).await.assert_status(422);
 }
+
+#[tokio::test]
+async fn test_a_partial_write_keeps_the_sections_it_leaves_out() {
+    if !skip_unless_available("test_a_partial_write_keeps_the_sections_it_leaves_out") {
+        return;
+    }
+    let srv = Server::start().await;
+    let c = srv.client();
+    let new_canvas = async |title: &str| {
+        let body = json!({"owner_kind": "doc", "owner_id": "page-1", "title": title});
+        let made = c.post("/canvases", body).await;
+        made.assert_status(201);
+        made.json()["id"].as_str().expect("an id").to_string()
+    };
+    let master = new_canvas("Master").await;
+    let path = format!("/canvases/{}/design-system", new_canvas("Flow").await);
+    let whole = json!({
+        "source_canvas_id": master,
+        "tokens": colours("#111111"),
+        "shared_css": ".card { color: red }",
+        "components": [{"tag": "ui-card", "name": "Card", "html": "<div></div>", "css": ""}],
+    });
+    c.put(&path, whole).await.assert_status(200);
+    let own = async || c.get(&path).await.json()["local"].clone();
+
+    c.put(&path, json!({"tokens": colours("#222222")})).await.assert_status(200);
+    let after = own().await;
+    assert_eq!(after["tokens"][0]["value"], json!("#222222"));
+    assert_eq!(after["shared_css"], json!(".card { color: red }"));
+    assert_eq!(after["components"][0]["tag"], json!("ui-card"));
+    assert_eq!(c.get(&path).await.json()["source_canvas_id"], json!(master));
+
+    c.put(&path, json!({"shared_css": ".card { color: blue }"})).await.assert_status(200);
+    let after = own().await;
+    assert_eq!(after["shared_css"], json!(".card { color: blue }"));
+    assert_eq!(after["tokens"][0]["value"], json!("#222222"));
+    assert_eq!(after["components"][0]["tag"], json!("ui-card"));
+
+    // A section that is named replaces what was there, also when it is named empty
+    let cleared = json!({"source_canvas_id": null, "tokens": [], "shared_css": "", "components": []});
+    c.put(&path, cleared).await.assert_status(200);
+    let now = c.get(&path).await.json();
+    assert_eq!((&now["tokens"], &now["components"]), (&json!([]), &json!([])));
+    assert_eq!((&now["shared_css"], &now["source_canvas_id"]), (&json!(""), &Value::Null));
+}

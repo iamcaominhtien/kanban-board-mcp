@@ -107,7 +107,7 @@ needs the member role (`403 read_only`). **Access is the owner's**: the project 
 | `GET …/download?board_id&version` | ZIP of every frame with `canvas.json`, or of one frame. |
 | `GET/POST …/versions` · `GET/PATCH …/versions/{n}` · `POST …/versions/{n}/restore` · `GET …/compare?a&b` · `GET …/boards/{b}/source-diff` | History. |
 | `GET …/boards/{b}/earlier` · `POST …/earlier/{rev}/restore` · `DELETE …/boards/{b}/ai-notice` | Earlier versions of one frame, bring one back, dismiss "AI changed this frame". |
-| `GET/PUT …/design-system` · `GET …/design-system.css`, `.js` | Shared styles and components. A `PUT` with a stale `base_rev` answers `409 design_system_changed`. |
+| `GET/PUT …/design-system` · `GET …/design-system.css`, `.js` | Shared styles and components. A `PUT` replaces the sections it names (`source_canvas_id`, `tokens`, `shared_css`, `components`) and keeps the others. A `PUT` with a stale `base_rev` answers `409 design_system_changed`. |
 | `GET/POST …/threads` · `POST /canvases/threads/{id}/replies · resolve · reopen` · `PATCH/DELETE /canvases/comments/{id}` | Comments. |
 
 ### Layout changes merge per item
