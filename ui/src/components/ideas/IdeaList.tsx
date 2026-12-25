@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ideaRuleError, useSetIdeaProject } from '../../api/ideas';
 import type { IdeaBucketCounts, IdeaRow, IdeaScope, IdeaStage } from '../../types/idea';
-import { STAGE_LABELS } from '../../types/idea';
+import { ARCHIVE_REASON_LABELS, STAGE_LABELS } from '../../types/idea';
 import { absoluteTime } from '../../utils/relativeTime';
 import type { Project } from '../../types';
 import { useToast } from '../Toast';
@@ -92,7 +92,9 @@ function TicketChip({ idea, onOpenTicket }: { idea: IdeaRow; onOpenTicket: (tick
 
 /** Title, warnings and what the row says about a parked or archived idea. */
 function IdeaTitle({ idea, children }: { idea: IdeaRow; children?: ReactNode }) {
-  const why = idea.archiveNote ?? idea.archiveReason?.replace('_', ' ');
+  const why = [idea.archiveReason && ARCHIVE_REASON_LABELS[idea.archiveReason], idea.archiveNote]
+    .filter(Boolean)
+    .join(' · ');
   return (
     <div className="is-row-title">
       <span>{idea.title}</span> {idea.source === 'ai' && <AiChip />}
@@ -126,6 +128,11 @@ function IdeaSub({ idea }: { idea: IdeaRow }) {
           {t}
         </span>
       ))}
+      {idea.tags.length > 4 && (
+        <span className="is-tag" title={idea.tags.slice(4).join(', ')}>
+          +{idea.tags.length - 4}
+        </span>
+      )}
       {from ? (
         <span className="is-row-who" title={from}>
           <IdeaIcon name={SOURCE_ICONS[idea.source] ?? 'page'} size={13} />

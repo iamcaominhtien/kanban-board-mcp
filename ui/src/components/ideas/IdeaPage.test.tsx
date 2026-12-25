@@ -14,6 +14,7 @@ const h = vi.hoisted(() => ({
   resolve: vi.fn(),
   setProject: vi.fn(),
   refs: vi.fn(),
+  editors: [] as string[],
 }));
 
 vi.mock('../../api/ideas', async (original) => ({
@@ -21,6 +22,9 @@ vi.mock('../../api/ideas', async (original) => ({
   useIdea: () => ({ data: h.idea, isLoading: false, isError: false, refetch: vi.fn() }),
   useResolveAssumption: () => ({ mutate: h.resolve, isPending: false }),
   useSetIdeaProject: () => ({ mutateAsync: h.setProject, isPending: false }),
+  usePageEditors: (_id: string, _typing: () => boolean, enabled: boolean) => ({
+    data: enabled ? h.editors : undefined,
+  }),
 }));
 vi.mock('../../api/tickets', async (original) => ({
   ...(await original<typeof import('../../api/tickets')>()),
@@ -146,6 +150,26 @@ afterEach(() => {
 });
 
 describe('the idea page: the page itself', () => {
+  afterEach(() => {
+    h.editors = [];
+  });
+
+  it('says who else is editing the page, also to a viewer, and never on a closed idea (gh-408)', () => {
+    h.editors = ['Linh Pham', 'user'];
+    show({ canEdit: false });
+    expect(screen.getByTestId('page-editors').textContent).toContain(
+      'Linh Pham and Someone else are editing this page',
+    );
+    expect(screen.getByTestId('page-editors').textContent).toContain('You can keep reading.');
+    cleanup();
+    h.editors = ['Linh Pham'];
+    show({});
+    expect(screen.getByTestId('page-editors').textContent).toContain('Linh Pham is editing this page');
+    cleanup();
+    show({ stage: 'archived' });
+    expect(screen.queryByTestId('page-editors')).toBeNull();
+  });
+
   it('writes on a clean page, without the box and the toolbar of the Docs editor', () => {
     show({});
     expect(h.editor.mock.calls[0][0]).toMatchObject({ bare: true, readOnly: false });

@@ -107,6 +107,11 @@ export function IdeaStages({ ideas, showArchived, onOpen, onMove }: Props) {
                         {t}
                       </span>
                     ))}
+                    {idea.tags.length > 4 && (
+                      <span className="is-tag" title={idea.tags.slice(4).join(', ')}>
+                        +{idea.tags.length - 4}
+                      </span>
+                    )}
                   </div>
                 )}
                 <ReadinessBar idea={idea} />

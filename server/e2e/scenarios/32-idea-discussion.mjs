@@ -92,6 +92,19 @@ export default {
     });
 
     // ---- the page, written by two people
+    await s.step('somebody else writing on the page is named, as board 08 draws it', async () => {
+      const { projectId } = await get('/api/idea-tickets/IDEA-1');
+      const added = await send('POST', `/projects/${projectId}/members`, { name: 'Linh Pham', role: 'member' });
+      if (added.status >= 300) throw new Error('member ' + JSON.stringify(added));
+      const beat = await p.request.fetch(`${base}/api/idea-tickets/IDEA-1/editing`, {
+        method: 'POST',
+        headers: { 'X-Actor': 'Linh Pham' },
+        data: { typing: true },
+      });
+      if (beat.status() !== 200) throw new Error('heartbeat ' + beat.status());
+      await p.getByTestId('page-editors').getByText('Linh Pham is editing this page').waitFor();
+    });
+
     await s.step('two people on one page: the second to save is asked, and neither text is lost', async () => {
       const editor = p.getByTestId('idea-editor').locator('.ProseMirror');
       const path = '/api/idea-tickets/IDEA-1';
@@ -199,7 +212,8 @@ export default {
     });
     await s.step('write a comment with the button', async () => {
       await inputs.comment().fill('We should check **offline** drafts first');
-      await p.getByRole('button', { name: 'Comment', exact: true }).click();
+      // a double click posts once
+      await p.getByRole('button', { name: 'Comment', exact: true }).dblclick();
       const t = p.getByTestId('comments-tab');
       await t.getByText('We should check').waitFor();
       await t.locator('strong', { hasText: 'offline' }).waitFor();
@@ -289,12 +303,12 @@ export default {
       await p.getByRole('group', { name: 'Kind of entry' }).getByRole('button', { name: 'Interview' }).click();
       await p.getByRole('group', { name: 'Kind of entry' }).getByRole('button', { name: 'Interview' }).and(p.locator('[aria-pressed="true"]')).waitFor();
       await inputs.log().fill('Talked to **two commuters**\nsecond line');
-      await p.getByRole('button', { name: 'Add to log' }).click();
+      await p.getByRole('button', { name: 'Add to log' }).dblclick();
       const e = p.getByTestId('log-entry').filter({ hasText: 'Talked to' });
       await e.locator('strong', { hasText: 'two commuters' }).waitFor();
       await e.getByText('Interview', { exact: true }).waitFor();
       const log = await get('/api/idea-tickets/IDEA-1/log');
-      if (!log.some((x) => x.kind === 'interview')) throw new Error('kind not saved');
+      if (log.filter((x) => x.kind === 'interview').length !== 1) throw new Error('kind not saved, or saved twice');
     });
     await s.step('edit a log entry: Cancel keeps it, Save changes it', async () => {
       const e = p.getByTestId('log-entry').filter({ hasText: 'Talked to' });

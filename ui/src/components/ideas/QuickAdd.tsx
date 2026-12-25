@@ -253,8 +253,10 @@ export function QuickAdd({
   }
 
   /** Runs one way of saving; what is in the dialog stays there when it fails. */
+  // a ref as well as `busy`: two clicks can both come before the dialog is drawn again
+  const saving = useRef(false);
   async function save(run: (list: Attachment[]) => Promise<void>) {
-    if (busy) return;
+    if (busy || saving.current) return;
     let list = items;
     if (link?.trim()) {
       const added = addLink();
@@ -263,10 +265,12 @@ export function QuickAdd({
     }
     setError(null);
     setBusy(true);
+    saving.current = true;
     try {
       await run(list);
       onClose();
     } catch (e) {
+      saving.current = false;
       setError(e instanceof Error && !('response' in e) ? e.message : (ideaRuleError(e).message ?? extractError(e)));
       setBusy(false);
     }
@@ -355,7 +359,8 @@ export function QuickAdd({
     onClose();
   }
 
-  const written = items.length > 0 || !!details.trim() || !!link?.trim();
+  const written =
+    items.length > 0 || !!details.trim() || !!link?.trim() || title.trim() !== (prefill.title ?? '').trim();
   const heading = layout ? 'New idea from a picture' : 'Quick idea';
   const field = (
     <input
@@ -382,7 +387,7 @@ export function QuickAdd({
       title={heading}
       plain
       trapFocus
-      // Esc or a click outside is easily a slip: more than a title is not thrown away without asking
+      // Esc or a click outside is easily a slip: nothing typed or attached is thrown away without asking
       onClose={() => (busy ? undefined : leaving ? stay() : written ? setLeaving(true) : onClose())}
       zIndex={1300}
       testId="quick-add"

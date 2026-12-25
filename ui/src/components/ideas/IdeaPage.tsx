@@ -10,6 +10,7 @@ import {
   useEditIdeaPage,
   useIdea,
   useIdeaActivity,
+  usePageEditors,
   useRecordOutcome,
   useResolveAssumption,
   useVote,
@@ -1287,6 +1288,30 @@ function savedByAi(items: IdeaActivityEntry[]): Map<string, { by: string; at: st
 }
 
 /** The page itself: the Docs editor on the idea's markdown body, saved as you type. */
+/** How long after the last key a person still counts as writing on the page. */
+const WRITING_MS = 20000;
+
+/** The board's "… is editing this page": somebody else has typed into this page a moment ago. */
+function EditingNotice({ idea, lastTyped }: { idea: Idea; lastTyped: () => number }) {
+  const open = idea.stage !== 'shipped' && idea.stage !== 'archived';
+  const editors = usePageEditors(idea.id, () => Date.now() - lastTyped() < WRITING_MS, open).data;
+  if (!open || !editors?.length) return null;
+  // the board's own user has no name to show
+  const names = editors.map((who) => (who === 'user' ? 'Someone else' : who));
+  const who = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
+  return (
+    <div style={{ marginBottom: 10 }}>
+      <StateCard
+        icon="people"
+        title={`${who} ${names.length > 1 ? 'are' : 'is'} editing this page`}
+        testId="page-editors"
+      >
+        You can keep reading. Saving will ask which version to keep if both of you change the same text.
+      </StateCard>
+    </div>
+  );
+}
+
 function PageTab({
   idea,
   projects,
@@ -1327,6 +1352,7 @@ function PageTab({
 
   return (
     <div className="is-editor" data-testid="idea-editor">
+      <EditingNotice idea={idea} lastTyped={page.lastTyped} />
       {page.offer && (
         <PageDraftOffer
           draft={page.offer}
