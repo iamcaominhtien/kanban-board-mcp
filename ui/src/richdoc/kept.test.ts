@@ -404,9 +404,41 @@ describe('a code block opened on the line of a task box (gh-428)', () => {
     expect(write(keptToDoc(saved))).toBe(saved);
   });
 
+  it.each([
+    ['a box under a marker with three spaces', '*   [x] ```\n    x\n    ```\n*   [ ] two', ':x'],
+    ['a marker with three spaces', '-   [ ]\n    ```\n    x\n    ```', ':x'],
+    ['a marker with two spaces', '-  [ ] ```\n    x\n    ```', ':x'],
+    ['code further in than its fence', '1. [ ] ```js\n       x\n           y\n       ```\n2. two', 'js:x\n    y'],
+    ['a fence further in than the words', '- a\n    ```\n    x\n    ```\n- b', ':x'],
+    ['a fence behind a tab', '- a\n\t```\n\tx\n\t```\n- b', ':x'],
+    ['a fence far under a number', '1. a\n      ```\n      x\n      ```', ':x'],
+    ['a fence further in, quoted', '> - a\n>     ```\n>     x\n>     ```', ':x'],
+    ['a fence under an empty line', '*   a\n\n    ```\n    x\n    ```', ':x'],
+  ])('keeps the code of %s', (_, md, code) => {
+    expect(codeOf(keptToDoc(md))).toEqual([code]);
+    const saved = write(keptToDoc(md));
+    expect(codeOf(keptToDoc(saved))).toEqual([code]);
+    expect(write(keptToDoc(saved))).toBe(saved);
+  });
+
+  it.each([
+    ['a struck word between tildes', '- [ ] ~~~old~~~ new\n\n<!-- align=center -->\nx', 'old'],
+    ['words that name a fence', '- [ ] ``` is how a block starts\n\n<!-- align=center -->\nx', 'is how a block starts'],
+  ])('leaves %s as words', (_, md, words) => {
+    const doc = keptToDoc(md);
+    expect(codeOf(doc)).toEqual([]);
+    expect(JSON.stringify(doc)).toContain(words);
+    expect(JSON.stringify(doc)).toContain('"textAlign":"center"');
+  });
+
   it('leaves such a line alone inside a code block', () => {
     const md = '````md\n1. [ ] ```js\n   x\n   ```\n````';
     expect(write(keptToDoc(md))).toBe(md);
+  });
+
+  it('keeps a list nested after an unclosed block in an item', () => {
+    const saved = write(keptToDoc('- a\n  ```\n  x\n\nafter\n\n- p\n\t- q'));
+    expect(saved).toContain('- p\n  - q');
   });
 });
 
@@ -426,6 +458,12 @@ describe('plain Markdown survives a save (gh-428)', () => {
     ],
   ])('keeps %s byte for byte', (_, md) => {
     expect(save(md)).toBe(md);
+  });
+
+  it('never leaves a stand-in for a tab outside code', () => {
+    const md = 'text\n\n    ```\n\n![a\tb](x.png "t\tu") $a\tb$ words';
+    expect(JSON.stringify(keptToDoc(md))).not.toContain('\uE000');
+    expect(save(md)).toContain('a\tb');
   });
 
   it('keeps the level of a list under an empty number', () => {

@@ -457,13 +457,21 @@ function tabsAside(text: string): string {
     .join('\n');
 }
 
-function tabsBack(node: JSONContent): JSONContent {
-  if (node.text?.includes(TAB)) return { ...node, text: node.text.split(TAB).join('\t') };
-  return node.content ? { ...node, content: node.content.map(tabsBack) } : node;
+function tabsBack(node: JSONContent, code = node.type === 'codeBlock'): JSONContent {
+  if (code && node.text?.includes(TAB)) return { ...node, text: node.text.split(TAB).join('\t') };
+  return node.content
+    ? { ...node, content: node.content.map((c) => tabsBack(c, code || c.type === 'codeBlock')) }
+    : node;
 }
 
-const parsePlain = (text: string): JSONContent[] =>
-  (md().parse(tabsAside(text)).content ?? []).map(ledItems).map(tabsBack);
+function parsePlain(text: string): JSONContent[] {
+  const read = (source: string): JSONContent[] => (md().parse(source).content ?? []).map(ledItems);
+  const aside = tabsAside(text);
+  if (aside === text) return read(text);
+  const blocks = read(aside).map((block) => tabsBack(block));
+  // one left anywhere but in code means a line was taken for code that is not: the page as written is safer
+  return JSON.stringify(blocks).includes(TAB) ? read(text) : blocks;
+}
 
 // ── is it the same block? ──
 
@@ -851,10 +859,7 @@ function writeBlocks(all: JSONContent[], write = writeBlock): string {
 
 // ── reading ──
 
-/** A fence, also one on the line of a list item or of its task box. A backtick fence names no backtick after it. */
-const FENCE = /^(?:[ >]|(?:[-*+]|\d+[.)]) +(?:\[[ xX]\] +)?)*(`{3,}(?=[^`]*$)|~{3,})/;
-/** `1. [ ] ```js`: the list marker, the box, and the fence on the same line. */
-const FENCE_AFTER_BOX = /^([ >]*(?:[-*+]|\d{1,9}[.)]) +)(\[[ xX]\]) +(`{3,}[^`]*|~{3,}.*)$/;
+const FENCE = /^(?:[ >]|[-*+] |\d+[.)] )*(`{3,}|~{3,})/;
 
 /** Whether each line is outside fenced code (also inside a list or a quote) and outside a comment of several lines. */
 function outsideCode(lines: string[]): boolean[] {
@@ -881,18 +886,117 @@ function outsideCode(lines: string[]): boolean[] {
   });
 }
 
+// ── code blocks under list items, put where the list reader looks for them ──
+
+/** A line's quote marks, and what follows them. */
+const QUOTED = /^((?: {0,3}>[ \t]?)*)([\s\S]*)$/;
+/** A list item's marker, the spaces after it and its task box. */
+const ITEM = /^([ \t]*)([-*+]|\d{1,9}[.)])( +)(\[[ xX]\] +)?/;
+const OPENER = /^(`{3,}(?=[^`]*$)|~{3,})/;
+/** A fence that is safe to move under its box: at most one word after it, so that it is not words about code. */
+const BOX_OPENER = /^(`{3,}|~{3,})[\w#+.-]* *$/;
+
+/** The columns of the white space a line starts with (a tab goes to the next fourth column). */
+function indentOf(line: string): number {
+  let width = 0;
+  for (const c of line) {
+    if (c === ' ') width += 1;
+    else if (c === '\t') width += 4 - (width % 4);
+    else break;
+  }
+  return width;
+}
+
+/** The line without the first `columns` columns of its white space. */
+function outdent(line: string, columns: number): string {
+  let width = 0;
+  let at = 0;
+  while (width < columns && (line[at] === ' ' || line[at] === '\t')) {
+    width += line[at] === ' ' ? 1 : 4 - (width % 4);
+    at += 1;
+  }
+  return ' '.repeat(Math.max(width - columns, 0)) + line.slice(at);
+}
+
 /**
- * The lines with a code block that opens on the line of a task box moved under the box: both readers take the fence
- * after a box for words, and its closing fence then opens an empty block.
+ * The line that closes the fence opened on line `from`, under the same quote marks and at least `column` in; -1 when
+ * the block is not closed there. A line at most three columns further in is taken before one that is deeper.
  */
-function fenceUnderBoxes(lines: string[]): string[] {
-  const free = outsideCode(lines);
-  return lines.flatMap((line, i) => {
-    const m = free[i] ? FENCE_AFTER_BOX.exec(line) : null;
-    if (!m) return [line];
-    const [, lead, box, fence] = m;
-    return [`${lead}${box} `, lead.replace(/[^ >]/g, ' ') + fence];
-  });
+function closerOf(lines: string[], from: number, quote: string, column: number, fence: string): number {
+  let deeper = -1;
+  for (let i = from + 1; i < lines.length; i += 1) {
+    const [, q, rest] = QUOTED.exec(lines[i])!;
+    if (!rest.trim()) continue;
+    if (q.replace(/[^>]/g, '') !== quote || indentOf(rest) < column) break;
+    const end = rest.trim();
+    if (end.startsWith(fence) && end === fence[0].repeat(end.length)) {
+      if (indentOf(rest) - column <= 3) return i;
+      if (deeper < 0) deeper = i;
+    }
+  }
+  return deeper;
+}
+
+/**
+ * The lines with every code block of a list item at the column of the item's words. The list reader drops a block
+ * that is indented further, with its code, and takes a fence after a task box for words.
+ */
+function listFences(lines: string[]): string[] {
+  const out: string[] = [];
+  let columns: number[] = [];
+  let quote = '';
+  let comment = false;
+  for (let i = 0; i < lines.length; i += 1) {
+    const [, q, rest] = QUOTED.exec(lines[i])!;
+    const marks = q.replace(/[^>]/g, '');
+    if (comment || !rest.trim()) {
+      if (comment) comment = !rest.includes('-->');
+      out.push(lines[i]);
+      continue;
+    }
+    if (marks !== quote) {
+      quote = marks;
+      columns = [];
+    }
+    const indent = indentOf(rest);
+    while (columns.length && indent < columns[columns.length - 1]) columns.pop();
+    const base = columns[columns.length - 1] ?? 0;
+    const item = indent - base < 4 ? ITEM.exec(rest) : null;
+    const words = item ? rest.slice(item[0].length) : rest.trimStart();
+    let column = base;
+    if (item) {
+      // five or more spaces after a marker are one space and code
+      column = indent + item[2].length + (item[3].length < 5 ? item[3].length : 1);
+      columns.push(column);
+    } else if (words.startsWith('<!--') && !words.includes('-->')) comment = true;
+    const boxed = !!item?.[4] && BOX_OPENER.test(words);
+    const fence = (item || indent - base < 4) && OPENER.exec(words)?.[1];
+    if (!fence) {
+      out.push(lines[i]);
+      continue;
+    }
+    // under a box the block stands where the item's words would without the box
+    if (boxed) column = indent + item![2].length + 1;
+    const end = closerOf(lines, i, marks, column, fence);
+    if (end < 0) {
+      out.push(lines[i]);
+      // at the top, everything under an unclosed fence is code
+      if (!columns.length) return [...out, ...lines.slice(i + 1)];
+      continue;
+    }
+    const closer = indentOf(QUOTED.exec(lines[end])![2]);
+    const extra = boxed ? closer - column : item ? 0 : indent - column;
+    const moved = (line: string) => {
+      const [, m, body] = QUOTED.exec(line)!;
+      if (!body.trim() || extra <= 0) return line;
+      return m + ' '.repeat(column) + outdent(outdent(body, column), extra);
+    };
+    if (boxed) out.push(`${q}${item![1]}${item![2]} ${item![4].trimEnd()} `, q + ' '.repeat(column) + words);
+    else out.push(moved(lines[i]));
+    out.push(...lines.slice(i + 1, end + 1).map(moved));
+    i = end;
+  }
+  return out;
 }
 
 /** Whether the editor can hold this block. */
@@ -1093,7 +1197,7 @@ function writeKept(doc: PMNode): string {
  * @param text - The stored page.
  */
 export function keptToDoc(text: string): JSONContent {
-  const lines = fenceUnderBoxes(withBoardHost(text).split('\n'));
+  const lines = listFences(withBoardHost(text).split('\n'));
   links = {};
   found = [];
   try {
