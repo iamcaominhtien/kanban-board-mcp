@@ -458,3 +458,25 @@ fn a_bulleted_item_that_starts_with_a_block_can_be_saved_and_reads_back() {
         assert_eq!(doc_to_markdown(&markdown_to_doc(&written, &mut SeqIds(1))), written, "{md:?}");
     }
 }
+
+/// The same page, block for block, as `ui/src/richdoc/bulletBlocks.test.ts` expects of the browser's reader.
+#[test]
+fn a_page_with_a_comment_left_open_reads_block_for_block() {
+    let md = "Before.\n\n<!--\nAfter.\n\n# Head\n\n- <!--\n- more\n\n> <!--\n> quoted\n\nWith <!-- in a line.";
+    let doc = markdown_to_doc(md, &mut SeqIds(1));
+    let blocks: Vec<_> = top_level_blocks(&doc)
+        .iter()
+        .map(|b| format!("{} {}", b["type"], doc_to_text(&json!({"type": "doc", "content": [b]}))))
+        .collect();
+    assert_eq!(
+        blocks,
+        [
+            "\"paragraph\" Before.",
+            "\"paragraph\" <!--\nAfter.",
+            "\"heading\" Head",
+            "\"bulletList\" - <!--\n- more",
+            "\"blockquote\" <!--\nquoted",
+            "\"paragraph\" With <!-- in a line.",
+        ]
+    );
+}

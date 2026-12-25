@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /** The Docs reader loses nothing after a comment left open, nor under an empty bullet (kb-richdoc's api.rs). */
 import { describe, expect, it } from 'vitest';
-import { docToMarkdown, editorSchema, markdownToDoc, seqIds } from '.';
+import { docToMarkdown, docToText, editorSchema, markdownToDoc, seqIds } from '.';
 
 const read = (md: string) => markdownToDoc(md, seqIds());
 const check = (md: string) => editorSchema().nodeFromJSON(read(md)).check();
@@ -48,4 +48,18 @@ describe('a bulleted item that starts with a block', () => {
     expect(written).toContain('c0');
     expect(docToMarkdown(read(written))).toBe(written);
   });
+});
+
+/** The same page, block for block, as kb-richdoc's api.rs expects of the server's reader. */
+it('reads a page with a comment left open block for block', () => {
+  const md = 'Before.\n\n<!--\nAfter.\n\n# Head\n\n- <!--\n- more\n\n> <!--\n> quoted\n\nWith <!-- in a line.';
+  const blocks = (read(md).content ?? []).map((b) => `${b.type} ${docToText({ type: 'doc', content: [b] })}`);
+  expect(blocks).toEqual([
+    'paragraph Before.',
+    'paragraph <!--\nAfter.',
+    'heading Head',
+    'bulletList - <!--\n- more',
+    'blockquote <!--\nquoted',
+    'paragraph With <!-- in a line.',
+  ]);
 });
