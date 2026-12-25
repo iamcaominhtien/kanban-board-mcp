@@ -1684,6 +1684,12 @@ button.is-tcard:focus-visible {
 .is-body > .is-scard {
   margin-bottom: 12px;
 }
+.is-triage-notes {
+  /* many undo strips scroll among themselves, so that the list under them stays in sight */
+  max-height: 26vh;
+  overflow-y: auto;
+  flex-shrink: 0;
+}
 .is-triage-notes:empty {
   display: none;
 }
@@ -2125,7 +2131,8 @@ button.is-tcard:focus-visible {
 .is-focus-body {
   line-height: 1.55;
   color: var(--color-text-body);
-  max-height: 160px;
+  /* whole lines: a plain text does not end through the middle of one */
+  max-height: calc(1.55em * 7);
   overflow: auto;
   overflow-wrap: anywhere;
 }

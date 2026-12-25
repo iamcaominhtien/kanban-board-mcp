@@ -542,6 +542,10 @@ async fn by_ticket(Path(ticket_id): Path<String>) -> ApiResult<Json<Map<String, 
 /// Move an idea to another stage. Keep may also set the project and tags in the same step.
 async fn post_stage(Path(idea_id): Path<String>, Body(body): Body<StageBody>) -> ApiResult<Json<IdeaTicketRead>> {
     let session = kb_db::session();
+    // one decision at a time: the project and the tags are saved before the move, so a second move in between would
+    // have them kept although this one is then refused
+    static DECIDING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _deciding = DECIDING.lock().await;
     let current = need_edit(&session, &idea_id).await?;
     let author = actor();
     let from = body.from.map(|stage| stage.as_str());

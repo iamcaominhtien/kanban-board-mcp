@@ -789,7 +789,8 @@ export function AskPanel({
       <div className="is-ai-body">
         {turns.length === 0 && on && (
           <div className="is-muted">
-            Ask about the ideas in this view. Answers list what they used, and nothing is changed.
+            Ask about the ideas in this view. It reads up to 80 of them at a time, answers list what they used, and
+            nothing is changed.
           </div>
         )}
         {turns.map((t) => (

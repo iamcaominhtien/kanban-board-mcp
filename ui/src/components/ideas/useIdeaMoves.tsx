@@ -71,8 +71,9 @@ export function useIdeaMoves({ onPromote, onChanged, ownUndo }: Options) {
           const undoing = [...target.activityTrail].reverse().find((e) => e.meta?.undo && e.meta.source === sourceId);
           if (undoing?.label.endsWith('so it stays'))
             toast.info(
-              `Merge undone: ${back} is back`,
-              `Its text was changed in “${target.title}” since the merge, so it stays there too.`,
+              // a toast cuts a long title to one line: the idea's name goes where it can wrap
+              'Merge undone, but its text stays',
+              `${back} is back. Its text was changed in “${target.title}” since the merge, so it stays there too.`,
               9000,
               { label: 'OK', onClick: () => {} },
             );

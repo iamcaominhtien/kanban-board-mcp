@@ -124,6 +124,19 @@ export function Triage({
     setSorted((n) => n + done.ideas.length);
   };
 
+  // an idea decided here that comes back was taken back elsewhere: it is not counted as sorted any more
+  const gone = useRef(new Set<string>());
+  useEffect(() => {
+    if (!list.data) return;
+    const here = new Set(ideas.map((i) => i.id));
+    let back = 0;
+    for (const { id } of decided.current.flatMap((d) => d.ideas)) {
+      if (!here.has(id)) gone.current.add(id);
+      else if (gone.current.delete(id)) back += 1;
+    }
+    if (back) setSorted((n) => Math.max(0, n - back));
+  }, [ideas, list.data]);
+
   useEffect(() => {
     if (!last) return;
     const timer = setTimeout(() => setLast(null), UNDO_MS);
@@ -138,6 +151,7 @@ export function Triage({
       if (!what) return;
       const mine = decided.current.includes(what);
       decided.current = decided.current.filter((d) => d !== what);
+      what.ideas.forEach((i) => gone.current.delete(i.id));
       setLast((shown) => (shown === what ? null : shown));
       undoing.current = undoing.current.then(async () => {
         const { undone, left } = await undo(what);
@@ -761,6 +775,9 @@ function withoutEmbeds(node: JSONContent): JSONContent {
   return node.content ? { ...node, content: node.content.map(withoutEmbeds) } : node;
 }
 
+/** A line or a span of markdown that a plain paragraph would show as typed. */
+const MARKS = /^(?:#{1,6} |[-*+] |\d+\. |> |```|\|.*\|$)|\*\*[^*\n]+\*\*|`[^`\n]+`/m;
+
 /**
  * What the idea says. A formatted page is drawn as its own page draws it; a text with pictures or links shows them, and
  * a canvas is a still picture. A long text fades out at the end of its box, over a way to the whole of it.
@@ -791,7 +808,8 @@ function FocusBody({ text, projectId, onOpen }: { text: string; projectId: strin
       el.removeEventListener('scroll', measure);
     };
   }, [text]);
-  const rich = page || pageEvidence(text).length > 0;
+  // headings, lists, bold or code would read as their marks in a plain paragraph
+  const rich = page || pageEvidence(text).length > 0 || MARKS.test(text);
   return (
     <div className="is-focus-text">
       <div
