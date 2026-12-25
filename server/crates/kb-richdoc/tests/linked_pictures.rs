@@ -138,3 +138,27 @@ fn a_list_item_holding_words_and_a_picture_is_shown_as_a_list_to_an_agent() {
         assert_eq!(doc_to_markdown(&back), doc_to_markdown(&doc), "{md}");
     }
 }
+
+#[test]
+fn an_agent_edit_in_a_list_item_without_a_picture_is_never_taken_for_no_edit() {
+    let text = |t: &str| json!({"type": "text", "text": t});
+    let code = |t: &str| json!({"type": "text", "text": t, "marks": [{"type": "code"}]});
+    let br = || json!({"type": "hardBreak"});
+    let page = |inline: Vec<Value>| {
+        let p = json!({"type": "paragraph", "attrs": {"blockId": "b-000003"}, "content": inline});
+        let item = json!({"type": "listItem", "attrs": {"blockId": "b-000002"}, "content": [p]});
+        let list = json!({"type": "bulletList", "attrs": {"blockId": "b-000001"}, "content": [item]});
+        json!({"type": "doc", "content": [list]})
+    };
+    for (old, new) in [
+        (vec![text("a"), br()], vec![text("a")]),
+        (vec![text("a")], vec![text("a"), br(), br()]),
+        (vec![text("run "), code("a ")], vec![text("run "), code("a")]),
+    ] {
+        let old = page(old);
+        let edited = doc_to_annotated(&page(new));
+        assert_ne!(edited, doc_to_annotated(&old), "the edit does not show in Markdown");
+        let back = annotated_to_doc(&edited, Some(&old), &mut SeqIds(50)).expect("reads");
+        assert_eq!(doc_to_annotated(&back), edited);
+    }
+}

@@ -647,7 +647,8 @@ impl<'a> Reader<'a> {
 }
 
 /// Whether a block read from Markdown is the page's block as it was: same type and attributes, and the same
-/// annotated Markdown.
+/// annotated Markdown. A picture in a list item moved between its words' line and a line of its own counts as the
+/// same: the editor shows both alike.
 fn unchanged(block: &Value, old: &Value) -> bool {
     if ty(block) != ty(old) || is_placeholder(old) {
         return false;
@@ -977,7 +978,8 @@ fn verify(chunk: &str, block: &Value, page: &Value) -> bool {
     same || strip_ids(&lift_pictures(&got[0], 0)) == strip_ids(&lift_pictures(&want, 0))
 }
 
-/// `n` with the pictures of its list items' paragraphs as blocks of their own, and no empty paragraph beside them.
+/// `n` with the pictures of its list items' paragraphs as blocks of their own, as the editor holds them. Only the
+/// white space and the empty paragraph beside a picture go: any other difference between two readings is an edit.
 /// Only for comparing two readings of one block.
 fn lift_pictures(n: &Value, depth: usize) -> Value {
     let mut out = n.clone();
@@ -989,36 +991,61 @@ fn lift_pictures(n: &Value, depth: usize) -> Value {
     let mut next = Vec::new();
     for kid in kids {
         let kid = lift_pictures(kid, depth + 1);
-        if !in_item || ty(&kid) != "paragraph" {
+        if !in_item || ty(&kid) != "paragraph" || !children(&kid).iter().any(|x| ty(x) == "image") {
             next.push(kid);
             continue;
         }
         let mut words: Vec<Value> = Vec::new();
+        let mut after_picture = false;
         for node in children(&kid) {
             if ty(node) == "image" {
-                push_paragraph(&mut next, &kid, std::mem::take(&mut words));
+                push_paragraph(&mut next, &kid, std::mem::take(&mut words), after_picture, true);
                 next.push(node.clone());
+                after_picture = true;
             } else {
                 words.push(node.clone());
             }
         }
-        push_paragraph(&mut next, &kid, words);
+        push_paragraph(&mut next, &kid, words, after_picture, false);
+    }
+    if in_item {
+        let picture = |i: usize| next.get(i).is_some_and(|b| ty(b) == "image");
+        let kept: Vec<Value> = next
+            .iter()
+            .enumerate()
+            .filter(|(i, b)| {
+                let empty = ty(b) == "paragraph" && children(b).is_empty();
+                !(empty && (picture(i + 1) || i.checked_sub(1).is_some_and(picture)))
+            })
+            .map(|(_, b)| b.clone())
+            .collect();
+        next = kept;
     }
     out["content"] = Value::Array(next);
     out
 }
 
-/// Adds the paragraph holding `words`, the white space at its two ends trimmed; nothing when none are left.
-fn push_paragraph(blocks: &mut Vec<Value>, like: &Value, mut words: Vec<Value>) {
+/// Adds the paragraph holding `words`, the white space trimmed at each end that touches a picture; nothing when none
+/// are left.
+fn push_paragraph(blocks: &mut Vec<Value>, like: &Value, mut words: Vec<Value>, after: bool, before: bool) {
     let blank = |n: &Value| ty(n) == "hardBreak" || n["text"].as_str().is_some_and(|t| t.trim().is_empty());
-    while words.last().is_some_and(blank) {
-        words.pop();
+    if before {
+        while words.last().is_some_and(blank) {
+            words.pop();
+        }
+        if let Some(last) = words.last_mut() {
+            if let Some(t) = last["text"].as_str().map(|t| t.trim_end().to_string()) {
+                last["text"] = Value::String(t);
+            }
+        }
     }
-    let start = words.iter().position(|n| !blank(n)).unwrap_or(words.len());
-    words.drain(..start);
-    for (at_end, i) in [(false, 0), (true, words.len().saturating_sub(1))] {
-        if let Some(t) = words.get(i).and_then(|n| n["text"].as_str()).map(str::to_string) {
-            words[i]["text"] = Value::String(if at_end { t.trim_end() } else { t.trim_start() }.to_string());
+    if after {
+        let start = words.iter().position(|n| !blank(n)).unwrap_or(words.len());
+        words.drain(..start);
+        if let Some(first) = words.first_mut() {
+            if let Some(t) = first["text"].as_str().map(|t| t.trim_start().to_string()) {
+                first["text"] = Value::String(t);
+            }
         }
     }
     if !words.is_empty() {
