@@ -834,7 +834,7 @@ export default {
       expect(i.outcome === 'partly', 'outcome: ' + i.outcome);
     });
 
-    await s.step('Promote an idea that is in no project: Create waits for a project, choosing one assigns the idea to it', async () => {
+    await s.step('Promote an idea that is in no project: a project is asked for first, and choosing one assigns the idea to it', async () => {
       const i = await mk('Spike: export a board to PDF', { project_id: null });
       expect((await api('POST', `/api/idea-tickets/${i.id}/stage`, { to: 'exploring', via: 'Keep' })).status < 300, 'to Exploring');
       await reload();
@@ -843,13 +843,16 @@ export default {
       await row(i.id).click();
       await p.getByRole('textbox', { name: 'Idea title' }).waitFor();
       await p.getByTestId('promote').click();
+      // board 12: an idea with no project is asked for one first, in a small dialog
+      const ask = dialog('Choose a project to promote');
+      await ask.getByText(/does not belong to a project yet/).waitFor();
+      expect(await ask.getByRole('button', { name: 'Continue' }).isDisabled(), 'Continue needs a project');
+      expect((await dialog('Promote to ticket').count()) === 0, 'the preview opens before a project is chosen');
+      await ask.getByLabel('Project', { exact: true }).selectOption({ label: 'Beta Project' });
+      await ask.getByRole('button', { name: 'Continue' }).click();
       const d = dialog('Promote to ticket');
-      await d.getByText(/does not belong to a project yet/).waitFor();
-      await d.getByText('Choose a project to promote').waitFor();
       const create = d.getByTestId('create-ticket');
       await d.getByRole('checkbox', { name: 'I understand, promote anyway' }).check();
-      expect(await create.isDisabled(), 'Create needs a project');
-      await d.getByLabel('Project', { exact: true }).selectOption({ label: 'Beta Project' });
       await d.getByText('Creates a ticket in Beta Project · Backlog').waitFor();
       await create.scrollIntoViewIfNeeded();
       await create.click();

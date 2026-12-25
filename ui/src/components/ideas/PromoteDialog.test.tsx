@@ -59,14 +59,16 @@ afterEach(() => {
   refetch.mockReset();
 });
 
-function open() {
-  const spies = { onPromoted: vi.fn(), onOpenTicket: vi.fn(), onTestFirst: vi.fn() };
+function open(projectId: string | null = 'p1') {
+  const spies = { onPromoted: vi.fn(), onOpenTicket: vi.fn(), onTestFirst: vi.fn(), onClose: vi.fn() };
   const dialog = () => (
     <ToastProvider>
       <PromoteDialog
-        idea={{ id: 'IDEA-1', title: 'Cost', projectId: 'p1', stage: 'exploring' }}
-        projects={[{ id: 'p1', name: 'Kanban Board', prefix: 'KAN' } as never]}
-        onClose={vi.fn()}
+        idea={{ id: 'IDEA-1', title: 'Cost', projectId, stage: 'exploring' }}
+        projects={[
+          { id: 'p1', name: 'Kanban Board', prefix: 'KAN' } as never,
+          { id: 'p2', name: 'Mobile App', prefix: 'MOB' } as never,
+        ]}
         {...spies}
       />
     </ToastProvider>
@@ -263,5 +265,44 @@ describe('Promote dialog: what was typed', () => {
     escape();
     fireEvent.click(screen.getByText('Close', { selector: '.is-qa-leave button' }));
     expect(onClose).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('the project of the ticket (board promote F)', () => {
+  const picker = () => screen.getByRole<HTMLSelectElement>('combobox', { name: 'Project' });
+  const pick = (value: string) => {
+    const boxes = screen.getAllByRole('combobox', { name: 'Project' });
+    fireEvent.change(boxes[boxes.length - 1], { target: { value } });
+  };
+
+  it('asks in its own dialog before another project is taken, and Cancel or Escape keeps the old one', () => {
+    open();
+    for (const leave of [
+      () => fireEvent.click(screen.getAllByRole('button', { name: 'Cancel' }).slice(-1)[0]),
+      () => fireEvent.keyDown(window, { key: 'Escape' }),
+    ]) {
+      pick('p2');
+      const ask = screen.getByRole('dialog', { name: 'Promote into another project' });
+      expect(ask.textContent).toContain('The idea stays in Kanban Board.');
+      expect(ask.textContent).toContain('People who are not in Mobile App see only the key.');
+      leave();
+      expect(screen.queryByRole('dialog', { name: 'Promote into another project' })).toBeNull();
+      expect(picker().value).toBe('p1');
+    }
+    pick('p2');
+    fireEvent.click(button('Continue'));
+    expect(picker().value).toBe('p2');
+  });
+
+  it('asks an idea with no project for one first', () => {
+    const { onClose } = open(null);
+    expect(screen.getByRole('dialog', { name: 'Choose a project to promote' })).toBeTruthy();
+    expect(screen.queryByRole('dialog', { name: 'Promote to ticket' })).toBeNull();
+    expect((button('Continue') as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    pick('p2');
+    fireEvent.click(button('Continue'));
+    expect(screen.getByRole('dialog', { name: 'Promote to ticket' })).toBeTruthy();
   });
 });
