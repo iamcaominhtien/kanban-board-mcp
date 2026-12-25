@@ -264,6 +264,19 @@ describe('the idea page: the state cards', () => {
     act(() => h.resolve.mock.calls[0][1].onSuccess());
     expect(screen.getByText(/Disproved: They read it/)).toBeTruthy();
   });
+
+  it('gives the keyboard to the next row once an answered one has gone', () => {
+    const two = [assumption({ id: 'a1', text: 'They pay' }), assumption({ id: 'a2', text: 'They read it' })];
+    const { change } = show({ stage: 'shipped', assumptions: two });
+    const answer = () =>
+      within(screen.getByRole('group', { name: 'They pay' })).getByRole('button', { name: 'Disproved' });
+    answer().focus();
+    fireEvent.click(answer());
+    change({ assumptions: [{ ...two[0], state: 'disproved' }, two[1]] });
+    expect(document.activeElement).toBe(
+      within(screen.getByRole('group', { name: 'They read it' })).getByRole('button', { name: 'Disproved' }),
+    );
+  });
 });
 
 describe('the idea page: the side rail', () => {

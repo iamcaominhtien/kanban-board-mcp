@@ -876,23 +876,44 @@ function ShippedAssumptions({ idea }: { idea: Idea }) {
       .map((e) => e.meta?.assumption),
   );
   const open = idea.assumptions.filter((a) => (a.state === 'untested' || a.state === 'testing') && !unsure.has(a.id));
-  if (!open.length) return null;
+  // the answer being saved: once its row goes, or its buttons come back, the keyboard must not be left on the page
+  const asked = useRef<{ id: string; row: number; button: number } | null>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const ids = open.map((a) => a.id).join();
+  useEffect(() => {
+    const was = asked.current;
+    if (!was || resolve.isPending) return;
+    const gone = !ids.split(',').includes(was.id);
+    if (gone) asked.current = null;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    const rows = box.current?.querySelectorAll('.is-shipped-row');
+    if (rows?.length) rows[Math.min(was.row, rows.length - 1)].querySelectorAll('button')[was.button]?.focus();
+    else box.current?.focus();
+  }, [ids, resolve.isPending]);
+  if (!open.length && !asked.current) return null;
+  if (!open.length)
+    return (
+      <div ref={box} tabIndex={-1} className="is-shipped-open is-muted">
+        Every open assumption has its answer.
+      </div>
+    );
   return (
-    <div className="is-shipped-open" data-testid="shipped-assumptions">
+    <div ref={box} className="is-shipped-open" data-testid="shipped-assumptions">
       <span className="is-muted">
         What did the ticket show about each open assumption? Your answer updates the assumption and is saved on the
         idea.
       </span>
-      {open.map((a) => (
+      {open.map((a, row) => (
         <div key={a.id} className="is-shipped-row" role="group" aria-label={a.text}>
           <span className="is-grow">{a.text}</span>
-          {SHIPPED_ANSWERS.map(([outcome, label]) => (
+          {SHIPPED_ANSWERS.map(([outcome, label], button) => (
             <button
               key={outcome}
               type="button"
               className="is-btn is-btn-sm"
               disabled={resolve.isPending}
-              onClick={() =>
+              onClick={() => {
+                asked.current = { id: a.id, row, button };
                 resolve.mutate(
                   { id: idea.id, assumptionId: a.id, outcome },
                   {
@@ -900,8 +921,8 @@ function ShippedAssumptions({ idea }: { idea: Idea }) {
                     onSuccess: () => toast.success('Saved on the idea', `${label}: ${a.text}`),
                     onError: (e) => toast.error('Could not save the answer', ideaRuleError(e).message),
                   },
-                )
-              }
+                );
+              }}
             >
               {label}
             </button>
