@@ -360,7 +360,19 @@ impl Builder<'_> {
         if html::is_unrecognized(raw) {
             return html::literal(raw).map(|t| vec![paragraph(vec![text_node(t)])]).unwrap_or_default();
         }
+        // a comment that starts the line: the line is read as any other, so what follows it is still Markdown
+        let t = trim(raw);
+        if let Some(end) = t.starts_with("<!--").then(|| t.find("-->")).flatten() {
+            if html::says_something(&t[..end + 3]) {
+                return vec![self.comment_line(t)];
+            }
+        }
         vec![paragraph(html::parse_inline(raw))]
+    }
+
+    fn comment_line(&mut self, text: &str) -> Value {
+        let toks = self.inline(text);
+        paragraph(self.parse_inline(&toks))
     }
 
     fn table(&mut self, align: &[Option<&'static str>], header: &[String], rows: &[Vec<String>]) -> Value {

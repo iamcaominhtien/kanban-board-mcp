@@ -369,7 +369,9 @@ export function DocsEditScreen({
     userInput.current = true;
     const ed = editor.current?.getEditor();
     if (ed && !ed.isDestroyed) {
-      ed.commands.setContent(md, { contentType: 'markdown', emitUpdate: true } as never);
+      // the editor's own reading drops a comment somebody wrote: such a text is read by the page reader first
+      if (md.includes('<!--')) ed.commands.setContent(markdownToDoc(md), { emitUpdate: true });
+      else ed.commands.setContent(md, { contentType: 'markdown', emitUpdate: true } as never);
       const doc = editor.current?.flushContent();
       if (doc) settle(doc);
     } else settle(markdownToDoc(md));

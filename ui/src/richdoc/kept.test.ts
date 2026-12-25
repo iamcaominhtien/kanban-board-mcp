@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import type { JSONContent } from '@tiptap/core';
 import { describe, expect, it } from 'vitest';
 import { canonicalDoc, docToMarkdown, editorSchema, markdownToDoc } from '.';
-import { docToKept, keptSchema, keptToDoc } from './kept';
+import { docToKept, keptSchema, keptToDoc, COMMENT_MARK } from './kept';
 import { stripBlockIds } from './ids';
 
 const ROOT = join(__dirname, '../../../server/contract/richdoc/fixtures');
@@ -310,6 +310,8 @@ describe('kept Markdown: plain pages', () => {
   /** What the plain flavour loses in these, and the page now keeps. */
   const kept: Record<string, string> = {
     'code-fence-tilde.md': '````md',
+    // a comment that did not come through the idea page's own reader is words there: written so it stays visible
+    'html-comments.md': '&lt;!-- keep me -->',
     'html-inline.md': '<u>underline</u>',
     'lists-bullet.md': '<!-- -->',
     'math-dollars.md': 'Escaped \\$x\\$ stays.',
@@ -319,7 +321,9 @@ describe('kept Markdown: plain pages', () => {
     it(name, () => {
       const md = readFileSync(join(dir, name), 'utf8');
       const doc = markdownToDoc(md);
-      expect(canon(keptToDoc(md))).toEqual(canon(doc));
+      // the idea page marks a comment it read with an invisible sign, so that it is written back raw
+      const unmarked = JSON.parse(JSON.stringify(keptToDoc(md)).replaceAll(COMMENT_MARK, '')) as JSONContent;
+      expect(canon(unmarked)).toEqual(canon(doc));
       if (kept[name]) expect(write(doc)).toContain(kept[name]);
       else expect(write(doc)).toBe(docToMarkdown(doc));
     });

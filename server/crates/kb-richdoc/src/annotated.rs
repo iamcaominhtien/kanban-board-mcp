@@ -190,6 +190,11 @@ enum MarkerLine {
     ColumnsEnd,
 }
 
+/// Whether a line holding only this comment would be read as a marker, or as a broken one.
+pub(crate) fn is_marker_line(line: &str) -> bool {
+    !matches!(parse_marker(line), Ok(None))
+}
+
 /// Parses a line that is an HTML comment as a marker. `Ok(None)` for a comment that is not a marker (prose); a
 /// comment that starts like a marker (`#id`, a block type, `column`, `/columns` or `key=value`) but is broken is a
 /// [`RichDocError::Syntax`].

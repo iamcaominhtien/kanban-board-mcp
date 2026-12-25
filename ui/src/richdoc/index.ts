@@ -10,6 +10,7 @@ import type { Schema } from '@tiptap/pm/model';
 import { buildExtensions } from '../components/docs/editor/extensions';
 import { compactMarkdown } from '../components/docs/editor/compactMarkdown';
 import { listFences } from './listFences';
+import { hideComments, writeComments } from './htmlComments';
 import { cleanEditorMarkdown } from '../utils/docsMarkdown';
 import { ensureBlockIds, randomBlockId, stripBlockIds, type BlockIdGenerator } from './ids';
 
@@ -112,8 +113,12 @@ export function canonicalDoc(doc: JSONContent): JSONContent {
  */
 export function markdownToDoc(md: string, newId: BlockIdGenerator = randomBlockId): JSONContent {
   const ed = converter();
-  ed.commands.setContent(listFences(md.split('\n')).join('\n'), { contentType: 'markdown', emitUpdate: false });
-  return canonicalDoc(ensureBlockIds(stripBlockIds(ed.getJSON()), newId));
+  const comments = hideComments(md);
+  ed.commands.setContent(listFences(comments.md.split('\n')).join('\n'), {
+    contentType: 'markdown',
+    emitUpdate: false,
+  });
+  return canonicalDoc(ensureBlockIds(stripBlockIds(comments.restore(ed.getJSON())), newId));
 }
 
 /**
@@ -124,5 +129,5 @@ export function markdownToDoc(md: string, newId: BlockIdGenerator = randomBlockI
 export function docToMarkdown(doc: JSONContent): string {
   const ed = converter();
   ed.commands.setContent(doc, { emitUpdate: false });
-  return compactMarkdown(cleanEditorMarkdown(ed.getMarkdown()));
+  return compactMarkdown(writeComments(cleanEditorMarkdown(ed.getMarkdown())));
 }

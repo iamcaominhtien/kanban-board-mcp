@@ -265,6 +265,12 @@ pub fn parse_inline(html: &str) -> Vec<Value> {
                             stack.truncate(pos);
                         }
                     }
+                    Tag::Comment => {
+                        let raw: String = c[i..i + len].iter().collect();
+                        if says_something(&raw) {
+                            items.push((Some(raw), marks_of(&stack)));
+                        }
+                    }
                     Tag::Other => {}
                 }
                 i += len;
@@ -309,7 +315,17 @@ pub fn parse_inline(html: &str) -> Vec<Value> {
 enum Tag {
     Open { name: String, attrs: Vec<(String, String)>, self_closing: bool },
     Close { name: String },
+    /// A whole comment: what somebody wrote, kept as text.
+    Comment,
     Other,
+}
+
+/// Whether `s` is a whole `<!-- … -->` comment with words in it; an empty one only separates two lists.
+pub fn says_something(comment: &str) -> bool {
+    comment
+        .strip_prefix("<!--")
+        .and_then(|r| r.strip_suffix("-->"))
+        .is_some_and(|inner| !inner.chars().all(is_space))
 }
 
 /// One tag at the start of `c`: (length, tag).
@@ -322,7 +338,7 @@ fn read_tag(c: &[char]) -> Option<(usize, Tag)> {
         while k < c.len() {
             if comment {
                 if c[k] == '>' && k >= 4 && c[k - 1] == '-' && c[k - 2] == '-' {
-                    return Some((k + 1, Tag::Other));
+                    return Some((k + 1, Tag::Comment));
                 }
             } else if c[k] == '>' {
                 return Some((k + 1, Tag::Other));

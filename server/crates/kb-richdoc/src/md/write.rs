@@ -14,7 +14,80 @@ pub fn doc_to_markdown(doc: &Value) -> String {
     let doc = prepare(doc);
     let raw = Writer::default().render(&doc, None, 0, 0);
     let raw = if is_empty_output(&raw) { String::new() } else { raw };
-    compact_markdown(&clean_editor_markdown(&raw))
+    compact_markdown(&restore_comments(&clean_editor_markdown(&raw), "&lt;!--", |_| false))
+}
+
+/// Writes the comments somebody wrote as they wrote them: the escapes a text node got are taken off again, so the
+/// stored Markdown holds `<!-- … -->` and reads back as the same text. `open` is how this flavour escapes the start,
+/// and `keep(line)` says that the comment, alone on its line, would then be read as a layout marker.
+fn restore_comments(md: &str, open: &str, keep: impl Fn(&str) -> bool) -> String {
+    if !md.contains(open) {
+        return md.to_string();
+    }
+    // where code is: fenced lines, and what stands between two backticks of one line
+    let mut code: Vec<std::ops::Range<usize>> = Vec::new();
+    let (mut at, mut fenced) = (0, false);
+    for line in md.split_inclusive('\n') {
+        if is_fence_line(line) {
+            fenced = !fenced;
+            code.push(at..at + line.len());
+        } else if fenced {
+            code.push(at..at + line.len());
+        } else {
+            let ticks: Vec<usize> = line.match_indices('`').map(|(i, _)| at + i).collect();
+            code.extend(ticks.chunks_exact(2).map(|p| p[0]..p[1]));
+        }
+        at += line.len();
+    }
+    let in_code = |i: usize| code.iter().any(|r| r.contains(&i));
+    let mut out = String::with_capacity(md.len());
+    let mut done = 0;
+    for (start, _) in md.match_indices(open) {
+        let escapes = md[..start].bytes().rev().take_while(|b| *b == b'\\').count();
+        if start < done || escapes % 2 == 1 || in_code(start) {
+            continue;
+        }
+        let body = &md[start + open.len()..];
+        let Some((end, close)) = ["-->", "--&gt;"]
+            .iter()
+            .filter_map(|c| body.find(c).map(|i| (i, c.len())))
+            .min_by_key(|x| x.0)
+        else {
+            continue;
+        };
+        let comment = format!("<!--{}-->", unescape_text(&body[..end]));
+        let stop = start + open.len() + end + close;
+        if !crate::md::html::says_something(&comment) {
+            continue;
+        }
+        let line_start = md[..start].rfind('\n').map_or(0, |i| i + 1);
+        let line_end = md[stop..].find('\n').map_or(md.len(), |i| stop + i);
+        let alone = md[line_start..start].trim().is_empty() && md[stop..line_end].trim().is_empty();
+        if alone && keep(&comment) {
+            continue;
+        }
+        out.push_str(&md[done..start]);
+        out.push_str(&comment);
+        done = stop;
+    }
+    out.push_str(&md[done..]);
+    out
+}
+
+/// Takes off one level of the escapes of a text: `\x` before punctuation, and the three entities.
+fn unescape_text(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut chars = s.chars().peekable();
+    while let Some(c) = chars.next() {
+        match chars.peek() {
+            Some(&next) if c == '\\' && next.is_ascii_punctuation() => {
+                out.push(next);
+                chars.next();
+            }
+            _ => out.push(c),
+        }
+    }
+    out.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
 }
 
 /// Writes one top-level block in the annotated flavour (without its marker): inline spans for marks plain Markdown
@@ -25,6 +98,7 @@ pub fn annotated_block(block: &Value, escape_lines: bool) -> String {
     let doc = serde_json::json!({"type": "doc", "content": [block]});
     let w = Writer { annotated: true, escape_lines };
     let raw = w.render(&doc["content"][0], Some(&doc), 0, 0);
+    let raw = restore_comments(&raw, "\\<!--", crate::annotated::is_marker_line);
     compact_markdown(&raw).trim_matches('\n').to_string()
 }
 
