@@ -335,7 +335,7 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
     openShortcuts: () => setShortcutsOpen(true),
   };
   const editorRef = useRef<Editor | null>(null);
-  // the page of an idea is typed on from top to bottom: a block just put in is not what the next letter replaces
+  // the page of an idea is typed on from top to bottom: a selected block is not what a typed letter replaces
   const bareRef = useRef(bare);
   bareRef.current = bare;
   const pickImage = useCallback(() => fileRef.current?.click(), []);
@@ -350,7 +350,8 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
       .focus()
       .insertContent({ type: 'diagram', attrs: { id: parts[2], label: parts[1] } })
       .run();
-    if (bareRef.current) stepPast(editorRef.current);
+    // the caret goes on past the drawing: left selected, it would be what the next letter replaces
+    stepPast(editorRef.current);
   }, []);
   const diagramStarter = useDiagramStarter({
     projectId,
@@ -372,7 +373,8 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
       .focus()
       .insertContent({ type: 'sketch', attrs: { id: parts[2], label: parts[1] } })
       .run();
-    if (bareRef.current) stepPast(editorRef.current);
+    // the caret goes on past the drawing: left selected, it would be what the next letter replaces
+    stepPast(editorRef.current);
   }, []);
   const sketchStarter = useSketchStarter({
     ownerKind: sketchOwnerKind,
@@ -393,7 +395,8 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
       .focus()
       .insertContent({ type: 'canvas', attrs: { id: parts[2], label: parts[1], fragment: parts[3] ?? '' } })
       .run();
-    if (bareRef.current) stepPast(editorRef.current);
+    // the caret goes on past the drawing: left selected, it would be what the next letter replaces
+    stepPast(editorRef.current);
   }, []);
   const canvasStarter = useCanvasStarter({
     ownerKind: sketchOwnerKind,

@@ -94,8 +94,25 @@ export function IdeaChat({ idea, onClose }: { idea: Idea; onClose: () => void })
     ),
     [idea, comment],
   );
+  // The page leaves the panel's width free (App.tsx), so that its header buttons stay in reach beside it
+  const dock = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const panel = dock.current;
+    if (!panel) return undefined;
+    const root = document.documentElement;
+    // a panel over most of the window is read on its own: the page is not squeezed under it
+    const leave = () =>
+      root.style.setProperty('--as-dock-w', `${panel.offsetWidth < window.innerWidth * 0.6 ? panel.offsetWidth : 0}px`);
+    leave();
+    const watch = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(leave);
+    watch?.observe(panel);
+    return () => {
+      watch?.disconnect();
+      root.style.removeProperty('--as-dock-w');
+    };
+  }, []);
   return (
-    <div className="is-chat-dock" data-testid="idea-chat">
+    <div ref={dock} className="is-chat-dock" data-testid="idea-chat">
       <ScopedChat
         scope={scope}
         title="Ask AI about this idea"

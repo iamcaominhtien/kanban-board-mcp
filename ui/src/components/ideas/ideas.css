@@ -5548,14 +5548,15 @@ pre.is-diff {
     flex: 1;
   }
 }
-/* a narrow window: the header wraps, so no button is cut off */
-@media (max-width: 900px) {
-  .is-page-head {
-    flex-wrap: wrap;
-  }
-  .is-page-head > .is-page-head-title {
-    min-width: 120px;
-  }
+/* the header wraps when its place is narrow (a small window, the sidebar, a panel beside it): no button is cut off,
+   and the title gives way first, down to a few words */
+.is-page-head {
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
+.is-page-head > .is-page-head-title {
+  flex: 100 1 140px;
+  min-width: 140px;
 }
 .is-shape .is-ai-head {
   gap: 10px;
