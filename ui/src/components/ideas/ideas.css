@@ -3448,6 +3448,19 @@ button.is-tcard:focus-visible {
   flex-shrink: 0;
   box-shadow: none;
 }
+/* "Ask about ideas" lies over the page under the header, as its board draws it: the list keeps its width */
+.is-main-row {
+  position: relative;
+}
+.is-ai-panel.is-ai-panel-docked.is-ask-panel {
+  position: absolute;
+  z-index: 40;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  max-width: 100%;
+  box-shadow: -10px 0 28px rgba(30, 42, 34, 0.12);
+}
 .is-starter-chips {
   display: flex;
   flex-wrap: wrap;

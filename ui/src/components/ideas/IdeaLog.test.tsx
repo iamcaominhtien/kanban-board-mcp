@@ -246,8 +246,20 @@ describe('what an entry links to', () => {
     expect(evidenceTitle({ kind: 'note', ref: 'log:e1', title })).toBe('4 of 5 lose drafts');
   });
 
+  // an empty log has its box behind "Log entry", as the board draws it
+  const openBox = async () => fireEvent.click((await screen.findAllByRole('button', { name: 'Log entry' }))[0]);
+
+  it('shows an empty log without the box, which "Log entry" opens with the focus', async () => {
+    show([]);
+    expect(await screen.findByText('Nothing logged yet')).toBeTruthy();
+    expect(screen.queryByRole('textbox', { name: 'Log entry' })).toBeNull();
+    await openBox();
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Log entry' }));
+  });
+
   it('asks before a reload only while there are words the server does not have', async () => {
     show([]);
+    await openBox();
     const box = await screen.findByRole('textbox', { name: 'Log entry' });
     const leaving = () => {
       const event = new Event('beforeunload', { cancelable: true });
@@ -277,6 +289,7 @@ describe('what an entry links to', () => {
 
   it('does not hold a reload back for a kind picked and nothing written', async () => {
     show([]);
+    await openBox();
     fireEvent.click(await screen.findByRole('button', { name: 'Finding' }));
     const event = new Event('beforeunload', { cancelable: true });
     window.dispatchEvent(event);

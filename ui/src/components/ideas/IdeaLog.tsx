@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { extractError } from '../../api/extractError';
 import {
   ideaRuleError,
@@ -724,11 +724,33 @@ export function IdeaLog({
         : members?.some((m) => m.name === author && m.role === 'admin')
           ? 'Admin'
           : null;
-  const write = () => {
-    const box = top.current?.querySelector<HTMLElement>('[data-testid="log-composer"] [contenteditable="true"]');
-    box?.scrollIntoView({ block: 'center' });
-    box?.focus();
+  // An empty log shows what it is for and "Log entry", as its board draws it; the box opens from there. A kept draft
+  // opens it too, and once shown it stays, so nothing typed goes away with the last entry.
+  const [asked, setAsked] = useState<string | null>(null);
+  const shownFor = useRef<string | null>(null);
+  const composing =
+    canWrite &&
+    (list.isError ||
+      all.length > 0 ||
+      asked === idea.id ||
+      shownFor.current === idea.id ||
+      !!readDraft(`log:${idea.id}`) ||
+      !!readDraft(`log-meta:${idea.id}`));
+  if (composing) shownFor.current = idea.id;
+  const box = () => top.current?.querySelector<HTMLElement>('[data-testid="log-composer"] [contenteditable="true"]');
+  const focusBox = () => {
+    box()?.scrollIntoView?.({ block: 'center' });
+    box()?.focus();
   };
+  const write = () => {
+    setAsked(idea.id);
+    focusBox();
+  };
+  // the box that "Log entry" just opened takes the focus once it is drawn
+  useEffect(() => {
+    if (asked) focusBox();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asked]);
   const logButton = canWrite && (
     <button type="button" className="is-btn is-btn-sm is-btn-primary" onClick={write}>
       <IdeaIcon name="plus" size={13} />
@@ -800,7 +822,7 @@ export function IdeaLog({
           </StateCard>
         </div>
       ) : (
-        <Composer key={idea.id} idea={idea} projectId={projectId} />
+        composing && <Composer key={idea.id} idea={idea} projectId={projectId} />
       )}
 
       {list.isLoading && <Skeleton label="Loading the log" />}

@@ -417,7 +417,7 @@ export function WorkspaceSection({ ticketId, readOnly = false, viewOnly = false,
       {gone ? (
         <StateCard
           tone="warn"
-          icon="folder"
+          icon="warning"
           title="The folder is gone"
           testId="workspace-gone"
           actions={
