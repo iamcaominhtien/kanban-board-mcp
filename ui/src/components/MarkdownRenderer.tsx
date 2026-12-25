@@ -344,14 +344,21 @@ function MarkdownRendererImpl({ children, docs: docsProp, plain, inline, untrust
               const found = resolvedTickets.get(key);
               if (found && found.status !== 'ok') return <>{children}</>;
               return (
-                <button
-                  type="button"
+                // not a <button>: its box lets a line break between "(" and the key
+                <span
+                  role="button"
+                  tabIndex={0}
                   className="is-ticket-text"
                   data-testid={`ref-ticket-${key}`}
                   onClick={() => docs.onOpenTicket?.(key)}
+                  onKeyDown={(e) => {
+                    if (e.key !== 'Enter' && e.key !== ' ') return;
+                    e.preventDefault();
+                    docs.onOpenTicket?.(key);
+                  }}
                 >
                   {key}
-                </button>
+                </span>
               );
             }
             return (

@@ -147,20 +147,29 @@ export function Composer({
 
   // only what is asked for while the box is open: what was asked before it opened is already in its draft
   const taken = useRef(added?.n);
+  // Text already sent: the box stays open while the comment is posted, and a save still waiting must not put
+  // that text back as the draft (it came back the next time the box was opened)
+  const sentText = useRef<string | null>(null);
   useEffect(() => {
     if (!added || added.n === taken.current) return;
     taken.current = added.n;
     const more = toFriendly(added.text);
-    setText((box) => (!box.trim() || box.trim() === more.trim() ? more : `${box}\n\n${more}`));
+    // what the box still shows of a comment on its way is not draft: that comment is kept as unsent until it arrives
+    const sent = sentText.current;
+    if (sent !== null) {
+      sentText.current = null;
+      setChips((all) => all.filter((c) => c.status !== 'done'));
+    }
+    setText((now) => {
+      const box = sent !== null && (now === sent || now.startsWith(`${sent}\n`)) ? now.slice(sent.length).trim() : now;
+      return !box.trim() || box.trim() === more.trim() ? more : `${box}\n\n${more}`;
+    });
     setTab('write');
     ta.current?.focus();
   }, [added]);
 
   // the draft is kept per ticket on this device while typing
   const draftTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // Text already sent: the box stays open while the comment is posted, and a save still waiting must not put
-  // that text back as the draft (it came back the next time the box was opened)
-  const sentText = useRef<string | null>(null);
   useEffect(() => {
     if (editing) return;
     if (sentText.current !== null && text === sentText.current) return;

@@ -218,6 +218,8 @@ export function CommentsSection({
   const [composing, setComposing] = useState(false);
   // the text of an unsent comment, or a mention from a hover card, put below what the open box holds
   const [added, setAdded] = useState<{ n: number; text: string }>();
+  // how often words were put into the open box: a send that ends after that must not close it
+  const putIn = useRef(0);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [ghosts, setGhosts] = useState<Ghost[]>([]);
@@ -320,6 +322,7 @@ export function CommentsSection({
   /** "Edit" on an unsent comment: its words go into the box, below what is already typed there. */
   function takeIntoBox(text: string) {
     if (composing) {
+      putIn.current += 1;
       setAdded((a) => ({ n: (a?.n ?? 0) + 1, text }));
       return;
     }
@@ -342,12 +345,16 @@ export function CommentsSection({
     const mark = (list: Failed[]) => list.map((f) => (same(f) ? { ...f, twin: true } : f));
     setFailed(mark);
     storeUnsent((f) => [...mark(f.filter((x) => x.id !== id)), item]);
+    const box = putIn.current;
+    const closeSentBox = () => {
+      if (box === putIn.current) closeComposer();
+    };
     try {
       await onAdd(text, opts);
       dropFailed(item.id);
-      closeComposer();
+      closeSentBox();
     } catch {
-      closeComposer();
+      closeSentBox();
       setFailed((f) => [...f.filter((x) => x.id !== item.id), item]);
     }
   }

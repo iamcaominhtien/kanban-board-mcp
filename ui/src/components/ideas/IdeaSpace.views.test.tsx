@@ -431,3 +431,49 @@ describe('an empty view that knows where the ideas are (gh-390, K10 and K11)', (
     expect(screen.getByTestId('stage-col-archived').textContent).toContain('IDEA-3');
   });
 });
+
+describe('small faults of the views (gh-390)', () => {
+  const search = () =>
+    fireEvent.change(screen.getByPlaceholderText(/Search/), {
+      target: { value: 'cache' },
+    });
+
+  it('does not count an archived search result among the active ideas', async () => {
+    rows = [row(3, 'archived')];
+    open();
+    expect(await screen.findByText(/3 active ideas.*· 1 archived in these results/)).toBeTruthy();
+    cleanup();
+    rows = [row(1, 'exploring')];
+    open();
+    await screen.findByText('IDEA-1');
+    expect(screen.queryByText(/archived in these results/)).toBeNull();
+  });
+
+  it('says in Matrix that a search finds archived ideas, and shows them in the list', async () => {
+    const usual = http.get.getMockImplementation()!;
+    // the matrix asks for the stages it draws; only the question about the others finds the archived idea
+    http.get.mockImplementation((url: string, o?: { params: { stage?: unknown } }) => {
+      if (url.endsWith('/space') && !String(o!.params.stage).includes('archived')) return ok([]);
+      return usual(url, o);
+    });
+    rows = [row(3, 'archived')];
+    open();
+    tab('Matrix');
+    search();
+    expect(await screen.findByText(/1 archived idea matches/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Show archived' }));
+    expect(await screen.findByText('IDEA-3')).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'List' }).getAttribute('aria-selected')).toBe('true');
+    expect(String(asked().stage)).toBe('archived');
+  });
+
+  it('points an empty Stages to the ideas waiting in Triage', async () => {
+    rows = [];
+    open();
+    pickScope(/^No project/);
+    tab('Stages');
+    expect(await screen.findByText(/1 idea is waiting in Triage/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Open Triage' }));
+    await waitFor(() => expect(screen.queryByText(/waiting in Triage\./)).toBeNull());
+  });
+});

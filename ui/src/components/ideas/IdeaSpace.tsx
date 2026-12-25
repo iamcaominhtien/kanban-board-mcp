@@ -360,6 +360,12 @@ export function IdeaSpace({
     { scope: scope.scope, projectId: scope.projectId, stages: ['inbox'], sort: 'created' },
     atHome && inboxHere > 0,
   );
+  const archivedShown = ideas.filter((r) => r.stage === 'archived').length;
+  // the matrix asks for no archived or Inbox idea, so a search that finds none says what it finds there
+  const elsewhere = useIdeaList(
+    { scope: scope.scope, projectId: scope.projectId, stages: ['archived', 'inbox'], q: debounced, sort: 'created' },
+    view === 'matrix' && !openId && !triage && !!debounced && list.isSuccess && ideas.length === 0,
+  );
   const allTags = useMemo(
     () => ascendingText(new Set([...(list.data ?? []).flatMap((i) => i.tags), ...(tag ? [tag] : [])])),
     [list.data, tag],
@@ -667,13 +673,36 @@ export function IdeaSpace({
                   onTriage={() => setTriage(true)}
                 />
               ) : (
-                <IdeaStages
-                  ideas={ideas}
-                  showArchived={showArchived}
-                  onOpen={setOpenId}
-                  onMove={(i, to) => moves.request(i, to)}
-                />
+                <>
+                  {ideas.length === 0 && inboxHere > 0 && (
+                    <div className="is-stages-waiting">
+                      {inboxHere === 1 ? '1 idea is' : `${inboxHere} ideas are`} waiting in Triage.{' '}
+                      <button type="button" className="is-link" onClick={() => setTriage(true)}>
+                        Open Triage
+                      </button>
+                    </div>
+                  )}
+                  <IdeaStages
+                    ideas={ideas}
+                    showArchived={showArchived}
+                    onOpen={setOpenId}
+                    onMove={(i, to) => moves.request(i, to)}
+                  />
+                </>
               )
+            ) : debounced && ideas.length === 0 ? (
+              <NoMatch
+                onClear={clearFilters}
+                archived={(elsewhere.data ?? []).filter((r) => r.stage === 'archived').length}
+                onShowArchived={() => {
+                  setSource('');
+                  setTag('');
+                  setStage('archived');
+                  setView('list');
+                }}
+                waiting={(elsewhere.data ?? []).filter((r) => r.stage === 'inbox').length}
+                onTriage={() => setTriage(true)}
+              />
             ) : (
               <IdeaMatrix
                 ideas={ideas}
@@ -695,6 +724,8 @@ export function IdeaSpace({
                 <span className="is-grow" />
                 <span>
                   {stage === 'archived' ? `${bucket.stages.archived} archived` : countLine(bucket.active, inboxHere)}
+                  {/* a search of the active ideas also lists archived ones, which are not among those counted */}
+                  {stage === 'active' && archivedShown > 0 && ` · ${archivedShown} archived in these results`}
                 </span>
               </div>
             )}
