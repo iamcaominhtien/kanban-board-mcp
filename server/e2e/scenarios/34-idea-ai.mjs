@@ -504,6 +504,21 @@ export default {
       await panel.getByRole('button', { name: 'Dark theme' }).click();
       await p.waitForFunction(() => document.querySelector('[aria-label="Idea title"]')?.value === 'Dark theme');
     });
+    await s.step('what already exists: a Docs page in the list opens in Docs', async () => {
+      const pid = (await api('/projects'))[0].id;
+      const made = await p.request.post(`${base}/projects/${pid}/docs/pages`, { data: { title: 'Sync notes', markdown: 'How sync works.\n' } });
+      if (!made.ok()) throw new Error('doc ' + made.status() + await made.text());
+      answers({ 'idea-shape': { summary: 'A page is about this.', items: [{ id: (await made.json()).id, title: 'x', why: 'About syncing.' }] } });
+      await openIdea('Night theme');
+      await openPanel();
+      await starter('Anything like this already?').click();
+      const item = panel.locator('.is-draft-item').filter({ hasText: 'About syncing.' });
+      await item.getByText('Docs page', { exact: true }).waitFor();
+      await item.getByRole('button', { name: 'Sync notes' }).click();
+      await p.getByText('How sync works.').waitFor();
+      await p.getByRole('button', { name: 'Idea Space' }).click();
+      answers({ 'idea-shape': SHAPE });
+    });
     await s.step('ask a question: the answer is posted to the comments and saved to the log', async () => {
       await openIdea('Night theme');
       await openPanel();

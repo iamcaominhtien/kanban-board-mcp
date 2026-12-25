@@ -5737,6 +5737,25 @@ pre.is-diff {
   align-items: center;
   gap: 10px;
   margin: 0;
+  font-weight: 500;
+}
+.is-empty-chat .is-starter > span:last-child {
+  color: var(--color-text-sec);
+}
+/* the send button sits inside the field */
+.is-shape .is-ai-inrow {
+  position: relative;
+}
+.is-shape .is-ai-inrow .is-input {
+  padding-right: 44px;
+}
+.is-shape .is-ai-inrow .is-send {
+  position: absolute;
+  right: 4px;
+  width: 30px;
+  height: 30px;
+  background: transparent;
+  color: #2e6f40;
 }
 .is-empty-chat .is-starter > svg {
   flex-shrink: 0;

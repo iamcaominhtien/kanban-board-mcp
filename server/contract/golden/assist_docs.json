@@ -21241,10 +21241,7 @@
        "member_id": "",
        "cost": 0.0312,
        "model": "haiku",
-       "problem": "Lost work.",
-       "idea": {
-        "title": "t"
-       }
+       "problem": "Lost work."
       }
      }
     },
@@ -21342,7 +21339,8 @@
        "model": "haiku",
        "assumptions": [
         {
-         "text": "a"
+         "text": "a",
+         "impact": "medium"
         }
        ]
       }

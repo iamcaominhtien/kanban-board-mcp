@@ -9,16 +9,41 @@ import { beliefText, IMPACT_NAMES } from './evidence';
 const EFFORTS = ['XS', 'S', 'M', 'L', 'XL'];
 
 /** The text an added assumption is matched by: spaces and the opening "We believe" do not make it another one. */
-const sameAs = (text: string) => beliefText(text).replace(/\s+/g, ' ').toLowerCase();
+export const sameAs = (text: string) => beliefText(text).replace(/\s+/g, ' ').toLowerCase();
 
 /** An assumption of a draft as it will be added: the person's words where they changed them. */
 export const draftAssumptions = (turn: ShapeTurn) => turn.edit?.assumptions ?? turn.result?.assumptions ?? [];
 
-/** Whether the i-th assumption of a draft is on the idea already: added from here, or the same words are there. */
-export function isAdded(turn: ShapeTurn, i: number, idea: Idea): boolean {
+/**
+ * Whether the i-th assumption of a draft is on the idea already: added from here, or the same words are there.
+ * While the draft is being edited, words the person changed are not looked for unless it is about to be `sending`:
+ * a field must not vanish because what is in it reads like an assumption for a moment.
+ */
+export function isAdded(turn: ShapeTurn, i: number, idea: Idea, sending = false): boolean {
   if (turn.added?.includes(`a${i}`)) return true;
   const text = draftAssumptions(turn)[i]?.text ?? '';
+  if (turn.editing && !sending && text !== turn.result?.assumptions?.[i]?.text) return false;
   return !!text.trim() && idea.assumptions.some((a) => sameAs(a.text) === sameAs(text));
+}
+
+/** Whether the person changed words in this draft that they have not added, saved or posted. */
+export function hasUnsavedEdits(turn: ShapeTurn): boolean {
+  const { edit, result } = turn;
+  if (!edit || !result) return false;
+  const open = (part: string) => !turn.added?.includes(part);
+  const changed = (now: string | undefined, was: string | undefined) => now !== undefined && now !== (was ?? '');
+  return (
+    ((changed(edit.problem, result.problem) || changed(edit.idea, result.idea)) && open('problem')) ||
+    (changed(edit.effort, result.effort) && open('effort')) ||
+    !!edit.assumptions?.some((a, i) => {
+      const was = result.assumptions?.[i];
+      return (a.text !== was?.text || a.impact !== was?.impact) && open(`a${i}`);
+    }) ||
+    Object.entries(edit.tests ?? {}).some(
+      ([id, text]) =>
+        changed(text, result.tests?.find((t) => t.assumptionId === id)?.test) && open(`t${id}`) && open(`c${id}`),
+    )
+  );
 }
 
 interface DraftProps {
@@ -211,32 +236,31 @@ export function TestsDraft({
   onEdit,
   onEditing,
 }: DraftProps & { actions: (assumptionId: string, assumption: string, test: string) => ReactNode }) {
-  // a test for an assumption the idea does not have (any more) has nothing to be linked to
-  const tests = (result.tests ?? []).filter((t) => idea.assumptions.some((a) => a.id === t.assumptionId));
-  const texts = turn.edit?.tests ?? tests.map((t) => t.test);
+  // a test for an assumption the idea does not have (any more) has nothing to be linked to; one test each
+  const tests = (result.tests ?? []).filter(
+    (t, i, all) =>
+      idea.assumptions.some((a) => a.id === t.assumptionId) &&
+      all.findIndex((x) => x.assumptionId === t.assumptionId) === i,
+  );
   return (
     <div className="is-draft">
       <div className="is-label">Draft · cheapest test for each</div>
       {tests.map((t, i) => {
         const assumption = idea.assumptions.find((x) => x.id === t.assumptionId)?.text ?? '';
+        const text = turn.edit?.tests?.[t.assumptionId] ?? t.test;
         return (
           <div key={t.assumptionId} className="is-draft-item">
             <div className="is-muted">{assumption}</div>
             {turn.editing ? (
               <Field
                 label={`Test ${i + 1}`}
-                value={texts[i] ?? ''}
-                onChange={(v) =>
-                  onEdit((e) => ({
-                    ...e,
-                    tests: (e.tests ?? tests.map((x) => x.test)).map((x, at) => (at === i ? v : x)),
-                  }))
-                }
+                value={text}
+                onChange={(v) => onEdit((e) => ({ ...e, tests: { ...e.tests, [t.assumptionId]: v } }))}
               />
             ) : (
-              <div>{texts[i]}</div>
+              <div>{text}</div>
             )}
-            <div className="is-shape-actions">{actions(t.assumptionId, assumption, texts[i] ?? '')}</div>
+            <div className="is-shape-actions">{actions(t.assumptionId, assumption, text)}</div>
           </div>
         );
       })}

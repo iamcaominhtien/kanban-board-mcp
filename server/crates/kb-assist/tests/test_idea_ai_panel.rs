@@ -111,7 +111,7 @@ async fn a_running_request_tells_what_it_has_done_and_nothing_once_it_ends() {
     for _ in 0..100 {
         tokio::time::sleep(Duration::from_millis(100)).await;
         let s = database::session();
-        let now = ideas::progress(&s, &request).await.expect("progress");
+        let now = ideas::progress(&s, &request, BY).await.expect("progress");
         assert!(now["cost"].is_null(), "no cost before the run reports one: {now:?}");
         if ideas::watching(&request) {
             seen = true;
@@ -119,12 +119,16 @@ async fn a_running_request_tells_what_it_has_done_and_nothing_once_it_ends() {
         }
     }
     assert!(seen, "the run of the request was never watched");
+    // somebody else's request is not theirs to watch
+    let s = database::session();
+    let other = ideas::progress(&s, &request, "Somebody Else").await.expect("progress");
+    assert_eq!(other["steps"], json!([]));
     assert!(ideas::stop_shape(&request));
     let result = task.await.expect("task");
     assert!(result.is_err());
     assert!(!ideas::watching(&request));
     let s = database::session();
-    let after = ideas::progress(&s, &request).await.expect("progress");
+    let after = ideas::progress(&s, &request, BY).await.expect("progress");
     assert_eq!(after["steps"], json!([]));
 }
 
@@ -164,4 +168,46 @@ async fn what_already_exists_says_what_each_item_is() {
     );
     assert_eq!(items[0]["title"], "Offline mode for the board");
     assert!(items.iter().all(|i| i.get("score").is_none()), "{items:?}");
+}
+
+#[test]
+fn the_progress_lists_the_search_and_the_answer_the_runner_writes() {
+    let mut parser = kb_ai_run::stream::Parser::new("/repo", None);
+    let line = json!({"type": "assistant", "message": {"content": [
+        {"type": "tool_use", "id": "t1", "name": "Glob", "input": {"pattern": "**/*.ts"}},
+        {"type": "tool_use", "id": "t2", "name": "StructuredOutput", "input": {"answer": "a"}},
+    ]}});
+    let rows = parser.parse(&line.to_string()).expect("line").rows;
+    let phrases: Vec<String> = rows.iter().filter_map(ideas::step_phrase).collect();
+    assert_eq!(phrases, vec!["Searched **/*.ts", "Writing the answer"]);
+}
+
+#[tokio::test]
+async fn an_answer_with_values_of_the_wrong_type_is_cleaned_or_refused() {
+    let _guard = common::init().await;
+    let (_, id) = setup().await;
+    answer(json!({"assumptions": [
+        {"impact": "high"},
+        {"text": 5},
+        "a bare string",
+        {"text": "People work offline", "impact": {"level": 1}, "cheapest_test": ["ask"]},
+    ]}));
+    let s = database::session();
+    let out = ideas::shape(&s, &id, "assumptions", None, &[], BY).await.expect("assumptions");
+    assert_eq!(out["assumptions"], json!([{"text": "People work offline", "impact": "medium"}]));
+
+    for (kind, value) in [
+        ("assumptions", json!({"assumptions": [{"impact": "high"}]})),
+        ("assumptions", json!({"assumptions": "many"})),
+        ("problem", json!({"problem": {"who": "us"}})),
+        ("tests", json!({"tests": [{"assumption_id": "a"}]})),
+        ("effort", json!({"effort": 3, "why": "w"})),
+        ("ask", json!({"answer": ["x"]})),
+    ] {
+        answer(value.clone());
+        let s = database::session();
+        let question = (kind == "ask").then_some("why?");
+        let got = ideas::shape(&s, &id, kind, question, &[], BY).await;
+        assert!(got.is_err(), "{kind} {value}: {got:?}");
+    }
 }

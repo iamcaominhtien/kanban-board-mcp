@@ -361,6 +361,13 @@ describe('the idea page: the side rail', () => {
     show({ effortGuess: '2 days', activityTrail: [guess(true), guess(false)] });
     expect(screen.queryByText('(AI estimate)')).toBeNull();
   });
+
+  it('does not say it twice for a guess saved with the mark in its words', () => {
+    const guess = { id: 'g', label: 'Effort guess: L (AI estimate)', at: now, ai: true };
+    show({ effortGuess: 'L (AI estimate)', activityTrail: [guess] });
+    screen.getByText('L (AI estimate)');
+    expect(screen.queryByText('(AI estimate)')).toBeNull();
+  });
 });
 
 describe('changing the project', () => {

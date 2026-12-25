@@ -58,10 +58,15 @@ tokio::task_local! {
     static REQUEST: String;
 }
 
-/// The run of each shape request that is answering, for its progress.
-static WATCHED: LazyLock<Mutex<HashMap<String, String>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+/// The run of each shape request that is answering, and who asked for it, for its progress.
+static WATCHED: LazyLock<Mutex<HashMap<String, Watched>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
-fn watched() -> MutexGuard<'static, HashMap<String, String>> {
+struct Watched {
+    run_id: String,
+    person: String,
+}
+
+fn watched() -> MutexGuard<'static, HashMap<String, Watched>> {
     WATCHED.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -249,8 +254,8 @@ pub async fn status(session: &Session, project_id: Option<&str>) -> Result<Map<S
     Ok(out)
 }
 
-/// Whether AI help is available for the project (or for ideas with no project), and why not.
-async fn availability(session: &Session, project_id: Option<&str>) -> Result<Map<String, Value>, Error> {
+/// Whether the project's AI is set up to help (no look at a pause or a spent cap, and no team is named), and why not.
+pub async fn availability(session: &Session, project_id: Option<&str>) -> Result<Map<String, Value>, Error> {
     let row = get_settings(session, project_id).await?;
     let spent = spent_today(session, project_id).await?;
     let booking = booking_project(session, project_id).await?;
@@ -706,6 +711,11 @@ async fn typed(
         };
         item.insert("kind".into(), json!(kind));
         item.shift_remove("score");
+        for key in ["title", "why"] {
+            if item.get(key).is_some_and(|value| !value.is_string()) {
+                item.shift_remove(key);
+            }
+        }
         out.push(Value::Object(item));
     }
     Ok(out)
@@ -779,8 +789,9 @@ pub(super) async fn turn(
     opts.fresh = true;
     opts.timeout_s = 300.0;
     if let Ok(request_id) = REQUEST.try_with(String::clone) {
+        let person = person.to_string();
         opts.on_run = Some(Box::new(move |run_id: &str| {
-            watched().insert(request_id, run_id.to_string());
+            watched().insert(request_id, Watched { run_id: run_id.to_string(), person });
         }));
     }
     let out = engine::turn(project_id, opts).await?;
@@ -1276,6 +1287,60 @@ fn kept_keys(kind: &str) -> &'static [&'static str] {
     }
 }
 
+/// The text of `value` when it is a string with something in it.
+fn some_words(value: Option<&Value>) -> Option<&str> {
+    value.and_then(Value::as_str).filter(|s| !pytext::strip(s).is_empty())
+}
+
+/// Keeps the entries of the list `key` that `keep` accepts (it may repair them). False when `key` is no list, or when
+/// none of its entries could be kept; an empty list is an answer.
+fn keep_entries(result: &mut Map<String, Value>, key: &str, keep: impl Fn(&mut Map<String, Value>) -> bool) -> bool {
+    let Some(Value::Array(entries)) = result.get_mut(key) else { return false };
+    let had_none = entries.is_empty();
+    entries.retain_mut(|entry| entry.as_object_mut().is_some_and(&keep));
+    had_none || !entries.is_empty()
+}
+
+/// Leaves of a drafted answer only what the panel can show and save: the model writes it, so any value may be of the
+/// wrong type. False when it answered with the keys of `kind` and nothing usable is left; an answer with none of those
+/// keys is passed on empty, as it always was.
+fn usable(kind: &str, result: &mut Map<String, Value>) -> bool {
+    if result.is_empty() {
+        return true;
+    }
+    for key in ["problem", "idea", "effort", "why", "summary", "answer"] {
+        if result.get(key).is_some_and(|value| !value.is_string()) {
+            result.shift_remove(key);
+        }
+    }
+    match kind {
+        "problem" => some_words(result.get("problem")).is_some() || some_words(result.get("idea")).is_some(),
+        "assumptions" => keep_entries(result, "assumptions", |entry| {
+            if !matches!(entry.get("impact").and_then(Value::as_str), Some("high" | "medium" | "low")) {
+                entry.insert("impact".into(), json!("medium"));
+            }
+            if entry.get("cheapest_test").is_some_and(|value| !value.is_string()) {
+                entry.shift_remove("cheapest_test");
+            }
+            some_words(entry.get("text")).is_some()
+        }),
+        "tests" => keep_entries(result, "tests", |entry| {
+            some_words(entry.get("assumption_id")).is_some() && some_words(entry.get("test")).is_some()
+        }),
+        "effort" => {
+            if let Some(files) = result.get_mut("files") {
+                match files {
+                    Value::Array(names) => names.retain(Value::is_string),
+                    _ => *files = json!([]),
+                }
+            }
+            matches!(result.get("effort").and_then(Value::as_str), Some("XS" | "S" | "M" | "L" | "XL"))
+        }
+        "ask" => some_words(result.get("answer")).is_some(),
+        _ => true,
+    }
+}
+
 /// An effort guess rests on the repository: it is refused, with what to change, when there is none to look at.
 async fn check_repo(session: &Session, project_id: Option<&str>) -> Result<(), Error> {
     let why = match project_id.filter(|p| !p.is_empty()) {
@@ -1338,21 +1403,26 @@ pub async fn reading(session: &Session, idea_id: &str, person: &str) -> Result<M
     Ok(out)
 }
 
-/// What the running Shape request `request_id` has done so far: {steps, cost}. `steps` are short phrases, oldest
-/// first; `cost` is null until the run reports one. Both are empty and null for a request that is not running.
-pub async fn progress(session: &Session, request_id: &str) -> Result<Map<String, Value>, Error> {
-    let run_id = watched().get(request_id).cloned();
+/// The phrase the panel shows for one step row of a run; None for a row that is no news to the person.
+pub fn step_phrase(row: &Value) -> Option<String> {
+    match row["kind"].as_str()? {
+        "search" | "read" => Some(cut(row["title"].as_str().filter(|t| !t.is_empty())?, 80)),
+        "report" | "text" => Some("Writing the answer".to_string()),
+        "thinking" => Some("Thinking about it".to_string()),
+        _ => None,
+    }
+}
+
+/// What the running Shape request `request_id` of `person` has done so far: {steps, cost}. `steps` are short phrases,
+/// oldest first; `cost` is null until the run reports one. Both are empty and null for a request that is not running,
+/// or that somebody else made.
+pub async fn progress(session: &Session, request_id: &str, person: &str) -> Result<Map<String, Value>, Error> {
+    let run_id = watched().get(request_id).filter(|w| w.person == person).map(|w| w.run_id.clone());
     let mut steps: Vec<String> = Vec::new();
     let mut cost = None;
     if let Some(run_id) = run_id {
         for row in kb_ai::steps::read(session, &run_id, 0, PROGRESS_STEPS, Some("lead"), true).await? {
-            let title = row["title"].as_str().unwrap_or("");
-            let step = match row["kind"].as_str() {
-                Some("tool") if !title.starts_with("StructuredOutput") => format!("Looked at {}", cut(title, 80)),
-                Some("tool" | "text") => "Writing the answer".to_string(),
-                Some("thinking") => "Thinking about it".to_string(),
-                _ => continue,
-            };
+            let Some(step) = step_phrase(&row) else { continue };
             if steps.last() != Some(&step) {
                 steps.push(step);
             }
@@ -1426,6 +1496,9 @@ pub async fn shape(
         if let Some(value) = data.get(*key) {
             result.insert((*key).to_string(), value.clone());
         }
+    }
+    if !usable(kind, &mut result) {
+        return Err(IdeaAiError::new("bad_answer", "The AI gave an answer that could not be used.").into());
     }
     if kind == "exists" {
         let found = result.shift_remove("found").filter(pyjson::truthy);

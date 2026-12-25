@@ -18,7 +18,6 @@ import {
 } from '../../api/ideaAi';
 import { ideaRuleError, useAddAssumption, useAddComment, useCreateTestTicket, useEditIdeaPage } from '../../api/ideas';
 import type { Idea } from '../../types/idea';
-import { requestOpenDoc } from '../../utils/openDoc';
 import { MarkdownRenderer } from '../MarkdownRenderer';
 import { useResizablePanel } from '../../hooks/useResizablePanel';
 import { PanelMaxButton, PanelResizer, panelSizing } from '../PanelResizer';
@@ -26,8 +25,18 @@ import { useToast } from '../Toast';
 import { AiSave } from './AiSave';
 import { IdeaIcon } from './ideaIcons';
 import { LineIcon, type LineIconName } from '../ui/LineIcon';
+import { openIdeaSource } from './ideaSource';
 import { appendToPage } from './usePageSave';
-import { AssumptionsDraft, draftAssumptions, EffortDraft, isAdded, ProblemDraft, TestsDraft } from './ShapeDrafts';
+import {
+  AssumptionsDraft,
+  draftAssumptions,
+  EffortDraft,
+  hasUnsavedEdits,
+  isAdded,
+  ProblemDraft,
+  sameAs,
+  TestsDraft,
+} from './ShapeDrafts';
 
 const money = (n: number) => (n < 0.01 ? `$${n.toFixed(3)}` : `$${n.toFixed(2)}`);
 const counted = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -165,7 +174,7 @@ interface Starter {
   label: string;
   /** The chip above the input. */
   chip: string;
-  icon: LineIconName;
+  icon: LineIconName | 'flask';
 }
 
 const STARTERS: Starter[] = [
@@ -174,7 +183,7 @@ const STARTERS: Starter[] = [
     kind: 'assumptions',
     label: 'Suggest assumptions and cheapest tests',
     chip: 'Suggest assumptions',
-    icon: 'bulb',
+    icon: 'flask',
   },
   { kind: 'exists', label: 'Check what already exists', chip: 'Anything like this already?', icon: 'search' },
   { kind: 'effort', label: 'Guess the effort from the code', chip: 'Effort guess', icon: 'bolt' },
@@ -183,7 +192,7 @@ const TESTS: Starter = {
   kind: 'tests',
   label: 'Cheapest test for each assumption',
   chip: 'Cheapest test for each',
-  icon: 'bulb',
+  icon: 'flask',
 };
 
 const EXISTING_KINDS: Record<ExistingItem['kind'], string> = {
@@ -348,10 +357,14 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
 
   const addAssumptions = (turn: ShapeTurn, indexes: number[]) =>
     adding(turn.id, async () => {
+      // two drafts can say the same: the idea as this press saw it does not have the first one yet
+      const sent = new Set<string>();
       for (const i of indexes) {
         const current = now(turn.id);
-        if (!current || isAdded(current, i, idea)) continue;
+        if (!current || isAdded(current, i, idea, true)) continue;
         const a = draftAssumptions(current)[i];
+        if (sent.has(sameAs(a.text))) continue;
+        sent.add(sameAs(a.text));
         const ok = await apply(turn.id, `a${i}`, 'Could not add', () =>
           addAssumption.mutateAsync({ id: idea.id, text: a.text.trim(), impact: a.impact, ai: true }),
         );
@@ -433,10 +446,12 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
       return <EffortDraft {...draft} busy={busy === turn.id} onAdd={() => void addEffort(turn)} />;
     }
     if (r.kind === 'exists') {
-      const opens: Partial<Record<ExistingItem['kind'], (id: string) => void>> = {
-        idea: onOpenIdea,
-        ticket: onOpenTicket,
-        doc: requestOpenDoc,
+      const opens: Partial<Record<ExistingItem['kind'], (id: string, title: string) => void>> = {
+        // the id alone: a second argument means something else to these two
+        idea: (id) => onOpenIdea(id),
+        ticket: (id) => onOpenTicket(id),
+        // as the idea's own source link does: the Docs view of the page's project
+        doc: (id, title) => openIdeaSource({ source: 'doc', sourceRef: { id, label: title } }),
       };
       return (
         <div className="is-draft">
@@ -449,7 +464,7 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
                 <div>
                   <span className="is-read-chip">{EXISTING_KINDS[i.kind] ?? EXISTING_KINDS.other}</span>{' '}
                   {go ? (
-                    <button type="button" className="is-link" onClick={() => go(i.id)}>
+                    <button type="button" className="is-link" onClick={() => go(i.id, i.title)}>
                       {i.title || i.id}
                     </button>
                   ) : (
@@ -475,6 +490,8 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
           text={r.answer ?? ''}
           aiMember={r.member ?? status?.member ?? undefined}
           onPostComment={() => addComment.mutateAsync({ id: idea.id, body: r.answer ?? '' })}
+          kept={turn.saved}
+          onKeep={(change) => patch(turn.id, (t) => ({ saved: { ...t.saved, ...change } }))}
         />
       </div>
     );
@@ -497,8 +514,11 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
 
   /** Empty the conversation; words a person typed into a draft and did not add are not thrown away unasked. */
   function newChat() {
-    const edited = turns.some((t) => t.edit && !t.added?.length);
-    if (edited && !window.confirm('Start a new chat? The drafts you edited and have not added will be lost.')) return;
+    if (
+      turns.some(hasUnsavedEdits) &&
+      !window.confirm('Start a new chat? The drafts you edited and have not added will be lost.')
+    )
+      return;
     writeShapeTurns(qc, idea.id, () => []);
   }
 
@@ -606,7 +626,7 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
             </div>
             {rows.map((s) => (
               <button key={s.kind} type="button" className="is-starter" onClick={() => void run(s.kind, s.label)}>
-                <LineIcon name={s.icon} size={14} />
+                {s.icon === 'flask' ? <IdeaIcon name="flask" size={14} /> : <LineIcon name={s.icon} size={14} />}
                 <span className="is-grow">{s.label}</span>
                 <span aria-hidden="true">→</span>
               </button>

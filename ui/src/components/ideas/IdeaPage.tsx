@@ -620,7 +620,9 @@ export function IdeaPage({
                         idea.effortGuess ? (
                           <span>
                             <b>{idea.effortGuess}</b>{' '}
-                            {effortByAi(idea) && <span className="is-muted">(AI estimate)</span>}
+                            {effortByAi(idea) && !idea.effortGuess.includes('(AI estimate)') && (
+                              <span className="is-muted">(AI estimate)</span>
+                            )}
                           </span>
                         ) : null
                       }

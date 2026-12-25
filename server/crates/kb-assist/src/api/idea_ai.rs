@@ -141,8 +141,16 @@ struct ProjectQuery {
 
 /// Whether AI help is available for the project (or for ideas with no project), and why not.
 async fn get_status(Query(q): Query<ProjectQuery>) -> Res<Json<Value>> {
-    let session = kb_db::session();
-    obj(idea_ai::status(&session, q.project_id.as_deref()).await.map_err(uncaught)?)
+    status_for(&kb_db::session(), q.project_id.as_deref()).await
+}
+
+/// The status as the caller may see it: the answering team and its pause or spent cap are told to members only.
+async fn status_for(session: &Session, project_id: Option<&str>) -> Res<Json<Value>> {
+    if need_member(session, project_id).await.is_ok() {
+        obj(idea_ai::status(session, project_id).await.map_err(uncaught)?)
+    } else {
+        obj(idea_ai::availability(session, project_id).await.map_err(uncaught)?)
+    }
 }
 
 /// Switches of the AI helpers; omitted values stay as they are.
@@ -166,8 +174,7 @@ struct SettingsBody {
 
 /// The AI settings and whether the assistant can answer.
 async fn get_settings_route(Query(q): Query<ProjectQuery>) -> Res<Json<Value>> {
-    let session = kb_db::session();
-    obj(idea_ai::status(&session, q.project_id.as_deref()).await.map_err(uncaught)?)
+    status_for(&kb_db::session(), q.project_id.as_deref()).await
 }
 
 /// Change the AI switches of a project (admins).
@@ -417,7 +424,8 @@ async fn post_shape(Body(body): Body<ShapeBody>) -> Res<Json<Value>> {
 /// What a running shape request has done so far. Empty for a request that is not running.
 async fn get_shape_progress(Path(request_id): Path<String>) -> Res<Json<Value>> {
     let session = kb_db::session();
-    obj(idea_ai::progress(&session, &request_id).await.map_err(uncaught)?)
+    let person = activity::current_actor();
+    obj(idea_ai::progress(&session, &request_id, &person).await.map_err(uncaught)?)
 }
 
 /// What a shape request on the idea would be given to read.

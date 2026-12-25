@@ -7,11 +7,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const http = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() }));
 vi.mock('../../api/client', () => ({ client: http }));
 
-import type { IdeaAiStatus, ShapeResult } from '../../api/ideaAi';
+import { type IdeaAiStatus, type ShapeResult, writeShapeTurns } from '../../api/ideaAi';
 import type { Idea } from '../../types/idea';
-import { OPEN_DOC_EVENT } from '../../utils/openDoc';
+import { OPEN_SOURCE_EVENT } from './ideaSource';
 import { ToastProvider } from '../Toast';
 import { ShapePanel } from './IdeaAiPanel';
+import { IdeaProjectDialog } from './TriageDialogs';
 
 const ok = (data: unknown) => Promise.resolve({ data });
 const by = { ai: true as const, member: 'Idea AI', memberId: '', cost: 0 };
@@ -72,7 +73,7 @@ beforeEach(() => {
   http.get.mockImplementation((url: string) => {
     if (url.endsWith('/status')) return ok(aiStatus);
     if (url.includes('/reading/')) return ok({ docs: 2, tickets: 1, repo: 'kanban-board-mcp' });
-    if (url.endsWith('/progress')) return ok({ steps: ['Looked at Glob **/*'], cost: null });
+    if (url.endsWith('/progress')) return ok({ steps: ['Searched **/*'], cost: null });
     return ok([]);
   });
   http.post.mockImplementation((url: string) => (url.endsWith('/shape') ? ok(shaped) : ok(idea())));
@@ -162,7 +163,7 @@ describe('Shape with AI: the panel as the design draws it', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Draft the problem' }));
     await screen.findByText('Reading the idea…');
     screen.getByText(/Read the idea and 3 comments/);
-    await screen.findByText(/Looked at Glob/);
+    await screen.findByText(/Searched/);
     screen.getByTestId('shape-stop');
     expect(screen.getByTestId('shape-panel').textContent).not.toContain('$');
     // the same request is not sent twice, and the chat cannot be emptied under it
@@ -305,6 +306,115 @@ describe('Shape with AI: drafts', () => {
   });
 });
 
+describe('Shape with AI: nothing is lost or sent twice', () => {
+  const believed = (id: string, text: string) => ({ id, text, state: 'untested' }) as never;
+
+  it('leaves an assumption the idea already has marked Added while the others are edited', async () => {
+    show({ assumptions: [believed('a1', 'People choose a model by price')] });
+    fireEvent.click(await screen.findByRole('button', { name: 'Suggest assumptions and cheapest tests' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    await screen.findByLabelText('Assumption 2');
+    expect(screen.queryByLabelText('Assumption 1')).toBeNull();
+    expect(screen.getAllByText('Added')).toHaveLength(1);
+  });
+
+  it('keeps a field while what is typed reads like an assumption the idea has', async () => {
+    show({ assumptions: [believed('a1', 'Cost matters')] });
+    await draftAll();
+    fireEvent.click(button('Edit'));
+    fireEvent.change(await screen.findByLabelText('Assumption 2'), { target: { value: 'Cost matters' } });
+    await waitFor(() => expect(screen.getByLabelText('Assumption 2')).toHaveProperty('value', 'Cost matters'));
+    fireEvent.change(screen.getByLabelText('Assumption 2'), { target: { value: 'Cost matters a lot' } });
+    screen.getByLabelText('Assumption 2');
+    expect(screen.queryByText('Added')).toBeNull();
+  });
+
+  it('asks before emptying a chat where one draft was added and another edited', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    show();
+    await draftAll();
+    fireEvent.click(screen.getAllByRole('button', { name: /^Add$/ })[0]);
+    await screen.findByRole('button', { name: 'Add the other 2' });
+    fireEvent.click(button('Edit'));
+    fireEvent.change(await screen.findByLabelText('Assumption 2'), { target: { value: 'mine' } });
+    await screen.findByDisplayValue('mine');
+    fireEvent.click(button('New chat'));
+    expect(confirm).toHaveBeenCalled();
+    screen.getByLabelText('Assumption 2');
+  });
+
+  it('adds two drafts with the same words once', async () => {
+    shaped = {
+      ...by,
+      kind: 'assumptions',
+      assumptions: [
+        { text: 'Cost matters', impact: 'high', cheapestTest: '' },
+        { text: 'We believe  cost matters', impact: 'low', cheapestTest: '' },
+      ],
+    };
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: 'Suggest assumptions and cheapest tests' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add all 2' }));
+    await waitFor(() => expect(screen.getAllByText('Added')).toHaveLength(1));
+    expect(added()).toHaveLength(1);
+  });
+
+  it('keeps an edited test with its assumption when another one is deleted', async () => {
+    shaped = {
+      ...by,
+      kind: 'tests',
+      tests: [
+        { assumptionId: 'a1', test: 'first test' },
+        { assumptionId: 'a2', test: 'second test' },
+      ],
+    };
+    const two = [believed('a1', 'One'), believed('a2', 'Two')];
+    const view = show({ assumptions: two });
+    fireEvent.click(await screen.findByRole('button', { name: 'Cheapest test for each' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    fireEvent.change(await screen.findByLabelText('Test 2'), { target: { value: 'my second test' } });
+    await screen.findByDisplayValue('my second test');
+    fireEvent.click(button('Done'));
+    await screen.findByRole('button', { name: 'Edit' });
+    view.change({ assumptions: [two[1]] });
+    screen.getByText('my second test');
+    expect(screen.queryByText('first test')).toBeNull();
+  });
+
+  it('does not post an answer twice after the panel is closed and opened', async () => {
+    shaped = { ...by, kind: 'ask', answer: 'Ask three members.' };
+    show();
+    fireEvent.change(await screen.findByLabelText('Ask about this idea'), { target: { value: 'how?' } });
+    fireEvent.click(button('Send'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Post to comments' }));
+    await screen.findByRole('button', { name: 'Posted to comments' });
+    toggle();
+    toggle();
+    expect(button('Posted to comments')).toHaveProperty('disabled', true);
+    expect(http.post.mock.calls.filter((c) => String(c[0]).endsWith('/comments'))).toHaveLength(1);
+  });
+
+  it('warns that moving the idea clears edited drafts', async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    writeShapeTurns(qc, 'IDEA-1', () => [
+      {
+        id: 1,
+        kind: 'assumptions',
+        title: 't',
+        result: drafted,
+        edit: { assumptions: [{ text: 'mine', impact: 'high' }] },
+      },
+    ]);
+    const dialog = (
+      <QueryClientProvider client={qc}>
+        <IdeaProjectDialog idea={idea()} to="p2" onClose={() => {}} />
+      </QueryClientProvider>
+    );
+    render(dialog);
+    await screen.findByText(/add the ones you edited first, or they are lost/);
+  });
+});
+
 describe('Shape with AI: what already exists (B-54)', () => {
   it('says what each item is, opens it, and shows no score', async () => {
     shaped = {
@@ -321,7 +431,7 @@ describe('Shape with AI: what already exists (B-54)', () => {
     const openIdea = vi.fn();
     const openTicket = vi.fn();
     const openDoc = vi.fn();
-    window.addEventListener(OPEN_DOC_EVENT, openDoc);
+    window.addEventListener(OPEN_SOURCE_EVENT, openDoc);
     show({}, { onOpenIdea: openIdea, onOpenTicket: openTicket });
     fireEvent.click(await screen.findByRole('button', { name: 'Check what already exists' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Run cost' }));
@@ -329,10 +439,10 @@ describe('Shape with AI: what already exists (B-54)', () => {
     fireEvent.click(button('AI limits'));
     expect(openIdea).toHaveBeenCalledWith('IDEA-2');
     expect(openTicket).toHaveBeenCalledWith('KAN-1');
-    expect((openDoc.mock.calls[0][0] as CustomEvent).detail).toEqual({ pageId: 'page-1' });
+    expect((openDoc.mock.calls[0][0] as CustomEvent).detail).toEqual({ kind: 'doc', id: 'page-1', label: 'AI limits' });
     for (const kind of ['Idea', 'Ticket', 'Docs page', 'File in the repository']) screen.getByText(kind);
     expect(screen.queryByRole('button', { name: 'src/runCost.ts' })).toBeNull();
     expect(screen.getByTestId('shape-panel').textContent).not.toMatch(/NaN|similar/);
-    window.removeEventListener(OPEN_DOC_EVENT, openDoc);
+    window.removeEventListener(OPEN_SOURCE_EVENT, openDoc);
   });
 });

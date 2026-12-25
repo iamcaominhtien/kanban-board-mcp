@@ -308,8 +308,18 @@ export interface ShapeEdit {
   problem?: string;
   idea?: string;
   assumptions?: { text: string; impact: AssumptionImpact }[];
-  tests?: string[];
+  /** By assumption id. */
+  tests?: Record<string, string>;
   effort?: string;
+}
+
+/** What was done with an answer, so that nothing is saved or posted twice when the panel is opened again. */
+export interface AiSaved {
+  savedAs?: string;
+  logged?: 'research' | 'finding';
+  logging?: boolean;
+  posted?: boolean;
+  posting?: boolean;
 }
 
 /** One question to Shape with AI and what came of it. */
@@ -335,6 +345,8 @@ export interface ShapeTurn {
   pending?: string[];
   edit?: ShapeEdit;
   editing?: boolean;
+  /** For an answer: where it was saved and posted. */
+  saved?: AiSaved;
   /** Asked for on Keep and not shown yet: the idea opens with the panel. */
   unseen?: boolean;
 }
@@ -382,6 +394,8 @@ export function useShapeReading(ideaId: string, reads: string, enabled: boolean)
   return useQuery({
     queryKey: ['ideas', 'ai', 'reading', ideaId, reads],
     enabled,
+    // a search through every ticket and page: not asked again each time the panel is opened
+    staleTime: 60_000,
     queryFn: async () => (await client.get<ShapeReading>(`${BASE}/reading/${encodeURIComponent(ideaId)}`)).data,
   });
 }

@@ -84,6 +84,22 @@ async fn advice_read_before_the_cap_is_reached_is_returned_with_what_was_not_rea
 }
 
 #[tokio::test]
+async fn who_answers_and_a_pause_are_told_to_members_only() {
+    let Some((f, pid, _a, _b)) = ideas("who_answers_is_told_to_members", json!({})).await else { return };
+    let c = &f.c;
+    c.post(&format!("/projects/{pid}/members"), json!({"name": "Minh", "role": "member"})).await.assert_status(201);
+    let url = format!("{BASE}/status?project_id={pid}");
+    c.post(&format!("/projects/{pid}/ai/pause-all"), json!({})).await.assert_status(200);
+    let member = c.clone().header("X-Actor", "Minh").get(&url).await.json();
+    assert_eq!(
+        (member["state"].as_str(), member["runner"].as_str()),
+        (Some("unavailable"), Some("Claude Code · Backend"))
+    );
+    let other = c.clone().header("X-Actor", "Nobody").get(&url).await.json();
+    assert_eq!((other["state"].as_str(), other["runner"].as_str()), (Some("on"), Some("Claude Code")), "{other}");
+}
+
+#[tokio::test]
 async fn test_triage_advice() {
     let Some((f, pid, a, b)) = ideas("test_triage_advice", json!({})).await else { return };
     let c = &f.c;
