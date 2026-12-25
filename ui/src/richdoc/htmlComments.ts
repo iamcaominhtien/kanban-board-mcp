@@ -53,7 +53,7 @@ export function hideComments(md: string): { md: string; restore: (doc: JSONConte
     const prefix = PREFIX.exec(md.slice(lineStart, start))![0];
     let comment = withoutPrefix(md.slice(start, end), prefix);
     // a table writes `\|` for a `|` of its cell
-    if (/^\s*\|/.test(md.slice(lineStart, start))) comment = comment.replace(/\\\|/g, '|');
+    if (!fence && /^\s*\|/.test(md.slice(lineStart, start))) comment = comment.replace(/\\\|/g, '|');
     if (!saysSomething(comment)) return;
     const quote = /^(?:[ \t]*>)*/.exec(prefix)![0];
     let before = md.slice(done, start);

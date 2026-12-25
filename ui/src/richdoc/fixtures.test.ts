@@ -99,3 +99,8 @@ it.each([
 ])('never drops a comment behind what looks like code: %j', (md) => {
   expect(docToMarkdown(markdownToDoc(md, seqIds()))).toContain('<!-- one -->');
 });
+
+it('leaves a comment in fenced code exactly as written, pipes included', () => {
+  const md = '```\n| a | <!-- x \\| y --> |\n```';
+  expect(docToMarkdown(markdownToDoc(md, seqIds()))).toContain('| a | <!-- x \\| y --> |');
+});
