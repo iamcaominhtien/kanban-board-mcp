@@ -26,7 +26,7 @@ const textProto = Text.prototype as unknown as { getClientRects?: () => DOMRectL
 if (!textProto.getClientRects) textProto.getClientRects = noRects;
 document.elementFromPoint = () => null;
 
-function renderEditor(onChange = vi.fn(), markdown = 'Intro') {
+function renderEditor(onChange = vi.fn(), markdown = 'Intro', onUserInput?: () => void) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={qc}>
@@ -35,6 +35,7 @@ function renderEditor(onChange = vi.fn(), markdown = 'Intro') {
           projectId="p1"
           markdown={markdown}
           onChange={onChange}
+          onUserInput={onUserInput}
           nodes={[]}
           currentPageId="pg1"
           pageTitle="Overview"
@@ -59,6 +60,14 @@ describe('DocsEditor: opening a page is not an edit (ideas IP-15)', () => {
     fireEvent.blur(surface);
     await new Promise((r) => setTimeout(r, 50));
     expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('takes a tick of a task box for an edit of the person (gh-428)', async () => {
+    const onUserInput = vi.fn();
+    const onChange = renderEditor(vi.fn(), '- [ ] a', onUserInput);
+    fireEvent.click(await screen.findByRole('checkbox'));
+    expect(onUserInput).toHaveBeenCalled();
+    await waitFor(() => expect(onChange).toHaveBeenCalled(), { timeout: 3000 });
   });
 
   it('still reports a real edit', async () => {
