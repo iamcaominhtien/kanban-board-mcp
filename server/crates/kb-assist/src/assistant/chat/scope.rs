@@ -28,7 +28,21 @@ pub async fn scope_state(session: &Session, kind: &str, scope_id: &str, by: &str
     };
     let is_ready = info.get("state").and_then(Value::as_str) == Some("ready");
     let on = svc_settings::feature_on(session, "chat").await?;
-    let availability = if !on {
+    // an idea says before the question is typed who may ask about it, and that a closed one takes none
+    let refused = match kind {
+        "idea" => match ideas::ensure_may_ask(session, scope_id, by).await {
+            Ok(()) => None,
+            Err(Error::Assist(e)) if e.code == "not_member" => Some(json!({"code": "viewer", "message": e.message})),
+            Err(Error::Assist(e)) if e.code == "idea_closed" => {
+                Some(json!({"code": "unavailable", "message": e.message}))
+            }
+            Err(other) => return Err(other),
+        },
+        _ => None,
+    };
+    let availability = if let Some(refused) = refused {
+        refused
+    } else if !on {
         json!({"code": "feature_off", "message": "Ask AI is off in Settings › AI."})
     } else if is_ready {
         json!({"code": "ok"})

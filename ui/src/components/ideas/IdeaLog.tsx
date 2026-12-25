@@ -558,7 +558,9 @@ function Entry({
                   <p>
                     <KindChip kind={e.kind} /> {e.attachments.map((f) => f.name).join(', ') || 'No attachments'}
                   </p>
-                  <MarkdownRenderer docs={projectId ? { projectId } : undefined}>{e.body}</MarkdownRenderer>
+                  <MarkdownRenderer untrusted={!!e.ai} docs={projectId ? { projectId } : undefined}>
+                    {e.body}
+                  </MarkdownRenderer>
                 </details>
               </div>
             )}

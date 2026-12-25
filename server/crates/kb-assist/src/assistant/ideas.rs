@@ -129,8 +129,8 @@ impl From<AssistFailure> for Error {
     }
 }
 
-/// What a running turn is counted as against the cap until its real cost is recorded.
-const HELD_PER_TURN: f64 = 0.03;
+/// What a running turn is counted as against the cap until its real cost is recorded: the dearest of the estimates.
+const HELD_PER_TURN: f64 = 0.05;
 
 /// How many turns running now hold a share of each cap, by project (empty: the ideas with no project).
 static HELD: LazyLock<Mutex<HashMap<String, usize>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
@@ -164,7 +164,8 @@ pub(crate) async fn hold(of: Option<&str>) -> Result<Held, Error> {
     let cap = get_settings(&session, of).await?.daily_cap;
     let spent = spent_today(&session, of).await?;
     let turns = held().get(&key).copied().unwrap_or(0);
-    if turns > 0 && spent + turns as f64 * HELD_PER_TURN >= cap {
+    // a turn that ended since the caller looked at the cap may have used it up
+    if spent >= cap || (turns > 0 && spent + turns as f64 * HELD_PER_TURN >= cap) {
         return Err(IdeaAiError::new("cap", CAP_MESSAGE).into());
     }
     held().insert(key.clone(), turns + 1);

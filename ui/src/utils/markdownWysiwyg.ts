@@ -662,7 +662,8 @@ export function markdownToHtml(md: string): string {
       while (i < lines.length) {
         const m = lines[i].match(LIST_RE);
         // an indented line of plain words goes on with the item above it
-        if (!m && items.length && /^\s{2,}[^\s>|#`:![<]/.test(lines[i])) {
+        // (not after a line that ends in a hard break, which joining would take away)
+        if (!m && items.length && /^\s{2,}[^\s>|#`:![<]/.test(lines[i]) && !/(?: {2}|\\)$/.test(lines[i - 1])) {
           items[items.length - 1].text += ` ${lines[i].trim()}`;
           i++;
           continue;

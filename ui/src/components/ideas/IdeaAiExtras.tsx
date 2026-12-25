@@ -201,7 +201,8 @@ function BulkAcceptDialog({
         ideas: moved,
         when: Date.now(),
       });
-    if (done) toast.success(`Accepted ${done} suggestion${done === 1 ? '' : 's'}`);
+    // where the decision has a strip with Undo, the strip says it
+    if (done && !onDecided) toast.success(`Accepted ${done} suggestion${done === 1 ? '' : 's'}`);
     if (failed.length) setErrors(failed);
     else onClose();
   }

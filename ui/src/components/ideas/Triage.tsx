@@ -29,7 +29,7 @@ import {
 } from './ideaShared';
 import { openIdeaSource, sourceLinkLabel } from './ideaSource';
 import { useIdeaMoves, type Decision, type FromAdvice } from './useIdeaMoves';
-import { useRecentMerges, type Undoable } from './ideaUndo';
+import { rememberMerge, useRecentMerges, type Undoable } from './ideaUndo';
 import { IdeaProjectDialog, MERGE_TARGETS, SAME_IDEA } from './TriageDialogs';
 import { WaitingBanner } from './WaitingBanner';
 import { TICKET_DOT } from '../docs/editor/constants';
@@ -119,6 +119,8 @@ export function Triage({
 
   // a bulk accept of advice is taken back like any other decision
   const remember = (done: Undoable) => {
+    // a merge stays on offer for its ten minutes, as one made by hand does
+    if (done.kind === 'merge') rememberMerge(done);
     decided.current.push(done);
     setLast(done);
     setSorted((n) => n + done.ideas.length);

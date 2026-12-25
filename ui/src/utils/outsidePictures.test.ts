@@ -14,9 +14,14 @@ describe('model text that is kept', () => {
     );
   });
 
-  it("leaves the app's own pictures and code alone", () => {
-    const ours = '![a](/uploads/a.png) ![b](sketch:sk1) ![c](diagram:dg1) `![d](http://x/y)`';
+  it("leaves the app's own pictures alone", () => {
+    const ours = '![a](/uploads/a.png) ![b](sketch:sk1) ![c](diagram:dg1)';
     expect(linkOutsidePictures(ours)).toBe(ours);
+  });
+
+  it('is not passed by backticks that make no code, or by brackets inside the words', () => {
+    for (const md of ['\\`![x](http://e/a)\\`', 'see ``` ![x](http://e/a)', '![a [b [c]]](http://e/a)'])
+      expect(linkOutsidePictures(md)).not.toContain('![');
   });
 });
 

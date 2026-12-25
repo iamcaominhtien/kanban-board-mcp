@@ -706,7 +706,9 @@ export function docToKept(doc: PMNode): string {
 }
 
 /** An upload's address with the host it was added through: the board may answer on another port tomorrow. */
-const BOARD_UPLOAD = /(\]\(|src=")https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?\/uploads\//g;
+const BOARD_UPLOAD =
+  // only what the board itself names (`name-<12 hex>.ext`, drawings, canvases): another local app's uploads stay
+  /(\]\(|src=")https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?\/uploads\/(?=sketches\/|canvases\/|[^\s"/)]*-[0-9a-f]{12}(?:\.\w+)?[\s")])/g;
 
 /** The page with its uploads named without a host, as it is stored. */
 function withoutBoardHost(text: string): string {

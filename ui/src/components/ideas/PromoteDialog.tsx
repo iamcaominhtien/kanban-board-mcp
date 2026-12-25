@@ -12,6 +12,7 @@ import { StateCard } from './ideaShared';
 import { IdeaIcon } from './ideaIcons';
 import { pageEvidence } from './pageEvidence';
 import { replaceProse, splitDescription, withNotesOf, withoutCriteria } from './promoteDescription';
+import { linkOutsidePictures } from '../../utils/outsidePictures';
 
 /** One row of "What comes with it": a tick when it goes to the ticket, an empty box when it stays. */
 function CarryRow({
@@ -172,14 +173,14 @@ export function PromoteDialog({ idea, projects, onClose, onOpenTicket, onPromote
       const r = await prepare.mutateAsync(idea.id);
       if (r.title) setTitle(r.title);
       const criteria = r.acceptanceCriteria.length
-        ? `\n\n### Acceptance criteria\n\n${r.acceptanceCriteria.map((c) => `- [ ] ${c}`).join('\n')}`
+        ? `\n\n### Acceptance criteria\n\n${r.acceptanceCriteria.map((c) => `- [ ] ${linkOutsidePictures(c)}`).join('\n')}`
         : '';
       if (r.description || criteria) {
         const prefixes = projects.map((x) => x.prefix);
         setDescription((old) => {
           const now = old ?? p?.draft.description ?? '';
           // criteria without a text replace only the criteria of an earlier draft
-          const prose = r.description || withoutCriteria(splitDescription(now).prose);
+          const prose = linkOutsidePictures(r.description) || withoutCriteria(splitDescription(now).prose);
           return replaceProse(now, `${prose}${criteria}`, prefixes);
         });
       }

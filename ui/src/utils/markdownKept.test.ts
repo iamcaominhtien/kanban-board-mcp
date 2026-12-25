@@ -33,9 +33,14 @@ describe("a save of an idea's page keeps text that looks like a tag", () => {
 });
 
 describe("a picture on an idea's page", () => {
+  it("leaves a link to another local app's uploads as written", () => {
+    const md = '[log](http://localhost:4173/uploads/x.txt)';
+    expect(page(md)).toBe(md);
+  });
+
   it('is stored without the host and port it was added through', () => {
     for (const host of ['http://127.0.0.1:8123', 'http://localhost:5001', window.location.origin])
-      expect(page(`![a](${host}/uploads/a.png)`)).toBe('![a](/uploads/a.png)');
+      expect(page(`![a](${host}/uploads/a-0123456789ab.png)`)).toBe('![a](/uploads/a-0123456789ab.png)');
     expect(page('![a](https://example.com/uploads/a.png)')).toBe('![a](https://example.com/uploads/a.png)');
   });
 });
