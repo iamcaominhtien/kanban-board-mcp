@@ -15,7 +15,8 @@ import type { DocsPage, DocsTreeNode, RichDoc } from '../../types/docs';
 import { StreamPill } from '../workspace/StreamPill';
 import { reportSavedEmbeds } from './embeds/cleanedHtml';
 import { docToMarkdown, markdownToDoc } from '../../richdoc';
-import { clearLocalDraft, editableDoc, readLocalDraft, writeLocalDraft } from './richPage';
+import { clearLocalDraft, editableDoc, isStaleDraft, readLocalDraft, writeLocalDraft } from './richPage';
+import { useEditingLock } from './editingLock';
 import { useToast } from '../Toast';
 import { ConflictBanner } from './ConflictBanner';
 import { HeadingRenameNote } from './HeadingRenameNote';
@@ -169,7 +170,12 @@ export function DocsEditScreen({
 
   const baseMarkdown = page.markdown;
   // a draft typed offline and never synced wins over the server copy (read once, when the editor opens)
-  const [localDraft] = useState(() => readLocalDraft(page.id));
+  // a copy the draft was saved after is not loaded (and so never sent by itself): the reading view offers it
+  const [localDraft] = useState(() => {
+    const found = readLocalDraft(page.id);
+    return found && !isStaleDraft(found, page) ? found : null;
+  });
+  useEditingLock(page.id);
   // the page is edited as rich JSON; its plain Markdown is kept beside it for the diffs, the heading note and the AI
   const [content, setContent] = useState<RichDoc>(() => localDraft?.content ?? editableDoc(page));
   const [markdown, setMarkdown] = useState(() => docToMarkdown(content));
@@ -382,12 +388,14 @@ export function DocsEditScreen({
   useEffect(
     () => () => {
       if (dirty.current) {
-        saveDraft.mutate({
-          pageId: page.id,
-          content: latest.current.content,
-          title: latest.current.title,
-          baseVersion: latest.current.baseVersion,
-        });
+        const { content, title, baseVersion } = latest.current;
+        void saveDraft.mutateAsync({ pageId: page.id, content, title, baseVersion }).then(
+          // saved: a copy left in this browser would be offered later, and could write over newer words
+          () => {
+            if (JSON.stringify(readLocalDraft(page.id)?.content) === JSON.stringify(content)) clearLocalDraft(page.id);
+          },
+          () => undefined,
+        );
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -3,7 +3,16 @@
  * the ticket is opened again, as an idea page offers its text back.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { dropDraft, dropSlot, keepDraft, nextDraft, withOpenWindows, type PageDraft } from '../utils/leftoverDrafts';
+import {
+  dropDraft,
+  dropSlot,
+  keepDraft,
+  nextDraft,
+  ownSlot,
+  setAside,
+  withOpenWindows,
+  type PageDraft,
+} from '../utils/leftoverDrafts';
 import { currentActor } from './notifications/notificationUi';
 
 /** Where one person's unsent description of one ticket is kept. */
@@ -21,10 +30,13 @@ export function useDescriptionDraft(ticketId: string | undefined, saved: string)
   // the text last sent: what is typed after it is written on it, though the server has not answered yet
   const sent = useRef<{ ticketId: string; value: string } | null>(null);
 
-  const look = useCallback((id: string) => {
+  // `answered`: an offer was just answered, and this window's own slot holds what is on its way to the server
+  const look = useCallback((id: string, answered = false) => {
     withOpenWindows((open) => {
-      const found = nextDraft(prefixOf(id), savedRef.current, open);
-      setOffer(found && { ...found, ticketId: id });
+      const prefix = prefixOf(id);
+      const found = nextDraft(prefix, savedRef.current, open);
+      if (!found || (answered && found.slot === ownSlot(prefix))) return setOffer(null);
+      setOffer({ ...setAside(prefix, found), ticketId: id });
     });
   }, []);
 
@@ -43,9 +55,11 @@ export function useDescriptionDraft(ticketId: string | undefined, saved: string)
 
   /** Stores what is typed, before anything is sent. */
   const keep = useCallback((id: string, text: string) => {
-    const base = sent.current?.ticketId === id ? sent.current.value : savedRef.current;
-    if (text === base) dropDraft(prefixOf(id));
-    else keepDraft(prefixOf(id), { text, base });
+    // the text the server is known to hold, and the one on its way to it: it may have arrived or not
+    const base = savedRef.current;
+    const also = sent.current?.ticketId === id ? sent.current.value : undefined;
+    if (text === (also ?? base)) dropDraft(prefixOf(id));
+    else keepDraft(prefixOf(id), { text, base, also });
   }, []);
 
   /** Sends `text` through `send`, and forgets the stored copy once the server has taken it. */
@@ -66,7 +80,7 @@ export function useDescriptionDraft(ticketId: string | undefined, saved: string)
     if (!offer) return;
     dropSlot(offer.slot!, offer.text);
     setOffer(null);
-    look(offer.ticketId);
+    look(offer.ticketId, true);
   }, [offer, look]);
 
   return { offer: offer && offer.ticketId === ticketId ? offer : null, keep, track, settle };

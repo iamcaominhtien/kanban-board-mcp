@@ -7,6 +7,8 @@
 export interface PageDraft {
   text: string;
   base: string;
+  /** A later text that was sent and not yet answered: the server may hold this one instead of `base`. */
+  also?: string;
   /** Where it is stored: one place per window, so two windows never write over each other. */
   slot?: string;
   /** When it was written, to offer the newest first. */
@@ -106,13 +108,29 @@ export function nextDraft(prefix: string, body: string, open: Set<string>): Page
 }
 
 /** Stores this window's unsent text. */
-export function keepDraft(prefix: string, { text, base }: PageDraft) {
+export function keepDraft(prefix: string, { text, base, also }: PageDraft) {
   try {
     const alive = navigator.locks ? {} : { beat: leaving ? 0 : Date.now() };
-    localStorage.setItem(ownSlot(prefix), JSON.stringify({ text, base, at: Date.now(), ...alive }));
+    localStorage.setItem(ownSlot(prefix), JSON.stringify({ text, base, also, at: Date.now(), ...alive }));
   } catch {
     // a full or blocked store: the text still lives in the open app
   }
+}
+
+/**
+ * Moves a draft that is offered out of this window's own slot, so what is typed next does not write over it.
+ * @returns The draft with its new place; unchanged if it was not in this window's slot.
+ */
+export function setAside(prefix: string, draft: PageDraft): PageDraft {
+  if (draft.slot !== ownSlot(prefix)) return draft;
+  const slot = `${prefix}left-${draft.at ?? Date.now()}`;
+  try {
+    localStorage.setItem(slot, JSON.stringify({ ...draft, slot: undefined }));
+    localStorage.removeItem(draft.slot);
+  } catch {
+    return draft;
+  }
+  return { ...draft, slot };
 }
 
 /** Removes a stored draft, only if it still holds `text` when that is given. */

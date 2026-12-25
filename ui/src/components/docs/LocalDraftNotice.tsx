@@ -7,7 +7,8 @@ import { docToMarkdown } from '../../richdoc';
 import type { DocsPage } from '../../types/docs';
 import '../ideas/ideas.css';
 import { PageDraftOffer } from '../ideas/PageClash';
-import { clearLocalDraft, editableDoc, readLocalDraft } from './richPage';
+import { useOpenElsewhere } from './editingLock';
+import { clearLocalDraft, editableDoc, isStaleDraft, readLocalDraft } from './richPage';
 
 /**
  * @param props.page - The page being read.
@@ -16,8 +17,10 @@ import { clearLocalDraft, editableDoc, readLocalDraft } from './richPage';
  */
 export function LocalDraftNotice({ page, canEdit, onOpen }: { page: DocsPage; canEdit: boolean; onOpen: () => void }) {
   const [, setDiscarded] = useState(false);
+  // another window that is editing the page keeps its own copy there: nothing is lost
+  const openElsewhere = useOpenElsewhere(page.id);
   const local = readLocalDraft(page.id);
-  if (!local) return null;
+  if (!local || openElsewhere) return null;
   const text = docToMarkdown(local.content);
   const title = page.draft?.title ?? page.title;
   // the server holds it after all: nothing is left to offer
@@ -32,7 +35,9 @@ export function LocalDraftNotice({ page, canEdit, onOpen }: { page: DocsPage; ca
       pageChanged={false}
       readOnly={!canEdit}
       words={{
-        hint: `It is kept in this browser. Open the editor to save it, or discard it.${renamed}`,
+        hint: isStaleDraft(local, page)
+          ? `The draft was saved after this, and the editor shows that one: copy yours first if you need it.${renamed}`
+          : `It is kept in this browser. Open the editor to save it, or discard it.${renamed}`,
         use: 'Open the editor',
       }}
       onUse={onOpen}

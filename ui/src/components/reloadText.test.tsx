@@ -120,6 +120,27 @@ describe('a ticket description', () => {
     leftBehind();
     expect(open('old').result.current.offer?.text).toBe('new');
   });
+
+  it('keeps the server-held text as the base while a save is unanswered (offline)', () => {
+    const first = open('old');
+    void first.result.current.track('KAN-1', 'old one', () => new Promise(() => {}));
+    act(() => first.result.current.keep('KAN-1', 'old one two'));
+    leftBehind();
+    expect(open('old').result.current.offer).toMatchObject({ base: 'old', also: 'old one', text: 'old one two' });
+  });
+
+  it('does not write over an offered text with what is typed next, and takes it once', () => {
+    const first = open('old');
+    act(() => first.result.current.keep('KAN-1', 'offered'));
+    // the same window opens the ticket again (no reload): the offer is its own slot's text
+    const again = open('old');
+    expect(again.result.current.offer?.text).toBe('offered');
+    act(() => again.result.current.keep('KAN-1', 'typed after'));
+    expect(Object.values(localStorage).join()).toContain('offered');
+    // taking it writes it again: the offer does not come straight back
+    act(() => again.result.current.settle());
+    expect(again.result.current.offer).toBeNull();
+  });
 });
 
 describe('a Docs page', () => {
@@ -160,5 +181,13 @@ describe('a Docs page', () => {
     show();
     expect(screen.queryByTestId('page-draft')).toBeNull();
     expect(readLocalDraft('p1')).toBeNull();
+  });
+
+  it('does not show one person the text another typed', () => {
+    localStorage.setItem('kanbanActor', 'An');
+    writeLocalDraft('p1', { content: para('private words'), title: 'Plan', baseVersion: 3 });
+    localStorage.setItem('kanbanActor', 'Binh');
+    expect(readLocalDraft('p1')).toBeNull();
+    expect(draftKey('KAN-1')).toBe('kanban.commentDraft.KAN-1.binh');
   });
 });

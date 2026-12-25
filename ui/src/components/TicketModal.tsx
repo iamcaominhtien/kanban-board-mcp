@@ -2069,10 +2069,10 @@ function TicketModalInner({
                           {descDraft.offer && (
                             <PageDraftOffer
                               draft={descDraft.offer}
-                              pageChanged={descDraft.offer.base !== description}
+                              pageChanged={![descDraft.offer.base, descDraft.offer.also].includes(description)}
                               readOnly={false}
                               words={
-                                descDraft.offer.base === description
+                                [descDraft.offer.base, descDraft.offer.also].includes(description)
                                   ? { hint: 'Use it or discard it.', use: 'Use my text' }
                                   : {
                                       hint: 'The description has changed since, so your text is added under it.',
@@ -2080,10 +2080,10 @@ function TicketModalInner({
                                     }
                               }
                               onUse={() => {
-                                const { text, base } = descDraft.offer!;
+                                const { text, base, also } = descDraft.offer!;
                                 // never over newer words: they stay, and the left-over text goes under them
-                                const next =
-                                  base === description || !description.trim() ? text : `${description}\n\n${text}`;
+                                const same = base === description || also === description;
+                                const next = same || !description.trim() ? text : `${description}\n\n${text}`;
                                 setDescription(next);
                                 descDraft.settle();
                                 scheduleDescriptionSave(next);

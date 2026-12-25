@@ -1,5 +1,6 @@
 import type { Comment, Member } from '../../types/ticket';
 import { getAvatarColors } from '../MemberAvatar';
+import { currentActor } from '../notifications/notificationUi';
 
 export const MAX_COMMENT_CHARS = 10_000;
 export const COUNTER_FROM = 9_000;
@@ -62,10 +63,15 @@ export function personFor(author: string | null | undefined, members: Member[]):
   return { name: display, initials: display === 'You' ? 'ME' : initials(display), bg: '#E6E9F5', color: '#5B5FA8' };
 }
 
+/** Who wrote what is kept, for the key: nothing for the one person who has not said who they are. */
+const person = () => {
+  const actor = currentActor().toLowerCase();
+  return actor === 'user' ? '' : `.${encodeURIComponent(actor)}`;
+};
 /** Local-storage key for a ticket's comment draft. */
-export const draftKey = (ticketId: string) => `kanban.commentDraft.${ticketId}`;
+export const draftKey = (ticketId: string) => `kanban.commentDraft.${ticketId}${person()}`;
 /** Local-storage key for a ticket's comments that were sent and not yet confirmed: they survive a reload as "Not sent". */
-export const unsentKey = (ticketId: string) => `kanban.commentUnsent.${ticketId}`;
+export const unsentKey = (ticketId: string) => `kanban.commentUnsent.${ticketId}${person()}`;
 /** Local-storage key for a ticket's offline comment queue. */
 export const queueKey = (ticketId: string) => `kanban.commentQueue.${ticketId}`;
 

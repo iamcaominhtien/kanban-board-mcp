@@ -5,6 +5,7 @@
 
 import { markdownToDoc } from '../../richdoc';
 import type { DocsDraft, DocsPage, RichDoc } from '../../types/docs';
+import { currentActor } from '../notifications/notificationUi';
 
 /** The version note the server writes on the version a conversion from Markdown made. */
 export const CONVERTED_NOTE = 'Converted from Markdown';
@@ -83,7 +84,10 @@ export function readLocalDraft(pageId: string): LocalDraft | null {
       title?: unknown;
       at?: unknown;
       baseVersion?: unknown;
+      actor?: unknown;
     };
+    // another person's unsent words are not shown to this one
+    if (currentActor() !== (typeof v.actor === 'string' ? v.actor : 'user')) return null;
     const title = typeof v.title === 'string' ? v.title : '';
     const at = typeof v.at === 'string' ? v.at : '';
     const baseVersion = typeof v.baseVersion === 'number' ? v.baseVersion : undefined;
@@ -109,12 +113,17 @@ export function writeLocalDraft(pageId: string, draft: Omit<LocalDraft, 'at'>): 
         title: draft.title,
         baseVersion: draft.baseVersion,
         at: new Date().toISOString(),
+        actor: currentActor() === 'user' ? undefined : currentActor(),
       }),
     );
   } catch {
     /* storage full or blocked */
   }
 }
+
+/** Whether the server's draft was saved after this copy was kept (with a minute for the two clocks). */
+export const isStaleDraft = (copy: LocalDraft, page: DocsPage) =>
+  !!page.draft && Date.parse(page.draft.updatedAt) > Date.parse(copy.at) + 60_000;
 
 /** Forget the draft kept on this device for a page. */
 export function clearLocalDraft(pageId: string): void {

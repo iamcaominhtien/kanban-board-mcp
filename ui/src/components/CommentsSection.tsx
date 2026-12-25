@@ -66,6 +66,8 @@ interface Failed {
   text: string;
   at: string;
   opts?: SendOpts;
+  /** The comments the thread had when this was sent. */
+  known?: string[];
 }
 
 const COLLAPSE_CHARS = 1200;
@@ -318,7 +320,8 @@ export function CommentsSection({
       closeComposer();
       return;
     }
-    const item = { id: retryId ?? `f-${Date.now()}`, text, at: new Date().toISOString(), opts };
+    const known = comments.map((c) => c.id);
+    const item = { id: retryId ?? `f-${Date.now()}`, text, at: new Date().toISOString(), opts, known };
     storeUnsent((f) => [...f.filter((x) => x.id !== item.id), item]);
     try {
       await onAdd(text, opts);
@@ -336,10 +339,19 @@ export function CommentsSection({
     setFailed((f) => f.filter((x) => x.id !== id));
     storeUnsent((f) => f.filter((x) => x.id !== id));
   }
-  // a send whose answer was lost may have arrived: the thread then holds it
-  const notSent = failed.filter(
-    (f) => !comments.some((c) => c.text.trim() === f.text.trim() && Date.parse(c.at) >= Date.parse(f.at) - 60_000),
-  );
+  // a send whose answer was lost may have arrived: the thread then holds a new comment of mine with these words
+  const arrived = (f: Failed) =>
+    comments.some((c) => !f.known?.includes(c.id) && c.text.trim() === f.text.trim() && isMine(c));
+  const notSent = failed.filter((f) => !arrived(f));
+  // and it is forgotten, or editing that comment later would bring "Not sent" back
+  const delivered = failed
+    .filter(arrived)
+    .map((f) => f.id)
+    .join(' ');
+  useEffect(() => {
+    delivered.split(' ').filter(Boolean).forEach(dropFailed);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [delivered]);
   function closeComposer() {
     setComposing(false);
     setPrefill(undefined);

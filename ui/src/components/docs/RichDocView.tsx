@@ -708,9 +708,7 @@ function block(node: Node, r: Render, key: string): ReactNode {
       return (
         <li key={key} {...blockAttrs(node, r, 'dk-task')}>
           <Checkbox checked={checked} />
-          <div className={checked ? 'dk-task-body is-done' : 'dk-task-body'}>
-            {children(node, r, key)}
-          </div>
+          <div className={checked ? 'dk-task-body is-done' : 'dk-task-body'}>{children(node, r, key)}</div>
         </li>
       );
     }
