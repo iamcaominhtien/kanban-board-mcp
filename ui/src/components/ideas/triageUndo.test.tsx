@@ -309,9 +309,9 @@ describe('Triage: every decision can be undone (gh-401)', () => {
     ];
     Object.assign(find('IDEA-9'), { activityTrail });
     await press('z');
-    expect(
-      await screen.findByText(/was changed in “Target in work” since the merge, so it stays there too/),
-    ).toBeTruthy();
+    const said = await screen.findByText(/was changed in “Target in work” since the merge, so it stays there too/);
+    // room for the whole sentence, also with long names
+    expect(said.getAttribute('style')).toContain('line-clamp: 8');
   });
 
   it('parks all that wait too long in one step, and takes all of them back in one', async () => {

@@ -36,6 +36,7 @@ describe('beliefText', () => {
     expect(beliefText('Claude answers in time')).toBe('Claude answers in time');
     expect(beliefText('Showing the price helps')).toBe('showing the price helps');
     expect(beliefText('Beijing users pay')).toBe('Beijing users pay');
+    expect(beliefText('Beijing the city will adopt it first')).toBe('Beijing the city will adopt it first');
     expect(beliefText('Sterling Bank will buy')).toBe('Sterling Bank will buy');
     expect(beliefText('Người dùng chọn theo giá')).toBe('Người dùng chọn theo giá');
     expect(beliefText('IT signs it off')).toBe('IT signs it off');
