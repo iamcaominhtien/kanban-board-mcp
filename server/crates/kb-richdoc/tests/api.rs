@@ -512,3 +512,16 @@ fn an_empty_quote_gives_a_page_that_can_be_saved() {
         assert_eq!(markdown_to_doc(&doc_to_markdown(&doc), &mut SeqIds(1)), doc, "{md:?}");
     }
 }
+
+/// A linked picture keeps its address (gh-390): Markdown's link mark goes onto words only.
+#[test]
+fn a_linked_picture_keeps_its_address() {
+    let md = "[![a](/uploads/b.png)](https://x.io)\n\nsee [![a](/uploads/b.png)](https://x.io) now\n";
+    let written = doc_to_markdown(&markdown_to_doc(md, &mut SeqIds(1)));
+    assert_eq!(written.matches("![a](/uploads/b.png)").count(), 2, "{written}");
+    assert_eq!(written.matches("(https://x.io)").count(), 2, "{written}");
+
+    let words = doc_to_markdown(&markdown_to_doc("[see ![a](/uploads/b.png)](https://x.io)", &mut SeqIds(1)));
+    // the words keep their link and the picture keeps it too; the address is never added as words
+    assert_eq!(words.trim(), "[see](https://x.io)\n\n[![a](/uploads/b.png)](https://x.io)", "{words}");
+}
