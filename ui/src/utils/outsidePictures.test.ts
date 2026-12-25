@@ -23,6 +23,21 @@ describe('model text that is kept', () => {
     for (const md of ['\\`![x](http://e/a)\\`', 'see ``` ![x](http://e/a)', '![a [b [c]]](http://e/a)'])
       expect(linkOutsidePictures(md)).not.toContain('![');
   });
+
+  it('is not passed by a bracket inside backticks in the words', () => {
+    const tick = '\x60';
+    for (const md of [
+      `![a ${tick}[${tick} b](https://e.invalid/x.png)`,
+      `![${tick}[${tick}](https://e.invalid/x.png) ](/uploads/a.png)`,
+      '![a]\n\n[a]: https://e.invalid/x.png',
+    ])
+      expect(linkOutsidePictures(md).startsWith('[')).toBe(true);
+  });
+
+  it('leaves code that is plainly no picture as written', () => {
+    const code = 'if (![1,2].includes(x)) {} let v = vec![1, 2]; #![allow(x)]';
+    expect(linkOutsidePictures(code)).toBe(code);
+  });
 });
 
 describe('the idea page menu', () => {

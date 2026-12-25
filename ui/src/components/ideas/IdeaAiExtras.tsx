@@ -201,8 +201,9 @@ function BulkAcceptDialog({
         ideas: moved,
         when: Date.now(),
       });
-    // where the decision has a strip with Undo, the strip says it
-    if (done && !onDecided) toast.success(`Accepted ${done} suggestion${done === 1 ? '' : 's'}`);
+    // where the decision has a strip with Undo, the strip says it; merges have a strip each, so then the total is said
+    if (done && (!onDecided || done > moved.length))
+      toast.success(`Accepted ${done} suggestion${done === 1 ? '' : 's'}`);
     if (failed.length) setErrors(failed);
     else onClose();
   }
