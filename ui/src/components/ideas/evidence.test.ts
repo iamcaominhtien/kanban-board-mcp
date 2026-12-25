@@ -34,6 +34,9 @@ describe('beliefText', () => {
   it('writes a sentence opener small and keeps a name', () => {
     expect(beliefText('The price table lasts')).toBe('the price table lasts');
     expect(beliefText('Claude answers in time')).toBe('Claude answers in time');
+    expect(beliefText('Showing the price helps')).toBe('showing the price helps');
+    expect(beliefText('Beijing users pay')).toBe('Beijing users pay');
+    expect(beliefText('Sterling Bank will buy')).toBe('Sterling Bank will buy');
     expect(beliefText('Người dùng chọn theo giá')).toBe('Người dùng chọn theo giá');
     expect(beliefText('IT signs it off')).toBe('IT signs it off');
   });

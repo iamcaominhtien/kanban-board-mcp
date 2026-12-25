@@ -125,11 +125,12 @@ export function commentParts(title: string): { quote: string; ticketId?: string 
 }
 
 /** The words of an assumption after "We believe", which every row says itself. A first word that is only capital
- * because it opened the sentence is written small; a name keeps its capital. */
+ * because it opened the sentence is written small; a name keeps its capital. A word in "-ing" counts as such an opener
+ * only before "the", "a" and the like, since names end so too (Beijing, Sterling). */
 export function beliefText(text: string): string {
   const rest = text.trim().replace(/^we believe\b[\s:,]*/i, '');
   return rest.replace(
-    /^(The|A|An|This|That|These|Those|It|They|People|Users|Members|Teams|Customers|Most|Many|Some|Every|Each|Our|No|One|There|[A-Z][a-z]{2,}ing)(?=\s)/,
+    /^(The|A|An|This|That|These|Those|It|They|People|Users|Members|Teams|Customers|Most|Many|Some|Every|Each|Our|No|One|There|[A-Z][a-z]{2,}ing(?=\s+(?:the|a|an|this|that|these|those|our|their|its|your|each|every|all|them)\b))(?=\s)/,
     (w) => w.toLowerCase(),
   );
 }
