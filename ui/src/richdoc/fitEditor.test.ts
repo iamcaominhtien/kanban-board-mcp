@@ -3,7 +3,8 @@ import { Editor, type JSONContent } from '@tiptap/core';
 import { describe, expect, it } from 'vitest';
 import { buildExtensions } from '../components/docs/editor/extensions';
 import { fitEditor } from './fitEditor';
-import { editorSchema, markdownToDoc } from './index';
+import { docToMarkdown, editorSchema, markdownToDoc } from './index';
+import { keptToDoc } from './kept';
 
 const valid = (doc: JSONContent) => editorSchema().nodeFromJSON(doc).check();
 const open = (md: string) => {
@@ -61,5 +62,27 @@ describe('what the editor cannot hold (gh-390)', () => {
   it('leaves a page it can hold as it is', () => {
     const doc = markdownToDoc('# T\n\n![x](u.png)\n\n> q\n\n- a');
     expect(fitEditor(doc)).toBe(doc);
+  });
+});
+
+describe('a linked picture read from Markdown keeps its address', () => {
+  const readers = { 'the Docs reader': markdownToDoc, 'the page reader': keptToDoc };
+  for (const [name, read] of Object.entries(readers)) {
+    it(`${name}: alone, in a sentence, in a list and in bold`, () => {
+      for (const md of ['[![a](/uploads/b.png)](https://x.io)', '- [![a](/uploads/b.png)](https://x.io)']) {
+        const written = docToMarkdown(fitEditor(read(md)));
+        expect(written).toContain('![a](/uploads/b.png)');
+        expect(written).toContain('(https://x.io)');
+      }
+      const inLine = docToMarkdown(fitEditor(read('see **[![a](/uploads/b.png)](https://x.io)** now')));
+      expect(inLine).toContain('https://x.io');
+      expect(inLine).toContain('see');
+      expect(inLine).toContain('now');
+    });
+  }
+
+  it('adds nothing to a link that has words of its own', () => {
+    const written = docToMarkdown(fitEditor(markdownToDoc('[see ![a](/uploads/b.png)](https://x.io)')));
+    expect(written.match(/https:\/\/x\.io/g)).toHaveLength(1);
   });
 });

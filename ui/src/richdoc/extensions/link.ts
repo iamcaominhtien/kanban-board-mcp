@@ -20,5 +20,15 @@ export function richLink(options: NonNullable<StarterKitOptions['link']>): AnyEx
       const parent = (this.parent?.() ?? {}) as Record<string, Attribute>;
       return { href: { ...parent.href, default: '' }, title: parent.title ?? { default: null } };
     },
+    // Markdown's mark goes onto words only, so a linked picture would lose its address: it is written after the
+    // picture, which the editor then shows on a line under it.
+    parseMarkdown(token, helpers) {
+      let content = helpers.parseInline(token.tokens ?? []);
+      const href = String(token.href ?? '');
+      const words = content.some((node) => node.type === 'text' && node.text?.trim());
+      const picture = content.some((node) => node.type === 'image');
+      if (picture && href && !words) content = [...content, { type: 'text', text: href }];
+      return helpers.applyMark('link', content, { href, title: token.title || null });
+    },
   });
 }
