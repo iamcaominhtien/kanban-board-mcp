@@ -13,7 +13,7 @@ fn re(pattern: &str) -> Regex {
 /// A line's quote marks, and (after the match) what follows them.
 static QUOTE: LazyLock<Regex> = LazyLock::new(|| re(r"^(?: {0,3}>[ \t]?)*"));
 /// A list item's marker, the spaces after it and its task box.
-static ITEM: LazyLock<Regex> = LazyLock::new(|| re(r"^[ \t]*([-*+]|[0-9]{1,9}[.)])( +)(\[[ xX]\] +)?"));
+static ITEM: LazyLock<Regex> = LazyLock::new(|| re(r"^[ \t]*([-*+]|[0-9]{1,9}[.)])( +|$)(\[[ xX]\] +)?"));
 /// A fence that is safe to move under its box: at most one word after it, so that it is not words about code.
 static BOX_OPENER: LazyLock<Regex> = LazyLock::new(|| re(r"^(?:`{3,}|~{3,})[0-9A-Za-z_#+.-]* *$"));
 
@@ -154,7 +154,11 @@ pub(super) fn list_fences(md: &str) -> String {
         let mut item: Option<(usize, bool)> = None;
         // `1. - a` opens two items on one line
         let mut source = (indent - base < 4 && !thematic_break(words)).then_some(rest);
+        // a number alone on its line starts an item too (a bullet there is left as it was: it may underline a heading)
         while let Some((text, found)) = source.and_then(|text| ITEM.captures(text).map(|found| (text, found))) {
+            if found[2].is_empty() && !found[1].ends_with(['.', ')']) {
+                break;
+            }
             if item.is_some() {
                 start = column;
             }
@@ -162,7 +166,7 @@ pub(super) fn list_fences(md: &str) -> String {
             item = Some((marker, found.get(3).is_some()));
             words = &text[found.get(0).map_or(0, |m| m.end())..];
             // five or more spaces after a marker are one space and code
-            column = start + marker + if spaces < 5 { spaces } else { 1 };
+            column = start + marker + if (1..5).contains(&spaces) { spaces } else { 1 };
             columns.push(column);
             source = (spaces < 5).then_some(words);
         }

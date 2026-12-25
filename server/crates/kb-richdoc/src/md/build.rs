@@ -514,8 +514,12 @@ impl Builder<'_> {
         let Some(content) = node["content"].as_array_mut() else { return node };
         if bare.is_some() {
             content[0] = paragraph(Vec::new());
-        } else if content.first().is_none_or(|c| c["type"] != "paragraph") {
-            // an item starts with a line of words: a code block on the marker's own line goes under an empty one
+        } else if content
+            .first()
+            .is_none_or(|c| c["type"] != "paragraph" && (checked.is_some() || c["type"] == "codeBlock"))
+        {
+            // an item starts with a line of words: a code block on the marker's own line goes under an empty one,
+            // and so does everything under a box
             content.insert(0, paragraph(Vec::new()));
         }
         if let Some(checked) = checked {

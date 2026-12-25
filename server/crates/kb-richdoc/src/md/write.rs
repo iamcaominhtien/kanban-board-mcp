@@ -1126,7 +1126,10 @@ impl Writer {
         let main = self.render_nodes(std::slice::from_ref(first), Some(node), "", level);
         // an empty bullet item is `-` alone: `- ` with nothing after it does not start a list
         let prefix = if self.annotated && main.is_empty() && prefix == "- " { "-".to_string() } else { prefix };
-        let mut out = format!("{prefix}{task_box}{main}");
+        // `1. ` and nothing else on the line starts no list: a numbered item with no words is the marker alone
+        let bare_number =
+            align && main.is_empty() && task_box.is_empty() && rest.first().is_some_and(|c| ty(c) == "codeBlock");
+        let mut out = if bare_number { prefix.trim_end().to_string() } else { format!("{prefix}{task_box}{main}") };
         let indent = if align && js_len(&prefix) > 2 { " ".repeat(js_len(&prefix)) } else { "  ".to_string() };
         for (k, ch) in rest.iter().enumerate() {
             let body = self.render(ch, Some(node), k + 1, level);

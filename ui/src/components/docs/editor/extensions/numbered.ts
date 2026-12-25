@@ -16,7 +16,10 @@ const BARE_BOX = /^\[([ xX])\][ \t]*\n?$/;
 
 /** A numbered item as the list item reader takes it: whether it is a task, and no token for the box itself. */
 function asNumbered(item: Item): Item {
-  const [first, ...rest] = (item.tokens ?? []).filter((t) => t.type !== 'checkbox');
+  const tokens = (item.tokens ?? []).filter((t) => t.type !== 'checkbox');
+  // the marker alone on its line: what is under it is the item's, and the line break before it is nothing
+  if (tokens[0]?.type === 'space') tokens.shift();
+  const [first, ...rest] = tokens;
   const words = first?.type === 'paragraph' || first?.type === 'text';
   if (item.task) {
     const lead = words ? { ...first, tokens: first.tokens?.filter((t) => t.type !== 'checkbox') } : first;
@@ -80,16 +83,24 @@ export const NumberedItem = ListItem.extend({
     const read = ListItem.config.parseMarkdown as (token: unknown, h: unknown) => JSONContent;
     const node = read(token, h);
     if (!token.numbered) return node;
-    // an item starts with a line of words: a code block on the marker's own line goes under an empty one
-    const content =
-      node.content?.[0]?.type === 'paragraph' ? node.content : [{ type: 'paragraph' }, ...(node.content ?? [])];
+    // an item starts with a line of words: a code block on the marker's own line goes under an empty one, and so
+    // does everything under a box
+    const first = node.content?.[0]?.type;
+    const empty = first !== 'paragraph' && (token.task || first === 'codeBlock');
+    const content = empty ? [{ type: 'paragraph' }, ...(node.content ?? [])] : node.content;
     return token.task ? { ...node, content, attrs: { ...node.attrs, checked: !!token.checked } } : { ...node, content };
   },
   renderMarkdown(node: JSONContent, h: unknown, ctx: unknown) {
     const write = ListItem.config.renderMarkdown as (node: JSONContent, h: unknown, ctx: unknown) => string;
     const out = write(node, h, ctx);
     const checked = node.attrs?.checked;
-    return checked == null ? out : out.replace(/^(\S+ )/, `$1[${checked ? 'x' : ' '}] `);
+    // `1. ` and nothing else on the line starts no list: an item with no words is the marker alone
+    if (checked == null) {
+      const [line, under] = node.content ?? [];
+      const bare = under?.type === 'codeBlock' && line?.type === 'paragraph' && !line.content?.length;
+      return bare ? out.replace(/^(\S+) (?=\n)/, '$1') : out;
+    }
+    return out.replace(/^(\S+ )/, `$1[${checked ? 'x' : ' '}] `);
   },
   addNodeView() {
     return ({ node, editor, getPos, HTMLAttributes }) => {

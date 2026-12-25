@@ -18,3 +18,5 @@ zero
     return 1;
 }
 - [ ] next
+Alone:
+- x

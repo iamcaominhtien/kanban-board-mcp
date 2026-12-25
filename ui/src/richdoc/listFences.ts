@@ -5,7 +5,7 @@
 /** A line's quote marks, and what follows them. */
 const QUOTED = /^((?: {0,3}>[ \t]?)*)([\s\S]*)$/;
 /** A list item's marker, the spaces after it and its task box. */
-const ITEM = /^([ \t]*)([-*+]|\d{1,9}[.)])( +)(\[[ xX]\] +)?/;
+const ITEM = /^([ \t]*)([-*+]|\d{1,9}[.)])( +|$)(\[[ xX]\] +)?/;
 const OPENER = /^(`{3,}(?=[^`]*$)|~{3,})/;
 /** A fence that is safe to move under its box: at most one word after it, so that it is not words about code. */
 const BOX_OPENER = /^(`{3,}|~{3,})[\w#+.-]* *$/;
@@ -109,12 +109,13 @@ export function listFences(lines: string[], asWritten: (from: number) => number 
     let start = indent;
     // `1. - a` opens two items on one line
     let next = indent - base < 4 && !/^([-*_])( *\1){2,} *$/.test(words) ? ITEM.exec(rest) : null;
-    while (next) {
+    // a number alone on its line starts an item too (a bullet there is left as it was: it may underline a heading)
+    while (next && (next[3] || /[.)]$/.test(next[2]))) {
       if (item) start = column;
       item = next;
       words = (item.input ?? '').slice(item[0].length);
       // five or more spaces after a marker are one space and code
-      column = start + item[2].length + (item[3].length < 5 ? item[3].length : 1);
+      column = start + item[2].length + (item[3].length && item[3].length < 5 ? item[3].length : 1);
       columns.push(column);
       next = item[3].length < 5 ? ITEM.exec(words) : null;
     }
