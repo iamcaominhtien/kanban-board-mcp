@@ -69,6 +69,8 @@ interface Failed {
   opts?: SendOpts;
   /** The comments the thread had when this was sent. */
   known?: string[];
+  /** Another unsent comment has had the same words: a comment with them in the thread may be either one. */
+  twin?: boolean;
 }
 
 const COLLAPSE_CHARS = 1200;
@@ -216,6 +218,8 @@ export function CommentsSection({
   const [composing, setComposing] = useState(false);
   // A mention put in the box by Ask on a hover card
   const [prefill, setPrefill] = useState<string | undefined>(undefined);
+  // the text of an unsent comment, put below what the open box holds
+  const [added, setAdded] = useState<{ n: number; text: string }>();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [ghosts, setGhosts] = useState<Ghost[]>([]);
@@ -315,6 +319,16 @@ export function CommentsSection({
   }, [online, queue.length]);
 
   // ---- sending -----------------------------------------------------------
+  /** "Edit" on an unsent comment: its words go into the box, below what is already typed there. */
+  function takeIntoBox(text: string) {
+    if (composing) {
+      setAdded((a) => ({ n: (a?.n ?? 0) + 1, text }));
+      return;
+    }
+    const box = readJson<string>(draftKey(ticketId), '');
+    writeJson(draftKey(ticketId), !box.trim() || box.trim() === text.trim() ? text : `${box}\n\n${text}`);
+    setComposing(true);
+  }
   async function send(text: string, opts?: SendOpts, retryId?: string) {
     if (!online) {
       saveQueue([...queue, { id: `q-${Date.now()}`, text, author, at: new Date().toISOString() }]);
@@ -322,8 +336,14 @@ export function CommentsSection({
       return;
     }
     const known = comments.map((c) => c.id);
-    const item = { id: retryId ?? `f-${Date.now()}`, text, at: new Date().toISOString(), opts, known };
-    storeUnsent((f) => [...f.filter((x) => x.id !== item.id), item]);
+    const id = retryId ?? `f-${Date.now()}`;
+    const same = (f: Failed) => f.id !== id && f.text.trim() === text.trim();
+    const twin = failed.some(same) || failed.some((f) => f.id === id && f.twin);
+    const item: Failed = { id, text, at: new Date().toISOString(), opts, known, twin };
+    // two sends of the same words cannot be told apart in the thread: from now on only the person forgets them
+    const mark = (list: Failed[]) => list.map((f) => (same(f) ? { ...f, twin: true } : f));
+    setFailed(mark);
+    storeUnsent((f) => [...mark(f.filter((x) => x.id !== id)), item]);
     try {
       await onAdd(text, opts);
       dropFailed(item.id);
@@ -342,7 +362,7 @@ export function CommentsSection({
   }
   // a send whose answer was lost may have arrived: the thread then holds a new comment of mine with these words
   const arrived = (f: Failed) =>
-    comments.some((c) => !f.known?.includes(c.id) && c.text.trim() === f.text.trim() && isMine(c));
+    !f.twin && comments.some((c) => !f.known?.includes(c.id) && c.text.trim() === f.text.trim() && isMine(c));
   const notSent = failed.filter((f) => !arrived(f));
   // and it is forgotten, or editing that comment later would bring "Not sent" back
   const delivered = failed
@@ -857,6 +877,7 @@ export function CommentsSection({
                   members={suggestMembers}
                   onCancel={closeComposer}
                   onSubmit={(t, o) => void send(t, o)}
+                  added={added}
                   {...composerAi}
                 />
               ) : (
@@ -908,8 +929,7 @@ export function CommentsSection({
                         type="button"
                         onClick={() => {
                           saveQueue(queue.filter((x) => x.id !== q.id));
-                          setComposing(true);
-                          writeJson(draftKey(ticketId), q.text);
+                          takeIntoBox(q.text);
                         }}
                         style={{
                           border: 'none',
@@ -984,8 +1004,7 @@ export function CommentsSection({
                         className="st-btn st-btn-sm"
                         onClick={() => {
                           dropFailed(f.id);
-                          writeJson(draftKey(ticketId), f.text);
-                          setComposing(true);
+                          takeIntoBox(f.text);
                         }}
                       >
                         Edit
@@ -1045,8 +1064,7 @@ export function CommentsSection({
                           type="button"
                           onClick={() => {
                             saveQueue(queue.filter((x) => x.id !== q.id));
-                            setComposing(true);
-                            writeJson(draftKey(ticketId), q.text);
+                            takeIntoBox(q.text);
                           }}
                           style={{
                             border: 'none',
@@ -1121,8 +1139,7 @@ export function CommentsSection({
                           className="st-btn st-btn-sm"
                           onClick={() => {
                             dropFailed(f.id);
-                            writeJson(draftKey(ticketId), f.text);
-                            setComposing(true);
+                            takeIntoBox(f.text);
                           }}
                         >
                           Edit
@@ -1148,6 +1165,7 @@ export function CommentsSection({
                 members={suggestMembers}
                 onCancel={closeComposer}
                 onSubmit={(t, o) => void send(t, o)}
+                added={added}
                 {...composerAi}
               />
             ) : (

@@ -18,6 +18,7 @@ import { docToMarkdown, markdownToDoc } from '../../richdoc';
 import { fitEditor } from '../../richdoc/fitEditor';
 import {
   clearLocalDraft,
+  leftDraftId,
   editableDoc,
   isStaleDraft,
   readLocalDraft,
@@ -67,6 +68,8 @@ import { canonicalDoc, docToText } from '../../richdoc';
 import { applyChoices, changedBlocks, type BlockChoice } from '../../richdoc/merge';
 import { displayName } from './docsShared';
 import { StateBar, StateBars } from './states/StateBar';
+import { PageDraftOffer } from '../ideas/PageClash';
+import '../ideas/ideas.css';
 import { SaveStatus, type SaveView } from './states/SaveStatus';
 import { KeepCopyDialog } from './states/KeepCopyDialog';
 import { WaitingList, waitingRows } from './states/WaitingList';
@@ -296,6 +299,10 @@ export function DocsEditScreen({
     writeLocalDraft(page.id, { content, title, baseVersion, draftAt: draftAt.current });
   }, [page.id]);
 
+  // a copy typed here that the saved draft passed is kept aside: offered here too, not only on the reading view
+  const [aside, setAside] = useState(() => leftDraftId(page.id));
+  const asideCopy = aside ? readLocalDraft(aside) : null;
+
   /** Take the editor's text as it is now (the editor reports edits after a short debounce). */
   const settle = useCallback((doc: RichDoc) => {
     if (JSON.stringify(doc) === JSON.stringify(latest.current.content)) return false;
@@ -470,6 +477,32 @@ export function DocsEditScreen({
       const doc = editor.current?.flushContent();
       if (doc) settle(doc);
     } else settle(markdownToDoc(md));
+    touch();
+  };
+
+  /** Puts the copy kept aside into the editor. What the editor shows is kept aside in its place, so both stay. */
+  const takeAside = () => {
+    const ed = editor.current?.getEditor();
+    if (!aside || !asideCopy || !ed || ed.isDestroyed) return;
+    const shownNow = editor.current?.flushContent();
+    if (shownNow) settle(shownNow);
+    keepLocal();
+    setAsideLocalDraft(page.id);
+    const mine = leftDraftId(page.id);
+    // storage that is full or blocked keeps nothing: the text on the screen is not replaced then
+    const stored = mine && mine !== aside ? readLocalDraft(mine) : null;
+    if (JSON.stringify(stored?.content) !== JSON.stringify(latest.current.content)) {
+      toast.error('Could not keep the text on the screen', 'Copy yours from the bar instead.');
+      return;
+    }
+    userInput.current = true;
+    ed.commands.setContent(fitEditor(asideCopy.content), { emitUpdate: true });
+    const doc = editor.current?.flushContent();
+    if (doc) settle(doc);
+    latest.current = { ...latest.current, title: asideCopy.title };
+    setTitle(asideCopy.title);
+    clearLocalDraft(aside);
+    setAside(leftDraftId(page.id));
     touch();
   };
 
@@ -1294,6 +1327,24 @@ export function DocsEditScreen({
             </div>
           )}
         </StateBars>
+        {aside && asideCopy && (docToMarkdown(asideCopy.content) !== markdown || asideCopy.title !== title) && (
+          <PageDraftOffer
+            draft={{ text: docToMarkdown(asideCopy.content), base: '' }}
+            pageChanged={false}
+            readOnly={false}
+            words={{
+              hint: `The editor shows the saved draft. Putting yours back keeps that one here, so you can swap again.${
+                asideCopy.title === title ? '' : ` The title you typed: “${asideCopy.title}”.`
+              }`,
+              use: 'Put it in the editor',
+            }}
+            onUse={takeAside}
+            onDiscard={() => {
+              clearLocalDraft(aside);
+              setAside(leftDraftId(page.id));
+            }}
+          />
+        )}
         <HeadingRenameNote pageId={page.id} published={page.headings} markdown={markdown} />
         {docsAiOn && page.draft?.aiSource && (
           <div style={{ padding: '8px 24px', borderBottom: '1px solid #E3E8E5' }}>
