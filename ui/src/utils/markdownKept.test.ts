@@ -39,3 +39,20 @@ describe("a picture on an idea's page", () => {
     expect(page('![a](https://example.com/uploads/a.png)')).toBe('![a](https://example.com/uploads/a.png)');
   });
 });
+
+describe('an address typed on an idea page, in a ticket description', () => {
+  it.each(['https://x.example/a_b_c', 'https://x.example/?q=[1]&r=*2*'])('%j', (href) => {
+    const md = docToKept(
+      editorSchema().nodeFromJSON({
+        type: 'doc',
+        content: [
+          { type: 'paragraph', content: [{ type: 'text', text: href, marks: [{ type: 'link', attrs: { href } }] }] },
+        ],
+      }),
+    );
+    const box = document.createElement('div');
+    box.innerHTML = markdownToHtml(md);
+    expect(box.querySelector('a')?.textContent).toBe(href);
+    expect(htmlToMarkdown(box)).toBe(md);
+  });
+});

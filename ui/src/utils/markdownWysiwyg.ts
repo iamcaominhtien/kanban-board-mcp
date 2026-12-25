@@ -255,6 +255,9 @@ const BARE_RE = /(?<![\w/])(?:https?:\/\/|mailto:|www\.|\/(?:tickets|uploads)\/)
  * aside before the formatting marks and ticket keys are looked for, so that saving returns it as it was written: a key
  * or an underscore inside an address must never turn into a chip or italics there.
  */
+/** `text` without the backslashes that keep a punctuation mark from being read as markdown. */
+const unescapeMarks = (text: string) => text.replace(/\\([!-/:-@[-`{-~])/g, '$1');
+
 function formatInlineMarkdown(source: string): string {
   // Strip any old uploading:... placeholder
   // eslint-disable-next-line no-control-regex -- NUL is the delimiter below, so none may come in
@@ -345,6 +348,10 @@ function formatInlineMarkdown(source: string): string {
     const chip = drawing(raw(label), url, false);
     if (chip) return keep(chip, m);
     if (!isSafeUrl(url)) return keep(escapeHtml(raw(m)), m);
+    // an address typed on an idea's page is stored with its marks escaped: show the address, save what was written
+    const written = raw(label);
+    if (written !== url && unescapeMarks(written) === url)
+      return keep(`<a href="${escapeHtml(url)}" data-md-label="${escapeHtml(written)}">${escapeHtml(url)}</a>`, m);
     return `${keep(`<a href="${escapeHtml(url)}">`, '[')}${label}${keep('</a>', `](${url})`)}`;
   });
 
@@ -774,6 +781,8 @@ export function htmlToMarkdown(root: HTMLElement): string {
         return childrenText ? `\`${childrenText}\`` : '';
       case 'a': {
         const href = el.getAttribute('href') || '#';
+        const written = el.getAttribute('data-md-label');
+        if (written && unescapeMarks(written) === el.textContent) return `[${written}](${href})`;
         return `[${childrenText || 'link'}](${href})`;
       }
       case 'img': {
