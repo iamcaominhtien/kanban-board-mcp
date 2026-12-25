@@ -1,7 +1,9 @@
 import { ensureProject, openDocs } from '../lib/ui.mjs';
 
 // What a person wrote is still there: a word typed just before a reload (ticket description, unsent comment, Docs
-// page) is kept or offered back, HTML comments in a page made from Markdown stay, and numbered tasks are boxes.
+// page) is kept or offered back, HTML comments in a page made from Markdown stay, numbered tasks are boxes, a comment
+// left open and a bullet that holds code lose nothing and save, and a window that was offline sends nothing over a
+// draft saved meanwhile.
 export default {
   name: 'Text kept: reload right after typing, comments in Markdown, numbered tasks',
   async run(s) {
@@ -85,6 +87,42 @@ export default {
       if ((await boxes.nth(1).getAttribute('aria-checked')) !== 'true') throw new Error('two is not ticked');
       const size = await boxes.first().boundingBox();
       if (size.width < 14) throw new Error(`the empty box is ${size.width}px wide`);
+    });
+
+    const draft = async () => (await api('GET', `/docs/pages/${ids.other}`)).draft.markdown;
+    const editor = p.getByTestId('docs-editor-surface');
+
+    await s.step('a page with a comment left open and code in bullets keeps every word, and saves', async () => {
+      const markdown = '<!--\nafter the comment\n\n- ```\n  first code\n  ```\n- \n  ```\n  second code\n  ```\n\nEnd.';
+      ids.other = (await api('POST', `/projects/${ids.project}/docs/pages`, { title: 'Open ended', markdown })).id;
+      await p.reload();
+      await openDocs(s);
+      await p.getByRole('tree').getByRole('treeitem', { name: /Open ended/ }).first().click();
+      await p.getByRole('button', { name: /^(Edit|Continue editing)$/ }).first().click();
+      for (const words of ['after the comment', 'first code', 'second code']) await editor.getByText(words).waitFor();
+      await editor.getByText('End.').click();
+      await p.keyboard.press('End');
+      const saved = p.waitForResponse((r) => r.request().method() === 'PUT' && r.url().endsWith('/draft'));
+      await p.keyboard.type(' typed');
+      const status = (await saved).status();
+      if (status !== 200) throw new Error(`the save answered ${status}`);
+    });
+
+    await s.step('back online, a draft saved meanwhile is not written over', async () => {
+      await p.getByText(/^Saved/).waitFor();
+      await p.context().setOffline(true);
+      await editor.getByText('End. typed').click();
+      await p.keyboard.press('End');
+      await p.keyboard.type(' offline-words');
+      await s.settle(2500);
+      // another window saves the same draft (the request context is not the page's, which has no network)
+      await api('PUT', `/docs/pages/${ids.other}/draft`, { markdown: 'saved by the other window' });
+      await p.context().setOffline(false);
+      await p.getByTestId('draft-elsewhere-bar').waitFor();
+      if ((await draft()).trim() !== 'saved by the other window') throw new Error(`written over: ${await draft()}`);
+      await p.getByTestId('draft-elsewhere-bar').getByRole('button', { name: 'Keep the saved draft' }).click();
+      await p.getByTestId('page-draft').getByText('offline-words').waitFor();
+      if ((await draft()).trim() !== 'saved by the other window') throw new Error(`written over: ${await draft()}`);
     });
   },
 };

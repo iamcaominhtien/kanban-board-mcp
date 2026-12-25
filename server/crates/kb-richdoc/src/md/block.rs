@@ -633,13 +633,7 @@ impl Lexer {
                         ltext.push('\n');
                         ltext.push_str(&text);
                     }
-                    _ => tokens.push(Block::Code {
-                        raw: raw.to_string(),
-                        text,
-                        lang: None,
-                        indented: true,
-                        fenced_at_col0: false,
-                    }),
+                    _ => tokens.push(Block::Code { raw: raw.to_string(), text, lang: None, set_in: false }),
                 }
                 continue;
             }
@@ -1430,13 +1424,8 @@ fn fences(src: &str) -> Option<Block> {
     let text = indent_compensation(raw, &text);
     let lang = trim(info);
     let lang = if info.is_empty() { None } else { Some(unescape_punct(lang)) };
-    Some(Block::Code {
-        raw: raw.to_string(),
-        text,
-        lang,
-        indented: false,
-        fenced_at_col0: raw.starts_with("```") || raw.starts_with("~~~"),
-    })
+    let set_in = !raw.starts_with("```") && !raw.starts_with("~~~");
+    Some(Block::Code { raw: raw.to_string(), text, lang, set_in })
 }
 
 fn indent_compensation(raw: &str, text: &str) -> String {
@@ -1702,15 +1691,13 @@ fn html_block(src: &str) -> Option<usize> {
     }
     // (2) comment
     if let Some(after) = s.strip_prefix("<!--") {
+        // a comment left open is words: as a block it would run to the end of the page and take it all along
         let body_end = if after.starts_with("->") {
             4 + 2
         } else if after.starts_with('>') {
             4 + 1
         } else {
-            match after.find("-->") {
-                Some(k) => 4 + k + 3,
-                None => s.len(),
-            }
+            4 + after.find("-->")? + 3
         };
         let le = line_end(s, body_end);
         let nl = s[le..].bytes().take_while(|b| *b == b'\n').count();

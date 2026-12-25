@@ -71,16 +71,24 @@ function quotedCloser(lines: string[], from: number, depth: number, fence: strin
  * (`kb-richdoc` `md/fences.rs`).
  * @param lines - The Markdown, line by line.
  * @param asWritten - The last line of a stretch that starts on a line and must stay byte for byte, or -1.
+ * @param numbers - Whose rule reads the numbered lists.
+ * @param openComment - What a comment that nothing closes is to the reader of the result: the page's reader takes it
+ * for words, the ticket's for a comment that runs to the end.
  */
 export function listFences(
   lines: string[],
   asWritten: (from: number) => number = () => -1,
   numbers: 'marked' | 'editor' = 'marked',
+  openComment: 'words' | 'comment' = 'words',
 ): string[] {
   const out: string[] = [];
   /** The columns of the open list items, for the page and for each quote inside it. */
   const stacks: number[][] = [[]];
   let comment = false;
+  /** The column of a fence in an item that nothing closes: what is at or past it is code. */
+  let openAt = -1;
+  let lastClose = lines.length - 1;
+  while (lastClose >= 0 && !lines[lastClose].includes('-->')) lastClose -= 1;
   for (let i = 0; i < lines.length; i += 1) {
     const [, q, rest] = QUOTED.exec(lines[i])!;
     const marks = q.replace(/[^>]/g, '');
@@ -105,6 +113,9 @@ export function listFences(
     const columns = stacks[depth];
     const indent = indentOf(rest);
     const inList = columns.length > 0;
+    const deepest = columns[columns.length - 1];
+    if (indent < openAt) openAt = -1;
+    const inCode = openAt >= 0;
     while (columns.length && indent < columns[columns.length - 1]) columns.pop();
     const base = columns[columns.length - 1] ?? 0;
     let words = trimStart(rest);
@@ -118,7 +129,9 @@ export function listFences(
     // under a paragraph's line a marker with nothing after it starts no item: a fence below is the page's own
     const above = QUOTED.exec(lines[i - 1] ?? '')![2];
     const underText = !inList && !!trimBoth(above) && !ITEM.test(above);
-    while (next && (next[3] || /[.)]$/.test(next[2]))) {
+    // a bullet alone on its line is an item when a fence under it is set in: that is how code under it is written
+    const fenceBelow = !inCode && /^ {2,}(```|~~~)/.test(QUOTED.exec(lines[i + 1] ?? '')![2]);
+    while (next && (next[3] || /[.)]$/.test(next[2]) || fenceBelow)) {
       if (underText && !trimBoth((next.input ?? '').slice(next[0].length))) break;
       if (item) start = column;
       item = next;
@@ -128,7 +141,8 @@ export function listFences(
       columns.push(column);
       next = item[3].length < 5 ? ITEM.exec(words) : null;
     }
-    if (!item && words.startsWith('<!--') && !words.includes('-->')) comment = true;
+    if (!item && words.startsWith('<!--') && !words.includes('-->'))
+      comment = openComment === 'comment' || lastClose > i;
     // a fence in a quote on the line of an item: the block is the quote's, and stays as it is
     const [, inner, quoted] = QUOTED.exec(words)!;
     const example = inner && OPENER.exec(quoted)?.[1];
@@ -141,14 +155,19 @@ export function listFences(
     const boxed = !!item?.[4] && BOX_OPENER.test(words);
     const fence = (item || indent - base < 4) && OPENER.exec(words)?.[1];
     if (!fence) {
-      // `marked` starts no item at `1. ` and nothing else when a fence stands under it: the spaces go
-      const bare =
-        numbers === 'marked' &&
-        !!item &&
-        !trimBoth(words) &&
-        /[.)]$/.test(lines[i].trimEnd()) &&
-        /^ {2,}(```|~~~)/.test(QUOTED.exec(lines[i + 1] ?? '')![2]);
-      out.push(bare ? lines[i].trimEnd() : lines[i]);
+      // `marked` starts no item at `- ` or `1. ` and nothing else when a fence stands under it: the spaces go
+      let bare = false;
+      if (item && !trimBoth(words)) {
+        const bullet = !inCode && /[-*+]$/.test(lines[i].trimEnd());
+        let under = i + 1;
+        while (bullet && under < lines.length && !trimBoth(QUOTED.exec(lines[under])![2])) under += 1;
+        bare =
+          (bullet || (numbers === 'marked' && /[.)]$/.test(lines[i].trimEnd()))) &&
+          /^ {2,}(```|~~~)/.test(QUOTED.exec(lines[under] ?? '')![2]);
+      }
+      // `-` at or past the words above would underline them as a heading: `*` cannot
+      const underlines = bare && deepest !== undefined && indent >= deepest && !!trimBoth(above);
+      out.push(bare ? lines[i].trimEnd().replace(/-$/, underlines ? '*' : '-') : lines[i]);
       continue;
     }
     // under a box the block stands where the item's words would without the box
@@ -158,6 +177,7 @@ export function listFences(
       out.push(lines[i]);
       // at the top, everything under an unclosed fence is code
       if (!columns.length) return [...out, ...lines.slice(i + 1)];
+      openAt = column;
       continue;
     }
     const inside = lines.slice(i + 1, end).map((line) => QUOTED.exec(line)![2]);
