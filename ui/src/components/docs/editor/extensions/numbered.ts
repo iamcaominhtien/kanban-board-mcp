@@ -187,9 +187,15 @@ export const ItemLineRules = Extension.create({
     return [
       new InputRule({
         find: /^\[([ xX])?\]\s$/,
-        handler: ({ state, range, match }) => {
+        handler: ({ state, range, match, chain }) => {
           const at = firstLineOfItem(state, range.from);
-          if (!at || at.list.type.name !== 'orderedList' || at.item.attrs.checked != null) return null;
+          if (!at || at.item.type.name !== 'listItem' || at.item.attrs.checked != null) return null;
+          if (at.list.type.name === 'bulletList') {
+            // the item leaves its bullets and is a task of its own, not a list inside a bullet
+            chain().deleteRange(range).liftListItem('listItem').toggleList('taskList', 'taskItem').run();
+            if (/x/i.test(match[1] ?? '')) chain().updateAttributes('taskItem', { checked: true }).run();
+            return undefined;
+          }
           const item = at.$from.before(-1);
           state.tr.delete(range.from, range.to).setNodeAttribute(item, 'checked', /x/i.test(match[1] ?? ''));
           return undefined;
@@ -214,11 +220,26 @@ export const ItemLineRules = Extension.create({
   },
   addKeyboardShortcuts() {
     return {
-      // the item after a numbered task is a task too, not ticked
       Enter: () => {
-        const { $from } = this.editor.state.selection;
+        const { state, view } = this.editor;
+        const { selection } = state;
+        const { $from } = selection;
         const item = $from.depth > 1 ? $from.node(-1) : null;
-        if (item?.type.name !== 'listItem' || item.attrs.checked == null) return false;
+        if (item?.type.name !== 'listItem' && item?.type.name !== 'taskItem') return false;
+        // a fence alone on an item's line opens a code block there, as `Enter` does on a line of the page
+        const fence = /^(?:```|~~~)([\w+#.-]*)$/.exec($from.parent.textContent);
+        const code = state.schema.nodes.codeBlock;
+        const atEnd = selection.empty && $from.parentOffset === $from.parent.content.size;
+        if (fence && code && atEnd && $from.parent.type.name === 'paragraph' && $from.index(-1) === 0) {
+          const tr = state.tr.delete($from.start(), $from.pos);
+          const after = tr.mapping.map($from.after());
+          tr.insert(after, code.create({ language: fence[1] || null }));
+          tr.setSelection(TextSelection.create(tr.doc, after + 1));
+          view.dispatch(tr.scrollIntoView());
+          return true;
+        }
+        // the item after a numbered task is a task too, not ticked
+        if (item.type.name !== 'listItem' || item.attrs.checked == null) return false;
         return this.editor.commands.splitListItem('listItem', { checked: false });
       },
     };

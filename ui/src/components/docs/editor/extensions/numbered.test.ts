@@ -71,6 +71,34 @@ describe('numbered tasks in the editor', () => {
     expect(markdownToDoc(written()).content![0].content![0].content![1].type).toBe('codeBlock');
   });
 
+  it.each(['1. ', '1. [ ] ', '- [ ] '])('opens a code block with Enter after a fence on the line of `%s`', (marker) => {
+    make().commands.setContent(markdownToDoc(`${marker}x`));
+    editor!.commands.setTextSelection({ from: 3, to: 4 });
+    editor!.commands.deleteSelection();
+    type('```js');
+    press('Enter');
+    type('a = 1');
+    const item = editor!.getJSON().content![0].content![0];
+    expect(item.content!.map((c) => c.type)).toEqual(['paragraph', 'codeBlock']);
+    expect(item.content![1].content![0].text).toBe('a = 1');
+  });
+
+  it('makes a task, not a list inside a bullet, of `[ ] ` typed in a bulleted item', () => {
+    make().commands.setContent(markdownToDoc('- a\n- x'));
+    const end = editor!.state.doc.content.size - 5;
+    editor!.commands.setTextSelection({ from: end - 1, to: end });
+    editor!.commands.deleteSelection();
+    type('[ ] b');
+    expect(written()).toContain('- [ ] b');
+    expect(written()).not.toContain('- - [ ]');
+    expect(
+      editor!
+        .getJSON()
+        .content!.map((c) => c.type)
+        .slice(0, 2),
+    ).toEqual(['bulletList', 'taskList']);
+  });
+
   it('reads and writes them the same way on an idea page', () => {
     const md = '1. [ ] alpha\n2. [x] beta';
     expect(docToKept(keptSchema().nodeFromJSON(keptToDoc(md)))).toBe(md);
