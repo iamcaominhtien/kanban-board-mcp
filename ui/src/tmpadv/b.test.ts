@@ -1,0 +1,21 @@
+// @vitest-environment jsdom
+import { it } from 'vitest';
+import * as N from '../richdoc/kept';
+import * as O from './keptOld';
+import { Editor } from '@tiptap/core';
+import { buildExtensions } from '../components/docs/editor/extensions';
+import { replaceChanged } from '../components/docs/editor/replaceChanged';
+const F='```';
+const sv=(K:any,md:string)=>K.docToKept(K.keptSchema().nodeFromJSON(K.keptToDoc(md)));
+const code=(j:any):string[]=>j.type==='codeBlock'?[(j.content??[]).map((c:any)=>c.text).join('')]:(j.content??[]).flatMap(code);
+it('grow',()=>{for(const c of ['1. a\n\n   '+F+'\n   x\n   '+F,'1. a\n   '+F+'\n   x\n     y\n   '+F,'10. a\n    '+F+'\n    x\n    '+F,'- a\n  '+F+'\n  x\n  '+F,'- a\n  1. b\n     '+F+'\n     x\n     '+F,'1. '+F+'\n   x\n   '+F, '- '+F+'js\n  x\n  '+F+'\n','1. a\n\n   para','10. a\n    - b\n      '+F+'\n      x\n      '+F]) for(const [n,K] of [['old',O],['new',N]] as any){let a=c;const o=[];for(let i=0;i<5;i++){o.push(JSON.stringify(code(K.keptToDoc(a))));a=sv(K,a)}console.log('GROW',n,JSON.stringify(c),o.join(' '),JSON.stringify(a).slice(0,400))}});
+it('edmade',()=>{const d={type:'doc',content:[{type:'orderedList',content:[{type:'listItem',content:[{type:'paragraph',content:[{type:'text',text:'a'}]},{type:'codeBlock',content:[{type:'text',text:'x:\n  y'}]}]}]}]};
+let a=N.docToKept(N.keptSchema().nodeFromJSON(d));for(let i=0;i<4;i++){console.log('ED',JSON.stringify(a),JSON.stringify(code(N.keptToDoc(a))));a=sv(N,a)}});
+it('rc',()=>{const e=new Editor({extensions:buildExtensions({isTicket:()=>false,onLink:()=>{}}),content:N.keptToDoc('mine\n\nrest')});replaceChanged(e,{type:'doc',content:[{type:'nope'},{type:'paragraph',content:[{type:'text',text:'theirs'}]}]} as any);console.log('RC',JSON.stringify(e.getJSON()));
+ replaceChanged(e,N.keptToDoc('mine\n\n- '+F+'inline'+F+' w'));console.log('RC2',JSON.stringify(e.getJSON()))});
+const T=['a','<!-- x','<!-- y -->','-->','<b>',F,'- ','1. ',' ','`','x=1','\u2063<!-- c -->','word','> '];let seed=11;const R=(n:number)=>{seed=(seed*1103515245+12345)&0x7fffffff;return (seed>>8)%n};
+const tx=()=>{let s='';for(let i=0,n=1+R(3);i<n;i++)s+=T[R(T.length)];return s};
+const p=()=>({type:'paragraph',content:[{type:'text',text:tx()}]});
+const cb=()=>({type:'codeBlock',attrs:{language:null},content:[{type:'text',text:Array.from({length:1+R(3)},()=>' '.repeat(R(4))+tx()).join('\n')}]});
+const li=(d:number):any=>({type:R(2)?'bulletList':'orderedList',content:[0,1].map(()=>({type:'listItem',content:[p(),...(R(2)?[R(3)&&d<2?li(d+1):cb()]:[])]}))});
+it('codefuzz',()=>{for(const [n,K] of [['old',O],['new',N]] as any){seed=11;let bad=0;const ex=[];for(let i=0;i<1500;i++){const d={type:'doc',content:[li(0),R(2)?cb():p()]};const x=K.docToKept(K.keptSchema().nodeFromJSON(d));const b=K.keptToDoc(x);const y=K.docToKept(K.keptSchema().nodeFromJSON(b));const c0=JSON.stringify(code(d)).replace(/\u2063/g,'');if(c0!==JSON.stringify(code(b))||c0!==JSON.stringify(code(K.keptToDoc(y)))){bad++;if(ex.length<4)ex.push(c0+' -> '+JSON.stringify(code(b))+JSON.stringify(x).slice(0,500))}}console.log('CODEFUZZ',n,bad,ex.join('\n'))}},60000);

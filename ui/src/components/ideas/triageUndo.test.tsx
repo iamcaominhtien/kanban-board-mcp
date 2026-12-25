@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, focusManager } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -448,5 +448,45 @@ describe('when an idea came into the Inbox', () => {
     expect(inboxSince({ ...idea, activityTrail: [] })).toBe(idea.stageChangedAt);
     expect(inboxSince({ ...idea, activityTrail: [], stageChangedAt: null })).toBe(idea.createdAt);
     expect(inboxAge(new Date(Date.now() - 12 * 60000).toISOString())).toBe('12 min');
+  });
+});
+
+describe('Triage: after a decision (gh-428)', () => {
+  it('leaves the keyboard on Triage once a merge is confirmed', async () => {
+    visit();
+    await focus('One');
+    await mergeInto('Target');
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('triage')));
+  });
+
+  it('does not count a merge somebody else undid as sorted', async () => {
+    visit();
+    await focus('One');
+    await mergeInto('Target');
+    await screen.findByText('1 of 3 sorted');
+    Object.assign(find('IDEA-1'), { stage: 'inbox' });
+    act(() => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+    await screen.findByText('0 of 3 sorted');
+    focusManager.setFocused(undefined);
+  });
+
+  it('says that the text of an undone merge stays in a title that is not cut', async () => {
+    visit();
+    await focus('One');
+    await mergeInto('Target');
+    const post = http.post.getMockImplementation()!;
+    http.post.mockImplementation(async (url: string, ...rest: unknown[]) => {
+      const answer = await post(url, ...rest);
+      const trail = [
+        { label: 'Merge undone; the text was changed since, so it stays', meta: { undo: true, source: 'IDEA-1' } },
+      ];
+      return url.endsWith('undo-merge') ? { data: { ...answer.data, activityTrail: trail } } : answer;
+    });
+    // newest first: a merge of an earlier test may still be on offer
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Undo merge' }))[0]);
+    expect(await screen.findByText('Merge undone, but its text stays')).toBeTruthy();
   });
 });

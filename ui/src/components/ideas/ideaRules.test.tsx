@@ -158,3 +158,24 @@ describe('a source sent without a label', () => {
     expect(sourceName({ source: 'doc', sourceRef: { id: doc.sourceRef.id, label: doc.sourceRef.id } })).toBe('A Doc');
   });
 });
+
+describe('what the board did by itself (gh-428)', () => {
+  it('says why in the words of the stages, not as a person who "shipped"', () => {
+    const parts = activityParts(
+      entry({
+        kind: 'stage',
+        author: 'system',
+        label: 'ALP-3 is Done: shipped',
+        meta: { from: 'building', to: 'shipped' },
+      }),
+    );
+    expect(parts.subject).toBe('ALP-3 is Done');
+  });
+
+  it('shows the words of a comment or a log entry, not its Markdown', () => {
+    for (const kind of ['comment', 'assumption', 'log'])
+      expect(activityParts(entry({ kind, label: 'Added: **bold** [text](https://a.com)' })).subject).toBe(
+        'Added: bold text',
+      );
+  });
+});
