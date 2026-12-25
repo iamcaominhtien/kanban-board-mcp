@@ -49,7 +49,8 @@ Idea Space is rebuilt. Read **Upgrading** first if you already use it or if your
 - `docs_read` shows a list whose item holds words and a picture as a list, not as an `[embed: …]` placeholder.
 - A `<` as in `x<y` stays `<` in Docs and idea Markdown instead of coming back as `&lt;`, unless it could be read as HTML.
 - People whose name is not plain ASCII are recognised, in the web app and the desktop app.
-- An HTML comment over several lines is no longer dropped from a Docs page when a backtick that opens no code stands before it, and Triage hides it like the page does.
+- An HTML comment over several lines is no longer dropped from a Docs page when a backtick that opens no code stands before it, and Triage no longer shows it as part of the idea.
+- An uploaded file whose name holds `[` or `]` stays a link in a description after saving.
 - The changed lines in an idea's Activity are set in the app's font, as designed.
 
 ## [5.11.0] - 2026-12-24
