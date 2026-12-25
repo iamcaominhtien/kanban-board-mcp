@@ -218,7 +218,7 @@ export function useIdeaForTicket(ticketId: string) {
 
 /**
  * Ideas, tickets and Docs that look like a text (a local search, no model).
- * @param text - Title and text typed so far; nothing is searched below 4 characters.
+ * @param text - Title and text typed so far; nothing is searched below 3 characters, the shortest word that counts.
  * @param opts.exclude - An idea to leave out.
  * @param opts.projectId - Project whose tickets and Docs are searched.
  * @param opts.kinds - Which kinds to search; all of them when not given.
@@ -231,7 +231,7 @@ export function useSimilar(
   const q = text.trim();
   return useQuery({
     queryKey: ['ideas', 'similar', q, opts.exclude ?? '', opts.projectId ?? '', opts.kinds ?? [], opts.limit ?? 0],
-    enabled: q.length >= 4,
+    enabled: q.length >= 3,
     placeholderData: keepPreviousData,
     queryFn: async () =>
       (
