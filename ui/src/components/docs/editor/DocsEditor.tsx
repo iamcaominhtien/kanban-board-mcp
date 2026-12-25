@@ -435,13 +435,14 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
     // Rich Docs phase 4: the picture goes in at once with its upload state (progress, Cancel, failed, too large)
     const kit = blockKitOf(ed);
     if (kit) {
-      startImageUpload(ed, file, { at, placement, limitMb: kit.imageLimitMb });
+      startImageUpload(ed, file, { at, placement, limitMb: kit.imageLimitMb, keepExtension: !rich });
       return;
     }
     try {
       const res = await uploadDescriptionImage(file);
       const src = res.url.startsWith('/uploads/') ? `${resolveOrigin()}${res.url}` : res.url;
-      const node = { type: 'image', attrs: { src, alt: file.name.replace(/\.[^.]+$/, '') } };
+      // an idea page (Markdown) lists a picture by this name
+      const node = { type: 'image', attrs: { src, alt: rich ? file.name.replace(/\.[^.]+$/, '') : file.name } };
       const chain = ed.chain().focus();
       (at != null ? chain.insertContentAt(at, node) : chain.insertContent(node)).run();
     } catch {
@@ -450,7 +451,7 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
         'Check the file type (png, jpeg, gif, webp) and size (max 5 MB).',
       );
     }
-  }, []);
+  }, [rich]);
 
   // Any other file (Excel, Word, PDF, zip…). A rich page puts it in as a file card (or a video block, or for an .html
   // page or a .zip an HTML embed of a site) that uploads to the project's Docs uploads with its progress and the server's refusals (Rich Docs phase 5); a Markdown page stores
