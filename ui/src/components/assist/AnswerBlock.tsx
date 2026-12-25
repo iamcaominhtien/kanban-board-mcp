@@ -9,6 +9,7 @@ import { useAssist } from './AssistContext';
 import { BoardAiAvatar, CostChip, TicketPill, currentPerson } from './assistUi';
 import { DoneReceipt } from './DoneReceipt';
 import { LineIcon } from '../ui/LineIcon';
+import { answerErrorText } from './errorText';
 
 const SLOW_AFTER_S = 30;
 
@@ -193,7 +194,7 @@ export function AnswerBlock({
         <div className="as-tile as-tile-error" data-testid="answer-error">
           <div className="as-tile-title">Couldn’t get an answer</div>
           <div className="ai-hint">
-            {msg.error.message ?? 'Claude Code did not answer.'}{' '}
+            {answerErrorText(msg.error.message)}{' '}
             {ctxInfo.receipt?.applied.length
               ? 'It had changed some things before it stopped: see below.'
               : 'Nothing was changed.'}{' '}
