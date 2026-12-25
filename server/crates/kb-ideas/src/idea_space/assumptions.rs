@@ -1,5 +1,8 @@
 //! `services/idea_space.py`, lines 786-953: evidence for assumptions, tickets that test them, and what a test showed.
 
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+
 use kb_base::pytext;
 use kb_board::tickets::{NewTicket, create_ticket};
 use kb_db::Session;
@@ -36,6 +39,47 @@ fn evidence_key<'a>(kind: &'a str, reference: &'a str) -> (&'a str, &'a str) {
     (kind, id.unwrap_or(reference))
 }
 
+/// A piece removed a moment ago, for the Undo of it.
+struct Removed {
+    when: Instant,
+    by: Option<String>,
+    assumption: String,
+    kind: String,
+    key: String,
+    created: (Option<String>, String),
+}
+
+static REMOVED: Mutex<Vec<Removed>> = Mutex::new(Vec::new());
+/// Longer than the toast that offers Undo stays.
+const UNDO_FOR: Duration = Duration::from_secs(60);
+
+fn removed() -> MutexGuard<'static, Vec<Removed>> {
+    let mut list = REMOVED.lock().unwrap_or_else(PoisonError::into_inner);
+    list.retain(|r| r.when.elapsed() < UNDO_FOR);
+    list
+}
+
+fn remember_removed(assumption: &str, found: &idea_evidence::Model, by: Option<&str>) {
+    let (kind, key) = evidence_key(&found.kind, &found.r#ref);
+    removed().push(Removed {
+        when: Instant::now(),
+        by: by.map(str::to_string),
+        assumption: assumption.to_string(),
+        kind: kind.to_string(),
+        key: key.to_string(),
+        created: (found.created_by.clone(), found.created_at.clone()),
+    });
+}
+
+/// Who added the piece and when, if `by` removed it from this assumption a moment ago.
+fn take_removed(assumption: &str, (kind, key): (&str, &str), by: Option<&str>) -> Option<(Option<String>, String)> {
+    let mut list = removed();
+    let at = list
+        .iter()
+        .rposition(|r| r.assumption == assumption && r.kind == kind && r.key == key && r.by.as_deref() == by)?;
+    Some(list.remove(at).created)
+}
+
 /// Attach a piece of evidence (comment, file, link, ticket, sketch, diagram or note) to assumptions.
 ///
 /// One piece of evidence can support many assumptions: pass several ids. An assumption that already has the piece (the
@@ -69,13 +113,16 @@ pub async fn add_evidence(
             continue;
         }
         added.push(aid);
+        // the same piece put back by who just removed it keeps who added it, and when
+        let back = take_removed(&a.row.id, (key.0, key.1), author);
+        let (by, at) = back.unwrap_or_else(|| (author.map(str::to_string), now.clone()));
         let mut row = idea_evidence::new();
         row.assumption_id = Set(a.row.id.clone());
         row.kind = Set(kind.to_string());
         row.title = Set(pytext::strip(title).to_string());
         row.r#ref = Set(reference.to_string());
-        row.created_by = Set(author.map(str::to_string));
-        row.created_at = Set(now.clone());
+        row.created_by = Set(by);
+        row.created_at = Set(at);
         row.insert(session).await?;
     }
     if added.is_empty() {
@@ -107,6 +154,7 @@ pub async fn delete_evidence(
     for a in &idea.assumption_records {
         if let Some(found) = a.evidence.iter().find(|e| e.id == evidence_id) {
             found.clone().delete(session).await?;
+            remember_removed(&a.row.id, found, author);
             let now = now();
             add_trail(&mut idea.row, "Evidence removed", &now, author, Some("evidence"), None, false);
             return save(session, &mut idea).await;

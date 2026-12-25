@@ -729,6 +729,28 @@ async fn test_evidence_can_support_several_assumptions_and_be_removed() {
     assert_eq!(unknown.status, 404);
 }
 
+#[tokio::test]
+async fn evidence_put_back_by_who_removed_it_keeps_its_author_and_time() {
+    guard!("evidence_put_back_by_who_removed_it_keeps_its_author_and_time");
+    let s = Server::start().await;
+    let c = s.client();
+    let p = create_project(&c).await;
+    let i = id(&create_idea(&c, &id(&p), json!({})).await);
+    let a1 = assumption(&c, &i, "one", "high").await;
+    add_member(&c, &id(&p), "Mia", "member").await;
+    let piece = json!({"assumption_ids": [id(&a1)], "kind": "note", "ref": "heard it twice"});
+    let added = c.clone().header("X-Actor", "Mia").post(&format!("{API}/{i}/evidence"), piece.clone()).await;
+    assert_eq!(added.status, 201, "{}", added.json());
+    let first = c.get(&format!("{API}/{i}/evidence")).await.json()[0].clone();
+    let evidence = first["ids"][0].as_str().expect("evidence id").to_string();
+    c.delete(&format!("{API}/{i}/evidence/{evidence}")).await;
+    c.post(&format!("{API}/{i}/evidence"), piece).await;
+    let back = c.get(&format!("{API}/{i}/evidence")).await.json()[0].clone();
+
+    assert_eq!(back["created_by"], "Mia");
+    assert_eq!(back["created_at"], first["created_at"]);
+}
+
 // ── comments, log, activity ────────────────────────────────────────────────
 
 #[tokio::test]
