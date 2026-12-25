@@ -13,6 +13,7 @@ import { Marked, type marked } from 'marked';
 import { buildExtensions } from '../components/docs/editor/extensions';
 import { compactMarkdown } from '../components/docs/editor/compactMarkdown';
 import { listFences } from './listFences';
+import { fillEmptyQuotes } from './fitEditor';
 import { holdCodeTabs } from './codeTabs';
 import { hideComments, holdComments, openCommentStaysWords } from './htmlComments';
 import { setInFences } from '../components/docs/editor/extensions/CodeBlock';
@@ -194,7 +195,7 @@ export function markdownToDoc(md: string, newId: BlockIdGenerator = randomBlockI
     if (setInFences.left) read = former ? readBy(formerConverter(), 'editor') : readBy(converter(), 'marked');
     if (former) read = startWithWords(read);
   } else read = readBy(converter(), 'marked');
-  return canonicalDoc(ensureBlockIds(stripBlockIds(tabs.restore(comments.restore(read))), newId));
+  return canonicalDoc(ensureBlockIds(stripBlockIds(fillEmptyQuotes(tabs.restore(comments.restore(read)))), newId));
 }
 
 /**

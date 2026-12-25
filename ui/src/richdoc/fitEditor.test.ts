@@ -1,0 +1,59 @@
+// @vitest-environment jsdom
+import { Editor, type JSONContent } from '@tiptap/core';
+import { describe, expect, it } from 'vitest';
+import { buildExtensions } from '../components/docs/editor/extensions';
+import { fitEditor } from './fitEditor';
+import { editorSchema, markdownToDoc } from './index';
+
+const valid = (doc: JSONContent) => editorSchema().nodeFromJSON(doc).check();
+const open = (md: string) => {
+  const doc = fitEditor(markdownToDoc(md));
+  valid(doc);
+  return new Editor({ extensions: buildExtensions({ isTicket: () => true, onLink: () => {} }), content: doc });
+};
+
+describe('what the editor cannot hold (gh-390)', () => {
+  it.each(['> ', '>', 'a\n\n> \n\nb', '- > \n', '> > '])('reads an empty quote into a page it can save: %j', (md) => {
+    valid(markdownToDoc(md));
+  });
+
+  it.each([
+    'text ![x](u.png) more',
+    '# h ![x](u.png)',
+    '- item ![x](u.png)',
+    '1. ![x](u.png) after',
+    '| a |\n|---|\n| t ![x](u.png) |',
+    '- [ ] t ![x](u.png) z',
+    '> q ![x](u.png)',
+    '**a ![x](u.png) b**',
+    'ảnh 图 ![x](u.png)![y](v.png) hết',
+  ])('puts a picture inside a line on a line of its own: %j', (md) => {
+    const editor = open(md);
+    const json = JSON.stringify(editor.getJSON());
+    expect(json).toContain('u.png');
+    // typing in the line before the picture, and making it a heading, keep the picture
+    editor.chain().setTextSelection(2).insertContent('Z').run();
+    editor.chain().setTextSelection(2).setHeading({ level: 2 }).run();
+    expect(JSON.stringify(editor.getJSON())).toContain('u.png');
+    editor.state.doc.check();
+    editor.destroy();
+  });
+
+  it('keeps the words, and the address of a linked picture', () => {
+    const link = [{ type: 'link', attrs: { href: 'http://l.example' } }];
+    const image = { type: 'image', attrs: { src: 'u.png' }, marks: link };
+    const doc = fitEditor({
+      type: 'doc',
+      content: [
+        { type: 'paragraph', content: [{ type: 'text', text: 'see ' }, image, { type: 'text', text: ' now' }] },
+      ],
+    });
+    valid(doc);
+    for (const word of ['see', 'now', 'u.png', 'http://l.example']) expect(JSON.stringify(doc)).toContain(word);
+  });
+
+  it('leaves a page it can hold as it is', () => {
+    const doc = markdownToDoc('# T\n\n![x](u.png)\n\n> q\n\n- a');
+    expect(fitEditor(doc)).toBe(doc);
+  });
+});

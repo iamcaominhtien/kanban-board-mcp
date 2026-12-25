@@ -20,6 +20,7 @@ import { uploadAnyFile, uploadDescriptionImage, useTickets } from '../../../api/
 import type { DocsPage, DocsTreeNode, RichDoc } from '../../../types/docs';
 import { ensureBlockIds } from '../../../richdoc/ids';
 import { docToKept, keptToDoc } from '../../../richdoc/kept';
+import { fitEditor } from '../../../richdoc/fitEditor';
 import { useQueryClient } from '@tanstack/react-query';
 import { useToast } from '../../Toast';
 import { filesIn, imagesIn, usePreview } from '../../preview/PreviewContext';
@@ -291,7 +292,7 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
   // rich mode is chosen once, when the editor is made
   const rich = useRef(content !== undefined).current;
   const lastMd = useRef(markdown ?? '');
-  const [firstDoc] = useState(() => (rich ? content : keptToDoc(markdown ?? '')));
+  const [firstDoc] = useState(() => (rich ? content && fitEditor(content) : fitEditor(keptToDoc(markdown ?? ''))));
   const lastDoc = useRef<RichDoc | undefined>(content);
   const lastJson = useRef(content !== undefined ? JSON.stringify(content) : '');
   // No edit since the text was loaded: the editor's own Markdown of it may still differ from the stored text (it
@@ -700,7 +701,7 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
 
   const editor = useEditor({
     extensions,
-    content: rich ? content : firstDoc,
+    content: firstDoc,
     editable: !readOnly,
     // a page that starts with a picture opens with it selected, and its toolbar would lie over what is above the text
     onCreate: ({ editor: ed }) => {
@@ -851,7 +852,7 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
             );
         if (md == null || !editorRef.current) return false;
         if (rich) editorRef.current.commands.insertContent(md, { contentType: 'markdown' });
-        else editorRef.current.commands.insertContent(keptToDoc(md));
+        else editorRef.current.commands.insertContent(fitEditor(keptToDoc(md)));
         return true;
       },
       handleDrop: (view, event) => {
@@ -900,13 +901,13 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
       if (json === lastJson.current) return;
       lastJson.current = json;
       pristine.current = true;
-      editor.commands.setContent(content, { emitUpdate: false });
+      editor.commands.setContent(fitEditor(content), { emitUpdate: false });
       return;
     }
     if (markdown !== undefined && markdown !== lastMd.current) {
       lastMd.current = markdown;
       pristine.current = true;
-      replaceChanged(editor, keptToDoc(markdown));
+      replaceChanged(editor, fitEditor(keptToDoc(markdown)));
     }
   }, [markdown, content, editor, rich]);
 

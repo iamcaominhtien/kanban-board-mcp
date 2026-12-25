@@ -503,3 +503,12 @@ fn a_dash_in_code_that_nothing_closes_stays_a_dash() {
     let written = doc_to_markdown(&doc);
     assert!(!written.contains('*') && written.contains("x\n"), "{written:?}");
 }
+
+#[test]
+fn an_empty_quote_gives_a_page_that_can_be_saved() {
+    for md in ["> ", ">", "a\n\n> \n\nb", "- > \n", "> > ", "> <!-- open\n\n> "] {
+        let doc = markdown_to_doc(md, &mut SeqIds(1));
+        validate(&doc).unwrap_or_else(|e| panic!("{md:?}: {e:?}"));
+        assert_eq!(markdown_to_doc(&doc_to_markdown(&doc), &mut SeqIds(1)), doc, "{md:?}");
+    }
+}

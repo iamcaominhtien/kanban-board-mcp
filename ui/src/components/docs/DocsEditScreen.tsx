@@ -15,6 +15,7 @@ import type { DocsPage, DocsTreeNode, RichDoc } from '../../types/docs';
 import { StreamPill } from '../workspace/StreamPill';
 import { reportSavedEmbeds } from './embeds/cleanedHtml';
 import { docToMarkdown, markdownToDoc } from '../../richdoc';
+import { fitEditor } from '../../richdoc/fitEditor';
 import {
   clearLocalDraft,
   editableDoc,
@@ -461,8 +462,10 @@ export function DocsEditScreen({
     userInput.current = true;
     const ed = editor.current?.getEditor();
     if (ed && !ed.isDestroyed) {
-      // the editor's own reading drops a comment somebody wrote: such a text is read by the page reader first
-      if (md.includes('<!--')) ed.commands.setContent(markdownToDoc(md), { emitUpdate: true });
+      // the editor's own reading drops a comment somebody wrote and leaves a picture inside its sentence: such a text
+      // is read by the page reader first
+      if (md.includes('<!--') || md.includes('!['))
+        ed.commands.setContent(fitEditor(markdownToDoc(md)), { emitUpdate: true });
       else ed.commands.setContent(md, { contentType: 'markdown', emitUpdate: true } as never);
       const doc = editor.current?.flushContent();
       if (doc) settle(doc);
