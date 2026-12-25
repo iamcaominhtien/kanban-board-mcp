@@ -48,6 +48,17 @@ export function loadScope(currentProjectId: string): ScopeState {
   return { scope: 'project', projectId: currentProjectId };
 }
 
+/** Opening a ticket of another project from here is no visit to it: "All projects" and "No project" stay. */
+export function carryScope(from: string, to: string): void {
+  const { scope } = loadScope(from);
+  if (scope === 'project') return;
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ scope, at: to }));
+  } catch {
+    /* storage unavailable */
+  }
+}
+
 const VIEWS: { id: View; label: string; icon: IdeaIconName }[] = [
   { id: 'list', label: 'List', icon: 'list' },
   { id: 'stages', label: 'Stages', icon: 'columns' },

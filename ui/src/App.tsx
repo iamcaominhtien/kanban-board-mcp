@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Board } from './components/Board';
-import { IdeaSpace } from './components/ideas/IdeaSpace';
+import { IdeaSpace, carryScope } from './components/ideas/IdeaSpace';
 import { IdeaCaptureProvider } from './components/ideas/IdeaCapture';
 import { IdeaLinksProvider } from './components/ideas/ideaLinks';
 import { LEFT_ASK_EVENT } from './components/ideas/askMemory';
@@ -549,7 +549,10 @@ export default function App() {
   async function openTicketFromIdeas(ticketId: string) {
     try {
       const t = await getTicket(ticketId);
-      if (t.projectId !== currentProjectId) setCurrentProjectId(t.projectId);
+      if (t.projectId !== currentProjectId) {
+        if (activeBoard === 'idea') carryScope(currentProjectId, t.projectId);
+        setCurrentProjectId(t.projectId);
+      }
     } catch {
       /* the modal then shows nothing: the ticket is gone */
     }
