@@ -66,6 +66,10 @@ describe('the catalog search', () => {
   it('finds blocks by name first, then by words and shortcuts', () => {
     expect(ids(filterSlash('tab')).slice(0, 2)).toEqual(['table', 'toc']);
     expect(filterSlash('h1')[0].id).toBe('h1');
+    // the command a row shows wins over a name that merely starts alike
+    expect(filterSlash('draw')[0].id).toBe('sketch');
+    expect(filterSlash('draw', { rich: false })[0].id).toBe('sketch');
+    expect(filterSlash('diagram')[0].id).toBe('diagram');
     expect(filterSlash('callout')[0].id).toBe('callout-info');
     expect(ids(filterSlash('pdf'))).toContain('file');
     expect(ids(filterSlash('boxes'))).toContain('diagram');
