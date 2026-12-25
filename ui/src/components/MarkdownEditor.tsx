@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { markdownToHtml, htmlToMarkdown, diagramBlockElement } from '../utils/markdownWysiwyg';
 import type { EditorSurface } from '../api/editorAi';
+import { indentListItem } from '../utils/listIndent';
 import { contentEditableAdapter } from './ai/editor/adapters';
 import { EditorAiSelectionBar, useEditorAi } from './ai/editor/useEditorAi';
 import { useDiagrams } from './diagrams/DiagramsContext';
@@ -918,6 +919,16 @@ export function MarkdownEditor({
     }
 
     const isMod = e.metaKey || e.ctrlKey;
+    // Tab in a list moves the item in or out instead of leaving the editor
+    if (e.key === 'Tab' && !isMod && !e.altKey) {
+      const at = window.getSelection()?.anchorNode;
+      const li = (at instanceof Element ? at : at?.parentElement)?.closest('li');
+      if (li && wysiwygRef.current?.contains(li) && indentListItem(li, e.shiftKey)) {
+        e.preventDefault();
+        syncContent();
+        return;
+      }
+    }
     if (isMod && e.key === 'Enter') {
       e.preventDefault();
       syncContent();
