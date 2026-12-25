@@ -99,7 +99,7 @@ const visit = () =>
   );
 const press = (key: string) =>
   act(async () => void fireEvent.keyDown(document.activeElement ?? document.body, { key }));
-const focus = (title: string) => screen.findByRole('heading', { name: title });
+const cardOf = (title: string) => screen.findByRole('heading', { name: title });
 // where the focus is, as a browser does it: Enter clicks a button unless its key was handled
 const pressEnter = (repeat = false) =>
   act(async () => {
@@ -143,12 +143,12 @@ afterEach(() => {
 describe('Triage: every decision can be undone (gh-401)', () => {
   it('takes back the decisions of the visit newest first, a merge too, and counts along', async () => {
     visit();
-    await focus('One');
+    await cardOf('One');
     await press('k');
     await enter('Keep this idea');
-    await focus('Two');
+    await cardOf('Two');
     await mergeInto('Target');
-    await focus('Three');
+    await cardOf('Three');
     await press('x');
     await enter('Archive this idea');
     expect(await screen.findByText('Inbox is empty')).toBeTruthy();
@@ -174,7 +174,7 @@ describe('Triage: every decision can be undone (gh-401)', () => {
 
   it('says so when an undo is refused, and leaves the count alone', async () => {
     visit();
-    await focus('One');
+    await cardOf('One');
     await press('k');
     await enter('Keep this idea');
     refuse = {
@@ -193,7 +193,7 @@ describe('Triage: every decision can be undone (gh-401)', () => {
 
   it('keeps a decision to undo when the server did not answer', async () => {
     visit();
-    await focus('One');
+    await cardOf('One');
     await press('k');
     await enter('Keep this idea');
     refuse = { status: 500, data: {} };
@@ -247,7 +247,7 @@ describe('Triage: every decision can be undone (gh-401)', () => {
 
   it('offers Undo merge for ten minutes, also after leaving Triage', async () => {
     const first = visit();
-    await focus('One');
+    await cardOf('One');
     await mergeInto('Target');
     first.unmount();
     vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -272,7 +272,7 @@ describe('Triage: every decision can be undone (gh-401)', () => {
 
   it('follows a merge of another window, and leaves out what it cannot read', async () => {
     visit();
-    await focus('One');
+    await cardOf('One');
     const merge = {
       kind: 'merge',
       did: 'Merge',
@@ -295,7 +295,7 @@ describe('Triage: every decision can be undone (gh-401)', () => {
 
   it('says so when the merged text was changed and stays, however the editor wrote its heading', async () => {
     visit();
-    await focus('One');
+    await cardOf('One');
     await mergeInto('Target');
     const activityTrail = [
       {
@@ -321,7 +321,7 @@ describe('Triage: every decision can be undone (gh-401)', () => {
     const banner = await screen.findByTestId('waiting-banner');
     expect(banner.textContent).toContain('2 ideas have been waiting more than 14 days');
     fireEvent.click(within(banner).getByRole('button', { name: 'Triage now' }));
-    await focus('Three');
+    await cardOf('Three');
     fireEvent.click(within(banner).getByRole('button', { name: 'Park all for a month' }));
     expect(await screen.findByText('Parked 2 ideas for a month')).toBeTruthy();
     expect(screen.getByText('2 of 4 sorted')).toBeTruthy();
@@ -334,7 +334,7 @@ describe('Triage: every decision can be undone (gh-401)', () => {
 describe('Triage: keys and dialogs (gh-401)', () => {
   it('decides nothing while a dialog or a field has the keys', async () => {
     visit();
-    await focus('One');
+    await cardOf('One');
     await press('p');
     const dialog = await screen.findByRole('dialog', { name: 'Park this idea' });
     expect(within(dialog).getByRole('button', { name: 'In a month' }).getAttribute('aria-pressed')).toBe('true');
@@ -350,7 +350,7 @@ describe('Triage: keys and dialogs (gh-401)', () => {
 
   it('moves between the reasons to archive with the arrows', async () => {
     visit();
-    await focus('One');
+    await cardOf('One');
     await press('x');
     const dialog = await screen.findByRole('dialog', { name: 'Archive this idea' });
     within(dialog).getByRole('radio', { name: 'Already exists' }).focus();
@@ -363,7 +363,7 @@ describe('Triage: keys and dialogs (gh-401)', () => {
 
   it('decides nothing with an Enter that is still held down from opening the dialog', async () => {
     visit();
-    await focus('One');
+    await cardOf('One');
     await press('x');
     const dialog = await screen.findByRole('dialog', { name: 'Archive this idea' });
     await pressEnter(true);
@@ -376,7 +376,7 @@ describe('Triage: keys and dialogs (gh-401)', () => {
 
   it('keeps an idea without a project when "No project" is picked, and says where it was decided', async () => {
     visit();
-    await focus('One');
+    await cardOf('One');
     await press('k');
     fireEvent.change(await screen.findByRole('combobox', { name: 'Project' }), { target: { value: '' } });
     await enter('Keep this idea');
@@ -390,7 +390,7 @@ describe('Triage: keys and dialogs (gh-401)', () => {
     ['x', 'Archive this idea', 'button', 'Archive'],
   ])('opens %s ready for Enter', async (key, name, role, focused) => {
     visit();
-    await focus('One');
+    await cardOf('One');
     await press(key);
     const dialog = await screen.findByRole('dialog', { name });
     expect(document.activeElement).toBe(within(dialog).getByRole(role, { name: focused }));
@@ -410,7 +410,7 @@ describe('Triage: keys and dialogs (gh-401)', () => {
     ];
     ideas[2] = make('IDEA-3', 'Three', 40, { activityTrail: trail, parkNote: 'wait for v2' }) as Row;
     visit();
-    await focus('Three');
+    await cardOf('Three');
     expect(titles()).toEqual(['Three', 'One', 'Two']);
     expect(screen.queryByTestId('waiting-banner')).toBeNull();
     const card = screen.getByTestId('back-from-parked');
@@ -454,14 +454,14 @@ describe('when an idea came into the Inbox', () => {
 describe('Triage: after a decision (gh-428)', () => {
   it('leaves the keyboard on Triage once a merge is confirmed', async () => {
     visit();
-    await focus('One');
+    await cardOf('One');
     await mergeInto('Target');
     await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('triage')));
   });
 
   it('does not count a merge somebody else undid as sorted', async () => {
     visit();
-    await focus('One');
+    await cardOf('One');
     await mergeInto('Target');
     await screen.findByText('1 of 3 sorted');
     Object.assign(find('IDEA-1'), { stage: 'inbox' });
@@ -475,7 +475,7 @@ describe('Triage: after a decision (gh-428)', () => {
 
   it('says that the text of an undone merge stays in a title that is not cut', async () => {
     visit();
-    await focus('One');
+    await cardOf('One');
     await mergeInto('Target');
     const post = http.post.getMockImplementation()!;
     http.post.mockImplementation(async (url: string, ...rest: unknown[]) => {
