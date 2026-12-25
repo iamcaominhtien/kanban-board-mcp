@@ -769,7 +769,9 @@ function hasCommentLines(text: string): boolean {
   for (const line of text.split('\n')) {
     if (!open && !/^<!--(?:\s|$)/.test(line)) continue;
     open = !line.includes('-->');
-    if (!open && /(?:^|\s)-->$/.test(line.trimEnd())) return true;
+    const end = line.trimEnd();
+    // the closing sign ends the line, on its own or after a space
+    if (!open && end.endsWith('-->') && (end.length === 3 || end[end.length - 4].trim() === '')) return true;
   }
   return false;
 }
