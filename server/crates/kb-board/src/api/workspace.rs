@@ -71,6 +71,10 @@ fn http(err: Error) -> ApiError {
         Error::Lookup(message) => ApiError::not_found(message.trim_matches(['\'', '"'])),
         Error::Workspace(message) => ApiError::bad_request(message),
         Error::Db(err) => err.into(),
+        // the system's "File name too long (os error 36)" is no answer for a person
+        Error::Io(err) if err.kind() == std::io::ErrorKind::InvalidFilename => {
+            ApiError::bad_request("The name is too long")
+        }
         Error::Io(err) => err.into(),
         Error::Other(message) => ApiError::internal(message),
     }

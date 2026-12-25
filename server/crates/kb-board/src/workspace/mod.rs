@@ -178,9 +178,24 @@ pub(crate) async fn resolve_inside(folder: &Path, rel: &str) -> Result<PathBuf, 
     let base = pypath::realpath(&folder.to_string_lossy()).await;
     let target = pypath::realpath(&pypath::join(&base, rel)).await;
     if !target.starts_with(&format!("{}{MAIN_SEPARATOR_STR}", base.trim_end_matches(MAIN_SEPARATOR_STR))) {
-        return Err(Error::Workspace("Path escapes the workspace folder".to_string()));
+        // said apart: a person who typed a plain name would look for the fault in it
+        let why = if through_a_link(folder, rel) {
+            "A link on that path leads outside the workspace folder"
+        } else {
+            "Path escapes the workspace folder"
+        };
+        return Err(Error::Workspace(why.to_string()));
     }
     Ok(PathBuf::from(target))
+}
+
+/// Whether a part of `rel`, followed from `folder`, is a symbolic link.
+fn through_a_link(folder: &Path, rel: &str) -> bool {
+    let mut at = folder.to_path_buf();
+    rel.split('/').filter(|part| !matches!(*part, "" | "." | "..")).any(|part| {
+        at.push(part);
+        std::fs::symlink_metadata(&at).is_ok_and(|meta| meta.file_type().is_symlink())
+    })
 }
 
 /// The ticket, or the idea, that owns a workspace folder.
