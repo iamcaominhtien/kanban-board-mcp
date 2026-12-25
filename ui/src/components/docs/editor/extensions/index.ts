@@ -7,6 +7,7 @@ import { Callout } from './Callout';
 import { CommentHighlights } from './CommentHighlights';
 import { SharedHighlights } from './SharedHighlights';
 import { CodeBlock } from './CodeBlock';
+import { ItemLineRules, NumberedItem, numbersByMarked } from './numbered';
 import { Diagram } from './Diagram';
 import { DocImage } from './DocImage';
 import { DocRef } from './DocRef';
@@ -101,6 +102,9 @@ export function buildExtensions(opts: ExtensionOptions): AnyExtension[] {
     StarterKit.configure({
       codeBlock: false,
       underline: false,
+      // numbered lists and their tasks: numbered.ts
+      orderedList: false,
+      listItem: false,
       // the link comes from richLink: the same extension, storing only href and title (schema.json)
       link: false,
     }),
@@ -120,6 +124,9 @@ export function buildExtensions(opts: ExtensionOptions): AnyExtension[] {
     TextStyle,
     TaskList,
     TaskItem.configure({ nested: true }),
+    numbersByMarked(),
+    NumberedItem,
+    ItemLineRules,
     // the table itself is RichTable: a table with merged cells is a placeholder line in plain Markdown
     RichTable.configure({ resizable: false }),
     TableKit.configure({ table: false }),

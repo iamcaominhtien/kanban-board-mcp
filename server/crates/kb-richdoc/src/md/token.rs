@@ -121,6 +121,8 @@ pub struct ListItem {
     pub text: String,
     /// The item's blocks.
     pub tokens: Vec<Block>,
+    /// Whether the item's text started with a task box, and whether it was ticked.
+    pub task: Option<bool>,
 }
 
 /// The editor's ordered list token.

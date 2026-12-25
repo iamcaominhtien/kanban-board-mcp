@@ -255,6 +255,11 @@
     "listItem": {
       "content": "paragraph block*",
       "attrs": {
+        "checked": {
+          "default": null,
+          "type": "boolean|null",
+          "note": "a task of a numbered list (`1. [ ]`); null for an item without a box"
+        },
         "blockId": {
           "default": null,
           "type": "string|null",

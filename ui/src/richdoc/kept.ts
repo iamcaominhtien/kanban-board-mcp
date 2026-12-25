@@ -28,7 +28,8 @@ import { compactMarkdown } from '../components/docs/editor/compactMarkdown';
 import { CALLOUT_STYLE, type CalloutKind } from '../components/docs/editor/constants';
 import { CalloutMarker } from '../components/docs/editor/extensions/CalloutMarker';
 import { buildExtensions } from '../components/docs/editor/extensions';
-import { BulletList, OrderedList } from '@tiptap/extension-list';
+import { BulletList } from '@tiptap/extension-list';
+import { listAsList } from '../components/docs/editor/extensions/numbered';
 import { listFences } from './listFences';
 import { resolveOrigin } from '../api/resolveOrigin';
 import { cleanEditorMarkdown } from '../utils/docsMarkdown';
@@ -280,63 +281,6 @@ const KeptRaw = Extension.create({
   renderMarkdown: (node: JSONContent) => String(node.attrs?.md ?? ''),
 });
 
-/** A check box in a numbered list is words, as the editor has no numbered task list. */
-function boxAsWords(item: MarkdownToken & { task?: boolean; checked?: boolean }): MarkdownToken {
-  if (!item.task) return item;
-  // `marked` puts the box before the item's words, or inside their paragraph in a list with empty lines
-  const bare = (tokens: MarkdownToken[] = []): MarkdownToken[] =>
-    tokens.filter((t) => t.type !== 'checkbox').map((t) => (t.tokens ? { ...t, tokens: bare(t.tokens) } : t));
-  const [first, ...rest] = bare(item.tokens);
-  const raw = item.checked ? '[x] ' : '[ ] ';
-  const box = { type: 'text', raw, text: raw };
-  const words = first?.type === 'paragraph' || first?.type === 'text';
-  const led = words
-    ? [{ ...first, tokens: [box, ...(first.tokens ?? [])] }]
-    : [{ type: 'paragraph', raw, text: raw, tokens: [box] }, ...(first ? [first] : [])];
-  return { ...item, tokens: [...led, ...rest] };
-}
-
-/**
- * An item that holds a list starting on its own line (`1. 1. a`, then `2. b` under it) is read as that list: the
- * editor's reader makes one paragraph of its source. A list of one item stays words (`1. 2024. The year`).
- */
-function listAsList(item: MarkdownToken): MarkdownToken {
-  const [only, ...more] = item.tokens ?? [];
-  const list = !more.length && only?.type === 'list' && (only.items?.length ?? 0) > 1;
-  return list ? { ...item, text: '' } : item;
-}
-
-/**
- * A numbered list is read by `marked` itself, as a bulleted one is: the editor's own reader gives code under an item one
- * more space at every save, and loses code under a bullet inside it. That reader stays for letters and roman numbers,
- * which `marked` does not know.
- */
-function numbersByMarked() {
-  const usual = OrderedList.config.markdownTokenizer as MarkdownTokenizer;
-  const read = OrderedList.config.parseMarkdown as (token: unknown, h: unknown) => JSONContent;
-  const write = OrderedList.config.renderMarkdown as (...args: unknown[]) => string;
-  return OrderedList.extend({
-    // a box of a numbered item is words to this editor (see `boxAsWords`), and stays a box for every other reader of
-    // the page. Only an item's own line starts at column 0 here: what is under an item is indented.
-    renderMarkdown(...args: unknown[]) {
-      return write(...args).replace(/^(\d+[.)] +)\\\[([ xX])\\\](?= )/gm, '$1[$2]');
-    },
-    markdownTokenizer: {
-      ...usual,
-      tokenize(src: string, tokens: MarkdownToken[], lexer: Parameters<MarkdownTokenizer['tokenize']>[2]) {
-        return /^\s*\d+[.)]/.test(src) ? undefined : usual.tokenize(src, tokens, lexer);
-      },
-    },
-    parseMarkdown(token: MarkdownToken, h: { parseChildren: (t: MarkdownToken[]) => JSONContent[] }) {
-      // only the items `marked` read say whether they are tasks
-      const items = token.items as (MarkdownToken & { task?: boolean })[] | undefined;
-      if (!token.ordered || items?.[0]?.task === undefined) return read(token, h);
-      const attrs = token.start && token.start !== 1 ? { attrs: { start: token.start } } : {};
-      return { type: 'orderedList', ...attrs, content: h.parseChildren(items.map((i) => listAsList(boxAsWords(i)))) };
-    },
-  } as never);
-}
-
 /** A bulleted item holding a numbered list on its own line (`- 1. a`, then `2. b` under it) is read the same way. */
 function bulletsKeepingLists() {
   const read = BulletList.config.parseMarkdown as (token: unknown, h: unknown) => JSONContent;
@@ -348,10 +292,9 @@ function bulletsKeepingLists() {
 }
 
 const extensions = () => [
-  numbersByMarked(),
   bulletsKeepingLists(),
   ...buildExtensions({ isTicket: () => true, onLink: () => {} }).map((ext) => {
-    if (ext.name === 'starterKit') return ext.configure({ orderedList: false, bulletList: false });
+    if (ext.name === 'starterKit') return ext.configure({ orderedList: false, bulletList: false, listItem: false });
     if (ext.name === 'callout') return keptCallout(ext);
     if (ext.name === 'mathInline') return noNameAfterMath(ext);
     if (ext.name === 'link') {

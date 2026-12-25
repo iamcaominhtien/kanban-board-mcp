@@ -48,10 +48,8 @@ fn restore_comments(md: &str, open: &str, keep: impl Fn(&str) -> bool) -> String
             continue;
         }
         let body = &md[start + open.len()..];
-        let Some((end, close)) = ["-->", "--&gt;"]
-            .iter()
-            .filter_map(|c| body.find(c).map(|i| (i, c.len())))
-            .min_by_key(|x| x.0)
+        let Some((end, close)) =
+            ["-->", "--&gt;"].iter().filter_map(|c| body.find(c).map(|i| (i, c.len()))).min_by_key(|x| x.0)
         else {
             continue;
         };
@@ -1116,13 +1114,19 @@ impl Writer {
         } else {
             ("- ".to_string(), false)
         };
+        // a task of a numbered list: its box stands after the number, and what is under it lines up with the number
+        let task_box = match attr(node, "checked").as_bool() {
+            Some(true) if ty(node) == "listItem" => "[x] ",
+            Some(false) if ty(node) == "listItem" => "[ ] ",
+            _ => "",
+        };
         let Some((first, rest)) = c.split_first() else {
-            return prefix;
+            return prefix + task_box;
         };
         let main = self.render_nodes(std::slice::from_ref(first), Some(node), "", level);
         // an empty bullet item is `-` alone: `- ` with nothing after it does not start a list
         let prefix = if self.annotated && main.is_empty() && prefix == "- " { "-".to_string() } else { prefix };
-        let mut out = format!("{prefix}{main}");
+        let mut out = format!("{prefix}{task_box}{main}");
         let indent = if align && js_len(&prefix) > 2 { " ".repeat(js_len(&prefix)) } else { "  ".to_string() };
         for (k, ch) in rest.iter().enumerate() {
             let body = self.render(ch, Some(node), k + 1, level);

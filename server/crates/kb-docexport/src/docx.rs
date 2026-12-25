@@ -783,6 +783,10 @@ impl<'a> Writer<'a> {
                         );
                     } else {
                         p = p.numbering(NumberingId::new(ctx.num), IndentLevel::new(ctx.level));
+                        // a task of a numbered list: its box after the number
+                        if let Some(done) = item["attrs"]["checked"].as_bool() {
+                            p = p.add_run(Run::new().add_text(if done { "☑ " } else { "☐ " }));
+                        }
                     }
                     let p = self.text_block(p, child);
                     out.push(Child::P(p));

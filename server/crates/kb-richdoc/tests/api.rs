@@ -376,7 +376,10 @@ fn comments_somebody_wrote_are_kept_as_written() {
 
 #[test]
 fn the_annotated_view_keeps_a_comment_readable_without_turning_it_into_a_marker() {
-    let doc = markdown_to_doc("Type <!-- column --> now <!-- n_1 -->.\n\n<!-- column -->\n\n<!-- keep me -->", &mut SeqIds(1));
+    let doc = markdown_to_doc(
+        "Type <!-- column --> now <!-- n_1 -->.\n\n<!-- column -->\n\n<!-- keep me -->",
+        &mut SeqIds(1),
+    );
     let view = doc_to_annotated(&doc);
     assert!(view.contains("Type <!-- column --> now <!-- n_1 -->."), "{view}");
     assert!(view.contains("\\<!-- column -->"), "alone on its line it would be a marker: {view}");

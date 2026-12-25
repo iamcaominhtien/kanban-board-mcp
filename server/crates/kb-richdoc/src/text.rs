@@ -96,7 +96,18 @@ fn block(node: &Value, depth: usize) -> Vec<String> {
             v.extend(blocks(children(node), depth + 1));
             v
         }
-        "bulletList" | "orderedList" => children(node).iter().flat_map(|li| item(li, "- ", depth + 1)).collect(),
+        "bulletList" | "orderedList" => children(node)
+            .iter()
+            .flat_map(|li| {
+                // a task of a numbered list says so, as one of a task list does
+                let prefix = match attr(li, "checked").and_then(Value::as_bool) {
+                    Some(true) => "- [x] ",
+                    Some(false) => "- [ ] ",
+                    None => "- ",
+                };
+                item(li, prefix, depth + 1)
+            })
+            .collect(),
         "taskList" => children(node)
             .iter()
             .flat_map(|li| {

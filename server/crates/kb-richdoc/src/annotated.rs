@@ -138,7 +138,7 @@ fn typed_value(text: &str, quoted: bool, spec: &AttrSpec) -> Option<Value> {
         }
     }
     match &spec.ty {
-        AttrType::Boolean => match text {
+        AttrType::Boolean | AttrType::BooleanOrNull => match text {
             "true" => Some(Value::Bool(true)),
             "false" => Some(Value::Bool(false)),
             _ => None,
@@ -439,7 +439,7 @@ fn markdown_held(node_type: &str) -> &'static [&'static str] {
         "heading" => &["level"],
         "codeBlock" => &["language"],
         "orderedList" => &["start", "type"],
-        "taskItem" => &["checked"],
+        "taskItem" | "listItem" => &["checked"],
         "image" => &["src", "alt", "title", "width"],
         "callout" => &["kind"],
         "diagram" | "sketch" => &["id", "label"],

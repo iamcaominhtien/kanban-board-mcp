@@ -124,6 +124,22 @@
   color: var(--color-text-sec);
   text-decoration: line-through;
 }
+/* a task of a numbered list: the number stays, the box stands before the words */
+.dk-editor li.dk-numtask > input[type='checkbox'] {
+  float: left;
+  margin: 0.35em 8px 0 0;
+  width: 16px;
+  height: 16px;
+  accent-color: #2e6f40;
+  cursor: pointer;
+}
+.dk-editor li.dk-numtask > div {
+  overflow: hidden;
+}
+.dk-editor li.dk-numtask[data-checked='true'] > div > p {
+  color: var(--color-text-sec);
+  text-decoration: line-through;
+}
 .dk-editor blockquote {
   margin: 0 0 14px;
   padding: 2px 0 2px 16px;

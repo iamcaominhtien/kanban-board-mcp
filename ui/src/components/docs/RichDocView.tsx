@@ -681,9 +681,22 @@ function block(node: Node, r: Render, key: string): ReactNode {
       );
     }
     case 'listItem':
-      return (
+      // a task of a numbered list keeps its number, with the box before its words
+      return a.checked == null ? (
         <li key={key} {...blockAttrs(node, r)}>
           {children(node, r, key)}
+        </li>
+      ) : (
+        <li key={key} {...blockAttrs(node, r)}>
+          <div style={{ float: 'left', marginRight: 8 }}>
+            <Checkbox checked={!!a.checked} />
+          </div>
+          <div
+            className="dk-task-body"
+            style={{ overflow: 'hidden', ...(a.checked ? { color: '#5B6B60', textDecoration: 'line-through' } : {}) }}
+          >
+            {children(node, r, key)}
+          </div>
         </li>
       );
     case 'taskList':

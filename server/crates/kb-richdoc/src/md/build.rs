@@ -181,6 +181,16 @@ fn decode_code_point(v: u32) -> char {
     char::from_u32(mapped).unwrap_or('\u{fffd}')
 }
 
+/// `^\[([ xX])\][ \t]*\n?$`: whether it is ticked.
+fn bare_box(raw: &str) -> Option<bool> {
+    let line = raw.strip_suffix('\n').unwrap_or(raw).trim_end_matches([' ', '\t']);
+    match line {
+        "[ ]" => Some(false),
+        "[x]" | "[X]" => Some(true),
+        _ => None,
+    }
+}
+
 /// `isTaskItem` on a list item's source: (checked).
 fn is_task_item(raw: &str) -> Option<bool> {
     let t = crate::chars::trim_start(raw);
@@ -439,7 +449,7 @@ impl Builder<'_> {
 
     fn plain_list(&mut self, l: &List, items: &[&super::token::ListItem]) -> Value {
         if l.ordered {
-            let content = items.iter().map(|it| self.ordered_item(&it.tokens)).collect();
+            let content = items.iter().map(|it| self.numbered_item(it)).collect();
             let mut attrs = Map::new();
             // `token.start || 1`: 0 reads as 1
             if l.start != 1.0 && l.start != 0.0 && !l.start.is_nan() {
@@ -483,6 +493,35 @@ impl Builder<'_> {
             content.push(paragraph(Vec::new()));
         }
         node("listItem", None, Some(content))
+    }
+
+    /// A numbered item (the UI's `asNumbered`): the list item, ticked or not when its line starts with a box.
+    fn numbered_item(&mut self, it: &super::token::ListItem) -> Value {
+        // an item that only holds a list of several is that list, not its words
+        let mut node = match it.tokens.as_slice() {
+            [only @ Block::List(l)] if l.items.len() > 1 => {
+                let content = self.parse_tokens(std::slice::from_ref(only), true);
+                node("listItem", None, Some(content))
+            }
+            _ => self.list_item(it),
+        };
+        // a box with nothing after it, which `marked` does not take for a task
+        let bare = match it.tokens.first() {
+            Some(Block::Text { raw, .. } | Block::Paragraph { raw, .. }) if it.task.is_none() => bare_box(raw),
+            _ => None,
+        };
+        let checked = it.task.or(bare);
+        let Some(content) = node["content"].as_array_mut() else { return node };
+        if bare.is_some() {
+            content[0] = paragraph(Vec::new());
+        } else if content.first().is_none_or(|c| c["type"] != "paragraph") {
+            // an item starts with a line of words: a code block on the marker's own line goes under an empty one
+            content.insert(0, paragraph(Vec::new()));
+        }
+        if let Some(checked) = checked {
+            node["attrs"] = json!({"checked": checked});
+        }
+        node
     }
 
     /// `parseListItems` of the OrderedList extension.
