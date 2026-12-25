@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useAppCommand } from '../../utils/appCommands';
 import { CaptureContext, type CapturePrefill } from './captureContext';
 import { pickedText, prefillFrom } from './ideaSource';
@@ -11,6 +11,25 @@ export { useIdeaCapture } from './captureContext';
 function isTyping(target: EventTarget | null): boolean {
   const el = target as HTMLElement | null;
   return !!el?.tagName && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable);
+}
+
+/** Where the keyboard was working when Quick add was asked for: the text of an editor, the place, or the dialog. */
+function workPlace(): HTMLElement | null {
+  const at = window.getSelection()?.anchorNode ?? document.activeElement;
+  const el = at instanceof Element ? at : at?.parentElement;
+  return el?.closest<HTMLElement>('[contenteditable="true"], [data-idea-source], [role="dialog"]') ?? null;
+}
+
+/**
+ * Gives the keyboard back once Quick add has gone, when the button that opened it went too: Tab then goes on from the
+ * text, or in the dialog that is still open, not from the start of the page.
+ */
+function comeBack(to: HTMLElement | null) {
+  if (document.activeElement && document.activeElement !== document.body) return;
+  const el = to?.isConnected ? to : Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"]')).pop();
+  if (!el) return;
+  if (!el.hasAttribute('tabindex') && !el.isContentEditable) el.tabIndex = -1;
+  el.focus({ preventScroll: true });
 }
 
 /**
@@ -29,8 +48,12 @@ export function IdeaCaptureProvider({
 }) {
   const [prefill, setPrefill] = useState<CapturePrefill | null>(null);
   const [claims, setClaims] = useState(0);
+  const from = useRef<HTMLElement | null>(null);
   // an open Quick add keeps what is written in it
-  const open = useCallback((p?: CapturePrefill) => setPrefill((now) => now ?? p ?? {}), []);
+  const open = useCallback((p?: CapturePrefill) => {
+    from.current = workPlace();
+    setPrefill((now) => now ?? p ?? {});
+  }, []);
   const claim = useCallback(() => {
     setClaims((n) => n + 1);
     return () => setClaims((n) => n - 1);
@@ -83,7 +106,10 @@ export function IdeaCaptureProvider({
         <QuickAdd
           prefill={prefill}
           defaultProjectId={projectId}
-          onClose={() => setPrefill(null)}
+          onClose={() => {
+            setPrefill(null);
+            window.setTimeout(() => comeBack(from.current), 0);
+          }}
           onOpenIdea={onOpenIdea}
         />
       )}
