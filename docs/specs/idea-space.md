@@ -77,7 +77,7 @@ They use the project's Board AI member, so its limits, permissions and cost disp
 
 ## Where it differs from the boards
 
-Every board was compared with the app in both themes; the side by side pictures are in `docs/ui-audit/2026-12-idea-space/compare/`, and the gap list next to them gives each row its state.
+Every board was compared with the app in both themes; side by side pictures of every board of screens and states (not the text-only rule boards) are in `docs/ui-audit/2026-12-idea-space/compare/`, and the gap list next to them gives each row its state.
 
 Decided in the plan:
 
@@ -94,14 +94,18 @@ Choices the build made:
 - **All projects and No project lists** show the project instead of Demand and Ticket; a promoted idea keeps its ticket chip beside the title. The filter row stays, though board 06 draws none.
 - **Archived ideas in Stages** open from an "Archived" button in the header, not from the filter chips, because Stages has none.
 - **Quick add** opens with `Alt+N` anywhere and with `C` inside Idea Space. Suggested tags are pressed to be added. The picture view also offers "Canvas" and "Details".
-- **Somebody else writing** on the page is named while they type (kept in the server's memory only, for 20 seconds after their last key); a person with view access only is never named, and the local user with no name shows as "Someone else".
+- **Somebody else writing** on the page is named while they type (kept in the server's memory only, until about half a minute after their last key); a person with view access only is never named, and the local user with no name shows as "Someone else".
 - **"Make idea"** on a Docs highlight is a button of the highlight card, not of a dark bar.
 - **Triage** advice has "Ask again" and names its team; the Park dialog has a note field, which "Back from parked" quotes.
 - **A ticket in an AI answer** is a small chip with the key, and a typed answer offers no "Create test ticket".
 - **Activity** also lists votes and research log entries. After an author in the log only "Owner" or "Admin" is shown. The log composer also has sketch, diagram and picture buttons.
 - **A diagram** on the page keeps a "Text summary" row for people who cannot see it.
 - **Settings**, under Team, says "The first team of this project that is not paused": idea turns are read-only whatever the team's Permission mode.
-- **Headers** show the app's notifications bell.
+- **Promoting into another project**, or an idea with no project, uses the Project picker inside the Promote dialog, not the two small dialogs of board 12.
+- **Small state differences:** the delete question of a log entry says more than the board, "The folder is gone" has another icon, and an empty log shows the composer open.
+- **Headers** show the app's notifications bell. With the log, workspace or activity open, "Park" and "⋯" are not there, so the tool icons move.
+- **"Ask about ideas"** is docked beside the list, not over it, and list cells wrap while it is open.
+- **Triage** advice leaves the quote and the duplicate card under it, and Quick add with a similar idea also shows its related ticket and status.
 - **Promote** carries evidence in the ticket's description, which is what the ticket page lists as attachments and links: files, pictures, links, sketches and diagrams under "Attachments from the idea" (a piece the page already shows is not listed twice; a file that is only a workspace path is named, not linked), and notes, comments and tickets under "Notes and comments from the idea". A ticket kept as evidence also becomes a "relates to" link when it is in the same project. Sub-tickets carry none of this. After an idea ships, its page asks Validated, Disproved or Not sure for each open assumption.
 - **Weekly grooming** is not a ticket schedule: AI Schedules run an AI member on a ticket, so the digest has its own hourly check instead; a written digest shows on the List and in the Inbox of the project (not under All projects), and nobody is notified. Before there is one, only the Inbox says whether grooming is on, and offers to turn it on.
 - **Open questions** of the design: "Ready" needs every high-impact assumption validated; the workspace folder follows the retention you pick (default: while open, then 30 days after it is closed); no price is shown for an AI action before a run has reported one.
