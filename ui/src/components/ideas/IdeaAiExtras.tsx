@@ -1,7 +1,9 @@
 import { useRef, useState, useLayoutEffect } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   ADVICE_CHUNK,
   useAdviceState,
+  readAdvice,
   useAskIdeas,
   useIdeaAdvice,
   useIdeaAiStatus,
@@ -18,6 +20,7 @@ import { ideaRuleError, useCreateTestTicket, useMergeIdea, useMoveIdea } from '.
 import { FooterNote, ModalShell, Spacer } from '../docs/docsShared';
 import { useProjectRights } from './ideaRights';
 import { dateIn, shortDate, demandLine } from './ideaShared';
+import type { Undoable } from './ideaUndo';
 import { STAGE_LABELS, type IdeaScope, type IdeaStage, type SimilarItem } from '../../types/idea';
 import { openIdeaSource } from './ideaSource';
 import { MarkdownRenderer } from '../MarkdownRenderer';
@@ -142,10 +145,12 @@ function BulkAcceptDialog({
   items,
   titles,
   onClose,
+  onDecided,
 }: {
   items: IdeaAdvice[];
   titles: Record<string, string>;
   onClose: () => void;
+  onDecided?: (what: Undoable) => void;
 }) {
   const toast = useToast();
   const move = useMoveIdea();
@@ -158,20 +163,28 @@ function BulkAcceptDialog({
   async function accept() {
     setBusy(true);
     const failed: string[] = [];
+    const moved: Undoable['ideas'] = [];
     let done = 0;
     for (const a of items) {
       try {
-        if (a.action === 'merge' && a.targetId)
+        if (a.action === 'merge' && a.targetId) {
           await merge.mutateAsync({ id: a.ideaId, from: 'inbox', intoId: a.targetId });
-        else if (a.action === 'park')
-          await move.mutateAsync({
-            id: a.ideaId,
-            from: 'inbox',
-            to: 'parked',
-            parkUntil: dateIn(a.parkDays ?? 30),
-            via: 'Park',
+          onDecided?.({
+            kind: 'merge',
+            did: 'Merge',
+            targetId: a.targetId,
+            message: `Merged “${title(a)}”`,
+            ideas: [{ id: a.ideaId, title: title(a), at: null }],
+            when: Date.now(),
           });
-        else await move.mutateAsync({ id: a.ideaId, from: 'inbox', to: 'exploring', via: 'Keep' });
+        } else {
+          const to =
+            a.action === 'park'
+              ? ({ to: 'parked', parkUntil: dateIn(a.parkDays ?? 30), via: 'Park' } as const)
+              : ({ to: 'exploring', via: 'Keep' } as const);
+          const after = await move.mutateAsync({ id: a.ideaId, from: 'inbox', ...to });
+          moved.push({ id: a.ideaId, title: title(a), at: after.stageChangedAt });
+        }
         state.mutate({ id: a.id, state: 'accepted' });
         done += 1;
       } catch (e) {
@@ -179,6 +192,15 @@ function BulkAcceptDialog({
       }
     }
     setBusy(false);
+    // the moves are one decision: one Undo (or Z) takes them all back
+    if (moved.length)
+      onDecided?.({
+        kind: 'move',
+        did: 'Move',
+        message: `Accepted ${moved.length} suggestion${moved.length === 1 ? '' : 's'}`,
+        ideas: moved,
+        when: Date.now(),
+      });
     if (done) toast.success(`Accepted ${done} suggestion${done === 1 ? '' : 's'}`);
     if (failed.length) setErrors(failed);
     else onClose();
@@ -255,11 +277,14 @@ export function AdviceBar({
   projectId,
   ideaIds,
   onOpenSettings,
+  onDecided,
   titles = {},
 }: {
   projectId: string | null;
   ideaIds: string[];
   onOpenSettings?: () => void;
+  /** Told of what a bulk accept did, so that it can be undone. */
+  onDecided?: (what: Undoable) => void;
   /** Idea titles by id, for the moves listed by "Accept Merge and Park". */
   titles?: Record<string, string>;
 }) {
@@ -270,6 +295,7 @@ export function AdviceBar({
   const [bulk, setBulk] = useState(false);
   const [failure, setFailure] = useState<AdviceFailure | null>(null);
   const [done, setDone] = useState(0);
+  const qc = useQueryClient();
   // one request at a time, also for two clicks in the same instant
   const asking = useRef(false);
   if (!status || !adviceShown(status)) return null;
@@ -299,6 +325,15 @@ export function AdviceBar({
     } finally {
       asking.current = false;
     }
+  }
+
+  /** Try again: what was read before the answer was lost is shown, not paid for again. */
+  async function retry(ids: string[]) {
+    const read = await readAdvice(ids).catch((): IdeaAdvice[] => []);
+    const unread = ids.filter((id) => !read.some((a) => a.ideaId === id && !a.stale));
+    if (unread.length) return ask(unread);
+    setFailure(null);
+    await qc.invalidateQueries({ queryKey: ['ideas', 'ai'] });
   }
 
   let line = `${member} can read the ${ideaIds.length === 1 ? 'new idea' : `${ideaIds.length} new ideas`} and suggest Keep, Park, Merge or Archive.`;
@@ -345,7 +380,9 @@ export function AdviceBar({
                 : 'Get advice'}
             </button>
           )}
-          {bulk && <BulkAcceptDialog items={bulkItems} titles={titles} onClose={() => setBulk(false)} />}
+          {bulk && (
+            <BulkAcceptDialog items={bulkItems} titles={titles} onClose={() => setBulk(false)} onDecided={onDecided} />
+          )}
         </div>
       )}
       {failure && toRetry.length > 0 && (
@@ -354,7 +391,7 @@ export function AdviceBar({
           {...failure}
           byHand
           busy={request.isPending}
-          onRetry={on ? () => void ask(toRetry) : undefined}
+          onRetry={on ? () => void retry(toRetry) : undefined}
         />
       )}
     </>

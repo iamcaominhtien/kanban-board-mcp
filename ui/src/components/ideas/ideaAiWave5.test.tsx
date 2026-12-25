@@ -220,6 +220,21 @@ describe('Triage advice (IAI-1)', () => {
       ),
     );
   });
+
+  it('tells what a bulk accept did, so that it can be undone', async () => {
+    adviceRows = [advice({ ideaId: 'IDEA-1', action: 'park' }), advice({ id: 'a2', ideaId: 'IDEA-2', action: 'keep' })];
+    http.post.mockImplementation(() => ok(idea({ stageChangedAt: '2026-01-01T00:00:00Z' })));
+    const decided = vi.fn();
+    wrap(<AdviceBar projectId="p1" ideaIds={['IDEA-1', 'IDEA-2']} onDecided={decided} />);
+    fireEvent.click(await screen.findByTestId('bulk-accept'));
+    fireEvent.click(screen.getByTestId('bulk-accept-confirm'));
+    await waitFor(() => expect(decided).toHaveBeenCalledTimes(1));
+    expect(decided.mock.calls[0][0]).toMatchObject({
+      kind: 'move',
+      message: 'Accepted 2 suggestions',
+      ideas: [{ id: 'IDEA-1' }, { id: 'IDEA-2' }],
+    });
+  });
 });
 
 describe('Ask about ideas: answer actions (IAI-3)', () => {

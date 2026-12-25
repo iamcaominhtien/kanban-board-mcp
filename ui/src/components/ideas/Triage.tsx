@@ -117,6 +117,13 @@ export function Triage({
     },
   });
 
+  // a bulk accept of advice is taken back like any other decision
+  const remember = (done: Undoable) => {
+    decided.current.push(done);
+    setLast(done);
+    setSorted((n) => n + done.ideas.length);
+  };
+
   useEffect(() => {
     if (!last) return;
     const timer = setTimeout(() => setLast(null), UNDO_MS);
@@ -341,6 +348,7 @@ export function Triage({
               ideaIds={ideas.filter((i) => i.canEdit).map((i) => i.id)}
               titles={Object.fromEntries(ideas.map((i) => [i.id, i.title]))}
               onOpenSettings={onOpenSettings}
+              onDecided={remember}
             />
           )}
           <div className="is-inbox-scroll" ref={listRef}>
