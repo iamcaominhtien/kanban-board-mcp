@@ -543,8 +543,25 @@ describe('comments stay in place and typed signs stay (gh-428)', () => {
       expect(canon(back)).toEqual(canon(doc));
   });
 
-  it('writes a sign that opens nothing as before', () => {
-    expect(docToMarkdown(page(p('costs \\$5 and $6, C:\\== x')))).toBe('costs \\\\$5 and $6, C:\\\\== x');
+  it.each([
+    ['bold', p('a \\$x ', text('y', 'bold'), ' z$ b')],
+    ['a link', p('\\$x ', text('y', { type: 'link', attrs: { href: 'https://x.io' } }), ' z$')],
+    ['a highlight', p('a \\==x ', text('y', 'bold'), ' z== b')],
+    ['a backslash before bold', p('\\', text('$x$', 'bold'))],
+    ['a formula after', p('\\$5', { type: 'mathInline', attrs: { latex: 'z' } })],
+    ['the display form', p('\\$$ x $$')],
+  ])('keeps typed signs with %s between them', (_, block) => {
+    const doc = page(block);
+    expect(canon(markdownToDoc(docToMarkdown(doc)))).toEqual(canon(doc));
+  });
+
+  it('leaves a web address written as words, and code, as they are', () => {
+    const md = docToMarkdown(page(p('\\==h== https://x.io/?a==b&c=$d ', text('echo \\$HOME', 'code'))));
+    expect(md).toContain('https://x.io/?a==b&c=$d `echo \\$HOME`');
+  });
+
+  it('writes a block with no sign typed after a backslash as before', () => {
+    expect(docToMarkdown(page(p('costs $5, a == b'), p('C:\\ x')))).toBe('costs $5, a == b\n\nC:\\\\ x');
   });
 
   it.each(['te <!-- c --> | a | b |', 'te<!-- c -->| a | b |', 'text <!-- c --> more <!-- d --> | a | b |'])(

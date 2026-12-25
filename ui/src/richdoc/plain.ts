@@ -30,25 +30,24 @@ export function escapeMarkdownText(text: string): string {
   return text.replace(/([\\`*_[\]~])/g, '\\$1');
 }
 
-/** A formula from a `$`, as the reader takes it (no space inside the delimiters, no digit after the closing one). */
-const FORMULA = /^\$(?!\s|\$)((?:\\.|[^$\\\n])+?)(?<!\s)\$(?!\d)/;
-/** A highlight from a `==`, as the reader takes it. */
-const MARKED = /^==[^=]+==/;
+/** A web address written as plain text (kept as it is), or a `$`, or a `=` of a `==`. */
+const SIGNS = /((?:https?:\/\/|www\.)\S*)|\$|=(?==)|(?<==)=/g;
 
 /**
- * Keeps a typed `\$` or `\==` as text. The writer escapes the backslash but leaves the sign, so the reader would take
- * it for the start of a formula or a highlight and the signs would be gone from the page. When that would happen, every
- * `$` and every `==` of the text is escaped too: escaping one alone can let another open over words it did not reach
- * before. Any other text is returned as it is.
- * @param escaped - A text already escaped by the writer: a backslash before `$` or `=` is one the person typed.
+ * Keeps a typed `\$` or `\==` as text. The writer escapes a backslash but leaves the sign, so the reader would take it
+ * for the start of a formula or a highlight and the signs would be gone from the page. In a block where a `$` or `==`
+ * was typed after a backslash, every such sign is escaped too: what a sign opens can reach over formatting and chips,
+ * and escaping one alone can let another open. A web address written as words is left alone, as is any other block.
+ * @param escaped - One text of the block, already escaped by the writer.
+ * @param typed - The words of the whole block as they were typed, code left out.
  */
-export function keepTypedSigns(escaped: string): string {
-  const opens = (sign: string, rule: RegExp) =>
-    [...escaped.matchAll(new RegExp(`(?<=\\\\)[${sign}]+`, 'g'))].some((run) =>
-      [...run[0]].some((_, i) => rule.test(escaped.slice(run.index + i))),
-    );
-  if (!opens('$', FORMULA) && !opens('=', MARKED)) return escaped;
-  return escaped.replace(/\$|=(?==)|(?<==)=/g, '\\$&');
+export function keepTypedSigns(escaped: string, typed: string): string {
+  const dollars = typed.includes('\\$');
+  const equals = typed.includes('\\==');
+  if (!dollars && !equals) return escaped;
+  return escaped.replace(SIGNS, (sign: string, address?: string) =>
+    !address && (sign === '$' ? dollars : equals) ? `\\${sign}` : sign,
+  );
 }
 
 /** Whether a table has a cell spanning more than one column or row. */

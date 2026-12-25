@@ -1,4 +1,4 @@
-import { InputRule, type AnyExtension } from '@tiptap/core';
+import { InputRule, type AnyExtension, type JSONContent } from '@tiptap/core';
 import { Markdown, MarkdownManager } from '@tiptap/markdown';
 import { marked } from 'marked';
 import { openCommentStaysWords } from '../../../../richdoc/htmlComments';
@@ -102,9 +102,16 @@ const manager = MarkdownManager.prototype as unknown as { isUnrecognizedHtml: (h
 manager.isUnrecognizedHtml = (html: string) => [...html.matchAll(TAG)].some((m) => !KEPT_HTML.has(m[1].toLowerCase()));
 
 // a typed `\$` or `\==` stays text: the manager escapes the backslash only, and has no option for the sign
-const writer = MarkdownManager.prototype as unknown as { escapeMarkdownSyntax: (text: string) => string };
-const usualEscape = writer.escapeMarkdownSyntax;
-writer.escapeMarkdownSyntax = (text: string) => keepTypedSigns(usualEscape(text));
+type Encode = (text: string, node: JSONContent, parent?: JSONContent) => string;
+const writer = MarkdownManager.prototype as unknown as { encodeTextForMarkdown: Encode };
+const usualEncode = writer.encodeTextForMarkdown;
+const isCode = (n: JSONContent) => n.type === 'codeBlock' || !!n.marks?.some((m) => m.type === 'code');
+writer.encodeTextForMarkdown = function (this: unknown, text, node, parent) {
+  const out = usualEncode.call(this, text, node, parent);
+  if (isCode(node) || (parent && isCode(parent))) return out;
+  const block = parent?.content ?? [node];
+  return keepTypedSigns(out, block.map((n) => (isCode(n) ? ' ' : (n.text ?? ''))).join(''));
+};
 
 // the editors read Markdown with the shared `marked`, so this holds for a page read and for text pasted
 marked.use(openCommentStaysWords);
