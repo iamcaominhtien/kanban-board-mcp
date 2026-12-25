@@ -762,7 +762,8 @@ impl Builder<'_> {
                     out.extend(apply_mark(inner, &json!({"type": "highlight"})));
                 }
                 Inline::Link { href, title, tokens: c } => {
-                    let inner = self.parse_inline(c);
+                    let mut inner = self.parse_inline(c);
+                    keep_picture_address(&mut inner, href);
                     out.extend(apply_mark(inner, &json!({"type": "link", "attrs": {"href": href, "title": title}})));
                 }
                 Inline::Codespan(text) => {
@@ -839,6 +840,15 @@ fn closes(raw: &str, tag: &str) -> bool {
         return false;
     }
     !r[tag.len()..].chars().next().is_some_and(crate::chars::is_word)
+}
+
+/// A link's mark goes onto words only, so a linked picture without words would lose its address: it is written after
+/// the picture, as the editor's readers do.
+fn keep_picture_address(content: &mut Vec<Value>, href: &str) {
+    let words = content.iter().any(|n| n["type"] == "text" && n["text"].as_str().is_some_and(|t| !trim(t).is_empty()));
+    if !href.is_empty() && !words && content.iter().any(|n| n["type"] == "image") {
+        content.push(text_node(href.to_string()));
+    }
 }
 
 /// `applyMarkToContent`: the mark is added to every text node (inline atoms keep theirs).
