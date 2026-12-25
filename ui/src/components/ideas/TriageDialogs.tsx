@@ -45,6 +45,22 @@ function moved(did: 'Keep' | 'Park' | 'Archive', message: string, idea: Subject,
 }
 
 /**
+ * Why a decision was refused. Somebody else moving the idea ends the dialog: it names the idea, and the button that
+ * decides goes off.
+ */
+function useRefusal(title: string) {
+  const [error, setError] = useState<string | null>(null);
+  const [over, setOver] = useState(false);
+  const refuse = (e: unknown) => {
+    const { code, message } = ideaRuleError(e);
+    const gone = code === 'moved_since';
+    setOver(gone);
+    setError(gone ? `${message.replace(/^It\b/, `“${title}”`)}. Nothing was changed.` : message);
+  };
+  return { error, over, setError, refuse };
+}
+
+/**
  * The frame of the four decisions (design/images/idea-capture-triage/06): the question, its fields, Cancel and the
  * decision. Enter decides from anywhere but another button, a list or a note, so a decision needs no mouse.
  */
@@ -457,7 +473,7 @@ export function KeepDialog({ idea, onClose, onDone }: DialogProps) {
   const [projectId, setProjectId] = useState<string | null>(idea.projectId);
   // null: not touched yet, so what is suggested shows
   const [picked, setPicked] = useState<string[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { error, over, setError, refuse } = useRefusal(idea.title);
   const [suggest, setSuggest] = useState(false);
   const ai = useIdeaAiStatus(projectId).data;
   const aiOn = ai?.state === 'on';
@@ -480,7 +496,7 @@ export function KeepDialog({ idea, onClose, onDone }: DialogProps) {
       onDone(moved('Keep', `Kept “${idea.title}”`, idea, kept));
       if (suggest && aiOn) void suggestOnKeep(idea.id, idea.title);
     } catch (e) {
-      setError(ideaRuleError(e).message);
+      refuse(e);
     }
   }
 
@@ -489,7 +505,7 @@ export function KeepDialog({ idea, onClose, onDone }: DialogProps) {
       title="Keep this idea"
       subtitle="It moves to Exploring. You can open the page right away."
       action="Keep"
-      disabled={move.isPending}
+      disabled={move.isPending || over}
       error={error}
       onSubmit={submit}
       onClose={onClose}
@@ -541,7 +557,7 @@ export function ParkDialog({ idea, days = PARK_MONTH, onClose, onDone }: DialogP
   const [date, setDate] = useState(dateIn(days));
   const dateRef = useRef<HTMLInputElement>(null);
   const [note, setNote] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const { error, over, setError, refuse } = useRefusal(idea.title);
 
   async function submit() {
     setError(null);
@@ -556,7 +572,7 @@ export function ParkDialog({ idea, days = PARK_MONTH, onClose, onDone }: DialogP
       });
       onDone(moved('Park', `Parked “${idea.title}” until ${shortDate(date)}`, idea, parked));
     } catch (e) {
-      setError(ideaRuleError(e).message);
+      refuse(e);
     }
   }
 
@@ -566,7 +582,7 @@ export function ParkDialog({ idea, days = PARK_MONTH, onClose, onDone }: DialogP
       subtitle="For good ideas at a bad time."
       action="Park"
       icon="bars"
-      disabled={move.isPending || !date}
+      disabled={move.isPending || !date || over}
       error={error}
       onSubmit={submit}
       onClose={onClose}
@@ -639,7 +655,7 @@ export function ArchiveDialog({ idea, onClose, onDone }: DialogProps) {
   const move = useMoveIdea();
   const [reason, setReason] = useState<ArchiveReason>('already_exists');
   const [note, setNote] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const { error, over, setError, refuse } = useRefusal(idea.title);
 
   async function submit() {
     setError(null);
@@ -654,7 +670,7 @@ export function ArchiveDialog({ idea, onClose, onDone }: DialogProps) {
       });
       onDone(moved('Archive', `Archived “${idea.title}”`, idea, archived));
     } catch (e) {
-      setError(ideaRuleError(e).message);
+      refuse(e);
     }
   }
 
@@ -665,7 +681,7 @@ export function ArchiveDialog({ idea, onClose, onDone }: DialogProps) {
       action="Archive"
       icon="archive"
       danger
-      disabled={move.isPending}
+      disabled={move.isPending || over}
       error={error}
       onSubmit={submit}
       onClose={onClose}
@@ -732,7 +748,7 @@ export function MergeDialog({ idea, suggested, onClose, onDone }: DialogProps & 
   const pick = useIdea(suggested?.id ?? null).data;
   const [q, setQ] = useState('');
   const [picked, setPicked] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { error, over, setError, refuse } = useRefusal(idea.title);
   const listRef = useRef<HTMLDivElement>(null);
   const searching = q.trim().length > 1;
   const similarQuery = useSimilar(`${idea.title} ${idea.body || idea.description}`, {
@@ -784,7 +800,7 @@ export function MergeDialog({ idea, suggested, onClose, onDone }: DialogProps & 
         when: Date.now(),
       });
     } catch (e) {
-      setError(ideaRuleError(e).message);
+      refuse(e);
     }
   }
 
@@ -802,7 +818,7 @@ export function MergeDialog({ idea, suggested, onClose, onDone }: DialogProps & 
       subtitle="Also works across Inbox and active ideas."
       action="Merge"
       icon="merge"
-      disabled={!target || stale || merge.isPending}
+      disabled={!target || stale || merge.isPending || over}
       ownFocus
       error={error}
       onSubmit={submit}

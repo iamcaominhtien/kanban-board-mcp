@@ -42,25 +42,54 @@ pub fn digest_out(d: &idea_digest::Model) -> Map<String, Value> {
     out
 }
 
-/// Takes out of a digest's findings what there is nothing left to open: ideas deleted since it was written.
+/// Takes out of a digest what there is nothing left to open: ideas deleted since it was written, their names too.
 ///
 /// # Errors
 /// When the database cannot be read.
 pub async fn drop_gone_targets(session: &Session, digest: &mut Map<String, Value>) -> Result<(), DbErr> {
-    let Some(items) = digest.get_mut("items").and_then(Value::as_array_mut) else { return Ok(()) };
-    for item in items {
-        let Some(targets) = item.get_mut("targets").and_then(Value::as_array_mut) else { continue };
-        let mut kept = Vec::with_capacity(targets.len());
-        for target in targets.drain(..) {
-            let gone = target["type"] == "idea"
-                && idea_ticket::Entity::find_by_id(target["id"].as_str().unwrap_or("")).one(session).await?.is_none();
-            if !gone {
-                kept.push(target);
+    let mut names: Vec<String> = Vec::new();
+    if let Some(items) = digest.get_mut("items").and_then(Value::as_array_mut) {
+        for item in items {
+            let mut gone_here: Vec<String> = Vec::new();
+            let Some(targets) = item.get_mut("targets").and_then(Value::as_array_mut) else { continue };
+            let mut kept = Vec::with_capacity(targets.len());
+            for target in targets.drain(..) {
+                let gone = target["type"] == "idea"
+                    && idea_ticket::Entity::find_by_id(target["id"].as_str().unwrap_or(""))
+                        .one(session)
+                        .await?
+                        .is_none();
+                if gone {
+                    gone_here.extend(target["title"].as_str().filter(|t| !t.is_empty()).map(str::to_string));
+                } else {
+                    kept.push(target);
+                }
             }
+            *targets = kept;
+            if let Some(text) = item.get("text").and_then(Value::as_str) {
+                item["text"] = json!(unnamed(text, &gone_here));
+            }
+            names.extend(gone_here);
         }
-        *targets = kept;
+    }
+    if let Some(text) = digest.get("text").and_then(Value::as_str) {
+        let text = unnamed(text, &names);
+        digest.insert("text".into(), json!(text));
     }
     Ok(())
+}
+
+/// `text` with each of `titles` said as "a deleted idea", where it stands as a name in one of the findings' lists.
+fn unnamed(text: &str, titles: &[String]) -> String {
+    let mut out = text.to_string();
+    for title in titles {
+        for before in [": ", ", ", "; ", " / "] {
+            for after in [",", ";", " / ", "."] {
+                out = out.replace(&format!("{before}{title}{after}"), &format!("{before}a deleted idea{after}"));
+            }
+        }
+    }
+    out
 }
 
 /// The newest digest of a project (or of the ideas with no project).
@@ -390,6 +419,15 @@ pub async fn digest_loop() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_deleted_idea_is_not_named_and_no_other_name_is_touched() {
+        let text = "3 ideas are stale: Dark, Dark mode, Offline. 1 pair looks the same: Dark / Dark mode.";
+        assert_eq!(
+            unnamed(text, &["Dark".to_string()]),
+            "3 ideas are stale: a deleted idea, Dark mode, Offline. 1 pair looks the same: a deleted idea / Dark mode."
+        );
+    }
 
     fn at(text: &str) -> DateTime<chrono::FixedOffset> {
         DateTime::parse_from_rfc3339(text).expect("a time")
