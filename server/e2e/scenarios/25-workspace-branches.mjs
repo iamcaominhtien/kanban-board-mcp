@@ -207,13 +207,29 @@ export default {
       await p.keyboard.press('End');
       await p.keyboard.type('x');
       await dlg().getByRole('heading', { level: 2 }).click();
-      let saved = '';
-      for (let i = 0; i < 40 && !saved.includes('tailx'); i += 1) {
-        await p.waitForTimeout(250);
-        saved = (await (await p.request.get(`${base}/tickets/ALP-1`)).json()).description;
-      }
-      const want = '1. [ ] \n   ```js\n   const one = 1;\n   ```\n2. [ ] next\n\ntailx';
+      const savedWith = async (word) => {
+        let saved = '';
+        for (let i = 0; i < 40 && !saved.includes(word); i += 1) {
+          await p.waitForTimeout(250);
+          saved = (await (await p.request.get(`${base}/tickets/ALP-1`)).json()).description;
+        }
+        return saved;
+      };
+      // a task with no words is stored with a space above its code, so the code stays the task's own
+      const want = '1. [ ] &nbsp;\n   ```js\n   const one = 1;\n   ```\n2. [ ] next\n\ntailx';
+      const saved = await savedWith('tailx');
       if (saved !== want) throw new Error(`saved as ${JSON.stringify(saved)}`);
+      // read back: the code is inside the first task, the space is not shown as words, and saving again keeps it all
+      await dlg().getByRole('button', { name: 'Edit description' }).click();
+      await box.getByText('tailx', { exact: true }).click();
+      await box.locator('li').first().locator('pre', { hasText: 'const one = 1;' }).waitFor();
+      const shown = await box.innerText();
+      if (shown.includes('nbsp')) throw new Error(`shown as ${JSON.stringify(shown)}`);
+      await p.keyboard.press('End');
+      await p.keyboard.type('y');
+      await dlg().getByRole('heading', { level: 2 }).click();
+      const again = await savedWith('tailxy');
+      if (again !== `${want}y`) throw new Error(`saved again as ${JSON.stringify(again)}`);
       await tab('Workspace').click();
     });
     await s.step('Copy path puts the folder path on the clipboard', async () => {

@@ -11,6 +11,11 @@ const COMMENT = /<!--[\s\S]*?-->/g;
 /** Stands for the n-th comment: punctuation at both ends, as `<` and `>` are, so `**Note:**<!-- c -->` stays bold. */
 const hidden = (n: number) => `\u2E00\uE000${n}\u2E01`;
 const HIDDEN = /\u2E00\uE000(\d+)\u2E01/g;
+/**
+ * The length of what follows the first character of a placeholder, when `src` starts there, else 0. A block's `start`
+ * hook is given the Markdown from the second character on, and one that answers 0 would cut a placeholder apart.
+ */
+export const heldTail = (src: string) => /^\uE000\d+\u2E01/.exec(src)?.[0].length ?? 0;
 /** What a line starts with before its own words: quote marks, indentation and a list marker. */
 const PREFIX = /^(?:[ \t]*>)*[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?)?[ \t]*/;
 const FENCE = /^(`{3,}(?=[^`]*$)|~{3,})/;
@@ -64,6 +69,21 @@ export function hideComments(md: string): { md: string; restore: (doc: JSONConte
     const end = md.indexOf('\n', at);
     return end < 0 ? md.length : end;
   };
+  /** The break owed after a line that starts with a comment, added once the copying passes that line's end. */
+  let owed: { at: number; text: string } | null = null;
+  /** The Markdown not copied yet, up to `to`, with the break owed inside it. */
+  const upTo = (to: number) => {
+    if (!owed || owed.at > to) return md.slice(done, to);
+    const { at, text } = owed;
+    owed = null;
+    return md.slice(done, at) + text + md.slice(at, to);
+  };
+  /** Owes a break after the line that holds `at`, when words follow on the next one. */
+  const owe = (at: number, quote: string) => {
+    const rest = lineEnd(at);
+    const next = md.slice(rest + 1, lineEnd(rest + 1));
+    owed = rest < md.length && next.replace(/[ \t>]/g, '') ? { at: rest, text: `\n${quote}` } : null;
+  };
   /** Puts a placeholder for the comment from `start` to `end`; `blank` sets it apart as a block. */
   const take = (start: number, end: number, blank: boolean) => {
     const lineStart = md.lastIndexOf('\n', start - 1) + 1;
@@ -73,7 +93,10 @@ export function hideComments(md: string): { md: string; restore: (doc: JSONConte
     if (!fence && /^\s*\|/.test(md.slice(lineStart, start))) comment = comment.replace(/\\\|/g, '|');
     if (!saysSomething(comment)) return;
     const quote = /^(?:[ \t]*>)*/.exec(prefix)![0];
-    let before = md.slice(done, start);
+    // a later comment of the line that runs past its end takes the break along
+    const past = owed && start < owed.at && end > owed.at;
+    if (past) owe(end, quote);
+    let before = upTo(start);
     // four spaces or more under a line of words go on with it (or are code): no block starts there
     const head = md.slice(lineStart, start);
     const apart = blank && /^[ \t>]*$/.test(head) && !/^ {4}/.test(head);
@@ -84,13 +107,7 @@ export function hideComments(md: string): { md: string; restore: (doc: JSONConte
     }
     out += before + hidden(found.push(comment) - 1);
     done = end;
-    if (!apart) return;
-    const rest = lineEnd(end);
-    const next = md.slice(rest + 1, lineEnd(rest + 1));
-    if (rest < md.length && next.replace(/[ \t>]/g, '')) {
-      out += `${md.slice(done, rest)}\n${quote}`;
-      done = rest;
-    }
+    if (apart) owe(end, quote);
   };
   /**
    * Whether the comment over several lines at `start` stands inside one paragraph, as words in a code span do. One
@@ -182,7 +199,7 @@ export function hideComments(md: string): { md: string; restore: (doc: JSONConte
     const inCode = !!(value as JSONContent).marks?.some((m) => m.type === 'code');
     return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, back(v, inCode)]));
   };
-  return { md: out + md.slice(done), restore: (doc) => (found.length ? (back(doc) as JSONContent) : doc) };
+  return { md: out + upTo(md.length), restore: (doc) => (found.length ? (back(doc) as JSONContent) : doc) };
 }
 
 /**

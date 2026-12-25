@@ -525,3 +525,44 @@ fn a_linked_picture_keeps_its_address() {
     // the words keep their link and the picture keeps it too; the address is never added as words
     assert_eq!(words.trim(), "[see](https://x.io) [![a](/uploads/b.png)](https://x.io)", "{words}");
 }
+
+/// A typed `\$` or `\==` stays text (gh-390): the signs are not taken for a formula or a highlight.
+#[test]
+fn typed_signs_after_a_backslash_read_back_as_typed() {
+    for typed in [
+        r"a \$x$ b",
+        r"a \$x\$ b",
+        r"a \$$x$$ b",
+        r"\$a$ and $b$",
+        r"\$x$y$",
+        r"\==h== i",
+        r"\====h== i",
+        r"costs \$5 and $6",
+        r"\$==a | b \$ | \==",
+        r"| w == $x\==\$ | \==",
+    ] {
+        let doc =
+            json!({"type": "doc", "content": [{"type": "paragraph", "content": [{"type": "text", "text": typed}]}]});
+        let back = markdown_to_doc(&doc_to_markdown(&doc), &mut SeqIds(1));
+        assert_eq!(back["content"][0]["content"], doc["content"][0]["content"], "{typed}");
+    }
+    // the signs reach over formatting, so the whole block is kept; a web address and code stay as they are
+    let block = json!([
+        {"type": "text", "text": r"a \$x "},
+        {"type": "text", "text": "y", "marks": [{"type": "bold"}]},
+        {"type": "text", "text": " z$ https://x.io/?c=$d "},
+        {"type": "text", "text": r"echo \$HOME", "marks": [{"type": "code"}]},
+    ]);
+    let doc = json!({"type": "doc", "content": [{"type": "paragraph", "content": block}]});
+    assert_eq!(doc_to_markdown(&doc), r"a \\\$x **y** z\$ https://x.io/?c=$d `echo \$HOME`");
+    // a block with no sign typed after a backslash is written as before
+    let doc = json!({"type": "doc", "content": [{"type": "paragraph", "content": [{"type": "text", "text": r"costs $5, a == b, C:\ x"}]}]});
+    assert_eq!(doc_to_markdown(&doc), r"costs $5, a == b, C:\\ x");
+}
+
+#[test]
+fn comments_on_one_line_stay_where_they_are() {
+    let md = "<!-- x --> w <!-- y --> z\nnext line";
+    let written = doc_to_markdown(&markdown_to_doc(md, &mut SeqIds(1)));
+    assert_eq!(written, "<!-- x --> w <!-- y --> z\n\nnext line");
+}

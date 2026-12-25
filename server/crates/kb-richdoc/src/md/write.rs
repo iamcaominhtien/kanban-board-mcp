@@ -180,6 +180,33 @@ fn annotate_marks(n: &Value, depth: usize) -> Value {
     Value::Object(out)
 }
 
+/// Whether a text node has the code mark.
+fn is_code(node: &Value) -> bool {
+    node.get("marks").and_then(Value::as_array).is_some_and(|ms| ms.iter().any(|m| m["type"] == "code"))
+}
+
+/// Keeps a typed `\$` or `\==` as text. The writer escapes a backslash but leaves the sign, so the reader would take
+/// it for the start of a formula or a highlight and the signs would be gone from the page. In a block where a `$` or
+/// `==` was typed after a backslash, every such sign is escaped too: what a sign opens can reach over formatting and
+/// chips, and escaping one alone can let another open. A web address written as words is left alone, as is any other
+/// block. `escaped` is one text of the block, already escaped by the writer; `typed` holds the words of the whole
+/// block as they were typed, code left out. The UI's `keepTypedSigns`.
+fn keep_typed_signs(escaped: String, typed: &str) -> String {
+    static SIGNS: OnceLock<Regex> = OnceLock::new();
+    let (dollars, equals) = (typed.contains("\\$"), typed.contains("\\=="));
+    if !dollars && !equals {
+        return escaped;
+    }
+    let signs = SIGNS.get_or_init(|| Regex::new(r"((?:https?://|www\.)\S*)|\$|={2,}").expect("a fixed pattern"));
+    signs
+        .replace_all(&escaped, |found: &regex::Captures<'_>| {
+            let sign = &found[0];
+            let needed = found.get(1).is_none() && if sign == "$" { dollars } else { equals };
+            if needed { sign.chars().flat_map(|c| ['\\', c]).collect() } else { sign.to_string() }
+        })
+        .into_owned()
+}
+
 /// Escapes text so the annotated reader reads it back as text: `$` that would start math, `==` that would start a
 /// highlight, ticket-key hyphens, bare URLs and e-mails, tag-like `<` and entity-like `&` (on Markdown-escaped text).
 fn annotated_escape(s: &str) -> String {
@@ -699,16 +726,17 @@ struct Writer {
 impl Writer {
     /// `encodeTextForMarkdown`.
     fn encode_text(&self, text: &str, node: &Value, parent: Option<&Value>) -> String {
-        let in_code = parent.is_some_and(|p| ty(p) == "codeBlock")
-            || node.get("marks").and_then(Value::as_array).is_some_and(|ms| ms.iter().any(|m| m["type"] == "code"));
-        if in_code {
+        if parent.is_some_and(|p| ty(p) == "codeBlock") || is_code(node) {
             return text.to_string();
         }
         if self.annotated {
             return annotated_escape(&escape_markdown_text(text));
         }
         let enc = text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
-        escape_markdown_text(&enc)
+        let block = parent.and_then(|p| p["content"].as_array()).map_or(std::slice::from_ref(node), Vec::as_slice);
+        let typed: String =
+            block.iter().map(|n| if is_code(n) { " " } else { n["text"].as_str().unwrap_or("") }).collect();
+        keep_typed_signs(escape_markdown_text(&enc), &typed)
     }
 
     /// `renderNodes` on an array: mark boundaries tracked across the nodes.

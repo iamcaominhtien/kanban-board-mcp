@@ -30,6 +30,26 @@ export function escapeMarkdownText(text: string): string {
   return text.replace(/([\\`*_[\]~])/g, '\\$1');
 }
 
+/** A web address written as plain text (kept as it is), or a `$`, or a `=` of a `==`. */
+const SIGNS = /((?:https?:\/\/|www\.)\S*)|\$|=(?==)|(?<==)=/g;
+
+/**
+ * Keeps a typed `\$` or `\==` as text. The writer escapes a backslash but leaves the sign, so the reader would take it
+ * for the start of a formula or a highlight and the signs would be gone from the page. In a block where a `$` or `==`
+ * was typed after a backslash, every such sign is escaped too: what a sign opens can reach over formatting and chips,
+ * and escaping one alone can let another open. A web address written as words is left alone, as is any other block.
+ * @param escaped - One text of the block, already escaped by the writer.
+ * @param typed - The words of the whole block as they were typed, code left out.
+ */
+export function keepTypedSigns(escaped: string, typed: string): string {
+  const dollars = typed.includes('\\$');
+  const equals = typed.includes('\\==');
+  if (!dollars && !equals) return escaped;
+  return escaped.replace(SIGNS, (sign: string, address?: string) =>
+    !address && (sign === '$' ? dollars : equals) ? `\\${sign}` : sign,
+  );
+}
+
 /** Whether a table has a cell spanning more than one column or row. */
 export function hasMergedCells(table: JSONContent): boolean {
   return (table.content ?? []).some((row) =>
