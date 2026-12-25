@@ -174,7 +174,7 @@ export function DocsEditScreen({
   const [content, setContent] = useState<RichDoc>(() => localDraft?.content ?? editableDoc(page));
   const [markdown, setMarkdown] = useState(() => docToMarkdown(content));
   const [title, setTitle] = useState(localDraft ? localDraft.title : (page.draft?.title ?? page.title));
-  const [baseVersion, setBaseVersion] = useState(page.draft?.baseVersion ?? page.version);
+  const [baseVersion, setBaseVersion] = useState(localDraft?.baseVersion ?? page.draft?.baseVersion ?? page.version);
   const [saveState, setSaveState] = useState<SaveState>(localDraft ? 'dirty' : 'saved');
   const [savedAt, setSavedAt] = useState<Date | null>(page.draft ? new Date(page.draft.updatedAt) : null);
   const [publishOpen, setPublishOpen] = useState(false);
@@ -266,7 +266,8 @@ export function DocsEditScreen({
   const discarding = useRef(false);
 
   const keepLocal = useCallback(() => {
-    writeLocalDraft(page.id, { content: latest.current.content, title: latest.current.title });
+    const { content, title, baseVersion } = latest.current;
+    writeLocalDraft(page.id, { content, title, baseVersion });
   }, [page.id]);
 
   /** Take the editor's text as it is now (the editor reports edits after a short debounce). */
@@ -392,11 +393,18 @@ export function DocsEditScreen({
   );
 
   useEffect(() => {
+    // the editor reports typing a moment late: take the last keys first, so they are kept in this browser
+    const keep = () => void editor.current?.flushContent();
     const warn = (e: BeforeUnloadEvent) => {
+      keep();
       if (dirty.current) e.preventDefault();
     };
     window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
+    window.addEventListener('pagehide', keep);
+    return () => {
+      window.removeEventListener('beforeunload', warn);
+      window.removeEventListener('pagehide', keep);
+    };
   }, []);
 
   // find-in-page can replace text through the editor

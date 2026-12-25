@@ -64,6 +64,8 @@ export interface LocalDraft {
   content: RichDoc;
   title: string;
   at: string;
+  /** The published version it was typed on; a newer one is merged with it, not written over. */
+  baseVersion?: number;
 }
 
 /**
@@ -75,10 +77,17 @@ export function readLocalDraft(pageId: string): LocalDraft | null {
   try {
     const raw = localStorage.getItem(localDraftKey(pageId));
     if (!raw) return null;
-    const v = JSON.parse(raw) as { content?: unknown; markdown?: unknown; title?: unknown; at?: unknown };
+    const v = JSON.parse(raw) as {
+      content?: unknown;
+      markdown?: unknown;
+      title?: unknown;
+      at?: unknown;
+      baseVersion?: unknown;
+    };
     const title = typeof v.title === 'string' ? v.title : '';
     const at = typeof v.at === 'string' ? v.at : '';
-    if (v.content && typeof v.content === 'object') return { content: v.content as RichDoc, title, at };
+    const baseVersion = typeof v.baseVersion === 'number' ? v.baseVersion : undefined;
+    if (v.content && typeof v.content === 'object') return { content: v.content as RichDoc, title, at, baseVersion };
     if (typeof v.markdown === 'string') return { content: markdownToDoc(v.markdown), title, at };
     return null;
   } catch {
@@ -91,11 +100,16 @@ export function readLocalDraft(pageId: string): LocalDraft | null {
  * @param pageId - The page.
  * @param draft - The page JSON and title.
  */
-export function writeLocalDraft(pageId: string, draft: { content: RichDoc; title: string }): void {
+export function writeLocalDraft(pageId: string, draft: Omit<LocalDraft, 'at'>): void {
   try {
     localStorage.setItem(
       localDraftKey(pageId),
-      JSON.stringify({ content: draft.content, title: draft.title, at: new Date().toISOString() }),
+      JSON.stringify({
+        content: draft.content,
+        title: draft.title,
+        baseVersion: draft.baseVersion,
+        at: new Date().toISOString(),
+      }),
     );
   } catch {
     /* storage full or blocked */

@@ -190,8 +190,11 @@ export function PageDraftOffer({
   readOnly,
   onUse,
   onDiscard,
+  words,
 }: {
   draft: PageDraft;
+  /** Other words than the idea page's: the sentence under the title, and the button that uses the text. */
+  words?: { hint: string; use: string };
   /** The page was written again after the left-over text. */
   pageChanged: boolean;
   readOnly: boolean;
@@ -206,9 +209,10 @@ export function PageDraftOffer({
         <b>Text you wrote here was not saved.</b>{' '}
         {readOnly
           ? 'You cannot change this page now; copy it if you still need it.'
-          : `Use it or discard it; you can write again once you choose.${
+          : (words?.hint ??
+            `Use it or discard it; you can write again once you choose.${
               pageChanged ? ' The page has changed since, so using it asks which to keep.' : ''
-            }`}
+            }`)}
         <pre tabIndex={0} aria-label="Unsaved text">
           {shown(draft.text) || '(empty)'}
         </pre>
@@ -216,7 +220,7 @@ export function PageDraftOffer({
       <div className="is-draft-actions">
         {!readOnly && (
           <button type="button" className="is-btn is-btn-sm is-btn-primary" onClick={onUse}>
-            Use my text
+            {words?.use ?? 'Use my text'}
           </button>
         )}
         <button type="button" className="is-btn is-btn-sm" onClick={() => copy(draft.text)}>

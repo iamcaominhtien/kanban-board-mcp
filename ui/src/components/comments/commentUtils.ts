@@ -64,6 +64,8 @@ export function personFor(author: string | null | undefined, members: Member[]):
 
 /** Local-storage key for a ticket's comment draft. */
 export const draftKey = (ticketId: string) => `kanban.commentDraft.${ticketId}`;
+/** Local-storage key for a ticket's comments that were sent and not yet confirmed: they survive a reload as "Not sent". */
+export const unsentKey = (ticketId: string) => `kanban.commentUnsent.${ticketId}`;
 /** Local-storage key for a ticket's offline comment queue. */
 export const queueKey = (ticketId: string) => `kanban.commentQueue.${ticketId}`;
 

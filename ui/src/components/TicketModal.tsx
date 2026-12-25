@@ -39,6 +39,9 @@ import {
   uploadUrl,
 } from '../api/tickets';
 import { formatBytes } from '../utils/workspaceTree';
+import { PageDraftOffer } from './ideas/PageClash';
+import { useDescriptionDraft } from './useDescriptionDraft';
+import './ideas/ideas.css';
 import { extractError } from '../api/extractError';
 import { resolveOrigin } from '../api/resolveOrigin';
 import { ActivitySection } from './ActivitySection';
@@ -560,6 +563,7 @@ function TicketModalInner({
   const pendingDescRef = useRef<{ ticketId: string; value: string } | null>(null);
   const descTimerRef = useRef<number | null>(null);
   const flushDescRef = useRef<() => void>(() => {});
+  const descDraft = useDescriptionDraft(ticket?.id, ticket?.description ?? '');
   flushDescRef.current = () => {
     if (descTimerRef.current !== null) {
       window.clearTimeout(descTimerRef.current);
@@ -568,14 +572,16 @@ function TicketModalInner({
     const pending = pendingDescRef.current;
     pendingDescRef.current = null;
     if (!pending) return;
-    updateTicketMutation.mutate(
-      { ticketId: pending.ticketId, data: { description: pending.value } },
-      { onError: (err) => toast.error("Couldn't save changes", extractError(err)) },
-    );
+    descDraft
+      .track(pending.ticketId, pending.value, () =>
+        updateTicketMutation.mutateAsync({ ticketId: pending.ticketId, data: { description: pending.value } }),
+      )
+      .catch((err) => toast.error("Couldn't save changes", extractError(err)));
   };
   function scheduleDescriptionSave(value: string) {
     if (!ticket) return;
     pendingDescRef.current = { ticketId: ticket.id, value };
+    descDraft.keep(ticket.id, value);
     if (descTimerRef.current !== null) window.clearTimeout(descTimerRef.current);
     descTimerRef.current = window.setTimeout(() => flushDescRef.current(), 800);
   }
@@ -2060,6 +2066,32 @@ function TicketModalInner({
                           })}
                         >
                           <div className={styles.sectionLabel}>Description</div>
+                          {descDraft.offer && (
+                            <PageDraftOffer
+                              draft={descDraft.offer}
+                              pageChanged={descDraft.offer.base !== description}
+                              readOnly={false}
+                              words={
+                                descDraft.offer.base === description
+                                  ? { hint: 'Use it or discard it.', use: 'Use my text' }
+                                  : {
+                                      hint: 'The description has changed since, so your text is added under it.',
+                                      use: 'Add my text under it',
+                                    }
+                              }
+                              onUse={() => {
+                                const { text, base } = descDraft.offer!;
+                                // never over newer words: they stay, and the left-over text goes under them
+                                const next =
+                                  base === description || !description.trim() ? text : `${description}\n\n${text}`;
+                                setDescription(next);
+                                descDraft.settle();
+                                scheduleDescriptionSave(next);
+                                flushDescRef.current();
+                              }}
+                              onDiscard={descDraft.settle}
+                            />
+                          )}
                           <MarkdownEditor
                             value={description}
                             onChange={(nextDesc) => {

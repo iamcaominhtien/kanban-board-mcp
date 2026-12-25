@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { DocsPage, DocsTreeNode, DocsVersionDetail } from '../../types/docs';
 import { docsErrorDetail, docsKeys, patchPageSettings } from '../../api/docs';
@@ -95,6 +95,8 @@ interface Props {
   narrow: boolean;
   /** Showing a saved copy while offline: editing is off. */
   offline?: { savedAt: string; version?: number | null } | null;
+  /** Shown above the page: what was typed here and never saved. */
+  notice?: ReactNode;
   /** Why the reader can't edit this space (the edit policy), shown on the disabled Edit button. */
   readOnly?: string | null;
   /** The reader's role and the project admins, for the role chip beside a greyed Edit (Docs states H 57). */
@@ -200,6 +202,7 @@ export function DocsPageView({
   projectName,
   narrow,
   offline,
+  notice,
   readOnly,
   viewer,
   onTryAgain,
@@ -1247,6 +1250,7 @@ export function DocsPageView({
                     onReviewed={() => void markReviewed()}
                   />
                 )}
+                {!older && notice}
                 {lock && <ConvertBar lock={lock} />}
                 {!offline && !older && <ConvertedNotice page={page} onViewOriginal={() => onAction('history')} />}
                 {!offline && !older && (

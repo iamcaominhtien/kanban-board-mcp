@@ -152,9 +152,10 @@ export function Composer({
     if (editing) return;
     if (sentText.current !== null && text === sentText.current) return;
     sentText.current = null;
+    // stored at once: a reload can come before any pause
+    writeJson(draftKey(ticketId), text.trim() ? text : null);
     const t = setTimeout(() => {
       draftTimer.current = null;
-      writeJson(draftKey(ticketId), text.trim() ? text : null);
       setSaved(!!text.trim());
     }, 400);
     draftTimer.current = t;
