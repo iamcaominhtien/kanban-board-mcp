@@ -8,6 +8,7 @@ import { CommentHighlights } from './CommentHighlights';
 import { SharedHighlights } from './SharedHighlights';
 import { CodeBlock } from './CodeBlock';
 import { ItemLineRules, NumberedItem, numbersByMarked } from './numbered';
+import { TypedFences } from './typedFences';
 import { Diagram } from './Diagram';
 import { DocImage } from './DocImage';
 import { DocRef } from './DocRef';
@@ -127,6 +128,7 @@ export function buildExtensions(opts: ExtensionOptions): AnyExtension[] {
     numbersByMarked(),
     NumberedItem,
     ItemLineRules,
+    TypedFences,
     // the table itself is RichTable: a table with merged cells is a placeholder line in plain Markdown
     RichTable.configure({ resizable: false }),
     TableKit.configure({ table: false }),
