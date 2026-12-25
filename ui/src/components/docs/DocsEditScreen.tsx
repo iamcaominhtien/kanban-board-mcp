@@ -187,8 +187,8 @@ export function DocsEditScreen({
   });
   // the draft the server holds, as far as this editor knows: kept with the copy in this browser
   const draftAt = useRef(page.draft?.updatedAt ?? null);
-  // after this window was offline, or a save of it failed, the draft may have been saved from somewhere else: the
-  // server's draft is read before anything is sent again
+  // after this window was offline, or a save could not reach the server, the draft may have been saved from somewhere
+  // else: the server's draft is read before anything is sent again
   const lapsed = useRef(Boolean(localDraft) || !navigator.onLine);
   const tried = useRef<{ content: RichDoc; title: string } | null>(null);
   const [elsewhere, setElsewhere] = useState<DocsPage | null>(null);
@@ -326,9 +326,10 @@ export function DocsEditScreen({
       const saved = theirs.content ? form(theirs.content) : null;
       // the same words are no loss: a save of ours that arrived although its answer did not, say
       const same = [tried.current, latest.current].some(
-        (mine) => mine && mine.title === theirs.title && form(mine.content) === saved,
+        (mine) => mine && (!mine.title.trim() || mine.title.trim() === theirs.title) && form(mine.content) === saved,
       );
       if (!same) return live;
+      draftAt.current = theirs.updatedAt;
     }
     lapsed.current = false;
     return null;
@@ -342,8 +343,11 @@ export function DocsEditScreen({
       if (dirty.current) keepLocal();
       setSaveState('dirty');
       setSync(null);
+      // the bar says what is wrong now: no "Not saved" or "You are offline" beside it
+      setFailures(0);
+      setOnline(true);
     },
-    [keepLocal],
+    [keepLocal, setOnline],
   );
 
   const flush = useCallback(async () => {
@@ -356,9 +360,13 @@ export function DocsEditScreen({
     }
     setSaveState('saving');
     try {
-      const live = await savedElsewhere();
-      if (live) {
-        hold(live);
+      const check = savedElsewhere();
+      // a discard waits for this too, and nothing is sent after one
+      saving.current = Promise.allSettled([saving.current, check]);
+      const live = await check;
+      if (discarding.current) return true;
+      if (live || held.current) {
+        if (live) hold(live);
         return false;
       }
       const sent = latest.current.content;
@@ -389,7 +397,7 @@ export function DocsEditScreen({
       setOnline(true);
       return true;
     } catch (err) {
-      lapsed.current = true;
+      if (isNoConnection(err)) lapsed.current = true;
       keepLocal();
       setSaveState('error');
       setFailures((n) => n + 1);
@@ -651,14 +659,21 @@ export function DocsEditScreen({
   }
 
   /** The draft saved elsewhere stands: what was typed here waits on the reading view. */
-  async function keepSaved() {
+  function keepSaved() {
+    editor.current?.flushContent();
     if (dirty.current) {
       keepLocal();
+      // storage that is full or blocked keeps nothing: the text stays on the screen then
+      if (JSON.stringify(readLocalDraft(page.id)?.content) !== JSON.stringify(latest.current.content)) {
+        toast.error('Could not keep your text', 'Copy it before you leave this page.');
+        return;
+      }
       setAsideLocalDraft(page.id);
       dirty.current = false;
     }
     if (timer.current) clearTimeout(timer.current);
-    await queryClient.invalidateQueries({ queryKey: ['docs'] });
+    // not awaited: a connection that drops again must not hold the person here
+    void queryClient.invalidateQueries({ queryKey: ['docs'] });
     onExit();
   }
 
@@ -679,6 +694,17 @@ export function DocsEditScreen({
     if (timer.current) clearTimeout(timer.current);
     try {
       await saving.current;
+      // a draft saved elsewhere is not this window's to delete: only what was typed here goes
+      const passed = held.current ?? (await savedElsewhere());
+      if (passed) {
+        dirty.current = false;
+        clearLocalDraft(page.id);
+        setDiscardOpen(false);
+        toast.success('Your text was discarded', 'The draft saved elsewhere was kept.');
+        void queryClient.invalidateQueries({ queryKey: ['docs'] });
+        onExit();
+        return;
+      }
       await discard.mutateAsync(page.id);
       dirty.current = false;
       clearLocalDraft(page.id);
@@ -702,6 +728,7 @@ export function DocsEditScreen({
   const openPublish = () => {
     if (conflict || elsewhere || !online || sync?.kind === 'merging') return;
     void flush().then(async () => {
+      if (held.current) return;
       // comments whose text the edits removed would be orphaned: warn first
       try {
         const res = await previewOrphans(page.id, editor.current?.flush() ?? latest.current.markdown);
@@ -778,18 +805,19 @@ export function DocsEditScreen({
   const waiting =
     Math.max(waitingBlocks.length + (titleChanged ? 1 : 0), dirty.current ? 1 : 0) + upWaiting.length + writes.length;
 
-  const saveView: SaveView = conflict
-    ? { kind: 'paused' }
-    : sync?.kind === 'merging'
-      ? { kind: 'merging' }
-      : !online
-        ? { kind: 'offline', waiting }
-        : // a retry on its way does not hide "Not saved" (the bar would jump away under the pointer)
-          saveState !== 'saved' && (failures >= TRIES_BEFORE_NOT_SAVED || tooLarge != null || sessionEnded)
-          ? { kind: 'error' }
-          : saveState === 'saved'
-            ? { kind: 'saved', at: savedAt }
-            : { kind: 'saving' };
+  const saveView: SaveView =
+    conflict || elsewhere
+      ? { kind: 'paused' }
+      : sync?.kind === 'merging'
+        ? { kind: 'merging' }
+        : !online
+          ? { kind: 'offline', waiting }
+          : // a retry on its way does not hide "Not saved" (the bar would jump away under the pointer)
+            saveState !== 'saved' && (failures >= TRIES_BEFORE_NOT_SAVED || tooLarge != null || sessionEnded)
+            ? { kind: 'error' }
+            : saveState === 'saved'
+              ? { kind: 'saved', at: savedAt }
+              : { kind: 'saving' };
   const notSaved = saveView.kind === 'error';
   const retryNow = () => {
     setFailures(0);
@@ -1161,7 +1189,7 @@ export function DocsEditScreen({
               text="Another window saved it while this one could not. Nothing typed here has been sent over it."
               actions={
                 <>
-                  <button type="button" className="st-btn st-btn-sm st-btn-primary" onClick={() => void keepSaved()}>
+                  <button type="button" className="st-btn st-btn-sm st-btn-primary" onClick={keepSaved}>
                     Keep the saved draft
                   </button>
                   <button type="button" className="st-btn st-btn-sm" onClick={replaceSaved}>

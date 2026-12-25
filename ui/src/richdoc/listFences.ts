@@ -111,6 +111,7 @@ export function listFences(
     const columns = stacks[depth];
     const indent = indentOf(rest);
     const inList = columns.length > 0;
+    const deepest = columns[columns.length - 1];
     while (columns.length && indent < columns[columns.length - 1]) columns.pop();
     const base = columns[columns.length - 1] ?? 0;
     let words = trimStart(rest);
@@ -124,7 +125,9 @@ export function listFences(
     // under a paragraph's line a marker with nothing after it starts no item: a fence below is the page's own
     const above = QUOTED.exec(lines[i - 1] ?? '')![2];
     const underText = !inList && !!trimBoth(above) && !ITEM.test(above);
-    while (next && (next[3] || /[.)]$/.test(next[2]))) {
+    // a bullet alone on its line is an item when a fence under it is set in: that is how code under it is written
+    const fenceBelow = /^ {2,}(```|~~~)/.test(QUOTED.exec(lines[i + 1] ?? '')![2]);
+    while (next && (next[3] || /[.)]$/.test(next[2]) || fenceBelow)) {
       if (underText && !trimBoth((next.input ?? '').slice(next[0].length))) break;
       if (item) start = column;
       item = next;
@@ -158,7 +161,9 @@ export function listFences(
           (bullet || (numbers === 'marked' && /[.)]$/.test(lines[i].trimEnd()))) &&
           /^ {2,}(```|~~~)/.test(QUOTED.exec(lines[under] ?? '')![2]);
       }
-      out.push(bare ? lines[i].trimEnd() : lines[i]);
+      // `-` at or past the words above would underline them as a heading: `*` cannot
+      const underlines = bare && deepest !== undefined && indent >= deepest && !!trimBoth(above);
+      out.push(bare ? lines[i].trimEnd().replace(/-$/, underlines ? '*' : '-') : lines[i]);
       continue;
     }
     // under a box the block stands where the item's words would without the box

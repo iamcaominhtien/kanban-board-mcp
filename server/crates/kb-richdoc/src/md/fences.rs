@@ -71,6 +71,12 @@ fn outdent(line: &str, columns: usize) -> String {
     format!("{}{}", " ".repeat(width.saturating_sub(columns)), &line[at..])
 }
 
+/// A fence with two spaces or more before it.
+fn set_in_fence(under: &str) -> bool {
+    let code = under.trim_start_matches(' ');
+    under.len() - code.len() >= 2 && (code.starts_with("```") || code.starts_with("~~~"))
+}
+
 /// A line of three or more of one of `-`, `*`, `_`, with spaces between them.
 fn thematic_break(words: &str) -> bool {
     let Some(mark) = words.chars().next().filter(|c| matches!(c, '-' | '*' | '_')) else { return false };
@@ -147,6 +153,7 @@ pub(super) fn list_fences(md: &str, numbers: Numbers) -> String {
         let columns = &mut stacks[depth];
         let indent = indent_of(rest);
         let in_list = !columns.is_empty();
+        let deepest = columns.last().copied();
         while columns.last().is_some_and(|column| indent < *column) {
             columns.pop();
         }
@@ -165,9 +172,11 @@ pub(super) fn list_fences(md: &str, numbers: Numbers) -> String {
                 !above.trim_matches(SPACE).is_empty() && !ITEM.is_match(above)
             });
         // a number alone on its line starts an item too (a bullet there is left as it was: it may underline a heading)
+        // a bullet alone on its line is an item when a fence under it is set in: that is how code under it is written
+        let fence_below = lines.get(i + 1).is_some_and(|next| set_in_fence(quoted(next).1));
         while let Some((text, found)) = source.and_then(|text| ITEM.captures(text).map(|found| (text, found))) {
             let nothing = text[found.get(0).map_or(0, |m| m.end())..].trim_matches(SPACE).is_empty();
-            if (found[2].is_empty() && !found[1].ends_with(['.', ')'])) || (nothing && under_text) {
+            if (found[2].is_empty() && !found[1].ends_with(['.', ')']) && !fence_below) || (nothing && under_text) {
                 break;
             }
             if item.is_some() {
@@ -204,12 +213,17 @@ pub(super) fn list_fences(md: &str, numbers: Numbers) -> String {
                 let mut under = lines.iter().skip(i + 1).map(|next| quoted(next).1);
                 let next = if bullet { under.find(|u| !u.trim_matches(SPACE).is_empty()) } else { under.next() };
                 (bullet || (numbers == Numbers::ByMarked && line.trim_end().ends_with(['.', ')'])))
-                    && next.is_some_and(|under| {
-                        let code = under.trim_start_matches(' ');
-                        under.len() - code.len() >= 2 && (code.starts_with("```") || code.starts_with("~~~"))
-                    })
+                    && next.is_some_and(set_in_fence)
             };
-            out.push(if bare { line.trim_end().to_string() } else { line.to_string() });
+            // `-` at or past the words above would underline them as a heading: `*` cannot
+            let underlines = bare
+                && deepest.is_some_and(|column| indent >= column)
+                && i.checked_sub(1).is_some_and(|j| !quoted(lines[j]).1.trim_matches(SPACE).is_empty());
+            out.push(match (bare, line.trim_end().strip_suffix('-')) {
+                (true, Some(head)) if underlines => format!("{head}*"),
+                (true, _) => line.trim_end().to_string(),
+                _ => line.to_string(),
+            });
             i += 1;
             continue;
         };
