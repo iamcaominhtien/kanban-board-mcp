@@ -65,6 +65,21 @@ async fn test_status_and_switches() {
 }
 
 #[tokio::test]
+async fn advice_from_a_signed_out_cli_says_so_by_its_code() {
+    let _guard = common::init().await;
+    let (_pid, a, _b) = ideas_in_project(json!({})).await;
+    common::fake(&[("FAKE_CLAUDE_MODE", "run_logged_out")]);
+    let s = database::session();
+    match ideas::advise(&s, &a, BY).await.expect_err("signed out") {
+        ideas::Error::Idea(e) => {
+            assert_eq!(e.code, "signed_out", "{}", e.message);
+            assert!(e.message.starts_with("Claude Code is signed out."), "{}", e.message);
+        }
+        other => panic!("{other}"),
+    }
+}
+
+#[tokio::test]
 async fn test_triage_advice() {
     let _guard = common::init().await;
     let (_pid, a, b) = ideas_in_project(json!({})).await;

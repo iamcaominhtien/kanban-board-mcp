@@ -226,7 +226,7 @@ fn error_text(code: &str) -> &'static str {
 /// Whether the other ideas of a batch would fail the same way: nothing else can work, or the CLI hung (each idea
 /// would wait its own five minutes).
 fn stops_the_batch(exc: &IdeaAiError) -> bool {
-    ["off", "no_member", "unavailable", "cap", "paused", "limit", "old_cli"].contains(&exc.code.as_str())
+    ["off", "no_member", "unavailable", "cap", "paused", "limit", "old_cli", "signed_out"].contains(&exc.code.as_str())
         || exc.message.starts_with(SILENT)
 }
 

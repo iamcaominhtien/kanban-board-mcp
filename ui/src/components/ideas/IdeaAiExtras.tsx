@@ -66,6 +66,7 @@ function NoAnswer({
   busy,
   byHand,
   stopped,
+  onOpenSettings,
 }: {
   member?: string | null;
   code?: string;
@@ -77,7 +78,9 @@ function NoAnswer({
   byHand?: boolean;
   /** Some ideas were read before the AI stopped. */
   stopped?: boolean;
+  onOpenSettings?: () => void;
 }) {
+  const signedOut = code === 'signed_out';
   return (
     <div className="is-banner is-banner-risk is-no-answer" role="alert" data-testid="no-answer">
       <LineIcon name="warning" size={16} />
@@ -86,10 +89,17 @@ function NoAnswer({
           {member ?? 'Idea AI'} {stopped ? 'stopped part way' : 'did not answer'}
         </b>
         <div>
+          {/* the server's sentence ends with what the CLI printed, which is not shown */}
+          {signedOut ? 'Claude Code is signed out. Sign it in, then try again. ' : ''}
           {message && SAID.includes(code ?? '') ? `${message} ` : ''}
           {note ? `${note} ` : ''}Nothing was changed.
           {byHand && (onRetry ? ' Try again, or sort by hand.' : ' You can sort by hand.')}
         </div>
+        {signedOut && onOpenSettings && (
+          <button type="button" className="is-btn is-btn-sm" onClick={onOpenSettings}>
+            Open AI settings
+          </button>
+        )}
         {onRetry && (
           <button type="button" className="is-btn is-btn-sm" onClick={onRetry} disabled={busy}>
             <LineIcon name="refresh" size={13} />
@@ -399,6 +409,7 @@ export function AdviceBar({
           byHand
           busy={request.isPending}
           onRetry={on ? () => void retry(toRetry) : undefined}
+          onOpenSettings={onOpenSettings}
         />
       )}
     </>
@@ -529,10 +540,12 @@ export function AdviceCard({
   onAccept,
   onOpenIdea,
   onNotSure,
+  onOpenSettings,
   readOnly = false,
 }: {
   projectId: string | null;
   ideaId: string;
+  onOpenSettings?: () => void;
   /** Shows the advice with nothing to press. */
   readOnly?: boolean;
   onAccept: (decision: Decision, advice: IdeaAdvice) => void;
@@ -560,6 +573,7 @@ export function AdviceCard({
       byHand
       busy={request.isPending}
       onRetry={on ? () => void again() : undefined}
+      onOpenSettings={onOpenSettings}
     />
   );
   if (!advice) {
@@ -884,6 +898,7 @@ export function AskPanel({
                 {...t.error}
                 busy={busy}
                 onRetry={on ? () => void send(t.q, t.id) : undefined}
+                onOpenSettings={onOpenSettings}
               />
             ) : (
               <div className="is-muted">Reading the ideas…</div>

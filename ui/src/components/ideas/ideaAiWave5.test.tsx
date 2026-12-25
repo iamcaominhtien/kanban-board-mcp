@@ -499,6 +499,18 @@ const posted = (end: string) => http.post.mock.calls.filter((c) => String(c[0]).
 describe('Triage advice: failures, many ideas and the cap (gh-406)', () => {
   const ids = (n: number) => Array.from({ length: n }, (_, i) => `IDEA-${i + 1}`);
 
+  it('a signed-out CLI is named as that, without what it printed, and leads to the AI settings', async () => {
+    http.post.mockImplementation(() => refuse('signed_out', 'Claude Code is signed out. Sign it in: exit 1'));
+    const openSettings = vi.fn();
+    wrap(<AdviceBar projectId="p1" ideaIds={ids(2)} onOpenSettings={openSettings} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Get advice' }));
+    const banner = await screen.findByTestId('no-answer');
+    expect(banner.textContent).toContain('Claude Code is signed out. Sign it in, then try again.');
+    expect(banner.textContent).not.toContain('exit 1');
+    fireEvent.click(screen.getByRole('button', { name: 'Open AI settings' }));
+    expect(openSettings).toHaveBeenCalled();
+  });
+
   it('a bad answer is said with Try again, not as "0 suggestions", and only the failed ideas are asked again', async () => {
     http.post.mockImplementation(() =>
       ok({ advice: [], none: [], errors: [{ ideaId: 'IDEA-2', code: 'bad_answer', message: 'raw words' }] }),

@@ -478,6 +478,7 @@ export function Triage({
               projectId={current.projectId}
               ideaId={current.id}
               onOpenIdea={onOpenIdea}
+              onOpenSettings={onOpenSettings}
               onAccept={(decision, advice) => current && moves.decide(current, decision, fromAdvice(advice))}
             />
             {current.sourceRef.quote ? (

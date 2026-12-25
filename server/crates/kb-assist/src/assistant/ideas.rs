@@ -877,7 +877,11 @@ pub(super) async fn turn(
             .clone()
             .filter(|e| !e.is_empty())
             .unwrap_or_else(|| "The AI could not answer. Try again.".to_string());
-        let code = if message == engine::OLD_CLI { "old_cli" } else { "failed" };
+        let code = match () {
+            _ if message == engine::OLD_CLI => "old_cli",
+            _ if message.starts_with(engine::SIGNED_OUT) => "signed_out",
+            _ => "failed",
+        };
         return Err(IdeaAiError::new(code, message).into());
     }
     Ok(out)
