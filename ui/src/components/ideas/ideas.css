@@ -5560,6 +5560,8 @@ pre.is-diff {
 .is-page-head {
   flex-wrap: wrap;
   row-gap: 8px;
+  /* a wrapped button sits on the right, so the More menu, which opens leftwards, stays on screen */
+  justify-content: flex-end;
 }
 .is-page-head > .is-page-head-title {
   flex: 100 1 140px;

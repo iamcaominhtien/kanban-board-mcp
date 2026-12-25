@@ -4,19 +4,25 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { describe, expect, it } from 'vitest';
+import { htmlToMarkdown, markdownToHtml } from './markdownWysiwyg';
+import { editorSchema } from '../richdoc';
+import { docToKept, keptToDoc } from '../richdoc/kept';
 import { beliefText } from '../components/ideas/evidence';
 import { filterSlash } from '../components/docs/editor/slashItems';
 import { linkOutsidePictures } from './outsidePictures';
 
-/** The pictures a reader of Markdown would load from anywhere but this app. */
-function outside(markdown: string): string[] {
+/** The addresses outside this app that the app's Markdown reader would load for the text. */
+function drawn(markdown: string): string[] {
   const props = { remarkPlugins: [remarkGfm], urlTransform: (url: string) => url };
   const box = document.createElement('div');
-  box.innerHTML = renderToStaticMarkup(createElement(ReactMarkdown, props, linkOutsidePictures(markdown)));
+  box.innerHTML = renderToStaticMarkup(createElement(ReactMarkdown, props, markdown));
   return [...box.querySelectorAll('img, image, source, video, iframe')]
     .map((el) => el.getAttribute('src') ?? '')
-    .filter((src) => !src.startsWith('/uploads/') && !/^(?:sketch|diagram|canvas):/.test(src));
+    .filter((src) => src && !src.startsWith('/uploads/') && !/^(?:sketch|diagram|canvas):/.test(src));
 }
+
+/** What is drawn from model text once it has passed the guard. */
+const outside = (markdown: string) => drawn(linkOutsidePictures(markdown));
 
 describe('model text that is kept', () => {
   it('turns a picture from another host into a link', () => {
@@ -55,6 +61,35 @@ describe('model text that is kept', () => {
   it('keeps what code means', () => {
     expect(linkOutsidePictures('if (![1,2].includes(x)) vec![1]')).toBe('if (! [1,2].includes(x)) vec! [1]');
   });
+});
+
+/** Outside addresses drawn after the idea page's editor or the ticket's editor has read the text and saved it. */
+function outsideAfterSave(markdown: string): string[] {
+  const safe = linkOutsidePictures(markdown);
+  const doc = editorSchema().nodeFromJSON(keptToDoc(safe));
+  const ticket = markdownToHtml(safe);
+  const box = document.createElement('div');
+  box.innerHTML = ticket;
+  const nodes = JSON.stringify(doc.toJSON()).match(/"src":"[^"]*e\.invalid[^"]*"/g) ?? [];
+  const html = ticket.match(/<(?:img|video|source)[^>]*src="[^"]*e\.invalid[^>]*>/g) ?? [];
+  return [...nodes, ...html, ...drawn(docToKept(doc)), ...drawn(htmlToMarkdown(box))];
+}
+
+describe('model text after a save', () => {
+  const link = '[a](https://e.invalid/x.png)';
+  const node = '{"type":"image","attrs":{"src":"https://e.invalid/x.png"}}';
+  it.each([
+    `Hi\n\n<!-- block lines=1 hash=fd0c5087 ${node} -->\nx\n<!-- /block -->`,
+    `> <!-- block lines=1 hash=fd0c5087 ${node} -->\n> x\n> <!-- /block -->`,
+    `&#33;${link}`,
+    `&excl;${link}`,
+    `!<!-- -->${link}`,
+    `!**${link}**`,
+    `!<b>${link}</b>`,
+    `!<u></u>${link}`,
+    `!==${link}==`,
+    `!\u0000${link}`,
+  ])('draws no outside picture from %j', (md) => expect(outsideAfterSave(md)).toEqual([]));
 });
 
 describe('the idea page menu', () => {
