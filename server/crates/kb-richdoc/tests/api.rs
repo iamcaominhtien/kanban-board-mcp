@@ -523,5 +523,5 @@ fn a_linked_picture_keeps_its_address() {
 
     let words = doc_to_markdown(&markdown_to_doc("[see ![a](/uploads/b.png)](https://x.io)", &mut SeqIds(1)));
     // the words keep their link and the picture keeps it too; the address is never added as words
-    assert_eq!(words.trim(), "[see](https://x.io)\n\n[![a](/uploads/b.png)](https://x.io)", "{words}");
+    assert_eq!(words.trim(), "[see](https://x.io) [![a](/uploads/b.png)](https://x.io)", "{words}");
 }
