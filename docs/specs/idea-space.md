@@ -85,7 +85,7 @@ Decided in the plan:
 - **A suggested split** on promote comes only from "Draft with AI"; otherwise there is one empty row.
 - **The daily cap** is per project; ideas with no project have their own.
 - **Weekly grooming** is off until somebody turns it on, and the Inbox offers to.
-- **Kept although no board draws them:** the sidebar's hover behaviour, `IDEA-n` keys, the AI chip on rows, "Ask AI".
+- **Kept although no board draws them:** the sidebar's hover behaviour, `IDEA-n` keys, the AI chip on rows, "Ask AI", and the idea's stage in the matrix's "Selected assumption" panel.
 
 Choices the build made:
 

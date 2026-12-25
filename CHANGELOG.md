@@ -8,6 +8,45 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/). Version
 
 ## [Unreleased]
 
+## [5.12.0] - 2026-12-25
+
+Idea Space is rebuilt. Read **Upgrading** first if you already use it or if your projects have members.
+
+### Upgrading
+- **Your ideas are converted once, on first start.** A copy of the database is saved next to it first (`kanban.before-idea-space-<date>.db`, when there are ideas), and nothing is deleted. Old "microthoughts" become comments.
+- **Only project admins add, change or remove members**, once a project has an admin who is a person. A project with no admin works as before.
+- **Members and admins of a project move and edit its ideas.** Viewers cannot. Anyone can for an idea with no project.
+- **Weekly grooming is off in every project** after the upgrade. Turn it on again from the Inbox or in Settings.
+- **New refusals in the API and MCP tools**, for scripts that write ideas: `read_only` (a viewer's write), `idea_closed` (the page or log of a shipped or archived idea; reopen it first), `view_only_project` (a move into a project where you could not change the idea again) and `moved_since` (somebody moved the idea in the meantime).
+
+### Added
+- **Idea Space, four ways to see your ideas**: List, Stages, Matrix (impact against evidence) and Triage for the Inbox, with search, filters and a switcher for this project, all projects or ideas with no project.
+- **Quick add** (`Alt+N`): a title is enough; a picture, sketch, diagram, canvas or link can come with it. A likely duplicate is shown before you add.
+- **Make idea** from highlighted text in a Doc, a ticket or a comment; the idea quotes it and leads back to the place.
+- **Idea page**: write with the Docs editor, list assumptions, attach evidence to them, comment, vote "I want this". Readiness is worked out from the high-impact assumptions.
+- **Research log, workspace folder and Activity** on each idea.
+- **Triage**: Keep, Park until a date, Merge or Archive, from the keyboard, with undo.
+- **Promote to ticket**: a preview of the ticket with what comes along, one ticket or a ticket with sub-tickets, into the idea's project or another. The idea and the ticket link to each other.
+- **AI, on request and within a daily cap per project**: Shape with AI and Ask AI on an idea, triage advice, "Ask about ideas", and an optional weekly digest.
+
+### Changed
+- The matrix colours each dot by its idea's stage; a disproved assumption stays red, hatched in Black & white.
+- **Ask about ideas** opens over the right side of the page; the list behind it keeps its width.
+- Promoting an idea with no project, or into another project, asks for the project in a small dialog.
+- Park and Archive ask before closing on a note you typed.
+- An unsent comment draft, and a comment waiting for the network, are kept for the person who wrote them, not for everyone using the same browser. What was saved before the upgrade goes to the person who uses that browser next.
+- A ticket key inside an AI answer is written as text and still opens the ticket.
+
+### Fixed
+- **The ticket description editor no longer deletes sketches, diagrams and canvases** when you edit around them.
+- A crafted address in a description can no longer run a script when the editor opens.
+- Text is no longer lost from: a description or a page with an HTML comment or an unclosed `<!--`, numbered task lists and the code under them, two people editing one idea page, a reload while something was still being saved, and a failed comment.
+- Pages that could not be saved now save: an empty quote, a bullet that starts with code, a picture in the middle of a line (the editor moves it to a line of its own).
+- Pasting while a sketch is selected adds after it and leaves the sketch.
+- **Ask** on an AI team's card adds its mention to your unsent comment instead of replacing it.
+- A picture added to an idea page keeps its file name, extension included.
+- People whose name is not plain ASCII are recognised, in the web app and the desktop app.
+
 ## [5.11.0] - 2026-12-24
 
 ### Added
