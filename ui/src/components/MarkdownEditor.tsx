@@ -809,7 +809,10 @@ export function MarkdownEditor({
         if (href) {
           const a = document.createElement('a');
           a.href = href;
-          a.textContent = name || linkMatch?.[1] || file.name;
+          const label = name || linkMatch?.[1] || file.name;
+          a.textContent = label;
+          // a bracket in the name would end the label early: store it escaped, as the text shows it
+          if (/[[\]]/.test(label)) a.dataset.mdLabel = label.replace(/[\\[\]]/g, '\\$&');
           insertNode = a;
         }
       }

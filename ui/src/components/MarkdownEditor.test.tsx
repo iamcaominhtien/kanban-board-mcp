@@ -77,13 +77,16 @@ describe('the composer of a log entry', () => {
 });
 
 describe('a file added to the text', () => {
+  let onChange = vi.fn();
+
   async function upload(name: string) {
     const url = '/uploads/a-0123456789ab.txt';
+    onChange = vi.fn();
     const onUploadFile = vi.fn().mockResolvedValue({ markdown: `[${name}](${url})`, url, name });
     render(
       <QueryClientProvider client={new QueryClient()}>
         <ToastProvider>
-          <MarkdownEditor value="words" onChange={vi.fn()} onUploadFile={onUploadFile} startInEditMode />
+          <MarkdownEditor value="words" onChange={onChange} onUploadFile={onUploadFile} startInEditMode />
         </ToastProvider>
       </QueryClientProvider>,
     );
@@ -105,4 +108,20 @@ describe('a file added to the text', () => {
   it('links to where it is stored even when its name reads like another address', async () => {
     expect((await upload('x](foo).txt')).getAttribute('href')).toBe('/uploads/a-0123456789ab.txt');
   });
+
+  it.each(['x](javascript:alert(1)).txt', 'b].txt', 'c[.txt', 'a [1] (final).pdf', 'notes.txt'])(
+    'stores %s as one link to the upload, also after a reload',
+    async (name) => {
+      await upload(name);
+      const stored: string = onChange.mock.lastCall![0];
+      // a name with no bracket is stored as before
+      if (!/[[\]]/.test(name)) expect(stored).toContain(`[${name}](/uploads/a-0123456789ab.txt)`);
+      cleanup();
+      renderEditor(stored);
+      // the reading view draws an upload as one card, under its name
+      const cards = [...document.querySelectorAll('[title^="Preview or download "]')];
+      expect(cards.map((c) => c.getAttribute('title'))).toEqual([`Preview or download ${name}`]);
+      expect(document.querySelector('a[title^="Download "]')!.getAttribute('href')).toContain('a-0123456789ab.txt');
+    },
+  );
 });
