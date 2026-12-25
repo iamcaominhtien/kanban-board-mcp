@@ -48,7 +48,7 @@ export function useOpenEvidence({
             readOnly ? sketches.openViewer({ id, title }) : void sketches.openSketch({ ...own, sketchId: id, title }),
         };
       }
-      if (drawing[1] === 'cv') return { open: () => canvases.openViewer({ id }) };
+      if (drawing[1] === 'cv') return { open: () => canvases.present({ id }) };
       if (!diagrams) return null;
       return {
         open: () =>

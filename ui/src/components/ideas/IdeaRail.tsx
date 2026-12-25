@@ -234,7 +234,7 @@ function Attachments({ items }: { items: IdeaAttachment[] }) {
     else if (item.kind === 'diagram') diagrams?.openViewer({ id, label: item.title, version: 0 });
     else if (item.kind === 'canvas') {
       const ref = canvasRefOf(item.ref);
-      if (ref) canvas.openViewer({ id: ref.id, boardId: ref.boardId, pageId: ref.pageId });
+      if (ref) canvas.present({ id: ref.id, boardId: ref.boardId, pageId: ref.pageId });
     } else {
       // the viewer decides how to open a file by the extension of its name
       const file = decodeURIComponent(item.ref.split(/[?&]path=/)[1]?.split('&')[0] ?? item.ref.split(/[?#]/)[0]);
