@@ -874,6 +874,8 @@ async function check10() {
   // The rule kept for hovering still works
   const hover = [];
   for (const page of [before, after]) {
+    // a page behind another may draw no frames, and a hover waits for one
+    await page.bringToFront();
     await page.hover('button');
     hover.push((await page.screenshot()).toString('base64'));
   }
@@ -1047,7 +1049,7 @@ for (const [name, check] of [
   try {
     await check();
   } catch (e) {
-    report(name, false, e.stack.split('\n').slice(0, 3).join(' | '));
+    report(name, false, e.stack.split('\n').slice(0, 12).join(' | '));
   }
 }
 if (shard !== '2') await componentExample().catch((e) => report('component example', false, e.message));
