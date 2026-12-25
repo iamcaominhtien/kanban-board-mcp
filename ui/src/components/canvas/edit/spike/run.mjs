@@ -1,7 +1,8 @@
 // The checks of the Canvas editing spike that need a real browser (checks 4 to 11).
 //
-//   node ui/src/components/canvas/edit/spike/run.mjs --browser chromium|firefox|webkit [--out <folder>]
+//   node ui/src/components/canvas/edit/spike/run.mjs --browser chromium|firefox|webkit [--shard 1|2] [--out <folder>]
 //
+// --shard runs one of two halves of about the same length, so that CI can run them side by side; without it, all.
 // Prints "check N pass|fail  what was seen" per check and exits with 1 when any fails. Pictures and tables go to the
 // --out folder (a new temporary one by default). Needs the UI's packages (npm ci) and an installed Playwright, found
 // the way server/e2e/run.mjs finds it. Nothing is fetched from outside this machine.
@@ -25,8 +26,11 @@ const opt = (name) => {
   return i >= 0 ? args[i + 1] : undefined;
 };
 const browserName = opt('browser');
-if (!BROWSERS.includes(browserName)) {
-  console.error(`usage: run.mjs --browser ${BROWSERS.join('|')} [--out <folder>] [--headed]`);
+const shard = opt('shard');
+/** The checks of the second half; every other check, one added later too, is in the first. */
+const SECOND = [6, 8, 9, 10];
+if (!BROWSERS.includes(browserName) || ![undefined, '1', '2'].includes(shard)) {
+  console.error(`usage: run.mjs --browser ${BROWSERS.join('|')} [--shard 1|2] [--out <folder>] [--headed]`);
   process.exit(2);
 }
 const OUT = path.resolve(opt('out') ?? fs.mkdtempSync(path.join(os.tmpdir(), 'canvas-spike-')));
@@ -215,11 +219,12 @@ async function loadKeep() {
   return keep;
 }
 
-async function open(url, js = true) {
+async function open(url, js = true, { settle = true } = {}) {
   const page = await (await context(js)).newPage();
   page.on('pageerror', (e) => errors.push(`${url.slice(base.length)}: ${e.message}`));
   const response = await page.goto(url, { waitUntil: 'load' });
   if (!response?.ok()) throw new Error(`${url.slice(base.length)} did not load`);
+  if (!settle) return page;
   // A page that keeps asking its server never goes quiet: give it a moment, not for ever
   await page.waitForLoadState('networkidle', { timeout: 3000 }).catch(() => {});
   await page.waitForTimeout(300);
@@ -251,7 +256,8 @@ function injectDesignSystem(html) {
 
 /** Run `code` in a page of the harness, so the editing modules can work on text there. */
 async function tools() {
-  const page = await open(`${base}/harness.html`);
+  // an empty page that draws nothing of its own: there is nothing to wait for, and it is opened for every check
+  const page = await open(`${base}/harness.html`, true, { settle: false });
   await page.evaluate(harness);
   return page;
 }
@@ -1001,13 +1007,14 @@ for (const [name, check] of [
   [10, check10],
   [11, check11],
 ]) {
+  if (shard && SECOND.includes(name) !== (shard === '2')) continue;
   try {
     await check();
   } catch (e) {
     report(name, false, e.stack.split('\n').slice(0, 3).join(' | '));
   }
 }
-await componentExample().catch((e) => report('component example', false, e.message));
+if (shard !== '2') await componentExample().catch((e) => report('component example', false, e.message));
 if (errors.length) console.log(`page errors seen: ${[...new Set(errors)].slice(0, 6).join(' | ')}`);
 await browser.close();
 server.close();

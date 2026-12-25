@@ -1,7 +1,8 @@
 name: Canvas editing spike
 
 # The checks of ui/src/components/canvas/edit in the other two browser engines (the Canvas redesign's browser gate),
-# plus its unit tests, which CI's switched-off UI test job would otherwise not run.
+# plus all its unit tests (CI UI runs only those that import what changed). The browser checks run in two halves side
+# by side.
 
 on:
   pull_request:
@@ -23,13 +24,14 @@ env:
 
 jobs:
   browser:
-    name: Checks in ${{ matrix.browser }}
+    name: Checks in ${{ matrix.browser }} (${{ matrix.shard }}/2)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         browser: [firefox, webkit]
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -39,11 +41,18 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: ui/package-lock.json
-      - run: npm ci
+      # the installed packages themselves, under the key CI UI saves them with: `npm ci` takes up to 50 s
+      - uses: actions/cache@v4
+        id: packages
+        with:
+          path: ui/node_modules
+          key: ui-node_modules-${{ runner.os }}-22-${{ hashFiles('ui/package-lock.json') }}
+      - if: steps.packages.outputs.cache-hit != 'true'
+        run: npm ci
         working-directory: ui
+      # they run in no browser, so once is enough
       - name: Unit checks 1 to 3
+        if: matrix.browser == 'webkit' && matrix.shard == 1
         run: npx vitest run src/components/canvas/edit
         working-directory: ui
       - name: Install Playwright
@@ -58,11 +67,11 @@ jobs:
         # Headless Firefox draws no 3D on a runner, so it gets a virtual screen; WebKit crashes on large pages with one
         run: |
           export NODE_PATH="$(npm root -g)"
-          run=(node ui/src/components/canvas/edit/spike/run.mjs --browser ${{ matrix.browser }} --out "$RUNNER_TEMP/spike")
+          run=(node ui/src/components/canvas/edit/spike/run.mjs --browser ${{ matrix.browser }} --shard ${{ matrix.shard }} --out "$RUNNER_TEMP/spike")
           if [ "${{ matrix.browser }}" = firefox ]; then xvfb-run -a "${run[@]}" --headed; else "${run[@]}"; fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: canvas-spike-${{ matrix.browser }}
+          name: canvas-spike-${{ matrix.browser }}-${{ matrix.shard }}
           path: ${{ runner.temp }}/spike
           retention-days: 14
