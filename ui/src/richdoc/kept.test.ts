@@ -535,6 +535,8 @@ describe('comments stay in place and typed signs stay (gh-428)', () => {
     '\\==h== i',
     '\\====h== i',
     'costs \\$5 and $6',
+    '\\$==a | b \\$ | \\==',
+    '| w == $x\\==\\$ | \\==',
   ])('reads typed %s back as it was typed', (typed) => {
     const doc = page(p(typed));
     for (const back of [markdownToDoc(docToMarkdown(doc)), keptToDoc(write(doc))])

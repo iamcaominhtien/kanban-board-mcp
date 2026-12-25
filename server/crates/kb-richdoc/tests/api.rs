@@ -538,6 +538,8 @@ fn typed_signs_after_a_backslash_read_back_as_typed() {
         r"\==h== i",
         r"\====h== i",
         r"costs \$5 and $6",
+        r"\$==a | b \$ | \==",
+        r"| w == $x\==\$ | \==",
     ] {
         let doc =
             json!({"type": "doc", "content": [{"type": "paragraph", "content": [{"type": "text", "text": typed}]}]});

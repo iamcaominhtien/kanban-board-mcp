@@ -37,8 +37,9 @@ const MARKED = /^==[^=]+==/;
 
 /**
  * Keeps a typed `\$` or `\==` as text. The writer escapes the backslash but leaves the sign, so the reader would take
- * it for the start of a formula or a highlight and the signs would be gone from the page. When that would happen, the
- * signs of that kind in the text are escaped too; any other text is returned as it is.
+ * it for the start of a formula or a highlight and the signs would be gone from the page. When that would happen, every
+ * `$` and every `==` of the text is escaped too: escaping one alone can let another open over words it did not reach
+ * before. Any other text is returned as it is.
  * @param escaped - A text already escaped by the writer: a backslash before `$` or `=` is one the person typed.
  */
 export function keepTypedSigns(escaped: string): string {
@@ -46,14 +47,8 @@ export function keepTypedSigns(escaped: string): string {
     [...escaped.matchAll(new RegExp(`(?<=\\\\)[${sign}]+`, 'g'))].some((run) =>
       [...run[0]].some((_, i) => rule.test(escaped.slice(run.index + i))),
     );
-  const dollars = opens('$', FORMULA);
-  const equals = opens('=', MARKED);
-  if (!dollars && !equals) return escaped;
-  return escaped.replace(/[$=]/g, (sign, at: number) => {
-    const paired = escaped[at - 1] === sign || escaped[at + 1] === sign;
-    const needed = sign === '$' ? dollars && (paired || FORMULA.test(escaped.slice(at))) : equals && paired;
-    return needed ? `\\${sign}` : sign;
-  });
+  if (!opens('$', FORMULA) && !opens('=', MARKED)) return escaped;
+  return escaped.replace(/\$|=(?==)|(?<==)=/g, '\\$&');
 }
 
 /** Whether a table has a cell spanning more than one column or row. */
