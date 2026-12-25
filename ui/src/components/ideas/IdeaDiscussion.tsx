@@ -17,7 +17,8 @@ import { useDraft } from './useDraft';
 import { plainText } from './logText';
 import { personFor } from '../comments/commentUtils';
 
-const who = (a?: string | null) => (!a ? 'Someone' : a === 'user' ? 'You' : a === 'agent' ? 'AI agent' : a);
+const who = (a?: string | null) =>
+  !a ? 'Someone' : a === 'user' ? 'You' : a === 'agent' ? 'AI agent' : a === 'system' ? 'The board' : a;
 
 /** Comments on the idea page; each can be used as evidence for an assumption. */
 export function IdeaComments({
@@ -306,6 +307,9 @@ export function activityParts(entry: IdeaActivityEntry): {
     return { subject: `${named[1]} ${quoted}` };
   }
   if (entry.kind !== 'page' && typeof meta.from === 'string' && typeof meta.to === 'string' && meta.to) {
+    // what the board did by itself says why ("ALP-3 is Done: shipped"); the stages beside it already say what
+    if (entry.author === 'system' && label.includes(': '))
+      return { subject: label.slice(0, label.lastIndexOf(': ')), from: meta.from || undefined, to: meta.to };
     const subject = label
       .replace(/^[^:]*:\s*/, '')
       .replace(/\S+\s*→\s*\S+/, '')
@@ -331,7 +335,9 @@ export function activityParts(entry: IdeaActivityEntry): {
   if (word && label.toLowerCase().startsWith(word.toLowerCase()))
     label = label.slice(word.length).replace(/^[:\s]+/, '');
   // evidence quotes what was written, which is markdown: the row shows its words
-  return { subject: entry.kind === 'evidence' ? plainText(label) : label };
+  return {
+    subject: ['evidence', 'comment', 'assumption', 'log'].includes(entry.kind ?? '') ? plainText(label) : label,
+  };
 }
 
 /** The time of a change: how long ago for today's, the clock time under an earlier day. */
@@ -451,9 +457,9 @@ export function IdeaActivityTab({ idea }: { idea: Idea }) {
                   </div>
                 </div>
                 <span className="is-activity-who" title={who(i.author)}>
-                  {i.ai ? (
+                  {i.ai || i.author === 'system' ? (
                     <span className="is-log-ai-avatar" aria-hidden="true">
-                      <IdeaIcon name="sparkle" size={12} />
+                      <IdeaIcon name={i.ai ? 'sparkle' : 'rocket'} size={12} />
                     </span>
                   ) : (
                     <Avatar name={i.author ?? '?'} size={22} />

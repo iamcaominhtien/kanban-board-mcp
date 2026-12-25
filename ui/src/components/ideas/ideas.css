@@ -5890,3 +5890,7 @@ html[data-theme='bw'] .is-draft-card {
   opacity: 0.6;
   cursor: default;
 }
+
+.is-page [data-testid^='assumption-']:focus-within {
+  background: rgb(109 93 211 / 8%);
+}

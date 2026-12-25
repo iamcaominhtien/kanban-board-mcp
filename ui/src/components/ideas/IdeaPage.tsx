@@ -441,7 +441,19 @@ export function IdeaPage({
               </>
             )}
 
-            <div className="is-utabs" role="tablist" aria-label="Idea sections">
+            <div
+              className="is-utabs"
+              role="tablist"
+              aria-label="Idea sections"
+              onKeyDown={(e) => {
+                const by = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+                if (!by) return;
+                e.preventDefault();
+                const next = tabs[(tabs.findIndex((t) => t.id === tab) + by + tabs.length) % tabs.length].id;
+                openTab(next);
+                e.currentTarget.querySelector<HTMLElement>(`[data-testid="tab-${next}"]`)?.focus();
+              }}
+            >
               {tabs.map((t) => (
                 <button
                   key={t.id}
@@ -670,7 +682,7 @@ export function IdeaPage({
                           <TestDot ticketId={a.testTicketId!} />
                           {a.testTicketId}
                         </button>
-                        <span className="is-muted">test</span>
+                        <TestNote ticketId={a.testTicketId!} />
                       </div>
                     ))}
                   {idea.source !== 'manual' && (idea.sourceRef.label || idea.sourceRef.id) && (
@@ -1130,11 +1142,25 @@ function Banners({
   );
 }
 
-/** The dot of a test ticket under Linked: green once the ticket is closed, yellow while the test is on. */
+/**
+ * The dot of a test ticket under Linked, by its status: green when done, grey when it will not be done, yellow while
+ * the test is on. A ticket that cannot be loaded says so beside its key.
+ */
 function TestDot({ ticketId }: { ticketId: string }) {
-  const status = useTicket(ticketId).data?.status;
-  const closed = status === 'done' || status === 'wont_do';
-  return <span className="is-dot" style={{ background: closed ? '#2E6F40' : '#E8B93A' }} />;
+  const { data, isError } = useTicket(ticketId);
+  const colour = data?.status === 'done' ? '#2E6F40' : data?.status === 'wont_do' ? '#9AA5A0' : '#E8B93A';
+  return (
+    <span
+      className="is-dot"
+      style={{ background: colour }}
+      title={isError ? 'This ticket could not be loaded' : data && statusLabel(data.status)}
+    />
+  );
+}
+
+/** "test" beside a test ticket's key, or why nothing more is known of it. */
+function TestNote({ ticketId }: { ticketId: string }) {
+  return <span className="is-muted">{useTicket(ticketId).isError ? 'test · could not be loaded' : 'test'}</span>;
 }
 
 const ANSWERS = [
