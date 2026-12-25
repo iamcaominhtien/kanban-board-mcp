@@ -157,14 +157,14 @@ describe('Shape with AI: the panel as the design draws it', () => {
     // the newest reported cost is the one shown
     shaped = { ...drafted, cost: 0.05 };
     fireEvent.click(button('Suggest assumptions'));
-    await screen.findByText('About $0.05 per answer · suggestions are drafts');
+    expect(await screen.findByText('About $0.05 per answer · suggestions are drafts')).toBeTruthy();
   });
 
   it('keeps the starter chips after an answer', async () => {
     show();
     await draftAll();
     for (const chip of ['Draft the problem', 'Suggest assumptions', 'Effort guess', 'Anything like this already?']) {
-      button(chip);
+      expect(button(chip)).toBeTruthy();
     }
   });
 
@@ -217,7 +217,7 @@ describe('Shape with AI: what it says it reads', () => {
       return ok([]);
     });
     show();
-    await screen.findByText('It reads the idea.');
+    expect(await screen.findByText('It reads the idea.')).toBeTruthy();
   });
 
   it('names only the kind it found', async () => {
@@ -227,7 +227,7 @@ describe('Shape with AI: what it says it reads', () => {
       return ok([]);
     });
     show();
-    await screen.findByText('It reads the idea, related tickets, and the repository (read only).');
+    expect(await screen.findByText('It reads the idea, related tickets, and the repository (read only).')).toBeTruthy();
   });
 });
 
@@ -290,7 +290,7 @@ describe('Shape with AI: drafts', () => {
     screen.getByLabelText('Assumption 1');
     confirm.mockReturnValue(true);
     fireEvent.click(button('New chat'));
-    await screen.findByTestId('shape-empty');
+    expect(await screen.findByTestId('shape-empty')).toBeTruthy();
   });
 
   it('shows an assumption already on the idea as added', async () => {
@@ -324,7 +324,7 @@ describe('Shape with AI: drafts', () => {
     const moved = show();
     await draftAll();
     moved.change({ projectId: 'p2' });
-    await screen.findByTestId('shape-empty');
+    expect(await screen.findByTestId('shape-empty')).toBeTruthy();
   });
 
   it('keeps an answer that arrives while the panel is closed', async () => {
@@ -335,7 +335,7 @@ describe('Shape with AI: drafts', () => {
     toggle();
     answer({ data: drafted });
     toggle();
-    await screen.findByRole('button', { name: 'Add all 3' });
+    expect(await screen.findByRole('button', { name: 'Add all 3' })).toBeTruthy();
   });
 });
 
@@ -501,7 +501,7 @@ describe('Shape with AI: nothing is lost or sent twice', () => {
     await screen.findByDisplayValue('M');
     fireEvent.change(screen.getByLabelText('Effort'), { target: { value: 'S' } });
     await screen.findByDisplayValue('S');
-    button('Use as effort guess');
+    expect(button('Use as effort guess')).toBeTruthy();
   });
 
   it('keeps the keyboard in the panel after a question is started and after Add', async () => {
@@ -533,7 +533,7 @@ describe('Shape with AI: nothing is lost or sent twice', () => {
       </QueryClientProvider>
     );
     render(dialog);
-    await screen.findByText(/add the ones you edited first, or they are lost/);
+    expect(await screen.findByText(/add the ones you edited first, or they are lost/)).toBeTruthy();
   });
 });
 

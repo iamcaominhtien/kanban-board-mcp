@@ -64,7 +64,7 @@ export default {
       const cs = getComputedStyle(el);
       return { w: Math.round(r.width), h: Math.round(r.height), radius: cs.borderRadius, bg: cs.backgroundColor, font: `${cs.fontWeight} ${cs.fontSize}`, padding: cs.padding, border: cs.borderTopWidth + ' ' + cs.borderTopColor };
     });
-    const expect = (what, got, want) => {
+    const mustMatch = (what, got, want) => {
       for (const [k, v] of Object.entries(want)) if (got[k] !== v) throw new Error(`${what}: ${k} is ${JSON.stringify(got[k])}, the board has ${JSON.stringify(v)} (${JSON.stringify(got)})`);
     };
     const openPage = async () => {
@@ -89,7 +89,7 @@ export default {
     await s.step('the first time: a one-line tip under the page bar, Got it puts it away for good', async () => {
       const tip = p.getByTestId('hl-tip');
       await tip.getByText('Highlight while you read.').waitFor();
-      expect('tip', await box(tip), { bg: 'rgb(232, 241, 250)' });
+      mustMatch('tip', await box(tip), { bg: 'rgb(232, 241, 250)' });
       await tip.getByRole('button', { name: 'Got it' }).click();
       await tip.waitFor({ state: 'detached' });
       await openPage();
@@ -103,24 +103,24 @@ export default {
       if ((await tiles.count()) !== 6) throw new Error('six colours expected, got ' + (await tiles.count()));
       const order = await tiles.evaluateAll((els) => els.map((e) => e.dataset.color));
       if (order.join() !== 'yellow,green,blue,pink,orange,violet') throw new Error('colour order ' + order);
-      expect('a colour cell', await box(tiles.first()), { w: 32, h: 32 });
-      expect('a colour tile', await box(tiles.first().locator('.hl-sw-tile')), { w: 24, h: 24, radius: '8px', bg: 'rgb(255, 233, 168)' });
-      expect('⋯', await box(bar.getByTestId('hl-more-colours')), { w: 32, h: 32, radius: '8px' });
+      mustMatch('a colour cell', await box(tiles.first()), { w: 32, h: 32 });
+      mustMatch('a colour tile', await box(tiles.first().locator('.hl-sw-tile')), { w: 24, h: 24, radius: '8px', bg: 'rgb(255, 233, 168)' });
+      mustMatch('⋯', await box(bar.getByTestId('hl-more-colours')), { w: 32, h: 32, radius: '8px' });
       // the colours come first, then Comment
       const first = await bar.evaluate((el) => el.firstElementChild?.getAttribute('data-testid'));
       if (first !== 'hl-swatches') throw new Error('the colours should lead the bar, got ' + first);
       await bar.getByTestId('selection-comment').waitFor();
       // the reader's bubble is a 292 px card (Reader 75): the colours, then Copy, Comment, Link, then who will see it.
       // With the "Make idea" tile of Idea Space beside them it is 336 px (ideas/makeIdea.css).
-      expect('the bubble', await box(bar), { w: 336, radius: '12px' });
+      mustMatch('the bubble', await box(bar), { w: 336, radius: '12px' });
       await bar.getByTestId('selection-copy').waitFor();
       await bar.getByTestId('selection-link').waitFor();
-      expect('Copy', await box(bar.getByTestId('selection-copy')), { h: 50, font: '600 11px' });
+      mustMatch('Copy', await box(bar.getByTestId('selection-copy')), { h: 50, font: '600 11px' });
       await bar.getByTestId('hl-sel-note').getByText('Everyone in the project who can read this page will see it.').waitFor();
       await bar.getByTestId('hl-more-colours').click();
       await bar.getByTestId('hl-all-colours').locator('.hl-sw').nth(11).waitFor();
-      expect('a tile of the 12', await box(bar.getByTestId('hl-all-colours').locator('.hl-sw-tile').first()), { w: 26, h: 26 });
-      expect('the 12 panel', await box(bar.getByTestId('hl-all-colours')), { w: 300, padding: '10px' });
+      mustMatch('a tile of the 12', await box(bar.getByTestId('hl-all-colours').locator('.hl-sw-tile').first()), { w: 26, h: 26 });
+      mustMatch('the 12 panel', await box(bar.getByTestId('hl-all-colours')), { w: 300, padding: '10px' });
       s.note('bar', await box(bar));
       await bar.getByTestId('hl-more-colours').click();
       await bar.getByTestId('hl-all-colours').waitFor({ state: 'detached' });
@@ -165,10 +165,10 @@ export default {
       const pop = p.getByTestId('hl-popover');
       await pop.getByText('Highlighted by you · just now').waitFor();
       await pop.getByText('yours', { exact: true }).waitFor();
-      expect('bubble', await box(pop), { w: 292, radius: '12px', padding: '4px' });
-      expect('Copy', await box(pop.getByTestId('hl-copy')), { h: 50, font: '600 11px' });
+      mustMatch('bubble', await box(pop), { w: 292, radius: '12px', padding: '4px' });
+      mustMatch('Copy', await box(pop.getByTestId('hl-copy')), { h: 50, font: '600 11px' });
       await s.shot('bubble');
-      expect('Remove highlight', await box(pop.getByTestId('hl-remove')), { h: 34, font: '600 13px' });
+      mustMatch('Remove highlight', await box(pop.getByTestId('hl-remove')), { h: 34, font: '600 13px' });
       if ((await pop.getByTestId('hl-recolor-yellow').getAttribute('aria-pressed')) !== 'true') throw new Error('yellow is not ringed');
       await Promise.all([
         p.waitForRequest((r) => r.method() === 'PATCH' && /\/docs\/highlights\//.test(r.url())),
@@ -227,13 +227,13 @@ export default {
       if (!quotes[0].includes('we expected') || !quotes[1].includes('So we started')) throw new Error('not in page order: ' + quotes);
       await rows.nth(1).getByText('1 comment').waitFor();
       await rows.nth(0).getByText('Paragraph 1', { exact: false }).waitFor();
-      expect('title', await box(panel.locator('.hl-panel-name')), { font: '700 15px' });
-      expect('Everyone / Me', await box(panel.locator('.hl-seg button').first()), { h: 28, font: '600 12.5px' });
+      mustMatch('title', await box(panel.locator('.hl-panel-name')), { font: '700 15px' });
+      mustMatch('Everyone / Me', await box(panel.locator('.hl-seg button').first()), { h: 28, font: '600 12.5px' });
       // the filters and the row actions are plain words, without frames (Reader 78, 80)
-      expect('a colour chip', await box(panel.getByTestId('hl-chip-green')), { h: 28, font: '600 12px', border: '1px rgba(0, 0, 0, 0)' });
-      expect('Go to passage', await box(rows.first().getByTestId('hl-go')), { h: 32, radius: '8px', font: '600 12.5px', padding: '0px 8px', border: '1px rgba(0, 0, 0, 0)' });
-      expect('a row', await box(rows.first()), { padding: '11px 12px 10px' });
-      expect('the rail', await box(p.locator('.hl-rail')), { w: 336 });
+      mustMatch('a colour chip', await box(panel.getByTestId('hl-chip-green')), { h: 28, font: '600 12px', border: '1px rgba(0, 0, 0, 0)' });
+      mustMatch('Go to passage', await box(rows.first().getByTestId('hl-go')), { h: 32, radius: '8px', font: '600 12.5px', padding: '0px 8px', border: '1px rgba(0, 0, 0, 0)' });
+      mustMatch('a row', await box(rows.first()), { padding: '11px 12px 10px' });
+      mustMatch('the rail', await box(p.locator('.hl-rail')), { w: 336 });
       // Remove is only on your own (78)
       if (await rows.nth(1).getByTestId('hl-row-remove').count()) throw new Error("Remove on someone else's row");
       await panel.getByTestId('hl-filter-me').click();
@@ -267,7 +267,7 @@ export default {
       ]);
       const toast = p.getByTestId('hl-undo');
       await toast.getByText('Highlight removed · Green').waitFor();
-      expect('the Undo message', await box(toast), { w: 360, radius: '12px', bg: 'rgb(30, 42, 34)' });
+      mustMatch('the Undo message', await box(toast), { w: 360, radius: '12px', bg: 'rgb(30, 42, 34)' });
       await Promise.all([
         p.waitForResponse((r) => /\/highlights\/restore$/.test(r.url())),
         toast.getByTestId('hl-undo-button').click(),
@@ -282,7 +282,7 @@ export default {
       const dlg = p.getByTestId('hl-confirm');
       await dlg.getByText('Remove all my highlights?').waitFor();
       await dlg.getByText('Other people’s highlights stay.', { exact: false }).waitFor();
-      expect('confirm', await box(dlg), { w: 460, radius: '16px' });
+      mustMatch('confirm', await box(dlg), { w: 460, radius: '16px' });
       await dlg.getByRole('button', { name: 'Remove 1 highlight' }).click();
       await p.getByTestId('hl-undo').getByText('1 highlight removed').waitFor();
       await p.getByTestId('hl-undo').getByTestId('hl-undo-button').click();
@@ -314,7 +314,7 @@ export default {
       await msg.getByText('Couldn’t save the highlight.').waitFor();
       await p.waitForFunction(() => CSS.highlights.has('dk-hl-blue-failed'));
       await p.locator('.dk-hl-mark.is-failed').waitFor();
-      expect('the message', await box(msg), { w: 380, bg: 'rgb(253, 241, 238)' });
+      mustMatch('the message', await box(msg), { w: 380, bg: 'rgb(253, 241, 238)' });
       await p.unroute('**/highlights');
       await msg.getByTestId('hl-retry').click();
       await msg.waitFor({ state: 'detached' });
@@ -330,7 +330,7 @@ export default {
       await select('b-000006', 'what the team decided');
       const note = p.getByTestId('hl-sel-note');
       await note.getByText('You have 200 highlights on this page.').waitFor();
-      expect('the limit note', await box(note), { bg: 'rgb(253, 243, 227)' });
+      mustMatch('the limit note', await box(note), { bg: 'rgb(253, 243, 227)' });
       if (!(await p.getByTestId('hl-swatch-yellow').isDisabled())) throw new Error('the colours should be greyed');
       await api('POST', `/docs/pages/${pageId}/highlights/clear`, { scope: 'mine' });
       await p.evaluate(() => getSelection().removeAllRanges());
@@ -358,7 +358,7 @@ export default {
       await api('DELETE', `/docs/highlights/${h.id}`, undefined, 'Hoa Mai');
       const note = p.getByTestId('hl-removed-note');
       await note.getByText('Hoa Mai removed a highlight you were looking at. Its comments stay on the page.').waitFor();
-      expect('the message (126)', await box(note), { w: 380, bg: 'rgb(30, 42, 34)', padding: '11px 14px' });
+      mustMatch('the message (126)', await box(note), { w: 380, bg: 'rgb(30, 42, 34)', padding: '11px 14px' });
       await p.getByTestId('hl-popover').waitFor({ state: 'detached' });
       await note.getByTestId('hl-removed-ok').click();
       await note.waitFor({ state: 'detached' });
@@ -369,12 +369,12 @@ export default {
       await openPage();
       await p.locator(`[data-testid="hl-marker"][data-hl="${h.id}"]`).click();
       const row = p.getByTestId('hl-popover').getByTestId('hl-to-page');
-      expect('the Add to the page row', await box(row), { h: 34, font: '600 13px' });
+      mustMatch('the Add to the page row', await box(row), { h: 34, font: '600 13px' });
       await row.click();
       const dlg = p.getByTestId('hl-to-page-confirm');
       await dlg.getByText('Add to the page?').waitFor();
       await dlg.getByText('Needs edit rights. People who can only read do not get this option.').waitFor();
-      expect('the confirm (92)', await box(dlg), { w: 500, radius: '16px' });
+      mustMatch('the confirm (92)', await box(dlg), { w: 500, radius: '16px' });
       await dlg.getByRole('button', { name: 'Add to the page' }).click();
       await p.getByTestId('hl-note').getByText('Added to the page draft. Readers see it when you publish.').waitFor();
       const after = (await list()).find((x) => x.id === h.id);
@@ -401,7 +401,7 @@ export default {
       const rowB = p.locator(`[data-testid="hl-row"][data-hl="${b.id}"]`);
       await rowA.getByTestId('hl-changed').waitFor();
       await rowA.getByText(/Re-attach lets you pick the words again; Use the new quote takes the edited words\./).waitFor();
-      expect('Re-attach', await box(rowA.getByTestId('hl-reattach')), { h: 32, font: '600 12.5px', radius: '8px' });
+      mustMatch('Re-attach', await box(rowA.getByTestId('hl-reattach')), { h: 32, font: '600 12.5px', radius: '8px' });
       const [req] = await Promise.all([
         p.waitForRequest((r) => r.method() === 'PATCH' && r.url().endsWith(`/docs/highlights/${a.id}`)),
         rowA.getByTestId('hl-new-quote').click(),
@@ -462,7 +462,7 @@ export default {
       const panel = p.getByTestId('hl-panel');
       const note = panel.getByTestId('hl-offline-note');
       await note.getByText('Not sent yet. It will be sent when you are back online.').waitFor();
-      expect('the offline note (90)', await box(note), { bg: 'rgb(253, 243, 227)' });
+      mustMatch('the offline note (90)', await box(note), { bg: 'rgb(253, 243, 227)' });
       await panel.getByTestId('hl-not-sent').getByText('Not sent yet').waitFor();
       if ((await list()).length !== before) throw new Error('sent while offline');
       await p.context().setOffline(false);
@@ -549,7 +549,7 @@ export default {
       const dr = await drawer.evaluate((el) => el.getBoundingClientRect().toJSON());
       if (Math.round(dr.width) !== 400 || Math.round(dr.right) !== 820 || Math.round(dr.top) !== 0)
         throw new Error('highlights drawer: ' + JSON.stringify(dr));
-      expect('Go to passage (tablet)', await box(drawer.getByTestId('hl-go').first()), { h: 44 });
+      mustMatch('Go to passage (tablet)', await box(drawer.getByTestId('hl-go').first()), { h: 44 });
       await p.keyboard.press('Escape');
       await drawer.waitFor({ state: 'detached' });
     });
@@ -574,8 +574,8 @@ export default {
       const sheet = p.getByTestId('hl-sheet');
       await sheet.getByTestId('hl-panel').waitFor();
       // Reader 82: the reading view's sheet, 18 px corners
-      expect('highlights sheet', await box(sheet), { radius: '18px 18px 0px 0px', w: 390 });
-      expect('Go to passage (phone)', await box(sheet.getByTestId('hl-go').first()), { h: 44 });
+      mustMatch('highlights sheet', await box(sheet), { radius: '18px 18px 0px 0px', w: 390 });
+      mustMatch('Go to passage (phone)', await box(sheet.getByTestId('hl-go').first()), { h: 44 });
       await sheet.getByTestId('hl-go').first().click();
       await sheet.waitFor({ state: 'detached' });
       await p.setViewportSize({ width: 1440, height: 900 });
@@ -593,10 +593,10 @@ export default {
         await marker.click();
         const pop = p.getByTestId('hl-popover');
         await pop.waitFor();
-        expect('phone highlight card', await box(pop), { w: 310, radius: '12px' });
-        expect('who made it', await box(pop.getByTestId('hl-popover-who')), { font: '600 12px' });
+        mustMatch('phone highlight card', await box(pop), { w: 310, radius: '12px' });
+        mustMatch('who made it', await box(pop.getByTestId('hl-popover-who')), { font: '600 12px' });
         await pop.getByTestId('hl-popover-who').getByText(/^Highlighted Yellow by Hoa Mai · /).waitFor();
-        for (const id of ['hl-comment', 'hl-copy', 'hl-link']) expect(id, await box(pop.getByTestId(id)), { h: 44, font: '500 14.5px' });
+        for (const id of ['hl-comment', 'hl-copy', 'hl-link']) mustMatch(id, await box(pop.getByTestId(id)), { h: 44, font: '500 14.5px' });
         await pop.getByText('Copy link to this passage').waitFor();
         await pop.getByText(/^Not yours: you cannot recolour/).waitFor();
         if (await pop.getByTestId('hl-recolor-yellow').count()) throw new Error('someone else’s highlight offers its colours on a phone');
@@ -630,12 +630,12 @@ export default {
         await send.click();
         const head = drawer.getByTestId('hl-pick-head');
         await head.waitFor();
-        expect('choose head', await box(head), { padding: '12px 12px 10px' });
+        mustMatch('choose head', await box(head), { padding: '12px 12px 10px' });
         await drawer.getByText('Send to Docs team').waitFor();
         await drawer.locator('.hl-row-pick').first().click();
         await drawer.getByTestId('hl-pick-count').getByText(/^1 of \d+ selected$/).waitFor();
-        expect('its box', await box(drawer.locator('.hl-row-pick .hl-check').first()), { w: 22, h: 22, radius: '6px', bg: 'rgb(46, 111, 64)' });
-        expect('Send', await box(drawer.getByTestId('hl-pick-send')), { h: 44 });
+        mustMatch('its box', await box(drawer.locator('.hl-row-pick .hl-check').first()), { w: 22, h: 22, radius: '6px', bg: 'rgb(46, 111, 64)' });
+        mustMatch('Send', await box(drawer.getByTestId('hl-pick-send')), { h: 44 });
         await p.keyboard.press('Escape');
       } finally {
         await p.unroute(members);

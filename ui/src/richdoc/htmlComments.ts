@@ -87,11 +87,11 @@ export function hideComments(md: string): { md: string; restore: (doc: JSONConte
     }
   };
   /**
-   * Holds the comments of one line in what is passed over as code. Held or not, real code reads the same; and what was
-   * taken for code wrongly loses nothing.
+   * Holds the comments in what is passed over as code, over several lines too. Real code gets them back as they
+   * stand; and what was taken for code wrongly loses nothing.
    */
   const passOver = (from: number, to: number) => {
-    for (const m of md.slice(from, to).matchAll(/<!--[^\n`]*?-->/g)) {
+    for (const m of md.slice(from, to).matchAll(COMMENT)) {
       const start = from + m.index;
       if (start >= done && !/(?<!\\)(?:\\\\)*\\$/.test(md.slice(0, start))) take(start, start + m[0].length, false);
     }
@@ -148,11 +148,17 @@ export function hideComments(md: string): { md: string; restore: (doc: JSONConte
     }
     i++;
   }
-  const back = (value: unknown): unknown => {
-    if (typeof value === 'string') return value.replace(HIDDEN, (all, n) => found[Number(n)] ?? all);
-    if (Array.isArray(value)) return value.map(back);
+  const back = (value: unknown, code = false): unknown => {
+    // a code span reads its line breaks as spaces, so a comment that is code does too
+    if (typeof value === 'string')
+      return value.replace(
+        HIDDEN,
+        (all, n) => (code ? found[Number(n)]?.replace(/\n/g, ' ') : found[Number(n)]) ?? all,
+      );
+    if (Array.isArray(value)) return value.map((v) => back(v, code));
     if (!value || typeof value !== 'object') return value;
-    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, back(v)]));
+    const inCode = !!(value as JSONContent).marks?.some((m) => m.type === 'code');
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, back(v, inCode)]));
   };
   return { md: out + md.slice(done), restore: (doc) => (found.length ? (back(doc) as JSONContent) : doc) };
 }
@@ -171,7 +177,7 @@ export function holdComments(doc: JSONContent): { doc: JSONContent; restore: (md
       if (node.marks?.some((m) => m.type === 'code')) return node;
       const text = node.text.replace(COMMENT, (c) =>
         // in a table a `|` of a cell is written `\|`
-        saysSomething(c) ? hidden(found.push(inCell ? c.replace(/\|/g, '\\|') : c) - 1) : c,
+        saysSomething(c) ? hidden(found.push(inCell ? c.split('|').join('\\|') : c) - 1) : c,
       );
       return text === node.text ? node : { ...node, text };
     }

@@ -760,7 +760,7 @@ function textBesideQuote(text: string, quote: string | undefined): string {
 
 // a "$" that leads into a word closes no formula: "$HOME/$USER" are two names
 const FORMATTED_LINE =
-  /^(?:<!-- (?:.* )?-->|&nbsp;|> \[!\w+\].*|\$\$.*)\s*$|\$[^\s$](?:[^$\n]*[^\s$])?\$(?![\p{L}\d_])/mu;
+  /^(?:<!--\s(?:[\s\S]*?\s)?-->|&nbsp;|> \[!\w+\].*|\$\$.*)\s*$|\$[^\s$](?:[^$\n]*[^\s$])?\$(?![\p{L}\d_])/mu;
 const TWO_NAMES = /(?<![\\$])\$([^\s$](?:[^$\n]*[^\s$])?)\$(?=[\p{L}_])/gu;
 const TAG = /<(u|sup|sub|b|i|s|mark|span)(?: data-[^<>]*)?>/g;
 
@@ -791,7 +791,7 @@ function withoutEmbeds(node: JSONContent): JSONContent {
 }
 
 /** A line or a span of markdown that a plain paragraph would show as typed. */
-const MARKS = /^(?:#{1,6} |[-*+] |\d+\. |> |```|\|.*\|$)|\*\*[^*\n]+\*\*|`[^`\n]+`/m;
+const MARKS = /(?:^(?:#{1,6} |[-*+] |\d+\. |> |```|\|.*\|$))|(?:\*\*[^*\n]+\*\*)|(?:`[^`\n]+`)/m;
 
 /**
  * What the idea says. A formatted page is drawn as its own page draws it; a text with pictures or links shows them, and

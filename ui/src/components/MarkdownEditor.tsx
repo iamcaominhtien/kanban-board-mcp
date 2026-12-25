@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { MarkdownRenderer } from './MarkdownRenderer';
-import { markdownToHtml, htmlToMarkdown, diagramBlockElement } from '../utils/markdownWysiwyg';
+import { markdownToHtml, htmlToMarkdown, diagramBlockElement, isSafeUrl } from '../utils/markdownWysiwyg';
 import type { EditorSurface } from '../api/editorAi';
 import { indentListItem } from '../utils/listIndent';
 import { contentEditableAdapter } from './ai/editor/adapters';
@@ -789,6 +789,8 @@ export function MarkdownEditor({
       const linkMatch = res.markdown?.match(/\[(.*?)\]\((.*?)\)/);
 
       let insertNode: HTMLElement | null = null;
+      // a file's name stands in the label, so what reads as the link's address may be part of that name
+      const address = linkMatch && isSafeUrl(linkMatch[2]) ? normalizeUrl(linkMatch[2]) : null;
 
       if (imgMatch) {
         const [, alt, src] = imgMatch;
@@ -802,11 +804,10 @@ export function MarkdownEditor({
         img.src = safeSrc;
         img.alt = alt;
         insertNode = img;
-      } else if (linkMatch) {
-        const [, label, href] = linkMatch;
+      } else if (linkMatch && address) {
         const a = document.createElement('a');
-        a.href = href;
-        a.textContent = label || file.name;
+        a.href = address;
+        a.textContent = linkMatch[1] || file.name;
         insertNode = a;
       } else if ('url' in res && (res as { url: string }).url) {
         const a = document.createElement('a');

@@ -5401,7 +5401,9 @@ div.is-diff {
   padding: 0;
   border: 1px solid #e3e8e5;
   background: #fff;
-  font: 12.5px/1.55 inherit;
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.55;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   max-height: 320px;

@@ -154,7 +154,7 @@ export function AssumptionInput({
   }
 
   return (
-    <div ref={root} className="is-a-input" onClick={(e) => e.stopPropagation()}>
+    <div ref={root} className="is-a-input">
       <textarea
         ref={field}
         className="is-textarea"

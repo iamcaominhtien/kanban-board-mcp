@@ -39,7 +39,7 @@ Idea Space is rebuilt. Read **Upgrading** first if you already use it or if your
 
 ### Fixed
 - **The ticket description editor no longer deletes sketches, diagrams and canvases** when you edit around them.
-- A crafted address in a description can no longer run a script when the editor opens.
+- A crafted address or uploaded file name in a description can no longer put a script link in the editor.
 - Text is no longer lost from: a description or a page with an HTML comment or an unclosed `<!--`, numbered task lists and the code under them, two people editing one idea page, a reload while something was still being saved, and a failed comment.
 - Pages that could not be saved now save: an empty quote, a bullet that starts with code, a picture in the middle of a line (the editor moves it to a line of its own).
 - Pasting while a sketch is selected adds after it and leaves the sketch.
@@ -49,6 +49,8 @@ Idea Space is rebuilt. Read **Upgrading** first if you already use it or if your
 - `docs_read` shows a list whose item holds words and a picture as a list, not as an `[embed: …]` placeholder.
 - A `<` as in `x<y` stays `<` in Docs and idea Markdown instead of coming back as `&lt;`, unless it could be read as HTML.
 - People whose name is not plain ASCII are recognised, in the web app and the desktop app.
+- An HTML comment over several lines is no longer dropped from a Docs page when a backtick that opens no code stands before it, and Triage hides it like the page does.
+- The changed lines in an idea's Activity are set in the app's font, as designed.
 
 ## [5.11.0] - 2026-12-24
 

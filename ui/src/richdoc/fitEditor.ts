@@ -30,7 +30,7 @@ function split(node: JSONContent): JSONContent[] {
     run = run
       .map((n, i) => {
         if (n.type !== 'text' || !ends.includes(i)) return n;
-        const text = (n.text ?? '').replace(i === 0 ? /^ +/ : /(?!)/, '');
+        const text = i === 0 ? (n.text ?? '').replace(/^ +/, '') : (n.text ?? '');
         return { ...n, text: i === run.length - 1 ? text.replace(/\s+$/, '') : text };
       })
       .filter((n) => n.type !== 'text' || n.text);

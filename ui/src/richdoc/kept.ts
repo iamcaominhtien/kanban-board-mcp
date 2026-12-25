@@ -35,7 +35,7 @@ import { fitEditor } from './fitEditor';
 import { resolveOrigin } from '../api/resolveOrigin';
 import { cleanEditorMarkdown } from '../utils/docsMarkdown';
 import { markdownAddress, pictureLinkAddress } from '../utils/linkAddress';
-import { canonicalDoc, editorSchema } from '.';
+import { byCodeUnit, canonicalDoc, editorSchema } from '.';
 import { stripBlockIds } from './ids';
 
 type Attrs = Record<string, unknown>;
@@ -218,6 +218,8 @@ const KeptCommentLine = Extension.create({
   parseMarkdown: (token, h) => h.createNode('paragraph', {}, h.parseInline(token.tokens ?? [])),
 });
 
+const STARTS_COMMENT = /^<!--[\s\S]*?-->/;
+
 /**
  * The block without the marks that stand before no whole comment: a comment that was edited, cut apart or made code is
  * text now, and the invisible sign must not be stored with it.
@@ -227,7 +229,10 @@ function strayMarks(node: JSONContent, code = node.type === 'codeBlock'): JSONCo
   const content = node.content.flatMap((child): JSONContent[] => {
     if (!child.text?.includes(COMMENT_MARK)) return [strayMarks(child, code || child.type === 'codeBlock')];
     const plain = code || child.marks?.some((m) => m.type === 'code');
-    const text = child.text.replace(plain ? /\u2063/g : /\u2063(?!<!--[\s\S]*?-->)/g, '');
+    // a mark stays only before a whole comment, and never in code
+    const text = child.text.replace(/\u2063/g, (mark, at: number, all: string) =>
+      !plain && STARTS_COMMENT.test(all.slice(at + 1)) ? mark : '',
+    );
     return text ? [{ ...child, text }] : [];
   });
   return { ...node, content };
@@ -546,7 +551,7 @@ function readValue(raw: string): unknown {
 /** `<!-- type key=value … -->`; the type or the pairs may be missing. */
 function marker(type: string | null, node: string, attrs: Attrs): string {
   const pairs = Object.keys(attrs)
-    .sort()
+    .sort(byCodeUnit)
     .map((k) => `${nameOf(node, k)}=${writeValue(attrs[k])}`);
   return `<!-- ${[...(type ? [type] : []), ...pairs].join(' ')} -->`;
 }
@@ -629,7 +634,7 @@ function inlineAsTags(content: JSONContent[]): string {
     const code = (node.marks ?? []).filter((m) => m.type === 'code');
     const text = md().renderNodes([{ ...node, marks: code }]);
     // `$` and `==` typed as text would be read as a formula or a highlight
-    out += node.type === 'text' && !code.length ? text.replace(/\$/g, '\\$').replace(/==/g, '\\=\\=') : text;
+    out += node.type === 'text' && !code.length ? text.replace(/\$|==/g, (m) => (m === '$' ? '\\$' : '\\=\\=')) : text;
   }
   closeTo(0);
   // and so would `# `, `- `, `> ` or `1. ` typed at the start of a line

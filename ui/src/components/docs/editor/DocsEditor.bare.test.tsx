@@ -54,7 +54,7 @@ describe('DocsEditor bare (the page of an idea)', () => {
     await screen.findByText('Edit diagram');
     cleanup();
     await open(false, '![Flow](diagram:dg_0123abcd)');
-    await screen.findByText('Edit');
+    expect(await screen.findByText('Edit')).toBeTruthy();
   });
 
   it('offers the options of a numbered list, which had their button in the toolbar, in the selection bar', async () => {

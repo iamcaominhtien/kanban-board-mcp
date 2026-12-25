@@ -101,6 +101,13 @@ describe('Triage: where the text is from and what already exists (gh-400)', () =
     expect(body.textContent?.replace(/\s+/g, ' ').trim()).toBe('then text end');
   });
 
+  it('hides a comment that runs over several lines', async () => {
+    show([], { source: 'you', sourceRef: {}, body: 'Visible one\n\n<!-- secret1\nsecret2 -->\n\nVisible two' });
+    const body = await screen.findByTestId('focus-body');
+    expect(body.textContent).toContain('Visible two');
+    expect(body.textContent).not.toMatch(/secret|<!--|-->/);
+  });
+
   it('draws a callout and formulas, not the signs they are stored with', async () => {
     show([], {
       source: 'you',

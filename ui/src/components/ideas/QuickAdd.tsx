@@ -678,7 +678,7 @@ function Preview({
   return (
     <figure className="is-qa-preview" data-testid="quick-add-preview">
       {src ? (
-        <img src={src} alt={name} />
+        <img src={encodeURI(src)} alt={name} />
       ) : (
         <span className="is-qa-drawn">
           <IdeaIcon name={item.kind === 'canvas' ? 'frame' : 'shapes'} size={18} />
