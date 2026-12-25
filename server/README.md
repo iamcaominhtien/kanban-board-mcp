@@ -173,6 +173,7 @@ npm run build`) and Playwright installed globally (`NODE_PATH`).
 | 42 | tablet widths (1024×768, 768×1024) and both looks (Color, Black & white): no sideways page scroll, the key controls reachable, text contrast (WCAG AA) on the main screens |
 | 43 | accessibility: axe (WCAG 2.1 A/AA) on nine screens, a keyboard-only walk (ticket, Docs page, Settings, every dialog with Esc), focus visible, returned and in order |
 | 44–46 | rich Docs: highlights (select and highlight, the bubble, the list, Undo, limits, tablet and phone), links (to headings and blocks, the block hover card, the arrival mark, a gone block, Referenced by per block, `[[Page#` headings and blocks, search markers), states (save status, offline queue, merge and conflict by block, save failed, viewer) |
+| 47 | text kept: a word typed just before a reload (description, unsent comment), HTML comments in a page made from Markdown, numbered tasks as boxes |
 
 Not covered: the real draw.io editor (not in the checkout), a real Claude sign-in. The desktop-only parts (OS
 notifications, the dock/taskbar badge, the update flow) have their own check in `desktop/e2e`, run with

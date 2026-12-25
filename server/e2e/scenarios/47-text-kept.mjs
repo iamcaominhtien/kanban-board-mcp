@@ -1,0 +1,90 @@
+import { ensureProject, openDocs } from '../lib/ui.mjs';
+
+// What a person wrote is still there: a word typed just before a reload (ticket description, unsent comment, Docs
+// page) is kept or offered back, HTML comments in a page made from Markdown stay, and numbered tasks are boxes.
+export default {
+  name: 'Text kept: reload right after typing, comments in Markdown, numbered tasks',
+  async run(s) {
+    const p = s.page;
+    const base = s.server.base;
+    const api = async (method, path, data) => {
+      const r = await p.request.fetch(`${base}${path}`, { method, data });
+      if (!r.ok()) throw new Error(`${method} ${path} answered ${r.status()} ${await r.text()}`);
+      return r.json();
+    };
+    const ids = {};
+    const ticket = () => p.getByRole('dialog', { name: /^Ticket ALP-/ });
+    const openIt = async () => {
+      // the address keeps the open ticket, so it may come back by itself after a reload
+      const back = await ticket().waitFor({ timeout: 2500 }).then(() => true, () => false);
+      if (!back) await p.getByText('Keep my words').first().click();
+      await ticket().getByText('Sub-tasks').first().waitFor();
+    };
+    const typing = () => p.waitForFunction(() => document.activeElement?.isContentEditable);
+
+    await s.step('set up: a ticket with numbered tasks, and a Docs page made from Markdown with comments', async () => {
+      await ensureProject(s);
+      ids.project = (await api('GET', '/projects')).find((x) => x.name === 'Alpha').id;
+      const t = await api('POST', `/projects/${ids.project}/tickets`, {
+        title: 'Keep my words',
+        description: 'saved words\n\n1. [ ] alpha\n2. [ ] beta',
+      });
+      ids.ticket = t.id;
+      const page = await api('POST', `/projects/${ids.project}/docs/pages`, {
+        title: 'Kept',
+        markdown: 'Type <!-- column --> to start.\n\n1. [ ] one\n2. [x] two\n\nlast words',
+      });
+      ids.page = page.id;
+      const md = (await api('GET', `/docs/pages/${ids.page}`)).draft.markdown;
+      if (!md.includes('Type <!-- column --> to start.')) throw new Error(`the comment was dropped: ${md}`);
+    });
+
+    await s.step('a numbered task of a ticket is ticked, and keeps its number', async () => {
+      await p.reload();
+      await openIt();
+      await ticket().getByText('saved words').click();
+      await typing();
+      await ticket().locator('ol > li input[type="checkbox"]').nth(1).click();
+      await ticket().getByText('Sub-tasks').first().click();
+      await s.settle(2000);
+      const d = (await api('GET', `/tickets/${ids.ticket}`)).description;
+      if (!d.includes('2. [x] beta')) throw new Error(`not ticked: ${d}`);
+    });
+
+    await s.step('a word typed in the description just before a reload is offered back', async () => {
+      await ticket().getByText('saved words').click();
+      await typing();
+      await p.keyboard.press('End');
+      await p.keyboard.type(' last-word');
+      await p.reload();
+      await openIt();
+      const offer = ticket().getByTestId('page-draft');
+      await offer.getByText('last-word').waitFor();
+      await offer.getByRole('button', { name: 'Use my text' }).click();
+      await s.settle(1500);
+      const d = (await api('GET', `/tickets/${ids.ticket}`)).description;
+      if (!d.includes('saved words last-word')) throw new Error(`not saved: ${d}`);
+    });
+
+    await s.step('an unsent comment shows on the closed box after a reload, and is not sent', async () => {
+      await ticket().getByTestId('comment-collapsed').first().click();
+      await ticket().getByTestId('comment-textarea').pressSequentially('unsent-word');
+      await p.reload();
+      await openIt();
+      await ticket().getByTestId('comment-collapsed').first().getByText('unsent-word').waitFor();
+      const c = (await api('GET', `/tickets/${ids.ticket}`)).comments ?? [];
+      if (c.length) throw new Error('the comment was posted by itself');
+      await ticket().getByRole('button', { name: 'Close', exact: true }).first().click();
+    });
+
+    await s.step('the Docs page shows its numbered tasks as boxes, ticked ones ticked', async () => {
+      await openDocs(s);
+      await p.getByRole('tree').getByRole('treeitem', { name: /Kept/ }).first().click();
+      const boxes = p.locator('ol > li [role="checkbox"]');
+      await boxes.nth(1).waitFor();
+      if ((await boxes.nth(1).getAttribute('aria-checked')) !== 'true') throw new Error('two is not ticked');
+      const size = await boxes.first().boundingBox();
+      if (size.width < 14) throw new Error(`the empty box is ${size.width}px wide`);
+    });
+  },
+};
