@@ -11,7 +11,15 @@ import type { DocsRefRequest } from '../../types/docs';
 import { escapeStrayDollars } from '../../utils/mathDollars';
 import { splitMarkdown } from '../../utils/markdownChunks';
 import { markNeedsInput, NEEDS_INPUT_SCHEME } from '../../utils/writeRules';
-import { linkifyDocs, pageRefKey, parseDocRef, remarkDocs, REF_SCHEME, TICKET_SCHEME } from '../../utils/docsMarkdown';
+import {
+  linkifyDocs,
+  pageRefKey,
+  parseDocRef,
+  remarkDocs,
+  remarkOpenCommentStaysWords,
+  REF_SCHEME,
+  TICKET_SCHEME,
+} from '../../utils/docsMarkdown';
 import { FileAttachmentCard } from '../FileAttachmentCard';
 import { useDocsPeek } from './DocsRefsContext';
 import { Icon } from './Icon';
@@ -98,7 +106,7 @@ export interface DocsMarkdownProps {
   onRendered?: () => void;
 }
 
-const REMARK_PLUGINS = [remarkGfm, remarkMath, remarkDocs];
+const REMARK_PLUGINS = [remarkOpenCommentStaysWords, remarkGfm, remarkMath, remarkDocs];
 
 /** The heading-id counts at the end of each piece of a page, filled as the pieces are parsed in order. */
 type SlugCounts = Map<string, number>[];
@@ -144,6 +152,7 @@ const MarkdownPiece = memo(function MarkdownPiece({
       index === undefined || !slugCounts
         ? REMARK_PLUGINS
         : [
+            remarkOpenCommentStaysWords,
             remarkGfm,
             remarkMath,
             [

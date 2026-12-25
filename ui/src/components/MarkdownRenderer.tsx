@@ -24,6 +24,7 @@ import {
   linkifyDocs,
   parseDocRef,
   remarkDocs,
+  remarkOpenCommentStaysWords,
   remarkTextTags,
   REF_SCHEME,
   TICKET_SCHEME,
@@ -233,7 +234,11 @@ function MarkdownRendererImpl({ children, docs: docsProp, plain, inline, untrust
   const renderMarkdown = (source: string, key?: number) => (
     <ReactMarkdown
       key={key}
-      remarkPlugins={docs ? [remarkGfm, remarkDocs, remarkTextTags] : [remarkGfm, remarkTextTags]}
+      remarkPlugins={
+        docs
+          ? [remarkOpenCommentStaysWords, remarkGfm, remarkDocs, remarkTextTags]
+          : [remarkOpenCommentStaysWords, remarkGfm, remarkTextTags]
+      }
       rehypePlugins={[[rehypeSanitize, MARKDOWN_SCHEMA]]}
       urlTransform={(url) =>
         url.startsWith(REF_SCHEME) ||

@@ -197,6 +197,45 @@ interface MdNode {
   data?: { hProperties?: Record<string, unknown>; hName?: string };
 }
 
+interface PlacedNode {
+  type: string;
+  value?: string;
+  position?: { start: { offset?: number } };
+  children?: PlacedNode[];
+}
+
+/** Where the first comment with no `-->` starts that the parser took as a block; -1 when there is none. */
+function openCommentAt(node: PlacedNode, source: string): number {
+  const value = node.value?.trimStart() ?? '';
+  if (node.type === 'html' && value.startsWith('<!--') && value.indexOf('-->', 2) < 0) {
+    return source.indexOf('<!--', node.position?.start.offset ?? source.length);
+  }
+  for (const child of node.children ?? []) {
+    const at = openCommentAt(child, source);
+    if (at >= 0) return at;
+  }
+  return -1;
+}
+
+/**
+ * Remark plugin for the read views: a comment left open (no `-->`) is words, not a block that runs to the end of the
+ * text and takes all of it out of sight. The Docs converters keep the same rule (`richdoc/htmlComments.ts`).
+ */
+export function remarkOpenCommentStaysWords(this: unknown) {
+  const processor = this as { parser: (source: string, file: unknown) => PlacedNode };
+  const parse = processor.parser;
+  processor.parser = (source, file) => {
+    let text = source;
+    let tree = parse(text, file);
+    // each pass writes one `<!--` as words, so the text after it is read as Markdown again
+    for (let at = openCommentAt(tree, text); at >= 0; at = openCommentAt(tree, text)) {
+      text = `${text.slice(0, at)}\\${text.slice(at)}`;
+      tree = parse(text, file);
+    }
+    return tree;
+  };
+}
+
 function nodeText(node: MdNode): string {
   if (node.value != null) return node.value;
   return (node.children ?? []).map(nodeText).join('');
