@@ -205,7 +205,9 @@ export function WorkspaceSection({ ticketId, readOnly = false, viewOnly = false,
       setNotice(null);
     } catch (err) {
       await copyPath();
-      setNotice({ kind: 'info', text: `${extractError(err)} — path copied instead.` });
+      // the server's own words already end in that advice
+      const why = extractError(err).replace(/; copy the path instead$/, '');
+      setNotice({ kind: 'info', text: `${why} — path copied instead.` });
     }
   }
 

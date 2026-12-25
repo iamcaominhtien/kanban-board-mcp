@@ -28,6 +28,7 @@ import { compactMarkdown } from '../components/docs/editor/compactMarkdown';
 import { CALLOUT_STYLE, type CalloutKind } from '../components/docs/editor/constants';
 import { CalloutMarker } from '../components/docs/editor/extensions/CalloutMarker';
 import { buildExtensions } from '../components/docs/editor/extensions';
+import { OrderedList } from '@tiptap/extension-list';
 import { resolveOrigin } from '../api/resolveOrigin';
 import { cleanEditorMarkdown } from '../utils/docsMarkdown';
 import { markdownAddress } from '../utils/linkAddress';
@@ -145,7 +146,7 @@ export const COMMENT_MARK = '\u2063';
 const COMMENT_TEXT = /\u2063(<!--[\s\S]*?-->)/;
 const COMMENT = /^<!--[\s\S]*?-->/;
 /** `<!--` that never ends, `<!DOCTYPE…>`, `<![CDATA[…`, `<?php`: read as HTML all of it would be dropped. */
-const STRAY = /^<(?:!(?!--[\s\S]*?-->)|\?)[^>\n]*>?/;
+const STRAY = /^<(?:!(?!--[\s\S]*?-->)|\?)/;
 
 /** Reads a comment inside a line as text (the editor's own reading drops it). */
 const KeptComment = Extension.create({
@@ -278,8 +279,43 @@ const KeptRaw = Extension.create({
   renderMarkdown: (node: JSONContent) => String(node.attrs?.md ?? ''),
 });
 
+/** A check box in a numbered list is words, as the editor has no numbered task list. */
+function boxAsWords(item: MarkdownToken): MarkdownToken {
+  const [box, first, ...rest] = item.tokens ?? [];
+  if (box?.type !== 'checkbox' || !first) return item;
+  const words = { type: 'text', raw: box.raw, text: box.raw };
+  return { ...item, tokens: [{ ...first, tokens: [words, ...(first.tokens ?? [])] }, ...rest] };
+}
+
+/**
+ * A numbered list is read by `marked` itself, as a bulleted one is: the editor's own reader gives code under an item one
+ * more space at every save, and loses code under a bullet inside it. That reader stays for letters and roman numbers,
+ * which `marked` does not know.
+ */
+function numbersByMarked() {
+  const usual = OrderedList.config.markdownTokenizer as MarkdownTokenizer;
+  const read = OrderedList.config.parseMarkdown as (token: unknown, h: unknown) => JSONContent;
+  return OrderedList.extend({
+    markdownTokenizer: {
+      ...usual,
+      tokenize(src: string, tokens: MarkdownToken[], lexer: Parameters<MarkdownTokenizer['tokenize']>[2]) {
+        return /^\s*\d+[.)]/.test(src) ? undefined : usual.tokenize(src, tokens, lexer);
+      },
+    },
+    parseMarkdown(token: MarkdownToken, h: { parseChildren: (t: MarkdownToken[]) => JSONContent[] }) {
+      // only the items `marked` read say whether they are tasks
+      const items = token.items as (MarkdownToken & { task?: boolean })[] | undefined;
+      if (!token.ordered || items?.[0]?.task === undefined) return read(token, h);
+      const attrs = token.start && token.start !== 1 ? { attrs: { start: token.start } } : {};
+      return { type: 'orderedList', ...attrs, content: h.parseChildren(items.map(boxAsWords)) };
+    },
+  } as never);
+}
+
 const extensions = () => [
+  numbersByMarked(),
   ...buildExtensions({ isTicket: () => true, onLink: () => {} }).map((ext) => {
+    if (ext.name === 'starterKit') return ext.configure({ orderedList: false });
     if (ext.name === 'callout') return keptCallout(ext);
     if (ext.name === 'mathInline') return noNameAfterMath(ext);
     if (ext.name === 'link') {
@@ -355,22 +391,17 @@ const plainOf = (blocks: JSONContent[]) =>
   compactMarkdown(cleanEditorMarkdown(md().serialize(rawComments({ type: 'doc', content: blocks }))));
 
 /**
- * A list item that starts with a code fence, given its empty first line: the list reader takes such a fence for words,
- * and the next save writes them as words.
+ * The blocks with an empty first line in each list item that starts with something else (code, a list): the editor's
+ * item starts with a paragraph, and without one the next save writes its code as words.
  */
-function openFences(text: string): string {
-  if (!/^[ \t]*(?:[-*+]|\d+[.)]) +(?:`{3}|~{3})/m.test(text)) return text;
-  const lines = text.split('\n');
-  const free = outsideCode(lines);
-  return lines
-    .map((line, i) => {
-      const m = free[i] && /^([ \t]*)([-*+]|\d+[.)]) +((?:`{3}|~{3}).*)$/.exec(line);
-      return m ? `${m[1]}${m[2]} ${EMPTY_LINE}\n\n${m[1]}${' '.repeat(m[2].length + 1)}${m[3]}` : line;
-    })
-    .join('\n');
+function ledItems(node: JSONContent): JSONContent {
+  if (!node.content || node.type === 'codeBlock') return node;
+  const content = node.content.map(ledItems);
+  const bare = (node.type === 'listItem' || node.type === 'taskItem') && content[0]?.type !== 'paragraph';
+  return { ...node, content: bare ? [{ type: 'paragraph' }, ...content] : content };
 }
 
-const parsePlain = (text: string): JSONContent[] => md().parse(openFences(text)).content ?? [];
+const parsePlain = (text: string): JSONContent[] => (md().parse(text).content ?? []).map(ledItems);
 
 // ── is it the same block? ──
 
@@ -404,6 +435,8 @@ function normal(node: JSONContent): unknown {
   const inline = content.some((c) => c.type === 'text' || c.type === 'hardBreak' || c.marks);
   const attrs = node.attrs ? Object.fromEntries(Object.entries(node.attrs).filter(([, v]) => v != null)) : {};
   const own = { type: node.type, attrs, marks: node.marks };
+  // every space of code counts
+  if (node.type === 'codeBlock') return { ...own, content: content.map((c) => c.text ?? '').join('') };
   if (!inline) return { ...own, content: withoutTrailing(content).map(normal) };
   const runs: { marks: string; text: string }[] = [];
   const add = (marks: string, text: string) => {

@@ -84,10 +84,25 @@ fn unnamed(text: &str, titles: &[String]) -> String {
     let mut out = text.to_string();
     for title in titles {
         for before in [": ", ", ", "; ", " / "] {
-            for after in [",", ";", " / ", ".", " and "] {
+            for after in [",", ";", " / ", "."] {
                 out = out.replace(&format!("{before}{title}{after}"), &format!("{before}a deleted idea{after}"));
             }
+            // " and " ends a name only before the count of the rest: "Dark and light" is one title
+            out = and_more(&out, &format!("{before}{title} and "), &format!("{before}a deleted idea and "));
         }
+    }
+    out
+}
+
+/// `text` with `from` replaced by `to` wherever a number and " more" follow it.
+fn and_more(text: &str, from: &str, to: &str) -> String {
+    let mut parts = text.split(from);
+    let mut out = parts.next().unwrap_or_default().to_string();
+    for part in parts {
+        let rest = part.trim_start_matches(|c: char| c.is_ascii_digit());
+        let counted = rest.len() < part.len() && rest.starts_with(" more");
+        out += if counted { to } else { from };
+        out += part;
     }
     out
 }
@@ -438,6 +453,7 @@ mod tests {
             unnamed("stale: A, Dark and 3 more.", &["Dark".to_string()]),
             "stale: A, a deleted idea and 3 more."
         );
+        assert_eq!(unnamed("stale: A, Dark and light.", &["Dark".to_string()]), "stale: A, Dark and light.");
     }
 
     fn at(text: &str) -> DateTime<chrono::FixedOffset> {

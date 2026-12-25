@@ -179,6 +179,11 @@ async fn credited(session: &Session, idea: &idea_ticket::Model, ai_member: Optio
 }
 
 /// Save text the AI wrote as a file in the idea's workspace folder. A file that is there is replaced only when the
+/// A system error without its "(os error 13)", which says nothing to a reader.
+fn without_code(error: &str) -> String {
+    error.split(" (os error").next().unwrap_or(error).to_string()
+}
+
 /// request says so (409 `file_exists` otherwise), and nothing is ever written outside the folder.
 pub(super) async fn post_workspace_save(
     Path(idea_id): Path<String>,
@@ -198,7 +203,11 @@ pub(super) async fn post_workspace_save(
                 workspace::Error::Lookup(message) => fail(404, "not_found", &message, &Map::new()),
                 workspace::Error::Db(error) => error.into(),
                 workspace::Error::Io(error) => {
-                    fail(400, "not_saved", &format!("The file could not be written: {error}"), &Map::new())
+                    let why = match error.kind() {
+                        std::io::ErrorKind::InvalidFilename => "the name is too long".to_string(),
+                        _ => without_code(&error.to_string()),
+                    };
+                    fail(400, "not_saved", &format!("The file could not be written: {why}"), &Map::new())
                 }
                 workspace::Error::Other(message) => ApiError::internal(message),
             }

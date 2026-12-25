@@ -459,11 +459,19 @@ pub(crate) const SIGNED_OUT: &str = "Claude Code is signed out.";
 /// is named as that, with what to do, before its own words.
 fn exit_error(code: impl std::fmt::Display, tail: &str) -> String {
     let said = if tail.is_empty() { String::new() } else { format!(": {tail}") };
-    let lower = tail.to_lowercase();
-    if lower.contains("not logged in") || lower.contains("please run /login") {
-        return format!("{SIGNED_OUT} Sign it in, then try again{said}");
-    }
-    format!("Claude Code exited with code {code}{said}")
+    signed_out(tail).unwrap_or_else(|| format!("Claude Code exited with code {code}{said}"))
+}
+
+/// What is said for a CLI that printed `said` when it is signed out; None for anything else.
+fn signed_out(said: &str) -> Option<String> {
+    let lower = said.to_lowercase();
+    (lower.contains("not logged in") || lower.contains("please run /login"))
+        .then(|| format!("{SIGNED_OUT} Sign it in, then try again: {said}"))
+}
+
+/// The error of an answer the CLI marked as one: its own words, or that it is signed out (it says so in an answer).
+fn answered_error(said: &str) -> String {
+    signed_out(said).unwrap_or_else(|| said.to_string())
 }
 
 /// `str(value)[:n]`.
@@ -727,7 +735,14 @@ pub(crate) async fn finish(run_id: &str, out: &Turn) -> Result<(), DbErr> {
 
 #[cfg(test)]
 mod exit_error_tests {
-    use super::exit_error;
+    use super::{answered_error, exit_error};
+
+    #[test]
+    fn a_signed_out_answer_is_named_as_that() {
+        let text = answered_error("Not logged in · Please run /login");
+        assert!(text.starts_with("Claude Code is signed out."), "{text}");
+        assert_eq!(answered_error("Overloaded"), "Overloaded");
+    }
 
     #[test]
     fn a_signed_out_cli_is_named_as_that() {

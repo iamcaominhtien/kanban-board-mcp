@@ -131,3 +131,26 @@ describe('saving keeps what was written inside names and addresses', () => {
     expect(out).toContain('| 1 | 2 | 3 |');
   });
 });
+
+describe('a mark written with its backslash (gh-428)', () => {
+  const both = (md: string) => {
+    const root = document.createElement('div');
+    root.innerHTML = markdownToHtml(md);
+    return { shown: root.textContent ?? '', saved: htmlToMarkdown(root) };
+  };
+
+  it.each([
+    ['typed brackets', 'see \\[ext\\] and \\[tk\\]', 'see [ext] and [tk]'],
+    ['brackets before an address in round ones', '\\[ext\\](link)', '[ext](link)'],
+    ['a star and an underscore', 'a \\*b\\* c\\_d\\_', 'a *b* c_d_'],
+    ['a backslash itself', 'C:\\\\temp', 'C:\\temp'],
+  ])('shows %s and saves what was written', (_what, md, shown) => {
+    expect(both(md)).toEqual({ shown, saved: md });
+  });
+
+  it('leaves code and a table cell as they are', () => {
+    expect(both('`a\\[0\\]`').saved).toBe('`a\\[0\\]`');
+    const table = '| a \\| b | c |\n| --- | --- |\n| 1 | 2 |';
+    expect(both(table).saved).toBe(table);
+  });
+});

@@ -83,6 +83,19 @@ async fn the_service_functions_the_tools_call() {
     let info = workspace::get_workspace_path(&session, "IDEA-9", true).await.unwrap();
     assert_eq!(info, Some(json!({"enabled": true, "path": shown("IDEA-9"), "exists": false})));
 
+    // a saved file makes the folder too: removed before anyone lists it, it reads as gone (N81)
+    let mut idea = idea_ticket::new();
+    idea.id = Set("IDEA-10".to_string());
+    idea.title = Set("new".to_string());
+    idea.stage = Set("exploring".to_string());
+    idea.insert(&session).await.unwrap();
+    session.commit().await.unwrap();
+    workspace::save_text(&session, "IDEA-10", "n.md", "AB".to_string(), false).await.unwrap();
+    assert!(root.join(".made").join("IDEA-10").is_file());
+    std::fs::remove_dir_all(root.join("IDEA-10")).unwrap();
+    let shown_now = workspace::get_ticket_workspace(&session, "IDEA-10").await.unwrap().unwrap();
+    assert_eq!((&shown_now["exists"], &shown_now["made"]), (&json!(false), &json!(true)));
+
     // brief: nothing is created, files come newest first, at most `limit`
     let brief = workspace::brief(&session, "WS-2", 20).await.unwrap().unwrap();
     assert_eq!(

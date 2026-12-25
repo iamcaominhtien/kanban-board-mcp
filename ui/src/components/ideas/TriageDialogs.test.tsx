@@ -49,6 +49,11 @@ describe('before an idea is moved or merged (gh-428)', () => {
     http.get.mockResolvedValue({ data: [{ id: 'p2', name: 'Other', prefix: 'OTH', color: '#000' }] });
     dialog(<IdeaProjectDialog idea={{ id: 'IDEA-1', projectId: 'p1' }} to="p2" onClose={() => {}} />);
     expect((await screen.findByRole('alert')).textContent).toContain('You can only view that project');
+    // the move then says that the person was told: the server refuses it otherwise
+    http.put.mockResolvedValue({ data: {} });
+    fireEvent.click(screen.getByRole('button', { name: 'Move idea' }));
+    await waitFor(() => expect(http.put).toHaveBeenCalled());
+    expect(http.put.mock.calls[0][1]).toEqual({ projectId: 'p2', acceptViewOnly: true });
   });
 
   it('does not choose the advised idea when the person may not edit it', async () => {

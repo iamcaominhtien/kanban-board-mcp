@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import type { JSONContent } from '@tiptap/core';
 import { describe, expect, it } from 'vitest';
 import { canonicalDoc, docToMarkdown, editorSchema, markdownToDoc } from '.';
-import { docToKept, keptToDoc } from './kept';
+import { docToKept, keptSchema, keptToDoc } from './kept';
 import { stripBlockIds } from './ids';
 
 const ROOT = join(__dirname, '../../../server/contract/richdoc/fixtures');
@@ -324,4 +324,42 @@ describe('kept Markdown: plain pages', () => {
       else expect(write(doc)).toBe(docToMarkdown(doc));
     });
   }
+});
+
+describe('kept Markdown: code and words in lists (gh-428)', () => {
+  const trip = (md: string) => docToKept(keptSchema().nodeFromJSON(keptToDoc(md)));
+  /** The words of every code block, in order. */
+  const code = (n: JSONContent): string[] =>
+    n.type === 'codeBlock' ? [(n.content ?? []).map((c) => c.text ?? '').join('')] : (n.content ?? []).flatMap(code);
+
+  it.each([
+    ['under a numbered item', '1. a\n   ```\n   k:\n     v\n   ```', 'k:\n  v'],
+    ['under a bullet in a numbered list', '1. a\n   - b\n     ```\n     x\n     ```', 'x'],
+    ['under a bullet in a list from 10', '10. a\n    - b\n\n      ```\n      x\n      ```', 'x'],
+    ['first in a numbered item', '1. ```\n   k:\n     v\n   ```', 'k:\n  v'],
+    ['first in a bullet, wide marker', '-   ```\n    x\n      y\n    ```', 'x\n  y'],
+    ['first in a bullet of a bullet', '- - ```\n    x\n    ```', 'x'],
+    ['first in a quoted bullet', '> - ```\n>   x\n>   ```', 'x'],
+  ])('stays as written %s, save after save', (_, md, words) => {
+    let text = md;
+    for (let i = 0; i < 3; i += 1) {
+      expect(code(keptToDoc(text))).toEqual([words]);
+      text = trip(text);
+    }
+  });
+
+  it('keeps inline code at the start of an item on its line', () => {
+    expect(trip('- ```inline``` words')).toBe('- `inline` words');
+  });
+
+  it('keeps the formatting of a numbered item, and a box in it as words', () => {
+    expect(trip('1. **a** `b`\n2. c')).toBe('1. **a** `b`\n2. c');
+    expect(keptToDoc('1. [ ] x').content?.[0].type).toBe('orderedList');
+    expect(trip('1. [ ] x')).toContain('x');
+    expect(trip('1. [ ] x')).toContain('[');
+  });
+
+  it('keeps the formatting of the words after a stray "<!"', () => {
+    expect(trip('if a <!b then **bold** stays')).toContain('**bold**');
+  });
 });

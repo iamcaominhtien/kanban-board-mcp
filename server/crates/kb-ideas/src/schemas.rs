@@ -709,6 +709,9 @@ pub struct PageBody {
 pub struct ProjectBody {
     #[serde(default)]
     pub project_id: Option<String>,
+    /// Yes to a project the person can only view, where they cannot change the idea or move it back.
+    #[serde(default)]
+    pub accept_view_only: bool,
 }
 
 /// A new assumption: "We believe ..." (`AssumptionCreate`).

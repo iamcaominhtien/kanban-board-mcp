@@ -732,6 +732,17 @@ async fn put_project(Path(idea_id): Path<String>, Body(body): Body<ProjectBody>)
     if current.stage == "shipped" {
         need_open(&current)?;
     }
+    if let Some(target) = body.project_id.as_deref()
+        && !body.accept_view_only
+        && current.project_id.as_deref() != Some(target)
+    {
+        let mut there = current.clone();
+        there.project_id = Some(target.to_string());
+        if !may_edit_idea(&session, &there, &actor()).await? {
+            let why = "You can only view that project: after the move you cannot change this idea, or move it back.";
+            return Err(fail(409, "view_only_project", why, &Map::new()));
+        }
+    }
     let idea =
         space::assign_project(&session, &idea_id, body.project_id.as_deref(), Some(&actor())).await.map_err(caught)?;
     done(&session, &idea).await

@@ -366,7 +366,8 @@ function DeleteEntryDialog({
     >
       <div className="is-delete-entry" role="alertdialog" aria-modal="true" aria-label="Delete this entry?">
         <p>
-          <b>Delete this entry?</b> Its attachments are removed too. It stays in Activity as “entry deleted”.
+          <b>Delete this entry?</b> Its attachments are removed too, except a file something else on the board still
+          uses. It stays in Activity as “entry deleted”.
         </p>
         <p className="is-muted">
           {LOG_KIND_LABELS[entry.kind]} by {actorName(entry.author ?? 'user')}: {plainText(entry.body).slice(0, 80)}

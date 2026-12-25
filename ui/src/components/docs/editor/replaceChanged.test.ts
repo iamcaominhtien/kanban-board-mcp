@@ -42,6 +42,15 @@ describe('a change from outside', () => {
     editor.destroy();
   });
 
+  it('shows the words of a block the editor cannot hold, never an empty page', () => {
+    const editor = new Editor({ extensions: buildExtensions({ isTicket: () => false, onLink: () => {} }) });
+    editor.commands.setContent(keptToDoc('mine'));
+    const odd = { type: 'unknownBlock', content: [{ type: 'text', text: 'odd words' }] };
+    replaceChanged(editor, { type: 'doc', content: [...keptToDoc('theirs').content!, odd] });
+    expect(editor.state.doc.textContent).toBe('theirsodd words');
+    editor.destroy();
+  });
+
   it('is counted in the words of the page though it is not an edit', async () => {
     const editor = new Editor({ extensions: buildExtensions({ isTicket: () => false, onLink: () => {} }) });
     editor.commands.setContent(keptToDoc('one two'));

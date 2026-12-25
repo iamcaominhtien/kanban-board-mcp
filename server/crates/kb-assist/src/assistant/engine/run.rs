@@ -14,7 +14,7 @@ use serde_json::{Map, Value, json};
 
 use super::writer::StepWriter;
 use super::{
-    Access, BOARD_SKILLS, OLD_CLI, Schema, Turn, cancelled, child_env, exit_error, first_chars, procs,
+    Access, BOARD_SKILLS, OLD_CLI, Schema, Turn, answered_error, cancelled, child_env, exit_error, first_chars, procs,
     read_only_prompt, render, render_inputs, set_env, system_prompt,
 };
 use crate::assistant::{sessions, skills};
@@ -282,7 +282,7 @@ pub(super) async fn run(run: &ai_run::Model, out: &mut Turn, args: RunArgs<'_>) 
         let said = text_of(&result, "text")
             .or_else(|| text_of(&result, "api_error"))
             .unwrap_or_else(|| "Claude Code reported an error.".to_string());
-        out.error = Some(first_chars(&redact(&said), 600));
+        out.error = Some(first_chars(&answered_error(&redact(&said)), 600));
         return Ok(());
     }
     out.text = text_of(&result, "text").unwrap_or_default();

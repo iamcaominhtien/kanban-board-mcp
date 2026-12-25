@@ -5,19 +5,25 @@ import type { Node as PMNode } from '@tiptap/pm/model';
 const bare = (node: PMNode) =>
   JSON.stringify(node.toJSON(), (key, value: unknown) => (key === 'blockId' ? undefined : value));
 
+const textOf = (node: JSONContent): string => node.text ?? (node.content ?? []).map(textOf).filter(Boolean).join(' ');
+
 /**
  * Show `doc` in the editor by replacing only the blocks that differ: the caret and the selection stay on the words
  * they were on. The change is not reported as an edit.
  */
 export function replaceChanged(editor: Editor, doc: JSONContent) {
-  let next: PMNode;
-  try {
-    next = editor.schema.nodeFromJSON(doc);
-  } catch {
-    // not a page this schema holds: the editor makes of it what it can
-    editor.commands.setContent(doc, { emitUpdate: false });
-    return;
-  }
+  const schema = editor.schema;
+  // a block the schema does not hold is shown as its words: an empty page would be saved over the stored one
+  const held = (block: JSONContent): JSONContent => {
+    try {
+      schema.nodeFromJSON(block);
+      return block;
+    } catch {
+      const words = textOf(block);
+      return words ? { type: 'paragraph', content: [{ type: 'text', text: words }] } : { type: 'paragraph' };
+    }
+  };
+  const next = schema.nodeFromJSON({ ...doc, content: (doc.content ?? []).map(held) });
   const now = editor.state.doc;
   const was = Array.from({ length: now.childCount }, (_, i) => bare(now.child(i)));
   const is = Array.from({ length: next.childCount }, (_, i) => bare(next.child(i)));

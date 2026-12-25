@@ -21,8 +21,11 @@ export function extractError(err: unknown): string {
 
 /** The words of the request library and of the browser say nothing to a reader: these say what happened. */
 function plain(text: string): string {
-  if (/^(Network Error|Failed to fetch|timeout of \d+ms exceeded)$/.test(text))
+  if (/^(Network Error|Failed to fetch)$/.test(text))
     return 'The server did not answer. Check that it is running, then try again.';
+  // a request that timed out may still have been done: "try again" would make a second one
+  if (/^timeout of \d+ms exceeded$/.test(text))
+    return 'The server did not answer in time. It may or may not have been done: look before trying again.';
   const status = /^Request failed with status code (\d+)$/.exec(text)?.[1];
   return status ? `The server could not do it (error ${status}).` : text;
 }

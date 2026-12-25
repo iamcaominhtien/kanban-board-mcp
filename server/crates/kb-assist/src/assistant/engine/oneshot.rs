@@ -11,7 +11,7 @@ use kb_db::entities::{ai_account, ai_team};
 use kb_db::sea_orm::{DbErr, EntityTrait};
 use serde_json::{Map, Value, json};
 
-use super::{DEFAULT_MODEL, Turn, child_env, exit_error, first_chars, render_inputs};
+use super::{DEFAULT_MODEL, Turn, answered_error, child_env, exit_error, first_chars, render_inputs};
 use crate::assistant::errors::{AssistError, Error};
 use crate::assistant::settings::round_to;
 use crate::assistant::skills;
@@ -176,8 +176,8 @@ pub async fn oneshot(skill: &str, inputs: &Map<String, Value>, opts: OneshotOpts
     });
     if pyjson::truthy(&result["is_error"]) {
         out.state = "failed".to_string();
-        out.error =
-            Some(first_chars(&redact(&text.unwrap_or_else(|| "Claude Code reported an error.".to_string())), 600));
+        let said = redact(&text.unwrap_or_else(|| "Claude Code reported an error.".to_string()));
+        out.error = Some(first_chars(&answered_error(&said), 600));
         return Ok(out);
     }
     out.text = text.unwrap_or_default();

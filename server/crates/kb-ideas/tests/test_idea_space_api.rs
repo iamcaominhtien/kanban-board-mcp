@@ -1646,6 +1646,26 @@ async fn test_promote_carries_a_long_finding_and_comment_whole() {
 }
 
 #[tokio::test]
+async fn rewording_a_later_assumption_never_takes_another_ones_checklist_item() {
+    guard!("rewording_a_later_assumption_never_takes_another_ones_checklist_item");
+    let s = Server::start().await;
+    let c = s.client();
+    let p = id(&create_project(&c).await);
+    let i = id(&create_idea(&c, &p, json!({})).await);
+    let a = id(&assumption(&c, &i, "They pay", "high").await);
+    let made = c.post(&format!("{API}/{i}/promote"), json!({"acknowledge_not_ready": true})).await.json();
+    let ticket = id(&made["ticket"]);
+    c.patch(&format!("{API}/{i}/assumption-records/{a}"), json!({"text": "They pay yearly"})).await;
+    // a second one with the first words of the first, then reworded: the item of the first is not its own
+    let later = id(&assumption(&c, &i, "They pay", "low").await);
+    c.patch(&format!("{API}/{i}/assumption-records/{later}"), json!({"text": "They pay more"})).await;
+    let shown = c.get(&format!("{API}/by-ticket/{ticket}")).await.json();
+    let row = &shown["from_idea"]["to_check"][0];
+    assert_eq!(row["text"], "They pay yearly", "{shown}");
+    assert!(row["checklist_item_id"].is_string(), "{shown}");
+}
+
+#[tokio::test]
 async fn a_ticket_made_before_the_item_ids_keeps_its_link_when_the_assumption_is_reworded() {
     guard!("a_ticket_made_before_the_item_ids_keeps_its_link_when_the_assumption_is_reworded");
     let s = Server::start().await;
@@ -1663,4 +1683,29 @@ async fn a_ticket_made_before_the_item_ids_keeps_its_link_when_the_assumption_is
     let row = &shown["from_idea"]["to_check"][0];
     assert_eq!(row["text"], "They pay each month", "{shown}");
     assert!(row["checklist_item_id"].is_string(), "{row}");
+}
+
+#[tokio::test]
+async fn a_keep_that_is_refused_saves_no_tags_however_close_the_other_move_comes() {
+    guard!("a_keep_that_is_refused_saves_no_tags_however_close_the_other_move_comes");
+    let s = Server::start().await;
+    let c = s.client();
+    let p = id(&create_project(&c).await);
+    let mut refused = 0;
+    for _ in 0..30 {
+        let path = format!("{API}/{}", id(&create_idea(&c, &p, json!({})).await));
+        let stage = format!("{path}/stage");
+        let (keep, archive) = tokio::join!(
+            c.post(&stage, json!({"to": "exploring", "from": "inbox", "tags": ["kept"]})),
+            c.post(&stage, json!({"to": "archived", "from": "inbox", "archive_reason": "too_big"})),
+        );
+        assert!(keep.status < 300 || archive.status < 300, "{} {}", keep.text(), archive.text());
+        if keep.status >= 300 {
+            refused += 1;
+            let now = c.get(&path).await.json();
+            assert_eq!(now["tags"], json!([]), "Keep was refused: {now}");
+        }
+    }
+    // the two did cross at least once, or nothing was tested
+    assert!(refused > 0);
 }

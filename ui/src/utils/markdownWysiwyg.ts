@@ -283,6 +283,12 @@ function formatInlineMarkdown(source: string): string {
   // Inline code: `text`, literal
   text = text.replace(/`([^`\n]+)`/g, (m, code: string) => keep(`<code>${escapeHtml(code)}</code>`, m));
 
+  // `\[` is the mark itself, as the page shows it; it is saved with its backslash again. Not `\|`: a table's cell
+  // is written with that by itself.
+  text = text.replace(/\\([!-/:-@[-`{}~])/g, (m, mark: string) =>
+    keep(`<span data-md-esc="${escapeHtml(mark)}">${escapeHtml(mark)}</span>`, m),
+  );
+
   // Normalize /api/uploads/ to /uploads/, outside code
   text = text.replace(/\/api\/uploads\//g, '/uploads/');
 
@@ -763,6 +769,10 @@ export function htmlToMarkdown(root: HTMLElement): string {
 
     const childrenText = Array.from(el.childNodes).map(serializeInline).join('');
 
+    const escaped = el.getAttribute('data-md-esc');
+    // words typed at the end of it stay after the mark
+    if (escaped) return childrenText.startsWith(escaped) ? `\\${childrenText}` : childrenText;
+
     switch (tag) {
       case 'strong':
       case 'b':
@@ -835,12 +845,19 @@ export function htmlToMarkdown(root: HTMLElement): string {
     const ordered = list.tagName.toLowerCase() === 'ol';
     const lines: string[] = [];
     let n = ordered ? Number(list.getAttribute('start') || 1) - 1 : 0;
+    let under = ordered ? 3 : 2;
     for (const li of Array.from(list.children)) {
+      // a list directly inside a list (pasted, or the browser's own "indent") is one level down
+      if (/^(ul|ol)$/i.test(li.tagName)) {
+        const nested = serializeList(li as HTMLElement, indent + ' '.repeat(under));
+        if (nested) lines.push(nested);
+      }
       if (li.tagName.toLowerCase() !== 'li') continue;
       n++;
       const task = li.getAttribute('data-task') === '1';
       const checkbox = li.querySelector(':scope > input[type="checkbox"]') as HTMLInputElement | null;
       const marker = ordered ? `${n}. ` : '- ';
+      under = marker.length;
       const prefix = task ? `${marker}[${checkbox?.checked ? 'x' : ' '}] ` : marker;
       const text = Array.from(li.childNodes)
         .filter((c) => !(c.nodeType === Node.ELEMENT_NODE && /^(ul|ol)$/i.test((c as HTMLElement).tagName)))

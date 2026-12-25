@@ -427,8 +427,14 @@ export function useEditIdeaPage() {
 /** Mutation: give an idea a project, move it, or take it out of its project. */
 export function useSetIdeaProject() {
   return useIdeaMutation(
-    async (v: { id: string; projectId: string | null }) =>
-      (await client.put<Idea>(`${BASE}/${v.id}/project`, { projectId: v.projectId })).data,
+    // `acceptViewOnly`: the person was told they cannot change the idea or move it back after this
+    async (v: { id: string; projectId: string | null; acceptViewOnly?: boolean }) =>
+      (
+        await client.put<Idea>(`${BASE}/${v.id}/project`, {
+          projectId: v.projectId,
+          ...(v.acceptViewOnly && { acceptViewOnly: true }),
+        })
+      ).data,
   );
 }
 

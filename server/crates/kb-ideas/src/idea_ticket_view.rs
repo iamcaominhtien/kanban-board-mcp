@@ -99,8 +99,9 @@ pub(crate) async fn keep_item_of(
     ticket_id: &str,
     assumption_id: &str,
     words: &str,
+    others: &[&str],
 ) -> Result<(), Error> {
-    use kb_db::sea_orm::{ActiveModelTrait, ActiveValue::Set, EntityTrait};
+    use kb_db::sea_orm::{ActiveValue::Set, EntityTrait};
     let Some(stored) = ticket::Entity::find_by_id(ticket_id).one(session).await? else {
         return Ok(());
     };
@@ -109,7 +110,11 @@ pub(crate) async fn keep_item_of(
     if items.iter().any(|item| item["id"] == own.as_str()) {
         return Ok(());
     }
-    let Some(item) = items.iter_mut().find(|item| item["text"].as_str().is_some_and(|text| is_item_of(text, words)))
+    // an item that another assumption's id already names is that assumption's, whatever its words
+    let theirs: Vec<String> = others.iter().map(|id| check_item_id(id)).collect();
+    let free = |item: &&mut Value| !theirs.iter().any(|id| item["id"] == id.as_str());
+    let Some(item) =
+        items.iter_mut().filter(free).find(|item| item["text"].as_str().is_some_and(|text| is_item_of(text, words)))
     else {
         return Ok(());
     };

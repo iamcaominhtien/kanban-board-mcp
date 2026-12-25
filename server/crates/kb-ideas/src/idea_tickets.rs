@@ -846,7 +846,9 @@ pub async fn update_assumption(
     if let Some(promoted) = idea.row.promoted_to_ticket_id.as_deref()
         && assumption.text != found.row.text
     {
-        crate::idea_ticket_view::keep_item_of(session, promoted, assumption_id, &found.row.text).await?;
+        let others: Vec<&str> =
+            idea.assumption_records.iter().map(|a| a.row.id.as_str()).filter(|id| *id != assumption_id).collect();
+        crate::idea_ticket_view::keep_item_of(session, promoted, assumption_id, &found.row.text, &others).await?;
     }
     let relinked = assumption.test_ticket_id != found.row.test_ticket_id;
     let mut label = "Assumption edited".to_string();

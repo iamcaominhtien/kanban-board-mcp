@@ -161,8 +161,9 @@ fn copy_kept(src: &Path, dst: &Path, label: &str) -> io::Result<usize> {
             written += copy_kept(&from, &folder, label)?;
             continue;
         }
+        // a socket or a pipe some program left behind holds nothing to keep, and must not block the delete
         if !kind.is_file() && !kind.is_symlink() {
-            return Err(at(&from)(io::Error::other("not a file, a folder or a link, so it cannot be copied")));
+            continue;
         }
         for candidate in candidates(&name, label, true) {
             match place(&from, &dst.join(candidate), kind.is_symlink())? {

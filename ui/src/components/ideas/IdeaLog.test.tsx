@@ -98,7 +98,8 @@ describe('research log', () => {
     await openMenu();
     fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
     const dialog = screen.getByRole('alertdialog');
-    expect(dialog.textContent).toContain('Its attachments are removed too. It stays in Activity as “entry deleted”.');
+    // a file used elsewhere is kept, and the screen says so before the delete (N86)
+    expect(dialog.textContent).toContain('removed too, except a file something else on the board still uses.');
     expect(within(dialog).getByText('proof.png')).toBeTruthy();
     expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Keep' }));
     fireEvent.keyDown(dialog, { key: 'Escape' });

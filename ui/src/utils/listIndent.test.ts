@@ -26,4 +26,14 @@ describe('indentListItem', () => {
     expect(indentListItem(item(root, 'two'), true)).toBe(false);
     expect(htmlToMarkdown(root)).toBe('- one\n- two');
   });
+
+  it('saves an item moved under, or out of, a list that sits directly in a list', () => {
+    // pasted pages and the browser's own "indent" make this shape
+    const root = editor('<ul><li>a</li><ul><li>n</li></ul><li>b</li></ul>');
+    expect(htmlToMarkdown(root)).toBe('- a\n  - n\n- b');
+    expect(indentListItem(item(root, 'b'), false)).toBe(true);
+    expect(htmlToMarkdown(root)).toBe('- a\n  - n\n  - b');
+    expect(indentListItem(item(root, 'n'), true)).toBe(true);
+    expect(htmlToMarkdown(root)).toBe('- a\n- n\n  - b');
+  });
 });

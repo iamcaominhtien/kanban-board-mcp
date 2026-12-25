@@ -169,6 +169,9 @@ async fn a_delete_gives_the_files_back(board: &Board) {
     let ticket = promoted(&idea, "move", false).await.expect("promoted");
     assert!(board.files(&idea).is_empty(), "moved to the ticket");
     board.write(&ticket, "later.md", "added on the ticket");
+    // a socket some program left in the folder holds nothing to keep, and blocks nothing
+    #[cfg(unix)]
+    let _socket = std::os::unix::net::UnixListener::bind(board.root.join(&ticket).join("app.sock")).expect("socket");
     let session = database::session();
     assert!(delete_ticket(&session, &ticket).await.expect("deleted"));
     assert_eq!(board.files(&idea), ["docs/plan.md=nested", "later.md=added on the ticket", "notes.md=from idea"]);
@@ -205,6 +208,7 @@ async fn a_delete_that_cannot_copy_is_refused(board: &Board) {
     let refused = delete_ticket(&session, &ticket).await.expect_err("refused").to_string();
     let start = format!("{ticket} was not deleted: its files could not be copied to idea {idea} (");
     assert!(refused.starts_with(&start) && refused.contains(&idea), "{refused}");
+    assert!(!refused.contains("os error"), "{refused}");
     drop(session);
     let session = database::session();
     assert!(get_ticket(&session, &ticket).await.expect("read").is_some());

@@ -219,7 +219,7 @@ export function IdeaProjectDialog({
   async function submit() {
     setError(null);
     try {
-      await setProject.mutateAsync({ id: idea.id, projectId: picked });
+      await setProject.mutateAsync({ id: idea.id, projectId: picked, acceptViewOnly: cannotEdit || undefined });
       // the server clears its advice; the drafts waiting for Shape with AI are only in this window
       if (!first) qc.removeQueries({ queryKey: keptKey(idea.id) });
       onClose();

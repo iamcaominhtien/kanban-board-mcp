@@ -460,6 +460,13 @@ async fn note_made(root_path: &str, id: &str) {
     }
 }
 
+/// Records that the app has just written into the folder of `id`, so that it exists.
+pub(crate) async fn note_written(session: &Session, id: &str) {
+    if let Ok(settings) = get_workspace_settings(session).await {
+        note_made(&settings.root_path, id).await;
+    }
+}
+
 /// Forgets the folder of `id`: the app removed or moved it itself.
 pub(crate) async fn forget_made(root_path: &str, id: &str) {
     let _ = std::fs::remove_file(made_marker(root_path, id).await);

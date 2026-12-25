@@ -336,3 +336,25 @@ async fn similar_tickets_are_only_those_of_the_persons_projects() {
     assert!(!similar("Mia").await.contains("zebra"));
     assert!(similar("Nga").await.contains("zebra"));
 }
+
+#[tokio::test]
+async fn a_move_into_a_project_one_can_only_view_needs_a_yes() {
+    guard!("a_move_into_a_project_one_can_only_view_needs_a_yes");
+    let s = Server::start().await;
+    let c = s.client();
+    let mine = team(&s, &c).await;
+    let other = id(&create_project(&c).await);
+    add_member(&c, &other, "Nga", "member").await;
+    let i = id(&create_idea(&c, &mine, json!({})).await);
+    let mia = c.clone().header("X-Actor", "Mia");
+    let path = format!("{API}/{i}/project");
+
+    let refused = mia.put(&path, json!({"project_id": other})).await;
+    assert_eq!(refused.status, 409, "{}", refused.text());
+    assert_eq!(refused.detail()["code"], "view_only_project");
+    assert_eq!(c.get(&format!("{API}/{i}")).await.json()["project_id"], json!(mine));
+
+    let moved = mia.put(&path, json!({"project_id": other, "accept_view_only": true})).await;
+    assert_eq!(moved.status, 200, "{}", moved.text());
+    assert_eq!(moved.json()["project_id"], json!(other));
+}
