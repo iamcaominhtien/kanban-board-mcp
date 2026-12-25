@@ -622,6 +622,8 @@ export default function App() {
     };
     if (wantsHash) setHash(ref.anchor!);
     if (onDoc) {
+      // as for a test ticket: going to a source is no visit to its project, so "All projects" and Ask stay
+      if (activeBoard === 'idea' && project && project !== currentProjectId) carryScope(currentProjectId, project);
       switchToProject(project);
       setActiveBoard('main');
       openDocsPage(ref.id);

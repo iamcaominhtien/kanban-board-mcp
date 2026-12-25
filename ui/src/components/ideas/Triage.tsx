@@ -780,9 +780,14 @@ function withoutEmbeds(node: JSONContent): JSONContent {
     return { type: 'paragraph', content: [{ type: 'text', text }] };
   }
   // a comment is shown on the page only, where it can be edited
-  return node.content
-    ? { ...node, content: node.content.filter((c) => !c.text?.startsWith(COMMENT_MARK)).map(withoutEmbeds) }
-    : node;
+  if (!node.content) return node;
+  const content = node.content.flatMap((c): JSONContent[] => {
+    if (!c.text?.includes(COMMENT_MARK)) return [withoutEmbeds(c)];
+    // the comment alone: the words beside it in the same text stay
+    const text = c.text.replace(/\u2063<!--[\s\S]*?-->/g, '');
+    return text ? [{ ...c, text }] : [];
+  });
+  return { ...node, content };
 }
 
 /** A line or a span of markdown that a plain paragraph would show as typed. */

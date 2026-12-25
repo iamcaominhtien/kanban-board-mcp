@@ -46,6 +46,7 @@ struct Removed {
     assumption: String,
     kind: String,
     key: String,
+    title: String,
     created: (Option<String>, String),
 }
 
@@ -67,16 +68,23 @@ fn remember_removed(assumption: &str, found: &idea_evidence::Model, by: Option<&
         assumption: assumption.to_string(),
         kind: kind.to_string(),
         key: key.to_string(),
+        title: found.title.clone(),
         created: (found.created_by.clone(), found.created_at.clone()),
     });
 }
 
 /// Who added the piece and when, if `by` removed it from this assumption a moment ago.
-fn take_removed(assumption: &str, (kind, key): (&str, &str), by: Option<&str>) -> Option<(Option<String>, String)> {
+fn take_removed(
+    assumption: &str,
+    (kind, key): (&str, &str),
+    title: &str,
+    by: Option<&str>,
+) -> Option<(Option<String>, String)> {
     let mut list = removed();
-    let at = list
-        .iter()
-        .rposition(|r| r.assumption == assumption && r.kind == kind && r.key == key && r.by.as_deref() == by)?;
+    let at = list.iter().rposition(|r| {
+        // with another title it is another piece, added now by who adds it
+        r.assumption == assumption && r.kind == kind && r.key == key && r.title == title && r.by.as_deref() == by
+    })?;
     Some(list.remove(at).created)
 }
 
@@ -114,7 +122,7 @@ pub async fn add_evidence(
         }
         added.push(aid);
         // the same piece put back by who just removed it keeps who added it, and when
-        let back = take_removed(&a.row.id, (key.0, key.1), author);
+        let back = take_removed(&a.row.id, (key.0, key.1), pytext::strip(title), author);
         let (by, at) = back.unwrap_or_else(|| (author.map(str::to_string), now.clone()));
         let mut row = idea_evidence::new();
         row.assumption_id = Set(a.row.id.clone());

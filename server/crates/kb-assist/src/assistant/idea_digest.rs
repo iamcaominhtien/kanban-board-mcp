@@ -84,7 +84,7 @@ fn unnamed(text: &str, titles: &[String]) -> String {
     let mut out = text.to_string();
     for title in titles {
         for before in [": ", ", ", "; ", " / "] {
-            for after in [",", ";", " / ", "."] {
+            for after in [",", ";", " / ", ".", " and "] {
                 out = out.replace(&format!("{before}{title}{after}"), &format!("{before}a deleted idea{after}"));
             }
         }
@@ -432,6 +432,11 @@ mod tests {
         assert_eq!(
             unnamed(text, &["Dark".to_string()]),
             "3 ideas are stale: a deleted idea, Dark mode, Offline. 1 pair looks the same: a deleted idea / Dark mode."
+        );
+        // the last name of a list that is cut
+        assert_eq!(
+            unnamed("stale: A, Dark and 3 more.", &["Dark".to_string()]),
+            "stale: A, a deleted idea and 3 more."
         );
     }
 

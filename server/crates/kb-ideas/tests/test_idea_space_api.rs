@@ -774,6 +774,13 @@ async fn evidence_put_back_by_who_removed_it_keeps_its_author_and_time() {
 
     assert_eq!(back["created_by"], "Mia");
     assert_eq!(back["created_at"], first["created_at"]);
+
+    // removed again and added with a title of one's own: that is a new piece, by who adds it now
+    let evidence = back["ids"][0].as_str().expect("evidence id").to_string();
+    c.delete(&format!("{API}/{i}/evidence/{evidence}")).await;
+    let titled = json!({"assumption_ids": [id(&a1)], "kind": "note", "ref": "heard it twice", "title": "Mine"});
+    c.post(&format!("{API}/{i}/evidence"), titled).await;
+    assert_ne!(c.get(&format!("{API}/{i}/evidence")).await.json()[0]["created_by"], "Mia");
 }
 
 // ── comments, log, activity ────────────────────────────────────────────────

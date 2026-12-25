@@ -52,6 +52,17 @@ interface Props {
   linkTargets?: LinkTargets;
 }
 
+/** Whether the selection is unformatted words of one block. */
+function onlyWords({ state }: Editor): boolean {
+  const { $from, $to, from, to } = state.selection;
+  if (!$from.sameParent($to)) return false;
+  let words = true;
+  state.doc.nodesBetween(from, to, (node) => {
+    if (node.isInline && (!node.isText || node.marks.length)) words = false;
+  });
+  return words;
+}
+
 /** A button of the bar (a stable component, so a popover keeps its anchor between renders). */
 const Btn = ({
   label,
@@ -536,8 +547,9 @@ export function BubbleToolbar({
                 ...(touch ? ([['Strikethrough', () => toggleMark(editor, 'strike')]] as const) : []),
                 ['Superscript', () => toggleMark(editor, 'superscript')],
                 ['Subscript', () => toggleMark(editor, 'subscript')],
-                // the page of an idea has no toolbar with a formula button: the selected words become one
-                ...(bare
+                // the page of an idea has no toolbar with a formula button: the selected words become one. Only
+                // bare words of one block: a chip, a picture, a mark or a second paragraph would be lost in a formula
+                ...(bare && onlyWords(editor)
                   ? ([
                       [
                         'Formula',

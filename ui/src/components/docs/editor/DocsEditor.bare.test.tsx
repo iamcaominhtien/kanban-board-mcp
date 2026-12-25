@@ -110,6 +110,15 @@ describe('DocsEditor bare (the page of an idea)', () => {
     expect(editor.getJSON().content?.[0].content?.map((n) => n.type)).toContain('mathInline');
   });
 
+  it('offers no formula for a selection it would take something out of', async () => {
+    await open(true, 'see **bold** and x');
+    const { editor } = document.querySelector('.ProseMirror') as unknown as { editor: Editor };
+    act(() => void editor.commands.focus());
+    act(() => void editor.commands.setTextSelection({ from: 1, to: 12 }));
+    fireEvent.click(await screen.findByRole('button', { name: 'More formatting' }));
+    expect(screen.queryByRole('menuitem', { name: 'Formula' })).toBeNull();
+  });
+
   it('keeps the toolbar everywhere else', async () => {
     await open();
     expect(document.querySelector('.dk-bare')).toBeNull();

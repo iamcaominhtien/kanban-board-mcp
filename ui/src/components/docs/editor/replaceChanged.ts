@@ -10,7 +10,14 @@ const bare = (node: PMNode) =>
  * they were on. The change is not reported as an edit.
  */
 export function replaceChanged(editor: Editor, doc: JSONContent) {
-  const next = editor.schema.nodeFromJSON(doc);
+  let next: PMNode;
+  try {
+    next = editor.schema.nodeFromJSON(doc);
+  } catch {
+    // not a page this schema holds: the editor makes of it what it can
+    editor.commands.setContent(doc, { emitUpdate: false });
+    return;
+  }
   const now = editor.state.doc;
   const was = Array.from({ length: now.childCount }, (_, i) => bare(now.child(i)));
   const is = Array.from({ length: next.childCount }, (_, i) => bare(next.child(i)));
@@ -30,6 +37,8 @@ export function replaceChanged(editor: Editor, doc: JSONContent) {
   editor.view.dispatch(
     editor.state.tr
       .replaceWith(before(now, head), before(now, was.length - tail), changed)
-      .setMeta('preventUpdate', true),
+      .setMeta('preventUpdate', true)
+      // somebody else's text: Undo must not take it out again
+      .setMeta('addToHistory', false),
   );
 }

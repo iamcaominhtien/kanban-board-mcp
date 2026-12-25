@@ -123,3 +123,91 @@ describe('dollars on an idea page (gh-428)', () => {
     expect(page('cd $HOME/$USER now')).toBe('cd $HOME/$USER now');
   });
 });
+
+describe('nothing written is dropped by the reading', () => {
+  const words = (md: string) => JSON.stringify(keptToDoc(md)).replace(/\u2063/g, '');
+  const save = (md: string) => docToKept(keptSchema().nodeFromJSON(keptToDoc(md)));
+  const inText = [
+    'intro\n\n<!-- open\n\n## Problem\n\nlong text',
+    'text\n<!-- never\nmore\n\nrest',
+    '- a\n\n<!-- draft\n\nkeep',
+    '<?php\necho 1;\n\nrest',
+    '<!DOCTYPE html>\n\nx',
+    '<![CDATA[x]]>',
+    'a <?x?> b',
+    'a <!--> b',
+    'Vec<i> and <s> x',
+    'a </b> c',
+    '<!-- title=Plan -->\n\nx',
+    '<!-- name=Ann type=note -->',
+    '<!-- todo=x width=5 -->\nx',
+  ];
+
+  it.each(inText)('%j keeps every word, save after save', (md) => {
+    const once = save(md);
+    const squash = (t: string) => t.replace(/&lt;/g, '<').replace(/&nbsp;|\\|\s/g, '');
+    expect(squash(once)).toBe(squash(md));
+    expect(save(once)).toBe(once);
+  });
+
+  it('reads no fence or marker inside a comment of several lines', () => {
+    const md = '<!--\n```\n-->\n\n<!-- align=center -->\nX';
+    const once = save(md);
+    expect(once).toBe(md);
+    expect(save(once)).toBe(once);
+  });
+
+  it('stores no invisible sign once a comment is edited', () => {
+    const doc = keptToDoc('a <!-- keep me --> b');
+    const text = String(doc.content?.[0].content?.map((n) => n.text).join(''));
+    const at = text.indexOf('me');
+    const edited = {
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [
+            { type: 'text', text: text.slice(0, at) },
+            { type: 'text', text: 'me', marks: [{ type: 'bold' }] },
+            { type: 'text', text: text.slice(at + 2) },
+          ],
+        },
+      ],
+    };
+    const stored = docToKept(keptSchema().nodeFromJSON(edited));
+    expect(stored).not.toContain('\u2063');
+    expect(stored.replace(/\\u2063/g, '')).toBe(stored);
+    expect(words(stored)).toContain('keep');
+  });
+});
+
+describe('a list item that starts with code', () => {
+  const save = (md: string) => docToKept(keptSchema().nodeFromJSON(keptToDoc(md)));
+  it.each(['1. ```bash\n   npm i\n   ```\n2. next', '- ```\n  x\n  ```'])('%j stays code, save after save', (md) => {
+    const code = (text: string) => JSON.stringify(keptToDoc(text)).match(/"codeBlock".*?"text":"\s?([^"]*)"/)?.[1];
+    const once = save(md);
+    expect(code(once)).toBe(code(md));
+    expect(code(md)).toMatch(/npm i|x/);
+    const twice = save(once);
+    expect(code(twice)).toBe(code(md));
+    expect(save(twice)).toBe(twice);
+  });
+});
+
+describe('a callout that only the JSON can hold', () => {
+  it('keeps the word it was written with', () => {
+    const doc = {
+      type: 'doc',
+      content: [
+        {
+          type: 'callout',
+          attrs: { kind: 'warning', marker: 'CAUTION' },
+          content: [{ type: 'paragraph', attrs: { textAlign: 'center' }, content: [{ type: 'text', text: 'hot' }] }],
+        },
+      ],
+    };
+    const once = docToKept(keptSchema().nodeFromJSON(doc));
+    expect(once).toContain('[!CAUTION]');
+    expect(docToKept(keptSchema().nodeFromJSON(keptToDoc(once)))).toBe(once);
+  });
+});

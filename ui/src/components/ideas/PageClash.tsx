@@ -170,11 +170,17 @@ export function PageClashDialog({
 
 /** A stored page as its writer knows it: without the lines and tags that only say how it is formatted. */
 function shown(text: string): string {
-  return text
-    .replace(/^<!-- (?:pullQuote|columns|titled|column|\/columns|block|\/block|[a-zA-Z-]+=)[^\n]*-->\n?/gm, '')
-    .replace(/^&nbsp;$/gm, '')
-    .replace(/<\/?(?:u|sup|sub|b|i|s|mark|span)(?:\s+data-[a-z-]+="[^"<>]*")*>/g, '')
-    .trim();
+  return (
+    text
+      // the editor's own lines only: a comment the writer typed stays
+      .replace(
+        /^<!-- (?:pullQuote|columns|titled|column|\/columns|block|\/block|(?:align|line-height|before|after|indent|dropcap|style|file|numbers|lines|width|px|gap|ratio|color|icon|kind)=)[^\n]*-->\n?/gm,
+        '',
+      )
+      .replace(/^&nbsp;$/gm, '')
+      .replace(/<\/?(?:u|sup|sub|b|i|s|mark|span)(?:\s+data-[a-z-]+="[^"<>]*")*>/g, '')
+      .trim()
+  );
 }
 
 /** Text left over from an earlier visit that never reached the server: use it, copy it or drop it. */

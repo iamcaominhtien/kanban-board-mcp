@@ -155,5 +155,6 @@ describe('a source sent without a label', () => {
       'A comment in a Doc',
     );
     expect(sourceName({ source: 'ticket', sourceRef: { id: 'KAN-6' } })).toBe('KAN-6');
+    expect(sourceName({ source: 'doc', sourceRef: { id: doc.sourceRef.id, label: doc.sourceRef.id } })).toBe('A Doc');
   });
 });

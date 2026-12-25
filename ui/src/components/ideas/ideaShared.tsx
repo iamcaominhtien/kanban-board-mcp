@@ -117,7 +117,7 @@ export function sourceLine(idea: Pick<Idea, 'source' | 'sourceRef' | 'createdBy'
     case 'ai':
       return `Suggested by ${ref.by ?? idea.createdBy ?? 'an AI team'}${ref.id ? ` on ${ref.id}` : ''}`;
     case 'doc':
-      return ref.label ? `from Doc “${ref.label}”` : 'from a Doc';
+      return ref.label && ref.label !== ref.id ? `from Doc “${ref.label}”` : 'from a Doc';
     case 'comment':
       return `from a comment${ref.label ? ` in ${ref.label}` : ''}`;
     case 'ticket':

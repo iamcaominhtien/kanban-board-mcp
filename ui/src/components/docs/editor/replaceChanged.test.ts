@@ -8,6 +8,19 @@ import { replaceChanged } from './replaceChanged';
 import { usePageCount } from './ribbon/StatusLine';
 
 describe('a change from outside', () => {
+  it('is not taken out again by Undo', () => {
+    const editor = new Editor({
+      extensions: buildExtensions({ isTicket: () => false, onLink: () => {} }),
+      content: keptToDoc('mine\n\nrest'),
+    });
+    editor.commands.insertContentAt(editor.state.doc.content.size - 1, ' typed');
+    replaceChanged(editor, keptToDoc('theirs\n\nrest typed'));
+    editor.commands.undo();
+    expect(editor.state.doc.textContent).toContain('theirs');
+    expect(editor.state.doc.textContent).not.toContain('typed');
+    editor.destroy();
+  });
+
   it.each([
     ['one two three', 'one two three\n\nadded under'],
     ['one two three', 'new above\n\none two three'],

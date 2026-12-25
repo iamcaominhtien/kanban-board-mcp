@@ -93,15 +93,23 @@ function beat(at: number) {
     // no store: nothing is offered from it either
   }
 }
+/** From `pagehide` on: what is still typed or flushed then is left behind, not held by this window. */
+let leaving = false;
 if (!navigator.locks && typeof window !== 'undefined') {
   setInterval(() => beat(Date.now()), 5_000);
-  window.addEventListener('pagehide', () => beat(0));
-  window.addEventListener('pageshow', () => beat(Date.now()));
+  window.addEventListener('pagehide', () => {
+    leaving = true;
+    beat(0);
+  });
+  window.addEventListener('pageshow', () => {
+    leaving = false;
+    beat(Date.now());
+  });
 }
 
 /** Whether another window said lately that it still holds this text. */
 const held = (d: PageDraft) =>
-  !navigator.locks && !d.slot!.endsWith(`:${windowId}`) && Date.now() - (d.beat ?? 0) < BEAT_FOR_MS;
+  !navigator.locks && !d.slot!.endsWith(`:${windowId}`) && Math.abs(Date.now() - (d.beat ?? 0)) < BEAT_FOR_MS;
 
 /**
  * Calls `then` with the ids of the other windows of the app that are open: their unsent text is theirs to send, not
@@ -153,7 +161,7 @@ function nextDraft(key: string, body: string, open: Set<string>): PageDraft | nu
 /** Stores this window's unsent text. */
 function keepDraft(key: string, { text, base }: PageDraft) {
   try {
-    const alive = navigator.locks ? {} : { beat: Date.now() };
+    const alive = navigator.locks ? {} : { beat: leaving ? 0 : Date.now() };
     localStorage.setItem(ownSlot(key), JSON.stringify({ text, base, at: Date.now(), ...alive }));
   } catch {
     // a full or blocked store: the text still lives in the open app

@@ -43,7 +43,8 @@ pub async fn source_line(session: &Session, idea: &idea_ticket::Model) -> Result
     let text = |key: &str| get(&reference, key).as_str().filter(|v| !v.is_empty());
     // the id of a Docs page says nothing to a reader; a ticket key does
     let on_doc = idea.source == "doc" || text("place") == Some("doc");
-    let label = text("label").map(plain);
+    // a Doc that was not on screen has its id for a label
+    let label = text("label").filter(|label| !on_doc || Some(*label) != text("id")).map(plain);
     let name = label.clone().or_else(|| text("id").filter(|_| !on_doc).map(plain));
     let linked = match (name, place_url(session, &idea.source, &reference).await?) {
         (Some(name), Some(url)) => Some(format!("[{name}]({url})")),

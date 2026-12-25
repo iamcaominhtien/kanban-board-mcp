@@ -111,7 +111,7 @@ const KeptTags = Extension.create({
       const end = open && !(open[1] === 'span' && !open[2]) ? closeOf(src, open[1], open[0].length) : -1;
       if (!open || end < 0) {
         // a tag with no partner is text somebody wrote: read as HTML it would be dropped
-        const lone = /^<\/?(?:u|sup|sub)(?:\s[^<>]*)?>/.exec(src);
+        const lone = /^<\/?(?:u|sup|sub|b|strong|i|em|s|del|mark|span)(?:\s[^<>]*)?\/?>/.exec(src);
         return lone ? { type: 'keptTag', raw: lone[0], literal: true } : undefined;
       }
       const raw = src.slice(0, src.indexOf('>', end) + 1);
@@ -144,6 +144,8 @@ const KeptTags = Extension.create({
 export const COMMENT_MARK = '\u2063';
 const COMMENT_TEXT = /\u2063(<!--[\s\S]*?-->)/;
 const COMMENT = /^<!--[\s\S]*?-->/;
+/** `<!--` that never ends, `<!DOCTYPE…>`, `<![CDATA[…`, `<?php`: read as HTML all of it would be dropped. */
+const STRAY = /^<(?:!(?!--[\s\S]*?-->)|\?)[^>\n]*>?/;
 
 /** Reads a comment inside a line as text (the editor's own reading drops it). */
 const KeptComment = Extension.create({
@@ -159,6 +161,40 @@ const KeptComment = Extension.create({
     },
   },
   parseMarkdown: (token) => ({ type: 'text', text: `${COMMENT_MARK}${token.raw ?? ''}` }),
+});
+
+/** Keeps a {@link STRAY} inside a line as the text it is. */
+const KeptStray = Extension.create({
+  name: 'keptStray',
+  markdownTokenName: 'keptStray',
+  markdownTokenizer: {
+    name: 'keptStray',
+    level: 'inline',
+    start: (src: string) => src.search(/<[!?]/),
+    tokenize(src) {
+      const m = STRAY.exec(src);
+      return m ? { type: 'keptStray', raw: m[0] } : undefined;
+    },
+  },
+  parseMarkdown: (token) => ({ type: 'text', text: token.raw ?? '' }),
+});
+
+/** And one that starts a line: only that line, so what follows is read as it always is. */
+const KeptStrayLine = Extension.create({
+  name: 'keptStrayLine',
+  markdownTokenName: 'keptStrayLine',
+  markdownTokenizer: {
+    name: 'keptStrayLine',
+    level: 'block',
+    start: (src: string) => src.search(/\n {0,3}<[!?]/),
+    tokenize(src, _tokens, lexer) {
+      const m = /^ {0,3}([^\n]*)(?:\n+|$)/.exec(src);
+      // a comment that does end is one, wherever its end is
+      if (!m || !STRAY.test(src.trimStart())) return undefined;
+      return { type: 'keptStrayLine', raw: m[0], tokens: lexer.inlineTokens(m[1]) };
+    },
+  },
+  parseMarkdown: (token, h) => h.createNode('paragraph', {}, h.parseInline(token.tokens ?? [])),
 });
 
 /** A comment that starts a line: a paragraph of its own, with what follows it on that line. */
@@ -177,6 +213,21 @@ const KeptCommentLine = Extension.create({
   },
   parseMarkdown: (token, h) => h.createNode('paragraph', {}, h.parseInline(token.tokens ?? [])),
 });
+
+/**
+ * The block without the marks that stand before no whole comment: a comment that was edited, cut apart or made code is
+ * text now, and the invisible sign must not be stored with it.
+ */
+function strayMarks(node: JSONContent, code = node.type === 'codeBlock'): JSONContent {
+  if (!node.content) return node;
+  const content = node.content.flatMap((child): JSONContent[] => {
+    if (!child.text?.includes(COMMENT_MARK)) return [strayMarks(child, code || child.type === 'codeBlock')];
+    const plain = code || child.marks?.some((m) => m.type === 'code');
+    const text = child.text.replace(plain ? /\u2063/g : /\u2063(?!<!--[\s\S]*?-->)/g, '');
+    return text ? [{ ...child, text }] : [];
+  });
+  return { ...node, content };
+}
 
 /** The block with each comment from the stored page as a node that is written as it is. */
 function rawComments(node: JSONContent): JSONContent {
@@ -254,6 +305,8 @@ const extensions = () => [
   KeptTags,
   KeptCommentLine,
   KeptComment,
+  KeptStrayLine,
+  KeptStray,
   KeptRaw,
 ];
 
@@ -301,7 +354,23 @@ function md(): MarkdownManager {
 const plainOf = (blocks: JSONContent[]) =>
   compactMarkdown(cleanEditorMarkdown(md().serialize(rawComments({ type: 'doc', content: blocks }))));
 
-const parsePlain = (text: string): JSONContent[] => md().parse(text).content ?? [];
+/**
+ * A list item that starts with a code fence, given its empty first line: the list reader takes such a fence for words,
+ * and the next save writes them as words.
+ */
+function openFences(text: string): string {
+  if (!/^[ \t]*(?:[-*+]|\d+[.)]) +(?:`{3}|~{3})/m.test(text)) return text;
+  const lines = text.split('\n');
+  const free = outsideCode(lines);
+  return lines
+    .map((line, i) => {
+      const m = free[i] && /^([ \t]*)([-*+]|\d+[.)]) +((?:`{3}|~{3}).*)$/.exec(line);
+      return m ? `${m[1]}${m[2]} ${EMPTY_LINE}\n\n${m[1]}${' '.repeat(m[2].length + 1)}${m[3]}` : line;
+    })
+    .join('\n');
+}
+
+const parsePlain = (text: string): JSONContent[] => md().parse(openFences(text)).content ?? [];
 
 // ── is it the same block? ──
 
@@ -451,11 +520,9 @@ function readMarker(line: string): Marker | null {
   return { line, type: m[1] ?? null, pairs: pairs.map(([, k, v]) => [k, readValue(v)]) };
 }
 
-/** Whether a marker's name stands for an attribute of any node. */
-const isAttrName = (name: string) =>
-  Object.entries(editorSchema().nodes).some(([type, node]) =>
-    Object.keys(node.spec.attrs ?? {}).some((attr) => nameOf(type, attr) === name),
-  );
+/** Whether a marker's name stands for an attribute of this node type. */
+const hasAttr = (type: string, name: string) =>
+  Object.keys(editorSchema().nodes[type]?.spec.attrs ?? {}).some((attr) => nameOf(type, attr) === name);
 
 /** The attributes of a marker for a node type, or null when one of them is not an attribute of it. */
 function attrsFor(type: string, pairs: Marker['pairs']): Attrs | null {
@@ -616,6 +683,16 @@ function partedBang(node: JSONContent): JSONContent {
   return { ...node, content };
 }
 
+/** `to`, a canonical form of `from`, with the written words of its callouts, which the canonical form leaves out. */
+function withCalloutWords(from: JSONContent, to: JSONContent): JSONContent {
+  const word = from.attrs?.marker as string | undefined;
+  return {
+    ...to,
+    ...(word ? { attrs: { ...to.attrs, marker: word } } : {}),
+    ...(to.content ? { content: to.content.map((c, i) => withCalloutWords(from.content?.[i] ?? c, c)) } : {}),
+  };
+}
+
 /** One block, in the simplest form that reads back the same. `plain`: it needs nothing beyond plain Markdown. */
 function writeBlock(block: JSONContent): { text: string; plain: boolean } {
   if (isEmptyLine(block)) return { text: EMPTY_LINE, plain: false };
@@ -638,7 +715,7 @@ function writeBlock(block: JSONContent): { text: string; plain: boolean } {
     if (out !== null) return { text: out, plain: out === text };
   }
   const body = trimLines(plainOf([unmerged(block)]));
-  const json = noCommentEnd(JSON.stringify(canonical([block])[0]));
+  const json = noCommentEnd(JSON.stringify(withCalloutWords(block, canonical([block])[0])));
   return {
     text: [`<!-- block lines=${body.split('\n').length} hash=${hash(body)} ${json} -->`, body, '<!-- /block -->'].join(
       '\n',
@@ -679,10 +756,21 @@ function writeBlocks(all: JSONContent[], write = writeBlock): string {
 
 const FENCE = /^(?:[ >]|[-*+] |\d+[.)] )*(`{3,}|~{3,})/;
 
-/** Whether each line is outside fenced code (also inside a list or a quote). */
+/** Whether each line is outside fenced code (also inside a list or a quote) and outside a comment of several lines. */
 function outsideCode(lines: string[]): boolean[] {
   let fence: string | null = null;
-  return lines.map((line) => {
+  let comment = false;
+  const lastEnd = lines.map((l) => l.includes('-->')).lastIndexOf(true);
+  return lines.map((line, i) => {
+    if (comment) {
+      comment = !line.includes('-->');
+      return false;
+    }
+    // what stands in a comment opens no fence; one that never ends is only text
+    if (!fence && /^ {0,3}<!--/.test(line) && !line.includes('-->') && i < lastEnd) {
+      comment = true;
+      return true;
+    }
     const f = FENCE.exec(line)?.[1];
     if (!fence) {
       if (f) fence = f;
@@ -757,8 +845,10 @@ function readBlocks(lines: string[]): JSONContent[] {
     const applied: JSONContent[] | null = pending ? applyMarker(pending, buffer) : null;
     if (applied) out.push(...applied);
     else {
-      // a line shaped like a marker that names no attribute at all is a comment somebody wrote (`<!-- todo=fix -->`)
-      const theirs = pending && !pending.type && !pending.pairs.some(([name]) => isAttrName(name));
+      // a line shaped like a marker that names nothing of the block under it is a comment somebody wrote
+      // (`<!-- todo=fix -->`, `<!-- title=Plan -->`)
+      const under = pending && !pending.type ? parsePlain(trimLines(buffer.join('\n')))[0]?.type : undefined;
+      const theirs = pending && !pending.type && !pending.pairs.some(([name]) => hasAttr(under ?? '', name));
       const text = (pending && theirs ? [pending.line, '', ...buffer] : buffer).join('\n');
       if (text.trim()) out.push(...parsePlain(trimLines(text)));
     }
@@ -871,7 +961,7 @@ function writeKept(doc: PMNode): string {
   const nodes = new Map<JSONContent, PMNode>();
   const blocks: JSONContent[] = [];
   doc.forEach((n) => {
-    const json = partedBang(n.toJSON() as JSONContent);
+    const json = partedBang(strayMarks(n.toJSON() as JSONContent));
     nodes.set(json, n);
     blocks.push(json);
   });

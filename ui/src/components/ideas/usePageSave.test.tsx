@@ -509,4 +509,13 @@ describe('a clash that is written over again, and a second window over plain htt
     localStorage.setItem(slot, JSON.stringify({ text: 'half', base: 'base', at: 1, beat: 0 }));
     expect(open().result.current.offer).toMatchObject({ text: 'half' });
   });
+
+  it('leaves what is typed or flushed while the window closes as left behind', () => {
+    const page = open();
+    act(() => void window.dispatchEvent(new Event('pagehide')));
+    act(() => page.result.current.change('last words'));
+    const stored = Object.keys(localStorage).filter((k) => k.startsWith('idea-draft:'));
+    expect(stored.map((k) => JSON.parse(localStorage.getItem(k)!).beat)).toEqual([0]);
+    act(() => void window.dispatchEvent(new Event('pageshow')));
+  });
 });
