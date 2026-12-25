@@ -28,7 +28,7 @@ import { compactMarkdown } from '../components/docs/editor/compactMarkdown';
 import { CALLOUT_STYLE, type CalloutKind } from '../components/docs/editor/constants';
 import { CalloutMarker } from '../components/docs/editor/extensions/CalloutMarker';
 import { buildExtensions } from '../components/docs/editor/extensions';
-import { OrderedList } from '@tiptap/extension-list';
+import { BulletList, OrderedList } from '@tiptap/extension-list';
 import { resolveOrigin } from '../api/resolveOrigin';
 import { cleanEditorMarkdown } from '../utils/docsMarkdown';
 import { markdownAddress } from '../utils/linkAddress';
@@ -313,7 +313,13 @@ function listAsList(item: MarkdownToken): MarkdownToken {
 function numbersByMarked() {
   const usual = OrderedList.config.markdownTokenizer as MarkdownTokenizer;
   const read = OrderedList.config.parseMarkdown as (token: unknown, h: unknown) => JSONContent;
+  const write = OrderedList.config.renderMarkdown as (...args: unknown[]) => string;
   return OrderedList.extend({
+    // a box of a numbered item is words to this editor (see `boxAsWords`), and stays a box for every other reader of
+    // the page. Only an item's own line starts at column 0 here: what is under an item is indented.
+    renderMarkdown(...args: unknown[]) {
+      return write(...args).replace(/^(\d+[.)] +)\\\[([ xX])\\\](?= )/gm, '$1[$2]');
+    },
     markdownTokenizer: {
       ...usual,
       tokenize(src: string, tokens: MarkdownToken[], lexer: Parameters<MarkdownTokenizer['tokenize']>[2]) {
@@ -330,10 +336,21 @@ function numbersByMarked() {
   } as never);
 }
 
+/** A bulleted item holding a numbered list on its own line (`- 1. a`, then `2. b` under it) is read the same way. */
+function bulletsKeepingLists() {
+  const read = BulletList.config.parseMarkdown as (token: unknown, h: unknown) => JSONContent;
+  return BulletList.extend({
+    parseMarkdown(token: MarkdownToken, h: unknown) {
+      return read({ ...token, items: token.items?.map(listAsList) }, h);
+    },
+  } as never);
+}
+
 const extensions = () => [
   numbersByMarked(),
+  bulletsKeepingLists(),
   ...buildExtensions({ isTicket: () => true, onLink: () => {} }).map((ext) => {
-    if (ext.name === 'starterKit') return ext.configure({ orderedList: false });
+    if (ext.name === 'starterKit') return ext.configure({ orderedList: false, bulletList: false });
     if (ext.name === 'callout') return keptCallout(ext);
     if (ext.name === 'mathInline') return noNameAfterMath(ext);
     if (ext.name === 'link') {

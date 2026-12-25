@@ -368,7 +368,14 @@ describe('kept Markdown: code and words in lists (gh-428)', () => {
     ['nested', '1. a\n   1. [ ] x\n\n   2. [x] y', 2],
     ['with a second paragraph', '1. [ ] a\n\n   more\n2. [x] b', 2],
   ])('keeps every box of a numbered list %s', (_, md, boxes) => {
-    expect(trip(trip(md)).match(/\\?\[[ x]\\?\]/g)).toHaveLength(boxes);
+    // still a box for every other reader of the page, not the escaped words of one
+    expect(trip(trip(md)).match(/\d\. \[[ x]\]/g)).toHaveLength(boxes);
+  });
+
+  it('keeps a numbered list that starts on the line of a bullet', () => {
+    const saved = trip(trip('- 1. a\n  2. b\n- c'));
+    expect(saved).toContain('2. b');
+    expect(saved).not.toContain('\\.');
   });
 
   it.each([['1. 1. a\n   2. b'], ['1. x\n2. 1. a\n   2. b']])('keeps a list that starts on its number: %j', (md) => {

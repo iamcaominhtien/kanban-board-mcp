@@ -213,22 +213,22 @@ export function IdeaProjectDialog({
   const first = idea.projectId === null;
   // said before the move: afterwards the person could not move it back
   const rights = useProjectRights(picked);
-  const cannotEdit = picked !== idea.projectId && !rights.write;
-  // the server says so when this window's list of members is behind: the next press is the yes
-  const [told, setTold] = useState(false);
+  // the server says so when this window's list of members is behind: the next press is the yes, for that project only
+  const [refused, setRefused] = useState<string | null>(null);
+  const cannotEdit = picked !== idea.projectId && (!rights.write || (!!picked && picked === refused));
   const unsaved = !first && readShapeTurns(qc, idea.id).some(hasUnsavedEdits);
 
   async function submit() {
     setError(null);
     try {
-      await setProject.mutateAsync({ id: idea.id, projectId: picked, acceptViewOnly: cannotEdit || told || undefined });
+      await setProject.mutateAsync({ id: idea.id, projectId: picked, acceptViewOnly: cannotEdit || undefined });
       // the server clears its advice; the drafts waiting for Shape with AI are only in this window
       if (!first) qc.removeQueries({ queryKey: keptKey(idea.id) });
       onClose();
     } catch (e) {
-      const refused = ideaRuleError(e);
-      if (refused.code === 'view_only_project') setTold(true);
-      setError(refused.message);
+      const rule = ideaRuleError(e);
+      if (rule.code === 'view_only_project') setRefused(picked);
+      setError(rule.message);
     }
   }
 
@@ -486,7 +486,8 @@ export function KeepDialog({ idea, onClose, onDone }: DialogProps) {
   const tags = picked ?? (idea.tags.length ? idea.tags : suggestions.slice(0, KEEP_TAGS));
   // said before the move, as in the project dialog
   const rights = useProjectRights(projectId);
-  const cannotEdit = !!projectId && projectId !== idea.projectId && !rights.write;
+  const [refused, setRefused] = useState<string | null>(null);
+  const cannotEdit = !!projectId && projectId !== idea.projectId && (!rights.write || projectId === refused);
 
   async function submit() {
     setError(null);
@@ -504,6 +505,7 @@ export function KeepDialog({ idea, onClose, onDone }: DialogProps) {
       onDone(moved('Keep', `Kept “${idea.title}”`, idea, kept));
       if (suggest && aiOn) void suggestOnKeep(idea.id, idea.title);
     } catch (e) {
+      if (ideaRuleError(e).code === 'view_only_project') setRefused(projectId);
       refuse(e);
     }
   }
