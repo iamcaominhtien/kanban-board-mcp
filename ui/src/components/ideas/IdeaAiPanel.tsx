@@ -21,6 +21,7 @@ import type { Idea } from '../../types/idea';
 import { MarkdownRenderer } from '../MarkdownRenderer';
 import { useResizablePanel } from '../../hooks/useResizablePanel';
 import { PanelMaxButton, PanelResizer, panelSizing } from '../PanelResizer';
+import { useAiBoardState } from '../ai/aiUi';
 import { useToast } from '../Toast';
 import { AiSave } from './AiSave';
 import { linkOutsidePictures } from '../../utils/outsidePictures';
@@ -101,7 +102,10 @@ function localMidnightUtc(): string {
  * tomorrow"); null when it is on.
  */
 export function AiUnavailable({ status, onOpenSettings }: { status: IdeaAiStatus; onOpenSettings?: () => void }) {
+  const { openAiPage } = useAiBoardState();
   if (status.state === 'on') return null;
+  // a pause is lifted in Members, not in the settings of Idea Space
+  const inMembers = !!openAiPage && !!status.message?.includes('in Members');
   const title = {
     off: 'AI help is off',
     unavailable: 'AI help is not available right now',
@@ -121,10 +125,16 @@ export function AiUnavailable({ status, onOpenSettings }: { status: IdeaAiStatus
             : status.message}
         </div>
       </div>
-      {onOpenSettings && (
-        <button type="button" className="is-btn is-btn-sm" onClick={onOpenSettings}>
-          {status.state === 'cap' ? 'Change the cap' : 'Open settings'}
+      {inMembers ? (
+        <button type="button" className="is-btn is-btn-sm" onClick={() => openAiPage!()}>
+          Open Members
         </button>
+      ) : (
+        onOpenSettings && (
+          <button type="button" className="is-btn is-btn-sm" onClick={onOpenSettings}>
+            {status.state === 'cap' ? 'Change the cap' : 'Open settings'}
+          </button>
+        )
       )}
     </div>
   );
@@ -257,14 +267,22 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
   // the drafts made for a project the idea has left go: they were read with that project's Docs and tickets
   useEffect(() => {
     const stale = (t: ShapeTurn) => !!t.projectId && t.projectId !== idea.projectId;
-    if (turns.some(stale)) writeShapeTurns(qc, idea.id, (all) => all.filter((t) => !stale(t)));
+    if (turns.some(stale)) {
+      // someone else may have moved the idea: edited words do not go without a word
+      if (turns.some((t) => stale(t) && hasUnsavedEdits(t)))
+        toast.info(
+          'The idea moved to another project',
+          'The drafts read in its old project were cleared, with your edits.',
+        );
+      writeShapeTurns(qc, idea.id, (all) => all.filter((t) => !stale(t)));
+    }
     // what was asked on Keep is seen now, and belongs to the project the idea is in
     else if (turns.some((t) => t.unseen || t.projectId === undefined)) {
       writeShapeTurns(qc, idea.id, (all) =>
         all.map((t) => ({ ...t, unseen: false, projectId: t.projectId === undefined ? idea.projectId : t.projectId })),
       );
     }
-  }, [turns, idea.id, idea.projectId, qc]);
+  }, [turns, idea.id, idea.projectId, qc, toast]);
 
   // the newest message is at the bottom: a new turn or its answer is brought into view
   const newest = turns[turns.length - 1];
@@ -367,7 +385,9 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
         return Promise.resolve();
       }
       const page = [problem && `## Problem\n\n${problem}`, text && `## Idea\n\n${text}`].filter(Boolean).join('\n\n');
-      return apply(turn.id, 'problem', 'Could not add', () => appendToPage(edit.mutateAsync, idea, linkOutsidePictures(page)));
+      return apply(turn.id, 'problem', 'Could not add', () =>
+        appendToPage(edit.mutateAsync, idea, linkOutsidePictures(page)),
+      );
     });
 
   const addAssumptions = (turn: ShapeTurn, indexes: number[]) =>

@@ -954,7 +954,15 @@ pub async fn advise(session: &Session, idea_id: &str, person: &str) -> Result<Op
         Some(target) => similarity_to(session, &idea, target).await?,
         None => None,
     };
+    // whose each ticket was, so that deleting one later does not hide the reasons from the people who could read it
+    let mut ticket_projects = Map::new();
+    for id in &tickets {
+        if let Some(found) = ticket::Entity::find_by_id(id.as_str()).one(session).await? {
+            ticket_projects.insert(id.clone(), json!(found.project_id));
+        }
+    }
     let facts = json!({
+        "ticket_projects": ticket_projects,
         "reasons": reasons,
         "ideas_read": others.len() + 1,
         "docs": docs,
@@ -1026,12 +1034,15 @@ async fn reads_all(
 async fn sees_all_tickets(
     session: &Session,
     tickets: &[Value],
+    was_in: &Value,
     person: &str,
     known: &mut HashMap<String, bool>,
 ) -> Result<bool, DbErr> {
     for id in tickets.iter().filter_map(Value::as_str) {
-        let Some(found) = ticket::Entity::find_by_id(id).one(session).await? else { return Ok(false) };
-        if !sees_tickets_of(session, &found.project_id, person, known).await? {
+        let now = ticket::Entity::find_by_id(id).one(session).await?.map(|t| t.project_id);
+        // a ticket that is gone is judged by the project it was in; with none on record its reasons stay hidden
+        let Some(project) = now.or_else(|| was_in[id].as_str().map(str::to_string)) else { return Ok(false) };
+        if !sees_tickets_of(session, &project, person, known).await? {
             return Ok(false);
         }
     }
@@ -1080,7 +1091,7 @@ pub async fn advice_for(
         let docs = facts["docs"].as_array().map_or(&[][..], Vec::as_slice);
         let tickets = facts["tickets"].as_array().map_or(&[][..], Vec::as_slice);
         let shown = reads_all(session, docs, person, &mut readable).await?
-            && sees_all_tickets(session, tickets, person, &mut inside).await?;
+            && sees_all_tickets(session, tickets, &facts["ticket_projects"], person, &mut inside).await?;
         let reasons = if shown { facts["reasons"].as_array().cloned().unwrap_or_default() } else { Vec::new() };
         let mut entry = json!({
             "id": a.id,

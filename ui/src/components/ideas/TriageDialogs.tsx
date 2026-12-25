@@ -2,6 +2,7 @@ import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   ideaRuleError,
+  useIdea,
   useIdeaList,
   useMergeIdea,
   useMoveIdea,
@@ -727,6 +728,8 @@ export interface MergeSuggestion {
 /** Merge into another idea: its text and source are added there and you count as a +1. */
 export function MergeDialog({ idea, suggested, onClose, onDone }: DialogProps & { suggested?: MergeSuggestion }) {
   const merge = useMergeIdea();
+  // the advice's pick is not always in the list of alike ideas: whether it may be edited is asked for it
+  const pick = useIdea(suggested?.id ?? null).data;
   const [q, setQ] = useState('');
   const [picked, setPicked] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -754,8 +757,11 @@ export function MergeDialog({ idea, suggested, onClose, onDone }: DialogProps & 
         found = [first, ...found.filter((i) => i.id !== suggested.id)];
       }
     }
-    return found.filter((i) => i.id !== idea.id && i.canEdit !== false && i.stage && MERGE_TARGETS.includes(i.stage));
-  }, [search.data, similar, scores, searching, idea.id, suggested]);
+    const closed = (id: string) => pick?.id === id && pick.canEdit === false;
+    return found.filter(
+      (i) => i.id !== idea.id && i.canEdit !== false && !closed(i.id) && i.stage && MERGE_TARGETS.includes(i.stage),
+    );
+  }, [search.data, similar, scores, searching, idea.id, suggested, pick]);
   // the best match stands ready; with no search and nothing much alike, nobody is picked for you
   const first = candidates[0];
   const chosen = searching || (first && (first.id === suggested?.id || (scores.get(first.id) ?? 0) >= SAME_IDEA));

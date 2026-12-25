@@ -11,7 +11,7 @@ use kb_db::entities::{ai_account, ai_team};
 use kb_db::sea_orm::{DbErr, EntityTrait};
 use serde_json::{Map, Value, json};
 
-use super::{DEFAULT_MODEL, Turn, child_env, first_chars, render_inputs};
+use super::{DEFAULT_MODEL, Turn, child_env, exit_error, first_chars, render_inputs};
 use crate::assistant::errors::{AssistError, Error};
 use crate::assistant::settings::round_to;
 use crate::assistant::skills;
@@ -164,10 +164,7 @@ pub async fn oneshot(skill: &str, inputs: &Map<String, Value>, opts: OneshotOpts
         let tail = proc.stderr_tail();
         let tail = tail[tail.len().saturating_sub(3)..].join(" · ");
         out.state = "failed".to_string();
-        out.error = Some(format!(
-            "Claude Code exited with code {code}{}",
-            if tail.is_empty() { String::new() } else { format!(": {tail}") }
-        ));
+        out.error = Some(exit_error(code, &tail));
         return Ok(out);
     };
     out.tokens_in = result["tokens_in"].as_i64().unwrap_or(0);

@@ -277,9 +277,9 @@ pub fn preview(body: &Map<String, Value>) -> Result<Map<String, Value>, AssistEr
             "preview": "",
         }));
     }
-    if (body.get("doc_id").is_some_and(pyjson::truthy) || body.get("idea_id").is_some_and(pyjson::truthy))
-        && included(&include, "page")
-    {
+    // `idea_id` names the page only of the idea editor: the others do not read it
+    let idea_page = text(body, "surface") == IDEA_SURFACE && body.get("idea_id").is_some_and(pyjson::truthy);
+    if (body.get("doc_id").is_some_and(pyjson::truthy) || idea_page) && included(&include, "page") {
         pieces.push(json!({
             "kind": "page",
             "label": "This page (read by the assistant)",
@@ -400,14 +400,14 @@ async fn write_inner(draft_id: &str, feature: &'static str, continue_from: &str)
     let owner = text(&draft, "owner");
     let name = format!("editor:{draft_id}");
     let ticket_id = body.get("ticket_id").filter(|v| pyjson::truthy(v)).and_then(Value::as_str).map(str::to_string);
-    // The page of an idea holds other people's words and the design lets no idea AI change anything: the turn only
-    // reads what its prompt carries, under the Idea Space's own settings, and is counted on the ideas' budget.
     let surface_name = text(&body, "surface");
     // an idea's turn keeps its share of the day's cap until it has answered
     let mut _held = None;
     let mut skill = "editor-write";
     let mut access = Access::Board;
     let mut feature = feature;
+    // The page of an idea holds other people's words and the design lets no idea AI change anything: the turn only
+    // reads what its prompt carries, under the Idea Space's own settings, and is counted on the ideas' budget.
     if surface_name == IDEA_SURFACE {
         skill = "idea-write";
         access = Access::ReadOnly { list_files: false };

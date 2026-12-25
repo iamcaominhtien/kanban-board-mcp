@@ -308,7 +308,8 @@ export function EffortDraft({
   // the idea's own size is not "Saved" while the person is still choosing: they may be passing over it
   // a size the person picked is theirs, not the model's estimate
   const source = effort === (result.effort ?? '') ? ' (AI estimate)' : '';
-  const added = (turn.added?.includes('effort') ?? false) || (!turn.editing && idea.effortGuess === `${effort}${source}`);
+  const added =
+    (turn.added?.includes('effort') ?? false) || (!turn.editing && idea.effortGuess === `${effort}${source}`);
   const files = result.files ?? [];
   return (
     <div className="is-draft">

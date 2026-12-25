@@ -315,7 +315,7 @@ export function Triage({
   const oldest = ideas[ideas.length - 1];
 
   return (
-    <div className="is-triage-root" data-testid="triage">
+    <div className="is-triage-root" data-testid="triage" tabIndex={-1}>
       {head}
       {digest}
       <div className="is-triage-notes">

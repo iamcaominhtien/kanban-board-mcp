@@ -138,9 +138,7 @@ export function IdeaSpaceSettings({ projectId, onManageAi }: { projectId: string
               </button>
             )}
           </span>
-          <span className="is-muted is-set-hint">
-            Uses that team’s own limits and Permission mode: the first team of this project.
-          </span>
+          <span className="is-muted is-set-hint">The first team of this project that is not paused.</span>
         </div>
         <SwitchRow
           label="Read ideas, assumptions and evidence"

@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useAddComment } from '../../api/ideas';
-import { useIdeaAiStatus } from '../../api/ideaAi';
+import { useIdeaAiStatus, type AiSaved } from '../../api/ideaAi';
 import type { ChatMessage } from '../../types/assist';
 import type { Idea } from '../../types/idea';
 import { useAiBoardState } from '../ai/aiUi';
@@ -70,6 +71,29 @@ export function AskAiShortcut({ projectId, onToggle }: { projectId: string | nul
   return null;
 }
 
+/** What was done with one answer of the chat, kept so that reopening the dock offers no second post of it. */
+function ChatAnswerSave({ idea, msg, author }: { idea: Idea; msg: ChatMessage; author?: string }) {
+  const qc = useQueryClient();
+  const comment = useAddComment().mutateAsync;
+  const key = ['ideas', 'ai', 'chat-saved', idea.id, msg.id];
+  const [kept, setKept] = useState<AiSaved>(() => qc.getQueryData<AiSaved>(key) ?? {});
+  return (
+    <AiSave
+      idea={idea}
+      text={msg.text}
+      aiMember={author ?? 'Board AI'}
+      onPostComment={() => comment({ id: idea.id, body: linkOutsidePictures(msg.text) })}
+      kept={kept}
+      onKeep={(change) => {
+        const next = { ...qc.getQueryData<AiSaved>(key), ...change };
+        qc.setQueryDefaults(key, { gcTime: Infinity });
+        qc.setQueryData(key, next);
+        setKept(next);
+      }}
+    />
+  );
+}
+
 /**
  * "Ask AI" on the idea page (design/screens/ai-where-you-work.md, B, for ideas): the shared chat panel docked on the
  * right, scoped to the idea. It shows what it reads (the page, assumptions, evidence, comments, research log), keeps
@@ -81,18 +105,11 @@ export function AskAiShortcut({ projectId, onToggle }: { projectId: string | nul
 export function IdeaChat({ idea, onClose }: { idea: Idea; onClose: () => void }) {
   const { openAiPage } = useAiBoardState();
   const scope = useMemo(() => ({ kind: 'idea' as const, id: idea.id }), [idea.id]);
-  const comment = useAddComment().mutateAsync;
   const answerActions = useCallback(
     (msg: ChatMessage, author: string | undefined) => (
-      <AiSave
-        key={msg.id}
-        idea={idea}
-        text={msg.text}
-        aiMember={author ?? 'Board AI'}
-        onPostComment={() => comment({ id: idea.id, body: linkOutsidePictures(msg.text) })}
-      />
+      <ChatAnswerSave key={msg.id} idea={idea} msg={msg} author={author} />
     ),
-    [idea, comment],
+    [idea],
   );
   // The page leaves the panel's width free (App.tsx), so that its header buttons stay in reach beside it
   const dock = useRef<HTMLDivElement>(null);

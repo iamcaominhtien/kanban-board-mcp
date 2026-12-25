@@ -452,6 +452,17 @@ impl Drop for Running {
     }
 }
 
+/// What is said when the CLI ended with `code` and no answer; `tail` is the end of what it printed. A signed-out CLI
+/// is named as that, with what to do, before its own words.
+fn exit_error(code: impl std::fmt::Display, tail: &str) -> String {
+    let said = if tail.is_empty() { String::new() } else { format!(": {tail}") };
+    let lower = tail.to_lowercase();
+    if lower.contains("not logged in") || lower.contains("please run /login") {
+        return format!("Claude Code is signed out. Sign it in, then try again{said}");
+    }
+    format!("Claude Code exited with code {code}{said}")
+}
+
 /// `str(value)[:n]`.
 fn first_chars(text: &str, n: usize) -> String {
     text.chars().take(n).collect()
@@ -709,4 +720,17 @@ pub(crate) async fn finish(run_id: &str, out: &Turn) -> Result<(), DbErr> {
         events::publish_typed("ai.run", &event).await;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod exit_error_tests {
+    use super::exit_error;
+
+    #[test]
+    fn a_signed_out_cli_is_named_as_that() {
+        let text = exit_error(1, "Not logged in. Please log in with claude auth login");
+        assert!(text.starts_with("Claude Code is signed out."), "{text}");
+        assert_eq!(exit_error(139, "Segmentation fault"), "Claude Code exited with code 139: Segmentation fault");
+        assert_eq!(exit_error(2, ""), "Claude Code exited with code 2");
+    }
 }

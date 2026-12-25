@@ -80,7 +80,13 @@ export function AiSave({
 
   const toWorkspace = (overwrite: boolean) =>
     run(async () => {
-      const written = await save.mutateAsync({ id: idea.id, path: path.trim(), content: linkOutsidePictures(text), overwrite, aiMember });
+      const written = await save.mutateAsync({
+        id: idea.id,
+        path: path.trim(),
+        content: linkOutsidePictures(text),
+        overwrite,
+        aiMember,
+      });
       keep({ savedAs: written.path });
       setPath(written.path);
       setTaken(false);

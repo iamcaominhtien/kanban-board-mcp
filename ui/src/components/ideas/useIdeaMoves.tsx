@@ -172,6 +172,11 @@ export function useIdeaMoves({ onPromote, onChanged, ownUndo }: Options) {
   const close = () => setDialog(null);
   const finished = (advice?: FromAdvice) => (what: Undoable) => {
     close();
+    // what opened the dialog can be gone with the idea: the keyboard stays where the next one is, not on the page
+    window.setTimeout(() => {
+      if (document.activeElement === document.body)
+        document.querySelector<HTMLElement>('[data-testid="triage"]')?.focus();
+    }, 50);
     advice?.onAccepted?.();
     done(what);
   };
