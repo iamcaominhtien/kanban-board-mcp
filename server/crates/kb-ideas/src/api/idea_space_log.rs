@@ -82,11 +82,12 @@ async fn need_own_entry(session: &Session, idea_id: &str, entry_id: &str, words:
     Ok(())
 }
 
-/// Whether the text may show a picture or a player loaded from another host: any such syntax beside a `//` address.
-fn holds_outside_picture(body: &str) -> bool {
+/// Whether the text holds anything that shows a picture or a player. Its address is not read: Markdown decodes
+/// entities and escapes there, so an outside host can be written in many ways.
+fn holds_picture(body: &str) -> bool {
     let body = body.to_ascii_lowercase();
     let embeds = ["![", "<img", "<picture", "<source", "<video", "<audio", "<iframe", "<image"];
-    body.contains("//") && embeds.iter().any(|mark| body.contains(mark))
+    embeds.iter().any(|mark| body.contains(mark))
 }
 
 /// Edit a comment.
@@ -106,7 +107,7 @@ pub(super) async fn patch_comment(
     let ai = body.ai
         || BUILT_IN_AI.contains(&name.as_str())
         || is_ai_actor(&session, &projects, &name).await?
-        || (found.is_some_and(|found| found.ai) && holds_outside_picture(&body.body));
+        || (found.is_some_and(|found| found.ai) && holds_picture(&body.body));
     let c = space::edit_comment(&session, &idea_id, &comment_id, &body.body, ai).await.map_err(caught)?;
     events::publish("invalidate", &[]).await;
     Ok(Json(comment(&c)))

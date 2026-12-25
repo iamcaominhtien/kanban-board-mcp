@@ -810,6 +810,8 @@ async fn a_comment_posted_as_ai_is_kept_as_ai() {
     let edit = |text: &str| json!({"body": text});
     let kept = c.patch(&format!("{API}/{i}/comments/{id}"), edit("v2 ![p](http://probe.invalid/a.png)")).await.json();
     assert_eq!(kept["ai"], true);
+    let kept = c.patch(&format!("{API}/{i}/comments/{id}"), edit("v2 ![p](https:&#47;&#47;probe.invalid/a.png)")).await;
+    assert_eq!(kept.json()["ai"], true);
     // linked rather than shown, it loads nothing: the edit is the person's
     let theirs =
         c.patch(&format!("{API}/{i}/comments/{id}"), edit("v3 ! [p](http://probe.invalid/a.png)")).await.json();
