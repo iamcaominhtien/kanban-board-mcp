@@ -1,4 +1,5 @@
 import type { JSONContent } from '@tiptap/core';
+import { useWholeLines } from './wholeLines';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   useIdeaList,
@@ -217,6 +218,8 @@ export function Triage({
 
   // the row in focus stays in view while the arrows walk a long list
   const listRef = useRef<HTMLDivElement>(null);
+  // a low window cuts what the idea says by the decisions: between two lines, not through one
+  const wholeLines = useWholeLines();
   const currentId = current?.id;
   useEffect(() => {
     const show = () => listRef.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest' });
@@ -426,7 +429,7 @@ export function Triage({
         </aside>
 
         <section className="is-focus" aria-label="Idea in focus">
-          <div className="is-focus-scroll" key={current.id}>
+          <div className="is-focus-scroll" key={current.id} ref={wholeLines}>
             <div className="is-focus-head">
               <div className="is-grow">
                 <h2 className="is-focus-title">{current.title}</h2>
