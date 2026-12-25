@@ -436,6 +436,21 @@ describe('Shape with AI: nothing is lost or sent twice', () => {
     expect(await screen.findByRole('button', { name: 'Created' })).toHaveProperty('disabled', true);
   });
 
+  it('leaves the keyboard where the person went while an Add was being saved', async () => {
+    let saved: (v: unknown) => void = () => {};
+    http.post.mockImplementation((url: string) =>
+      url.endsWith('/shape') ? ok(shaped) : new Promise((r) => (saved = r)),
+    );
+    show();
+    await draftAll();
+    fireEvent.click(screen.getAllByRole('button', { name: /^Add$/ })[0]);
+    await waitFor(() => expect(http.post).toHaveBeenCalledTimes(2));
+    button('toggle').focus();
+    saved({ data: idea() });
+    await screen.findByRole('button', { name: 'Add the other 2' });
+    expect(document.activeElement).toBe(button('toggle'));
+  });
+
   it('keeps the keyboard in the panel after a question is started and after Add', async () => {
     show();
     await draftAll();

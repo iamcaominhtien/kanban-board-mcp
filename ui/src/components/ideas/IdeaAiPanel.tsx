@@ -243,6 +243,7 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
   const [question, setQuestion] = useTypedQuestion(idea.id);
   const body = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  const panelBox = useRef<HTMLElement>(null);
   // whose Add is being saved: its buttons wait
   const [busy, setBusy] = useState<number | null>(null);
 
@@ -347,8 +348,10 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
       await work();
     } finally {
       setBusy(null);
-      // the button pressed is gone or off now: the keyboard stays in the panel
-      input.current?.focus();
+      // the button pressed is gone or off now: the keyboard stays in the panel. Not when the person has moved on while
+      // it was saved: what they type must not land in the question box.
+      const held = document.activeElement;
+      if (held === document.body || panelBox.current?.contains(held)) input.current?.focus();
     }
   }
 
@@ -547,6 +550,7 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
 
   return (
     <aside
+      ref={panelBox}
       className={`is-ai-panel is-shape ${sizing.className}`}
       style={sizing.style}
       aria-label="Shape with AI"
