@@ -1,42 +1,59 @@
+// @vitest-environment jsdom
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import { describe, expect, it } from 'vitest';
 import { beliefText } from '../components/ideas/evidence';
 import { filterSlash } from '../components/docs/editor/slashItems';
 import { linkOutsidePictures } from './outsidePictures';
 
+/** The pictures a reader of Markdown would load from anywhere but this app. */
+function outside(markdown: string): string[] {
+  const props = { remarkPlugins: [remarkGfm], urlTransform: (url: string) => url };
+  const box = document.createElement('div');
+  box.innerHTML = renderToStaticMarkup(createElement(ReactMarkdown, props, linkOutsidePictures(markdown)));
+  return [...box.querySelectorAll('img, image, source, video, iframe')]
+    .map((el) => el.getAttribute('src') ?? '')
+    .filter((src) => !src.startsWith('/uploads/') && !/^(?:sketch|diagram|canvas):/.test(src));
+}
+
 describe('model text that is kept', () => {
   it('turns a picture from another host into a link', () => {
-    expect(linkOutsidePictures('![p](http://probe.invalid/p.png)')).toBe('[p](http://probe.invalid/p.png)');
-    expect(linkOutsidePictures('![a [b]](//probe.invalid/p.png) ![x][1]')).toBe(
-      '[a [b]](//probe.invalid/p.png) [x][1]',
-    );
+    expect(linkOutsidePictures('![p](http://probe.invalid/p.png)')).toBe('! [p](http://probe.invalid/p.png)');
     expect(linkOutsidePictures('<img src="http://probe.invalid/i.png">')).toBe(
       '&lt;img src="http://probe.invalid/i.png">',
     );
   });
 
   it("leaves the app's own pictures alone", () => {
-    const ours = '![a](/uploads/a.png) ![b](sketch:sk1) ![c](diagram:dg1)';
+    const ours = '![a](/uploads/a.png) ![b|300](sketch:sk1) ![c](diagram:dg1 "Flow") ![d](canvas:cv1)';
     expect(linkOutsidePictures(ours)).toBe(ours);
   });
 
-  it('is not passed by backticks that make no code, or by brackets inside the words', () => {
-    for (const md of ['\\`![x](http://e/a)\\`', 'see ``` ![x](http://e/a)', '![a [b [c]]](http://e/a)'])
-      expect(linkOutsidePictures(md)).not.toContain('![');
+  const far = 'https://e.invalid/x';
+  const def = `\n\n[a]: ${far}`;
+  const tick = '\x60';
+  it.each([
+    `![a](${far})`,
+    `!![a](${far})`,
+    `![a [b [c]]](${far})`,
+    `\\${tick}![x](${far})\\${tick}`,
+    `see ${tick}${tick}${tick} ![x](${far})`,
+    `![a ${tick}[${tick} b](${far})`,
+    `![${tick}[${tick}](${far}) ](/uploads/a.png)`,
+    `![a](/uploads/ b c)${def}`,
+    `![z]![a]${def}`,
+    `![a b]\n\n> [a\n> b]: ${far}`,
+    `![a]${def}`,
+  ])('draws no outside picture from %j', (md) => expect(outside(md)).toEqual([]));
+
+  it('stays safe when the address is defined in text joined to it later', () => {
+    expect(outside(`${linkOutsidePictures('![a]')}${def}`)).toEqual([]);
   });
 
-  it('is not passed by a bracket inside backticks in the words', () => {
-    const tick = '\x60';
-    for (const md of [
-      `![a ${tick}[${tick} b](https://e.invalid/x.png)`,
-      `![${tick}[${tick}](https://e.invalid/x.png) ](/uploads/a.png)`,
-      '![a]\n\n[a]: https://e.invalid/x.png',
-    ])
-      expect(linkOutsidePictures(md).startsWith('[')).toBe(true);
-  });
-
-  it('leaves code that is plainly no picture as written', () => {
-    const code = 'if (![1,2].includes(x)) {} let v = vec![1, 2]; #![allow(x)]';
-    expect(linkOutsidePictures(code)).toBe(code);
+  it('keeps what code means', () => {
+    expect(linkOutsidePictures('if (![1,2].includes(x)) vec![1]')).toBe('if (! [1,2].includes(x)) vec! [1]');
   });
 });
 

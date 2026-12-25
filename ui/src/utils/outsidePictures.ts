@@ -1,28 +1,19 @@
-/** Alt text with nothing in it that could move where the picture's address is read from. */
-const PLAIN = String.raw`\[([^[\]\x60\\<]*)\]`;
-/** A picture of this app: an upload, or a drawing or board by its id. */
-const OURS = new RegExp(String.raw`^!${PLAIN}\(\s*<?(\/uploads\/|sketch:|diagram:|canvas:)`);
-/** `![…]` with no address and no reference after it: not a picture unless the name is defined somewhere. */
-const BARE = new RegExp(String.raw`^!${PLAIN}(?![([])`);
-
-const label = (text: string) => text.replace(/\s+/g, ' ').trim().toLowerCase();
+/**
+ * A whole picture of this app: plain words, then an upload, a drawing or a board by its id, written out to the closing
+ * bracket (so that no reference elsewhere can take the address's place).
+ */
+const OURS = /^!\[[^[\]`\\<]*\]\((?:\/uploads\/|sketch:|diagram:|canvas:)[^\s()<>\\]*(?:\s+"[^"\\\n]*")?\)/;
 
 /**
  * Model text made safe to keep: a picture from another host becomes a link to press, so that reading it later calls
- * nobody (its address can carry text out). The `!` of a `![` stays only where the text is plainly one of the app's own
- * pictures or plainly no picture at all (`vec![1, 2]`); anything else loses it, code too: what is code to one markdown
- * reader can be a picture to another.
+ * nobody (its address can carry text out). Every `![` that is not one of the app's own pictures gets a space between
+ * its two marks. Markdown draws a picture only where they touch, so this holds whatever the rest of the text says,
+ * also for text joined to it later, and code such as `vec![1]` still means the same.
  * @param markdown - What the model wrote.
  * @returns The same Markdown, with such pictures as links.
  */
 export function linkOutsidePictures(markdown: string): string {
-  const defined = new Set([...markdown.matchAll(/\[([^\]]+)\]:/g)].map((m) => label(m[1])));
   return markdown
-    .replace(/!(?=\[)/g, (bang: string, at: number) => {
-      const from = markdown.slice(at);
-      if (OURS.test(from)) return bang;
-      const bare = BARE.exec(from);
-      return bare && !defined.has(label(bare[1])) ? bang : '';
-    })
-    .replace(/<(?=img\b)/gi, '&lt;');
+    .replace(/!(?=\[)/g, (bang: string, at: number) => (OURS.test(markdown.slice(at)) ? bang : '! '))
+    .replace(/<(?=(?:img|image|picture|source|video|audio|iframe)\b)/gi, '&lt;');
 }
