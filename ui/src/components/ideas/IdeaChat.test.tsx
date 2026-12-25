@@ -42,4 +42,24 @@ describe('Ask AI about an idea', () => {
     screen.getByText(/Posted to comments/);
     expect(post).toHaveBeenCalledTimes(1);
   });
+
+  it.each([
+    [1368, '400px', false],
+    [1024, '400px', true],
+    [600, '0px', false],
+  ])('at %i px leaves the panel %s of the page, rail put away: %s', (window_, left, narrow) => {
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(400);
+    window.innerWidth = window_;
+    const view = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <IdeaChat idea={idea} onClose={vi.fn()} />
+      </QueryClientProvider>,
+    );
+    const root = document.documentElement;
+    expect(root.style.getPropertyValue('--as-dock-w')).toBe(left);
+    expect(root.hasAttribute('data-ask-ai-narrow')).toBe(narrow);
+    view.unmount();
+    expect(root.hasAttribute('data-ask-ai-narrow')).toBe(false);
+    vi.restoreAllMocks();
+  });
 });
