@@ -22,6 +22,7 @@ function assumed(code: string): string {
   return '`'.repeat(Math.max(3, ...inner.filter((f) => f.startsWith('`')).map((f) => f.length + 1)));
 }
 
+/** Lets a code block opened by hand end at its closing fence: Enter on a bare fence line leaves the block. */
 export const TypedFences = Extension.create({
   name: 'typedFences',
   // before the code block's own rules and its Enter
