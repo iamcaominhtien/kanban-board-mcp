@@ -407,7 +407,8 @@ pub async fn vote(session: &Session, idea_id: &str, voter: &str, on: bool) -> Re
         return value_error("voter cannot be empty");
     }
     let mut idea = get_for_edit(session, idea_id).await?;
-    let have = idea.vote_records.iter().find(|v| v.voter == voter).cloned();
+    // one person is one voter, however their name was typed
+    let have = idea.vote_records.iter().find(|v| v.voter.to_lowercase() == voter.to_lowercase()).cloned();
     if on && have.is_none() {
         let mut row = idea_vote::new();
         row.idea_id = Set(idea.row.id.clone());

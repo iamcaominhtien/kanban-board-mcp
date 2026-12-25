@@ -283,6 +283,56 @@ async fn nobody_but_the_boards_user_votes_for_someone_else() {
     assert!(voters.contains("Mia"), "{voters}");
     // another spelling of your own name is not another vote
     who(&c, "Mia").post(&vote, json!({"voter": "MIA"})).await;
+    who(&c, "mia").post(&vote, json!({})).await;
+    let shown = c.get(&format!("{API}/{idea}")).await.json();
+    let mias = shown["voters"].as_array().expect("voters").iter().filter(|v| v.as_str() == Some("Mia")).count();
+    assert_eq!((mias, shown["voters"].to_string().contains("mia")), (1, false), "{}", shown["voters"]);
     let voters = c.get(&format!("{API}/{idea}")).await.json()["voters"].to_string();
     assert!(!voters.contains("MIA"), "{voters}");
+}
+
+#[tokio::test]
+async fn only_an_admin_changes_who_is_in_a_project_and_in_which_role() {
+    guard!("only_an_admin_changes_who_is_in_a_project_and_in_which_role");
+    let s = Server::start().await;
+    let c = s.client();
+    let project = team(&s, &c).await;
+    let members = format!("/projects/{project}/members");
+    let listed = c.get(&members).await.json();
+    let vera = id(listed.as_array().expect("members").iter().find(|m| m["name"] == "Vera").expect("Vera"));
+
+    for name in ["Vera", "Mia", "Zed"] {
+        let as_them = who(&c, name);
+        let refused = [
+            as_them.post(&members, json!({"name": "Friend", "role": "admin"})).await,
+            as_them.patch(&format!("{members}/{vera}"), json!({"role": "admin"})).await,
+            as_them.delete(&format!("{members}/{vera}")).await,
+        ];
+        for response in &refused {
+            assert_eq!(response.status, 403, "{name}: {}", response.text());
+        }
+    }
+    assert_eq!(c.get(&members).await.json(), listed);
+    let by_admin = who(&c, "Ada").patch(&format!("{members}/{vera}"), json!({"role": "member"})).await;
+    assert_eq!(by_admin.status, 200, "{}", by_admin.text());
+}
+
+#[tokio::test]
+async fn similar_tickets_are_only_those_of_the_persons_projects() {
+    guard!("similar_tickets_are_only_those_of_the_persons_projects");
+    let s = Server::start().await;
+    let c = s.client();
+    let project = team(&s, &c).await;
+    let other = id(&create_project(&c).await);
+    add_member(&c, &other, "Nga", "member").await;
+    let made = c.post(&format!("/projects/{other}/tickets"), json!({"title": "Quarterly zebra invoices"})).await;
+    assert_eq!(made.status, 201, "{}", made.text());
+    let similar = |name: &'static str| {
+        let url = format!("{API}/similar?text=Quarterly%20zebra%20invoices&project_id={other}&kinds=ticket");
+        let client = who(&c, name);
+        async move { client.get(&url).await.json().to_string() }
+    };
+    let _ = project;
+    assert!(!similar("Mia").await.contains("zebra"));
+    assert!(similar("Nga").await.contains("zebra"));
 }

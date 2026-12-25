@@ -428,8 +428,8 @@ fn query_limit(text: Option<&str>) -> ApiResult<usize> {
     Ok(n as usize)
 }
 
-/// Ideas, tickets and Docs that look like the text (local search, no model). A Doc of a project the person is not in is
-/// left out.
+/// Ideas, tickets and Docs that look like the text (local search, no model). A ticket or Doc of a project the person is
+/// not in is left out.
 async fn get_similar(Query(query): Query<SimilarQuery>) -> ApiResult<Json<Vec<Map<String, Value>>>> {
     let limit = query_limit(query.limit.as_deref())?;
     let session = kb_db::session();
@@ -455,7 +455,7 @@ async fn get_similar(Query(query): Query<SimilarQuery>) -> ApiResult<Json<Vec<Ma
         if shown.len() == limit {
             break;
         }
-        if item.get("kind").and_then(Value::as_str) == Some("doc") {
+        if matches!(item.get("kind").and_then(Value::as_str), Some("doc" | "ticket")) {
             let project = item.get("project_id").and_then(Value::as_str).unwrap_or("").to_string();
             if !inside.contains_key(&project) {
                 inside.insert(project.clone(), is_in_project(&session, &project, &actor()).await?);
