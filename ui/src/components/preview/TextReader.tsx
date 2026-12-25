@@ -353,9 +353,10 @@ export function AsyncBody({
   children: React.ReactNode;
 }) {
   if (state.status === 'loading') return <StatePanel tone="loading" title={`Opening ${name}…`} />;
+  // no actions for a file that is not there: Download would only save the server's error answer
   if (state.status === 'missing')
     return (
-      <StatePanel tone="warn" title="This file is no longer available" actions={actions}>
+      <StatePanel tone="warn" title="This file is no longer available">
         It was deleted, or you do not have access to it. The name shown is “{name}”.
       </StatePanel>
     );

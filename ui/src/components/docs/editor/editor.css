@@ -120,7 +120,8 @@
   border-width: 0 2px 2px 0;
   transform: rotate(45deg);
 }
-.dk-editor ul[data-type='taskList'] li[data-checked='true'] > div {
+/* the words of a ticked task are struck, not the code or the list under them */
+.dk-editor ul[data-type='taskList'] li[data-checked='true'] > div > p {
   color: var(--color-text-sec);
   text-decoration: line-through;
 }
