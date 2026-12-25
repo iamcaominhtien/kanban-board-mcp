@@ -95,7 +95,7 @@ export class RefResolver {
           some.forEach((r) => this.cache.set(refKey(r), null));
           if (!this.ticketProject || !isDocsOff(e)) return;
           const keys = some.flatMap((r) => (r.kind === 'ticket' ? [r.key] : []));
-          for (const t of await readTickets(keys)) this.cache.set(refKey({ kind: 'ticket', key: t.key! }), t);
+          for (const t of await readTickets(id, keys)) this.cache.set(refKey({ kind: 'ticket', key: t.key! }), t);
         }
       }),
     );

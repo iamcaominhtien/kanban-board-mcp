@@ -233,9 +233,18 @@ export function isDocsOff(e: unknown): boolean {
  * no ticket are left out. Only the key is returned: unlike a resolved reference, reading a ticket does not ask whether
  * the person belongs to its project, so its title and status are not shown here.
  */
-export async function readTickets(keys: string[]): Promise<DocsRefResult[]> {
+export async function readTickets(projectId: string, keys: string[]): Promise<DocsRefResult[]> {
+  // several keys are looked up in one list of the project; only those it lacks are asked one by one
+  let listed = new Set<string>();
+  if (keys.length > 1) {
+    try {
+      listed = new Set((await client.get<{ id: string }[]>(`/projects/${projectId}/tickets`)).data.map((t) => t.id));
+    } catch {
+      // the list may be refused: each key is still asked for
+    }
+  }
   const found = await Promise.allSettled(
-    keys.map(async (key) => (await client.get<{ id: string }>(`/tickets/${key}`)).data.id),
+    keys.map(async (key) => (listed.has(key) ? key : (await client.get<{ id: string }>(`/tickets/${key}`)).data.id)),
   );
   return found.flatMap((r) => (r.status === 'fulfilled' ? [{ kind: 'ticket', status: 'ok', key: r.value }] : []));
 }
@@ -257,7 +266,7 @@ export function useResolveTickets(groups: { projectId: string; keys: string[] }[
               await client.post<DocsRefResult[]>(`/projects/${projectId}/docs/resolve`, { refs, fromTicket: false })
             ).data;
           } catch (e) {
-            if (isDocsOff(e)) return readTickets(keys);
+            if (isDocsOff(e)) return readTickets(projectId, keys);
             throw e;
           }
         },
