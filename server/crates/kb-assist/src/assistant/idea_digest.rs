@@ -9,7 +9,7 @@ use chrono::{DateTime, Datelike, Days, Local, NaiveDate, NaiveTime, TimeZone, Ut
 use kb_ai::store::loads;
 use kb_base::{events, pyjson, time};
 use kb_db::Session;
-use kb_db::entities::{idea_ai_settings, idea_digest, project, ticket};
+use kb_db::entities::{idea_ai_settings, idea_digest, idea_ticket, project, ticket};
 use kb_db::sea_orm::ActiveValue::Set;
 use kb_db::sea_orm::{ActiveModelTrait, ColumnTrait, DbErr, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
 use kb_ideas::idea_similarity::pairs_that_look_the_same;
@@ -40,6 +40,27 @@ pub fn digest_out(d: &idea_digest::Model) -> Map<String, Value> {
     out.insert("ideas_read".into(), json!(d.ideas_read));
     out.insert("created_at".into(), json!(d.created_at));
     out
+}
+
+/// Takes out of a digest's findings what there is nothing left to open: ideas deleted since it was written.
+///
+/// # Errors
+/// When the database cannot be read.
+pub async fn drop_gone_targets(session: &Session, digest: &mut Map<String, Value>) -> Result<(), DbErr> {
+    let Some(items) = digest.get_mut("items").and_then(Value::as_array_mut) else { return Ok(()) };
+    for item in items {
+        let Some(targets) = item.get_mut("targets").and_then(Value::as_array_mut) else { continue };
+        let mut kept = Vec::with_capacity(targets.len());
+        for target in targets.drain(..) {
+            let gone = target["type"] == "idea"
+                && idea_ticket::Entity::find_by_id(target["id"].as_str().unwrap_or("")).one(session).await?.is_none();
+            if !gone {
+                kept.push(target);
+            }
+        }
+        *targets = kept;
+    }
+    Ok(())
 }
 
 /// The newest digest of a project (or of the ideas with no project).

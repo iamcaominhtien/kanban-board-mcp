@@ -464,7 +464,11 @@ async fn post_prepare_ticket(Body(body): Body<PrepareBody>) -> Res<Json<Value>> 
 async fn get_digest(Query(q): Query<ProjectQuery>) -> Res<Json<Value>> {
     let session = kb_db::session();
     match idea_digest::latest_digest(&session, q.project_id.as_deref()).await? {
-        Some(d) => obj(idea_digest::digest_out(&d)),
+        Some(d) => {
+            let mut out = idea_digest::digest_out(&d);
+            idea_digest::drop_gone_targets(&session, &mut out).await?;
+            obj(out)
+        }
         None => Ok(Json(Value::Null)),
     }
 }

@@ -72,6 +72,9 @@ function digestNote(text: string): string | null {
 
 const money = (n: number) => (n < 0.01 ? `$${n.toFixed(3)}` : `$${n.toFixed(2)}`);
 
+/** The findings whose list is unfolded, kept while the window is open. */
+const UNFOLDED = new Set<string>();
+
 /** One finding. Review opens what it is about; with several of them it unfolds their list. */
 function Finding({
   item,
@@ -82,8 +85,14 @@ function Finding({
   onOpenInbox: (ideaId?: string) => void;
   onOpen: (target: DigestTarget) => void;
 }) {
-  const [unfolded, setUnfolded] = useState(false);
   const targets = item.targets ?? [];
+  const key = `${item.kind} ${targets.map((t) => t.id).join()}`;
+  const [unfolded, setOpen] = useState(() => UNFOLDED.has(key));
+  const setUnfolded = (open: boolean) => {
+    if (open) UNFOLDED.add(key);
+    else UNFOLDED.delete(key);
+    setOpen(open);
+  };
   const [icon, color] = LOOK[item.kind] ?? ['info', AMBER];
   let button: ReactNode = null;
   if (IN_INBOX.includes(item.kind)) {
@@ -163,7 +172,7 @@ export function DigestCard({
     rememberHidden(id);
     setHidden([...hidden, id]);
   };
-  const writeNow = (className: string) => (
+  const writeNow = (className: string, writing = 'Writing…') => (
     <button
       type="button"
       className={className}
@@ -173,14 +182,16 @@ export function DigestCard({
           el.focus();
         }
       }}
-      disabled={run.isPending}
-      onClick={() =>
+      // not `disabled`, which would drop the keyboard to the page
+      aria-disabled={run.isPending}
+      onClick={() => {
+        if (run.isPending) return;
         run.mutate(undefined, {
           onError: (e) => toast.error('Could not write the digest', ideaRuleError(e).message),
-        })
-      }
+        });
+      }}
     >
-      {run.isPending ? 'Writing…' : 'Write it now'}
+      {run.isPending ? writing : 'Write it now'}
     </button>
   );
   const chip = (
@@ -252,7 +263,7 @@ export function DigestCard({
       <div className="is-digest-head">
         {chip}
         <span className="is-muted" title={relativeTime(digest.createdAt)}>
-          {when} · {cost}
+          {when} · {run.isPending ? 'writing a new one…' : cost}
           {digest.ideasRead > 0 && ` · read ${digest.ideasRead} ${digest.ideasRead === 1 ? 'idea' : 'ideas'}`}
         </span>
       </div>
@@ -279,8 +290,12 @@ export function DigestCard({
           Hide
         </button>{' '}
         closes it
-        {rights.write &&
-          (run.isPending ? '; a new one is being written' : <>; {writeNow('is-digest-do')} makes a new one</>)}
+        {rights.write && (
+          <>
+            ; {writeNow('is-digest-do', 'a new one is being written')}
+            {!run.isPending && ' makes a new one'}
+          </>
+        )}
         .
       </div>
     </div>

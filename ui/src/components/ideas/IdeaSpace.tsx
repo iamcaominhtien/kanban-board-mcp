@@ -666,7 +666,9 @@ export function IdeaSpace({
               <div className="is-foot">
                 {ideas.length > 0 && <ReadinessLegend />}
                 <span className="is-grow" />
-                <span>{countLine(bucket.active, inboxHere)}</span>
+                <span>
+                  {stage === 'archived' ? `${bucket.stages.archived} archived` : countLine(bucket.active, inboxHere)}
+                </span>
               </div>
             )}
           </div>

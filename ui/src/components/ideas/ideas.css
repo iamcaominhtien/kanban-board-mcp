@@ -5879,3 +5879,14 @@ html[data-theme='bw'] .is-draft-card {
   background: #fef6e7;
   color: #7a5a06;
 }
+
+/* the digest leaves the Inbox room for its list */
+.is-triage-digest .is-digest {
+  max-height: 34vh;
+  overflow-y: auto;
+}
+.is-digest-do[aria-disabled='true'],
+.is-btn[aria-disabled='true'] {
+  opacity: 0.6;
+  cursor: default;
+}

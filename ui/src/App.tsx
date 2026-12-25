@@ -1026,7 +1026,14 @@ export default function App() {
     onOpenSettings: () => openSettings(),
     wontDoCount: wontDoTickets.length,
     activeBoard,
-    onBoardChange: setActiveBoard,
+    // with Settings, notifications or the AI members page on top, the entry brings the Idea Space forward
+    onBoardChange: (board: 'main' | 'idea') => {
+      const covered = !!overlayPage || !!aiPage;
+      setNotifPage(false);
+      setSettingsTarget(null);
+      setAiPage(null);
+      setActiveBoard(covered ? 'idea' : board);
+    },
     loadState: projectsPhase ? 'loading' : projectsError ? 'error' : noProjects ? 'empty' : undefined,
     onRetryProjects: () => void projectsQuery.refetch(),
   };
