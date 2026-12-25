@@ -170,7 +170,8 @@ const CATEGORY_CONFIG: Record<FileCategory, FileTypeMeta> = {
 
 /** Return the lowercase extension without the dot. */
 export function getFileExtension(filename: string): string {
-  const clean = filename.split(/[?#]/)[0];
+  // only an address has a query or a fragment: a file may be named "a&b?.md" or "#1 100%.md"
+  const clean = /^(https?:|blob:|\/)/.test(filename) ? filename.split(/[?#]/)[0] : filename;
   const lastDot = clean.lastIndexOf('.');
   if (lastDot === -1 || lastDot === clean.length - 1) return '';
   return clean.slice(lastDot + 1).toLowerCase();

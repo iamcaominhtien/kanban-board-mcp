@@ -2427,7 +2427,8 @@ function TicketModalInner({
                                 : canvasRef
                                   ? `/uploads/canvases/${canvasRef.id}/overview.png`
                                   : rawSrc;
-                              if (src && !src.startsWith('uploading:')) {
+                              // a diagram has no picture file to list: it is drawn where it stands in the text
+                              if (src && !src.startsWith('uploading:') && !src.startsWith('diagram:')) {
                                 allAttachments.push({
                                   type: 'image',
                                   name: alt || 'image',

@@ -999,6 +999,648 @@ export function MarkdownEditor({
   // ══════════════════════════════════════════════════════════════
   const popoverLeft = linkBtnRef.current?.offsetLeft ?? 200;
 
+  const toolbar = (
+    <div className={`${styles.toolbarHeader} ${compact ? styles.toolbarHeaderCompact : ''}`}>
+      <div className={styles.toolsGroup}>
+        {!composer && (
+          <>
+            {/* Undo (Hoàn tác) */}
+            <button
+              type="button"
+              className={styles.toolbarBtn}
+              aria-label="Undo"
+              title="Undo (⌘Z / Ctrl+Z)"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                handleUndo();
+              }}
+            >
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M3 7v6h6" />
+                <path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13" />
+              </svg>
+            </button>
+
+            {/* Redo (Làm lại) */}
+            <button
+              type="button"
+              className={styles.toolbarBtn}
+              aria-label="Redo"
+              title="Redo (⌘⇧Z / Ctrl+Y)"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                handleRedo();
+              }}
+            >
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M21 7v6h-6" />
+                <path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3L21 13" />
+              </svg>
+            </button>
+
+            <span className={styles.divider} />
+          </>
+        )}
+
+        {/* Bold */}
+        <button
+          type="button"
+          className={`${styles.toolbarBtn} ${isBold ? styles.toolbarBtnActive : ''}`}
+          aria-label="Bold"
+          title="Bold (⌘B / Ctrl+B)"
+          onMouseDown={(e) => {
+            e.preventDefault();
+            toggleBold();
+          }}
+        >
+          <span style={{ fontSize: 14, fontWeight: 800 }}>B</span>
+        </button>
+
+        {/* Italic */}
+        <button
+          type="button"
+          className={`${styles.toolbarBtn} ${isItalic ? styles.toolbarBtnActive : ''}`}
+          aria-label="Italic"
+          title="Italic (⌘I / Ctrl+I)"
+          onMouseDown={(e) => {
+            e.preventDefault();
+            toggleItalic();
+          }}
+        >
+          <span style={{ fontSize: 14, fontStyle: 'italic', fontWeight: 600 }}>i</span>
+        </button>
+
+        {!composer && (
+          <>
+            {/* Highlight */}
+            <button
+              type="button"
+              className={styles.toolbarBtn}
+              aria-label="Highlight"
+              title="Highlight"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                handleHighlight();
+              }}
+            >
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M9 11L15 5L19 9L13 15" />
+                <path d="M9 11L13 15L7 19H3V15L9 11Z" />
+              </svg>
+            </button>
+
+            <span className={styles.divider} />
+
+            {/* Heading H2 */}
+            <button
+              type="button"
+              className={styles.toolbarBtn}
+              aria-label="Heading"
+              title="Heading 2"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                executeFormat('formatBlock', '<h2>');
+              }}
+            >
+              <span style={{ fontSize: 12, fontWeight: 700 }}>H2</span>
+            </button>
+
+            {/* Bulleted list */}
+            <button
+              type="button"
+              className={`${styles.toolbarBtn} ${isList ? styles.toolbarBtnActive : ''}`}
+              aria-label="Bulleted list"
+              title="Bulleted list"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                executeFormat('insertUnorderedList');
+              }}
+            >
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+              >
+                <circle cx="4.5" cy="6" r="1" />
+                <circle cx="4.5" cy="12" r="1" />
+                <circle cx="4.5" cy="18" r="1" />
+                <path d="M9 6H20" />
+                <path d="M9 12H20" />
+                <path d="M9 18H20" />
+              </svg>
+            </button>
+
+            {/* Quote */}
+            <button
+              type="button"
+              className={styles.toolbarBtn}
+              aria-label="Quote"
+              title="Quote"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                executeFormat('formatBlock', '<blockquote>');
+              }}
+            >
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M7 15C9 15 10 13.5 10 11.5C10 9.5 8.5 8 6.5 8C4.5 8 3 9.5 3 11.5C3 14.5 5 17 8 18" />
+                <path d="M17 15C19 15 20 13.5 20 11.5C20 9.5 18.5 8 16.5 8C14.5 8 13 9.5 13 11.5C13 14.5 15 17 18 18" />
+              </svg>
+            </button>
+          </>
+        )}
+
+        {/* Code */}
+        <button
+          type="button"
+          className={styles.toolbarBtn}
+          aria-label="Code"
+          title="Code"
+          onMouseDown={(e) => {
+            e.preventDefault();
+            handleCode();
+          }}
+        >
+          <svg
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="M8 6L2 12L8 18" />
+            <path d="M16 6L22 12L16 18" />
+          </svg>
+        </button>
+
+        {/* [[ ]]: link a doc, section or ticket */}
+        {docsProjectId && !composer && (
+          <button
+            type="button"
+            className={styles.toolbarBtn}
+            aria-label="Insert doc reference"
+            title="Link a doc or ticket ([[)"
+            style={{
+              fontFamily: 'var(--font-mono)',
+              fontSize: 11,
+              fontWeight: 700,
+              width: 'auto',
+              padding: '0 6px',
+            }}
+            onMouseDown={(e) => {
+              e.preventDefault();
+              wysiwygRef.current?.focus();
+              document.execCommand('insertText', false, '[[');
+            }}
+          >
+            [[ ]]
+          </button>
+        )}
+
+        {/* Link (with popover) */}
+        <button
+          ref={linkBtnRef}
+          type="button"
+          className={`${styles.toolbarBtn} ${isLinkPopoverOpen ? styles.toolbarBtnActive : ''}`}
+          aria-label="Link"
+          title="Link"
+          onMouseDown={(e) => {
+            e.preventDefault();
+            if (isLinkPopoverOpen) {
+              setIsLinkPopoverOpen(false);
+            } else {
+              openLinkPopover();
+            }
+          }}
+        >
+          <svg
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="M10 13.5C10.8 14.6 12.4 14.7 13.5 13.8L17 11C18.3 9.9 18.5 8 17.4 6.7C16.3 5.4 14.4 5.2 13.1 6.3L11.3 7.9" />
+            <path d="M14 10.5C13.2 9.4 11.6 9.3 10.5 10.2L7 13C5.7 14.1 5.5 16 6.6 17.3C7.7 18.6 9.6 18.8 10.9 17.7L12.7 16.1" />
+          </svg>
+        </button>
+
+        {/* Attach Any File */}
+        {(onUploadFile || onUploadImage) && !composer && (
+          <>
+            <button
+              type="button"
+              className={styles.toolbarBtn}
+              aria-label="Attach File"
+              title="Attach file (Excel, Word, PowerPoint, PDF, JSON, TXT, Zip...)"
+              disabled={isUploading}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                const sel = window.getSelection();
+                if (sel && sel.rangeCount > 0 && wysiwygRef.current?.contains(sel.anchorNode)) {
+                  savedSelectionRangeRef.current = sel.getRangeAt(0).cloneRange();
+                } else {
+                  savedSelectionRangeRef.current = null;
+                }
+                if (isFilePickerOpenRef.current) return;
+                isFilePickerOpenRef.current = true;
+                window.addEventListener(
+                  'focus',
+                  () => {
+                    isFilePickerOpenRef.current = false;
+                  },
+                  { once: true },
+                );
+                allFileInputRef.current?.click();
+              }}
+            >
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+              </svg>
+            </button>
+            <input
+              ref={allFileInputRef}
+              type="file"
+              accept="*/*"
+              className={styles.fileInput}
+              onChange={handleAllFilePickerChange}
+            />
+          </>
+        )}
+
+        {/* Diagram (draw.io) */}
+        {diagramStarter.available && !readOnly && (
+          <span style={{ position: 'relative', display: 'inline-flex' }}>
+            <button
+              type="button"
+              className={styles.toolbarBtn}
+              aria-label="Diagram"
+              aria-haspopup="menu"
+              aria-expanded={diagramMenuOpen}
+              title="Diagram (draw.io)"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                rememberSelection();
+                setDiagramMenuOpen((o) => !o);
+              }}
+            >
+              <DiagramIcon name="drawio" size={14} />
+            </button>
+            {diagramMenuOpen && (
+              <div
+                className={diagramStyles.menu}
+                style={{ top: 34, left: 0, right: 'auto', width: 240, zIndex: 20 }}
+                role="menu"
+                onMouseDown={(e) => e.preventDefault()}
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  className={diagramStyles.menuItem}
+                  onClick={() => {
+                    setDiagramMenuOpen(false);
+                    diagramStarter.startNew();
+                  }}
+                >
+                  <DiagramIcon name="plus" /> New draw.io drawing
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className={diagramStyles.menuItem}
+                  onClick={() => {
+                    setDiagramMenuOpen(false);
+                    diagramStarter.pickFile();
+                  }}
+                >
+                  <DiagramIcon name="upload" /> Import .drawio file
+                </button>
+                <div className={diagramStyles.stateText} style={{ padding: '4px 8px 2px' }}>
+                  Also drop a file onto the field
+                </div>
+              </div>
+            )}
+            {diagramStarter.fileInput}
+          </span>
+        )}
+
+        {/* Sketch */}
+        {sketch.starter.available && !!diagramProjectId && !readOnly && (
+          <button
+            type="button"
+            className={styles.toolbarBtn}
+            aria-label="Sketch"
+            title="Sketch (draw freehand)"
+            data-testid="editor-sketch"
+            onMouseDown={(e) => {
+              e.preventDefault();
+              rememberSelection();
+              void sketch.starter.start();
+            }}
+          >
+            <SketchIcon name="sketch" size={14} />
+          </button>
+        )}
+
+        {/* Canvas */}
+        {canvas.starter.available && !!diagramProjectId && !readOnly && (
+          <button
+            type="button"
+            className={styles.toolbarBtn}
+            aria-label="Canvas"
+            title="Canvas (boards on one large plane)"
+            data-testid="editor-canvas"
+            onMouseDown={(e) => {
+              e.preventDefault();
+              rememberSelection();
+              void canvas.starter.start();
+            }}
+          >
+            <CanvasIcon name="canvas" size={14} />
+          </button>
+        )}
+        {canvas.settingsPanel}
+
+        {/* Image upload */}
+        {(onUploadImage || onUploadFile) && !composer && (
+          <>
+            <button
+              type="button"
+              className={styles.toolbarBtn}
+              aria-label="Image"
+              title="Insert image"
+              disabled={isUploading}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                const sel = window.getSelection();
+                if (sel && sel.rangeCount > 0 && wysiwygRef.current?.contains(sel.anchorNode)) {
+                  savedSelectionRangeRef.current = sel.getRangeAt(0).cloneRange();
+                } else {
+                  savedSelectionRangeRef.current = null;
+                }
+                if (isFilePickerOpenRef.current) return;
+                isFilePickerOpenRef.current = true;
+                window.addEventListener(
+                  'focus',
+                  () => {
+                    isFilePickerOpenRef.current = false;
+                  },
+                  { once: true },
+                );
+                fileInputRef.current?.click();
+              }}
+            >
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <rect x="3" y="4" width="18" height="16" rx="2" />
+                <circle cx="8.5" cy="9.5" r="1.5" />
+                <path d="M21 15L16 10L5 21" />
+              </svg>
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept={FILE_INPUT_ACCEPT}
+              className={styles.fileInput}
+              onChange={handleFilePickerChange}
+            />
+          </>
+        )}
+
+        {composer ? (
+          <>
+            {composerFooter}
+            {editorAi.available && !readOnly && (
+              <button
+                type="button"
+                className={styles.composerAi}
+                title="Ask AI to write or change the text (/ai)"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  wysiwygRef.current?.focus();
+                  editorAi.openMenu();
+                }}
+              >
+                ✦ AI
+              </button>
+            )}
+            {composerEnd && <span className={styles.composerEnd}>{composerEnd}</span>}
+          </>
+        ) : (
+          <>
+            <span className={styles.divider} />
+
+            {/* Align left */}
+            <button
+              type="button"
+              className={`${styles.toolbarBtn} ${align === 'left' ? styles.toolbarBtnActive : ''}`}
+              aria-label="Align left"
+              title="Align left"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                executeFormat('justifyLeft');
+              }}
+            >
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+              >
+                <path d="M3 6H21" />
+                <path d="M3 12H15" />
+                <path d="M3 18H18" />
+              </svg>
+            </button>
+
+            {/* Align center */}
+            <button
+              type="button"
+              className={`${styles.toolbarBtn} ${align === 'center' ? styles.toolbarBtnActive : ''}`}
+              aria-label="Align center"
+              title="Align center"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                executeFormat('justifyCenter');
+              }}
+            >
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+              >
+                <path d="M3 6H21" />
+                <path d="M6 12H18" />
+                <path d="M4.5 18H19.5" />
+              </svg>
+            </button>
+
+            {/* Align right */}
+            <button
+              type="button"
+              className={`${styles.toolbarBtn} ${align === 'right' ? styles.toolbarBtnActive : ''}`}
+              aria-label="Align right"
+              title="Align right"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                executeFormat('justifyRight');
+              }}
+            >
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+              >
+                <path d="M3 6H21" />
+                <path d="M9 12H21" />
+                <path d="M6 18H21" />
+              </svg>
+            </button>
+          </>
+        )}
+      </div>
+      {/* The compact box names its format on the right of the toolbar (NewTicket description) */}
+      {compact && !composer && (
+        <span className={styles.formatLabel} aria-hidden="true">
+          Markdown
+        </span>
+      )}
+
+      {/* Link Popover matching description-markdown-5-link-popover.png */}
+      {isLinkPopoverOpen && (
+        <div
+          className={styles.linkPopover}
+          style={{ left: Math.min(popoverLeft, 400) }}
+          onMouseDown={(e) => e.stopPropagation()}
+        >
+          <div className={styles.popoverUrlRow}>
+            <svg
+              width="13"
+              height="13"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="#9AA8A0"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              style={{ flexShrink: 0 }}
+            >
+              <path d="M10 13.5C10.8 14.6 12.4 14.7 13.5 13.8L17 11C18.3 9.9 18.5 8 17.4 6.7C16.3 5.4 14.4 5.2 13.1 6.3L11.3 7.9" />
+              <path d="M14 10.5C13.2 9.4 11.6 9.3 10.5 10.2L7 13C5.7 14.1 5.5 16 6.6 17.3C7.7 18.6 9.6 18.8 10.9 17.7L12.7 16.1" />
+            </svg>
+            <input
+              className={styles.popoverUrlInput}
+              placeholder="https://…"
+              value={linkUrl}
+              onChange={(e) => setLinkUrl(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') applyLink();
+                if (e.key === 'Escape') cancelLink();
+              }}
+              autoFocus
+            />
+          </div>
+
+          <div className={styles.popoverDivider} />
+
+          <div className={styles.popoverLabel}>Text</div>
+          <input
+            className={styles.popoverTextDisplay}
+            value={linkText}
+            placeholder="Link text…"
+            onChange={(e) => setLinkText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') applyLink();
+              if (e.key === 'Escape') cancelLink();
+            }}
+          />
+
+          <div className={styles.popoverActions}>
+            <button type="button" className={styles.popoverCancelBtn} onClick={cancelLink}>
+              Cancel
+            </button>
+            <button type="button" className={styles.popoverApplyBtn} onClick={applyLink}>
+              Apply
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+
   return (
     <div ref={containerRef} style={{ width: '100%' }}>
       {editorAi.layer}
@@ -1006,646 +1648,8 @@ export function MarkdownEditor({
       <div
         className={`${styles.editContainer} ${compact ? styles.editContainerCompact : ''} ${composer ? styles.composer : ''}`}
       >
-        {/* Toolbar Header (no Write/Preview tabs in Approach B) */}
-        <div className={`${styles.toolbarHeader} ${compact ? styles.toolbarHeaderCompact : ''}`}>
-          <div className={styles.toolsGroup}>
-            {!composer && (
-              <>
-                {/* Undo (Hoàn tác) */}
-                <button
-                  type="button"
-                  className={styles.toolbarBtn}
-                  aria-label="Undo"
-                  title="Undo (⌘Z / Ctrl+Z)"
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    handleUndo();
-                  }}
-                >
-                  <svg
-                    width="14"
-                    height="14"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.8"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <path d="M3 7v6h6" />
-                    <path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13" />
-                  </svg>
-                </button>
-
-                {/* Redo (Làm lại) */}
-                <button
-                  type="button"
-                  className={styles.toolbarBtn}
-                  aria-label="Redo"
-                  title="Redo (⌘⇧Z / Ctrl+Y)"
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    handleRedo();
-                  }}
-                >
-                  <svg
-                    width="14"
-                    height="14"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.8"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <path d="M21 7v6h-6" />
-                    <path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3L21 13" />
-                  </svg>
-                </button>
-
-                <span className={styles.divider} />
-              </>
-            )}
-
-            {/* Bold */}
-            <button
-              type="button"
-              className={`${styles.toolbarBtn} ${isBold ? styles.toolbarBtnActive : ''}`}
-              aria-label="Bold"
-              title="Bold (⌘B / Ctrl+B)"
-              onMouseDown={(e) => {
-                e.preventDefault();
-                toggleBold();
-              }}
-            >
-              <span style={{ fontSize: 14, fontWeight: 800 }}>B</span>
-            </button>
-
-            {/* Italic */}
-            <button
-              type="button"
-              className={`${styles.toolbarBtn} ${isItalic ? styles.toolbarBtnActive : ''}`}
-              aria-label="Italic"
-              title="Italic (⌘I / Ctrl+I)"
-              onMouseDown={(e) => {
-                e.preventDefault();
-                toggleItalic();
-              }}
-            >
-              <span style={{ fontSize: 14, fontStyle: 'italic', fontWeight: 600 }}>i</span>
-            </button>
-
-            {!composer && (
-              <>
-                {/* Highlight */}
-                <button
-                  type="button"
-                  className={styles.toolbarBtn}
-                  aria-label="Highlight"
-                  title="Highlight"
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    handleHighlight();
-                  }}
-                >
-                  <svg
-                    width="14"
-                    height="14"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.8"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <path d="M9 11L15 5L19 9L13 15" />
-                    <path d="M9 11L13 15L7 19H3V15L9 11Z" />
-                  </svg>
-                </button>
-
-                <span className={styles.divider} />
-
-                {/* Heading H2 */}
-                <button
-                  type="button"
-                  className={styles.toolbarBtn}
-                  aria-label="Heading"
-                  title="Heading 2"
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    executeFormat('formatBlock', '<h2>');
-                  }}
-                >
-                  <span style={{ fontSize: 12, fontWeight: 700 }}>H2</span>
-                </button>
-
-                {/* Bulleted list */}
-                <button
-                  type="button"
-                  className={`${styles.toolbarBtn} ${isList ? styles.toolbarBtnActive : ''}`}
-                  aria-label="Bulleted list"
-                  title="Bulleted list"
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    executeFormat('insertUnorderedList');
-                  }}
-                >
-                  <svg
-                    width="14"
-                    height="14"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.8"
-                    strokeLinecap="round"
-                  >
-                    <circle cx="4.5" cy="6" r="1" />
-                    <circle cx="4.5" cy="12" r="1" />
-                    <circle cx="4.5" cy="18" r="1" />
-                    <path d="M9 6H20" />
-                    <path d="M9 12H20" />
-                    <path d="M9 18H20" />
-                  </svg>
-                </button>
-
-                {/* Quote */}
-                <button
-                  type="button"
-                  className={styles.toolbarBtn}
-                  aria-label="Quote"
-                  title="Quote"
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    executeFormat('formatBlock', '<blockquote>');
-                  }}
-                >
-                  <svg
-                    width="14"
-                    height="14"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.8"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <path d="M7 15C9 15 10 13.5 10 11.5C10 9.5 8.5 8 6.5 8C4.5 8 3 9.5 3 11.5C3 14.5 5 17 8 18" />
-                    <path d="M17 15C19 15 20 13.5 20 11.5C20 9.5 18.5 8 16.5 8C14.5 8 13 9.5 13 11.5C13 14.5 15 17 18 18" />
-                  </svg>
-                </button>
-              </>
-            )}
-
-            {/* Code */}
-            <button
-              type="button"
-              className={styles.toolbarBtn}
-              aria-label="Code"
-              title="Code"
-              onMouseDown={(e) => {
-                e.preventDefault();
-                handleCode();
-              }}
-            >
-              <svg
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M8 6L2 12L8 18" />
-                <path d="M16 6L22 12L16 18" />
-              </svg>
-            </button>
-
-            {/* [[ ]]: link a doc, section or ticket */}
-            {docsProjectId && !composer && (
-              <button
-                type="button"
-                className={styles.toolbarBtn}
-                aria-label="Insert doc reference"
-                title="Link a doc or ticket ([[)"
-                style={{
-                  fontFamily: 'var(--font-mono)',
-                  fontSize: 11,
-                  fontWeight: 700,
-                  width: 'auto',
-                  padding: '0 6px',
-                }}
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  wysiwygRef.current?.focus();
-                  document.execCommand('insertText', false, '[[');
-                }}
-              >
-                [[ ]]
-              </button>
-            )}
-
-            {/* Link (with popover) */}
-            <button
-              ref={linkBtnRef}
-              type="button"
-              className={`${styles.toolbarBtn} ${isLinkPopoverOpen ? styles.toolbarBtnActive : ''}`}
-              aria-label="Link"
-              title="Link"
-              onMouseDown={(e) => {
-                e.preventDefault();
-                if (isLinkPopoverOpen) {
-                  setIsLinkPopoverOpen(false);
-                } else {
-                  openLinkPopover();
-                }
-              }}
-            >
-              <svg
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M10 13.5C10.8 14.6 12.4 14.7 13.5 13.8L17 11C18.3 9.9 18.5 8 17.4 6.7C16.3 5.4 14.4 5.2 13.1 6.3L11.3 7.9" />
-                <path d="M14 10.5C13.2 9.4 11.6 9.3 10.5 10.2L7 13C5.7 14.1 5.5 16 6.6 17.3C7.7 18.6 9.6 18.8 10.9 17.7L12.7 16.1" />
-              </svg>
-            </button>
-
-            {/* Attach Any File */}
-            {(onUploadFile || onUploadImage) && !composer && (
-              <>
-                <button
-                  type="button"
-                  className={styles.toolbarBtn}
-                  aria-label="Attach File"
-                  title="Attach file (Excel, Word, PowerPoint, PDF, JSON, TXT, Zip...)"
-                  disabled={isUploading}
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    const sel = window.getSelection();
-                    if (sel && sel.rangeCount > 0 && wysiwygRef.current?.contains(sel.anchorNode)) {
-                      savedSelectionRangeRef.current = sel.getRangeAt(0).cloneRange();
-                    } else {
-                      savedSelectionRangeRef.current = null;
-                    }
-                    if (isFilePickerOpenRef.current) return;
-                    isFilePickerOpenRef.current = true;
-                    window.addEventListener(
-                      'focus',
-                      () => {
-                        isFilePickerOpenRef.current = false;
-                      },
-                      { once: true },
-                    );
-                    allFileInputRef.current?.click();
-                  }}
-                >
-                  <svg
-                    width="14"
-                    height="14"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.8"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
-                  </svg>
-                </button>
-                <input
-                  ref={allFileInputRef}
-                  type="file"
-                  accept="*/*"
-                  className={styles.fileInput}
-                  onChange={handleAllFilePickerChange}
-                />
-              </>
-            )}
-
-            {/* Diagram (draw.io) */}
-            {diagramStarter.available && !readOnly && (
-              <span style={{ position: 'relative', display: 'inline-flex' }}>
-                <button
-                  type="button"
-                  className={styles.toolbarBtn}
-                  aria-label="Diagram"
-                  aria-haspopup="menu"
-                  aria-expanded={diagramMenuOpen}
-                  title="Diagram (draw.io)"
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    rememberSelection();
-                    setDiagramMenuOpen((o) => !o);
-                  }}
-                >
-                  <DiagramIcon name="drawio" size={14} />
-                </button>
-                {diagramMenuOpen && (
-                  <div
-                    className={diagramStyles.menu}
-                    style={{ top: 34, left: 0, right: 'auto', width: 240, zIndex: 20 }}
-                    role="menu"
-                    onMouseDown={(e) => e.preventDefault()}
-                  >
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className={diagramStyles.menuItem}
-                      onClick={() => {
-                        setDiagramMenuOpen(false);
-                        diagramStarter.startNew();
-                      }}
-                    >
-                      <DiagramIcon name="plus" /> New draw.io drawing
-                    </button>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className={diagramStyles.menuItem}
-                      onClick={() => {
-                        setDiagramMenuOpen(false);
-                        diagramStarter.pickFile();
-                      }}
-                    >
-                      <DiagramIcon name="upload" /> Import .drawio file
-                    </button>
-                    <div className={diagramStyles.stateText} style={{ padding: '4px 8px 2px' }}>
-                      Also drop a file onto the field
-                    </div>
-                  </div>
-                )}
-                {diagramStarter.fileInput}
-              </span>
-            )}
-
-            {/* Sketch */}
-            {sketch.starter.available && !!diagramProjectId && !readOnly && (
-              <button
-                type="button"
-                className={styles.toolbarBtn}
-                aria-label="Sketch"
-                title="Sketch (draw freehand)"
-                data-testid="editor-sketch"
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  rememberSelection();
-                  void sketch.starter.start();
-                }}
-              >
-                <SketchIcon name="sketch" size={14} />
-              </button>
-            )}
-
-            {/* Canvas */}
-            {canvas.starter.available && !!diagramProjectId && !readOnly && (
-              <button
-                type="button"
-                className={styles.toolbarBtn}
-                aria-label="Canvas"
-                title="Canvas (boards on one large plane)"
-                data-testid="editor-canvas"
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  rememberSelection();
-                  void canvas.starter.start();
-                }}
-              >
-                <CanvasIcon name="canvas" size={14} />
-              </button>
-            )}
-            {canvas.settingsPanel}
-
-            {/* Image upload */}
-            {(onUploadImage || onUploadFile) && !composer && (
-              <>
-                <button
-                  type="button"
-                  className={styles.toolbarBtn}
-                  aria-label="Image"
-                  title="Insert image"
-                  disabled={isUploading}
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    const sel = window.getSelection();
-                    if (sel && sel.rangeCount > 0 && wysiwygRef.current?.contains(sel.anchorNode)) {
-                      savedSelectionRangeRef.current = sel.getRangeAt(0).cloneRange();
-                    } else {
-                      savedSelectionRangeRef.current = null;
-                    }
-                    if (isFilePickerOpenRef.current) return;
-                    isFilePickerOpenRef.current = true;
-                    window.addEventListener(
-                      'focus',
-                      () => {
-                        isFilePickerOpenRef.current = false;
-                      },
-                      { once: true },
-                    );
-                    fileInputRef.current?.click();
-                  }}
-                >
-                  <svg
-                    width="14"
-                    height="14"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.8"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <rect x="3" y="4" width="18" height="16" rx="2" />
-                    <circle cx="8.5" cy="9.5" r="1.5" />
-                    <path d="M21 15L16 10L5 21" />
-                  </svg>
-                </button>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept={FILE_INPUT_ACCEPT}
-                  className={styles.fileInput}
-                  onChange={handleFilePickerChange}
-                />
-              </>
-            )}
-
-            {composer ? (
-              <>
-                {composerFooter}
-                {editorAi.available && !readOnly && (
-                  <button
-                    type="button"
-                    className={styles.composerAi}
-                    title="Ask AI to write or change the text (/ai)"
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => {
-                      wysiwygRef.current?.focus();
-                      editorAi.openMenu();
-                    }}
-                  >
-                    ✦ AI
-                  </button>
-                )}
-                {composerEnd && <span className={styles.composerEnd}>{composerEnd}</span>}
-              </>
-            ) : (
-              <>
-                <span className={styles.divider} />
-
-                {/* Align left */}
-                <button
-                  type="button"
-                  className={`${styles.toolbarBtn} ${align === 'left' ? styles.toolbarBtnActive : ''}`}
-                  aria-label="Align left"
-                  title="Align left"
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    executeFormat('justifyLeft');
-                  }}
-                >
-                  <svg
-                    width="14"
-                    height="14"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.8"
-                    strokeLinecap="round"
-                  >
-                    <path d="M3 6H21" />
-                    <path d="M3 12H15" />
-                    <path d="M3 18H18" />
-                  </svg>
-                </button>
-
-                {/* Align center */}
-                <button
-                  type="button"
-                  className={`${styles.toolbarBtn} ${align === 'center' ? styles.toolbarBtnActive : ''}`}
-                  aria-label="Align center"
-                  title="Align center"
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    executeFormat('justifyCenter');
-                  }}
-                >
-                  <svg
-                    width="14"
-                    height="14"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.8"
-                    strokeLinecap="round"
-                  >
-                    <path d="M3 6H21" />
-                    <path d="M6 12H18" />
-                    <path d="M4.5 18H19.5" />
-                  </svg>
-                </button>
-
-                {/* Align right */}
-                <button
-                  type="button"
-                  className={`${styles.toolbarBtn} ${align === 'right' ? styles.toolbarBtnActive : ''}`}
-                  aria-label="Align right"
-                  title="Align right"
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    executeFormat('justifyRight');
-                  }}
-                >
-                  <svg
-                    width="14"
-                    height="14"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.8"
-                    strokeLinecap="round"
-                  >
-                    <path d="M3 6H21" />
-                    <path d="M9 12H21" />
-                    <path d="M6 18H21" />
-                  </svg>
-                </button>
-              </>
-            )}
-          </div>
-          {/* The compact box names its format on the right of the toolbar (NewTicket description) */}
-          {compact && !composer && (
-            <span className={styles.formatLabel} aria-hidden="true">
-              Markdown
-            </span>
-          )}
-
-          {/* Link Popover matching description-markdown-5-link-popover.png */}
-          {isLinkPopoverOpen && (
-            <div
-              className={styles.linkPopover}
-              style={{ left: Math.min(popoverLeft, 400) }}
-              onMouseDown={(e) => e.stopPropagation()}
-            >
-              <div className={styles.popoverUrlRow}>
-                <svg
-                  width="13"
-                  height="13"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="#9AA8A0"
-                  strokeWidth="1.8"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  style={{ flexShrink: 0 }}
-                >
-                  <path d="M10 13.5C10.8 14.6 12.4 14.7 13.5 13.8L17 11C18.3 9.9 18.5 8 17.4 6.7C16.3 5.4 14.4 5.2 13.1 6.3L11.3 7.9" />
-                  <path d="M14 10.5C13.2 9.4 11.6 9.3 10.5 10.2L7 13C5.7 14.1 5.5 16 6.6 17.3C7.7 18.6 9.6 18.8 10.9 17.7L12.7 16.1" />
-                </svg>
-                <input
-                  className={styles.popoverUrlInput}
-                  placeholder="https://…"
-                  value={linkUrl}
-                  onChange={(e) => setLinkUrl(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') applyLink();
-                    if (e.key === 'Escape') cancelLink();
-                  }}
-                  autoFocus
-                />
-              </div>
-
-              <div className={styles.popoverDivider} />
-
-              <div className={styles.popoverLabel}>Text</div>
-              <input
-                className={styles.popoverTextDisplay}
-                value={linkText}
-                placeholder="Link text…"
-                onChange={(e) => setLinkText(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') applyLink();
-                  if (e.key === 'Escape') cancelLink();
-                }}
-              />
-
-              <div className={styles.popoverActions}>
-                <button type="button" className={styles.popoverCancelBtn} onClick={cancelLink}>
-                  Cancel
-                </button>
-                <button type="button" className={styles.popoverApplyBtn} onClick={applyLink}>
-                  Apply
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
+        {/* in a composer the toolbar is under the text, and after it for the Tab key too */}
+        {!composer && toolbar}
 
         {isUploading && (
           <div className={styles.uploadStatus}>
@@ -1857,6 +1861,7 @@ export function MarkdownEditor({
           </div>
         )}
 
+        {composer && toolbar}
         {actions && <div className={styles.editorActions}>{actions}</div>}
       </div>
     </div>
