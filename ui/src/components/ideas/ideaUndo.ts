@@ -1,4 +1,6 @@
+import { useQueries } from '@tanstack/react-query';
 import { useEffect, useState, useSyncExternalStore } from 'react';
+import { client } from '../../api/client';
 
 /** How long the server takes a merge back (`MERGE_UNDO_MINUTES`). */
 export const MERGE_UNDO_MS = 10 * 60_000;
@@ -86,4 +88,24 @@ export function useRecentMerges(): Merge[] {
     return () => clearTimeout(timer);
   }, [next]);
   return open;
+}
+
+/**
+ * The merges the server still has. The browser keeps them by address, so another database served there would be offered
+ * a merge it never saw: one whose idea it does not have, or has without that merge, is left out.
+ */
+export function useStandingMerges(merges: Merge[]): Merge[] {
+  const asked = useQueries({
+    queries: merges.map((m) => ({
+      queryKey: ['mergeOffer', m.ideas[0].id, m.when],
+      queryFn: async () =>
+        (await client.get<{ mergedIntoId?: string | null }>(`/api/idea-tickets/${m.ideas[0].id}`)).data ?? null,
+      retry: false,
+    })),
+  });
+  return merges.filter((m, i) => {
+    const { data, error } = asked[i];
+    if (data) return data.mergedIntoId === m.targetId;
+    return (error as { response?: { status?: number } } | null)?.response?.status !== 404;
+  });
 }

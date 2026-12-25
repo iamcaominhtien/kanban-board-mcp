@@ -219,6 +219,32 @@ describe('Triage: every decision can be undone (gh-401)', () => {
     expect(calls('/undo').map(([url]) => url.split('/').at(-2))).toEqual(['IDEA-2', 'IDEA-3', 'IDEA-3']);
   });
 
+  it('does not offer a merge that the database at this address never saw', async () => {
+    const { rememberMerge, forgetMerge } = await import('./ideaUndo');
+    const made = [
+      ['IDEA-2', 'Merged here'],
+      ['IDEA-1', 'Merged in another database'],
+    ].map(([id, message]) => ({
+      kind: 'merge' as const,
+      did: 'Merge' as const,
+      message,
+      targetId: 'IDEA-9',
+      ideas: [{ id, title: id, at: null }],
+      when: Date.now(),
+    }));
+    made.forEach(rememberMerge);
+    const served = http.get.getMockImplementation()!;
+    http.get.mockImplementation(async (url: string, o?: object) => {
+      if (url === '/api/idea-tickets/IDEA-2') return { data: { ...find('IDEA-2'), mergedIntoId: 'IDEA-9' } };
+      if (url === '/api/idea-tickets/IDEA-1') return { data: { ...find('IDEA-1'), mergedIntoId: null } };
+      return served(url, o);
+    });
+    visit();
+    expect(await screen.findByText('Merged here')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText('Merged in another database')).toBeNull());
+    made.forEach(forgetMerge);
+  });
+
   it('offers Undo merge for ten minutes, also after leaving Triage', async () => {
     const first = visit();
     await focus('One');

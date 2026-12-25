@@ -30,7 +30,7 @@ import {
 } from './ideaShared';
 import { openIdeaSource, sourceLinkLabel } from './ideaSource';
 import { useIdeaMoves, type Decision, type FromAdvice } from './useIdeaMoves';
-import { rememberMerge, useRecentMerges, type Undoable } from './ideaUndo';
+import { rememberMerge, useRecentMerges, useStandingMerges, type Undoable } from './ideaUndo';
 import { IdeaProjectDialog, MERGE_TARGETS, SAME_IDEA } from './TriageDialogs';
 import { WaitingBanner } from './WaitingBanner';
 import { TICKET_DOT } from '../docs/editor/constants';
@@ -92,7 +92,7 @@ export function Triage({
   // what this visit decided, newest last: Z takes them back one by one
   const decided = useRef<Undoable[]>([]);
   const [last, setLast] = useState<Undoable | null>(null);
-  const merges = useRecentMerges();
+  const merges = useStandingMerges(useRecentMerges());
 
   // newest first, by when an idea came into the Inbox: one that returned from Parked is new here again
   const ideas = useMemo(
@@ -270,7 +270,8 @@ export function Triage({
   );
 
   // the last decision for a few seconds, and every merge for as long as it can be undone
-  const offered = last && !merges.some((m) => m === last) ? [last, ...merges] : merges;
+  // a merge of this visit is in `merges` already, unless the server no longer has it
+  const offered = last && last.kind !== 'merge' ? [last, ...merges] : merges;
   const undoStrips = offered.length > 0 && (
     <div className="is-undo-strips" role="status" data-testid="undo-strips">
       {offered.map((d) => (
