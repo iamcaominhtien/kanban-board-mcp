@@ -1169,3 +1169,164 @@ test('the bar does not say Saved while a shared style is being saved, or after i
   await act(async () => refuse({ response: { status: 500, data: {} } }));
   await waitFor(() => expect(bar()).toBe('Not saved'));
 });
+
+/** The canvas with one note of somebody's, and the box of that note opened. */
+async function openNote() {
+  const note = { id: 'n_11111111', page: 'p_1', x: 100, y: 100, w: 160, h: 100, text: 'Draft', color: 'yellow' };
+  server = { ...CANVAS, doc: { ...DOC, notes: [{ ...note, by: 'Hoa Mai', rev: 2 }] } } as Canvas;
+  await open();
+  fireEvent.doubleClick(screen.getByTestId('canvas-note'));
+  return screen.getByLabelText('Note text') as HTMLTextAreaElement;
+}
+/** Somebody else rewrites the note; the editor hears of it at its next look. */
+async function theyWrite(text: string) {
+  const doc = { ...server.doc, notes: server.doc.notes.map((n) => ({ ...n, text, rev: 9 })) };
+  server = { ...server, rev: 9, doc };
+  await wait(4500);
+}
+const saves = () => calls.filter((c) => c.method === 'PATCH').map((c) => c.body as Patch);
+
+test('a note somebody else rewrote while my box was open is not written over unasked', async () => {
+  const box = await openNote();
+  await theyWrite('Their words');
+  fireEvent.change(box, { target: { value: 'My words' } });
+  fireEvent.blur(box);
+  await wait(1000);
+  // saved as made on the note I opened, so the server can refuse it
+  expect(saves()[0].upsert?.notes).toMatchObject([{ text: 'My words', rev: 2 }]);
+});
+
+test('closing the box of a note I did not type in keeps what somebody else wrote', async () => {
+  const box = await openNote();
+  await theyWrite('Their words');
+  fireEvent.blur(box);
+  await wait(1000);
+  expect(saves()).toEqual([]);
+  expect(screen.getByTestId('canvas-note').textContent).toContain('Their words');
+});
+
+test('a note only I wrote in is saved as it stands', async () => {
+  const box = await openNote();
+  fireEvent.change(box, { target: { value: 'My words' } });
+  fireEvent.blur(box);
+  await wait(1000);
+  expect(saves()[0].upsert?.notes).toMatchObject([{ text: 'My words', rev: 2 }]);
+});
+
+test('a frame added right after "New page" is asked for only once that page is saved', async () => {
+  handlers['POST /canvases/cv_12345678/boards'] = () => reply({ board: board('b_dddddddd', 'Frame', 0) });
+  await open();
+  if (!there('canvas-page-add')) click('canvas-page-menu-btn');
+  click('canvas-page-add');
+  click('canvas-tool-board');
+  click('canvas-add-empty');
+  await wait(1000);
+  const writes = calls.filter((c) => c.method !== 'GET').map((c) => c.method);
+  expect(writes.slice(0, 2)).toEqual(['PATCH', 'POST']);
+  expect(saves()[0].upsert?.pages).toHaveLength(1);
+});
+
+test('a change made just before the canvas is left is still sent', async () => {
+  await open();
+  if (!there('canvas-page-add')) click('canvas-page-menu-btn');
+  click('canvas-page-add');
+  cleanup(); // Back, before the wait to save is over
+  await wait(1000);
+  expect(saves()).toHaveLength(1);
+  expect(saves()[0].upsert?.pages).toHaveLength(1);
+});
+
+test('a change made just before a reload is kept on this computer', async () => {
+  await open();
+  if (!there('canvas-page-add')) click('canvas-page-menu-btn');
+  click('canvas-page-add');
+  fireEvent(window, new Event('pagehide'));
+  const draft = JSON.parse(localStorage.getItem('kanban-canvas-draft:cv_12345678') ?? 'null');
+  expect(draft?.doc.pages).toHaveLength(3);
+});
+
+/** A server that answers like the real one for a new note: it signs it, and writes its fields in its own order. */
+function signing(body?: unknown) {
+  const out = save(body as Patch);
+  const doc = server.doc as unknown as { notes: Record<string, unknown>[] };
+  doc.notes = doc.notes.map(({ page, ...rest }) => ({ ...rest, by: rest.by || 'HM', page }));
+  return reply({ ...out, doc: server.doc });
+}
+
+test('a new note whose save arrived while the page was reloading is not asked about', async () => {
+  handlers['PATCH /canvases/cv_12345678'] = (_, body) => {
+    signing(body);
+    return new Promise(() => undefined); // the page is gone before the answer comes
+  };
+  await open();
+  plane().focus();
+  key('n');
+  fireEvent.pointerDown(plane(), { button: 0, clientX: 300, clientY: 200 });
+  fireEvent.pointerUp(window, { button: 0, clientX: 300, clientY: 200 });
+  await wait(100);
+  const box = screen.getByLabelText('Note text');
+  fireEvent.change(box, { target: { value: 'ab' } });
+  fireEvent.blur(box);
+  await wait(1000);
+  // more is typed while that save is on its way, and then the page is reloaded
+  fireEvent.doubleClick(screen.getByTestId('canvas-note'));
+  const again = screen.getByLabelText('Note text');
+  fireEvent.change(again, { target: { value: 'abc' } });
+  fireEvent.blur(again);
+  fireEvent(window, new Event('pagehide'));
+  const left = localStorage.getItem('kanban-canvas-draft:cv_12345678') as string;
+  cleanup();
+  await wait(3000);
+  localStorage.setItem('kanban-canvas-draft:cv_12345678', left);
+  calls.length = 0;
+  handlers['PATCH /canvases/cv_12345678'] = (_, body) => reply(save(body as Patch));
+  await open();
+  await wait(1000);
+  // the server holds "ab" under a newer revision: "abc" goes on top of it, not on the one the draft began with
+  expect(saves()[0].upsert?.notes).toMatchObject([{ text: 'abc', rev: server.rev - 1 }]);
+});
+
+test('no frame is added to a page the server could not save', async () => {
+  handlers['PATCH /canvases/cv_12345678'] = () => Promise.reject({ response: { status: 500, data: {} } });
+  await open();
+  if (!there('canvas-page-add')) click('canvas-page-menu-btn');
+  click('canvas-page-add');
+  click('canvas-tool-board');
+  click('canvas-add-empty');
+  await wait(1000);
+  expect(calls.filter((c) => c.method === 'POST')).toEqual([]);
+  expect(screen.getByTestId('canvas-message').textContent).toContain('This page is not saved yet');
+});
+
+test('a new note that somebody rewrote while it was away is not saved over theirs when the canvas opens', async () => {
+  handlers['PATCH /canvases/cv_12345678'] = (_, body) => {
+    signing(body);
+    return new Promise(() => undefined);
+  };
+  await open();
+  plane().focus();
+  key('n');
+  fireEvent.pointerDown(plane(), { button: 0, clientX: 300, clientY: 200 });
+  fireEvent.pointerUp(window, { button: 0, clientX: 300, clientY: 200 });
+  await wait(100);
+  const box = screen.getByLabelText('Note text');
+  fireEvent.change(box, { target: { value: 'Mine' } });
+  fireEvent.blur(box);
+  fireEvent(window, new Event('pagehide')); // the tab closes before the wait to save is over
+  const left = localStorage.getItem('kanban-canvas-draft:cv_12345678') as string;
+  cleanup();
+  await wait(3000);
+  server = {
+    ...server,
+    rev: 9,
+    doc: { ...server.doc, notes: server.doc.notes.map((n) => ({ ...n, text: 'Theirs', rev: 9 })) },
+  };
+  localStorage.setItem('kanban-canvas-draft:cv_12345678', left);
+  calls.length = 0;
+  handlers['PATCH /canvases/cv_12345678'] = () => Promise.reject({ response: { status: 500, data: {} } });
+  await open();
+  await wait(1000);
+  // sent without a revision, which the server refuses for a note it holds: the person is asked
+  expect(saves()[0].upsert?.notes).toMatchObject([{ text: 'Mine' }]);
+  expect(saves()[0].upsert?.notes?.[0]).not.toHaveProperty('rev');
+});

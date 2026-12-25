@@ -203,6 +203,7 @@ export function CanvasProvider({ children }: { children: ReactNode }) {
       {open && (
         <Suspense fallback={null}>
           <CanvasEditor
+            key={open.canvasId}
             canvasId={open.canvasId}
             request={open.request}
             me={currentActor()}

@@ -9,7 +9,7 @@ import {
   type Canvas,
   type CanvasDoc,
 } from '../../api/canvases';
-import { cloneDoc, differingIds, mergeAfterSave, rebaseRevs } from './docMerge';
+import { cloneDoc, differingIds, holds, mergeAfterSave, rebaseRevs } from './docMerge';
 import {
   CanvasHistory,
   diffDocs,
@@ -68,17 +68,25 @@ const SAVE_DELAY = 700;
 const POLL_MS = 4000;
 const draftKey = (id: string) => `kanban-canvas-draft:${id}`;
 
-function readDraft(id: string): { baseRev: number; doc: CanvasDoc; base?: CanvasDoc } | null {
+interface Draft {
+  baseRev: number;
+  doc: CanvasDoc;
+  base?: CanvasDoc;
+  /** The plane of a save that had not been answered when the page was left. */
+  sent?: CanvasDoc;
+}
+
+function readDraft(id: string): Draft | null {
   try {
     const raw = localStorage.getItem(draftKey(id));
-    return raw ? (JSON.parse(raw) as { baseRev: number; doc: CanvasDoc; base?: CanvasDoc }) : null;
+    return raw ? (JSON.parse(raw) as Draft) : null;
   } catch {
     return null;
   }
 }
-function writeDraft(id: string, baseRev: number, doc: CanvasDoc, base?: CanvasDoc) {
+function writeDraft(id: string, draft: Draft) {
   try {
-    localStorage.setItem(draftKey(id), JSON.stringify({ baseRev, doc, base, at: Date.now() }));
+    localStorage.setItem(draftKey(id), JSON.stringify({ ...draft, at: Date.now() }));
   } catch {
     /* storage unavailable or full: the draft is a convenience */
   }
@@ -139,6 +147,7 @@ export function useCanvasEditor(canvasId: string) {
   const baseRef = useRef<CanvasDoc | null>(null);
   const revRef = useRef(0);
   const inflight = useRef(false);
+  const sending = useRef<CanvasDoc | undefined>(undefined);
   const timer = useRef<number | undefined>(undefined);
   const history = useRef(new CanvasHistory());
   const pages = useRef<FramePages | null>(null);
@@ -182,11 +191,19 @@ export function useCanvasEditor(canvasId: string) {
           const ch = layoutChanges(draft.base, draft.doc);
           const merged = cloneDoc(c.doc);
           for (const [list, items] of Object.entries(ch.upsert)) {
-            const arr = merged[list as 'notes'] as unknown as { id: string }[];
+            const arr = merged[list as 'notes'] as unknown as { id: string; rev?: number }[];
             for (const item of items) {
               const at = arr.findIndex((x) => x.id === item.id);
-              if (at >= 0) arr[at] = item;
-              else if (list !== 'boards' || item.rev === undefined) arr.push(item);
+              if (at >= 0) {
+                // a save the page was left during may have arrived: what is there already is not somebody's change
+                if (holds(arr[at], item)) continue;
+                const ids = draft.sent?.[list as 'notes'] as unknown as { id: string; rev?: number }[] | undefined;
+                const sent = ids?.find((x) => x.id === item.id);
+                // it arrived as it was sent: what the person did since goes on top of it. Anything else may be
+                // somebody's change, also to an item made here, and the server is left to ask
+                const own = !!sent && holds(arr[at], sent);
+                arr[at] = own ? { ...item, rev: arr[at].rev } : item;
+              } else if (list !== 'boards' || item.rev === undefined) arr.push(item);
             }
           }
           for (const id of ch.remove)
@@ -228,6 +245,7 @@ export function useCanvasEditor(canvasId: string) {
       inflight.current = true;
       setSave('saving');
       const sent = cloneDoc(working);
+      sending.current = sent;
       try {
         const out = await saveCanvas(canvasId, {
           baseRev: revRef.current,
@@ -249,7 +267,8 @@ export function useCanvasEditor(canvasId: string) {
         for (const id of differingIds(sent, out.doc)) authors.current.delete(id);
         revRef.current = out.rev;
         baseRef.current = cloneDoc(out.doc);
-        const merged = mergeAfterSave(out.doc, sent, docRef.current ?? sent);
+        const written = new Set(Object.values(ch.upsert).flatMap((items) => items.map((i) => i.id)));
+        const merged = mergeAfterSave(out.doc, sent, docRef.current ?? sent, written);
         apply(merged);
         setCanvas((cur) => (cur ? { ...cur, rev: out.rev, version: out.version, doc: out.doc } : cur));
         canvasRef.current = canvasRef.current ? { ...canvasRef.current, rev: out.rev, version: out.version } : null;
@@ -295,10 +314,15 @@ export function useCanvasEditor(canvasId: string) {
           setSave(f.code === 'offline' ? 'offline' : 'error');
           setFailure(f.message);
         }
-        writeDraft(canvasId, revRef.current, docRef.current ?? sent, baseRef.current ?? undefined);
+        writeDraft(canvasId, {
+          baseRev: revRef.current,
+          doc: docRef.current ?? sent,
+          base: baseRef.current ?? undefined,
+        });
         setDraftKept(true);
       } finally {
         inflight.current = false;
+        sending.current = undefined;
       }
     },
     [canvasId, apply],
@@ -402,7 +426,7 @@ export function useCanvasEditor(canvasId: string) {
     const cur = docRef.current;
     const was = cur && history.current.cancel({ doc: cur });
     if (!was) return;
-    apply(baseRef.current ? rebaseRevs(was, baseRef.current) : was);
+    apply(baseRef.current ? rebaseRevs(was, baseRef.current, cur) : was);
     setTick((t) => t + 1);
   }, [apply]);
 
@@ -558,7 +582,7 @@ export function useCanvasEditor(canvasId: string) {
         setSteps((n) => n + 1);
         return true;
       }
-      apply(baseRef.current ? rebaseRevs(out.doc, baseRef.current) : out.doc);
+      apply(baseRef.current ? rebaseRevs(out.doc, baseRef.current, cur) : out.doc);
       setTick((t) => t + 1);
       return true;
     },
@@ -654,6 +678,23 @@ export function useCanvasEditor(canvasId: string) {
     const base = baseRef.current;
     return !!working && !!base && layoutChanges(base, working).empty;
   }, [flush]);
+
+  // Leaving before the wait is over (Back, a reload, the tab closed) must not lose the change: it is written to the
+  // draft at once, and sent while this page still runs.
+  useEffect(() => {
+    const leaving = () => {
+      const working = docRef.current;
+      const base = baseRef.current;
+      if (!canvasRef.current?.canEdit || !working || !base || layoutChanges(base, working).empty) return;
+      writeDraft(canvasId, { baseRev: revRef.current, doc: working, base, sent: sending.current });
+      void saveNow();
+    };
+    window.addEventListener('pagehide', leaving);
+    return () => {
+      window.removeEventListener('pagehide', leaving);
+      leaving();
+    };
+  }, [canvasId, saveNow]);
 
   /**
    * Change the content of a board on the server, then take the new plane. The board gets a new revision from it, so a
@@ -755,6 +796,8 @@ export function useCanvasEditor(canvasId: string) {
     frameTexts: (id: string) => history.current.textsOf(id),
     /** Whether the server still has a frame, as far as this editor was told. */
     onServer: (id: string) => !!baseRef.current?.boards.some((b) => b.id === id),
+    /** Whether the server has a page, so that frames can be put on it. */
+    pageSaved: (id: string) => !!baseRef.current?.pages.some((p) => p.id === id),
     ask,
     answer,
     dismissAsk: () => setAsk(null),

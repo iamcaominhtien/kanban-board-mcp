@@ -295,6 +295,8 @@ export function CanvasEditor({
   const [rubber, setRubber] = useState<{ from: string; to: { x: number; y: number } } | null>(null);
   const [editNote, setEditNote] = useState<string | null>(null);
   const [editLabel, setEditLabel] = useState<string | null>(null);
+  /** The words as they were when their box was opened, and at which revision. */
+  const opened = useRef({ text: '', rev: 0 });
   // the frame whose name is being typed on the plane or in the list, and the page
   const [renaming, setRenaming] = useState<{ id: string; at: 'plane' | 'list' } | null>(null);
   const [pageNaming, setPageNaming] = useState<string | null>(null);
@@ -759,12 +761,24 @@ export function CanvasEditor({
   }, [ed, qc, canvasId]);
   const fail = useCallback((title: string, e: unknown) => say(oneLine(title, plainWords(e))), [say]);
 
+  /**
+   * Send what is unsaved before frames are put on a page: the server puts a frame for a page it has not heard of on
+   * the first one. Resolves false, and says so, when the page could not be saved.
+   */
+  const pageReady = async (id: string | null | undefined) => {
+    await ed.saveNow();
+    if (!id || ed.pageSaved(id)) return true;
+    say('This page is not saved yet, so nothing was added. Try again once it is saved.');
+    return false;
+  };
+
   const doAddBoard = async (
     kind: CanvasBoard['kind'],
     opts: { ref?: string; name?: string; files?: File[]; at?: Rect; still?: boolean } = {},
   ) => {
     setBusy(true);
     try {
+      if (!(await pageReady(pageId))) return null;
       const out = await addBoard(
         canvasId,
         {
@@ -799,7 +813,8 @@ export function CanvasEditor({
   };
   const ownerKindForSketch = canvas?.ownerKind === 'page' ? 'doc' : (canvas?.ownerKind ?? 'doc');
   const addSketch = async () => {
-    if (!canvas) return;
+    // asked before the drawing is made: one that cannot be put on the page would be left over
+    if (!canvas || !(await pageReady(pageId))) return;
     const r = await sketchApi.openSketch({
       ownerKind: ownerKindForSketch as 'doc' | 'ticket' | 'idea' | 'comment',
       ownerId: canvas.ownerId,
@@ -809,8 +824,8 @@ export function CanvasEditor({
     });
     if (r) await doAddBoard('sketch', { ref: r.id, name: r.title });
   };
-  const addDiagram = () => {
-    if (!canvas?.projectId || !diagrams) return;
+  const addDiagram = async () => {
+    if (!canvas?.projectId || !diagrams || !(await pageReady(pageId))) return;
     diagrams.openEditor({
       projectId: canvas.projectId,
       label: 'Diagram',
@@ -853,6 +868,7 @@ export function CanvasEditor({
     if (!html.length) return;
     setBusy(true);
     try {
+      if (!(await pageReady(pageId))) return;
       const out = await importFiles(canvasId, html, pageId ?? undefined);
       await reload();
       if (out.boards.length) {
@@ -2095,6 +2111,31 @@ export function CanvasEditor({
     void saveCanvas(canvasId, { baseRev: ed.revRef.current, title: name })
       .then(() => reload())
       .catch((e: unknown) => fail('Could not rename the canvas', e));
+  /**
+   * Keep what was typed into a note or into words on the plane. Somebody else may have changed them while the box was
+   * open: then nothing typed leaves theirs, and something typed is saved as made on the words the box was opened with,
+   * so the person is asked whose to keep.
+   * @param list - What was typed into.
+   * @param now - The note or words as they are now.
+   * @param text - What the box holds.
+   */
+  const typed = (list: 'notes' | 'labels', now: { id: string; text: string }, text: string) => {
+    const was = opened.current;
+    const theirs = now.text !== was.text;
+    if (!text.trim()) {
+      if (theirs)
+        say(`Somebody changed ${list === 'notes' ? 'this note' : 'these words'} meanwhile, so they were kept.`);
+      else ed.mutate((d) => void (d[list] = d[list].filter((q) => q.id !== now.id) as never));
+      return;
+    }
+    if (text === was.text || text === now.text) return;
+    ed.mutate((d) => {
+      const x = d[list].find((q) => q.id === now.id);
+      if (!x) return;
+      x.text = text;
+      if (theirs) x.rev = was.rev;
+    });
+  };
   const nameFrame = (id: string, name: string) =>
     name !== boardById(id)?.name && patchBoard(id, (b) => void (b.name = name.slice(0, 200)));
   /** Show another page. Nothing of the page left behind stays selected or half written. */
@@ -2869,6 +2910,7 @@ export function CanvasEditor({
     };
     ed.mutate(addTo);
     try {
+      if (!(await pageReady(target))) return;
       const made: { id: string; w: number; h: number; x: number; y: number }[] = [];
       for (const spec of buildDesignSystemFrames(canvasId)) {
         const file = new File([spec.html], 'index.html', { type: 'text/html' });
@@ -3229,15 +3271,11 @@ export function CanvasEditor({
               autoFocus
               data-ui
               aria-label="Note text"
+              maxLength={1000}
+              onFocus={() => (opened.current = { text: n.text, rev: n.rev })}
               onBlur={(e) => {
-                const text = e.target.value;
                 setEditNote(null);
-                if (!text.trim()) ed.mutate((d) => void (d.notes = d.notes.filter((q) => q.id !== n.id)));
-                else if (text !== n.text)
-                  ed.mutate((d) => {
-                    const x = d.notes.find((q) => q.id === n.id);
-                    if (x) x.text = text;
-                  });
+                typed('notes', n, e.target.value);
               }}
               onKeyDown={(e) => {
                 if (e.key !== 'Escape' || composing(e)) return;
@@ -3267,17 +3305,15 @@ export function CanvasEditor({
               autoFocus
               data-ui
               aria-label="Text"
-              onFocus={(e) => e.target.select()}
+              maxLength={200}
+              onFocus={(e) => {
+                opened.current = { text: l.text, rev: l.rev };
+                e.target.select();
+              }}
               style={{ fontSize: 'inherit', width: Math.max(80, l.text.length * l.size * 0.65) }}
               onBlur={(e) => {
-                const text = e.target.value;
                 setEditLabel(null);
-                if (!text.trim()) ed.mutate((d) => void (d.labels = d.labels.filter((q) => q.id !== l.id)));
-                else if (text !== l.text)
-                  ed.mutate((d) => {
-                    const x = d.labels.find((q) => q.id === l.id);
-                    if (x) x.text = text;
-                  });
+                typed('labels', l, e.target.value);
               }}
               onKeyDown={(e) => {
                 if ((e.key !== 'Enter' && e.key !== 'Escape') || composing(e)) return;

@@ -9,6 +9,7 @@ import {
 } from '../../api/canvases';
 import { FieldDialog } from './shell/FieldDialog';
 import { SayContext } from './shell/notify';
+import { collectStyles } from './props/collect';
 import { ComponentPreview } from './props/ComponentPreview';
 import { keepMine, ownPart, sameLibrary } from './props/library';
 import { isMadeHere } from './edit/components';
@@ -215,80 +216,16 @@ export function DesignSystemPanel({
   };
 
   const extractFromBoards = () => {
-    const iframes = Array.from(document.querySelectorAll<HTMLIFrameElement>('[data-kind="board"] iframe'));
-    const foundColors = new Map<string, string>();
-    let foundFont = '';
-    for (const f of iframes) {
-      try {
-        const doc = f.contentDocument;
-        if (!doc) continue;
-        // Scan inline :root CSS custom properties
-        for (const sheet of Array.from(doc.styleSheets)) {
-          try {
-            for (const rule of Array.from(sheet.cssRules)) {
-              if (rule instanceof CSSStyleRule && rule.selectorText === ':root') {
-                for (let i = 0; i < rule.style.length; i++) {
-                  const prop = rule.style[i];
-                  if (prop.startsWith('--')) {
-                    foundColors.set(prop, rule.style.getPropertyValue(prop).trim());
-                  }
-                }
-              }
-            }
-          } catch {
-            /* cross-origin stylesheet */
-          }
-        }
-        // Scan hex colors in HTML text
-        const html = doc.documentElement.innerHTML;
-        const hexes = html.match(/#[0-9a-fA-F]{6}\b/g) ?? [];
-        const freq = new Map<string, number>();
-        for (const h of hexes) {
-          const k = h.toUpperCase();
-          freq.set(k, (freq.get(k) ?? 0) + 1);
-        }
-        const top = Array.from(freq.entries())
-          .sort((a, b) => b[1] - a[1])
-          .slice(0, 6);
-        top.forEach(([hex], idx) => {
-          const key = `--color-extracted-${idx + 1}`;
-          if (!Array.from(foundColors.values()).some((v) => v.toUpperCase() === hex)) {
-            foundColors.set(key, hex);
-          }
-        });
-        if (!foundFont && doc.body) {
-          const ff = getComputedStyle(doc.body).fontFamily;
-          if (ff) foundFont = ff;
-        }
-      } catch {
-        /* ignore */
-      }
-    }
-    if (foundColors.size === 0 && !foundFont) {
+    const pages = Array.from(document.querySelectorAll<HTMLIFrameElement>('[data-kind="board"] iframe'))
+      .map((f) => f.contentDocument)
+      .filter((d): d is Document => !!d);
+    const held = () => [...(data?.tokens ?? []), ...current.tokens];
+    const added = collectStyles(pages, held());
+    if (!added.length) {
       setStatusMsg('No new colours found');
       return;
     }
-    const known = new Set(current.tokens.map((t) => t.name));
-    if (![...foundColors.keys()].some((n) => !known.has(n)) && (!foundFont || known.has('--font-sans'))) {
-      setStatusMsg('No new colours found');
-      return;
-    }
-    updateDraft((prev) => {
-      const existing = new Set(prev.tokens.map((t) => t.name));
-      const added: DesignToken[] = [];
-      for (const [name, value] of foundColors.entries()) {
-        if (!existing.has(name)) {
-          const hex = value.startsWith('#');
-          const nth = prev.tokens.filter(isColour).length + added.filter(isColour).length + 1;
-          const label = name.startsWith('--color-extracted-') ? `Colour ${nth}` : name.replace(/^--/, '');
-          added.push({ name, value, group: hex ? 'color' : 'other', label });
-        }
-      }
-      if (foundFont && !existing.has('--font-sans')) {
-        added.push({ name: '--font-sans', value: foundFont, group: 'typography', label: 'Body font' });
-      }
-      return { ...prev, tokens: [...prev.tokens, ...added] };
-    }, true);
+    updateDraft((prev) => ({ ...prev, tokens: [...prev.tokens, ...added] }), true);
   };
 
   const otherCanvases = useMemo(

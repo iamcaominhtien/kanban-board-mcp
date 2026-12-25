@@ -32,6 +32,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/). Version
 - **Shared styles**: a write that names only some sections (an AI changing just the colours, for one) keeps the others. It used to clear them, including the link to the canvas the styles come from.
 - **Docs AI**: comments sent to the page's assistant get their "Sent to the page's assistant" line before the assistant reads the thread; it could start without it.
 - **Canvas**: *Replace content* right after a move or a resize of the same board no longer says that you saved a newer version yourself; the new content shows at once and the resize is kept.
+- **Canvas, notes and words**: typing in a note or a text while somebody else rewrote it no longer writes over theirs; the card asks whose to keep, and closing a box you did not type in keeps what is there.
+- **Canvas**: a frame added right after **New page** lands on that page, not on the first one. When the page cannot be saved, nothing is added and the editor says so.
+- **Canvas**: a change made just before Back or a reload is no longer lost. Words still being typed in an open note or text box (not yet clicked away from) still are.
+- **Canvas, Collect from frames**: a colour the shared styles already have is not added again as another “Colour N”.
 - The window that signs an AI account in could miss a part of what the CLI printed, such as the sign-in link, when it opened at the moment the CLI printed it.
 - **AI team, project scan**: the packages of a repository are read in the order of their names. They were read in the order the disk lists the folders, so the same repository could get other test and build commands, and with more than twelve packages other packages, on another computer.
 - **AI team, CLI path**: a path that is a link made by a version manager (mise, Volta) starts Claude; the board started the file behind the link, which is the manager itself.

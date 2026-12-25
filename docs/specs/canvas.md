@@ -117,7 +117,10 @@ the server applies an item only when it still has that `rev`. So two people can 
 conflict, and no one is asked anything), and only the **same frame or note changed by both** answers
 `409 canvas_conflict` with `conflicts: [ids]`, the author and time. The editor then shows the card of the design (Save as
 copy, Load theirs; **Replace theirs** is `force`). A save that fails (offline) keeps a draft in `localStorage`
-(`kanban-canvas-draft:<id>`) and retries on its own. The top bar says **Saved**, **Saving…** or **Kept on this computer**.
+(`kanban-canvas-draft:<id>`) and retries on its own. Leaving the
+editor (Back, a reload, a closed tab) before a change is saved writes the same draft and sends the change. An item
+typed over a form somebody else has replaced keeps the revision it was typed on, through undo and reloads, so the save
+is refused and the person is asked. The top bar says **Saved**, **Saving…** or **Kept on this computer**.
 
 **Undo** (`ui/src/components/canvas/edit/history.ts`) is one history of steps, each holding only the items it changed, so
 another person's change (and adding a frame, or renaming the canvas) keeps it. A step whose item was changed since asks

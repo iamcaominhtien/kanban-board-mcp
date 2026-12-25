@@ -890,6 +890,34 @@ export default {
         await card.waitFor({ state: 'detached' });
         await plane().getByTestId('canvas-note').filter({ hasText: 'Ada v3' }).waitFor();
       }, { expectConsole: true });
+      await s.step('a note being typed while Ada rewrites it is not written over hers: the card asks', async () => {
+        const note = plane().getByTestId('canvas-note').filter({ hasText: 'Ada v3' });
+        await note.dblclick();
+        const box = plane().getByRole('textbox', { name: 'Note text' });
+        await box.fill('Mine, typed meanwhile');
+        const cur = await (await api('GET', `/canvases/${canvasId}`, 'Ada')).json();
+        // the editor picks up her save by itself; the box stays open with this person's words
+        const picked = p.waitForResponse(async (r) => r.request().method() === 'GET' && r.url().endsWith(`/canvases/${canvasId}`) && (await r.json()).rev > cur.rev, { timeout: 30000 });
+        const r = await api('PATCH', `/canvases/${canvasId}`, 'Ada', { base_rev: cur.rev, upsert: { notes: [{ ...cur.doc.notes[0], text: 'Ada v4' }] } });
+        if (!r.ok()) throw new Error('Ada save: ' + r.status() + ' ' + (await r.text()));
+        await picked;
+        await p.keyboard.press('Escape');
+        const card = ed().getByTestId('canvas-conflict');
+        await card.getByText('Ada saved a newer version').waitFor();
+        await card.getByRole('button', { name: 'Load theirs' }).click();
+        await card.waitFor({ state: 'detached' });
+        await plane().getByTestId('canvas-note').filter({ hasText: 'Ada v4' }).waitFor();
+      }, { expectConsole: true });
+      await s.step('a change made just before a reload is kept', async () => {
+        const label = plane().getByTestId('canvas-label').filter({ hasText: 'Launch checklist v2' });
+        await label.dblclick();
+        await plane().getByRole('textbox', { name: 'Text', exact: true }).fill('Launch checklist v3');
+        await p.keyboard.press('Enter');
+        // at once: the save that is on its way has not gone out yet
+        await p.reload();
+        await plane().getByTestId('canvas-label').filter({ hasText: 'Launch checklist v3' }).waitFor({ timeout: 20000 });
+        await until(async () => (await (await api('GET', `/canvases/${canvasId}`, 'user')).json()).doc.labels.some((l) => l.text === 'Launch checklist v3'), 'the server holds the words');
+      }, { expectConsole: true });
       await s.step('Save a copy in the ⋯ menu makes a second canvas and copies its link', async () => {
         await more('canvas-save-copy');
         await message(/^Saved as “/);
@@ -1090,6 +1118,19 @@ export default {
         await ed().getByRole('button', { name: 'Fit', exact: true }).click();
         await boardLabel('dropped').waitFor();
         await boards(6);
+      });
+      await s.step('a frame added right after New page lands on that page', async () => {
+        await ed().getByTestId('canvas-page-add').click();
+        await ed().getByTestId('canvas-page-name').fill('Late');
+        await p.keyboard.press('Enter');
+        await ed().getByTestId('canvas-tool-board').click();
+        await ed().getByTestId('canvas-add-empty').click();
+        await onPage('Late', 1);
+        await until(async () => {
+          const { doc } = await (await api('GET', `/canvases/${canvasId}`, 'user')).json();
+          const late = doc.pages.find((g) => g.name === 'Late');
+          return !!late && doc.boards.filter((b) => b.page === late.id).length === 1;
+        }, 'the frame is on the new page on the server');
       });
       await s.step('Done, then the card menu: Save as copy makes a second canvas', async () => {
         await ed().getByTestId('canvas-done').click();
