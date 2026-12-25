@@ -24,13 +24,13 @@ describe('back from editing a drawing (gh-428)', () => {
   it.each([
     ['the line under it', [drawing, words], 2],
     // another drawing is no place to type: the next letter would take its place
-    ['nowhere new when a drawing follows', [drawing, drawing, words], null],
+    ['the line under a drawing that follows', [drawing, drawing, words], 3],
+    ['the list that follows', [drawing, { type: 'bulletList', content: [{ type: 'listItem', content: [words] }] }], 4],
   ])('puts the caret in %s', async (_, content, at) => {
     const editor = new Editor({ extensions: [StarterKit, Sketch], content: { type: 'doc', content } });
     render(<EditorContent editor={editor} />);
-    const before = editor.state.selection.from;
     fireEvent.click((await screen.findAllByRole('button', { name: 'edited' }))[0]);
-    await waitFor(() => expect(editor.state.selection.from).toBe(at ?? before));
+    await waitFor(() => expect(editor.state.selection.from).toBe(at));
     editor.destroy();
   });
 });

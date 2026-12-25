@@ -28,6 +28,19 @@ export function useSketchBlocks(o: Options) {
   const api = useSketch();
   const { root, savedRange, sync, readOnly } = o;
 
+  /** Back from the drawing, typing goes on under its block: into text, never over another drawing. */
+  const caretUnder = useCallback(
+    (block: Element) => {
+      let next = block.nextElementSibling;
+      while (next?.matches('[contenteditable="false"]')) next = next.nextElementSibling;
+      while (next?.matches('ul, ol, table, tbody, thead, tr')) next = next.firstElementChild;
+      if (!next) return;
+      root.current?.focus();
+      window.getSelection()?.collapse(next, 0);
+    },
+    [root],
+  );
+
   /** Put a saved sketch's block after the block the caret was in (or at the end) and save the text. */
   const insertBlock = useCallback(
     (md: string) => {
@@ -50,8 +63,9 @@ export function useSketchBlocks(o: Options) {
       }
       savedRange.current = null;
       sync();
+      caretUnder(block);
     },
-    [root, savedRange, sync],
+    [root, savedRange, sync, caretUnder],
   );
 
   const starter = useSketchStarter({
@@ -91,6 +105,7 @@ export function useSketchBlocks(o: Options) {
               const img = block.querySelector('img');
               if (img) img.setAttribute('src', `${resolveOrigin()}/sketches/${r.id}/png?v=${r.version}`);
               sync();
+              caretUnder(block);
             });
         }
       } else {
@@ -98,7 +113,7 @@ export function useSketchBlocks(o: Options) {
       }
       return true;
     },
-    [api, root, readOnly, sync, o.ownerKind, o.ownerId, o.projectId, o.ownerLabel],
+    [api, root, readOnly, sync, caretUnder, o.ownerKind, o.ownerId, o.projectId, o.ownerLabel],
   );
 
   return { starter, handleClick };

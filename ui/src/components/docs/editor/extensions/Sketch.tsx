@@ -1,4 +1,5 @@
 import { Node, mergeAttributes } from '@tiptap/core';
+import { Selection } from '@tiptap/pm/state';
 import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from '@tiptap/react';
 import { SketchEmbed } from '../../../sketch/SketchEmbed';
 import { SKETCH_LINE } from '../../../sketch/sketchRefs';
@@ -6,12 +7,12 @@ import { dataOnly } from '../../../../richdoc/extensions/attr';
 
 function SketchView({ node, updateAttributes, editor, getPos }: NodeViewProps) {
   const { id, label } = node.attrs as { id: string; label: string };
-  // back from the drawing, typing goes on under it: only into a line of text, never over the drawing itself
+  // back from the drawing, typing goes on under it: into the next line of text, never over a drawing
   const caretUnder = () => {
     const pos = getPos();
     if (pos === undefined) return;
-    const after = pos + node.nodeSize;
-    if (editor.state.doc.nodeAt(after)?.isTextblock) editor.commands.focus(after + 1);
+    const next = Selection.findFrom(editor.state.doc.resolve(pos + node.nodeSize), 1, true);
+    if (next) editor.commands.focus(next.from);
   };
   return (
     <NodeViewWrapper className="dk-sketch" contentEditable={false} data-sketch={id}>

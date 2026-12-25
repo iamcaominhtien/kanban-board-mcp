@@ -274,9 +274,11 @@ export function SketchEditor({ request, onClose }: Props) {
     [onClose],
   );
   const requestClose = useCallback(() => {
+    // a save in progress closes the editor itself, or says why it could not
+    if (saving) return;
     if (phase === 'ready' && dirty) setConfirmClose(true);
     else finish(lastResult);
-  }, [phase, dirty, finish, lastResult]);
+  }, [saving, phase, dirty, finish, lastResult]);
 
   // --- saving ----------------------------------------------------------------------------------
   const filesNow = useCallback(async (): Promise<SketchFiles | null> => {
@@ -299,6 +301,7 @@ export function SketchEditor({ request, onClose }: Props) {
     return { png, source, title: title.trim() || 'Untitled sketch' };
   }, [sketcher, state, title]);
 
+  const heldRef = useRef<ReturnType<typeof holdTyping> | null>(null);
   const save = useCallback(
     async (mode: 'save' | 'copy' | 'replace', thenClose: boolean) => {
       if (!sketcher || saving) return;
@@ -307,6 +310,7 @@ export function SketchEditor({ request, onClose }: Props) {
       setConfirmClose(false);
       // what is typed after "Done" belongs to the text the drawing goes back to
       const held = thenClose ? holdTyping() : null;
+      heldRef.current = held;
       try {
         const files = await filesNow();
         if (!files) return;
@@ -363,6 +367,8 @@ export function SketchEditor({ request, onClose }: Props) {
     },
     [sketcher, saving, filesNow, request, key, queryClient, savedTitle, finish, say],
   );
+  // the editor taken away in the middle of a save keeps no keys
+  useEffect(() => () => heldRef.current?.release(false), []);
   const saveRef = useRef(save);
   saveRef.current = save;
   const requestCloseRef = useRef(requestClose);
