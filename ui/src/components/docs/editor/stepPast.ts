@@ -16,6 +16,21 @@ export function pastBlock(state: EditorState): Transaction | null {
   return tr.setSelection(TextSelection.create(tr.doc, pos + 1));
 }
 
+const DRAWINGS = new Set(['sketch', 'diagram', 'canvas']);
+
+/**
+ * `pastBlock` before a paste: a selected drawing stays and what is pasted goes under it. In a bare page so does any
+ * other selected block, as for typing.
+ * @param state - The editor's state.
+ * @param bare - Whether the editor is a bare page (the idea page).
+ * @returns The transaction, or null when the paste may go where the selection is.
+ */
+export function pastePast(state: EditorState, bare: boolean): Transaction | null {
+  const { selection } = state;
+  if (!(selection instanceof NodeSelection) || (!bare && !DRAWINGS.has(selection.node.type.name))) return null;
+  return pastBlock(state);
+}
+
 /** Moves the caret past the selected block (`pastBlock`), if there is one. */
 export function stepPast(editor: Pick<Editor, 'state' | 'view'>): void {
   const tr = pastBlock(editor.state);

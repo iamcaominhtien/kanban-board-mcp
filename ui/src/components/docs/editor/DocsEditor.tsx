@@ -28,7 +28,7 @@ import { Icon } from '../Icon';
 import '../docs.css';
 import './editor.css';
 import { BubbleToolbar } from './BubbleToolbar';
-import { pastBlock, stepPast } from './stepPast';
+import { pastBlock, pastePast, stepPast } from './stepPast';
 import { EditorEnvContext, RefResolver, type EditorEnv, type TicketLite } from './context';
 import { EditorToc } from './EditorToc';
 import { EditorToolbar, type ToolbarVariant } from './EditorToolbar';
@@ -765,6 +765,8 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
       },
       handlePaste: (view, event) => {
         live.current.onUserInput?.();
+        const past = pastePast(view.state, !!bareRef.current);
+        if (past) view.dispatch(past);
         const files = Array.from(event.clipboardData?.files ?? []);
         const image = files.find(isPicture);
         if (image) {
@@ -851,8 +853,13 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
               event.clipboardData?.getData('text/html') ?? '',
             );
         if (md == null || !editorRef.current) return false;
-        if (rich) editorRef.current.commands.insertContent(md, { contentType: 'markdown' });
-        else editorRef.current.commands.insertContent(fitEditor(keptToDoc(md)));
+        if (rich) {
+          // a picture inside a sentence has to stand on its own line, or the editor cannot hold the page
+          const read = md.includes('![') ? editorRef.current.markdown?.parse(md) : undefined;
+          const fitted = read && fitEditor(read);
+          if (fitted && fitted !== read) editorRef.current.commands.insertContent(fitted.content ?? []);
+          else editorRef.current.commands.insertContent(md, { contentType: 'markdown' });
+        } else editorRef.current.commands.insertContent(fitEditor(keptToDoc(md)));
         return true;
       },
       handleDrop: (view, event) => {
