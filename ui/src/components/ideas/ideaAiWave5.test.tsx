@@ -918,10 +918,42 @@ describe('Ask keeps what was typed when it is closed (gh-390)', () => {
     const second = wrap(panel());
     await screen.findByLabelText('Ask about your ideas');
     expect(box().value).toBe('the next one');
-    expect(screen.getByText(/closed before the answer came/)).toBeTruthy();
+    // still being answered: it cannot be asked a second time
+    expect(screen.getByText('Reading the ideas…')).toBeTruthy();
+    expect((screen.getByLabelText('Send') as HTMLButtonElement).disabled).toBe(true);
     second.unmount();
     await act(async () => finish());
     wrap(panel());
     expect(await screen.findByText('late words')).toBeTruthy();
+  });
+
+  it('shows an answer that comes after the panel was opened again, and keeps it through later typing', async () => {
+    let finish = () => {};
+    http.post.mockClear();
+    http.post.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = () =>
+            resolve(ok({ member: 'M', answer: 'late words', sources: [], actions: [], ideasRead: 1, cost: 0 }));
+        }),
+    );
+    const panel = () => (
+      <AskPanel projectId="p1" scope="project" onClose={() => {}} onOpenIdea={() => {}} onOpenTicket={() => {}} />
+    );
+    const first = wrap(panel());
+    await screen.findByLabelText('Ask about your ideas');
+    fireEvent.click(await screen.findByRole('button', { name: 'What should we test next?' }));
+    first.unmount();
+    const second = wrap(panel());
+    const box = () => screen.getByLabelText('Ask about your ideas') as HTMLInputElement;
+    await screen.findByLabelText('Ask about your ideas');
+    await act(async () => finish());
+    expect(await screen.findByText('late words')).toBeTruthy();
+    fireEvent.change(box(), { target: { value: 'and then?' } });
+    expect((screen.getByLabelText('Send') as HTMLButtonElement).disabled).toBe(false);
+    second.unmount();
+    wrap(panel());
+    expect(await screen.findByText('late words')).toBeTruthy();
+    expect(http.post).toHaveBeenCalledTimes(1);
   });
 });

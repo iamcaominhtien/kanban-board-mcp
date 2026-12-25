@@ -13,6 +13,7 @@ interface Kept {
 }
 
 const kept = new Map<string, Kept>();
+const open = new Set<{ key: string; hear: (turn: { id: number }) => void }>();
 
 /** Keeps the conversation of a scope and the question not yet sent. */
 export function keepAsk(key: string, turns: unknown[], q: string, made: Record<string, string>) {
@@ -24,10 +25,21 @@ export function keptAsk<T>(key: string): { turns: T[]; q: string; made: Record<s
   return (kept.get(key) as (Kept & { turns: T[] }) | undefined) ?? { turns: [], q: '', made: {} };
 }
 
-/** An answer that came after its panel was closed takes the place of the question that was left waiting. */
+/**
+ * An answer takes the place of its waiting question, also when the panel that asked has been closed: the memory
+ * holds it, and a panel of the scope that was opened in the meantime hears it.
+ */
 export function answerKept(key: string, turn: { id: number }) {
   const at = kept.get(key);
   if (at) at.turns = at.turns.map((t) => ((t as { id: number }).id === turn.id ? turn : t));
+  open.forEach((panel) => panel.key === key && panel.hear(turn));
+}
+
+/** Calls `hear` for every {@link answerKept} of the scope until the returned function is called. */
+export function hearAnswers<T>(key: string, hear: (turn: T) => void): () => void {
+  const panel = { key, hear: hear as (turn: { id: number }) => void };
+  open.add(panel);
+  return () => void open.delete(panel);
 }
 
 /** A source of an answer was opened: the app offers the way back. */

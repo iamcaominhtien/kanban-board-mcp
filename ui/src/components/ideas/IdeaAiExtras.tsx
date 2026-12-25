@@ -1,4 +1,4 @@
-import { answerKept, keepAsk, keptAsk, leaveAsk } from './askMemory';
+import { answerKept, hearAnswers, keepAsk, keptAsk, leaveAsk } from './askMemory';
 import { useEffect, useRef, useState, useLayoutEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
@@ -51,7 +51,7 @@ const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const adviceShown = (status?: IdeaAiStatus) => !!status?.settings.triageAdvice && status.state !== 'off';
 
 /** The failures whose own words tell the person what to do; anything else is just "did not answer". */
-const SAID = ['cap', 'off', 'paused', 'limit', 'unavailable', 'old_cli', 'not_member', 'moved', 'closed'];
+const SAID = ['cap', 'off', 'paused', 'limit', 'unavailable', 'old_cli', 'not_member', 'moved'];
 
 /**
  * "Idea AI did not answer. Nothing was changed." with Try again. What the model or the CLI printed is never shown.
@@ -743,6 +743,9 @@ interface AskTurn {
   error?: { code: string; message: string };
 }
 
+/** Whether a question has neither its answer nor its error yet. */
+const waiting = (t: AskTurn) => !t.a && !t.error;
+
 /** "Ask about ideas": a side panel; an answer lists the ideas, tickets and Docs it used. */
 export function AskPanel({
   projectId,
@@ -768,21 +771,23 @@ export function AskPanel({
   const [creating, setCreating] = useState<AskAction | null>(null);
   // the test tickets made from here, by assumption, so that a button is not pressed for a second one
   const [made, setMade] = useState<Record<string, string>>(() => keptAsk(memory).made);
-  // one question at a time, also for two presses in the same instant
-  const asking = useRef(false);
-  const [busy, setBusy] = useState(false);
+  // one question at a time, also for two presses in the same instant, or one asked before the panel was closed
+  const [busy, setBusy] = useState(() => keptAsk<AskTurn>(memory).turns.some(waiting));
+  const asking = useRef(busy);
   const input = useRef<HTMLInputElement>(null);
   // closing the panel loses neither the answers nor the questions
-  useEffect(() => {
-    // one still waiting can be asked again, if its answer has not come by the time the panel is opened
-    const left = { code: 'closed', message: 'The panel was closed before the answer came.' };
-    keepAsk(
-      memory,
-      turns.map((t) => (t.a || t.error ? t : { ...t, error: left })),
-      q,
-      made,
-    );
-  }, [memory, turns, q, made]);
+  useEffect(() => keepAsk(memory, turns, q, made), [memory, turns, q, made]);
+  // the answer to a question asked before the panel was opened again; a layout effect, so none slips in between
+  useLayoutEffect(
+    () =>
+      hearAnswers<AskTurn>(memory, (turn) => {
+        setTurns((t) => t.map((x) => (x.id === turn.id ? turn : x)));
+        if (waiting(turn)) return;
+        asking.current = false;
+        setBusy(false);
+      }),
+    [memory],
+  );
   // Esc still closes the panel after a click beside it has taken the focus out
   useEffect(() => {
     const esc = (e: KeyboardEvent) => e.key === 'Escape' && e.target === document.body && !creating && onClose();
