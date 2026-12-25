@@ -35,7 +35,7 @@ fn restore_comments(md: &str, open: &str, keep: impl Fn(&str) -> bool) -> String
             code.push(at..at + line.len());
         } else {
             let ticks: Vec<usize> = line.match_indices('`').map(|(i, _)| at + i).collect();
-            code.extend(ticks.chunks_exact(2).map(|p| p[0]..p[1]));
+            code.extend(ticks.as_chunks::<2>().0.iter().map(|p| p[0]..p[1]));
         }
         at += line.len();
     }
