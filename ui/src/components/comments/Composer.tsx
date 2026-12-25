@@ -299,7 +299,7 @@ export function Composer({
       if (draftTimer.current) clearTimeout(draftTimer.current);
       draftTimer.current = null;
       sentText.current = text;
-      onItsWay.current = { text, chips: chips.filter((c) => c.status === 'done').map((c) => c.id) };
+      onItsWay.current = { text: text.trimEnd(), chips: chips.filter((c) => c.status === 'done').map((c) => c.id) };
       writeJson(draftKey(ticketId), null);
       setSaved(false);
     }

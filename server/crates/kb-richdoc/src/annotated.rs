@@ -659,6 +659,7 @@ fn unchanged(block: &Value, old: &Value) -> bool {
     let old = canonical(old);
     let new = canonical(block);
     annotated_block(&new, false) == annotated_block(&old, false)
+        || strip_ids(&lift_pictures(&new, 0)) == strip_ids(&lift_pictures(&old, 0))
 }
 
 /// Removes leading and trailing blank lines (the last line keeps its own trailing spaces).
@@ -971,7 +972,60 @@ fn verify(chunk: &str, block: &Value, page: &Value) -> bool {
         return false;
     }
     let want = canonical(block);
-    if all_ids_valid(&want) { got[0] == want } else { strip_ids(&got[0]) == strip_ids(&want) }
+    let same = if all_ids_valid(&want) { got[0] == want } else { strip_ids(&got[0]) == strip_ids(&want) };
+    // the editor gives a picture inside an item's line a line of its own, and Markdown reads it back into the line
+    same || strip_ids(&lift_pictures(&got[0], 0)) == strip_ids(&lift_pictures(&want, 0))
+}
+
+/// `n` with the pictures of its list items' paragraphs as blocks of their own, and no empty paragraph beside them.
+/// Only for comparing two readings of one block.
+fn lift_pictures(n: &Value, depth: usize) -> Value {
+    let mut out = n.clone();
+    let Some(kids) = n.get("content").and_then(Value::as_array).filter(|_| depth <= crate::schema::MAX_DOC_DEPTH)
+    else {
+        return out;
+    };
+    let in_item = matches!(ty(n), "listItem" | "taskItem");
+    let mut next = Vec::new();
+    for kid in kids {
+        let kid = lift_pictures(kid, depth + 1);
+        if !in_item || ty(&kid) != "paragraph" {
+            next.push(kid);
+            continue;
+        }
+        let mut words: Vec<Value> = Vec::new();
+        for node in children(&kid) {
+            if ty(node) == "image" {
+                push_paragraph(&mut next, &kid, std::mem::take(&mut words));
+                next.push(node.clone());
+            } else {
+                words.push(node.clone());
+            }
+        }
+        push_paragraph(&mut next, &kid, words);
+    }
+    out["content"] = Value::Array(next);
+    out
+}
+
+/// Adds the paragraph holding `words`, the white space at its two ends trimmed; nothing when none are left.
+fn push_paragraph(blocks: &mut Vec<Value>, like: &Value, mut words: Vec<Value>) {
+    let blank = |n: &Value| ty(n) == "hardBreak" || n["text"].as_str().is_some_and(|t| t.trim().is_empty());
+    while words.last().is_some_and(blank) {
+        words.pop();
+    }
+    let start = words.iter().position(|n| !blank(n)).unwrap_or(words.len());
+    words.drain(..start);
+    for (at_end, i) in [(false, 0), (true, words.len().saturating_sub(1))] {
+        if let Some(t) = words.get(i).and_then(|n| n["text"].as_str()).map(str::to_string) {
+            words[i]["text"] = Value::String(if at_end { t.trim_end() } else { t.trim_start() }.to_string());
+        }
+    }
+    if !words.is_empty() {
+        let mut p = like.clone();
+        p["content"] = Value::Array(words);
+        blocks.push(p);
+    }
 }
 
 fn write_blocks(blocks: &[Value], page: &Value, out: &mut Vec<String>, depth: usize) {

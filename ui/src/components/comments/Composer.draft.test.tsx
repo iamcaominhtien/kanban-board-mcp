@@ -94,6 +94,7 @@ describe('comment draft', () => {
     ['B', 'B\nmore', 'more\n\nA'],
     ['B', 'B', 'A'],
     ['B', 'rewritten', 'rewritten\n\nA'],
+    ['B\n', 'B\nmore', 'more\n\nA'],
   ])('"Edit" after sending %j with the box at %j leaves out what is on its way', (sent, now, expected) => {
     const view = renderComposer();
     const box = screen.getByTestId('comment-textarea') as HTMLTextAreaElement;

@@ -1163,6 +1163,10 @@ impl Writer {
             let body = self.render(ch, Some(node), k + 1, level);
             let indented = body.split('\n').map(|l| format!("{indent}{l}")).collect::<Vec<_>>().join("\n");
             if k == 0 && on_the_line {
+                // the empty bullet of the annotated flavour has no space yet: `-![a](…)` would start no list
+                if !out.ends_with(' ') {
+                    out.push(' ');
+                }
                 out.push_str(indented.trim_start());
                 continue;
             }

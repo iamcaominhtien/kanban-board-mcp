@@ -112,3 +112,29 @@ fn a_bracket_never_costs_formatting_or_words_and_a_long_line_takes_one_pass() {
     assert_eq!(written(&line), line.trim_end());
     assert!(started.elapsed().as_secs() < 5, "{:?}", started.elapsed());
 }
+
+#[test]
+fn a_list_item_holding_words_and_a_picture_is_shown_as_a_list_to_an_agent() {
+    let p = |t: &str| json!({"type": "paragraph", "content": [{"type": "text", "text": t}]});
+    let empty = json!({"type": "paragraph"});
+    let pic = json!({"type": "image", "attrs": {"src": "/x.png", "alt": "a", "href": "https://e.com/p"}});
+    let item = |kids: Vec<Value>| json!({"type": "listItem", "content": kids});
+    for kids in [
+        vec![p("item"), pic.clone()],
+        vec![empty.clone(), pic.clone()],
+        vec![pic.clone(), p("tail")],
+        vec![p("item"), pic.clone(), p("tail")],
+    ] {
+        let list = json!({"type": "bulletList", "content": [item(kids), item(vec![p("two")])]});
+        let page =
+            annotated_to_doc(&doc_to_annotated(&json!({"type": "doc", "content": [p("x")]})), None, &mut SeqIds(1))
+                .expect("reads");
+        let mut doc = page.clone();
+        doc["content"] = json!([list]);
+        kb_richdoc::ensure_block_ids(&mut doc, &mut SeqIds(100));
+        let md = doc_to_annotated(&doc);
+        assert!(!md.contains("[embed:") && md.contains("](https://e.com/p)"), "{md}");
+        let back = annotated_to_doc(&md, Some(&doc), &mut SeqIds(200)).expect("reads");
+        assert_eq!(doc_to_markdown(&back), doc_to_markdown(&doc), "{md}");
+    }
+}
