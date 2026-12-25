@@ -147,14 +147,15 @@ pub async fn keep_copy(session: &Session, from_id: &str, to_id: &str, label: &st
 ///
 /// # Errors
 /// When it could not; the message names the path.
-pub async fn can_keep_copy(session: &Session, from_id: &str, to_id: &str) -> Result<(), Error> {
+pub async fn can_keep_copy(session: &Session, from_id: &str, to_id: &str, label: &str) -> Result<(), Error> {
     let settings = get_workspace_settings(session).await?;
     let src = folder_for(&settings.root_path, from_id).await?;
     let dst = folder_for(&settings.root_path, to_id).await?;
-    Ok(to_thread(move || check_kept(&src, &dst)).await?)
+    let label = label.to_string();
+    Ok(to_thread(move || check_kept(&src, &dst, &label)).await?)
 }
 
-fn check_kept(src: &Path, dst: &Path) -> io::Result<()> {
+fn check_kept(src: &Path, dst: &Path, label: &str) -> io::Result<()> {
     if !src.is_dir() {
         return Ok(());
     }
@@ -167,7 +168,7 @@ fn check_kept(src: &Path, dst: &Path) -> io::Result<()> {
             return Err(at(dst)(io::ErrorKind::NotADirectory.into()));
         }
         if kind.is_dir() {
-            check_kept(&from, &dst.join(entry.file_name()))?;
+            check_kept(&from, &free_folder(dst, &entry.file_name().to_string_lossy(), label), label)?;
         } else if kind.is_file() {
             std::fs::File::open(&from).map_err(at(&from))?;
         }
@@ -354,7 +355,21 @@ fn copystat_times(from: &Path, to: &Path) {
 mod keep_copy_tests {
     use std::io::ErrorKind;
 
-    use super::{copy_kept, create_new};
+    use super::{check_kept, copy_kept, create_new};
+
+    #[test]
+    fn the_check_takes_the_folder_the_copy_would_take() {
+        let root = tempfile::tempdir().unwrap();
+        let (src, dst) = (root.path().join("src"), root.path().join("dst"));
+        std::fs::create_dir_all(src.join("out")).unwrap();
+        std::fs::write(src.join("out/a.txt"), "a").unwrap();
+        std::fs::create_dir_all(&dst).unwrap();
+        // a file has the folder's name: the copy goes beside it, so the check must pass too
+        std::fs::write(dst.join("out"), "x").unwrap();
+        check_kept(&src, &dst, "ALP-1").unwrap();
+        assert_eq!(copy_kept(&src, &dst, "ALP-1").unwrap(), 1);
+        assert_eq!(std::fs::read_to_string(dst.join("out-from-ALP-1/a.txt")).unwrap(), "a");
+    }
 
     #[test]
     fn a_file_that_appeared_during_the_copy_is_not_replaced() {

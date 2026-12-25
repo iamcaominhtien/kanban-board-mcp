@@ -125,7 +125,9 @@ pub async fn check_ticket_files(session: &Session, ticket: &ticket::Model) -> Re
     if matches!(promotion.workspace.as_deref(), Some("copy" | "leave")) {
         return Ok(());
     }
-    kb_board::workspace::can_keep_copy(session, &ticket.id, &idea.id).await.map_err(|error| error.to_string())
+    kb_board::workspace::can_keep_copy(session, &ticket.id, &idea.id, &ticket.id)
+        .await
+        .map_err(|error| error.to_string())
 }
 
 /// An activity entry about a ticket that does not move the idea, written by the system.
