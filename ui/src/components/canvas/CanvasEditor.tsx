@@ -2292,7 +2292,7 @@ export function CanvasEditor({
     setTool('select');
     if (what === 'empty') void doAddBoard('empty');
     else if (what === 'sketch') void addSketch();
-    else addDiagram();
+    else void addDiagram();
   };
   const planeMenu = (at: MenuAt) =>
     showMenu({
