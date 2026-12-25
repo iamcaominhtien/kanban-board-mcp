@@ -722,6 +722,16 @@ export function markdownToHtml(md: string): string {
           continue;
         }
         const last = items[items.length - 1];
+        // blank lines between an item's words and its code block do not end the item
+        if (last && !last.code && !lines[i].trim()) {
+          let j = i;
+          while (j < lines.length && !lines[j].trim()) j++;
+          const next = j < lines.length ? ITEM_FENCE.exec(lines[j].trim()) : null;
+          if (next && !next[1] && leading(lines[j]) >= last.column && itemCode(lines, j, next[2], leading(lines[j]))) {
+            i = j;
+            continue;
+          }
+        }
         const under = !m && last && !last.code ? ITEM_FENCE.exec(lines[i].trim()) : null;
         if (under && !under[1] && leading(lines[i]) >= last.column) {
           const block = itemCode(lines, i, under[2], leading(lines[i]));

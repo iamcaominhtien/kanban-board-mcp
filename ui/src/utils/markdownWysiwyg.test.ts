@@ -221,3 +221,12 @@ describe('a code block inside a list item (gh-428)', () => {
     expect(markdownToHtml(saved)).not.toContain('nbsp');
   });
 });
+
+describe('code under a numbered item after a blank line', () => {
+  it('stays in the item, with the indentation it was written with', () => {
+    const div = document.createElement('div');
+    div.innerHTML = markdownToHtml('1. step\n\n   ```\n   a\n       b\n   ```\n2. next');
+    expect(div.querySelector('li > pre')?.textContent).toBe('a\n    b');
+    expect(htmlToMarkdown(div)).toBe('1. step\n   ```\n   a\n       b\n   ```\n2. next');
+  });
+});
