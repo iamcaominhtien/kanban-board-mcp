@@ -384,3 +384,118 @@ describe('kept Markdown: code and words in lists (gh-428)', () => {
     expect(items(keptToDoc(trip(md)))).toBe(md.match(/\d\. /g)!.length);
   });
 });
+
+describe('a code block opened on the line of a task box (gh-428)', () => {
+  const codeOf = (n: JSONContent): string[] => [
+    ...(n.type === 'codeBlock' ? [`${n.attrs?.language ?? ''}:${(n.content ?? []).map((t) => t.text).join('')}`] : []),
+    ...(n.content ?? []).flatMap(codeOf),
+  ];
+
+  it.each([
+    ['numbered', '1. [ ] ```js\n   const a = 1;\n   ```\n2. [x] two', 'js:const a = 1;'],
+    ['bulleted', '- [ ] ```js\n  const a = 1;\n  ```', 'js:const a = 1;'],
+    ['nested, with tildes', '- a\n  - [x] ~~~\n    x\n    ~~~', ':x'],
+    ['quoted', '> - [ ] ```js\n>   x\n>   ```', 'js:x'],
+  ])('is one code block: %s', (_, md, code) => {
+    expect(codeOf(keptToDoc(md))).toEqual([code]);
+    const saved = write(keptToDoc(md));
+    expect(codeOf(keptToDoc(saved))).toEqual([code]);
+    expect(saved).not.toContain('\\`');
+    expect(write(keptToDoc(saved))).toBe(saved);
+  });
+
+  it.each([
+    ['a box under a marker with three spaces', '*   [x] ```\n    x\n    ```\n*   [ ] two', ':x'],
+    ['a marker with three spaces', '-   [ ]\n    ```\n    x\n    ```', ':x'],
+    ['a marker with two spaces', '-  [ ] ```\n    x\n    ```', ':x'],
+    ['code further in than its fence', '1. [ ] ```js\n       x\n           y\n       ```\n2. two', 'js:x\n    y'],
+    ['a fence further in than the words', '- a\n    ```\n    x\n    ```\n- b', ':x'],
+    ['a fence behind a tab', '- a\n\t```\n\tx\n\t```\n- b', ':x'],
+    ['a fence far under a number', '1. a\n      ```\n      x\n      ```', ':x'],
+    ['a fence further in, quoted', '> - a\n>     ```\n>     x\n>     ```', ':x'],
+    ['a fence under an empty line', '*   a\n\n    ```\n    x\n    ```', ':x'],
+  ])('keeps the code of %s', (_, md, code) => {
+    expect(codeOf(keptToDoc(md))).toEqual([code]);
+    const saved = write(keptToDoc(md));
+    expect(codeOf(keptToDoc(saved))).toEqual([code]);
+    expect(write(keptToDoc(saved))).toBe(saved);
+  });
+
+  it.each([
+    ['a struck word between tildes', '- [ ] ~~~old~~~ new\n\n<!-- align=center -->\nx', 'old'],
+    ['words that name a fence', '- [ ] ``` is how a block starts\n\n<!-- align=center -->\nx', 'is how a block starts'],
+  ])('leaves %s as words', (_, md, words) => {
+    const doc = keptToDoc(md);
+    expect(codeOf(doc)).toEqual([]);
+    expect(JSON.stringify(doc)).toContain(words);
+    expect(JSON.stringify(doc)).toContain('"textAlign":"center"');
+  });
+
+  it('leaves such a line alone inside a code block', () => {
+    const md = '````md\n1. [ ] ```js\n   x\n   ```\n````';
+    expect(write(keptToDoc(md))).toBe(md);
+  });
+
+  const F = '```';
+  it.each([
+    ['a quote in the item', `- step\n  > note\n\n  ${F}\n  x\n  ${F}\n- next`],
+    ['a quote in a numbered item', `1. step\n   > note\n\n   ${F}\n   x\n   ${F}\n2. next`],
+    ['a quote in a task', `- [ ] step\n  > note\n\n  ${F}\n  x\n  ${F}\n- [ ] next`],
+    ['two markers on a number', `1. - a\n     ${F}\n     x\n     ${F}\n   - b\n2. c`],
+    ['two bullets', `- - a\n    ${F}\n    x\n    ${F}\n  - b`],
+  ])('leaves the code in its item after %s', (_, md) => {
+    expect(codeOf(keptToDoc(md))).toEqual([':x']);
+    const items = (n: JSONContent): boolean => n.type === 'codeBlock' || (n.content ?? []).some(items);
+    // one list still holds everything, with the code inside it
+    const blocks = keptToDoc(md).content!.filter((b) => b.type !== 'paragraph');
+    expect(blocks).toHaveLength(1);
+    expect(items(blocks[0])).toBe(true);
+    const saved = write(keptToDoc(md));
+    expect(keptToDoc(saved)).toEqual(keptToDoc(md));
+  });
+
+  it('keeps the levels of code whose closing fence is set in further', () => {
+    expect(codeOf(keptToDoc(`- [ ] ${F}py\n    if a:\n        b\n        ${F}`))).toEqual(['py:if a:\n    b']);
+  });
+
+  it('takes fences shown in a quoted example for words of the example', () => {
+    const md = `- > ${F}\`md\n  > - a\n  >     ${F}\n  >     q\n  >     ${F}\n  > ${F}\``;
+    expect(codeOf(keptToDoc(md))).toEqual([`md:- a\n    ${F}\n    q\n    ${F}`]);
+  });
+
+  it('keeps a list nested after an unclosed block in an item', () => {
+    const saved = write(keptToDoc('- a\n  ```\n  x\n\nafter\n\n- p\n\t- q'));
+    expect(saved).toContain('- p\n  - q');
+  });
+});
+
+describe('plain Markdown survives a save (gh-428)', () => {
+  const save = (md: string) => write(keptToDoc(md));
+
+  it.each([
+    ['tabs in code under a numbered item', '1. step\n   ```\n   a\tb\n   \tc\n   ```'],
+    ['tabs in code under a bullet', '- step\n  ```\n  a\tb\n  ```'],
+    ['a heading on the line of a number', '1. # h\n2. z'],
+    ['a bullet on the line of a number', '1. - a\n2. z'],
+    ['numbers on the line of a bullet', '- 1. one\n  2. two'],
+    ['the same in a quote', '> - 1. one\n>   2. two'],
+    [
+      'column and end lines with nothing to end',
+      'Type <!-- column --> to start.\n\n<!-- column -->\n\n<!-- /block -->\n\n<!-- /columns -->',
+    ],
+  ])('keeps %s byte for byte', (_, md) => {
+    expect(save(md)).toBe(md);
+  });
+
+  it('never leaves a stand-in for a tab outside code', () => {
+    const md = 'text\n\n    ```\n\n![a\tb](x.png "t\tu") $a\tb$ words';
+    expect(JSON.stringify(keptToDoc(md))).not.toContain('\uE000');
+    expect(save(md)).toContain('a\tb');
+  });
+
+  it('keeps the level of a list under an empty number', () => {
+    const saved = save('1.\n   - child\n2. after');
+    expect(saved).toBe('1. - child\n2. after');
+    expect(save(saved)).toBe(saved);
+  });
+});

@@ -1204,7 +1204,13 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
                 />
               )}
               <div data-testid="editor-panes">
-                <div className="dk-md dk-editor">
+                <div
+                  className="dk-md dk-editor"
+                  // ticking a task box is no keystroke: without this, a tick right after opening would not be saved
+                  onClickCapture={(e) => {
+                    if (e.target instanceof HTMLInputElement && e.target.type === 'checkbox') onUserInput?.();
+                  }}
+                >
                   <EditorContent editor={editor} />
                   {editor && !readOnly && (
                     <>

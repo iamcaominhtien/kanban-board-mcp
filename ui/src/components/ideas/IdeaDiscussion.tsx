@@ -4,6 +4,7 @@ import { extractError } from '../../api/extractError';
 import { useAddComment, useDeleteComment, useEditComment, useIdeaActivity, useIdeaComments } from '../../api/ideas';
 import type { Idea, IdeaActivityEntry, IdeaStage, ReadinessState } from '../../types/idea';
 import { READINESS_LABELS } from '../../types/idea';
+import { linkOutsidePictures } from '../../utils/outsidePictures';
 import { absoluteTime, relativeTime } from '../../utils/relativeTime';
 import { lineDiffCounts } from '../../utils/lineDiff';
 import { MarkdownRenderer } from '../MarkdownRenderer';
@@ -109,7 +110,9 @@ export function IdeaComments({
                     type="button"
                     className="is-btn is-btn-primary is-btn-sm"
                     onClick={async () => {
-                      await edit.mutateAsync({ id: idea.id, commentId: c.id, body: editing.body });
+                      // an edit by a person takes the AI mark off, which would load the pictures the AI had put in
+                      const body = c.ai ? linkOutsidePictures(editing.body) : editing.body;
+                      await edit.mutateAsync({ id: idea.id, commentId: c.id, body });
                       setEditing(null);
                     }}
                   >

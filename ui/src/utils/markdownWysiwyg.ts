@@ -369,6 +369,9 @@ function formatInlineMarkdown(source: string): string {
     return `${keep(escapeHtml(address), address)}${tail}`;
   });
 
+  // `\(` and `\)` too, now that the addresses that may hold them are set aside
+  text = text.replace(/\\([()])/g, (m, mark: string) => keep(`<span data-md-esc="${mark}">${mark}</span>`, m));
+
   // Escape raw HTML so user text can never inject markup
   text = escapeHtml(text);
 
@@ -411,6 +414,49 @@ interface ListItem {
   text: string;
   /** The number an ordered item is written with. */
   number: number;
+  /** The column its words start at. */
+  column: number;
+  /** The `<pre>` of the code block it holds, under its words. */
+  code?: string;
+}
+
+/** A line that opens a code block, alone or on an item's line after its task box. */
+const ITEM_FENCE = /^(\[[ xX]\]\s+)?(`{3,}|~{3,})[ \t]*([\w+#.-]*)[ \t]*$/;
+
+function codeHtml(lang: string, code: string): string {
+  const cls = lang ? ` class="language-${escapeHtml(lang)}"` : '';
+  return `<pre><code${cls}>${escapeHtml(code)}</code></pre>`;
+}
+
+const leading = (line: string) => indentWidth(/^[ \t]*/.exec(line)![0]);
+
+/** The line without its first `columns` columns of white space; what is left of it stays as written, tabs too. */
+function outdent(line: string, columns: number): string {
+  let width = 0;
+  let at = 0;
+  while (width < columns && (line[at] === ' ' || line[at] === '\t')) width += line[at++] === ' ' ? 1 : 4;
+  return ' '.repeat(Math.max(0, width - columns)) + line.slice(at);
+}
+
+/**
+ * The code block of a list item, opened on line `from`: on the item's own line or indented under it. `column` is where
+ * the item's words start, and no line of the block stands left of it.
+ * @returns The block and its closing line; null when it does not close inside the item.
+ */
+function itemCode(lines: string[], from: number, marks: string, column: number) {
+  const body: string[] = [];
+  for (let i = from + 1; i < lines.length; i++) {
+    const text = lines[i].trim();
+    if (text && leading(lines[i]) < column) return null;
+    if (text.startsWith(marks) && text === marks[0].repeat(text.length)) {
+      // code set in as far as its closing fence loses that much, never more than its least indented line has
+      const cut = Math.max(column, Math.min(leading(lines[i]), ...body.filter((l) => l.trim()).map(leading)));
+      const code = body.map((l) => outdent(l, cut));
+      return { code: code.join('\n'), end: i };
+    }
+    body.push(lines[i]);
+  }
+  return null;
 }
 
 const LIST_RE = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
@@ -478,13 +524,16 @@ function renderListLevel(items: ListItem[], state: { i: number }, indent: number
     const task = item.text.match(/^\[( |x|X)\]\s+(.*)$/);
     let inner: string;
     let liAttr = '';
+    // what stands for the words of a task that holds only code
+    const words = task && item.code && task[2] === '&nbsp;' ? '' : (task?.[2] ?? '');
     if (task) {
       const checked = task[1].toLowerCase() === 'x';
       liAttr = ' data-task="1"';
-      inner = `<input type="checkbox" contenteditable="false"${checked ? ' checked' : ''}> ${formatInlineMarkdown(task[2])}`;
+      inner = `<input type="checkbox" contenteditable="false"${checked ? ' checked' : ''}> ${formatInlineMarkdown(words)}`;
     } else {
       inner = formatInlineMarkdown(item.text);
     }
+    inner += item.code ?? '';
     if (state.i < items.length && items[state.i].indent > indent) {
       inner += renderListLevel(items, state, items[state.i].indent);
     }
@@ -508,11 +557,6 @@ export function markdownToHtml(md: string): string {
   let inAlign: 'center' | 'right' | null = null;
   let alignContent: string[] = [];
 
-  const codeHtml = () => {
-    const cls = codeLang ? ` class="language-${escapeHtml(codeLang)}"` : '';
-    return `<pre><code${cls}>${escapeHtml(codeBlockContent.join('\n'))}</code></pre>`;
-  };
-
   /** Whether a `:::` line follows, so an align block opened on line `from` has an end. */
   const closesAlign = (from: number) => lines.slice(from + 1).some((l) => l.trim() === ':::');
 
@@ -523,7 +567,7 @@ export function markdownToHtml(md: string): string {
     const ticks = /^\s*(`{3,})(.*)$/.exec(line);
     if (ticks && (!inCodeBlock || (ticks[1].length >= fence && !ticks[2].trim()))) {
       if (inCodeBlock) {
-        htmlParts.push(codeHtml());
+        htmlParts.push(codeHtml(codeLang, codeBlockContent.join('\n')));
         codeBlockContent = [];
         inCodeBlock = false;
         codeLang = '';
@@ -670,18 +714,39 @@ export function markdownToHtml(md: string): string {
         const m = lines[i].match(LIST_RE);
         // an indented line of plain words goes on with the item above it
         // (not after a line that ends in a hard break, which joining would take away)
-        if (!m && items.length && /^\s{2,}[^\s>|#`:![<]/.test(lines[i]) && !/(?: {2}|\\)$/.test(lines[i - 1])) {
+        // (nor after its code block: joined to the words, it would move above the code)
+        const open = items.length && !items[items.length - 1].code;
+        if (!m && open && /^\s{2,}[^\s>|#`:![<]/.test(lines[i]) && !/(?: {2}|\\)$/.test(lines[i - 1])) {
           items[items.length - 1].text += ` ${lines[i].trim()}`;
           i++;
           continue;
         }
+        const last = items[items.length - 1];
+        const under = !m && last && !last.code ? ITEM_FENCE.exec(lines[i].trim()) : null;
+        if (under && !under[1] && leading(lines[i]) >= last.column) {
+          const block = itemCode(lines, i, under[2], leading(lines[i]));
+          if (block) {
+            last.code = codeHtml(under[3], block.code);
+            i = block.end + 1;
+            continue;
+          }
+        }
         if (!m || HR_RE.test(lines[i])) break;
-        items.push({
+        const item: ListItem = {
           indent: indentWidth(m[1]),
           ordered: /\d/.test(m[2]),
           text: m[3],
           number: parseInt(m[2], 10) || 1,
-        });
+          column: indentWidth(m[1]) + m[2].length + 1,
+        };
+        items.push(item);
+        const opened = ITEM_FENCE.exec(m[3]);
+        const block = opened ? itemCode(lines, i, opened[2], item.column) : null;
+        if (opened && block) {
+          item.text = opened[1] ?? '';
+          item.code = codeHtml(opened[3], block.code);
+          i = block.end;
+        }
         i++;
       }
       i--;
@@ -703,7 +768,7 @@ export function markdownToHtml(md: string): string {
     if (line.trim()) paragraphLine = i;
   }
 
-  if (inCodeBlock) htmlParts.push(codeHtml());
+  if (inCodeBlock) htmlParts.push(codeHtml(codeLang, codeBlockContent.join('\n')));
 
   return htmlParts.join('\n');
 }
@@ -860,12 +925,21 @@ export function htmlToMarkdown(root: HTMLElement): string {
       under = marker.length;
       const prefix = task ? `${marker}[${checkbox?.checked ? 'x' : ' '}] ` : marker;
       const text = Array.from(li.childNodes)
-        .filter((c) => !(c.nodeType === Node.ELEMENT_NODE && /^(ul|ol)$/i.test((c as HTMLElement).tagName)))
+        .filter((c) => !(c.nodeType === Node.ELEMENT_NODE && /^(ul|ol|pre)$/i.test((c as HTMLElement).tagName)))
         .map(serializeInline)
         .join('')
         .trim()
         .replace(/\n/g, ' ');
-      lines.push(`${indent}${prefix}${text}`);
+      // a code block stays in its item, its lines set in to the item's words
+      const code = Array.from(li.children)
+        .filter((c) => c.tagName === 'PRE')
+        .flatMap((c) => serializeBlock(c).trimEnd().split('\n'));
+      const inset = indent + ' '.repeat(marker.length);
+      // with no words and no box the block opens on the item's own line
+      // and a box needs words to be a box in the read view (GFM), so an invisible one stands for them
+      const first = text || (!code.length ? '' : task ? '&nbsp;' : (code.shift() ?? ''));
+      lines.push(`${indent}${prefix}${first}`);
+      lines.push(...code.map((line) => (line ? inset + line : line)));
       for (const child of Array.from(li.children)) {
         if (/^(ul|ol)$/i.test(child.tagName)) {
           const nested = serializeList(child as HTMLElement, indent + ' '.repeat(marker.length));

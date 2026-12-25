@@ -456,6 +456,7 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
               await addComment.mutateAsync({
                 id: idea.id,
                 body: linkOutsidePictures(`Cheapest test for “${assumption}”: ${test.trim()}`),
+                ai: true,
               });
               toast.success('Posted to comments');
             })
@@ -530,7 +531,9 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
           idea={idea}
           text={r.answer ?? ''}
           aiMember={r.member ?? status?.member ?? undefined}
-          onPostComment={() => addComment.mutateAsync({ id: idea.id, body: linkOutsidePictures(r.answer ?? '') })}
+          onPostComment={() =>
+            addComment.mutateAsync({ id: idea.id, body: linkOutsidePictures(r.answer ?? ''), ai: true })
+          }
           kept={turn.saved}
           onKeep={(change) => patch(turn.id, (t) => ({ saved: { ...t.saved, ...change } }))}
         />

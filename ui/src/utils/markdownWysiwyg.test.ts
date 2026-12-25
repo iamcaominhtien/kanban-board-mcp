@@ -144,6 +144,7 @@ describe('a mark written with its backslash (gh-428)', () => {
     ['brackets before an address in round ones', '\\[ext\\](link)', '[ext](link)'],
     ['a star and an underscore', 'a \\*b\\* c\\_d\\_', 'a *b* c_d_'],
     ['a backslash itself', 'C:\\\\temp', 'C:\\temp'],
+    ['round brackets', 'area \\(x\\) here', 'area (x) here'],
   ])('shows %s and saves what was written', (_what, md, shown) => {
     expect(both(md)).toEqual({ shown, saved: md });
   });
@@ -160,5 +161,63 @@ describe('a mark written with its backslash (gh-428)', () => {
     root.querySelector('[data-md-esc]')!.textContent = 'a *';
     expect(htmlToMarkdown(root)).toBe('a \\*not italic*');
     expect(both('[a](b\\)c)').saved).toBe('[a](b\\)c)');
+    const linked = 'see [a](/x\\(1\\)) and https://example.com/\\(y\\)';
+    expect(both(linked).saved).toBe(linked);
+  });
+});
+
+describe('a code block inside a list item (gh-428)', () => {
+  const trip = (md: string) => {
+    const root = document.createElement('div');
+    root.innerHTML = markdownToHtml(md);
+    return htmlToMarkdown(root);
+  };
+  const code = (md: string) => {
+    const root = document.createElement('div');
+    root.innerHTML = markdownToHtml(md);
+    return Array.from(root.querySelectorAll('li pre'), (p) => p.textContent);
+  };
+  const F = '```';
+  const js = 'function f() {\n    return 1;\n}';
+  const block = (inset: number) =>
+    js
+      .split('\n')
+      .map((l) => ' '.repeat(inset) + l)
+      .join('\n');
+
+  it.each([
+    ['on a numbered task, set to the item', `1. [ ] ${F}js\n${block(3)}\n   ${F}\n2. [ ] next`],
+    ['on a numbered task, set to the fence', `1. [ ] ${F}js\n${block(7)}\n       ${F}\n2. [ ] next`],
+    ['on a bulleted task', `- [ ] ${F}js\n${block(2)}\n  ${F}\n- [ ] next`],
+    ['on a plain item', `- ${F}js\n${block(2)}\n  ${F}\n- next`],
+    ['under the words of an item', `- [x] step\n  ${F}js\n${block(2)}\n  ${F}\n- [ ] next`],
+  ])('stays in its item %s', (_, md) => {
+    const source = `${md}\n\ntail`;
+    expect(code(source)).toEqual([js]);
+    const saved = trip(source);
+    expect(code(saved)).toEqual([js]);
+    expect(saved).toContain('next\n\ntail');
+    expect(trip(saved)).toBe(saved);
+  });
+
+  it('keeps the words after a code block after it', () => {
+    const md = `1. Run this:\n   ${F}sh\n   make\n   ${F}\n   Then check the log.\n2. Stop`;
+    const saved = trip(md);
+    expect(saved.indexOf('make')).toBeLessThan(saved.indexOf('Then check the log.'));
+    expect(saved.indexOf('Then check the log.')).toBeLessThan(saved.indexOf('Stop'));
+    expect(trip(saved)).toBe(saved);
+  });
+
+  it('keeps the tabs of code in an item', () => {
+    const md = `- a\n  ${F}\n  all:\n  \tcc x\n  ${F}`;
+    expect(trip(md)).toContain('\tcc x');
+  });
+
+  it('keeps a box over code a box for the read view', () => {
+    const md = `- [ ] ${F}\n  x\n  ${F}\n- [ ] next`;
+    const saved = trip(md);
+    expect(saved).toBe(`- [ ] &nbsp;\n  ${F}\n  x\n  ${F}\n- [ ] next`);
+    expect(trip(saved)).toBe(saved);
+    expect(markdownToHtml(saved)).not.toContain('nbsp');
   });
 });

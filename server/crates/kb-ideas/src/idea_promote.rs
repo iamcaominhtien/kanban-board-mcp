@@ -15,7 +15,7 @@ use kb_doctext::pystr::lstrip;
 use serde_json::{Map, Value, json};
 
 use crate::error::{Error, rule_error_with, value_error};
-use crate::idea_promoted::{PROMOTED_LABEL, earlier_ticket, keep_ticket_files, locked_idea_of, note};
+use crate::idea_promoted::{COPIED_LABEL, PROMOTED_LABEL, earlier_ticket, keep_ticket_files, locked_idea_of, note};
 use crate::idea_space::{self as space, IdeaRuleError};
 use crate::idea_ticket_view::check_item_id;
 use crate::idea_tickets::{DEFAULT_AUTHOR, add_trail, dumps, safe_json, select_ideas};
@@ -510,6 +510,8 @@ async fn promote_in_one_transaction(
                 if earlier.status == "wont_do" { "can still be restored" } else { "was already made from this idea" };
             let mut extra = Map::new();
             extra.insert("ticket_id".into(), json!(earlier.id));
+            // the field of the request that says yes
+            extra.insert("confirm_with".into(), json!("second_ticket"));
             return rule_error_with(
                 "second_ticket",
                 format!("{} {why}. Create a second ticket anyway?", earlier.id),
@@ -723,7 +725,13 @@ async fn relink_restored(session: &Session, ticket: &ticket::Model, now: &str) -
         None => None,
     };
     if let Some(why_not) = why_not {
-        note(&mut idea, &format!("{} was restored; not linked because {why_not}", ticket.id), now, &ticket.id);
+        // what was copied back when the ticket was dropped stays here, which nothing else on the screen says
+        let copied = safe_json(&idea.activity_trail).iter().any(|entry| {
+            entry["meta"]["ticket"] == ticket.id.as_str()
+                && entry["label"].as_str().is_some_and(|label| label.ends_with(COPIED_LABEL))
+        });
+        let files = if copied { ". A copy of its files stays on this idea" } else { "" };
+        note(&mut idea, &format!("{} was restored; not linked because {why_not}{files}", ticket.id), now, &ticket.id);
     } else {
         let before = idea.stage.clone();
         let stage = if ticket.status == "done" { "shipped" } else { "building" };

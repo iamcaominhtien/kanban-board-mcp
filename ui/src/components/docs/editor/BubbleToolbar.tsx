@@ -25,6 +25,8 @@ import { ListStartMenu } from './ribbon/menus';
 import { startPainter } from './ribbon/RichFormatting';
 import { useEditorEnv } from './context';
 import { LinkPanel, type LinkTargets } from './LinkPanel';
+import { usePreview } from '../../preview/PreviewContext';
+import { workspaceFileItem } from '../../preview/workspaceLinks';
 
 interface Props {
   editor: Editor;
@@ -219,6 +221,13 @@ export function BubbleToolbar({
   const hlValue =
     st?.highlight === 'off' || !st ? null : st.highlightColor === 'mixed' ? 'mixed' : (st.highlightColor ?? 'yellow');
   const link = st?.href ?? '';
+  const preview = usePreview();
+  const follow = () => {
+    // a workspace file's plain address answers raw data: it opens in the viewer
+    const file = workspaceFileItem(link);
+    if (file) preview.open([file]);
+    else window.open(link, '_blank', 'noopener,noreferrer');
+  };
 
   return (
     <BubbleMenu
@@ -280,7 +289,7 @@ export function BubbleToolbar({
               {link.replace(/^https?:\/\//, '')}
             </span>
             {SEP}
-            <Btn label="Open link" onClick={() => window.open(link, '_blank', 'noopener,noreferrer')}>
+            <Btn label="Open link" onClick={follow}>
               <Glyph name="open" size={15} />
             </Btn>
             <Btn label="Copy link" onClick={() => void navigator.clipboard?.writeText(link).catch(() => undefined)}>

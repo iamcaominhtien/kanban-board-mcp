@@ -190,6 +190,10 @@ async fn test_path_traversal_and_symlink_escape_rejected() {
         )
         .await;
     assert!(r.status == 400 && !tmp.path().join("evil.txt").exists(), "{}", r.text());
+    // a name longer than the file system takes is refused in plain words (N85)
+    let long = "a".repeat(300);
+    let r = c.post(&format!("/tickets/{tid}/workspace/folders"), json!({"path": long})).await;
+    assert_eq!((r.status, r.json()["detail"].clone()), (400, json!("The name is too long")), "{}", r.text());
     // symlinks are never listed
     let ws = c.get(&format!("/tickets/{tid}/workspace")).await.json();
     assert_eq!(ws["files"], json!([]));

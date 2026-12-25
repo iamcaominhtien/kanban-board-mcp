@@ -81,7 +81,9 @@ const LINK_MARK = '?link';
  */
 export function internalPageLink(href: string): { title: string; anchor: string | null } | null {
   const url = href.trim();
-  if (!url || url.startsWith('#') || url.startsWith('//') || url.includes('/uploads/')) return null;
+  if (!url || url.startsWith('#') || url.startsWith('//')) return null;
+  // files of the board, not pages
+  if (url.includes('/uploads/') || url.includes('/workspace/file?')) return null;
   if (/^[a-z][a-z0-9+.-]*:/i.test(url)) return null;
   const hash = url.indexOf('#');
   const path = (hash < 0 ? url : url.slice(0, hash)).split('?')[0];

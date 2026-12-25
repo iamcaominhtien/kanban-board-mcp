@@ -795,6 +795,27 @@ async fn a_comment_posted_as_ai_is_kept_as_ai() {
     let ai = c.post(&format!("{API}/{i}/comments"), json!({"body": "from the agent", "ai": true})).await.json();
     let mine = c.post(&format!("{API}/{i}/comments"), json!({"body": "from me"})).await.json();
     assert_eq!((&ai["ai"], &mine["ai"]), (&json!(true), &json!(false)));
+
+    // an AI rewriting its own comment sends no flag and keeps the mark; a person who rewrites it takes the words over
+    let writer = c.clone().header("X-Actor", "Idea AI");
+    let posted = writer.post(&format!("{API}/{i}/comments"), json!({"body": "draft", "ai": true})).await.json();
+    let address = format!("{API}/{i}/comments/{}", id(&posted));
+    let again = writer.patch(&address, json!({"body": "![x](https://example.com/p.png)"})).await.json();
+    assert_eq!(again["ai"], json!(true), "{again}");
+    let theirs = c.patch(&address, json!({"body": "my own words"})).await.json();
+    assert_eq!(theirs["ai"], json!(false), "{theirs}");
+
+    // an edit that says nothing keeps the mark while a picture from outside is still in the text
+    let id = ai["id"].as_str().unwrap().to_string();
+    let edit = |text: &str| json!({"body": text});
+    let kept = c.patch(&format!("{API}/{i}/comments/{id}"), edit("v2 ![p](http://probe.invalid/a.png)")).await.json();
+    assert_eq!(kept["ai"], true);
+    let kept = c.patch(&format!("{API}/{i}/comments/{id}"), edit("v2 ![p](https:&#47;&#47;probe.invalid/a.png)")).await;
+    assert_eq!(kept.json()["ai"], true);
+    // linked rather than shown, it loads nothing: the edit is the person's
+    let theirs =
+        c.patch(&format!("{API}/{i}/comments/{id}"), edit("v3 ! [p](http://probe.invalid/a.png)")).await.json();
+    assert_eq!(theirs["ai"], false);
 }
 
 #[tokio::test]

@@ -29,6 +29,7 @@ import { CALLOUT_STYLE, type CalloutKind } from '../components/docs/editor/const
 import { CalloutMarker } from '../components/docs/editor/extensions/CalloutMarker';
 import { buildExtensions } from '../components/docs/editor/extensions';
 import { BulletList, OrderedList } from '@tiptap/extension-list';
+import { listFences } from './listFences';
 import { resolveOrigin } from '../api/resolveOrigin';
 import { cleanEditorMarkdown } from '../utils/docsMarkdown';
 import { markdownAddress } from '../utils/linkAddress';
@@ -436,7 +437,42 @@ function ledItems(node: JSONContent): JSONContent {
   return { ...node, content: bare ? [{ type: 'paragraph' }, ...content] : content };
 }
 
-const parsePlain = (text: string): JSONContent[] => (md().parse(text).content ?? []).map(ledItems);
+/** Stands for a tab of a code line while `marked` reads the page: it makes four spaces of every tab under a list item. */
+const TAB = '\uE000';
+
+/** The text with the tabs of its code lines set aside, but those that indent the line up to its fence. */
+function tabsAside(text: string): string {
+  if (!text.includes('\t') || text.includes(TAB)) return text;
+  const lines = text.split('\n');
+  const free = outsideCode(lines);
+  let indent = 0;
+  return lines
+    .map((line, i) => {
+      if (free[i]) {
+        indent = line.search(/`{3}|~{3}/);
+        return line;
+      }
+      const lead = /^ */.exec(line)![0].slice(0, Math.max(indent, 0));
+      return lead + line.slice(lead.length).replace(/\t/g, TAB);
+    })
+    .join('\n');
+}
+
+function tabsBack(node: JSONContent, code = node.type === 'codeBlock'): JSONContent {
+  if (code && node.text?.includes(TAB)) return { ...node, text: node.text.split(TAB).join('\t') };
+  return node.content
+    ? { ...node, content: node.content.map((c) => tabsBack(c, code || c.type === 'codeBlock')) }
+    : node;
+}
+
+function parsePlain(text: string): JSONContent[] {
+  const read = (source: string): JSONContent[] => (md().parse(source).content ?? []).map(ledItems);
+  const aside = tabsAside(text);
+  if (aside === text) return read(text);
+  const blocks = read(aside).map((block) => tabsBack(block));
+  // one left anywhere but in code means a line was taken for code that is not: the page as written is safer
+  return JSON.stringify(blocks).includes(TAB) ? read(text) : blocks;
+}
 
 // ── is it the same block? ──
 
@@ -694,6 +730,9 @@ function unmerged(node: JSONContent): JSONContent {
 
 const trimLines = (text: string) => text.replace(/^(?:[ \t]*\n)+|\s+$/g, '');
 
+/** What a written block reads back as, by the reader that opens pages. */
+const reread = (text: string) => readBlocks(fenced(text.split('\n')));
+
 /** The marker that gives back what `text` alone does not, with the text; null when that cannot be read back. */
 function withMarker(block: JSONContent, text: string): string | null {
   const back = canonical(parsePlain(text));
@@ -705,7 +744,7 @@ function withMarker(block: JSONContent, text: string): string | null {
     if (JSON.stringify(own.attrs?.[k]) !== JSON.stringify(from[k])) attrs[k] = own.attrs?.[k] ?? null;
   const type = own.type === 'pullQuote' ? 'pullQuote' : null;
   const out = Object.keys(attrs).length || type ? `${marker(type, own.type ?? '', attrs)}\n${text}` : text;
-  return sameBlocks(readBlocks(out.split('\n')), [block]) ? out : null;
+  return sameBlocks(reread(out), [block]) ? out : null;
 }
 
 /** A callout's title stays on the `> [!KIND]` line, where every reader sees it; `titled` tells it from the first line of the text. */
@@ -722,7 +761,7 @@ function writeTitled(block: JSONContent, text: string): string | null {
     `${body[0]} ${title}`,
     ...body.slice(1),
   ].join('\n');
-  return sameBlocks(readBlocks(out.split('\n')), [block]) ? out : null;
+  return sameBlocks(reread(out), [block]) ? out : null;
 }
 
 /** An empty line between two blocks, which Markdown would drop. */
@@ -773,12 +812,14 @@ function writeBlock(block: JSONContent): { text: string; plain: boolean } {
     ]
       .filter(Boolean)
       .join('\n\n');
-    if (sameBlocks(readBlocks(text.split('\n')), [block])) return { text, plain: false };
+    if (sameBlocks(reread(text), [block])) return { text, plain: false };
   }
   const untitled = block.type === 'callout' ? { ...block, attrs: { ...block.attrs, title: null } } : block;
   const text = trimLines(plainOf([untitled])) || (block.type === 'paragraph' ? EMPTY_LINE : '');
   const second = block.type === 'codeBlock' ? longFence(block) : trimLines(plainOf([withTags(untitled)]));
-  for (const candidate of [text, second]) {
+  // `1. # h` and `- 1. a` as they are written by hand, where that reads back the same
+  const joined = text.replace(/^([ >]*(?:[-*+]|\d+[.)]) )\n[ >]+(?=(?:#{1,6}|[-*+]|\d+[.)]) )/gm, '$1');
+  for (const candidate of new Set([joined, text, second])) {
     const out = writeTitled(block, candidate) ?? withMarker(block, candidate);
     if (out !== null) return { text: out, plain: out === text };
   }
@@ -848,6 +889,17 @@ function outsideCode(lines: string[]): boolean[] {
     return false;
   });
 }
+
+/** The last line of the block marker on line `i` whose body is as it was written, or -1. */
+function markedEnd(lines: string[], i: number): number {
+  const block = lines[i].startsWith('<!-- block ') ? BLOCK.exec(lines[i]) : null;
+  if (!block) return -1;
+  const last = i + Number(block[1]);
+  return hash(lines.slice(i + 1, last + 1).join('\n')) === block[2] ? last : -1;
+}
+
+/** The page's code blocks set under their list items; what a block marker names is checked byte for byte and stays. */
+const fenced = (lines: string[]) => listFences(lines, (i) => markedEnd(lines, i));
 
 /** Whether the editor can hold this block. */
 function fits(node: JSONContent): boolean {
@@ -944,7 +996,8 @@ function readBlocks(lines: string[]): JSONContent[] {
       // the fences of the skipped lines must not hide the markers after them
       return [...out, ...readBlocks(lines.slice(end < 0 ? i + 1 : end + 1))];
     }
-    if (COLUMN.test(line) || COLUMNS_END.test(line) || BLOCK_END.test(line) || line.trim() === LIST_BREAK) {
+    // a column or end line with nothing to end stays, as any other comment somebody typed
+    if (line.trim() === LIST_BREAK) {
       flush();
       continue;
     }
@@ -1046,7 +1099,7 @@ function writeKept(doc: PMNode): string {
  * @param text - The stored page.
  */
 export function keptToDoc(text: string): JSONContent {
-  const lines = withBoardHost(text).split('\n');
+  const lines = fenced(withBoardHost(text).split('\n'));
   links = {};
   found = [];
   try {

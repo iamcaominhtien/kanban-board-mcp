@@ -82,6 +82,14 @@ async fn need_own_entry(session: &Session, idea_id: &str, entry_id: &str, words:
     Ok(())
 }
 
+/// Whether the text holds anything that shows a picture or a player. Its address is not read: Markdown decodes
+/// entities and escapes there, so an outside host can be written in many ways.
+fn holds_picture(body: &str) -> bool {
+    let body = body.to_ascii_lowercase();
+    let embeds = ["![", "<img", "<picture", "<source", "<video", "<audio", "<iframe", "<image"];
+    embeds.iter().any(|mark| body.contains(mark))
+}
+
 /// Edit a comment.
 pub(super) async fn patch_comment(
     Path((idea_id, comment_id)): Path<(String, String)>,
@@ -89,7 +97,18 @@ pub(super) async fn patch_comment(
 ) -> ApiResult<Json<Map<String, Value>>> {
     let session = kb_db::session();
     need_own_comment(&session, &idea_id, &comment_id).await?;
-    let c = space::edit_comment(&session, &idea_id, &comment_id, &body.body).await.map_err(caught)?;
+    // an AI member rewriting its comment says no flag: who it is does
+    let idea = idea_ticket::Entity::find_by_id(idea_id.as_str()).one(&session).await?;
+    let projects: Vec<&str> = idea.as_ref().and_then(|idea| idea.project_id.as_deref()).into_iter().collect();
+    let name = actor();
+    // a person's edit takes the AI mark off, but not while the text still holds a picture from outside: without the
+    // mark it would load unasked, and it may be the AI's
+    let found = idea_comment::Entity::find_by_id(comment_id.as_str()).one(&session).await?;
+    let ai = body.ai
+        || BUILT_IN_AI.contains(&name.as_str())
+        || is_ai_actor(&session, &projects, &name).await?
+        || (found.is_some_and(|found| found.ai) && holds_picture(&body.body));
+    let c = space::edit_comment(&session, &idea_id, &comment_id, &body.body, ai).await.map_err(caught)?;
     events::publish("invalidate", &[]).await;
     Ok(Json(comment(&c)))
 }

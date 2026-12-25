@@ -96,6 +96,19 @@ async fn the_service_functions_the_tools_call() {
     let shown_now = workspace::get_ticket_workspace(&session, "IDEA-10").await.unwrap().unwrap();
     assert_eq!((&shown_now["exists"], &shown_now["made"]), (&json!(false), &json!(true)));
 
+    // a refusal because of a link says so, and does not blame the name that was typed (N85)
+    #[cfg(unix)]
+    {
+        std::fs::create_dir_all(root.join("IDEA-10")).unwrap();
+        std::os::unix::fs::symlink(root.join(".made"), root.join("IDEA-10").join("out")).unwrap();
+        let refused = workspace::save_text(&session, "IDEA-10", "out/n.md", "x".to_string(), true).await;
+        let why = refused.expect_err("refused").to_string();
+        assert_eq!(why, "A link on that path leads outside the workspace folder");
+    }
+    let long = "a".repeat(300);
+    let refused = workspace::save_text(&session, "IDEA-10", &long, "x".to_string(), true).await;
+    assert!(refused.is_err(), "a name the file system cannot hold");
+
     // brief: nothing is created, files come newest first, at most `limit`
     let brief = workspace::brief(&session, "WS-2", 20).await.unwrap().unwrap();
     assert_eq!(

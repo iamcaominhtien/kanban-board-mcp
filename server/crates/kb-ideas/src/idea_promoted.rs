@@ -34,6 +34,9 @@ pub(crate) fn promotions(idea: &idea_ticket::Model) -> Vec<Promotion> {
         .collect()
 }
 
+/// How the activity entry about files taken back from a ticket ends.
+pub(crate) const COPIED_LABEL: &str = "copied to this idea's workspace";
+
 /// The idea `ticket` was made from and the promotion that made it; None for a ticket that no Promote made (a
 /// sub-ticket of a split carries `from_idea_id` too) or whose idea is gone.
 pub(crate) async fn promotion_of(
@@ -102,13 +105,29 @@ pub async fn keep_ticket_files(session: &Session, ticket: &ticket::Model) -> Res
         let Some(idea) = locked_idea_of(session, ticket).await.map_err(failed)? else { return Ok(()) };
         let mut changed = idea.clone();
         let files = if copied == 1 { "file" } else { "files" };
-        let label = format!("{copied} {files} of {} copied to this idea's workspace", ticket.id);
+        let label = format!("{copied} {files} of {} {COPIED_LABEL}", ticket.id);
         let mut meta = Map::new();
         meta.insert("ticket".into(), json!(ticket.id));
         add_trail(&mut changed, &label, &time::now_iso(), Some("system"), None, Some(meta), false);
         save_model(session, &idea, changed).await.map_err(|error| error.to_string())?;
     }
     Ok(())
+}
+
+/// Whether [`keep_ticket_files`] could copy the files of `ticket`, found out without writing anything.
+///
+/// # Errors
+/// The reason in words for a person, when it could not.
+pub async fn check_ticket_files(session: &Session, ticket: &ticket::Model) -> Result<(), String> {
+    let Some((idea, promotion)) = promotion_of(session, ticket).await.map_err(|error| error.to_string())? else {
+        return Ok(());
+    };
+    if matches!(promotion.workspace.as_deref(), Some("copy" | "leave")) {
+        return Ok(());
+    }
+    kb_board::workspace::can_keep_copy(session, &ticket.id, &idea.id, &ticket.id)
+        .await
+        .map_err(|error| error.to_string())
 }
 
 /// An activity entry about a ticket that does not move the idea, written by the system.

@@ -1934,7 +1934,9 @@ button.is-tcard:focus-visible {
   color: #a93422;
 }
 .is-no-answer .is-btn {
-  margin-top: 8px;
+  margin: 8px 8px 0 0;
+  /* a button with an icon has another baseline: without this the two stand 2px apart */
+  vertical-align: top;
 }
 
 /* the list is wider while it carries advice, as on the board */

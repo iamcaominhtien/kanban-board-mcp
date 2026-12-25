@@ -3,6 +3,7 @@
 
 pub mod block;
 pub mod build;
+mod fences;
 pub mod html;
 pub mod inline;
 pub mod token;

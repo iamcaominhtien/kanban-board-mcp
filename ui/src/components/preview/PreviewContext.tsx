@@ -1,9 +1,20 @@
-import { createContext, lazy, Suspense, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  lazy,
+  Suspense,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react';
 import { uploadUrl } from '../../api/tickets';
 import { SketchOwnerContext, type SketchOwner } from '../sketch/SketchContext';
 import { CanvasOwnerContext, type CanvasOwner } from '../canvas/CanvasContext';
 import { cleanDisplayFileName, getFileExtension } from '../../utils/fileIcons';
 import type { PreviewItem } from './types';
+import { workspaceFileItem } from './workspaceLinks';
 
 const PreviewViewer = lazy(() => import('./PreviewViewer'));
 
@@ -57,6 +68,25 @@ export function PreviewProvider({ children }: { children: ReactNode }) {
     [],
   );
   const api = useMemo(() => ({ open }), [open]);
+  // a link to a workspace file written by hand, wherever it is drawn (description, comment, page)
+  useEffect(() => {
+    const follow = (e: MouseEvent) => {
+      if (e.button > 1 || !(e.target instanceof Element)) return;
+      const link = e.target.closest('a[href]');
+      // in an editor a click places the caret
+      if (!link || link.hasAttribute('download') || link.closest('[contenteditable="true"]')) return;
+      const item = workspaceFileItem(link.getAttribute('href') ?? '');
+      if (!item) return;
+      e.preventDefault();
+      open([item]);
+    };
+    document.addEventListener('click', follow, true);
+    document.addEventListener('auxclick', follow, true);
+    return () => {
+      document.removeEventListener('click', follow, true);
+      document.removeEventListener('auxclick', follow, true);
+    };
+  }, [open]);
   return (
     <PreviewContext.Provider value={api}>
       {children}

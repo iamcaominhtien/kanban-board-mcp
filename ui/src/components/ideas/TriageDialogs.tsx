@@ -271,7 +271,10 @@ export function IdeaProjectDialog({
           <ProjectSelect
             autoFocus
             value={picked}
-            onChange={setPicked}
+            onChange={(project) => {
+              setPicked(project);
+              setError(null); // what was refused was about the other project
+            }}
             label={first ? 'Project' : 'To'}
             noneLabel={first ? 'Choose a project…' : undefined}
           />
@@ -522,7 +525,14 @@ export function KeepDialog({ idea, onClose, onDone }: DialogProps) {
     >
       <div className="is-field">
         <span className="is-dlg-label">Project</span>
-        <ProjectSelect dot value={projectId} onChange={setProjectId} />
+        <ProjectSelect
+          dot
+          value={projectId}
+          onChange={(project) => {
+            setProjectId(project);
+            setError(null); // what was refused was about the other project
+          }}
+        />
         {cannotEdit && (
           <span role="alert" className="is-dlg-caution">
             You can only view that project: after Keep you cannot change this idea, or move it back.

@@ -1,19 +1,33 @@
 import { Node, mergeAttributes } from '@tiptap/core';
+import { Selection } from '@tiptap/pm/state';
 import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from '@tiptap/react';
 import { SketchEmbed } from '../../../sketch/SketchEmbed';
 import { SKETCH_LINE } from '../../../sketch/sketchRefs';
 import { dataOnly } from '../../../../richdoc/extensions/attr';
 
-function SketchView({ node, updateAttributes, editor }: NodeViewProps) {
+function SketchView({ node, updateAttributes, editor, getPos }: NodeViewProps) {
   const { id, label } = node.attrs as { id: string; label: string };
+  // back from the drawing, typing goes on under it: into the next line of text, never over a drawing
+  const caretUnder = () => {
+    const pos = getPos();
+    if (pos === undefined) return;
+    const next = Selection.findFrom(editor.state.doc.resolve(pos + node.nodeSize), 1, true);
+    if (next) editor.commands.focus(next.from);
+  };
   return (
     <NodeViewWrapper className="dk-sketch" contentEditable={false} data-sketch={id}>
       <SketchEmbed
         id={id}
         label={label}
         readOnly={!editor.isEditable}
-        onReplace={(newId, newTitle) => updateAttributes({ id: newId, label: newTitle })}
-        onChanged={(s) => s.title !== label && updateAttributes({ label: s.title })}
+        onReplace={(newId, newTitle) => {
+          updateAttributes({ id: newId, label: newTitle });
+          caretUnder();
+        }}
+        onChanged={(s) => {
+          if (s.title !== label) updateAttributes({ label: s.title });
+          caretUnder();
+        }}
       />
     </NodeViewWrapper>
   );

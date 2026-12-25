@@ -41,6 +41,8 @@ describe('Ask AI about an idea', () => {
     open();
     screen.getByText(/Posted to comments/);
     expect(post).toHaveBeenCalledTimes(1);
+    // the comment is marked as the AI's words
+    expect(post).toHaveBeenCalledWith(expect.objectContaining({ ai: true }));
   });
 
   it.each([

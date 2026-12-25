@@ -79,8 +79,11 @@ describe('before an idea is moved or merged (gh-428)', () => {
     const move = screen.getByRole<HTMLButtonElement>('button', { name: 'Move idea' });
     fireEvent.click(move);
     expect((await screen.findByText(/after the move you cannot change/)).textContent).toBeTruthy();
+    expect(screen.getByText('You can only view it.')).toBeTruthy();
     fireEvent.change(screen.getByRole('combobox', { name: 'To' }), { target: { value: 'p3' } });
     expect(screen.queryByText(/after the move you cannot change/)).toBeNull();
+    // the refusal was about the other project
+    expect(screen.queryByText('You can only view it.')).toBeNull();
     fireEvent.click(move);
     await waitFor(() => expect(http.put).toHaveBeenCalledTimes(2));
     expect(http.put.mock.calls[1][1]).toEqual({ projectId: 'p3' });

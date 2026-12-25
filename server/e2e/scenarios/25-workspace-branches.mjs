@@ -180,6 +180,42 @@ export default {
       const got = fs.readFileSync(await dl.path(), 'utf8');
       if (got !== 'quarterly numbers') throw new Error(`downloaded content: ${got}`);
     });
+    await s.step('a workspace file link typed by hand in the description opens the viewer, not raw data (gh-428)', async () => {
+      const link = '[the report](/tickets/ALP-1/workspace/file?path=report.txt)';
+      const set = await p.request.patch(`${new URL(s.server.base).origin}/tickets/ALP-1`, { data: { description: link } });
+      if (!set.ok()) throw new Error(`could not write the description: ${set.status()}`);
+      await dlg().getByRole('button', { name: 'Close', exact: true }).click();
+      await openTicket(s, 'ALP-1');
+      const tabs = p.context().pages().length;
+      await dlg().getByRole('link', { name: 'the report' }).click();
+      await p.getByText('quarterly numbers').waitFor();
+      if (p.context().pages().length !== tabs) throw new Error('the link opened a new browser tab');
+      await p.keyboard.press('Escape');
+      await p.getByText('quarterly numbers').waitFor({ state: 'detached' });
+      await tab('Workspace').click();
+    });
+    await s.step('editing a description keeps a code block inside its task (gh-428)', async () => {
+      const base = new URL(s.server.base).origin;
+      const description = '1. [ ] ```js\n   const one = 1;\n   ```\n2. [ ] next\n\ntail';
+      const set = await p.request.patch(`${base}/tickets/ALP-1`, { data: { description } });
+      if (!set.ok()) throw new Error(`could not write the description: ${set.status()}`);
+      await dlg().getByRole('button', { name: 'Close', exact: true }).click();
+      await openTicket(s, 'ALP-1');
+      await dlg().getByRole('button', { name: 'Edit description' }).click();
+      const box = dlg().locator('[contenteditable="true"]').first();
+      await box.getByText('tail', { exact: true }).click();
+      await p.keyboard.press('End');
+      await p.keyboard.type('x');
+      await dlg().getByRole('heading', { level: 2 }).click();
+      let saved = '';
+      for (let i = 0; i < 40 && !saved.includes('tailx'); i += 1) {
+        await p.waitForTimeout(250);
+        saved = (await (await p.request.get(`${base}/tickets/ALP-1`)).json()).description;
+      }
+      const want = '1. [ ] \n   ```js\n   const one = 1;\n   ```\n2. [ ] next\n\ntailx';
+      if (saved !== want) throw new Error(`saved as ${JSON.stringify(saved)}`);
+      await tab('Workspace').click();
+    });
     await s.step('Copy path puts the folder path on the clipboard', async () => {
       await dlg().getByRole('button', { name: 'Copy path' }).click();
       await dlg().getByTitle('Copied!').waitFor();
