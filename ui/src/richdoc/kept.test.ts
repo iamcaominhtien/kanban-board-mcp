@@ -409,3 +409,28 @@ describe('a code block opened on the line of a task box (gh-428)', () => {
     expect(write(keptToDoc(md))).toBe(md);
   });
 });
+
+describe('plain Markdown survives a save (gh-428)', () => {
+  const save = (md: string) => write(keptToDoc(md));
+
+  it.each([
+    ['tabs in code under a numbered item', '1. step\n   ```\n   a\tb\n   \tc\n   ```'],
+    ['tabs in code under a bullet', '- step\n  ```\n  a\tb\n  ```'],
+    ['a heading on the line of a number', '1. # h\n2. z'],
+    ['a bullet on the line of a number', '1. - a\n2. z'],
+    ['numbers on the line of a bullet', '- 1. one\n  2. two'],
+    ['the same in a quote', '> - 1. one\n>   2. two'],
+    [
+      'column and end lines with nothing to end',
+      'Type <!-- column --> to start.\n\n<!-- column -->\n\n<!-- /block -->\n\n<!-- /columns -->',
+    ],
+  ])('keeps %s byte for byte', (_, md) => {
+    expect(save(md)).toBe(md);
+  });
+
+  it('keeps the level of a list under an empty number', () => {
+    const saved = save('1.\n   - child\n2. after');
+    expect(saved).toBe('1. - child\n2. after');
+    expect(save(saved)).toBe(saved);
+  });
+});

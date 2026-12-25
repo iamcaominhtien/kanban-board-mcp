@@ -436,7 +436,34 @@ function ledItems(node: JSONContent): JSONContent {
   return { ...node, content: bare ? [{ type: 'paragraph' }, ...content] : content };
 }
 
-const parsePlain = (text: string): JSONContent[] => (md().parse(text).content ?? []).map(ledItems);
+/** Stands for a tab of a code line while `marked` reads the page: it makes four spaces of every tab under a list item. */
+const TAB = '\uE000';
+
+/** The text with the tabs of its code lines set aside, but those that indent the line up to its fence. */
+function tabsAside(text: string): string {
+  if (!text.includes('\t') || text.includes(TAB)) return text;
+  const lines = text.split('\n');
+  const free = outsideCode(lines);
+  let indent = 0;
+  return lines
+    .map((line, i) => {
+      if (free[i]) {
+        indent = line.search(/`{3}|~{3}/);
+        return line;
+      }
+      const lead = /^ */.exec(line)![0].slice(0, Math.max(indent, 0));
+      return lead + line.slice(lead.length).replace(/\t/g, TAB);
+    })
+    .join('\n');
+}
+
+function tabsBack(node: JSONContent): JSONContent {
+  if (node.text?.includes(TAB)) return { ...node, text: node.text.split(TAB).join('\t') };
+  return node.content ? { ...node, content: node.content.map(tabsBack) } : node;
+}
+
+const parsePlain = (text: string): JSONContent[] =>
+  (md().parse(tabsAside(text)).content ?? []).map(ledItems).map(tabsBack);
 
 // ── is it the same block? ──
 
@@ -778,7 +805,9 @@ function writeBlock(block: JSONContent): { text: string; plain: boolean } {
   const untitled = block.type === 'callout' ? { ...block, attrs: { ...block.attrs, title: null } } : block;
   const text = trimLines(plainOf([untitled])) || (block.type === 'paragraph' ? EMPTY_LINE : '');
   const second = block.type === 'codeBlock' ? longFence(block) : trimLines(plainOf([withTags(untitled)]));
-  for (const candidate of [text, second]) {
+  // `1. # h` and `- 1. a` as they are written by hand, where that reads back the same
+  const joined = text.replace(/^([ >]*(?:[-*+]|\d+[.)]) )\n[ >]+(?=(?:#{1,6}|[-*+]|\d+[.)]) )/gm, '$1');
+  for (const candidate of new Set([joined, text, second])) {
     const out = writeTitled(block, candidate) ?? withMarker(block, candidate);
     if (out !== null) return { text: out, plain: out === text };
   }
@@ -961,7 +990,8 @@ function readBlocks(lines: string[]): JSONContent[] {
       // the fences of the skipped lines must not hide the markers after them
       return [...out, ...readBlocks(lines.slice(end < 0 ? i + 1 : end + 1))];
     }
-    if (COLUMN.test(line) || COLUMNS_END.test(line) || BLOCK_END.test(line) || line.trim() === LIST_BREAK) {
+    // a column or end line with nothing to end stays, as any other comment somebody typed
+    if (line.trim() === LIST_BREAK) {
       flush();
       continue;
     }
