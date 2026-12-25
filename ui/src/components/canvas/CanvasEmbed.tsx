@@ -95,7 +95,7 @@ export function CanvasEmbed({ id, label, boardId, pageId, small, readOnly, onRep
   const board = boardId ? doc.boards.find((b) => b.id === boardId) : undefined;
   const missingBoard = !!boardId && !board;
   const canEdit = api.available && c.canEdit && !readOnly;
-  const view = () => api.openViewer({ id: c.id, boardId: board?.id, pageId });
+  const view = () => api.present({ id: c.id, boardId: board?.id, pageId });
   const edit = async () => {
     const r = await api.openCanvas({
       ownerKind: c.ownerKind,
@@ -321,12 +321,12 @@ export function CanvasChip({ id, label, boardId }: ChipProps) {
       data-testid="canvas-chip"
       onClick={(e) => {
         e.stopPropagation();
-        api.openViewer({ id, boardId });
+        api.present({ id, boardId });
       }}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
-          api.openViewer({ id, boardId });
+          api.present({ id, boardId });
         }
       }}
     >

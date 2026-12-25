@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import type { CanvasDoc } from '../../api/canvases';
 import { BoardFrame, boardThumbUrl } from './BoardFrame';
 import { arrowLine, boundsOf, type Rect } from './planeMath';
+import { orderedPages } from './shell/names';
 import styles from './Canvas.module.css';
 
 export const NOTE_BG: Record<string, string> = {
@@ -28,8 +29,8 @@ interface Props {
   names?: boolean;
   /** Plain picture without the dotted plane (a board alone). */
   bare?: boolean;
-  /** Draw each page live in its frame (a few boards, a card in a text); false uses the pictures. */
-  live?: boolean;
+  /** Draw each page live in its frame (up to 8, or up to the number given); false uses the pictures. */
+  live?: boolean | number;
   /** Let the live pages take clicks and keys (a single frame in a text: its 3D view turns, its buttons work). */
   interactive?: boolean;
 }
@@ -60,7 +61,7 @@ export function CanvasStatic({
   live,
   interactive,
 }: Props) {
-  const page = pageId ?? doc.pages[0]?.id;
+  const page = pageId ?? orderedPages(doc.pages)[0]?.id;
   const items = useMemo(() => {
     const boards = doc.boards.filter((b) => (boardId ? b.id === boardId : b.page === page));
     const notes = boardId ? [] : doc.notes.filter((n) => n.page === page);
@@ -99,7 +100,8 @@ export function CanvasStatic({
   const h = Math.round(box.h * scale + pad * 2);
   const shift = Math.round((w - inner) / 2);
   const at = (x: number, y: number) => ({ left: (x - box.x) * scale + pad + shift, top: (y - box.y) * scale + pad });
-  const drawLive = !!live && items.boards.length <= 8 && scale >= 0.12;
+  const drawLive =
+    typeof live === 'number' ? items.boards.length <= live : !!live && items.boards.length <= 8 && scale >= 0.12;
   const byId = new Map<string, Rect>([
     ...items.boards.map((b) => [b.id, { x: b.x, y: b.y, w: b.w, h: b.h }] as [string, Rect]),
     ...items.notes.map((n) => [n.id, { x: n.x, y: n.y, w: n.w, h: n.h }] as [string, Rect]),
@@ -145,6 +147,15 @@ export function CanvasStatic({
           );
         })}
       </svg>
+      {names &&
+        items.boards.map((b) => {
+          const { left, top } = at(b.x, b.y);
+          return (
+            <div key={b.id} className={styles.sBoardName} style={{ left, top: top - 19, maxWidth: b.w * scale }}>
+              {b.name}
+            </div>
+          );
+        })}
       {items.boards.map((b) => (
         <div
           key={b.id}
@@ -152,14 +163,6 @@ export function CanvasStatic({
           style={{ ...at(b.x, b.y), width: b.w * scale, height: b.h * scale }}
           data-board={b.id}
         >
-          {names && (
-            <div className={styles.sBoardName} style={{ top: -19, fontSize: Math.max(10, 11.5) }}>
-              {b.name}
-              <span>
-                {Math.round(b.w)} x {Math.round(b.h)}
-              </span>
-            </div>
-          )}
           {drawLive ? (
             <BoardFrame canvasId={canvasId} board={b} scale={scale} live interactive={interactive} />
           ) : (

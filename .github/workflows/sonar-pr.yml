@@ -31,15 +31,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      # all commits, so Sonar knows what is new; the old files themselves are left out
+      # All commits, so Sonar knows what is new, and the whole of them: the scanner reads old contents to tell who wrote
+      # each line and cannot fetch them itself. A sparse checkout leaves them out too, and a large pull request then
+      # fails with "Missing blob".
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          filter: blob:none
-          sparse-checkout: |
-            server
-            ui
-            desktop
       # The files replace the folders of sonar-project.properties; what is a test is still told by its patterns there.
       # This also fetches main's side of the change, which Sonar compares with.
       - name: Read only the files that changed

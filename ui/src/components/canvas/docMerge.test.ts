@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { CanvasBoard, CanvasDoc } from '../../api/canvases';
-import { cloneDoc, differingIds, mergeAfterSave } from './docMerge';
+import { changedPages, cloneDoc, differingIds, mergeAfterSave } from './docMerge';
 
 const b = (id: string, x: number, rev = 1): CanvasBoard => ({
   id,
@@ -69,7 +69,7 @@ test('which items differ between two planes', () => {
   expect(differingIds(a, c).sort()).toEqual(['b_2', 'b_3']);
 });
 
-test('an undone plane is saved with the revisions the server holds now, and cannot bring back a deleted board', async () => {
+test('an undone plane is saved with the revisions the server holds now; what was deleted carries none', async () => {
   const { rebaseRevs } = await import('./docMerge');
   const old = doc([b('b_1', 0, 2), b('b_2', 0, 2)]);
   old.notes.push({
@@ -85,7 +85,58 @@ test('an undone plane is saved with the revisions the server holds now, and cann
     rev: 2,
   });
   const base = doc([b('b_1', 50, 9)]); // b_2 was deleted and saved; the note never existed on the server
-  const out = rebaseRevs(old, base);
-  expect(out.boards.map((x) => [x.id, x.rev])).toEqual([['b_1', 9]]);
+  const out = rebaseRevs(old, base, base);
+  expect(out.boards.map((x) => [x.id, x.rev])).toEqual([
+    ['b_1', 9],
+    ['b_2', undefined], // the server still has its content and brings it back
+  ]);
   expect(out.notes[0].rev).toBeUndefined(); // saved again as a new note
+});
+
+test('undoing a move keeps the older revision of words typed over what somebody else wrote', async () => {
+  const { rebaseRevs } = await import('./docMerge');
+  const base = doc([b('b_1', 0, 9)]); // theirs
+  const shown = doc([b('b_1', 40, 5)]); // mine, typed on the form before theirs, and then moved
+  const out = rebaseRevs(doc([b('b_1', 10, 5)]), base, shown);
+  expect(out.boards[0].rev).toBe(5);
+  // taken back all the way to what the server holds: nothing is left to ask about
+  expect(rebaseRevs(doc([b('b_1', 0, 5)]), base, shown).boards[0].rev).toBe(9);
+});
+
+test('a reload keeps the older revision of an unsaved item, so the person is still asked', () => {
+  const base = doc([b('b_1', 0, 9)]);
+  const out = mergeAfterSave(doc([b('b_1', 0, 9)]), base, doc([b('b_1', 10, 5)]));
+  expect(out.boards[0]).toMatchObject({ x: 10, rev: 5 });
+});
+
+test('the pages a step changed, also when it took something away', () => {
+  const was = doc([b('b_1', 0), { ...b('b_2', 0), page: 'p_2' }]);
+  expect(changedPages(was, doc([b('b_1', 0)]))).toEqual(['p_2']);
+  expect(changedPages(doc([b('b_1', 0)]), was)).toEqual(['p_2']);
+  expect(changedPages(was, was)).toEqual([]);
+});
+
+const note = (text: string, x: number, rev: number) =>
+  ({ id: 'n_1', page: 'p_1', x, y: 0, w: 160, h: 100, text, color: 'yellow', by: 'U', rev }) as const;
+const withNote = (text: string, x: number, rev: number) => ({ ...doc([]), notes: [note(text, x, rev)] }) as CanvasDoc;
+
+test('what somebody else changed stays when I changed something else of the same item during a save', () => {
+  const merged = mergeAfterSave(withNote('theirs', 0, 5), withNote('old', 0, 1), withNote('old', 40, 1));
+  expect(merged.notes).toEqual([note('theirs', 40, 5)]);
+});
+
+test('when we both changed the same words mine wait with the old revision, so the save asks', () => {
+  const merged = mergeAfterSave(withNote('theirs', 0, 5), withNote('old', 0, 1), withNote('mine', 0, 1));
+  expect(merged.notes).toEqual([note('mine', 0, 1)]);
+});
+
+test('what my own save wrote is not taken for somebody else’s change', () => {
+  // the server tidied the words I sent, and I typed on while it did
+  const merged = mergeAfterSave(
+    withNote('one', 0, 5),
+    withNote('one ', 0, 1),
+    withNote('one two', 0, 1),
+    new Set(['n_1']),
+  );
+  expect(merged.notes).toEqual([note('one two', 0, 5)]);
 });

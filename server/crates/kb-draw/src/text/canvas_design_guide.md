@@ -103,6 +103,9 @@ One `tokens.css` copied into every frame (or one `:root` block), and nothing in 
   offline, long text.
 - Text contrast at least 4.5:1 (3:1 from 24 px); grey captions and white text on a fill fail most often. Colours told
   apart differ in lightness, not only hue. Never colour alone for a state: add an icon or a word. Visible focus.
+- **Join the screens into a flow:** put `data-kb-link="<board_id>"` on the button or link a person would press, with the
+  id of the frame it leads to (docs_read(canvas) lists them; canvas_create returns them). Present goes there on a click,
+  on any page. It is plain HTML: no script, and no `href` to another frame's file.
 
 ## 7. The canvas is a design document
 
@@ -153,6 +156,10 @@ A small, targeted change (a word, a colour, one element) changes only that: ever
 exactly as it is. If a broader change would help, finish what was asked and **suggest** the rest. A redesign or a new
 direction is different: then make the substantial changes. Follow the design's own vocabulary when you add to it.
 
+What a person set in the editor travels in the frame's own page; send it back with its element in every update:
+`data-kb-link` (the frame it goes to in Present), `data-kb-name` (the name given to an element) and `data-kb-locked`
+(the element is locked: leave it exactly as it is).
+
 ## 10. Check before you send
 
 1. Squint: on each screen, are the title and the main action what you see first?
@@ -193,4 +200,5 @@ returned `markdown` line on its own line in that ticket or page (`manage_ticket`
   `rev` has not changed). Always reuse existing `var(--token)` CSS variables and `<ds-...>` custom elements instead of
   hardcoding hex colors or duplicating markup. When creating a new reusable component or updating Foundation tokens,
   update the Design System at the source via `docs_write(action="canvas_design_system", canvas_id=..., data=...)` so
-  every board on the canvas updates automatically.
+  every board on the canvas updates automatically. Put the `rev` you read in `data` as `base_rev`: the save is then
+  refused, instead of replacing it, when someone else saved since.

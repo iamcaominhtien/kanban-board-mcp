@@ -3,7 +3,8 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import type { CanvasBoard } from '../../api/canvases';
 import { animationInfo, cleanSvg, ditherToPalette, fileStem, frameSource, liveAnimation } from './boardCapture';
-import { BoardMenu } from './EditorParts';
+import { downloadEntry } from './shell/menus';
+import { PopMenu } from './shell/PopMenu';
 
 afterEach(cleanup);
 
@@ -66,22 +67,11 @@ const board = (extra: Partial<CanvasBoard> = {}): CanvasBoard => ({
 const noop = () => undefined;
 const menu = (b: CanvasBoard, animated: 'yes' | 'no' | 'unknown', onDownloadAs = vi.fn()) =>
   render(
-    <BoardMenu
-      board={b}
-      canEdit
-      animated={animated}
-      onEdit={noop}
-      onRename={noop}
-      onSize={noop}
-      onFitHeight={noop}
-      onCustom={noop}
-      onDuplicate={noop}
-      onReplace={noop}
-      onDownload={noop}
-      onDownloadAs={onDownloadAs}
-      onImage={noop}
-      onCopyLink={noop}
-      onDelete={noop}
+    <PopMenu
+      at={{ left: 0, right: 40, top: 0, bottom: 20 }}
+      label="Frame"
+      entries={[downloadEntry(b, animated, onDownloadAs, false)]}
+      onClose={noop}
     />,
   );
 
@@ -90,24 +80,26 @@ test('Download offers Files, Image, SVG and, for a page that animates, GIF', () 
   menu(board(), 'yes', onDownloadAs);
   expect(screen.queryByTestId('canvas-download-png')).toBeNull(); // folded until asked for
   fireEvent.click(screen.getByTestId('canvas-menu-download'));
-  fireEvent.click(screen.getByTestId('canvas-download-png'));
-  fireEvent.click(screen.getByTestId('canvas-download-svg'));
-  fireEvent.click(screen.getByTestId('canvas-download-gif'));
-  expect(onDownloadAs.mock.calls.map((c) => c[0])).toEqual(['png', 'svg', 'gif']);
-  expect(screen.getByText('Files')).toBeTruthy();
+  for (const kind of ['zip', 'png', 'svg', 'gif', 'pdf'])
+    fireEvent.click(screen.getByTestId(`canvas-download-${kind}`));
+  expect(onDownloadAs.mock.calls.map((c) => c[0])).toEqual(['zip', 'png', 'svg', 'gif', 'pdf']);
 });
 
-test('no GIF for a page known not to animate, and no SVG or GIF for a picture', () => {
-  menu(board(), 'no');
+test('GIF is off, with the reason, for a page known not to animate; SVG, GIF and PDF are off for a picture', () => {
+  const onDownloadAs = vi.fn();
+  const off = (kind: string) => screen.getByTestId(`canvas-download-${kind}`).getAttribute('aria-disabled') === 'true';
+  menu(board(), 'no', onDownloadAs);
   fireEvent.click(screen.getByTestId('canvas-menu-download'));
-  expect(screen.getByTestId('canvas-download-svg')).toBeTruthy();
-  expect(screen.queryByTestId('canvas-download-gif')).toBeNull();
+  expect(off('svg')).toBe(false);
+  expect(off('gif')).toBe(true);
+  expect(screen.getByText('GIF is off: nothing in this frame moves.')).toBeTruthy();
+  fireEvent.click(screen.getByTestId('canvas-download-gif'));
+  expect(onDownloadAs).not.toHaveBeenCalled();
   cleanup();
   menu(board({ kind: 'image' }), 'unknown');
   fireEvent.click(screen.getByTestId('canvas-menu-download'));
-  expect(screen.getByTestId('canvas-download-png')).toBeTruthy();
-  expect(screen.queryByTestId('canvas-download-svg')).toBeNull();
-  expect(screen.queryByTestId('canvas-download-gif')).toBeNull();
+  expect(off('png')).toBe(false);
+  expect(['svg', 'gif', 'pdf'].map(off)).toEqual([true, true, true]);
 });
 
 test("a page is loaded from the app's own address, https, or this computer; other plain http is refused", () => {

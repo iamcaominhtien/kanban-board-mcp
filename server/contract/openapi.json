@@ -15101,6 +15101,108 @@
     }
    }
   },
+  "/canvases/{canvas_id}/deleted": {
+   "get": {
+    "tags": [
+     "canvases"
+    ],
+    "summary": "Get Deleted",
+    "description": "The frames and page tabs that were deleted, newest first.",
+    "operationId": "get_deleted_canvases__canvas_id__deleted_get",
+    "parameters": [
+     {
+      "name": "canvas_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Canvas Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "array",
+         "items": {
+          "type": "object",
+          "additionalProperties": true
+         },
+         "title": "Response Get Deleted"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/canvases/{canvas_id}/deleted/{entry_id}/restore": {
+   "post": {
+    "tags": [
+     "canvases"
+    ],
+    "summary": "Post Restore Deleted",
+    "description": "Bring a deleted frame or page tab back.",
+    "operationId": "post_restore_deleted_canvases__canvas_id__deleted__entry_id__restore_post",
+    "parameters": [
+     {
+      "name": "canvas_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Canvas Id"
+      }
+     },
+     {
+      "name": "entry_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Entry Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Post Restore Deleted"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/canvases/{canvas_id}/move-to-docs": {
    "post": {
     "tags": [
@@ -15562,6 +15664,70 @@
     }
    }
   },
+  "/canvases/{canvas_id}/boards/{board_id}/files": {
+   "post": {
+    "tags": [
+     "canvases"
+    ],
+    "summary": "Post Board File",
+    "description": "Add one picture to a frame's files. `base_content_rev` is the content revision the person has (0 for an empty\nframe, whose page is written first: `page`, or a plain empty one); a different one is `409 board_conflict`.",
+    "operationId": "post_board_file_canvases__canvas_id__boards__board_id__files_post",
+    "parameters": [
+     {
+      "name": "canvas_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Canvas Id"
+      }
+     },
+     {
+      "name": "board_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Board Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "multipart/form-data": {
+       "schema": {
+        "$ref": "#/components/schemas/Body_post_board_file_canvases__canvas_id__boards__board_id__files_post"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Post Board File Canvases  Canvas Id  Boards  Board Id  Files Post"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/canvases/{canvas_id}/boards/{board_id}/lock": {
    "post": {
     "tags": [
@@ -15774,6 +15940,216 @@
       "content": {
        "application/json": {
         "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/canvases/{canvas_id}/boards/{board_id}/earlier": {
+   "get": {
+    "tags": [
+     "canvases"
+    ],
+    "summary": "Get Earlier",
+    "description": "The earlier versions of one frame, newest first.",
+    "operationId": "get_earlier_canvases__canvas_id__boards__board_id__earlier_get",
+    "parameters": [
+     {
+      "name": "canvas_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Canvas Id"
+      }
+     },
+     {
+      "name": "board_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Board Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Get Earlier"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/canvases/{canvas_id}/boards/{board_id}/earlier/{rev}/restore": {
+   "post": {
+    "tags": [
+     "canvases"
+    ],
+    "summary": "Post Restore Earlier",
+    "description": "Bring back one earlier version of one frame (423 `board_locked` while somebody else edits it).",
+    "operationId": "post_restore_earlier_canvases__canvas_id__boards__board_id__earlier__rev__restore_post",
+    "parameters": [
+     {
+      "name": "canvas_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Canvas Id"
+      }
+     },
+     {
+      "name": "board_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Board Id"
+      }
+     },
+     {
+      "name": "rev",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "integer",
+       "title": "Rev"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "base_content_rev": {
+          "anyOf": [
+           {
+            "type": "integer"
+           },
+           {
+            "type": "null"
+           }
+          ],
+          "title": "Base Content Rev"
+         }
+        },
+        "title": "RestoreEarlierBody"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Post Restore Earlier"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/canvases/{canvas_id}/boards/{board_id}/ai-notice": {
+   "delete": {
+    "tags": [
+     "canvases"
+    ],
+    "summary": "Del Ai Notice",
+    "description": "Take the \"AI changed this frame\" mark off. `?before_rev=` is the mark the person saw; a newer one stays.",
+    "operationId": "del_ai_notice_canvases__canvas_id__boards__board_id__ai_notice_delete",
+    "parameters": [
+     {
+      "name": "canvas_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Canvas Id"
+      }
+     },
+     {
+      "name": "board_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Board Id"
+      }
+     },
+     {
+      "name": "before_rev",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Before Rev"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Del Ai Notice"
+        }
        }
       }
      },
@@ -27464,6 +27840,50 @@
     },
     "type": "object",
     "title": "Body_post_board_canvases__canvas_id__boards_post"
+   },
+   "Body_post_board_file_canvases__canvas_id__boards__board_id__files_post": {
+    "properties": {
+     "file": {
+      "type": "string",
+      "contentMediaType": "application/octet-stream",
+      "title": "File"
+     },
+     "base_content_rev": {
+      "type": "integer",
+      "title": "Base Content Rev"
+     },
+     "page": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Page"
+     },
+     "keep": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Keep"
+     }
+    },
+    "type": "object",
+    "required": [
+     "file",
+     "base_content_rev"
+    ],
+    "title": "Body_post_board_file_canvases__canvas_id__boards__board_id__files_post"
    },
    "Body_post_import_canvases__canvas_id__import_post": {
     "properties": {

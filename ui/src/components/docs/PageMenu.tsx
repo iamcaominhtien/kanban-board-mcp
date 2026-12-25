@@ -44,7 +44,8 @@ interface Item {
   danger?: boolean;
 }
 
-const GROUPS: Item[][] = [
+/** What can be done with a page, in groups. */
+export const GROUPS: Item[][] = [
   [
     { action: 'rename', label: 'Rename', icon: 'i15', kbd: 'F2' },
     { action: 'add-child', label: 'Add child page', icon: 'i23', kbd: 'N' },

@@ -30,7 +30,7 @@ export interface CanvasResult {
   canvas: Canvas;
 }
 
-/** What the large view opens with. */
+/** What Present opens with. */
 export interface ViewCanvasRequest {
   id: string;
   boardId?: string;
@@ -45,9 +45,7 @@ export interface ViewCanvasRequest {
 export interface CanvasApi {
   /** Open the full-window editor and wait for the person to finish; null when closed without a canvas. */
   openCanvas: (req: OpenCanvasRequest) => Promise<CanvasResult | null>;
-  /** Show a canvas large, read only (everyone can do this). */
-  openViewer: (req: ViewCanvasRequest) => void;
-  /** Present a canvas: dark full screen, board by board. */
+  /** View a canvas in Present, frame by frame (everyone can do this). */
   present: (req: ViewCanvasRequest) => void;
   /** False outside a `CanvasProvider`. */
   available: boolean;
@@ -55,7 +53,6 @@ export interface CanvasApi {
 
 const NONE: CanvasApi = {
   openCanvas: () => Promise.resolve(null),
-  openViewer: () => undefined,
   present: () => undefined,
   available: false,
 };

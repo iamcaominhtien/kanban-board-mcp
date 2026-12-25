@@ -402,6 +402,7 @@ export function BoardAnnotator({
               className={`${styles.pin} ${active ? styles.pinOn : ''} ${t.status === 'resolved' ? styles.pinResolved : t.byAi ? styles.pinAi : ''}`}
               style={{ left: px, top: py, pointerEvents: drawMode ? 'none' : 'auto' }}
               data-ui
+              data-pin={t.id}
               data-testid={`annotation-pin-${t.number}`}
               onClick={(e) => {
                 e.stopPropagation();
