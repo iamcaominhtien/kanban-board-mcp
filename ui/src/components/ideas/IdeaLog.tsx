@@ -9,7 +9,7 @@ import {
   useLogAsEvidence,
 } from '../../api/ideas';
 import { useMembers } from '../../api/members';
-import { uploadAnyFile } from '../../api/tickets';
+import { uploadAnyFile, uploadUrl } from '../../api/tickets';
 import type { Idea, IdeaLogEntry, LogKind } from '../../types/idea';
 import { LOG_KIND_LABELS } from '../../types/idea';
 import { absoluteTime, actorName } from '../../utils/relativeTime';
@@ -329,6 +329,20 @@ function AttachButton({ onPick, testId }: { onPick: (file: File) => void; testId
       </button>
     </>
   );
+}
+
+/** The names of the uploads that are still served after their entry is gone: the board kept them. */
+async function stillThere(files: Attached[]): Promise<string[]> {
+  const uploads = files.filter((f) => f.url.startsWith('/uploads/'));
+  const kept = await Promise.all(
+    uploads.map((f) =>
+      fetch(uploadUrl(f.url), { method: 'HEAD', cache: 'no-store' }).then(
+        (r) => (r.ok ? [f.name] : []),
+        () => [],
+      ),
+    ),
+  );
+  return kept.flat();
 }
 
 /** "Delete this entry?": the app's own question, which names the files that go with the entry. */
@@ -653,7 +667,11 @@ function Entry({
             // not `mutate`: its callbacks are dropped when the deleted entry unmounts, and an edit left open
             // would keep Edit off the other entries
             void del.mutateAsync({ id: idea.id, entryId: e.id }).then(
-              () => clearDraft(),
+              async () => {
+                clearDraft();
+                const kept = await stillThere(e.attachments);
+                if (kept.length) toast.info(`Kept: ${kept.join(', ')}. Something else on the board still uses it.`);
+              },
               (err) => toast.error('Could not delete the entry', ideaRuleError(err).message),
             );
           }}

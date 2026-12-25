@@ -112,6 +112,25 @@ describe('research log', () => {
     await waitFor(() => expect(state.del).toHaveBeenCalledWith('/api/idea-tickets/IDEA-1/log/e1'));
   });
 
+  it('says which file of a deleted entry the board kept', async () => {
+    const head = vi.fn(async (url: string) => ({ ok: url.includes('shared-') }));
+    vi.stubGlobal('fetch', head);
+    show([
+      entry({
+        attachments: [
+          { name: 'own.png', url: '/uploads/own-0123456789ab.png' },
+          { name: 'plan.pdf', url: '/uploads/shared-0123456789cd.pdf' },
+        ],
+      }),
+    ]);
+    await openMenu();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete' }));
+    expect(await screen.findByText(/Kept: plan\.pdf\./)).toBeTruthy();
+    expect(screen.queryByText(/own\.png\./)).toBeNull();
+    vi.unstubAllGlobals();
+  });
+
   it('offers Edit and Delete only to the author, the idea owner or a project admin', async () => {
     state.me = 'Zed';
     show([entry()]);
