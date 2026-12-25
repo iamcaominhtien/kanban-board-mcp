@@ -49,6 +49,9 @@ pub async fn send(
     let mode = mode.unwrap_or_else(|| "ask".to_string());
     let skill = skill.unwrap_or_else(|| "board-ask".to_string());
     let chat = chat_of(session, chat_id, by).await?;
+    if let Some(idea_id) = chat.scope_id.as_deref().filter(|_| chat.scope == "idea") {
+        ideas::ensure_may_ask(session, idea_id, by).await?;
+    }
     let text = pytext::strip(text);
     if text.is_empty() {
         return Err(AssistError::new("invalid", "Write a question first.").into());
@@ -256,11 +259,15 @@ async fn answer(message_id: &str, by: &str, files: Vec<(String, Vec<u8>)>, stop:
     let mut files = files;
     let mut session_key = None;
     let mut refused = None;
+    let mut _held = None;
     if let Some(idea_id) = chat.scope_id.as_deref().filter(|_| chat.scope == "idea") {
         let question = inputs.get("question").and_then(Value::as_str).unwrap_or("").to_string();
         let mut seen = sessions::Seen::Docs;
         match ideas::chat_turn(&session, idea_id, &question, &also_read, &files, by).await {
-            Ok(turn) => (project_id, feature, inputs, seen) = (turn.project_id, turn.feature, turn.inputs, turn.seen),
+            Ok(turn) => {
+                _held = Some(turn.held);
+                (project_id, feature, inputs, seen) = (turn.project_id, turn.feature, turn.inputs, turn.seen);
+            }
             Err(ideas::Error::Idea(exc)) => refused = Some(json!({"code": exc.code, "message": exc.message})),
             Err(err) => {
                 tracing::error!(target: "kanban.assistant.chat", "chat answer {message_id} failed: {err}");

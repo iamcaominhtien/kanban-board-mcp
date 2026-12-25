@@ -141,6 +141,7 @@ fn no_idea() -> AssistError {
 
 /// The project an idea's page text is written for, or why the Idea Space does not let the AI help now.
 async fn idea_gate(session: &Session, idea: &idea_ticket::Model) -> Result<String, Error> {
+    ideas::ensure_open(idea).map_err(|e| AssistError::new(&e.code, e.message))?;
     match ideas::require(session, idea.project_id.as_deref(), None).await {
         Ok(booking) => Ok(booking),
         Err(ideas::Error::Idea(e)) => Err(AssistError::new(&e.code, e.message).into()),
@@ -321,6 +322,7 @@ pub async fn start(
         let Some(idea) = idea_of(session, &surface_name, idea_id).await? else {
             return Err(no_idea().into());
         };
+        ideas::ensure_may_ask(session, &idea.id, by).await?;
         idea_gate(session, &idea).await?;
     }
     let ticket_id = body.get("ticket_id").filter(|v| pyjson::truthy(v)).and_then(Value::as_str);
@@ -401,6 +403,8 @@ async fn write_inner(draft_id: &str, feature: &'static str, continue_from: &str)
     // The page of an idea holds other people's words and the design lets no idea AI change anything: the turn only
     // reads what its prompt carries, under the Idea Space's own settings, and is counted on the ideas' budget.
     let surface_name = text(&body, "surface");
+    // an idea's turn keeps its share of the day's cap until it has answered
+    let mut _held = None;
     let mut skill = "editor-write";
     let mut access = Access::Board;
     let mut feature = feature;
@@ -433,6 +437,18 @@ async fn write_inner(draft_id: &str, feature: &'static str, continue_from: &str)
             Err(other) => return Err(other),
         };
         feature = ideas::feature_of(idea.project_id.as_deref());
+        _held = match ideas::hold(idea.project_id.as_deref()).await {
+            Ok(held) => Some(held),
+            Err(ideas::Error::Idea(e)) => {
+                let _ = drafts::edit(draft_id, |d| {
+                    d.insert("status".into(), json!("failed"));
+                    d.insert("result".into(), json!({"error": {"code": e.code, "message": e.message}}));
+                });
+                events::publish(events::INVALIDATE, &[]).await;
+                return Ok(());
+            }
+            Err(other) => return Err(Error::Other(other.to_string())),
+        };
         if included(&include, "page") {
             inputs.insert("idea".into(), ideas::content(&session, &idea).await?);
         }
