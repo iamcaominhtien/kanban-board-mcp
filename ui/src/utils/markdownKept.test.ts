@@ -1,0 +1,33 @@
+// @vitest-environment jsdom
+import { describe, expect, it } from 'vitest';
+import { editorSchema } from '../richdoc';
+import { docToKept, keptToDoc } from '../richdoc/kept';
+import { htmlToMarkdown, markdownToHtml } from './markdownWysiwyg';
+
+/** What a save of a ticket description writes after its editor read `md`. */
+function ticket(md: string): string {
+  const box = document.createElement('div');
+  box.innerHTML = markdownToHtml(md);
+  return htmlToMarkdown(box);
+}
+
+/** What a save of an idea's page writes after its editor read `md`. */
+const page = (md: string) => docToKept(editorSchema().nodeFromJSON(keptToDoc(md)));
+
+describe('a save of a ticket description keeps what was written', () => {
+  it.each(['> [!NOTE]\n> x', '> [!IMPORTANT]\n> x', '5. five\n6. six', '````\n```\nx\n```\n````', 'a\nb'])('%j', (md) =>
+    expect(ticket(md)).toBe(md),
+  );
+
+  it('keeps a wrapped list item one item', () => {
+    expect(ticket('- one item\n  wrapped\n- two')).toBe('- one item wrapped\n- two');
+  });
+});
+
+describe("a save of an idea's page keeps text that looks like a tag", () => {
+  it.each(['press <u> key', 'a <sub> b', 'end </u> alone', 'if a<u and b>c'])('%j', (md) => {
+    const saved = page(md);
+    expect(saved).toBe(md.replace(/<(?=\/?[us])/g, '&lt;'));
+    expect(page(saved)).toBe(saved);
+  });
+});

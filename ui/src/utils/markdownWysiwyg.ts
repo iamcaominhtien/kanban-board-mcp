@@ -395,6 +395,8 @@ interface ListItem {
   indent: number;
   ordered: boolean;
   text: string;
+  /** The number an ordered item is written with. */
+  number: number;
 }
 
 const LIST_RE = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
@@ -454,7 +456,8 @@ function renderTable(header: string[], aligns: string[], rows: string[][]): stri
 function renderListLevel(items: ListItem[], state: { i: number }, indent: number): string {
   const first = items[state.i];
   const tag = first.ordered ? 'ol' : 'ul';
-  let out = `<${tag}>`;
+  // a list that starts at another number keeps it
+  let out = first.ordered && first.number !== 1 ? `<ol start="${first.number}">` : `<${tag}>`;
   while (state.i < items.length && items[state.i].indent === indent && items[state.i].ordered === first.ordered) {
     const item = items[state.i];
     state.i++;
@@ -483,6 +486,8 @@ export function markdownToHtml(md: string): string {
   const lines = md.replace(/\r\n/g, '\n').split('\n');
   const htmlParts: string[] = [];
 
+  let paragraphLine = -2; // the input line the last part, a plain paragraph, ended on
+  let fence = 0; // the backticks that opened the code block: as many or more close it
   let inCodeBlock = false;
   let codeLang = '';
   let codeBlockContent: string[] = [];
@@ -501,7 +506,8 @@ export function markdownToHtml(md: string): string {
     const line = lines[i];
 
     // Code block ```
-    if (line.trimStart().startsWith('```')) {
+    const ticks = /^\s*(`{3,})(.*)$/.exec(line);
+    if (ticks && (!inCodeBlock || (ticks[1].length >= fence && !ticks[2].trim()))) {
       if (inCodeBlock) {
         htmlParts.push(codeHtml());
         codeBlockContent = [];
@@ -509,10 +515,9 @@ export function markdownToHtml(md: string): string {
         codeLang = '';
       } else {
         inCodeBlock = true;
+        fence = ticks[1].length;
         codeBlockContent = [];
-        codeLang = line
-          .trimStart()
-          .slice(3)
+        codeLang = ticks[2]
           .trim()
           .split(/\s+/)[0]
           .replace(/[^\w+#.-]/g, '');
@@ -615,8 +620,9 @@ export function markdownToHtml(md: string): string {
         // the marker is the first line of the first paragraph; keep any text that follows it
         const first = paras[0]?.replace(/^[^<]*?\[!\w+\]\s*(<br>)?/i, '') ?? '';
         const bodyParas = [...(first ? [first] : []), ...paras.slice(1)];
+        // the word it was written with (NOTE, IMPORTANT), which the editor draws as one of its own kinds
         htmlParts.push(
-          `<blockquote data-callout="${kind}">${(bodyParas.length ? bodyParas : ['']).map((p) => `<p>${p || '<br>'}</p>`).join('')}</blockquote>`,
+          `<blockquote data-callout="${kind}" data-marker="${callout[1].toUpperCase()}">${(bodyParas.length ? bodyParas : ['']).map((p) => `<p>${p || '<br>'}</p>`).join('')}</blockquote>`,
         );
         continue;
       }
@@ -648,8 +654,19 @@ export function markdownToHtml(md: string): string {
       const items: ListItem[] = [];
       while (i < lines.length) {
         const m = lines[i].match(LIST_RE);
+        // an indented line of plain words goes on with the item above it
+        if (!m && items.length && /^\s{2,}[^\s>|#`:![<]/.test(lines[i])) {
+          items[items.length - 1].text += ` ${lines[i].trim()}`;
+          i++;
+          continue;
+        }
         if (!m || HR_RE.test(lines[i])) break;
-        items.push({ indent: indentWidth(m[1]), ordered: /\d/.test(m[2]), text: m[3] });
+        items.push({
+          indent: indentWidth(m[1]),
+          ordered: /\d/.test(m[2]),
+          text: m[3],
+          number: parseInt(m[2], 10) || 1,
+        });
         i++;
       }
       i--;
@@ -660,8 +677,15 @@ export function markdownToHtml(md: string): string {
       continue;
     }
 
-    // Regular paragraph line
-    htmlParts.push(`<p>${formatInlineMarkdown(line)}</p>`);
+    // Regular paragraph line. A line right after another one is the same paragraph on a new line: two paragraphs
+    // would be written back with a blank line between them that nobody typed
+    if (line.trim() && paragraphLine === i - 1) {
+      const last = htmlParts.length - 1;
+      htmlParts[last] = `${htmlParts[last].slice(0, -'</p>'.length)}<br>${formatInlineMarkdown(line)}</p>`;
+    } else {
+      htmlParts.push(`<p>${formatInlineMarkdown(line)}</p>`);
+    }
+    if (line.trim()) paragraphLine = i;
   }
 
   if (inCodeBlock) htmlParts.push(codeHtml());
@@ -798,7 +822,7 @@ export function htmlToMarkdown(root: HTMLElement): string {
   function serializeList(list: HTMLElement, indent: string): string {
     const ordered = list.tagName.toLowerCase() === 'ol';
     const lines: string[] = [];
-    let n = 0;
+    let n = ordered ? Number(list.getAttribute('start') || 1) - 1 : 0;
     for (const li of Array.from(list.children)) {
       if (li.tagName.toLowerCase() !== 'li') continue;
       n++;
@@ -919,10 +943,9 @@ export function htmlToMarkdown(root: HTMLElement): string {
           )
             .trim()
             .replace(/\n\n+/g, '\n');
-          return (
-            [`> [!${calloutType.toUpperCase()}]`, ...body.split('\n').map((l) => (l ? `> ${l}` : '>'))].join('\n') +
-            '\n\n'
-          );
+          const written = el.getAttribute('data-marker') ?? '';
+          const marker = written && calloutKind(written) === calloutType ? written : calloutType.toUpperCase();
+          return [`> [!${marker}]`, ...body.split('\n').map((l) => (l ? `> ${l}` : '>'))].join('\n') + '\n\n';
         }
         const inner = hasBlockChild(el)
           ? serializeMixed(el).trim().replace(/\n\n+/g, '\n\n')
@@ -938,7 +961,10 @@ export function htmlToMarkdown(root: HTMLElement): string {
         const codeEl = el.querySelector('code');
         const code = codeEl?.textContent ?? el.textContent ?? '';
         const lang = (codeEl?.className.match(/language-([\w+#.-]+)/) || [])[1] || '';
-        return `\`\`\`${lang}\n${code.replace(/\n$/, '')}\n\`\`\`\n\n`;
+        // longer than any run of backticks inside, which would otherwise end the block early
+        const inside = Math.max(2, ...(code.match(/`+/g) ?? []).map((run) => run.length));
+        const marks = '`'.repeat(inside + 1);
+        return `${marks}${lang}\n${code.replace(/\n$/, '')}\n${marks}\n\n`;
       }
       case 'hr':
         return '---\n\n';

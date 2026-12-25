@@ -98,12 +98,15 @@ const KeptTags = Extension.create({
   markdownTokenizer: {
     name: 'keptTag',
     level: 'inline',
-    start: (src: string) => src.search(/<(?:u|sup|sub|b|strong|i|em|s|del|mark|span)[\s>]/),
+    start: (src: string) => src.search(/<\/?(?:u|sup|sub|b|strong|i|em|s|del|mark|span)[\s>]/),
     tokenize(src, _tokens, lexer) {
       const open = OPEN_TAG.exec(src);
-      if (!open || (open[1] === 'span' && !open[2])) return undefined;
-      const end = closeOf(src, open[1], open[0].length);
-      if (end < 0) return undefined;
+      const end = open && !(open[1] === 'span' && !open[2]) ? closeOf(src, open[1], open[0].length) : -1;
+      if (!open || end < 0) {
+        // a tag with no partner is text somebody wrote: read as HTML it would be dropped
+        const lone = /^<\/?(?:u|sup|sub)(?:\s[^<>]*)?>/.exec(src);
+        return lone ? { type: 'keptTag', raw: lone[0], literal: true } : undefined;
+      }
       const raw = src.slice(0, src.indexOf('>', end) + 1);
       const mark = TAG_MARK[open[1]];
       const names = Object.entries(MARK_ATTRS[mark] ?? {});
@@ -118,7 +121,8 @@ const KeptTags = Extension.create({
     },
   },
   parseMarkdown(token, h) {
-    const { mark, attrs } = token as unknown as { mark: string; attrs: Attrs };
+    const { mark, attrs, literal } = token as unknown as { mark: string; attrs: Attrs; literal?: boolean };
+    if (literal) return { type: 'text', text: token.raw ?? '' };
     const own: JSONMark = Object.keys(attrs).length ? { type: mark, attrs } : { type: mark };
     // on every inline node, chips and formulas too
     return h
