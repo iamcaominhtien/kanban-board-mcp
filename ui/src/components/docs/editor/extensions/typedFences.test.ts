@@ -57,6 +57,15 @@ describe('a typed closing fence', () => {
     ]);
   });
 
+  it('keeps the closing fence of an example in a block of Markdown', () => {
+    start();
+    type('```markdown ```js\nx\n```\n```\nafter');
+    expect(blocks()).toEqual([
+      ['codeBlock', '```js\nx\n```'],
+      ['paragraph', 'after'],
+    ]);
+  });
+
   it('keeps a three-backtick example inside a block opened with four', () => {
     start();
     type('```` ```js\nx\n```\n````\nafter');

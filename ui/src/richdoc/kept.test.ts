@@ -312,6 +312,7 @@ describe('kept Markdown: plain pages', () => {
     'code-fence-tilde.md': '````md',
     // a comment that did not come through the idea page's own reader is words there: written so it stays visible
     'html-comments.md': '&lt;!-- keep me -->',
+    'html-comments-edges.md': '&lt;!-- c -->',
     'html-inline.md': '<u>underline</u>',
     'lists-bullet.md': '<!-- -->',
     'math-dollars.md': 'Escaped \\$x\\$ stays.',

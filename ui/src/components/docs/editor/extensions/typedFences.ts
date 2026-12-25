@@ -22,6 +22,18 @@ function assumed(code: string): string {
   return '`'.repeat(Math.max(3, ...inner.filter((f) => f.startsWith('`')).map((f) => f.length + 1)));
 }
 
+/** Whether `closer` ends a fence with a language that a line of the code opened and no later line closed. */
+function closesShownFence(code: string, closer: string): boolean {
+  let shown = '';
+  for (const line of code.split('\n')) {
+    const bare = BARE.exec(line)?.[1];
+    if (shown) {
+      if (bare?.startsWith(shown)) shown = '';
+    } else shown = /^\s*(`{3,}|~{3,})\s*[\w+#.-]+\s*$/.exec(line)?.[1] ?? '';
+  }
+  return shown !== '' && closer.startsWith(shown);
+}
+
 /** Lets a code block opened by hand end at its closing fence: Enter on a bare fence line leaves the block. */
 export const TypedFences = Extension.create({
   name: 'typedFences',
@@ -61,8 +73,12 @@ export const TypedFences = Extension.create({
         const closer = BARE.exec(text.slice(start))?.[1];
         if (!closer) return false;
         const typed = openers.getState(state)?.find($from.before(), $from.before() + 1)[0]?.spec.fence as string;
-        const opener = typed ?? assumed(text.slice(0, Math.max(0, start - 1)));
+        // in a block of Markdown a bare fence may belong to the code: there, only the shown fences decide
+        const markdown = /^(md|markdown)$/i.test(String(block.attrs.language ?? ''));
+        const opener = typed ?? (markdown ? '```' : assumed(text.slice(0, Math.max(0, start - 1))));
         if (closer[0] !== opener[0] || closer.length < opener.length) return false;
+        // it may close a fence that the code itself shows
+        if (markdown && closesShownFence(text.slice(0, start), closer)) return false;
         // the fence and the line break before it are not code
         const tr = state.tr.delete($from.start() + Math.max(0, start - 1), $from.pos);
         const after = tr.mapping.map($from.after());

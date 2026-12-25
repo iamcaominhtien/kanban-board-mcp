@@ -214,6 +214,29 @@ fn is_task_item(raw: &str) -> Option<bool> {
     Some(b[1] != b' ')
 }
 
+/// Puts words that stand loose among the blocks of an item (after a heading, say) into paragraphs of their own.
+fn in_paragraphs(content: &mut Vec<Value>) {
+    let loose =
+        |n: &Value| matches!(n["type"].as_str(), Some("text" | "hardBreak" | "docRef" | "ticketRef" | "mathInline"));
+    if !content.iter().any(loose) {
+        return;
+    }
+    let mut out: Vec<Value> = Vec::with_capacity(content.len());
+    let mut open = false;
+    for child in content.drain(..) {
+        if !loose(&child) {
+            open = false;
+            out.push(child);
+        } else if let Some(words) = out.last_mut().filter(|_| open).and_then(|p| p["content"].as_array_mut()) {
+            words.push(child);
+        } else {
+            open = true;
+            out.push(paragraph(vec![child]));
+        }
+    }
+    *content = out;
+}
+
 impl Builder<'_> {
     fn inline(&mut self, text: &str) -> Vec<ITok> {
         self.inline_with(text, usize::MAX)
@@ -489,6 +512,7 @@ impl Builder<'_> {
                 content = self.parse_tokens(toks, true);
             }
         }
+        in_paragraphs(&mut content);
         if content.is_empty() {
             content.push(paragraph(Vec::new()));
         }
@@ -514,12 +538,9 @@ impl Builder<'_> {
         let Some(content) = node["content"].as_array_mut() else { return node };
         if bare.is_some() {
             content[0] = paragraph(Vec::new());
-        } else if content
-            .first()
-            .is_none_or(|c| c["type"] != "paragraph" && (checked.is_some() || c["type"] == "codeBlock"))
-        {
-            // an item starts with a line of words: a code block on the marker's own line goes under an empty one,
-            // and so does everything under a box
+        } else if content.first().is_none_or(|c| c["type"] != "paragraph") {
+            // an item starts with a line of words: a block on the marker's own line (code, a list, a heading, a
+            // quote) goes under an empty one
             content.insert(0, paragraph(Vec::new()));
         }
         if let Some(checked) = checked {

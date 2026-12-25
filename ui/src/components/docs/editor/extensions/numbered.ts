@@ -62,6 +62,25 @@ export function numbersByMarked() {
   } as never);
 }
 
+const INLINE = new Set(['text', 'hardBreak', 'docRef', 'ticketRef', 'mathInline']);
+
+/** The blocks of an item, with words that stand loose among them (after a heading, say) in paragraphs of their own. */
+function inParagraphs(content: JSONContent[]): JSONContent[] {
+  const out: JSONContent[] = [];
+  let open: JSONContent[] | null = null;
+  for (const child of content) {
+    if (!INLINE.has(child.type ?? '')) {
+      open = null;
+      out.push(child);
+    } else if (open) open.push(child);
+    else {
+      open = [child];
+      out.push({ type: 'paragraph', content: open });
+    }
+  }
+  return out;
+}
+
 /** The list item, with the box of a numbered task. */
 export const NumberedItem = ListItem.extend({
   addAttributes() {
@@ -81,24 +100,27 @@ export const NumberedItem = ListItem.extend({
   },
   parseMarkdown(token: Item, h: unknown) {
     const read = ListItem.config.parseMarkdown as (token: unknown, h: unknown) => JSONContent;
-    const node = read(token, h);
+    let node = read(token, h);
+    // words never stand loose among the blocks of an item
+    if (node.content?.some((c) => INLINE.has(c.type ?? ''))) node = { ...node, content: inParagraphs(node.content) };
     if (!token.numbered) return node;
-    // an item starts with a line of words: a code block on the marker's own line goes under an empty one, and so
-    // does everything under a box
-    const first = node.content?.[0]?.type;
-    const empty = first !== 'paragraph' && (token.task || first === 'codeBlock');
-    const content = empty ? [{ type: 'paragraph' }, ...(node.content ?? [])] : node.content;
+    // an item starts with a line of words: a block on the marker's own line (code, a list, a heading, a quote) goes
+    // under an empty one
+    const blocks = node.content ?? [];
+    const content = blocks[0]?.type === 'paragraph' ? blocks : [{ type: 'paragraph' }, ...blocks];
     return token.task ? { ...node, content, attrs: { ...node.attrs, checked: !!token.checked } } : { ...node, content };
   },
   renderMarkdown(node: JSONContent, h: unknown, ctx: unknown) {
     const write = ListItem.config.renderMarkdown as (node: JSONContent, h: unknown, ctx: unknown) => string;
     const out = write(node, h, ctx);
     const checked = node.attrs?.checked;
-    // `1. ` and nothing else on the line starts no list: an item with no words is the marker alone
     if (checked == null) {
       const [line, under] = node.content ?? [];
-      const bare = under?.type === 'codeBlock' && line?.type === 'paragraph' && !line.content?.length;
-      return bare ? out.replace(/^(\S+) (?=\n)/, '$1') : out;
+      const wordless = line?.type === 'paragraph' && !line.content?.length;
+      if (!wordless || !under || under.type === 'paragraph') return out;
+      // `1. ` and nothing else on the line starts no list: code goes under the marker alone, and any other block
+      // starts on the marker's line, as it was read
+      return under.type === 'codeBlock' ? out.replace(/^(\S+) (?=\n)/, '$1') : out.replace(/^(\S+) \n+ */, '$1 ');
     }
     return out.replace(/^(\S+ )/, `$1[${checked ? 'x' : ' '}] `);
   },
@@ -108,9 +130,10 @@ export const NumberedItem = ListItem.extend({
       for (const [name, value] of Object.entries(HTMLAttributes)) {
         if (value != null) li.setAttribute(name, String(value));
       }
-      const task = node.attrs.checked != null;
-      const same = (next: typeof node) => next.type === node.type && (next.attrs.checked != null) === task;
-      if (!task) return { dom: li, contentDOM: li, update: same };
+      // any other attribute (the block id) changed: the element is drawn again
+      const fixed = (attrs: typeof node.attrs) => JSON.stringify({ ...attrs, checked: attrs.checked != null });
+      const same = (next: typeof node) => next.type === node.type && fixed(next.attrs) === fixed(node.attrs);
+      if (node.attrs.checked == null) return { dom: li, contentDOM: li, update: same };
       const box = document.createElement('input');
       box.type = 'checkbox';
       box.checked = !!node.attrs.checked;
