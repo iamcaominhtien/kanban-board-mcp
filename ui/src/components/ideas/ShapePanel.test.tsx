@@ -543,4 +543,31 @@ describe('Shape with AI: what already exists (B-54)', () => {
     expect(screen.getByTestId('shape-panel').textContent).not.toMatch(/NaN|similar/);
     window.removeEventListener(OPEN_SOURCE_EVENT, openDoc);
   });
+
+  it('says so when a move by somebody else clears drafts that were edited', async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    writeShapeTurns(qc, 'IDEA-1', () => [
+      {
+        id: 1,
+        kind: 'assumptions',
+        title: 't',
+        projectId: 'p1',
+        result: drafted,
+        edit: { assumptions: [{ text: 'my own words', impact: 'high' }] },
+      },
+    ]);
+    render(
+      <QueryClientProvider client={qc}>
+        <ToastProvider>
+          <ShapePanel
+            idea={idea({ projectId: 'p2' })}
+            onClose={() => {}}
+            onOpenIdea={() => {}}
+            onOpenTicket={() => {}}
+          />
+        </ToastProvider>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText(/The idea moved to another project/)).toBeTruthy();
+  });
 });

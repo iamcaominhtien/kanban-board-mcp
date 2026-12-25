@@ -694,6 +694,11 @@ describe('Ask about ideas: sources, failures and starters (gh-406)', () => {
     cost: 0,
   };
 
+  it('says before the first question how many ideas one answer reads', async () => {
+    panel(vi.fn());
+    expect((await screen.findByText(/Ask about the ideas in this view/)).textContent).toContain('up to 80');
+  });
+
   it('lists ideas, tickets and Docs, says what it read and keeps the other starters', async () => {
     http.post.mockImplementation(() => ok(answer));
     const openTicket = vi.fn();
