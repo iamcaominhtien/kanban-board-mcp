@@ -28,7 +28,7 @@ const opt = (name) => {
 const browserName = opt('browser');
 const shard = opt('shard');
 /** The checks of the second half; every other check, one added later too, is in the first. */
-const SECOND = [6, 8, 9, 10];
+const SECOND = new Set([6, 8, 9, 10]);
 if (!BROWSERS.includes(browserName) || ![undefined, '1', '2'].includes(shard)) {
   console.error(`usage: run.mjs --browser ${BROWSERS.join('|')} [--shard 1|2] [--out <folder>] [--headed]`);
   process.exit(2);
@@ -113,7 +113,7 @@ let count = 0;
 /** Serve `html` beside the fixture `name`, so its relative files are found. */
 function serve(name, html) {
   const dir = path.posix.dirname(name);
-  const url = `/f/${dir === '.' ? '' : `${dir}/`}__made${count++}.html`;
+  const url = path.posix.join('/f', dir, `__made${count++}.html`);
   made.set(url, html);
   return base + url;
 }
@@ -121,8 +121,8 @@ const read = (name) => fs.readFileSync(path.join(FIXTURES, name), 'utf8');
 
 // ---- Pictures ----
 
-/** The pixels of an 8-bit PNG screenshot, as RGBA. */
-function pixels(png) {
+/** The size of an 8-bit PNG and its pixel data, still filtered. */
+function parts(png) {
   let at = 8;
   let width = 0;
   let height = 0;
@@ -139,26 +139,33 @@ function pixels(png) {
     } else if (type === 'IDAT') data.push(body);
     at += length + 12;
   }
-  const raw = zlib.inflateSync(Buffer.concat(data));
+  return { width, height, channels, raw: zlib.inflateSync(Buffer.concat(data)) };
+}
+
+/** PNG's Paeth predictor: whichever of left, up and up-left is nearest to left + up - up-left. */
+function paeth(a, b, c) {
+  const p = a + b - c;
+  const [pa, pb, pc] = [Math.abs(p - a), Math.abs(p - b), Math.abs(p - c)];
+  if (pa <= pb && pa <= pc) return a;
+  return pb <= pc ? b : c;
+}
+
+/** What each of PNG's five filters took away from a byte, given its left, upper and upper-left neighbours. */
+const FILTERS = [() => 0, (a) => a, (a, b) => b, (a, b) => (a + b) >> 1, paeth];
+
+/** The pixels of an 8-bit PNG screenshot, as RGBA. */
+function pixels(png) {
+  const { width, height, channels, raw } = parts(png);
   const stride = width * channels;
   const flat = Buffer.alloc(stride * height);
   for (let y = 0; y < height; y++) {
-    const filter = raw[y * (stride + 1)];
+    const predict = FILTERS[raw[y * (stride + 1)]];
     for (let x = 0; x < stride; x++) {
       const i = y * stride + x;
       const a = x >= channels ? flat[i - channels] : 0;
       const b = y ? flat[i - stride] : 0;
       const c = y && x >= channels ? flat[i - stride - channels] : 0;
-      let v = raw[y * (stride + 1) + 1 + x];
-      if (filter === 1) v += a;
-      else if (filter === 2) v += b;
-      else if (filter === 3) v += (a + b) >> 1;
-      else if (filter === 4) {
-        const p = a + b - c;
-        const [pa, pb, pc] = [Math.abs(p - a), Math.abs(p - b), Math.abs(p - c)];
-        v += pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
-      }
-      flat[i] = v & 255;
+      flat[i] = (raw[y * (stride + 1) + 1 + x] + predict(a, b, c)) & 255;
     }
   }
   return { width, height, channels, data: flat };
@@ -243,7 +250,7 @@ async function shot(page, file) {
   if (file) fs.writeFileSync(path.join(OUT, file), png);
   return png;
 }
-const fileName = (name, suffix) => `${name.replace(/\//g, '-').replace(/\.html$/, '')}.${suffix}.png`;
+const fileName = (name, suffix) => `${name.replaceAll('/', '-').replace(/\.html$/, '')}.${suffix}.png`;
 
 /** The design system's tags, added the way the server adds them (inject_into_html). */
 function injectDesignSystem(html) {
@@ -341,71 +348,54 @@ const WORDLESS = {
   </script>`,
 };
 
-async function check4() {
-  const table = [];
-  const wrong = [];
-  const lab = await tools();
-  for (const [name, [expected, copy]] of Object.entries(EXPECTED)) {
-    try {
-      const source = read(name);
-      const annotated = await lab.evaluate((s) => window.kb.annotate(s), source);
-      const url = serve(name, annotated);
-      const on = await open(url);
-      const off = await open(url, false);
-      const diff = differs(
-        await shot(on, fileName(name, 'scripts-on')),
-        await shot(off, fileName(name, 'scripts-off')),
-      );
-      await on.evaluate(harness);
-      const seen = await on.evaluate(
-        ({ source, same }) => {
-          const written = window.kb.written(source);
-          const kind = window.kb.kindOf(same, document, written);
-          // The editor's own rule, on everything a person could click, without comparing any pictures
-          const asked = window.kb.clickable(document).filter((el) => window.kb.mustAsk(el, written));
-          return {
-            kind,
-            why: window.kb.WHY[kind],
-            asks: asked.length,
-            what: asked
-              .slice(0, 3)
-              .map((e) => e.localName + (e.id ? `#${e.id}` : e.classList[0] ? `.${e.classList[0]}` : '')),
-          };
-        },
-        { source, same: diff <= 0.00001 },
-      );
-      await on.close();
-      await off.close();
-      kinds[name] = seen.kind;
-      table.push({ fixture: name, expected, ...seen, scriptsOffDiff: pct(diff) });
-      console.log(
-        `        ${name.padEnd(24)} ${seen.kind.padEnd(16)} off-diff ${pct(diff).padStart(8)}  asks on ${seen.asks} ${seen.what.join(',')}${seen.why ? `  message: "${seen.why}"` : ''}`,
-      );
-      if (seen.kind !== expected && !copy) wrong.push(`${name} measured ${seen.kind}, expected ${expected}`);
-      if (seen.kind !== 'static' && !seen.why) wrong.push(`${name} has no message`);
-      if (seen.kind === 'script-rendered' && !seen.asks) wrong.push(`${name}: the rule never asks`);
-      if (seen.kind !== 'script-rendered' && seen.asks) wrong.push(`${name}: the rule asks for ${seen.what}`);
-    } catch (e) {
-      wrong.push(`${name}: ${e.message.split('\n')[0]}`);
-    }
-  }
-  // Charts without a word in them, in a box a script fills and in a written drawing
-  for (const [what, page] of Object.entries(WORDLESS)) {
-    const url = serve('chart.html', await lab.evaluate((s) => window.kb.annotate(s), page));
-    const on = await open(url);
-    await on.evaluate(harness);
-    const seen = await on.evaluate((source) => {
+/** Label one fixture with its scripts on and off: what was seen, and how much the two pictures differ. */
+async function labelled(lab, name) {
+  const source = read(name);
+  const annotated = await lab.evaluate((s) => window.kb.annotate(s), source);
+  const url = serve(name, annotated);
+  const on = await open(url);
+  const off = await open(url, false);
+  const diff = differs(await shot(on, fileName(name, 'scripts-on')), await shot(off, fileName(name, 'scripts-off')));
+  await on.evaluate(harness);
+  const seen = await on.evaluate(
+    ({ source, same }) => {
       const written = window.kb.written(source);
-      const bar = document.querySelector('.bar, rect');
-      return { kind: window.kb.kindOf(false, document, written), asks: window.kb.mustAsk(bar, written) };
-    }, page);
-    await on.close();
-    if (seen.kind !== 'script-rendered' || !seen.asks) wrong.push(`${what}: ${seen.kind}, asks ${seen.asks}`);
-  }
-  fs.writeFileSync(path.join(OUT, 'labels.json'), JSON.stringify(table, null, 2));
-  report(4, !wrong.length, `${table.length} of ${Object.keys(EXPECTED).length} fixtures labelled${failures(wrong)}`);
+      const kind = window.kb.kindOf(same, document, written);
+      // The editor's own rule, on everything a person could click, without comparing any pictures
+      const asked = window.kb.clickable(document).filter((el) => window.kb.mustAsk(el, written));
+      return {
+        kind,
+        why: window.kb.WHY[kind],
+        asks: asked.length,
+        what: asked.slice(0, 3).map((e) => {
+          if (e.id) return `${e.localName}#${e.id}`;
+          return e.classList[0] ? `${e.localName}.${e.classList[0]}` : e.localName;
+        }),
+      };
+    },
+    { source, same: diff <= 0.00001 },
+  );
+  await on.close();
+  await off.close();
+  const message = seen.why ? `  message: "${seen.why}"` : '';
+  console.log(
+    `        ${name.padEnd(24)} ${seen.kind.padEnd(16)} off-diff ${pct(diff).padStart(8)}  asks on ${seen.asks} ${seen.what.join(',')}${message}`,
+  );
+  return { seen, scriptsOffDiff: pct(diff) };
+}
 
-  // Editing something written in a script-rendered frame keeps its effects
+/** What is wrong with the label a fixture was given. */
+function mislabelled(name, seen, expected, copy) {
+  const wrong = [];
+  if (seen.kind !== expected && !copy) wrong.push(`${name} measured ${seen.kind}, expected ${expected}`);
+  if (seen.kind !== 'static' && !seen.why) wrong.push(`${name} has no message`);
+  if (seen.kind === 'script-rendered' && !seen.asks) wrong.push(`${name}: the rule never asks`);
+  if (seen.kind !== 'script-rendered' && seen.asks) wrong.push(`${name}: the rule asks for ${seen.what}`);
+  return wrong;
+}
+
+/** Editing something written in a script-rendered frame keeps its effects. */
+async function keepingEffects(lab) {
   const source = read('mixed.html');
   const before = await open(serve('mixed.html', await lab.evaluate((s) => window.kb.annotate(s), source)));
   await before.evaluate(harness);
@@ -440,6 +430,39 @@ async function check4() {
   );
   await before.close();
   await after.close();
+}
+
+async function check4() {
+  const table = [];
+  const wrong = [];
+  const lab = await tools();
+  for (const [name, [expected, copy]] of Object.entries(EXPECTED)) {
+    try {
+      const { seen, scriptsOffDiff } = await labelled(lab, name);
+      kinds[name] = seen.kind;
+      table.push({ fixture: name, expected, ...seen, scriptsOffDiff });
+      wrong.push(...mislabelled(name, seen, expected, copy));
+    } catch (e) {
+      wrong.push(`${name}: ${e.message.split('\n')[0]}`);
+    }
+  }
+  // Charts without a word in them, in a box a script fills and in a written drawing
+  for (const [what, page] of Object.entries(WORDLESS)) {
+    const url = serve('chart.html', await lab.evaluate((s) => window.kb.annotate(s), page));
+    const on = await open(url);
+    await on.evaluate(harness);
+    const seen = await on.evaluate((source) => {
+      const written = window.kb.written(source);
+      const bar = document.querySelector('.bar, rect');
+      return { kind: window.kb.kindOf(false, document, written), asks: window.kb.mustAsk(bar, written) };
+    }, page);
+    await on.close();
+    if (seen.kind !== 'script-rendered' || !seen.asks) wrong.push(`${what}: ${seen.kind}, asks ${seen.asks}`);
+  }
+  fs.writeFileSync(path.join(OUT, 'labels.json'), JSON.stringify(table, null, 2));
+  report(4, !wrong.length, `${table.length} of ${Object.keys(EXPECTED).length} fixtures labelled${failures(wrong)}`);
+
+  await keepingEffects(lab);
   await lab.close();
 }
 
@@ -618,9 +641,8 @@ const RESIZE = `<!doctype html><style>body{margin:0}#b{position:absolute;left:20
 const order = (page, id) =>
   page.evaluate((id) => Array.from(window.frameDoc().getElementById(id).children, (c) => c.textContent).join(''), id);
 
-async function check8() {
-  const wrong = [];
-  const seen = [];
+/** Drag items of flex and grid layouts, and see the new order live and after reloading. */
+async function reorder(wrong, seen) {
   // Drag item `from` onto a side of item `to`
   const moves = [
     ['row', 1, 3, 'after', 'BCA'],
@@ -652,6 +674,12 @@ async function check8() {
     if (live !== expected || after !== expected)
       wrong.push(`${id}: live ${live}, reloaded ${after}, expected ${expected}`);
   }
+}
+
+async function check8() {
+  const wrong = [];
+  const seen = [];
+  await reorder(wrong, seen);
   let worst = 0;
   for (const selector of ['#loose', '#row > :nth-child(2)', '#wrap > :nth-child(4)', '#grid > :nth-child(5)']) {
     const page = await editor('layouts.html', LAYOUTS);
@@ -784,8 +812,7 @@ async function check9() {
       const r = el.getBoundingClientRect();
       const hit = d.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
       // The pointer lands on it, not on something inside it
-      if (hit === el)
-        return { id: el.getAttribute('data-kb-id'), x: r.x + r.width / 2 + 20, y: r.y + r.height / 2 + 20 };
+      if (hit === el) return { id: el.dataset.kbId, x: r.x + r.width / 2 + 20, y: r.y + r.height / 2 + 20 };
     }
     return null;
   });
@@ -807,14 +834,14 @@ async function check9() {
   const each = await page.evaluate(() => {
     const d = window.frameDoc();
     const el = Array.from(d.body.querySelectorAll('div[data-kb-id]')).find(
-      (e) => e.parentElement.localName === 'div' && e.parentElement.hasAttribute('data-kb-id'),
+      (e) => e.parentElement.localName === 'div' && 'kbId' in e.parentElement.dataset,
     );
     return window.ed.timeOperations(el);
   });
   await page.close();
-  const move = times.drag.length ? p95(times.drag) : NaN;
-  const commit = times.commit.length ? Math.max(...times.commit) : NaN;
-  const slow = Object.values(each).filter((ms) => !(ms < 100));
+  const move = times.drag.length ? p95(times.drag) : Number.NaN;
+  const commit = times.commit.length ? Math.max(...times.commit) : Number.NaN;
+  const slow = Object.values(each).filter((ms) => !Number.isFinite(ms) || ms >= 100);
   report(
     9,
     elements > 3000 &&
@@ -875,6 +902,67 @@ function colours(png, area) {
   return seen.size;
 }
 
+/** Replace the page as the editor will, change a part a script had made, reload it, and undo both. */
+async function editAndUndo(source, converted, name) {
+  const lab = await tools();
+  const made = await lab.evaluate(
+    ({ source, converted }) => {
+      const history = new window.kb.History(source);
+      history.push({ edits: [{ at: 0, remove: source, insert: converted }], live: [] });
+      const page = window.kb.written(converted);
+      const part = page.querySelector('.bar, #root h1, canvas, img');
+      history.push(window.kb.setStyle(converted, Number(part.dataset.kbId), 'outline', '3px solid rgb(1, 2, 3)'));
+      const edited = history.source;
+      while (history.undo());
+      return { edited, restored: history.source };
+    },
+    { source, converted },
+  );
+  await lab.close();
+  const changed = await open(serve(name, made.edited));
+  const outlined = await changed.evaluate(
+    () => Array.from(document.querySelectorAll('*')).filter((e) => e.style.outlineStyle === 'solid').length,
+  );
+  await changed.close();
+  return { outlined, restored: made.restored };
+}
+
+/** Turn one script-rendered fixture into plain HTML and hold it to its picture, its components and its undo. */
+async function converts(name, wrong, seen) {
+  const source = read(name);
+  const live = await open(serve(name, source));
+  await live.evaluate(harness);
+  const before = await shot(live, fileName(name, 'drawn.before'));
+  const drawing = await live.evaluate(() => {
+    const r = document.querySelector('canvas')?.getBoundingClientRect();
+    return r && { x: Math.round(r.x), y: Math.round(r.y), width: Math.floor(r.width), height: Math.floor(r.height) };
+  });
+  let converted = await live.evaluate(() => window.kb.freeze(document, { mode: 'convert' }));
+  await live.close();
+  if (source.includes('data-kb-ds')) converted = injectDesignSystem(converted);
+  fs.writeFileSync(path.join(OUT, fileName(name, 'converted').replace(/png$/, 'html')), converted);
+  const page = await open(serve(name, converted));
+  const after = await shot(page, fileName(name, 'drawn.after'));
+  const look = await page.evaluate(() => ({
+    scripts: document.querySelectorAll('script:not([data-kb-ds])').length,
+    components: Array.from(document.querySelectorAll('ds-card, ds-button')).map((e) => !!e.shadowRoot),
+  }));
+  await page.close();
+  const diff = differs(before, after);
+  const inDrawing = drawing ? differs(before, after, drawing) : 0;
+  const { outlined, restored } = await editAndUndo(source, converted, name);
+  const bytes = Buffer.from(restored).equals(Buffer.from(source));
+  if (outlined !== 1) wrong.push(`${name}: the changed part does not show after reloading`);
+  if (drawing && colours(before, drawing) < 4) wrong.push(`${name}: the drawing is blank`);
+  const alone = drawing ? ` (the drawing alone ${pct(inDrawing)})` : '';
+  seen.push(`${name} ${pct(diff)}${alone}`);
+  if (diff >= 0.01 || inDrawing >= 0.01) wrong.push(`${name} looks different`);
+  if (look.scripts) wrong.push(`${name} still has ${look.scripts} script(s)`);
+  if (source.includes('data-kb-ds') && (!look.components.length || look.components.includes(false)))
+    wrong.push(`${name} lost its components`);
+  if (!bytes) wrong.push(`${name} did not restore`);
+}
+
 async function check11() {
   const wrong = [];
   const seen = [];
@@ -885,59 +973,7 @@ async function check11() {
   await probe.close();
   for (const name of Object.keys(EXPECTED).filter((n) => kinds[n] === 'script-rendered')) {
     try {
-      const source = read(name);
-      const live = await open(serve(name, source));
-      await live.evaluate(harness);
-      const before = await shot(live, fileName(name, 'drawn.before'));
-      const drawing = await live.evaluate(() => {
-        const r = document.querySelector('canvas')?.getBoundingClientRect();
-        return (
-          r && { x: Math.round(r.x), y: Math.round(r.y), width: Math.floor(r.width), height: Math.floor(r.height) }
-        );
-      });
-      let converted = await live.evaluate(() => window.kb.freeze(document, { mode: 'convert' }));
-      await live.close();
-      if (source.includes('data-kb-ds')) converted = injectDesignSystem(converted);
-      fs.writeFileSync(path.join(OUT, fileName(name, 'converted').replace(/png$/, 'html')), converted);
-      const page = await open(serve(name, converted));
-      const after = await shot(page, fileName(name, 'drawn.after'));
-      const look = await page.evaluate(() => ({
-        scripts: document.querySelectorAll('script:not([data-kb-ds])').length,
-        components: Array.from(document.querySelectorAll('ds-card, ds-button')).map((e) => !!e.shadowRoot),
-      }));
-      await page.close();
-      const diff = differs(before, after);
-      const inDrawing = drawing ? differs(before, after, drawing) : 0;
-      // As the editor will: replace the page, change a part a script had made, then undo both
-      const lab = await tools();
-      const made = await lab.evaluate(
-        ({ source, converted }) => {
-          const history = new window.kb.History(source);
-          history.push({ edits: [{ at: 0, remove: source, insert: converted }], live: [] });
-          const page = window.kb.written(converted);
-          const part = page.querySelector('.bar, #root h1, canvas, img');
-          history.push(window.kb.setStyle(converted, Number(part.dataset.kbId), 'outline', '3px solid rgb(1, 2, 3)'));
-          const edited = history.source;
-          while (history.undo());
-          return { edited, restored: history.source };
-        },
-        { source, converted },
-      );
-      await lab.close();
-      const changed = await open(serve(name, made.edited));
-      const outlined = await changed.evaluate(
-        () => Array.from(document.querySelectorAll('*')).filter((e) => e.style.outlineStyle === 'solid').length,
-      );
-      await changed.close();
-      if (outlined !== 1) wrong.push(`${name}: the changed part does not show after reloading`);
-      const bytes = Buffer.from(made.restored).equals(Buffer.from(source));
-      if (drawing && colours(before, drawing) < 4) wrong.push(`${name}: the drawing is blank`);
-      seen.push(`${name} ${pct(diff)}${drawing ? ` (the drawing alone ${pct(inDrawing)})` : ''}`);
-      if (diff >= 0.01 || inDrawing >= 0.01) wrong.push(`${name} looks different`);
-      if (look.scripts) wrong.push(`${name} still has ${look.scripts} script(s)`);
-      if (source.includes('data-kb-ds') && (!look.components.length || look.components.includes(false)))
-        wrong.push(`${name} lost its components`);
-      if (!bytes) wrong.push(`${name} did not restore`);
+      await converts(name, wrong, seen);
     } catch (e) {
       wrong.push(`${name}: ${e.message.split('\n')[0]}`);
     }
@@ -1007,7 +1043,7 @@ for (const [name, check] of [
   [10, check10],
   [11, check11],
 ]) {
-  if (shard && SECOND.includes(name) !== (shard === '2')) continue;
+  if (shard && SECOND.has(name) !== (shard === '2')) continue;
   try {
     await check();
   } catch (e) {
