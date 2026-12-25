@@ -1,3 +1,4 @@
+import { noteTicketPicker } from './extensions/ticketPicker';
 import type { Editor, JSONContent, Range } from '@tiptap/core';
 import type { CalloutKind } from './constants';
 import { askBlockUi } from './blocks/bus';
@@ -451,7 +452,11 @@ export const SLASH_ITEMS: SlashItem[] = [
     desc: 'Embed a ticket as KAN-12',
     kbd: 'KAN-',
     tile: { icon: 'i13' },
-    run: (e, r, ctx) => chain(e, r).insertContent(`[[${ctx.ticketPrefix}-`).run(),
+    run: (e, r, ctx) => {
+      const written = `[[${ctx.ticketPrefix}-`;
+      chain(e, r).insertContent(written).run();
+      noteTicketPicker(e, written);
+    },
   },
   {
     id: 'page',

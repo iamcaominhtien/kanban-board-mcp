@@ -10,7 +10,7 @@ use kb_assist::assistant::chat::{self, SendOpts};
 use kb_assist::assistant::errors::Error as AssistFailure;
 use kb_assist::assistant::{editor, ideas};
 use kb_db::database;
-use kb_db::entities::{ai_usage, idea_ticket};
+use kb_db::entities::{ai_usage, idea_ticket, member};
 use kb_db::sea_orm::{ActiveModelTrait, EntityTrait, Set};
 use serde_json::{Map, Value, json};
 
@@ -41,6 +41,21 @@ async fn stage(id: &str, stage: &str) {
     let mut row = kb_db::edit(row);
     row.stage = Set(stage.into());
     row.update(&s).await.expect("update");
+    s.commit().await.expect("commit");
+}
+
+/// Move the idea to a project whose only member is somebody else.
+async fn move_to_others_project(id: &str) {
+    let (other, an) = common::project().await;
+    let s = database::session();
+    let row = member::Entity::find_by_id(an).one(&s).await.expect("member").expect("row");
+    let mut row = kb_db::edit(row);
+    row.name = Set("Someone Else".into());
+    row.update(&s).await.expect("rename");
+    let row = idea_ticket::Entity::find_by_id(id).one(&s).await.expect("idea").expect("row");
+    let mut row = kb_db::edit(row);
+    row.project_id = Set(Some(other));
+    row.update(&s).await.expect("move");
     s.commit().await.expect("commit");
 }
 
@@ -96,8 +111,13 @@ async fn somebody_outside_the_project_cannot_chat_or_draft_on_its_idea() {
     let _guard = common::init().await;
     let (pid, id, record) = setup().await;
     let s = database::session();
-    let chat_row = chat::scope_chat(&s, "idea", &id, OUTSIDER, false).await.expect("chat");
-    let sent = chat::send(&s, &chat_row.id, OUTSIDER, "hi", SendOpts::default()).await;
+    // not even an empty chat
+    assert_eq!(assist_code(chat::scope_chat(&s, "idea", &id, OUTSIDER, false).await), "not_member");
+    // a chat opened by a member takes nothing more once they are off the project
+    let chat_row = chat::scope_chat(&s, "idea", &id, BY, false).await.expect("chat");
+    move_to_others_project(&id).await;
+    let s = database::session();
+    let sent = chat::send(&s, &chat_row.id, BY, "hi", SendOpts::default()).await;
     assert_eq!(assist_code(sent), "not_member");
     assert_eq!(assist_code(editor::start(&s, &pid, &draft_body(&id), OUTSIDER).await), "not_member");
     assert_eq!(runs(&record), 0);

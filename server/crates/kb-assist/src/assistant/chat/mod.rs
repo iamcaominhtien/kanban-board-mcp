@@ -31,6 +31,7 @@ use tokio::sync::Notify;
 
 use super::drafts;
 use super::errors::{AssistError, Error};
+use super::ideas;
 use super::settings::{self as svc_settings, round_to};
 
 mod chats;
@@ -280,6 +281,13 @@ pub async fn create_chat(
     let mut title = "New chat".to_string();
     if matches!(scope, "ticket" | "doc" | "idea") {
         title = target(session, scope, scope_id).await?.1;
+        // an outsider gets no chat about an idea at all, not even an empty one; a closed idea's chat is still read
+        if scope == "idea" {
+            match ideas::ensure_may_ask(session, scope_id.unwrap_or_default(), by).await {
+                Err(Error::Assist(e)) if e.code == "idea_closed" => {}
+                other => other?,
+            }
+        }
         if !fresh {
             if let Some(old) = latest_chat(session, by, scope, scope_id).await? {
                 return Ok(old);

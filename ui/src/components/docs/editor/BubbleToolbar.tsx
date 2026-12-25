@@ -1,3 +1,4 @@
+import { noteTicketPicker } from './extensions/ticketPicker';
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import type { Editor } from '@tiptap/react';
 import { useEditorState } from '@tiptap/react';
@@ -418,12 +419,9 @@ export function BubbleToolbar({
                   // after the selected words, which stay
                   onClick={() => {
                     const { to, empty } = editor.state.selection;
-                    editor
-                      .chain()
-                      .focus()
-                      .setTextSelection(to)
-                      .insertContent(`${empty ? '' : ' '}[[${ticketPrefix}-`)
-                      .run();
+                    const written = `${empty ? '' : ' '}[[${ticketPrefix}-`;
+                    editor.chain().focus().setTextSelection(to).insertContent(written).run();
+                    noteTicketPicker(editor, written);
                   }}
                 >
                   <Icon name="i13" size={15} />

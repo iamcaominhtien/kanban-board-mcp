@@ -32,6 +32,7 @@ import { EditorEnvContext, RefResolver, type EditorEnv, type TicketLite } from '
 import { EditorToc } from './EditorToc';
 import { EditorToolbar, type ToolbarVariant } from './EditorToolbar';
 import { buildExtensions } from './extensions';
+import { dropTicketPicker } from './extensions/ticketPicker';
 import { CalloutMarker } from './extensions/CalloutMarker';
 import { commentHighlightKey, type HighlightThread } from './extensions/CommentHighlights';
 import { sharedHighlightKey, type EditHighlight } from './extensions/SharedHighlights';
@@ -533,6 +534,7 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
       allowSpaces: true,
       allowedPrefixes: null,
       accept: (q) => q.length < 90 && !q.includes(']]') && !q.includes('\n'),
+      onEscape: dropTicketPicker,
       command: ({ editor, range, payload }) => {
         const p = payload as RefPayload;
         const insert = (content: unknown) =>
