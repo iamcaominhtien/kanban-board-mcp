@@ -192,6 +192,9 @@ export function ProjectSelect({
   );
 }
 
+/** The server's own words for a refused move into a view-only project, and the caution that says the same. */
+const VIEW_ONLY_MOVE = 'You can only view that project: after the move you cannot change this idea, or move it back.';
+
 /**
  * Asks before an idea changes project: "Move this idea" for one that has a project (what the AI made for the old one
  * is cleared), "Choose a project" for one that has none. The idea moves only on the last button.
@@ -249,7 +252,8 @@ export function IdeaProjectDialog({
       trapFocus
       footer={
         <>
-          {error && <FooterNote>{error}</FooterNote>}
+          {/* a reason the caution above already gives is not said a second time */}
+          {error && !(cannotEdit && error === VIEW_ONLY_MOVE) && <FooterNote>{error}</FooterNote>}
           <Spacer />
           <button type="button" className="is-btn" onClick={onClose}>
             Cancel
@@ -281,7 +285,7 @@ export function IdeaProjectDialog({
         </div>
         {cannotEdit && (
           <span role="alert" className="is-dlg-caution">
-            You can only view that project: after the move you cannot change this idea, or move it back.
+            {VIEW_ONLY_MOVE}
           </span>
         )}
         <span className="is-muted">
@@ -519,7 +523,8 @@ export function KeepDialog({ idea, onClose, onDone }: DialogProps) {
       subtitle="It moves to Exploring. You can open the page right away."
       action="Keep"
       disabled={move.isPending || over}
-      error={error}
+      // the caution below already says why a view-only project was refused
+      error={cannotEdit && error === VIEW_ONLY_MOVE ? null : error}
       onSubmit={submit}
       onClose={onClose}
     >

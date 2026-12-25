@@ -26,10 +26,12 @@ import {
   queueKey,
   readJson,
   relative,
+  unsentKey,
   writeJson,
   type Person,
   type QueuedComment,
 } from './comments/commentUtils';
+import { CollapsedComposer } from './comments/CollapsedComposer';
 import { LineIcon } from './ui/LineIcon';
 import { ideaPlace } from './ideas/ideaSource';
 
@@ -64,6 +66,8 @@ interface Failed {
   text: string;
   at: string;
   opts?: SendOpts;
+  /** The comments the thread had when this was sent. */
+  known?: string[];
 }
 
 const COLLAPSE_CHARS = 1200;
@@ -214,7 +218,8 @@ export function CommentsSection({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [ghosts, setGhosts] = useState<Ghost[]>([]);
-  const [failed, setFailed] = useState<Failed[]>([]);
+  // sent and never confirmed: kept in the browser, or a reload would lose the words
+  const [failed, setFailed] = useState<Failed[]>(() => readJson<Failed[]>(unsentKey(ticketId), []));
   const [queue, setQueue] = useState<QueuedComment[]>(() => readJson<QueuedComment[]>(queueKey(ticketId), []));
   const [online, setOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine));
   const [expandedMiddle, setExpandedMiddle] = useState(false);
@@ -315,18 +320,38 @@ export function CommentsSection({
       closeComposer();
       return;
     }
+    const known = comments.map((c) => c.id);
+    const item = { id: retryId ?? `f-${Date.now()}`, text, at: new Date().toISOString(), opts, known };
+    storeUnsent((f) => [...f.filter((x) => x.id !== item.id), item]);
     try {
       await onAdd(text, opts);
-      if (retryId) setFailed((f) => f.filter((x) => x.id !== retryId));
+      dropFailed(item.id);
       closeComposer();
     } catch {
       closeComposer();
-      setFailed((f) => [
-        ...f.filter((x) => x.id !== retryId),
-        { id: retryId ?? `f-${Date.now()}`, text, at: new Date().toISOString(), opts },
-      ]);
+      setFailed((f) => [...f.filter((x) => x.id !== item.id), item]);
     }
   }
+  function storeUnsent(change: (stored: Failed[]) => Failed[]) {
+    writeJson(unsentKey(ticketId), change(readJson<Failed[]>(unsentKey(ticketId), [])));
+  }
+  function dropFailed(id: string) {
+    setFailed((f) => f.filter((x) => x.id !== id));
+    storeUnsent((f) => f.filter((x) => x.id !== id));
+  }
+  // a send whose answer was lost may have arrived: the thread then holds a new comment of mine with these words
+  const arrived = (f: Failed) =>
+    comments.some((c) => !f.known?.includes(c.id) && c.text.trim() === f.text.trim() && isMine(c));
+  const notSent = failed.filter((f) => !arrived(f));
+  // and it is forgotten, or editing that comment later would bring "Not sent" back
+  const delivered = failed
+    .filter(arrived)
+    .map((f) => f.id)
+    .join(' ');
+  useEffect(() => {
+    delivered.split(' ').filter(Boolean).forEach(dropFailed);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [delivered]);
   function closeComposer() {
     setComposing(false);
     setPrefill(undefined);
@@ -836,11 +861,9 @@ export function CommentsSection({
               ) : (
                 <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
                   <Avatar person={me} />
-                  <button
-                    type="button"
-                    data-testid="comment-collapsed"
-                    onClick={() => setComposing(true)}
-                    onFocus={() => setComposing(true)}
+                  <CollapsedComposer
+                    ticketId={ticketId}
+                    onOpen={() => setComposing(true)}
                     style={{
                       flex: 1,
                       textAlign: 'left',
@@ -853,9 +876,7 @@ export function CommentsSection({
                       color: '#6B7A70',
                       cursor: 'text',
                     }}
-                  >
-                    Add a comment…
-                  </button>
+                  />
                 </div>
               )}
               {queue.map((q) => (
@@ -923,7 +944,7 @@ export function CommentsSection({
                   </div>
                 </div>
               ))}
-              {failed.map((f) => (
+              {notSent.map((f) => (
                 <div
                   key={f.id}
                   data-testid="comment-failed"
@@ -961,18 +982,14 @@ export function CommentsSection({
                         type="button"
                         className="st-btn st-btn-sm"
                         onClick={() => {
-                          setFailed((x) => x.filter((y) => y.id !== f.id));
+                          dropFailed(f.id);
                           writeJson(`kanban.commentDraft.${ticketId}`, f.text);
                           setComposing(true);
                         }}
                       >
                         Edit
                       </button>
-                      <button
-                        type="button"
-                        className="st-btn st-btn-sm"
-                        onClick={() => setFailed((x) => x.filter((y) => y.id !== f.id))}
-                      >
+                      <button type="button" className="st-btn st-btn-sm" onClick={() => dropFailed(f.id)}>
                         Discard
                       </button>
                     </div>
@@ -982,7 +999,7 @@ export function CommentsSection({
             </div>
           )}
 
-          {comments.length === 0 && ghosts.length === 0 && queue.length === 0 && failed.length === 0 && (
+          {comments.length === 0 && ghosts.length === 0 && queue.length === 0 && notSent.length === 0 && (
             <div
               data-testid="comments-empty"
               style={{ display: 'flex', flexDirection: 'column', gap: 4, padding: '8px 0 4px' }}
@@ -1064,7 +1081,7 @@ export function CommentsSection({
                     </div>
                   </div>
                 ))}
-                {failed.map((f) => (
+                {notSent.map((f) => (
                   <div
                     key={f.id}
                     data-testid="comment-failed"
@@ -1102,18 +1119,14 @@ export function CommentsSection({
                           type="button"
                           className="st-btn st-btn-sm"
                           onClick={() => {
-                            setFailed((x) => x.filter((y) => y.id !== f.id));
+                            dropFailed(f.id);
                             writeJson(`kanban.commentDraft.${ticketId}`, f.text);
                             setComposing(true);
                           }}
                         >
                           Edit
                         </button>
-                        <button
-                          type="button"
-                          className="st-btn st-btn-sm"
-                          onClick={() => setFailed((x) => x.filter((y) => y.id !== f.id))}
-                        >
+                        <button type="button" className="st-btn st-btn-sm" onClick={() => dropFailed(f.id)}>
                           Discard
                         </button>
                       </div>
@@ -1139,11 +1152,9 @@ export function CommentsSection({
             ) : (
               <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
                 <Avatar person={me} />
-                <button
-                  type="button"
-                  data-testid="comment-collapsed"
-                  onClick={() => setComposing(true)}
-                  onFocus={() => setComposing(true)}
+                <CollapsedComposer
+                  ticketId={ticketId}
+                  onOpen={() => setComposing(true)}
                   style={{
                     flex: 1,
                     textAlign: 'left',
@@ -1156,9 +1167,7 @@ export function CommentsSection({
                     color: '#6B7A70',
                     cursor: 'text',
                   }}
-                >
-                  Add a comment…
-                </button>
+                />
               </div>
             ))}
         </>

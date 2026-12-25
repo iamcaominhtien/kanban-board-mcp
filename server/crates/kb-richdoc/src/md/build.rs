@@ -7,7 +7,7 @@ use std::collections::HashMap;
 
 use serde_json::{Map, Value, json};
 
-use super::block::Lexer;
+use super::block::{Lexer, Numbers};
 use super::html;
 use super::inline::InlineLexer;
 use super::token::{Block, ITok, Inline, List, OrderedList, TaskItem};
@@ -19,18 +19,80 @@ pub const PM_MARK_RANK: &[&str] =
 
 /// Reads plain Markdown into the editor's JSON (not yet canonical, without block ids).
 pub fn parse(md: &str) -> Value {
-    let mut lexer = Lexer::new();
-    let tokens = lexer.lex(&list_fences(md));
-    let links = std::mem::take(&mut lexer.links);
-    let mut b = Builder { links: &links, depth: 0, annotated: false, errors: Vec::new() };
-    let mut content = b.parse_tokens(&tokens, true);
-    normalize_children(&mut content);
+    let (mut content, _) = parse_blocks(md, false);
     // StarterKit's trailing node: an empty paragraph after a last block that is not a paragraph
-    let last_is_para = content.last().is_some_and(|n| n["type"] == "paragraph");
-    if !last_is_para {
+    if !content.last().is_some_and(|n| n["type"] == "paragraph") {
         content.push(json!({"type": "paragraph"}));
     }
     json!({"type": "doc", "content": content})
+}
+
+/// Reads Markdown into blocks without the trailing paragraph; with `annotated`, spans and page-reference
+/// attributes are read too. Returns the blocks and the broken spans found.
+pub fn parse_blocks(md: &str, annotated: bool) -> (Vec<Value>, Vec<String>) {
+    let new = read(md, annotated, Numbers::ByMarked);
+    if !has_numbered_line(md) {
+        return new;
+    }
+    // `marked` drops text in some shapes: its reading stands only when it holds every word of the editor's own
+    let old = read(md, annotated, Numbers::ByEditor);
+    if holds_every_word(&new.0, &old.0) { new } else { old }
+}
+
+/// Whether a line of the Markdown may start a numbered item.
+fn has_numbered_line(md: &str) -> bool {
+    md.lines().any(|line| {
+        let rest = line.trim_start_matches([' ', '\t', '>', '-', '*', '+']);
+        let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+        digits > 0 && matches!(rest.as_bytes().get(digits), Some(b'.' | b')'))
+    })
+}
+
+/// What one reading keeps as words and the other reads as syntax: a fence and its language, a number, a box.
+static SYNTAX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(r"(?:`{3,}|~{3,})[\w+#.-]*|\b\d{1,9}[.)](?:\s|$)|\[[ xX]\]").expect("a fixed pattern")
+});
+
+/// Whether `new` holds every letter and digit of the words and links of `old` (the UI's `holdsEveryWord`).
+fn holds_every_word(new: &[Value], old: &[Value]) -> bool {
+    fn count(v: &Value, by: i64, seen: &mut HashMap<char, i64>) {
+        match v {
+            Value::Object(map) => {
+                for (key, value) in map {
+                    match value {
+                        Value::String(s) if key == "text" || key == "href" => {
+                            for c in SYNTAX.replace_all(s, " ").chars().filter(|c| c.is_alphanumeric()) {
+                                *seen.entry(c).or_default() += by;
+                            }
+                        }
+                        _ => count(value, by, seen),
+                    }
+                }
+            }
+            Value::Array(items) => items.iter().for_each(|item| count(item, by, seen)),
+            _ => {}
+        }
+    }
+    let mut seen = HashMap::new();
+    new.iter().for_each(|block| count(block, 1, &mut seen));
+    old.iter().for_each(|block| count(block, -1, &mut seen));
+    seen.values().all(|n| *n >= 0)
+}
+
+/// One reading of the Markdown, with numbered lists read by the given rule.
+fn read(md: &str, annotated: bool, numbers: Numbers) -> (Vec<Value>, Vec<String>) {
+    let (md, held) = hold_code_tabs(md);
+    let mut lexer = Lexer::new();
+    lexer.numbers = numbers;
+    let tokens = lexer.lex(&list_fences(&md, numbers));
+    let links = std::mem::take(&mut lexer.links);
+    let mut b = Builder { links: &links, depth: 0, annotated, errors: Vec::new() };
+    let mut content = b.parse_tokens(&tokens, true);
+    normalize_children(&mut content);
+    if held {
+        content.iter_mut().for_each(put_back_tabs);
+    }
+    (content, b.errors)
 }
 
 struct Builder<'a> {
@@ -40,16 +102,72 @@ struct Builder<'a> {
     errors: Vec<String>,
 }
 
-/// Reads Markdown into blocks without the trailing paragraph; with `annotated`, spans and page-reference
-/// attributes are read too. Returns the blocks and the broken spans found.
-pub fn parse_blocks(md: &str, annotated: bool) -> (Vec<Value>, Vec<String>) {
-    let mut lexer = Lexer::new();
-    let tokens = lexer.lex(&list_fences(md));
-    let links = std::mem::take(&mut lexer.links);
-    let mut b = Builder { links: &links, depth: 0, annotated, errors: Vec::new() };
-    let mut content = b.parse_tokens(&tokens, true);
-    normalize_children(&mut content);
-    (content, b.errors)
+/// Stands for a tab of code while the Markdown is read: the list reader would make spaces of it.
+const TAB: char = '\u{E002}';
+
+/// Sets the tabs of fenced code aside (the UI's `holdTabs`), leaving those of the indentation before the fence. The
+/// `bool` says whether any was; a text that already holds the placeholder is left alone.
+fn hold_code_tabs(md: &str) -> (std::borrow::Cow<'_, str>, bool) {
+    if !md.contains('\t') || md.contains(TAB) {
+        return (md.into(), false);
+    }
+    let mut fence: Option<(char, usize, usize)> = None;
+    let mut held = false;
+    let lines: Vec<String> = md
+        .split('\n')
+        .map(|line| {
+            let rest = line.trim_start_matches([' ', '\t', '>']);
+            let rest = after_list_marker(rest);
+            let mark = rest.chars().next().filter(|c| matches!(c, '`' | '~'));
+            let run = mark.map_or(0, |m| rest.chars().take_while(|c| *c == m).count());
+            match fence {
+                None => {
+                    if let Some(m) = mark.filter(|&m| run >= 3 && (m == '~' || !rest[run..].contains('`'))) {
+                        fence = Some((m, run, line.len() - rest.len()));
+                    }
+                    line.to_string()
+                }
+                Some((m, n, _)) if mark == Some(m) && run >= n && rest[run..].trim().is_empty() => {
+                    fence = None;
+                    line.to_string()
+                }
+                Some((.., indent)) => {
+                    let at = line.char_indices().nth(indent).map_or(line.len(), |(i, _)| i);
+                    held |= line[at..].contains('\t');
+                    format!("{}{}", &line[..at], line[at..].replace('\t', &TAB.to_string()))
+                }
+            }
+        })
+        .collect();
+    (lines.join("\n").into(), held)
+}
+
+/// What follows a list marker and its task box; the text itself when it starts with none.
+fn after_list_marker(rest: &str) -> &str {
+    let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+    let marker = match rest.as_bytes().get(digits) {
+        Some(b'.' | b')') if (1..=9).contains(&digits) => digits + 1,
+        Some(b'-' | b'*' | b'+') if digits == 0 => 1,
+        _ => return rest,
+    };
+    if !rest[marker..].starts_with([' ', '\t']) {
+        return rest;
+    }
+    let mut after = rest[marker..].trim_start_matches([' ', '\t']);
+    for task in ["[ ] ", "[x] ", "[X] "] {
+        after = after.strip_prefix(task).unwrap_or(after);
+    }
+    after
+}
+
+/// Makes the held tabs tabs again, in every text of the page.
+fn put_back_tabs(value: &mut Value) {
+    match value {
+        Value::String(s) if s.contains(TAB) => *s = s.replace(TAB, "\t"),
+        Value::Array(items) => items.iter_mut().for_each(put_back_tabs),
+        Value::Object(map) => map.values_mut().for_each(put_back_tabs),
+        _ => {}
+    }
 }
 
 /// A token or a blank-line run split off a token's end (`extractAbsorbedBlankLines`).
@@ -181,6 +299,16 @@ fn decode_code_point(v: u32) -> char {
     char::from_u32(mapped).unwrap_or('\u{fffd}')
 }
 
+/// `^\[([ xX])\][ \t]*\n?$`: whether it is ticked.
+fn bare_box(raw: &str) -> Option<bool> {
+    let line = raw.strip_suffix('\n').unwrap_or(raw).trim_end_matches([' ', '\t']);
+    match line {
+        "[ ]" => Some(false),
+        "[x]" | "[X]" => Some(true),
+        _ => None,
+    }
+}
+
 /// `isTaskItem` on a list item's source: (checked).
 fn is_task_item(raw: &str) -> Option<bool> {
     let t = crate::chars::trim_start(raw);
@@ -202,6 +330,29 @@ fn is_task_item(raw: &str) -> Option<bool> {
         return None;
     }
     Some(b[1] != b' ')
+}
+
+/// Puts words that stand loose among the blocks of an item (after a heading, say) into paragraphs of their own.
+fn in_paragraphs(content: &mut Vec<Value>) {
+    let loose =
+        |n: &Value| matches!(n["type"].as_str(), Some("text" | "hardBreak" | "docRef" | "ticketRef" | "mathInline"));
+    if !content.iter().any(loose) {
+        return;
+    }
+    let mut out: Vec<Value> = Vec::with_capacity(content.len());
+    let mut open = false;
+    for child in content.drain(..) {
+        if !loose(&child) {
+            open = false;
+            out.push(child);
+        } else if let Some(words) = out.last_mut().filter(|_| open).and_then(|p| p["content"].as_array_mut()) {
+            words.push(child);
+        } else {
+            open = true;
+            out.push(paragraph(vec![child]));
+        }
+    }
+    *content = out;
 }
 
 impl Builder<'_> {
@@ -360,7 +511,19 @@ impl Builder<'_> {
         if html::is_unrecognized(raw) {
             return html::literal(raw).map(|t| vec![paragraph(vec![text_node(t)])]).unwrap_or_default();
         }
+        // a comment that starts the line: the line is read as any other, so what follows it is still Markdown
+        let t = trim(raw);
+        if let Some(end) = t.starts_with("<!--").then(|| t.find("-->")).flatten() {
+            if html::says_something(&t[..end + 3]) {
+                return vec![self.comment_line(t)];
+            }
+        }
         vec![paragraph(html::parse_inline(raw))]
+    }
+
+    fn comment_line(&mut self, text: &str) -> Value {
+        let toks = self.inline(text);
+        paragraph(self.parse_inline(&toks))
     }
 
     fn table(&mut self, align: &[Option<&'static str>], header: &[String], rows: &[Vec<String>]) -> Value {
@@ -427,7 +590,7 @@ impl Builder<'_> {
 
     fn plain_list(&mut self, l: &List, items: &[&super::token::ListItem]) -> Value {
         if l.ordered {
-            let content = items.iter().map(|it| self.ordered_item(&it.tokens)).collect();
+            let content = items.iter().map(|it| self.numbered_item(it)).collect();
             let mut attrs = Map::new();
             // `token.start || 1`: 0 reads as 1
             if l.start != 1.0 && l.start != 0.0 && !l.start.is_nan() {
@@ -467,10 +630,41 @@ impl Builder<'_> {
                 content = self.parse_tokens(toks, true);
             }
         }
+        in_paragraphs(&mut content);
         if content.is_empty() {
             content.push(paragraph(Vec::new()));
         }
         node("listItem", None, Some(content))
+    }
+
+    /// A numbered item (the UI's `asNumbered`): the list item, ticked or not when its line starts with a box.
+    fn numbered_item(&mut self, it: &super::token::ListItem) -> Value {
+        // an item that only holds a list of several is that list, not its words
+        let mut node = match it.tokens.as_slice() {
+            [only @ Block::List(l)] if l.items.len() > 1 => {
+                let content = self.parse_tokens(std::slice::from_ref(only), true);
+                node("listItem", None, Some(content))
+            }
+            _ => self.list_item(it),
+        };
+        // a box with nothing after it, which `marked` does not take for a task
+        let bare = match it.tokens.first() {
+            Some(Block::Text { raw, .. } | Block::Paragraph { raw, .. }) if it.task.is_none() => bare_box(raw),
+            _ => None,
+        };
+        let checked = it.task.or(bare);
+        let Some(content) = node["content"].as_array_mut() else { return node };
+        if bare.is_some() {
+            content[0] = paragraph(Vec::new());
+        } else if content.first().is_none_or(|c| c["type"] != "paragraph") {
+            // an item starts with a line of words: a block on the marker's own line (code, a list, a heading, a
+            // quote) goes under an empty one
+            content.insert(0, paragraph(Vec::new()));
+        }
+        if let Some(checked) = checked {
+            node["attrs"] = json!({"checked": checked});
+        }
+        node
     }
 
     /// `parseListItems` of the OrderedList extension.

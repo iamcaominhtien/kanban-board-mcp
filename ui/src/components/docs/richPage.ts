@@ -5,6 +5,7 @@
 
 import { markdownToDoc } from '../../richdoc';
 import type { DocsDraft, DocsPage, RichDoc } from '../../types/docs';
+import { currentActor } from '../notifications/notificationUi';
 
 /** The version note the server writes on the version a conversion from Markdown made. */
 export const CONVERTED_NOTE = 'Converted from Markdown';
@@ -57,13 +58,33 @@ export function convertLockTip(lock: ConvertLock): string {
 }
 
 /** The localStorage key of the draft kept on this device while it could not be saved. */
-export const localDraftKey = (pageId: string) => `docsOfflineDraft:${pageId}`;
+export function localDraftKey(pageId: string): string {
+  const who = currentActor();
+  const own = who === 'user' ? '' : `:${encodeURIComponent(who.toLowerCase())}`;
+  return `docsOfflineDraft:${pageId}${own}`;
+}
+
+/** A copy from before copies were kept per person becomes the copy of whoever opens the page. */
+function adopt(pageId: string) {
+  const old = `docsOfflineDraft:${pageId}`;
+  const key = localDraftKey(pageId);
+  if (key === old || localStorage.getItem(key) !== null) return;
+  const raw = localStorage.getItem(old);
+  // a copy with `draftAt` was written since: it belongs to the person who has not said who they are
+  if (!raw || raw.includes('"draftAt":')) return;
+  localStorage.setItem(key, raw);
+  localStorage.removeItem(old);
+}
 
 /** A draft kept on this device: the page JSON, its title and when it was kept (ISO time). */
 export interface LocalDraft {
   content: RichDoc;
   title: string;
   at: string;
+  /** The published version it was typed on; a newer one is merged with it, not written over. */
+  baseVersion?: number;
+  /** When the server saved the draft it was typed on (the server's own time); null when there was no draft. */
+  draftAt?: string | null;
 }
 
 /**
@@ -73,12 +94,23 @@ export interface LocalDraft {
  */
 export function readLocalDraft(pageId: string): LocalDraft | null {
   try {
+    adopt(pageId);
     const raw = localStorage.getItem(localDraftKey(pageId));
     if (!raw) return null;
-    const v = JSON.parse(raw) as { content?: unknown; markdown?: unknown; title?: unknown; at?: unknown };
+    const v = JSON.parse(raw) as {
+      content?: unknown;
+      markdown?: unknown;
+      title?: unknown;
+      at?: unknown;
+      baseVersion?: unknown;
+      draftAt?: unknown;
+    };
     const title = typeof v.title === 'string' ? v.title : '';
     const at = typeof v.at === 'string' ? v.at : '';
-    if (v.content && typeof v.content === 'object') return { content: v.content as RichDoc, title, at };
+    const baseVersion = typeof v.baseVersion === 'number' ? v.baseVersion : undefined;
+    const draftAt = typeof v.draftAt === 'string' || v.draftAt === null ? v.draftAt : undefined;
+    if (v.content && typeof v.content === 'object')
+      return { content: v.content as RichDoc, title, at, baseVersion, draftAt };
     if (typeof v.markdown === 'string') return { content: markdownToDoc(v.markdown), title, at };
     return null;
   } catch {
@@ -91,14 +123,54 @@ export function readLocalDraft(pageId: string): LocalDraft | null {
  * @param pageId - The page.
  * @param draft - The page JSON and title.
  */
-export function writeLocalDraft(pageId: string, draft: { content: RichDoc; title: string }): void {
+export function writeLocalDraft(pageId: string, draft: Omit<LocalDraft, 'at'>): void {
   try {
     localStorage.setItem(
       localDraftKey(pageId),
-      JSON.stringify({ content: draft.content, title: draft.title, at: new Date().toISOString() }),
+      JSON.stringify({
+        content: draft.content,
+        title: draft.title,
+        baseVersion: draft.baseVersion,
+        draftAt: draft.draftAt,
+        at: new Date().toISOString(),
+      }),
     );
   } catch {
     /* storage full or blocked */
+  }
+}
+
+/** Whether the server's draft was saved by somebody since this copy was typed: it must not be sent over it. */
+export function isStaleDraft(copy: LocalDraft, page: DocsPage): boolean {
+  if (!page.draft) return false;
+  if (copy.draftAt !== undefined) return copy.draftAt !== page.draft.updatedAt;
+  return Date.parse(page.draft.updatedAt) > Date.parse(copy.at);
+}
+
+const LEFT = 'docsOfflineDraft:left:';
+
+/** The newest copy of a page that the draft has passed, as a page id for `readLocalDraft`; null when there is none. */
+export function leftDraftId(pageId: string): string | null {
+  try {
+    const own = localDraftKey(pageId).slice('docsOfflineDraft:'.length);
+    const stamps = Object.keys(localStorage)
+      .filter((k) => k.startsWith(LEFT) && k.slice(LEFT.length).replace(/^\d+:/, '') === own)
+      .map((k) => Number(k.slice(LEFT.length).split(':')[0]));
+    return stamps.length ? `left:${Math.max(...stamps)}:${pageId}` : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Moves the copy of a page aside, so the editor's next words do not write over it. Each one keeps its own place. */
+export function setAsideLocalDraft(pageId: string): void {
+  try {
+    const raw = localStorage.getItem(localDraftKey(pageId));
+    if (!raw) return;
+    localStorage.setItem(localDraftKey(`left:${Date.now()}:${pageId}`), raw);
+    localStorage.removeItem(localDraftKey(pageId));
+  } catch {
+    /* storage full or blocked: the copy stays where it is */
   }
 }
 

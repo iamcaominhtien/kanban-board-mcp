@@ -11,21 +11,113 @@ use crate::schema::{MAX_DOC_DEPTH, full_mark_attrs};
 
 /// Writes a page as plain Markdown (without a final newline).
 pub fn doc_to_markdown(doc: &Value) -> String {
-    let doc = prepare(doc);
+    let mut doc = prepare(doc);
+    let mut comments = Vec::new();
+    hold_comments(&mut doc, &mut comments, false, &|_| false, 0);
     let raw = Writer::default().render(&doc, None, 0, 0);
     let raw = if is_empty_output(&raw) { String::new() } else { raw };
-    compact_markdown(&clean_editor_markdown(&raw))
+    put_back(compact_markdown(&clean_editor_markdown(&raw)), &comments)
+}
+
+/// Stands for the n-th comment while a page is written: punctuation at both ends, as `<` and `>` are.
+const HELD: (&str, &str) = ("\u{2E00}\u{E000}", "\u{2E01}");
+
+/// Puts a placeholder where a text holds a whole comment, so the writer's escapes leave it alone. Code is not
+/// touched, and words of separate texts never join into one comment. `keep(line)` says that a comment which is all
+/// its paragraph holds would be read as a layout marker: it stays, and is escaped like other words.
+fn hold_comments(node: &mut Value, found: &mut Vec<String>, in_cell: bool, keep: &dyn Fn(&str) -> bool, depth: usize) {
+    if depth > MAX_DOC_DEPTH * 2 || ty(node) == "codeBlock" {
+        return;
+    }
+    let cell = in_cell || matches!(ty(node), "tableCell" | "tableHeader");
+    let only_child = ty(node) == "paragraph" && node["content"].as_array().is_some_and(|c| c.len() == 1);
+    let code = node["marks"].as_array().is_some_and(|m| m.iter().any(|m| m["type"] == "code"));
+    if let Some(text) = node["text"].as_str().filter(|t| !code && t.contains("<!--")) {
+        let mut out = String::new();
+        let mut rest = text;
+        while let Some(start) = rest.find("<!--") {
+            let Some(end) = rest[start + 4..].find("-->").map(|i| start + 4 + i + 3) else { break };
+            let comment = &rest[start..end];
+            out.push_str(&rest[..start]);
+            if crate::md::html::says_something(comment) {
+                // in a table a `|` of a cell is written `\|`
+                found.push(if cell { comment.replace('|', "\\|") } else { comment.to_string() });
+                out.push_str(&format!("{}{}{}", HELD.0, found.len() - 1, HELD.1));
+            } else {
+                out.push_str(comment);
+            }
+            rest = &rest[end..];
+        }
+        out.push_str(rest);
+        node["text"] = Value::String(out);
+        return;
+    }
+    let marker = only_child && node["content"][0]["text"].as_str().is_some_and(|t| keep(trim(t)));
+    if let Some(children) = node.get_mut("content").and_then(Value::as_array_mut) {
+        if !marker {
+            for child in children {
+                hold_comments(child, found, cell, keep, depth + 1);
+            }
+        }
+    }
+}
+
+/// Puts the held comments back into written Markdown, their later lines inside the quote or item where they start.
+fn put_back(md: String, found: &[String]) -> String {
+    if found.is_empty() {
+        return md;
+    }
+    let mut out = String::with_capacity(md.len());
+    let mut rest = md.as_str();
+    while let Some(start) = rest.find(HELD.0) {
+        let after = &rest[start + HELD.0.len()..];
+        let held = after.find(HELD.1).and_then(|end| Some((end, found.get(after[..end].parse::<usize>().ok()?)?)));
+        let Some((end, comment)) = held else {
+            out.push_str(&rest[..start + HELD.0.len()]);
+            rest = after;
+            continue;
+        };
+        out.push_str(&rest[..start]);
+        let line = &out[out.rfind('\n').map_or(0, |i| i + 1)..];
+        let prefix = line_prefix(line);
+        out.push_str(&comment.replace('\n', &format!("\n{prefix}")));
+        rest = &after[end + HELD.1.len()..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The quote marks and indentation a line starts with, a list marker counted as its width in spaces.
+fn line_prefix(line: &str) -> String {
+    let skip = |s: &str| s.len() - s.trim_start_matches([' ', '\t', '>']).len();
+    let mut end = skip(line);
+    let digits = line[end..].bytes().take_while(u8::is_ascii_digit).count();
+    let marker = match line[end + digits..].bytes().next() {
+        Some(b'.' | b')') if digits > 0 => digits + 1,
+        Some(b'-' | b'*' | b'+') if digits == 0 => 1,
+        _ => 0,
+    };
+    if marker > 0 && line[end + marker..].starts_with([' ', '\t']) {
+        end += marker;
+        end += skip(&line[end..]);
+        if ["[ ] ", "[x] ", "[X] "].iter().any(|b| line[end..].starts_with(b)) {
+            end += 4;
+        }
+    }
+    line[..end].chars().map(|c| if matches!(c, '>' | '\t') { c } else { ' ' }).collect()
 }
 
 /// Writes one top-level block in the annotated flavour (without its marker): inline spans for marks plain Markdown
 /// cannot hold, escapes so the text reads back as written, and, with `escape_lines`, block syntax at the start of a
 /// paragraph line escaped too.
 pub fn annotated_block(block: &Value, escape_lines: bool) -> String {
-    let block = annotate_marks(&prepare_node(block, 0), 0);
+    let mut block = annotate_marks(&prepare_node(block, 0), 0);
+    let mut comments = Vec::new();
+    hold_comments(&mut block, &mut comments, false, &crate::annotated::is_marker_line, 0);
     let doc = serde_json::json!({"type": "doc", "content": [block]});
     let w = Writer { annotated: true, escape_lines };
     let raw = w.render(&doc["content"][0], Some(&doc), 0, 0);
-    compact_markdown(&raw).trim_matches('\n').to_string()
+    put_back(compact_markdown(&raw).trim_matches('\n').to_string(), &comments)
 }
 
 /// Replaces the marks plain Markdown cannot hold (underline, sup/sub, text style, coloured highlight) by one `span`
@@ -868,9 +960,9 @@ impl Writer {
             "codeBlock" => {
                 let lang = attr(node, "language");
                 let lang = if truthy(lang) { js_num(lang) } else { String::new() };
-                // the annotated flavour fences code holding a ``` line with a longer run, so it reads back
+                // code holding a ``` line is fenced with a longer run, so it reads back
                 let body = children("", level);
-                let fence = if self.annotated { "`".repeat(fence_len(&body)) } else { "```".to_string() };
+                let fence = "`".repeat(fence_len(&body));
                 if !has_content(node) {
                     format!("{fence}{lang}\n\n{fence}")
                 } else {
@@ -1042,17 +1134,33 @@ impl Writer {
         } else {
             ("- ".to_string(), false)
         };
+        // a task of a numbered list: its box stands after the number, and what is under it lines up with the number
+        let task_box = match attr(node, "checked").as_bool() {
+            Some(true) if ty(node) == "listItem" => "[x] ",
+            Some(false) if ty(node) == "listItem" => "[ ] ",
+            _ => "",
+        };
         let Some((first, rest)) = c.split_first() else {
-            return prefix;
+            return prefix + task_box;
         };
         let main = self.render_nodes(std::slice::from_ref(first), Some(node), "", level);
         // an empty bullet item is `-` alone: `- ` with nothing after it does not start a list
         let prefix = if self.annotated && main.is_empty() && prefix == "- " { "-".to_string() } else { prefix };
-        let mut out = format!("{prefix}{main}");
+        // `1. ` and nothing else on the line starts no list: code goes under the marker alone, and any other block
+        // starts on the marker's line, as it was read
+        let wordless = align && main.is_empty() && task_box.is_empty();
+        let under = rest.first().map(ty).filter(|_| wordless);
+        let bare_number = under == Some("codeBlock");
+        let on_the_line = under.is_some_and(|t| t != "codeBlock" && t != "paragraph");
+        let mut out = if bare_number { prefix.trim_end().to_string() } else { format!("{prefix}{task_box}{main}") };
         let indent = if align && js_len(&prefix) > 2 { " ".repeat(js_len(&prefix)) } else { "  ".to_string() };
         for (k, ch) in rest.iter().enumerate() {
             let body = self.render(ch, Some(node), k + 1, level);
             let indented = body.split('\n').map(|l| format!("{indent}{l}")).collect::<Vec<_>>().join("\n");
+            if k == 0 && on_the_line {
+                out.push_str(indented.trim_start());
+                continue;
+            }
             if ty(ch) == "paragraph" {
                 out.push_str("\n\n");
             } else {

@@ -5,11 +5,16 @@
  * exactly what the editor does.
  */
 
-import { Editor, type JSONContent } from '@tiptap/core';
+import { Editor, type AnyExtension, type JSONContent } from '@tiptap/core';
 import type { Schema } from '@tiptap/pm/model';
+import { OrderedList } from '@tiptap/extension-list';
+import { Markdown } from '@tiptap/markdown';
+import { Marked, type marked } from 'marked';
 import { buildExtensions } from '../components/docs/editor/extensions';
 import { compactMarkdown } from '../components/docs/editor/compactMarkdown';
 import { listFences } from './listFences';
+import { holdCodeTabs } from './codeTabs';
+import { hideComments, holdComments } from './htmlComments';
 import { cleanEditorMarkdown } from '../utils/docsMarkdown';
 import { ensureBlockIds, randomBlockId, stripBlockIds, type BlockIdGenerator } from './ids';
 
@@ -43,6 +48,7 @@ export const MARK_ORDER = [
 ] as const;
 
 let shared: Editor | null = null;
+let former: Editor | null = null;
 
 /** The headless editor the conversions run on (made on first use). */
 function converter(): Editor {
@@ -50,6 +56,51 @@ function converter(): Editor {
     shared = new Editor({ extensions: buildExtensions({ isTicket: () => true, onLink: () => {} }) });
   }
   return shared;
+}
+
+/** The same with numbered lists read by the editor's own rule, not by `marked`. */
+function formerConverter(): Editor {
+  if (!former || former.isDestroyed) {
+    // a `marked` of its own: the tokenizers of an editor stay on the instance it was given
+    const own = Markdown.configure({
+      marked: new Marked() as unknown as typeof marked,
+      markedOptions: { gfm: true, breaks: false },
+    });
+    const usual: Record<string, AnyExtension> = { markdown: own, orderedList: OrderedList };
+    const extensions = buildExtensions({ isTicket: () => true, onLink: () => {} });
+    former = new Editor({ extensions: extensions.map((e) => usual[e.name] ?? e) });
+  }
+  return former;
+}
+
+/** What one reading keeps as words and the other reads as syntax: a fence and its language, a number, a box. */
+const SYNTAX = /(?:`{3,}|~{3,})[\w+#.-]*|\b\d{1,9}[.)](?:\s|$)|\[[ xX]\]/g;
+
+/** Every letter and digit of a page's words and links, sorted. */
+function lettersOf(doc: JSONContent): string[] {
+  const found: string[] = [];
+  const walk = (value: unknown, key: string) => {
+    if (typeof value === 'string') {
+      if (key === 'text' || key === 'href') found.push(...(value.replace(SYNTAX, ' ').match(/[\p{L}\p{N}]/gu) ?? []));
+    } else if (value && typeof value === 'object') {
+      for (const [k, v] of Object.entries(value)) walk(v, k);
+    }
+  };
+  walk(doc, '');
+  return found.sort();
+}
+
+/**
+ * The safety net of reading numbered lists by `marked`: it drops text in some shapes, so that reading stands only
+ * when it holds every letter and digit the editor's own reading holds. The Rust reader does the same.
+ */
+function holdsEveryWord(now: JSONContent, then: JSONContent): boolean {
+  const left = lettersOf(now);
+  let at = 0;
+  return lettersOf(then).every((c) => {
+    while (at < left.length && left[at] < c) at += 1;
+    return left[at++] === c;
+  });
 }
 
 /** The ProseMirror schema of the Docs editor (for checks against schema.json). */
@@ -111,9 +162,19 @@ export function canonicalDoc(doc: JSONContent): JSONContent {
  * @param newId - Makes the block ids (random by default; `seqIds()` for fixtures).
  */
 export function markdownToDoc(md: string, newId: BlockIdGenerator = randomBlockId): JSONContent {
-  const ed = converter();
-  ed.commands.setContent(listFences(md.split('\n')).join('\n'), { contentType: 'markdown', emitUpdate: false });
-  return canonicalDoc(ensureBlockIds(stripBlockIds(ed.getJSON()), newId));
+  const tabs = holdCodeTabs(md);
+  const comments = hideComments(tabs.md);
+  const readBy = (ed: Editor, numbers: 'marked' | 'editor') => {
+    const source = listFences(comments.md.split('\n'), undefined, numbers).join('\n');
+    ed.commands.setContent(source, { contentType: 'markdown', emitUpdate: false });
+    return ed.getJSON();
+  };
+  let read = readBy(converter(), 'marked');
+  if (/^[ \t>*+-]*\d+[.)]/m.test(md)) {
+    const then = readBy(formerConverter(), 'editor');
+    if (!holdsEveryWord(read, then)) read = then;
+  }
+  return canonicalDoc(ensureBlockIds(stripBlockIds(tabs.restore(comments.restore(read))), newId));
 }
 
 /**
@@ -123,6 +184,7 @@ export function markdownToDoc(md: string, newId: BlockIdGenerator = randomBlockI
  */
 export function docToMarkdown(doc: JSONContent): string {
   const ed = converter();
-  ed.commands.setContent(doc, { emitUpdate: false });
-  return compactMarkdown(cleanEditorMarkdown(ed.getMarkdown()));
+  const comments = holdComments(doc);
+  ed.commands.setContent(comments.doc, { emitUpdate: false });
+  return comments.restore(compactMarkdown(cleanEditorMarkdown(ed.getMarkdown())));
 }

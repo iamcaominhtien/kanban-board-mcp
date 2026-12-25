@@ -1,0 +1,181 @@
+/**
+ * HTML comments in the Docs Markdown: the editor's own reader drops them and its writer escapes them, so words somebody
+ * wrote would be gone from a page made from Markdown. A comment stands aside while the Markdown is read or written,
+ * behind a placeholder, so it comes back as it was. The Rust reader and writer (`kb-richdoc`) keep the same rules.
+ */
+
+import type { JSONContent } from '@tiptap/core';
+
+/** A whole comment. */
+const COMMENT = /<!--[\s\S]*?-->/g;
+/** Stands for the n-th comment: punctuation at both ends, as `<` and `>` are, so `**Note:**<!-- c -->` stays bold. */
+const hidden = (n: number) => `\u2E00\uE000${n}\u2E01`;
+const HIDDEN = /\u2E00\uE000(\d+)\u2E01/g;
+/** What a line starts with before its own words: quote marks, indentation and a list marker. */
+const PREFIX = /^(?:[ \t]*>)*[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?)?[ \t]*/;
+const FENCE = /^(`{3,}(?=[^`]*$)|~{3,})/;
+
+/** Whether a comment has words in it; an empty one only separates two lists. */
+const saysSomething = (comment: string) => comment.slice(4, -3).trim() !== '';
+
+/** A comment as it stands in the page: its later lines without the quote marks and indentation of where it starts. */
+function withoutPrefix(comment: string, prefix: string): string {
+  const quotes = (prefix.match(/>/g) ?? []).length;
+  const tail = prefix.slice(prefix.lastIndexOf('>') + 1);
+  const indent = (quotes ? tail.replace(/^ /, '') : tail).length;
+  const drop = new RegExp(`^(?:[ \\t]*>){0,${quotes}}${quotes ? ' ?' : ''} {0,${indent}}`);
+  return comment
+    .split('\n')
+    .map((line, i) => (i ? line.replace(drop, '') : line))
+    .join('\n');
+}
+
+/**
+ * Takes the comments out of Markdown before it is read. A comment that starts a line is a block of its own, as GFM
+ * reads it; one inside a sentence ends in its own paragraph; what is in code is left alone.
+ * @param md - Plain Markdown.
+ * @returns The Markdown with a placeholder for each comment, and what puts them back into the page read from it.
+ */
+export function hideComments(md: string): { md: string; restore: (doc: JSONContent) => JSONContent } {
+  if (!md.includes('<!--')) return { md, restore: (doc) => doc };
+  const found: string[] = [];
+  let out = '';
+  let done = 0;
+  let fence = '';
+  /** Where the line that holds `at` ends. */
+  const lineEnd = (at: number) => {
+    const end = md.indexOf('\n', at);
+    return end < 0 ? md.length : end;
+  };
+  /** Puts a placeholder for the comment from `start` to `end`; `blank` sets it apart as a block. */
+  const take = (start: number, end: number, blank: boolean) => {
+    const lineStart = md.lastIndexOf('\n', start - 1) + 1;
+    const prefix = PREFIX.exec(md.slice(lineStart, start))![0];
+    let comment = withoutPrefix(md.slice(start, end), prefix);
+    // a table writes `\|` for a `|` of its cell
+    if (!fence && /^\s*\|/.test(md.slice(lineStart, start))) comment = comment.replace(/\\\|/g, '|');
+    if (!saysSomething(comment)) return;
+    const quote = /^(?:[ \t]*>)*/.exec(prefix)![0];
+    let before = md.slice(done, start);
+    // four spaces or more under a line of words go on with it (or are code): no block starts there
+    const head = md.slice(lineStart, start);
+    const apart = blank && /^[ \t>]*$/.test(head) && !/^ {4}/.test(head);
+    const previous = md.slice(md.lastIndexOf('\n', lineStart - 2) + 1, lineStart);
+    if (apart && lineStart && previous.replace(/[ \t>\n]/g, '')) {
+      const at = before.length - (start - lineStart);
+      before = `${before.slice(0, at)}${quote}\n${before.slice(at)}`;
+    }
+    out += before + hidden(found.push(comment) - 1);
+    done = end;
+    if (!apart) return;
+    const rest = lineEnd(end);
+    const next = md.slice(rest + 1, lineEnd(rest + 1));
+    if (rest < md.length && next.replace(/[ \t>]/g, '')) {
+      out += `${md.slice(done, rest)}\n${quote}`;
+      done = rest;
+    }
+  };
+  /**
+   * Holds the comments of one line in what is passed over as code. Held or not, real code reads the same; and what was
+   * taken for code wrongly loses nothing.
+   */
+  const passOver = (from: number, to: number) => {
+    for (const m of md.slice(from, to).matchAll(/<!--[^\n`]*?-->/g)) {
+      const start = from + m.index;
+      if (start >= done && !/(?<!\\)(?:\\\\)*\\$/.test(md.slice(0, start))) take(start, start + m[0].length, false);
+    }
+  };
+  let i = 0;
+  while (i < md.length) {
+    if (i === 0 || md[i - 1] === '\n') {
+      const line = md.slice(i, lineEnd(i));
+      const rest = line.slice(PREFIX.exec(line)![0].length);
+      const run = FENCE.exec(rest)?.[1];
+      if (fence) {
+        if (run?.startsWith(fence) && rest.slice(run.length).trim() === '') fence = '';
+        passOver(i, i + line.length);
+        i += line.length + 1;
+        continue;
+      }
+      if (run) {
+        fence = run;
+        passOver(i, i + line.length);
+        i += line.length + 1;
+        continue;
+      }
+      if (rest.startsWith('<!--')) {
+        const start = i + line.length - rest.length;
+        const close = md.indexOf('-->', start + 4);
+        if (close >= 0) {
+          take(start, close + 3, true);
+          i = close + 3;
+          continue;
+        }
+      }
+    }
+    if (md[i] === '\\') {
+      i += md[i + 1] === '\n' ? 1 : 2;
+      continue;
+    }
+    if (md[i] === '`') {
+      // a code span ends at the next run of as many backticks in the same paragraph
+      const ticks = /^`+/.exec(md.slice(i, lineEnd(i)))![0].length;
+      const after = md.slice(i + ticks).split(/\n[ \t>]*\n/)[0];
+      const close = new RegExp(`(?<!\`)\`{${ticks}}(?!\`)`).exec(after);
+      const end = i + (close ? ticks + close.index + ticks : ticks);
+      passOver(i, end);
+      i = end;
+      continue;
+    }
+    if (md.startsWith('<!--', i)) {
+      const close = md.indexOf('-->', i + 4);
+      if (close >= 0 && !/\n[ \t>]*\n/.test(md.slice(i, close))) {
+        take(i, close + 3, false);
+        i = close + 3;
+        continue;
+      }
+    }
+    i++;
+  }
+  const back = (value: unknown): unknown => {
+    if (typeof value === 'string') return value.replace(HIDDEN, (all, n) => found[Number(n)] ?? all);
+    if (Array.isArray(value)) return value.map(back);
+    if (!value || typeof value !== 'object') return value;
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, back(v)]));
+  };
+  return { md: out + md.slice(done), restore: (doc) => (found.length ? (back(doc) as JSONContent) : doc) };
+}
+
+/**
+ * Takes the comments out of a page's words before it is written, so the writer's escapes leave them alone. Only a
+ * comment that stands whole in one text outside code is one: words in separate blocks never join into one.
+ * @param doc - A TipTap JSON document; it is not changed.
+ * @returns The page with placeholders, and what puts the comments back into the written Markdown.
+ */
+export function holdComments(doc: JSONContent): { doc: JSONContent; restore: (md: string) => string } {
+  const found: string[] = [];
+  const walk = (node: JSONContent, inCell: boolean): JSONContent => {
+    if (node.type === 'codeBlock') return node;
+    if (node.text !== undefined) {
+      if (node.marks?.some((m) => m.type === 'code')) return node;
+      const text = node.text.replace(COMMENT, (c) =>
+        // in a table a `|` of a cell is written `\|`
+        saysSomething(c) ? hidden(found.push(inCell ? c.replace(/\|/g, '\\|') : c) - 1) : c,
+      );
+      return text === node.text ? node : { ...node, text };
+    }
+    if (!node.content) return node;
+    const cell = inCell || node.type === 'tableCell' || node.type === 'tableHeader';
+    return { ...node, content: node.content.map((child) => walk(child, cell)) };
+  };
+  const held = walk(doc, false);
+  const restore = (md: string) =>
+    md.replace(HIDDEN, (all, n: string, at: number) => {
+      const comment = found[Number(n)];
+      if (comment === undefined) return all;
+      // the later lines of a comment stay inside the quote or the item where it starts
+      const prefix = PREFIX.exec(md.slice(md.lastIndexOf('\n', at - 1) + 1, at))![0].replace(/[^> \t]/g, ' ');
+      return comment.replace(/\n/g, `\n${prefix}`);
+    });
+  return { doc: held, restore };
+}

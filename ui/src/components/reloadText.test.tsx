@@ -1,0 +1,213 @@
+// @vitest-environment jsdom
+// Text typed just before a reload: what each place keeps in the browser, and how it is offered back.
+import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('../api/tickets', () => ({ uploadAnyFile: vi.fn() }));
+vi.mock('./MarkdownRenderer', () => ({ MarkdownRenderer: ({ children }: { children: string }) => <p>{children}</p> }));
+vi.mock('./docs/RefSuggester', () => ({ RefSuggester: () => null }));
+vi.mock('./diagrams/useDiagramStarter', () => ({ useDiagramStarter: () => ({ available: false }) }));
+vi.mock('./sketch/useSketchStarter', () => ({ useSketchStarter: () => ({ available: false }) }));
+vi.mock('./canvas/useCanvasStarter', () => ({ useCanvasStarter: () => ({ available: false }) }));
+vi.mock('./ai/MentionPlan', () => ({ MentionPlan: () => null }));
+vi.mock('./ai/ComposerAi', () => ({ AskSplit: () => null, mentionedAi: () => [] }));
+vi.mock('./ai/aiUi', () => ({
+  useAiBoardState: () => ({ members: new Map() }),
+  AiAvatar: () => null,
+}));
+vi.mock('./ai/useMentionList', () => ({ useAiSuggest: () => [] }));
+vi.mock('../api/ai', () => ({ useTicketRuns: () => ({ data: [] }) }));
+vi.mock('./ai/editor/useEditorAi', () => ({
+  useEditorAi: () => ({ onInput: () => {}, onKeyDown: () => false, layer: null }),
+  EditorAiSelectionBar: () => null,
+}));
+
+import type { DocsPage } from '../types/docs';
+import { CommentsSection } from './CommentsSection';
+import { Composer } from './comments/Composer';
+import { draftKey } from './comments/commentUtils';
+import { LocalDraftNotice } from './docs/LocalDraftNotice';
+import { isStaleDraft, leftDraftId, readLocalDraft, setAsideLocalDraft, writeLocalDraft } from './docs/richPage';
+import { ToastProvider } from './Toast';
+import { useDescriptionDraft } from './useDescriptionDraft';
+
+const me = { name: 'You', initials: 'ME', bg: '#fff', color: '#000' };
+
+beforeEach(() => localStorage.clear());
+afterEach(cleanup);
+
+describe('an unsent ticket comment', () => {
+  it('is stored as it is typed, without waiting for a pause', () => {
+    render(<Composer ticketId="KAN-1" projectId="p1" me={me} members={[]} onSubmit={vi.fn()} onCancel={vi.fn()} />);
+    fireEvent.change(screen.getByTestId('comment-textarea'), { target: { value: 'the last word' } });
+    expect(JSON.parse(localStorage.getItem(draftKey('KAN-1')) ?? 'null')).toBe('the last word');
+  });
+
+  const section = (onAdd = vi.fn(), ticketId = 'KAN-1') =>
+    render(
+      <ToastProvider>
+        <CommentsSection
+          ticketId={ticketId}
+          projectId="p1"
+          comments={[]}
+          onAdd={onAdd}
+          onEdit={vi.fn()}
+          onDelete={vi.fn()}
+          onRestore={vi.fn()}
+        />
+      </ToastProvider>,
+    );
+
+  it('shows on the closed box after a reload, on its own ticket only, until it is discarded', () => {
+    localStorage.setItem(draftKey('KAN-1'), JSON.stringify('half a thought for @[Mem](member:m1)'));
+    section(vi.fn(), 'KAN-2');
+    expect(screen.queryByText(/half a thought/)).toBeNull();
+    cleanup();
+    section();
+    expect(screen.getByTestId('comment-collapsed').textContent).toContain('half a thought for @Mem');
+    fireEvent.click(screen.getByTestId('comment-draft-discard'));
+    fireEvent.click(screen.getByTestId('comment-draft-discard'));
+    expect(localStorage.getItem(draftKey('KAN-1'))).toBeNull();
+    expect(screen.getByTestId('comment-collapsed').textContent).toContain('Add a comment');
+  });
+
+  it('is still there as "Not sent" when the page is reloaded before the send was answered', async () => {
+    const onAdd = vi.fn(() => new Promise<never>(() => {}));
+    section(onAdd);
+    fireEvent.click(screen.getByTestId('comment-collapsed'));
+    fireEvent.change(screen.getByTestId('comment-textarea'), { target: { value: 'sent into the reload' } });
+    await act(async () => void fireEvent.click(screen.getByTestId('comment-send')));
+    cleanup();
+    section();
+    expect(screen.getByTestId('comment-failed').textContent).toContain('sent into the reload');
+  });
+});
+
+describe('a ticket description', () => {
+  const open = (saved: string, id = 'KAN-1') => renderHook(() => useDescriptionDraft(id, saved));
+  /** The text another, closed window left behind. */
+  const leftBehind = () => {
+    const key = Object.keys(localStorage).find((k) => k.startsWith('ticket-draft:KAN-1:'))!;
+    const draft = localStorage.getItem(key)!;
+    localStorage.removeItem(key);
+    localStorage.setItem('ticket-draft:KAN-1:user:closed', JSON.stringify({ ...JSON.parse(draft), beat: 0 }));
+  };
+
+  it('offers what was typed and never saved, on that ticket only', () => {
+    const first = open('old');
+    act(() => first.result.current.keep('KAN-1', 'old and the last word'));
+    leftBehind();
+    expect(open('old', 'KAN-2').result.current.offer).toBeNull();
+    const again = open('old');
+    expect(again.result.current.offer).toMatchObject({ text: 'old and the last word', base: 'old' });
+    act(() => again.result.current.settle());
+    expect(open('old').result.current.offer).toBeNull();
+  });
+
+  it('offers nothing once the server took the text', async () => {
+    const first = open('old');
+    act(() => first.result.current.keep('KAN-1', 'new'));
+    await act(() => first.result.current.track('KAN-1', 'new', () => Promise.resolve()));
+    expect(Object.keys(localStorage).filter((k) => k.startsWith('ticket-draft:'))).toEqual([]);
+  });
+
+  it('keeps the text when the save fails', async () => {
+    const first = open('old');
+    act(() => first.result.current.keep('KAN-1', 'new'));
+    await act(async () => {
+      await first.result.current.track('KAN-1', 'new', () => Promise.reject(new Error('down'))).catch(() => {});
+    });
+    leftBehind();
+    expect(open('old').result.current.offer?.text).toBe('new');
+  });
+
+  it('keeps the server-held text as the base while a save is unanswered (offline)', () => {
+    const first = open('old');
+    void first.result.current.track('KAN-1', 'old one', () => new Promise(() => {}));
+    act(() => first.result.current.keep('KAN-1', 'old one two'));
+    leftBehind();
+    expect(open('old').result.current.offer).toMatchObject({ base: 'old', also: 'old one', text: 'old one two' });
+  });
+
+  it('does not write over an offered text with what is typed next, and takes it once', () => {
+    const first = open('old');
+    act(() => first.result.current.keep('KAN-1', 'offered'));
+    // the same window opens the ticket again (no reload): the offer is its own slot's text
+    const again = open('old');
+    expect(again.result.current.offer?.text).toBe('offered');
+    act(() => again.result.current.keep('KAN-1', 'typed after'));
+    expect(Object.values(localStorage).join()).toContain('offered');
+    // taking it writes it again: the offer does not come straight back
+    act(() => again.result.current.settle());
+    expect(again.result.current.offer).toBeNull();
+  });
+});
+
+describe('a Docs page', () => {
+  const para = (text: string) => ({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] });
+  const page = {
+    id: 'p1',
+    title: 'Plan',
+    version: 3,
+    markdown: 'as saved',
+    format: 'rich',
+    content: para('as saved'),
+    draft: null,
+  } as unknown as DocsPage;
+  const show = () =>
+    render(
+      <ToastProvider>
+        <LocalDraftNotice page={page} canEdit onOpen={vi.fn()} />
+      </ToastProvider>,
+    );
+
+  it('keeps the version the typing was made on', () => {
+    writeLocalDraft('p1', { content: para('mine'), title: 'Plan', baseVersion: 2 });
+    expect(readLocalDraft('p1')?.baseVersion).toBe(2);
+  });
+
+  it('says in the reading view that typed text was not saved, and discards it only when asked twice', () => {
+    writeLocalDraft('p1', { content: para('as saved and the last word'), title: 'Plan' });
+    show();
+    expect(screen.getByTestId('page-draft').textContent).toContain('the last word');
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Discard for good' }));
+    expect(screen.queryByTestId('page-draft')).toBeNull();
+    expect(readLocalDraft('p1')).toBeNull();
+  });
+
+  it('says nothing when the server holds the same text', () => {
+    writeLocalDraft('p1', { content: para('as saved'), title: 'Plan' });
+    show();
+    expect(screen.queryByTestId('page-draft')).toBeNull();
+    expect(readLocalDraft('p1')).toBeNull();
+  });
+
+  it('does not show one person the text another typed', () => {
+    localStorage.setItem('kanbanActor', 'An');
+    writeLocalDraft('p1', { content: para('private words'), title: 'Plan', baseVersion: 3 });
+    localStorage.setItem('kanbanActor', 'Binh');
+    expect(readLocalDraft('p1')).toBeNull();
+  });
+
+  it('does not send a copy over a draft that was saved after it was typed', () => {
+    const at = '2026-01-01T10:00:00.000Z';
+    writeLocalDraft('p1', { content: para('mine'), title: 'Plan', baseVersion: 3, draftAt: at });
+    const copy = readLocalDraft('p1')!;
+    const draft = (updatedAt: string) => ({ ...page, draft: { ...page.draft!, updatedAt } }) as DocsPage;
+    expect(isStaleDraft(copy, draft(at))).toBe(false);
+    expect(isStaleDraft(copy, draft('2026-01-01T10:00:01.000Z'))).toBe(true);
+    setAsideLocalDraft('p1');
+    expect(readLocalDraft('p1')).toBeNull();
+    expect(readLocalDraft(leftDraftId('p1')!)?.content).toEqual(para('mine'));
+  });
+
+  it('keeps each person their own copy', () => {
+    localStorage.setItem('kanbanActor', 'An');
+    writeLocalDraft('p1', { content: para('words of An'), title: 'Plan' });
+    localStorage.setItem('kanbanActor', 'Binh');
+    writeLocalDraft('p1', { content: para('words of Binh'), title: 'Plan' });
+    localStorage.setItem('kanbanActor', 'An');
+    expect(readLocalDraft('p1')?.content).toEqual(para('words of An'));
+  });
+});

@@ -197,8 +197,8 @@
   margin-bottom: 0;
 }
 
-/* task list items: the checkbox replaces the bullet */
-.markdown li:has(> input[type='checkbox']) {
+/* task list items: the checkbox replaces the bullet; a numbered task keeps its number */
+.markdown ul > li:has(> input[type='checkbox']) {
   list-style: none;
   margin-left: -18px;
 }

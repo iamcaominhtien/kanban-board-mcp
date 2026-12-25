@@ -138,7 +138,7 @@ fn typed_value(text: &str, quoted: bool, spec: &AttrSpec) -> Option<Value> {
         }
     }
     match &spec.ty {
-        AttrType::Boolean => match text {
+        AttrType::Boolean | AttrType::BooleanOrNull => match text {
             "true" => Some(Value::Bool(true)),
             "false" => Some(Value::Bool(false)),
             _ => None,
@@ -188,6 +188,11 @@ enum MarkerLine {
     Block(Marker),
     Column(Option<String>),
     ColumnsEnd,
+}
+
+/// Whether a line holding only this comment would be read as a marker, or as a broken one.
+pub(crate) fn is_marker_line(line: &str) -> bool {
+    !matches!(parse_marker(line), Ok(None))
 }
 
 /// Parses a line that is an HTML comment as a marker. `Ok(None)` for a comment that is not a marker (prose); a
@@ -434,7 +439,7 @@ fn markdown_held(node_type: &str) -> &'static [&'static str] {
         "heading" => &["level"],
         "codeBlock" => &["language"],
         "orderedList" => &["start", "type"],
-        "taskItem" => &["checked"],
+        "taskItem" | "listItem" => &["checked"],
         "image" => &["src", "alt", "title", "width"],
         "callout" => &["kind"],
         "diagram" | "sketch" => &["id", "label"],

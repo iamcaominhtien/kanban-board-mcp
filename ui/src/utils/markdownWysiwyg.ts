@@ -550,7 +550,7 @@ export function markdownToHtml(md: string): string {
   const htmlParts: string[] = [];
 
   let paragraphLine = -2; // the input line the last part, a plain paragraph, ended on
-  let fence = 0; // the backticks that opened the code block: as many or more close it
+  let fence = ''; // the fence that opened the code block: as many or more of the same mark close it
   let inCodeBlock = false;
   let codeLang = '';
   let codeBlockContent: string[] = [];
@@ -563,9 +563,9 @@ export function markdownToHtml(md: string): string {
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
 
-    // Code block ```
-    const ticks = /^\s*(`{3,})(.*)$/.exec(line);
-    if (ticks && (!inCodeBlock || (ticks[1].length >= fence && !ticks[2].trim()))) {
+    // Code block ``` or ~~~
+    const ticks = /^\s*(`{3,}|~{3,})(.*)$/.exec(line);
+    if (ticks && (!inCodeBlock || (ticks[1].startsWith(fence) && !ticks[2].trim()))) {
       if (inCodeBlock) {
         htmlParts.push(codeHtml(codeLang, codeBlockContent.join('\n')));
         codeBlockContent = [];
@@ -573,7 +573,7 @@ export function markdownToHtml(md: string): string {
         codeLang = '';
       } else {
         inCodeBlock = true;
-        fence = ticks[1].length;
+        fence = ticks[1];
         codeBlockContent = [];
         codeLang = ticks[2]
           .trim()
@@ -722,6 +722,16 @@ export function markdownToHtml(md: string): string {
           continue;
         }
         const last = items[items.length - 1];
+        // blank lines between an item's words and its code block do not end the item
+        if (last && !last.code && !lines[i].trim()) {
+          let j = i;
+          while (j < lines.length && !lines[j].trim()) j++;
+          const next = j < lines.length ? ITEM_FENCE.exec(lines[j].trim()) : null;
+          if (next && !next[1] && leading(lines[j]) >= last.column && itemCode(lines, j, next[2], leading(lines[j]))) {
+            i = j;
+            continue;
+          }
+        }
         const under = !m && last && !last.code ? ITEM_FENCE.exec(lines[i].trim()) : null;
         if (under && !under[1] && leading(lines[i]) >= last.column) {
           const block = itemCode(lines, i, under[2], leading(lines[i]));

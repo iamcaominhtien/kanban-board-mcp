@@ -547,6 +547,15 @@ impl<'a> LazyLines<'a> {
 
 // ---------------------------------------------------------------- the lexer
 
+/// Which rule reads numbered lists.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Numbers {
+    /// `marked`'s: items hold blocks, and `1. [ ]` is a task.
+    ByMarked,
+    /// The editor's own, kept for the Markdown `marked` reads short.
+    ByEditor,
+}
+
 /// marked's lexer state for one document.
 pub struct Lexer {
     /// Paragraphs are only read at the top of a block context (marked's `state.top`).
@@ -554,6 +563,8 @@ pub struct Lexer {
     /// Link reference definitions: label → (href, title).
     pub links: HashMap<String, (String, Option<String>, usize)>,
     depth: usize,
+    /// The rule that reads numbered lists here and in every lexer made from this one.
+    pub(super) numbers: Numbers,
 }
 
 impl Default for Lexer {
@@ -565,7 +576,7 @@ impl Default for Lexer {
 impl Lexer {
     /// A lexer for a new document.
     pub fn new() -> Self {
-        Lexer { top: true, links: HashMap::new(), depth: 0 }
+        Lexer { top: true, links: HashMap::new(), depth: 0, numbers: Numbers::ByMarked }
     }
 
     /// Reads a whole document.
@@ -848,7 +859,7 @@ impl Lexer {
         if pre == candidate {
             return None;
         }
-        let mut sub = Lexer { top: self.top, links: HashMap::new(), depth: self.depth };
+        let mut sub = Lexer { top: self.top, links: HashMap::new(), depth: self.depth, numbers: self.numbers };
         let mut toks = Vec::new();
         sub.block_tokens(&pre, &mut toks, false);
         // the editor runs this on the same lexer, whose blockTokens leaves `top` set
@@ -961,6 +972,10 @@ impl Lexer {
         }
         let first = first_line(src);
         ordered_item_line(first)?;
+        // numbered lists are read as `marked` reads them; letters and roman numbers are the editor's
+        if self.numbers == Numbers::ByMarked && first.trim_start().starts_with(|c: char| c.is_ascii_digit()) {
+            return None;
+        }
         let mut lines = LazyLines::new(src);
         let (items, consumed) = collect_ordered_items(&mut lines);
         if items.is_empty() {
@@ -1252,7 +1267,7 @@ impl Lexer {
                 }
             }
             list_raw.push_str(&raw);
-            items.push(ListItem { raw, text: item_contents, tokens: Vec::new() });
+            items.push(ListItem { raw, text: item_contents, tokens: Vec::new(), task: None });
         }
         let last = items.last_mut()?;
         last.raw = trim_end(&last.raw).to_string();
@@ -1264,6 +1279,7 @@ impl Lexer {
             self.block_tokens(&item.text, &mut toks, false);
             let task = is_marked_task(&item.text);
             if task {
+                item.task = Some(!item.text.starts_with("[ ]"));
                 item.text = strip_task(&item.text).to_string();
                 if let Some(Block::Text { raw, text } | Block::Paragraph { raw, text }) = toks.first_mut() {
                     *raw = strip_task(raw).to_string();

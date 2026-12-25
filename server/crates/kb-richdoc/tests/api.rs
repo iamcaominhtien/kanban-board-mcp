@@ -349,3 +349,61 @@ fn annotated_html_embed_with_src() {
             .unwrap();
     assert_eq!(back["content"][0]["attrs"], json!({"blockId": "b-000005", "html": "<p>inline</p>"}));
 }
+
+#[test]
+fn comments_somebody_wrote_are_kept_as_written() {
+    let md = "Type <!-- column --> to start and <!-- /block --> to end.\n\nPrice <!-- check_me *now* & <b> --> is final.\n\n<!-- column -->\n\n<!-- keep me -->\n\n<!--\ntwo lines\n-->\n\n- item <!-- a -->\n\n| h |\n| --- |\n| c <!-- cell --> |\n\n<!-- n --> then **bold**\n\n`<!-- code -->` and `&lt;!-- x -->`\n\ntail";
+    let doc = markdown_to_doc(md, &mut SeqIds(1));
+    let out = doc_to_markdown(&doc);
+    for kept in [
+        "Type <!-- column --> to start and <!-- /block --> to end.",
+        "Price <!-- check_me *now* & <b> --> is final.",
+        "\n\n<!-- column -->\n\n",
+        "\n\n<!-- keep me -->\n\n",
+        "<!--\ntwo lines\n-->",
+        "- item <!-- a -->",
+        "| c <!-- cell --> |",
+        "<!-- n --> then **bold**",
+        "`<!-- code -->` and `&lt;!-- x -->`",
+    ] {
+        assert!(out.contains(kept), "{kept:?} in {out:?}");
+    }
+    assert_eq!(doc_to_markdown(&markdown_to_doc(&out, &mut SeqIds(1))), out, "a second trip changes nothing");
+    // two lists that follow each other are still told apart by the empty comment, which is not text
+    let two = doc_to_markdown(&markdown_to_doc("- a\n\n<!-- -->\n\n- b", &mut SeqIds(1)));
+    assert!(!two.contains("&lt;"), "{two}");
+}
+
+#[test]
+fn the_annotated_view_keeps_a_comment_readable_without_turning_it_into_a_marker() {
+    let doc = markdown_to_doc(
+        "Type <!-- column --> now <!-- n_1 -->.\n\n<!-- column -->\n\n<!-- keep me -->",
+        &mut SeqIds(1),
+    );
+    let view = doc_to_annotated(&doc);
+    assert!(view.contains("Type <!-- column --> now <!-- n_1 -->."), "{view}");
+    assert!(view.contains("\\<!-- column -->"), "alone on its line it would be a marker: {view}");
+    assert!(view.contains("\n<!-- keep me -->"), "{view}");
+    let back = annotated_to_doc(&view, Some(&doc), &mut SeqIds(9)).unwrap();
+    assert_eq!(doc_to_markdown(&back), doc_to_markdown(&doc));
+}
+
+#[test]
+fn code_under_a_number_with_nothing_but_a_space_after_it_is_kept() {
+    let doc = markdown_to_doc("1. \n   ```\n   code\n   ```\n2. c", &mut SeqIds(1));
+    assert!(doc_to_markdown(&doc).contains("code\n"));
+    validate(&doc).unwrap();
+}
+
+#[test]
+fn a_numbered_list_marked_reads_short_loses_no_code() {
+    for md in [
+        "text\n1. \n   ```\n   c0\n   ```",
+        "1.  ~~~\n   c0\n   ~~~\n- c1",
+        "text\n1) [ ] a\n> 1. 1. b\n2) d\n\n   ```\n   c0\n   ```",
+        "text\n1.\n   ```\n   c0\n   ```\n\nend",
+    ] {
+        let doc = markdown_to_doc(md, &mut SeqIds(1));
+        assert!(doc_to_markdown(&doc).contains("c0"), "{md:?}");
+    }
+}

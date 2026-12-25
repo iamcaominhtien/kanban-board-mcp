@@ -1,0 +1,22 @@
+- [ ] alpha
+- [x] beta
+- [ ] gamma
+- [ ] sub
+- plain bold
+- [ ] words
+Ten:
+- [ ] ten
+- [x] eleven
+Code:
+- step
+a
+    b
+c
+-   two
+zero
+- [ ] function f() {
+    return 1;
+}
+- [ ] next
+Alone:
+- x

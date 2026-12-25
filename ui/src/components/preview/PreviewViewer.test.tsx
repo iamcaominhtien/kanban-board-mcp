@@ -81,6 +81,23 @@ describe('PreviewViewer (design preview-viewer B, preview-types M)', () => {
     await waitFor(() => expect(screen.getByText(/File · 10\.0 KB/)).toBeTruthy());
   });
 
+  it('offers no Download for a file that is not there', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(new Response('{"detail":"File not found"}', { status: 404 }))),
+    );
+    render(
+      <PreviewViewer
+        items={[{ id: 'g', name: 'no-such.md', src: '/gone' }]}
+        index={0}
+        onIndex={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    await waitFor(() => expect(screen.getByText('This file is no longer available')).toBeTruthy());
+    await waitFor(() => expect(screen.queryByRole('link', { name: /Download/ })).toBeNull());
+  });
+
   it('names CSV, Markdown, HTML, audio and video in the subtitle', () => {
     expect(kindLabel('a.csv', 'Excel Spreadsheet')).toBe('CSV');
     expect(kindLabel('a.md', 'Plain Text')).toBe('Markdown');

@@ -15,7 +15,15 @@ import type { DocsPage, DocsTreeNode, RichDoc } from '../../types/docs';
 import { StreamPill } from '../workspace/StreamPill';
 import { reportSavedEmbeds } from './embeds/cleanedHtml';
 import { docToMarkdown, markdownToDoc } from '../../richdoc';
-import { clearLocalDraft, editableDoc, readLocalDraft, writeLocalDraft } from './richPage';
+import {
+  clearLocalDraft,
+  editableDoc,
+  isStaleDraft,
+  readLocalDraft,
+  setAsideLocalDraft,
+  writeLocalDraft,
+} from './richPage';
+import { useEditingLock } from './editingLock';
 import { useToast } from '../Toast';
 import { ConflictBanner } from './ConflictBanner';
 import { HeadingRenameNote } from './HeadingRenameNote';
@@ -169,12 +177,21 @@ export function DocsEditScreen({
 
   const baseMarkdown = page.markdown;
   // a draft typed offline and never synced wins over the server copy (read once, when the editor opens)
-  const [localDraft] = useState(() => readLocalDraft(page.id));
+  // a copy the draft was saved after is not loaded (and so never sent by itself): the reading view offers it
+  const [localDraft] = useState(() => {
+    const found = readLocalDraft(page.id);
+    if (!found || !isStaleDraft(found, page)) return found;
+    setAsideLocalDraft(page.id);
+    return null;
+  });
+  // the draft the server holds, as far as this editor knows: kept with the copy in this browser
+  const draftAt = useRef(page.draft?.updatedAt ?? null);
+  useEditingLock(page.id);
   // the page is edited as rich JSON; its plain Markdown is kept beside it for the diffs, the heading note and the AI
   const [content, setContent] = useState<RichDoc>(() => localDraft?.content ?? editableDoc(page));
   const [markdown, setMarkdown] = useState(() => docToMarkdown(content));
   const [title, setTitle] = useState(localDraft ? localDraft.title : (page.draft?.title ?? page.title));
-  const [baseVersion, setBaseVersion] = useState(page.draft?.baseVersion ?? page.version);
+  const [baseVersion, setBaseVersion] = useState(localDraft?.baseVersion ?? page.draft?.baseVersion ?? page.version);
   const [saveState, setSaveState] = useState<SaveState>(localDraft ? 'dirty' : 'saved');
   const [savedAt, setSavedAt] = useState<Date | null>(page.draft ? new Date(page.draft.updatedAt) : null);
   const [publishOpen, setPublishOpen] = useState(false);
@@ -266,7 +283,8 @@ export function DocsEditScreen({
   const discarding = useRef(false);
 
   const keepLocal = useCallback(() => {
-    writeLocalDraft(page.id, { content: latest.current.content, title: latest.current.title });
+    const { content, title, baseVersion } = latest.current;
+    writeLocalDraft(page.id, { content, title, baseVersion, draftAt: draftAt.current });
   }, [page.id]);
 
   /** Take the editor's text as it is now (the editor reports edits after a short debounce). */
@@ -301,7 +319,9 @@ export function DocsEditScreen({
       setSessionEnded(null);
       // a change typed while this save was on its way is still to be sent
       dirty.current = latest.current.content !== sent;
+      draftAt.current = (saved as DocsPage | undefined)?.draft?.updatedAt ?? draftAt.current;
       if (!dirty.current) clearLocalDraft(page.id);
+      else keepLocal();
       setSavedAt(new Date());
       setSaveState(dirty.current ? 'dirty' : 'saved');
       setFailures(0);
@@ -368,7 +388,9 @@ export function DocsEditScreen({
     userInput.current = true;
     const ed = editor.current?.getEditor();
     if (ed && !ed.isDestroyed) {
-      ed.commands.setContent(md, { contentType: 'markdown', emitUpdate: true } as never);
+      // the editor's own reading drops a comment somebody wrote: such a text is read by the page reader first
+      if (md.includes('<!--')) ed.commands.setContent(markdownToDoc(md), { emitUpdate: true });
+      else ed.commands.setContent(md, { contentType: 'markdown', emitUpdate: true } as never);
       const doc = editor.current?.flushContent();
       if (doc) settle(doc);
     } else settle(markdownToDoc(md));
@@ -379,12 +401,14 @@ export function DocsEditScreen({
   useEffect(
     () => () => {
       if (dirty.current) {
-        saveDraft.mutate({
-          pageId: page.id,
-          content: latest.current.content,
-          title: latest.current.title,
-          baseVersion: latest.current.baseVersion,
-        });
+        const { content, title, baseVersion } = latest.current;
+        void saveDraft.mutateAsync({ pageId: page.id, content, title, baseVersion }).then(
+          // saved: a copy left in this browser would be offered later, and could write over newer words
+          () => {
+            if (JSON.stringify(readLocalDraft(page.id)?.content) === JSON.stringify(content)) clearLocalDraft(page.id);
+          },
+          () => undefined,
+        );
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -392,11 +416,18 @@ export function DocsEditScreen({
   );
 
   useEffect(() => {
+    // the editor reports typing a moment late: take the last keys first, so they are kept in this browser
+    const keep = () => void editor.current?.flushContent();
     const warn = (e: BeforeUnloadEvent) => {
+      keep();
       if (dirty.current) e.preventDefault();
     };
     window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
+    window.addEventListener('pagehide', keep);
+    return () => {
+      window.removeEventListener('beforeunload', warn);
+      window.removeEventListener('pagehide', keep);
+    };
   }, []);
 
   // find-in-page can replace text through the editor

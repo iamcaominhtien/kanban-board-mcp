@@ -89,6 +89,21 @@ describe('before an idea is moved or merged (gh-428)', () => {
     expect(http.put.mock.calls[1][1]).toEqual({ projectId: 'p3' });
   });
 
+  it('says the reason of a refused move once, when the server words it as the caution does', async () => {
+    rights.write = true;
+    const why = 'You can only view that project: after the move you cannot change this idea, or move it back.';
+    http.get.mockImplementation(async (url: string) => ({
+      data: url === '/projects' ? [{ id: 'p2', name: 'Other', prefix: 'OTH', color: '#000' }] : [],
+    }));
+    http.put.mockRejectedValue({
+      response: { status: 409, data: { detail: { code: 'view_only_project', message: why } } },
+    });
+    dialog(<IdeaProjectDialog idea={{ id: 'IDEA-1', projectId: 'p1' }} to="p2" onClose={() => {}} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Move idea' }));
+    await screen.findByRole('alert');
+    expect(screen.getAllByText(why)).toHaveLength(1);
+  });
+
   it('sends the yes on the next Keep after the server refused a view-only project', async () => {
     rights.write = true;
     http.get.mockImplementation(async (url: string) => ({

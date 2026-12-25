@@ -5,7 +5,7 @@
 /** A line's quote marks, and what follows them. */
 const QUOTED = /^((?: {0,3}>[ \t]?)*)([\s\S]*)$/;
 /** A list item's marker, the spaces after it and its task box. */
-const ITEM = /^([ \t]*)([-*+]|\d{1,9}[.)])( +)(\[[ xX]\] +)?/;
+const ITEM = /^([ \t]*)([-*+]|\d{1,9}[.)])( +|$)(\[[ xX]\] +)?/;
 const OPENER = /^(`{3,}(?=[^`]*$)|~{3,})/;
 /** A fence that is safe to move under its box: at most one word after it, so that it is not words about code. */
 const BOX_OPENER = /^(`{3,}|~{3,})[\w#+.-]* *$/;
@@ -72,7 +72,11 @@ function quotedCloser(lines: string[], from: number, depth: number, fence: strin
  * @param lines - The Markdown, line by line.
  * @param asWritten - The last line of a stretch that starts on a line and must stay byte for byte, or -1.
  */
-export function listFences(lines: string[], asWritten: (from: number) => number = () => -1): string[] {
+export function listFences(
+  lines: string[],
+  asWritten: (from: number) => number = () => -1,
+  numbers: 'marked' | 'editor' = 'marked',
+): string[] {
   const out: string[] = [];
   /** The columns of the open list items, for the page and for each quote inside it. */
   const stacks: number[][] = [[]];
@@ -100,6 +104,7 @@ export function listFences(lines: string[], asWritten: (from: number) => number 
     } else stacks.length = depth + 1;
     const columns = stacks[depth];
     const indent = indentOf(rest);
+    const inList = columns.length > 0;
     while (columns.length && indent < columns[columns.length - 1]) columns.pop();
     const base = columns[columns.length - 1] ?? 0;
     let words = trimStart(rest);
@@ -109,12 +114,17 @@ export function listFences(lines: string[], asWritten: (from: number) => number 
     let start = indent;
     // `1. - a` opens two items on one line
     let next = indent - base < 4 && !/^([-*_])( *\1){2,} *$/.test(words) ? ITEM.exec(rest) : null;
-    while (next) {
+    // a number alone on its line starts an item too (a bullet there is left as it was: it may underline a heading)
+    // under a paragraph's line a marker with nothing after it starts no item: a fence below is the page's own
+    const above = QUOTED.exec(lines[i - 1] ?? '')![2];
+    const underText = !inList && !!trimBoth(above) && !ITEM.test(above);
+    while (next && (next[3] || /[.)]$/.test(next[2]))) {
+      if (underText && !trimBoth((next.input ?? '').slice(next[0].length))) break;
       if (item) start = column;
       item = next;
       words = (item.input ?? '').slice(item[0].length);
       // five or more spaces after a marker are one space and code
-      column = start + item[2].length + (item[3].length < 5 ? item[3].length : 1);
+      column = start + item[2].length + (item[3].length && item[3].length < 5 ? item[3].length : 1);
       columns.push(column);
       next = item[3].length < 5 ? ITEM.exec(words) : null;
     }
@@ -131,7 +141,14 @@ export function listFences(lines: string[], asWritten: (from: number) => number 
     const boxed = !!item?.[4] && BOX_OPENER.test(words);
     const fence = (item || indent - base < 4) && OPENER.exec(words)?.[1];
     if (!fence) {
-      out.push(lines[i]);
+      // `marked` starts no item at `1. ` and nothing else when a fence stands under it: the spaces go
+      const bare =
+        numbers === 'marked' &&
+        !!item &&
+        !trimBoth(words) &&
+        /[.)]$/.test(lines[i].trimEnd()) &&
+        /^ {2,}(```|~~~)/.test(QUOTED.exec(lines[i + 1] ?? '')![2]);
+      out.push(bare ? lines[i].trimEnd() : lines[i]);
       continue;
     }
     // under a box the block stands where the item's words would without the box
