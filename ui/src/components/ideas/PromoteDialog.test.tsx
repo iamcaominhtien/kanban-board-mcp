@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { within, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { ToastProvider } from '../Toast';
 import { PromoteDialog } from './PromoteDialog';
 
@@ -285,6 +285,9 @@ describe('the project of the ticket (board promote F)', () => {
       const ask = screen.getByRole('dialog', { name: 'Promote into another project' });
       expect(ask.textContent).toContain('The idea stays in Kanban Board.');
       expect(ask.textContent).toContain('People who are not in Mobile App see only the key.');
+      // "another project" does not offer the idea's own
+      const offered = within(ask).getAllByRole('option');
+      expect(offered.map((o) => o.textContent)).not.toContain('Kanban Board');
       leave();
       expect(screen.queryByRole('dialog', { name: 'Promote into another project' })).toBeNull();
       expect(picker().value).toBe('p1');

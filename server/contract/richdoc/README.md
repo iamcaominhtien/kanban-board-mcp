@@ -36,7 +36,7 @@ syntax the editor already kept before format 1, written exactly as the TipTap ed
 | heading 1–6, paragraph, bold, italic, strike, code, link, lists, task list, quote, code fence, GFM table, `---` | GFM |
 | highlight (any colour) | `==text==` |
 | callout | `> [!INFO]`, `[!WARNING]`, `[!SUCCESS]`, `[!DANGER]`, `[!NOTE]` (the kind upper-cased; `custom` is written `[!INFO]`); a `title` goes on the marker line (`> [!DANGER] Do not`) and reads back as the first line of the body |
-| image | `![alt\|width](src)` (width in px, when set) |
+| image | `![alt\|width](src)` (width in px, when set); with a link (`href`), `[![alt](src)](href)`, white space in the address percent-encoded. Read back, the address is the picture's `href`; a title on the link becomes the picture's title when it has none |
 | docRef | `[[Page#Section\|label]]` |
 | ticketRef | the bare key `KAN-12` |
 | diagram / sketch / canvas | `[Name](diagram:dg_…)`, `![Name](sketch:sk_…)`, `![Name](canvas:cv_…#frag)` |

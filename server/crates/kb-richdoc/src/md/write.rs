@@ -2,7 +2,9 @@
 //! `@tiptap/markdown`'s serializer (mark boundaries, escaping), then `cleanEditorMarkdown` and `compactMarkdown`.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::OnceLock;
 
+use regex::Regex;
 use serde_json::{Map, Value};
 
 use super::build::PM_MARK_RANK;
@@ -987,7 +989,9 @@ impl Writer {
                 let src = js_num(attr(node, "src"));
                 let title = attr(node, "title");
                 let title = if truthy(title) { format!(" \"{}\"", js_num(title)) } else { String::new() };
-                format!("![{alt}{w}]({src}{title})")
+                let picture = format!("![{alt}{w}]({src}{title})");
+                let href = attr(node, "href");
+                if truthy(href) { format!("[{picture}]({})", picture_link_address(&js_num(href))) } else { picture }
             }
             "table" => {
                 if has_merged_cells(node) {
@@ -1159,6 +1163,10 @@ impl Writer {
             let body = self.render(ch, Some(node), k + 1, level);
             let indented = body.split('\n').map(|l| format!("{indent}{l}")).collect::<Vec<_>>().join("\n");
             if k == 0 && on_the_line {
+                // the empty bullet of the annotated flavour has no space yet: `-![a](…)` would start no list
+                if !out.ends_with(' ') {
+                    out.push(' ');
+                }
                 out.push_str(indented.trim_start());
                 continue;
             }
@@ -1357,60 +1365,118 @@ fn is_fence_line(line: &str) -> bool {
     t.starts_with("```") || t.starts_with("~~~")
 }
 
-/// `cleanEditorMarkdown`: undo the editor's `&amp;`, `&lt;` and `&gt;` outside code.
+/// `pictureLinkAddress`: a picture's link as `[![alt](picture)](address)` can hold it.
+///
+/// Parentheses in pairs stay; with one that has no partner, or pairs inside pairs, all of them are percent-encoded,
+/// as are white space, `<` and `>`, or the address would be cut or misread there.
+fn picture_link_address(href: &str) -> String {
+    let mut depth = 0i32;
+    let mut paired = true;
+    for c in href.chars() {
+        depth += match c {
+            '(' => 1,
+            ')' => -1,
+            _ => 0,
+        };
+        if !(0..=1).contains(&depth) {
+            paired = false;
+            break;
+        }
+    }
+    let encode_parens = !paired || depth != 0;
+    let mut out = String::with_capacity(href.len());
+    for c in trim(href).chars() {
+        if is_space(c) || matches!(c, '<' | '>') || (encode_parens && matches!(c, '(' | ')')) {
+            let mut buf = [0u8; 4];
+            for byte in c.encode_utf8(&mut buf).bytes() {
+                out.push_str(&format!("%{byte:02X}"));
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// A line so far holding only the markers of quotes, list items, tasks or headings: HTML can start a block there.
+fn only_markers(before: &str) -> bool {
+    static RULE: OnceLock<Regex> = OnceLock::new();
+    RULE.get_or_init(|| Regex::new(r"^(?:[\s>]|(?:[-*+]|[0-9]+[.)]|#{1,6}|\[[ xX]\])\s)*$").expect("a fixed pattern"))
+        .is_match(before)
+}
+
+/// Where a line's `<` may be closed: what is known about the text after it.
+#[derive(Clone, Copy)]
+struct Closing {
+    /// Byte offset of the line's last `>` or `&gt;`.
+    last: Option<usize>,
+    /// A later line of the same paragraph holds one.
+    later: bool,
+}
+
+/// Whether the `<` at byte `at` of `line`, written `&lt;`, must stay so: raw, it could be read as HTML and not as the
+/// text typed. That is before `!`, `?` or `/`, and before a letter that starts a block or has a `>` somewhere after it.
+fn stays_escaped(line: &str, at: usize, closing: Closing) -> bool {
+    match line[at + "&lt;".len()..].chars().next() {
+        Some('!' | '?' | '/') => true,
+        Some(c) if c.is_ascii_alphabetic() => {
+            closing.later || closing.last.is_some_and(|gt| gt > at) || only_markers(&line[..at])
+        }
+        _ => false,
+    }
+}
+
+/// Undoes the entities of `line[from..to]`, a stretch outside code.
+fn unescape_part(line: &str, from: usize, to: usize, closing: Closing) -> String {
+    let part = &line[from..to];
+    let mut a = String::with_capacity(part.len());
+    let mut done = 0;
+    for (i, entity) in part.match_indices("&lt;") {
+        a.push_str(&part[done..i]);
+        a.push_str(if stays_escaped(line, from + i, closing) { entity } else { "<" });
+        done = i + entity.len();
+    }
+    a.push_str(&part[done..]);
+    a.replace("&gt;", ">").replace("&amp;", "&")
+}
+
+/// `cleanEditorMarkdown`: undo the editor's `&amp;`, `&lt;` and `&gt;` outside code, but for a `<` that could be read
+/// as HTML.
 pub fn clean_editor_markdown(md: &str) -> String {
+    let lines: Vec<&str> = md.split('\n').collect();
+    // for each line, whether a later line of its paragraph holds a `>` (a quote's own markers aside)
+    let mut closed_later = vec![false; lines.len()];
+    for i in (0..lines.len().saturating_sub(1)).rev() {
+        let next = lines[i + 1].trim_start_matches(|c: char| c == '>' || is_space(c));
+        closed_later[i] = !next.is_empty() && (closed_later[i + 1] || next.contains('>') || next.contains("&gt;"));
+    }
     let mut out: Vec<String> = Vec::new();
     let mut fenced = false;
-    for line in md.split('\n') {
+    for (n, line) in lines.iter().enumerate() {
         if is_fence_line(line) {
             fenced = !fenced;
-            out.push(line.to_string());
+            out.push((*line).to_string());
         } else if fenced {
-            out.push(line.to_string());
+            out.push((*line).to_string());
         } else {
             let mut s = String::with_capacity(line.len());
-            let mut rest = line;
+            let closing = Closing { last: line.rfind('>').max(line.rfind("&gt;")), later: closed_later[n] };
+            let mut at = 0;
             loop {
-                match rest.find('`') {
-                    Some(a) => match rest[a + 1..].find('`') {
-                        Some(b) => {
-                            s.push_str(&unescape_entities(&rest[..a]));
-                            s.push_str(&rest[a..a + 1 + b + 1]);
-                            rest = &rest[a + b + 2..];
-                        }
-                        None => {
-                            s.push_str(&unescape_entities(rest));
-                            break;
-                        }
-                    },
-                    None => {
-                        s.push_str(&unescape_entities(rest));
-                        break;
-                    }
-                }
+                let code =
+                    line[at..].find('`').and_then(|a| line[at + a + 1..].find('`').map(|b| (at + a, at + a + b + 2)));
+                let Some((open, close)) = code else {
+                    s.push_str(&unescape_part(line, at, line.len(), closing));
+                    break;
+                };
+                s.push_str(&unescape_part(line, at, open, closing));
+                s.push_str(&line[open..close]);
+                at = close;
             }
             out.push(s);
         }
     }
     out.join("\n")
-}
-
-fn unescape_entities(s: &str) -> String {
-    // &lt; not followed by [A-Za-z/!?] → <, then &gt; → >, then &amp; → &
-    let mut a = String::with_capacity(s.len());
-    let mut rest = s;
-    while let Some(i) = rest.find("&lt;") {
-        a.push_str(&rest[..i]);
-        let after = &rest[i + 4..];
-        if after.chars().next().is_some_and(|c| c.is_ascii_alphabetic() || matches!(c, '/' | '!' | '?')) {
-            a.push_str("&lt;");
-        } else {
-            a.push('<');
-        }
-        rest = after;
-    }
-    a.push_str(rest);
-    a.replace("&gt;", ">").replace("&amp;", "&")
 }
 
 /// `compactMarkdown`: compact tables, single blank lines (fenced code untouched).

@@ -423,32 +423,54 @@ export function remarkDocs(options?: RemarkDocsOptions) {
   };
 }
 
+// marked's (CommonMark's) inline tag and `<address>` rules
+/** A line so far holding only the markers of quotes, list items, tasks or headings: HTML can start a block there. */
+const ONLY_MARKERS = /^(?:[\s>]|(?:[-*+]|\d+[.)]|#{1,6}|\[[ xX]\])\s)*$/;
+
 /**
  * Undo the HTML escaping the editor's Markdown serializer applies to text: `&` comes out as `&amp;` (and `<`, `>`
  * as `&lt;`, `&gt;`), which would end up in the stored page and change heading slugs. Code spans and fenced code
- * are left as they are, and a `<` that would start a tag stays escaped.
+ * are left as they are. A `<` stays `&lt;` when raw it could be read as HTML: before `!`, `?` or `/`, and before a
+ * letter that starts a block or has a `>` somewhere after it in its paragraph. Anything narrower has to follow what
+ * each Markdown reader takes for a tag, and getting that wrong loses text or formatting.
  * @param md - Markdown from `editor.getMarkdown()`.
  */
 export function cleanEditorMarkdown(md: string): string {
-  const unescape = (s: string) =>
+  const lines = md.split('\n');
+  // for each line, whether a later line of its paragraph holds a `>` (a quote's own markers aside)
+  const closedLater = new Array<boolean>(lines.length).fill(false);
+  for (let i = lines.length - 2; i >= 0; i -= 1) {
+    const next = lines[i + 1].replace(/^[\s>]*/, '');
+    closedLater[i] = next !== '' && (closedLater[i + 1] || /&gt;|>/.test(next));
+  }
+  const unescape = (s: string, line: string, at: number, later: boolean, lastGt: number) =>
     s
-      .replace(/&lt;(?![A-Za-z/!?])/g, '<')
+      .replace(/&lt;/g, (entity, i: number) => {
+        const lt = at + i;
+        const next = line.charAt(lt + entity.length);
+        if (next === '!' || next === '?' || next === '/') return entity;
+        if (!/[A-Za-z]/.test(next)) return '<';
+        return later || lastGt > lt || ONLY_MARKERS.test(line.slice(0, lt)) ? entity : '<';
+      })
       .replace(/&gt;/g, '>')
       .replace(/&amp;/g, '&');
   const out: string[] = [];
   let fenced = false;
-  for (const line of md.split('\n')) {
+  for (const [n, line] of lines.entries()) {
     if (/^\s*(```|~~~)/.test(line)) {
       fenced = !fenced;
       out.push(line);
     } else if (fenced) out.push(line);
-    else
-      out.push(
-        line
-          .split(/(`[^`]*`)/)
-          .map((part, i) => (i % 2 ? part : unescape(part)))
-          .join(''),
-      );
+    else {
+      let at = 0;
+      const lastGt = Math.max(line.lastIndexOf('>'), line.lastIndexOf('&gt;'));
+      const parts = line.split(/(`[^`]*`)/).map((part, i) => {
+        const from = at;
+        at += part.length;
+        return i % 2 ? part : unescape(part, line, from, closedLater[n], lastGt);
+      });
+      out.push(parts.join(''));
+    }
   }
   return out.join('\n');
 }

@@ -1,5 +1,5 @@
-<!-- #b-000001 border=thin caption="Planning night" crop="{\"h\":0.8,\"w\":0.9,\"x\":0.05,\"y\":0.1}" gap=24 href=https://example.com/team placement=floatRight radius=8 shadow=true width=40 -->
-![The team](/uploads/team.png)
+<!-- #b-000001 border=thin caption="Planning night" crop="{\"h\":0.8,\"w\":0.9,\"x\":0.05,\"y\":0.1}" gap=24 placement=floatRight radius=8 shadow=true width=40 -->
+[![The team](/uploads/team.png)](https://example.com/team)
 
 <!-- #b-000002 -->
 Text that wraps around the picture.

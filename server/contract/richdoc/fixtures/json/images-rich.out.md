@@ -1,4 +1,4 @@
-![The team](/uploads/team.png)
+[![The team](/uploads/team.png)](https://example.com/team)
 
 Text that wraps around the picture.
 

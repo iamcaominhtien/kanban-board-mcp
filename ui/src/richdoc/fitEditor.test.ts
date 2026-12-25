@@ -83,6 +83,7 @@ describe('a linked picture read from Markdown keeps its address', () => {
 
   it('adds nothing to a link that has words of its own', () => {
     const written = docToMarkdown(fitEditor(markdownToDoc('[see ![a](/uploads/b.png)](https://x.io)')));
-    expect(written.match(/https:\/\/x\.io/g)).toHaveLength(1);
+    // the words keep their link and the picture keeps it too; the address is never added as words
+    expect(written.trim()).toBe('[see](https://x.io)\n\n[![a](/uploads/b.png)](https://x.io)');
   });
 });

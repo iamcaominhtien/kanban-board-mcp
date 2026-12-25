@@ -12,3 +12,13 @@ export function markdownAddress(href: string): string {
   }
   return depth === 0 ? href : href.replace(/\(/g, '%28').replace(/\)/g, '%29');
 }
+
+/**
+ * A picture's link as `[![alt](picture)](address)` can hold it: {@link markdownAddress}, and white space
+ * percent-encoded, or the address would end at the first space.
+ *
+ * @param href - The address the picture links to.
+ */
+export function pictureLinkAddress(href: string): string {
+  return markdownAddress(href.trim()).replace(/[\s<>]/g, (c) => encodeURIComponent(c));
+}

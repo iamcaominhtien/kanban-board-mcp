@@ -5961,14 +5961,16 @@ html[data-theme='bw'] .is-draft-card {
 
 /* a ticket named in an AI answer reads as words, and opens on a press */
 .is-ticket-text {
-  font: inherit;
-  color: inherit;
-  background: none;
-  border: 0;
-  padding: 0;
+  white-space: nowrap;
   cursor: pointer;
 }
 .is-ticket-text:hover,
 .is-ticket-text:focus-visible {
   text-decoration: underline;
+}
+
+/* Stages with no card: where the ideas are */
+.is-stages-waiting {
+  margin: 0 0 12px;
+  font-size: 13px;
 }

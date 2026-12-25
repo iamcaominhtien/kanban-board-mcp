@@ -73,6 +73,35 @@ describe('an unsent ticket comment', () => {
     expect(screen.getByTestId('comment-collapsed').textContent).toContain('Add a comment');
   });
 
+  it('gives "Edit" on an unsent comment only its words while another is on its way (gh-390)', async () => {
+    let arrive = () => {};
+    const onAdd = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockImplementationOnce(() => new Promise<void>((done) => (arrive = done)));
+    section(onAdd);
+    const box = () => screen.getByTestId('comment-textarea') as HTMLTextAreaElement;
+    const say = async (text: string) => {
+      fireEvent.change(box(), { target: { value: text } });
+      await act(async () => {
+        fireEvent.click(screen.getByTestId('comment-send'));
+      });
+    };
+    fireEvent.click(screen.getByTestId('comment-collapsed'));
+    await say('A alpha');
+    fireEvent.click(screen.getByTestId('comment-collapsed'));
+    await say('B beta');
+    act(() => {
+      fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    });
+    expect(box().value).toBe('A alpha');
+    expect(JSON.parse(localStorage.getItem(draftKey('KAN-1')) ?? 'null')).toBe('A alpha');
+    // the other one arrives: the box stays, with what was taken into it
+    await act(async () => arrive());
+    expect(box().value).toBe('A alpha');
+    expect(onAdd).toHaveBeenCalledTimes(2);
+  });
+
   it('adds the mention of Ask to the draft it has, once, and never replaces it (gh-390)', () => {
     aiTeam.set('m2', { id: 'm2', name: 'PM', kind: 'ai', status: { code: 'ready' } });
     localStorage.setItem(draftKey('KAN-1'), JSON.stringify('half a thought'));

@@ -884,11 +884,9 @@ export function PromoteDialog({ idea, projects, onClose, onOpenTicket, onPromote
           title="Promote into another project"
           subtitle={`The idea stays in ${home}. The ticket is created where you choose.`}
           initial={elsewhere}
-          projects={projects}
+          projects={projects.filter((p) => p.id !== idea.projectId)}
           note={(name) =>
-            name && name !== home
-              ? `The idea page will show the ticket in ${name}. People who are not in ${name} see only the key.`
-              : `The ticket is created in ${home}.`
+            name ? `The idea page will show the ticket in ${name}. People who are not in ${name} see only the key.` : ''
           }
           onCancel={() => setElsewhere(null)}
           onContinue={(picked) => {

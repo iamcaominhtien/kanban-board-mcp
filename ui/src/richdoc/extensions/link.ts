@@ -4,8 +4,28 @@
  * `Link`, and the package is not a direct dependency of the UI, so the extension is taken from a configured kit.
  */
 
-import { flattenExtensions, type AnyExtension, type Attribute, type Mark } from '@tiptap/core';
+import {
+  flattenExtensions,
+  type AnyExtension,
+  type Attribute,
+  type JSONContent,
+  type MarkdownParseHelpers,
+  type MarkdownToken,
+  type Mark,
+  type Node,
+} from '@tiptap/core';
 import StarterKit, { type StarterKitOptions } from '@tiptap/starter-kit';
+
+/**
+ * One node of a link's text that holds a picture. The picture takes the address, and the link's title where it has
+ * none of its own (hovering shows the picture's title first, so what is seen stays the same).
+ */
+function linked(node: JSONContent, attrs: { href: string; title: string | null }): JSONContent {
+  if (node.type === 'image')
+    return { ...node, attrs: { ...node.attrs, href: attrs.href, title: node.attrs?.title || attrs.title } };
+  if (node.type !== 'text') return node;
+  return { ...node, marks: [...(node.marks ?? []), { type: 'link', attrs }] };
+}
 
 /**
  * The `link` mark configured with `options`, keeping only `href` (default `''`) and `title`.
@@ -20,15 +40,31 @@ export function richLink(options: NonNullable<StarterKitOptions['link']>): AnyEx
       const parent = (this.parent?.() ?? {}) as Record<string, Attribute>;
       return { href: { ...parent.href, default: '' }, title: parent.title ?? { default: null } };
     },
-    // Markdown's mark goes onto words only, so a linked picture would lose its address: it is written after the
-    // picture, which the editor then shows on a line under it.
-    parseMarkdown(token, helpers) {
-      let content = helpers.parseInline(token.tokens ?? []);
-      const href = String(token.href ?? '');
-      const words = content.some((node) => node.type === 'text' && node.text?.trim());
-      const picture = content.some((node) => node.type === 'image');
-      if (picture && href && !words) content = [...content, { type: 'text', text: href }];
-      return helpers.applyMark('link', content, { href, title: token.title || null });
+    // a picture is a block and cannot carry the mark: it holds the address itself (`href`, schema.json)
+    parseMarkdown(token: MarkdownToken, helpers: MarkdownParseHelpers) {
+      const attrs = { href: token.href as string, title: (token.title as string | undefined) || null };
+      const content = helpers.parseInline(token.tokens ?? []);
+      if (!content.some((n) => n.type === 'image')) return helpers.applyMark('link', content, attrs);
+      return content.map((n) => linked(n, attrs));
+    },
+  });
+}
+
+/**
+ * The paragraph node, which also reads a linked picture alone on its line (`[![alt](picture)](address)`) as a
+ * picture block, as it reads an unlinked one.
+ */
+export function richParagraph(): AnyExtension {
+  const base = flattenExtensions([StarterKit]).find((e) => e.name === 'paragraph') as Node | undefined;
+  const read = base?.config.parseMarkdown as
+    ((token: MarkdownToken, helpers: MarkdownParseHelpers) => JSONContent | JSONContent[]) | undefined;
+  if (!base || !read) throw new Error('StarterKit has no paragraph extension');
+  return base.extend({
+    parseMarkdown(token: MarkdownToken, helpers: MarkdownParseHelpers) {
+      const [only, ...more] = token.tokens ?? [];
+      const inside = only?.type === 'link' && !more.length ? (only.tokens ?? []) : [];
+      if (inside.length === 1 && inside[0].type === 'image') return helpers.parseChildren([only]);
+      return read(token, helpers);
     },
   });
 }

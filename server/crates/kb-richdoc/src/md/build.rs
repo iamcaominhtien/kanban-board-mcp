@@ -508,8 +508,16 @@ impl Builder<'_> {
     fn paragraph(&mut self, text: &str, defs: usize) -> Option<Value> {
         let toks = self.inline_with(text, defs);
         if toks.len() == 1 {
-            if let Inline::Image { .. } = toks[0].kind {
-                return Some(self.image(&toks[0].kind));
+            match &toks[0].kind {
+                Inline::Image { .. } => return Some(self.image(&toks[0].kind)),
+                // a linked picture alone on its line is a picture block too
+                Inline::Link { href, title, tokens } if matches!(&tokens[..], [t] if matches!(t.kind, Inline::Image { .. })) =>
+                {
+                    let mut image = self.image(&tokens[0].kind);
+                    link_picture(&mut image, href, title.as_deref());
+                    return Some(image);
+                }
+                _ => {}
             }
         }
         let content = self.parse_inline(&toks);
@@ -763,7 +771,9 @@ impl Builder<'_> {
                 }
                 Inline::Link { href, title, tokens: c } => {
                     let mut inner = self.parse_inline(c);
-                    keep_picture_address(&mut inner, href);
+                    for n in inner.iter_mut().filter(|n| n["type"] == "image") {
+                        link_picture(n, href, title.as_deref());
+                    }
                     out.extend(apply_mark(inner, &json!({"type": "link", "attrs": {"href": href, "title": title}})));
                 }
                 Inline::Codespan(text) => {
@@ -842,15 +852,6 @@ fn closes(raw: &str, tag: &str) -> bool {
     !r[tag.len()..].chars().next().is_some_and(crate::chars::is_word)
 }
 
-/// A link's mark goes onto words only, so a linked picture without words would lose its address: it is written after
-/// the picture, as the editor's readers do.
-fn keep_picture_address(content: &mut Vec<Value>, href: &str) {
-    let words = content.iter().any(|n| n["type"] == "text" && n["text"].as_str().is_some_and(|t| !trim(t).is_empty()));
-    if !href.is_empty() && !words && content.iter().any(|n| n["type"] == "image") {
-        content.push(text_node(href.to_string()));
-    }
-}
-
 /// `applyMarkToContent`: the mark is added to every text node (inline atoms keep theirs).
 fn apply_mark(content: Vec<Value>, mark: &Value) -> Vec<Value> {
     content
@@ -870,6 +871,19 @@ fn apply_mark(content: Vec<Value>, mark: &Value) -> Vec<Value> {
             n
         })
         .collect()
+}
+
+/// Gives a picture the address of the link around it: a picture is a block and cannot carry the link mark.
+///
+/// The link's `title` becomes the picture's when it has none (hovering shows the picture's title first).
+fn link_picture(image: &mut Value, href: &str, title: Option<&str>) {
+    let Some(attrs) = image.get_mut("attrs").and_then(Value::as_object_mut) else { return };
+    attrs.insert("href".into(), json!(href));
+    if let Some(t) = title {
+        if attrs.get("title").and_then(Value::as_str).is_none_or(str::is_empty) {
+            attrs.insert("title".into(), json!(t));
+        }
+    }
 }
 
 /// The DocImage extension's alt and width: `alt|640`, `alt | 640px`, `alt|width=640`.
