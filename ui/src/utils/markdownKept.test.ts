@@ -31,3 +31,11 @@ describe("a save of an idea's page keeps text that looks like a tag", () => {
     expect(page(saved)).toBe(saved);
   });
 });
+
+describe("a picture on an idea's page", () => {
+  it('is stored without the host and port it was added through', () => {
+    for (const host of ['http://127.0.0.1:8123', 'http://localhost:5001', window.location.origin])
+      expect(page(`![a](${host}/uploads/a.png)`)).toBe('![a](/uploads/a.png)');
+    expect(page('![a](https://example.com/uploads/a.png)')).toBe('![a](https://example.com/uploads/a.png)');
+  });
+});

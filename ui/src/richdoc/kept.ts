@@ -23,6 +23,7 @@ import type { Node as PMNode } from '@tiptap/pm/model';
 import { Lexer, Marked, type MarkedOptions, type marked } from 'marked';
 import { compactMarkdown } from '../components/docs/editor/compactMarkdown';
 import { buildExtensions } from '../components/docs/editor/extensions';
+import { resolveOrigin } from '../api/resolveOrigin';
 import { cleanEditorMarkdown } from '../utils/docsMarkdown';
 import { canonicalDoc, editorSchema } from '.';
 import { stripBlockIds } from './ids';
@@ -701,6 +702,27 @@ const written = new WeakMap<PMNode, { text: string; plain: boolean }>();
  * @param doc - The editor's document; a block that did not change since the last call is not written again.
  */
 export function docToKept(doc: PMNode): string {
+  return withoutBoardHost(writeKept(doc));
+}
+
+/** An upload's address with the host it was added through: the board may answer on another port tomorrow. */
+const BOARD_UPLOAD = /(\]\(|src=")https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?\/uploads\//g;
+
+/** The page with its uploads named without a host, as it is stored. */
+function withoutBoardHost(text: string): string {
+  const here = typeof window === 'undefined' ? '' : window.location.origin;
+  const own = here.startsWith('http') ? text.split(`${here}/uploads/`).join('/uploads/') : text;
+  return own.replace(BOARD_UPLOAD, '$1/uploads/');
+}
+
+/** The page as it is shown: the desktop window is a file, so an upload needs the server's address there. */
+function withBoardHost(text: string): string {
+  const stored = withoutBoardHost(text);
+  if (typeof window === 'undefined' || window.location.protocol !== 'file:') return stored;
+  return stored.replace(/(\]\(|src=")\/uploads\//g, `$1${resolveOrigin()}/uploads/`);
+}
+
+function writeKept(doc: PMNode): string {
   const nodes = new Map<JSONContent, PMNode>();
   const blocks: JSONContent[] = [];
   doc.forEach((n) => {
@@ -721,7 +743,7 @@ export function docToKept(doc: PMNode): string {
  * @param text - The stored page.
  */
 export function keptToDoc(text: string): JSONContent {
-  const lines = text.split('\n');
+  const lines = withBoardHost(text).split('\n');
   links = {};
   found = [];
   try {
