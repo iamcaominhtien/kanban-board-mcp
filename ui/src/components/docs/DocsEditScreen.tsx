@@ -187,8 +187,8 @@ export function DocsEditScreen({
   });
   // the draft the server holds, as far as this editor knows: kept with the copy in this browser
   const draftAt = useRef(page.draft?.updatedAt ?? null);
-  // after this window was offline, or a save could not reach the server, the draft may have been saved from somewhere
-  // else: the server's draft is read before anything is sent again
+  // after this window was offline or signed out, or a save could not reach the server, the draft may have been saved
+  // from somewhere else: the server's draft is read before anything is sent again
   const lapsed = useRef(Boolean(localDraft) || !navigator.onLine);
   const tried = useRef<{ content: RichDoc; title: string } | null>(null);
   const [elsewhere, setElsewhere] = useState<DocsPage | null>(null);
@@ -397,7 +397,9 @@ export function DocsEditScreen({
       setOnline(true);
       return true;
     } catch (err) {
-      if (isNoConnection(err)) lapsed.current = true;
+      // the server was out of reach, or a sign-in ran out: others may have saved by the time this window can
+      const status = (err as { response?: { status?: number } }).response?.status ?? 0;
+      if (isNoConnection(err) || isSessionEnded(err) || (status >= 502 && status <= 504)) lapsed.current = true;
       keepLocal();
       setSaveState('error');
       setFailures((n) => n + 1);
@@ -694,8 +696,9 @@ export function DocsEditScreen({
     if (timer.current) clearTimeout(timer.current);
     try {
       await saving.current;
-      // a draft saved elsewhere is not this window's to delete: only what was typed here goes
-      const passed = held.current ?? (await savedElsewhere());
+      // a draft saved elsewhere is not this window's to delete: only what was typed here goes. Not with the publish
+      // conflict on screen: its Reload asks for the newer version in place of the draft.
+      const passed = held.current ?? (conflict ? null : await savedElsewhere());
       if (passed) {
         dirty.current = false;
         clearLocalDraft(page.id);

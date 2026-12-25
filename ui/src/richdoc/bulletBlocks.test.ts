@@ -63,3 +63,19 @@ it('reads a page with a comment left open block for block', () => {
     'paragraph With <!-- in a line.',
   ]);
 });
+
+it.each([
+  '- - ```\n    c1\n    # c2\n    ```\n\nEND',
+  '- > ```\n  > c1\n  > ```\n\nEND',
+  '- - n\n    ```\n    c1\n    ```',
+  '- ## H\n  ```\n  c1\n  ```',
+  '- \n  ```\n  c1\n  ```\n\n```\n&lt;b&gt;\n|x|y|\n\n\nend\n```',
+])('reads back the blocks under bullets from what is written: %j', (md) => {
+  check(md);
+  expect(read(docToMarkdown(read(md)))).toEqual(read(md));
+});
+
+it('leaves a dash in code that nothing closes', () => {
+  const written = docToMarkdown(read('- a\n  ```js\n  x\n  -\n  ```js\n  y'));
+  expect(written).not.toContain('*');
+});

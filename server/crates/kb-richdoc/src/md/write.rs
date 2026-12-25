@@ -1151,31 +1151,17 @@ impl Writer {
         let wordless = align && main.is_empty() && task_box.is_empty();
         let under = rest.first().map(ty).filter(|_| wordless);
         let bare_number = under == Some("codeBlock");
-        // the first block under the item, written once: a second writing would double the work at every level
-        let first_under = rest.first().map(|block| (ty(block), self.render(block, Some(node), 1, level)));
-        // a bullet takes a block with words on its line. Not one with a fence in it: the Markdown tidy-ups do not
-        // see a fence after a marker, and would take the code for prose and the prose for code. Code stays under.
-        let plain_bullet = prefix.starts_with('-') && ty(node) == "listItem" && main.is_empty() && task_box.is_empty();
-        let bullet_block = plain_bullet
-            && first_under.as_ref().is_some_and(|(kind, body)| {
-                !["paragraph", "codeBlock"].contains(kind)
-                    && !body.contains("```")
-                    && !body.contains("~~~")
-                    && starts_with_marked_words(body.trim_start())
-            });
-        let prefix = if bullet_block { "- ".to_string() } else { prefix };
-        let on_the_line = bullet_block || under.is_some_and(|t| t != "codeBlock" && t != "paragraph");
-        // code under a bullet goes under the marker alone too, with no space after it, as the editor writes it
-        let bare_bullet = plain_bullet && rest.first().is_some_and(|block| ty(block) == "codeBlock");
-        let mut out = if bare_number || bare_bullet {
-            prefix.trim_end().to_string()
-        } else {
-            format!("{prefix}{task_box}{main}")
-        };
+        // `1. ` or `- ` and nothing else on the line starts no list: code goes under the marker alone, and any other
+        // block starts on the marker's line, as it was read
+        let bullet = !align && ty(node) == "listItem";
+        let wordless = (align || bullet) && main.is_empty() && task_box.is_empty();
+        let under = rest.first().map(ty).filter(|_| wordless);
+        let bare_marker = under == Some("codeBlock");
+        let on_the_line = under.is_some_and(|t| t != "codeBlock" && t != "paragraph");
+        let mut out = if bare_marker { prefix.trim_end().to_string() } else { format!("{prefix}{task_box}{main}") };
         let indent = if align && js_len(&prefix) > 2 { " ".repeat(js_len(&prefix)) } else { "  ".to_string() };
-        let mut first_body = first_under.map(|(_, body)| body);
         for (k, ch) in rest.iter().enumerate() {
-            let body = first_body.take().unwrap_or_else(|| self.render(ch, Some(node), k + 1, level));
+            let body = self.render(ch, Some(node), k + 1, level);
             let indented = body.split('\n').map(|l| format!("{indent}{l}")).collect::<Vec<_>>().join("\n");
             if k == 0 && on_the_line {
                 out.push_str(indented.trim_start());
@@ -1316,14 +1302,6 @@ fn escape_cell_pipes(text: &str) -> String {
         }
     }
     out
-}
-
-/// Whether the first line is a heading, quote, table row or list item with words after its mark.
-fn starts_with_marked_words(body: &str) -> bool {
-    let line = body.lines().next().unwrap_or("");
-    let after = line.trim_start_matches(|c: char| c.is_ascii_digit());
-    let after = after.trim_start_matches(['#', '>', '|', '-', '*', '+', '.', ')']);
-    after.len() < line.len() && after.strip_prefix(' ').is_some_and(|words| !words.trim().is_empty())
 }
 
 fn list_marker(ltype: Option<&str>, position: f64) -> String {

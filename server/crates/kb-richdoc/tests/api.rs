@@ -480,3 +480,26 @@ fn a_page_with_a_comment_left_open_reads_block_for_block() {
         ]
     );
 }
+
+#[test]
+fn blocks_under_bullets_read_back_from_what_is_written() {
+    for md in [
+        "- - ```\n    c1\n    # c2\n    ```\n\nEND",
+        "- > ```\n  > c1\n  > ```\n\nEND",
+        "- - n\n    ```\n    c1\n    ```",
+        "- ## H\n  ```\n  c1\n  ```",
+        "- \n  ```\n  c1\n  ```\n\n```\n&lt;b&gt;\n|x|y|\n\n\nend\n```",
+    ] {
+        let doc = markdown_to_doc(md, &mut SeqIds(1));
+        validate(&doc).unwrap();
+        let back = markdown_to_doc(&doc_to_markdown(&doc), &mut SeqIds(1));
+        assert_eq!(back, doc, "{md:?}");
+    }
+}
+
+#[test]
+fn a_dash_in_code_that_nothing_closes_stays_a_dash() {
+    let doc = markdown_to_doc("- a\n  ```js\n  x\n  -\n  ```js\n  y", &mut SeqIds(1));
+    let written = doc_to_markdown(&doc);
+    assert!(!written.contains('*') && written.contains("x\n"), "{written:?}");
+}

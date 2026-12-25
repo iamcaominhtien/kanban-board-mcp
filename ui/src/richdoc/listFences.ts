@@ -85,6 +85,8 @@ export function listFences(
   /** The columns of the open list items, for the page and for each quote inside it. */
   const stacks: number[][] = [[]];
   let comment = false;
+  /** The column of a fence in an item that nothing closes: what is at or past it is code. */
+  let openAt = -1;
   let lastClose = lines.length - 1;
   while (lastClose >= 0 && !lines[lastClose].includes('-->')) lastClose -= 1;
   for (let i = 0; i < lines.length; i += 1) {
@@ -112,6 +114,8 @@ export function listFences(
     const indent = indentOf(rest);
     const inList = columns.length > 0;
     const deepest = columns[columns.length - 1];
+    if (indent < openAt) openAt = -1;
+    const inCode = openAt >= 0;
     while (columns.length && indent < columns[columns.length - 1]) columns.pop();
     const base = columns[columns.length - 1] ?? 0;
     let words = trimStart(rest);
@@ -126,7 +130,7 @@ export function listFences(
     const above = QUOTED.exec(lines[i - 1] ?? '')![2];
     const underText = !inList && !!trimBoth(above) && !ITEM.test(above);
     // a bullet alone on its line is an item when a fence under it is set in: that is how code under it is written
-    const fenceBelow = /^ {2,}(```|~~~)/.test(QUOTED.exec(lines[i + 1] ?? '')![2]);
+    const fenceBelow = !inCode && /^ {2,}(```|~~~)/.test(QUOTED.exec(lines[i + 1] ?? '')![2]);
     while (next && (next[3] || /[.)]$/.test(next[2]) || fenceBelow)) {
       if (underText && !trimBoth((next.input ?? '').slice(next[0].length))) break;
       if (item) start = column;
@@ -154,7 +158,7 @@ export function listFences(
       // `marked` starts no item at `- ` or `1. ` and nothing else when a fence stands under it: the spaces go
       let bare = false;
       if (item && !trimBoth(words)) {
-        const bullet = /[-*+]$/.test(lines[i].trimEnd());
+        const bullet = !inCode && /[-*+]$/.test(lines[i].trimEnd());
         let under = i + 1;
         while (bullet && under < lines.length && !trimBoth(QUOTED.exec(lines[under])![2])) under += 1;
         bare =
@@ -173,6 +177,7 @@ export function listFences(
       out.push(lines[i]);
       // at the top, everything under an unclosed fence is code
       if (!columns.length) return [...out, ...lines.slice(i + 1)];
+      openAt = column;
       continue;
     }
     const inside = lines.slice(i + 1, end).map((line) => QUOTED.exec(line)![2]);

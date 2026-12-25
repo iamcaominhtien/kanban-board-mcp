@@ -126,6 +126,8 @@ pub(super) fn list_fences(md: &str, numbers: Numbers) -> String {
     // the columns of the open list items, for the page and for each quote inside it
     let mut stacks: Vec<Vec<usize>> = vec![Vec::new()];
     let mut comment = false;
+    // the column of a fence in an item that nothing closes: what is at or past it is code
+    let mut open_at: Option<usize> = None;
     let last_close = lines.iter().rposition(|line| line.contains("-->"));
     let mut i = 0;
     while i < lines.len() {
@@ -154,6 +156,10 @@ pub(super) fn list_fences(md: &str, numbers: Numbers) -> String {
         let indent = indent_of(rest);
         let in_list = !columns.is_empty();
         let deepest = columns.last().copied();
+        if open_at.is_some_and(|column| indent < column) {
+            open_at = None;
+        }
+        let in_code = open_at.is_some();
         while columns.last().is_some_and(|column| indent < *column) {
             columns.pop();
         }
@@ -173,7 +179,7 @@ pub(super) fn list_fences(md: &str, numbers: Numbers) -> String {
             });
         // a number alone on its line starts an item too (a bullet there is left as it was: it may underline a heading)
         // a bullet alone on its line is an item when a fence under it is set in: that is how code under it is written
-        let fence_below = lines.get(i + 1).is_some_and(|next| set_in_fence(quoted(next).1));
+        let fence_below = !in_code && lines.get(i + 1).is_some_and(|next| set_in_fence(quoted(next).1));
         while let Some((text, found)) = source.and_then(|text| ITEM.captures(text).map(|found| (text, found))) {
             let nothing = text[found.get(0).map_or(0, |m| m.end())..].trim_matches(SPACE).is_empty();
             if (found[2].is_empty() && !found[1].ends_with(['.', ')']) && !fence_below) || (nothing && under_text) {
@@ -209,7 +215,7 @@ pub(super) fn list_fences(md: &str, numbers: Numbers) -> String {
         let Some(fence) = fence else {
             // `marked` starts no item at `- ` or `1. ` and nothing else when a fence stands under it: the spaces go
             let bare = item.is_some() && words.trim_matches(SPACE).is_empty() && {
-                let bullet = line.trim_end().ends_with(['-', '*', '+']);
+                let bullet = !in_code && line.trim_end().ends_with(['-', '*', '+']);
                 let mut under = lines.iter().skip(i + 1).map(|next| quoted(next).1);
                 let next = if bullet { under.find(|u| !u.trim_matches(SPACE).is_empty()) } else { under.next() };
                 (bullet || (numbers == Numbers::ByMarked && line.trim_end().ends_with(['.', ')'])))
@@ -239,6 +245,7 @@ pub(super) fn list_fences(md: &str, numbers: Numbers) -> String {
                 out.extend(lines[i..].iter().map(|l| l.to_string()));
                 break;
             }
+            open_at = Some(column);
             continue;
         };
         let least = lines[i + 1..end]
