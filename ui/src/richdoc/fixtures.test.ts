@@ -89,3 +89,13 @@ describe('richdoc fixtures: json/', () => {
     });
   }
 });
+
+it.each([
+  '> ```\n> a\n\npara <!-- one --> end',
+  '- ```\n  a\n\nafter <!-- one --> end',
+  'text\n\n    ```\n    code\n\nafter <!-- one --> end',
+  '- item\n\n      ```\n\nafter <!-- one --> end',
+  'a ` <!-- one --> d\n- `x`',
+])('never drops a comment behind what looks like code: %j', (md) => {
+  expect(docToMarkdown(markdownToDoc(md, seqIds()))).toContain('<!-- one -->');
+});

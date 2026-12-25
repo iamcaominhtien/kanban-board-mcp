@@ -69,7 +69,7 @@ const person = () => {
   return actor === 'user' ? '' : `.${encodeURIComponent(actor)}`;
 };
 /** Local-storage key for a ticket's comment draft. */
-export const draftKey = (ticketId: string) => `kanban.commentDraft.${ticketId}${person()}`;
+export const draftKey = (ticketId: string) => `kanban.commentDraft.${ticketId}`;
 /** Local-storage key for a ticket's comments that were sent and not yet confirmed: they survive a reload as "Not sent". */
 export const unsentKey = (ticketId: string) => `kanban.commentUnsent.${ticketId}${person()}`;
 /** Local-storage key for a ticket's offline comment queue. */

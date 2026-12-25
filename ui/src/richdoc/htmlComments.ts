@@ -21,7 +21,8 @@ const saysSomething = (comment: string) => comment.slice(4, -3).trim() !== '';
 /** A comment as it stands in the page: its later lines without the quote marks and indentation of where it starts. */
 function withoutPrefix(comment: string, prefix: string): string {
   const quotes = (prefix.match(/>/g) ?? []).length;
-  const indent = prefix.slice(prefix.lastIndexOf('>') + 1).replace(/^ /, '').length;
+  const tail = prefix.slice(prefix.lastIndexOf('>') + 1);
+  const indent = (quotes ? tail.replace(/^ /, '') : tail).length;
   const drop = new RegExp(`^(?:[ \\t]*>){0,${quotes}}${quotes ? ' ?' : ''} {0,${indent}}`);
   return comment
     .split('\n')
@@ -56,7 +57,9 @@ export function hideComments(md: string): { md: string; restore: (doc: JSONConte
     if (!saysSomething(comment)) return;
     const quote = /^(?:[ \t]*>)*/.exec(prefix)![0];
     let before = md.slice(done, start);
-    const apart = blank && /^[ \t>]*$/.test(md.slice(lineStart, start));
+    // four spaces or more under a line of words go on with it (or are code): no block starts there
+    const head = md.slice(lineStart, start);
+    const apart = blank && /^[ \t>]*$/.test(head) && !/^ {4}/.test(head);
     const previous = md.slice(md.lastIndexOf('\n', lineStart - 2) + 1, lineStart);
     if (apart && lineStart && previous.replace(/[ \t>\n]/g, '')) {
       const at = before.length - (start - lineStart);
@@ -72,6 +75,16 @@ export function hideComments(md: string): { md: string; restore: (doc: JSONConte
       done = rest;
     }
   };
+  /**
+   * Holds the comments of one line in what is passed over as code. Held or not, real code reads the same; and what was
+   * taken for code wrongly loses nothing.
+   */
+  const passOver = (from: number, to: number) => {
+    for (const m of md.slice(from, to).matchAll(/<!--[^\n`]*?-->/g)) {
+      const start = from + m.index;
+      if (start >= done && !/(?<!\\)(?:\\\\)*\\$/.test(md.slice(0, start))) take(start, start + m[0].length, false);
+    }
+  };
   let i = 0;
   while (i < md.length) {
     if (i === 0 || md[i - 1] === '\n') {
@@ -80,11 +93,13 @@ export function hideComments(md: string): { md: string; restore: (doc: JSONConte
       const run = FENCE.exec(rest)?.[1];
       if (fence) {
         if (run?.startsWith(fence) && rest.slice(run.length).trim() === '') fence = '';
+        passOver(i, i + line.length);
         i += line.length + 1;
         continue;
       }
       if (run) {
         fence = run;
+        passOver(i, i + line.length);
         i += line.length + 1;
         continue;
       }
@@ -107,7 +122,9 @@ export function hideComments(md: string): { md: string; restore: (doc: JSONConte
       const ticks = /^`+/.exec(md.slice(i, lineEnd(i)))![0].length;
       const after = md.slice(i + ticks).split(/\n[ \t>]*\n/)[0];
       const close = new RegExp(`(?<!\`)\`{${ticks}}(?!\`)`).exec(after);
-      i += close ? ticks + close.index + ticks : ticks;
+      const end = i + (close ? ticks + close.index + ticks : ticks);
+      passOver(i, end);
+      i = end;
       continue;
     }
     if (md.startsWith('<!--', i)) {

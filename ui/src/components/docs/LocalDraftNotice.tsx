@@ -22,8 +22,8 @@ export function LocalDraftNotice({ page, canEdit, onOpen }: { page: DocsPage; ca
   const current = readLocalDraft(page.id);
   // else a copy the draft has passed, set aside when the editor was opened
   const id = current ? page.id : leftDraftId(page.id);
-  const local = current ?? readLocalDraft(id);
-  if (!local || openElsewhere) return null;
+  const local = current ?? (id ? readLocalDraft(id) : null);
+  if (!id || !local || openElsewhere) return null;
   const passed = !current || isStaleDraft(local, page);
   const text = docToMarkdown(local.content);
   const title = page.draft?.title ?? page.title;

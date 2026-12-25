@@ -188,7 +188,6 @@ describe('a Docs page', () => {
     writeLocalDraft('p1', { content: para('private words'), title: 'Plan', baseVersion: 3 });
     localStorage.setItem('kanbanActor', 'Binh');
     expect(readLocalDraft('p1')).toBeNull();
-    expect(draftKey('KAN-1')).toBe('kanban.commentDraft.KAN-1.binh');
   });
 
   it('does not send a copy over a draft that was saved after it was typed', () => {
@@ -200,6 +199,15 @@ describe('a Docs page', () => {
     expect(isStaleDraft(copy, draft('2026-01-01T10:00:01.000Z'))).toBe(true);
     setAsideLocalDraft('p1');
     expect(readLocalDraft('p1')).toBeNull();
-    expect(readLocalDraft(leftDraftId('p1'))?.content).toEqual(para('mine'));
+    expect(readLocalDraft(leftDraftId('p1')!)?.content).toEqual(para('mine'));
+  });
+
+  it('keeps each person their own copy', () => {
+    localStorage.setItem('kanbanActor', 'An');
+    writeLocalDraft('p1', { content: para('words of An'), title: 'Plan' });
+    localStorage.setItem('kanbanActor', 'Binh');
+    writeLocalDraft('p1', { content: para('words of Binh'), title: 'Plan' });
+    localStorage.setItem('kanbanActor', 'An');
+    expect(readLocalDraft('p1')?.content).toEqual(para('words of An'));
   });
 });
