@@ -330,3 +330,19 @@ async fn turning_ai_help_back_on_does_not_make_up_for_a_past_monday() {
     switch(Some(&pid), json!({"enabled": true})).await;
     assert!(!since().await.starts_with("2020"));
 }
+
+#[tokio::test]
+async fn a_digest_dated_ahead_of_the_clock_does_not_hide_a_new_one() {
+    let _guard = common::init().await;
+    let (pid, _) = setup().await;
+    let s = database::session();
+    let old = idea_digest::groom(&s, Some(&pid), BY).await.expect("groom");
+    let mut row = kb_db::edit(old);
+    row.created_at = Set("2099-01-05T02:00:00+00:00".into());
+    let old = row.update(&s).await.expect("move");
+    s.commit().await.expect("commit");
+    // alone, it is still the one there is
+    assert_eq!(idea_digest::latest_digest(&s, Some(&pid)).await.expect("read").map(|d| d.id), Some(old.id));
+    let new = idea_digest::groom(&s, Some(&pid), BY).await.expect("groom");
+    assert_eq!(idea_digest::latest_digest(&s, Some(&pid)).await.expect("read").map(|d| d.id), Some(new.id));
+}

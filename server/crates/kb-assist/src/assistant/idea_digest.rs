@@ -94,12 +94,18 @@ fn unnamed(text: &str, titles: &[String]) -> String {
 
 /// The newest digest of a project (or of the ideas with no project).
 pub async fn latest_digest(session: &Session, project_id: Option<&str>) -> Result<Option<idea_digest::Model>, DbErr> {
-    idea_digest::Entity::find()
-        .filter(idea_digest::Column::ProjectId.eq(project_id.unwrap_or("")))
-        .order_by_desc(idea_digest::Column::CreatedAt)
-        .limit(1)
-        .one(session)
-        .await
+    let newest = || {
+        idea_digest::Entity::find()
+            .filter(idea_digest::Column::ProjectId.eq(project_id.unwrap_or("")))
+            .order_by_desc(idea_digest::Column::CreatedAt)
+            .limit(1)
+    };
+    // one dated ahead of the clock was written before the clock was set back: it must not hide the newer ones
+    let soon = time::iso(&(Utc::now() + chrono::Duration::minutes(5)));
+    match newest().filter(idea_digest::Column::CreatedAt.lte(soon)).one(session).await? {
+        Some(digest) => Ok(Some(digest)),
+        None => newest().one(session).await,
+    }
 }
 
 // --------------------------------------------------------------------------- the findings
