@@ -1644,3 +1644,23 @@ async fn test_promote_carries_a_long_finding_and_comment_whole() {
     let text = preview["draft"]["description"].as_str().expect("description");
     assert!(!text.contains("and the deleted word") && text.contains("please forget…"), "{text}");
 }
+
+#[tokio::test]
+async fn a_ticket_made_before_the_item_ids_keeps_its_link_when_the_assumption_is_reworded() {
+    guard!("a_ticket_made_before_the_item_ids_keeps_its_link_when_the_assumption_is_reworded");
+    let s = Server::start().await;
+    let c = s.client();
+    let p = id(&create_project(&c).await);
+    let i = id(&create_idea(&c, &p, json!({})).await);
+    let a = id(&assumption(&c, &i, "They pay", "high").await);
+    let made = c.post(&format!("{API}/{i}/promote"), json!({"acknowledge_not_ready": true})).await.json();
+    let ticket = id(&made["ticket"]);
+    // as an earlier release wrote it: an item of its own id, known only by its words
+    let old = r#"[{"id": "old-item", "text": "They pay", "done": false}]"#;
+    exec(&s, "UPDATE ticket SET sub_tasks = ? WHERE id = ?", &[json!(old), json!(ticket)]).await;
+    c.patch(&format!("{API}/{i}/assumption-records/{a}"), json!({"text": "They pay each month"})).await;
+    let shown = c.get(&format!("{API}/by-ticket/{ticket}")).await.json();
+    let row = &shown["from_idea"]["to_check"][0];
+    assert_eq!(row["text"], "They pay each month", "{shown}");
+    assert!(row["checklist_item_id"].is_string(), "{row}");
+}

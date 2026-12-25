@@ -92,6 +92,34 @@ pub(crate) async fn add_page_facts(
     Ok(())
 }
 
+/// Before an assumption is reworded: a ticket made before Promote derived ids has its checklist item found by the
+/// words, so the item is given the derived id while the words still say which it is.
+pub(crate) async fn keep_item_of(
+    session: &Session,
+    ticket_id: &str,
+    assumption_id: &str,
+    words: &str,
+) -> Result<(), Error> {
+    use kb_db::sea_orm::{ActiveModelTrait, ActiveValue::Set, EntityTrait};
+    let Some(stored) = ticket::Entity::find_by_id(ticket_id).one(session).await? else {
+        return Ok(());
+    };
+    let mut items = safe_json(&stored.sub_tasks);
+    let own = check_item_id(assumption_id);
+    if items.iter().any(|item| item["id"] == own.as_str()) {
+        return Ok(());
+    }
+    let Some(item) = items.iter_mut().find(|item| item["text"].as_str().is_some_and(|text| is_item_of(text, words)))
+    else {
+        return Ok(());
+    };
+    item["id"] = json!(own);
+    let mut row = kb_db::edit(stored);
+    row.sub_tasks = Set(kb_base::pyjson::dumps(&items));
+    row.update(session).await?;
+    Ok(())
+}
+
 /// The id of the checklist item Promote writes for an assumption. It is derived from the assumption's id (every hex
 /// digit flipped, the version and variant digits kept), so rewording either one keeps the two linked with nothing
 /// more stored.

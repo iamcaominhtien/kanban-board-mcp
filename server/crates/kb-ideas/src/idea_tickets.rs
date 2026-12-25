@@ -843,6 +843,11 @@ pub async fn update_assumption(
     let marked = assumption.status != found.row.status
         && (&assumption.text, &assumption.impact, &assumption.test_ticket_id)
             == (&found.row.text, &found.row.impact, &found.row.test_ticket_id);
+    if let Some(promoted) = idea.row.promoted_to_ticket_id.as_deref()
+        && assumption.text != found.row.text
+    {
+        crate::idea_ticket_view::keep_item_of(session, promoted, assumption_id, &found.row.text).await?;
+    }
     let relinked = assumption.test_ticket_id != found.row.test_ticket_id;
     let mut label = "Assumption edited".to_string();
     if relinked {
