@@ -17,6 +17,13 @@ vi.mock('../../../sketch/SketchEmbed', () => ({
 
 afterEach(cleanup);
 
+// jsdom has no layout; ProseMirror measures the caret to scroll it into view, also after the test has ended
+const noRects = () =>
+  ({ length: 0, item: () => null, [Symbol.iterator]: [][Symbol.iterator] }) as unknown as DOMRectList;
+Range.prototype.getClientRects = noRects;
+Range.prototype.getBoundingClientRect = () => document.body.getBoundingClientRect();
+(Text.prototype as unknown as { getClientRects: () => DOMRectList }).getClientRects = noRects;
+
 const drawing = { type: 'sketch', attrs: { id: 'sk_00000000', label: 'Sketch' } };
 const words = { type: 'paragraph', content: [{ type: 'text', text: 'Q' }] };
 
