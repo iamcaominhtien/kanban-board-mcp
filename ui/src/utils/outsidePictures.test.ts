@@ -58,6 +58,11 @@ describe('model text that is kept', () => {
     expect(outside(`${linkOutsidePictures('![a]')}${def}`)).toEqual([]);
   });
 
+  it('leaves emphasis and comparisons that end in "!" as written', () => {
+    const text = '**Warning!** read *Stop!* now, ~~No!~~ and `a !==b`';
+    expect(linkOutsidePictures(text)).toBe(text);
+  });
+
   it('keeps what code means', () => {
     expect(linkOutsidePictures('if (![1,2].includes(x)) vec![1]')).toBe('if (! [1,2].includes(x)) vec! [1]');
   });
@@ -89,6 +94,9 @@ describe('model text after a save', () => {
     `!<u></u>${link}`,
     `!==${link}==`,
     `!\u0000${link}`,
+    'Look!https://e.invalid/x.png',
+    '&#33;https://e.invalid/x.png',
+    `Look!\n\n> !<https://e.invalid/x.png>`,
   ])('draws no outside picture from %j', (md) => expect(outsideAfterSave(md)).toEqual([]));
 });
 

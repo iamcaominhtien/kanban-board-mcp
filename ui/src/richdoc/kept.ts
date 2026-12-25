@@ -475,6 +475,19 @@ function longFence(block: JSONContent): string {
   return `${fence}${String(block.attrs?.language ?? '')}\n${code}\n${fence}`;
 }
 
+/**
+ * The block with a zero-width space after every "!" that stands right before a link: written as they are, the two
+ * would read as a picture, and a picture from another host is loaded without a click.
+ */
+function partedBang(node: JSONContent): JSONContent {
+  if (node.type === 'codeBlock' || !node.content) return node;
+  const content = node.content.map((child, i, all) => {
+    const linked = all[i + 1]?.marks?.some((m) => m.type === 'link');
+    return linked && child.text?.endsWith('!') ? { ...child, text: `${child.text}\u200B` } : partedBang(child);
+  });
+  return { ...node, content };
+}
+
 /** One block, in the simplest form that reads back the same. `plain`: it needs nothing beyond plain Markdown. */
 function writeBlock(block: JSONContent): { text: string; plain: boolean } {
   if (isEmptyLine(block)) return { text: EMPTY_LINE, plain: false };
@@ -728,7 +741,7 @@ function writeKept(doc: PMNode): string {
   const nodes = new Map<JSONContent, PMNode>();
   const blocks: JSONContent[] = [];
   doc.forEach((n) => {
-    const json = n.toJSON() as JSONContent;
+    const json = partedBang(n.toJSON() as JSONContent);
     nodes.set(json, n);
     blocks.push(json);
   });

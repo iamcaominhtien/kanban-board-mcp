@@ -8,7 +8,7 @@ const OURS = /^!\[[^[\]`\\<]*\]\((?:(?:\/api)?\/uploads\/|sketch:|diagram:|canva
  * A "!" (or its entity) that markdown draws as a picture, or would after an editor save: the save drops empty tags and
  * comments and moves emphasis marks, which brings it up against the link that follows.
  */
-const MARK = /(?:!|&(?:#0*33|#x0*21|excl);)(?=[[<*_~+]|==\S)/gi;
+const MARK = /(?:!|&(?:#0*33|#x0*21|excl);)(?=(?:[*_~+]|==)*[[<])/gi;
 
 /**
  * Model text made safe to keep: a picture from another host becomes a link to press, so that reading it later calls
