@@ -1,4 +1,5 @@
 import type { JSONContent } from '@tiptap/core';
+import { useWholeLines } from './wholeLines';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   useIdeaList,
@@ -10,7 +11,7 @@ import {
 } from '../../api/ideas';
 import type { IdeaActivityEntry, IdeaRow, IdeaScope, SimilarItem } from '../../types/idea';
 import type { IdeaAdvice } from '../../api/ideaAi';
-import { keptToDoc } from '../../richdoc/kept';
+import { COMMENT_MARK, keptToDoc } from '../../richdoc/kept';
 import { RichDocView } from '../docs/RichDocView';
 import { plural } from '../docs/docsShared';
 import {
@@ -29,7 +30,7 @@ import {
 } from './ideaShared';
 import { openIdeaSource, sourceLinkLabel } from './ideaSource';
 import { useIdeaMoves, type Decision, type FromAdvice } from './useIdeaMoves';
-import { useRecentMerges, type Undoable } from './ideaUndo';
+import { rememberMerge, useRecentMerges, useStandingMerges, type Undoable } from './ideaUndo';
 import { IdeaProjectDialog, MERGE_TARGETS, SAME_IDEA } from './TriageDialogs';
 import { WaitingBanner } from './WaitingBanner';
 import { TICKET_DOT } from '../docs/editor/constants';
@@ -91,7 +92,7 @@ export function Triage({
   // what this visit decided, newest last: Z takes them back one by one
   const decided = useRef<Undoable[]>([]);
   const [last, setLast] = useState<Undoable | null>(null);
-  const merges = useRecentMerges();
+  const merges = useStandingMerges(useRecentMerges());
 
   // newest first, by when an idea came into the Inbox: one that returned from Parked is new here again
   const ideas = useMemo(
@@ -117,6 +118,28 @@ export function Triage({
     },
   });
 
+  // a bulk accept of advice is taken back like any other decision
+  const remember = (done: Undoable) => {
+    // a merge stays on offer for its ten minutes, as one made by hand does
+    if (done.kind === 'merge') rememberMerge(done);
+    decided.current.push(done);
+    setLast(done);
+    setSorted((n) => n + done.ideas.length);
+  };
+
+  // an idea decided here that comes back was taken back elsewhere: it is not counted as sorted any more
+  const gone = useRef(new Set<string>());
+  useEffect(() => {
+    if (!list.data) return;
+    const here = new Set(ideas.map((i) => i.id));
+    let back = 0;
+    for (const { id } of decided.current.flatMap((d) => d.ideas)) {
+      if (!here.has(id)) gone.current.add(id);
+      else if (gone.current.delete(id)) back += 1;
+    }
+    if (back) setSorted((n) => Math.max(0, n - back));
+  }, [ideas, list.data]);
+
   useEffect(() => {
     if (!last) return;
     const timer = setTimeout(() => setLast(null), UNDO_MS);
@@ -131,6 +154,7 @@ export function Triage({
       if (!what) return;
       const mine = decided.current.includes(what);
       decided.current = decided.current.filter((d) => d !== what);
+      what.ideas.forEach((i) => gone.current.delete(i.id));
       setLast((shown) => (shown === what ? null : shown));
       undoing.current = undoing.current.then(async () => {
         const { undone, left } = await undo(what);
@@ -194,6 +218,8 @@ export function Triage({
 
   // the row in focus stays in view while the arrows walk a long list
   const listRef = useRef<HTMLDivElement>(null);
+  // a low window cuts what the idea says by the decisions: between two lines, not through one
+  const wholeLines = useWholeLines();
   const currentId = current?.id;
   useEffect(() => {
     const show = () => listRef.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest' });
@@ -244,7 +270,8 @@ export function Triage({
   );
 
   // the last decision for a few seconds, and every merge for as long as it can be undone
-  const offered = last && !merges.some((m) => m === last) ? [last, ...merges] : merges;
+  // a merge of this visit is in `merges` already, unless the server no longer has it
+  const offered = last && last.kind !== 'merge' ? [last, ...merges] : merges;
   const undoStrips = offered.length > 0 && (
     <div className="is-undo-strips" role="status" data-testid="undo-strips">
       {offered.map((d) => (
@@ -308,7 +335,7 @@ export function Triage({
   const oldest = ideas[ideas.length - 1];
 
   return (
-    <div className="is-triage-root" data-testid="triage">
+    <div className="is-triage-root" data-testid="triage" tabIndex={-1}>
       {head}
       {digest}
       <div className="is-triage-notes">
@@ -341,6 +368,7 @@ export function Triage({
               ideaIds={ideas.filter((i) => i.canEdit).map((i) => i.id)}
               titles={Object.fromEntries(ideas.map((i) => [i.id, i.title]))}
               onOpenSettings={onOpenSettings}
+              onDecided={remember}
             />
           )}
           <div className="is-inbox-scroll" ref={listRef}>
@@ -402,7 +430,7 @@ export function Triage({
         </aside>
 
         <section className="is-focus" aria-label="Idea in focus">
-          <div className="is-focus-scroll" key={current.id}>
+          <div className="is-focus-scroll" key={current.id} ref={wholeLines}>
             <div className="is-focus-head">
               <div className="is-grow">
                 <h2 className="is-focus-title">{current.title}</h2>
@@ -454,6 +482,7 @@ export function Triage({
               projectId={current.projectId}
               ideaId={current.id}
               onOpenIdea={onOpenIdea}
+              onOpenSettings={onOpenSettings}
               onAccept={(decision, advice) => current && moves.decide(current, decision, fromAdvice(advice))}
             />
             {current.sourceRef.quote ? (
@@ -750,8 +779,19 @@ function withoutEmbeds(node: JSONContent): JSONContent {
     const text = `HTML embed${title && typeof title === 'string' ? `: ${title}` : ''} (open the page to see it)`;
     return { type: 'paragraph', content: [{ type: 'text', text }] };
   }
-  return node.content ? { ...node, content: node.content.map(withoutEmbeds) } : node;
+  // a comment is shown on the page only, where it can be edited
+  if (!node.content) return node;
+  const content = node.content.flatMap((c): JSONContent[] => {
+    if (!c.text?.includes(COMMENT_MARK)) return [withoutEmbeds(c)];
+    // the comment alone: the words beside it in the same text stay
+    const text = c.text.replace(/\u2063<!--[\s\S]*?-->/g, '');
+    return text ? [{ ...c, text }] : [];
+  });
+  return { ...node, content };
 }
+
+/** A line or a span of markdown that a plain paragraph would show as typed. */
+const MARKS = /^(?:#{1,6} |[-*+] |\d+\. |> |```|\|.*\|$)|\*\*[^*\n]+\*\*|`[^`\n]+`/m;
 
 /**
  * What the idea says. A formatted page is drawn as its own page draws it; a text with pictures or links shows them, and
@@ -783,7 +823,8 @@ function FocusBody({ text, projectId, onOpen }: { text: string; projectId: strin
       el.removeEventListener('scroll', measure);
     };
   }, [text]);
-  const rich = page || pageEvidence(text).length > 0;
+  // headings, lists, bold or code would read as their marks in a plain paragraph
+  const rich = page || pageEvidence(text).length > 0 || MARKS.test(text);
   return (
     <div className="is-focus-text">
       <div

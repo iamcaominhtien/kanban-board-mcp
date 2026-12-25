@@ -12,6 +12,7 @@ import { StateCard } from './ideaShared';
 import { IdeaIcon } from './ideaIcons';
 import { pageEvidence } from './pageEvidence';
 import { replaceProse, splitDescription, withNotesOf, withoutCriteria } from './promoteDescription';
+import { linkOutsidePictures } from '../../utils/outsidePictures';
 
 /** One row of "What comes with it": a tick when it goes to the ticket, an empty box when it stays. */
 function CarryRow({
@@ -89,6 +90,8 @@ export function PromoteDialog({ idea, projects, onClose, onOpenTicket, onPromote
   const [subs, setSubs] = useState<string[]>(['']);
   const [ack, setAck] = useState(false);
   const [aiNote, setAiNote] = useState<string | null>(null);
+  // a model wrote some of the text: its preview draws no picture from another host
+  const [drafted, setDrafted] = useState(false);
   const [workspace, setWorkspace] = useState<'move' | 'copy' | 'leave'>('move');
   const idea_ws = useTicketWorkspace(idea.id).data;
   const wsFiles = idea_ws?.exists ? idea_ws.fileCount : 0;
@@ -170,14 +173,14 @@ export function PromoteDialog({ idea, projects, onClose, onOpenTicket, onPromote
       const r = await prepare.mutateAsync(idea.id);
       if (r.title) setTitle(r.title);
       const criteria = r.acceptanceCriteria.length
-        ? `\n\n### Acceptance criteria\n\n${r.acceptanceCriteria.map((c) => `- [ ] ${c}`).join('\n')}`
+        ? `\n\n### Acceptance criteria\n\n${r.acceptanceCriteria.map((c) => `- [ ] ${linkOutsidePictures(c)}`).join('\n')}`
         : '';
       if (r.description || criteria) {
         const prefixes = projects.map((x) => x.prefix);
         setDescription((old) => {
           const now = old ?? p?.draft.description ?? '';
           // criteria without a text replace only the criteria of an earlier draft
-          const prose = r.description || withoutCriteria(splitDescription(now).prose);
+          const prose = linkOutsidePictures(r.description) || withoutCriteria(splitDescription(now).prose);
           return replaceProse(now, `${prose}${criteria}`, prefixes);
         });
       }
@@ -186,6 +189,7 @@ export function PromoteDialog({ idea, projects, onClose, onOpenTicket, onPromote
         setSubs(r.subTickets);
       }
       setAiNote(`Drafted by ${r.member}. Edit what you want before Create.`);
+      setDrafted(true);
     } catch (e) {
       setError(`${ideaRuleError(e).message} Nothing was changed.`);
     }
@@ -253,7 +257,9 @@ export function PromoteDialog({ idea, projects, onClose, onOpenTicket, onPromote
   const column = COLUMNS.find((c) => c.id === status)?.label;
   const parts = splitDescription(description ?? '');
   const markdown = (text: string) => (
-    <MarkdownRenderer docs={target ? { projectId: target } : undefined}>{text}</MarkdownRenderer>
+    <MarkdownRenderer untrusted={drafted} docs={target ? { projectId: target } : undefined}>
+      {text}
+    </MarkdownRenderer>
   );
 
   const body = (() => {
@@ -710,7 +716,14 @@ export function PromoteDialog({ idea, projects, onClose, onOpenTicket, onPromote
             </FooterNote>
           )}
           <Spacer />
-          <button ref={cancelRef} type="button" className="is-btn" onClick={second ? () => setSecond(null) : onClose}>
+          <button
+            ref={cancelRef}
+            type="button"
+            className="is-btn"
+            // once Create is on its way there is nothing left to cancel
+            disabled={promote.isPending}
+            onClick={second ? () => setSecond(null) : onClose}
+          >
             {closed ? 'Close' : 'Cancel'}
           </button>
           {!closed && (

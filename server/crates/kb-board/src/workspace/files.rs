@@ -9,7 +9,7 @@ use kb_db::Session;
 use kb_files::pathlib;
 use serde_json::{Value, json};
 
-use super::{Error, enabled_folder, mkdir_parents, resolve_inside, to_thread};
+use super::{Error, enabled_folder, mkdir_parents, note_written, resolve_inside, to_thread};
 
 /// The largest file an upload may bring.
 pub const MAX_UPLOAD_BYTES: usize = 50 * 1024 * 1024;
@@ -92,6 +92,8 @@ pub async fn save_upload_limited(
         std::fs::write(&path, &data)
     })
     .await?;
+    // noted now: removed before anyone lists it, the folder would read as never made
+    note_written(session, ticket_id).await;
     Ok(json!({"name": relative_to_folder(&folder, &target).await, "size": size}))
 }
 
@@ -151,6 +153,7 @@ pub async fn save_text(
         }
     })
     .await?;
+    note_written(session, ticket_id).await;
     let path = relative_to_folder(&folder, &target).await;
     Ok(if written { SavedText::Written { path, size } } else { SavedText::Exists { path } })
 }

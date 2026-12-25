@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -429,6 +429,19 @@ describe('Shape with AI: nothing is lost or sent twice', () => {
     expect(sent).toContain('Show it on the card.');
   });
 
+  it('says so when the words the person typed are on the page already', async () => {
+    shaped = { ...by, kind: 'problem', problem: 'Cost is unknown.', idea: '' };
+    show({ body: '## Problem\n\nPeople do not see the cost.' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Draft the problem and the idea' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    fireEvent.change(await screen.findByLabelText('Problem'), { target: { value: 'People do not see the cost.' } });
+    // the conversation hands the edit back to the panel a moment later
+    await act(() => new Promise((r) => setTimeout(r, 20)));
+    fireEvent.click(button('Add to the page'));
+    expect(await screen.findByText(/Already on the page/)).toBeTruthy();
+    expect(http.patch).not.toHaveBeenCalled();
+  });
+
   it('makes no second test ticket for an assumption that has one', async () => {
     shaped = { ...by, kind: 'tests', tests: [{ assumptionId: 'a1', test: 'ask' }] };
     show({ assumptions: [{ id: 'a1', text: 'One', state: 'testing', testTicketId: 'KAN-9' } as never] });
@@ -542,5 +555,32 @@ describe('Shape with AI: what already exists (B-54)', () => {
     expect(screen.queryByRole('button', { name: 'src/runCost.ts' })).toBeNull();
     expect(screen.getByTestId('shape-panel').textContent).not.toMatch(/NaN|similar/);
     window.removeEventListener(OPEN_SOURCE_EVENT, openDoc);
+  });
+
+  it('says so when a move by somebody else clears drafts that were edited', async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    writeShapeTurns(qc, 'IDEA-1', () => [
+      {
+        id: 1,
+        kind: 'assumptions',
+        title: 't',
+        projectId: 'p1',
+        result: drafted,
+        edit: { assumptions: [{ text: 'my own words', impact: 'high' }] },
+      },
+    ]);
+    render(
+      <QueryClientProvider client={qc}>
+        <ToastProvider>
+          <ShapePanel
+            idea={idea({ projectId: 'p2' })}
+            onClose={() => {}}
+            onOpenIdea={() => {}}
+            onOpenTicket={() => {}}
+          />
+        </ToastProvider>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText(/The idea moved to another project/)).toBeTruthy();
   });
 });

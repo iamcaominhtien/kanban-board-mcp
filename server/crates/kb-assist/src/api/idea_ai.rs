@@ -218,6 +218,7 @@ fn error_text(code: &str) -> &'static str {
         "failed" => "The AI could not answer. Try again.",
         "bad_answer" => "The AI gave an answer that could not be used.",
         "moved" => "The idea moved to another project. Ask for advice again.",
+        "idea_closed" => "The idea is closed: reopen it to ask the AI about it.",
         _ => "The AI could not finish this idea.",
     }
 }
@@ -225,7 +226,7 @@ fn error_text(code: &str) -> &'static str {
 /// Whether the other ideas of a batch would fail the same way: nothing else can work, or the CLI hung (each idea
 /// would wait its own five minutes).
 fn stops_the_batch(exc: &IdeaAiError) -> bool {
-    ["off", "no_member", "unavailable", "cap", "paused", "limit", "old_cli"].contains(&exc.code.as_str())
+    ["off", "no_member", "unavailable", "cap", "paused", "limit", "old_cli", "signed_out"].contains(&exc.code.as_str())
         || exc.message.starts_with(SILENT)
 }
 
@@ -464,7 +465,11 @@ async fn post_prepare_ticket(Body(body): Body<PrepareBody>) -> Res<Json<Value>> 
 async fn get_digest(Query(q): Query<ProjectQuery>) -> Res<Json<Value>> {
     let session = kb_db::session();
     match idea_digest::latest_digest(&session, q.project_id.as_deref()).await? {
-        Some(d) => obj(idea_digest::digest_out(&d)),
+        Some(d) => {
+            let mut out = idea_digest::digest_out(&d);
+            idea_digest::drop_gone_targets(&session, &mut out).await?;
+            obj(out)
+        }
         None => Ok(Json(Value::Null)),
     }
 }

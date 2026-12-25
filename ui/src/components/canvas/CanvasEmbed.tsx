@@ -1,3 +1,4 @@
+import { loadFailure } from '../../utils/loadFailure';
 import { useContext, useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
@@ -86,8 +87,10 @@ export function CanvasEmbed({ id, label, boardId, pageId, small, readOnly, onRep
       <span className={cls} data-testid="canvas-missing" role="note" onClick={(e) => e.stopPropagation()}>
         <span className={styles.embedState}>
           <CanvasIcon name="canvas" size={18} />
-          <span className={styles.embedStateTitle}>Canvas not found</span>
-          <span>It was deleted, or you do not have access. Alt text: “{label}”.</span>
+          <span className={styles.embedStateTitle}>{loadFailure(q.error, 'canvas').title}</span>
+          <span>
+            {loadFailure(q.error, 'canvas').text} Alt text: “{label}”.
+          </span>
         </span>
       </span>
     );

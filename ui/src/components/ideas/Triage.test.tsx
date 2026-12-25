@@ -95,6 +95,12 @@ describe('Triage: where the text is from and what already exists (gh-400)', () =
     expect(screen.getByTestId('focus-body').textContent?.trim()).toBe('Water is H2O');
   });
 
+  it('hides a comment and nothing of the words beside it', async () => {
+    show([], { source: 'you', sourceRef: {}, body: '<!-- first --> then <u>text</u> <!-- last --> end' });
+    const body = await screen.findByTestId('focus-body');
+    expect(body.textContent?.replace(/\s+/g, ' ').trim()).toBe('then text end');
+  });
+
   it('draws a callout and formulas, not the signs they are stored with', async () => {
     show([], {
       source: 'you',

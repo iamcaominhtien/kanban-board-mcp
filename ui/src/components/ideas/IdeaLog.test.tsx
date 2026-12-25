@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within, renderHook } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ideaKeys } from '../../api/ideas';
@@ -8,7 +8,7 @@ import { ToastProvider } from '../Toast';
 import { evidenceTitle } from './evidence';
 import { IdeaLog } from './IdeaLog';
 import { attachmentLink, plainText } from './logText';
-import { forgetDrafts } from './useDraft';
+import { forgetDrafts, readDraft, useDraft } from './useDraft';
 
 const state = vi.hoisted(() => ({
   me: 'user',
@@ -98,7 +98,8 @@ describe('research log', () => {
     await openMenu();
     fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
     const dialog = screen.getByRole('alertdialog');
-    expect(dialog.textContent).toContain('Its attachments are removed too. It stays in Activity as “entry deleted”.');
+    // a file used elsewhere is kept, and the screen says so before the delete (N86)
+    expect(dialog.textContent).toContain('removed too, except a file something else on the board still uses.');
     expect(within(dialog).getByText('proof.png')).toBeTruthy();
     expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Keep' }));
     fireEvent.keyDown(dialog, { key: 'Escape' });
@@ -138,6 +139,60 @@ describe('research log', () => {
     fireEvent.click(within(article).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(state.patch).toHaveBeenCalled());
     expect(state.patch.mock.calls[0][1]).toEqual({ kind: 'decision' });
+  });
+
+  const pick = (kind: string) =>
+    fireEvent.click(
+      within(within(screen.getByTestId('log-entry')).getByRole('group', { name: 'Kind of entry' })).getByText(kind),
+    );
+
+  it('does not blame somebody else when Save is pressed again before the list has reloaded', async () => {
+    state.me = 'Mia';
+    let saved: (v: { data: object }) => void = () => {};
+    state.patch.mockImplementationOnce(() => new Promise((resolve) => (saved = resolve)));
+    show([entry()]);
+    await openMenu();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Edit' }));
+    pick('Decision');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(state.patch).toHaveBeenCalledTimes(1));
+    // one more change while that is on its way, and the list does not come back
+    pick('Note');
+    state.log = null;
+    await act(async () => saved({ data: entry({ kind: 'decision' }) }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(state.patch).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText(/Somebody else changed this entry/)).toBeNull();
+    expect(state.patch.mock.calls[1][1]).toEqual({ kind: 'note' });
+  });
+
+  it('leaves no edit open behind an entry that was deleted while being edited', async () => {
+    state.me = 'Mia';
+    const other = entry({ id: 'e2', body: 'Second', attachments: [] });
+    let deleted: (v: object) => void = () => {};
+    state.del.mockImplementationOnce(() => new Promise((resolve) => (deleted = resolve)));
+    const client = show([entry(), other]);
+    const menus = () => screen.findAllByRole('button', { name: /Actions for the entry by/ });
+    fireEvent.click((await menus())[0]);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Edit' }));
+    fireEvent.click(
+      within(within(screen.getAllByTestId('log-entry')[0]).getByRole('group', { name: 'Kind of entry' })).getByText(
+        'Decision',
+      ),
+    );
+    expect(readDraft('log-edit:IDEA-1:e1')).toContain('decision');
+    fireEvent.click((await menus())[0]);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(state.del).toHaveBeenCalled());
+    // the server's event reloads the list before the answer to the delete arrives
+    state.log = [other];
+    await act(async () => {
+      client.setQueryData(ideaKeys.log('IDEA-1'), [other]);
+    });
+    await waitFor(() => expect(screen.getAllByTestId('log-entry')).toHaveLength(1));
+    await act(async () => deleted({}));
+    expect(readDraft('log-edit:IDEA-1:e1')).toBe('');
   });
 
   it('sends only what an edit changed: a file taken off, never the untouched text', async () => {
@@ -184,12 +239,21 @@ describe('what an entry links to', () => {
     box.textContent = 'not saved yet';
     fireEvent.input(box);
     expect(leaving()).toBe(true);
-    // the desktop window would refuse to close without a word
+    // the desktop window holds too: its shell asks Leave or Stay (desktop/main.js)
     window.electronAPI = { openPath: vi.fn() } as unknown as typeof window.electronAPI;
-    expect(leaving()).toBe(false);
+    expect(leaving()).toBe(true);
     window.electronAPI = undefined;
     forgetDrafts();
     expect(leaving()).toBe(false);
+  });
+
+  it('holds a reload back for a comment or an assumption being written', () => {
+    const { result } = renderHook(() => useDraft('comment:IDEA-1'));
+    act(() => result.current[1]('half a comment'));
+    const event = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+    forgetDrafts();
   });
 
   it('does not hold a reload back for a kind picked and nothing written', async () => {

@@ -12,18 +12,26 @@
  *
  * An empty line between blocks is `&nbsp;`, and `<!-- -->` stands between two lists that follow each other.
  *
+ * A comment somebody wrote themselves is shown as text in the editor, so a save keeps it; an invisible
+ * {@link COMMENT_MARK} before it tells it from the same characters typed on the page.
+ *
  * A page that needs none of this is written exactly as plain Markdown. Every block is read back when it is written
  * and compared with the original, so a block that a simpler form would damage takes the next one.
  */
 
-import type { JSONContent, MarkdownToken } from '@tiptap/core';
-import { Extension } from '@tiptap/core';
+import type { JSONContent, MarkdownToken, MarkdownTokenizer } from '@tiptap/core';
+import { Extension, getSchema } from '@tiptap/core';
 import { MarkdownManager } from '@tiptap/markdown';
-import type { Node as PMNode } from '@tiptap/pm/model';
+import type { Node as PMNode, Schema } from '@tiptap/pm/model';
 import { Lexer, Marked, type MarkedOptions, type marked } from 'marked';
 import { compactMarkdown } from '../components/docs/editor/compactMarkdown';
+import { CALLOUT_STYLE, type CalloutKind } from '../components/docs/editor/constants';
+import { CalloutMarker } from '../components/docs/editor/extensions/CalloutMarker';
 import { buildExtensions } from '../components/docs/editor/extensions';
+import { BulletList, OrderedList } from '@tiptap/extension-list';
+import { resolveOrigin } from '../api/resolveOrigin';
 import { cleanEditorMarkdown } from '../utils/docsMarkdown';
+import { markdownAddress } from '../utils/linkAddress';
 import { canonicalDoc, editorSchema } from '.';
 import { stripBlockIds } from './ids';
 
@@ -98,12 +106,15 @@ const KeptTags = Extension.create({
   markdownTokenizer: {
     name: 'keptTag',
     level: 'inline',
-    start: (src: string) => src.search(/<(?:u|sup|sub|b|strong|i|em|s|del|mark|span)[\s>]/),
+    start: (src: string) => src.search(/<\/?(?:u|sup|sub|b|strong|i|em|s|del|mark|span)[\s>]/),
     tokenize(src, _tokens, lexer) {
       const open = OPEN_TAG.exec(src);
-      if (!open || (open[1] === 'span' && !open[2])) return undefined;
-      const end = closeOf(src, open[1], open[0].length);
-      if (end < 0) return undefined;
+      const end = open && !(open[1] === 'span' && !open[2]) ? closeOf(src, open[1], open[0].length) : -1;
+      if (!open || end < 0) {
+        // a tag with no partner is text somebody wrote: read as HTML it would be dropped
+        const lone = /^<\/?(?:u|sup|sub|b|strong|i|em|s|del|mark|span)(?:\s[^<>]*)?\/?>/.exec(src);
+        return lone ? { type: 'keptTag', raw: lone[0], literal: true } : undefined;
+      }
       const raw = src.slice(0, src.indexOf('>', end) + 1);
       const mark = TAG_MARK[open[1]];
       const names = Object.entries(MARK_ATTRS[mark] ?? {});
@@ -118,7 +129,8 @@ const KeptTags = Extension.create({
     },
   },
   parseMarkdown(token, h) {
-    const { mark, attrs } = token as unknown as { mark: string; attrs: Attrs };
+    const { mark, attrs, literal } = token as unknown as { mark: string; attrs: Attrs; literal?: boolean };
+    if (literal) return { type: 'text', text: token.raw ?? '' };
     const own: JSONMark = Object.keys(attrs).length ? { type: mark, attrs } : { type: mark };
     // on every inline node, chips and formulas too
     return h
@@ -127,14 +139,229 @@ const KeptTags = Extension.create({
   },
 });
 
+// ── comments somebody wrote ──
+
+/** Invisible; stands before the text of a comment that was in the stored page. */
+export const COMMENT_MARK = '\u2063';
+const COMMENT_TEXT = /\u2063(<!--[\s\S]*?-->)/;
+const COMMENT = /^<!--[\s\S]*?-->/;
+/** `<!--` that never ends, `<!DOCTYPE…>`, `<![CDATA[…`, `<?php`: read as HTML all of it would be dropped. */
+const STRAY = /^<(?:!(?!--[\s\S]*?-->)|\?)/;
+
+/** Reads a comment inside a line as text (the editor's own reading drops it). */
+const KeptComment = Extension.create({
+  name: 'keptComment',
+  markdownTokenName: 'keptComment',
+  markdownTokenizer: {
+    name: 'keptComment',
+    level: 'inline',
+    start: (src: string) => src.indexOf('<!--'),
+    tokenize(src) {
+      const m = COMMENT.exec(src);
+      return m ? { type: 'keptComment', raw: m[0] } : undefined;
+    },
+  },
+  parseMarkdown: (token) => ({ type: 'text', text: `${COMMENT_MARK}${token.raw ?? ''}` }),
+});
+
+/** Keeps a {@link STRAY} inside a line as the text it is. */
+const KeptStray = Extension.create({
+  name: 'keptStray',
+  markdownTokenName: 'keptStray',
+  markdownTokenizer: {
+    name: 'keptStray',
+    level: 'inline',
+    start: (src: string) => src.search(/<[!?]/),
+    tokenize(src) {
+      const m = STRAY.exec(src);
+      return m ? { type: 'keptStray', raw: m[0] } : undefined;
+    },
+  },
+  parseMarkdown: (token) => ({ type: 'text', text: token.raw ?? '' }),
+});
+
+/** And one that starts a line: only that line, so what follows is read as it always is. */
+const KeptStrayLine = Extension.create({
+  name: 'keptStrayLine',
+  markdownTokenName: 'keptStrayLine',
+  markdownTokenizer: {
+    name: 'keptStrayLine',
+    level: 'block',
+    start: (src: string) => src.search(/\n {0,3}<[!?]/),
+    tokenize(src, _tokens, lexer) {
+      const m = /^ {0,3}([^\n]*)(?:\n+|$)/.exec(src);
+      // a comment that does end is one, wherever its end is
+      if (!m || !STRAY.test(src.trimStart())) return undefined;
+      return { type: 'keptStrayLine', raw: m[0], tokens: lexer.inlineTokens(m[1]) };
+    },
+  },
+  parseMarkdown: (token, h) => h.createNode('paragraph', {}, h.parseInline(token.tokens ?? [])),
+});
+
+/** A comment that starts a line: a paragraph of its own, with what follows it on that line. */
+const KeptCommentLine = Extension.create({
+  name: 'keptCommentLine',
+  markdownTokenName: 'keptCommentLine',
+  markdownTokenizer: {
+    name: 'keptCommentLine',
+    level: 'block',
+    // only a line of its own: `^` would also match where a paragraph is cut in the middle of a line
+    start: (src: string) => src.search(/\n {0,3}<!--/),
+    tokenize(src, _tokens, lexer) {
+      const m = /^ {0,3}(<!--[\s\S]*?-->[^\n]*)(?:\n+|$)/.exec(src);
+      return m ? { type: 'keptCommentLine', raw: m[0], tokens: lexer.inlineTokens(m[1]) } : undefined;
+    },
+  },
+  parseMarkdown: (token, h) => h.createNode('paragraph', {}, h.parseInline(token.tokens ?? [])),
+});
+
+/**
+ * The block without the marks that stand before no whole comment: a comment that was edited, cut apart or made code is
+ * text now, and the invisible sign must not be stored with it.
+ */
+function strayMarks(node: JSONContent, code = node.type === 'codeBlock'): JSONContent {
+  if (!node.content) return node;
+  const content = node.content.flatMap((child): JSONContent[] => {
+    if (!child.text?.includes(COMMENT_MARK)) return [strayMarks(child, code || child.type === 'codeBlock')];
+    const plain = code || child.marks?.some((m) => m.type === 'code');
+    const text = child.text.replace(plain ? /\u2063/g : /\u2063(?!<!--[\s\S]*?-->)/g, '');
+    return text ? [{ ...child, text }] : [];
+  });
+  return { ...node, content };
+}
+
+/** The block with each comment from the stored page as a node that is written as it is. */
+function rawComments(node: JSONContent): JSONContent {
+  if (node.type === 'codeBlock' || !node.content) return node;
+  const content = node.content.flatMap((child) => {
+    if (!child.text?.includes(COMMENT_MARK) || child.marks?.some((m) => m.type === 'code')) return [rawComments(child)];
+    return child.text
+      .split(new RegExp(COMMENT_TEXT, 'g'))
+      .map((part, i): JSONContent =>
+        i % 2 ? { type: 'keptRaw', attrs: { md: part }, marks: child.marks } : { ...child, text: part },
+      )
+      .filter((n: JSONContent) => n.type === 'keptRaw' || n.text);
+  });
+  return { ...node, content };
+}
+
+/** A callout keeps the word it was written with (`[!IMPORTANT]`), though the editor draws it as one of its kinds. */
+function keptCallout(ext: ReturnType<typeof buildExtensions>[number]) {
+  const read = ext.config.parseMarkdown as (token: unknown, h: unknown) => JSONContent;
+  return ext.extend({
+    parseMarkdown(token: { marker?: string }, h: unknown) {
+      const node = read(token, h);
+      const usual = CALLOUT_STYLE[node.attrs?.kind as CalloutKind]?.marker;
+      return token.marker && token.marker !== usual
+        ? { ...node, attrs: { ...node.attrs, marker: token.marker } }
+        : node;
+    },
+  } as never);
+}
+
+/** `$HOME/$USER` is two shell names: on an idea's page a formula does not close against a letter. */
+function noNameAfterMath(ext: ReturnType<typeof buildExtensions>[number]) {
+  const usual = ext.config.markdownTokenizer as MarkdownTokenizer;
+  return ext.extend({
+    markdownTokenizer: {
+      ...usual,
+      tokenize(src: string, tokens: MarkdownToken[], lexer: Parameters<MarkdownTokenizer['tokenize']>[2]) {
+        const found = usual.tokenize(src, tokens, lexer);
+        return found && /^[\p{L}_]/u.test(src.slice(found.raw?.length ?? 0)) ? undefined : found;
+      },
+    },
+  } as never);
+}
+
 /** An inline node that writes its text as it is: a text block already written by {@link inlineAsTags}. */
 const KeptRaw = Extension.create({
   name: 'keptRaw',
   renderMarkdown: (node: JSONContent) => String(node.attrs?.md ?? ''),
 });
 
+/** A check box in a numbered list is words, as the editor has no numbered task list. */
+function boxAsWords(item: MarkdownToken & { task?: boolean; checked?: boolean }): MarkdownToken {
+  if (!item.task) return item;
+  // `marked` puts the box before the item's words, or inside their paragraph in a list with empty lines
+  const bare = (tokens: MarkdownToken[] = []): MarkdownToken[] =>
+    tokens.filter((t) => t.type !== 'checkbox').map((t) => (t.tokens ? { ...t, tokens: bare(t.tokens) } : t));
+  const [first, ...rest] = bare(item.tokens);
+  const raw = item.checked ? '[x] ' : '[ ] ';
+  const box = { type: 'text', raw, text: raw };
+  const words = first?.type === 'paragraph' || first?.type === 'text';
+  const led = words
+    ? [{ ...first, tokens: [box, ...(first.tokens ?? [])] }]
+    : [{ type: 'paragraph', raw, text: raw, tokens: [box] }, ...(first ? [first] : [])];
+  return { ...item, tokens: [...led, ...rest] };
+}
+
+/**
+ * An item that holds a list starting on its own line (`1. 1. a`, then `2. b` under it) is read as that list: the
+ * editor's reader makes one paragraph of its source. A list of one item stays words (`1. 2024. The year`).
+ */
+function listAsList(item: MarkdownToken): MarkdownToken {
+  const [only, ...more] = item.tokens ?? [];
+  const list = !more.length && only?.type === 'list' && (only.items?.length ?? 0) > 1;
+  return list ? { ...item, text: '' } : item;
+}
+
+/**
+ * A numbered list is read by `marked` itself, as a bulleted one is: the editor's own reader gives code under an item one
+ * more space at every save, and loses code under a bullet inside it. That reader stays for letters and roman numbers,
+ * which `marked` does not know.
+ */
+function numbersByMarked() {
+  const usual = OrderedList.config.markdownTokenizer as MarkdownTokenizer;
+  const read = OrderedList.config.parseMarkdown as (token: unknown, h: unknown) => JSONContent;
+  const write = OrderedList.config.renderMarkdown as (...args: unknown[]) => string;
+  return OrderedList.extend({
+    // a box of a numbered item is words to this editor (see `boxAsWords`), and stays a box for every other reader of
+    // the page. Only an item's own line starts at column 0 here: what is under an item is indented.
+    renderMarkdown(...args: unknown[]) {
+      return write(...args).replace(/^(\d+[.)] +)\\\[([ xX])\\\](?= )/gm, '$1[$2]');
+    },
+    markdownTokenizer: {
+      ...usual,
+      tokenize(src: string, tokens: MarkdownToken[], lexer: Parameters<MarkdownTokenizer['tokenize']>[2]) {
+        return /^\s*\d+[.)]/.test(src) ? undefined : usual.tokenize(src, tokens, lexer);
+      },
+    },
+    parseMarkdown(token: MarkdownToken, h: { parseChildren: (t: MarkdownToken[]) => JSONContent[] }) {
+      // only the items `marked` read say whether they are tasks
+      const items = token.items as (MarkdownToken & { task?: boolean })[] | undefined;
+      if (!token.ordered || items?.[0]?.task === undefined) return read(token, h);
+      const attrs = token.start && token.start !== 1 ? { attrs: { start: token.start } } : {};
+      return { type: 'orderedList', ...attrs, content: h.parseChildren(items.map((i) => listAsList(boxAsWords(i)))) };
+    },
+  } as never);
+}
+
+/** A bulleted item holding a numbered list on its own line (`- 1. a`, then `2. b` under it) is read the same way. */
+function bulletsKeepingLists() {
+  const read = BulletList.config.parseMarkdown as (token: unknown, h: unknown) => JSONContent;
+  return BulletList.extend({
+    parseMarkdown(token: MarkdownToken, h: unknown) {
+      return read({ ...token, items: token.items?.map(listAsList) }, h);
+    },
+  } as never);
+}
+
 const extensions = () => [
+  numbersByMarked(),
+  bulletsKeepingLists(),
   ...buildExtensions({ isTicket: () => true, onLink: () => {} }).map((ext) => {
+    if (ext.name === 'starterKit') return ext.configure({ orderedList: false, bulletList: false });
+    if (ext.name === 'callout') return keptCallout(ext);
+    if (ext.name === 'mathInline') return noNameAfterMath(ext);
+    if (ext.name === 'link') {
+      const write = ext.config.renderMarkdown as (node: JSONContent, h: unknown) => string;
+      return ext.extend({
+        renderMarkdown(node: JSONContent, h: unknown) {
+          const href = markdownAddress(String(node.attrs?.href ?? ''));
+          return write({ ...node, attrs: { ...node.attrs, href } }, h);
+        },
+      } as never);
+    }
     if (!['underline', 'superscript', 'subscript', 'textStyle', 'highlight'].includes(ext.name)) return ext;
     return ext.extend({
       renderMarkdown(node: JSONContent, h: { renderChildren: (n: JSONContent[]) => string }) {
@@ -145,9 +372,22 @@ const extensions = () => [
       },
     } as never);
   }),
+  CalloutMarker,
   KeptTags,
+  KeptCommentLine,
+  KeptComment,
+  KeptStrayLine,
+  KeptStray,
   KeptRaw,
 ];
+
+let pageSchema: Schema | null = null;
+
+/** The schema of an idea's page: the editor's, and the attribute that keeps a callout's written word. */
+export function keptSchema(): Schema {
+  pageSchema ??= getSchema([...buildExtensions({ isTicket: () => true, onLink: () => {} }), CalloutMarker]);
+  return pageSchema;
+}
 
 let manager: MarkdownManager | null = null;
 
@@ -183,9 +423,20 @@ function md(): MarkdownManager {
 }
 
 const plainOf = (blocks: JSONContent[]) =>
-  compactMarkdown(cleanEditorMarkdown(md().serialize({ type: 'doc', content: blocks })));
+  compactMarkdown(cleanEditorMarkdown(md().serialize(rawComments({ type: 'doc', content: blocks }))));
 
-const parsePlain = (text: string): JSONContent[] => md().parse(text).content ?? [];
+/**
+ * The blocks with an empty first line in each list item that starts with something else (code, a list): the editor's
+ * item starts with a paragraph, and without one the next save writes its code as words.
+ */
+function ledItems(node: JSONContent): JSONContent {
+  if (!node.content || node.type === 'codeBlock') return node;
+  const content = node.content.map(ledItems);
+  const bare = (node.type === 'listItem' || node.type === 'taskItem') && content[0]?.type !== 'paragraph';
+  return { ...node, content: bare ? [{ type: 'paragraph' }, ...content] : content };
+}
+
+const parsePlain = (text: string): JSONContent[] => (md().parse(text).content ?? []).map(ledItems);
 
 // ── is it the same block? ──
 
@@ -219,6 +470,8 @@ function normal(node: JSONContent): unknown {
   const inline = content.some((c) => c.type === 'text' || c.type === 'hardBreak' || c.marks);
   const attrs = node.attrs ? Object.fromEntries(Object.entries(node.attrs).filter(([, v]) => v != null)) : {};
   const own = { type: node.type, attrs, marks: node.marks };
+  // every space of code counts
+  if (node.type === 'codeBlock') return { ...own, content: content.map((c) => c.text ?? '').join('') };
   if (!inline) return { ...own, content: withoutTrailing(content).map(normal) };
   const runs: { marks: string; text: string }[] = [];
   const add = (marks: string, text: string) => {
@@ -231,7 +484,14 @@ function normal(node: JSONContent): unknown {
     const text = c.type === 'ticketRef' ? String(c.attrs?.key ?? '') : c.type === 'text' ? (c.text ?? '') : null;
     if (text === null) runs.push({ marks: 'node', text: JSON.stringify(c.type === 'docRef' ? pageRef(c) : c) });
     else {
-      const marks = JSON.stringify((c.marks ?? []).filter((m) => !(m.type === 'link' && isBareLink(m, text))));
+      const marks = JSON.stringify(
+        (c.marks ?? [])
+          .filter((m) => !(m.type === 'link' && isBareLink(m, text)))
+          // an address as it is written is the same address
+          .map((m) =>
+            m.type === 'link' ? { ...m, attrs: { ...m.attrs, href: markdownAddress(String(m.attrs?.href ?? '')) } } : m,
+          ),
+      );
       for (const piece of text.split(/(\s+)/))
         if (piece) add(isWhite(piece) ? '' : marks, isWhite(piece) ? ' ' : piece);
     }
@@ -316,6 +576,7 @@ const COLUMNS_END = /^<!-- \/columns -->\s*$/;
 const BLOCK_END = /^<!-- \/block -->\s*$/;
 
 interface Marker {
+  line: string;
   type: string | null;
   pairs: [string, unknown][];
 }
@@ -324,8 +585,12 @@ function readMarker(line: string): Marker | null {
   const m = MARKER.exec(line);
   if (!m) return null;
   const pairs = [...(m[2] ?? m[3] ?? '').matchAll(new RegExp(`([a-zA-Z-]+)=(${VALUE})`, 'g'))];
-  return { type: m[1] ?? null, pairs: pairs.map(([, k, v]) => [k, readValue(v)]) };
+  return { line, type: m[1] ?? null, pairs: pairs.map(([, k, v]) => [k, readValue(v)]) };
 }
+
+/** Whether a marker's name stands for an attribute of this node type. */
+const hasAttr = (type: string, name: string) =>
+  Object.keys(editorSchema().nodes[type]?.spec.attrs ?? {}).some((attr) => nameOf(type, attr) === name);
 
 /** The attributes of a marker for a node type, or null when one of them is not an attribute of it. */
 function attrsFor(type: string, pairs: Marker['pairs']): Attrs | null {
@@ -395,7 +660,10 @@ const mapTextBlocks = (node: JSONContent, fn: (n: JSONContent) => JSONContent): 
 
 /** The block with every text block's marks written as tags. */
 const withTags = (node: JSONContent) =>
-  mapTextBlocks(node, (n) => ({ ...n, content: [{ type: 'keptRaw', attrs: { md: inlineAsTags(n.content ?? []) } }] }));
+  mapTextBlocks(node, (n) => ({
+    ...n,
+    content: [{ type: 'keptRaw', attrs: { md: inlineAsTags(rawComments(n).content ?? []) } }],
+  }));
 
 /** A table whose merged cells are laid out on the grid, each text once and the cells it covers empty (GFM has no merge). */
 function unmerged(node: JSONContent): JSONContent {
@@ -470,6 +738,29 @@ function longFence(block: JSONContent): string {
   return `${fence}${String(block.attrs?.language ?? '')}\n${code}\n${fence}`;
 }
 
+/**
+ * The block with a zero-width space after every "!" that stands right before a link: written as they are, the two
+ * would read as a picture, and a picture from another host is loaded without a click.
+ */
+function partedBang(node: JSONContent): JSONContent {
+  if (node.type === 'codeBlock' || !node.content) return node;
+  const content = node.content.map((child, i, all) => {
+    const linked = all[i + 1]?.marks?.some((m) => m.type === 'link');
+    return linked && child.text?.endsWith('!') ? { ...child, text: `${child.text}\u200B` } : partedBang(child);
+  });
+  return { ...node, content };
+}
+
+/** `to`, a canonical form of `from`, with the written words of its callouts, which the canonical form leaves out. */
+function withCalloutWords(from: JSONContent, to: JSONContent): JSONContent {
+  const word = from.attrs?.marker as string | undefined;
+  return {
+    ...to,
+    ...(word ? { attrs: { ...to.attrs, marker: word } } : {}),
+    ...(to.content ? { content: to.content.map((c, i) => withCalloutWords(from.content?.[i] ?? c, c)) } : {}),
+  };
+}
+
 /** One block, in the simplest form that reads back the same. `plain`: it needs nothing beyond plain Markdown. */
 function writeBlock(block: JSONContent): { text: string; plain: boolean } {
   if (isEmptyLine(block)) return { text: EMPTY_LINE, plain: false };
@@ -492,7 +783,7 @@ function writeBlock(block: JSONContent): { text: string; plain: boolean } {
     if (out !== null) return { text: out, plain: out === text };
   }
   const body = trimLines(plainOf([unmerged(block)]));
-  const json = noCommentEnd(JSON.stringify(canonical([block])[0]));
+  const json = noCommentEnd(JSON.stringify(withCalloutWords(block, canonical([block])[0])));
   return {
     text: [`<!-- block lines=${body.split('\n').length} hash=${hash(body)} ${json} -->`, body, '<!-- /block -->'].join(
       '\n',
@@ -533,10 +824,21 @@ function writeBlocks(all: JSONContent[], write = writeBlock): string {
 
 const FENCE = /^(?:[ >]|[-*+] |\d+[.)] )*(`{3,}|~{3,})/;
 
-/** Whether each line is outside fenced code (also inside a list or a quote). */
+/** Whether each line is outside fenced code (also inside a list or a quote) and outside a comment of several lines. */
 function outsideCode(lines: string[]): boolean[] {
   let fence: string | null = null;
-  return lines.map((line) => {
+  let comment = false;
+  const lastEnd = lines.map((l) => l.includes('-->')).lastIndexOf(true);
+  return lines.map((line, i) => {
+    if (comment) {
+      comment = !line.includes('-->');
+      return false;
+    }
+    // what stands in a comment opens no fence; one that never ends is only text
+    if (!fence && /^ {0,3}<!--/.test(line) && !line.includes('-->') && i < lastEnd) {
+      comment = true;
+      return true;
+    }
     const f = FENCE.exec(line)?.[1];
     if (!fence) {
       if (f) fence = f;
@@ -611,7 +913,11 @@ function readBlocks(lines: string[]): JSONContent[] {
     const applied: JSONContent[] | null = pending ? applyMarker(pending, buffer) : null;
     if (applied) out.push(...applied);
     else {
-      const text = buffer.join('\n');
+      // a line shaped like a marker that names nothing of the block under it is a comment somebody wrote
+      // (`<!-- todo=fix -->`, `<!-- title=Plan -->`)
+      const under = pending && !pending.type ? parsePlain(trimLines(buffer.join('\n')))[0]?.type : undefined;
+      const theirs = pending && !pending.type && !pending.pairs.some(([name]) => hasAttr(under ?? '', name));
+      const text = (pending && theirs ? [pending.line, '', ...buffer] : buffer).join('\n');
       if (text.trim()) out.push(...parsePlain(trimLines(text)));
     }
     buffer = [];
@@ -697,10 +1003,33 @@ const written = new WeakMap<PMNode, { text: string; plain: boolean }>();
  * @param doc - The editor's document; a block that did not change since the last call is not written again.
  */
 export function docToKept(doc: PMNode): string {
+  return withoutBoardHost(writeKept(doc));
+}
+
+/** An upload's address with the host it was added through: the board may answer on another port tomorrow. */
+const BOARD_UPLOAD =
+  // only what the board itself names (`name-<12 hex>.ext`, drawings, canvases): another local app's uploads stay
+  /(\]\(|src=")https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?\/uploads\/(?=sketches\/|canvases\/|[^\s"/)]*-[0-9a-f]{12}(?:\.\w+)?[\s")])/g;
+
+/** The page with its uploads named without a host, as it is stored. */
+function withoutBoardHost(text: string): string {
+  const here = typeof window === 'undefined' ? '' : window.location.origin;
+  const own = here.startsWith('http') ? text.split(`${here}/uploads/`).join('/uploads/') : text;
+  return own.replace(BOARD_UPLOAD, '$1/uploads/');
+}
+
+/** The page as it is shown: the desktop window is a file, so an upload needs the server's address there. */
+function withBoardHost(text: string): string {
+  const stored = withoutBoardHost(text);
+  if (typeof window === 'undefined' || window.location.protocol !== 'file:') return stored;
+  return stored.replace(/(\]\(|src=")\/uploads\//g, `$1${resolveOrigin()}/uploads/`);
+}
+
+function writeKept(doc: PMNode): string {
   const nodes = new Map<JSONContent, PMNode>();
   const blocks: JSONContent[] = [];
   doc.forEach((n) => {
-    const json = n.toJSON() as JSONContent;
+    const json = partedBang(strayMarks(n.toJSON() as JSONContent));
     nodes.set(json, n);
     blocks.push(json);
   });
@@ -717,7 +1046,7 @@ export function docToKept(doc: PMNode): string {
  * @param text - The stored page.
  */
 export function keptToDoc(text: string): JSONContent {
-  const lines = text.split('\n');
+  const lines = withBoardHost(text).split('\n');
   links = {};
   found = [];
   try {

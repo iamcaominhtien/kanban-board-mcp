@@ -126,6 +126,17 @@ describe('DigestCard', () => {
     expect(open.inbox).toHaveBeenCalledWith('IDEA-9');
   });
 
+  it('keeps a list unfolded after going away and back', async () => {
+    const first = show();
+    const [stale] = await screen.findAllByRole('button', { name: 'Review' });
+    // another test of this file may have left it unfolded
+    if (!screen.queryByRole('button', { name: 'Gamified onboarding' })) fireEvent.click(stale);
+    expect(screen.getByRole('button', { name: 'Gamified onboarding' })).toBeTruthy();
+    first.unmount();
+    show();
+    expect(await screen.findByRole('button', { name: 'Gamified onboarding' })).toBeTruthy();
+  });
+
   it('shows the sentence the AI added, marked, with what it cost', async () => {
     digest = written({ ai: true, cost: 0.02, text: `${written().text}\n\nMerge the two cost ideas first.` });
     show();
@@ -183,8 +194,16 @@ describe('DigestCard', () => {
   it('says that a new one is being written', async () => {
     http.post.mockImplementation(() => new Promise(() => undefined));
     show();
-    fireEvent.click(await screen.findByRole('button', { name: 'Write it now' }));
-    await screen.findByText(/closes it; a new one is being written\./);
+    const write = await screen.findByRole('button', { name: 'Write it now' });
+    write.focus();
+    fireEvent.click(write);
+    await waitFor(() =>
+      expect(screen.getByTestId('digest-card').textContent).toContain('closes it; a new one is being written.'),
+    );
+    // the keyboard stays on it, and a second press writes no second one
+    expect(document.activeElement).toBe(write);
+    fireEvent.click(write);
+    expect(http.post).toHaveBeenCalledTimes(1);
   });
 
   it('says when nothing needs attention, and leaves out an old digest', async () => {

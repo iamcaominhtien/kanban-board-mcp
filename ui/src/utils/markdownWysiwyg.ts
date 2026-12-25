@@ -3,6 +3,7 @@
  * Strictly mirrors the styling and formatting from DescriptionMarkdown.dc.html.
  */
 
+import { markdownAddress } from './linkAddress';
 import { keyChipHtml, keyPattern, refChipHtml } from './docRefTokens';
 import { resolveOrigin } from '../api/resolveOrigin';
 import { DIAGRAM_LINE } from '../components/diagrams/diagramRefs';
@@ -255,6 +256,9 @@ const BARE_RE = /(?<![\w/])(?:https?:\/\/|mailto:|www\.|\/(?:tickets|uploads)\/)
  * aside before the formatting marks and ticket keys are looked for, so that saving returns it as it was written: a key
  * or an underscore inside an address must never turn into a chip or italics there.
  */
+/** `text` without the backslashes that keep a punctuation mark from being read as markdown. */
+const unescapeMarks = (text: string) => text.replace(/\\([!-/:-@[-`{-~])/g, '$1');
+
 function formatInlineMarkdown(source: string): string {
   // Strip any old uploading:... placeholder
   // eslint-disable-next-line no-control-regex -- NUL is the delimiter below, so none may come in
@@ -278,6 +282,12 @@ function formatInlineMarkdown(source: string): string {
 
   // Inline code: `text`, literal
   text = text.replace(/`([^`\n]+)`/g, (m, code: string) => keep(`<code>${escapeHtml(code)}</code>`, m));
+
+  // `\[` is the mark itself, as the page shows it; it is saved with its backslash again. Not `\|`: a table's cell
+  // is written with that by itself. Not `\(` or `\)`: they may stand in a link's address.
+  text = text.replace(/\\([!-'*-/:-@[-`{}~])/g, (m, mark: string) =>
+    keep(`<span data-md-esc="${escapeHtml(mark)}">${escapeHtml(mark)}</span>`, m),
+  );
 
   // Normalize /api/uploads/ to /uploads/, outside code
   text = text.replace(/\/api\/uploads\//g, '/uploads/');
@@ -345,6 +355,10 @@ function formatInlineMarkdown(source: string): string {
     const chip = drawing(raw(label), url, false);
     if (chip) return keep(chip, m);
     if (!isSafeUrl(url)) return keep(escapeHtml(raw(m)), m);
+    // an address typed on an idea's page is stored with its marks escaped: show the address, save what was written
+    const written = raw(label);
+    if (written !== url && unescapeMarks(written) === url)
+      return keep(`<a href="${escapeHtml(url)}" data-md-label="${escapeHtml(written)}">${escapeHtml(url)}</a>`, m);
     return `${keep(`<a href="${escapeHtml(url)}">`, '[')}${label}${keep('</a>', `](${url})`)}`;
   });
 
@@ -395,6 +409,8 @@ interface ListItem {
   indent: number;
   ordered: boolean;
   text: string;
+  /** The number an ordered item is written with. */
+  number: number;
 }
 
 const LIST_RE = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
@@ -454,7 +470,8 @@ function renderTable(header: string[], aligns: string[], rows: string[][]): stri
 function renderListLevel(items: ListItem[], state: { i: number }, indent: number): string {
   const first = items[state.i];
   const tag = first.ordered ? 'ol' : 'ul';
-  let out = `<${tag}>`;
+  // a list that starts at another number keeps it
+  let out = first.ordered && first.number !== 1 ? `<ol start="${first.number}">` : `<${tag}>`;
   while (state.i < items.length && items[state.i].indent === indent && items[state.i].ordered === first.ordered) {
     const item = items[state.i];
     state.i++;
@@ -483,6 +500,8 @@ export function markdownToHtml(md: string): string {
   const lines = md.replace(/\r\n/g, '\n').split('\n');
   const htmlParts: string[] = [];
 
+  let paragraphLine = -2; // the input line the last part, a plain paragraph, ended on
+  let fence = 0; // the backticks that opened the code block: as many or more close it
   let inCodeBlock = false;
   let codeLang = '';
   let codeBlockContent: string[] = [];
@@ -501,7 +520,8 @@ export function markdownToHtml(md: string): string {
     const line = lines[i];
 
     // Code block ```
-    if (line.trimStart().startsWith('```')) {
+    const ticks = /^\s*(`{3,})(.*)$/.exec(line);
+    if (ticks && (!inCodeBlock || (ticks[1].length >= fence && !ticks[2].trim()))) {
       if (inCodeBlock) {
         htmlParts.push(codeHtml());
         codeBlockContent = [];
@@ -509,10 +529,9 @@ export function markdownToHtml(md: string): string {
         codeLang = '';
       } else {
         inCodeBlock = true;
+        fence = ticks[1].length;
         codeBlockContent = [];
-        codeLang = line
-          .trimStart()
-          .slice(3)
+        codeLang = ticks[2]
           .trim()
           .split(/\s+/)[0]
           .replace(/[^\w+#.-]/g, '');
@@ -615,8 +634,9 @@ export function markdownToHtml(md: string): string {
         // the marker is the first line of the first paragraph; keep any text that follows it
         const first = paras[0]?.replace(/^[^<]*?\[!\w+\]\s*(<br>)?/i, '') ?? '';
         const bodyParas = [...(first ? [first] : []), ...paras.slice(1)];
+        // the word it was written with (NOTE, IMPORTANT), which the editor draws as one of its own kinds
         htmlParts.push(
-          `<blockquote data-callout="${kind}">${(bodyParas.length ? bodyParas : ['']).map((p) => `<p>${p || '<br>'}</p>`).join('')}</blockquote>`,
+          `<blockquote data-callout="${kind}" data-marker="${callout[1].toUpperCase()}"${callout[2] ? ' data-titled="true"' : ''}>${(bodyParas.length ? bodyParas : ['']).map((p) => `<p>${p || '<br>'}</p>`).join('')}</blockquote>`,
         );
         continue;
       }
@@ -648,8 +668,20 @@ export function markdownToHtml(md: string): string {
       const items: ListItem[] = [];
       while (i < lines.length) {
         const m = lines[i].match(LIST_RE);
+        // an indented line of plain words goes on with the item above it
+        // (not after a line that ends in a hard break, which joining would take away)
+        if (!m && items.length && /^\s{2,}[^\s>|#`:![<]/.test(lines[i]) && !/(?: {2}|\\)$/.test(lines[i - 1])) {
+          items[items.length - 1].text += ` ${lines[i].trim()}`;
+          i++;
+          continue;
+        }
         if (!m || HR_RE.test(lines[i])) break;
-        items.push({ indent: indentWidth(m[1]), ordered: /\d/.test(m[2]), text: m[3] });
+        items.push({
+          indent: indentWidth(m[1]),
+          ordered: /\d/.test(m[2]),
+          text: m[3],
+          number: parseInt(m[2], 10) || 1,
+        });
         i++;
       }
       i--;
@@ -660,8 +692,15 @@ export function markdownToHtml(md: string): string {
       continue;
     }
 
-    // Regular paragraph line
-    htmlParts.push(`<p>${formatInlineMarkdown(line)}</p>`);
+    // Regular paragraph line. A line right after another one is the same paragraph on a new line: two paragraphs
+    // would be written back with a blank line between them that nobody typed
+    if (line.trim() && paragraphLine === i - 1) {
+      const last = htmlParts.length - 1;
+      htmlParts[last] = `${htmlParts[last].slice(0, -'</p>'.length)}<br>${formatInlineMarkdown(line)}</p>`;
+    } else {
+      htmlParts.push(`<p>${formatInlineMarkdown(line)}</p>`);
+    }
+    if (line.trim()) paragraphLine = i;
   }
 
   if (inCodeBlock) htmlParts.push(codeHtml());
@@ -730,6 +769,10 @@ export function htmlToMarkdown(root: HTMLElement): string {
 
     const childrenText = Array.from(el.childNodes).map(serializeInline).join('');
 
+    const escaped = el.getAttribute('data-md-esc');
+    // words typed beside it stay where they are, and the mark keeps its backslash
+    if (escaped) return childrenText.replace(escaped, () => `\\${escaped}`);
+
     switch (tag) {
       case 'strong':
       case 'b':
@@ -750,7 +793,10 @@ export function htmlToMarkdown(root: HTMLElement): string {
         return childrenText ? `\`${childrenText}\`` : '';
       case 'a': {
         const href = el.getAttribute('href') || '#';
-        return `[${childrenText || 'link'}](${href})`;
+        const written = el.getAttribute('data-md-label');
+        const address = markdownAddress(href);
+        if (written && unescapeMarks(written) === el.textContent) return `[${written}](${address})`;
+        return `[${childrenText || 'link'}](${address})`;
       }
       case 'img': {
         let src = el.getAttribute('src') || '';
@@ -798,13 +844,20 @@ export function htmlToMarkdown(root: HTMLElement): string {
   function serializeList(list: HTMLElement, indent: string): string {
     const ordered = list.tagName.toLowerCase() === 'ol';
     const lines: string[] = [];
-    let n = 0;
+    let n = ordered ? Number(list.getAttribute('start') || 1) - 1 : 0;
+    let under = ordered ? 3 : 2;
     for (const li of Array.from(list.children)) {
+      // a list directly inside a list (pasted, or the browser's own "indent") is one level down
+      if (/^(ul|ol)$/i.test(li.tagName)) {
+        const nested = serializeList(li as HTMLElement, indent + ' '.repeat(under));
+        if (nested) lines.push(nested);
+      }
       if (li.tagName.toLowerCase() !== 'li') continue;
       n++;
       const task = li.getAttribute('data-task') === '1';
       const checkbox = li.querySelector(':scope > input[type="checkbox"]') as HTMLInputElement | null;
       const marker = ordered ? `${n}. ` : '- ';
+      under = marker.length;
       const prefix = task ? `${marker}[${checkbox?.checked ? 'x' : ' '}] ` : marker;
       const text = Array.from(li.childNodes)
         .filter((c) => !(c.nodeType === Node.ELEMENT_NODE && /^(ul|ol)$/i.test((c as HTMLElement).tagName)))
@@ -919,10 +972,12 @@ export function htmlToMarkdown(root: HTMLElement): string {
           )
             .trim()
             .replace(/\n\n+/g, '\n');
-          return (
-            [`> [!${calloutType.toUpperCase()}]`, ...body.split('\n').map((l) => (l ? `> ${l}` : '>'))].join('\n') +
-            '\n\n'
-          );
+          const written = el.getAttribute('data-marker') ?? '';
+          const marker = written && calloutKind(written) === calloutType ? written : calloutType.toUpperCase();
+          const lines = body.split('\n');
+          // a title stays on the marker line, where it was written
+          const title = el.getAttribute('data-titled') && lines[0] ? ` ${lines.shift()}` : '';
+          return [`> [!${marker}]${title}`, ...lines.map((l) => (l ? `> ${l}` : '>'))].join('\n') + '\n\n';
         }
         const inner = hasBlockChild(el)
           ? serializeMixed(el).trim().replace(/\n\n+/g, '\n\n')
@@ -938,7 +993,10 @@ export function htmlToMarkdown(root: HTMLElement): string {
         const codeEl = el.querySelector('code');
         const code = codeEl?.textContent ?? el.textContent ?? '';
         const lang = (codeEl?.className.match(/language-([\w+#.-]+)/) || [])[1] || '';
-        return `\`\`\`${lang}\n${code.replace(/\n$/, '')}\n\`\`\`\n\n`;
+        // longer than any run of backticks inside, which would otherwise end the block early
+        const inside = Math.max(2, ...(code.match(/`+/g) ?? []).map((run) => run.length));
+        const marks = '`'.repeat(inside + 1);
+        return `${marks}${lang}\n${code.replace(/\n$/, '')}\n${marks}\n\n`;
       }
       case 'hr':
         return '---\n\n';

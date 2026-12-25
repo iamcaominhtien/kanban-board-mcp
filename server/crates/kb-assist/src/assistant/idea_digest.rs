@@ -9,7 +9,7 @@ use chrono::{DateTime, Datelike, Days, Local, NaiveDate, NaiveTime, TimeZone, Ut
 use kb_ai::store::loads;
 use kb_base::{events, pyjson, time};
 use kb_db::Session;
-use kb_db::entities::{idea_ai_settings, idea_digest, project, ticket};
+use kb_db::entities::{idea_ai_settings, idea_digest, idea_ticket, project, ticket};
 use kb_db::sea_orm::ActiveValue::Set;
 use kb_db::sea_orm::{ActiveModelTrait, ColumnTrait, DbErr, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
 use kb_ideas::idea_similarity::pairs_that_look_the_same;
@@ -42,14 +42,85 @@ pub fn digest_out(d: &idea_digest::Model) -> Map<String, Value> {
     out
 }
 
+/// Takes out of a digest what there is nothing left to open: ideas deleted since it was written, their names too.
+///
+/// # Errors
+/// When the database cannot be read.
+pub async fn drop_gone_targets(session: &Session, digest: &mut Map<String, Value>) -> Result<(), DbErr> {
+    let mut names: Vec<String> = Vec::new();
+    if let Some(items) = digest.get_mut("items").and_then(Value::as_array_mut) {
+        for item in items {
+            let mut gone_here: Vec<String> = Vec::new();
+            let Some(targets) = item.get_mut("targets").and_then(Value::as_array_mut) else { continue };
+            let mut kept = Vec::with_capacity(targets.len());
+            for target in targets.drain(..) {
+                let gone = target["type"] == "idea"
+                    && idea_ticket::Entity::find_by_id(target["id"].as_str().unwrap_or(""))
+                        .one(session)
+                        .await?
+                        .is_none();
+                if gone {
+                    gone_here.extend(target["title"].as_str().filter(|t| !t.is_empty()).map(str::to_string));
+                } else {
+                    kept.push(target);
+                }
+            }
+            *targets = kept;
+            if let Some(text) = item.get("text").and_then(Value::as_str) {
+                item["text"] = json!(unnamed(text, &gone_here));
+            }
+            names.extend(gone_here);
+        }
+    }
+    if let Some(text) = digest.get("text").and_then(Value::as_str) {
+        let text = unnamed(text, &names);
+        digest.insert("text".into(), json!(text));
+    }
+    Ok(())
+}
+
+/// `text` with each of `titles` said as "a deleted idea", where it stands as a name in one of the findings' lists.
+fn unnamed(text: &str, titles: &[String]) -> String {
+    let mut out = text.to_string();
+    for title in titles {
+        for before in [": ", ", ", "; ", " / "] {
+            for after in [",", ";", " / ", "."] {
+                out = out.replace(&format!("{before}{title}{after}"), &format!("{before}a deleted idea{after}"));
+            }
+            // " and " ends a name only before the count of the rest: "Dark and light" is one title
+            out = and_more(&out, &format!("{before}{title} and "), &format!("{before}a deleted idea and "));
+        }
+    }
+    out
+}
+
+/// `text` with `from` replaced by `to` wherever a number and " more" follow it.
+fn and_more(text: &str, from: &str, to: &str) -> String {
+    let mut parts = text.split(from);
+    let mut out = parts.next().unwrap_or_default().to_string();
+    for part in parts {
+        let rest = part.trim_start_matches(|c: char| c.is_ascii_digit());
+        let counted = rest.len() < part.len() && rest.starts_with(" more");
+        out += if counted { to } else { from };
+        out += part;
+    }
+    out
+}
+
 /// The newest digest of a project (or of the ideas with no project).
 pub async fn latest_digest(session: &Session, project_id: Option<&str>) -> Result<Option<idea_digest::Model>, DbErr> {
-    idea_digest::Entity::find()
-        .filter(idea_digest::Column::ProjectId.eq(project_id.unwrap_or("")))
-        .order_by_desc(idea_digest::Column::CreatedAt)
-        .limit(1)
-        .one(session)
-        .await
+    let newest = || {
+        idea_digest::Entity::find()
+            .filter(idea_digest::Column::ProjectId.eq(project_id.unwrap_or("")))
+            .order_by_desc(idea_digest::Column::CreatedAt)
+            .limit(1)
+    };
+    // one dated ahead of the clock was written before the clock was set back: it must not hide the newer ones
+    let soon = time::iso(&(Utc::now() + chrono::Duration::minutes(5)));
+    match newest().filter(idea_digest::Column::CreatedAt.lte(soon)).one(session).await? {
+        Some(digest) => Ok(Some(digest)),
+        None => newest().one(session).await,
+    }
 }
 
 // --------------------------------------------------------------------------- the findings
@@ -369,6 +440,21 @@ pub async fn digest_loop() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_deleted_idea_is_not_named_and_no_other_name_is_touched() {
+        let text = "3 ideas are stale: Dark, Dark mode, Offline. 1 pair looks the same: Dark / Dark mode.";
+        assert_eq!(
+            unnamed(text, &["Dark".to_string()]),
+            "3 ideas are stale: a deleted idea, Dark mode, Offline. 1 pair looks the same: a deleted idea / Dark mode."
+        );
+        // the last name of a list that is cut
+        assert_eq!(
+            unnamed("stale: A, Dark and 3 more.", &["Dark".to_string()]),
+            "stale: A, a deleted idea and 3 more."
+        );
+        assert_eq!(unnamed("stale: A, Dark and light.", &["Dark".to_string()]), "stale: A, Dark and light.");
+    }
 
     fn at(text: &str) -> DateTime<chrono::FixedOffset> {
         DateTime::parse_from_rfc3339(text).expect("a time")

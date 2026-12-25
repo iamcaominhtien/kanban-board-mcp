@@ -22,7 +22,6 @@ import { LineIcon } from '../ui/LineIcon';
 import { RowMenu } from './RowMenu';
 import { Skeleton, StateCard, VIEWER_WRITE_NOTE, storyTime } from './ideaShared';
 import { IdeaIcon, type IdeaIconName } from './ideaIcons';
-import { isDesktop } from '../preview/desktop';
 import { attachmentLink, plainText } from './logText';
 import { useMayChangeWords } from './ideaRights';
 import { draftKeys, readDraft, useDraft } from './useDraft';
@@ -148,10 +147,11 @@ const FIELDS = ['body', 'kind', 'attachments'] as const;
 const fieldsOf = (e: EntryFields): EntryFields => ({ body: e.body, kind: e.kind, attachments: e.attachments });
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
-/** Whether the log holds words that only the page has: a reload would take them. */
-function unsavedLogWords(): boolean {
+/** Whether words were typed that only this window has: a reload or closing it would take them. */
+function unsavedWords(): boolean {
   return draftKeys().some((key) => {
-    if (key.startsWith('log:')) return true;
+    // a comment, an assumption, or a note or link being attached as evidence
+    if (/^(log|comment|assumption):/.test(key) || /^evidence:.*:(text|title)$/.test(key)) return true;
     // a kind or an assumption picked is no work to lose; a file waiting to be added is
     if (key.startsWith('log-meta:')) return (JSON.parse(readDraft(key)) as EntryFields).attachments.length > 0;
     if (!key.startsWith('log-edit:')) return false;
@@ -162,8 +162,8 @@ function unsavedLogWords(): boolean {
 
 // for the life of the app: the draft outlives the tab it was written in
 window.addEventListener('beforeunload', (event) => {
-  // the desktop app asks no question here: a held unload would only keep its window from closing, without a word
-  if (isDesktop() || !unsavedLogWords()) return;
+  // the desktop app asks its own question when the unload is held (desktop/main.js)
+  if (!unsavedWords()) return;
   event.preventDefault();
   event.returnValue = '';
 });
@@ -366,7 +366,8 @@ function DeleteEntryDialog({
     >
       <div className="is-delete-entry" role="alertdialog" aria-modal="true" aria-label="Delete this entry?">
         <p>
-          <b>Delete this entry?</b> Its attachments are removed too. It stays in Activity as “entry deleted”.
+          <b>Delete this entry?</b> Its attachments are removed too, except a file something else on the board still
+          uses. It stays in Activity as “entry deleted”.
         </p>
         <p className="is-muted">
           {LOG_KIND_LABELS[entry.kind]} by {actorName(entry.author ?? 'user')}: {plainText(entry.body).slice(0, 80)}
@@ -451,12 +452,16 @@ function Entry({
     if (now) setDraft(JSON.stringify({ ...JSON.parse(now), ...next }));
   };
 
+  // the entry as it was before this window's last save: seeing it again means the list has not reloaded yet, not that
+  // somebody else changed it
+  const before = useRef<ReturnType<typeof fieldsOf> | null>(null);
   const save = () => {
     if (!editing || !editing.body.trim()) return;
     // only what was changed here is sent, so words nobody touched are never written again
     const mine = FIELDS.filter((f) => !same(editing[f], editing.base[f]) && !same(editing[f], e[f]));
     if (!mine.length) return clearDraft();
-    if (mine.some((f) => !same(e[f], editing.base[f]))) {
+    const theirsIn = (f: (typeof FIELDS)[number]) => !before.current || !same(e[f], before.current[f]);
+    if (mine.some((f) => !same(e[f], editing.base[f]) && theirsIn(f))) {
       // both changed it: take in what was not touched here, say so, and let a second Save decide
       const theirs = Object.fromEntries(FIELDS.filter((f) => !mine.includes(f)).map((f) => [f, e[f]]));
       patch({ ...theirs, base: fieldsOf(e), clash: true });
@@ -464,6 +469,7 @@ function Entry({
       return;
     }
     const sent = readDraft(draftKey);
+    before.current = fieldsOf(e);
     edit.mutate(
       { id: idea.id, entryId: e.id, ...Object.fromEntries(mine.map((f) => [f, editing[f]])) },
       {
@@ -553,7 +559,9 @@ function Entry({
                   <p>
                     <KindChip kind={e.kind} /> {e.attachments.map((f) => f.name).join(', ') || 'No attachments'}
                   </p>
-                  <MarkdownRenderer docs={projectId ? { projectId } : undefined}>{e.body}</MarkdownRenderer>
+                  <MarkdownRenderer untrusted={!!e.ai} docs={projectId ? { projectId } : undefined}>
+                    {e.body}
+                  </MarkdownRenderer>
                 </details>
               </div>
             )}
@@ -587,7 +595,9 @@ function Entry({
             />
           </div>
         ) : (
-          <MarkdownRenderer docs={projectId ? { projectId } : undefined}>{e.body}</MarkdownRenderer>
+          <MarkdownRenderer untrusted={!!e.ai} docs={projectId ? { projectId } : undefined}>
+            {e.body}
+          </MarkdownRenderer>
         )}
       </div>
       {!editing && (
@@ -640,12 +650,11 @@ function Entry({
           }}
           onDelete={() => {
             setAsking(false);
-            del.mutate(
-              { id: idea.id, entryId: e.id },
-              {
-                onSuccess: () => clearDraft(),
-                onError: (err) => toast.error('Could not delete the entry', ideaRuleError(err).message),
-              },
+            // not `mutate`: its callbacks are dropped when the deleted entry unmounts, and an edit left open
+            // would keep Edit off the other entries
+            void del.mutateAsync({ id: idea.id, entryId: e.id }).then(
+              () => clearDraft(),
+              (err) => toast.error('Could not delete the entry', ideaRuleError(err).message),
             );
           }}
         />

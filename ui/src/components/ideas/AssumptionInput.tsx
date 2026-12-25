@@ -44,7 +44,8 @@ export function AssumptionInput({
   const [kept, setKept] = useDraft(refusedKey(draftKey));
   const refused = parse(kept);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // why the edit was refused, kept like the text, so that it is still said after another tab was shown
+  const [error, setError] = useDraft(`${draftKey}:why`);
   const field = useRef<HTMLTextAreaElement>(null);
   const root = useRef<HTMLDivElement>(null);
   const now = useRef({ waiting: 0, gone: false });
@@ -98,7 +99,7 @@ export function AssumptionInput({
   async function finish() {
     const value = text.trim();
     if (over || busy) return;
-    setError(null);
+    setError('');
     if (value) {
       write('');
       send(value);
@@ -115,6 +116,7 @@ export function AssumptionInput({
   /** Closes and forgets what was written. */
   function leave() {
     clear();
+    setError('');
     keep([]);
     onClose();
   }
@@ -130,7 +132,7 @@ export function AssumptionInput({
     const value = text.trim();
     if (!value || over || busy) return;
     if (value === initial) return leave();
-    setError(null);
+    setError('');
     if (adding) {
       // the field is free for the next one at once: letters typed while this one is saved must not be lost
       write('');
@@ -142,6 +144,7 @@ export function AssumptionInput({
     try {
       await onSave(value);
       clear(text);
+      setError('');
       onClose();
     } catch (e) {
       if (now.current.gone) onLost?.(value, ideaRuleError(e).message);
@@ -163,7 +166,7 @@ export function AssumptionInput({
         placeholder="We believe …"
         onChange={(e) => {
           write(e.target.value.replace(/\n+/g, ' '));
-          setError(null);
+          setError('');
         }}
         onKeyDown={(e) => {
           // the Enter that ends a Vietnamese or Japanese word is not a save

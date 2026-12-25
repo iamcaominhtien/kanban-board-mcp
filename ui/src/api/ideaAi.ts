@@ -195,18 +195,18 @@ export function useUpdateIdeaAiSettings(projectId: string | null) {
   });
 }
 
+/** The open triage advice of some ideas; with `includeNone` also the ideas the AI was not sure about. */
+export async function readAdvice(ideaIds: string[], includeNone = true): Promise<IdeaAdvice[]> {
+  const params = includeNone ? { idea_ids: ideaIds, include_none: true } : { idea_ids: ideaIds };
+  return (await client.get<IdeaAdvice[]>(`${BASE}/advice`, { params, paramsSerializer: { indexes: null } })).data;
+}
+
 /** Query: the open triage advice of some ideas; with `includeNone` also the ideas the AI was not sure about. */
 export function useIdeaAdvice(ideaIds: string[], enabled: boolean, includeNone = false) {
   return useQuery({
     queryKey: key.advice(ideaIds, includeNone),
     enabled: enabled && ideaIds.length > 0,
-    queryFn: async () =>
-      (
-        await client.get<IdeaAdvice[]>(`${BASE}/advice`, {
-          params: includeNone ? { idea_ids: ideaIds, include_none: true } : { idea_ids: ideaIds },
-          paramsSerializer: { indexes: null },
-        })
-      ).data,
+    queryFn: () => readAdvice(ideaIds, includeNone),
   });
 }
 

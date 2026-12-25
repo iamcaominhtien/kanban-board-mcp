@@ -32,6 +32,9 @@ import { EditorEnvContext, RefResolver, type EditorEnv, type TicketLite } from '
 import { EditorToc } from './EditorToc';
 import { EditorToolbar, type ToolbarVariant } from './EditorToolbar';
 import { buildExtensions } from './extensions';
+import { replaceChanged } from './replaceChanged';
+import { dropTicketPicker } from './extensions/ticketPicker';
+import { CalloutMarker } from './extensions/CalloutMarker';
 import { commentHighlightKey, type HighlightThread } from './extensions/CommentHighlights';
 import { sharedHighlightKey, type EditHighlight } from './extensions/SharedHighlights';
 import { useCommentShortcut, type Pick } from '../comments/SelectionComment';
@@ -185,6 +188,13 @@ function markdownOf(ed: Editor): string {
   return compactMarkdown(cleanEditorMarkdown(ed.getMarkdown()));
 }
 
+/** Gives the editor the keyboard back when the drawing layer that closes leaves it on the page. */
+function holdKeyboard(editor: Editor) {
+  window.setTimeout(() => {
+    if (!editor.isDestroyed && document.activeElement === document.body) editor.view.focus();
+  }, 100);
+}
+
 /**
  * Tiptap WYSIWYG editor. A Docs page is edited as rich JSON (`content` / `onContentChange`, format 1); an idea page
  * as Markdown (`markdown` / `onChange`), which keeps every format (richdoc/kept.ts).
@@ -335,7 +345,7 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
     openShortcuts: () => setShortcutsOpen(true),
   };
   const editorRef = useRef<Editor | null>(null);
-  // the page of an idea is typed on from top to bottom: a block just put in is not what the next letter replaces
+  // the page of an idea is typed on from top to bottom: a selected block is not what a typed letter replaces
   const bareRef = useRef(bare);
   bareRef.current = bare;
   const pickImage = useCallback(() => fileRef.current?.click(), []);
@@ -350,7 +360,9 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
       .focus()
       .insertContent({ type: 'diagram', attrs: { id: parts[2], label: parts[1] } })
       .run();
-    if (bareRef.current) stepPast(editorRef.current);
+    // the caret goes on past the drawing: left selected, it would be what the next letter replaces
+    stepPast(editorRef.current);
+    holdKeyboard(editorRef.current);
   }, []);
   const diagramStarter = useDiagramStarter({
     projectId,
@@ -372,7 +384,9 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
       .focus()
       .insertContent({ type: 'sketch', attrs: { id: parts[2], label: parts[1] } })
       .run();
-    if (bareRef.current) stepPast(editorRef.current);
+    // the caret goes on past the drawing: left selected, it would be what the next letter replaces
+    stepPast(editorRef.current);
+    holdKeyboard(editorRef.current);
   }, []);
   const sketchStarter = useSketchStarter({
     ownerKind: sketchOwnerKind,
@@ -393,7 +407,9 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
       .focus()
       .insertContent({ type: 'canvas', attrs: { id: parts[2], label: parts[1], fragment: parts[3] ?? '' } })
       .run();
-    if (bareRef.current) stepPast(editorRef.current);
+    // the caret goes on past the drawing: left selected, it would be what the next letter replaces
+    stepPast(editorRef.current);
+    holdKeyboard(editorRef.current);
   }, []);
   const canvasStarter = useCanvasStarter({
     ownerKind: sketchOwnerKind,
@@ -519,6 +535,7 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
       allowSpaces: true,
       allowedPrefixes: null,
       accept: (q) => q.length < 90 && !q.includes(']]') && !q.includes('\n'),
+      onEscape: dropTicketPicker,
       command: ({ editor, range, payload }) => {
         const p = payload as RefPayload;
         const insert = (content: unknown) =>
@@ -643,6 +660,7 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
           onCommentSelect: (id) => live.current.onCommentSelect?.(id),
         }),
       ),
+      ...(rich ? [] : [CalloutMarker]),
       BlockKit,
       slash,
       ref,
@@ -653,7 +671,7 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
         onShortcuts: () => live.current.openShortcuts?.(),
       }),
     ];
-  }, [slashHost, refHost, keyHost, hashHost, pickImage, openAi, projectId, qc, resolver]);
+  }, [rich, slashHost, refHost, keyHost, hashHost, pickImage, openAi, projectId, qc, resolver]);
 
   // push the edits since the last call to the caller (nothing while the text is as it was loaded)
   const emit = useCallback(() => {
@@ -888,7 +906,7 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
     if (markdown !== undefined && markdown !== lastMd.current) {
       lastMd.current = markdown;
       pristine.current = true;
-      editor.commands.setContent(keptToDoc(markdown), { emitUpdate: false });
+      replaceChanged(editor, keptToDoc(markdown));
     }
   }, [markdown, content, editor, rich]);
 
@@ -960,9 +978,10 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
   const keyState = useSyncExternalStore(keyHost.subscribe, keyHost.getSnapshot);
   const hashState = useSyncExternalStore(hashHost.subscribe, hashHost.getSnapshot);
 
+  const saveTo = sketchOwnerKind === 'idea' ? `idea “${pageTitle || 'Untitled'}”` : `Docs › ${pageTitle || 'Untitled'}`;
   const env = useMemo<EditorEnv>(
-    () => ({ projectId, currentPageId, resolver, onOpenPage, onOpenTicket, bare }),
-    [projectId, currentPageId, resolver, onOpenPage, onOpenTicket, bare],
+    () => ({ projectId, currentPageId, resolver, onOpenPage, onOpenTicket, bare, saveTo }),
+    [projectId, currentPageId, resolver, onOpenPage, onOpenTicket, bare, saveTo],
   );
 
   // inline comment highlights follow the threads and the active one

@@ -1,3 +1,4 @@
+import { loadFailure } from '../../utils/loadFailure';
 import { useState } from 'react';
 import { sketchPngUrl, useSketchMeta, type Sketch } from '../../api/sketches';
 import { useSketchAiState } from '../../api/sketchAi';
@@ -57,8 +58,10 @@ export function SketchEmbed({ id, label, small, readOnly, onReplace, onChanged }
       <span className={cls} data-testid="sketch-missing" role="note" onClick={(e) => e.stopPropagation()}>
         <span className={styles.embedState}>
           <SketchIcon name="edit" size={18} />
-          <span className={styles.embedStateTitle}>Sketch not found</span>
-          <span className={styles.embedStateText}>It was deleted, or you do not have access. Alt text: “{label}”.</span>
+          <span className={styles.embedStateTitle}>{loadFailure(q.error, 'sketch').title}</span>
+          <span className={styles.embedStateText}>
+            {loadFailure(q.error, 'sketch').text} Alt text: “{label}”.
+          </span>
         </span>
       </span>
     );

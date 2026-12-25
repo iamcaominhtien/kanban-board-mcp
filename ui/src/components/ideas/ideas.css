@@ -1023,6 +1023,9 @@ html[data-theme='bw'] .is-dot-disproved:not(.is-dot-sel, :hover) {
 .is-dlg-body {
   padding: 18px 22px;
 }
+.is-dlg-body > .is-dlg-caution {
+  margin-bottom: 12px;
+}
 .is-radio-row {
   display: flex;
   gap: 6px;
@@ -1684,6 +1687,12 @@ button.is-tcard:focus-visible {
 .is-body > .is-scard {
   margin-bottom: 12px;
 }
+.is-triage-notes {
+  /* many undo strips scroll among themselves, so that the list under them stays in sight */
+  max-height: 26vh;
+  overflow-y: auto;
+  flex-shrink: 0;
+}
 .is-triage-notes:empty {
   display: none;
 }
@@ -2125,7 +2134,8 @@ button.is-tcard:focus-visible {
 .is-focus-body {
   line-height: 1.55;
   color: var(--color-text-body);
-  max-height: 160px;
+  /* whole lines: a plain text does not end through the middle of one */
+  max-height: calc(1.55em * 7);
   overflow: auto;
   overflow-wrap: anywhere;
 }
@@ -5548,14 +5558,17 @@ pre.is-diff {
     flex: 1;
   }
 }
-/* a narrow window: the header wraps, so no button is cut off */
-@media (max-width: 900px) {
-  .is-page-head {
-    flex-wrap: wrap;
-  }
-  .is-page-head > .is-page-head-title {
-    min-width: 120px;
-  }
+/* the header wraps when its place is narrow (a small window, the sidebar, a panel beside it): no button is cut off,
+   and the title gives way first, down to a few words */
+.is-page-head {
+  flex-wrap: wrap;
+  row-gap: 8px;
+  /* a wrapped button sits on the right, so the More menu, which opens leftwards, stays on screen */
+  justify-content: flex-end;
+}
+.is-page-head > .is-page-head-title {
+  flex: 100 1 140px;
+  min-width: 140px;
 }
 .is-shape .is-ai-head {
   gap: 10px;
@@ -5859,4 +5872,38 @@ html[data-theme='bw'] .is-failed,
 html[data-theme='bw'] .is-limited,
 html[data-theme='bw'] .is-draft-card {
   border-color: #000;
+}
+
+/* said before an idea is moved somewhere the person cannot change it */
+.is-dlg-caution {
+  display: block;
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  background: #fef6e7;
+  color: #7a5a06;
+}
+
+/* the digest leaves the Inbox room for its list */
+.is-triage-digest .is-digest {
+  max-height: 34vh;
+  overflow-y: auto;
+}
+.is-digest-do[aria-disabled='true'],
+.is-btn[aria-disabled='true'] {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.is-page [data-testid^='assumption-']:focus-within {
+  background: rgb(109 93 211 / 8%);
+}
+
+/* beside the Ask AI panel in a narrow window the rail steps aside, as it does for Shape with AI */
+:root[data-ask-ai-narrow] .is-page-main {
+  grid-template-columns: minmax(0, 1fr);
+}
+:root[data-ask-ai-narrow] .is-page-main > .is-rail {
+  display: none;
 }

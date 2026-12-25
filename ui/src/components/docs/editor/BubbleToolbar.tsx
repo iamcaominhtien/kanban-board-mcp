@@ -1,3 +1,4 @@
+import { noteTicketPicker } from './extensions/ticketPicker';
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import type { Editor } from '@tiptap/react';
 import { useEditorState } from '@tiptap/react';
@@ -49,6 +50,17 @@ interface Props {
   touch?: boolean;
   /** Pages and tickets the link panel offers for what is typed in its address. */
   linkTargets?: LinkTargets;
+}
+
+/** Whether the selection is unformatted words of one block. */
+function onlyWords({ state }: Editor): boolean {
+  const { $from, $to, from, to } = state.selection;
+  if (!$from.sameParent($to)) return false;
+  let words = true;
+  state.doc.nodesBetween(from, to, (node) => {
+    if (node.isInline && (!node.isText || node.marks.length)) words = false;
+  });
+  return words;
 }
 
 /** A button of the bar (a stable component, so a popover keeps its anchor between renders). */
@@ -413,7 +425,16 @@ export function BubbleToolbar({
                 >
                   <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 12 }}>[[</span>
                 </Btn>
-                <Btn label="Ticket" onClick={() => editor.chain().focus().insertContent(`[[${ticketPrefix}-`).run()}>
+                <Btn
+                  label="Ticket"
+                  // after the selected words, which stay
+                  onClick={() => {
+                    const { to, empty } = editor.state.selection;
+                    const written = `${empty ? '' : ' '}[[${ticketPrefix}-`;
+                    editor.chain().focus().setTextSelection(to).insertContent(written).run();
+                    noteTicketPicker(editor, written);
+                  }}
+                >
                   <Icon name="i13" size={15} />
                 </Btn>
               </>
@@ -526,6 +547,21 @@ export function BubbleToolbar({
                 ...(touch ? ([['Strikethrough', () => toggleMark(editor, 'strike')]] as const) : []),
                 ['Superscript', () => toggleMark(editor, 'superscript')],
                 ['Subscript', () => toggleMark(editor, 'subscript')],
+                // the page of an idea has no toolbar with a formula button: the selected words become one. Only
+                // bare words of one block: a chip, a picture, a mark or a second paragraph would be lost in a formula
+                ...(bare && onlyWords(editor)
+                  ? ([
+                      [
+                        'Formula',
+                        () => {
+                          const { from, to } = editor.state.selection;
+                          const latex = editor.state.doc.textBetween(from, to, ' ').trim();
+                          if (latex)
+                            editor.chain().focus().insertContent({ type: 'mathInline', attrs: { latex } }).run();
+                        },
+                      ],
+                    ] as const)
+                  : []),
                 ['Clear formatting', () => clearFormatting(editor, 'text')],
                 ['Format painter', () => startPainter(editor, false)],
                 ...(touch && onAiBar ? ([['AI on the selection', onAiBar]] as const) : []),

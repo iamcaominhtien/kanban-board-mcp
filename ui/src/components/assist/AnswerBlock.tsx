@@ -164,7 +164,9 @@ export function AnswerBlock({
   } else if (msg.state === 'streaming') {
     body = (
       <div data-testid="answer-streaming">
-        <MarkdownRenderer docs={{ projectId, onOpenTicket: ctx?.onOpenTicket }}>{msg.text}</MarkdownRenderer>
+        <MarkdownRenderer untrusted docs={{ projectId, onOpenTicket: ctx?.onOpenTicket }}>
+          {msg.text}
+        </MarkdownRenderer>
         <div className="as-meta">
           <span className="ai-chip" style={{ background: '#EAF5ED', color: '#2E6F40' }}>
             <span className="ai-spin" style={{ width: 9, height: 9 }} /> Streaming
@@ -252,7 +254,9 @@ export function AnswerBlock({
         {msg.text && (
           // a passage selected here can be replied to (quoteReplies.tsx)
           <div className="as-quotable">
-            <MarkdownRenderer docs={{ projectId, onOpenTicket: ctx?.onOpenTicket }}>{msg.text}</MarkdownRenderer>
+            <MarkdownRenderer untrusted docs={{ projectId, onOpenTicket: ctx?.onOpenTicket }}>
+              {msg.text}
+            </MarkdownRenderer>
           </div>
         )}
         {msg.state === 'stopped' && <div className="ai-muted">Stopped · the partial answer is kept.</div>}

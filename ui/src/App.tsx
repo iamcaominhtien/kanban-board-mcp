@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Board } from './components/Board';
-import { IdeaSpace } from './components/ideas/IdeaSpace';
+import { IdeaSpace, carryScope } from './components/ideas/IdeaSpace';
 import { IdeaCaptureProvider } from './components/ideas/IdeaCapture';
 import { IdeaLinksProvider } from './components/ideas/ideaLinks';
+import { LEFT_ASK_EVENT } from './components/ideas/askMemory';
+import { BackToAsk } from './components/ideas/BackToAsk';
 import { OPEN_SOURCE_EVENT, revealSource } from './components/ideas/ideaSource';
 import { useIdeaCounts } from './api/ideas';
 import { MembersPanel } from './components/MembersPanel';
@@ -211,6 +213,16 @@ export default function App() {
   const [activeAssignee, setActiveAssignee] = useState<string | 'all'>('all');
   const [blockedDragPending, setBlockedDragPending] = useState<{ ticketId: string; newStatus: Status } | null>(null);
   const [activeBoard, setActiveBoard] = useState<'main' | 'idea'>('main');
+  // a source of an Ask answer was opened: the way back stays on screen until it is taken or Idea Space is shown
+  const [leftAsk, setLeftAsk] = useState(false);
+  useEffect(() => {
+    const left = () => setLeftAsk(true);
+    window.addEventListener(LEFT_ASK_EVENT, left);
+    return () => window.removeEventListener(LEFT_ASK_EVENT, left);
+  }, []);
+  useEffect(() => {
+    if (activeBoard === 'idea') setLeftAsk(false);
+  }, [activeBoard]);
   // An idea to open on its page (a link from a ticket or a toast)
   const [ideaRequest, setIdeaRequest] = useState<{ id: string; tab?: string } | null>(null);
   const ideaInbox = useIdeaCounts().data?.totalInbox ?? 0;
@@ -537,7 +549,10 @@ export default function App() {
   async function openTicketFromIdeas(ticketId: string) {
     try {
       const t = await getTicket(ticketId);
-      if (t.projectId !== currentProjectId) setCurrentProjectId(t.projectId);
+      if (t.projectId !== currentProjectId) {
+        if (activeBoard === 'idea') carryScope(currentProjectId, t.projectId);
+        setCurrentProjectId(t.projectId);
+      }
     } catch {
       /* the modal then shows nothing: the ticket is gone */
     }
@@ -607,6 +622,8 @@ export default function App() {
     };
     if (wantsHash) setHash(ref.anchor!);
     if (onDoc) {
+      // as for a test ticket: going to a source is no visit to its project, so "All projects" and Ask stay
+      if (activeBoard === 'idea' && project && project !== currentProjectId) carryScope(currentProjectId, project);
       switchToProject(project);
       setActiveBoard('main');
       openDocsPage(ref.id);
@@ -1026,7 +1043,14 @@ export default function App() {
     onOpenSettings: () => openSettings(),
     wontDoCount: wontDoTickets.length,
     activeBoard,
-    onBoardChange: setActiveBoard,
+    // with Settings, notifications or the AI members page on top, the entry brings the Idea Space forward
+    onBoardChange: (board: 'main' | 'idea') => {
+      const covered = !!overlayPage || !!aiPage;
+      setNotifPage(false);
+      setSettingsTarget(null);
+      setAiPage(null);
+      setActiveBoard(covered ? 'idea' : board);
+    },
     loadState: projectsPhase ? 'loading' : projectsError ? 'error' : noProjects ? 'empty' : undefined,
     onRetryProjects: () => void projectsQuery.refetch(),
   };
@@ -1199,14 +1223,14 @@ export default function App() {
                           setActiveAssignee(id);
                         }}
                       />
-                    ) : noProjects ? (
+                    ) : noProjects && activeBoard !== 'idea' ? (
                       <FirstRun
                         onCreate={async (data) => {
                           const created = await createProjectMutation.mutateAsync(data);
                           setCurrentProjectId(created.id);
                         }}
                       />
-                    ) : activeBoard === 'idea' && !boardLoadState ? (
+                    ) : activeBoard === 'idea' && (!boardLoadState || noProjects) ? (
                       <IdeaSpace
                         projects={apiProjects}
                         currentProjectId={currentProjectId ?? ''}
@@ -1447,6 +1471,15 @@ export default function App() {
                 </div>
               </div>
               <AssistDock />
+              {leftAsk && activeBoard !== 'idea' && (
+                <BackToAsk
+                  onBack={() => {
+                    closeModal();
+                    setActiveBoard('idea');
+                    setLeftAsk(false);
+                  }}
+                />
+              )}
               {!modalState && <AiHoverHost />}
               {dragConfirm && (
                 <DragConfirm

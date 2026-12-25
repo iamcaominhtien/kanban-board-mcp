@@ -2,6 +2,7 @@ import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   ideaRuleError,
+  useIdea,
   useIdeaList,
   useMergeIdea,
   useMoveIdea,
@@ -14,6 +15,7 @@ import type { ArchiveReason, Idea, IdeaStage } from '../../types/idea';
 import { ARCHIVE_REASON_LABELS, STAGE_LABELS } from '../../types/idea';
 import { FooterNote, ModalShell, Spacer } from '../docs/docsShared';
 import { dateIn, shortDate } from './ideaShared';
+import { useProjectRights } from './ideaRights';
 import type { Undoable } from './ideaUndo';
 import { LineIcon } from '../ui/LineIcon';
 import { MenuSelect, type MenuOption } from '../ui/MenuSelect';
@@ -40,6 +42,22 @@ function moved(did: 'Keep' | 'Park' | 'Archive', message: string, idea: Subject,
     ideas: [{ id: idea.id, title: idea.title, at: answer.stageChangedAt }],
     when: Date.now(),
   };
+}
+
+/**
+ * Why a decision was refused. Somebody else moving the idea ends the dialog: it names the idea, and the button that
+ * decides goes off.
+ */
+function useRefusal(title: string) {
+  const [error, setError] = useState<string | null>(null);
+  const [over, setOver] = useState(false);
+  const refuse = (e: unknown) => {
+    const { code, message } = ideaRuleError(e);
+    const gone = code === 'moved_since';
+    setOver(gone);
+    setError(gone ? `${message.replace(/^It\b/, `“${title}”`)}. Nothing was changed.` : message);
+  };
+  return { error, over, setError, refuse };
 }
 
 /**
@@ -193,17 +211,24 @@ export function IdeaProjectDialog({
   const [picked, setPicked] = useState(to);
   const [error, setError] = useState<string | null>(null);
   const first = idea.projectId === null;
+  // said before the move: afterwards the person could not move it back
+  const rights = useProjectRights(picked);
+  // the server says so when this window's list of members is behind: the next press is the yes, for that project only
+  const [refused, setRefused] = useState<string | null>(null);
+  const cannotEdit = picked !== idea.projectId && (!rights.write || (!!picked && picked === refused));
   const unsaved = !first && readShapeTurns(qc, idea.id).some(hasUnsavedEdits);
 
   async function submit() {
     setError(null);
     try {
-      await setProject.mutateAsync({ id: idea.id, projectId: picked });
+      await setProject.mutateAsync({ id: idea.id, projectId: picked, acceptViewOnly: cannotEdit || undefined });
       // the server clears its advice; the drafts waiting for Shape with AI are only in this window
       if (!first) qc.removeQueries({ queryKey: keptKey(idea.id) });
       onClose();
     } catch (e) {
-      setError(ideaRuleError(e).message);
+      const rule = ideaRuleError(e);
+      if (rule.code === 'view_only_project') setRefused(picked);
+      setError(rule.message);
     }
   }
 
@@ -251,6 +276,11 @@ export function IdeaProjectDialog({
             noneLabel={first ? 'Choose a project…' : undefined}
           />
         </div>
+        {cannotEdit && (
+          <span role="alert" className="is-dlg-caution">
+            You can only view that project: after the move you cannot change this idea, or move it back.
+          </span>
+        )}
         <span className="is-muted">
           {first
             ? 'Its page, assumptions and evidence stay as they are.'
@@ -447,13 +477,17 @@ export function KeepDialog({ idea, onClose, onDone }: DialogProps) {
   const [projectId, setProjectId] = useState<string | null>(idea.projectId);
   // null: not touched yet, so what is suggested shows
   const [picked, setPicked] = useState<string[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { error, over, setError, refuse } = useRefusal(idea.title);
   const [suggest, setSuggest] = useState(false);
   const ai = useIdeaAiStatus(projectId).data;
   const aiOn = ai?.state === 'on';
   const suggestOnKeep = useSuggestOnKeep();
   const suggestions = useTagSuggestions(`${idea.title} ${idea.body || idea.description}`, idea.id).data ?? [];
   const tags = picked ?? (idea.tags.length ? idea.tags : suggestions.slice(0, KEEP_TAGS));
+  // said before the move, as in the project dialog
+  const rights = useProjectRights(projectId);
+  const [refused, setRefused] = useState<string | null>(null);
+  const cannotEdit = !!projectId && projectId !== idea.projectId && (!rights.write || projectId === refused);
 
   async function submit() {
     setError(null);
@@ -465,12 +499,14 @@ export function KeepDialog({ idea, onClose, onDone }: DialogProps) {
         via: 'Keep',
         projectId: projectId && projectId !== idea.projectId ? projectId : undefined,
         clearProject: (!projectId && !!idea.projectId) || undefined,
+        acceptViewOnly: cannotEdit || undefined,
         tags: tags.join() === idea.tags.join() ? undefined : tags,
       });
       onDone(moved('Keep', `Kept “${idea.title}”`, idea, kept));
       if (suggest && aiOn) void suggestOnKeep(idea.id, idea.title);
     } catch (e) {
-      setError(ideaRuleError(e).message);
+      if (ideaRuleError(e).code === 'view_only_project') setRefused(projectId);
+      refuse(e);
     }
   }
 
@@ -479,7 +515,7 @@ export function KeepDialog({ idea, onClose, onDone }: DialogProps) {
       title="Keep this idea"
       subtitle="It moves to Exploring. You can open the page right away."
       action="Keep"
-      disabled={move.isPending}
+      disabled={move.isPending || over}
       error={error}
       onSubmit={submit}
       onClose={onClose}
@@ -487,6 +523,11 @@ export function KeepDialog({ idea, onClose, onDone }: DialogProps) {
       <div className="is-field">
         <span className="is-dlg-label">Project</span>
         <ProjectSelect dot value={projectId} onChange={setProjectId} />
+        {cannotEdit && (
+          <span role="alert" className="is-dlg-caution">
+            You can only view that project: after Keep you cannot change this idea, or move it back.
+          </span>
+        )}
         <span className="is-muted">Or “No project”. You can explore it either way, but promoting needs a project.</span>
       </div>
       <div className="is-field">
@@ -531,7 +572,7 @@ export function ParkDialog({ idea, days = PARK_MONTH, onClose, onDone }: DialogP
   const [date, setDate] = useState(dateIn(days));
   const dateRef = useRef<HTMLInputElement>(null);
   const [note, setNote] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const { error, over, setError, refuse } = useRefusal(idea.title);
 
   async function submit() {
     setError(null);
@@ -546,7 +587,7 @@ export function ParkDialog({ idea, days = PARK_MONTH, onClose, onDone }: DialogP
       });
       onDone(moved('Park', `Parked “${idea.title}” until ${shortDate(date)}`, idea, parked));
     } catch (e) {
-      setError(ideaRuleError(e).message);
+      refuse(e);
     }
   }
 
@@ -556,7 +597,7 @@ export function ParkDialog({ idea, days = PARK_MONTH, onClose, onDone }: DialogP
       subtitle="For good ideas at a bad time."
       action="Park"
       icon="bars"
-      disabled={move.isPending || !date}
+      disabled={move.isPending || !date || over}
       error={error}
       onSubmit={submit}
       onClose={onClose}
@@ -629,7 +670,7 @@ export function ArchiveDialog({ idea, onClose, onDone }: DialogProps) {
   const move = useMoveIdea();
   const [reason, setReason] = useState<ArchiveReason>('already_exists');
   const [note, setNote] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const { error, over, setError, refuse } = useRefusal(idea.title);
 
   async function submit() {
     setError(null);
@@ -644,7 +685,7 @@ export function ArchiveDialog({ idea, onClose, onDone }: DialogProps) {
       });
       onDone(moved('Archive', `Archived “${idea.title}”`, idea, archived));
     } catch (e) {
-      setError(ideaRuleError(e).message);
+      refuse(e);
     }
   }
 
@@ -655,7 +696,7 @@ export function ArchiveDialog({ idea, onClose, onDone }: DialogProps) {
       action="Archive"
       icon="archive"
       danger
-      disabled={move.isPending}
+      disabled={move.isPending || over}
       error={error}
       onSubmit={submit}
       onClose={onClose}
@@ -718,9 +759,11 @@ export interface MergeSuggestion {
 /** Merge into another idea: its text and source are added there and you count as a +1. */
 export function MergeDialog({ idea, suggested, onClose, onDone }: DialogProps & { suggested?: MergeSuggestion }) {
   const merge = useMergeIdea();
+  // the advice's pick is not always in the list of alike ideas: whether it may be edited is asked for it
+  const pick = useIdea(suggested?.id ?? null).data;
   const [q, setQ] = useState('');
   const [picked, setPicked] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { error, over, setError, refuse } = useRefusal(idea.title);
   const listRef = useRef<HTMLDivElement>(null);
   const searching = q.trim().length > 1;
   const similarQuery = useSimilar(`${idea.title} ${idea.body || idea.description}`, {
@@ -745,8 +788,11 @@ export function MergeDialog({ idea, suggested, onClose, onDone }: DialogProps & 
         found = [first, ...found.filter((i) => i.id !== suggested.id)];
       }
     }
-    return found.filter((i) => i.id !== idea.id && i.canEdit !== false && i.stage && MERGE_TARGETS.includes(i.stage));
-  }, [search.data, similar, scores, searching, idea.id, suggested]);
+    const closed = (id: string) => pick?.id === id && pick.canEdit === false;
+    return found.filter(
+      (i) => i.id !== idea.id && i.canEdit !== false && !closed(i.id) && i.stage && MERGE_TARGETS.includes(i.stage),
+    );
+  }, [search.data, similar, scores, searching, idea.id, suggested, pick]);
   // the best match stands ready; with no search and nothing much alike, nobody is picked for you
   const first = candidates[0];
   const chosen = searching || (first && (first.id === suggested?.id || (scores.get(first.id) ?? 0) >= SAME_IDEA));
@@ -769,7 +815,7 @@ export function MergeDialog({ idea, suggested, onClose, onDone }: DialogProps & 
         when: Date.now(),
       });
     } catch (e) {
-      setError(ideaRuleError(e).message);
+      refuse(e);
     }
   }
 
@@ -787,7 +833,7 @@ export function MergeDialog({ idea, suggested, onClose, onDone }: DialogProps & 
       subtitle="Also works across Inbox and active ideas."
       action="Merge"
       icon="merge"
-      disabled={!target || stale || merge.isPending}
+      disabled={!target || stale || merge.isPending || over}
       ownFocus
       error={error}
       onSubmit={submit}

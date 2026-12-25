@@ -15,6 +15,8 @@ interface Opts {
   /** extra guard on the query text */
   accept?: (query: string) => boolean;
   command: (a: { editor: Editor; range: Range; payload: unknown }) => void;
+  /** when the menu is closed with Escape */
+  onEscape?: (editor: Editor) => void;
 }
 
 /** A Tiptap suggestion trigger whose menu is drawn by React (see MenuHost). */
@@ -24,9 +26,10 @@ export function createSuggest(o: Opts) {
   return Extension.create({
     name: o.name,
     addProseMirrorPlugins() {
+      const editor = this.editor;
       return [
         Suggestion({
-          editor: this.editor,
+          editor,
           pluginKey,
           char: o.char,
           allowSpaces: o.allowSpaces ?? false,
@@ -71,7 +74,11 @@ export function createSuggest(o: Opts) {
                 o.host.keyHandler = null;
                 o.host.set(null);
               },
-              onKeyDown: ({ event }) => (o.host.keyHandler ? o.host.keyHandler(event) : false),
+              onKeyDown: ({ event }) => {
+                const handled = o.host.keyHandler ? o.host.keyHandler(event) : false;
+                if (event.key === 'Escape') o.onEscape?.(editor);
+                return handled;
+              },
             };
           },
         }),

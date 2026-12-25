@@ -64,7 +64,9 @@ function canonicalAttrs(
 ): Record<string, unknown> | undefined {
   if (!attrs) return undefined;
   const keys = Object.keys(attrs)
-    .filter((k) => attrs[k] !== undefined && !(spec?.[k] && 'default' in spec[k] && same(attrs[k], spec[k].default)))
+    // an attribute the schema does not have is one the editor would drop (an idea page's callout word is one)
+    .filter((k) => attrs[k] !== undefined && (!spec || k in spec))
+    .filter((k) => !(spec?.[k] && 'default' in spec[k] && same(attrs[k], spec[k].default)))
     .sort();
   return keys.length ? Object.fromEntries(keys.map((k) => [k, attrs[k]])) : undefined;
 }

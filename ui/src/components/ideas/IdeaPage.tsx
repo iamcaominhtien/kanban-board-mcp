@@ -46,7 +46,7 @@ import {
   statusLabel,
   sourceLine,
 } from './ideaShared';
-import { openIdeaSource, sourceLinkLabel } from './ideaSource';
+import { openIdeaSource, sourceLinkLabel, sourceName } from './ideaSource';
 import { evidenceCards } from './pageEvidence';
 import { IdeaIcon } from './ideaIcons';
 import { RelatedTickets } from './ideaLinks';
@@ -130,6 +130,9 @@ export function IdeaPage({
     [projects],
   );
 
+  // the idea whose page has taken the keyboard once
+  const landed = useRef('');
+
   useEffect(() => {
     setTab(
       (['page', 'assumptions', 'evidence', 'comments', 'log', 'workspace', 'activity'] as Tab[]).find(
@@ -200,7 +203,18 @@ export function IdeaPage({
   return (
     <div className="is-page" data-testid="idea-page">
       <header className="is-page-head">
-        <button type="button" className="is-btn is-btn-sm" onClick={onBack} aria-label="Back to Idea Space">
+        <button
+          type="button"
+          className="is-btn is-btn-sm"
+          onClick={onBack}
+          aria-label="Back to Idea Space"
+          // opened from a ticket or the list, whose button is gone: the keyboard starts here, not on the page
+          ref={(el) => {
+            if (!el || landed.current === ideaId) return;
+            landed.current = ideaId;
+            if (document.activeElement === document.body) el.focus({ preventScroll: true });
+          }}
+        >
           <IdeaIcon name="arrowLeft" size={14} />
           Idea Space
         </button>
@@ -441,7 +455,19 @@ export function IdeaPage({
               </>
             )}
 
-            <div className="is-utabs" role="tablist" aria-label="Idea sections">
+            <div
+              className="is-utabs"
+              role="tablist"
+              aria-label="Idea sections"
+              onKeyDown={(e) => {
+                const by = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+                if (!by) return;
+                e.preventDefault();
+                const next = tabs[(tabs.findIndex((t) => t.id === tab) + by + tabs.length) % tabs.length].id;
+                openTab(next);
+                e.currentTarget.querySelector<HTMLElement>(`[data-testid="tab-${next}"]`)?.focus();
+              }}
+            >
               {tabs.map((t) => (
                 <button
                   key={t.id}
@@ -670,7 +696,7 @@ export function IdeaPage({
                           <TestDot ticketId={a.testTicketId!} />
                           {a.testTicketId}
                         </button>
-                        <span className="is-muted">test</span>
+                        <TestNote ticketId={a.testTicketId!} />
                       </div>
                     ))}
                   {idea.source !== 'manual' && (idea.sourceRef.label || idea.sourceRef.id) && (
@@ -680,19 +706,19 @@ export function IdeaPage({
                           type="button"
                           className={`${idea.source === 'ticket' ? 'is-ticket-chip' : 'is-doc-chip'} is-chip-btn`}
                           title={sourceLinkLabel(idea)!}
-                          aria-label={`${idea.sourceRef.label ?? idea.sourceRef.id}: ${sourceLinkLabel(idea)}`}
+                          aria-label={`${sourceName(idea)}: ${sourceLinkLabel(idea)}`}
                           onClick={() => openIdeaSource(idea)}
                           data-testid="open-source"
                         >
                           {idea.source !== 'ticket' && (
                             <IdeaIcon name={idea.source === 'doc' ? 'doc' : 'comment'} size={12} />
                           )}
-                          {idea.sourceRef.label ?? idea.sourceRef.id}
+                          {sourceName(idea)}
                         </button>
                       ) : (
                         <span className="is-doc-chip" title={idea.sourceRef.quote ?? undefined}>
                           <IdeaIcon name="link" size={12} />
-                          {idea.sourceRef.label ?? idea.sourceRef.id}
+                          {sourceName(idea)}
                         </span>
                       )}
                       <span className="is-muted">source</span>
@@ -850,23 +876,44 @@ function ShippedAssumptions({ idea }: { idea: Idea }) {
       .map((e) => e.meta?.assumption),
   );
   const open = idea.assumptions.filter((a) => (a.state === 'untested' || a.state === 'testing') && !unsure.has(a.id));
-  if (!open.length) return null;
+  // the answer being saved: once its row goes, or its buttons come back, the keyboard must not be left on the page
+  const asked = useRef<{ id: string; row: number; button: number } | null>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const ids = open.map((a) => a.id).join();
+  useEffect(() => {
+    const was = asked.current;
+    if (!was || resolve.isPending) return;
+    const gone = !ids.split(',').includes(was.id);
+    if (gone) asked.current = null;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    const rows = box.current?.querySelectorAll('.is-shipped-row');
+    if (rows?.length) rows[Math.min(was.row, rows.length - 1)].querySelectorAll('button')[was.button]?.focus();
+    else box.current?.focus();
+  }, [ids, resolve.isPending]);
+  if (!open.length && !asked.current) return null;
+  if (!open.length)
+    return (
+      <div ref={box} tabIndex={-1} className="is-shipped-open is-muted">
+        Every open assumption has its answer.
+      </div>
+    );
   return (
-    <div className="is-shipped-open" data-testid="shipped-assumptions">
+    <div ref={box} className="is-shipped-open" data-testid="shipped-assumptions">
       <span className="is-muted">
         What did the ticket show about each open assumption? Your answer updates the assumption and is saved on the
         idea.
       </span>
-      {open.map((a) => (
+      {open.map((a, row) => (
         <div key={a.id} className="is-shipped-row" role="group" aria-label={a.text}>
           <span className="is-grow">{a.text}</span>
-          {SHIPPED_ANSWERS.map(([outcome, label]) => (
+          {SHIPPED_ANSWERS.map(([outcome, label], button) => (
             <button
               key={outcome}
               type="button"
               className="is-btn is-btn-sm"
               disabled={resolve.isPending}
-              onClick={() =>
+              onClick={() => {
+                asked.current = { id: a.id, row, button };
                 resolve.mutate(
                   { id: idea.id, assumptionId: a.id, outcome },
                   {
@@ -874,8 +921,8 @@ function ShippedAssumptions({ idea }: { idea: Idea }) {
                     onSuccess: () => toast.success('Saved on the idea', `${label}: ${a.text}`),
                     onError: (e) => toast.error('Could not save the answer', ideaRuleError(e).message),
                   },
-                )
-              }
+                );
+              }}
             >
               {label}
             </button>
@@ -1130,11 +1177,25 @@ function Banners({
   );
 }
 
-/** The dot of a test ticket under Linked: green once the ticket is closed, yellow while the test is on. */
+/**
+ * The dot of a test ticket under Linked, by its status: green when done, grey when it will not be done, yellow while
+ * the test is on. A ticket that cannot be loaded says so beside its key.
+ */
 function TestDot({ ticketId }: { ticketId: string }) {
-  const status = useTicket(ticketId).data?.status;
-  const closed = status === 'done' || status === 'wont_do';
-  return <span className="is-dot" style={{ background: closed ? '#2E6F40' : '#E8B93A' }} />;
+  const { data, isError } = useTicket(ticketId);
+  const colour = data?.status === 'done' ? '#2E6F40' : data?.status === 'wont_do' ? '#9AA5A0' : '#E8B93A';
+  return (
+    <span
+      className="is-dot"
+      style={{ background: colour }}
+      title={isError ? 'This ticket could not be loaded' : data && statusLabel(data.status)}
+    />
+  );
+}
+
+/** "test" beside a test ticket's key, or why nothing more is known of it. */
+function TestNote({ ticketId }: { ticketId: string }) {
+  return <span className="is-muted">{useTicket(ticketId).isError ? 'test · could not be loaded' : 'test'}</span>;
 }
 
 const ANSWERS = [

@@ -124,14 +124,22 @@ export function commentParts(title: string): { quote: string; ticketId?: string 
   return m ? { quote: m[1], ticketId: m[2] } : { quote: title };
 }
 
+const OPENERS =
+  'The A An This That These Those It They People Users Members Teams Customers Most Many Some Every Each Our No One There';
+const OPENING_VERBS =
+  'Adding Allowing Asking Automating Building Buying Changing Charging Choosing Creating Doing Dropping Exporting Fixing ' +
+  'Giving Having Hiding Importing Including Keeping Launching Letting Linking Listing Lowering Making Marking Merging ' +
+  'Moving Naming Offering Opening Paying Putting Raising Reading Reducing Removing Replacing Reusing Running Saving ' +
+  'Selling Sending Setting Sharing Shipping Showing Sorting Splitting Starting Stopping Storing Supporting Switching ' +
+  'Taking Teaching Telling Testing Tracking Training Turning Using Warning Writing';
+const OPENING_WORD = new RegExp(`^(?:${`${OPENERS} ${OPENING_VERBS}`.split(' ').join('|')})(?=\\s)`);
+
 /** The words of an assumption after "We believe", which every row says itself. A first word that is only capital
- * because it opened the sentence is written small; a name keeps its capital. */
+ * because it opened the sentence is written small; a name keeps its capital. A word in "-ing" counts as such an opener
+ * only when it is one of the verbs listed, since names end so too (Beijing, Sterling). */
 export function beliefText(text: string): string {
   const rest = text.trim().replace(/^we believe\b[\s:,]*/i, '');
-  return rest.replace(
-    /^(The|A|An|This|That|These|Those|It|They|People|Users|Members|Teams|Customers|Most|Many|Some|Every|Each|Our|No|One|There)(?=\s)/,
-    (w) => w.toLowerCase(),
-  );
+  return rest.replace(OPENING_WORD, (w) => w.toLowerCase());
 }
 
 /** "due today", "due Friday" for a day of the coming week, else "due 3 Jan"; "was due" once it has passed. */
@@ -153,6 +161,9 @@ export function webAddress(typed: string): string | null {
   const full = /^[a-z][a-z0-9+.-]*:/i.test(text) && !/^[\w.-]+:\d/.test(text) ? text : `https://${text}`;
   // a bare word is no address, but a host of the local network is once "http://" is written
   if (/\s/.test(text) || (!named && !/^https?:\/\/[^/]*(\.|localhost|:\d)/i.test(full))) return null;
+  // `v1.2` is a version: without "http://" a name ends in letters, unless it is four numbers
+  if (!named && /^[^/:?#]*\.\d+$/.test(text.split(/[/:?#]/)[0]) && !/^(\d{1,3}\.){3}\d{1,3}([/:?#]|$)/.test(text))
+    return null;
   try {
     return new URL(full).protocol.startsWith('http') ? full : null;
   } catch {

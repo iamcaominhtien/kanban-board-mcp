@@ -7,8 +7,8 @@ use std::time::{Duration, SystemTime};
 
 use kb_board::projects::{create_project, delete_project};
 use kb_board::schemas::ProjectCreate;
-use kb_board::tickets::{TicketUpdate, delete_ticket, get_ticket, update_ticket};
-use kb_board::workspace::{get_ticket_workspace, sweep_expired};
+use kb_board::tickets::{NewTicket, TicketUpdate, create_ticket, delete_ticket, get_ticket, update_ticket};
+use kb_board::workspace::{get_ticket_workspace, move_to_ticket, sweep_expired};
 use kb_db::{Session, database};
 use kb_ideas::idea_promote::{Promote, promote};
 use kb_ideas::idea_space::{MoveStage, get_or_raise, move_stage};
@@ -154,6 +154,7 @@ async fn a_promoted_idea_keeps_its_files_and_its_ticket() {
         a_drop_copies_without_replacing(&board).await;
         a_delete_that_cannot_copy_is_refused(&board).await;
         only_moved_files_come_back(&board).await;
+        files_moved_to_another_ticket_stay_with_the_idea(&board).await;
         a_restore_links_again(&board).await;
         the_sweep_keeps_what_it_cannot_copy(&board).await;
         an_archived_idea_counts_from_the_archive_day(&board).await;
@@ -168,6 +169,9 @@ async fn a_delete_gives_the_files_back(board: &Board) {
     let ticket = promoted(&idea, "move", false).await.expect("promoted");
     assert!(board.files(&idea).is_empty(), "moved to the ticket");
     board.write(&ticket, "later.md", "added on the ticket");
+    // a socket some program left in the folder holds nothing to keep, and blocks nothing
+    #[cfg(unix)]
+    let _socket = std::os::unix::net::UnixListener::bind(board.root.join(&ticket).join("app.sock")).expect("socket");
     let session = database::session();
     assert!(delete_ticket(&session, &ticket).await.expect("deleted"));
     assert_eq!(board.files(&idea), ["docs/plan.md=nested", "later.md=added on the ticket", "notes.md=from idea"]);
@@ -204,6 +208,7 @@ async fn a_delete_that_cannot_copy_is_refused(board: &Board) {
     let refused = delete_ticket(&session, &ticket).await.expect_err("refused").to_string();
     let start = format!("{ticket} was not deleted: its files could not be copied to idea {idea} (");
     assert!(refused.starts_with(&start) && refused.contains(&idea), "{refused}");
+    assert!(!refused.contains("os error"), "{refused}");
     drop(session);
     let session = database::session();
     assert!(get_ticket(&session, &ticket).await.expect("read").is_some());
@@ -236,6 +241,17 @@ async fn only_moved_files_come_back(board: &Board) {
     board.write(&child, "child.md", "y");
     assert!(delete_ticket(&session, &parent.id).await.expect("deleted"));
     assert!(delete_ticket(&session, &child).await.expect("deleted"));
+    assert_eq!(board.files(&idea), ["notes.md=x"]);
+}
+
+/// Files moved on from the promoted ticket to another one are still the idea's when that ticket is deleted.
+async fn files_moved_to_another_ticket_stay_with_the_idea(board: &Board) {
+    let session = database::session();
+    let idea = board.idea("Moved on", &[("notes.md", "x")]).await;
+    let ticket = promoted(&idea, "move", false).await.expect("promoted");
+    let other = create_ticket(&session, &board.project, NewTicket::new("Elsewhere")).await.expect("ticket").id;
+    move_to_ticket(&session, &ticket, &other, "move").await.expect("moved");
+    assert!(delete_ticket(&session, &other).await.expect("deleted"));
     assert_eq!(board.files(&idea), ["notes.md=x"]);
 }
 

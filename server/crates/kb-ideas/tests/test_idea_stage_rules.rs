@@ -144,6 +144,7 @@ fn a_change_that_changes_nothing_records_nothing_and_an_edit_moves_nothing() {
             Some(" People pay "),
             Some("high"),
             TestTicket::Set(None),
+            None,
             Some("Tuan"),
         )
         .await
@@ -165,6 +166,7 @@ fn a_change_that_changes_nothing_records_nothing_and_an_edit_moves_nothing() {
             Some("People pay monthly"),
             None,
             TestTicket::Skip,
+            None,
             Some("Tuan"),
         )
         .await

@@ -1,4 +1,4 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { client } from './client';
 import { extractError } from './extractError';
 import type {
@@ -218,7 +218,7 @@ export function useIdeaForTicket(ticketId: string) {
 
 /**
  * Ideas, tickets and Docs that look like a text (a local search, no model).
- * @param text - Title and text typed so far; nothing is searched below 4 characters.
+ * @param text - Title and text typed so far; nothing is searched below 3 characters, the shortest word that counts.
  * @param opts.exclude - An idea to leave out.
  * @param opts.projectId - Project whose tickets and Docs are searched.
  * @param opts.kinds - Which kinds to search; all of them when not given.
@@ -231,7 +231,7 @@ export function useSimilar(
   const q = text.trim();
   return useQuery({
     queryKey: ['ideas', 'similar', q, opts.exclude ?? '', opts.projectId ?? '', opts.kinds ?? [], opts.limit ?? 0],
-    enabled: q.length >= 4,
+    enabled: q.length >= 3,
     placeholderData: keepPreviousData,
     queryFn: async () =>
       (
@@ -279,12 +279,18 @@ export function useTagSuggestions(text: string, exclude?: string) {
 // ─── mutations ────────────────────────────────────────────────────────────
 
 /** A mutation that refreshes every Idea Space query (and the tickets, which promote and tests change). */
-function useIdeaMutation<V, R>(fn: (v: V) => Promise<R>, networkMode: 'online' | 'always' = 'online') {
+function useIdeaMutation<V, R>(
+  fn: (v: V) => Promise<R>,
+  networkMode: 'online' | 'always' = 'online',
+  /** Takes the answer into the cache before the lists are read again. */
+  keep?: (qc: QueryClient, answer: R) => void,
+) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: fn,
     networkMode,
-    onSuccess: () => {
+    onSuccess: (answer) => {
+      keep?.(qc, answer);
       qc.invalidateQueries({ queryKey: ideaKeys.all });
       qc.invalidateQueries({ queryKey: ['tickets'] });
       qc.invalidateQueries({ queryKey: ['ticket'] });
@@ -324,6 +330,8 @@ export interface StageMove {
   force?: boolean;
   via?: string;
   projectId?: string;
+  /** Yes to a `projectId` the person can only view. */
+  acceptViewOnly?: boolean;
   /** Takes the idea out of its project ("No project"). */
   clearProject?: boolean;
   tags?: string[];
@@ -411,14 +419,24 @@ export function useEditIdeaPage() {
     async ({ id, ...body }: PagePatch & { id: string }) => (await client.patch<Idea>(`${BASE}/${id}/page`, body)).data,
     // sent even when the browser says it is offline: a save must fail and be seen to fail, not wait unsaid
     'always',
+    // the page it answers with is shown at once: a read that fails must not leave the old text up
+    (qc, idea) => {
+      if (idea?.id) qc.setQueryData(ideaKeys.one(idea.id), idea);
+    },
   );
 }
 
 /** Mutation: give an idea a project, move it, or take it out of its project. */
 export function useSetIdeaProject() {
   return useIdeaMutation(
-    async (v: { id: string; projectId: string | null }) =>
-      (await client.put<Idea>(`${BASE}/${v.id}/project`, { projectId: v.projectId })).data,
+    // `acceptViewOnly`: the person was told they cannot change the idea or move it back after this
+    async (v: { id: string; projectId: string | null; acceptViewOnly?: boolean }) =>
+      (
+        await client.put<Idea>(`${BASE}/${v.id}/project`, {
+          projectId: v.projectId,
+          ...(v.acceptViewOnly && { acceptViewOnly: true }),
+        })
+      ).data,
   );
 }
 

@@ -73,6 +73,52 @@ describe('DocsEditor bare (the page of an idea)', () => {
     expect(editor.getAttributes('orderedList').start).toBe(5);
   });
 
+  it('puts the ticket after the selected words, which stay', async () => {
+    Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+    Range.prototype.getBoundingClientRect = () => new DOMRect();
+    await open(true, 'alpha beta gamma');
+    const { editor } = document.querySelector('.ProseMirror') as unknown as { editor: Editor };
+    act(() => void editor.commands.focus());
+    act(() => void editor.commands.setTextSelection({ from: 1, to: 11 }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Ticket' }));
+    expect(editor.state.doc.textContent).toMatch(/^alpha beta \[\[.*- gamma$/);
+  });
+
+  it('takes the ticket text out again when the picker is closed with Escape', async () => {
+    Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+    Range.prototype.getBoundingClientRect = () => new DOMRect();
+    await open(true, 'alpha beta gamma');
+    const { editor } = document.querySelector('.ProseMirror') as unknown as { editor: Editor };
+    act(() => void editor.commands.focus());
+    act(() => void editor.commands.setTextSelection({ from: 1, to: 11 }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Ticket' }));
+    expect(editor.state.doc.textContent).toContain('[[');
+    await waitFor(() => expect(document.querySelector('.suggestion, [role="listbox"]')).toBeTruthy());
+    act(() => void fireEvent.keyDown(editor.view.dom, { key: 'Escape' }));
+    expect(editor.state.doc.textContent).toBe('alpha beta gamma');
+  });
+
+  it('turns the selected words into a formula from the selection bar', async () => {
+    Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+    Range.prototype.getBoundingClientRect = () => new DOMRect();
+    await open(true, 'area x^2 here');
+    const { editor } = document.querySelector('.ProseMirror') as unknown as { editor: Editor };
+    act(() => void editor.commands.focus());
+    act(() => void editor.commands.setTextSelection({ from: 6, to: 9 }));
+    fireEvent.click(await screen.findByRole('button', { name: 'More formatting' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Formula' }));
+    expect(editor.getJSON().content?.[0].content?.map((n) => n.type)).toContain('mathInline');
+  });
+
+  it('offers no formula for a selection it would take something out of', async () => {
+    await open(true, 'see **bold** and x');
+    const { editor } = document.querySelector('.ProseMirror') as unknown as { editor: Editor };
+    act(() => void editor.commands.focus());
+    act(() => void editor.commands.setTextSelection({ from: 1, to: 12 }));
+    fireEvent.click(await screen.findByRole('button', { name: 'More formatting' }));
+    expect(screen.queryByRole('menuitem', { name: 'Formula' })).toBeNull();
+  });
+
   it('keeps the toolbar everywhere else', async () => {
     await open();
     expect(document.querySelector('.dk-bare')).toBeNull();

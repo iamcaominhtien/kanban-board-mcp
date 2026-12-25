@@ -43,6 +43,8 @@ pub const OPEN_STAGES_OFF: [&str; 3] = ["archived", "shipped", "merged"];
 /// The switches of a project's ideas.
 pub const SETTING_KEYS: [&str; 7] =
     ["enabled", "triage_advice", "weekly_grooming", "ask", "read_docs", "read_repo", "daily_cap"];
+/// What a request over the day's cap is told.
+const CAP_MESSAGE: &str = "Today's AI budget for these ideas is used up. It resets at midnight UTC.";
 /// The kinds of help Shape gives.
 pub const SHAPE_KINDS: [&str; 6] = ["problem", "assumptions", "tests", "effort", "exists", "ask"];
 
@@ -125,6 +127,76 @@ impl From<AssistFailure> for Error {
             AssistFailure::Other(message) => Error::Other(message),
         }
     }
+}
+
+/// What a running turn is counted as against the cap until its real cost is recorded: the dearest of the estimates.
+const HELD_PER_TURN: f64 = 0.05;
+
+/// How many turns running now hold a share of each cap, by project (empty: the ideas with no project).
+static HELD: LazyLock<Mutex<HashMap<String, usize>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+/// One request at a time looks at the cap and takes its share of it.
+static CAP_GATE: LazyLock<tokio::sync::Mutex<()>> = LazyLock::new(|| tokio::sync::Mutex::new(()));
+
+fn held() -> MutexGuard<'static, HashMap<String, usize>> {
+    HELD.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// A turn's share of the day's cap, held until it is dropped.
+pub(crate) struct Held(String);
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        if let Some(turns) = held().get_mut(&self.0) {
+            *turns = turns.saturating_sub(1);
+        }
+    }
+}
+
+/// Takes a share of the cap for one turn of the ideas of `of`, so that requests made at once cannot all pass a cap
+/// that only one of them fits in: the cost of a turn is known when it ends.
+///
+/// # Errors
+/// `cap` when what was spent today and what running turns hold already reach the cap; the database call failed.
+pub(crate) async fn hold(of: Option<&str>) -> Result<Held, Error> {
+    let key = of.unwrap_or_default().to_string();
+    let _gate = CAP_GATE.lock().await;
+    let session = kb_db::session();
+    let cap = get_settings(&session, of).await?.daily_cap;
+    let spent = spent_today(&session, of).await?;
+    let turns = held().get(&key).copied().unwrap_or(0);
+    // a turn that ended since the caller looked at the cap may have used it up
+    if spent >= cap || (turns > 0 && spent + turns as f64 * HELD_PER_TURN >= cap) {
+        return Err(IdeaAiError::new("cap", CAP_MESSAGE).into());
+    }
+    held().insert(key.clone(), turns + 1);
+    Ok(Held(key))
+}
+
+/// Refuses help on an idea that is closed: a turn costs money, and its answer could not be used.
+///
+/// # Errors
+/// `idea_closed` for an archived, shipped or merged idea.
+pub(crate) fn ensure_open(idea: &idea_ticket::Model) -> Result<(), IdeaAiError> {
+    if OPEN_STAGES_OFF.contains(&idea.stage.as_str()) {
+        return Err(IdeaAiError::new("idea_closed", "The idea is closed: reopen it to ask the AI about it."));
+    }
+    Ok(())
+}
+
+/// Refuses a person who may not change the idea, and a closed idea: asking the AI spends the project's money.
+///
+/// # Errors
+/// `not_member` or `idea_closed`; the database call failed.
+pub(crate) async fn ensure_may_ask(session: &Session, idea_id: &str, person: &str) -> Result<(), AssistFailure> {
+    let Some(idea) = idea_ticket::Entity::find_by_id(idea_id).one(session).await? else {
+        return Err(AssistError::new("not_found", "Idea not found.").into());
+    };
+    if !may_edit_idea(session, &idea, person).await? {
+        let message = "Only members can ask the AI. You can still read what it suggested.";
+        return Err(AssistError::new("not_member", message).into());
+    }
+    ensure_open(&idea).map_err(|e| AssistError::new(&e.code, e.message))?;
+    Ok(())
 }
 
 /// The AI switches of a project's ideas (created with defaults on first use).
@@ -279,7 +351,7 @@ pub async fn availability(session: &Session, project_id: Option<&str>) -> Result
                 .unwrap_or_default(),
         )
     } else if spent >= row.daily_cap {
-        ("cap", "Today's AI budget for these ideas is used up. It resets at midnight UTC.".to_string())
+        ("cap", CAP_MESSAGE.to_string())
     } else {
         ("on", String::new())
     };
@@ -782,6 +854,7 @@ pub(super) async fn turn(
     person: &str,
     list_files: bool,
 ) -> Result<Turn, Error> {
+    let _held = hold(of).await?;
     let mut opts = TurnOpts::new(name, skill, inputs, person);
     opts.feature = feature_of(of);
     opts.access = Access::ReadOnly { list_files };
@@ -804,7 +877,11 @@ pub(super) async fn turn(
             .clone()
             .filter(|e| !e.is_empty())
             .unwrap_or_else(|| "The AI could not answer. Try again.".to_string());
-        let code = if message == engine::OLD_CLI { "old_cli" } else { "failed" };
+        let code = match () {
+            _ if message == engine::OLD_CLI => "old_cli",
+            _ if message.starts_with(engine::SIGNED_OUT) => "signed_out",
+            _ => "failed",
+        };
         return Err(IdeaAiError::new(code, message).into());
     }
     Ok(out)
@@ -830,6 +907,7 @@ pub async fn advise(session: &Session, idea_id: &str, person: &str) -> Result<Op
     let Some(idea) = idea_ticket::Entity::find_by_id(idea_id).one(session).await? else {
         return Err(IdeaAiError::new("not_found", "Idea not found.").into());
     };
+    ensure_open(&idea)?;
     let project_id = require(session, idea.project_id.as_deref(), Some("triage_advice")).await?;
     let others: Vec<Value> = ideas(session, idea.project_id.as_deref(), "project", 80)
         .await?
@@ -881,7 +959,15 @@ pub async fn advise(session: &Session, idea_id: &str, person: &str) -> Result<Op
         Some(target) => similarity_to(session, &idea, target).await?,
         None => None,
     };
+    // whose each ticket was, so that deleting one later does not hide the reasons from the people who could read it
+    let mut ticket_projects = Map::new();
+    for id in &tickets {
+        if let Some(found) = ticket::Entity::find_by_id(id.as_str()).one(session).await? {
+            ticket_projects.insert(id.clone(), json!(found.project_id));
+        }
+    }
     let facts = json!({
+        "ticket_projects": ticket_projects,
         "reasons": reasons,
         "ideas_read": others.len() + 1,
         "docs": docs,
@@ -953,12 +1039,15 @@ async fn reads_all(
 async fn sees_all_tickets(
     session: &Session,
     tickets: &[Value],
+    was_in: &Value,
     person: &str,
     known: &mut HashMap<String, bool>,
 ) -> Result<bool, DbErr> {
     for id in tickets.iter().filter_map(Value::as_str) {
-        let Some(found) = ticket::Entity::find_by_id(id).one(session).await? else { return Ok(false) };
-        if !sees_tickets_of(session, &found.project_id, person, known).await? {
+        let now = ticket::Entity::find_by_id(id).one(session).await?.map(|t| t.project_id);
+        // a ticket that is gone is judged by the project it was in; with none on record its reasons stay hidden
+        let Some(project) = now.or_else(|| was_in[id].as_str().map(str::to_string)) else { return Ok(false) };
+        if !sees_tickets_of(session, &project, person, known).await? {
             return Ok(false);
         }
     }
@@ -1007,7 +1096,7 @@ pub async fn advice_for(
         let docs = facts["docs"].as_array().map_or(&[][..], Vec::as_slice);
         let tickets = facts["tickets"].as_array().map_or(&[][..], Vec::as_slice);
         let shown = reads_all(session, docs, person, &mut readable).await?
-            && sees_all_tickets(session, tickets, person, &mut inside).await?;
+            && sees_all_tickets(session, tickets, &facts["ticket_projects"], person, &mut inside).await?;
         let reasons = if shown { facts["reasons"].as_array().cloned().unwrap_or_default() } else { Vec::new() };
         let mut entry = json!({
             "id": a.id,
@@ -1309,12 +1398,22 @@ fn usable(kind: &str, result: &mut Map<String, Value>) -> bool {
             result.shift_remove(key);
         }
     }
+    // a model writes "m" or "High" as often as "M" or "high": the same answer
+    if let Some(size) = result.get("effort").and_then(Value::as_str).map(str::to_uppercase) {
+        result.insert("effort".into(), json!(size));
+    }
+    // a found item is shown and opened by its id, which is text or nothing
+    for key in ["found", "items"] {
+        if let Some(Value::Array(found)) = result.get_mut(key) {
+            found.retain(|item| item.get("id").is_none_or(|id| id.is_string() || id.is_null()));
+        }
+    }
     match kind {
         "problem" => some_words(result.get("problem")).is_some() || some_words(result.get("idea")).is_some(),
         "assumptions" => keep_entries(result, "assumptions", |entry| {
-            if !matches!(entry.get("impact").and_then(Value::as_str), Some("high" | "medium" | "low")) {
-                entry.insert("impact".into(), json!("medium"));
-            }
+            let impact = entry.get("impact").and_then(Value::as_str).map(str::to_lowercase);
+            let impact = impact.filter(|i| matches!(i.as_str(), "high" | "medium" | "low"));
+            entry.insert("impact".into(), json!(impact.as_deref().unwrap_or("medium")));
             if entry.get("cheapest_test").is_some_and(|value| !value.is_string()) {
                 entry.shift_remove("cheapest_test");
             }
@@ -1455,6 +1554,7 @@ pub async fn shape(
     let Some(idea) = idea_ticket::Entity::find_by_id(idea_id).one(session).await? else {
         return Err(IdeaAiError::new("not_found", "Idea not found.").into());
     };
+    ensure_open(&idea)?;
     let of = idea.project_id.as_deref();
     // pause and caps first: with every team paused, "no repository folder" would send the person the wrong way
     let project_id = require(session, of, None).await?;
@@ -1560,6 +1660,7 @@ pub async fn prepare_ticket(session: &Session, idea_id: &str, person: &str) -> R
     let Some(idea) = idea_ticket::Entity::find_by_id(idea_id).one(session).await? else {
         return Err(IdeaAiError::new("not_found", "Idea not found.").into());
     };
+    ensure_open(&idea)?;
     let of = idea.project_id.as_deref();
     let project_id = require(session, of, None).await?;
     let mut inputs = Map::new();
@@ -1597,6 +1698,8 @@ pub(crate) struct ChatTurn {
     pub inputs: Map<String, Value>,
     /// Which of the chat's conversations the answer goes on in.
     pub seen: Seen,
+    /// Its share of the cap, to be kept until the answer is written.
+    pub held: Held,
 }
 
 /// The inputs of one answer in the chat of an idea, after the same switches, cap and limits as the other helpers.
@@ -1613,6 +1716,7 @@ pub(crate) async fn chat_turn(
     let Some(idea) = idea_ticket::Entity::find_by_id(idea_id).one(session).await? else {
         return Err(IdeaAiError::new("not_found", "Idea not found.").into());
     };
+    ensure_open(&idea)?;
     let of = idea.project_id.as_deref();
     let project_id = require(session, of, None).await?;
     let mut inputs = Map::new();
@@ -1666,5 +1770,5 @@ pub(crate) async fn chat_turn(
         inputs.insert("files".into(), Value::Array(attached));
     }
     let seen = if read_docs { Seen::Docs } else { Seen::NoDocs };
-    Ok(ChatTurn { project_id, feature: feature_of(of), inputs, seen })
+    Ok(ChatTurn { project_id, feature: feature_of(of), inputs, seen, held: hold(of).await? })
 }

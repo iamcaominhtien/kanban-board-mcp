@@ -152,7 +152,8 @@ export function IdeaStages({ ideas, showArchived, onOpen, onMove }: Props) {
                 </div>
               </article>
             ))}
-            {items.length === 0 && canDrop && !NO_DROP_HINT.includes(stage) && (
+            {/* with no idea at all there is nothing to drop */}
+            {items.length === 0 && ideas.length > 0 && canDrop && !NO_DROP_HINT.includes(stage) && (
               <div className="is-col-empty">Drop an idea here</div>
             )}
           </section>

@@ -11,6 +11,7 @@ import { IdeaMatrix } from './IdeaMatrix';
 import { IdeaPage } from './IdeaPage';
 import { IdeaStages } from './IdeaStages';
 import { DigestCard } from './DigestCard';
+import { awayFromAsk, backAtAsk } from './askMemory';
 import { AskPanel } from './IdeaAiExtras';
 import { useIdeaAiStatus } from '../../api/ideaAi';
 import { Kbd, BulbIcon, countLine } from './ideaShared';
@@ -36,6 +37,8 @@ const STORAGE_KEY = 'ideaSpaceScope';
  * another project.
  */
 export function loadScope(currentProjectId: string): ScopeState {
+  // with no project at all there are only the ideas of no project
+  if (!currentProjectId) return { scope: 'none' };
   try {
     const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null') as { scope?: IdeaScope; at?: string } | null;
     if (raw?.at === currentProjectId && (raw.scope === 'all' || raw.scope === 'none')) return { scope: raw.scope };
@@ -43,6 +46,17 @@ export function loadScope(currentProjectId: string): ScopeState {
     /* no saved scope */
   }
   return { scope: 'project', projectId: currentProjectId };
+}
+
+/** Opening a ticket of another project from here is no visit to it: "All projects" and "No project" stay. */
+export function carryScope(from: string, to: string): void {
+  const { scope } = loadScope(from);
+  if (scope === 'project') return;
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ scope, at: to }));
+  } catch {
+    /* storage unavailable */
+  }
 }
 
 const VIEWS: { id: View; label: string; icon: IdeaIconName }[] = [
@@ -270,7 +284,9 @@ export function IdeaSpace({
   const [testFirst, setTestFirst] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [promoting, setPromoting] = useState<IdeaRow | null>(null);
-  const [askOpen, setAskOpen] = useState(false);
+  // back from a source of an answer: the panel is open again, with what it said
+  const [askOpen, setAskOpen] = useState(awayFromAsk);
+  useEffect(backAtAsk, []);
   const searchRef = useRef<HTMLInputElement>(null);
   // Desktop menu: Edit › Find in Board
   useAppCommand('find-board', () => searchRef.current?.focus());
@@ -666,7 +682,9 @@ export function IdeaSpace({
               <div className="is-foot">
                 {ideas.length > 0 && <ReadinessLegend />}
                 <span className="is-grow" />
-                <span>{countLine(bucket.active, inboxHere)}</span>
+                <span>
+                  {stage === 'archived' ? `${bucket.stages.archived} archived` : countLine(bucket.active, inboxHere)}
+                </span>
               </div>
             )}
           </div>

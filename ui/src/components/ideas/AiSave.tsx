@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { extractError } from '../../api/extractError';
 import type { AiSaved } from '../../api/ideaAi';
 import { useAddLogEntry, useSaveToWorkspace } from '../../api/ideas';
+import { linkOutsidePictures } from '../../utils/outsidePictures';
 import type { Idea } from '../../types/idea';
 import { LineIcon } from '../ui/LineIcon';
 import { plainText } from './logText';
@@ -79,7 +80,13 @@ export function AiSave({
 
   const toWorkspace = (overwrite: boolean) =>
     run(async () => {
-      const written = await save.mutateAsync({ id: idea.id, path: path.trim(), content: text, overwrite, aiMember });
+      const written = await save.mutateAsync({
+        id: idea.id,
+        path: path.trim(),
+        content: linkOutsidePictures(text),
+        overwrite,
+        aiMember,
+      });
       keep({ savedAs: written.path });
       setPath(written.path);
       setTaken(false);
@@ -91,7 +98,7 @@ export function AiSave({
       // marked before it is sent: the panel closed and opened again must not send it a second time
       keep({ logging: true });
       try {
-        await addLog.mutateAsync({ id: idea.id, kind, body: text, ai: true, aiMember });
+        await addLog.mutateAsync({ id: idea.id, kind, body: linkOutsidePictures(text), ai: true, aiMember });
         keep({ logging: false, logged: kind });
         setChoosing(false);
       } catch (e) {

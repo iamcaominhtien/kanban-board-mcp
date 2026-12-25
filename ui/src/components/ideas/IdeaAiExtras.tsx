@@ -1,7 +1,10 @@
+import { leaveAsk, rememberedTurns } from './askMemory';
 import { useRef, useState, useLayoutEffect } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   ADVICE_CHUNK,
   useAdviceState,
+  readAdvice,
   useAskIdeas,
   useIdeaAdvice,
   useIdeaAiStatus,
@@ -18,6 +21,7 @@ import { ideaRuleError, useCreateTestTicket, useMergeIdea, useMoveIdea } from '.
 import { FooterNote, ModalShell, Spacer } from '../docs/docsShared';
 import { useProjectRights } from './ideaRights';
 import { dateIn, shortDate, demandLine } from './ideaShared';
+import type { Undoable } from './ideaUndo';
 import { STAGE_LABELS, type IdeaScope, type IdeaStage, type SimilarItem } from '../../types/idea';
 import { openIdeaSource } from './ideaSource';
 import { MarkdownRenderer } from '../MarkdownRenderer';
@@ -63,6 +67,7 @@ function NoAnswer({
   busy,
   byHand,
   stopped,
+  onOpenSettings,
 }: {
   member?: string | null;
   code?: string;
@@ -74,7 +79,9 @@ function NoAnswer({
   byHand?: boolean;
   /** Some ideas were read before the AI stopped. */
   stopped?: boolean;
+  onOpenSettings?: () => void;
 }) {
+  const signedOut = code === 'signed_out';
   return (
     <div className="is-banner is-banner-risk is-no-answer" role="alert" data-testid="no-answer">
       <LineIcon name="warning" size={16} />
@@ -83,10 +90,17 @@ function NoAnswer({
           {member ?? 'Idea AI'} {stopped ? 'stopped part way' : 'did not answer'}
         </b>
         <div>
+          {/* the server's sentence ends with what the CLI printed, which is not shown */}
+          {signedOut ? 'Claude Code is signed out. Sign it in, then try again. ' : ''}
           {message && SAID.includes(code ?? '') ? `${message} ` : ''}
           {note ? `${note} ` : ''}Nothing was changed.
           {byHand && (onRetry ? ' Try again, or sort by hand.' : ' You can sort by hand.')}
         </div>
+        {signedOut && onOpenSettings && (
+          <button type="button" className="is-btn is-btn-sm" onClick={onOpenSettings}>
+            Open AI settings
+          </button>
+        )}
         {onRetry && (
           <button type="button" className="is-btn is-btn-sm" onClick={onRetry} disabled={busy}>
             <LineIcon name="refresh" size={13} />
@@ -142,10 +156,12 @@ function BulkAcceptDialog({
   items,
   titles,
   onClose,
+  onDecided,
 }: {
   items: IdeaAdvice[];
   titles: Record<string, string>;
   onClose: () => void;
+  onDecided?: (what: Undoable) => void;
 }) {
   const toast = useToast();
   const move = useMoveIdea();
@@ -158,20 +174,28 @@ function BulkAcceptDialog({
   async function accept() {
     setBusy(true);
     const failed: string[] = [];
+    const moved: Undoable['ideas'] = [];
     let done = 0;
     for (const a of items) {
       try {
-        if (a.action === 'merge' && a.targetId)
+        if (a.action === 'merge' && a.targetId) {
           await merge.mutateAsync({ id: a.ideaId, from: 'inbox', intoId: a.targetId });
-        else if (a.action === 'park')
-          await move.mutateAsync({
-            id: a.ideaId,
-            from: 'inbox',
-            to: 'parked',
-            parkUntil: dateIn(a.parkDays ?? 30),
-            via: 'Park',
+          onDecided?.({
+            kind: 'merge',
+            did: 'Merge',
+            targetId: a.targetId,
+            message: `Merged “${title(a)}”`,
+            ideas: [{ id: a.ideaId, title: title(a), at: null }],
+            when: Date.now(),
           });
-        else await move.mutateAsync({ id: a.ideaId, from: 'inbox', to: 'exploring', via: 'Keep' });
+        } else {
+          const to =
+            a.action === 'park'
+              ? ({ to: 'parked', parkUntil: dateIn(a.parkDays ?? 30), via: 'Park' } as const)
+              : ({ to: 'exploring', via: 'Keep' } as const);
+          const after = await move.mutateAsync({ id: a.ideaId, from: 'inbox', ...to });
+          moved.push({ id: a.ideaId, title: title(a), at: after.stageChangedAt });
+        }
         state.mutate({ id: a.id, state: 'accepted' });
         done += 1;
       } catch (e) {
@@ -179,7 +203,18 @@ function BulkAcceptDialog({
       }
     }
     setBusy(false);
-    if (done) toast.success(`Accepted ${done} suggestion${done === 1 ? '' : 's'}`);
+    // the moves are one decision: one Undo (or Z) takes them all back
+    if (moved.length)
+      onDecided?.({
+        kind: 'move',
+        did: 'Move',
+        message: `Accepted ${moved.length} suggestion${moved.length === 1 ? '' : 's'}`,
+        ideas: moved,
+        when: Date.now(),
+      });
+    // where the decision has a strip with Undo, the strip says it; merges have a strip each, so then the total is said
+    if (done && (!onDecided || done > moved.length))
+      toast.success(`Accepted ${done} suggestion${done === 1 ? '' : 's'}`);
     if (failed.length) setErrors(failed);
     else onClose();
   }
@@ -255,11 +290,14 @@ export function AdviceBar({
   projectId,
   ideaIds,
   onOpenSettings,
+  onDecided,
   titles = {},
 }: {
   projectId: string | null;
   ideaIds: string[];
   onOpenSettings?: () => void;
+  /** Told of what a bulk accept did, so that it can be undone. */
+  onDecided?: (what: Undoable) => void;
   /** Idea titles by id, for the moves listed by "Accept Merge and Park". */
   titles?: Record<string, string>;
 }) {
@@ -270,8 +308,11 @@ export function AdviceBar({
   const [bulk, setBulk] = useState(false);
   const [failure, setFailure] = useState<AdviceFailure | null>(null);
   const [done, setDone] = useState(0);
+  const qc = useQueryClient();
   // one request at a time, also for two clicks in the same instant
   const asking = useRef(false);
+  // the advice there was when the last request was sent: only what came after it was read by that request
+  const before = useRef(new Set<string | number>());
   if (!status || !adviceShown(status)) return null;
   const on = status.state === 'on';
   const read = advice.data ?? [];
@@ -284,6 +325,7 @@ export function AdviceBar({
   async function ask(ids: string[]) {
     if (asking.current) return;
     asking.current = true;
+    before.current = new Set((advice.data ?? []).map((a) => a.id));
     setFailure(null);
     setDone(0);
     try {
@@ -301,6 +343,16 @@ export function AdviceBar({
     }
   }
 
+  /** Try again: what was read before the answer was lost is shown, not paid for again. */
+  async function retry(ids: string[]) {
+    const read = await readAdvice(ids).catch((): IdeaAdvice[] => []);
+    const got = (a: IdeaAdvice) => !a.stale && !before.current.has(a.id);
+    const unread = ids.filter((id) => !read.some((a) => a.ideaId === id && got(a)));
+    if (unread.length) return ask(unread);
+    setFailure(null);
+    await qc.invalidateQueries({ queryKey: ['ideas', 'ai'] });
+  }
+
   let line = `${member} can read the ${ideaIds.length === 1 ? 'new idea' : `${ideaIds.length} new ideas`} and suggest Keep, Park, Merge or Archive.`;
   if (read.length > 0) {
     const many = read.length < ideaIds.length ? `${read.length} of the ${ideaIds.length}` : `the ${ideaIds.length}`;
@@ -316,6 +368,7 @@ export function AdviceBar({
           <IdeaIcon name="sparkle" size={14} color="#6D5DD3" />
           <div className="is-grow">
             {line}
+            {on && status.runner && <span className="is-muted"> Runs on {status.runner}.</span>}
             {on && read.length > 0 && !request.isPending && (
               <>
                 {' '}
@@ -345,7 +398,9 @@ export function AdviceBar({
                 : 'Get advice'}
             </button>
           )}
-          {bulk && <BulkAcceptDialog items={bulkItems} titles={titles} onClose={() => setBulk(false)} />}
+          {bulk && (
+            <BulkAcceptDialog items={bulkItems} titles={titles} onClose={() => setBulk(false)} onDecided={onDecided} />
+          )}
         </div>
       )}
       {failure && toRetry.length > 0 && (
@@ -354,7 +409,8 @@ export function AdviceBar({
           {...failure}
           byHand
           busy={request.isPending}
-          onRetry={on ? () => void ask(toRetry) : undefined}
+          onRetry={on ? () => void retry(toRetry) : undefined}
+          onOpenSettings={onOpenSettings}
         />
       )}
     </>
@@ -485,10 +541,12 @@ export function AdviceCard({
   onAccept,
   onOpenIdea,
   onNotSure,
+  onOpenSettings,
   readOnly = false,
 }: {
   projectId: string | null;
   ideaId: string;
+  onOpenSettings?: () => void;
   /** Shows the advice with nothing to press. */
   readOnly?: boolean;
   onAccept: (decision: Decision, advice: IdeaAdvice) => void;
@@ -516,6 +574,7 @@ export function AdviceCard({
       byHand
       busy={request.isPending}
       onRetry={on ? () => void again() : undefined}
+      onOpenSettings={onOpenSettings}
     />
   );
   if (!advice) {
@@ -564,7 +623,7 @@ export function AdviceCard({
           </button>
         </div>
       )}
-      {!readOnly && advice.stale && (
+      {advice.stale && (
         <div className="is-banner is-banner-warn">
           <div style={{ flex: 1 }}>
             {advice.targetGone ? (
@@ -575,9 +634,9 @@ export function AdviceCard({
                 it.
               </>
             )}{' '}
-            Ask again before accepting.
+            {!readOnly && 'Ask again before accepting.'}
           </div>
-          {on && (
+          {on && !readOnly && (
             <button
               type="button"
               className="is-btn is-btn-sm"
@@ -696,7 +755,8 @@ export function AskPanel({
   const ask = useAskIdeas();
   const rights = useProjectRights(projectId ?? null);
   const [q, setQ] = useState('');
-  const [turns, setTurns] = useState<AskTurn[]>([]);
+  const memory = `${scope} ${projectId ?? ''}`;
+  const [turns, setTurns] = useState<AskTurn[]>(() => rememberedTurns<AskTurn>(memory));
   const [creating, setCreating] = useState<AskAction | null>(null);
   // the test tickets made from here, by assumption, so that a button is not pressed for a second one
   const [made, setMade] = useState<Record<string, string>>({});
@@ -740,7 +800,10 @@ export function AskPanel({
         <IdeaIcon name="sparkle" size={15} color="#6D5DD3" />
         <b>Ask about ideas</b>
         <span style={{ flex: 1 }} />
-        {status?.member && <span className="is-muted">{status.member}</span>}
+        {/* the team that would answer is named before anything is sent: with the first one paused it is another */}
+        {status?.member && (
+          <span className="is-muted">{status.runner ? `${status.member} · ${status.runner}` : status.member}</span>
+        )}
         <button type="button" className="is-btn is-btn-ghost is-btn-sm" onClick={onClose} aria-label="Close">
           <LineIcon name="close" size={14} />
         </button>
@@ -752,7 +815,8 @@ export function AskPanel({
       <div className="is-ai-body">
         {turns.length === 0 && on && (
           <div className="is-muted">
-            Ask about the ideas in this view. Answers list what they used, and nothing is changed.
+            Ask about the ideas in this view. It reads up to 80 of them at a time, answers list what they used, and
+            nothing is changed.
           </div>
         )}
         {turns.map((t) => (
@@ -773,6 +837,11 @@ export function AskPanel({
                         type="button"
                         className="is-source-chip"
                         onClick={() => {
+                          if (s.kind !== 'idea')
+                            leaveAsk(
+                              memory,
+                              turns.filter((x) => x.a || x.error),
+                            );
                           if (s.kind === 'ticket') onOpenTicket(s.id);
                           else if (s.kind === 'doc')
                             openIdeaSource({ source: 'doc', sourceRef: { id: s.id, label: s.title } });
@@ -836,6 +905,7 @@ export function AskPanel({
                 {...t.error}
                 busy={busy}
                 onRetry={on ? () => void send(t.q, t.id) : undefined}
+                onOpenSettings={onOpenSettings}
               />
             ) : (
               <div className="is-muted">Reading the ideas…</div>

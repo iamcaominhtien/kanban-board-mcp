@@ -611,6 +611,9 @@ pub struct StageBody {
     pub clear_project: bool,
     #[serde(default)]
     pub tags: Option<Vec<String>>,
+    /// Yes to a `project_id` the person can only view (as on `PUT .../project`).
+    #[serde(default)]
+    pub accept_view_only: bool,
 }
 
 /// `Field(min_length=MIN, max_length=MAX)` of a list.
@@ -709,6 +712,9 @@ pub struct PageBody {
 pub struct ProjectBody {
     #[serde(default)]
     pub project_id: Option<String>,
+    /// Yes to a project the person can only view, where they cannot change the idea or move it back.
+    #[serde(default)]
+    pub accept_view_only: bool,
 }
 
 /// A new assumption: "We believe ..." (`AssumptionCreate`).
@@ -771,6 +777,9 @@ pub struct EvidenceBody {
 pub struct CommentBody {
     #[serde(deserialize_with = "chars_between::<_, 1, 20000>")]
     pub body: String,
+    /// The text was written by an AI, so its pictures are not fetched unasked. Read when a comment is posted only.
+    #[serde(default)]
+    pub ai: bool,
 }
 
 fn note() -> LogKind {

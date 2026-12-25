@@ -612,6 +612,31 @@ async fn a_closed_test_waits_for_its_answer() {
 }
 
 #[tokio::test]
+async fn one_change_of_impact_and_status_is_judged_once() {
+    guard!("one_change_of_impact_and_status_is_judged_once");
+    let s = Server::start().await;
+    let c = s.client();
+    let p = id(&create_project(&c).await);
+    let i = id(&create_idea(&c, &p, json!({})).await);
+    c.post(&format!("{API}/{i}/stage"), json!({"to": "exploring"})).await;
+    let done = assumption(&c, &i, "People pay", "high").await;
+    let open = assumption(&c, &i, "They come back", "high").await;
+    c.patch(&format!("{API}/{i}/assumption-records/{}", id(&done)), json!({"status": "validated"})).await;
+    let before = c.get(&format!("{API}/{i}")).await.json();
+    // lower alone would make the idea ready; disproved as well, it is not
+    let url = format!("{API}/{i}/assumption-records/{}", id(&open));
+    let after = c.patch(&url, json!({"impact": "medium", "status": "disproved"})).await.json();
+    let trail = |of: &Value| of["activity_trail"].as_array().expect("trail").clone();
+    let added: Vec<String> = trail(&after)[trail(&before).len()..]
+        .iter()
+        .map(|e| e["label"].as_str().unwrap_or_default().to_string())
+        .collect();
+    assert_eq!(after["stage"], "exploring");
+    assert!(!added.iter().any(|label| label.starts_with("Stage:")), "{added:?}");
+    assert_eq!(added.iter().filter(|label| label.starts_with("Assumption")).count(), 1, "{added:?}");
+}
+
+#[tokio::test]
 async fn an_existing_ticket_can_be_linked_as_the_test_and_unlinked() {
     guard!("an_existing_ticket_can_be_linked_as_the_test_and_unlinked");
     let s = Server::start().await;
@@ -729,7 +754,48 @@ async fn test_evidence_can_support_several_assumptions_and_be_removed() {
     assert_eq!(unknown.status, 404);
 }
 
+#[tokio::test]
+async fn evidence_put_back_by_who_removed_it_keeps_its_author_and_time() {
+    guard!("evidence_put_back_by_who_removed_it_keeps_its_author_and_time");
+    let s = Server::start().await;
+    let c = s.client();
+    let p = create_project(&c).await;
+    let i = id(&create_idea(&c, &id(&p), json!({})).await);
+    let a1 = assumption(&c, &i, "one", "high").await;
+    add_member(&c, &id(&p), "Mia", "member").await;
+    let piece = json!({"assumption_ids": [id(&a1)], "kind": "note", "ref": "heard it twice"});
+    let added = c.clone().header("X-Actor", "Mia").post(&format!("{API}/{i}/evidence"), piece.clone()).await;
+    assert_eq!(added.status, 201, "{}", added.json());
+    let first = c.get(&format!("{API}/{i}/evidence")).await.json()[0].clone();
+    let evidence = first["ids"][0].as_str().expect("evidence id").to_string();
+    c.delete(&format!("{API}/{i}/evidence/{evidence}")).await;
+    c.post(&format!("{API}/{i}/evidence"), piece).await;
+    let back = c.get(&format!("{API}/{i}/evidence")).await.json()[0].clone();
+
+    assert_eq!(back["created_by"], "Mia");
+    assert_eq!(back["created_at"], first["created_at"]);
+
+    // removed again and added with a title of one's own: that is a new piece, by who adds it now
+    let evidence = back["ids"][0].as_str().expect("evidence id").to_string();
+    c.delete(&format!("{API}/{i}/evidence/{evidence}")).await;
+    let titled = json!({"assumption_ids": [id(&a1)], "kind": "note", "ref": "heard it twice", "title": "Mine"});
+    c.post(&format!("{API}/{i}/evidence"), titled).await;
+    assert_ne!(c.get(&format!("{API}/{i}/evidence")).await.json()[0]["created_by"], "Mia");
+}
+
 // ── comments, log, activity ────────────────────────────────────────────────
+
+#[tokio::test]
+async fn a_comment_posted_as_ai_is_kept_as_ai() {
+    guard!("a_comment_posted_as_ai_is_kept_as_ai");
+    let s = Server::start().await;
+    let c = s.client();
+    let p = create_project(&c).await;
+    let i = id(&create_idea(&c, &id(&p), json!({})).await);
+    let ai = c.post(&format!("{API}/{i}/comments"), json!({"body": "from the agent", "ai": true})).await.json();
+    let mine = c.post(&format!("{API}/{i}/comments"), json!({"body": "from me"})).await.json();
+    assert_eq!((&ai["ai"], &mine["ai"]), (&json!(true), &json!(false)));
+}
 
 #[tokio::test]
 async fn test_comments_and_the_research_log() {
@@ -1276,6 +1342,7 @@ async fn a_merge_adds_where_the_text_came_from() {
             format!("Source: from a comment in [AI \\[limits\\]](/?proj={p}&docs={page}#comment-t1)"),
         ),
         (from("ticket", "GONE-1", json!({})), "Source: from AI \\[limits\\]".to_string()),
+        (from("doc", &page, json!({"label": ""})), format!("Source: from [a Doc](/?proj={p}&docs={page})")),
         (json!({"title": "Typed"}), "Source: added by Linh Pham".to_string()),
     ];
     for (idea, line) in cases {
@@ -1588,4 +1655,74 @@ async fn test_promote_carries_a_long_finding_and_comment_whole() {
     let preview = c.get(&format!("{API}/{i}/promote/preview")).await.json();
     let text = preview["draft"]["description"].as_str().expect("description");
     assert!(!text.contains("and the deleted word") && text.contains("please forget…"), "{text}");
+}
+
+#[tokio::test]
+async fn rewording_a_later_assumption_never_takes_another_ones_checklist_item() {
+    guard!("rewording_a_later_assumption_never_takes_another_ones_checklist_item");
+    let s = Server::start().await;
+    let c = s.client();
+    let p = id(&create_project(&c).await);
+    let i = id(&create_idea(&c, &p, json!({})).await);
+    let a = id(&assumption(&c, &i, "They pay", "high").await);
+    let made = c.post(&format!("{API}/{i}/promote"), json!({"acknowledge_not_ready": true})).await.json();
+    let ticket = id(&made["ticket"]);
+    c.patch(&format!("{API}/{i}/assumption-records/{a}"), json!({"text": "They pay yearly"})).await;
+    // a second one with the first words of the first, then reworded: the item of the first is not its own
+    let later = id(&assumption(&c, &i, "They pay", "low").await);
+    c.patch(&format!("{API}/{i}/assumption-records/{later}"), json!({"text": "They pay more"})).await;
+    let shown = c.get(&format!("{API}/by-ticket/{ticket}")).await.json();
+    let row = &shown["from_idea"]["to_check"][0];
+    assert_eq!(row["text"], "They pay yearly", "{shown}");
+    assert!(row["checklist_item_id"].is_string(), "{shown}");
+}
+
+#[tokio::test]
+async fn a_ticket_made_before_the_item_ids_keeps_its_link_when_the_assumption_is_reworded() {
+    guard!("a_ticket_made_before_the_item_ids_keeps_its_link_when_the_assumption_is_reworded");
+    let s = Server::start().await;
+    let c = s.client();
+    let p = id(&create_project(&c).await);
+    let i = id(&create_idea(&c, &p, json!({})).await);
+    let a = id(&assumption(&c, &i, "They pay", "high").await);
+    let made = c.post(&format!("{API}/{i}/promote"), json!({"acknowledge_not_ready": true})).await.json();
+    let ticket = id(&made["ticket"]);
+    // as an earlier release wrote it: an item of its own id, known only by its words
+    let old = r#"[{"id": "old-item", "text": "They pay", "done": false}]"#;
+    exec(&s, "UPDATE ticket SET sub_tasks = ? WHERE id = ?", &[json!(old), json!(ticket)]).await;
+    c.patch(&format!("{API}/{i}/assumption-records/{a}"), json!({"text": "They pay each month"})).await;
+    let shown = c.get(&format!("{API}/by-ticket/{ticket}")).await.json();
+    let row = &shown["from_idea"]["to_check"][0];
+    assert_eq!(row["text"], "They pay each month", "{shown}");
+    assert!(row["checklist_item_id"].is_string(), "{row}");
+}
+
+#[tokio::test]
+async fn a_keep_that_is_refused_saves_no_tags_however_close_the_other_move_comes() {
+    guard!("a_keep_that_is_refused_saves_no_tags_however_close_the_other_move_comes");
+    let s = Server::start().await;
+    let c = s.client();
+    let p = id(&create_project(&c).await);
+    let mut refused = 0;
+    for turn in 0..30 {
+        let path = format!("{API}/{}", id(&create_idea(&c, &p, json!({})).await));
+        let stage = format!("{path}/stage");
+        let keeping = c.post(&stage, json!({"to": "exploring", "from": "inbox", "tags": ["kept"]}));
+        let archiving = c.post(&stage, json!({"to": "archived", "from": "inbox", "archive_reason": "too_big"}));
+        // each of the two is sent first every other time
+        let (keep, archive) = if turn % 2 == 0 {
+            tokio::join!(keeping, archiving)
+        } else {
+            let (archive, keep) = tokio::join!(archiving, keeping);
+            (keep, archive)
+        };
+        assert!(keep.status < 300 || archive.status < 300, "{} {}", keep.text(), archive.text());
+        if keep.status >= 300 {
+            refused += 1;
+            let now = c.get(&path).await.json();
+            assert_eq!(now["tags"], json!([]), "Keep was refused: {now}");
+        }
+    }
+    // the two did cross at least once, or nothing was tested
+    assert!(refused > 0);
 }

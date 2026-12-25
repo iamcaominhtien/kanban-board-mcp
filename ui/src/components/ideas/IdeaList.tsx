@@ -258,7 +258,13 @@ export function IdeaList({
         onClick: () => void undo(),
       });
     } catch (e) {
-      toast.error('Could not move the idea', ideaRuleError(e).message);
+      const refused = ideaRuleError(e);
+      // nothing here asks for the yes this move needs: the idea's own page does
+      const why =
+        refused.code === 'view_only_project'
+          ? 'You can only view that project. To move it there all the same, open the idea and pick the project there.'
+          : refused.message;
+      toast.error('Could not move the idea', why);
     }
   }
 

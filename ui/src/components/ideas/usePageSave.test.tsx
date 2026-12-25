@@ -477,3 +477,45 @@ describe('appendToPage', () => {
     },
   );
 });
+
+describe('a clash that is written over again, and a second window over plain http (gh-428)', () => {
+  it('goes on naming who wrote, by asking with the old version', async () => {
+    send.mockRejectedValueOnce(clash('theirs', 4));
+    send.mockRejectedValueOnce(clash('theirs, longer', 6));
+    const page = open();
+    act(() => page.result.current.change('mine'));
+    await pause();
+    await act(async () => page.rerender(idea('theirs, longer', 6)));
+    expect(send.mock.calls[1][0]).toMatchObject({ body: 'mine', baseRev: 0 });
+    expect(page.result.current.clash).toMatchObject({ body: 'theirs, longer', by: 'Mia' });
+  });
+
+  it('asks nothing when the page came to say what is on screen', async () => {
+    send.mockRejectedValueOnce(clash('theirs', 4));
+    const page = open();
+    act(() => page.result.current.change('mine'));
+    await pause();
+    await act(async () => page.rerender(idea('mine', 5)));
+    expect(page.result.current.clash).toBeNull();
+    expect(page.result.current.status).toBe('saved');
+  });
+
+  it('is not offered what another open window still holds', () => {
+    const slot = 'idea-draft:IDEA-1:user:other';
+    localStorage.setItem(slot, JSON.stringify({ text: 'half', base: 'base', at: 1, beat: Date.now() }));
+    expect(open().result.current.offer).toBeNull();
+    cleanup();
+    forgetPageSessions();
+    localStorage.setItem(slot, JSON.stringify({ text: 'half', base: 'base', at: 1, beat: 0 }));
+    expect(open().result.current.offer).toMatchObject({ text: 'half' });
+  });
+
+  it('leaves what is typed or flushed while the window closes as left behind', () => {
+    const page = open();
+    act(() => void window.dispatchEvent(new Event('pagehide')));
+    act(() => page.result.current.change('last words'));
+    const stored = Object.keys(localStorage).filter((k) => k.startsWith('idea-draft:'));
+    expect(stored.map((k) => JSON.parse(localStorage.getItem(k)!).beat)).toEqual([0]);
+    act(() => void window.dispatchEvent(new Event('pageshow')));
+  });
+});

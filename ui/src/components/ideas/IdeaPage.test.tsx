@@ -24,7 +24,10 @@ vi.mock('../../api/ideas', async (original) => ({
 }));
 vi.mock('../../api/tickets', async (original) => ({
   ...(await original<typeof import('../../api/tickets')>()),
-  useTicket: (id: string) => ({ data: { id, status: id === 'KAN-6' ? 'done' : 'in_progress' } }),
+  useTicket: (id: string) =>
+    id === 'KAN-500'
+      ? { data: undefined, isError: true }
+      : { data: { id, status: id === 'KAN-6' ? 'done' : id === 'KAN-8' ? 'wont_do' : 'in_progress' } },
 }));
 vi.mock('../../api/projects', () => ({ useProjects: () => ({ data: PROJECTS }) }));
 vi.mock('../../api/docs', async (original) => ({
@@ -264,6 +267,19 @@ describe('the idea page: the state cards', () => {
     act(() => h.resolve.mock.calls[0][1].onSuccess());
     expect(screen.getByText(/Disproved: They read it/)).toBeTruthy();
   });
+
+  it('gives the keyboard to the next row once an answered one has gone', () => {
+    const two = [assumption({ id: 'a1', text: 'They pay' }), assumption({ id: 'a2', text: 'They read it' })];
+    const { change } = show({ stage: 'shipped', assumptions: two });
+    const answer = () =>
+      within(screen.getByRole('group', { name: 'They pay' })).getByRole('button', { name: 'Disproved' });
+    answer().focus();
+    fireEvent.click(answer());
+    change({ assumptions: [{ ...two[0], state: 'disproved' }, two[1]] });
+    expect(document.activeElement).toBe(
+      within(screen.getByRole('group', { name: 'They read it' })).getByRole('button', { name: 'Disproved' }),
+    );
+  });
 });
 
 describe('the idea page: the side rail', () => {
@@ -458,5 +474,30 @@ describe('AI on the idea page (gh-407)', () => {
   it('a shipped idea offers no Shape with AI: nothing could be added to it', () => {
     show({ stage: 'shipped' });
     expect(screen.queryByRole('button', { name: 'Shape' })).toBeNull();
+  });
+});
+
+describe('small things of the idea page (gh-428)', () => {
+  it('moves between the tabs with the arrow keys, and takes the keyboard along', () => {
+    show({});
+    const tab = (name: string) => screen.getByTestId(`tab-${name}`);
+    tab('page').focus();
+    fireEvent.keyDown(tab('page'), { key: 'ArrowLeft' });
+    expect(document.activeElement).toBe(tab('comments'));
+    expect(tab('comments').getAttribute('aria-selected')).toBe('true');
+    fireEvent.keyDown(tab('comments'), { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(tab('page'));
+  });
+
+  it('shows a test that will not be done in grey, and says when one cannot be loaded', () => {
+    show({ assumptions: ['KAN-8', 'KAN-500'].map((testTicketId, i) => assumption({ id: `a${i}`, testTicketId })) });
+    const dot = button('KAN-8').querySelector<HTMLElement>('.is-dot')!;
+    expect(dot.style.background).toBe('rgb(154, 165, 160)');
+    expect(screen.getByText('test · could not be loaded')).toBeTruthy();
+  });
+
+  it('starts the keyboard on Back when the control that opened the page is gone', () => {
+    show({});
+    expect(document.activeElement).toBe(button('Back to Idea Space'));
   });
 });

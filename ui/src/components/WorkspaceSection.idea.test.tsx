@@ -9,6 +9,10 @@ import { WorkspaceSection } from './WorkspaceSection';
 const state = vi.hoisted(() => ({ ws: null as unknown }));
 vi.mock('../api/tickets', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api/tickets')>()),
+  openTicketWorkspace: () =>
+    Promise.reject({
+      response: { data: { detail: 'No file manager available on this machine; copy the path instead' } },
+    }),
   useTicketWorkspace: () => ({ data: state.ws, isLoading: false, isFetching: false, refetch: vi.fn() }),
 }));
 
@@ -62,6 +66,14 @@ describe('the workspace of an idea', () => {
     expect(screen.getAllByText(/by Claude Code/)).toHaveLength(1);
     expect(screen.getByText('Keeps while the idea is open')).toBeTruthy();
     expect(screen.getByText(/This panel only lists it/)).toBeTruthy();
+  });
+
+  it('says the path was copied once when there is no file manager', async () => {
+    Object.assign(navigator, { clipboard: { writeText: () => Promise.resolve() } });
+    show({});
+    fireEvent.click(screen.getByRole('button', { name: 'Open folder' }));
+    const said = await screen.findByText(/path copied instead/);
+    expect(said.textContent).toBe('No file manager available on this machine — path copied instead.');
   });
 
   it('says where to switch it on when it is off', () => {

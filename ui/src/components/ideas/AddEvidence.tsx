@@ -137,10 +137,17 @@ function EvidenceForm({ idea, assumptions, ticketProject, onAdd, onClose }: Prop
     try {
       await onAdd({ assumptionIds: chosen, ...piece });
       const words = text.trim();
-      if (!words || (piece.kind === 'note' && piece.ref === words) || piece.ref === webAddress(words)) return done();
+      // a title written for a link with no address yet is not thrown away either
+      const titled = !words && !!title.trim() && piece.kind !== 'link';
+      const sent = (piece.kind === 'note' && piece.ref === words) || piece.ref === webAddress(words);
+      if (!titled && (!words || sent)) return done();
       // something else was added: what is written here is not, so it stays in view
       setBusy(false);
-      setKind(webAddress(words) ? 'link' : 'note');
+      setKind(titled || webAddress(words) ? 'link' : 'note');
+      // and the keyboard goes back to it
+      requestAnimationFrame(() =>
+        root.current?.querySelector<HTMLElement>('.is-ev-line textarea, .is-ev-line input:not([type="file"])')?.focus(),
+      );
     } catch (e) {
       fail(e);
     }

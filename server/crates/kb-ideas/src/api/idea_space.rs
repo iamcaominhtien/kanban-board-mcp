@@ -428,8 +428,8 @@ fn query_limit(text: Option<&str>) -> ApiResult<usize> {
     Ok(n as usize)
 }
 
-/// Ideas, tickets and Docs that look like the text (local search, no model). A Doc of a project the person is not in is
-/// left out.
+/// Ideas, tickets and Docs that look like the text (local search, no model). A ticket or Doc of a project the person is
+/// not in is left out.
 async fn get_similar(Query(query): Query<SimilarQuery>) -> ApiResult<Json<Vec<Map<String, Value>>>> {
     let limit = query_limit(query.limit.as_deref())?;
     let session = kb_db::session();
@@ -455,7 +455,7 @@ async fn get_similar(Query(query): Query<SimilarQuery>) -> ApiResult<Json<Vec<Ma
         if shown.len() == limit {
             break;
         }
-        if item.get("kind").and_then(Value::as_str) == Some("doc") {
+        if matches!(item.get("kind").and_then(Value::as_str), Some("doc" | "ticket")) {
             let project = item.get("project_id").and_then(Value::as_str).unwrap_or("").to_string();
             if !inside.contains_key(&project) {
                 inside.insert(project.clone(), is_in_project(&session, &project, &actor()).await?);
@@ -542,6 +542,10 @@ async fn by_ticket(Path(ticket_id): Path<String>) -> ApiResult<Json<Map<String, 
 /// Move an idea to another stage. Keep may also set the project and tags in the same step.
 async fn post_stage(Path(idea_id): Path<String>, Body(body): Body<StageBody>) -> ApiResult<Json<IdeaTicketRead>> {
     let session = kb_db::session();
+    // one decision at a time: the project and the tags are saved before the move, so a second move in between would
+    // have them kept although this one is then refused
+    static DECIDING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _deciding = DECIDING.lock().await;
     let current = need_edit(&session, &idea_id).await?;
     let author = actor();
     let from = body.from.map(|stage| stage.as_str());
@@ -555,6 +559,9 @@ async fn post_stage(Path(idea_id): Path<String>, Body(body): Body<StageBody>) ->
         need_open(&current)?;
     }
     if let Some(project_id) = body.project_id.as_deref() {
+        if !body.accept_view_only {
+            may_leave_for(&session, &current, project_id).await?;
+        }
         space::assign_project(&session, &idea_id, Some(project_id), Some(&author)).await.map_err(caught)?;
     }
     if body.project_id.is_none() && body.clear_project {
@@ -720,6 +727,20 @@ async fn patch_page(Path(idea_id): Path<String>, Body(body): Body<PageBody>) -> 
     done(&session, &idea).await
 }
 
+/// Refuses (409 `view_only_project`) to move `idea` into another project where the actor could not change it again.
+async fn may_leave_for(session: &Session, idea: &idea_ticket::Model, project_id: &str) -> Result<(), ApiError> {
+    if idea.project_id.as_deref() == Some(project_id) {
+        return Ok(());
+    }
+    let mut there = idea.clone();
+    there.project_id = Some(project_id.to_string());
+    if may_edit_idea(session, &there, &actor()).await? {
+        return Ok(());
+    }
+    let why = "You can only view that project: after the move you cannot change this idea, or move it back.";
+    Err(fail(409, "view_only_project", why, &Map::new()))
+}
+
 /// Choose the project of an idea.
 async fn put_project(Path(idea_id): Path<String>, Body(body): Body<ProjectBody>) -> ApiResult<Json<IdeaTicketRead>> {
     let session = kb_db::session();
@@ -727,6 +748,11 @@ async fn put_project(Path(idea_id): Path<String>, Body(body): Body<ProjectBody>)
     // a shipped idea stays where its ticket was built; an archived one may still be sorted into a project
     if current.stage == "shipped" {
         need_open(&current)?;
+    }
+    if let Some(target) = body.project_id.as_deref()
+        && !body.accept_view_only
+    {
+        may_leave_for(&session, &current, target).await?;
     }
     let idea =
         space::assign_project(&session, &idea_id, body.project_id.as_deref(), Some(&actor())).await.map_err(caught)?;
@@ -772,13 +798,13 @@ async fn patch_assumption_record(
                 body.text.as_ref().and_then(|t| t.as_deref()),
                 body.impact.and_then(|i| i).map(|i| i.as_str()),
                 test_ticket,
+                body.status.and_then(|s| s).map(|s| s.as_str()),
                 Some(&author),
             )
             .await
             .map_err(caught)?,
         );
-    }
-    if let Some(Some(status)) = body.status {
+    } else if let Some(Some(status)) = body.status {
         idea = Some(
             base::update_assumption_status(&session, &idea_id, &assumption_id, status.as_str(), Some(&author))
                 .await

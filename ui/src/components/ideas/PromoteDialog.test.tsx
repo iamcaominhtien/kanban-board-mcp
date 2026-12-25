@@ -5,6 +5,7 @@ import { ToastProvider } from '../Toast';
 import { PromoteDialog } from './PromoteDialog';
 
 const promote = vi.fn();
+let creating = false;
 const prepare = vi.fn();
 const refetch = vi.fn();
 const assumption = (id: string, impact: string, state: string) => ({ id, impact, state, text: id, evidence: [] });
@@ -12,7 +13,7 @@ let preview: Record<string, unknown>;
 let idea: Record<string, unknown>;
 
 vi.mock('../../api/ideas', () => ({
-  usePromoteIdea: () => ({ mutateAsync: promote, isPending: false }),
+  usePromoteIdea: () => ({ mutateAsync: promote, isPending: creating }),
   usePromotePreview: () => ({ data: preview, isLoading: false, isError: false, refetch }),
   useIdea: () => ({ data: idea }),
   ideaRuleError: (e: { code?: string; message?: string; status?: number; extra?: object }) => ({
@@ -53,6 +54,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   promote.mockReset();
+  creating = false;
   prepare.mockReset();
   refetch.mockReset();
 });
@@ -78,6 +80,12 @@ const button = (name: string | RegExp) => screen.getByRole('button', { name });
 const tick = () => fireEvent.click(screen.getByRole('checkbox', { name: 'I understand, promote anyway' }));
 
 describe('Promote dialog', () => {
+  it('has nothing to cancel once Create is on its way', () => {
+    creating = true;
+    open();
+    expect((button('Cancel') as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it('names the open assumptions and offers to test them first', () => {
     const { onTestFirst } = open();
     expect(screen.getByTestId('not-ready').textContent).toContain(

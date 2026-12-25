@@ -11,7 +11,8 @@ import { keptKey, type IdeaAdvice, type IdeaAiStatus } from '../../api/ideaAi';
 import type { Idea } from '../../types/idea';
 import { ToastProvider } from '../Toast';
 import { AdviceBar, AdviceCard, AdviceCount, AskPanel, RowAdvice } from './IdeaAiExtras';
-import { failureText, ShapePanel } from './IdeaAiPanel';
+import { awayFromAsk, backAtAsk, LEFT_ASK_EVENT } from './askMemory';
+import { AiRailCard, failureText, ShapePanel } from './IdeaAiPanel';
 
 import { IdeaSpaceSettings } from './IdeaSpaceSettings';
 import { KeepDialog, MergeDialog } from './TriageDialogs';
@@ -90,6 +91,8 @@ beforeEach(() => {
     return ok([]);
   });
 });
+// the Ask panel keeps what a source was opened from until Idea Space is back, which no test here mounts
+afterEach(backAtAsk);
 afterEach(cleanup);
 
 describe('Keep: ask an AI member for a problem statement and assumptions (ICT-5)', () => {
@@ -219,6 +222,21 @@ describe('Triage advice (IAI-1)', () => {
         expect.objectContaining({ from: 'inbox', to: 'parked', via: 'Park' }),
       ),
     );
+  });
+
+  it('tells what a bulk accept did, so that it can be undone', async () => {
+    adviceRows = [advice({ ideaId: 'IDEA-1', action: 'park' }), advice({ id: 'a2', ideaId: 'IDEA-2', action: 'keep' })];
+    http.post.mockImplementation(() => ok(idea({ stageChangedAt: '2026-01-01T00:00:00Z' })));
+    const decided = vi.fn();
+    wrap(<AdviceBar projectId="p1" ideaIds={['IDEA-1', 'IDEA-2']} onDecided={decided} />);
+    fireEvent.click(await screen.findByTestId('bulk-accept'));
+    fireEvent.click(screen.getByTestId('bulk-accept-confirm'));
+    await waitFor(() => expect(decided).toHaveBeenCalledTimes(1));
+    expect(decided.mock.calls[0][0]).toMatchObject({
+      kind: 'move',
+      message: 'Accepted 2 suggestions',
+      ideas: [{ id: 'IDEA-1' }, { id: 'IDEA-2' }],
+    });
   });
 });
 
@@ -484,6 +502,18 @@ const posted = (end: string) => http.post.mock.calls.filter((c) => String(c[0]).
 describe('Triage advice: failures, many ideas and the cap (gh-406)', () => {
   const ids = (n: number) => Array.from({ length: n }, (_, i) => `IDEA-${i + 1}`);
 
+  it('a signed-out CLI is named as that, without what it printed, and leads to the AI settings', async () => {
+    http.post.mockImplementation(() => refuse('signed_out', 'Claude Code is signed out. Sign it in: exit 1'));
+    const openSettings = vi.fn();
+    wrap(<AdviceBar projectId="p1" ideaIds={ids(2)} onOpenSettings={openSettings} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Get advice' }));
+    const banner = await screen.findByTestId('no-answer');
+    expect(banner.textContent).toContain('Claude Code is signed out. Sign it in, then try again.');
+    expect(banner.textContent).not.toContain('exit 1');
+    fireEvent.click(screen.getByRole('button', { name: 'Open AI settings' }));
+    expect(openSettings).toHaveBeenCalled();
+  });
+
   it('a bad answer is said with Try again, not as "0 suggestions", and only the failed ideas are asked again', async () => {
     http.post.mockImplementation(() =>
       ok({ advice: [], none: [], errors: [{ ideaId: 'IDEA-2', code: 'bad_answer', message: 'raw words' }] }),
@@ -533,6 +563,20 @@ describe('Triage advice: failures, many ideas and the cap (gh-406)', () => {
     fireEvent.click(within(banner).getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(posted('/advice')).toHaveLength(2));
     expect(posted('/advice')[1]).toEqual({ ideaIds: ['IDEA-2', 'IDEA-3'] });
+  });
+
+  it('Try again after a dropped connection shows what was read and asks only for the rest', async () => {
+    // the server read the first idea and saved its advice before the connection went
+    http.post.mockImplementation(() => {
+      adviceRows = [advice({ ideaId: 'IDEA-1', action: 'park', parkDays: 30 })];
+      return Promise.reject(new Error('Network Error'));
+    });
+    wrap(<AdviceBar projectId="p1" ideaIds={ids(2)} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Get advice' }));
+    const banner = await screen.findByTestId('no-answer');
+    fireEvent.click(within(banner).getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(posted('/advice')).toHaveLength(2));
+    expect(posted('/advice')[1]).toEqual({ ideaIds: ['IDEA-2'] });
   });
 
   it('Try again leaves out an idea that was sorted meanwhile', async () => {
@@ -629,10 +673,27 @@ describe('Triage advice: failures, many ideas and the cap (gh-406)', () => {
     expect(card.textContent).not.toContain('was edited');
   });
 
+  it('tells somebody who may only read that the advice is out of date', async () => {
+    adviceRows = [advice({ action: 'park', parkDays: 30, stale: true })];
+    wrap(<AdviceCard projectId="p1" ideaId="IDEA-1" onAccept={() => {}} onOpenIdea={() => {}} readOnly />);
+    const card = await screen.findByTestId('advice-card');
+    expect(card.querySelector('.is-banner-warn')).toBeTruthy();
+    expect(card.textContent).not.toContain('Ask again before accepting');
+  });
+
   it('the card says when the AI had no suggestion', async () => {
     adviceRows = [advice({ action: 'none' })];
     wrap(<AdviceCard projectId="p1" ideaId="IDEA-1" onAccept={() => {}} onOpenIdea={() => {}} />);
     expect((await screen.findByTestId('advice-none')).textContent).toContain('so it left this one to you');
+  });
+});
+
+describe('The rail card at the cap (gh-428)', () => {
+  it('says the cap is this project’s', async () => {
+    aiState = 'cap';
+    wrap(<AiRailCard idea={idea()} onOpen={() => {}} />);
+    const card = await screen.findByTestId('ai-rail-card');
+    expect(card.textContent).toContain('This project used its $1.00 daily cap.');
   });
 });
 
@@ -654,6 +715,11 @@ describe('Ask about ideas: sources, failures and starters (gh-406)', () => {
     member: 'Claude Code',
     cost: 0,
   };
+
+  it('says before the first question how many ideas one answer reads', async () => {
+    panel(vi.fn());
+    expect((await screen.findByText(/Ask about the ideas in this view/)).textContent).toContain('up to 80');
+  });
 
   it('lists ideas, tickets and Docs, says what it read and keeps the other starters', async () => {
     http.post.mockImplementation(() => ok(answer));
@@ -777,5 +843,36 @@ describe('Found by the tester (gh-406)', () => {
     expect((await screen.findByTestId('ask-answer')).textContent).toContain('plain words');
     fireEvent.keyDown(document.activeElement as Element, { key: 'Escape' });
     expect(onClose).toHaveBeenCalled();
+  });
+});
+
+describe('Ask keeps its place (gh-428)', () => {
+  it('shows the answers again after a source was opened and the panel was closed', async () => {
+    http.post.mockImplementation(() =>
+      ok({
+        member: 'Claude Code',
+        answer: 'Look at it.',
+        sources: [{ kind: 'ticket', id: 'KAN-1', title: 'Offline', status: 'done' }],
+        actions: [],
+        ideasRead: 1,
+        cost: 0.01,
+      }),
+    );
+    const left = vi.fn();
+    window.addEventListener(LEFT_ASK_EVENT, left);
+    const panel = () => (
+      <AskPanel projectId="p-ask" scope="project" onClose={() => {}} onOpenIdea={() => {}} onOpenTicket={() => {}} />
+    );
+    const { unmount } = wrap(panel());
+    fireEvent.click(await screen.findByRole('button', { name: 'What should we test next?' }));
+    const card = await screen.findByTestId('ask-answer');
+    fireEvent.click(within(card).getByRole('button', { name: 'KAN-1' }));
+    expect(left).toHaveBeenCalled();
+    expect(awayFromAsk()).toBe(true);
+    unmount();
+    // the panel reads what was kept as it opens; Idea Space then counts the person as back
+    wrap(panel());
+    expect(await screen.findByText('Look at it.')).toBeTruthy();
+    window.removeEventListener(LEFT_ASK_EVENT, left);
   });
 });

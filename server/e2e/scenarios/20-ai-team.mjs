@@ -662,7 +662,7 @@ export default {
     });
 
     await s.step('Idea Space: Ask about ideas and write the weekly digest', async () => {
-      s.server.fake({ FAKE_CLAUDE_MODE: 'assistant', FAKE_CLAUDE_ASSISTANT_TEXT: 'Ideas look fine.' });
+      s.server.fake({ FAKE_CLAUDE_MODE: 'assistant', FAKE_CLAUDE_ASSISTANT_JSON: JSON.stringify({ answer: 'Ideas look fine.' }) });
       await home(s);
       await p.getByRole('button', { name: 'Idea Space' }).click();
       await p.getByRole('button', { name: 'Ask', exact: true }).click();

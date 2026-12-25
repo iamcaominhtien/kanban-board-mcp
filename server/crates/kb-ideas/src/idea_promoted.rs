@@ -91,9 +91,12 @@ pub async fn keep_ticket_files(session: &Session, ticket: &ticket::Model) -> Res
     if matches!(promotion.workspace.as_deref(), Some("copy" | "leave")) {
         return Ok(());
     }
-    let copied = kb_board::workspace::keep_copy(session, &ticket.id, &idea.id, &ticket.id)
-        .await
-        .map_err(|error| format!("its files could not be copied to idea {} ({error}). Fix that first.", idea.id))?;
+    let copied = kb_board::workspace::keep_copy(session, &ticket.id, &idea.id, &ticket.id).await.map_err(|error| {
+        // without the system's "(os error 13)", which says nothing to a reader
+        let error = error.to_string();
+        let why = error.split(" (os error").next().unwrap_or(&error);
+        format!("its files could not be copied to idea {} ({why}). Fix that first.", idea.id)
+    })?;
     if copied > 0 {
         // read again, after the copy: an entry someone added meanwhile stays
         let Some(idea) = locked_idea_of(session, ticket).await.map_err(failed)? else { return Ok(()) };

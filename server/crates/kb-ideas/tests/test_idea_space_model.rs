@@ -224,6 +224,7 @@ fn test_assumption_records_carry_impact_status_and_test_ticket() {
             Some("They pay monthly"),
             Some("low"),
             TestTicket::Set(Some(&ticket_id)),
+            None,
             Some("user"),
         )
         .await
@@ -233,14 +234,22 @@ fn test_assumption_records_carry_impact_status_and_test_ticket() {
             (a.text.as_str(), a.impact.as_str(), a.status.as_str(), a.test_ticket_id.as_deref()),
             ("They pay monthly", "low", "testing", Some(ticket_id.as_str()))
         );
-        let failure =
-            update_assumption(&session, &idea.id, &a.id, None, None, TestTicket::Set(Some("PP-404")), Some("user"))
-                .await;
+        let failure = update_assumption(
+            &session,
+            &idea.id,
+            &a.id,
+            None,
+            None,
+            TestTicket::Set(Some("PP-404")),
+            None,
+            Some("user"),
+        )
+        .await;
         assert!(message(failure).contains("not found"));
         let failure = add_assumption(&session, &idea.id, "x", "huge", Some("user"), false).await;
         assert!(message(failure).contains("impact"));
 
-        let idea = update_assumption(&session, &idea.id, &a.id, None, None, TestTicket::Set(None), Some("user"))
+        let idea = update_assumption(&session, &idea.id, &a.id, None, None, TestTicket::Set(None), None, Some("user"))
             .await
             .expect("edited");
         assert_eq!(idea.assumption_records[0].row.test_ticket_id, None);

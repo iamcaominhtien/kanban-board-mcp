@@ -21,8 +21,10 @@ import type { Idea } from '../../types/idea';
 import { MarkdownRenderer } from '../MarkdownRenderer';
 import { useResizablePanel } from '../../hooks/useResizablePanel';
 import { PanelMaxButton, PanelResizer, panelSizing } from '../PanelResizer';
+import { useAiBoardState } from '../ai/aiUi';
 import { useToast } from '../Toast';
 import { AiSave } from './AiSave';
+import { linkOutsidePictures } from '../../utils/outsidePictures';
 import { IdeaIcon } from './ideaIcons';
 import { LineIcon, type LineIconName } from '../ui/LineIcon';
 import { openIdeaSource } from './ideaSource';
@@ -100,7 +102,10 @@ function localMidnightUtc(): string {
  * tomorrow"); null when it is on.
  */
 export function AiUnavailable({ status, onOpenSettings }: { status: IdeaAiStatus; onOpenSettings?: () => void }) {
+  const { openAiPage } = useAiBoardState();
   if (status.state === 'on') return null;
+  // a pause is lifted in Members, not in the settings of Idea Space
+  const inMembers = !!openAiPage && !!status.message?.includes('in Members');
   const title = {
     off: 'AI help is off',
     unavailable: 'AI help is not available right now',
@@ -120,10 +125,16 @@ export function AiUnavailable({ status, onOpenSettings }: { status: IdeaAiStatus
             : status.message}
         </div>
       </div>
-      {onOpenSettings && (
-        <button type="button" className="is-btn is-btn-sm" onClick={onOpenSettings}>
-          {status.state === 'cap' ? 'Change the cap' : 'Open settings'}
+      {inMembers ? (
+        <button type="button" className="is-btn is-btn-sm" onClick={() => openAiPage!()}>
+          Open Members
         </button>
+      ) : (
+        onOpenSettings && (
+          <button type="button" className="is-btn is-btn-sm" onClick={onOpenSettings}>
+            {status.state === 'cap' ? 'Change the cap' : 'Open settings'}
+          </button>
+        )
       )}
     </div>
   );
@@ -256,14 +267,22 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
   // the drafts made for a project the idea has left go: they were read with that project's Docs and tickets
   useEffect(() => {
     const stale = (t: ShapeTurn) => !!t.projectId && t.projectId !== idea.projectId;
-    if (turns.some(stale)) writeShapeTurns(qc, idea.id, (all) => all.filter((t) => !stale(t)));
+    if (turns.some(stale)) {
+      // someone else may have moved the idea: edited words do not go without a word
+      if (turns.some((t) => stale(t) && hasUnsavedEdits(t)))
+        toast.info(
+          'The idea moved to another project',
+          'The drafts read in its old project were cleared, with your edits.',
+        );
+      writeShapeTurns(qc, idea.id, (all) => all.filter((t) => !stale(t)));
+    }
     // what was asked on Keep is seen now, and belongs to the project the idea is in
     else if (turns.some((t) => t.unseen || t.projectId === undefined)) {
       writeShapeTurns(qc, idea.id, (all) =>
         all.map((t) => ({ ...t, unseen: false, projectId: t.projectId === undefined ? idea.projectId : t.projectId })),
       );
     }
-  }, [turns, idea.id, idea.projectId, qc]);
+  }, [turns, idea.id, idea.projectId, qc, toast]);
 
   // the newest message is at the bottom: a new turn or its answer is brought into view
   const newest = turns[turns.length - 1];
@@ -361,9 +380,14 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
       const drafted = (part: 'problem' | 'idea') => (turn.edit?.[part] ?? turn.result?.[part] ?? '').trim();
       // only what the page does not say yet
       const [problem, text] = [drafted('problem'), drafted('idea')].map((words) => (onPage(idea, words) ? '' : words));
-      if (!problem && !text) return Promise.resolve();
+      if (!problem && !text) {
+        toast.info('Already on the page', 'The page already says these words.');
+        return Promise.resolve();
+      }
       const page = [problem && `## Problem\n\n${problem}`, text && `## Idea\n\n${text}`].filter(Boolean).join('\n\n');
-      return apply(turn.id, 'problem', 'Could not add', () => appendToPage(edit.mutateAsync, idea, page));
+      return apply(turn.id, 'problem', 'Could not add', () =>
+        appendToPage(edit.mutateAsync, idea, linkOutsidePictures(page)),
+      );
     });
 
   const addAssumptions = (turn: ShapeTurn, indexes: number[]) =>
@@ -386,8 +410,9 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
   const addEffort = (turn: ShapeTurn) =>
     adding(turn.id, () => {
       const effort = turn.edit?.effort ?? turn.result?.effort;
+      const source = effort === turn.result?.effort ? ' (AI estimate)' : '';
       return apply(turn.id, 'effort', 'Could not save', () =>
-        edit.mutateAsync({ id: idea.id, effortGuess: `${effort} (AI estimate)`, ai: true }),
+        edit.mutateAsync({ id: idea.id, effortGuess: `${effort}${source}`, ai: true }),
       );
     });
 
@@ -428,7 +453,10 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
           disabled={posted || saving(`c${assumptionId}`) || !test.trim()}
           onClick={() =>
             void apply(turn.id, `c${assumptionId}`, 'Could not post', async () => {
-              await addComment.mutateAsync({ id: idea.id, body: `Cheapest test for “${assumption}”: ${test.trim()}` });
+              await addComment.mutateAsync({
+                id: idea.id,
+                body: linkOutsidePictures(`Cheapest test for “${assumption}”: ${test.trim()}`),
+              });
               toast.success('Posted to comments');
             })
           }
@@ -502,7 +530,7 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
           idea={idea}
           text={r.answer ?? ''}
           aiMember={r.member ?? status?.member ?? undefined}
-          onPostComment={() => addComment.mutateAsync({ id: idea.id, body: r.answer ?? '' })}
+          onPostComment={() => addComment.mutateAsync({ id: idea.id, body: linkOutsidePictures(r.answer ?? '') })}
           kept={turn.saved}
           onKeep={(change) => patch(turn.id, (t) => ({ saved: { ...t.saved, ...change } }))}
         />
@@ -622,8 +650,8 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
             <div>
               <b>This idea is not in a project</b>
               <div>
-                {runner} can still read the idea{readsDocs ? ' and workspace Docs' : ''}, but there is no repository, so
-                no effort guess. Choose a project for the full help.
+                {runner} can still read the idea{readsDocs ? ' and related tickets and Docs' : ''}, but there is no
+                repository, so no effort guess. Choose a project for the full help.
               </div>
               {onChooseProject && (
                 <button type="button" className="is-btn is-btn-sm" onClick={onChooseProject}>
@@ -830,7 +858,7 @@ export function AiRailCard({ idea, onOpen }: { idea: Idea; onOpen: () => void })
         {status.state === 'on'
           ? `Chat with ${status.runner ?? status.member ?? 'the Idea AI'} about this idea. It drafts the problem, assumptions and tests; you add what you want.`
           : status.state === 'cap'
-            ? `Idea Space used its $${status.cap.toFixed(2)} cap. Suggestions already made are still there.`
+            ? `${status.limited ? 'Ideas outside one project used their' : 'This project used its'} $${status.cap.toFixed(2)} daily cap. Suggestions already made are still there.`
             : status.message}
       </p>
       <button

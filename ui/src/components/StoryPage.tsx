@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useMembers } from '../api/members';
 import { useProjectRuns } from '../api/ai';
 import { useProject } from '../api/projects';
+import { useToggleSubTask } from '../api/tickets';
 import type { Ticket } from '../types';
 import type { AiRun } from '../types/ai';
 import { money } from './ai/aiUi';
@@ -9,6 +10,7 @@ import { MarkdownRenderer } from './MarkdownRenderer';
 import { MemberAvatar } from './MemberAvatar';
 import { buildRows } from './SubTicketsSection';
 import { TicketTypeIcon } from './icons';
+import { IdeaRail } from './ideas/IdeaRail';
 import { openTimeline } from './aiteam/timelineLink';
 import styles from './StoryPage.module.css';
 
@@ -67,6 +69,7 @@ function span(ticket: Ticket, runs: AiRun[], now: number): [number, number] | nu
  * the plan's version and edit, Decided for you, Autonomy, the token budget) went with the v1 AI Story flow.
  */
 export function StoryPage({ ticket, allTickets = [], onClose, onOpenTicket, onOpenAsTicket }: StoryPageProps) {
+  const toggleSubTask = useToggleSubTask();
   const project = useProject(ticket.projectId);
   const members = useMembers(ticket.projectId);
   const runs = useProjectRuns(ticket.projectId, { limit: 200 });
@@ -364,6 +367,8 @@ export function StoryPage({ ticket, allTickets = [], onClose, onOpenTicket, onOp
         </div>
 
         <aside className={styles.side}>
+          {/* a story promoted from an idea shows where it came from, as other tickets do */}
+          <IdeaRail ticket={ticket} onToggle={(id) => toggleSubTask.mutate({ ticketId: ticket.id, subTaskId: id })} />
           <section className={styles.panel}>
             <div className={styles.panelHead}>
               <span className={styles.idh}>Tokens and money</span>

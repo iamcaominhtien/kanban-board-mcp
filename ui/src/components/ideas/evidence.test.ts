@@ -34,6 +34,10 @@ describe('beliefText', () => {
   it('writes a sentence opener small and keeps a name', () => {
     expect(beliefText('The price table lasts')).toBe('the price table lasts');
     expect(beliefText('Claude answers in time')).toBe('Claude answers in time');
+    expect(beliefText('Showing the price helps')).toBe('showing the price helps');
+    expect(beliefText('Beijing users pay')).toBe('Beijing users pay');
+    expect(beliefText('Beijing the city will adopt it first')).toBe('Beijing the city will adopt it first');
+    expect(beliefText('Sterling Bank will buy')).toBe('Sterling Bank will buy');
     expect(beliefText('Người dùng chọn theo giá')).toBe('Người dùng chọn theo giá');
     expect(beliefText('IT signs it off')).toBe('IT signs it off');
   });
@@ -87,6 +91,8 @@ describe('webAddress', () => {
     expect(webAddress('http://localhost:8080/x')).toBe('http://localhost:8080/x');
     expect(webAddress('localhost:8080/x')).toBe('https://localhost:8080/x');
     expect(webAddress('http://wiki/page')).toBe('http://wiki/page');
+    expect(webAddress('192.168.0.4/x')).toBe('https://192.168.0.4/x');
+    expect(webAddress('v1.2')).toBeNull();
     for (const bad of ['', 'two words', 'word', 'javascript:alert(1)', 'mailto:a@b.co'])
       expect(webAddress(bad)).toBeNull();
   });

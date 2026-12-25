@@ -452,6 +452,28 @@ impl Drop for Running {
     }
 }
 
+/// How the error of a signed-out CLI starts.
+pub(crate) const SIGNED_OUT: &str = "Claude Code is signed out.";
+
+/// What is said when the CLI ended with `code` and no answer; `tail` is the end of what it printed. A signed-out CLI
+/// is named as that, with what to do, before its own words.
+fn exit_error(code: impl std::fmt::Display, tail: &str) -> String {
+    let said = if tail.is_empty() { String::new() } else { format!(": {tail}") };
+    signed_out(tail).unwrap_or_else(|| format!("Claude Code exited with code {code}{said}"))
+}
+
+/// What is said for a CLI that printed `said` when it is signed out; None for anything else.
+fn signed_out(said: &str) -> Option<String> {
+    let lower = said.to_lowercase();
+    (lower.contains("not logged in") || lower.contains("please run /login"))
+        .then(|| format!("{SIGNED_OUT} Sign it in, then try again: {said}"))
+}
+
+/// The error of an answer the CLI marked as one: its own words, or that it is signed out (it says so in an answer).
+fn answered_error(said: &str) -> String {
+    signed_out(said).unwrap_or_else(|| said.to_string())
+}
+
 /// `str(value)[:n]`.
 fn first_chars(text: &str, n: usize) -> String {
     text.chars().take(n).collect()
@@ -709,4 +731,24 @@ pub(crate) async fn finish(run_id: &str, out: &Turn) -> Result<(), DbErr> {
         events::publish_typed("ai.run", &event).await;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod exit_error_tests {
+    use super::{answered_error, exit_error};
+
+    #[test]
+    fn a_signed_out_answer_is_named_as_that() {
+        let text = answered_error("Not logged in · Please run /login");
+        assert!(text.starts_with("Claude Code is signed out."), "{text}");
+        assert_eq!(answered_error("Overloaded"), "Overloaded");
+    }
+
+    #[test]
+    fn a_signed_out_cli_is_named_as_that() {
+        let text = exit_error(1, "Not logged in. Please log in with claude auth login");
+        assert!(text.starts_with("Claude Code is signed out."), "{text}");
+        assert_eq!(exit_error(139, "Segmentation fault"), "Claude Code exited with code 139: Segmentation fault");
+        assert_eq!(exit_error(2, ""), "Claude Code exited with code 2");
+    }
 }

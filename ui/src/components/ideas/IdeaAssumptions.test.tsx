@@ -354,6 +354,21 @@ describe('writing assumptions quickly', () => {
     expect(edit()).toBeNull();
   });
 
+  it('a refused edit still says why after another tab', async () => {
+    const again = () => (cleanup(), show('assumptions', [assumption({})]));
+    h.edit.mockImplementationOnce(() => Promise.reject(refusal));
+    again();
+    click('Assumption actions');
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Edit' }));
+    const field = screen.getByRole('textbox', { name: 'Assumption text' });
+    fireEvent.change(field, { target: { value: 'People choose by habit' } });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(await screen.findByText('No')).toBeTruthy();
+    again();
+    expect(screen.getByText('No')).toBeTruthy();
+    click('Cancel');
+  });
+
   it('creates one test however fast the button is clicked', async () => {
     h.test.mockResolvedValue({ ticket: { id: 'KAN-9' } });
     show('assumptions', [assumption({})]);
@@ -535,6 +550,43 @@ describe('adding evidence', () => {
     expect(h.addEvidence).toHaveBeenCalledWith(expect.objectContaining({ ref: 'comment:c9' }));
   });
 
+  it('opens every row that has a half-written note again', () => {
+    const two = () => [assumption({}), assumption({ id: 'a2', text: 'They pay monthly' })];
+    show('assumptions', two());
+    for (const [id, words] of [
+      ['a1', 'first half'],
+      ['a2', 'second half'],
+    ]) {
+      const line = screen.getByTestId(`assumption-${id}`);
+      fireEvent.click(within(line).getByRole('button', { name: 'Open the assumption' }));
+      const forms = () => screen.queryAllByTestId('evidence-form');
+      const adds = screen.getAllByRole('button', { name: 'Add comment, file, link or sketch' });
+      fireEvent.click(adds[adds.length - 1]);
+      const form = forms()[forms().length - 1];
+      fireEvent.click(within(form).getByRole('button', { name: 'Note' }));
+      fireEvent.change(within(form).getByRole('textbox', { name: 'Note' }), { target: { value: words } });
+    }
+    cleanup();
+    show('assumptions', two());
+    expect(screen.getAllByRole<HTMLTextAreaElement>('textbox', { name: 'Note' }).map((f) => f.value)).toEqual([
+      'first half',
+      'second half',
+    ]);
+  });
+
+  it('keeps a title written for a link with no address yet, and takes the keyboard to it', async () => {
+    show('assumptions', [assumption({})]);
+    start('Link');
+    fireEvent.change(screen.getByRole('textbox', { name: 'Title' }), { target: { value: 'Price page' } });
+    fireEvent.click(
+      within(screen.getByRole('group', { name: 'Kind of evidence' })).getByRole('button', { name: 'Comment' }),
+    );
+    fireEvent.click(within(screen.getByRole('group', { name: 'On this idea' })).getByRole('button'));
+    const title = await screen.findByRole<HTMLInputElement>('textbox', { name: 'Title' });
+    expect(title.value).toBe('Price page');
+    await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe('Web address'));
+  });
+
   it('does not call a ticket gone when the server failed', () => {
     show('assumptions', [
       assumption({ testTicketId: 'KAN-500', evidence: [piece('e1', 'ticket', 'KAN-500', 'KAN-500 Old test')] }),
@@ -650,5 +702,20 @@ describe('use as evidence', () => {
     expect(flow.textContent).toContain('Diagram · on the page');
     fireEvent.click(within(quote).getByRole('button', { name: 'used by 1 assumption' }));
     expect(quote.textContent).toContain('Supports: people pay');
+  });
+
+  it('takes one piece for a double click on its ×, not the next one that moves under the pointer', async () => {
+    h.evidence = [
+      { ...PROOF[0], ids: ['e1'], assumptions: [] },
+      { ...PROOF[1], ids: ['e2'], assumptions: [] },
+    ];
+    h.delEvidence.mockResolvedValue({});
+    show('evidence', [assumption({})]);
+    const [first, second] = screen.getAllByRole('listitem');
+    fireEvent.click(within(first).getByRole('button', { name: /^Remove / }));
+    await waitFor(() => expect(h.delEvidence).toHaveBeenCalledTimes(1));
+    fireEvent.click(within(second).getByRole('button', { name: /^Remove / }));
+    await Promise.resolve();
+    expect(h.delEvidence).toHaveBeenCalledTimes(1);
   });
 });

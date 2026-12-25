@@ -10,7 +10,7 @@ vi.mock('./IdeaPage', () => ({ IdeaPage: () => null }));
 import type { IdeaRow, IdeaStage } from '../../types/idea';
 import type { Project } from '../../types';
 import { ToastProvider } from '../Toast';
-import { IdeaSpace, loadScope } from './IdeaSpace';
+import { IdeaSpace, carryScope, loadScope } from './IdeaSpace';
 
 const projects: Project[] = [
   { id: 'p1', name: 'Kanban Board', prefix: 'KAN', color: '#AACC2E', ticketCounter: 0 },
@@ -102,12 +102,24 @@ describe('where Idea Space opens', () => {
     expect(screen.getByTestId('idea-switcher').textContent).toContain('Kanban Board');
   });
 
+  it('opens on the ideas with no project when there is no project at all', () => {
+    expect(loadScope('')).toEqual({ scope: 'none' });
+  });
+
   it('remembers All projects until the current project changes', () => {
     open('p1');
     pickScope(/^All projects/);
     cleanup();
     expect(loadScope('p1')).toEqual({ scope: 'all' });
     expect(loadScope('p2')).toEqual({ scope: 'project', projectId: 'p2' });
+  });
+
+  it('keeps All projects when a test ticket of another project is opened from here', () => {
+    open('p1');
+    pickScope(/^All projects/);
+    cleanup();
+    carryScope('p1', 'p2');
+    expect(loadScope('p2')).toEqual({ scope: 'all' });
   });
 
   it('ignores the scope an older version saved', () => {

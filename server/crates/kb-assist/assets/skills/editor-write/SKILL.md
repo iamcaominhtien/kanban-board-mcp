@@ -5,7 +5,7 @@ description: AI in an editor: write, rewrite, continue, shorten, expand, fix, tr
 
 # editor-write
 
-Input: `surface` (where the editor is: ticket_description, comment, docs_page, idea…), `action` (write | rewrite | continue | shorten | expand | fix | translate | list_criteria | summarise | custom), `selection`, `before` and `after` (the text around the cursor), `prompt` (the person's instruction), `language`, and the thing the editor belongs to (`ticket_id` / `doc_id` / `idea_id`; read it with the board tools when include says so).
+Input: `surface` (where the editor is: ticket_description, comment, docs_page, idea…), `action` (write | rewrite | continue | shorten | expand | fix | translate | list_criteria | summarise | custom), `selection`, `before` and `after` (the text around the cursor), `prompt` (the person's instruction), `language`, and the thing the editor belongs to (`ticket_id` / `doc_id`; read it with the board tools when include says so).
 Produce only the text to insert or to replace the selection with, in the editor's Markdown, in the same voice as the surrounding text; no preamble, no explanation. `list_criteria`: one acceptance criterion per line as a Markdown list.
 Answer with JSON: {"text": "..."}
 

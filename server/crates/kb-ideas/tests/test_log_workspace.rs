@@ -190,6 +190,11 @@ async fn saving_to_the_workspace_stays_inside_the_folder_and_never_replaces_unas
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "two");
     assert_eq!(std::fs::read_dir(folder.join("research")).unwrap().count(), 1, "no part file is left");
 
+    // a name the file system refuses is said in words, not as its error code
+    let long = mia.post(&save, json!({"path": format!("{}.md", "n".repeat(300)), "content": "x"})).await;
+    assert_eq!(long.status, 400, "{}", long.text());
+    assert!(long.text().contains("the name is too long") && !long.text().contains("os error"), "{}", long.text());
+
     #[cfg(unix)]
     {
         let outside = s.dir().join("outside");

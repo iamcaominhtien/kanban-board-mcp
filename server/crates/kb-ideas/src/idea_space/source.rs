@@ -41,14 +41,23 @@ async fn place_url(session: &Session, source: &str, reference: &Value) -> Result
 pub async fn source_line(session: &Session, idea: &idea_ticket::Model) -> Result<Option<String>, Error> {
     let reference = json_or(&idea.source_ref, json!({}));
     let text = |key: &str| get(&reference, key).as_str().filter(|v| !v.is_empty());
-    let name = text("label").or_else(|| text("id")).map(plain);
-    let linked = match (&name, place_url(session, &idea.source, &reference).await?) {
+    // the id of a Docs page says nothing to a reader; a ticket key does
+    let on_doc = idea.source == "doc" || text("place") == Some("doc");
+    // a Doc that was not on screen has its id for a label
+    let label = text("label").filter(|label| !on_doc || Some(*label) != text("id")).map(plain);
+    let name = label.clone().or_else(|| text("id").filter(|_| !on_doc).map(plain));
+    let linked = match (name, place_url(session, &idea.source, &reference).await?) {
         (Some(name), Some(url)) => Some(format!("[{name}]({url})")),
-        _ => name,
+        (None, Some(url)) => Some(format!("[a Doc]({url})")),
+        (name, None) => name,
     };
     let author = idea.created_by.as_deref().filter(|a| !a.is_empty() && *a != "user").map(plain);
     let place = match idea.source.as_str() {
-        "doc" => Some(linked.map_or_else(|| "from a Doc".to_string(), |doc| format!("from Doc “{doc}”"))),
+        "doc" => Some(match linked {
+            Some(doc) if label.is_some() => format!("from Doc “{doc}”"),
+            Some(doc) => format!("from {doc}"),
+            None => "from a Doc".to_string(),
+        }),
         "comment" => {
             Some(linked.map_or_else(|| "from a comment".to_string(), |place| format!("from a comment in {place}")))
         }

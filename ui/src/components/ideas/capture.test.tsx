@@ -190,6 +190,14 @@ describe('Make idea', () => {
     expect(dialog().textContent).toContain(TEXT);
   });
 
+  it('leaves the keyboard in the text the idea was made from', async () => {
+    show();
+    highlight(screen.getByText(TEXT));
+    fireEvent.click(await screen.findByTestId('make-idea'));
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByText(TEXT)));
+  });
+
   it('keeps the quote and a way back to it', async () => {
     show();
     highlight(screen.getByText(TEXT));

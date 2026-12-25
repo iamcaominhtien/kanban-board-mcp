@@ -34,10 +34,12 @@ export function usePageCount(editor: Editor | null): { words: number; minutes: n
       t = setTimeout(measure, 300);
     };
     measure();
-    editor.on('update', later);
+    // a text that came from outside (not an edit, so no 'update') counts too
+    const changed = ({ transaction }: { transaction: { docChanged: boolean } }) => transaction.docChanged && later();
+    editor.on('transaction', changed);
     return () => {
       if (t) clearTimeout(t);
-      editor.off('update', later);
+      editor.off('transaction', changed);
     };
   }, [editor]);
   return count;
