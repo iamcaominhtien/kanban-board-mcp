@@ -29,6 +29,7 @@ const {
   shouldWriteSetupFlag,
   terminateBackendProcess,
   writePreferences,
+  askBeforeLosingDrafts,
 } = require('./main-helpers');
 
 // Profiler records timestamps for each startup milestone.
@@ -204,6 +205,7 @@ function createWindow() {
   };
   const wireChildWindow = (win) => {
     docsWindows.add(win);
+    win.webContents.on('will-prevent-unload', askBeforeLosingDrafts(dialog, win));
     win.on('closed', () => docsWindows.delete(win));
     // Child Docs / Workspace windows can pop out further child windows, focus the main window for board links,
     // or open external web links in the OS browser
@@ -232,6 +234,7 @@ function createWindow() {
     return { action: 'deny' };
   });
   mainWindow.webContents.on('did-create-window', wireChildWindow);
+  mainWindow.webContents.on('will-prevent-unload', askBeforeLosingDrafts(dialog, mainWindow));
 
   mainWindow.webContents.on('will-navigate', (event, url) => {
     const allowed = url.startsWith('file://') || url.startsWith('http://127.0.0.1:');
@@ -656,7 +659,8 @@ app.on('window-all-closed', () => {
   if (!exportArgs && process.platform !== 'darwin') app.quit();
 });
 
-app.on('before-quit', () => {
+// Not `before-quit`: a window may still be asking whether to stay, and the server must answer it if it does
+app.on('will-quit', () => {
   if (notifier) notifier.stop();
   if (powerKeeper) powerKeeper.stop();
   if (terminateBackendProcess(backendProcess)) {

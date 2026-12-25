@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within, renderHook } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ideaKeys } from '../../api/ideas';
@@ -8,7 +8,7 @@ import { ToastProvider } from '../Toast';
 import { evidenceTitle } from './evidence';
 import { IdeaLog } from './IdeaLog';
 import { attachmentLink, plainText } from './logText';
-import { forgetDrafts } from './useDraft';
+import { forgetDrafts, useDraft } from './useDraft';
 
 const state = vi.hoisted(() => ({
   me: 'user',
@@ -184,12 +184,21 @@ describe('what an entry links to', () => {
     box.textContent = 'not saved yet';
     fireEvent.input(box);
     expect(leaving()).toBe(true);
-    // the desktop window would refuse to close without a word
+    // the desktop window holds too: its shell asks Leave or Stay (desktop/main.js)
     window.electronAPI = { openPath: vi.fn() } as unknown as typeof window.electronAPI;
-    expect(leaving()).toBe(false);
+    expect(leaving()).toBe(true);
     window.electronAPI = undefined;
     forgetDrafts();
     expect(leaving()).toBe(false);
+  });
+
+  it('holds a reload back for a comment or an assumption being written', () => {
+    const { result } = renderHook(() => useDraft('comment:IDEA-1'));
+    act(() => result.current[1]('half a comment'));
+    const event = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+    forgetDrafts();
   });
 
   it('does not hold a reload back for a kind picked and nothing written', async () => {

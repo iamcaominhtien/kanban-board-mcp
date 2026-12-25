@@ -22,7 +22,6 @@ import { LineIcon } from '../ui/LineIcon';
 import { RowMenu } from './RowMenu';
 import { Skeleton, StateCard, VIEWER_WRITE_NOTE, storyTime } from './ideaShared';
 import { IdeaIcon, type IdeaIconName } from './ideaIcons';
-import { isDesktop } from '../preview/desktop';
 import { attachmentLink, plainText } from './logText';
 import { useMayChangeWords } from './ideaRights';
 import { draftKeys, readDraft, useDraft } from './useDraft';
@@ -148,10 +147,11 @@ const FIELDS = ['body', 'kind', 'attachments'] as const;
 const fieldsOf = (e: EntryFields): EntryFields => ({ body: e.body, kind: e.kind, attachments: e.attachments });
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
-/** Whether the log holds words that only the page has: a reload would take them. */
-function unsavedLogWords(): boolean {
+/** Whether words were typed that only this window has: a reload or closing it would take them. */
+function unsavedWords(): boolean {
   return draftKeys().some((key) => {
-    if (key.startsWith('log:')) return true;
+    // a comment, an assumption, or a note or link being attached as evidence
+    if (/^(log|comment|assumption):/.test(key) || /^evidence:.*:(text|title)$/.test(key)) return true;
     // a kind or an assumption picked is no work to lose; a file waiting to be added is
     if (key.startsWith('log-meta:')) return (JSON.parse(readDraft(key)) as EntryFields).attachments.length > 0;
     if (!key.startsWith('log-edit:')) return false;
@@ -162,8 +162,8 @@ function unsavedLogWords(): boolean {
 
 // for the life of the app: the draft outlives the tab it was written in
 window.addEventListener('beforeunload', (event) => {
-  // the desktop app asks no question here: a held unload would only keep its window from closing, without a word
-  if (isDesktop() || !unsavedLogWords()) return;
+  // the desktop app asks its own question when the unload is held (desktop/main.js)
+  if (!unsavedWords()) return;
   event.preventDefault();
   event.returnValue = '';
 });
