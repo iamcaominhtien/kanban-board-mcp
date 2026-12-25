@@ -38,6 +38,7 @@ Idea Space is rebuilt. Read **Upgrading** first if you already use it or if your
 - A ticket key inside an AI answer is written as text and still opens the ticket.
 
 ### Fixed
+- A linked picture no longer loses its address when its page is edited: the address is shown on a line under the picture.
 - **The ticket description editor no longer deletes sketches, diagrams and canvases** when you edit around them.
 - A crafted address in a description can no longer run a script when the editor opens.
 - Text is no longer lost from: a description or a page with an HTML comment or an unclosed `<!--`, numbered task lists and the code under them, two people editing one idea page, a reload while something was still being saved, and a failed comment.
