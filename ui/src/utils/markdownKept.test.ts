@@ -107,3 +107,10 @@ describe("a save of an idea's page keeps what somebody wrote", () => {
     }
   });
 });
+
+describe('a callout with a title (gh-428)', () => {
+  it('keeps the title on the marker line through a ticket description', () => {
+    for (const md of ['> [!WARNING] Watch out\n> the bill', '> [!NOTE] Title only']) expect(ticket(md)).toBe(md);
+    expect(ticket('> [!NOTE]\n> x')).toBe('> [!NOTE]\n> x');
+  });
+});

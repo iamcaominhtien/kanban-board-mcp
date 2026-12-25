@@ -311,6 +311,23 @@ export interface RemarkDocsOptions {
   done?: (seen: Map<string, number>) => void;
 }
 
+/** Splits the first paragraph of a quote at its first soft line break. */
+function partAtFirstBreak(quote: MdNode) {
+  const para = quote.children?.[0];
+  const parts = para?.children;
+  const at = parts?.findIndex((c) => c.type === 'text' && c.value?.includes('\n')) ?? -1;
+  if (!para || !parts || at < 0) return;
+  const text = parts[at].value ?? '';
+  const cut = text.indexOf('\n');
+  const title = [...parts.slice(0, at), { type: 'text', value: text.slice(0, cut) } as MdNode];
+  const body = [{ type: 'text', value: text.slice(cut + 1) } as MdNode, ...parts.slice(at + 1)];
+  quote.children = [
+    { ...para, children: title },
+    { type: 'paragraph', children: body },
+    ...(quote.children ?? []).slice(1),
+  ] as MdNode[];
+}
+
 /** Remark plugin: mark `> [!KIND]` callouts, add heading ids and render `==highlights==`. */
 export function remarkDocs(options?: RemarkDocsOptions) {
   return (tree: MdNode) => {
@@ -328,10 +345,13 @@ export function remarkDocs(options?: RemarkDocsOptions) {
       } else if (node.type === 'blockquote') {
         const para = node.children?.[0];
         const first = para?.type === 'paragraph' ? para.children?.[0] : undefined;
-        const m = first?.type === 'text' ? first.value?.match(/^\[!(\w+)\]\s*/) : null;
+        const m = first?.type === 'text' ? first.value?.match(/^\[!(\w+)\][ \t]*/) : null;
         if (m && para && first && CALLOUT_KINDS[m[1].toLowerCase()]) {
-          first.value = (first.value ?? '').slice(m[0].length);
+          const titled = !/^(?:\n|$)/.test((first.value ?? '').slice(m[0].length));
+          first.value = (first.value ?? '').slice(m[0].length).replace(/^\n/, '');
           if (!first.value && para.children) para.children.shift();
+          // a title on the marker line stands on a line of its own
+          if (titled) partAtFirstBreak(node);
           node.data = {
             ...node.data,
             hProperties: { ...node.data?.hProperties, dataCallout: CALLOUT_KINDS[m[1].toLowerCase()] },

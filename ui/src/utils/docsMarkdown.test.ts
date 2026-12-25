@@ -1,3 +1,4 @@
+import { remarkDocs } from './docsMarkdown';
 import { describe, expect, it } from 'vitest';
 import { internalPageLink, isDetectedTicket, linkifyDocs, pageRefKey, parseDocRef, REF_SCHEME } from './docsMarkdown';
 
@@ -72,5 +73,19 @@ describe('isDetectedTicket', () => {
   it('is text until the server and the projects have answered', () => {
     expect(isDetectedTicket('KAN-999', undefined, prefixes)).toBe(false);
     expect(isDetectedTicket('KAN-999', 'missing', undefined)).toBe(false);
+  });
+});
+
+describe('a callout title when it is read (gh-428)', () => {
+  const text = (v: string) => ({ type: 'text', value: v });
+  const quote = (v: string) => ({ type: 'blockquote', children: [{ type: 'paragraph', children: [text(v)] }] });
+  const lines = (v: string) => {
+    const tree = { type: 'root', children: [quote(v)] };
+    remarkDocs()(tree);
+    return tree.children[0].children.map((p) => p.children.map((c) => c.value).join(''));
+  };
+  it('stands apart from the text under it', () => {
+    expect(lines('[!NOTE] Title\nbody')).toEqual(['Title', 'body']);
+    expect(lines('[!NOTE]\none\ntwo')).toEqual(['one\ntwo']);
   });
 });

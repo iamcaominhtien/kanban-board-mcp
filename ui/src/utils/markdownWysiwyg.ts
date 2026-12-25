@@ -630,7 +630,7 @@ export function markdownToHtml(md: string): string {
         const bodyParas = [...(first ? [first] : []), ...paras.slice(1)];
         // the word it was written with (NOTE, IMPORTANT), which the editor draws as one of its own kinds
         htmlParts.push(
-          `<blockquote data-callout="${kind}" data-marker="${callout[1].toUpperCase()}">${(bodyParas.length ? bodyParas : ['']).map((p) => `<p>${p || '<br>'}</p>`).join('')}</blockquote>`,
+          `<blockquote data-callout="${kind}" data-marker="${callout[1].toUpperCase()}"${callout[2] ? ' data-titled="true"' : ''}>${(bodyParas.length ? bodyParas : ['']).map((p) => `<p>${p || '<br>'}</p>`).join('')}</blockquote>`,
         );
         continue;
       }
@@ -957,7 +957,10 @@ export function htmlToMarkdown(root: HTMLElement): string {
             .replace(/\n\n+/g, '\n');
           const written = el.getAttribute('data-marker') ?? '';
           const marker = written && calloutKind(written) === calloutType ? written : calloutType.toUpperCase();
-          return [`> [!${marker}]`, ...body.split('\n').map((l) => (l ? `> ${l}` : '>'))].join('\n') + '\n\n';
+          const lines = body.split('\n');
+          // a title stays on the marker line, where it was written
+          const title = el.getAttribute('data-titled') && lines[0] ? ` ${lines.shift()}` : '';
+          return [`> [!${marker}]${title}`, ...lines.map((l) => (l ? `> ${l}` : '>'))].join('\n') + '\n\n';
         }
         const inner = hasBlockChild(el)
           ? serializeMixed(el).trim().replace(/\n\n+/g, '\n\n')
