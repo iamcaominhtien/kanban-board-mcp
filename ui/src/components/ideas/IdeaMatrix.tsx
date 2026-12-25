@@ -1,14 +1,23 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ideaRuleError, useEditAssumption } from '../../api/ideas';
 import type { AssumptionImpact, AssumptionState, IdeaAssumption, IdeaRow, IdeaStage } from '../../types/idea';
+import { STAGE_LABELS } from '../../types/idea';
 import { useToast } from '../Toast';
 import { AssumptionStatus, EvidenceSummary, TicketMiniCard } from './ideaCards';
 import { IdeaIcon } from './ideaIcons';
 import { NoMatch } from './IdeaList';
 
 const IMPACT_Y: Record<AssumptionImpact, number> = { high: 0.82, medium: 0.6, low: 0.22 };
-/** One colour per idea. No red: a red dot always means disproved. */
-const PALETTE = ['#2f6fb0', '#e2793d', '#6d5dd3', '#2e6f40', '#b4791e', '#8a5a9e', '#3a8f8f', '#6b7a70'];
+/** A dot has the colour of its idea's stage, as the matrix board draws it. No red: a red dot always means disproved. */
+const STAGE_DOTS: Record<IdeaStage, string> = {
+  inbox: '#b4791e',
+  exploring: '#2f6fb0',
+  ready: '#2e6f40',
+  building: '#e8861a',
+  parked: '#9aa8a0',
+  shipped: '#6d5dd3',
+  archived: '#9aa8a0',
+};
 const DISPROVED = '#c4432a';
 
 interface Dot {
@@ -194,7 +203,7 @@ export function IdeaMatrix({ ideas, stage, initialDot, filtered, onClear, onOpen
           assumption: a,
           x: evidenceStrength(a.state, a.evidence.length, offset),
           y: IMPACT_Y[a.impact] + offset / 2,
-          color: PALETTE[n % PALETTE.length],
+          color: STAGE_DOTS[idea.stage],
           label: a.state === 'disproved' ? `${a.text} (disproved)` : a.text,
           first: a.state === 'disproved',
         });
@@ -296,6 +305,11 @@ export function IdeaMatrix({ ideas, stage, initialDot, filtered, onClear, onOpen
             <p className="is-matrix-text">{current.assumption.text}</p>
             <div className="is-muted">Idea: {current.idea.title}</div>
             <dl className="is-dl">
+              <dt>Stage</dt>
+              <dd>
+                {/* also in words: the dot's colour alone says little in Black & white */}
+                <b>{STAGE_LABELS[current.idea.stage]}</b>
+              </dd>
               <dt>Impact if wrong</dt>
               <dd>
                 <b>{current.assumption.impact[0].toUpperCase() + current.assumption.impact.slice(1)}</b>
@@ -338,8 +352,8 @@ export function IdeaMatrix({ ideas, stage, initialDot, filtered, onClear, onOpen
           </>
         ) : (
           <div className="is-muted">
-            Pick a dot to see what the assumption is, how it is being tested and which idea it belongs to. The dots of
-            one idea share a colour; a red one is disproved.
+            Pick a dot to see what the assumption is, how it is being tested and which idea it belongs to. A dot has the
+            colour of its idea’s stage; a red one is disproved.
           </div>
         )}
       </aside>

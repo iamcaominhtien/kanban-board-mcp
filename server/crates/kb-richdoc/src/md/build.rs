@@ -466,7 +466,11 @@ impl Builder<'_> {
             }
             Block::Hr { .. } => vec![node("horizontalRule", None, None)],
             Block::Blockquote { tokens, .. } => {
-                let c = self.parse_tokens(tokens, true);
+                let mut c = self.parse_tokens(tokens, true);
+                // a quote must hold a block: an empty one (`> `) would give a page that cannot be saved
+                if c.is_empty() {
+                    c.push(paragraph(Vec::new()));
+                }
                 vec![node("blockquote", None, Some(c))]
             }
             Block::Callout { kind, tokens, .. } => {

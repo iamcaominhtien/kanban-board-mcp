@@ -61,9 +61,12 @@ pub async fn save(session: &Session, canvas_id: &str, args: SaveArgs) -> Result<
     let read = c.clone();
     member_role(session, &c).await?;
     let mut doc = read_doc(&c.id)?;
+    // frames and page tabs that this save removes are listed under "Recently deleted"
+    let before = (!args.remove.is_empty()).then(|| doc.clone());
     let actor = activity::current_actor();
     let new_rev = i64::from(c.rev) + 1;
     let mut conflicts: Vec<String> = Vec::new();
+    let mut taken_arrows: Vec<Value> = Vec::new();
     let mut changed = 0u32;
     let id_form = |prefix: &str| Regex::new(&format!("^{prefix}_[0-9a-f]{{8}}$")).expect("static pattern");
 
@@ -92,6 +95,21 @@ pub async fn save(session: &Session, canvas_id: &str, args: SaveArgs) -> Result<
                 continue;
             }
             let src_rev_set = src.get("rev").is_some_and(|r| !r.is_null());
+            // naming a deleted frame or page tab again (undoing the delete) brings it back with its content
+            // ("Replace theirs" over a delete does the same)
+            if (!src_rev_set || args.force) && matches!(key.as_str(), "boards" | "pages") {
+                if let Some(deleted::Taken { mut item, place, arrows }) = deleted::take(&mut doc, key, &item_id) {
+                    taken_arrows.extend(arrows);
+                    let end = list(&doc, key).len();
+                    let at = place.map_or(end, |p| p.min(end));
+                    list_mut(&mut doc, key).insert(at, Value::Object(item.clone()));
+                    apply(&doc, key, &mut item, src, &actor)?;
+                    item.insert("rev".into(), json!(new_rev));
+                    list_mut(&mut doc, key)[at] = Value::Object(item);
+                    changed += 1;
+                    continue;
+                }
+            }
             if key == "boards" {
                 if src_rev_set {
                     // it was there when the editor loaded it, and somebody deleted it: a conflict, not a refusal
@@ -111,6 +129,16 @@ pub async fn save(session: &Session, canvas_id: &str, args: SaveArgs) -> Result<
                 continue;
             }
             let id = if id_form(prefix).is_match(&item_id) { item_id } else { new_id(prefix) };
+            // an arrow to a frame somebody else has just deleted waits with that frame instead of failing the save
+            if key == "arrows" {
+                let mut arrow = clean_arrow(src, None);
+                arrow.insert("id".into(), json!(id));
+                arrow.insert("rev".into(), json!(new_rev));
+                if deleted::hold_arrow(&mut doc, &Value::Object(arrow)) {
+                    changed += 1;
+                    continue;
+                }
+            }
             let mut item = Map::new();
             item.insert("id".into(), json!(id));
             // `doc[key].append(item)` comes before `_apply`: the item is in the doc while its fields are checked
@@ -165,11 +193,23 @@ pub async fn save(session: &Session, canvas_id: &str, args: SaveArgs) -> Result<
         changed += 1;
     }
 
+    // an arrow that left with a frame now brought back, but whose other end is still away, waits with that end
+    for arrow in &taken_arrows {
+        let id = arrow.get("id").and_then(Value::as_str).unwrap_or("");
+        // (one the person never saw, drawn just before the delete, comes back here)
+        if find(list(&doc, "arrows"), id).is_none() {
+            deleted::rejoin(&mut doc, arrow, new_rev);
+        }
+    }
     if !conflicts.is_empty() {
         return Err(conflict(&c, &conflicts).into());
     }
-
+    deleted::settle(&mut doc, new_rev);
+    // drops the arrows that lost an end, which `record` then lists with what took that end away
     check_doc(&mut doc)?;
+    if let Some(before) = &before {
+        deleted::record(&mut doc, before, &args.remove);
+    }
     let removed_boards: Vec<String> = args.remove.iter().filter(|i| i.starts_with("b_")).cloned().collect();
     if !removed_boards.is_empty() {
         canvas_locks::release_all(&c.id, Some(&removed_boards));
@@ -185,10 +225,8 @@ pub async fn save(session: &Session, canvas_id: &str, args: SaveArgs) -> Result<
         session.commit().await?;
         if args.checkpoint {
             versions::version(session, &mut c, "done", args.name.as_deref(), args.note.as_deref(), None).await?;
-        } else if c.page_id.as_deref().is_some_and(|p| !p.is_empty())
-            && versions::older_than(versions::last_version_time(session, &c.id).await?.as_deref(), AUTO_VERSION_SECONDS)
-        {
-            versions::version(session, &mut c, "auto", None, None, None).await?;
+        } else {
+            versions::auto_version(session, &mut c).await?;
         }
         session.commit().await?;
     }
@@ -198,7 +236,7 @@ pub async fn save(session: &Session, canvas_id: &str, args: SaveArgs) -> Result<
     let mut out = Map::new();
     out.insert("rev".into(), json!(c.rev));
     out.insert("version".into(), json!(c.version));
-    out.insert("doc".into(), Value::Object(doc));
+    out.insert("doc".into(), Value::Object(deleted::without(doc)));
     out.insert("saved".into(), json!(changed));
     Ok(out)
 }

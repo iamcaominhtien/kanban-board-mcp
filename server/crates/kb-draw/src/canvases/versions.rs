@@ -139,6 +139,17 @@ pub fn describe_changes(ch: &Value, names: &[(String, String)]) -> String {
     parts.join(", ")
 }
 
+/// Make a version of a canvas that is a Docs page when the last one is older than ten minutes, and commit it.
+pub async fn auto_version(session: &Session, c: &mut canvas::Model) -> Result<()> {
+    if c.page_id.as_deref().is_some_and(|p| !p.is_empty())
+        && older_than(last_version_time(session, &c.id).await?.as_deref(), AUTO_VERSION_SECONDS)
+    {
+        version(session, c, "auto", None, None, None).await?;
+        session.commit().await?;
+    }
+    Ok(())
+}
+
 /// Freeze the current file as the next version (the row is written; the caller commits).
 pub async fn version(
     session: &Session,
@@ -150,7 +161,7 @@ pub async fn version(
 ) -> Result<canvas_version::Model> {
     // the caller has stored every other change to `c`: from here only the version number changes
     let read = c.clone();
-    let doc = read_doc(&c.id)?;
+    let doc = deleted::without(read_doc(&c.id)?);
     let prev = latest_version(session, &c.id).await?;
     let old: Option<Doc> = match &prev {
         Some(p) => match pyjson::loads(&p.doc) {
@@ -277,29 +288,67 @@ pub async fn make_version(
     Ok(version_out(&v, false))
 }
 
-/// Restore a version. Restoring makes a *new* version; nothing is lost. Fails with 403 for viewers and 423
-/// `board_locked` while somebody is editing a frame.
+/// Restore a version. The canvas as it is now is kept as a version first and restoring makes a *new* version, so
+/// nothing is lost. Fails with 403 for viewers and 423 `board_locked` while somebody else is editing a frame; the
+/// caller's own locks are let go.
 pub async fn restore_version(session: &Session, canvas_id: &str, n: i32) -> Result<Map<String, Value>> {
     let _guard = serial(canvas_id).await;
     let mut c = get_row(session, canvas_id, false).await?;
-    let read = c.clone();
     member_role(session, &c).await?;
+    let actor = activity::current_actor();
     let live = canvas_locks::locks_of(&c.id);
-    if let Some(first) = live.first() {
-        return Err(DocsError::new(
-            423,
-            "board_locked",
-            format!(
-                "{} is editing a frame. Restore once they save or leave.",
-                kb_base::pyjson::py_str(first.get("holder").unwrap_or(&Value::Null))
-            ),
-        )
-        .with("locks", Value::Array(live.into_iter().map(Value::Object).collect()))
-        .into());
+    if live.iter().any(|lock| lock.get("holder").and_then(Value::as_str) != Some(actor.as_str())) {
+        return Err(DocsError::new(423, "board_locked", "Someone is editing a frame. Try again when they finish.")
+            .with("locks", Value::Array(live.into_iter().map(Value::Object).collect()))
+            .into());
     }
+    canvas_locks::release_all(&c.id, None);
     let old = pyjson::loads(&get_version_row(session, canvas_id, n).await?.doc).unwrap_or(Value::Null);
-    let mut doc = normalize(old)?;
+    let mut doc = deleted::without(normalize(old)?);
+    // what was deleted stays listed, unless the version brings it back
+    let current = read_doc(&c.id)?;
+    let mut kept: Vec<Value> = Vec::new();
+    // entries whose item the version brings back: what left with it is put back once the list is complete
+    let mut leftovers: Vec<&Value> = Vec::new();
+    for e in list(&current, deleted::KEY) {
+        let id = e.get("item").and_then(|i| i.get("id")).and_then(Value::as_str).unwrap_or("");
+        if find(list(&doc, "boards"), id).is_some() {
+            leftovers.push(e);
+            continue;
+        }
+        if find(list(&doc, "pages"), id).is_some() {
+            // the tab is back, but not necessarily every frame that was deleted with it
+            let own = deleted::unpack(&doc, e, deleted::Leftovers::WithFirstFrame);
+            if own.is_empty() {
+                leftovers.push(e);
+            }
+            kept.extend(own);
+        } else {
+            kept.push(e.clone());
+        }
+    }
+    let latest = latest_version(session, &c.id).await?;
+    let now_doc = Value::Object(deleted::without(current.clone()));
+    if latest.is_none_or(|v| !pyjson::loads(&v.doc).is_some_and(|d| py_eq(&d, &now_doc))) {
+        version(session, &mut c, "before_restore", None, Some(&format!("Before restoring version {n}")), None).await?;
+        session.commit().await?;
+    }
+    let read = c.clone();
     let new_rev = c.rev + 1;
+    // a frame whose content the restore changes is no longer the work of whoever wrote it first
+    for b in list_mut(&mut doc, "boards") {
+        // the person who restores has chosen what the frames show: no AI change is left to point out
+        if let Some(m) = b.as_object_mut() {
+            m.shift_remove("ai_changed");
+        }
+        let id = b.get("id").and_then(Value::as_str).unwrap_or("").to_string();
+        let now = find(list(&current, "boards"), &id).map(|at| &list(&current, "boards")[at]);
+        if let Some(content) = b.get_mut("content").and_then(Value::as_object_mut) {
+            if now.and_then(|n| n.get("content")).and_then(|c| c.get("rev")) != content.get("rev") {
+                content.shift_remove("by");
+            }
+        }
+    }
     for k in save::KINDS.iter().map(|(k, _)| *k) {
         for item in list_mut(&mut doc, k) {
             if let Value::Object(m) = item {
@@ -309,6 +358,14 @@ pub async fn restore_version(session: &Session, canvas_id: &str, n: i32) -> Resu
         }
     }
     c.rev = new_rev - 1;
+    if !kept.is_empty() {
+        doc.insert(deleted::KEY.into(), Value::Array(kept));
+    }
+    // frames and page tabs the version does not have can be brought back one by one
+    deleted::record(&mut doc, &current, &[]);
+    for e in leftovers {
+        deleted::put_back_leftovers(&mut doc, e, i64::from(new_rev));
+    }
     touch(&mut c, &doc);
     write_doc(&c.id, &doc)?;
     c = persist(session, &read, &c).await?;

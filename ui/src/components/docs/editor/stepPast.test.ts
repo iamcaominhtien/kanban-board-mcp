@@ -1,7 +1,7 @@
 import { Schema } from '@tiptap/pm/model';
 import { EditorState, NodeSelection, TextSelection } from '@tiptap/pm/state';
 import { describe, expect, it } from 'vitest';
-import { pastBlock } from './stepPast';
+import { pastBlock, pastePast } from './stepPast';
 
 const schema = new Schema({
   nodes: {
@@ -36,5 +36,25 @@ describe('pastBlock: a letter typed on a selected drawing does not replace it', 
   it('leaves selected text to the editor', () => {
     const doc = schema.node('doc', null, [p('abc')]);
     expect(pastBlock(EditorState.create({ doc, selection: TextSelection.create(doc, 1, 3) }))).toBeNull();
+  });
+});
+
+describe('pastePast: pasting with a drawing selected does not replace it (K14)', () => {
+  const selected = () => {
+    const doc = schema.node('doc', null, [p('a'), sketch, p('b')]);
+    return EditorState.create({ doc, selection: NodeSelection.create(doc, 3) });
+  };
+
+  it('puts the paste under the drawing, in a page and in a Docs editor', () => {
+    for (const bare of [true, false]) {
+      const state = selected();
+      const after = state.apply(pastePast(state, bare)!);
+      expect(lines(after.apply(after.tr.insertText('pasted')))).toEqual(['a', 'sketch', 'pasted', 'b']);
+    }
+  });
+
+  it('leaves a text selection to the paste', () => {
+    const doc = schema.node('doc', null, [p('abc')]);
+    expect(pastePast(EditorState.create({ doc, selection: TextSelection.create(doc, 1, 3) }), true)).toBeNull();
   });
 });

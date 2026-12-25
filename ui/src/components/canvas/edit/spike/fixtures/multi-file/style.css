@@ -1,0 +1,7 @@
+body { margin: 0; font-family: system-ui, sans-serif; background: #eef3ef; color: #1e2a22; }
+.bar { display: flex; justify-content: space-between; padding: 12px 24px; background: #fff; }
+main { padding: 24px; }
+.t { font-size: 32px; margin: 0 0 12px; }
+.row { display: flex; gap: 12px; margin-bottom: 20px; }
+.card { flex: 1; padding: 24px; background: #fff; border: 1px solid #dce6df; border-radius: 10px; }
+.primary { padding: 10px 18px; border: 0; border-radius: 8px; background: #2e6f40; color: #fff !important; }

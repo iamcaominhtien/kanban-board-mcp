@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   canvasDownloadUrl,
   canvasFailure,
   canvasKeys,
   compareVersions,
-  fetchVersion,
   nameVersion,
   restoreVersion,
   sourceDiff,
@@ -15,298 +15,462 @@ import {
   type CompareRow,
 } from '../../api/canvases';
 import { absoluteTime, actorName, relativeTime } from '../../utils/relativeTime';
-import { useToast } from '../Toast';
 import { BoardFrame } from './BoardFrame';
-import { CanvasIcon } from './CanvasIcon';
-import { CanvasStatic } from './CanvasStatic';
+import { AskDialog } from './safety/AskDialog';
+import { ShellIcon } from './shell/ShellIcon';
+import { composing } from './shell/names';
+import { oneLine, type Say } from './shell/notify';
+import { plainWords } from './shell/plainWords';
+import { useDialogKeys } from './shell/useDialogKeys';
+import { useLook } from './shell/useLook';
 import { useWidth } from './useWidth';
-import styles from './Canvas.module.css';
+import own from './shell/History.module.css';
+import comments from './shell/Comments.module.css';
+import styles from './shell/Shell.module.css';
 
 interface Props {
   canvasId: string;
   canEdit: boolean;
-  onClose: () => void;
+  /** The older version shown on the plane; null is the canvas as it is now. */
+  version: number | null;
+  onVersion: (version: number | null) => void;
   /** Called after a restore, so the editor reloads. */
   onRestored: () => void;
+  /** Saves what is on screen, so restoring keeps it in the version made first. */
+  settle?: () => Promise<unknown>;
+  /** A frame's name, to say which one somebody is editing. */
+  frameName?: (boardId: string) => string;
+  say: Say;
+  hideMessage: () => void;
 }
 
-const REASON: Record<string, string> = {
-  done: 'Done',
-  auto: 'Saved in Docs',
-  restore: 'Restored',
-  create: 'Created',
-  named: 'Named',
-};
+/** Why a version was made. */
+function reasonOf(v: CanvasVersion): string {
+  if (v.reason === 'auto') return 'Saved in Docs';
+  if (v.reason === 'before_restore') return 'Before a restore';
+  if (v.reason === 'create') return 'Created';
+  if (v.reason === 'restore') {
+    const from = /\d+/.exec(v.note ?? v.summary ?? '')?.[0];
+    return from ? `Restored version ${from}` : 'Restored';
+  }
+  return 'Done';
+}
 
 /**
- * History: every Done and every change in a Docs page (grouped every 10 minutes) makes a version of the whole canvas.
- * (An AI team saving a board makes no version: the board just changes.) A version can be named, looked at, compared with the one before, and restored
- * (restoring makes a new version; nothing is lost).
- * @param props - The canvas and what to do after a restore.
+ * History, in the right panel: every Done, every restore and every 10 minutes of change in a Docs page makes a version
+ * of the whole canvas. Picking an older one shows it on the plane; it can be named, compared, downloaded and restored
+ * (which makes a new version, so nothing is lost).
+ * @param props - The canvas, the version on show and what to do after a restore.
  */
-export function HistoryPanel({ canvasId, canEdit, onClose, onRestored }: Props) {
+export function HistoryPanel(p: Props) {
+  const { canvasId, canEdit, version, onVersion, settle, say } = p;
   const q = useCanvasVersions(canvasId);
   const qc = useQueryClient();
-  const toast = useToast();
-  const [selected, setSelected] = useState<number | null>(null);
-  const [detail, setDetail] = useState<CanvasVersion | null>(null);
+  const versions = q.data ?? [];
+  const newest = versions[0]?.version ?? null;
+  const picked = version ?? newest;
+  const [held, setHeld] = useState<{ version: number; holder: string; frame: string } | null>(null);
+  const [asking, setAsking] = useState<CanvasVersion | null>(null);
+  const [naming, setNaming] = useState<number | null>(null);
   const [compare, setCompare] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
-  const versions = useMemo(() => q.data ?? [], [q.data]);
-  useEffect(() => {
-    if (selected == null && versions.length) setSelected(versions[0].version);
-  }, [selected, versions]);
-  useEffect(() => {
-    if (selected == null) return;
-    let off = false;
-    fetchVersion(canvasId, selected)
-      .then((v) => !off && setDetail(v))
-      .catch(() => !off && setDetail(null));
-    return () => {
-      off = true;
-    };
-  }, [canvasId, selected]);
-  const { ref, width } = useWidth<HTMLDivElement>(340);
-  const refresh = () => void qc.invalidateQueries({ queryKey: canvasKeys.versions(canvasId) });
+  const refresh = () => qc.invalidateQueries({ queryKey: canvasKeys.versions(canvasId) });
 
-  const restore = async () => {
-    if (selected == null) return;
+  const restore = async (n: number) => {
     setBusy(true);
+    setHeld(null);
     try {
-      const out = await restoreVersion(canvasId, selected);
-      toast.success('Restored', `Version ${selected} is now version ${out.version}. Nothing is lost.`);
-      refresh();
-      onRestored();
+      await settle?.();
+      await restoreVersion(canvasId, n);
+      onVersion(null);
+      p.onRestored();
+      await refresh();
+      // the version made just before the restore is the way back
+      const list = qc.getQueryData<CanvasVersion[]>(canvasKeys.versions(canvasId)) ?? [];
+      const before = list.find((v) => v.reason === 'before_restore' && v.version > n);
+      say(
+        `Version ${n} is back.`,
+        before && {
+          label: 'Undo',
+          run: () => {
+            p.hideMessage();
+            void restoreVersion(canvasId, before.version)
+              .then(() => {
+                p.onRestored();
+                return refresh();
+              })
+              .catch((e: unknown) => say(oneLine('Could not undo', plainWords(e))));
+          },
+        },
+      );
     } catch (e) {
-      toast.error('Could not restore', canvasFailure(e).message);
+      const f = canvasFailure(e);
+      const by = f.locks?.[0];
+      if (f.code === 'board_locked' && by)
+        setHeld({ version: n, holder: by.holder, frame: p.frameName?.(by.boardId) ?? 'a frame' });
+      else say(oneLine('Could not restore', plainWords(e)));
     } finally {
       setBusy(false);
     }
   };
-  const rename = async () => {
-    if (selected == null) return;
-    const name = window.prompt('Name this version', versions.find((v) => v.version === selected)?.name ?? '');
-    if (name == null) return;
+  const name = async (n: number, words: string) => {
+    setNaming(null);
     try {
-      await nameVersion(canvasId, selected, name.trim() || null);
-      refresh();
+      await nameVersion(canvasId, n, words.trim() || null);
+      await refresh();
     } catch (e) {
-      toast.error('Could not name it', canvasFailure(e).message);
+      say(oneLine('Could not save the name', plainWords(e)));
     }
   };
 
   return (
-    <>
-      <aside
-        className={`${styles.root} ${styles.drawer}`}
-        role="dialog"
-        aria-label="History"
-        data-testid="canvas-history"
-      >
-        <div className={styles.drawerHead}>
-          <CanvasIcon name="history" size={16} /> History
-          <span className={styles.spacer} />
-          <button type="button" className={styles.iconBtn} aria-label="Close" onClick={onClose}>
-            <CanvasIcon name="close" size={14} />
+    <div style={{ display: 'contents' }} data-testid="canvas-history">
+      {q.isError ? (
+        <div className={comments.problem} role="alert">
+          History could not be loaded.
+          <button type="button" className={`${styles.btn} ${styles.small}`} onClick={() => void q.refetch()}>
+            Try again
           </button>
         </div>
-        <div className={styles.hint} style={{ padding: '8px 14px' }}>
-          Every Done and every change in a Docs page (grouped every 10 minutes) makes a version of the whole canvas. A
-          version can be named, looked at, and restored.
-        </div>
-        <div className={styles.sideBody}>
-          {versions.map((v) => (
+      ) : (
+        <p className={comments.line}>
+          {q.data && !versions.length
+            ? 'No versions yet. One is made when you press Done.'
+            : 'Versions of the whole canvas.'}
+        </p>
+      )}
+      {q.isPending &&
+        [1, 2, 3].map((i) => (
+          <div key={i} className={comments.card} aria-hidden="true">
+            <span className={styles.skel} style={{ width: '40%' }} />
+            <span className={styles.skel} style={{ width: '80%' }} />
+          </div>
+        ))}
+      {versions.map((v) => (
+        <div key={v.version} style={{ display: 'contents' }}>
+          {naming === v.version ? (
+            <NameVersion v={v} onCancel={() => setNaming(null)} onSave={(words) => void name(v.version, words)} />
+          ) : (
             <button
-              key={v.version}
               type="button"
-              className={`${styles.version} ${selected === v.version ? styles.versionOn : ''}`}
-              onClick={() => setSelected(v.version)}
+              className={own.version}
+              aria-pressed={picked === v.version}
+              onClick={() => onVersion(v.version === newest ? null : v.version)}
               data-testid="canvas-version"
             >
-              <span className={styles.versionName}>
+              <span className={own.top}>
                 Version {v.version}
                 {v.name && (
-                  <span className={styles.chip} style={{ background: '#f1f8f3', color: '#1f5a31' }}>
+                  <span className={own.tag} data-hint={v.name} data-hint-cut>
                     {v.name}
                   </span>
                 )}
               </span>
-              <span className={styles.hint} title={absoluteTime(v.createdAt)}>
+              <span className={own.when} data-hint={absoluteTime(v.createdAt)}>
                 {relativeTime(v.createdAt)} · {actorName(v.author)}
-                {REASON[v.reason] && v.reason !== 'done' ? `, ${REASON[v.reason].toLowerCase()}` : ''}
               </span>
-              <span style={{ display: 'block', fontSize: 13 }}>{v.summary || v.note}</span>
+              {reasonOf(v)}
             </button>
-          ))}
-        </div>
-        {detail && (
-          <div style={{ borderTop: '1px solid #e3e8e5', padding: 12 }}>
-            <div ref={ref}>
-              {detail.doc && <CanvasStatic canvasId={canvasId} doc={detail.doc} width={width} maxHeight={170} />}
-            </div>
-            <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
-              {canEdit && versions[0]?.version !== selected && (
+          )}
+          {picked === v.version && naming !== v.version && (
+            <>
+              {canEdit &&
+                (v.version === newest ? (
+                  <button
+                    type="button"
+                    className={`${styles.btn} ${styles.small}`}
+                    aria-disabled="true"
+                    data-hint="This is the current version"
+                  >
+                    This is the current version
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className={`${styles.btn} ${styles.small} ${styles.primary}`}
+                    disabled={busy}
+                    onClick={() => setAsking(v)}
+                    data-testid="canvas-restore"
+                  >
+                    Restore this version
+                  </button>
+                ))}
+              <div className={comments.pair}>
+                {canEdit && (
+                  <button
+                    type="button"
+                    className={`${styles.btn} ${styles.small}`}
+                    onClick={() => setNaming(v.version)}
+                    data-testid="canvas-name-version"
+                  >
+                    <ShellIcon name="text" size={14} /> Name…
+                  </button>
+                )}
                 <button
                   type="button"
-                  className={`${styles.btn} ${styles.btnPrimary}`}
-                  disabled={busy}
-                  onClick={() => void restore()}
-                  data-testid="canvas-restore"
-                >
-                  Restore this version
-                </button>
-              )}
-              {canEdit && (
-                <button type="button" className={styles.btn} onClick={() => void rename()}>
-                  Name…
-                </button>
-              )}
-              {selected != null && selected > 1 && (
-                <button
-                  type="button"
-                  className={styles.btn}
-                  onClick={() => setCompare(selected)}
+                  className={`${styles.btn} ${styles.small}`}
+                  aria-disabled={v.version <= 1 || undefined}
+                  data-hint={v.version <= 1 ? 'There is nothing before it' : undefined}
+                  onClick={() => v.version > 1 && setCompare(v.version)}
                   data-testid="canvas-compare"
                 >
-                  Compare with the one before
+                  <ShellIcon name="copy" size={14} /> Compare
                 </button>
+              </div>
+              <a
+                className={`${styles.btn} ${styles.small}`}
+                href={canvasDownloadUrl(canvasId, undefined, v.version)}
+                download
+              >
+                <ShellIcon name="download" size={14} /> Download ZIP
+              </a>
+              {canEdit && v.version !== newest && (
+                <p className={comments.line}>Restoring makes a new version. Nothing is lost.</p>
               )}
-              {selected != null && (
-                <a
-                  className={styles.btn}
-                  href={canvasDownloadUrl(canvasId, undefined, selected)}
-                  download
-                  style={{ textDecoration: 'none' }}
-                >
-                  <CanvasIcon name="download" size={14} /> ZIP
-                </a>
-              )}
-            </div>
-            <div className={styles.hint} style={{ marginTop: 6 }}>
-              Restoring makes a new version; nothing is lost.
-            </div>
-          </div>
-        )}
-      </aside>
+            </>
+          )}
+        </div>
+      ))}
+      {asking && (
+        <AskDialog
+          testId="canvas-restore-ask"
+          title={`Restore version ${asking.version}?`}
+          onDismiss={() => setAsking(null)}
+          choices={[
+            { label: 'Cancel', focus: true, run: () => setAsking(null) },
+            {
+              label: 'Restore',
+              tone: 'primary',
+              run: () => {
+                setAsking(null);
+                void restore(asking.version);
+              },
+            },
+          ]}
+        >
+          <p>Every page and frame goes back to how it looked on {absoluteTime(asking.createdAt)}.</p>
+          <p>How it looks now is saved first as a new version in History, so you can return to it.</p>
+        </AskDialog>
+      )}
+      {held && (
+        <AskDialog
+          testId="canvas-restore-held"
+          title={`Cannot restore version ${held.version} now`}
+          onDismiss={() => setHeld(null)}
+          choices={[
+            { label: 'Close', run: () => setHeld(null) },
+            { label: 'Try again', tone: 'primary', focus: true, run: () => void restore(held.version) },
+          ]}
+        >
+          <p>Someone is editing a frame. Try again when they finish.</p>
+          <p>
+            Nothing was changed. {held.holder} is editing “{held.frame}”.
+          </p>
+        </AskDialog>
+      )}
       {compare != null && <ComparePane canvasId={canvasId} b={compare} onClose={() => setCompare(null)} />}
-    </>
+    </div>
   );
 }
 
+function NameVersion({
+  v,
+  onCancel,
+  onSave,
+}: {
+  v: CanvasVersion;
+  onCancel: () => void;
+  onSave: (words: string) => void;
+}) {
+  const [words, setWords] = useState(v.name ?? '');
+  return (
+    <form
+      className={own.naming}
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSave(words);
+      }}
+    >
+      <label style={{ display: 'contents' }}>
+        Name of version {v.version}
+        <input
+          autoFocus
+          className={styles.field}
+          value={words}
+          maxLength={80}
+          onFocus={(e) => e.target.select()}
+          onChange={(e) => setWords(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key !== 'Escape' || composing(e)) return;
+            e.stopPropagation();
+            onCancel();
+          }}
+          data-testid="canvas-version-name"
+        />
+      </label>
+      <div className={comments.pair}>
+        <button type="button" className={`${styles.btn} ${styles.small}`} onClick={onCancel}>
+          Cancel
+        </button>
+        <button type="submit" className={`${styles.btn} ${styles.small} ${styles.primary}`}>
+          Save name
+        </button>
+      </div>
+    </form>
+  );
+}
+
+const STATE: Record<CompareRow['state'], string> = {
+  changed: 'Changed',
+  added: 'Added',
+  removed: 'Removed',
+  same: 'Same',
+};
+
 function ComparePane({ canvasId, b, onClose }: { canvasId: string; b: number; onClose: () => void }) {
+  const a = b - 1;
+  const box = useRef<HTMLDivElement>(null);
+  const look = useLook();
+  useDialogKeys(box, onClose);
   const [rows, setRows] = useState<CompareRow[] | null>(null);
+  const [failed, setFailed] = useState(false);
   const [pick, setPick] = useState<string | null>(null);
   const [diff, setDiff] = useState<{ path: string; diff: string }[] | null>(null);
-  const a = b - 1;
   useEffect(() => {
     let off = false;
     compareVersions(canvasId, a, b)
-      .then((r) => !off && setRows(r.boards))
-      .catch(() => !off && setRows([]));
+      .then((r) => !off && setRows(r.boards.filter((x) => x.state !== 'same')))
+      .catch(() => !off && setFailed(true));
     return () => {
       off = true;
     };
   }, [canvasId, a, b]);
-  const { ref, width } = useWidth<HTMLDivElement>(420);
-  const changedFirst = [...(rows ?? [])].sort((x, y) => Number(y.state !== 'same') - Number(x.state !== 'same'));
-  const show = changedFirst.find((r) => r.boardId === pick) ?? changedFirst[0];
-  useEffect(() => {
-    setDiff(null);
-  }, [show?.boardId]);
-  const side = (bd: CanvasBoard | null, label: string, ver: number) => {
-    const scale = bd ? Math.min(1, (width / 2 - 24) / bd.w) : 1;
-    return (
-      <div className={styles.comparePane}>
-        <div className={styles.comparePaneHead}>
-          {label} · version {ver}
+  const { ref, width } = useWidth<HTMLDivElement>(700);
+  const show = rows?.find((r) => r.boardId === pick) ?? rows?.[0];
+  const shown = show?.boardId;
+  useEffect(() => setDiff(null), [shown]);
+  useEffect(() => box.current?.querySelector<HTMLElement>('[data-close]')?.focus(), []);
+  const hasCode = !!show && (show.kind === 'html' || show.kind === 'empty') && show.state === 'changed';
+  const side = (bd: CanvasBoard | null, label: string, note?: string) => (
+    <div className={own.cSide}>
+      <h3>
+        {label}
+        {note && <span className={own.state}>{note}</span>}
+      </h3>
+      {bd ? (
+        <div className={own.cFrame}>
+          <BoardFrame
+            canvasId={canvasId}
+            board={bd}
+            scale={Math.min(1, ((width - 16) / 2 - 2) / bd.w)}
+            live
+            rev={bd.content?.rev}
+          />
         </div>
-        {bd ? (
-          <div style={{ padding: 8, overflow: 'hidden' }}>
-            <BoardFrame canvasId={canvasId} board={bd} scale={scale} live rev={bd.content?.rev} />
-          </div>
-        ) : (
-          <div className={styles.hint} style={{ padding: 20 }}>
-            Not on this version.
-          </div>
-        )}
-      </div>
-    );
-  };
-  return (
+      ) : (
+        <div className={own.cNone}>Not in this version</div>
+      )}
+    </div>
+  );
+  return createPortal(
     <div
-      className={`${styles.root} ${styles.compare}`}
+      ref={box}
+      className={own.compare}
       role="dialog"
+      aria-modal="true"
       aria-label="Compare versions"
+      data-look={look}
+      data-canvas-layer
       data-testid="canvas-compare-view"
     >
-      <div className={styles.header}>
-        <b style={{ fontSize: 15 }}>
-          Compare version {a} and version {b}
-        </b>
-        <span className={styles.spacer} />
-        <button type="button" className={styles.btn} onClick={onClose}>
-          Close
+      <div className={own.cHead}>
+        <h2>
+          Version {b} compared with version {a}
+        </h2>
+        <button
+          type="button"
+          className={`${styles.btn} ${diff ? styles.on : ''}`}
+          disabled={!hasCode}
+          onClick={() =>
+            diff
+              ? setDiff(null)
+              : void sourceDiff(canvasId, show!.boardId, a, b)
+                  .then((r) => setDiff(r.files))
+                  .catch(() => setFailed(true))
+          }
+          data-testid="canvas-source-diff-btn"
+        >
+          {diff ? 'Close code view' : 'Open code view'}
+        </button>
+        <button
+          type="button"
+          className={`${styles.btn} ${styles.icon}`}
+          aria-label="Close"
+          onClick={onClose}
+          data-close
+        >
+          <ShellIcon name="close" />
         </button>
       </div>
-      <div className={styles.compareBody} ref={ref}>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
-          {changedFirst.map((r) => (
-            <button
-              key={r.boardId}
-              type="button"
-              className={`${styles.filter} ${show?.boardId === r.boardId ? styles.filterOn : ''}`}
-              onClick={() => setPick(r.boardId)}
-            >
-              {r.name}{' '}
-              <span
-                className={`${styles.state} ${r.state === 'changed' ? styles.stateChanged : r.state === 'added' ? styles.stateAdded : r.state === 'removed' ? styles.stateRemoved : styles.stateSame}`}
-              >
-                {r.state[0].toUpperCase() + r.state.slice(1)}
-              </span>
-            </button>
-          ))}
-          {rows && !rows.length && <span className={styles.hint}>Nothing to compare.</span>}
-        </div>
-        {show && (
-          <>
-            <div className={styles.compareRow}>
-              {side(show.a, 'Before', a)}
-              {side(show.b, 'After', b)}
+      <div className={own.cBody}>
+        {failed && <p role="alert">Could not compare them. Check your connection, then try again.</p>}
+        {!failed && !rows && <span className={styles.spinner} aria-label="Loading" />}
+        {rows && !rows.length && (
+          <p className={comments.line}>Nothing on the frames differs between these two versions.</p>
+        )}
+        {!!rows?.length && (
+          <div className={own.cList}>
+            <div className={styles.sec}>
+              <h2>Frames that differ</h2>
             </div>
-            {(show.kind === 'html' || show.kind === 'empty') && show.state === 'changed' && (
-              <>
-                <button
-                  type="button"
-                  className={styles.btn}
-                  onClick={() => void sourceDiff(canvasId, show.boardId, a, b).then((r) => setDiff(r.files))}
-                  data-testid="canvas-source-diff-btn"
-                >
-                  <CanvasIcon name="code" size={14} /> Source diff
-                </button>
-                {diff?.map((f) => (
-                  <pre key={f.path} className={styles.diffBox}>
+            {rows.map((r) => (
+              <button
+                key={r.boardId}
+                type="button"
+                className={own.pick}
+                aria-pressed={r.boardId === show?.boardId}
+                onClick={() => setPick(r.boardId)}
+              >
+                <ShellIcon name="frame" size={14} />
+                <span title={r.name}>{r.name}</span>
+                <small>{STATE[r.state]}</small>
+              </button>
+            ))}
+          </div>
+        )}
+        <div className={own.cMain} ref={ref}>
+          {show &&
+            (diff ? (
+              diff.map((f) => (
+                <div key={f.path}>
+                  <b>{f.path}</b>
+                  <pre className={own.diff}>
                     {f.diff.split('\n').map((line, i) => (
                       <span
                         key={i}
                         className={
                           line.startsWith('+') && !line.startsWith('+++')
-                            ? styles.diffAdd
+                            ? own.add
                             : line.startsWith('-') && !line.startsWith('---')
-                              ? styles.diffDel
+                              ? own.del
                               : undefined
                         }
                       >
-                        {line}
-                        {'\n'}
+                        {line || ' '}
                       </span>
                     ))}
                   </pre>
-                ))}
-              </>
-            )}
-          </>
-        )}
+                </div>
+              ))
+            ) : (
+              <div className={own.cPair}>
+                {side(show.a, 'Before')}
+                {side(show.b, 'After', STATE[show.state])}
+              </div>
+            ))}
+        </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

@@ -46,6 +46,7 @@ import {
   readySentence,
   statusLabel,
   sourceLine,
+  archivedBy,
 } from './ideaShared';
 import { openIdeaSource, sourceLinkLabel, sourceName } from './ideaSource';
 import { evidenceCards } from './pageEvidence';
@@ -992,7 +993,8 @@ function Banners({
             )
           }
         >
-          The log, workspace and activity stay readable; adding entries and files is turned off.
+          {archivedBy(idea) ? `Archived by ${archivedBy(idea)}. ` : ''}The log, workspace and activity stay readable;
+          adding entries and files is turned off.
           {idea.archiveNote ? ` “${idea.archiveNote}”` : ''}
         </StateCard>
       )}

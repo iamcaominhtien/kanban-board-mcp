@@ -449,11 +449,12 @@ export function DiagramEditor({ request, onClose }: Props) {
             <span className={`${styles.statusDot} ${modified ? styles.statusDotWarn : ''}`} />
             {saving ? 'Saving…' : modified ? 'Draft kept in this browser' : 'No changes yet'}
           </span>
-          <span className={styles.spacer} />
-          {saveTo && (
-            <span className={styles.saveTo}>
+          {saveTo ? (
+            <span className={styles.saveTo} title={saveTo}>
               Saves to: <b>{saveTo}</b>
             </span>
+          ) : (
+            <span className={styles.spacer} />
           )}
           <span className={styles.exportWrap}>
             <button

@@ -1017,6 +1017,13 @@ html[data-theme='bw'] .is-dot-disproved:not(.is-dot-sel, :hover) {
   color: var(--color-text-pri);
   margin-bottom: 4px;
 }
+/* The log's own empty state is a card (board research-log 10). */
+.is-empty.is-log-empty {
+  padding: 16px 18px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  text-align: left;
+}
 
 /* ── dialogs ── */
 
@@ -1405,7 +1412,8 @@ html[data-theme='bw'] .is-dot-disproved:not(.is-dot-sel, :hover) {
 }
 .is-matrix {
   position: relative;
-  min-height: 600px;
+  /* the axis label under it stays on screen on a small laptop (1024x700) */
+  min-height: clamp(460px, 100vh - 230px, 600px);
   margin: 0 0 26px 26px;
   isolation: isolate;
   border: 1px solid #e3e8e5;
@@ -3448,6 +3456,19 @@ button.is-tcard:focus-visible {
   flex-shrink: 0;
   box-shadow: none;
 }
+/* "Ask about ideas" lies over the page under the header, as its board draws it: the list keeps its width */
+.is-main-row {
+  position: relative;
+}
+.is-ai-panel.is-ai-panel-docked.is-ask-panel {
+  position: absolute;
+  z-index: 40;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  max-width: 100%;
+  box-shadow: -10px 0 28px rgba(30, 42, 34, 0.12);
+}
 .is-starter-chips {
   display: flex;
   flex-wrap: wrap;
@@ -4645,6 +4666,14 @@ a.is-entry-chip:hover {
 }
 .is-qa-leave .is-btn {
   flex-shrink: 0;
+}
+/* A narrow dialog: the question takes the first line, its answers the next. */
+.is-leave-stack {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.is-leave-stack > span {
+  flex-basis: 100%;
 }
 .is-similar-facts {
   margin-top: 2px;
@@ -5928,4 +5957,18 @@ html[data-theme='bw'] .is-draft-card {
 }
 :root[data-ask-ai-narrow] .is-page-main > .is-rail {
   display: none;
+}
+
+/* a ticket named in an AI answer reads as words, and opens on a press */
+.is-ticket-text {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+.is-ticket-text:hover,
+.is-ticket-text:focus-visible {
+  text-decoration: underline;
 }

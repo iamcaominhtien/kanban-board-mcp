@@ -388,3 +388,46 @@ describe('the matrix', () => {
     expect((screen.getByTestId('ticket-card') as HTMLButtonElement).disabled).toBe(true);
   });
 });
+
+describe('an empty view that knows where the ideas are (gh-390, K10 and K11)', () => {
+  it('says ideas are waiting in Triage and opens it', async () => {
+    rows = [];
+    open();
+    pickScope(/^No project/);
+    expect(await screen.findByText(/1 idea is waiting in Triage/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Open Triage' }));
+    await waitFor(() => expect(screen.queryByText(/waiting in Triage\./)).toBeNull());
+  });
+
+  it('says a list whose ideas are all archived has them, and shows them', async () => {
+    // the Active list comes back empty; what the Archived filter asks for is the archived one
+    rows = [];
+    stages.inbox = 0;
+    open();
+    expect(await screen.findByText(/3 ideas are archived/)).toBeTruthy();
+    rows = [row(3, 'archived')];
+    fireEvent.click(screen.getByRole('button', { name: 'Show archived' }));
+    expect(await screen.findByText('IDEA-3')).toBeTruthy();
+    stages.inbox = 1;
+  });
+
+  it('points a Stages search that finds only an Inbox idea to Triage', async () => {
+    rows = [row(3, 'inbox')];
+    open();
+    tab('Stages');
+    fireEvent.change(screen.getByPlaceholderText(/Search/), { target: { value: 'cache' } });
+    expect(await screen.findByText(/1 idea in Triage matches/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Open Triage' }));
+    await waitFor(() => expect(screen.queryByText(/idea in Triage matches/)).toBeNull());
+  });
+
+  it('points a Stages search that finds only archived ideas to them', async () => {
+    rows = [row(3, 'archived')];
+    open();
+    tab('Stages');
+    fireEvent.change(screen.getByPlaceholderText(/Search/), { target: { value: 'cache' } });
+    expect(await screen.findByText(/1 archived idea matches/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Show archived' }));
+    expect(screen.getByTestId('stage-col-archived').textContent).toContain('IDEA-3');
+  });
+});

@@ -1,0 +1,273 @@
+/* The Shared styles tab (board PanelShared). */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  flex: none;
+}
+.tile {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 3px;
+  border: 1px solid var(--lk-border);
+  border-radius: 10px;
+  background: var(--lk-panel);
+  color: var(--lk-text);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+}
+.tile:hover:not(:disabled),
+.look:hover:not(:disabled) {
+  background: var(--lk-panel-2);
+}
+.tile:disabled,
+.look:disabled {
+  cursor: default;
+}
+.tile:focus-visible,
+.look:focus-visible,
+.fold:focus-visible {
+  outline: 2px solid var(--lk-focus);
+  outline-offset: 2px;
+}
+.tile[aria-expanded='true'],
+.look[aria-expanded='true'] {
+  border-color: var(--lk-accent);
+  box-shadow: 0 0 0 1px var(--lk-accent);
+}
+.chip {
+  width: 34px;
+  height: 34px;
+  flex: none;
+  border: 1px solid var(--lk-border-strong);
+  border-radius: 8px;
+}
+.words {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.words > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.words small {
+  color: var(--lk-text-muted);
+  font-size: 12px;
+}
+.look {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  gap: 2px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--lk-border);
+  border-radius: 12px;
+  background: var(--lk-panel);
+  color: var(--lk-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.look > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.look small {
+  color: var(--lk-text-muted);
+  font-size: 12px;
+}
+.sample {
+  line-height: 1.25;
+}
+.form {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--lk-border);
+  border-radius: 12px;
+  background: var(--lk-panel);
+}
+.form label,
+.adv label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  color: var(--lk-text-muted);
+  font-size: 12px;
+}
+.two {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.color {
+  width: 36px;
+  height: 36px;
+  flex: none;
+  padding: 2px;
+  border: 1px solid var(--lk-border);
+  border-radius: 8px;
+  background: var(--lk-panel-2);
+  cursor: pointer;
+}
+.comp {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid var(--lk-border);
+  border-radius: 12px;
+}
+.preview {
+  position: relative;
+  flex: none;
+  height: 84px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: #fff;
+}
+.preview iframe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  transform-origin: top left;
+  pointer-events: none;
+}
+.compName {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.compName b {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fold {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  min-height: 36px;
+  margin-top: 4px;
+  padding: 4px 0 0;
+  border: 0;
+  border-top: 1px solid var(--lk-border);
+  background: none;
+  color: var(--lk-text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+.adv {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  gap: 8px;
+}
+.pair {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.pair > input:not([type='color']) {
+  /* a text field is as wide as twenty letters unless told otherwise */
+  flex: 1 1 0;
+  width: 0;
+  min-width: 0;
+}
+.code {
+  width: 100%;
+  min-height: 72px;
+  padding: 8px 10px;
+  border: 1px solid var(--lk-border);
+  border-radius: 8px;
+  background: var(--lk-panel-2);
+  color: var(--lk-text);
+  font:
+    12px/1.5 ui-monospace,
+    monospace;
+  resize: vertical;
+}
+.code:focus {
+  border-color: var(--lk-accent);
+  outline: 1px solid var(--lk-accent);
+}
+.select {
+  appearance: auto;
+}
+
+/* a component's card: its preview can be dragged onto a frame */
+.drag {
+  position: relative;
+  cursor: grab;
+  touch-action: none;
+}
+.ghost {
+  position: fixed;
+  z-index: 500;
+  padding: 6px 10px;
+  border: 1px solid var(--lk-border);
+  border-radius: 8px;
+  background: var(--lk-panel);
+  color: var(--lk-text);
+  box-shadow: var(--lk-shadow);
+  font-weight: 600;
+  pointer-events: none;
+}
+.copies {
+  flex: none;
+  color: var(--lk-text-muted);
+  font-size: 12px;
+}
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.buttons > button {
+  flex: 1 1 0;
+  justify-content: center;
+}
+.note {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 12px;
+  background: var(--lk-panel-2);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+/* what is selected on a frame, above the components */
+.picked {
+  align-items: flex-start;
+  background: var(--lk-info-soft);
+  color: var(--lk-info-text);
+  font-weight: 600;
+}
+.picked > button {
+  color: var(--lk-text);
+}

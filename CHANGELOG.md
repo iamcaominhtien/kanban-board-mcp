@@ -8,14 +8,79 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/). Version
 
 ## [Unreleased]
 
+## [5.12.0] - 2026-12-25
+
+Idea Space is rebuilt. Read **Upgrading** first if you already use it or if your projects have members.
+
+### Upgrading
+- **Your ideas are converted once, on first start.** A copy of the database is saved next to it first (`kanban.before-idea-space-<date>.db`, when there are ideas), and nothing is deleted. Old "microthoughts" become comments.
+- **Only project admins add, change or remove members**, once a project has an admin who is a person. A project with no admin works as before.
+- **Members and admins of a project move and edit its ideas.** Viewers cannot. Anyone can for an idea with no project.
+- **Weekly grooming is off in every project** after the upgrade. Turn it on again from the Inbox or in Settings.
+- **New refusals in the API and MCP tools**, for scripts that write ideas: `read_only` (a viewer's write), `idea_closed` (the page or log of a shipped or archived idea; reopen it first), `view_only_project` (a move into a project where you could not change the idea again) and `moved_since` (somebody moved the idea in the meantime).
+
+### Added
+- **Idea Space, four ways to see your ideas**: List, Stages, Matrix (impact against evidence) and Triage for the Inbox, with search, filters and a switcher for this project, all projects or ideas with no project.
+- **Quick add** (`Alt+N`): a title is enough; a picture, sketch, diagram, canvas or link can come with it. A likely duplicate is shown before you add.
+- **Make idea** from highlighted text in a Doc, a ticket or a comment; the idea quotes it and leads back to the place.
+- **Idea page**: write with the Docs editor, list assumptions, attach evidence to them, comment, vote "I want this". Readiness is worked out from the high-impact assumptions.
+- **Research log, workspace folder and Activity** on each idea.
+- **Triage**: Keep, Park until a date, Merge or Archive, from the keyboard, with undo.
+- **Promote to ticket**: a preview of the ticket with what comes along, one ticket or a ticket with sub-tickets, into the idea's project or another. The idea and the ticket link to each other.
+- **AI, on request and within a daily cap per project**: Shape with AI and Ask AI on an idea, triage advice, "Ask about ideas", and an optional weekly digest.
+
+### Changed
+- The matrix colours each dot by its idea's stage; a disproved assumption stays red, hatched in Black & white.
+- **Ask about ideas** opens over the right side of the page; the list behind it keeps its width.
+- Promoting an idea with no project, or into another project, asks for the project in a small dialog.
+- Park and Archive ask before closing on a note you typed.
+- An unsent comment draft, and a comment waiting for the network, are kept for the person who wrote them, not for everyone using the same browser. What was saved before the upgrade goes to the person who uses that browser next.
+- A ticket key inside an AI answer is written as text and still opens the ticket.
+
 ### Fixed
+- **The ticket description editor no longer deletes sketches, diagrams and canvases** when you edit around them.
+- A crafted address in a description can no longer run a script when the editor opens.
+- Text is no longer lost from: a description or a page with an HTML comment or an unclosed `<!--`, numbered task lists and the code under them, two people editing one idea page, a reload while something was still being saved, and a failed comment.
+- Pages that could not be saved now save: an empty quote, a bullet that starts with code, a picture in the middle of a line (the editor moves it to a line of its own).
+- Pasting while a sketch is selected adds after it and leaves the sketch.
+- **Ask** on an AI team's card adds its mention to your unsent comment instead of replacing it.
+- A picture added to an idea page keeps its file name, extension included.
+- People whose name is not plain ASCII are recognised, in the web app and the desktop app.
+
+## [5.11.0] - 2026-12-24
+
+### Added
+- **Canvas, editing by hand**: double click a frame and change the real page: words, order, size, free placement. Drag a box to move it. Inside a frame, Undo selects what it brought back; it gives the file back as it was.
+- **Canvas, Insert**: elements, pictures and the canvas's components, by click, search or drag; an empty frame can start from a sign-in layout.
+- **Canvas, Properties and Layers**: change an element's fields, align and space evenly, group, copy between frames, and "Change all" for a shared style.
+- **Canvas, components**: save a selection as a component, insert copies, and **Update copies** while each copy keeps its own words, links and pictures.
+- **Canvas, prototype links**: "When clicked → Go to frame" on an element, followed in Present with Back; AI is told to keep the links.
+- **Canvas, earlier versions of one frame**: bring back a frame without touching the others. When an AI changes what a person saved, the frame says so and offers the earlier one.
+- **Canvas, Recently deleted**: deleted frames and page tabs can be brought back, with their comments and arrows.
+- **Canvas, light and dark look** for the editor; frames keep their own colours.
+
+### Changed
+- **Canvas, new layout**: a top bar, a left panel (pages, frames, layers) that folds to a rail, a right panel (properties, comments, shared styles, History) and a tool bar at the bottom. "Design System" is now **Shared styles**.
+- **Canvas, Present** is the one way to view a canvas: every frame is live, with comments and sizes.
+- **Canvas, safety**: Undo keeps what others changed and asks before undoing what they changed since; the code view in two tabs asks which to keep; restoring a version keeps the current one first and is refused while somebody else is editing a frame; Escape closes one thing at a time.
+
+### Removed
+- **Canvas**: the code view's **Visual** mode (edit on the canvas instead; **Split** and **Code** remain) and the separate large view (now Present).
+
+### Fixed
+- **Shared styles**: a write that names only some sections (an AI changing just the colours, for one) keeps the others. It used to clear them, including the link to the canvas the styles come from.
+- **Docs AI**: comments sent to the page's assistant get their "Sent to the page's assistant" line before the assistant reads the thread; it could start without it.
 - **Canvas**: *Replace content* right after a move or a resize of the same board no longer says that you saved a newer version yourself; the new content shows at once and the resize is kept.
+- **Canvas, notes and words**: typing in a note or a text while somebody else rewrote it no longer writes over theirs; the card asks whose to keep, and closing a box you did not type in keeps what is there.
+- **Canvas**: a frame added right after **New page** lands on that page, not on the first one. When the page cannot be saved, nothing is added and the editor says so.
+- **Canvas**: a change made just before Back or a reload is no longer lost. Words still being typed in an open note or text box (not yet clicked away from) still are.
+- **Canvas, Collect from frames**: a colour the shared styles already have is not added again as another “Colour N”.
 - The window that signs an AI account in could miss a part of what the CLI printed, such as the sign-in link, when it opened at the moment the CLI printed it.
 - **AI team, project scan**: the packages of a repository are read in the order of their names. They were read in the order the disk lists the folders, so the same repository could get other test and build commands, and with more than twelve packages other packages, on another computer.
 - **AI team, CLI path**: a path that is a link made by a version manager (mise, Volta) starts Claude; the board started the file behind the link, which is the manager itself.
 - **Ticket branches**: the dates of commits have one form (`+00:00`) whatever git the computer has; a newer git writes a UTC date with `Z`.
 - Docs: **Discard** or **Reload** pressed while the editor was saving could leave the discarded draft on the page.
-- Accessibility: the comment marks of a Docs page have a role, a Docs page is no longer a second "main" landmark, and the Comments button of the large canvas view has a name.
+- Accessibility: the comment marks of a Docs page have a role, and a Docs page is no longer a second "main" landmark.
 
 ### Internal
 - **Releases**: each platform is released when its own build is done. One that fails or waits for a machine no longer holds back the others, on GitHub and on npm; a Mac gets the newest macOS package until its own is there.

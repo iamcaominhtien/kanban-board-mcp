@@ -72,6 +72,7 @@ function DecisionDialog({
   danger,
   disabled,
   ownFocus,
+  typed,
   error,
   onSubmit,
   onClose,
@@ -86,42 +87,64 @@ function DecisionDialog({
   disabled: boolean;
   /** The dialog has a field that takes the focus when it opens; otherwise the deciding button does, so Enter decides. */
   ownFocus?: boolean;
+  /** Text the person wrote in the dialog: Escape or a click outside then asks before throwing it away. */
+  typed?: string;
   error: string | null;
   onSubmit: () => void;
   onClose: () => void;
   children: ReactNode;
 }) {
+  const [leaving, setLeaving] = useState(false);
+  const body = useRef<HTMLDivElement>(null);
+  const stay = () => {
+    setLeaving(false);
+    body.current?.querySelector<HTMLElement>('input.is-input:not([type="date"]), textarea')?.focus();
+  };
   return (
     <ModalShell
       width={360}
       ariaLabel={title}
       title={title}
       subtitle={subtitle}
-      onClose={onClose}
+      // Esc or a click outside is easily a slip: a typed note is not thrown away without asking. Cancel says it outright
+      onClose={() => (leaving ? stay() : typed?.trim() ? setLeaving(true) : onClose())}
       plain
       trapFocus
       footer={
-        <>
-          <Spacer />
-          <button type="button" className="is-btn is-btn-md" onClick={onClose}>
-            Cancel
-          </button>
-          <button
-            type="button"
-            className={`is-btn is-btn-md ${danger ? 'is-btn-danger-solid' : 'is-btn-primary'}`}
-            onClick={onSubmit}
-            // the Enter that opened the dialog, still held down, must not decide too
-            onKeyDown={(e) => e.repeat && e.preventDefault()}
-            disabled={disabled}
-            autoFocus={!ownFocus}
-          >
-            {icon && <IdeaIcon name={icon} size={13} strokeWidth={2} />}
-            {action}
-          </button>
-        </>
+        leaving ? (
+          <div className="is-qa-leave is-leave-stack" role="alert">
+            <span>Close without deciding? What you wrote is not kept.</span>
+            <button type="button" className="is-btn" autoFocus onClick={stay}>
+              Keep writing
+            </button>
+            <button type="button" className="is-btn" onClick={onClose}>
+              Leave
+            </button>
+          </div>
+        ) : (
+          <>
+            <Spacer />
+            <button type="button" className="is-btn is-btn-md" onClick={onClose}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className={`is-btn is-btn-md ${danger ? 'is-btn-danger-solid' : 'is-btn-primary'}`}
+              onClick={onSubmit}
+              // the Enter that opened the dialog, still held down, must not decide too
+              onKeyDown={(e) => e.repeat && e.preventDefault()}
+              disabled={disabled}
+              autoFocus={!ownFocus}
+            >
+              {icon && <IdeaIcon name={icon} size={13} strokeWidth={2} />}
+              {action}
+            </button>
+          </>
+        )
       }
     >
       <div
+        ref={body}
         className="is-root is-dlg-body is-decide"
         onKeyDown={(e) => {
           const t = e.target as HTMLElement;
@@ -613,6 +636,7 @@ export function ParkDialog({ idea, days = PARK_MONTH, onClose, onDone }: DialogP
       action="Park"
       icon="bars"
       disabled={move.isPending || !date || over}
+      typed={note}
       error={error}
       onSubmit={submit}
       onClose={onClose}
@@ -712,6 +736,7 @@ export function ArchiveDialog({ idea, onClose, onDone }: DialogProps) {
       icon="archive"
       danger
       disabled={move.isPending || over}
+      typed={note}
       error={error}
       onSubmit={submit}
       onClose={onClose}

@@ -1,5 +1,5 @@
-import { leaveAsk, rememberedTurns } from './askMemory';
-import { useRef, useState, useLayoutEffect } from 'react';
+import { answerKept, hearAnswers, keepAsk, keptAsk, leaveAsk } from './askMemory';
+import { useEffect, useRef, useState, useLayoutEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   ADVICE_CHUNK,
@@ -706,7 +706,15 @@ function sourceDot(source: AskSource): string {
 }
 
 /** The answer as Markdown; as plain text when that leaves nothing to read (it was all raw HTML). */
-function AnswerText({ answer, projectId }: { answer: string; projectId?: string }) {
+function AnswerText({
+  answer,
+  projectId,
+  onOpenTicket,
+}: {
+  answer: string;
+  projectId?: string;
+  onOpenTicket: (id: string) => void;
+}) {
   const box = useRef<HTMLDivElement>(null);
   const [plain, setPlain] = useState(false);
   useLayoutEffect(() => {
@@ -719,7 +727,7 @@ function AnswerText({ answer, projectId }: { answer: string; projectId?: string 
       {plain ? (
         answer
       ) : (
-        <MarkdownRenderer untrusted docs={projectId ? { projectId } : undefined}>
+        <MarkdownRenderer untrusted docs={projectId ? { projectId, onOpenTicket, ticketsAsText: true } : undefined}>
           {answer}
         </MarkdownRenderer>
       )}
@@ -734,6 +742,9 @@ interface AskTurn {
   a?: AskResult;
   error?: { code: string; message: string };
 }
+
+/** Whether a question has neither its answer nor its error yet. */
+const waiting = (t: AskTurn) => !t.a && !t.error;
 
 /** "Ask about ideas": a side panel; an answer lists the ideas, tickets and Docs it used. */
 export function AskPanel({
@@ -754,16 +765,35 @@ export function AskPanel({
   const status = useIdeaAiStatus(projectId ?? null).data;
   const ask = useAskIdeas();
   const rights = useProjectRights(projectId ?? null);
-  const [q, setQ] = useState('');
   const memory = `${scope} ${projectId ?? ''}`;
-  const [turns, setTurns] = useState<AskTurn[]>(() => rememberedTurns<AskTurn>(memory));
+  const [q, setQ] = useState(() => keptAsk(memory).q);
+  const [turns, setTurns] = useState<AskTurn[]>(() => keptAsk<AskTurn>(memory).turns);
   const [creating, setCreating] = useState<AskAction | null>(null);
   // the test tickets made from here, by assumption, so that a button is not pressed for a second one
-  const [made, setMade] = useState<Record<string, string>>({});
-  // one question at a time, also for two presses in the same instant
-  const asking = useRef(false);
-  const [busy, setBusy] = useState(false);
+  const [made, setMade] = useState<Record<string, string>>(() => keptAsk(memory).made);
+  // one question at a time, also for two presses in the same instant, or one asked before the panel was closed
+  const [busy, setBusy] = useState(() => keptAsk<AskTurn>(memory).turns.some(waiting));
+  const asking = useRef(busy);
   const input = useRef<HTMLInputElement>(null);
+  // closing the panel loses neither the answers nor the questions
+  useEffect(() => keepAsk(memory, turns, q, made), [memory, turns, q, made]);
+  // the answer to a question asked before the panel was opened again; a layout effect, so none slips in between
+  useLayoutEffect(
+    () =>
+      hearAnswers<AskTurn>(memory, (turn) => {
+        setTurns((t) => t.map((x) => (x.id === turn.id ? turn : x)));
+        if (waiting(turn)) return;
+        asking.current = false;
+        setBusy(false);
+      }),
+    [memory],
+  );
+  // Esc still closes the panel after a click beside it has taken the focus out
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && e.target === document.body && !creating && onClose();
+    window.addEventListener('keydown', esc);
+    return () => window.removeEventListener('keydown', esc);
+  }, [creating, onClose]);
 
   async function send(text: string, again?: number) {
     // the button that was pressed goes away or is disabled: the focus stays in the panel, so Esc still closes it
@@ -772,7 +802,10 @@ export function AskPanel({
     asking.current = true;
     setBusy(true);
     const id = again ?? Date.now();
-    const put = (turn: AskTurn) => setTurns((t) => t.map((x) => (x.id === id ? turn : x)));
+    const put = (turn: AskTurn) => {
+      setTurns((t) => t.map((x) => (x.id === id ? turn : x)));
+      answerKept(memory, turn);
+    };
     if (again === undefined) setTurns((t) => [...t, { id, q: text }]);
     else put({ id, q: text });
     try {
@@ -794,7 +827,7 @@ export function AskPanel({
       className="is-ai-panel is-ai-panel-docked is-ask-panel"
       aria-label="Ask about ideas"
       data-testid="ask-panel"
-      onKeyDown={(e) => e.key === 'Escape' && !creating && onClose()}
+      onKeyDown={(e) => e.key === 'Escape' && !e.nativeEvent.isComposing && !creating && onClose()}
     >
       <header className="is-ai-head">
         <IdeaIcon name="sparkle" size={15} color="#6D5DD3" />
@@ -828,7 +861,14 @@ export function AskPanel({
                   <IdeaIcon name="sparkle" size={13} />
                   {status?.member ?? t.a.member}
                 </div>
-                <AnswerText answer={t.a.answer} projectId={projectId} />
+                <AnswerText
+                  answer={t.a.answer}
+                  projectId={projectId}
+                  onOpenTicket={(id) => {
+                    leaveAsk();
+                    onOpenTicket(id);
+                  }}
+                />
                 {t.a.sources.length > 0 && (
                   <div className="is-source-chips">
                     {t.a.sources.map((s) => (
@@ -837,11 +877,7 @@ export function AskPanel({
                         type="button"
                         className="is-source-chip"
                         onClick={() => {
-                          if (s.kind !== 'idea')
-                            leaveAsk(
-                              memory,
-                              turns.filter((x) => x.a || x.error),
-                            );
+                          if (s.kind !== 'idea') leaveAsk();
                           if (s.kind === 'ticket') onOpenTicket(s.id);
                           else if (s.kind === 'doc')
                             openIdeaSource({ source: 'doc', sourceRef: { id: s.id, label: s.title } });
@@ -884,7 +920,11 @@ export function AskPanel({
                           type="button"
                           className="is-btn is-btn-sm"
                           title={ticket ? `Open ${ticket}` : act.assumptionText}
-                          onClick={() => (ticket ? onOpenTicket(ticket) : setCreating(act))}
+                          onClick={() => {
+                            if (!ticket) return setCreating(act);
+                            leaveAsk();
+                            onOpenTicket(ticket);
+                          }}
                         >
                           <IdeaIcon name={ticket ? 'check' : 'flask'} size={13} />
                           {ticket ? `Created ${ticket}` : 'Create test ticket'}

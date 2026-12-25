@@ -12,7 +12,7 @@ vi.mock('../../api/client', async (original) => ({
 
 import type { Idea } from '../../types/idea';
 import { ToastProvider } from '../Toast';
-import { ArchiveDialog, IdeaProjectDialog, MergeDialog, KeepDialog } from './TriageDialogs';
+import { ArchiveDialog, IdeaProjectDialog, MergeDialog, KeepDialog, ParkDialog } from './TriageDialogs';
 
 const rights = vi.hoisted(() => ({ write: false }));
 vi.mock('./ideaRights', () => ({ useProjectRights: () => ({ write: rights.write, own: false }) }));
@@ -133,5 +133,47 @@ describe('before an idea is moved or merged (gh-428)', () => {
     dialog(<MergeDialog idea={idea} suggested={advised} onClose={() => {}} onDone={() => {}} />);
     await waitFor(() => expect(screen.queryByRole('radio', { name: /Closed to me/ })).toBeNull());
     expect(screen.queryByRole('radio', { checked: true })).toBeNull();
+  });
+});
+
+describe('a typed note in Park or Archive (gh-390, K16)', () => {
+  const idea = { id: 'IDEA-1', title: 'Dark mode', stage: 'inbox', projectId: 'p1' } as unknown as Idea;
+  const escape = () => fireEvent.keyDown(window, { key: 'Escape' });
+
+  it.each([
+    ['Park', ParkDialog],
+    ['Archive', ArchiveDialog],
+  ])('%s asks before Escape or a click outside drops the note', (_name, Dialog) => {
+    const onClose = vi.fn();
+    dialog(<Dialog idea={idea} onClose={onClose} onDone={() => {}} />);
+    const note = screen.getByLabelText<HTMLInputElement>('Note (optional)');
+    fireEvent.change(note, { target: { value: 'Ý tưởng hay, để sau' } });
+
+    escape();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert').textContent).toContain('What you wrote is not kept');
+    // Escape again stays: only the button that says so leaves
+    escape();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(note.value).toBe('Ý tưởng hay, để sau');
+
+    fireEvent.click(screen.getByRole('dialog').parentElement!);
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Leave' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['Park', ParkDialog],
+    ['Archive', ArchiveDialog],
+  ])('%s closes at once on Cancel, or with no note', (_name, Dialog) => {
+    const onClose = vi.fn();
+    dialog(<Dialog idea={idea} onClose={onClose} onDone={() => {}} />);
+    escape();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    fireEvent.change(screen.getByLabelText('Note (optional)'), { target: { value: 'x' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onClose).toHaveBeenCalledTimes(2);
   });
 });

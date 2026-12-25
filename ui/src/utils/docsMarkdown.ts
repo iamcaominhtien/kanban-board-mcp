@@ -197,6 +197,62 @@ interface MdNode {
   data?: { hProperties?: Record<string, unknown>; hName?: string };
 }
 
+interface PlacedNode {
+  type: string;
+  value?: string;
+  position?: { start: { offset?: number } };
+  children?: PlacedNode[];
+}
+
+/** Where the first comment with no `-->` starts that the parser took as a block; -1 when there is none. */
+function openCommentAt(node: PlacedNode, source: string): number {
+  const value = node.value?.trimStart() ?? '';
+  if (node.type === 'html' && value.startsWith('<!--') && value.indexOf('-->', 2) < 0) {
+    return source.indexOf('<!--', node.position?.start.offset ?? source.length);
+  }
+  for (const child of node.children ?? []) {
+    const at = openCommentAt(child, source);
+    if (at >= 0) return at;
+  }
+  return -1;
+}
+
+/** Put between `<!` and `--` so the parser reads words; never shown, `dropStandIn` takes it out again. */
+const STAND_IN = '\uE000';
+
+function dropStandIn(node: object): void {
+  const fields = node as Record<string, unknown>;
+  for (const key of ['value', 'alt', 'title', 'url', 'lang', 'meta', 'label', 'identifier']) {
+    const v = fields[key];
+    if (typeof v === 'string') fields[key] = v.split(STAND_IN).join('');
+  }
+  for (const child of (fields.children as object[] | undefined) ?? []) dropStandIn(child);
+}
+
+/**
+ * Remark plugin for the read views: a comment left open (no `-->`) is words, not a block that runs to the end of the
+ * text and takes all of it out of sight. The Docs converters keep the same rule (`richdoc/htmlComments.ts`).
+ */
+export function remarkOpenCommentStaysWords(this: unknown) {
+  const processor = this as { parser: (source: string, file: unknown) => PlacedNode };
+  const parse = processor.parser;
+  processor.parser = (source, file) => {
+    let text = source;
+    let tree = parse(text, file);
+    for (let pass = 0, at = openCommentAt(tree, text); at >= 0; pass++, at = openCommentAt(tree, text)) {
+      // after the last `-->` every `<!--` is open: all are read as words at once (one pass each froze the page on a
+      // few hundred of them). Before it, one left open in a quote or a list item ends with that block, so a hidden
+      // comment further down stays hidden; a page with very many of those gets the rest as words.
+      const rest = pass < 20 ? Math.max(at + 4, text.lastIndexOf('-->') + 1) : at + 4;
+      const words = (part: string) => part.split('<!--').join(`<!${STAND_IN}--`);
+      text = text.slice(0, at) + words(text.slice(at, at + 4)) + text.slice(at + 4, rest) + words(text.slice(rest));
+      tree = parse(text, file);
+    }
+    if (text !== source) dropStandIn(tree);
+    return tree;
+  };
+}
+
 function nodeText(node: MdNode): string {
   if (node.value != null) return node.value;
   return (node.children ?? []).map(nodeText).join('');

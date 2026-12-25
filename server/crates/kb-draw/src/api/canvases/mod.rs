@@ -22,7 +22,7 @@ use super::{docs_error, query_int, query_pairs, query_required};
 
 pub mod comments;
 use crate::canvases as svc;
-use crate::canvases::boards::{self, AddBoard, PutContent};
+use crate::canvases::boards::{self, AddBoard, AddFile, PutContent};
 use crate::canvases::content::{Files, put_file};
 use crate::canvases::rows::{NewCanvas, Size};
 use crate::canvases::save::SaveArgs;
@@ -39,6 +39,8 @@ pub fn routes() -> Routes {
         .add("PATCH", "/canvases/{canvas_id}", patch(patch_canvas).layer(unlimited()))
         .delete("/canvases/{canvas_id}", del_canvas)
         .post("/canvases/{canvas_id}/restore", post_restore_canvas)
+        .get("/canvases/{canvas_id}/deleted", get_deleted)
+        .post("/canvases/{canvas_id}/deleted/{entry_id}/restore", post_restore_deleted)
         .add("POST", "/canvases/{canvas_id}/move-to-docs", post(post_move_to_docs).layer(unlimited()))
         .post("/canvases/{canvas_id}/copy", post_copy)
         .add("POST", "/canvases/{canvas_id}/boards", post(post_board).layer(unlimited()))
@@ -47,10 +49,14 @@ pub fn routes() -> Routes {
         .get("/canvases/{canvas_id}/boards/{board_id}/source", get_source)
         .add("PUT", "/canvases/{canvas_id}/boards/{board_id}/content", put(put_content).layer(unlimited()))
         .add("POST", "/canvases/{canvas_id}/boards/{board_id}/replace", post(post_replace).layer(unlimited()))
+        .add("POST", "/canvases/{canvas_id}/boards/{board_id}/files", post(post_board_file).layer(unlimited()))
         .post("/canvases/{canvas_id}/boards/{board_id}/lock", post_lock)
         .post("/canvases/{canvas_id}/boards/{board_id}/heartbeat", post_heartbeat)
         .add("DELETE", "/canvases/{canvas_id}/boards/{board_id}/lock", delete(del_lock))
         .get("/canvases/{canvas_id}/boards/{board_id}/r/{rev}/{path:path}", get_board_file)
+        .get("/canvases/{canvas_id}/boards/{board_id}/earlier", get_earlier)
+        .add("POST", "/canvases/{canvas_id}/boards/{board_id}/earlier/{rev}/restore", post(post_restore_earlier))
+        .add("DELETE", "/canvases/{canvas_id}/boards/{board_id}/ai-notice", delete(del_ai_notice))
         .get("/canvases/{canvas_id}/design-system", get_design_system)
         .add("PUT", "/canvases/{canvas_id}/design-system", put(put_design_system).layer(unlimited()))
         .get("/canvases/{canvas_id}/design-system.css", get_design_system_css)
@@ -104,6 +110,8 @@ fn missing(names: &[&str], place: &str) -> ApiError {
 struct Form {
     fields: HashMap<String, Vec<String>>,
     files: Vec<(String, Option<String>, Vec<u8>)>,
+    /// The body ended or broke before its end: the last file may lack a part.
+    cut: bool,
 }
 
 impl Form {
@@ -113,12 +121,27 @@ impl Form {
             req.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("").trim().to_lowercase();
         if content_type.starts_with("multipart/form-data") {
             let Ok(mut multipart) = Multipart::from_request(req, &()).await else { return form };
-            while let Ok(Some(mut field)) = multipart.next_field().await {
+            loop {
+                let mut field = match multipart.next_field().await {
+                    Ok(Some(field)) => field,
+                    Ok(None) => break,
+                    Err(_) => {
+                        form.cut = true;
+                        break;
+                    }
+                };
                 let Some(name) = field.name().map(str::to_string) else { continue };
                 if let Some(file_name) = field.file_name().map(str::to_string) {
                     let mut data: Vec<u8> = Vec::new();
-                    while let Ok(Some(chunk)) = field.chunk().await {
-                        data.extend_from_slice(&chunk);
+                    loop {
+                        match field.chunk().await {
+                            Ok(Some(chunk)) => data.extend_from_slice(&chunk),
+                            Ok(None) => break,
+                            Err(_) => {
+                                form.cut = true;
+                                break;
+                            }
+                        }
                     }
                     form.files.push((name, Some(file_name), data));
                 } else if let Ok(text) = field.text().await {
@@ -413,6 +436,20 @@ async fn post_copy(
     Ok((StatusCode::CREATED, json(out)))
 }
 
+/// The frames and page tabs that were deleted, newest first.
+async fn get_deleted(headers: HeaderMap, Path(canvas_id): Path<String>) -> Reply {
+    let session = kb_db::session();
+    Ok(list(svc::deleted::list_deleted(&session, &canvas_id).await.map_err(|e| docs_error(&headers, e))?))
+}
+
+/// Bring a deleted frame or page tab back.
+async fn post_restore_deleted(headers: HeaderMap, Path((canvas_id, entry_id)): Path<(String, String)>) -> Reply {
+    let session = kb_db::session();
+    let out = svc::deleted::restore(&session, &canvas_id, &entry_id).await.map_err(|e| docs_error(&headers, e))?;
+    changed().await;
+    Ok(json(out))
+}
+
 // --- frames -----------------------------------------------------------------------------------------------------
 
 /// Add a frame: an HTML page (files), a picture, a Sketch or Diagram (`ref`), or an empty one.
@@ -440,6 +477,7 @@ async fn post_board(
             x,
             y,
             fit: false,
+            ai_team: None,
         },
     )
     .await
@@ -576,6 +614,45 @@ async fn post_replace(headers: HeaderMap, Path((canvas_id, board_id)): Path<(Str
     Ok(json(out))
 }
 
+/// Add one picture (`file`) to a frame's files. `base_content_rev` is the content revision the person has (0 for an empty
+/// frame, whose page is written first: `page`, or a plain empty one); a different one is `409 board_conflict`.
+async fn post_board_file(
+    headers: HeaderMap,
+    Path((canvas_id, board_id)): Path<(String, String)>,
+    req: Request,
+) -> Reply {
+    let form = Form::read(req).await;
+    // a picture whose sending was stopped half way is not a picture
+    if form.cut {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, json!("The file did not arrive whole.")));
+    }
+    let mut data = form.files_named("file", &[]);
+    if data.is_empty() {
+        return Err(missing(&["file"], "body"));
+    }
+    let (name, data) = data.remove(0);
+    let Some(base_content_rev) = form.int("base_content_rev")? else {
+        return Err(missing(&["base_content_rev"], "body"));
+    };
+    let session = kb_db::session();
+    let out = boards::add_board_file(
+        &session,
+        &canvas_id,
+        &board_id,
+        AddFile {
+            name: &name,
+            data,
+            base_content_rev,
+            page: form.text("page").as_deref(),
+            keep: form.fields.get("keep").map(Vec::as_slice),
+        },
+    )
+    .await
+    .map_err(|e| docs_error(&headers, e))?;
+    changed().await;
+    Ok(json(out))
+}
+
 /// Take the lock on a frame (423 `board_locked` if somebody else has it).
 async fn post_lock(headers: HeaderMap, Path((canvas_id, board_id)): Path<(String, String)>) -> Reply {
     let session = kb_db::session();
@@ -594,6 +671,56 @@ async fn post_heartbeat(headers: HeaderMap, Path((canvas_id, board_id)): Path<(S
 async fn del_lock(headers: HeaderMap, Path((canvas_id, board_id)): Path<(String, String)>) -> Reply {
     let session = kb_db::session();
     let out = boards::unlock_board(&session, &canvas_id, &board_id).await.map_err(|e| docs_error(&headers, e))?;
+    changed().await;
+    Ok(json(out))
+}
+
+/// The earlier versions of one frame, newest first.
+async fn get_earlier(headers: HeaderMap, Path((canvas_id, board_id)): Path<(String, String)>) -> Reply {
+    let session = kb_db::session();
+    Ok(json(svc::earlier::list_earlier(&session, &canvas_id, &board_id).await.map_err(|e| docs_error(&headers, e))?))
+}
+
+/// What the person saw the frame show when they chose a version.
+#[derive(Debug, Default, Deserialize)]
+struct RestoreEarlierBody {
+    #[serde(default)]
+    base_content_rev: Option<i64>,
+}
+
+/// Bring back one earlier version of one frame (423 `board_locked` while somebody else edits it).
+async fn post_restore_earlier(
+    headers: HeaderMap,
+    Path((canvas_id, board_id, rev)): Path<(String, String, i64)>,
+    bytes: axum::body::Bytes,
+) -> Reply {
+    // no body at all means no expectation about what the frame shows now
+    let body: RestoreEarlierBody = if bytes.is_empty() {
+        RestoreEarlierBody::default()
+    } else {
+        serde_json::from_slice(&bytes)
+            .map_err(|e| ApiError::validation(&["body"], format!("JSON decode error: {e}"), "json_invalid"))?
+    };
+    let session = kb_db::session();
+    let out = svc::earlier::restore_earlier(&session, &canvas_id, &board_id, rev, body.base_content_rev)
+        .await
+        .map_err(|e| docs_error(&headers, e))?;
+    changed().await;
+    Ok(json(out))
+}
+
+/// Take the "AI changed this frame" mark off. `?before_rev=` is the mark the person saw; a newer one stays.
+async fn del_ai_notice(
+    headers: HeaderMap,
+    Path((canvas_id, board_id)): Path<(String, String)>,
+    RawQuery(query): RawQuery,
+) -> Reply {
+    let pairs = query_pairs(query.as_deref());
+    let before_rev = pairs.iter().rev().find(|(n, _)| n == "before_rev").and_then(|(_, v)| v.parse().ok());
+    let session = kb_db::session();
+    let out = svc::earlier::dismiss_ai_notice(&session, &canvas_id, &board_id, before_rev)
+        .await
+        .map_err(|e| docs_error(&headers, e))?;
     changed().await;
     Ok(json(out))
 }
@@ -643,7 +770,7 @@ async fn get_design_system(headers: HeaderMap, Path(canvas_id): Path<String>) ->
 /// Update a canvas's Design System (tokens, shared_css, components, source_canvas_id).
 async fn put_design_system(headers: HeaderMap, Path(canvas_id): Path<String>, Json(body): Json<Value>) -> Reply {
     let session = kb_db::session();
-    let ds = svc::design_system::put_design_system(&session, &canvas_id, &body)
+    let ds = svc::design_system::put_design_system(&session, &canvas_id, &body, svc::design_system::SavedBy::Person)
         .await
         .map_err(|e| docs_error(&headers, e))?;
     changed().await;

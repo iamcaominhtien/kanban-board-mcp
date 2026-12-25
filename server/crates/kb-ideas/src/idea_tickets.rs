@@ -879,6 +879,15 @@ pub async fn update_assumption(
         meta.insert("from".into(), json!(found.row.status));
         meta.insert("to".into(), json!(assumption.status));
     }
+    // an edit of the impact alone: the trail says from what to what
+    if assumption.impact != found.row.impact
+        && assumption.status == found.row.status
+        && assumption.text == found.row.text
+        && !relinked
+    {
+        meta.insert("impact_from".into(), json!(found.row.impact));
+        meta.insert("impact_to".into(), json!(assumption.impact));
+    }
     if marked {
         label = format!("Assumption marked as {}", assumption.status);
     }

@@ -282,6 +282,9 @@ export default {
       await openTool('Research log', 'log-tab');
       await p.getByRole('heading', { name: 'Nothing logged yet' }).waitFor();
       await p.getByTestId('log-tab').getByText('0 entries').first().waitFor();
+      // an empty log shows what it is for; the box opens from "Log entry", as the board draws it
+      if (await inputs.log().count()) throw new Error('the log box is open on an empty log');
+      await p.getByTestId('log-tab').getByRole('button', { name: 'Log entry' }).first().click();
       if (!(await p.getByRole('button', { name: 'Add to log' }).isDisabled())) throw new Error('Add to log enabled with no text');
       const kinds = p.getByRole('group', { name: 'Kind of entry' }).getByRole('button');
       s.note('log kinds', await kinds.allInnerTexts());

@@ -1,0 +1,311 @@
+/* The Comments tab, the thread card on the plane and the AI line (boards PanelComments and PanelCommentsMore). */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex: none;
+}
+.chip {
+  height: 25px;
+  padding: 0 10px;
+  border: 1px solid var(--lk-border);
+  border-radius: 999px;
+  background: var(--lk-panel);
+  color: var(--lk-text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.chip:hover {
+  background: var(--lk-panel-2);
+}
+.chipOn,
+.chipOn:hover {
+  background: var(--lk-accent-soft);
+  border-color: var(--lk-accent);
+  font-weight: 700;
+}
+.chip[aria-disabled='true'] {
+  color: var(--lk-text-off);
+  background: var(--lk-panel);
+  cursor: default;
+}
+.chip:focus-visible,
+.card:focus-visible,
+.link:focus-visible,
+.back:focus-visible {
+  outline: 2px solid var(--lk-focus);
+  outline-offset: 2px;
+}
+.line {
+  margin: 0;
+  color: var(--lk-text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.card {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--lk-border);
+  border-radius: 12px;
+  background: var(--lk-panel);
+  color: var(--lk-text);
+  text-align: left;
+}
+.cardClick {
+  cursor: pointer;
+}
+.cardClick:hover {
+  background: var(--lk-panel-2);
+}
+.cardOn {
+  border-color: var(--lk-comment);
+  box-shadow: 0 0 0 1px var(--lk-comment);
+}
+.head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 12px;
+}
+.head b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kind {
+  flex: none;
+  color: var(--lk-text-muted);
+}
+.end {
+  margin-left: auto;
+}
+.num {
+  width: 22px;
+  height: 22px;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  border-radius: 50% 50% 50% 4px;
+  background: var(--lk-comment);
+  color: var(--lk-on-comment);
+  font-size: 11px;
+  font-weight: 800;
+}
+.numDone {
+  background: var(--lk-text-muted);
+  color: var(--lk-panel);
+}
+.comment {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+}
+.avatar {
+  width: 26px;
+  height: 26px;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  border-radius: 50%;
+  background: var(--lk-accent-soft);
+  color: var(--lk-text);
+  font-size: 10px;
+  font-weight: 800;
+}
+.avatarAi {
+  background: var(--lk-info-soft);
+  color: var(--lk-info-text);
+}
+.said {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  font-size: 12px;
+}
+.who span {
+  color: var(--lk-text-muted);
+}
+.who .ai {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--lk-info-soft);
+  color: var(--lk-info-text);
+  font-size: 10px;
+  font-weight: 700;
+}
+.links {
+  display: flex;
+  gap: 4px;
+}
+.link {
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--lk-text-muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.link:hover {
+  background: var(--lk-panel-3);
+  color: var(--lk-text);
+}
+.links .link:first-child {
+  margin-left: -8px;
+}
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  align-self: flex-start;
+  height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--lk-text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.back:hover {
+  background: var(--lk-panel-2);
+}
+.pair {
+  display: flex;
+  gap: 8px;
+}
+.pair.pair > * {
+  flex: 1;
+}
+.bad {
+  color: var(--lk-danger);
+}
+.done {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.done button {
+  margin-left: auto;
+}
+.float {
+  position: absolute;
+  z-index: 70;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 290px;
+  max-width: calc(100% - 16px);
+  padding: 10px;
+  overflow: auto;
+  border: 1px solid var(--lk-border);
+  border-radius: 12px;
+  background: var(--lk-panel);
+  color: var(--lk-text);
+  box-shadow: var(--lk-shadow);
+}
+.box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: none;
+  padding: 12px;
+  border: 1px solid var(--lk-border);
+  border-radius: 12px;
+  background: var(--lk-panel);
+}
+.watch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 12px;
+}
+.watch b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--lk-accent);
+}
+.seg {
+  display: flex;
+  padding: 2px;
+  border: 1px solid var(--lk-border);
+  border-radius: 8px;
+}
+.seg button {
+  flex: 1;
+  height: 28px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--lk-text);
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.seg button:focus-visible {
+  outline: 2px solid var(--lk-focus);
+}
+.seg .segOn {
+  background: var(--lk-accent-soft);
+  font-weight: 700;
+}
+.problem {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  flex: none;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--lk-danger-soft);
+  color: var(--lk-danger);
+  font-size: 12px;
+  font-weight: 600;
+}
+/* a comment's own writing follows the look */
+.said :is(p, ul, ol, pre, blockquote) {
+  margin: 0;
+}
+.said :is(p, li, strong, em) {
+  color: var(--lk-text);
+}
+.said pre,
+.said code {
+  background: var(--lk-panel-3);
+  color: var(--lk-text);
+}
+.said a {
+  color: var(--lk-accent);
+}
+.said img {
+  max-width: 100%;
+  cursor: zoom-in;
+}

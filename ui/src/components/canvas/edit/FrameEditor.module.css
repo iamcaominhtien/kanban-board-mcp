@@ -1,0 +1,211 @@
+/* What is drawn over a frame while it is edited by hand (boards EditSelect, EditText, EditMove). The page itself is
+   never touched by the look. */
+.over {
+  position: absolute;
+  outline: none;
+  touch-action: none;
+  user-select: none;
+}
+.ring {
+  position: absolute;
+  pointer-events: none;
+}
+.pointed {
+  border: 1px solid var(--lk-select);
+  box-shadow: 0 0 0 1px var(--lk-select-halo);
+}
+.on {
+  border: 2px solid var(--lk-select);
+  box-shadow: 0 0 0 1px var(--lk-select-halo);
+}
+.one {
+  border: 1px solid var(--lk-select);
+}
+.marked {
+  border: 2px dashed var(--lk-select);
+}
+.band {
+  position: absolute;
+  z-index: 4;
+  border: 1px dashed var(--lk-select);
+  background: color-mix(in srgb, var(--lk-select) 10%, transparent);
+  pointer-events: none;
+}
+.focus {
+  border: 2px solid var(--lk-focus);
+  border-radius: 6px;
+  box-shadow: 0 0 0 1px var(--lk-select-halo);
+}
+.handle {
+  position: absolute;
+  z-index: 5;
+  width: 9px;
+  height: 9px;
+  border: 2px solid var(--lk-select);
+  background: #fff;
+  pointer-events: auto;
+  touch-action: none;
+}
+.handle::after {
+  content: '';
+  position: absolute;
+  inset: -5px;
+}
+.badge {
+  position: absolute;
+  z-index: 6;
+  max-width: 300px;
+  padding: 3px 8px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--lk-text);
+  color: var(--lk-panel);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.line {
+  position: absolute;
+  border-radius: 2px;
+  background: var(--lk-guide);
+  pointer-events: none;
+  transition: all 100ms linear;
+}
+.box {
+  position: absolute;
+  border: 2px solid var(--lk-guide);
+  border-radius: 8px;
+  pointer-events: none;
+}
+.guide {
+  position: absolute;
+  background: var(--lk-guide);
+  pointer-events: none;
+}
+.guideWord {
+  position: absolute;
+  z-index: 6;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--lk-text);
+  color: var(--lk-panel);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.no {
+  color: var(--lk-panel);
+  background: var(--lk-text);
+}
+.words {
+  position: absolute;
+  border: 2px solid var(--lk-select);
+  border-radius: 4px;
+  box-shadow: 0 0 0 1px var(--lk-select-halo);
+  cursor: text;
+  pointer-events: auto;
+}
+.marked {
+  position: absolute;
+  background: rgba(29, 95, 209, 0.25);
+  pointer-events: none;
+}
+.unfinished {
+  position: absolute;
+  height: 2px;
+  background: var(--lk-focus);
+  pointer-events: none;
+}
+.caret {
+  position: absolute;
+  width: 2px;
+  margin-left: -1px;
+  background: #1c2620;
+  outline: 1px solid rgba(255, 255, 255, 0.6);
+  pointer-events: none;
+  animation: blink 1.1s steps(1) infinite;
+}
+@keyframes blink {
+  50% {
+    opacity: 0;
+  }
+}
+.typing {
+  position: absolute;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  overflow: hidden;
+  opacity: 0;
+  resize: none;
+  pointer-events: none;
+}
+.tools {
+  position: absolute;
+  z-index: 45;
+  pointer-events: auto;
+  animation: back 120ms ease-out;
+}
+@keyframes back {
+  from {
+    opacity: 0;
+  }
+}
+.veil {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(255, 255, 255, 0.55);
+  pointer-events: auto;
+}
+.wait {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 16px;
+  border-radius: 12px;
+  background: var(--lk-panel);
+  box-shadow: var(--lk-shadow);
+  color: var(--lk-text);
+  font-weight: 700;
+}
+.spin {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--lk-border);
+  border-top-color: var(--lk-accent);
+  border-radius: 50%;
+  animation: turn 0.8s linear infinite;
+}
+@keyframes turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.entering {
+  position: absolute;
+  inset: -30px -8px -8px;
+  border: 2px dashed var(--lk-select);
+  border-radius: 8px;
+  pointer-events: none;
+}
+.zooming {
+  position: absolute;
+  left: 50%;
+  top: calc(100% + 12px);
+  transform: translateX(-50%);
+}
+@media (prefers-reduced-motion: reduce) {
+  .line,
+  .tools,
+  .caret {
+    transition: none;
+    animation: none;
+  }
+}

@@ -68,12 +68,38 @@ const person = () => {
   const actor = currentActor().toLowerCase();
   return actor === 'user' ? '' : `.${encodeURIComponent(actor)}`;
 };
-/** Local-storage key for a ticket's comment draft. */
-export const draftKey = (ticketId: string) => `kanban.commentDraft.${ticketId}`;
+const CLAIMED = 'kanban.commentDraft.perPerson';
+/**
+ * Once, after an upgrade: the drafts that were kept for everybody become those of the person who is here now, so
+ * that nobody else who uses the browser is offered them and nothing typed is lost.
+ */
+function claimOldDrafts(): void {
+  try {
+    if (localStorage.getItem(CLAIMED)) return;
+    const mine = person();
+    for (const key of mine ? Object.keys(localStorage) : []) {
+      if (!/^kanban\.comment(Draft|Queue)\.[^.]+$/.test(key) || key === CLAIMED) continue;
+      if (localStorage.getItem(`${key}${mine}`) == null)
+        localStorage.setItem(`${key}${mine}`, localStorage.getItem(key)!);
+      localStorage.removeItem(key);
+    }
+    localStorage.setItem(CLAIMED, '1');
+  } catch {
+    /* storage blocked: there is nothing kept to move */
+  }
+}
+/** Local-storage key for a ticket's comment draft: each person who uses the browser has their own. */
+export const draftKey = (ticketId: string) => {
+  claimOldDrafts();
+  return `kanban.commentDraft.${ticketId}${person()}`;
+};
 /** Local-storage key for a ticket's comments that were sent and not yet confirmed: they survive a reload as "Not sent". */
 export const unsentKey = (ticketId: string) => `kanban.commentUnsent.${ticketId}${person()}`;
-/** Local-storage key for a ticket's offline comment queue. */
-export const queueKey = (ticketId: string) => `kanban.commentQueue.${ticketId}`;
+/** Local-storage key for a ticket's offline comment queue: sent only while the one who wrote it is at the browser. */
+export const queueKey = (ticketId: string) => {
+  claimOldDrafts();
+  return `kanban.commentQueue.${ticketId}${person()}`;
+};
 
 /**
  * Read JSON from local storage, falling back on any error.

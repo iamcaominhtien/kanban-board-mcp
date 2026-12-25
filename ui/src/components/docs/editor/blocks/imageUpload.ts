@@ -96,6 +96,8 @@ export interface StartOptions {
   placement?: Placement;
   /** The project's image limit in MB. */
   limitMb: number;
+  /** The picture keeps its whole file name (an idea page, where the name is what lists show). */
+  keepExtension?: boolean;
 }
 
 /**
@@ -124,7 +126,11 @@ export function startImageUpload(editor: Editor, file: File, opts: StartOptions)
   } else {
     const node = {
       type: 'image',
-      attrs: { src, alt: file.name.replace(/\.[^.]+$/, ''), ...(opts.placement ? { placement: opts.placement } : {}) },
+      attrs: {
+        src,
+        alt: opts.keepExtension ? file.name : file.name.replace(/\.[^.]+$/, ''),
+        ...(opts.placement ? { placement: opts.placement } : {}),
+      },
     };
     const chain = editor.chain().focus();
     (opts.at != null ? chain.insertContentAt(opts.at, node) : chain.insertContent(node)).run();

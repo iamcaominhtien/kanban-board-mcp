@@ -11,8 +11,9 @@ vi.mock('./sketch/useSketchStarter', () => ({ useSketchStarter: () => ({ availab
 vi.mock('./canvas/useCanvasStarter', () => ({ useCanvasStarter: () => ({ available: false }) }));
 vi.mock('./ai/MentionPlan', () => ({ MentionPlan: () => null }));
 vi.mock('./ai/ComposerAi', () => ({ AskSplit: () => null, mentionedAi: () => [] }));
+const aiTeam = vi.hoisted(() => new Map<string, object>());
 vi.mock('./ai/aiUi', () => ({
-  useAiBoardState: () => ({ members: new Map() }),
+  useAiBoardState: () => ({ members: aiTeam }),
   AiAvatar: () => null,
 }));
 vi.mock('./ai/useMentionList', () => ({ useAiSuggest: () => [] }));
@@ -23,6 +24,7 @@ vi.mock('./ai/editor/useEditorAi', () => ({
 }));
 
 import type { DocsPage } from '../types/docs';
+import { ASK_AI_EVENT } from './ai/AiTicketContext';
 import { CommentsSection } from './CommentsSection';
 import { Composer } from './comments/Composer';
 import { draftKey } from './comments/commentUtils';
@@ -69,6 +71,81 @@ describe('an unsent ticket comment', () => {
     fireEvent.click(screen.getByTestId('comment-draft-discard'));
     expect(localStorage.getItem(draftKey('KAN-1'))).toBeNull();
     expect(screen.getByTestId('comment-collapsed').textContent).toContain('Add a comment');
+  });
+
+  it('adds the mention of Ask to the draft it has, once, and never replaces it (gh-390)', () => {
+    aiTeam.set('m2', { id: 'm2', name: 'PM', kind: 'ai', status: { code: 'ready' } });
+    localStorage.setItem(draftKey('KAN-1'), JSON.stringify('half a thought'));
+    section();
+    const ask = () =>
+      act(() => {
+        window.dispatchEvent(new CustomEvent(ASK_AI_EVENT, { detail: { ticketId: 'KAN-1', memberId: 'm2' } }));
+      });
+    const box = () => screen.getByTestId('comment-textarea') as HTMLTextAreaElement;
+    ask();
+    expect(box().value).toBe('half a thought\n\n@PM ');
+    ask();
+    expect(box().value).toBe('half a thought\n\n@PM ');
+    fireEvent.change(box(), { target: { value: 'typed over' } });
+    ask();
+    expect(box().value).toBe('typed over\n\n@PM ');
+    fireEvent.change(box(), { target: { value: 'for @PM2 only' } });
+    ask();
+    expect(box().value).toBe('for @PM2 only\n\n@PM ');
+    aiTeam.clear();
+  });
+
+  it('puts an unsent comment under what the box holds, open or closed (gh-390, K5)', async () => {
+    const onAdd = vi.fn(() => Promise.reject(new Error('down')));
+    section(onAdd);
+    const fail = async (words: string) => {
+      fireEvent.click(screen.getByTestId('comment-collapsed'));
+      fireEvent.change(screen.getByTestId('comment-textarea'), { target: { value: words } });
+      await act(async () => void fireEvent.click(screen.getByTestId('comment-send')));
+    };
+    const edit = () => fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0]);
+    await fail('first words');
+    localStorage.setItem(draftKey('KAN-1'), JSON.stringify('in the box'));
+    edit();
+    const box = () => screen.getByTestId('comment-textarea') as HTMLTextAreaElement;
+    expect(box().value).toBe('in the box\n\nfirst words');
+    cleanup();
+    localStorage.clear();
+    section(onAdd);
+    await fail('second words');
+    fireEvent.click(screen.getByTestId('comment-collapsed'));
+    fireEvent.change(box(), { target: { value: 'still typing' } });
+    edit();
+    expect(box().value).toBe('still typing\n\nsecond words');
+    expect(screen.queryByTestId('comment-failed')).toBeNull();
+  });
+
+  it('keeps the other of two identical unsent comments when one arrives (gh-390, K5)', async () => {
+    const onAdd = vi.fn(() => Promise.reject(new Error('down')));
+    const view = (comments: { id: string; author: string; text: string; at: string }[]) => (
+      <ToastProvider>
+        <CommentsSection
+          ticketId="KAN-1"
+          projectId="p1"
+          comments={comments}
+          onAdd={onAdd}
+          onEdit={vi.fn()}
+          onDelete={vi.fn()}
+          onRestore={vi.fn()}
+        />
+      </ToastProvider>
+    );
+    const r = render(view([]));
+    for (const _ of [1, 2]) {
+      fireEvent.click(screen.getByTestId('comment-collapsed'));
+      fireEvent.change(screen.getByTestId('comment-textarea'), { target: { value: 'ping' } });
+      await act(async () => void fireEvent.click(screen.getByTestId('comment-send')));
+    }
+    expect(screen.getAllByTestId('comment-failed')).toHaveLength(2);
+    onAdd.mockImplementation(() => Promise.resolve() as Promise<never>);
+    await act(async () => void fireEvent.click(screen.getAllByTestId('comment-retry')[0]));
+    r.rerender(view([{ id: 'c1', author: 'user', text: 'ping', at: new Date().toISOString() }]));
+    expect(screen.getAllByTestId('comment-failed')).toHaveLength(1);
   });
 
   it('is still there as "Not sent" when the page is reloaded before the send was answered', async () => {

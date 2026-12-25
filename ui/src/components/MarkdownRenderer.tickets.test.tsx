@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render } from '@testing-library/react';
+import { cleanup, fireEvent, render } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DocsRefRequest } from '../types/docs';
@@ -57,6 +57,23 @@ describe('MarkdownRenderer: ticket keys in text', () => {
     expect(container.querySelector('.dk-chip-missing')?.textContent).toContain('KAN-999');
     expect(container.querySelector('[data-testid="ref-ticket-KAN-7"]')).toBeTruthy();
     expect(container.querySelector('[data-testid="ref-ticket-MH-005"]')).toBeNull();
+  });
+
+  it('writes a ticket in an AI answer as words that open it (O9)', () => {
+    const onOpenTicket = vi.fn();
+    const { container } = render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <ToastProvider>
+          <MarkdownRenderer docs={{ projectId: 'p1', onOpenTicket, ticketsAsText: true }}>
+            {'Tested in KAN-7 (due Friday), not KAN-999.'}
+          </MarkdownRenderer>
+        </ToastProvider>
+      </QueryClientProvider>,
+    );
+    expect(container.textContent).toBe('Tested in KAN-7 (due Friday), not KAN-999.');
+    expect(container.querySelector('.dk-chip')).toBeNull();
+    fireEvent.click(container.querySelector('[data-testid="ref-ticket-KAN-7"]')!);
+    expect(onOpenTicket).toHaveBeenCalledWith('KAN-7');
   });
 
   // Bug: a ticket made in another project showed the idea project's keys as "not found" chips

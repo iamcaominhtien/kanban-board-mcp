@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { client } from './client';
+import { apiSecretOf, client } from './client';
 import { resolveOrigin } from './resolveOrigin';
 
 export type CanvasOwnerKind = 'idea' | 'ticket' | 'doc' | 'comment' | 'page';
@@ -19,6 +19,8 @@ export interface BoardContent {
   bytes: number;
   skipped: string[];
   title: string;
+  /** Who wrote this content, when the server noted it. */
+  by?: string;
 }
 
 export interface CanvasPage {
@@ -45,6 +47,8 @@ export interface CanvasBoard {
   createdBy?: string;
   /** The AI team that saved this board last (a person saving it clears this). */
   aiSavedBy?: string;
+  /** AI changed what a person had saved: the revision it replaced. Gone once dismissed or saved by a person. */
+  aiChanged?: { beforeRev: number };
 }
 export interface CanvasNote {
   id: string;
@@ -236,6 +240,8 @@ export interface CanvasFailure {
   holder?: string;
   since?: string;
   boardId?: string;
+  /** Who holds which frame, when a version could not be restored. */
+  locks?: { boardId: string; holder: string }[];
   sizeBytes?: number;
   limitBytes?: number;
 }
@@ -255,13 +261,18 @@ export function canvasFailure(err: unknown): CanvasFailure {
       message: String(d.message ?? 'Something went wrong'),
       status,
       // error bodies are not run through the snake→camel converter
-      latestRev: d.latest_rev as number | undefined,
+      // of the whole canvas, or of the one frame that was saved
+      latestRev: (d.latest_content_rev ?? d.latest_rev) as number | undefined,
       latestAuthor: d.latest_author as string | undefined,
       latestAt: d.latest_at as string | undefined,
       conflicts: d.conflicts as string[] | undefined,
       holder: d.holder as string | undefined,
       since: d.since as string | undefined,
       boardId: d.board_id as string | undefined,
+      locks: (d.locks as { board_id: string; holder: string }[] | undefined)?.map((l) => ({
+        boardId: l.board_id,
+        holder: l.holder,
+      })),
       sizeBytes: d.size_bytes as number | undefined,
       limitBytes: d.limit_bytes as number | undefined,
     };
@@ -406,6 +417,36 @@ export async function saveCanvas(id: string, body: SaveBody) {
 export async function deleteCanvas(id: string) {
   return (await client.delete(`/canvases/${id}`)).data;
 }
+/** A frame or page tab in "Recently deleted". */
+export interface DeletedEntry {
+  id: string;
+  kind: 'board' | 'page';
+  itemId: string;
+  name: string;
+  by: string;
+  at: string;
+  /** How many frames a page tab comes back with. */
+  frames: number;
+  /** For a page tab: the frames that left with it. */
+  inside?: { id: string; name: string }[];
+}
+/** What bringing one back did. */
+export interface Restored {
+  rev: number;
+  kind: 'board' | 'page';
+  itemId: string;
+  name: string;
+  /** Ids of everything that is back: the frame or tab, and its arrows, notes and labels. */
+  restored: string[];
+}
+/** What waits in "Recently deleted", newest first. */
+export async function fetchDeleted(id: string): Promise<DeletedEntry[]> {
+  return (await client.get<DeletedEntry[]>(`/canvases/${id}/deleted`)).data;
+}
+/** Bring one entry of "Recently deleted" back. */
+export async function restoreDeleted(id: string, entryId: string): Promise<Restored> {
+  return (await client.post<Restored>(`/canvases/${id}/deleted/${entryId}/restore`)).data;
+}
 /** Save a copy: a second canvas with the same boards, notes and arrows. */
 export async function copyCanvas(id: string, title?: string): Promise<Canvas> {
   return (await client.post<Canvas>(`/canvases/${id}/copy`, undefined, { params: title ? { title } : undefined })).data;
@@ -461,6 +502,37 @@ export async function replaceBoard(id: string, boardId: string, files: File[], b
   for (const file of files) f.append('files', file, file.name);
   return (await client.post<{ board: CanvasBoard; rev: number }>(`/canvases/${id}/boards/${boardId}/replace`, f)).data;
 }
+/**
+ * Add one picture to the files of a frame.
+ * @param o.page - The page the frame gets when it has none yet.
+ * @param o.keep - Names of the pictures added before that are still wanted; the others may go when there is no room.
+ * @returns `src` is the address to write in the page.
+ */
+export async function addBoardFile(
+  id: string,
+  boardId: string,
+  file: File,
+  o: {
+    baseContentRev: number;
+    page?: string;
+    keep: string[];
+    onProgress?: (part: number) => void;
+    signal?: AbortSignal;
+  },
+) {
+  const f = new FormData();
+  f.append('base_content_rev', String(o.baseContentRev));
+  if (o.page !== undefined) f.append('page', o.page);
+  for (const name of o.keep.length ? o.keep : ['']) f.append('keep', name);
+  f.append('file', file, file.name || 'picture');
+  return (
+    await client.post<{ board: CanvasBoard; rev: number; path: string; src: string; contentRev: number }>(
+      `/canvases/${id}/boards/${boardId}/files`,
+      f,
+      { signal: o.signal, onUploadProgress: (e) => o.onProgress?.(e.total ? e.loaded / e.total : 0) },
+    )
+  ).data;
+}
 /** Copy a board next to the original. */
 export async function duplicateBoard(id: string, boardId: string) {
   return (await client.post<{ board: CanvasBoard; rev: number }>(`/canvases/${id}/boards/${boardId}/duplicate`)).data;
@@ -477,6 +549,20 @@ export async function heartbeatBoard(id: string, boardId: string) {
 /** Let go of the lock on a board. */
 export async function unlockBoard(id: string, boardId: string) {
   return (await client.delete(`/canvases/${id}/boards/${boardId}/lock`)).data;
+}
+/** Let go of the lock while the page is going away: the request is still sent after the page is gone. */
+export function unlockBoardNow(id: string, boardId: string): void {
+  const headers: Record<string, string> = {};
+  const secret = apiSecretOf();
+  if (secret) headers['X-Kanban-Secret'] = secret;
+  try {
+    const actor = localStorage.getItem('kanbanActor');
+    if (actor) headers['X-Actor'] = actor;
+  } catch {
+    /* storage unavailable */
+  }
+  const url = `${resolveOrigin()}/canvases/${id}/boards/${boardId}/lock`;
+  void fetch(url, { method: 'DELETE', headers, keepalive: true }).catch(() => undefined);
 }
 /** The text files of an HTML board, for the source editor. */
 export async function fetchBoardSource(id: string, boardId: string) {
@@ -526,6 +612,49 @@ export async function sourceDiff(id: string, boardId: string, a: number, b: numb
       params: { a, b },
     })
   ).data;
+}
+
+// earlier versions of one frame
+/** One line of "Earlier versions of this frame". */
+export interface EarlierEntry {
+  rev: number;
+  kind: 'now' | 'edits' | 'before_hand_edit' | 'ai' | 'added';
+  why: 'add' | 'edit' | 'bring_back';
+  /** Who saved it (for `before_hand_edit`, who then edited by hand); empty when not known. */
+  by: string;
+  ai: boolean;
+  /** When the newest save of the line was made. */
+  at: string;
+  /** When the oldest save of the line was made. */
+  from: string;
+  /** How many saves the line stands for. */
+  changes: number;
+  /** The main page of that revision. */
+  entry: string;
+}
+export interface EarlierList {
+  boardId: string;
+  /** The revision the frame shows now. */
+  contentRev: number | null;
+  /** Newest first; the current content leads. */
+  entries: EarlierEntry[];
+}
+/** The earlier versions of one frame. */
+export async function fetchEarlier(id: string, boardId: string): Promise<EarlierList> {
+  return (await client.get<EarlierList>(`/canvases/${id}/boards/${boardId}/earlier`)).data;
+}
+/** Bring one version of one frame back as a new save (423 while somebody else edits it). */
+export async function bringBack(id: string, boardId: string, rev: number, baseContentRev?: number | null) {
+  return (
+    await client.post<{ board: CanvasBoard; rev: number }>(`/canvases/${id}/boards/${boardId}/earlier/${rev}/restore`, {
+      baseContentRev,
+    })
+  ).data;
+}
+/** Take "AI changed this frame" off a frame; its content stays. */
+export async function dismissAiNotice(id: string, boardId: string, beforeRev: number) {
+  const url = `/canvases/${id}/boards/${boardId}/ai-notice?before_rev=${beforeRev}`;
+  return (await client.delete<{ board: CanvasBoard; rev: number }>(url)).data;
 }
 
 // comments
@@ -597,15 +726,22 @@ export interface CanvasDesignSystem {
 
 /** Fetch the effective Design System of a canvas. */
 export async function fetchDesignSystem(canvasId: string): Promise<CanvasDesignSystem> {
-  return (await client.get<CanvasDesignSystem>(`/canvases/${canvasId}/design-system`)).data;
+  // keys as the server sends them: renamed, `source_canvas_id` and `shared_css` were read as absent and saved as such
+  return (await client.get<CanvasDesignSystem>(`/canvases/${canvasId}/design-system`, { keepKeys: true })).data;
 }
 
-/** Save updated Design System tokens, shared CSS, components, or master canvas link. */
+/**
+ * Save updated Design System tokens, shared CSS, components, or master canvas link.
+ *
+ * With `base_rev` (the revision the change was made on) the server answers 409 `design_system_changed` and saves
+ * nothing when somebody saved since.
+ */
 export async function saveDesignSystem(
   canvasId: string,
-  payload: Omit<CanvasDesignSystem, 'rev'>,
+  payload: Omit<CanvasDesignSystem, 'rev'> & { base_rev?: number },
 ): Promise<CanvasDesignSystem> {
-  return (await client.put<CanvasDesignSystem>(`/canvases/${canvasId}/design-system`, payload)).data;
+  const url = `/canvases/${canvasId}/design-system`;
+  return (await client.put<CanvasDesignSystem>(url, payload, { keepKeys: true })).data;
 }
 
 /** Query the Design System of a canvas. */

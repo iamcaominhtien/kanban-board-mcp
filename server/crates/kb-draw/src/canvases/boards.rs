@@ -14,6 +14,7 @@ use serde_json::{Map, Value, json};
 use super::content::{self, Files};
 use super::rows::{Size, get_canvas, get_row, member_role, persist, touch};
 use super::*;
+use super::{deleted, earlier, versions};
 use crate::{Result, canvas_locks, canvas_png, sketches};
 
 /// What `add_board` is told.
@@ -39,6 +40,8 @@ pub struct AddBoard {
     pub y: Option<f64>,
     /// Make the height fit the page: the editor measures the page once and sets the height.
     pub fit: bool,
+    /// The AI team that makes the frame; it then counts as the last one to save it (`ai_saved_by`).
+    pub ai_team: Option<String>,
 }
 
 impl Default for AddBoard {
@@ -54,6 +57,7 @@ impl Default for AddBoard {
             x: None,
             y: None,
             fit: false,
+            ai_team: None,
         }
     }
 }
@@ -146,6 +150,14 @@ pub async fn add_board(session: &Session, canvas_id: &str, args: AddBoard) -> Re
     if let Some(info) = content.as_mut() {
         info.insert("rev".into(), json!(new_rev));
     }
+    let ai_team = args.ai_team.as_deref().filter(|t| !t.is_empty() && kind == "html");
+    // the page a record of this first save names; only a page frame has earlier versions
+    let shown = content
+        .as_ref()
+        .filter(|_| kind == "html")
+        .and_then(|c| c.get("entry"))
+        .and_then(Value::as_str)
+        .map(str::to_string);
     let (px, py) = content::free_spot(&doc, &page, w as f64, h as f64);
     let actor = activity::current_actor();
     let n_same = list(&doc, "boards").iter().filter(|b| b.get("page") == Some(&page)).count();
@@ -176,8 +188,14 @@ pub async fn add_board(session: &Session, canvas_id: &str, args: AddBoard) -> Re
     if args.fit && kind == "html" {
         board.insert("fit".into(), json!(true));
     }
+    if let Some(team) = ai_team {
+        board.insert("ai_saved_by".into(), json!(team.chars().take(80).collect::<String>()));
+    }
     if !written.is_empty() {
         content::write_revision(&c.id, &board_id, new_rev, &written)?;
+    }
+    if let Some(entry) = &shown {
+        earlier::stamp(&c.id, &board_id, new_rev, &earlier::Stamp::now(earlier::Why::Add, entry, ai_team))?;
     }
     list_mut(&mut doc, "boards").push(Value::Object(board.clone()));
     c.rev = (new_rev - 1) as i32;
@@ -185,6 +203,9 @@ pub async fn add_board(session: &Session, canvas_id: &str, args: AddBoard) -> Re
     write_doc(&c.id, &doc)?;
     c = persist(session, &read, &c).await?;
     session.commit().await?;
+    if shown.is_some() {
+        earlier::settle(&c.id, &board_id, new_rev);
+    }
     rows::reindex(session, &c).await?;
     let mut out = Map::new();
     out.insert("board".into(), Value::Object(board));
@@ -264,6 +285,166 @@ pub async fn put_board_content(
     opts: PutContent<'_>,
 ) -> Result<Map<String, Value>> {
     let _guard = serial(canvas_id).await;
+    save_content(session, canvas_id, board_id, files, opts, earlier::Why::Edit).await
+}
+
+/// The page an empty frame starts with when the first thing added to it is a file.
+const BLANK_PAGE: &str = "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n\
+    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Frame</title>\n</head>\n<body>\n\
+    </body>\n</html>\n";
+
+/// The folder of a frame, beside its page, that holds the pictures added by hand.
+const PICTURES: &str = "added-pictures";
+
+/// A picture to add to a frame.
+#[derive(Debug, Clone)]
+pub struct AddFile<'a> {
+    /// What the person's file is called; only its letters, digits and dashes are kept.
+    pub name: &'a str,
+    /// Its bytes; they decide what kind of picture it is, not the name.
+    pub data: Vec<u8>,
+    /// The content revision the editor has (0 for an empty frame).
+    pub base_content_rev: i64,
+    /// The page to write first when the frame is empty; `None` for a plain empty page.
+    pub page: Option<&'a str>,
+    /// The names of the added pictures the editor still needs (its page, or its undo, names them). When given, and only
+    /// when the new picture would not fit otherwise, the added pictures that neither these nor a page of the frame name
+    /// are let go of. `None` lets go of nothing.
+    pub keep: Option<&'a [String]>,
+}
+
+/// Whether a file is an SVG drawing that starts with a byte-order mark, comments or a doctype, as drawing programs
+/// write them. `magic_image` keeps the narrower rule every other upload has.
+fn is_drawing(data: &[u8]) -> bool {
+    let Ok(text) = std::str::from_utf8(data) else { return false };
+    let mut rest = text.trim_start_matches('\u{feff}').trim_start();
+    loop {
+        let end = match rest {
+            r if r.starts_with("<!--") => "-->",
+            r if r.starts_with("<?") => "?>",
+            r if r.get(..9).is_some_and(|d| d.eq_ignore_ascii_case("<!doctype")) => ">",
+            r => return r.starts_with("<svg"),
+        };
+        let Some((_, after)) = rest.split_once(end) else { return false };
+        rest = after.trim_start();
+    }
+}
+
+/// Add one picture to a frame's files, beside its page, without touching the page. An empty frame gets its page first.
+/// Returns what `put_board_content` does, with the picture's `path` in the frame, the `src` to write in the page and
+/// the new `content_rev`. A lock the caller holds stays; one taken for this call is given back.
+///
+/// # Errors
+/// 422 `not_a_picture`, 413 `board_too_large` with the sizes, 423 `board_locked`, 409 `board_conflict`, and 422
+/// `not_editable_here` for a frame without a page of its own.
+pub async fn add_board_file(
+    session: &Session,
+    canvas_id: &str,
+    board_id: &str,
+    file: AddFile<'_>,
+) -> Result<Map<String, Value>> {
+    let Some(ext) = content::magic_image(&file.data).or_else(|| is_drawing(&file.data).then_some(".svg")) else {
+        return Err(DocsError::new(
+            422,
+            "not_a_picture",
+            "Only a PNG, JPG, GIF, WebP or SVG picture can be added to a frame.",
+        )
+        .into());
+    };
+    let _guard = serial(canvas_id).await;
+    let c = get_row(session, canvas_id, false).await?;
+    let doc = read_doc(&c.id)?;
+    let board = &list(&doc, "boards")[board_of(&doc, board_id)?];
+    let shown = board.get("content").filter(|v| pyjson::truthy(v));
+    let (mut files, entry) = match shown {
+        Some(now) => (
+            content::read_tree(&board_dir(&c.id, board_id, now.get("rev").map_or(0, as_int))?)?,
+            now.get("entry").and_then(Value::as_str).unwrap_or("index.html").to_string(),
+        ),
+        None => {
+            let page = file.page.filter(|p| !p.trim().is_empty()).unwrap_or(BLANK_PAGE);
+            (vec![("index.html".to_string(), page.as_bytes().to_vec())], "index.html".to_string())
+        }
+    };
+    let folder = match entry.rsplit_once('/') {
+        Some((dir, _)) => format!("{dir}/{PICTURES}/"),
+        None => format!("{PICTURES}/"),
+    };
+    let size = |files: &Files| files.iter().map(|(_, d)| d.len()).sum::<usize>() + file.data.len();
+    if let Some(keep) = file.keep.filter(|_| size(&files) > MAX_BOARD_BYTES) {
+        let pages: Vec<String> = files
+            .iter()
+            .filter(|(p, _)| {
+                !p.starts_with(&folder) && TEXT_EXT.contains(&kb_files::pathlib::suffix(p).to_lowercase().as_str())
+            })
+            .map(|(_, d)| String::from_utf8_lossy(d).into_owned())
+            .collect();
+        files.retain(|(path, _)| {
+            let Some(name) = path.strip_prefix(&folder) else { return true };
+            keep.iter().any(|k| k == name) || pages.iter().any(|p| p.contains(name))
+        });
+    }
+    let total = size(&files);
+    if total > MAX_BOARD_BYTES {
+        return Err(content::too_large_board(total).into());
+    }
+    let stem = picture_stem(file.name);
+    let mut path = format!("{folder}{stem}{ext}");
+    let mut n = 2;
+    // the same picture again is the same file; another one of that name gets a name of its own
+    while files.iter().any(|(p, d)| p.eq_ignore_ascii_case(&path) && *d != file.data) {
+        path = format!("{folder}{stem}-{n}{ext}");
+        n += 1;
+    }
+    let src = path[folder.len() - PICTURES.len() - 1..].to_string();
+    content::put_file(&mut files, path.clone(), file.data);
+    let actor = activity::current_actor();
+    let held = canvas_locks::locks_of(&c.id)
+        .iter()
+        .any(|lk| lk.get("board_id") == Some(&json!(board_id)) && lk.get("holder") == Some(&json!(actor)));
+    let opts = PutContent {
+        entry: Some(&entry),
+        base_content_rev: Some(file.base_content_rev),
+        release: !held,
+        ai_team: None,
+    };
+    let mut out = save_content(session, canvas_id, board_id, &files, opts, earlier::Why::Edit).await?;
+    out.insert("path".into(), json!(path));
+    out.insert("src".into(), json!(src));
+    let rev = out.get("board").and_then(|b| b.get("content")).and_then(|c| c.get("rev")).cloned();
+    out.insert("content_rev".into(), rev.unwrap_or(Value::Null));
+    Ok(out)
+}
+
+/// The name a picture is stored under, without its extension: small letters, digits and single dashes, so that it
+/// means the same in an address, in a ZIP and on any disk.
+fn picture_stem(name: &str) -> String {
+    let last = name.rsplit(['/', '\\']).next().unwrap_or(name);
+    let stem = last.rsplit_once('.').map_or(last, |(s, _)| s);
+    let mut out = String::new();
+    for ch in stem.chars() {
+        if ch.is_ascii_alphanumeric() {
+            out.push(ch.to_ascii_lowercase());
+        } else if !out.is_empty() && !out.ends_with('-') {
+            out.push('-');
+        }
+        if out.len() >= 60 {
+            break;
+        }
+    }
+    let out = out.trim_end_matches('-');
+    if out.is_empty() { "picture".to_string() } else { out.to_string() }
+}
+
+/// `put_board_content` for a caller that already holds the canvas (`serial`); `why` goes on the revision's record.
+pub(super) async fn save_content(
+    session: &Session,
+    canvas_id: &str,
+    board_id: &str,
+    files: &Files,
+    opts: PutContent<'_>,
+    why: earlier::Why,
+) -> Result<Map<String, Value>> {
     let mut c = get_row(session, canvas_id, false).await?;
     let read = c.clone();
     member_role(session, &c).await?;
@@ -291,9 +472,10 @@ pub async fn put_board_content(
             board.get("content").filter(|v| pyjson::truthy(v)).and_then(|c| c.get("rev")).filter(|v| !v.is_null());
         if let (Some(base), Some(cur)) = (opts.base_content_rev, cur_rev) {
             if !py_eq(&json!(base), cur) {
-                // the team that saved the board's content, else whoever touched the canvas last
+                // the team that saved the board's content, else whoever wrote it, else who touched the canvas last
                 let saver = board
                     .get("ai_saved_by")
+                    .or_else(|| board.get("content").and_then(|c| c.get("by")))
                     .filter(|v| pyjson::truthy(v))
                     .map_or_else(|| c.updated_by.clone(), pyjson::py_str);
                 let name = board.get("name").map_or(String::new(), pyjson::py_str);
@@ -310,25 +492,28 @@ pub async fn put_board_content(
         let (written, mut info) = content::prepare_files(files, opts.entry)?;
         let new_rev = i64::from(c.rev) + 1;
         info.insert("rev".into(), json!(new_rev));
+        // who wrote this content, to say whose work a later save would replace
+        info.insert("by".into(), json!(actor));
+        // the revision being replaced stays listed, and known, once the canvas no longer points at it
+        earlier::keep(&c.id, &board);
+        let shown = info.get("entry").and_then(Value::as_str).unwrap_or_default().to_string();
         content::write_revision(&c.id, board_id, new_rev, &written)?;
+        let record = earlier::Stamp::now(why, &shown, opts.ai_team);
+        earlier::stamp(&c.id, board_id, new_rev, &earlier::Stamp { over: cur_rev.map(as_int), ..record })?;
         if let Value::Object(b) = &mut list_mut(&mut doc, "boards")[bi] {
+            // before the content changes: the mark depends on who saved what is being replaced
+            earlier::mark_saver(&c.id, &board, b, opts.ai_team);
             b.insert("kind".into(), json!("html"));
             b.insert("content".into(), Value::Object(info));
             b.insert("rev".into(), json!(new_rev));
-            match opts.ai_team.filter(|t| !t.is_empty()) {
-                Some(team) => {
-                    b.insert("ai_saved_by".into(), json!(team.chars().take(80).collect::<String>()));
-                }
-                None => {
-                    b.shift_remove("ai_saved_by");
-                }
-            }
         }
         c.rev = (new_rev - 1) as i32;
         touch(&mut c, &doc);
         write_doc(&c.id, &doc)?;
         c = persist(session, &read, &c).await?;
         session.commit().await?;
+        earlier::settle(&c.id, board_id, new_rev);
+        versions::auto_version(session, &mut c).await?;
         Ok(())
     }
     .await;
@@ -418,6 +603,8 @@ pub async fn duplicate_board(session: &Session, canvas_id: &str, board_id: &str)
     copy.insert("created_by".into(), json!(activity::current_actor()));
     // a person's copy is not the team's change
     copy.shift_remove("ai_saved_by");
+    copy.shift_remove("ai_changed");
+    let mut shown = None;
     if let Some(src_content) = src.get("content").filter(|v| pyjson::truthy(v)) {
         let old = board_dir(&c.id, board_id, src_content.get("rev").map_or(0, as_int))?;
         let files = content::read_tree(&old)?;
@@ -425,6 +612,10 @@ pub async fn duplicate_board(session: &Session, canvas_id: &str, board_id: &str)
             cc.insert("rev".into(), json!(new_rev));
         }
         content::write_revision(&c.id, &new_board_id, new_rev, &files)?;
+        if let Some(entry) = src_content.get("entry").and_then(Value::as_str) {
+            earlier::stamp(&c.id, &new_board_id, new_rev, &earlier::Stamp::now(earlier::Why::Add, entry, None))?;
+            shown = Some(());
+        }
     }
     list_mut(&mut doc, "boards").push(Value::Object(copy.clone()));
     c.rev = (new_rev - 1) as i32;
@@ -432,6 +623,9 @@ pub async fn duplicate_board(session: &Session, canvas_id: &str, board_id: &str)
     write_doc(&c.id, &doc)?;
     c = persist(session, &read, &c).await?;
     session.commit().await?;
+    if shown.is_some() {
+        earlier::settle(&c.id, &new_board_id, new_rev);
+    }
     rows::reindex(session, &c).await?;
     let mut out = Map::new();
     out.insert("board".into(), Value::Object(copy));
@@ -466,7 +660,7 @@ pub async fn board_binary_files(session: &Session, canvas_id: &str, board_id: &s
 pub async fn copy_canvas(session: &Session, canvas_id: &str, title: Option<&str>) -> Result<Map<String, Value>> {
     let src = get_row(session, canvas_id, false).await?;
     member_role(session, &src).await?;
-    let mut doc = read_doc(&src.id)?;
+    let mut doc = deleted::without(read_doc(&src.id)?);
     let actor = activity::current_actor();
     let mut row = canvas::new();
     row.project_id = Set(src.project_id.clone());
@@ -490,6 +684,7 @@ pub async fn copy_canvas(session: &Session, canvas_id: &str, title: Option<&str>
         if let Value::Object(m) = b {
             // the copy is a person's, the team's mark stays on the original
             m.shift_remove("ai_saved_by");
+            m.shift_remove("ai_changed");
             if let Some(Value::Object(content)) = m.get_mut("content").filter(|v| pyjson::truthy(v)) {
                 content.insert("rev".into(), json!(1));
             }
@@ -502,7 +697,12 @@ pub async fn copy_canvas(session: &Session, canvas_id: &str, title: Option<&str>
             let sid = sb.get("id").and_then(Value::as_str).unwrap_or("");
             let root = board_dir(&src.id, sid, content.get("rev").map_or(0, as_int))?;
             let files = content::read_tree(&root)?;
-            content::write_revision(&new_id, b.get("id").and_then(Value::as_str).unwrap_or(""), 1, &files)?;
+            let bid = b.get("id").and_then(Value::as_str).unwrap_or("");
+            content::write_revision(&new_id, bid, 1, &files)?;
+            if let Some(entry) = content.get("entry").and_then(Value::as_str) {
+                let record = earlier::Stamp::now(earlier::Why::Add, entry, None);
+                earlier::stamp(&new_id, bid, 1, &earlier::Stamp { done: true, ..record })?;
+            }
         }
     }
     let (count, bytes) = rows::totals(&doc);

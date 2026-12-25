@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -11,7 +11,7 @@ import { keptKey, type IdeaAdvice, type IdeaAiStatus } from '../../api/ideaAi';
 import type { Idea } from '../../types/idea';
 import { ToastProvider } from '../Toast';
 import { AdviceBar, AdviceCard, AdviceCount, AskPanel, RowAdvice } from './IdeaAiExtras';
-import { awayFromAsk, backAtAsk, LEFT_ASK_EVENT } from './askMemory';
+import { awayFromAsk, forgetAsks, LEFT_ASK_EVENT } from './askMemory';
 import { AiRailCard, failureText, ShapePanel } from './IdeaAiPanel';
 
 import { IdeaSpaceSettings } from './IdeaSpaceSettings';
@@ -92,7 +92,7 @@ beforeEach(() => {
   });
 });
 // the Ask panel keeps what a source was opened from until Idea Space is back, which no test here mounts
-afterEach(backAtAsk);
+afterEach(forgetAsks);
 afterEach(cleanup);
 
 describe('Keep: ask an AI member for a problem statement and assumptions (ICT-5)', () => {
@@ -874,5 +874,86 @@ describe('Ask keeps its place (gh-428)', () => {
     wrap(panel());
     expect(await screen.findByText('Look at it.')).toBeTruthy();
     window.removeEventListener(LEFT_ASK_EVENT, left);
+  });
+});
+
+describe('Ask keeps what was typed when it is closed (gh-390)', () => {
+  it('brings back the question not yet sent, and closes on Esc after the focus left it, not while composing', async () => {
+    const onClose = vi.fn();
+    const panel = () => (
+      <AskPanel projectId="p1" scope="project" onClose={onClose} onOpenIdea={() => {}} onOpenTicket={() => {}} />
+    );
+    const { unmount } = wrap(panel());
+    const box = () => screen.getByLabelText('Ask about your ideas') as HTMLInputElement;
+    await screen.findByLabelText('Ask about your ideas');
+    fireEvent.change(box(), { target: { value: 'ý tưởng nào cũ?' } });
+    fireEvent.keyDown(box(), { key: 'Escape', isComposing: true });
+    expect(onClose).not.toHaveBeenCalled();
+    (document.activeElement as HTMLElement | null)?.blur();
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    unmount();
+    wrap(panel());
+    expect(((await screen.findByLabelText('Ask about your ideas')) as HTMLInputElement).value).toBe('ý tưởng nào cũ?');
+  });
+
+  it('keeps a question still waiting beside the next one typed, and takes its late answer', async () => {
+    let finish = () => {};
+    http.post.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = () =>
+            resolve(ok({ member: 'M', answer: 'late words', sources: [], actions: [], ideasRead: 1, cost: 0 }));
+        }),
+    );
+    const panel = () => (
+      <AskPanel projectId="p1" scope="project" onClose={() => {}} onOpenIdea={() => {}} onOpenTicket={() => {}} />
+    );
+    const first = wrap(panel());
+    const box = () => screen.getByLabelText('Ask about your ideas') as HTMLInputElement;
+    await screen.findByLabelText('Ask about your ideas');
+    fireEvent.click(await screen.findByRole('button', { name: 'What should we test next?' }));
+    fireEvent.change(box(), { target: { value: 'the next one' } });
+    first.unmount();
+    const second = wrap(panel());
+    await screen.findByLabelText('Ask about your ideas');
+    expect(box().value).toBe('the next one');
+    // still being answered: it cannot be asked a second time
+    expect(screen.getByText('Reading the ideas…')).toBeTruthy();
+    expect((screen.getByLabelText('Send') as HTMLButtonElement).disabled).toBe(true);
+    second.unmount();
+    await act(async () => finish());
+    wrap(panel());
+    expect(await screen.findByText('late words')).toBeTruthy();
+  });
+
+  it('shows an answer that comes after the panel was opened again, and keeps it through later typing', async () => {
+    let finish = () => {};
+    http.post.mockClear();
+    http.post.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = () =>
+            resolve(ok({ member: 'M', answer: 'late words', sources: [], actions: [], ideasRead: 1, cost: 0 }));
+        }),
+    );
+    const panel = () => (
+      <AskPanel projectId="p1" scope="project" onClose={() => {}} onOpenIdea={() => {}} onOpenTicket={() => {}} />
+    );
+    const first = wrap(panel());
+    await screen.findByLabelText('Ask about your ideas');
+    fireEvent.click(await screen.findByRole('button', { name: 'What should we test next?' }));
+    first.unmount();
+    const second = wrap(panel());
+    const box = () => screen.getByLabelText('Ask about your ideas') as HTMLInputElement;
+    await screen.findByLabelText('Ask about your ideas');
+    await act(async () => finish());
+    expect(await screen.findByText('late words')).toBeTruthy();
+    fireEvent.change(box(), { target: { value: 'and then?' } });
+    expect((screen.getByLabelText('Send') as HTMLButtonElement).disabled).toBe(false);
+    second.unmount();
+    wrap(panel());
+    expect(await screen.findByText('late words')).toBeTruthy();
+    expect(http.post).toHaveBeenCalledTimes(1);
   });
 });

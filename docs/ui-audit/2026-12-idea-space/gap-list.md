@@ -282,19 +282,19 @@ Nobody has agreed to these, so each is open. Each is cheap to change either way.
 | O6 | Settings, under Team: "The first team of this project that is not paused." The board says "Uses that team's own limits and Permission mode" | open: idea turns are read-only whatever the Permission mode, so the board's sentence would be partly untrue |
 | O7 | A diagram on the page keeps a "Text summary" row | open: it is the diagram's text for people who cannot see it |
 | O8 | The AI card and panels name the team that answers; the boards name a member ("Claude Code") | open: a turn runs as a team, and the team's name says whose limits and cost apply |
-| O9 | A ticket in an AI answer is a small chip (status dot and key); the board writes plain text | open: the chip shows the key can be opened |
-| O10 | Matrix dot colours follow the idea (disproved is red); the board's look like stages | open: the colour is what tells two ideas' dots apart |
+| O9 | A ticket in an AI answer is a small chip (status dot and key); the board writes plain text | fixed (#459): the key is written as words that open the ticket; a key that is no ticket stays plain |
+| O10 | Matrix dot colours follow the idea (disproved is red); the board's look like stages | fixed (#459): a dot has its idea’s stage colour, a disproved one is red |
 | O11 | Activity also lists votes and research log entries, which board Work D does not draw | open: removing them loses history |
 | O12 | The log composer has sketch, diagram and picture buttons and a chevron on "Link to assumption" | open: the buttons put a picture or drawing into an entry; removing them takes that away |
 | O13 | The Shape panel has an expand button and a cost under each answer | open: a long draft needs the room, and each answer costs money |
 | O14 | Headers show the app's notifications bell; the Idea boards draw none | open: without it there are no notifications while in Idea Space |
 | O15 | After an author in the log only "Owner" or "Admin" is shown (row V-40) | open: the app has no role such as the board's "Researcher" |
-| O16 | "Ask about ideas" is a docked panel, so the list beside it narrows and some cells wrap; board AI C draws it over the page | open: docked, the list stays readable and clickable beside the answer |
+| O16 | "Ask about ideas" is a docked panel, so the list beside it narrows and some cells wrap; board AI C draws it over the page | fixed (#459): the panel lies over the right of the page; the list keeps its width |
 | O17 | Triage advice keeps the quote and the duplicate card under the advice | open: they are what the advice is about |
 | O18 | Quick add, when a similar idea exists, also shows "Related ticket" and status lines board Capture A does not draw | open: they say what the match already led to |
 | O19 | With the log, workspace or activity open, "Park" and "⋯" are gone as the Work board draws, so the three tool icons move right under the pointer and the tooltip shown is another icon's | open: keeping the icons still means keeping a space, or the two buttons, the board does not draw |
-| O20 | Board Promote F draws "Promote into another project" and "Choose a project to promote" as their own small dialogs; the app has a Project picker inside the Promote dialog, with a shorter sentence under it | open: one dialog instead of two; the note that the idea page will show the ticket of the other project is not said |
-| O21 | State boards: "Delete this entry?" also says files something else uses are kept and quotes the entry; "The folder is gone" has a folder icon, not a warning triangle; an empty log shows the composer open above "Nothing logged yet" | open: the first is what really happens to the files; the other two are small and nobody has agreed to them |
+| O20 | Board Promote F draws "Promote into another project" and "Choose a project to promote" as their own small dialogs; the app has a Project picker inside the Promote dialog, with a shorter sentence under it | fixed (#459): the two small dialogs, reached from the Project control, which stays; the note names no ticket key |
+| O21 | State boards: "Delete this entry?" also says files something else uses are kept and quotes the entry; "The folder is gone" has a folder icon, not a warning triangle; an empty log shows the composer open above "Nothing logged yet" | fixed (#459) for the icon and the empty log; the delete question stays, because it says what really happens to the files |
 | O22 | "Claude Code not found": the button reads "Open Members"; board AI F draws "Open settings" | open: the sentence above it says to add an AI team in Members, so the button goes there |
 
 ## Open: choices left for you to decide
@@ -343,19 +343,21 @@ Not built. Each is how it works today.
 | id | fault | state |
 |---|---|---|
 | K1 | Docs Markdown: text after an unclosed `<!--` was dropped, so was code under an empty bullet; a bullet starting with code could not be saved; an offline window could send its text over a newer draft | fixed (#458, gh-428, merged into the story branch during this pass; not re-checked by this pass) |
-| K2 | Comment drafts are shared between people who use one browser profile | open: older than the story |
+| K2 | Comment drafts are shared between people who use one browser profile | fixed (#459): each person has their own draft; what was typed before the upgrade goes to whoever is using the browser then |
 | K3 | Task boxes cannot be ticked in the ticket's read view; the ticket description editor has no Markdown shortcuts | open: older than the story |
 | K4 | Minor Markdown shapes: `- 1. a` and `- - a` display flat; the `<…>` link form and a picked `[[` link are stored in a block wrapper; code that shows fences can lose an empty line; plain export has no column markers | open: minor |
-| K5 | Minor drafts: after "Open the editor" the kept text is offered only on the read view; two identical failed comments are forgotten together; "Edit" on a "Not sent" comment replaces a draft in the box | open: minor |
-| K6 | The idea page and the archived row do not say who archived an idea; Activity does | open: minor |
-| K7 | With a long idea title the draw.io editor's header wraps its buttons to a second row | open: minor |
-| K8 | At 1024 x 700 the Idea Space header wraps to two rows and a matrix axis label is cut | open: minor |
+| K5 | Minor drafts: after "Open the editor" the kept text is offered only on the read view; two identical failed comments are forgotten together; "Edit" on a "Not sent" comment replaces a draft in the box | fixed (#459): kept page text is offered inside the editor too; identical unsent comments are kept apart; "Edit" adds below what is in the box |
+| K6 | The idea page and the archived row do not say who archived an idea; Activity does | fixed (#459) |
+| K7 | With a long idea title the draw.io editor's header wraps its buttons to a second row | fixed (#459) |
+| K8 | At 1024 x 700 the Idea Space header wraps to two rows and a matrix axis label is cut | fixed (#459): at 1024 x 700 the header was already one row; the matrix's bottom axis label, cut until the page was scrolled, is now in view |
 | K9 | In a narrow ticket card the type name is cut ("Fea…") when the bulb shows; the card cuts it on purpose and did before | open: minor |
-| K10 | The empty "No project" list says nothing about ideas waiting in Triage | open: minor |
-| K11 | A search in Stages that finds only archived ideas does not point to them | open: minor |
-| K12 | Activity says "edited" for a changed impact and labels an outcome answer "Stage" | open: minor |
+| K10 | The empty "No project" list says nothing about ideas waiting in Triage | fixed (#459) |
+| K11 | A search in Stages that finds only archived ideas does not point to them | fixed (#459) |
+| K12 | Activity says "edited" for a changed impact and labels an outcome answer "Stage" | fixed (#459): an impact change shows both values; the answer after shipping is labelled "Outcome" and stays under the Stage filter |
 | K13 | A reload of an open idea does not return to it (the app keeps no page in the address) | open: minor |
-| K14 | Pasting with a sketch selected replaces the sketch; Undo brings it back | open: minor |
-| K15 | An attached picture's name loses `.png` in the list and is stored in ASCII | open: minor; the downloaded name was not checked |
-| K16 | Triage: the Park and Archive dialogs drop a typed note on Escape or a click outside, without asking | open: minor, found in the last test round |
-| K17 | Left open by #458: two online windows can still overwrite a Docs draft; the ticket and idea page reader still drops text after an unclosed `<!--`; some Markdown shapes (listed in its report) | open: older than the story or minor; the server refusing a stale save needs your yes |
+| K14 | Pasting with a sketch selected replaces the sketch; Undo brings it back | fixed (#459) |
+| K15 | An attached picture's name loses `.png` in the list and is stored in ASCII | fixed (#459) for pictures put on an idea page: the listed name keeps its extension. The stored file name stays ASCII; names stored before are not rewritten |
+| K16 | Triage: the Park and Archive dialogs drop a typed note on Escape or a click outside, without asking | fixed (#459) |
+| K17 | Left open by #458: two online windows can still overwrite a Docs draft; the ticket and idea page reader still drops text after an unclosed `<!--`; some Markdown shapes (listed in its report) | the reader, the empty quote and the picture inside a line are fixed (#459); two online windows overwriting a Docs draft stays open (the server refusing a stale save needs your yes), as do the other Markdown shapes of that report |
+| K18 | Comments queued while offline are shared by everyone who uses the browser, and are sent under whoever is there when it reconnects | fixed (#459): each person has their own queue, sent when they are at the browser |
+| K19 | A linked picture (`[![a](picture)](address)`) loses the address when its page is edited in the editor: both Markdown readers drop it | open: older than the story (the Docs editor does the same on `main`); found by the review of this round |

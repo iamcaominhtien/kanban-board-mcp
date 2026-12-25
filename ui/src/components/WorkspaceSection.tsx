@@ -393,7 +393,7 @@ export function WorkspaceSection({ ticketId, readOnly = false, viewOnly = false,
             type="button"
             className={styles.actionBtn}
             onClick={openFolder}
-            disabled={viewOnly || (!ws?.exists && readOnly)}
+            disabled={viewOnly || gone || (!ws?.exists && readOnly)}
           >
             {idea ? (
               <LineIcon name="external" size={14} />
@@ -417,14 +417,14 @@ export function WorkspaceSection({ ticketId, readOnly = false, viewOnly = false,
       {gone ? (
         <StateCard
           tone="warn"
-          icon="folder"
+          icon="warning"
           title="The folder is gone"
           testId="workspace-gone"
           actions={
             !readOnly && (
               <button
                 type="button"
-                className={styles.actionBtn}
+                className={`${styles.actionBtn} ${styles.primaryBtn}`}
                 onClick={() => initMut.mutate(undefined, { onError: fail })}
                 disabled={initMut.isPending}
               >

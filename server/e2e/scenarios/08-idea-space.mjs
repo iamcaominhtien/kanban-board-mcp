@@ -74,7 +74,13 @@ export default {
       await note.pressSequentially('kpmxz');
       if ((await note.inputValue()) !== 'kpmxz') throw new Error('the note lost letters');
       if ((await p.getByRole('dialog').count()) !== 1) throw new Error('a letter opened another dialog');
+      // a typed note is not dropped without a question
       await p.keyboard.press('Escape');
+      await p.getByText('Close without deciding? What you wrote is not kept.').waitFor();
+      await p.getByRole('button', { name: 'Keep writing' }).click();
+      if ((await note.inputValue()) !== 'kpmxz') throw new Error('keeping on writing lost the note');
+      await p.keyboard.press('Escape');
+      await p.getByRole('button', { name: 'Leave', exact: true }).click();
       await p.getByRole('dialog').waitFor({ state: 'detached' });
       await p.getByText('0 of 2 sorted').waitFor();
     });

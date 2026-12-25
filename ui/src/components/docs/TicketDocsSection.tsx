@@ -400,7 +400,7 @@ export function TicketDocsSection({ ticketId, projectId, onOpenPage }: TicketDoc
     return path.length ? path.join(' › ') : 'Top level';
   };
   const open = (d: Grouped) => {
-    if (d.kind === 'canvas' && d.canvasId && canvas.available) return canvas.openViewer({ id: d.canvasId });
+    if (d.kind === 'canvas' && d.canvasId && canvas.available) return canvas.present({ id: d.canvasId });
     // the side panel at the heading or block (a sheet on a phone); without one, the page in Docs
     if (refs) return refs.peek(d.pageId, d.blockId ? `block-${d.blockId}` : (d.sections[0] ?? null));
     onOpenPage(d.pageId, d.projectId);

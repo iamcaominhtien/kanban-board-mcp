@@ -23,6 +23,7 @@ import {
   UNDO_MS,
   exactTime,
   personFor,
+  draftKey,
   queueKey,
   readJson,
   relative,
@@ -68,6 +69,8 @@ interface Failed {
   opts?: SendOpts;
   /** The comments the thread had when this was sent. */
   known?: string[];
+  /** Another unsent comment has had the same words: a comment with them in the thread may be either one. */
+  twin?: boolean;
 }
 
 const COLLAPSE_CHARS = 1200;
@@ -213,8 +216,8 @@ export function CommentsSection({
   const working = aiRuns.find((r) => ['queued', 'starting', 'running', 'needs_input'].includes(r.state));
   const rootRef = useRef<HTMLDivElement>(null);
   const [composing, setComposing] = useState(false);
-  // A mention put in the box by Ask on a hover card
-  const [prefill, setPrefill] = useState<string | undefined>(undefined);
+  // the text of an unsent comment, or a mention from a hover card, put below what the open box holds
+  const [added, setAdded] = useState<{ n: number; text: string }>();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [ghosts, setGhosts] = useState<Ghost[]>([]);
@@ -314,6 +317,16 @@ export function CommentsSection({
   }, [online, queue.length]);
 
   // ---- sending -----------------------------------------------------------
+  /** "Edit" on an unsent comment: its words go into the box, below what is already typed there. */
+  function takeIntoBox(text: string) {
+    if (composing) {
+      setAdded((a) => ({ n: (a?.n ?? 0) + 1, text }));
+      return;
+    }
+    const box = readJson<string>(draftKey(ticketId), '');
+    writeJson(draftKey(ticketId), !box.trim() || box.trim() === text.trim() ? text : `${box}\n\n${text}`);
+    setComposing(true);
+  }
   async function send(text: string, opts?: SendOpts, retryId?: string) {
     if (!online) {
       saveQueue([...queue, { id: `q-${Date.now()}`, text, author, at: new Date().toISOString() }]);
@@ -321,8 +334,14 @@ export function CommentsSection({
       return;
     }
     const known = comments.map((c) => c.id);
-    const item = { id: retryId ?? `f-${Date.now()}`, text, at: new Date().toISOString(), opts, known };
-    storeUnsent((f) => [...f.filter((x) => x.id !== item.id), item]);
+    const id = retryId ?? `f-${Date.now()}`;
+    const same = (f: Failed) => f.id !== id && f.text.trim() === text.trim();
+    const twin = failed.some(same) || failed.some((f) => f.id === id && f.twin);
+    const item: Failed = { id, text, at: new Date().toISOString(), opts, known, twin };
+    // two sends of the same words cannot be told apart in the thread: from now on only the person forgets them
+    const mark = (list: Failed[]) => list.map((f) => (same(f) ? { ...f, twin: true } : f));
+    setFailed(mark);
+    storeUnsent((f) => [...mark(f.filter((x) => x.id !== id)), item]);
     try {
       await onAdd(text, opts);
       dropFailed(item.id);
@@ -341,7 +360,7 @@ export function CommentsSection({
   }
   // a send whose answer was lost may have arrived: the thread then holds a new comment of mine with these words
   const arrived = (f: Failed) =>
-    comments.some((c) => !f.known?.includes(c.id) && c.text.trim() === f.text.trim() && isMine(c));
+    !f.twin && comments.some((c) => !f.known?.includes(c.id) && c.text.trim() === f.text.trim() && isMine(c));
   const notSent = failed.filter((f) => !arrived(f));
   // and it is forgotten, or editing that comment later would bring "Not sent" back
   const delivered = failed
@@ -354,7 +373,6 @@ export function CommentsSection({
   }, [delivered]);
   function closeComposer() {
     setComposing(false);
-    setPrefill(undefined);
   }
   // Ask on an AI's hover card: open the box with its mention in it
   useEffect(() => {
@@ -362,16 +380,20 @@ export function CommentsSection({
       const d = (e as CustomEvent<{ ticketId: string; memberId: string }>).detail;
       const ai = d && d.ticketId === ticketId ? aiMembers.get(d.memberId) : undefined;
       if (!ai) return;
-      setPrefill(`@[${ai.name}](member:${ai.id}) `);
-      setComposing(true);
+      const mention = `@[${ai.name}](member:${ai.id}) `;
+      // the box keeps the mention as it is shown (@PM), a draft from elsewhere as it is stored
+      const box = readJson<string>(draftKey(ticketId), '');
+      // the whole name: "@PM2" in the draft is not a mention of PM
+      const name = ai.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      if (box.includes(mention.trim()) || new RegExp(`@${name}(?![\\p{L}\\p{N}_])`, 'u').test(box)) setComposing(true);
+      else takeIntoBox(mention);
       requestAnimationFrame(() => rootRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
     };
     window.addEventListener(ASK_AI_EVENT, onAsk);
     return () => window.removeEventListener(ASK_AI_EVENT, onAsk);
-  }, [ticketId, aiMembers]);
+  }, [ticketId, aiMembers, composing]);
   const composerAi = {
     defaultAskId: aiAssignee,
-    prefill,
   };
 
   // ---- delete with 10 s undo ---------------------------------------------
@@ -849,13 +871,13 @@ export function CommentsSection({
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               {composing ? (
                 <Composer
-                  key={prefill ?? ''}
                   ticketId={ticketId}
                   projectId={projectId}
                   me={me}
                   members={suggestMembers}
                   onCancel={closeComposer}
                   onSubmit={(t, o) => void send(t, o)}
+                  added={added}
                   {...composerAi}
                 />
               ) : (
@@ -907,8 +929,7 @@ export function CommentsSection({
                         type="button"
                         onClick={() => {
                           saveQueue(queue.filter((x) => x.id !== q.id));
-                          setComposing(true);
-                          writeJson(`kanban.commentDraft.${ticketId}`, q.text);
+                          takeIntoBox(q.text);
                         }}
                         style={{
                           border: 'none',
@@ -983,8 +1004,7 @@ export function CommentsSection({
                         className="st-btn st-btn-sm"
                         onClick={() => {
                           dropFailed(f.id);
-                          writeJson(`kanban.commentDraft.${ticketId}`, f.text);
-                          setComposing(true);
+                          takeIntoBox(f.text);
                         }}
                       >
                         Edit
@@ -1044,8 +1064,7 @@ export function CommentsSection({
                           type="button"
                           onClick={() => {
                             saveQueue(queue.filter((x) => x.id !== q.id));
-                            setComposing(true);
-                            writeJson(`kanban.commentDraft.${ticketId}`, q.text);
+                            takeIntoBox(q.text);
                           }}
                           style={{
                             border: 'none',
@@ -1120,8 +1139,7 @@ export function CommentsSection({
                           className="st-btn st-btn-sm"
                           onClick={() => {
                             dropFailed(f.id);
-                            writeJson(`kanban.commentDraft.${ticketId}`, f.text);
-                            setComposing(true);
+                            takeIntoBox(f.text);
                           }}
                         >
                           Edit
@@ -1140,13 +1158,13 @@ export function CommentsSection({
           {sortOrder === 'oldest' &&
             (composing ? (
               <Composer
-                key={prefill ?? ''}
                 ticketId={ticketId}
                 projectId={projectId}
                 me={me}
                 members={suggestMembers}
                 onCancel={closeComposer}
                 onSubmit={(t, o) => void send(t, o)}
+                added={added}
                 {...composerAi}
               />
             ) : (

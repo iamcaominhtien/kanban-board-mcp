@@ -2,9 +2,23 @@ import { relativeTime } from '../../utils/relativeTime';
 import type { ReactNode } from 'react';
 import type { Idea, IdeaActivityEntry, IdeaAssumption, IdeaReadiness, IdeaStage, SimilarItem } from '../../types/idea';
 import { ARCHIVE_REASON_LABELS, READINESS_LABELS, STAGE_LABELS } from '../../types/idea';
+import { currentActor } from '../notifications/notificationUi';
 import { Avatar } from '../docs/docsShared';
 import { IdeaIcon, STAGE_ICONS, type IdeaIconName } from './ideaIcons';
 import './ideas.css';
+
+/**
+ * Who archived an idea, as the one looking reads it ("you" only for their own); null when the trail does not say (a
+ * merge, or an old idea).
+ */
+export function archivedBy(idea: Pick<Idea, 'activityTrail'>): string | null {
+  const entry = [...(idea.activityTrail ?? [])]
+    .reverse()
+    .find((e) => e.kind === 'stage' && e.meta?.to === 'archived' && !e.meta.undo);
+  if (!entry?.author) return null;
+  if (entry.author.toLowerCase() === currentActor().toLowerCase()) return 'you';
+  return entry.author === 'user' ? 'someone else' : entry.author === 'agent' ? 'an AI agent' : entry.author;
+}
 
 /** Pill with the stage's icon and name, coloured by stage. */
 export function StagePill({ stage, icon = STAGE_ICONS[stage] }: { stage: IdeaStage; icon?: IdeaIconName }) {

@@ -438,6 +438,7 @@ export function IdeaSpace({
       type="button"
       className="is-btn"
       aria-pressed={askOpen}
+      title="Ask about ideas"
       onClick={() => setAskOpen(!askOpen)}
       data-testid="ask-button"
     >
@@ -646,6 +647,10 @@ export function IdeaSpace({
                 onOpenTicket={onOpenTicket}
                 filtered={!!debounced || !!source || !!tag || stage !== 'active'}
                 onClear={clearFilters}
+                waiting={inboxHere}
+                onTriage={() => setTriage(true)}
+                archived={bucket?.stages.archived ?? 0}
+                onShowArchived={() => setStage('archived')}
                 emptyAction={
                   <button type="button" className="is-btn is-btn-primary" onClick={newIdea}>
                     New idea
@@ -654,7 +659,13 @@ export function IdeaSpace({
               />
             ) : view === 'stages' ? (
               debounced && ideas.length === 0 ? (
-                <NoMatch onClear={clearFilters} />
+                <NoMatch
+                  onClear={clearFilters}
+                  archived={(list.data ?? []).filter((r) => r.stage === 'archived').length}
+                  onShowArchived={() => setShowArchived(true)}
+                  waiting={(list.data ?? []).filter((r) => r.stage === 'inbox').length}
+                  onTriage={() => setTriage(true)}
+                />
               ) : (
                 <IdeaStages
                   ideas={ideas}

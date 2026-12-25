@@ -72,11 +72,86 @@ const COLUMNS = [
 /** How long the answer to the second-ticket question stays off after the question appears. */
 const ARM_DELAY_MS = 700;
 
+/** The small dialog that picks the project of the ticket (design/images/idea-promote-migration/12). */
+function ProjectChoice({
+  title,
+  subtitle,
+  initial,
+  projects,
+  note,
+  onCancel,
+  onContinue,
+}: {
+  title: string;
+  subtitle: string;
+  initial: string | null;
+  projects: Project[];
+  /** What choosing the picked project means. */
+  note: (name: string | null) => string;
+  onCancel: () => void;
+  onContinue: (projectId: string) => void;
+}) {
+  const [pick, setPick] = useState(initial);
+  const name = projects.find((x) => x.id === pick)?.name ?? null;
+  return (
+    <ModalShell
+      width={420}
+      ariaLabel={title}
+      title={title}
+      subtitle={subtitle}
+      onClose={onCancel}
+      zIndex={1260}
+      testId="promote-project"
+      plain
+      trapFocus
+      footer={
+        <>
+          <Spacer />
+          <button type="button" className="is-btn is-btn-md" onClick={onCancel}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="is-btn is-btn-md is-btn-primary"
+            disabled={!pick}
+            onClick={() => pick && onContinue(pick)}
+          >
+            Continue
+          </button>
+        </>
+      }
+    >
+      <div className="is-root is-dlg-body is-decide">
+        <label className="is-field">
+          <span className="is-dlg-label">Project</span>
+          <select
+            className="is-select"
+            autoFocus
+            aria-label="Project"
+            value={pick ?? ''}
+            onChange={(e) => setPick(e.target.value || null)}
+          >
+            <option value="">Choose a project…</option>
+            {projects.map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <span className="is-muted">{note(name)}</span>
+      </div>
+    </ModalShell>
+  );
+}
+
 /** Promote: a preview of the ticket before anything is created. Nothing is written until Create. */
 export function PromoteDialog({ idea, projects, onClose, onOpenTicket, onPromoted, onTestFirst }: Props) {
   const toast = useToast();
   const promote = usePromoteIdea();
   const [projectId, setProjectId] = useState<string | null>(idea.projectId);
+  // another project than the idea's was picked: it is taken on "Continue" only
+  const [elsewhere, setElsewhere] = useState<string | null>(null);
   const preview = usePromotePreview(idea.id, projectId);
   const p = preview.data;
 
@@ -336,10 +411,15 @@ export function PromoteDialog({ idea, projects, onClose, onOpenTicket, onPromote
               <select
                 className="is-select"
                 value={target ?? ''}
-                onChange={(e) => setProjectId(e.target.value || null)}
+                onChange={(e) => {
+                  const picked = e.target.value || null;
+                  if (idea.projectId && picked && picked !== idea.projectId) setElsewhere(picked);
+                  else setProjectId(picked);
+                }}
                 aria-label="Project"
               >
-                <option value="">Choose a project…</option>
+                {/* taking the choice back would drop the dialog, and what was typed in it, for the small one */}
+                {!target && <option value="">Choose a project…</option>}
                 {projects.map((x) => (
                   <option key={x.id} value={x.id}>
                     {x.id === idea.projectId ? `${x.name} (the idea’s project)` : x.name}
@@ -698,7 +778,22 @@ export function PromoteDialog({ idea, projects, onClose, onOpenTicket, onPromote
     );
   })();
 
-  return (
+  // an idea with no project gets one first
+  if (!idea.projectId && !projectId)
+    return (
+      <ProjectChoice
+        title="Choose a project to promote"
+        subtitle="This idea does not belong to a project yet."
+        initial={null}
+        projects={projects}
+        note={() => 'Choosing one here also assigns the idea to it.'}
+        onCancel={onClose}
+        onContinue={setProjectId}
+      />
+    );
+
+  const home = projects.find((x) => x.id === idea.projectId)?.name ?? 'its project';
+  const promoteDialog = (
     <ModalShell
       width={1040}
       boardFrame
@@ -710,7 +805,9 @@ export function PromoteDialog({ idea, projects, onClose, onOpenTicket, onPromote
       // a ticket being created is created whatever is pressed, so the dialog waits for it (Cancel is off too)
       onClose={() => {
         if (promote.isPending) return;
-        if (leaving) setLeaving(false);
+        // Esc also reaches this dialog from the small one over it: only that one closes
+        if (elsewhere) setElsewhere(null);
+        else if (leaving) setLeaving(false);
         else if (closed || !typed.current) onClose();
         else setLeaving(true);
       }}
@@ -777,5 +874,29 @@ export function PromoteDialog({ idea, projects, onClose, onOpenTicket, onPromote
         {body}
       </div>
     </ModalShell>
+  );
+
+  return (
+    <>
+      {promoteDialog}
+      {elsewhere && (
+        <ProjectChoice
+          title="Promote into another project"
+          subtitle={`The idea stays in ${home}. The ticket is created where you choose.`}
+          initial={elsewhere}
+          projects={projects}
+          note={(name) =>
+            name && name !== home
+              ? `The idea page will show the ticket in ${name}. People who are not in ${name} see only the key.`
+              : `The ticket is created in ${home}.`
+          }
+          onCancel={() => setElsewhere(null)}
+          onContinue={(picked) => {
+            setProjectId(picked);
+            setElsewhere(null);
+          }}
+        />
+      )}
+    </>
   );
 }

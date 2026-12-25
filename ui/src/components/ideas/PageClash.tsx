@@ -193,8 +193,8 @@ export function PageDraftOffer({
   words,
 }: {
   draft: PageDraft;
-  /** Other words than the idea page's: the sentence under the title, and the button that uses the text. */
-  words?: { hint: string; use: string };
+  /** Other words than the idea page's: the title, the sentence under it, and the button that uses the text. */
+  words?: { title?: string; hint: string; use: string };
   /** The page was written again after the left-over text. */
   pageChanged: boolean;
   readOnly: boolean;
@@ -206,7 +206,7 @@ export function PageDraftOffer({
   return (
     <div className="is-banner is-banner-warn is-draft-offer" data-testid="page-draft">
       <div className="is-clash-version" style={{ flex: 1 }}>
-        <b>Text you wrote here was not saved.</b>{' '}
+        <b>{words?.title ?? 'Text you wrote here was not saved.'}</b>{' '}
         {readOnly
           ? 'You cannot change this page now; copy it if you still need it.'
           : (words?.hint ??
