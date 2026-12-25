@@ -11,6 +11,7 @@ import { IdeaMatrix } from './IdeaMatrix';
 import { IdeaPage } from './IdeaPage';
 import { IdeaStages } from './IdeaStages';
 import { DigestCard } from './DigestCard';
+import { awayFromAsk, backAtAsk } from './askMemory';
 import { AskPanel } from './IdeaAiExtras';
 import { useIdeaAiStatus } from '../../api/ideaAi';
 import { Kbd, BulbIcon, countLine } from './ideaShared';
@@ -270,7 +271,9 @@ export function IdeaSpace({
   const [testFirst, setTestFirst] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [promoting, setPromoting] = useState<IdeaRow | null>(null);
-  const [askOpen, setAskOpen] = useState(false);
+  // back from a source of an answer: the panel is open again, with what it said
+  const [askOpen, setAskOpen] = useState(awayFromAsk);
+  useEffect(backAtAsk, []);
   const searchRef = useRef<HTMLInputElement>(null);
   // Desktop menu: Edit › Find in Board
   useAppCommand('find-board', () => searchRef.current?.focus());

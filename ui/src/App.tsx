@@ -4,6 +4,8 @@ import { Board } from './components/Board';
 import { IdeaSpace } from './components/ideas/IdeaSpace';
 import { IdeaCaptureProvider } from './components/ideas/IdeaCapture';
 import { IdeaLinksProvider } from './components/ideas/ideaLinks';
+import { LEFT_ASK_EVENT } from './components/ideas/askMemory';
+import { BackToAsk } from './components/ideas/BackToAsk';
 import { OPEN_SOURCE_EVENT, revealSource } from './components/ideas/ideaSource';
 import { useIdeaCounts } from './api/ideas';
 import { MembersPanel } from './components/MembersPanel';
@@ -211,6 +213,16 @@ export default function App() {
   const [activeAssignee, setActiveAssignee] = useState<string | 'all'>('all');
   const [blockedDragPending, setBlockedDragPending] = useState<{ ticketId: string; newStatus: Status } | null>(null);
   const [activeBoard, setActiveBoard] = useState<'main' | 'idea'>('main');
+  // a source of an Ask answer was opened: the way back stays on screen until it is taken or Idea Space is shown
+  const [leftAsk, setLeftAsk] = useState(false);
+  useEffect(() => {
+    const left = () => setLeftAsk(true);
+    window.addEventListener(LEFT_ASK_EVENT, left);
+    return () => window.removeEventListener(LEFT_ASK_EVENT, left);
+  }, []);
+  useEffect(() => {
+    if (activeBoard === 'idea') setLeftAsk(false);
+  }, [activeBoard]);
   // An idea to open on its page (a link from a ticket or a toast)
   const [ideaRequest, setIdeaRequest] = useState<{ id: string; tab?: string } | null>(null);
   const ideaInbox = useIdeaCounts().data?.totalInbox ?? 0;
@@ -1454,6 +1466,15 @@ export default function App() {
                 </div>
               </div>
               <AssistDock />
+              {leftAsk && activeBoard !== 'idea' && (
+                <BackToAsk
+                  onBack={() => {
+                    closeModal();
+                    setActiveBoard('idea');
+                    setLeftAsk(false);
+                  }}
+                />
+              )}
               {!modalState && <AiHoverHost />}
               {dragConfirm && (
                 <DragConfirm

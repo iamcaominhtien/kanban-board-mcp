@@ -11,6 +11,7 @@ import { keptKey, type IdeaAdvice, type IdeaAiStatus } from '../../api/ideaAi';
 import type { Idea } from '../../types/idea';
 import { ToastProvider } from '../Toast';
 import { AdviceBar, AdviceCard, AdviceCount, AskPanel, RowAdvice } from './IdeaAiExtras';
+import { awayFromAsk, backAtAsk, LEFT_ASK_EVENT } from './askMemory';
 import { AiRailCard, failureText, ShapePanel } from './IdeaAiPanel';
 
 import { IdeaSpaceSettings } from './IdeaSpaceSettings';
@@ -90,6 +91,8 @@ beforeEach(() => {
     return ok([]);
   });
 });
+// the Ask panel keeps what a source was opened from until Idea Space is back, which no test here mounts
+afterEach(backAtAsk);
 afterEach(cleanup);
 
 describe('Keep: ask an AI member for a problem statement and assumptions (ICT-5)', () => {
@@ -813,5 +816,36 @@ describe('Found by the tester (gh-406)', () => {
     expect((await screen.findByTestId('ask-answer')).textContent).toContain('plain words');
     fireEvent.keyDown(document.activeElement as Element, { key: 'Escape' });
     expect(onClose).toHaveBeenCalled();
+  });
+});
+
+describe('Ask keeps its place (gh-428)', () => {
+  it('shows the answers again after a source was opened and the panel was closed', async () => {
+    http.post.mockImplementation(() =>
+      ok({
+        member: 'Claude Code',
+        answer: 'Look at it.',
+        sources: [{ kind: 'ticket', id: 'KAN-1', title: 'Offline', status: 'done' }],
+        actions: [],
+        ideasRead: 1,
+        cost: 0.01,
+      }),
+    );
+    const left = vi.fn();
+    window.addEventListener(LEFT_ASK_EVENT, left);
+    const panel = () => (
+      <AskPanel projectId="p-ask" scope="project" onClose={() => {}} onOpenIdea={() => {}} onOpenTicket={() => {}} />
+    );
+    const { unmount } = wrap(panel());
+    fireEvent.click(await screen.findByRole('button', { name: 'What should we test next?' }));
+    const card = await screen.findByTestId('ask-answer');
+    fireEvent.click(within(card).getByRole('button', { name: 'KAN-1' }));
+    expect(left).toHaveBeenCalled();
+    expect(awayFromAsk()).toBe(true);
+    unmount();
+    // the panel reads what was kept as it opens; Idea Space then counts the person as back
+    wrap(panel());
+    expect(await screen.findByText('Look at it.')).toBeTruthy();
+    window.removeEventListener(LEFT_ASK_EVENT, left);
   });
 });

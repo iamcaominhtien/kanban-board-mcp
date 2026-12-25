@@ -1,3 +1,4 @@
+import { leaveAsk, rememberedTurns } from './askMemory';
 import { useRef, useState, useLayoutEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
@@ -754,7 +755,8 @@ export function AskPanel({
   const ask = useAskIdeas();
   const rights = useProjectRights(projectId ?? null);
   const [q, setQ] = useState('');
-  const [turns, setTurns] = useState<AskTurn[]>([]);
+  const memory = `${scope} ${projectId ?? ''}`;
+  const [turns, setTurns] = useState<AskTurn[]>(() => rememberedTurns<AskTurn>(memory));
   const [creating, setCreating] = useState<AskAction | null>(null);
   // the test tickets made from here, by assumption, so that a button is not pressed for a second one
   const [made, setMade] = useState<Record<string, string>>({});
@@ -835,6 +837,11 @@ export function AskPanel({
                         type="button"
                         className="is-source-chip"
                         onClick={() => {
+                          if (s.kind !== 'idea')
+                            leaveAsk(
+                              memory,
+                              turns.filter((x) => x.a || x.error),
+                            );
                           if (s.kind === 'ticket') onOpenTicket(s.id);
                           else if (s.kind === 'doc')
                             openIdeaSource({ source: 'doc', sourceRef: { id: s.id, label: s.title } });
