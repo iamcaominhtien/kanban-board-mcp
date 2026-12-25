@@ -650,8 +650,8 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
             <div>
               <b>This idea is not in a project</b>
               <div>
-                {runner} can still read the idea{readsDocs ? ' and related tickets and Docs' : ''}, but there is no repository, so
-                no effort guess. Choose a project for the full help.
+                {runner} can still read the idea{readsDocs ? ' and related tickets and Docs' : ''}, but there is no
+                repository, so no effort guess. Choose a project for the full help.
               </div>
               {onChooseProject && (
                 <button type="button" className="is-btn is-btn-sm" onClick={onChooseProject}>

@@ -612,6 +612,31 @@ async fn a_closed_test_waits_for_its_answer() {
 }
 
 #[tokio::test]
+async fn one_change_of_impact_and_status_is_judged_once() {
+    guard!("one_change_of_impact_and_status_is_judged_once");
+    let s = Server::start().await;
+    let c = s.client();
+    let p = id(&create_project(&c).await);
+    let i = id(&create_idea(&c, &p, json!({})).await);
+    c.post(&format!("{API}/{i}/stage"), json!({"to": "exploring"})).await;
+    let done = assumption(&c, &i, "People pay", "high").await;
+    let open = assumption(&c, &i, "They come back", "high").await;
+    c.patch(&format!("{API}/{i}/assumption-records/{}", id(&done)), json!({"status": "validated"})).await;
+    let before = c.get(&format!("{API}/{i}")).await.json();
+    // lower alone would make the idea ready; disproved as well, it is not
+    let url = format!("{API}/{i}/assumption-records/{}", id(&open));
+    let after = c.patch(&url, json!({"impact": "medium", "status": "disproved"})).await.json();
+    let trail = |of: &Value| of["activity_trail"].as_array().expect("trail").clone();
+    let added: Vec<String> = trail(&after)[trail(&before).len()..]
+        .iter()
+        .map(|e| e["label"].as_str().unwrap_or_default().to_string())
+        .collect();
+    assert_eq!(after["stage"], "exploring");
+    assert!(!added.iter().any(|label| label.starts_with("Stage:")), "{added:?}");
+    assert_eq!(added.iter().filter(|label| label.starts_with("Assumption")).count(), 1, "{added:?}");
+}
+
+#[tokio::test]
 async fn an_existing_ticket_can_be_linked_as_the_test_and_unlinked() {
     guard!("an_existing_ticket_can_be_linked_as_the_test_and_unlinked");
     let s = Server::start().await;
@@ -1298,6 +1323,7 @@ async fn a_merge_adds_where_the_text_came_from() {
             format!("Source: from a comment in [AI \\[limits\\]](/?proj={p}&docs={page}#comment-t1)"),
         ),
         (from("ticket", "GONE-1", json!({})), "Source: from AI \\[limits\\]".to_string()),
+        (from("doc", &page, json!({"label": ""})), format!("Source: from [a Doc](/?proj={p}&docs={page})")),
         (json!({"title": "Typed"}), "Source: added by Linh Pham".to_string()),
     ];
     for (idea, line) in cases {

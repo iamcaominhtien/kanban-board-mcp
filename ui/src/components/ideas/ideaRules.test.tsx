@@ -2,7 +2,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { AssumptionImpact, AssumptionState, IdeaActivityEntry, IdeaReadiness } from '../../types/idea';
 import { activityParts } from './IdeaDiscussion';
-import { ReadinessBadge, longAge, openSentence, readySentence, statusLabel } from './ideaShared';
+import { ReadinessBadge, longAge, openSentence, readySentence, sourceLine, statusLabel } from './ideaShared';
+import { sourceName } from './ideaSource';
 
 const entry = (e: Partial<IdeaActivityEntry>): IdeaActivityEntry => ({
   id: '1',
@@ -142,5 +143,17 @@ describe('the words of the rail and the promoted card', () => {
       'Done',
       "Won't do",
     ]);
+  });
+});
+
+describe('a source sent without a label', () => {
+  it('is named by what it is, not by the id of a page', () => {
+    const doc = { source: 'doc' as const, sourceRef: { id: '17ea6368-17c2-4203-9b86-f76d5436c4dd' } };
+    expect(sourceName(doc)).toBe('A Doc');
+    expect(sourceLine({ ...doc, createdBy: null })).toBe('from a Doc');
+    expect(sourceName({ source: 'comment', sourceRef: { id: doc.sourceRef.id, place: 'doc' } })).toBe(
+      'A comment in a Doc',
+    );
+    expect(sourceName({ source: 'ticket', sourceRef: { id: 'KAN-6' } })).toBe('KAN-6');
   });
 });

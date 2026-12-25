@@ -776,13 +776,13 @@ async fn patch_assumption_record(
                 body.text.as_ref().and_then(|t| t.as_deref()),
                 body.impact.and_then(|i| i).map(|i| i.as_str()),
                 test_ticket,
+                body.status.and_then(|s| s).map(|s| s.as_str()),
                 Some(&author),
             )
             .await
             .map_err(caught)?,
         );
-    }
-    if let Some(Some(status)) = body.status {
+    } else if let Some(Some(status)) = body.status {
         idea = Some(
             base::update_assumption_status(&session, &idea_id, &assumption_id, status.as_str(), Some(&author))
                 .await

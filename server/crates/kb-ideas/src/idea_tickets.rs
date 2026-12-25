@@ -783,9 +783,10 @@ pub enum TestTicket<'a> {
     Set(Option<&'a str>),
 }
 
-/// Change an assumption's text, impact or test ticket; omitted values stay as they are.
+/// Change an assumption's text, impact, test ticket or status in one save; omitted values stay as they are.
 ///
-/// `text`: new text (max 500 characters). `impact`: new impact: low, medium or high. `test_ticket_id`: a ticket that
+/// `status`: a new status, saved with the rest so that the readiness is judged once, on the result. `text`: new text
+/// (max 500 characters). `impact`: new impact: low, medium or high. `test_ticket_id`: a ticket that
 /// tests the assumption; the ticket learns which assumption it tests, and an Untested one becomes Testing, as when the
 /// ticket is created for it. Fails with `ValueError` if a value is invalid, or the assumption or test ticket does not
 /// exist.
@@ -796,8 +797,15 @@ pub async fn update_assumption(
     text: Option<&str>,
     impact: Option<&str>,
     test_ticket_id: TestTicket<'_>,
+    status: Option<&str>,
     author: Option<&str>,
 ) -> Result<Idea, Error> {
+    if let Some(status) = status {
+        let valid = valid_assumption_statuses();
+        if !valid.contains(&status) {
+            return value_error(format!("Invalid status '{status}'. Must be one of: {}", valid.join(", ")));
+        }
+    }
     let idea = get_idea_ticket_or_raise(session, ticket_id).await?;
     let found = find_assumption(&idea, assumption_id)?;
     let mut assumption = found.row.clone();
@@ -825,9 +833,16 @@ pub async fn update_assumption(
         }
         assumption.test_ticket_id = test_ticket_id.map(str::to_string);
     }
+    if let Some(status) = status {
+        assumption.status = legacy_assumption_status(status).to_string();
+    }
     if assumption == found.row {
         return Ok(idea);
     }
+    // only the status: the trail says what it was marked as
+    let marked = assumption.status != found.row.status
+        && (&assumption.text, &assumption.impact, &assumption.test_ticket_id)
+            == (&found.row.text, &found.row.impact, &found.row.test_ticket_id);
     let relinked = assumption.test_ticket_id != found.row.test_ticket_id;
     let mut label = "Assumption edited".to_string();
     if relinked {
@@ -838,7 +853,7 @@ pub async fn update_assumption(
         if let Some(new) = assumption.test_ticket_id.as_deref() {
             set_tested_assumption(session, new, assumption_id, true).await?;
             label = format!("Test ticket {new} linked to “{}”", head(&assumption.text, 60));
-            if assumption.status == "untested" {
+            if status.is_none() && assumption.status == "untested" {
                 assumption.status = "testing".to_string();
             }
         }
@@ -856,6 +871,9 @@ pub async fn update_assumption(
     if assumption.status != found.row.status {
         meta.insert("from".into(), json!(found.row.status));
         meta.insert("to".into(), json!(assumption.status));
+    }
+    if marked {
+        label = format!("Assumption marked as {}", assumption.status);
     }
     save_assumption_change(session, idea, &label, author, Some(meta), false).await
 }

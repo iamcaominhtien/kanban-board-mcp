@@ -107,6 +107,13 @@ export function prefillFrom({ text, place }: Pick<PickedText, 'text' | 'place'>)
   };
 }
 
+/** What the source is called. The id of a Docs page says nothing to a reader; a ticket key does. */
+export function sourceName({ source, sourceRef: { id, label, place } }: Pick<Idea, 'source' | 'sourceRef'>): string {
+  if (label) return label;
+  if (source === 'doc' || place === 'doc') return source === 'comment' ? 'A comment in a Doc' : 'A Doc';
+  return id ?? '';
+}
+
 /** The words of the link back to a source, or null for an idea with no place to go back to. */
 export function sourceLinkLabel(idea: Pick<Idea, 'source' | 'sourceRef'>): string | null {
   const { id, place } = idea.sourceRef;

@@ -46,7 +46,7 @@ import {
   statusLabel,
   sourceLine,
 } from './ideaShared';
-import { openIdeaSource, sourceLinkLabel } from './ideaSource';
+import { openIdeaSource, sourceLinkLabel, sourceName } from './ideaSource';
 import { evidenceCards } from './pageEvidence';
 import { IdeaIcon } from './ideaIcons';
 import { RelatedTickets } from './ideaLinks';
@@ -706,19 +706,19 @@ export function IdeaPage({
                           type="button"
                           className={`${idea.source === 'ticket' ? 'is-ticket-chip' : 'is-doc-chip'} is-chip-btn`}
                           title={sourceLinkLabel(idea)!}
-                          aria-label={`${idea.sourceRef.label ?? idea.sourceRef.id}: ${sourceLinkLabel(idea)}`}
+                          aria-label={`${sourceName(idea)}: ${sourceLinkLabel(idea)}`}
                           onClick={() => openIdeaSource(idea)}
                           data-testid="open-source"
                         >
                           {idea.source !== 'ticket' && (
                             <IdeaIcon name={idea.source === 'doc' ? 'doc' : 'comment'} size={12} />
                           )}
-                          {idea.sourceRef.label ?? idea.sourceRef.id}
+                          {sourceName(idea)}
                         </button>
                       ) : (
                         <span className="is-doc-chip" title={idea.sourceRef.quote ?? undefined}>
                           <IdeaIcon name="link" size={12} />
-                          {idea.sourceRef.label ?? idea.sourceRef.id}
+                          {sourceName(idea)}
                         </span>
                       )}
                       <span className="is-muted">source</span>

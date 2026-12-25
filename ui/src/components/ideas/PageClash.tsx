@@ -168,7 +168,6 @@ export function PageClashDialog({
   );
 }
 
-/** Text left over from an earlier visit that never reached the server: use it, copy it or drop it. */
 /** A stored page as its writer knows it: without the lines and tags that only say how it is formatted. */
 function shown(text: string): string {
   return text
@@ -178,6 +177,7 @@ function shown(text: string): string {
     .trim();
 }
 
+/** Text left over from an earlier visit that never reached the server: use it, copy it or drop it. */
 export function PageDraftOffer({
   draft,
   pageChanged,
