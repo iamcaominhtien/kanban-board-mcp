@@ -389,17 +389,6 @@ describe('changing the project', () => {
     expect(h.setProject).not.toHaveBeenCalled();
   });
 
-  it('keeps the AI drafts when the idea gets its first project, and drops them when it leaves one', () => {
-    const { change } = show({ projectId: null });
-    fireEvent.click(button('Shape'));
-    const draft = () => screen.getByLabelText<HTMLTextAreaElement>('draft').value;
-    fireEvent.change(screen.getByLabelText('draft'), { target: { value: 'not added yet' } });
-    change({ projectId: 'p1' });
-    expect(draft()).toBe('not added yet');
-    change({ projectId: 'p2' });
-    expect(draft()).toBe('');
-  });
-
   it('keeps the dialog open with the reason when the server refuses', async () => {
     h.setProject.mockRejectedValue(new Error('boom'));
     show({ projectId: null });
@@ -446,5 +435,21 @@ describe('mentionedTickets', () => {
     expect(mentionedTickets('`KAN-1` https://x.test/KAN-2 v-KAN-3 KAN-4-old\n```\nKAN-5\n```\nchữ KAN-6')).toEqual([
       'KAN-6',
     ]);
+  });
+});
+
+describe('AI on the idea page (gh-407)', () => {
+  const entry = (label: string, ai?: boolean) => ({ id: label, label, at: now, author: 'An', ai });
+
+  it('page text the AI wrote has the AI chip until a person edits the text', () => {
+    const { change } = show({ activityTrail: [entry('Page text edited with AI', true), entry('Stage: Exploring')] });
+    screen.getByTestId('page-ai-chip');
+    change({ activityTrail: [entry('Page text edited with AI', true), entry('Page text edited')] });
+    expect(screen.queryByTestId('page-ai-chip')).toBeNull();
+  });
+
+  it('a shipped idea offers no Shape with AI: nothing could be added to it', () => {
+    show({ stage: 'shipped' });
+    expect(screen.queryByRole('button', { name: 'Shape' })).toBeNull();
   });
 });

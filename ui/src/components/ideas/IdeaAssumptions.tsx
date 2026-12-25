@@ -11,7 +11,7 @@ import {
 import { useTicket } from '../../api/tickets';
 import type { AssumptionImpact, AssumptionState, Idea, IdeaAssumption, IdeaEvidence } from '../../types/idea';
 import { useToast } from '../Toast';
-import { AiChip, ageLabel } from './ideaShared';
+import { ageLabel } from './ideaShared';
 import { AddEvidence, hasEvidenceDraft } from './AddEvidence';
 import { AssumptionInput, refusedKey } from './AssumptionInput';
 import { RowMenu } from './RowMenu';
@@ -338,7 +338,11 @@ export function IdeaAssumptions({ idea, readOnly, onOpenTicket, onOpenTab, ticke
                       ) : (
                         <span>
                           <b>We believe</b> {beliefText(a.text)}{' '}
-                          {a.ai && <AiChip title="Added from the AI chat. It is yours once you edit it." />}
+                          {a.ai && (
+                            <span className="is-added-ai" title="Added from the AI chat. It is yours once you edit it.">
+                              <IdeaIcon name="sparkle" size={11} /> Added from AI chat
+                            </span>
+                          )}
                         </span>
                       )}
                     </td>

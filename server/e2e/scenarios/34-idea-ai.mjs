@@ -337,14 +337,36 @@ export default {
       await p.getByTestId('ai-rail-card').getByRole('button', { name: 'Open chat' }).waitFor();
       await p.getByTestId('shape-button').click();
       await panel.waitFor();
-      await panel.getByText('Idea AI', { exact: true }).waitFor();
+      await panel.getByTestId('shape-runner').getByText(/· local runner$/).waitFor();
       await panel.getByTestId('shape-reading').getByText('This idea').waitFor();
-      await panel.getByTestId('shape-reading').getByText('related Docs and tickets').waitFor();
-      await panel.getByTestId('shape-empty').waitFor();
+      await panel.getByTestId('shape-empty').getByText(/^Shape this idea with /).waitFor();
+      await panel.getByTestId('shape-empty').getByText(/^It reads the idea, related Docs and tickets/).waitFor();
       for (const l of ['Draft the problem and the idea', 'Suggest assumptions and cheapest tests', 'Check what already exists', 'Guess the effort from the code']) await starter(l).waitFor();
       // no assumption yet: no "Cheapest test" starter
-      if (await panel.getByText('Cheapest test for each assumption', { exact: true }).count()) throw new Error('tests starter without assumptions');
+      if (await starter('Cheapest test for each').count()) throw new Error('tests starter without assumptions');
+      for (const chip of ['Draft the problem', 'Suggest assumptions', 'Anything like this already?']) await starter(chip).waitFor();
+      if ((await panel.textContent()).includes('About $')) throw new Error('a price was guessed');
+      // beside the page, under its header: the header buttons stay clickable
+      const box = await panel.boundingBox();
+      const head = await p.locator('.is-page-head').boundingBox();
+      if (box.y < head.y + head.height - 1) throw new Error('the panel covers the page header ' + JSON.stringify([box, head]));
+      const col = await p.locator('.is-page-col').boundingBox();
+      if (col.x + col.width > box.x + 1) throw new Error('the panel covers the page ' + JSON.stringify([col, box]));
+      await p.locator('.is-rail').waitFor({ state: 'hidden' });
       await panel.getByRole('button', { name: 'Send' }).isDisabled().then((d) => { if (!d) throw new Error('Send should be disabled while empty'); });
+    });
+    await s.step('a narrow window: the panel lies over the page with its Close, and no header button is cut off', async () => {
+      const size = p.viewportSize();
+      for (const width of [1000, 700]) {
+        await p.setViewportSize({ width, height: size.height });
+        for (const inside of [p.getByTestId('shape-button'), panel.getByRole('button', { name: 'Close', exact: true })]) {
+          const box = await inside.boundingBox();
+          if (!box || box.x < 0 || box.x + box.width > width + 1) throw new Error(`cut off at ${width}: ${JSON.stringify(box)}`);
+        }
+        // the header is not under the panel: the button that opened it still takes a click
+        await p.getByTestId('shape-button').click({ trial: true });
+      }
+      await p.setViewportSize(size);
     });
     await s.step('Draft the problem: a draft comes back and "Add to the page" writes it into the idea', async () => {
       const call = await shapeCall(() => starter('Draft the problem and the idea').click());
@@ -352,45 +374,57 @@ export default {
       await panel.getByText('Draft · problem and idea').waitFor();
       await panel.getByText(SHAPE.problem).waitFor();
       await panel.getByText(SHAPE.idea).waitFor();
-      await panel.getByText(/Idea AI .* suggestions are drafts/).waitFor();
+      await panel.getByText('suggestions are drafts').waitFor();
       // nothing was written yet
       if ((await idea2()).body?.includes('## Problem')) throw new Error('written before Add');
       await panel.getByRole('button', { name: 'Add to the page' }).click();
       await panel.getByRole('button', { name: 'Added', exact: true }).waitFor();
       const body = (await idea2()).body;
       if (!body.includes('## Problem') || !body.includes(SHAPE.problem) || !body.includes('## Idea')) throw new Error('body ' + body);
-      // starters are gone once the chat has a turn
-      if (await starter('Check what already exists').count()) throw new Error('starters should hide after the first turn');
+      // the chips stay once the chat has a turn
+      await starter('Anything like this already?').waitFor();
+    });
+    await s.step('the page text the AI wrote has the AI chip until a person edits it', async () => {
+      await p.getByTestId('page-ai-chip').getByText('Added from AI chat').waitFor();
     });
     await s.step('Suggest assumptions: add one, then "Add all" skips it', async () => {
       await closePanel();
       await openPanel();
-      const call = await shapeCall(() => starter('Suggest assumptions and cheapest tests').click());
+      const call = await shapeCall(() => starter('Suggest assumptions').click());
       if (call.body.kind !== 'assumptions') throw new Error('kind ' + call.body.kind);
-      await panel.getByText('Draft · 2 assumptions').waitFor();
+      await panel.getByText('2 things have to be true for this to work. Add the ones you agree with:').waitFor();
       await panel.getByText('Cheapest test: Ask five commuters').waitFor();
       await panel.getByText('Cheapest test: Count conflicts in the edit logs').waitFor();
-      const first = panel.locator('.is-draft-item').filter({ hasText: 'People edit on trains' });
-      await first.getByRole('button', { name: 'Add', exact: true }).click();
-      await first.getByRole('button', { name: 'Added', exact: true }).waitFor();
+      const card = (text) => panel.getByTestId('draft-assumption').filter({ hasText: text });
+      await card('People edit on trains').getByRole('button', { name: 'Add', exact: true }).dblclick();
+      await card('People edit on trains').getByText('Added', { exact: true }).waitFor();
       let a = (await idea2()).assumptions;
       if (a.length !== 1 || a[0].text !== 'People edit on trains' || a[0].impact !== 'high') throw new Error('after one ' + JSON.stringify(a));
-      await panel.getByRole('button', { name: 'Add all 2' }).click();
-      await panel.locator('.is-draft-item').filter({ hasText: 'Sync conflicts are rare' }).getByRole('button', { name: 'Added', exact: true }).waitFor();
+      // the edited words are what gets added, and closing the panel loses neither them nor what was added
+      await panel.getByRole('button', { name: 'Edit', exact: true }).last().click();
+      await panel.getByRole('textbox', { name: 'Assumption 2' }).fill('Sync conflicts are rare in practice');
+      await closePanel();
+      await openPanel();
+      if ((await panel.getByRole('textbox', { name: 'Assumption 2' }).inputValue()) !== 'Sync conflicts are rare in practice') throw new Error('the edit was lost');
+      await card('People edit on trains').getByText('Added', { exact: true }).waitFor();
+      await panel.getByRole('button', { name: 'Done', exact: true }).click();
+      await panel.getByRole('button', { name: 'Add the other 1' }).click();
+      await card('Sync conflicts are rare in practice').getByText('Added', { exact: true }).waitFor();
       a = (await idea2()).assumptions;
       if (a.length !== 2) throw new Error('Add all duplicated or missed: ' + JSON.stringify(a.map((x) => x.text)));
       if (a.some((x) => x.ai !== true)) throw new Error('assumptions added from a draft should carry the AI mark: ' + JSON.stringify(a.map((x) => x.ai)));
+      if (a[1].text !== 'Sync conflicts are rare in practice') throw new Error('not the edited words ' + a[1].text);
     });
     await s.step('Cheapest test for each assumption: create a test ticket and post one to the comments', async () => {
       const a = (await idea2()).assumptions;
       const byText = Object.fromEntries(a.map((x) => [x.text, x.id]));
       answers({ 'idea-shape': { ...SHAPE, tests: [
         { assumption_id: byText['People edit on trains'], test: 'Interview five commuters about editing offline' },
-        { assumption_id: byText['Sync conflicts are rare'], test: 'Count the conflicts in last month\'s edit logs' },
+        { assumption_id: byText['Sync conflicts are rare in practice'], test: 'Count the conflicts in last month\'s edit logs' },
       ] } });
       await closePanel();
       await openPanel();
-      const call = await shapeCall(() => starter('Cheapest test for each assumption').click());
+      const call = await shapeCall(() => starter('Cheapest test for each').click());
       if (call.body.kind !== 'tests') throw new Error('kind ' + call.body.kind);
       await panel.getByText('Draft · cheapest test for each').waitFor();
       const one = panel.locator('.is-draft-item').filter({ hasText: 'Interview five commuters' });
@@ -404,7 +438,7 @@ export default {
       await two.getByRole('button', { name: 'Post to comments' }).click();
       await p.getByText('Posted to comments').first().waitFor();
       const comments = await api('/api/idea-tickets/IDEA-2/comments');
-      if (!comments.some((c) => c.body.includes('Cheapest test for “Sync conflicts are rare”'))) throw new Error('comment missing ' + JSON.stringify(comments));
+      if (!comments.some((c) => c.body.includes('Cheapest test for “Sync conflicts are rare in practice”'))) throw new Error('comment missing ' + JSON.stringify(comments));
     });
     const turns = path.join(s.server.dirs.repo, '..', 'idea-turns.jsonl');
     const lastTurn = () => JSON.parse(fs.readFileSync(turns, 'utf8').trim().split('\n').pop());
@@ -413,7 +447,7 @@ export default {
       answers({ 'idea-shape': SHAPE }, { FAKE_CLAUDE_PROMPTS: turns });
       await closePanel();
       await openPanel();
-      const call = await shapeCall(() => starter('Guess the effort from the code').click());
+      const call = await shapeCall(() => starter('Effort guess').click());
       if (call.body.kind !== 'effort') throw new Error('kind ' + call.body.kind);
       await panel.getByText('Draft · effort guess').waitFor();
       await panel.getByText('(AI estimate)').first().waitFor();
@@ -445,7 +479,7 @@ export default {
       await reload();
       await openPanel();
       await panel.getByText(/No effort guess: .Read the linked repository. is off/).waitFor();
-      if (await starter('Guess the effort from the code').count()) throw new Error('the effort starter is still there');
+      if (await starter('Effort guess').count()) throw new Error('the effort starter is still there');
       const before = fs.readFileSync(turns, 'utf8');
       const refused = await p.request.post(`${base}/api/idea-ai/shape`, { data: { idea_id: 'IDEA-2', kind: 'effort' } });
       const detail = (await refused.json()).detail;
@@ -458,12 +492,15 @@ export default {
     await s.step('Check what already exists: the similar idea is listed and opens', async () => {
       await closePanel();
       await openPanel();
-      const call = await shapeCall(() => starter('Check what already exists').click());
+      const call = await shapeCall(() => starter('Anything like this already?').click());
       if (call.body.kind !== 'exists') throw new Error('kind ' + call.body.kind);
       await panel.getByText('What already exists').waitFor();
       await panel.getByText('One similar idea exists.').waitFor();
       await panel.getByText('Also a switch in the settings.').waitFor();
-      await panel.getByText(/idea IDEA-3 · 42% similar/).waitFor();
+      const item = panel.locator('.is-draft-item').filter({ hasText: 'Also a switch in the settings.' });
+      await item.getByText('Idea', { exact: true }).waitFor();
+      await item.getByText('IDEA-3').waitFor();
+      if (/NaN|similar\b|%/.test(await item.textContent())) throw new Error('a score is shown: ' + await item.textContent());
       await panel.getByRole('button', { name: 'Dark theme' }).click();
       await p.waitForFunction(() => document.querySelector('[aria-label="Idea title"]')?.value === 'Dark theme');
     });
@@ -535,14 +572,29 @@ export default {
       await panel.getByText(SHAPE.answer).last().waitFor();
       await gone.waitFor({ state: 'detached' });
     });
+    await s.step('an idea that left the open stages offers no Shape with AI: nothing could be added to it', async () => {
+      await openPanel();
+      const move = async (to, more = {}) => {
+        const r = await p.request.post(`${base}/api/idea-tickets/IDEA-2/stage`, { data: { to, ...more } });
+        if (!r.ok()) throw new Error(`stage ${to} ${r.status()} ${await r.text()}`);
+      };
+      await move('archived', { archive_reason: 'too_big' });
+      await panel.waitFor({ state: 'detached' });
+      if (await p.getByTestId('shape-button').count()) throw new Error('the header still offers Shape with AI');
+      if (await p.getByTestId('ai-rail-card').count()) throw new Error('the card still offers the chat');
+      await move('exploring');
+      await p.getByTestId('shape-button').waitFor();
+      await openPanel();
+    });
     await s.step('an answer that cannot be used shows the error with Try again', async () => {
       s.server.fake({ FAKE_CLAUDE_MODE: 'assistant', FAKE_CLAUDE_ASSISTANT_BY_SKILL: JSON.stringify({ 'idea-shape': null }), FAKE_CLAUDE_ASSISTANT_TEXT: '' });
       const input = panel.getByRole('textbox', { name: 'Ask about this idea' });
       await input.fill('Will this fail?');
       await input.press('Enter');
       const banner = panel.getByRole('alert');
-      await banner.getByText('Idea AI did not answer.').waitFor();
+      await banner.getByText(/could not answer$/).waitFor();
       await banner.getByText(/Nothing was changed/).waitFor();
+      await banner.getByRole('button', { name: 'Open AI settings' }).waitFor();
       answers({ 'idea-shape': { answer: 'Now it works.' } });
       await banner.getByRole('button', { name: 'Try again' }).click();
       await panel.getByText('Now it works.').waitFor();

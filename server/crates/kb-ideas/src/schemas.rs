@@ -743,6 +743,9 @@ pub struct TestTicketBody {
     pub title: Option<String>,
     #[serde(default)]
     pub assignee: Option<String>,
+    /// How to test it, in full: written into the ticket's description, so that a long test is not cut off with the title.
+    #[serde(default, deserialize_with = "opt_max_chars::<_, 4000>")]
+    pub test: Option<String>,
 }
 
 /// What the test showed (`ResolveBody`).

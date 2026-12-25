@@ -455,6 +455,7 @@
       "limited": false,
       "member": "Idea AI",
       "message": "",
+      "runner": "Claude Code · Backend",
       "settings": {
         "ask": true,
         "daily_cap": 1.0,
@@ -483,6 +484,7 @@
       "limited": true,
       "member": "Idea AI",
       "message": "",
+      "runner": "Claude Code · Backend",
       "settings": {
         "ask": true,
         "daily_cap": 1.0,
@@ -511,6 +513,7 @@
       "limited": false,
       "member": "Idea AI",
       "message": "",
+      "runner": "Claude Code · Backend",
       "settings": {
         "ask": true,
         "daily_cap": 2.5,
@@ -548,6 +551,7 @@
       "limited": false,
       "member": "Idea AI",
       "message": "",
+      "runner": "Claude Code · Backend",
       "settings": {
         "ask": true,
         "daily_cap": 2.5,
@@ -598,6 +602,7 @@
       "limited": true,
       "member": "Idea AI",
       "message": "",
+      "runner": "Claude Code · Backend",
       "settings": {
         "ask": false,
         "daily_cap": 1.0,
@@ -626,6 +631,7 @@
       "limited": false,
       "member": "Idea AI",
       "message": "",
+      "runner": "Claude Code · Backend",
       "settings": {
         "ask": true,
         "daily_cap": 2.5,
@@ -749,6 +755,7 @@
       "limited": false,
       "member": "Idea AI",
       "message": "",
+      "runner": "Claude Code · Backend",
       "settings": {
         "ask": true,
         "daily_cap": 1.0,
@@ -777,6 +784,7 @@
       "limited": false,
       "member": "Idea AI",
       "message": "",
+      "runner": "Claude Code · Backend",
       "settings": {
         "ask": true,
         "daily_cap": 2.5,
@@ -805,6 +813,7 @@
       "limited": true,
       "member": "Idea AI",
       "message": "",
+      "runner": "Claude Code",
       "settings": {
         "ask": true,
         "daily_cap": 1.0,
@@ -833,6 +842,7 @@
       "limited": false,
       "member": "Idea AI",
       "message": "",
+      "runner": "Claude Code",
       "settings": {
         "ask": true,
         "daily_cap": 1.0,

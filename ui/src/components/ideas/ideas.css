@@ -5495,3 +5495,339 @@ pre.is-diff {
 .is-answer-do .is-source-chip-t {
   max-width: 220px;
 }
+
+/* ── Shape with AI, docked beside the idea (idea-page C) ── */
+.is-page-row {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.is-page-row > .is-page-main {
+  min-width: 0;
+}
+.is-page-main.is-with-ai {
+  grid-template-columns: minmax(0, 1fr);
+}
+.is-page-main.is-with-ai > .is-rail {
+  display: none;
+}
+.is-ai-panel.is-shape {
+  position: relative;
+  z-index: 1;
+  top: auto;
+  right: auto;
+  bottom: auto;
+  flex-shrink: 0;
+  min-height: 0;
+  background: #fbfcfb;
+  box-shadow: none;
+}
+.is-ai-panel.is-shape:not(.pr-maximized) {
+  /* the page keeps room to write however far the panel is dragged */
+  max-width: max(320px, calc(100% - 360px));
+}
+.is-ai-panel.is-shape.pr-maximized {
+  position: absolute;
+  z-index: 60;
+  inset: 0;
+  width: auto;
+}
+/* too narrow for both: the panel lies over the page, under the header so its buttons stay */
+@media (max-width: 1100px) {
+  .is-ai-panel.is-shape:not(.pr-maximized) {
+    position: absolute;
+    z-index: 60;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    max-width: 100%;
+    box-shadow: -10px 0 30px rgba(30, 42, 34, 0.14);
+  }
+  .is-page-row > .is-page-main.is-with-ai {
+    flex: 1;
+  }
+}
+/* a narrow window: the header wraps, so no button is cut off */
+@media (max-width: 900px) {
+  .is-page-head {
+    flex-wrap: wrap;
+  }
+  .is-page-head > .is-page-head-title {
+    min-width: 120px;
+  }
+}
+.is-shape .is-ai-head {
+  gap: 10px;
+  background: #fff;
+}
+.is-shape .is-ai-head > .is-btn {
+  flex-shrink: 0;
+}
+.is-ai-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: #efe8fb;
+  color: #5b3aa6;
+}
+.is-ai-avatar-sm {
+  width: 26px;
+  height: 26px;
+}
+.is-ai-title {
+  font-size: 13.5px;
+  font-weight: 700;
+}
+.is-ai-runner {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: #5b6b60;
+  font-size: 11.5px;
+}
+.is-ai-runner .is-dot {
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: #c7d2cb;
+}
+.is-ai-runner .is-dot-on {
+  background: #2e6f40;
+}
+.is-shape .is-reading {
+  padding: 8px 14px;
+  border-bottom: 1px solid #eef3ef;
+  background: #fff;
+}
+.is-shape .is-reading .is-read-chip {
+  border-radius: 6px;
+}
+.is-shape .is-ai-body {
+  position: relative;
+  min-height: 0;
+  padding: 14px;
+  gap: 14px;
+}
+.is-shape .is-ai-body > * {
+  flex-shrink: 0;
+}
+.is-shape .is-turn-you {
+  max-width: 86%;
+  margin: 0 0 10px auto;
+  padding: 9px 12px;
+  border-radius: 12px 12px 2px 12px;
+  background: #e6f2ea;
+  width: fit-content;
+  overflow-wrap: anywhere;
+}
+.is-turn-ai {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.is-turn-said {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.is-turn-by {
+  font-size: 11.5px;
+}
+.is-answer pre,
+.is-answer table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+}
+.is-draft-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid #e3e8e5;
+  border-radius: 8px;
+  background: #fff;
+  font-size: 12.5px;
+}
+.is-draft-card > .is-grow {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.is-draft-card > .is-btn {
+  flex-shrink: 0;
+}
+.is-shape-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+.is-input.is-draft-field {
+  height: auto;
+  min-height: 48px;
+  resize: vertical;
+  font: inherit;
+  line-height: 1.45;
+}
+.is-added {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  color: #1f5a31;
+  font-size: 12px;
+  font-weight: 700;
+}
+.is-impact {
+  align-self: flex-start;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #f1f5f2;
+  color: #3a4a3e;
+  font-size: 11px;
+  font-weight: 700;
+}
+.is-impact-high {
+  background: #fdf3f0;
+  color: #a5321e;
+}
+.is-impact-medium {
+  background: #fef6e7;
+  color: #7a5a06;
+}
+.is-added-ai {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: fit-content;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #efe8fb;
+  color: #5b3aa6;
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.is-page-ai {
+  margin-bottom: 10px;
+}
+.is-empty-chat {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.is-empty-chat-head {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 4px;
+}
+.is-empty-chat .is-starter {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+}
+.is-empty-chat .is-starter > svg {
+  flex-shrink: 0;
+  color: #5b3aa6;
+}
+.is-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.is-progress-title,
+.is-progress-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.is-progress ul {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: #3a4a3e;
+  font-size: 12.5px;
+}
+.is-progress li > svg {
+  margin-right: 4px;
+  color: #2e6f40;
+}
+.is-failed,
+.is-limited {
+  display: flex;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 10px;
+}
+.is-failed {
+  border: 1px solid #f3c6bc;
+  background: #fdf3f0;
+}
+.is-failed b {
+  color: #a5321e;
+}
+.is-limited {
+  border: 1px solid #c9ddf2;
+  background: #eaf3fc;
+}
+.is-limited b {
+  color: #1e4f80;
+}
+.is-limited .is-btn {
+  margin-top: 8px;
+}
+.is-failed > svg,
+.is-limited > svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.is-shape .is-ai-input {
+  gap: 8px;
+  background: #fff;
+}
+.is-shape .is-starter-chips {
+  margin: 0;
+}
+.is-starter-chip:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.is-ai-foot {
+  display: flex;
+  gap: 8px;
+  font-size: 11.5px;
+}
+.is-ai-foot kbd {
+  padding: 0 5px;
+  border: 1px solid #e3e8e5;
+  border-radius: 4px;
+  background: #f1f5f2;
+  font: 700 10.5px var(--font-mono);
+}
+html[data-theme='bw'] .is-ai-avatar,
+html[data-theme='bw'] .is-added-ai {
+  border: 1px solid currentcolor;
+}
+html[data-theme='bw'] .is-ai-runner .is-dot {
+  border: 1px solid #000;
+}
+html[data-theme='bw'] .is-failed,
+html[data-theme='bw'] .is-limited,
+html[data-theme='bw'] .is-draft-card {
+  border-color: #000;
+}

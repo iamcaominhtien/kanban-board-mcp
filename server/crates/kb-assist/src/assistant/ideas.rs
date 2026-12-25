@@ -5,6 +5,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
+use std::path::Path;
 use std::sync::{LazyLock, Mutex, MutexGuard};
 
 use chrono::Utc;
@@ -13,7 +14,7 @@ use kb_base::{ctx, pyjson, pytext, time};
 use kb_board::idea_access::{is_in_project, may_edit_idea};
 use kb_db::Session;
 use kb_db::entities::{
-    ai_project_settings, ai_usage, docs_page, docs_version, idea_advice, idea_ai_settings, idea_assumption,
+    ai_project_settings, ai_run, ai_usage, docs_page, docs_version, idea_advice, idea_ai_settings, idea_assumption,
     idea_comment, idea_evidence, idea_log_entry, idea_ticket, idea_vote, member, project, ticket,
 };
 use kb_db::sea_orm::ActiveValue::Set;
@@ -51,6 +52,21 @@ static SHAPES: LazyLock<Mutex<HashMap<String, AbortHandle>>> = LazyLock::new(|| 
 fn shapes() -> MutexGuard<'static, HashMap<String, AbortHandle>> {
     SHAPES.lock().unwrap_or_else(|e| e.into_inner())
 }
+
+tokio::task_local! {
+    /// The id of the shape request this task answers, so that its turn's run can be watched.
+    static REQUEST: String;
+}
+
+/// The run of each shape request that is answering, for its progress.
+static WATCHED: LazyLock<Mutex<HashMap<String, String>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+
+fn watched() -> MutexGuard<'static, HashMap<String, String>> {
+    WATCHED.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// How many of a run's steps a progress answer reads.
+const PROGRESS_STEPS: u64 = 20;
 
 /// The Idea Space's AI cannot help now: `off`, `no_member`, `unavailable`, `cap`, `failed`, `bad_answer`, `stopped`,
 /// `not_found`. (`IdeaAiError` is an `AssistError`: `to_assist` gives the one the API maps.)
@@ -207,8 +223,34 @@ async fn booking_project(session: &Session, project_id: Option<&str>) -> Result<
     Ok(first.map(|p| p.id))
 }
 
-/// Whether AI help is available for the project (or for ideas with no project), and why not.
+/// What the screens are told: `availability`, plus `runner` (the team that answers, else "Claude Code"), and
+/// `unavailable` with the reason while a pause or a team's limit would refuse a request, so that none is offered.
 pub async fn status(session: &Session, project_id: Option<&str>) -> Result<Map<String, Value>, Error> {
+    let mut out = availability(session, project_id).await?;
+    let mut runner = None;
+    if let Some(booking) = booking_project(session, project_id).await? {
+        if out["state"] == "on" {
+            match check_limits(session, &booking, "person").await {
+                Ok(()) => {}
+                Err(Error::Idea(exc)) => {
+                    out.insert("state".into(), json!("unavailable"));
+                    out.insert("message".into(), json!(exc.message));
+                }
+                Err(other) => return Err(other),
+            }
+        }
+        // a paused team is no reason to fail the whole answer: it is just not the one named
+        runner =
+            svc_settings::answering_team(session, &booking, FEATURE).await.ok().flatten().map(|(team, _)| team.name);
+    }
+    if let Some(name) = runner {
+        out.insert("runner".into(), json!(name));
+    }
+    Ok(out)
+}
+
+/// Whether AI help is available for the project (or for ideas with no project), and why not.
+async fn availability(session: &Session, project_id: Option<&str>) -> Result<Map<String, Value>, Error> {
     let row = get_settings(session, project_id).await?;
     let spent = spent_today(session, project_id).await?;
     let booking = booking_project(session, project_id).await?;
@@ -241,6 +283,7 @@ pub async fn status(session: &Session, project_id: Option<&str>) -> Result<Map<S
     out.insert("message".into(), json!(message));
     out.insert("settings".into(), Value::Object(settings_out(&row)));
     out.insert("member".into(), json!("Idea AI"));
+    out.insert("runner".into(), json!("Claude Code"));
     out.insert("spent_today".into(), json!(spent));
     out.insert("cap".into(), json!(row.daily_cap));
     out.insert("limited".into(), json!(project_id.is_none()));
@@ -270,7 +313,7 @@ pub(super) async fn require_for(
     switch: Option<&str>,
     run_kind: &str,
 ) -> Result<String, Error> {
-    let st = status(session, project_id).await?;
+    let st = availability(session, project_id).await?;
     let state = st.get("state").and_then(Value::as_str).unwrap_or("");
     if state != "on" {
         let code = match state {
@@ -577,6 +620,97 @@ async fn add_related(
     Ok(())
 }
 
+/// Adds to `related` the ideas of the same project that look like `idea`: "what already exists" is also asked of them.
+/// Nothing is added when the ideas do not let the AI read related work.
+async fn add_related_ideas(
+    session: &Session,
+    inputs: &mut Map<String, Value>,
+    text: &str,
+    idea: &idea_ticket::Model,
+) -> Result<(), Error> {
+    let Some(Value::Array(related)) = inputs.get_mut("related") else { return Ok(()) };
+    let of = idea.project_id.as_deref();
+    let found = find_similar(session, text, Some(&idea.id), of, &["idea"], usize::MAX, MIN_SCORE)
+        .await
+        .map_err(|e| Error::Other(e.to_string()))?;
+    let same = found.into_iter().filter(|item| item.get("project_id").and_then(Value::as_str) == of);
+    for item in same.take(RELATED_MAX) {
+        let id = item.get("id").and_then(Value::as_str).unwrap_or("");
+        let Some(found) = idea_ticket::Entity::find_by_id(id).one(session).await? else { continue };
+        let page = if found.body.is_empty() { &found.description } else { &found.body };
+        related.push(json!({
+            "kind": "idea",
+            "id": id,
+            "title": found.title,
+            "stage": found.stage,
+            "excerpt": cut(&page_words(page), EXCERPT_MAX),
+        }));
+    }
+    Ok(())
+}
+
+/// The kind and title the board knows `id` by, for what was not among the given entries: an idea of the same project,
+/// or a ticket or Docs page `person` may see. A name in the idea's own text can be one of these.
+async fn on_board(
+    session: &Session,
+    id: &str,
+    project_id: Option<&str>,
+    person: &str,
+) -> Result<Option<(&'static str, String)>, Error> {
+    if let Some(idea) = idea_ticket::Entity::find_by_id(id).one(session).await? {
+        return Ok((idea.project_id.as_deref() == project_id).then_some(("idea", idea.title)));
+    }
+    if let Some(found) = ticket::Entity::find_by_id(id).one(session).await? {
+        let seen = sees_tickets_of(session, &found.project_id, person, &mut HashMap::new()).await?;
+        return Ok(seen.then_some(("ticket", found.title)));
+    }
+    if let Some(page) = docs_page::Entity::find_by_id(id).one(session).await? {
+        let seen =
+            page.deleted_at.is_none() && reads_docs_of(session, &page.project_id, person, &mut HashMap::new()).await?;
+        return Ok(seen.then_some(("doc", page.title)));
+    }
+    Ok(None)
+}
+
+/// The items of a "what already exists" answer, each with the `kind` and title the board knows it as ("repo" for a file
+/// name when the turn could list them, else "other"). The idea itself is left out, and no score is passed on: the
+/// answer has none to give.
+async fn typed(
+    session: &Session,
+    items: Vec<Value>,
+    given: &[Value],
+    idea: &idea_ticket::Model,
+    person: &str,
+    listed_files: bool,
+) -> Result<Vec<Value>, Error> {
+    let mut out = Vec::new();
+    for item in items {
+        let Value::Object(mut item) = item else { continue };
+        let id = item.get("id").and_then(Value::as_str).unwrap_or("").to_string();
+        if id == idea.id {
+            continue;
+        }
+        let known = match given.iter().find(|g| g["id"] == id.as_str()) {
+            Some(g) => Some((g["kind"].as_str().unwrap_or("other").to_string(), g["title"].clone())),
+            None => on_board(session, &id, idea.project_id.as_deref(), person)
+                .await?
+                .map(|(kind, title)| (kind.to_string(), json!(title))),
+        };
+        let kind = match known {
+            Some((kind, title)) => {
+                item.insert("title".into(), title);
+                kind
+            }
+            None if listed_files && (id.contains('/') || id.contains('.')) => "repo".to_string(),
+            None => "other".to_string(),
+        };
+        item.insert("kind".into(), json!(kind));
+        item.shift_remove("score");
+        out.push(Value::Object(item));
+    }
+    Ok(out)
+}
+
 /// Adds to `related` the Docs pages the ideas came from (those `person` may read), which the words of a question such
 /// as "What should we test next?" would not find.
 async fn add_source_docs(
@@ -644,6 +778,11 @@ pub(super) async fn turn(
     // the request carries all it needs, so nothing of an earlier turn (read under other switches) comes along
     opts.fresh = true;
     opts.timeout_s = 300.0;
+    if let Ok(request_id) = REQUEST.try_with(String::clone) {
+        opts.on_run = Some(Box::new(move |run_id: &str| {
+            watched().insert(request_id, run_id.to_string());
+        }));
+    }
     let out = engine::turn(project_id, opts).await?;
     if out.state == "cancelled" {
         return Err(IdeaAiError::new("stopped", "Stopped.").into());
@@ -1166,6 +1305,67 @@ pub struct Earlier {
 const EARLIER_MAX: usize = 6;
 const EARLIER_TEXT_MAX: usize = 4000;
 
+/// Whether the run of the shape request `request_id` is being watched for progress.
+pub fn watching(request_id: &str) -> bool {
+    watched().contains_key(request_id)
+}
+
+/// What a Shape request on an idea would be given to read, for the panel's "Reading" chips: {docs, tickets, repo}.
+/// `docs` and `tickets` count the related entries `person` may see; `repo` is the name of the folder whose file names
+/// are listed, null when none would be.
+///
+/// # Errors
+/// `not_found` for an unknown idea.
+pub async fn reading(session: &Session, idea_id: &str, person: &str) -> Result<Map<String, Value>, Error> {
+    let Some(idea) = idea_ticket::Entity::find_by_id(idea_id).one(session).await? else {
+        return Err(IdeaAiError::new("not_found", "Idea not found.").into());
+    };
+    let of = idea.project_id.as_deref();
+    let mut inputs = Map::new();
+    add_related(session, &mut inputs, &words_of(&idea), of, person).await?;
+    let repo = match of {
+        Some(project) if get_settings(session, of).await?.read_repo => {
+            // a paused team is no reason to fail the chips: there is simply no folder to name
+            let folder = engine::linked_folder(session, project, FEATURE).await.ok().flatten();
+            folder.and_then(|dir| Path::new(&dir).file_name().map(|name| name.to_string_lossy().into_owned()))
+        }
+        _ => None,
+    };
+    let mut out = Map::new();
+    out.insert("docs".into(), json!(related_given(&inputs, "doc").len()));
+    out.insert("tickets".into(), json!(related_given(&inputs, "ticket").len()));
+    out.insert("repo".into(), json!(repo));
+    Ok(out)
+}
+
+/// What the running Shape request `request_id` has done so far: {steps, cost}. `steps` are short phrases, oldest
+/// first; `cost` is null until the run reports one. Both are empty and null for a request that is not running.
+pub async fn progress(session: &Session, request_id: &str) -> Result<Map<String, Value>, Error> {
+    let run_id = watched().get(request_id).cloned();
+    let mut steps: Vec<String> = Vec::new();
+    let mut cost = None;
+    if let Some(run_id) = run_id {
+        for row in kb_ai::steps::read(session, &run_id, 0, PROGRESS_STEPS, Some("lead"), true).await? {
+            let title = row["title"].as_str().unwrap_or("");
+            let step = match row["kind"].as_str() {
+                Some("tool") if !title.starts_with("StructuredOutput") => format!("Looked at {}", cut(title, 80)),
+                Some("tool" | "text") => "Writing the answer".to_string(),
+                Some("thinking") => "Thinking about it".to_string(),
+                _ => continue,
+            };
+            if steps.last() != Some(&step) {
+                steps.push(step);
+            }
+        }
+        let run = ai_run::Entity::find_by_id(run_id.as_str()).one(session).await?;
+        cost = run.map(|r| r.cost_usd.0).filter(|c| *c > 0.0);
+    }
+    let mut out = Map::new();
+    out.insert("steps".into(), json!(steps));
+    out.insert("cost".into(), json!(cost));
+    Ok(out)
+}
+
 /// Draft the problem, assumptions, cheapest tests, an effort guess, what already exists, or an answer. `earlier`: what
 /// the person asked in the same panel before, oldest first (read for `ask`; only the newest few are kept).
 pub async fn shape(
@@ -1208,6 +1408,10 @@ pub async fn shape(
         _ => words_of(&idea),
     };
     add_related(session, &mut inputs, &text, of, person).await?;
+    if kind == "exists" {
+        add_related_ideas(session, &mut inputs, &text, &idea).await?;
+    }
+    let given = inputs.get("related").and_then(Value::as_array).cloned().unwrap_or_default();
     let name = sessions::idea_name(&idea.id);
     let out = turn(&project_id, of, &name, "idea-shape", inputs, person, list_files).await?;
     let mut data = out.data();
@@ -1233,8 +1437,8 @@ pub async fn shape(
                 _ => Vec::new(),
             },
         };
-        let kept: Vec<Value> = source.into_iter().filter(Value::is_object).collect();
-        result.insert("items".into(), Value::Array(kept));
+        let items = typed(session, source, &given, &idea, person, list_files).await?;
+        result.insert("items".into(), Value::Array(items));
     }
     let mut out_map = Map::new();
     out_map.insert("kind".into(), json!(kind));
@@ -1254,10 +1458,11 @@ where
     F: Future<Output = Result<T, Error>> + Send + 'static,
 {
     let Some(request_id) = request_id.filter(|r| !r.is_empty()) else { return fut.await };
-    let task = ctx::spawn(fut);
+    let task = ctx::spawn(REQUEST.scope(request_id.to_string(), fut));
     shapes().insert(request_id.to_string(), task.abort_handle());
     let joined = task.await;
     shapes().remove(request_id);
+    watched().remove(request_id);
     match joined {
         Ok(result) => result,
         Err(err) if err.is_cancelled() => Err(IdeaAiError::new("stopped", "Stopped.").into()),

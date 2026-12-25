@@ -1,4 +1,4 @@
-import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useIsMutating, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { client } from './client';
 import { ideaKeys, ideaRuleError } from './ideas';
 import type { ArchiveReason, AssumptionImpact, IdeaScope, IdeaStage, SimilarItem } from '../types/idea';
@@ -21,6 +21,8 @@ export interface IdeaAiStatus {
   message: string;
   settings: IdeaAiSettings;
   member: string | null;
+  /** Who answers, as the Shape panel names it: the AI team, else "Claude Code". */
+  runner?: string;
   spentToday: number;
   cap: number;
   /** An idea with no project: no repository to read, so no effort guess. */
@@ -73,9 +75,17 @@ export interface ShapeResult {
   why?: string;
   files?: string[];
   summary?: string;
-  items?: (SimilarItem & { why: string })[];
+  items?: ExistingItem[];
   found?: SimilarItem[];
   answer?: string;
+}
+
+/** One thing "Check what already exists" found. `kind` is what the board knows it as; `other` is nothing on it. */
+export interface ExistingItem {
+  id: string;
+  title: string;
+  why: string;
+  kind: 'idea' | 'ticket' | 'doc' | 'repo' | 'other';
 }
 
 /** A next step an Ask answer offers (IAI-3). "Create test ticket" opens the create dialog filled in; nothing is made
@@ -293,38 +303,102 @@ export function newRequestId(): string {
   return `shape-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
-/** Mutation: draft help for an idea page (problem, assumptions, tests, effort, what exists, or a question). */
-export function useShapeIdea() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: requestShape,
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['ideas', 'ai', 'status'] }),
-  });
+/** What a person changed in a draft before adding it; a field left out is as the AI wrote it. */
+export interface ShapeEdit {
+  problem?: string;
+  idea?: string;
+  assumptions?: { text: string; impact: AssumptionImpact }[];
+  tests?: string[];
+  effort?: string;
 }
 
-/** A Shape turn asked for when an idea was kept (ICT-5): shown in the idea's Shape with AI panel. */
-export interface KeptTurn {
+/** One question to Shape with AI and what came of it. */
+export interface ShapeTurn {
   id: number;
   kind: ShapeResult['kind'];
+  /** What the person pressed, shown as their message. */
   title: string;
+  question?: string;
   result?: ShapeResult;
   error?: string;
+  /** Stopped by the person (IP-16): nothing was drafted. */
+  stopped?: boolean;
+  requestId?: string;
+  startedAt?: number;
+  /** What the AI could read when it was asked, to know which answers may be sent again. */
+  reads?: { docs: boolean; repo: boolean };
+  /** The project the idea was in when it was asked. */
+  projectId?: string | null;
+  /** What of the draft was already added, so that nothing is added twice. */
+  added?: string[];
+  /** What of the draft is being saved now: it cannot be sent again, and is not yet added. */
+  pending?: string[];
+  edit?: ShapeEdit;
+  editing?: boolean;
+  /** Asked for on Keep and not shown yet: the idea opens with the panel. */
+  unseen?: boolean;
 }
 
-/** Where the suggestions asked for on Keep wait for the idea's Shape panel (in memory for this session). */
+/**
+ * Where the Shape conversation of an idea is kept (in memory for this session): it outlives the panel, so closing it,
+ * or an answer that arrives while it is closed, loses nothing.
+ */
 export const keptKey = (ideaId: string) => ['ideas', 'ai', 'kept-suggestions', ideaId] as const;
 
-/** Query: the suggestions asked for when this idea was kept, if any. */
-export function useKeptSuggestions(ideaId: string): KeptTurn[] {
+/** Change the conversation of an idea. */
+export function writeShapeTurns(qc: QueryClient, ideaId: string, change: (all: ShapeTurn[]) => ShapeTurn[]) {
+  // nothing may collect it while the panel is closed
+  qc.setQueryDefaults(keptKey(ideaId), { gcTime: Infinity });
+  qc.setQueryData<ShapeTurn[]>(keptKey(ideaId), (all) => change(all ?? []));
+}
+
+/** The conversation of an idea as it is now. */
+export const readShapeTurns = (qc: QueryClient, ideaId: string): ShapeTurn[] =>
+  qc.getQueryData<ShapeTurn[]>(keptKey(ideaId)) ?? [];
+
+/** Query: the Shape conversation of an idea. */
+export function useShapeTurns(ideaId: string): ShapeTurn[] {
   return (
     useQuery({
       queryKey: keptKey(ideaId),
-      queryFn: async () => [] as KeptTurn[],
+      queryFn: async () => [] as ShapeTurn[],
       enabled: false,
       staleTime: Infinity,
       gcTime: Infinity,
     }).data ?? []
   );
+}
+
+/** What a Shape request on an idea would be given to read. */
+export interface ShapeReading {
+  docs: number;
+  tickets: number;
+  /** The name of the folder whose file names are listed; null when none would be. */
+  repo: string | null;
+}
+
+/** Query: the counts of the "Reading" chips; `reads` are the switches, so that a change asks again. */
+export function useShapeReading(ideaId: string, reads: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ['ideas', 'ai', 'reading', ideaId, reads],
+    enabled,
+    queryFn: async () => (await client.get<ShapeReading>(`${BASE}/reading/${encodeURIComponent(ideaId)}`)).data,
+  });
+}
+
+/** Query: what a running request has done so far, asked every second while it runs. */
+export function useShapeProgress(requestId: string | undefined) {
+  return useQuery({
+    queryKey: ['shape-progress', requestId ?? ''],
+    enabled: !!requestId,
+    refetchInterval: 1000,
+    queryFn: async () =>
+      (
+        await client.get<{ steps?: string[]; cost?: number | null }>(
+          `${BASE}/shape/${encodeURIComponent(requestId ?? '')}/progress`,
+        )
+      ).data,
+  });
 }
 
 /** Mutation: draft the ticket text, acceptance criteria and a split for the Promote dialog. */
