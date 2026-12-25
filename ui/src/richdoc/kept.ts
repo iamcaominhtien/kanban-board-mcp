@@ -850,7 +850,8 @@ function outsideCode(lines: string[]): boolean[] {
       if (f) fence = f;
       return true;
     }
-    if (f && f[0] === fence[0] && f.length >= fence.length && line.trim().replace(/^[> ]+/, '') === f) fence = null;
+    if (f && f.startsWith(fence[0]) && f.length >= fence.length && line.trim().replace(/^[> ]+/, '') === f)
+      fence = null;
     return false;
   });
 }

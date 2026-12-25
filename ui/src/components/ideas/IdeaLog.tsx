@@ -475,7 +475,7 @@ function Entry({
   // somebody else changed it
   const before = useRef<ReturnType<typeof fieldsOf> | null>(null);
   const save = () => {
-    if (!editing || !editing.body.trim()) return;
+    if (!editing?.body.trim()) return;
     // only what was changed here is sent, so words nobody touched are never written again
     const mine = FIELDS.filter((f) => !same(editing[f], editing.base[f]) && !same(editing[f], e[f]));
     if (!mine.length) return clearDraft();

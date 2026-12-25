@@ -50,7 +50,10 @@ const label = (text: string) => text.replace(/[[\]\n\\]+/g, ' ').trim();
 
 /** A key for something attached. `crypto.randomUUID` is missing on a plain http address. */
 let keys = 0;
-const newKey = () => `new-${(keys += 1)}`;
+const newKey = () => {
+  keys += 1;
+  return `new-${keys}`;
+};
 
 /** "example.com" and "https://example.com" as an address, or null when it is none. */
 export function linkAddress(text: string): string | null {

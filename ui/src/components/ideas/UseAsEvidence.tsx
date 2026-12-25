@@ -64,6 +64,6 @@ export function UseAsEvidence({
 export function TicketCommentEvidence({ comment }: { comment: CommentPiece & { ticketId: string } }) {
   const links = useIdeaForTicket(comment.ticketId).data;
   const idea = useIdea(links?.tests?.ideaId ?? links?.fromIdea?.id ?? '').data;
-  if (!idea || !idea.canEdit || idea.stage === 'archived' || idea.stage === 'shipped') return null;
+  if (!idea?.canEdit || idea.stage === 'archived' || idea.stage === 'shipped') return null;
   return <UseAsEvidence idea={idea} piece={commentEvidence(comment)} />;
 }

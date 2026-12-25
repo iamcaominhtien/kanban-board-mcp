@@ -26,10 +26,10 @@ function split(node: JSONContent): JSONContent[] {
       return;
     }
     // the spaces that stood against the picture would open or close a line of their own
-    const ends = [0, run.length - 1];
+    const ends = new Set([0, run.length - 1]);
     run = run
       .map((n, i) => {
-        if (n.type !== 'text' || !ends.includes(i)) return n;
+        if (n.type !== 'text' || !ends.has(i)) return n;
         const text = i === 0 ? (n.text ?? '').replace(/^ +/, '') : (n.text ?? '');
         return { ...n, text: i === run.length - 1 ? text.replace(/\s+$/, '') : text };
       })

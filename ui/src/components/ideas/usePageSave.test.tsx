@@ -351,7 +351,7 @@ describe('two windows and unfinished saves', () => {
 
     expect(page.result.current.clash).toBeNull();
     expect(page.result.current.status).toBe('saved');
-    expect(localStorage.length).toBe(0);
+    expect(localStorage).toHaveLength(0);
   });
 
   it('takes the last keys from the editor when the window is closed', () => {

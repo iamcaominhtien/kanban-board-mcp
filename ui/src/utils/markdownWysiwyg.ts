@@ -230,10 +230,10 @@ const EMBED_ID = { sketch: /^sk_[0-9a-f]{8}$/, diagram: /^dg_[0-9a-f]{8}$/ } as 
  */
 function embedChipElement(kind: 'sketch' | 'diagram', id: string, label: string, image: boolean): HTMLElement {
   const chip = document.createElement('span');
-  chip.setAttribute('data-embed-chip', kind);
-  chip.setAttribute('data-id', id);
-  if (image) chip.setAttribute('data-image', '1');
-  chip.setAttribute('data-label', label);
+  chip.dataset.embedChip = kind;
+  chip.dataset.id = id;
+  if (image) chip.dataset.image = '1';
+  chip.dataset.label = label;
   chip.setAttribute('contenteditable', 'false');
   chip.setAttribute(
     'style',
@@ -798,7 +798,8 @@ export function htmlToMarkdown(root: HTMLElement): string {
   /** The "!" a drawing line was written with; `usual` for one the editor inserted itself. */
   const bangOf = (el: HTMLElement, usual: '!' | '') => {
     const written = el.getAttribute('data-bang');
-    return written === null ? usual : written === '1' ? '!' : '';
+    if (written === null) return usual;
+    return written === '1' ? '!' : '';
   };
 
   // the id is checked against the real id shape, so nothing but dg_xxxxxxxx can come back out of the DOM
