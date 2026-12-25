@@ -154,6 +154,9 @@ export function webAddress(typed: string): string | null {
   const full = /^[a-z][a-z0-9+.-]*:/i.test(text) && !/^[\w.-]+:\d/.test(text) ? text : `https://${text}`;
   // a bare word is no address, but a host of the local network is once "http://" is written
   if (/\s/.test(text) || (!named && !/^https?:\/\/[^/]*(\.|localhost|:\d)/i.test(full))) return null;
+  // `v1.2` is a version: without "http://" a name ends in letters, unless it is four numbers
+  if (!named && /^[^/:?#]*\.\d+$/.test(text.split(/[/:?#]/)[0]) && !/^(\d{1,3}\.){3}\d{1,3}([/:?#]|$)/.test(text))
+    return null;
   try {
     return new URL(full).protocol.startsWith('http') ? full : null;
   } catch {

@@ -177,6 +177,10 @@ export function IdeaAssumptions({ idea, readOnly, onOpenTicket, onOpenTab, ticke
   const [openId, setOpenId] = useState<string | null>(
     () => (!readOnly && idea.assumptions.find((a) => hasEvidenceDraft(idea.id, a.id))?.id) || null,
   );
+  // every row with a half-written note opens again, not only the first
+  const [halfWritten, setHalfWritten] = useState<string[]>(() =>
+    readOnly ? [] : idea.assumptions.filter((a) => hasEvidenceDraft(idea.id, a.id)).map((a) => a.id),
+  );
   // set at the first click: a second one can come before the button is drawn as disabled
   const creating = useRef(false);
   const editKey = (id: string) => `assumption:${idea.id}:${id}`;
@@ -312,13 +316,17 @@ export function IdeaAssumptions({ idea, readOnly, onOpenTicket, onOpenTab, ticke
               </tr>
             </thead>
             {idea.assumptions.map((a) => {
-              const open = openId === a.id;
+              const open = openId === a.id || halfWritten.includes(a.id);
               const proof = evidenceSummary(a.evidence);
               return (
                 <tbody key={a.id} className={open ? 'is-open' : undefined}>
                   <tr
                     className={`is-row${open && focus?.id === a.id ? ' is-row-target' : ''}`}
-                    onClick={() => editingId !== a.id && setOpenId(open ? null : a.id)}
+                    onClick={() => {
+                      if (editingId === a.id) return;
+                      setHalfWritten((ids) => ids.filter((id) => id !== a.id));
+                      setOpenId(open ? null : a.id);
+                    }}
                     data-testid={`assumption-${a.id}`}
                   >
                     <td className="is-a-text">

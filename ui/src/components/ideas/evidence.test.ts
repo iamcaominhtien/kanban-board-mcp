@@ -90,6 +90,8 @@ describe('webAddress', () => {
     expect(webAddress('http://localhost:8080/x')).toBe('http://localhost:8080/x');
     expect(webAddress('localhost:8080/x')).toBe('https://localhost:8080/x');
     expect(webAddress('http://wiki/page')).toBe('http://wiki/page');
+    expect(webAddress('192.168.0.4/x')).toBe('https://192.168.0.4/x');
+    expect(webAddress('v1.2')).toBeNull();
     for (const bad of ['', 'two words', 'word', 'javascript:alert(1)', 'mailto:a@b.co'])
       expect(webAddress(bad)).toBeNull();
   });
