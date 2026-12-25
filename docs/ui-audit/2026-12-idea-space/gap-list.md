@@ -349,7 +349,7 @@ Not built. Each is how it works today.
 | K5 | Minor drafts: after "Open the editor" the kept text is offered only on the read view; two identical failed comments are forgotten together; "Edit" on a "Not sent" comment replaces a draft in the box | fixed (#459): kept page text is offered inside the editor too; identical unsent comments are kept apart; "Edit" adds below what is in the box |
 | K6 | The idea page and the archived row do not say who archived an idea; Activity does | fixed (#459) |
 | K7 | With a long idea title the draw.io editor's header wraps its buttons to a second row | fixed (#459) |
-| K8 | At 1024 x 700 the Idea Space header wraps to two rows and a matrix axis label is cut | not seen any more: at 1024 x 700 the header is one row and the axis labels are whole (checked in this round, nothing changed for it) |
+| K8 | At 1024 x 700 the Idea Space header wraps to two rows and a matrix axis label is cut | fixed (#459): at 1024 x 700 the header was already one row; the matrix's bottom axis label, cut until the page was scrolled, is now in view |
 | K9 | In a narrow ticket card the type name is cut ("Fea…") when the bulb shows; the card cuts it on purpose and did before | open: minor |
 | K10 | The empty "No project" list says nothing about ideas waiting in Triage | fixed (#459) |
 | K11 | A search in Stages that finds only archived ideas does not point to them | fixed (#459) |
