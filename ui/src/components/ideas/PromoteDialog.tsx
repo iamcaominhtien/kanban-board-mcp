@@ -715,7 +715,14 @@ export function PromoteDialog({ idea, projects, onClose, onOpenTicket, onPromote
             </FooterNote>
           )}
           <Spacer />
-          <button ref={cancelRef} type="button" className="is-btn" onClick={second ? () => setSecond(null) : onClose}>
+          <button
+            ref={cancelRef}
+            type="button"
+            className="is-btn"
+            // once Create is on its way there is nothing left to cancel
+            disabled={promote.isPending}
+            onClick={second ? () => setSecond(null) : onClose}
+          >
             {closed ? 'Close' : 'Cancel'}
           </button>
           {!closed && (

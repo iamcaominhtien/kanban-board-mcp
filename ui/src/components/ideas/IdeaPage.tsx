@@ -130,6 +130,9 @@ export function IdeaPage({
     [projects],
   );
 
+  // the idea whose page has taken the keyboard once
+  const landed = useRef('');
+
   useEffect(() => {
     setTab(
       (['page', 'assumptions', 'evidence', 'comments', 'log', 'workspace', 'activity'] as Tab[]).find(
@@ -200,7 +203,18 @@ export function IdeaPage({
   return (
     <div className="is-page" data-testid="idea-page">
       <header className="is-page-head">
-        <button type="button" className="is-btn is-btn-sm" onClick={onBack} aria-label="Back to Idea Space">
+        <button
+          type="button"
+          className="is-btn is-btn-sm"
+          onClick={onBack}
+          aria-label="Back to Idea Space"
+          // opened from a ticket or the list, whose button is gone: the keyboard starts here, not on the page
+          ref={(el) => {
+            if (!el || landed.current === ideaId) return;
+            landed.current = ideaId;
+            if (document.activeElement === document.body) el.focus({ preventScroll: true });
+          }}
+        >
           <IdeaIcon name="arrowLeft" size={14} />
           Idea Space
         </button>
