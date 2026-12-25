@@ -32,6 +32,7 @@ import { EditorEnvContext, RefResolver, type EditorEnv, type TicketLite } from '
 import { EditorToc } from './EditorToc';
 import { EditorToolbar, type ToolbarVariant } from './EditorToolbar';
 import { buildExtensions } from './extensions';
+import { replaceChanged } from './replaceChanged';
 import { dropTicketPicker } from './extensions/ticketPicker';
 import { CalloutMarker } from './extensions/CalloutMarker';
 import { commentHighlightKey, type HighlightThread } from './extensions/CommentHighlights';
@@ -905,7 +906,7 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
     if (markdown !== undefined && markdown !== lastMd.current) {
       lastMd.current = markdown;
       pristine.current = true;
-      editor.commands.setContent(keptToDoc(markdown), { emitUpdate: false });
+      replaceChanged(editor, keptToDoc(markdown));
     }
   }, [markdown, content, editor, rich]);
 

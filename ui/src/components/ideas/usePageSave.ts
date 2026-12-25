@@ -29,6 +29,8 @@ export interface PageDraft {
   slot?: string;
   /** When it was written, to offer the newest first. */
   at?: number;
+  /** Without Web Locks: when the window that wrote it last said it is open. */
+  beat?: number;
 }
 
 /** `offer`: text left over from before waits for an answer. */
@@ -75,9 +77,35 @@ const WINDOW_LOCK = 'idea-draft-window:';
 // held for as long as this window lives: the browser lets it go when the window goes, however it goes
 void navigator.locks?.request(WINDOW_LOCK + windowId, () => new Promise(() => {}));
 
+// A plain-http address has no locks: a window says inside its own stored texts that it is still there.
+/** Longer than the slowest timer of a hidden tab. */
+const BEAT_FOR_MS = 70_000;
+
+/** Marks this window's stored texts as held by an open window (`at`), or as left behind (0). */
+function beat(at: number) {
+  try {
+    for (const key of Object.keys(localStorage)) {
+      if (!key.startsWith('idea-draft:') || !key.endsWith(`:${windowId}`)) continue;
+      const draft = JSON.parse(localStorage.getItem(key) ?? 'null') as PageDraft | null;
+      if (draft) localStorage.setItem(key, JSON.stringify({ ...draft, beat: at }));
+    }
+  } catch {
+    // no store: nothing is offered from it either
+  }
+}
+if (!navigator.locks && typeof window !== 'undefined') {
+  setInterval(() => beat(Date.now()), 5_000);
+  window.addEventListener('pagehide', () => beat(0));
+  window.addEventListener('pageshow', () => beat(Date.now()));
+}
+
+/** Whether another window said lately that it still holds this text. */
+const held = (d: PageDraft) =>
+  !navigator.locks && !d.slot!.endsWith(`:${windowId}`) && Date.now() - (d.beat ?? 0) < BEAT_FOR_MS;
+
 /**
  * Calls `then` with the ids of the other windows of the app that are open: their unsent text is theirs to send, not
- * left over. Without the Web Locks API (a plain-http address) nobody can tell, and `then` runs at once with none.
+ * left over. Without the Web Locks API (a plain-http address) each window's own word in the store is read, at once.
  */
 function withOpenWindows(then: (open: Set<string>) => void) {
   if (!navigator.locks) return then(new Set());
@@ -118,14 +146,15 @@ function nextDraft(key: string, body: string, open: Set<string>): PageDraft | nu
   }
   const drafts = slots.map(readSlot).filter((d): d is PageDraft => !!d);
   for (const d of drafts) if (d.text === body) dropSlot(d.slot!);
-  const left = drafts.filter((d) => d.text !== body && !open.has(d.slot!.slice(storePrefix(key).length)));
+  const left = drafts.filter((d) => d.text !== body && !open.has(d.slot!.slice(storePrefix(key).length)) && !held(d));
   return left.sort((a, b) => (b.at ?? 0) - (a.at ?? 0))[0] ?? null;
 }
 
 /** Stores this window's unsent text. */
 function keepDraft(key: string, { text, base }: PageDraft) {
   try {
-    localStorage.setItem(ownSlot(key), JSON.stringify({ text, base, at: Date.now() }));
+    const alive = navigator.locks ? {} : { beat: Date.now() };
+    localStorage.setItem(ownSlot(key), JSON.stringify({ text, base, at: Date.now(), ...alive }));
   } catch {
     // a full or blocked store: the text still lives in the open app
   }
@@ -286,8 +315,10 @@ export function usePageSave(idea: Idea, flush?: () => void) {
           };
           // our own save whose answer was lost, or a write that left the text we started from: nothing to choose
           const ours = session.unsure.includes(theirs.body);
-          if (ours) session.aside = null;
-          if (ours || theirs.body === session.saved) {
+          // or the page already says exactly what is on screen
+          const same = theirs.body === session.value;
+          if (ours || same) session.aside = null;
+          if (ours || same || theirs.body === session.saved) {
             session.saved = theirs.body;
             session.rev = theirs.rev;
             continue;
@@ -324,16 +355,27 @@ export function usePageSave(idea: Idea, flush?: () => void) {
     if (idea.body !== session.saved) flushRef.current?.();
     if (session.clash) {
       // the choice offered is between my text and the page as it is now, whoever wrote it last
-      if (idea.bodyRev > session.clash.rev) {
-        const same = idea.body === session.clash.body;
-        set({ clash: { rev: idea.bodyRev, body: idea.body, by: same ? session.clash.by : null } });
+      if (idea.body === session.value) {
+        // the page came to say what was written here: nothing left to choose
+        set({ clash: null, saved: idea.body, rev: idea.bodyRev, status: 'saved' });
+      } else if (idea.bodyRev > session.clash.rev) {
+        const by = idea.body === session.clash.body ? session.clash.by : null;
+        set({ clash: { rev: idea.bodyRev, body: idea.body, by } });
+        // the read does not say who wrote: a save on the old version is refused, and the refusal names them
+        if (!by)
+          void Promise.resolve(mutateAsync({ id, body: session.value, baseRev: session.rev })).catch((e) => {
+            const { code, extra } = ideaRuleError(e);
+            const now = session.clash;
+            if (code === 'page_conflict' && now?.rev === Number(extra.rev) && typeof extra.by === 'string')
+              set({ clash: { ...now, by: extra.by } });
+          });
       }
       return;
     }
     if (session.busy || session.value !== session.saved || session.aside !== null || idea.bodyRev < session.rev) return;
     session.rev = idea.bodyRev;
     if (idea.body !== session.saved) set({ value: idea.body, saved: idea.body, status: 'saved', unsure: [] });
-  }, [idea.body, idea.bodyRev, session, set, busy, clash, aside, dirty]);
+  }, [idea.body, idea.bodyRev, id, mutateAsync, session, set, busy, clash, aside, dirty]);
 
   // on opening the page: a window that has closed since it was last open may have left text behind
   useEffect(() => lookForDraft(), [lookForDraft]);

@@ -1,4 +1,4 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { client } from './client';
 import { extractError } from './extractError';
 import type {
@@ -279,12 +279,18 @@ export function useTagSuggestions(text: string, exclude?: string) {
 // ─── mutations ────────────────────────────────────────────────────────────
 
 /** A mutation that refreshes every Idea Space query (and the tickets, which promote and tests change). */
-function useIdeaMutation<V, R>(fn: (v: V) => Promise<R>, networkMode: 'online' | 'always' = 'online') {
+function useIdeaMutation<V, R>(
+  fn: (v: V) => Promise<R>,
+  networkMode: 'online' | 'always' = 'online',
+  /** Takes the answer into the cache before the lists are read again. */
+  keep?: (qc: QueryClient, answer: R) => void,
+) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: fn,
     networkMode,
-    onSuccess: () => {
+    onSuccess: (answer) => {
+      keep?.(qc, answer);
       qc.invalidateQueries({ queryKey: ideaKeys.all });
       qc.invalidateQueries({ queryKey: ['tickets'] });
       qc.invalidateQueries({ queryKey: ['ticket'] });
@@ -411,6 +417,10 @@ export function useEditIdeaPage() {
     async ({ id, ...body }: PagePatch & { id: string }) => (await client.patch<Idea>(`${BASE}/${id}/page`, body)).data,
     // sent even when the browser says it is offline: a save must fail and be seen to fail, not wait unsaid
     'always',
+    // the page it answers with is shown at once: a read that fails must not leave the old text up
+    (qc, idea) => {
+      if (idea?.id) qc.setQueryData(ideaKeys.one(idea.id), idea);
+    },
   );
 }
 
