@@ -24,6 +24,10 @@ describe('a workspace file link written by hand (gh-428)', () => {
     expect(item?.src).toBe(workspaceFileUrl('KAN-1', 'notes/plan b.md', true));
   });
 
+  it('knows the address in the desktop app, whose page is a file on a Windows drive', () => {
+    expect(workspaceFileItem(plain, 'file:///C:/app/index.html')?.name).toBe('plan b.md');
+  });
+
   it.each([
     ['a download', `${plain}&download=true`],
     ['a picture', '/tickets/KAN-1/workspace/file?path=shot.png'],
