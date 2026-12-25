@@ -23,6 +23,7 @@ import {
   UNDO_MS,
   exactTime,
   personFor,
+  draftKey,
   queueKey,
   readJson,
   relative,
@@ -908,7 +909,7 @@ export function CommentsSection({
                         onClick={() => {
                           saveQueue(queue.filter((x) => x.id !== q.id));
                           setComposing(true);
-                          writeJson(`kanban.commentDraft.${ticketId}`, q.text);
+                          writeJson(draftKey(ticketId), q.text);
                         }}
                         style={{
                           border: 'none',
@@ -983,7 +984,7 @@ export function CommentsSection({
                         className="st-btn st-btn-sm"
                         onClick={() => {
                           dropFailed(f.id);
-                          writeJson(`kanban.commentDraft.${ticketId}`, f.text);
+                          writeJson(draftKey(ticketId), f.text);
                           setComposing(true);
                         }}
                       >
@@ -1045,7 +1046,7 @@ export function CommentsSection({
                           onClick={() => {
                             saveQueue(queue.filter((x) => x.id !== q.id));
                             setComposing(true);
-                            writeJson(`kanban.commentDraft.${ticketId}`, q.text);
+                            writeJson(draftKey(ticketId), q.text);
                           }}
                           style={{
                             border: 'none',
@@ -1120,7 +1121,7 @@ export function CommentsSection({
                           className="st-btn st-btn-sm"
                           onClick={() => {
                             dropFailed(f.id);
-                            writeJson(`kanban.commentDraft.${ticketId}`, f.text);
+                            writeJson(draftKey(ticketId), f.text);
                             setComposing(true);
                           }}
                         >
