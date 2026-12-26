@@ -6,7 +6,7 @@
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::path::Path;
-use std::sync::{LazyLock, Mutex, MutexGuard};
+use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
 use chrono::Utc;
 use kb_ai::store::loads;
@@ -52,7 +52,7 @@ pub const SHAPE_KINDS: [&str; 6] = ["problem", "assumptions", "tests", "effort",
 static SHAPES: LazyLock<Mutex<HashMap<String, AbortHandle>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
 fn shapes() -> MutexGuard<'static, HashMap<String, AbortHandle>> {
-    SHAPES.lock().unwrap_or_else(|e| e.into_inner())
+    SHAPES.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 tokio::task_local! {
@@ -69,7 +69,7 @@ struct Watched {
 }
 
 fn watched() -> MutexGuard<'static, HashMap<String, Watched>> {
-    WATCHED.lock().unwrap_or_else(|e| e.into_inner())
+    WATCHED.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// How many of a run's steps a progress answer reads.
@@ -138,7 +138,7 @@ static HELD: LazyLock<Mutex<HashMap<String, usize>>> = LazyLock::new(|| Mutex::n
 static CAP_GATE: LazyLock<tokio::sync::Mutex<()>> = LazyLock::new(|| tokio::sync::Mutex::new(()));
 
 fn held() -> MutexGuard<'static, HashMap<String, usize>> {
-    HELD.lock().unwrap_or_else(|e| e.into_inner())
+    HELD.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// A turn's share of the day's cap, held until it is dropped.

@@ -15,7 +15,7 @@ use kb_ideas::idea_space::{
     ListFilter, MoveStage, assign_project, counts, list_ideas, move_stage, record_outcome, undo_last_move,
 };
 use kb_ideas::idea_tickets::{
-    NewIdea, TestTicket, add_assumption, create_idea_ticket, delete_assumption, update_assumption,
+    AssumptionChange, NewIdea, TestTicket, add_assumption, create_idea_ticket, delete_assumption, update_assumption,
     update_assumption_status, update_idea_status,
 };
 use kb_ideas::model::{Idea, idea_readiness};
@@ -141,10 +141,12 @@ fn a_change_that_changes_nothing_records_nothing_and_an_edit_moves_nothing() {
             &session,
             &idea.id,
             &high,
-            Some(" People pay "),
-            Some("high"),
-            TestTicket::Set(None),
-            None,
+            AssumptionChange {
+                text: Some(" People pay "),
+                impact: Some("high"),
+                test_ticket_id: TestTicket::Set(None),
+                status: None,
+            },
             Some("Tuan"),
         )
         .await
@@ -163,10 +165,12 @@ fn a_change_that_changes_nothing_records_nothing_and_an_edit_moves_nothing() {
             &session,
             &idea.id,
             &high,
-            Some("People pay monthly"),
-            None,
-            TestTicket::Skip,
-            None,
+            AssumptionChange {
+                text: Some("People pay monthly"),
+                impact: None,
+                test_ticket_id: TestTicket::Skip,
+                status: None,
+            },
             Some("Tuan"),
         )
         .await

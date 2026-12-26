@@ -136,15 +136,17 @@ pub fn first_h1(body: &str) -> (Option<String>, String) {
         }
         if let Some(m) = heading_match(line) {
             if m.hashes == "#" {
-                let mut rest: Vec<&str> = lines[..i].iter().chain(lines[i + 1..].iter()).copied().collect();
-                while i < rest.len() && pytext::strip(rest[i]).is_empty() {
-                    rest.remove(i); // the blank lines that followed the title
-                }
-                return (Some(pytext::strip(&m.text).to_string()), rest.join("\n"));
+                return (Some(pytext::strip(&m.text).to_string()), without_title(&lines, i));
             }
         }
     }
     (None, body.to_string())
+}
+
+/// The body without the title's line, `at`, and the blank lines that followed it.
+fn without_title(lines: &[&str], at: usize) -> String {
+    let rest = lines[at + 1..].iter().skip_while(|line| pytext::strip(line).is_empty());
+    lines[..at].iter().chain(rest).copied().collect::<Vec<_>>().join("\n")
 }
 
 /// How many times `mark` repeats at the start of `text`.

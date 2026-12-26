@@ -361,6 +361,19 @@ pub fn items(text: &str) -> Vec<String> {
     out
 }
 
+/// What a finished draft holds: the lines of a list, or the text, after the words it carried on from.
+fn result_of(kind: &str, written: &str, continue_from: &str) -> Map<String, Value> {
+    let mut result = Map::new();
+    result.insert("kind".into(), json!(kind));
+    result.insert("cut_short".into(), json!(false));
+    if kind == "list" {
+        result.insert("items".into(), json!(items(written)));
+    } else {
+        result.insert("text".into(), json!(format!("{continue_from}{written}")));
+    }
+    result
+}
+
 /// `_write`: write the draft's text in the background (`continue_from`: what to carry on from).
 async fn write(draft_id: &str, feature: &'static str, continue_from: &str) {
     if let Err(err) = write_inner(draft_id, feature, continue_from).await {
@@ -507,15 +520,7 @@ async fn write_inner(draft_id: &str, feature: &'static str, continue_from: &str)
         });
         return Ok(());
     }
-    let mut result = Map::new();
-    result.insert("kind".into(), json!(kind));
-    result.insert("cut_short".into(), json!(false));
-    if kind == "list" {
-        result.insert("items".into(), json!(items(&written)));
-    } else {
-        let full = if continue_from.is_empty() { written.clone() } else { format!("{continue_from}{written}") };
-        result.insert("text".into(), json!(full));
-    }
+    let result = result_of(kind, &written, continue_from);
     let _ = drafts::edit(draft_id, |d| {
         d.insert("raw".into(), json!(written));
         if let Some(Value::Object(payload)) = d.get_mut("payload") {

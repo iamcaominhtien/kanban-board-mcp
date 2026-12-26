@@ -28,7 +28,7 @@ use crate::idea_promote;
 use crate::idea_similarity::{MIN_SCORE, find_similar, ideas_with_a_duplicate, suggest_tags};
 use crate::idea_space::{self as space, ListFilter, MoveStage, PageChanges};
 use crate::idea_ticket_view;
-use crate::idea_tickets::{self as base, TestTicket};
+use crate::idea_tickets::{self as base, AssumptionChange, TestTicket};
 use crate::model::{IDEA_SOURCES, Idea};
 use crate::schemas::{
     AssumptionCreate, ClosedTest, EditingBody, EvidenceBody, IdeaListRow, IdeaTicketRead, Kind, MergeBody, OutcomeBody,
@@ -803,19 +803,14 @@ async fn patch_assumption_record(
             None => TestTicket::Skip,
             Some(id) => TestTicket::Set(id.as_deref()),
         };
+        let change = AssumptionChange {
+            text: body.text.as_ref().and_then(|t| t.as_deref()),
+            impact: body.impact.and_then(|i| i).map(|i| i.as_str()),
+            test_ticket_id: test_ticket,
+            status: body.status.and_then(|s| s).map(|s| s.as_str()),
+        };
         idea = Some(
-            base::update_assumption(
-                &session,
-                &idea_id,
-                &assumption_id,
-                body.text.as_ref().and_then(|t| t.as_deref()),
-                body.impact.and_then(|i| i).map(|i| i.as_str()),
-                test_ticket,
-                body.status.and_then(|s| s).map(|s| s.as_str()),
-                Some(&author),
-            )
-            .await
-            .map_err(caught)?,
+            base::update_assumption(&session, &idea_id, &assumption_id, change, Some(&author)).await.map_err(caught)?,
         );
     } else if let Some(Some(status)) = body.status {
         idea = Some(

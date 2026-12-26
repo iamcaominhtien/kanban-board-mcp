@@ -450,6 +450,19 @@ pub async fn promote(
     promoted
 }
 
+/// Refuses a promotion of an idea that had a ticket before, naming that ticket, until the person says yes.
+async fn refuse_second_ticket(session: &Session, idea: &idea_ticket::Model) -> Result<(), Error> {
+    let Some(earlier) = earlier_ticket(session, idea).await? else {
+        return Ok(());
+    };
+    let why = if earlier.status == "wont_do" { "can still be restored" } else { "was already made from this idea" };
+    let mut extra = Map::new();
+    extra.insert("ticket_id".into(), json!(earlier.id));
+    // the field of the request that says yes
+    extra.insert("confirm_with".into(), json!("second_ticket"));
+    rule_error_with("second_ticket", format!("{} {why}. Create a second ticket anyway?", earlier.id), extra)
+}
+
 /// [`promote`], whose first step takes the lock: a second Promote of the same idea waits there, then sees the ticket
 /// this one made. Nothing is committed before the idea points at its ticket.
 async fn promote_in_one_transaction(
@@ -505,19 +518,7 @@ async fn promote_in_one_transaction(
         return rule_error_with("not_ready", "Not every high-impact assumption is validated yet", extra);
     }
     if !args.second_ticket {
-        if let Some(earlier) = earlier_ticket(session, &idea.row).await? {
-            let why =
-                if earlier.status == "wont_do" { "can still be restored" } else { "was already made from this idea" };
-            let mut extra = Map::new();
-            extra.insert("ticket_id".into(), json!(earlier.id));
-            // the field of the request that says yes
-            extra.insert("confirm_with".into(), json!("second_ticket"));
-            return rule_error_with(
-                "second_ticket",
-                format!("{} {why}. Create a second ticket anyway?", earlier.id),
-                extra,
-            );
-        }
+        refuse_second_ticket(session, &idea.row).await?;
     }
 
     let groups = split_assumptions(&idea)?;
