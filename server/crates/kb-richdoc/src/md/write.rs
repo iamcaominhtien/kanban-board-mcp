@@ -888,7 +888,16 @@ impl Writer {
             })
         };
         let around = TypedAround { linked: has_mark(node, "link"), before_highlight };
-        highlighted(keep_typed_signs(escape_markdown_text(&enc), &typed, around))
+        let kept = highlighted(keep_typed_signs(escape_markdown_text(&enc), &typed, around));
+        // behind a highlight that ends in `=`, a `=` of the words would be taken into it
+        let before = block.iter().position(|n| std::ptr::eq(n, node)).and_then(|i| i.checked_sub(1));
+        let ends_in_sign = before.map(|i| &block[i]).is_some_and(|n| {
+            has_mark(n, "highlight") && n["text"].as_str().is_some_and(|t| t.ends_with('='))
+        });
+        match kept.strip_prefix('=') {
+            Some(rest) if ends_in_sign && !marked => format!("\\={rest}"),
+            _ => kept,
+        }
     }
 
     /// `renderNodes` on an array: mark boundaries tracked across the nodes.

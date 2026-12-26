@@ -120,7 +120,11 @@ writer.encodeTextForMarkdown = function (this: unknown, text, node, parent) {
   };
   const around = { linked: has(node, 'link'), beforeHighlight: typed.includes('==') && beforeHighlight() };
   const kept = keepTypedSigns(out, typed, around);
-  return has(node, 'highlight') ? escapeHighlighted(kept) : kept;
+  if (has(node, 'highlight')) return escapeHighlighted(kept);
+  // behind a highlight that ends in `=`, a `=` of the words would be taken into it
+  const before = block[block.indexOf(node) - 1];
+  const taken = before && has(before, 'highlight') && !!before.text?.endsWith('=');
+  return taken ? kept.replace(/^=/, '\\=') : kept;
 };
 
 // a mark inside the backticks of code is read as words of the code: `*`x`*` was saved as `` `*x*` ``. Code is opened
