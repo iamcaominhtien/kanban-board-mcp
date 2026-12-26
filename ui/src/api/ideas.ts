@@ -1,5 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { client } from './client';
+import { keySlot, sendKeyed } from './requestKey';
 import { SEND_NOW } from './sendNow';
 import { extractError } from './extractError';
 import type {
@@ -537,18 +538,19 @@ export function useDeleteAssumption() {
 /** Mutation: create a ticket that tests an assumption, linked both ways. */
 export function useCreateTestTicket() {
   return useIdeaMutation(
-    async (v: { id: string; assumptionId: string; title?: string; assignee?: string; test?: string }) =>
-      (
-        await client.post<{ idea: Idea; ticket: Ticket }>(
-          `${BASE}/${v.id}/assumption-records/${v.assumptionId}/test-ticket`,
-          {
-            title: v.title,
-            assignee: v.assignee,
-            test: v.test,
-          },
-          { timeout: SAVE_TIMEOUT_MS },
-        )
-      ).data,
+    (v: { id: string; assumptionId: string; title?: string; assignee?: string; test?: string }) =>
+      // one key for the assumption, whichever of the screens' buttons asked: a second press makes nothing new
+      sendKeyed(
+        keySlot(`test-ticket:${v.id}:${v.assumptionId}`),
+        async (requestKey) =>
+          (
+            await client.post<{ idea: Idea; ticket: Ticket }>(
+              `${BASE}/${v.id}/assumption-records/${v.assumptionId}/test-ticket`,
+              { title: v.title, assignee: v.assignee, test: v.test, requestKey },
+              { timeout: SAVE_TIMEOUT_MS },
+            )
+          ).data,
+      ),
     SEND_NOW.networkMode,
   );
 }

@@ -29193,6 +29193,17 @@
       "type": "boolean",
       "title": "Link",
       "default": true
+     },
+     "request_key": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Request Key"
      }
     },
     "type": "object",
@@ -29590,6 +29601,17 @@
        }
       ],
       "title": "Base Version"
+     },
+     "base_draft_at": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Base Draft At"
      }
     },
     "type": "object",
@@ -32072,6 +32094,17 @@
       "type": "boolean",
       "title": "Include Children",
       "default": false
+     },
+     "request_key": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Request Key"
      }
     },
     "type": "object",
@@ -32677,6 +32710,17 @@
       "type": "boolean",
       "title": "Notify",
       "default": false
+     },
+     "base_draft_at": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Base Draft At"
      }
     },
     "type": "object",
@@ -34369,6 +34413,18 @@
        }
       ],
       "title": "Test"
+     },
+     "request_key": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 128
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Request Key"
      }
     },
     "type": "object",
@@ -34535,6 +34591,18 @@
        }
       ],
       "title": "Assignee"
+     },
+     "request_key": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 128
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Request Key"
      }
     },
     "type": "object",

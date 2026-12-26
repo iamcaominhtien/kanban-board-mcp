@@ -178,7 +178,10 @@ async fn database_info() -> ApiResult<Map<String, Value>> {
             let tables = table_names().await.ok().map(|names| {
                 names
                     .iter()
-                    .filter(|t| !matches!(t.as_str(), "alembic_version" | "kanban_change") && !t.contains("_fts"))
+                    .filter(|t| {
+                        !matches!(t.as_str(), "alembic_version" | "kanban_change" | "kanban_request")
+                            && !t.contains("_fts")
+                    })
                     .count()
             });
             info.insert("tables".into(), json!(tables));

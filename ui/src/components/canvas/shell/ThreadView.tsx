@@ -12,6 +12,7 @@ import {
   type CanvasThread,
 } from '../../../api/canvases';
 import { useCommentStream } from '../../../api/commentStreams';
+import { keySlot, keyUsed, sendKeyed } from '../../../api/requestKey';
 import { actorInitials, actorName, relativeTime } from '../../../utils/relativeTime';
 import { toFriendly } from '../../../utils/mentionText';
 import { AiWaiting } from '../../workspace/AiWaiting';
@@ -172,14 +173,23 @@ export function ThreadView({
       const words = toFriendly(first?.body ?? '');
       const proj = (await client.get<{ projectId: string | null }>(`/canvases/${canvasId}`)).data.projectId;
       if (!proj) throw new Error('This canvas is not in a project.');
-      const r = await client.post<{ id: string; key?: string }>(`/projects/${proj}/tickets`, {
-        title: words.replace(/\s+/g, ' ').slice(0, 80) || 'Canvas comment',
-        description: `${words}\n\n${canvasMarkdown({ id: canvasId, title: ctx.title }, t.boardId ?? undefined)}`,
-      });
+      // kept by the thread, not the card: the card closes on a click outside, and pressing again is the same create
+      const r = await sendKeyed(keySlot(`canvas-comment:${t.id}`), (requestKey) =>
+        client.post<{ id: string; key?: string }>(`/projects/${proj}/tickets`, {
+          title: words.replace(/\s+/g, ' ').slice(0, 80) || 'Canvas comment',
+          description: `${words}\n\n${canvasMarkdown({ id: canvasId, title: ctx.title }, t.boardId ?? undefined)}`,
+          requestKey,
+        }),
+      );
       setTicket(r.data.key ?? r.data.id);
       say(`Ticket created: ${r.data.key ?? r.data.id}`);
     } catch (e) {
-      say(oneLine('Could not create the ticket', plainWords(e)));
+      const used = keyUsed(e);
+      say(
+        used
+          ? `${used.ticket_id} was already created for this comment.`
+          : oneLine('Could not create the ticket', plainWords(e)),
+      );
     } finally {
       setBusy(false);
     }

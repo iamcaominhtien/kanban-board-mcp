@@ -18,6 +18,39 @@ use super::refs::{refresh_link_targets, reindex_links_of};
 use crate::util::{Tag, opcodes, word_count};
 use crate::{Result, docs_comments, docs_err, docs_search, hooks};
 
+/// What a caller says it last saw of its own draft of a page: a save made on top of an older draft is refused.
+#[derive(Debug, Clone, Copy)]
+pub enum SeenDraft<'a> {
+    /// The caller does not say (MCP, import, older clients): nothing is checked.
+    Unsaid,
+    /// The `updated_at` of the draft the caller holds; `None` when it knows of no draft.
+    At(Option<&'a str>),
+}
+
+/// Fails with 409 `draft_changed` when the author's draft was saved since the caller last saw it.
+///
+/// With something to check, it first locks the page: of two saves sent at once, the second sees what the first wrote.
+/// A draft that is gone (published or discarded meanwhile) refuses nothing, as there are no words to write over.
+async fn check_seen(session: &Session, page_id: &str, author: &str, seen: SeenDraft<'_>) -> Result<()> {
+    let SeenDraft::At(seen) = seen else {
+        return Ok(());
+    };
+    session.read_for_edit::<docs_page::Entity, _>(page_id.to_string()).await?;
+    let Some(draft) = draft_for(session, page_id, author).await? else {
+        return Ok(());
+    };
+    if seen == Some(draft.updated_at.as_str()) {
+        return Ok(());
+    }
+    Err(DocsError::new(
+        409,
+        "draft_changed",
+        "Your draft of this page was saved again since you last read it. Nothing was saved: read the page to see it.",
+    )
+    .with("draft_updated_at", draft.updated_at)
+    .into())
+}
+
 /// Save the caller's draft of a page.
 ///
 /// `title` keeps the current one when none; `base_version` is the version the draft was started from (default the
@@ -29,10 +62,26 @@ pub async fn save_draft(
     title: Option<&str>,
     base_version: Option<i32>,
 ) -> Result<Map<String, Value>> {
+    save_draft_over(session, page_id, input, title, base_version, SeenDraft::Unsaid).await
+}
+
+/// [`save_draft`] for a caller that says which draft it saves on top of.
+///
+/// # Errors
+/// As [`save_draft`]; 409 `draft_changed` when the draft was saved since `seen`.
+pub async fn save_draft_over(
+    session: &Session,
+    page_id: &str,
+    input: BodyInput<'_>,
+    title: Option<&str>,
+    base_version: Option<i32>,
+    seen: SeenDraft<'_>,
+) -> Result<Map<String, Value>> {
     let page = get_page(session, page_id, false, true).await?;
     check_editable(&page)?;
     let body = PageBody::from_input(input)?;
     let actor = activity::current_actor();
+    check_seen(session, &page.id, &actor, seen).await?;
     let draft = draft_for(session, &page.id, &actor).await?;
     let new_title = match title {
         Some(t) => Some(clean_title(Some(t))?),
@@ -223,6 +272,22 @@ pub async fn publish_page(
     input: Option<BodyInput<'_>>,
     title: Option<&str>,
 ) -> Result<Map<String, Value>> {
+    publish_page_over(session, page_id, base_version, note, input, title, SeenDraft::Unsaid).await
+}
+
+/// [`publish_page`] for a caller that says which draft it publishes over: publishing deletes the draft.
+///
+/// # Errors
+/// As [`publish_page`]; 409 `draft_changed` when the draft was saved since `seen`.
+pub async fn publish_page_over(
+    session: &Session,
+    page_id: &str,
+    base_version: i64,
+    note: Option<&str>,
+    input: Option<BodyInput<'_>>,
+    title: Option<&str>,
+    seen: SeenDraft<'_>,
+) -> Result<Map<String, Value>> {
     let mut page = get_page(session, page_id, false, true).await?;
     check_editable(&page)?;
     let actor = activity::current_actor();
@@ -238,6 +303,7 @@ pub async fn publish_page(
         .with("latest_at", latest.as_ref().map(|l| l.created_at.clone()))
         .into());
     }
+    check_seen(session, &page.id, &actor, seen).await?;
     let draft = draft_for(session, &page.id, &actor).await?;
     let body = match input {
         Some(input) => PageBody::from_input(input)?,

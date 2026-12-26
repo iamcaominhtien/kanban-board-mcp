@@ -798,6 +798,8 @@ export function DocsView({
         await publish.mutateAsync({
           pageId: livePage.id,
           baseVersion: livePage.version,
+          // a draft saved since this view read the page is not deleted by this publish
+          baseDraftAt: livePage.draft?.updatedAt ?? null,
           content: next,
           note: `Link to ${from.title} › ${to} updated`,
         });
@@ -817,6 +819,7 @@ export function DocsView({
       await publish.mutateAsync({
         pageId: livePage.id,
         baseVersion: livePage.version,
+        baseDraftAt: livePage.draft?.updatedAt ?? null,
         markdown: md,
         note: `Link to ${from.title} › ${to} updated`,
       });

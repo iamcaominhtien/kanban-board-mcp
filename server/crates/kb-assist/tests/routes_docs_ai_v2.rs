@@ -221,6 +221,32 @@ async fn test_tickets_from_a_page_draft_create_undo() {
 }
 
 #[tokio::test]
+async fn test_tickets_from_a_page_sent_twice_with_one_request_key_are_made_once() {
+    let Some((f, pid, page)) = space("test_tickets_from_a_page_with_a_request_key", json!({})).await else {
+        return;
+    };
+    let c = &f.c;
+    let url = format!("/docs/pages/{page}/ai/tickets/create");
+    let body = json!({"drafts": [{"title": "One"}, {"title": "Two"}], "request_key": "k1"});
+
+    let first = c.post(&url, body.clone()).await;
+    let again = c.post(&url, body).await;
+    first.assert_status(200);
+    again.assert_status(200);
+    assert_eq!(first.json(), again.json());
+    let other = c.post(&url, json!({"drafts": [{"title": "Three"}], "request_key": "k1"})).await;
+    other.assert_status(409);
+    assert_eq!(other.json()["code"], "request_key_used");
+    let tickets = c.get(&format!("/projects/{pid}/tickets")).await.json();
+    assert_eq!(tickets.as_array().expect("tickets").len(), 2);
+
+    // a creation that failed leaves its key free
+    let failed = c.post(&url, json!({"drafts": [{"title": "x", "project_id": "nope"}], "request_key": "k2"})).await;
+    assert_ne!(failed.status, 200, "{}", failed.text());
+    c.post(&url, json!({"drafts": [{"title": "Three"}], "request_key": "k2"})).await.assert_status(200);
+}
+
+#[tokio::test]
 async fn test_create_tickets_with_replace_text_answers_what_the_dialog_reads() {
     let Some((f, _pid, page)) = space("test_create_tickets_with_replace_text", json!({})).await else {
         return;

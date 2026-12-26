@@ -9,6 +9,7 @@ use kb_db::entities::{
     docs_ai_ignore, docs_ai_job, docs_anchor_aliases, docs_draft, docs_link, docs_page, docs_page_seen,
     docs_title_aliases, docs_version,
 };
+use kb_db::requests::{self, Claim, RequestKey};
 use kb_db::sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, Set};
 use serde_json::{Map, Value, json};
 
@@ -104,6 +105,23 @@ pub async fn duplicate_page(
     include_children: bool,
     parent_given: bool,
 ) -> Result<Map<String, Value>> {
+    duplicate_page_once(session, page_id, title, parent_id, include_children, parent_given, None).await
+}
+
+/// [`duplicate_page`] for a caller that names the copy with `request_key`: sent twice it makes one copy. A key whose
+/// copy has been deleted since makes a new one.
+///
+/// # Errors
+/// As [`duplicate_page`], and 409 `request_key_used` when the key made a copy from other choices.
+pub async fn duplicate_page_once(
+    session: &Session,
+    page_id: &str,
+    title: Option<&str>,
+    parent_id: Option<&str>,
+    include_children: bool,
+    parent_given: bool,
+    request_key: Option<&str>,
+) -> Result<Map<String, Value>> {
     let src = get_page(session, page_id, false, true).await?;
     let target_parent: Option<String> =
         if parent_given { parent_id.map(str::to_string) } else { src.parent_id.clone() };
@@ -112,6 +130,26 @@ pub async fn duplicate_page(
         None => format!("{} (copy)", src.title),
     };
     let new_title = clean_title(Some(&wanted))?;
+    let content = json!([title, parent_given, parent_id, include_children]);
+    let key = RequestKey::new(&format!("page-copy:{page_id}"), request_key, &content);
+    if let Some(key) = &key {
+        let claim = requests::claim(session, key).await?;
+        let same = matches!(claim, Claim::Same(_));
+        if let Claim::Same(made) | Claim::Other(made) = claim {
+            let made = made.as_str().unwrap_or_default().to_string();
+            if get_page(session, &made, false, false).await.is_ok() {
+                session.rollback().await?;
+                if same {
+                    return page_detail(session, &made).await;
+                }
+                return docs_err(
+                    409,
+                    "request_key_used",
+                    "A copy was already made, before your last change. Press Duplicate again to make another.",
+                );
+            }
+        }
+    }
     let root_id = copy_page(session, &src, &new_title, target_parent.as_deref()).await?;
     if include_children {
         copy_children(session, &src, &root_id).await?;
@@ -122,6 +160,9 @@ pub async fn duplicate_page(
         copied.extend(descendants(session, &root, false).await?.into_iter().map(|d| d.id));
     }
     docs_search::reindex(session, &copied).await?;
+    if let Some(key) = &key {
+        requests::keep(session, key, &json!(root_id)).await?;
+    }
     session.commit().await?;
     page_detail(session, &root_id).await
 }

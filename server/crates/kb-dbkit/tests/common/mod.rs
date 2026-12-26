@@ -432,7 +432,7 @@ pub fn board_tables(dump: &Map<String, Value>) -> Map<String, Value> {
 }
 
 /// Every table of a PostgreSQL or MySQL database -> its rows as JSON text the server itself wrote, in the order of
-/// the primary key. The change log is left out (it is not data).
+/// the primary key. The change log and the request keys are left out (they are not data).
 pub async fn dump_server(url: &str) -> Map<String, Value> {
     let conn = admin(url).await;
     let backend = conn.get_database_backend();
@@ -449,7 +449,7 @@ pub async fn dump_server(url: &str) -> Map<String, Value> {
     }
     let mut out = Map::new();
     for name in names {
-        if name == "kanban_change" {
+        if name == "kanban_change" || name == "kanban_request" {
             continue;
         }
         let (columns, order): (Vec<&str>, Vec<&str>) = match table_meta(&name) {

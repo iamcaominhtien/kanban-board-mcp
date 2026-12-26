@@ -4,9 +4,10 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use kb_base::pytext;
-use kb_board::tickets::{NewTicket, create_ticket};
+use kb_board::tickets::{NewTicket, insert_ticket};
 use kb_db::Session;
-use kb_db::entities::{idea_assumption, idea_evidence, ticket};
+use kb_db::entities::{idea_assumption, idea_evidence, idea_ticket, ticket};
+use kb_db::requests::{self, Claim, RequestKey};
 use kb_db::sea_orm::{ActiveModelTrait, ActiveValue::Set, EntityTrait, ModelTrait};
 use serde_json::{Map, Value, json};
 
@@ -207,26 +208,75 @@ pub fn list_evidence(idea: &Idea) -> Vec<Map<String, Value>> {
     items
 }
 
-/// Create an ordinary ticket that tests an assumption, linked both ways; the assumption becomes Testing.
+/// What [`create_test_ticket`] makes the ticket from; everything left out is filled in from the assumption.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct TestTicketRequest<'a> {
+    /// The ticket's title ("Test: <assumption>" when left out).
+    pub title: Option<&'a str>,
+    /// Member id the ticket is assigned to.
+    pub assignee: Option<&'a str>,
+    /// How to test, written into the description.
+    pub test: Option<&'a str>,
+    /// Who asked, for the idea's activity.
+    pub author: Option<&'a str>,
+    /// Names this create: sent again with it, the call answers with the ticket the first one made.
+    pub request_key: Option<&'a str>,
+}
+
+/// Create an ordinary ticket that tests an assumption, linked both ways; the assumption becomes Testing. The ticket
+/// and the link are written in one transaction.
 ///
-/// Fails with `IdeaRuleError`: `needs_project` when the idea has no project, `already_has_test`.
+/// Fails with `IdeaRuleError`: `needs_project` when the idea has no project, `already_has_test`, and
+/// `request_key_used` when the key made the assumption's test ticket from other words.
 pub async fn create_test_ticket(
     session: &Session,
     idea_id: &str,
     assumption_id: &str,
-    title: Option<&str>,
-    assignee: Option<&str>,
-    test: Option<&str>,
-    author: Option<&str>,
+    asked: TestTicketRequest<'_>,
 ) -> Result<(Idea, ticket::Model), Error> {
+    let made = Box::pin(test_ticket_in_one_transaction(session, idea_id, assumption_id, asked)).await;
+    if made.is_err() {
+        session.rollback().await?;
+    }
+    made
+}
+
+async fn test_ticket_in_one_transaction(
+    session: &Session,
+    idea_id: &str,
+    assumption_id: &str,
+    asked: TestTicketRequest<'_>,
+) -> Result<(Idea, ticket::Model), Error> {
+    let TestTicketRequest { title, assignee, test, author, request_key } = asked;
+    // the key first: a second call with it waits here until the first one has committed
+    let content = json!([title, assignee, test]);
+    let key = RequestKey::new(&format!("test-ticket:{idea_id}:{assumption_id}"), request_key, &content);
+    let claim = match &key {
+        Some(key) => Some(requests::claim(session, key).await?),
+        None => None,
+    };
+    session.read_for_edit::<idea_ticket::Entity, _>(idea_id).await?;
     let idea = get_or_raise(session, idea_id).await?;
     let a = find_assumption(&idea, assumption_id)?;
     let Some(project_id) = idea.row.project_id.clone() else {
         return rule_error("needs_project", "Choose a project for the idea to create a test ticket");
     };
     if let Some(existing) = a.row.test_ticket_id.as_deref().filter(|t| !t.is_empty()) {
-        if ticket::Entity::find_by_id(existing).one(session).await?.is_some() {
-            return rule_error("already_has_test", format!("{existing} already tests this assumption"));
+        if let Some(existing) = ticket::Entity::find_by_id(existing).one(session).await? {
+            let by_key = |made: &Value| made.as_str() == Some(existing.id.as_str());
+            return match claim {
+                // the answer to the first call was lost: it gets the ticket back, and nothing is written
+                Some(Claim::Same(made)) if by_key(&made) => {
+                    session.rollback().await?;
+                    let idea = get_or_raise(session, idea_id).await?;
+                    Ok((idea, existing))
+                }
+                Some(Claim::Other(made)) if by_key(&made) => rule_error(
+                    "request_key_used",
+                    format!("{} already tests this assumption: it was made before your last change.", existing.id),
+                ),
+                _ => rule_error("already_has_test", format!("{} already tests this assumption", existing.id)),
+            };
         }
     }
     let title = match title.filter(|t| !t.is_empty()) {
@@ -243,7 +293,10 @@ pub async fn create_test_ticket(
     };
     let tags = [json!("idea-test")];
     let new = NewTicket { description: &description, tags: Some(&tags), assignee, ..NewTicket::new(&title) };
-    let created = create_ticket(session, &project_id, new).await?;
+    let created = insert_ticket(session, &project_id, new).await?;
+    if let Some(key) = &key {
+        requests::keep(session, key, &json!(created.id)).await?;
+    }
     let Some(stored) = ticket::Entity::find_by_id(created.id.as_str()).one(session).await? else {
         return Err(Error::Other("the ticket just created is missing".to_string()));
     };

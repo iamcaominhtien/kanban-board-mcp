@@ -1,6 +1,8 @@
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useRef } from 'react';
 import camelcaseKeys from 'camelcase-keys';
 import { client } from './client';
+import { sendKeyed } from './requestKey';
 import { SEND_NOW } from './sendNow';
 import type {
   DocsBacklinks,
@@ -330,12 +332,15 @@ export function useMovePage(projectId: string) {
 
 /** Mutation: duplicate a page. */
 export function useDuplicatePage(projectId: string) {
+  // the dialog's own: a press after a lost answer gets the copy that was made, not a second one
+  const key = useRef<string | null>(null);
   return useDocsMutation(
-    async (v: { pageId: string; title?: string; parentId?: string | null; includeChildren: boolean }) => {
-      const body: Record<string, unknown> = { title: v.title, includeChildren: v.includeChildren };
-      if (v.parentId !== undefined) body.parentId = v.parentId;
-      return (await client.post<DocsPage>(`/docs/pages/${v.pageId}/duplicate`, body)).data;
-    },
+    (v: { pageId: string; title?: string; parentId?: string | null; includeChildren: boolean }) =>
+      sendKeyed(key, async (requestKey) => {
+        const body: Record<string, unknown> = { title: v.title, includeChildren: v.includeChildren, requestKey };
+        if (v.parentId !== undefined) body.parentId = v.parentId;
+        return (await client.post<DocsPage>(`/docs/pages/${v.pageId}/duplicate`, body)).data;
+      }),
     projectId,
     SEND_NOW,
   );
@@ -408,7 +413,15 @@ export function usePurgePage(projectId: string) {
  */
 export function useSaveDraft(projectId: string) {
   return useDocsMutation(
-    async (v: { pageId: string; content?: RichDoc; markdown?: string; title?: string; baseVersion?: number }) =>
+    async (v: {
+      pageId: string;
+      content?: RichDoc;
+      markdown?: string;
+      title?: string;
+      baseVersion?: number;
+      /** The `updatedAt` of the draft this save is made on top of (null: none known): an older one is refused. */
+      baseDraftAt?: string | null;
+    }) =>
       (
         await client.put<DocsPage>(
           `/docs/pages/${v.pageId}/draft`,
@@ -416,6 +429,7 @@ export function useSaveDraft(projectId: string) {
             ...(v.content !== undefined ? { content: v.content } : { markdown: v.markdown }),
             title: v.title,
             baseVersion: v.baseVersion,
+            baseDraftAt: v.baseDraftAt,
           },
           RAW_CONTENT,
         )
@@ -446,6 +460,8 @@ export function usePublishPage(projectId: string) {
       markdown?: string;
       title?: string;
       notify?: boolean;
+      /** As for a draft save: publishing deletes the draft, so it must be the one the caller saw. */
+      baseDraftAt?: string | null;
     }) =>
       (
         await client.post<DocsPage>(
@@ -453,6 +469,7 @@ export function usePublishPage(projectId: string) {
           {
             notify: v.notify ?? false,
             baseVersion: v.baseVersion,
+            baseDraftAt: v.baseDraftAt,
             note: v.note,
             ...(v.content !== undefined ? { content: v.content } : { markdown: v.markdown }),
             title: v.title,

@@ -1,5 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useRef } from 'react';
 import { client } from './client';
+import { sendKeyed } from './requestKey';
 import { SEND_NOW } from './sendNow';
 import type { DocsAiJob } from './docsAi';
 import type { CareReason, DismissLevel, HealthCounts, TicketDraft } from '../utils/careRules';
@@ -275,10 +277,16 @@ export interface CreatedTickets {
 /** Create the reviewed drafts. */
 export function useCreateTickets(pageId: string) {
   const qc = useQueryClient();
+  // the dialog's own: a press after a lost answer gets the tickets that were made, not a second set
+  const key = useRef<string | null>(null);
   return useMutation({
     ...SEND_NOW,
-    mutationFn: async (body: { drafts: unknown[]; replaceText: boolean; link: boolean }) =>
-      (await client.post<CreatedTickets>(`/docs/pages/${pageId}/ai/tickets/create`, body)).data,
+    mutationFn: (body: { drafts: unknown[]; replaceText: boolean; link: boolean }) =>
+      sendKeyed(
+        key,
+        async (requestKey) =>
+          (await client.post<CreatedTickets>(`/docs/pages/${pageId}/ai/tickets/create`, { ...body, requestKey })).data,
+      ),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['docs'] });
       void qc.invalidateQueries({ queryKey: ['tickets'] });

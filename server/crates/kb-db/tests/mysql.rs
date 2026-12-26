@@ -51,5 +51,6 @@ async fn a_new_database_gets_the_schema_and_sessions_follow_the_python_rules() {
     common::memo_lasts_until_the_session_writes().await;
     common::floats().await;
     common::savepoints().await;
+    common::request_keys().await;
     common::drop_everything().await;
 }

@@ -9,6 +9,7 @@ use futures::StreamExt;
 use futures::future::BoxFuture;
 use kb_db::changes;
 use kb_db::entities::{ColumnMeta, META, TableMeta};
+use kb_db::requests;
 use kb_db::schema::{self, SchemaState};
 use kb_db::sea_orm::{
     ConnectionTrait, DatabaseConnection, DatabaseTransaction, DbBackend, DbErr, Statement, TransactionTrait,
@@ -27,7 +28,7 @@ pub const BATCH_ROWS: usize = 1000;
 pub const BATCH_BYTES: usize = 4 * 1024 * 1024;
 pub const SAMPLE_ROWS: usize = 500;
 pub const FTS_TABLES: [&str; 3] = ["docs_fts", "ai_run_fts", "kb_fts"];
-pub const NOT_COPIED: [&str; 3] = ["alembic_version", changes::TABLE, "sqlite_sequence"];
+pub const NOT_COPIED: [&str; 4] = ["alembic_version", changes::TABLE, requests::TABLE, "sqlite_sequence"];
 
 /// What a copy reports as it goes.
 #[derive(Debug, Clone, PartialEq)]
@@ -557,7 +558,8 @@ impl Mover {
         let dst = self.dst().await?;
         let backend = dst.get_database_backend();
         let txn = dst.begin().await?;
-        let ours = app_tables().iter().rev().map(|t| t.name).chain(["alembic_version", changes::TABLE]);
+        let ours =
+            app_tables().iter().rev().map(|t| t.name).chain(["alembic_version", changes::TABLE, requests::TABLE]);
         for name in ours {
             txn.execute_unprepared(&format!("DROP TABLE IF EXISTS {}", quote(backend, name))).await?;
         }

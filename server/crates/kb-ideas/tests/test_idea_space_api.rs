@@ -558,6 +558,34 @@ async fn test_a_test_ticket_is_linked_both_ways_and_asks_when_it_is_closed() {
 }
 
 #[tokio::test]
+async fn a_test_ticket_asked_twice_with_one_request_key_is_one_ticket() {
+    guard!("a_test_ticket_asked_twice_with_one_request_key_is_one_ticket");
+    let s = Server::start().await;
+    let c = s.client();
+    let p = create_project(&c).await;
+    let idea = create_idea(&c, &id(&p), json!({})).await;
+    let a = assumption(&c, &id(&idea), "They pay", "high").await;
+    let url = format!("{API}/{}/assumption-records/{}/test-ticket", id(&idea), id(&a));
+    let sent = json!({"title": "Ask 3 members", "request_key": "k1"});
+
+    // the second call starts before the first has answered
+    let (first, second) = tokio::join!(c.post(&url, sent.clone()), c.post(&url, sent.clone()));
+    let again = c.post(&url, sent.clone()).await;
+    let other_words = c.post(&url, json!({"title": "Ask 5 members", "request_key": "k1"})).await;
+    let other_key = c.post(&url, json!({"title": "Ask 3 members", "request_key": "k2"})).await;
+
+    for r in [&first, &second, &again] {
+        assert_eq!(r.status, 201, "{}", r.text());
+        assert_eq!(r.json()["ticket"]["id"], first.json()["ticket"]["id"]);
+        assert_eq!(r.json()["idea"]["assumptions"][0]["test_ticket_id"], first.json()["ticket"]["id"]);
+    }
+    assert_eq!(code(&other_words), "request_key_used");
+    assert_eq!(code(&other_key), "already_has_test");
+    let tickets = c.get(&format!("/projects/{}/tickets", id(&p))).await.json();
+    assert_eq!(tickets.as_array().expect("tickets").len(), 1);
+}
+
+#[tokio::test]
 async fn a_dropped_ticket_that_was_restored_is_not_called_dropped() {
     guard!("a_dropped_ticket_that_was_restored_is_not_called_dropped");
     let s = Server::start().await;

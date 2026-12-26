@@ -37,7 +37,8 @@ mod stages;
 pub use crate::error::IdeaRuleError;
 pub use activity::{ACTIVITY_FILTERS, STALE_DAYS, WAITING_DAYS, activity, warnings};
 pub use assumptions::{
-    add_evidence, asks_what_the_test_showed, create_test_ticket, delete_evidence, list_evidence, resolve_assumption,
+    TestTicketRequest, add_evidence, asks_what_the_test_showed, create_test_ticket, delete_evidence, list_evidence,
+    resolve_assumption,
 };
 pub use comments::{add_comment, delete_comment, edit_comment, list_comments};
 pub use listing::{ListFilter, SORTED_DAYS, counts, list_ideas, sorted_this_week};

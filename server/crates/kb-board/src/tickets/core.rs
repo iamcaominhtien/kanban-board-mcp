@@ -4,6 +4,7 @@
 use kb_base::{activity as act, pytext, time};
 use kb_db::Session;
 use kb_db::entities::{member, story, ticket};
+use kb_db::requests::{self, Claim, RequestKey};
 use kb_db::sea_orm::ActiveValue::Set;
 use kb_db::sea_orm::sea_query::{Condition, Expr, ExprTrait};
 use kb_db::sea_orm::{ActiveModelTrait, ColumnTrait, DbErr, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
@@ -155,6 +156,61 @@ pub async fn create_ticket(session: &Session, project_id: &str, new: NewTicket<'
     let ticket = insert_ticket(session, project_id, new).await?;
     session.commit().await?;
     Ok(ticket)
+}
+
+/// What [`create_ticket_once`] did.
+#[derive(Debug)]
+pub enum CreatedOnce {
+    /// The ticket was made now.
+    Made(Box<ticket::Model>),
+    /// The same create had been done: the ticket it made.
+    Again(Box<ticket::Model>),
+    /// The key made this ticket before, from other fields: nothing was made.
+    KeyUsed(String),
+}
+
+/// [`create_ticket`] for a caller that names the create with `request_key`: sent twice it makes one ticket. Without a
+/// key every call makes a ticket. A key whose ticket has been deleted since makes a new one.
+///
+/// # Errors
+/// As [`create_ticket`].
+pub async fn create_ticket_once(
+    session: &Session,
+    project_id: &str,
+    new: NewTicket<'_>,
+    request_key: Option<&str>,
+) -> Result<CreatedOnce, Error> {
+    let content = json!([
+        new.title,
+        new.r#type,
+        new.priority,
+        new.status,
+        new.description,
+        new.parent_id,
+        new.estimate,
+        new.due_date,
+        new.start_date,
+        new.tags,
+        new.assignee,
+        new.created_by,
+        new.acceptance_criteria,
+    ]);
+    let key = RequestKey::new(&format!("ticket:{project_id}"), request_key, &content);
+    if let Some(key) = &key {
+        let claim = requests::claim(session, key).await?;
+        let same = matches!(claim, Claim::Same(_));
+        if let Claim::Same(made) | Claim::Other(made) = claim {
+            if let Some(ticket) = ticket::Entity::find_by_id(made.as_str().unwrap_or_default()).one(session).await? {
+                return Ok(if same { CreatedOnce::Again(Box::new(ticket)) } else { CreatedOnce::KeyUsed(ticket.id) });
+            }
+        }
+    }
+    let ticket = insert_ticket(session, project_id, new).await?;
+    if let Some(key) = &key {
+        requests::keep(session, key, &json!(ticket.id)).await?;
+    }
+    session.commit().await?;
+    Ok(CreatedOnce::Made(Box::new(ticket)))
 }
 
 /// [`create_ticket`] without the commit: for a caller that writes more in the same transaction and commits it.

@@ -2,10 +2,12 @@
 
 use kb_db::Float;
 use kb_db::entities::{ai_run, project};
+use kb_db::requests::{self, Claim, RequestKey};
 use kb_db::sea_orm::{
     ActiveModelTrait, ColumnTrait, ConnectionTrait, DbErr, EntityTrait, QueryFilter, QueryOrder, Set, Statement,
 };
 use kb_db::{database, schema, sql};
+use serde_json::json;
 
 /// Empty a server database (every table of the current schema), so the scenario starts from nothing.
 #[allow(dead_code)] // the SQLite test starts from a new file
@@ -504,4 +506,29 @@ pub async fn memo_lasts_until_the_session_writes() {
     session.memo_set("k", 1u32);
     session.rollback().await.unwrap();
     assert!(session.memo_get::<u32>("k").is_none());
+}
+
+/// The request keys on this database: a create sent again waits for the first, then reads what it made.
+pub async fn request_keys() {
+    let key = |content: &str| RequestKey::new("ticket:p", Some("k1"), &json!([content])).unwrap();
+    let first = database::session();
+    assert_eq!(requests::claim(&first, &key("words")).await.unwrap(), Claim::New);
+    let again = key("words");
+    let second = tokio::spawn(async move {
+        let session = database::session();
+        let found = requests::claim(&session, &again).await.unwrap();
+        session.rollback().await.unwrap();
+        found
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+    assert!(!second.is_finished(), "the second create did not wait for the first");
+    requests::keep(&first, &key("words"), &json!("T-1")).await.unwrap();
+    first.commit().await.unwrap();
+    assert_eq!(second.await.unwrap(), Claim::Same(json!("T-1")));
+
+    let session = database::session();
+    assert_eq!(requests::claim(&session, &key("other words")).await.unwrap(), Claim::Other(json!("T-1")));
+    requests::release(&session, &key("words")).await.unwrap();
+    assert_eq!(requests::claim(&session, &key("words")).await.unwrap(), Claim::New);
+    session.rollback().await.unwrap();
 }

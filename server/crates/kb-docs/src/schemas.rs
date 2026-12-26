@@ -107,6 +107,9 @@ pub struct PageDuplicate {
     pub parent_id: Option<Option<String>>,
     #[serde(default)]
     pub include_children: bool,
+    /// Names this copy: sent again with the same key and choices, it answers with the page the first call made.
+    #[serde(default)]
+    pub request_key: Option<String>,
 }
 
 /// Request body to save a draft: the page as rich JSON (`content`, the editor) or as Markdown (`markdown`, older
@@ -121,6 +124,10 @@ pub struct DraftSave {
     pub title: Option<String>,
     #[serde(default)]
     pub base_version: Option<i32>,
+    /// The `updated_at` of the draft this save is made on top of; null when the caller knows of no draft, absent for
+    /// no check.
+    #[serde(default, deserialize_with = "present")]
+    pub base_draft_at: Option<Option<String>>,
 }
 
 /// Request body to follow or unfollow a Docs space.
@@ -150,6 +157,9 @@ pub struct PublishBody {
     pub title: Option<String>,
     #[serde(default)]
     pub notify: bool,
+    /// As [`DraftSave::base_draft_at`]: publishing deletes the draft, so it must be the one the caller saw.
+    #[serde(default, deserialize_with = "present")]
+    pub base_draft_at: Option<Option<String>>,
 }
 
 /// Request body to restore a version.

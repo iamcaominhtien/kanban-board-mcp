@@ -44,6 +44,7 @@ async fn a_new_database_gets_the_schema_and_sessions_follow_the_python_rules() {
     common::memo_lasts_until_the_session_writes().await;
     common::floats().await;
     common::savepoints().await;
+    common::request_keys().await;
 }
 
 /// `entities::META` (what project delete and the database copy walk) lists every table of the schema and every column
@@ -55,6 +56,7 @@ async fn the_metadata_matches_the_schema() {
     let in_database = kb_db::schema::table_names(&conn).await.unwrap();
     for name in &in_database {
         let own = name == "alembic_version"
+            || name == kb_db::requests::TABLE
             || ["docs_fts", "ai_run_fts", "kb_fts"].iter().any(|f| name == f || name.starts_with(&format!("{f}_")));
         assert!(own || META.iter().any(|t| t.name == name), "table {name} is not in META");
     }

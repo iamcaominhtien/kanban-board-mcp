@@ -85,6 +85,17 @@ pub struct TicketCreateBody {
     pub parent_id: Option<String>,
     #[serde(default)]
     pub assignee: Option<String>,
+    /// Names this create: sent again with the same key and fields, it answers with the ticket the first call made.
+    #[serde(default, deserialize_with = "request_key")]
+    pub request_key: Option<String>,
+}
+
+/// A request key: at most 128 characters, or none.
+fn request_key<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<String>, D::Error> {
+    match Option::<String>::deserialize(deserializer)? {
+        Some(key) if key.chars().count() > 128 => Err(D::Error::custom("String should have at most 128 characters")),
+        key => Ok(key),
+    }
 }
 
 /// A field that was sent, with its value or null (`Some(None)`); a field left out stays `None`.

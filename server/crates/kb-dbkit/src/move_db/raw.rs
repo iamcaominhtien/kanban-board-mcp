@@ -17,7 +17,7 @@ use kb_db::sea_orm::sqlx::{
 };
 use kb_db::sea_orm::{ConnectionTrait, DbBackend, DbErr, QueryResult, Value as DbValue};
 use kb_db::targets::{self, ConnectionOptions, Target};
-use kb_db::{changes, sql};
+use kb_db::{changes, requests, sql};
 
 use super::errors::db_err;
 use super::values::Cell;
@@ -338,7 +338,7 @@ pub(crate) async fn table_names<R: Reader + ?Sized>(reader: &mut R) -> Result<Ve
 /// `database.schema_state` on any connection: what a database holds.
 pub(crate) async fn schema_state<R: Reader + ?Sized>(reader: &mut R) -> Result<SchemaState, DbErr> {
     let mut names = table_names(reader).await?;
-    names.retain(|n| n != changes::TABLE);
+    names.retain(|n| n != changes::TABLE && n != requests::TABLE);
     if names.is_empty() {
         return Ok(SchemaState { state: "empty", revision: None, tables: 0 });
     }
