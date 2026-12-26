@@ -56,6 +56,8 @@ export function ConflictBanner({
 }: Props) {
   const [open, setOpen] = useState(false);
   const diff = useDocsDiff(open ? pageId : null, open ? baseVersion : null, open ? latestVersion : null);
+  // the one person of this board is not "someone else", nor "You": it was another window of theirs
+  const self = latestAuthor === 'user';
   const who = latestAuthor ? actorName(latestAuthor) : 'Someone else';
   return (
     <div data-testid="conflict-banner" role="alert" style={{ flexShrink: 0 }}>
@@ -75,7 +77,9 @@ export function ConflictBanner({
           <Icon name="i22" size={18} />
         </span>
         <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 1 }}>
-          <div style={{ fontSize: 13.5, fontWeight: 700, color: '#1E2A22' }}>Someone else edited this page</div>
+          <div style={{ fontSize: 13.5, fontWeight: 700, color: '#1E2A22' }}>
+            {self ? 'This page was published somewhere else' : 'Someone else edited this page'}
+          </div>
           <div style={{ fontSize: 12.5, color: '#3A4A3E', lineHeight: 1.45 }}>
             {open ? (
               <>
@@ -84,7 +88,7 @@ export function ConflictBanner({
               </>
             ) : (
               <>
-                {who} published v{latestVersion}
+                {self ? `v${latestVersion} was published in another window` : `${who} published v${latestVersion}`}
                 {latestAt ? ` at ${fmtTimeOnly(latestAt)}` : ''}. You started from v{baseVersion}, so Publish is paused.
                 {needChoice ? ` ${needChoice} block${needChoice === 1 ? ' needs' : 's need'} your choice.` : ''}
               </>
@@ -157,7 +161,7 @@ export function ConflictBanner({
               >
                 <Avatar name={latestAuthor ?? 'user'} size={20} />
                 <b style={{ color: '#1E2A22' }}>
-                  v{latestVersion} by {who}
+                  v{latestVersion} {self ? 'from another window' : `by ${who}`}
                 </b>
                 <PlusMinus added={diff.data.added} removed={diff.data.removed} />
                 <span>lines{latestAt ? ` · ${fmtTimeOnly(latestAt)}` : ''}</span>

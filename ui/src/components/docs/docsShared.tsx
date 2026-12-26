@@ -132,8 +132,11 @@ export function CloseButton({
   onClick,
   size = 28,
   color = '#9AA8A0',
+  disabled,
 }: {
   onClick: () => void;
+  /** While what the dialog started cannot be left. */
+  disabled?: boolean;
   /** Width and height in px. */
   size?: number;
   color?: string;
@@ -143,6 +146,7 @@ export function CloseButton({
       type="button"
       aria-label="Close"
       onClick={onClick}
+      disabled={disabled}
       style={{
         width: size,
         height: size,

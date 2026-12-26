@@ -198,6 +198,8 @@ export function ConflictChooser({
   const [chosen, setChosen] = useState<Set<string>>(new Set());
   const [phoneSide, setPhoneSide] = useState<BlockChoice>('mine');
   const who = displayName(theirs.author);
+  // the one person of this board: the other side is "their" version, not "You’s"
+  const self = theirs.author === 'user';
   const c = conflicts[at];
   const choice = choices[c.id] ?? 'mine';
   const last = at === conflicts.length - 1;
@@ -234,7 +236,7 @@ export function ConflictChooser({
   );
   const theirCard = (
     <SideCard
-      who={`${who}’s version`}
+      who={self ? 'Their version' : `${who}’s version`}
       initials={initialsOf(theirs.author)}
       when={theirWhen}
       base={c.base}
@@ -250,7 +252,10 @@ export function ConflictChooser({
       {(
         [
           ['mine', layout === 'phone' ? 'Yours' : 'Keep mine'],
-          ['theirs', layout === 'phone' ? `${who}’s` : `Use ${who}’s`],
+          [
+            'theirs',
+            self ? (layout === 'phone' ? 'Theirs' : 'Use theirs') : layout === 'phone' ? `${who}’s` : `Use ${who}’s`,
+          ],
           ...(both ? [['both', layout === 'phone' ? 'Both' : 'Keep both']] : []),
         ] as [BlockChoice, string][]
       ).map(([v, text]) => (
@@ -275,7 +280,7 @@ export function ConflictChooser({
     : c.mine?.type === 'image' || c.theirs?.type === 'image'
       ? 'A picture is chosen whole; its caption goes with it.'
       : `A ${blockKind(c.mine ?? c.theirs)} is chosen whole.`;
-  const summary = joinedSummary(joined, who);
+  const summary = joinedSummary(joined, self ? 'another window' : who);
 
   if (layout === 'phone') {
     return (
@@ -298,7 +303,7 @@ export function ConflictChooser({
           {phoneSide === 'theirs' ? theirCard : mineCard}
           {phoneSide === 'both' && theirCard}
           <div style={{ fontSize: 12, color: '#5B6B60' }}>
-            {both ? `Tap ${who}’s to compare. Both keeps their paragraph after yours.` : hint}
+            {both ? `Tap ${self ? 'Theirs' : `${who}’s`} to compare. Both keeps their paragraph after yours.` : hint}
           </div>
         </div>
       </StateDialog>
@@ -441,7 +446,7 @@ export function KeepMineConfirm({
       }
     >
       <p className="dst-p">
-        {name}’s changes to{' '}
+        {who === 'user' ? 'Their' : `${name}’s`} changes to{' '}
         <b>
           {count} block{count === 1 ? '' : 's'}
         </b>{' '}

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // The screen faults closed after Idea Space (gh-390, record on gh-428).
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MarkdownEditor } from './MarkdownEditor';
@@ -16,8 +17,11 @@ import {
   keepMade,
   keptAsk,
   stopAsk,
+  TIMED_OUT,
 } from './ideas/askMemory';
 import { keepOpenIdea, openIdeaBefore } from './ideas/openIdeaMemory';
+import { useIsViewer } from './ideas/ideaRights';
+import * as members from '../api/members';
 
 afterEach(() => {
   cleanup();
@@ -68,6 +72,18 @@ describe('task boxes in a description’s read view', () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
+  it('a field that was being typed in is left when a box is pressed, so that it saves (gh-428)', () => {
+    const saved = vi.fn();
+    render(<input aria-label="Title" onBlur={saved} />);
+    editor('- [ ] one', true);
+    screen.getByRole('textbox', { name: 'Title' }).focus();
+    const box = screen.getByRole('checkbox', { name: 'Task done' });
+    // the press keeps the focus where it is, or the box would be drawn anew before the click
+    expect(fireEvent.mouseDown(box)).toBe(false);
+    fireEvent.click(box);
+    expect(saved).toHaveBeenCalledTimes(1);
+  });
+
   it('a box stays disabled where ticking is not asked for', () => {
     editor('- [ ] one', false);
     expect((document.querySelector('input[type="checkbox"]') as HTMLInputElement).disabled).toBe(true);
@@ -90,6 +106,8 @@ describe('a question to Ask about ideas', () => {
     expect(late.aborted).toBe(false);
     vi.advanceTimersByTime(1);
     expect(late.aborted).toBe(true);
+    expect(late.reason).toBe(TIMED_OUT);
+    expect(stopped.reason).not.toBe(TIMED_OUT);
     askDone(2);
   });
 
@@ -118,4 +136,24 @@ it('a pasted picture is not stored with this server’s own address', () => {
   expect(withoutOwnOrigin('<img src="https://elsewhere.example/uploads/a.png">')).toBe(
     '<img src="https://elsewhere.example/uploads/a.png">',
   );
+});
+
+it('only someone given the Viewer role is kept from ticking', () => {
+  vi.spyOn(members, 'useMembers').mockReturnValue({
+    data: [
+      { name: 'Vic', role: 'viewer' },
+      { name: 'Mo', role: 'member' },
+    ],
+  } as never);
+  const wrapper = ({ children }: { children: ReactNode }) => <>{children}</>;
+  for (const [who, viewer] of [
+    ['vic', true],
+    ['Mo', false],
+    ['Not listed', false],
+    [null, false],
+  ] as const) {
+    if (who) localStorage.setItem('kanbanActor', who);
+    else localStorage.removeItem('kanbanActor');
+    expect(renderHook(() => useIsViewer('p1'), { wrapper }).result.current).toBe(viewer);
+  }
 });

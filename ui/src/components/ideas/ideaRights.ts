@@ -33,3 +33,10 @@ export function useProjectRights(projectId: string | null): { write: boolean; ow
   const role = members.find((m) => m.name.toLowerCase() === me)?.role;
   return { write: me === 'agent' || role === 'member' || role === 'admin', own: role === 'admin' };
 }
+
+/** Whether the person acting was given the Viewer role in the project: a name the member list lacks is not one. */
+export function useIsViewer(projectId: string | null): boolean {
+  const members = useMembers(projectId ?? '').data;
+  const me = currentActor().toLowerCase();
+  return !!projectId && !!members?.some((m) => m.name.toLowerCase() === me && m.role === 'viewer');
+}

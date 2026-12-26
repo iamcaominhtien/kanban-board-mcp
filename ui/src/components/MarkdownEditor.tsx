@@ -1034,6 +1034,10 @@ export function MarkdownEditor({
             const boxes = [...e.currentTarget.querySelectorAll('li.task-list-item input[type="checkbox"]')];
             const at = boxes.indexOf(e.target as Element);
             if (at >= 0) {
+              // the field in use kept the focus through the press (above): it is left now, so it saves what was typed
+              const field = document.activeElement as HTMLElement | null;
+              if (field?.matches('input:not([type="checkbox"]), textarea, select, [contenteditable="true"]'))
+                field.blur();
               const next = toggleTask(value, at, boxes.length);
               if (next === value) return;
               latestValueRef.current = next;

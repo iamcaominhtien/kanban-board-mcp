@@ -256,6 +256,38 @@ export default {
       await stored('- [ ] Zed\n  ```js\n  const one = 1;');
       await dlg().getByRole('checkbox', { name: 'Task done' }).nth(1).click();
       await stored('- [x] next');
+      // a title being typed is saved when a box is pressed, not dropped
+      const title = (await dlg().getByRole('heading', { level: 2 }).innerText()).trim();
+      await dlg().getByRole('heading', { level: 2 }).click();
+      await p.keyboard.press('End');
+      await p.keyboard.type(' typed');
+      await dlg().getByRole('checkbox', { name: 'Task done' }).nth(1).click();
+      await stored('- [ ] next');
+      let kept = '';
+      for (let i = 0; i < 40 && kept !== `${title} typed`; i += 1) {
+        await p.waitForTimeout(250);
+        kept = (await (await p.request.get(`${base}/tickets/ALP-1`)).json()).title;
+      }
+      if (kept !== `${title} typed`) throw new Error(`title is ${JSON.stringify(kept)}`);
+      await dlg().getByRole('heading', { level: 2, name: `${title} typed` }).waitFor();
+      // a viewer of the board ticks nothing
+      const project = (await (await p.request.get(`${base}/projects`)).json())[0].id;
+      const members = `${base}/projects/${project}/members`;
+      const viewer = await (await p.request.post(members, { data: { name: 'Vic Viewer' } })).json();
+      await p.request.patch(`${members}/${viewer.id}`, { data: { role: 'viewer' } });
+      const reopenAs = async (name) => {
+        await p.evaluate((who) => (who ? localStorage.setItem('kanbanActor', who) : localStorage.removeItem('kanbanActor')), name);
+        // the reload opens the ticket that was open
+        await p.reload();
+        await dlg().waitFor();
+      };
+      await reopenAs('Vic Viewer');
+      await p.waitForFunction(() => {
+        const box = document.querySelector('[role="dialog"] li input[type="checkbox"]');
+        return box && box.disabled;
+      });
+      await reopenAs(null);
+      await p.request.delete(`${members}/${viewer.id}`);
       await tab('Workspace').click();
     });
     await s.step('Copy path puts the folder path on the clipboard', async () => {

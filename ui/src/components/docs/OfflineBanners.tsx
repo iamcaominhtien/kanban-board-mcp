@@ -87,6 +87,8 @@ export function BackOnlineBanner({
     const t = setTimeout(onDismiss, 6000);
     return () => clearTimeout(t);
   }, [onDismiss, state]);
+  // "You" is the one person of this board: the other changes came from another window
+  const self = who === 'You';
   if (state === 'merging')
     return (
       <StateBar
@@ -115,12 +117,18 @@ export function BackOnlineBanner({
         tone="blue"
         icon="merge"
         testId="online-banner"
-        title={publish ? `${who} published v${version ?? ''} meanwhile` : 'Back online'}
-        text={
-          publish
-            ? `${who} changed ${blocks(count)}. They are joined with your changes; publish again when you are ready.`
-            : `${who} changed ${blocks(count)} while you were away. They are joined with your changes.`
+        title={
+          !publish
+            ? 'Back online'
+            : self
+              ? `v${version ?? ''} was published in another window`
+              : `${who} published v${version ?? ''} meanwhile`
         }
+        text={`${self ? `${blocks(count)} changed in another window` : `${who} changed ${blocks(count)}`}${
+          publish
+            ? '. They are joined with your changes; publish again when you are ready.'
+            : ' while you were away. They are joined with your changes.'
+        }`}
         actions={
           onReview && (
             <button type="button" className="st-btn st-btn-sm" onClick={onReview} data-testid="merged-review">
@@ -138,7 +146,7 @@ export function BackOnlineBanner({
       role="alert"
       testId="online-banner"
       title="Back online"
-      text={`${blocks(count)} ${count === 1 ? 'was' : 'were'} changed by you and by ${who}. Publish waits until you choose.`}
+      text={`${blocks(count)} ${count === 1 ? 'was' : 'were'} changed by you ${self ? 'here and in another window' : `and by ${who}`}. Publish waits until you choose.`}
       actions={
         onChoose && (
           <button

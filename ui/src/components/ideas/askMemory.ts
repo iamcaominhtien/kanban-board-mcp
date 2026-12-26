@@ -45,11 +45,17 @@ const waiting = new Map<number, AbortController>();
 /** How long a question is waited for: the server gives the AI 300 seconds, so an answer is not coming after this. */
 export const ASK_WAIT_MS = 330_000;
 
+/** The reason of a signal the time limit aborted, not the person. */
+export const TIMED_OUT = 'timed_out';
+
+/** In `made`: the test ticket of this assumption is being created. */
+export const MAKING = 'making';
+
 /** A signal for the question of this turn: aborted by {@link stopAsk} or after {@link ASK_WAIT_MS}. */
 export function askSignal(turn: number): AbortSignal {
   const stop = new AbortController();
   waiting.set(turn, stop);
-  const timer = setTimeout(() => stop.abort(), ASK_WAIT_MS);
+  const timer = setTimeout(() => stop.abort(TIMED_OUT), ASK_WAIT_MS);
   stop.signal.addEventListener('abort', () => clearTimeout(timer));
   return stop.signal;
 }
@@ -65,7 +71,7 @@ export function stopAsk(turn: number) {
   waiting.get(turn)?.abort();
 }
 
-/** A test ticket was made from an answer of the scope; a panel that is open again is told. */
+/** The test ticket of an answer is being made ({@link MAKING}), was made, or was not (''); an open panel is told. */
 export function keepMade(key: string, assumptionId: string, ticket: string) {
   const at = kept.get(key);
   if (at) at.made = { ...at.made, [assumptionId]: ticket };

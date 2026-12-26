@@ -277,11 +277,49 @@ describe('Ask about ideas: answer actions (IAI-3)', () => {
     expect(http.post.mock.calls.some((c) => String(c[0]).includes('test-ticket'))).toBe(false);
     fireEvent.click(within(dialog).getByTestId('create-test-confirm'));
     await waitFor(() =>
-      expect(http.post).toHaveBeenCalledWith('/api/idea-tickets/IDEA-1/assumption-records/as1/test-ticket', {
-        title: 'Test: price table',
-        assignee: undefined,
-      }),
+      expect(http.post).toHaveBeenCalledWith(
+        '/api/idea-tickets/IDEA-1/assumption-records/as1/test-ticket',
+        {
+          title: 'Test: price table',
+          assignee: undefined,
+        },
+        { timeout: 120_000 },
+      ),
     );
+  });
+
+  it('a ticket that is still being made cannot be asked for again (gh-428)', async () => {
+    let answer = (_v: unknown) => {};
+    http.post.mockImplementation((url: string) => {
+      if (url === '/api/idea-ai/ask')
+        return ok({
+          answer: 'Test it.',
+          sources: [],
+          ideasRead: 1,
+          member: 'Claude Code',
+          cost: 0,
+          actions: [
+            {
+              kind: 'create_test_ticket',
+              ideaId: 'IDEA-1',
+              ideaTitle: 'Cost',
+              assumptionId: 'as9',
+              assumptionText: 'A',
+            },
+          ],
+        });
+      return new Promise((resolve) => (answer = resolve));
+    });
+    wrap(<AskPanel projectId="p9" scope="project" onClose={() => {}} onOpenIdea={() => {}} onOpenTicket={() => {}} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'What should we test next?' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Create test ticket' }));
+    fireEvent.click(screen.getByTestId('create-test-confirm'));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect((screen.getByRole('button', { name: 'Creating…' }) as HTMLButtonElement).disabled).toBe(true);
+    // the request leaves a moment after the press
+    await waitFor(() => expect(http.post).toHaveBeenCalledTimes(2));
+    answer({ data: { idea: idea(), ticket: { id: 'KAN-9' } } });
+    expect(await screen.findByRole('button', { name: 'Created KAN-9' })).toBeTruthy();
   });
 
   it('an answer from before has no action buttons', async () => {

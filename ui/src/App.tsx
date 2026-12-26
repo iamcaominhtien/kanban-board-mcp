@@ -934,7 +934,8 @@ export default function App() {
   const noProjects = projectsQuery.isSuccess && apiProjects.length === 0;
   const projectsOk = !projectsPhase && !projectsError && !noProjects;
   const ticketsPhase = projectsOk && ticketsLoading;
-  const ticketsError = projectsOk && ticketsQuery.isError && tickets.length === 0 && !ticketsLoading;
+  // only when no list was ever read: a server that went away keeps what is on the screen, an empty board's Docs editor too
+  const ticketsError = projectsOk && ticketsQuery.isError && ticketsQuery.data === undefined && !ticketsLoading;
   const pillPhase = projectsPhase ? 'projects' : ticketsPhase && activeBoard === 'main' ? 'tickets' : null;
   const pillState = useLoadingPill(pillPhase);
   const boardLoadState: 'projects' | 'tickets' | undefined =

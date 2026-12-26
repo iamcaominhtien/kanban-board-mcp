@@ -309,11 +309,14 @@ export function QuickAdd({
         .catch((e: unknown) => {
           const how = outcome(e);
           if (how === 'refused') throw e;
-          const next =
-            how === 'failed'
-              ? 'The idea was not added. Everything is still here: try again.'
-              : 'No answer came, so the idea may or may not have been added. Look in the Inbox before you try again.';
-          throw new Error(`${next} (${extractError(e)})`);
+          const why = extractError(e);
+          if (how === 'failed')
+            throw new Error(`The idea was not added. Everything is still here: try again. (${why})`);
+          // a timeout already says it may have been done: it is not said twice
+          if (why.includes('may or may not')) throw new Error(`${why} Look in the Inbox; everything is still here.`);
+          throw new Error(
+            `No answer came, so the idea may or may not have been added. Look in the Inbox before you try again. (${why})`,
+          );
         });
       toast.success(`Added ${idea.id} to the Inbox`, title.trim(), 6000, {
         label: 'Open',

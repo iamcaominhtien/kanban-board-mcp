@@ -66,6 +66,8 @@ Idea Space is rebuilt. Read **Upgrading** first if you already use it or if your
 - An empty idea page says how to start writing; a description holding only an empty quote looks like no description; buttons on diagrams, sketches and canvases use the app's font.
 - A picture link with a mangled address is no longer clickable on a published page.
 - Leaving the page while typing a Park or Archive note asks first.
+- **Reload** on a publish conflict no longer deletes a draft saved since in another window, and the conflict screens no longer call that other window "You".
+- With no tickets on the board, the Docs editor stays open when the server goes away. A deleted idea says that it is gone.
 
 ## [5.11.0] - 2026-12-24
 

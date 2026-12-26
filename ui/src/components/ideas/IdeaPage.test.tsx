@@ -19,7 +19,10 @@ const h = vi.hoisted(() => ({
 
 vi.mock('../../api/ideas', async (original) => ({
   ...(await original<typeof import('../../api/ideas')>()),
-  useIdea: () => ({ data: h.idea, isLoading: false, isError: false, refetch: vi.fn() }),
+  useIdea: (id: string) =>
+    id === 'IDEA-gone'
+      ? { data: undefined, isLoading: true, failureReason: { response: { status: 404 } }, refetch: vi.fn() }
+      : { data: h.idea, isLoading: false, isError: false, refetch: vi.fn() },
   useResolveAssumption: () => ({ mutate: h.resolve, isPending: false }),
   useSetIdeaProject: () => ({ mutateAsync: h.setProject, isPending: false }),
   usePageEditors: (_id: string, _typing: () => boolean, enabled: boolean) => ({
@@ -135,6 +138,25 @@ function show(over: Partial<Idea>, readiness: Partial<Idea['readiness']> = {}) {
   };
   return { ...calls, change };
 }
+it('says a deleted idea is gone, without waiting for more tries (gh-428)', () => {
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ToastProvider>
+        <IdeaPage
+          ideaId="IDEA-gone"
+          projects={PROJECTS}
+          onBack={vi.fn()}
+          onOpenIdea={vi.fn()}
+          onPromote={vi.fn()}
+          onOpenTicket={vi.fn()}
+        />
+      </ToastProvider>
+    </QueryClientProvider>,
+  );
+  expect(screen.getByText('This idea is not here any more')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+});
+
 const button = (name: string | RegExp) => screen.getByRole('button', { name });
 const noButton = (name: string | RegExp) => expect(screen.queryByRole('button', { name })).toBeNull();
 

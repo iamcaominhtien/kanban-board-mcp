@@ -38,6 +38,7 @@ import {
   useTicketWorkspace,
   uploadUrl,
 } from '../api/tickets';
+import { useIsViewer } from './ideas/ideaRights';
 import { formatBytes } from '../utils/workspaceTree';
 import { PageDraftOffer } from './ideas/PageClash';
 import { useDescriptionDraft } from './useDescriptionDraft';
@@ -398,6 +399,8 @@ function TicketModalInner({
 
   const toast = useToast();
   const updateTicketMutation = useUpdateTicket();
+  // a viewer of the board ticks nothing
+  const viewer = useIsViewer(ticket?.projectId ?? null);
   const addCommentMutation = useAddComment();
   const updateCommentMutation = useUpdateComment();
   const deleteCommentMutation = useDeleteComment();
@@ -2099,7 +2102,7 @@ function TicketModalInner({
                               scheduleDescriptionSave(nextDesc);
                             }}
                             onBlur={() => flushDescRef.current()}
-                            tickTasks
+                            tickTasks={!viewer}
                             onUploadFile={trackedUpload}
                             onUploadImage={trackedUpload}
                             docsProjectId={ticket.projectId}

@@ -540,6 +540,7 @@ export function useCreateTestTicket() {
             assignee: v.assignee,
             test: v.test,
           },
+          { timeout: SAVE_TIMEOUT_MS },
         )
       ).data,
   );

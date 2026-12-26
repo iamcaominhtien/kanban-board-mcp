@@ -259,6 +259,8 @@ export function DocsEditScreen({
     setCompose(p);
   }
   const [error, setError] = useState<string | null>(null);
+  // the message says the server was out of reach: the next save that gets through makes it untrue
+  const errorOfReach = useRef(false);
   // the page as readers will see it (Preview): the text at the moment Preview was turned on
   const [preview, setPreview] = useState<RichDoc | null>(null);
   const [more, setMore] = useState(false);
@@ -416,6 +418,10 @@ export function DocsEditScreen({
       savedDoc.current = sent;
       savedTitle.current = latest.current.title;
       setSessionEnded(null);
+      if (errorOfReach.current) {
+        errorOfReach.current = false;
+        setError(null);
+      }
       // a change typed while this save was on its way is still to be sent
       dirty.current = latest.current.content !== sent;
       unreached.current = false;
@@ -684,6 +690,7 @@ export function DocsEditScreen({
 
   async function doPublish(note: string, notify: boolean, base = baseVersion, override?: RichDoc) {
     setError(null);
+    errorOfReach.current = false;
     if (!title.trim()) {
       setError('Give the page a title before publishing.');
       return;
@@ -735,6 +742,7 @@ export function DocsEditScreen({
         setSessionEnded('open');
       } else {
         setError(d?.message ?? extractError(err));
+        errorOfReach.current = isNoConnection(err);
         if (isNoConnection(err)) setOnline(false);
       }
     } finally {
@@ -782,7 +790,9 @@ export function DocsEditScreen({
     try {
       await saving.current;
       // a draft saved elsewhere is not this window's to delete: only what was typed here goes, also from the publish
-      // conflict's Reload
+      // conflict's Reload. Reload asks the server whether or not the connection lapsed: it has no dialog of its own, and
+      // another window that stayed online may have saved since
+      if (conflict) lapsed.current = true;
       const passed = held.current ?? (await savedElsewhere());
       if (passed) {
         dirty.current = false;
@@ -797,10 +807,13 @@ export function DocsEditScreen({
       dirty.current = false;
       clearLocalDraft(page.id);
       setDiscardOpen(false);
+      // Reload has no dialog of its own: it says what it did
+      if (conflict) toast.success('Your text was discarded', 'The published version is shown.');
       onExit();
     } catch (err) {
       discarding.current = false;
       setError(extractError(err));
+      errorOfReach.current = isNoConnection(err);
       setDiscardOpen(false);
       // nothing was discarded: what was typed goes on being saved
       if (isNoConnection(err)) lapsed.current = true;
