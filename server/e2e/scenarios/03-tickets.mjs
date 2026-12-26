@@ -34,6 +34,21 @@ export default {
       await s.settle(3000);
       if (await p.getByText('Offline ghost').count()) throw new Error('the cancelled ticket was created');
     }, { expectConsole: true });
+    await s.step('New Ticket asks before Escape or a click outside throws typed words away', async () => {
+      await p.getByRole('button', { name: 'New Ticket' }).click();
+      const form = p.getByRole('dialog', { name: 'New ticket' });
+      const title = form.getByPlaceholder('Ticket title…');
+      await title.fill('Half written');
+      await p.keyboard.press('Escape');
+      await form.getByText('What you wrote is not kept.').waitFor();
+      await form.getByRole('button', { name: 'Keep writing' }).click();
+      if ((await title.inputValue()) !== 'Half written') throw new Error('the typed title was lost');
+      await p.mouse.click(5, 5);
+      await form.getByRole('button', { name: 'Leave' }).click();
+      await form.waitFor({ state: 'detached' });
+      await s.settle(1000);
+      if (await p.getByText('Half written').count()) throw new Error('a ticket was created without Create being pressed');
+    });
     await s.step('open ticket ALP-1', async () => {
       await openTicket(s, 'ALP-1');
       await dlg().getByRole('heading', { name: 'Plan the release', level: 2 }).waitFor();
@@ -84,6 +99,21 @@ export default {
       await dlg().getByRole('button', { name: 'Discard' }).click();
       await dlg().getByRole('heading', { name: 'Plan the 2030 release', level: 2 }).waitFor();
     }, { expectConsole: true });
+    await s.step('a title being typed is not written over when the ticket changes elsewhere', async () => {
+      await dlg().getByRole('heading', { name: 'Plan the 2030 release', level: 2 }).click();
+      const input = dlg().locator('input[class*="titleInputEdit"]');
+      await input.fill('Plan the 2031 release');
+      // someone else changes another field while the words are in the box
+      await p.request.patch(`${s.server.base}/tickets/ALP-1`, { data: { priority: 'low' } });
+      await dlg().getByText('low', { exact: true }).waitFor();
+      if ((await input.inputValue()) !== 'Plan the 2031 release') throw new Error('the typed title was written over');
+      await input.press('Enter');
+      await dlg().getByRole('heading', { name: 'Plan the 2031 release', level: 2 }).waitFor();
+      await dlg().getByRole('heading', { name: 'Plan the 2031 release', level: 2 }).click();
+      await input.fill('Plan the 2030 release');
+      await input.press('Enter');
+      await dlg().getByRole('heading', { name: 'Plan the 2030 release', level: 2 }).waitFor();
+    });
     await s.step('edit the description in Markdown', async () => {
       await dlg().getByRole('button', { name: 'Edit description' }).click();
       const ed = dlg().locator('[contenteditable="true"]').first();
@@ -101,6 +131,33 @@ export default {
       await dlg().getByRole('heading', { name: 'Plan the 2030 release' }).click();
       await s.settle(2500);
       await dlg().getByRole('heading', { name: 'Goals', level: 2 }).waitFor();
+    });
+    await s.step('two pictures pasted one right after the other are both stored as files', async () => {
+      await p.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+      const read = async () => (await (await p.request.get(`${s.server.base}/tickets/ALP-1`)).json()).description;
+      const before = await read();
+      await dlg().getByRole('button', { name: 'Edit description' }).click();
+      const editor = dlg().locator('[contenteditable="true"]').first();
+      await editor.click();
+      await p.keyboard.press('Control+End');
+      await p.evaluate(async () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 40;
+        canvas.height = 30;
+        canvas.getContext('2d').fillRect(0, 0, 40, 30);
+        const blob = await new Promise((done) => canvas.toBlob(done, 'image/png'));
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+      });
+      await p.keyboard.press('Control+v');
+      await p.keyboard.press('Control+v');
+      await editor.locator('img').nth(1).waitFor();
+      await dlg().getByRole('heading', { name: 'Plan the 2030 release' }).click();
+      await s.settle(2500);
+      const after = await read();
+      if ((after.match(/\/uploads\//g) ?? []).length !== 2) throw new Error(`two uploads expected: ${after.slice(0, 300)}`);
+      if (after.includes('data:')) throw new Error('a picture was written into the text');
+      await p.request.patch(`${s.server.base}/tickets/ALP-1`, { data: { description: before } });
+      await dlg().locator('img').first().waitFor({ state: 'detached' });
     });
     await s.step('change the priority', async () => {
       await dlg().getByRole('combobox').filter({ has: p.getByRole('option', { name: 'Critical' }) }).selectOption({ label: 'Critical' });

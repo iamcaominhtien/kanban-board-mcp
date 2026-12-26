@@ -786,10 +786,33 @@ export function MarkdownEditor({
     setIsLinkPopoverOpen(false);
   }
 
-  async function handleUploadAnyFile(file: File) {
+  // Uploads go one after another: a file pasted or dropped while another is on its way waits for it. Left to the
+  // browser, a second picture was written into the text as a `data:` address, which no reader shows
+  const uploadsRef = useRef({ tail: Promise.resolve(), waiting: 0 });
+  function queueUpload(file: File) {
+    const queue = uploadsRef.current;
+    const waited = queue.waiting > 0;
+    queue.waiting += 1;
+    const run = () =>
+      handleUploadAnyFile(file, waited).finally(() => {
+        queue.waiting -= 1;
+      });
+    queue.tail = waited ? queue.tail.then(run) : run();
+  }
+
+  /** Where a file pasted or dropped now is to go; one that has to wait goes in at the caret when its turn comes. */
+  function rememberUploadPlace() {
+    const sel = window.getSelection();
+    if (uploadsRef.current.waiting === 0 && sel?.rangeCount && wysiwygRef.current?.contains(sel.anchorNode)) {
+      savedSelectionRangeRef.current = sel.getRangeAt(0).cloneRange();
+    }
+  }
+
+  async function handleUploadAnyFile(file: File, waited: boolean) {
     const uploadFn = onUploadFile || onUploadImage;
-    if (!uploadFn || isUploading) return;
-    setUploadError(null);
+    if (!uploadFn) return;
+    // the reason a file before it in the line failed stays on screen
+    if (!waited) setUploadError(null);
     setUploadingFileName(file.name);
     setIsUploading(true);
 
@@ -834,16 +857,15 @@ export function MarkdownEditor({
 
       if (insertNode) {
         const sel = window.getSelection();
-        const savedRange = savedSelectionRangeRef.current;
+        // after waiting: at the caret, which the file before moved past itself. Text selected meanwhile is kept
+        let savedRange = savedSelectionRangeRef.current;
+        if (waited) {
+          savedRange = sel?.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
+          savedRange?.collapse(false);
+        }
         if (savedRange && wysiwygRef.current?.contains(savedRange.commonAncestorContainer)) {
           savedRange.deleteContents();
           savedRange.insertNode(insertNode);
-
-          const newRange = document.createRange();
-          newRange.setStartAfter(insertNode);
-          newRange.collapse(true);
-          sel?.removeAllRanges();
-          sel?.addRange(newRange);
         } else {
           let targetP = wysiwygRef.current?.lastElementChild;
           if (!targetP || targetP.tagName.toLowerCase() !== 'p') {
@@ -852,6 +874,12 @@ export function MarkdownEditor({
           }
           targetP.appendChild(insertNode);
         }
+        // the caret goes after what was put in: typing, or a file waiting its turn, follows it
+        const newRange = document.createRange();
+        newRange.setStartAfter(insertNode);
+        newRange.collapse(true);
+        sel?.removeAllRanges();
+        sel?.addRange(newRange);
 
         syncContent();
       }
@@ -872,31 +900,29 @@ export function MarkdownEditor({
     }
   }
 
-  async function handleFilePickerChange(e: React.ChangeEvent<HTMLInputElement>) {
+  function handleFilePickerChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
-    await handleUploadAnyFile(file);
+    queueUpload(file);
   }
 
-  async function handleAllFilePickerChange(e: React.ChangeEvent<HTMLInputElement>) {
+  function handleAllFilePickerChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
-    await handleUploadAnyFile(file);
+    queueUpload(file);
   }
 
   function handlePaste(e: React.ClipboardEvent<HTMLDivElement>) {
-    if ((!onUploadImage && !onUploadFile) || isUploading) return;
-    const file = Array.from(e.clipboardData.items)
-      .find((item) => item.kind === 'file')
-      ?.getAsFile();
+    if (!onUploadImage && !onUploadFile) return;
+    const files = Array.from(e.clipboardData.items)
+      .filter((item) => item.kind === 'file')
+      .map((item) => item.getAsFile())
+      .filter((file): file is File => !!file);
 
-    if (file) {
+    if (files.length) {
       e.preventDefault();
-      const sel = window.getSelection();
-      if (sel && sel.rangeCount > 0 && wysiwygRef.current?.contains(sel.anchorNode)) {
-        savedSelectionRangeRef.current = sel.getRangeAt(0).cloneRange();
-      }
-      void handleUploadAnyFile(file);
+      rememberUploadPlace();
+      files.forEach(queueUpload);
     }
   }
 
@@ -908,15 +934,12 @@ export function MarkdownEditor({
       void diagramStarter.startImport(diagramFile);
       return;
     }
-    if ((!onUploadImage && !onUploadFile) || isUploading) return;
-    const file = Array.from(e.dataTransfer.files)[0];
-    if (file) {
+    if (!onUploadImage && !onUploadFile) return;
+    const files = Array.from(e.dataTransfer.files);
+    if (files.length) {
       e.preventDefault();
-      const sel = window.getSelection();
-      if (sel && sel.rangeCount > 0 && wysiwygRef.current?.contains(sel.anchorNode)) {
-        savedSelectionRangeRef.current = sel.getRangeAt(0).cloneRange();
-      }
-      void handleUploadAnyFile(file);
+      rememberUploadPlace();
+      files.forEach(queueUpload);
     }
   }
 
