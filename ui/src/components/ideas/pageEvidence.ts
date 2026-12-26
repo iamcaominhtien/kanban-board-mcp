@@ -28,8 +28,8 @@ export function pageEvidence(body: string): PageEvidence[] {
     add('canvas', tail[1], words || 'Untitled canvas');
   for (const { words, tail } of placed('[', /\(diagram:(dg_[0-9a-f]{8})\)/y))
     add('diagram', tail[1], words || 'Untitled diagram');
-  for (const [, title, ref] of body.matchAll(/!\[([^\]\n]*)\]\(((?:\/uploads\/|https?:\/\/)[^)\s]+)[^)\n]*\)/g))
-    add('picture', ref, title || 'Picture');
+  for (const { words, tail } of placed('![', /\(((?:\/uploads\/|https?:\/\/)[^)\s]+)(?:[^\S\n][^)\n]*)?\)/y))
+    add('picture', tail[1], words || 'Picture');
   for (const [, title, ref] of body.matchAll(/^\[([^\]\n]*)\]\((https?:\/\/[^)\s]+)\)[ \t]*$/gm))
     add('link', ref, title || ref);
   return [...out.values()];

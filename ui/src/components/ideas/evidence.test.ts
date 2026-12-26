@@ -124,3 +124,21 @@ describe('the page as evidence', () => {
     expect(evidenceCards(idea as unknown as Parameters<typeof evidenceCards>[0])).toBe(5);
   });
 });
+
+describe('the pictures of a page', () => {
+  it('reads a picture with words after its address, and none with a broken or a foreign one', () => {
+    const body = [
+      '![A](/uploads/a.png "a title")',
+      '![](https://x.test/b.png)',
+      '![C](/uploads/c.png',
+      ') ![D](ftp://x.test/d.png) ![E](/uploads/)',
+      'see ![F[](http://x.test/f.png) and ![G](/uploads/g.png =200x)',
+    ].join('\n');
+    expect(pageEvidence(body).map((d) => [d.ref, d.title])).toEqual([
+      ['/uploads/a.png', 'A'],
+      ['https://x.test/b.png', 'Picture'],
+      ['http://x.test/f.png', 'F['],
+      ['/uploads/g.png', 'G'],
+    ]);
+  });
+});
