@@ -1543,16 +1543,23 @@ pub fn clean_editor_markdown(md: &str) -> String {
 /// `compactMarkdown`: compact tables, single blank lines (fenced code untouched).
 pub fn compact_markdown(md: &str) -> String {
     let mut out: Vec<String> = Vec::new();
-    let mut fenced = false;
+    let mut open: Option<(char, usize)> = None;
     let mut blank = false;
     for line in md.split('\n') {
-        if is_fence_line(line) {
-            fenced = !fenced;
-            blank = false;
+        if let Some((c, n)) = open {
+            if fence(line).is_some_and(|(mark, len, alone)| mark == c && len >= n && alone) {
+                open = None;
+                blank = false;
+            }
             out.push(line.to_string());
             continue;
         }
-        if fenced {
+        // a backtick fence has no backtick after it: that line is words
+        if let Some((c, n, _)) =
+            fence(line).filter(|(c, n, _)| *c != '`' || !line.trim_start_matches(is_space)[*n..].contains('`'))
+        {
+            open = Some((c, n));
+            blank = false;
             out.push(line.to_string());
             continue;
         }
@@ -1573,6 +1580,15 @@ pub fn compact_markdown(md: &str) -> String {
         }
     }
     out.join("\n")
+}
+
+/// The fence a line may open or close: its character, how many of them, and whether nothing but space follows. A
+/// fence closes on its own character, as many or more: ``` inside ```` is code.
+fn fence(line: &str) -> Option<(char, usize, bool)> {
+    let t = line.trim_start_matches(is_space);
+    let c = t.chars().next().filter(|c| matches!(c, '`' | '~'))?;
+    let n = t.chars().take_while(|x| *x == c).count();
+    (n >= 3).then(|| (c, n, trim(&t[n..]).is_empty()))
 }
 
 /// `^\s*\|.*\|\s*$`.

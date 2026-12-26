@@ -5,7 +5,9 @@
  * and collapses runs of blank lines to one. Fenced code is left as it is.
  */
 
-const FENCE = /^\s*(```|~~~)/;
+// a fence closes on its own character, as many or more, and nothing after: ``` inside ```` is code
+const FENCE = /^\s*(`{3,}(?=[^`]*$)|~{3,})/;
+const CLOSE = /^\s*(`{3,}|~{3,})\s*$/;
 // the closing pipe of a row is not an escaped one: `\|` at the end of a line is a typed sign
 const ROW = /^\s*\|(?:.*[^\\])?\|\s*$/;
 const DELIM_CELL = /^:?-+:?$/;
@@ -42,16 +44,21 @@ function compactRow(line: string): string {
  */
 export function compactMarkdown(md: string): string {
   const out: string[] = [];
-  let fenced = false;
+  let open = '';
   let blank = false;
   for (const line of md.split('\n')) {
-    if (FENCE.test(line)) {
-      fenced = !fenced;
-      blank = false;
+    if (open) {
+      if (CLOSE.exec(line)?.[1].startsWith(open)) {
+        open = '';
+        blank = false;
+      }
       out.push(line);
       continue;
     }
-    if (fenced) {
+    const fence = FENCE.exec(line)?.[1];
+    if (fence) {
+      open = fence;
+      blank = false;
       out.push(line);
       continue;
     }
