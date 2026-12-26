@@ -203,6 +203,27 @@ fn large_hostile_inputs_finish() {
     }
 }
 
+#[test]
+fn a_long_run_of_broken_table_lines_with_code_spans_is_read_in_seconds() {
+    // 30 KB of this took 70 s, and four times the lines about 60 times as long: every block read all that followed it
+    let md = "Totals | `a|b` | c |\n| - |\n".repeat(3_000);
+    let t = Instant::now();
+    let doc = markdown_to_doc(&md, &mut SeqIds(1));
+    assert!(t.elapsed() < Duration::from_secs(30), "took {:?}", t.elapsed());
+    assert!(doc_to_markdown(&doc).contains("`a|b`"));
+}
+
+/// A table is still found where the header and its rule make one, with what follows it read as before.
+#[test]
+fn a_table_with_a_pipe_in_code_is_read_whatever_follows_it() {
+    for tail in ["", "\n\nafter", "\n# after", "\n- after", "\n| `c|d` | e |"] {
+        let doc = markdown_to_doc(&format!("| `a|b` | h |\n| - | - |\n| 1 | 2 |{tail}"), &mut SeqIds(1));
+        assert_eq!(doc["content"][0]["type"], "table", "{tail:?}");
+        let head = &doc["content"][0]["content"][0]["content"][0]["content"][0]["content"][0];
+        assert_eq!(head["text"], "a|b", "{tail:?}");
+    }
+}
+
 /// Deep or odd JSON (not schema-valid) is refused by `validate` and still written without a panic.
 #[test]
 fn odd_json_never_panics() {
