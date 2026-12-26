@@ -6,6 +6,7 @@ import { ModalShell, Spacer } from '../docs/docsShared';
 import { useToast } from '../Toast';
 import { ideaRuleError } from '../../api/ideas';
 import { AUTOSAVE_MS, type PageClash, type PageDraft } from './usePageSave';
+import { keyed } from './keyed';
 
 /** Copies `text`, and says whether it worked. */
 export function useCopy() {
@@ -31,8 +32,8 @@ function Version({ label, lines }: { label: string; lines: { text: string; diffe
       <pre ref={box} tabIndex={0} aria-label={label}>
         {empty
           ? '(empty)'
-          : lines.map((line, i) =>
-              line.differs ? <mark key={i}>{line.text || ' '}</mark> : <span key={i}>{line.text || ' '}</span>,
+          : keyed(lines, (line) => line.text).map(([key, line]) =>
+              line.differs ? <mark key={key}>{line.text || ' '}</mark> : <span key={key}>{line.text || ' '}</span>,
             )}
       </pre>
     </div>
@@ -168,19 +169,19 @@ export function PageClashDialog({
   );
 }
 
+/** The comment lines the editor writes itself, one kind to a pattern. A comment the writer typed is none of them. */
+const EDITOR_LINES = [
+  /^<!-- (?:pullQuote|columns|titled|column|\/columns|block|\/block)[^\n]*-->\n?/gm,
+  /^<!-- (?:align|line-height|before|after|indent|dropcap|style)=[^\n]*-->\n?/gm,
+  /^<!-- (?:file|numbers|lines|width|px|gap|ratio|color|icon|kind)=[^\n]*-->\n?/gm,
+];
+
 /** A stored page as its writer knows it: without the lines and tags that only say how it is formatted. */
 function shown(text: string): string {
-  return (
-    text
-      // the editor's own lines only: a comment the writer typed stays
-      .replace(
-        /^<!-- (?:pullQuote|columns|titled|column|\/columns|block|\/block|(?:align|line-height|before|after|indent|dropcap|style|file|numbers|lines|width|px|gap|ratio|color|icon|kind)=)[^\n]*-->\n?/gm,
-        '',
-      )
-      .replace(/^&nbsp;$/gm, '')
-      .replace(/<\/?(?:u|sup|sub|b|i|s|mark|span)(?:\s+data-[a-z-]+="[^"<>]*")*>/g, '')
-      .trim()
-  );
+  return EDITOR_LINES.reduce((left, line) => left.replace(line, ''), text)
+    .replace(/^&nbsp;$/gm, '')
+    .replace(/<\/?(?:u|sup|sub|b|i|s|mark|span)(?:\s+data-[a-z-]+="[^"<>]*")*>/g, '')
+    .trim();
 }
 
 /** Text left over from an earlier visit that never reached the server: use it, copy it or drop it. */
@@ -203,16 +204,13 @@ export function PageDraftOffer({
 }) {
   const copy = useCopy();
   const [sure, setSure] = useState(false);
+  const since = pageChanged ? ' The page has changed since, so using it asks which to keep.' : '';
+  const hint = words?.hint ?? `Use it or discard it; you can write again once you choose.${since}`;
   return (
     <div className="is-banner is-banner-warn is-draft-offer" data-testid="page-draft">
       <div className="is-clash-version" style={{ flex: 1 }}>
         <b>{words?.title ?? 'Text you wrote here was not saved.'}</b>{' '}
-        {readOnly
-          ? 'You cannot change this page now; copy it if you still need it.'
-          : (words?.hint ??
-            `Use it or discard it; you can write again once you choose.${
-              pageChanged ? ' The page has changed since, so using it asks which to keep.' : ''
-            }`)}
+        {readOnly ? 'You cannot change this page now; copy it if you still need it.' : hint}
         <pre tabIndex={0} aria-label="Unsaved text">
           {shown(draft.text) || '(empty)'}
         </pre>

@@ -2,6 +2,7 @@ import { useRef, useState, type ReactNode } from 'react';
 import {
   useIdeaAiStatus,
   useIdeaDigest,
+  type IdeaDigest,
   useRunDigest,
   useUpdateIdeaAiSettings,
   type DigestItem,
@@ -26,7 +27,7 @@ const LOOK: Record<string, [IdeaIconName, string]> = {
   waiting: ['inbox', AMBER],
 };
 /** The kinds whose ideas are in the Inbox. */
-const IN_INBOX = ['parked', 'waiting'];
+const IN_INBOX = new Set(['parked', 'waiting']);
 
 /** A digest is shown for a little over a week: the next one replaces it. */
 const SHOWN_MS = 8 * 86400000;
@@ -72,6 +73,32 @@ function digestNote(text: string): string | null {
 
 const money = (n: number) => (n < 0.01 ? `$${n.toFixed(3)}` : `$${n.toFixed(2)}`);
 
+/** What the digest's one sentence from the AI cost, in words. */
+function costText({ cost, ai }: IdeaDigest) {
+  if (cost > 0) return money(cost);
+  return ai ? 'cost not reported' : 'no AI cost';
+}
+
+/**
+ * Whether the card shows this digest: a list of findings, still new and not hidden. A digest of an older app is the
+ * AI's own text, with no finding to follow.
+ */
+function isCurrent(digest: IdeaDigest | null, hidden: string[]): digest is IdeaDigest {
+  return (
+    !!digest?.text.startsWith('**Weekly digest**') &&
+    Date.now() - new Date(digest.createdAt).getTime() < SHOWN_MS &&
+    !hidden.includes(digest.id)
+  );
+}
+
+/**
+ * Whether the small card has something for this person: the next digest for who may write one, or the switch for the
+ * owner until they hide it.
+ */
+function mayUse(on: boolean, rights: { write: boolean; own: boolean }, hidden: boolean) {
+  return on ? rights.write : rights.own && !hidden;
+}
+
 /** The findings whose list is unfolded, kept while the window is open. */
 const UNFOLDED = new Set<string>();
 
@@ -87,15 +114,15 @@ function Finding({
 }) {
   const targets = item.targets ?? [];
   const key = `${item.kind} ${targets.map((t) => t.id).join()}`;
-  const [unfolded, setOpen] = useState(() => UNFOLDED.has(key));
-  const setUnfolded = (open: boolean) => {
+  const [unfolded, setUnfolded] = useState(() => UNFOLDED.has(key));
+  const unfold = (open: boolean) => {
     if (open) UNFOLDED.add(key);
     else UNFOLDED.delete(key);
-    setOpen(open);
+    setUnfolded(open);
   };
   const [icon, color] = LOOK[item.kind] ?? ['info', AMBER];
   let button: ReactNode = null;
-  if (IN_INBOX.includes(item.kind)) {
+  if (IN_INBOX.has(item.kind)) {
     button = (
       <button type="button" className="is-btn is-btn-sm" onClick={() => onOpenInbox(targets[0]?.id)}>
         Open Inbox
@@ -107,7 +134,7 @@ function Finding({
         type="button"
         className="is-btn is-btn-sm"
         aria-expanded={targets.length > 1 ? unfolded : undefined}
-        onClick={() => (targets.length > 1 ? setUnfolded(!unfolded) : onOpen(targets[0]))}
+        onClick={() => (targets.length > 1 ? unfold(!unfolded) : onOpen(targets[0]))}
       >
         Review
       </button>
@@ -201,17 +228,10 @@ export function DigestCard({
     </span>
   );
 
-  // a digest of an older app is the AI's own text, with no finding to follow
-  const shown =
-    digest &&
-    digest.text.startsWith('**Weekly digest**') &&
-    Date.now() - new Date(digest.createdAt).getTime() < SHOWN_MS &&
-    !hidden.includes(digest.id);
-
-  if (!shown) {
+  if (!isCurrent(digest, hidden)) {
     const on = status.settings.weeklyGrooming;
     const offer = `off:${projectId ?? ''}`;
-    if (place === 'home' || (on ? !rights.write : !rights.own || hidden.includes(offer))) return null;
+    if (place === 'home' || !mayUse(on, rights, hidden.includes(offer))) return null;
     return (
       <div className="is-digest is-digest-slim" data-testid="digest-card">
         {chip}
@@ -257,7 +277,7 @@ export function DigestCard({
   const created = new Date(digest.createdAt);
   const day = created.toLocaleDateString('en-GB', { weekday: 'long' });
   const when = `${day} ${created.getHours()}:${String(created.getMinutes()).padStart(2, '0')}`;
-  const cost = digest.cost > 0 ? money(digest.cost) : digest.ai ? 'cost not reported' : 'no AI cost';
+  const cost = costText(digest);
   return (
     <div className="is-digest" data-testid="digest-card">
       <div className="is-digest-head">
