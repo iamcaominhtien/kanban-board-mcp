@@ -573,6 +573,27 @@ impl Default for Lexer {
     }
 }
 
+/// What is left of `src` after a token whose raw text is `raw`, as marked's `substring(raw.length)` says it: the raw
+/// of a re-read quote or list need not be how `src` starts, so it is counted in UTF-16 units, not bytes.
+fn after<'a>(src: &'a str, raw: &str) -> &'a str {
+    src.strip_prefix(raw).unwrap_or_else(|| js_slice_from(src, crate::chars::js_len(raw)))
+}
+
+/// Takes `units` UTF-16 units off the end of `raw`, as marked's `substring` does: the two converters count alike, and
+/// a count of bytes could land inside a letter and panic. Where the cut splits a pair, one unit stands for the half
+/// that stays, so the length is still the one marked counts with.
+fn cut_tail(raw: &mut String, units: usize) {
+    let mut left = units;
+    while left > 0 {
+        let Some(c) = raw.pop() else { return };
+        if c.len_utf16() > left {
+            raw.push(char::REPLACEMENT_CHARACTER);
+            return;
+        }
+        left -= c.len_utf16();
+    }
+}
+
 impl Lexer {
     /// A lexer for a new document.
     pub fn new() -> Self {
@@ -601,8 +622,7 @@ impl Lexer {
         let mut starts = Starts::default();
         while !src.is_empty() {
             if let Some(tok) = self.extension_block(src) {
-                let n = tok.raw().len().min(src.len());
-                src = &src[n..];
+                src = after(src, tok.raw());
                 tokens.push(tok);
                 continue;
             }
@@ -639,12 +659,12 @@ impl Lexer {
                 continue;
             }
             if let Some(tok) = fences(src) {
-                src = &src[tok.raw().len()..];
+                src = after(src, tok.raw());
                 tokens.push(tok);
                 continue;
             }
             if let Some(tok) = heading(src) {
-                src = &src[tok.raw().len()..];
+                src = after(src, tok.raw());
                 tokens.push(tok);
                 continue;
             }
@@ -655,12 +675,12 @@ impl Lexer {
                 continue;
             }
             if let Some(tok) = self.blockquote(src) {
-                src = &src[tok.raw().len().min(src.len())..];
+                src = after(src, tok.raw());
                 tokens.push(tok);
                 continue;
             }
             if let Some(tok) = self.list(src) {
-                src = &src[tok.raw().len().min(src.len())..];
+                src = after(src, tok.raw());
                 tokens.push(tok);
                 continue;
             }
@@ -692,12 +712,12 @@ impl Lexer {
                 continue;
             }
             if let Some(tok) = gfm_table(src) {
-                src = &src[tok.raw().len()..];
+                src = after(src, tok.raw());
                 tokens.push(tok);
                 continue;
             }
             if let Some(tok) = lheading(src) {
-                src = &src[tok.raw().len()..];
+                src = after(src, tok.raw());
                 tokens.push(tok);
                 continue;
             }
@@ -1081,10 +1101,10 @@ impl Lexer {
             match tokens.last() {
                 Some(Block::Code { .. }) => break,
                 Some(Block::Blockquote { raw: old, .. }) => {
-                    let old_len = old.len();
+                    let old_len = crate::chars::js_len(old);
                     let new_text = format!("{}\n{}", old, lines.join("\n"));
                     if let Some(new_tok) = self.blockquote(&new_text) {
-                        raw.truncate(raw.len().saturating_sub(old_len));
+                        cut_tail(&mut raw, old_len);
                         raw.push_str(new_tok.raw());
                         let last = tokens.len() - 1;
                         tokens[last] = new_tok;
@@ -1095,9 +1115,9 @@ impl Lexer {
                     let old_raw = old.raw.clone();
                     let new_text = format!("{}\n{}", old_raw, lines.join("\n"));
                     let Some(new_tok) = self.list(&new_text) else { break };
-                    raw.truncate(raw.len().saturating_sub(old_raw.len()));
+                    cut_tail(&mut raw, crate::chars::js_len(&old_raw));
                     raw.push_str(new_tok.raw());
-                    let rest = new_text[new_tok.raw().len().min(new_text.len())..].to_string();
+                    let rest = after(&new_text, new_tok.raw()).to_string();
                     let last = tokens.len() - 1;
                     tokens[last] = new_tok;
                     // the remaining lines are read again
@@ -1146,10 +1166,10 @@ impl Lexer {
             match tokens.last() {
                 Some(Block::Code { .. }) => break,
                 Some(Block::Blockquote { raw: old, .. }) => {
-                    let old_len = old.len();
+                    let old_len = crate::chars::js_len(old);
                     let new_text = format!("{}\n{}", old, lines.join("\n"));
                     if let Some(new_tok) = self.blockquote(&new_text) {
-                        raw.truncate(raw.len().saturating_sub(old_len));
+                        cut_tail(&mut raw, old_len);
                         raw.push_str(new_tok.raw());
                         let last = tokens.len() - 1;
                         tokens[last] = new_tok;
@@ -1160,9 +1180,9 @@ impl Lexer {
                     let old_raw = old.raw.clone();
                     let new_text = format!("{}\n{}", old_raw, lines.join("\n"));
                     let Some(new_tok) = self.list(&new_text) else { break };
-                    raw.truncate(raw.len().saturating_sub(old_raw.len()));
+                    cut_tail(&mut raw, crate::chars::js_len(&old_raw));
                     raw.push_str(new_tok.raw());
-                    let rest = new_text[new_tok.raw().len().min(new_text.len())..].to_string();
+                    let rest = after(&new_text, new_tok.raw()).to_string();
                     let last = tokens.len() - 1;
                     tokens[last] = new_tok;
                     lines = rest.split('\n').map(str::to_string).collect();

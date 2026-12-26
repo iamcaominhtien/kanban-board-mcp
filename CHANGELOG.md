@@ -109,6 +109,7 @@ Idea Space is rebuilt. Read **Upgrading** first if you already use it or if your
 - A comment over two lines in a task item stays a comment, on idea pages and in Markdown sent to Docs, instead of turning into visible `<!--` words.
 - A quoted list numbered with letters or roman numbers, followed by a line with no `>`, can be pasted and imported instead of failing.
 - A ticket reopened right after it changed (by you, an AI or someone else) no longer shows the old description while the board is still loading, so saving cannot write the old text over the newer one.
+- A description or a page with an emoji inside a quote no longer makes the server fail to read it.
 
 
 ## [5.11.0] - 2026-12-24
