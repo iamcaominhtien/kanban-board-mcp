@@ -472,7 +472,7 @@ fn keeps_an_entity(chars: &[char]) -> bool {
 /// `flatten` gets the text with each escaped character held aside. Code spans keep their backslashes (CommonMark 2.4),
 /// and so does a `[[...]]` reference, whose `\|` in a table cell still parts the page from its label.
 pub fn with_escapes_read(text: &str, flatten: impl FnOnce(&str) -> String) -> String {
-    if !text.contains('\\') && !text.contains("&amp;") {
+    if !text.contains('\\') && !["&amp;", "&lt;", "&gt;", "&quot;"].iter().any(|e| text.contains(e)) {
         return flatten(text);
     }
     let base = held_at(text);
@@ -500,6 +500,17 @@ pub fn with_escapes_read(text: &str, flatten: impl FnOnce(&str) -> String) -> St
         if !in_code && keeps_an_entity(&chars[i..]) {
             held.push('&');
             i += 5;
+            continue;
+        }
+        // a typed `<`, `>` or `"` can be stored as its entity: the words shown hold the character, held like an escape
+        let entity = (!in_code)
+            .then_some([("&lt;", '<'), ("&gt;", '>'), ("&quot;", '"')])
+            .into_iter()
+            .flatten()
+            .find(|(name, _)| name.chars().enumerate().all(|(n, c)| chars.get(i + n) == Some(&c)));
+        if let Some((name, ch)) = entity {
+            held.extend(char::from_u32(base + u32::from(ch)));
+            i += name.len();
             continue;
         }
         match chars.get(i + 1) {
@@ -541,10 +552,9 @@ fn closes_at(chars: &[char], open: usize, (from, to): (char, char), limit: usize
     None
 }
 
-/// `![name [with brackets]](address)` as `!name [with brackets]`, outside code spans: what `strip_inline` makes of any
-/// other picture.
+/// `![name](address)` as `name`, outside code spans, brackets in the name included.
 ///
-/// For words a snippet shows: `strip_inline` alone leaves such a picture as the Markdown it was written in.
+/// For words a snippet shows: `strip_inline` alone leaves `!name`, or a bracketed name's whole Markdown.
 pub fn picture_names(text: &str) -> String {
     if !text.contains("![") {
         return text.to_string();
@@ -563,8 +573,7 @@ pub fn picture_names(text: &str) -> String {
             let address = name
                 .filter(|&end| chars.get(end + 1) == Some(&'('))
                 .and_then(|end| closes_at(&chars, end + 1, ('(', ')'), 2000).map(|close| (end, close)));
-            if let Some((end, close)) = address.filter(|&(end, _)| chars[i + 2..end].contains(&'[')) {
-                out.push('!');
+            if let Some((end, close)) = address {
                 out.extend(&chars[i + 2..end]);
                 i = close + 1;
                 continue;

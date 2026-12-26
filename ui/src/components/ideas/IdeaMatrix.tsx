@@ -353,7 +353,7 @@ export function IdeaMatrix({ ideas, stage, initialDot, filtered, onClear, onOpen
         ) : (
           <div className="is-muted">
             Pick a dot to see what the assumption is, how it is being tested and which idea it belongs to. A dot has the
-            colour of its idea’s stage; a red one is disproved.
+            colour of its idea’s stage; a red one (hatched in Black &amp; white) is disproved.
           </div>
         )}
       </aside>
