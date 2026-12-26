@@ -135,7 +135,7 @@ writer.encodeTextForMarkdown = function (this: unknown, text, node, parent) {
   const kept = keepTypedSigns(out, typed, around);
   if (has(node, 'highlight')) return escapeHighlighted(kept);
   // behind a highlight that ends in `=`, a `=` of the words would be taken into it
-  return touchesHighlight(block.slice(0, block.indexOf(node)), node) ? kept.replace(/^=/, '\\=') : kept;
+  return touchesHighlight(block.slice(0, block.indexOf(node)), node) ? kept.replace(/^=/, String.raw`\=`) : kept;
 };
 
 // a mark inside the backticks of code is read as words of the code: `*`x`*` was saved as `` `*x*` ``. Code is opened
@@ -177,8 +177,8 @@ serializer.serialize = function (this: unknown, content) {
   // a private-use character the page does not hold
   const held = JSON.stringify(content);
   let code = 0xe0c0;
-  while (held.includes(String.fromCharCode(code))) code += 1;
-  const sign = String.fromCharCode(code);
+  while (held.includes(String.fromCodePoint(code))) code += 1;
+  const sign = String.fromCodePoint(code);
   const cut = Array.isArray(content) ? content.map((n) => cutCode(n, sign)) : cutCode(content, sign);
   return usualSerialize.call(this, cut).split(sign).join('');
 };

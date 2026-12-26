@@ -4,8 +4,7 @@
  * `marked` does not know). A numbered item can be a task (`1. [ ]`): the box is the item's `checked`.
  */
 
-import { Extension, InputRule, type JSONContent } from '@tiptap/core';
-import type { MarkdownToken, MarkdownTokenizer } from '@tiptap/core';
+import { Extension, InputRule, type JSONContent, type MarkdownToken, type MarkdownTokenizer } from '@tiptap/core';
 import { ListItem, OrderedList } from '@tiptap/extension-list';
 import { TextSelection, type EditorState } from '@tiptap/pm/state';
 
@@ -97,8 +96,8 @@ export const NumberedItem = ListItem.extend({
         default: null,
         keepOnSplit: false,
         parseHTML: (el: HTMLElement) => {
-          const value = el.getAttribute('data-checked');
-          return value === null ? null : value === 'true';
+          const value = el.dataset.checked;
+          return value === undefined ? null : value === 'true';
         },
         renderHTML: (attrs: { checked?: boolean | null }) =>
           attrs.checked == null ? {} : { 'data-checked': String(attrs.checked) },
@@ -141,7 +140,9 @@ export const NumberedItem = ListItem.extend({
   addNodeView() {
     return ({ node, editor, getPos, HTMLAttributes }) => {
       const li = document.createElement('li');
-      for (const [name, value] of Object.entries(HTMLAttributes)) {
+      // what `renderHTML` of the item's attributes gave
+      const drawn = Object.entries(HTMLAttributes as Record<string, string | number | boolean | null | undefined>);
+      for (const [name, value] of drawn) {
         if (value != null) li.setAttribute(name, String(value));
       }
       // any other attribute (the block id) changed: the element is drawn again
@@ -173,7 +174,7 @@ export const NumberedItem = ListItem.extend({
         update: (next) => {
           if (!same(next)) return false;
           box.checked = !!next.attrs.checked;
-          li.setAttribute('data-checked', String(!!next.attrs.checked));
+          li.dataset.checked = String(!!next.attrs.checked);
           return true;
         },
         // ticking changes the box before the document knows
@@ -203,7 +204,7 @@ export const ItemLineRules = Extension.create({
         find: /^\[([ xX])?\]\s$/,
         handler: ({ state, range, match, chain }) => {
           const at = firstLineOfItem(state, range.from);
-          if (!at || at.item.type.name !== 'listItem' || at.item.attrs.checked != null) return null;
+          if (at?.item.type.name !== 'listItem' || at.item.attrs.checked != null) return null;
           if (at.list.type.name === 'bulletList') {
             // the item leaves its bullets and is a task of its own, not a list inside a bullet
             chain().deleteRange(range).liftListItem('listItem').toggleList('taskList', 'taskItem').run();

@@ -108,6 +108,16 @@ export interface DocsMarkdownProps {
 
 const REMARK_PLUGINS = [remarkOpenCommentStaysWords, remarkGfm, remarkMath, remarkDocs];
 
+/** The paragraph renderer of a page: a box around a diagram, else a paragraph with the mark `markOf` gives it. */
+function paragraphMarkedBy(markOf: (node: Element | undefined) => BlockMark): NonNullable<Components['p']> {
+  return ({ node, children }) =>
+    hasDiagram(node) || hasSketch(node) || hasCanvas(node) ? (
+      <div>{children}</div>
+    ) : (
+      <p {...markOf(node)}>{children}</p>
+    );
+}
+
 /** The heading-id counts at the end of each piece of a page, filled as the pieces are parsed in order. */
 type SlugCounts = Map<string, number>[];
 // KaTeX runs after sanitize: its own markup would be stripped, and its input is only the sanitized math code.
@@ -378,12 +388,7 @@ export function DocsMarkdown({
           </li>
         );
       },
-      p: ({ node, children: inner }) =>
-        hasDiagram(node) || hasSketch(node) || hasCanvas(node) ? (
-          <div>{inner}</div>
-        ) : (
-          <p {...changedProps(node)}>{inner}</p>
-        ),
+      p: paragraphMarkedBy(changedProps),
       img: ({ src, alt, title }) => {
         const diagramId = diagramIdOf(src);
         if (diagramId) return <DiagramEmbed id={diagramId} label={alt ?? ''} />;

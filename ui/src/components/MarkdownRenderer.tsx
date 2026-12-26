@@ -1,6 +1,6 @@
 import { memo, useMemo } from 'react';
 import { LineIcon, type LineIconName } from './ui/LineIcon';
-import ReactMarkdown, { defaultUrlTransform } from 'react-markdown';
+import ReactMarkdown, { defaultUrlTransform, type ExtraProps } from 'react-markdown';
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
 import remarkGfm from 'remark-gfm';
 import { resolveOrigin } from '../api/resolveOrigin';
@@ -79,6 +79,29 @@ const CALLOUT_ICONS: Record<string, LineIconName> = {
 function isTicked(children: React.ReactNode): boolean {
   const first = Array.isArray(children) ? children[0] : children;
   return typeof first === 'string' && first.startsWith('✓ ');
+}
+
+/** A paragraph of a line drawn inline: its words alone. */
+function InlineParagraph({ children }: { children?: React.ReactNode }) {
+  return <>{children}</>;
+}
+
+/** A paragraph of a text: a box around a diagram, the small print of a report, a ticked line. */
+function BlockParagraph({ node, children: inner }: React.ComponentProps<'p'> & ExtraProps) {
+  // a diagram or sketch is a block: it cannot live inside a <p>
+  if (hasDiagram(node) || hasSketch(node) || hasCanvas(node)) return <div>{inner}</div>;
+  // the usage line a team's closing report ends with ("Run #3 · 12,300 tokens · sonnet", the server wraps it
+  // in <sub>, which this renderer drops): small grey print
+  let text = typeof inner === 'string' ? inner : '';
+  if (Array.isArray(inner)) text = inner.join('');
+  const usage = /^(?:<sub>)?(Run #\d+ · [^<]+?)(?:<\/sub>)?$/.exec(text.trim());
+  if (usage)
+    return (
+      <p style={{ fontSize: 12, color: '#9AA8A0', lineHeight: 1.5 }} data-testid="report-usage">
+        {usage[1]}
+      </p>
+    );
+  return <p className={isTicked(inner) ? styles.ticked : undefined}>{inner}</p>;
 }
 
 interface MarkdownRendererProps {
@@ -257,23 +280,9 @@ function MarkdownRendererImpl({ children, docs: docsProp, plain, inline, untrust
       }
       components={{
         ...(inline
-          ? { p: ({ children: inner }: { children?: React.ReactNode }) => <>{inner}</> }
+          ? { p: InlineParagraph }
           : {
-              // a diagram or sketch is a block: it cannot live inside a <p>
-              p: ({ node, children: inner }) => {
-                if (hasDiagram(node) || hasSketch(node) || hasCanvas(node)) return <div>{inner}</div>;
-                // the usage line a team's closing report ends with ("Run #3 · 12,300 tokens · sonnet", the server wraps it
-                // in <sub>, which this renderer drops): small grey print
-                const text = Array.isArray(inner) ? inner.join('') : typeof inner === 'string' ? inner : '';
-                const usage = /^(?:<sub>)?(Run #\d+ · [^<]+?)(?:<\/sub>)?$/.exec(text.trim());
-                if (usage)
-                  return (
-                    <p style={{ fontSize: 12, color: '#9AA8A0', lineHeight: 1.5 }} data-testid="report-usage">
-                      {usage[1]}
-                    </p>
-                  );
-                return <p className={isTicked(inner) ? styles.ticked : undefined}>{inner}</p>;
-              },
+              p: BlockParagraph,
               li: ({ node: _n, children: inner, className, ...props }) => (
                 <li
                   {...props}

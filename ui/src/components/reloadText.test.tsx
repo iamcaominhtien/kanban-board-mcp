@@ -161,6 +161,37 @@ describe('an unsent ticket comment', () => {
     expect(card.textContent).toContain('keep this');
   });
 
+  it.each([
+    ['No such ticket.', 'No such ticket. '],
+    ['Too long . .\u00a0\n', 'Too long. '],
+    ['a. b.', 'a. b. '],
+    ['.x', '.x. '],
+    [' . . ', '. '],
+  ])('ends the server words %j with one full stop', async (detail, shownWords) => {
+    section(vi.fn(() => Promise.reject({ response: { data: { detail } } })));
+    fireEvent.click(screen.getByTestId('comment-collapsed'));
+    fireEvent.change(screen.getByTestId('comment-textarea'), { target: { value: 'keep this' } });
+    await act(async () => void fireEvent.click(screen.getByTestId('comment-send')));
+    expect(screen.getByTestId('comment-failed').textContent).toContain(`Not saved: ${shownWords}Your text is kept`);
+  });
+
+  it('reads a name with signs of a pattern as it is written, not as a pattern', () => {
+    aiTeam.set('m3', { id: 'm3', name: 'P.M (a|b)', kind: 'ai', status: { code: 'ready' } });
+    localStorage.setItem(draftKey('KAN-1'), JSON.stringify('for @PxM a only'));
+    section();
+    const ask = () =>
+      act(() => {
+        window.dispatchEvent(new CustomEvent(ASK_AI_EVENT, { detail: { ticketId: 'KAN-1', memberId: 'm3' } }));
+      });
+    const box = () => screen.getByTestId('comment-textarea') as HTMLTextAreaElement;
+    ask();
+    expect(box().value).toBe('for @PxM a only\n\n@P.M (a|b) ');
+    fireEvent.change(box(), { target: { value: '@P.M (a|b), and you' } });
+    ask();
+    expect(box().value).toBe('@P.M (a|b), and you');
+    aiTeam.clear();
+  });
+
   it('keeps the other of two identical unsent comments when one arrives (gh-390, K5)', async () => {
     const onAdd = vi.fn(() => Promise.reject(new Error('down')));
     const view = (comments: { id: string; author: string; text: string; at: string }[]) => (
