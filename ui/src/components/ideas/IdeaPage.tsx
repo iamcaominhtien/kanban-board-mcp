@@ -60,6 +60,21 @@ import { LineIcon } from '../ui/LineIcon';
 
 type Tab = 'page' | 'assumptions' | 'evidence' | 'comments' | 'log' | 'workspace' | 'activity';
 type SaveState = PageStatus | 'refused' | 'readonly';
+/** What the header says of the page's text; anything not named here is "Saved". */
+const SAVE_WORDS: Partial<Record<SaveState, string>> = {
+  offer: 'Unsaved text found',
+  clash: 'Not saved: choose a version',
+  refused: 'Not saved: this idea can no longer be changed. Copy your text before you leave.',
+  readonly: 'Read only',
+  saving: 'Saving…',
+  error: 'Could not save',
+};
+
+/** The words of one move in the idea's menu. */
+function moveWords(stage: IdeaStage) {
+  if (stage === 'archived') return 'Archive…';
+  return stage === 'inbox' ? 'Back to the Inbox' : `Move to ${STAGE_LABELS[stage]}`;
+}
 
 /** The three tools of the header. Each takes the page: the title block and the side rail step aside. */
 const TOOLS = ['log', 'workspace', 'activity'] as const;
@@ -216,6 +231,15 @@ export function IdeaPage({
     { id: 'evidence', label: 'Evidence', n: evidenceCards(idea) },
     { id: 'comments', label: 'Comments', n: idea.commentCount },
   ];
+  /** An arrow on a tab opens the one beside it and takes the focus there. */
+  const moveAlongTabs = (e: React.KeyboardEvent<HTMLButtonElement>) => {
+    const by = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+    if (!by) return;
+    e.preventDefault();
+    const next = tabs[(tabs.findIndex((t) => t.id === tab) + by + tabs.length) % tabs.length].id;
+    openTab(next);
+    e.currentTarget.parentElement?.querySelector<HTMLElement>(`[data-testid="tab-${next}"]`)?.focus();
+  };
 
   return (
     <div className="is-page" data-testid="idea-page">
@@ -247,19 +271,7 @@ export function IdeaPage({
             data-testid="page-save-state"
             aria-live="polite"
           >
-            {saveState === 'offer'
-              ? 'Unsaved text found'
-              : saveState === 'clash'
-                ? 'Not saved: choose a version'
-                : saveState === 'refused'
-                  ? 'Not saved: this idea can no longer be changed. Copy your text before you leave.'
-                  : saveState === 'readonly'
-                    ? 'Read only'
-                    : saveState === 'saving'
-                      ? 'Saving…'
-                      : saveState === 'error'
-                        ? 'Could not save'
-                        : 'Saved'}
+            {SAVE_WORDS[saveState] ?? 'Saved'}
           </span>
         )}
         {TOOLS.map((t) => (
@@ -339,11 +351,7 @@ export function IdeaPage({
                         moves.request(idea, s);
                       }}
                     >
-                      {s === 'archived'
-                        ? 'Archive…'
-                        : s === 'inbox'
-                          ? 'Back to the Inbox'
-                          : `Move to ${STAGE_LABELS[s]}`}
+                      {moveWords(s)}
                     </button>
                   ))}
                 {!closed && idea.stage !== 'building' && (
@@ -473,19 +481,7 @@ export function IdeaPage({
               </>
             )}
 
-            <div
-              className="is-utabs"
-              role="tablist"
-              aria-label="Idea sections"
-              onKeyDown={(e) => {
-                const by = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
-                if (!by) return;
-                e.preventDefault();
-                const next = tabs[(tabs.findIndex((t) => t.id === tab) + by + tabs.length) % tabs.length].id;
-                openTab(next);
-                e.currentTarget.querySelector<HTMLElement>(`[data-testid="tab-${next}"]`)?.focus();
-              }}
-            >
+            <div className="is-utabs" role="tablist" aria-label="Idea sections">
               {tabs.map((t) => (
                 <button
                   key={t.id}
@@ -494,6 +490,7 @@ export function IdeaPage({
                   className="is-utab"
                   aria-selected={tab === t.id}
                   onClick={() => openTab(t.id)}
+                  onKeyDown={moveAlongTabs}
                   data-testid={`tab-${t.id}`}
                 >
                   {t.label} {t.n ? <span className="is-muted">{t.n}</span> : null}
@@ -925,7 +922,7 @@ function ShippedAssumptions({ idea }: { idea: Idea }) {
         idea.
       </span>
       {open.map((a, row) => (
-        <div key={a.id} className="is-shipped-row" role="group" aria-label={a.text}>
+        <fieldset key={a.id} className="is-group is-shipped-row" aria-label={a.text}>
           <span className="is-grow">{a.text}</span>
           {SHIPPED_ANSWERS.map(([outcome, label], button) => (
             <button
@@ -948,9 +945,127 @@ function ShippedAssumptions({ idea }: { idea: Idea }) {
               {label}
             </button>
           ))}
-        </div>
+        </fieldset>
       ))}
     </div>
+  );
+}
+
+/** The card of a shipped idea: its ticket, the open assumptions and whether it worked. */
+function ShippedCard({
+  idea,
+  viewer,
+  onOutcome,
+  onOpenTicket,
+  onReopen,
+}: {
+  idea: Idea;
+  viewer: boolean;
+  onOutcome: (o: 'worked' | 'partly' | 'no') => void;
+  onOpenTicket: (id: string) => void;
+  onReopen: () => void;
+}) {
+  const ticket = idea.ticket;
+  const closed = idea.shippedAt ? `, closed ${ageLabel(idea.shippedAt).toLowerCase()}. ` : '. ';
+  return (
+    <output className="is-block is-shipped" data-testid="shipped-card">
+      <div className="is-shipped-title">
+        <StagePill stage="shipped" icon="rocket" />
+        <b>
+          Shipped
+          {ticket && (
+            <>
+              {' as '}
+              <span className="is-ticket-chip">
+                <span className="is-dot" style={{ background: '#2E6F40' }} />
+                {ticket.id}
+              </span>
+            </>
+          )}
+        </b>
+      </div>
+      <div>
+        {ticket && 'Ticket is Done'}
+        {ticket && closed}
+        Idea is now read only; comments are still open.
+      </div>
+      {!viewer && <ShippedAssumptions idea={idea} />}
+      <div className="is-scard-actions">
+        {idea.outcome ? (
+          <span>Outcome: {idea.outcome}</span>
+        ) : (
+          !viewer && (
+            <>
+              <span>Did it work as expected?</span>
+              <button type="button" className="is-btn is-btn-sm" onClick={() => onOutcome('worked')}>
+                Yes
+              </button>
+              <button type="button" className="is-btn is-btn-sm" onClick={() => onOutcome('partly')}>
+                Partly
+              </button>
+              <button type="button" className="is-btn is-btn-sm" onClick={() => onOutcome('no')}>
+                No
+              </button>
+            </>
+          )
+        )}
+        <span className="is-grow" />
+        {ticket && (
+          <button type="button" className="is-btn is-btn-sm" onClick={() => onOpenTicket(ticket.id)}>
+            <IdeaIcon name="external" size={13} />
+            Open the ticket
+          </button>
+        )}
+        {!viewer && (
+          <button type="button" className="is-btn is-btn-sm" onClick={onReopen}>
+            Reopen
+          </button>
+        )}
+      </div>
+    </output>
+  );
+}
+
+/** The card of an idea whose ticket is being built. */
+function PromotedCard({
+  idea,
+  ticket,
+  ticketProject,
+  onOpenTicket,
+}: {
+  idea: Idea;
+  ticket: NonNullable<Idea['ticket']>;
+  /** The project's name, when the ticket is in another one than the idea. */
+  ticketProject: string | undefined;
+  onOpenTicket: (id: string) => void;
+}) {
+  return (
+    <output className="is-block is-promoted" data-testid="promoted-card">
+      <div className="is-promoted-card">
+        <IdeaIcon name="rocket" size={18} strokeWidth={2} color="#1F5A31" />
+        <div className="is-grow">
+          <b>Promoted to</b>{' '}
+          <span className="is-ticket-chip">
+            <span className="is-dot" style={{ background: '#E8861A' }} />
+            {ticket.id}
+          </span>{' '}
+          {ticketProject && <>in {ticketProject} </>}
+          <span className="is-muted">
+            {ticket.status ? `· ${statusLabel(ticket.status)}` : ''}
+            {ticket.assigneeName ? ` · ${ticket.assigneeName}` : ''}
+            {idea.promotedAt ? ` · promoted ${relativeTime(idea.promotedAt)}` : ''}
+          </span>
+        </div>
+        <button type="button" className="is-btn is-btn-sm" onClick={() => onOpenTicket(ticket.id)}>
+          <IdeaIcon name="external" size={14} />
+          Open ticket
+        </button>
+      </div>
+      <div className="is-promoted-next">
+        <StagePill stage="building" />
+        <span className="is-muted">→ moves to Shipped when {ticket.id} is Done</span>
+      </div>
+    </output>
   );
 }
 
@@ -1015,87 +1130,16 @@ function Banners({
         </StateCard>
       )}
       {idea.stage === 'shipped' && (
-        <div className="is-shipped" role="status" data-testid="shipped-card">
-          <div className="is-shipped-title">
-            <StagePill stage="shipped" icon="rocket" />
-            <b>
-              Shipped
-              {idea.ticket && (
-                <>
-                  {' as '}
-                  <span className="is-ticket-chip">
-                    <span className="is-dot" style={{ background: '#2E6F40' }} />
-                    {idea.ticket.id}
-                  </span>
-                </>
-              )}
-            </b>
-          </div>
-          <div>
-            {idea.ticket && 'Ticket is Done'}
-            {idea.ticket && (idea.shippedAt ? `, closed ${ageLabel(idea.shippedAt).toLowerCase()}. ` : '. ')}
-            Idea is now read only; comments are still open.
-          </div>
-          {!viewer && <ShippedAssumptions idea={idea} />}
-          <div className="is-scard-actions">
-            {!idea.outcome && viewer ? null : !idea.outcome ? (
-              <>
-                <span>Did it work as expected?</span>
-                <button type="button" className="is-btn is-btn-sm" onClick={() => onOutcome('worked')}>
-                  Yes
-                </button>
-                <button type="button" className="is-btn is-btn-sm" onClick={() => onOutcome('partly')}>
-                  Partly
-                </button>
-                <button type="button" className="is-btn is-btn-sm" onClick={() => onOutcome('no')}>
-                  No
-                </button>
-              </>
-            ) : (
-              <span>Outcome: {idea.outcome}</span>
-            )}
-            <span className="is-grow" />
-            {idea.ticket && (
-              <button type="button" className="is-btn is-btn-sm" onClick={() => onOpenTicket(idea.ticket!.id)}>
-                <IdeaIcon name="external" size={13} />
-                Open the ticket
-              </button>
-            )}
-            {!viewer && (
-              <button type="button" className="is-btn is-btn-sm" onClick={onReopen}>
-                Reopen
-              </button>
-            )}
-          </div>
-        </div>
+        <ShippedCard
+          idea={idea}
+          viewer={viewer}
+          onOutcome={onOutcome}
+          onOpenTicket={onOpenTicket}
+          onReopen={onReopen}
+        />
       )}
       {idea.stage === 'building' && idea.ticket && (
-        <div className="is-promoted" role="status" data-testid="promoted-card">
-          <div className="is-promoted-card">
-            <IdeaIcon name="rocket" size={18} strokeWidth={2} color="#1F5A31" />
-            <div className="is-grow">
-              <b>Promoted to</b>{' '}
-              <span className="is-ticket-chip">
-                <span className="is-dot" style={{ background: '#E8861A' }} />
-                {idea.ticket.id}
-              </span>{' '}
-              {ticketProject && <>in {ticketProject} </>}
-              <span className="is-muted">
-                {idea.ticket.status ? `· ${statusLabel(idea.ticket.status)}` : ''}
-                {idea.ticket.assigneeName ? ` · ${idea.ticket.assigneeName}` : ''}
-                {idea.promotedAt ? ` · promoted ${relativeTime(idea.promotedAt)}` : ''}
-              </span>
-            </div>
-            <button type="button" className="is-btn is-btn-sm" onClick={() => onOpenTicket(idea.ticket!.id)}>
-              <IdeaIcon name="external" size={14} />
-              Open ticket
-            </button>
-          </div>
-          <div className="is-promoted-next">
-            <StagePill stage="building" />
-            <span className="is-muted">→ moves to Shipped when {idea.ticket.id} is Done</span>
-          </div>
-        </div>
+        <PromotedCard idea={idea} ticket={idea.ticket} ticketProject={ticketProject} onOpenTicket={onOpenTicket} />
       )}
       {idea.formerTicket === 'deleted' && ['exploring', 'ready'].includes(idea.stage) && (
         <StateCard
@@ -1199,13 +1243,19 @@ function Banners({
   );
 }
 
+/** Green for a test that is done, grey for one that will not be, yellow while it is on. */
+function testColour(status: string | undefined) {
+  if (status === 'done') return '#2E6F40';
+  return status === 'wont_do' ? '#9AA5A0' : '#E8B93A';
+}
+
 /**
  * The dot of a test ticket under Linked, by its status: green when done, grey when it will not be done, yellow while
  * the test is on. A ticket that cannot be loaded says so beside its key.
  */
 function TestDot({ ticketId }: { ticketId: string }) {
   const { data, isError } = useTicket(ticketId);
-  const colour = data?.status === 'done' ? '#2E6F40' : data?.status === 'wont_do' ? '#9AA5A0' : '#E8B93A';
+  const colour = testColour(data?.status);
   return (
     <span
       className="is-dot"
@@ -1361,7 +1411,8 @@ function PageTab({
 
   useEffect(() => {
     // a save refused because the idea closed or the role changed must not hide behind "Read only"
-    onStatus(readOnly ? (page.status === 'error' ? 'refused' : 'readonly') : page.status);
+    const held = page.status === 'error' ? 'refused' : 'readonly';
+    onStatus(readOnly ? held : page.status);
   }, [onStatus, readOnly, page.status]);
   useEffect(() => () => onStatus(null), [onStatus]);
 
