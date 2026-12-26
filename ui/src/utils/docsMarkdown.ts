@@ -211,7 +211,7 @@ interface PlacedNode {
  */
 function openCommentAt(node: PlacedNode, source: string): number {
   const value = node.value?.trimStart() ?? '';
-  const hides = value.startsWith('<!--') ? value.indexOf('-->', 2) < 0 : /^<(?:\?|![A-Za-z[])/.test(value);
+  const hides = value.startsWith('<!--') ? !value.includes('-->', 2) : /^<(?:\?|![A-Za-z[])/.test(value);
   if (node.type === 'html' && hides) return source.indexOf('<', node.position?.start.offset ?? source.length);
   for (const child of node.children ?? []) {
     const at = openCommentAt(child, source);
@@ -286,14 +286,16 @@ function keepEscapedEquals(node: PlacedNode, source: string): void {
     const { start, end } = child.position ?? {};
     if (child.type !== 'text' || start?.offset == null || end?.offset == null) return [child];
     const raw = source.slice(start.offset, end.offset);
-    if (!raw.includes('\\=')) return [child];
+    if (!raw.includes(String.raw`\=`)) return [child];
     // the n-th `=` of the source is the n-th `=` read, unless an entity wrote one. The writers put `\` before the first
     // `=` of a typed pair, so the one right after an escaped one is words too
-    const found = [...raw.matchAll(/(\\*)=/g)];
-    const odd = found.map((m) => m[1].length % 2 === 1);
+    const found = [...raw.matchAll(/\\+=?|=/g)]
+      .filter((m) => m[0].endsWith('='))
+      .map((m) => ({ slashes: m[0].length - 1, index: m.index }));
+    const odd = found.map((m) => m.slashes % 2 === 1);
     // except in `\===`, where the two after the escaped one close a highlight
     const closes = (at: number) => raw[at + 1] === '=' && raw[at + 2] !== '=';
-    const escaped = odd.map((own, i) => own || (odd[i - 1] === true && found[i][1] === '' && !closes(found[i].index)));
+    const escaped = odd.map((own, i) => own || (odd[i - 1] === true && !found[i].slashes && !closes(found[i].index)));
     const parts = (child.value ?? '').split('=');
     if (parts.length - 1 !== escaped.length) return [child];
     const out: PlacedNode[] = [];
@@ -500,36 +502,42 @@ function partAtFirstBreak(quote: MdNode) {
   ] as MdNode[];
 }
 
+/** Gives a heading an id from its words, numbered when the page has it already (`seen`). */
+function addHeadingId(node: MdNode, seen: Map<string, number>) {
+  const base = slugify(nodeText(node).replace(/[*_`~]/g, '')) || 'section';
+  const n = (seen.get(base) ?? 0) + 1;
+  seen.set(base, n);
+  node.data = {
+    ...node.data,
+    hProperties: { ...node.data?.hProperties, id: n === 1 ? base : `${base}-${n}` },
+  };
+}
+
+/** Takes the `[!KIND]` marker off a quote that starts with one and marks the quote as that callout. */
+function markCallout(node: MdNode) {
+  const para = node.children?.[0];
+  const first = para?.type === 'paragraph' ? para.children?.[0] : undefined;
+  const m = first?.type === 'text' ? first.value?.match(/^\[!(\w+)\][ \t]*/) : null;
+  if (!m || !para || !first || !CALLOUT_KINDS[m[1].toLowerCase()]) return;
+  const titled = !/^(?:\n|$)/.test((first.value ?? '').slice(m[0].length));
+  first.value = (first.value ?? '').slice(m[0].length).replace(/^\n/, '');
+  if (!first.value && para.children) para.children.shift();
+  // a title on the marker line stands on a line of its own
+  if (titled) partAtFirstBreak(node);
+  node.data = {
+    ...node.data,
+    hProperties: { ...node.data?.hProperties, dataCallout: CALLOUT_KINDS[m[1].toLowerCase()] },
+  };
+}
+
 /** Remark plugin: mark `> [!KIND]` callouts, add heading ids and render `==highlights==`. */
 export function remarkDocs(options?: RemarkDocsOptions) {
   return (tree: MdNode) => {
     markHighlights(tree);
     const seen = new Map<string, number>(options?.seen ?? []);
     const walk = (node: MdNode) => {
-      if (node.type === 'heading') {
-        const base = slugify(nodeText(node).replace(/[*_`~]/g, '')) || 'section';
-        const n = (seen.get(base) ?? 0) + 1;
-        seen.set(base, n);
-        node.data = {
-          ...node.data,
-          hProperties: { ...node.data?.hProperties, id: n === 1 ? base : `${base}-${n}` },
-        };
-      } else if (node.type === 'blockquote') {
-        const para = node.children?.[0];
-        const first = para?.type === 'paragraph' ? para.children?.[0] : undefined;
-        const m = first?.type === 'text' ? first.value?.match(/^\[!(\w+)\][ \t]*/) : null;
-        if (m && para && first && CALLOUT_KINDS[m[1].toLowerCase()]) {
-          const titled = !/^(?:\n|$)/.test((first.value ?? '').slice(m[0].length));
-          first.value = (first.value ?? '').slice(m[0].length).replace(/^\n/, '');
-          if (!first.value && para.children) para.children.shift();
-          // a title on the marker line stands on a line of its own
-          if (titled) partAtFirstBreak(node);
-          node.data = {
-            ...node.data,
-            hProperties: { ...node.data?.hProperties, dataCallout: CALLOUT_KINDS[m[1].toLowerCase()] },
-          };
-        }
-      }
+      if (node.type === 'heading') addHeadingId(node, seen);
+      else if (node.type === 'blockquote') markCallout(node);
       node.children?.forEach(walk);
     };
     walk(tree);

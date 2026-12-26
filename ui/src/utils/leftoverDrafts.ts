@@ -104,7 +104,8 @@ export function nextDraft(prefix: string, body: string, open: Set<string>): Page
   const drafts = slots.map(readSlot).filter((d): d is PageDraft => !!d);
   for (const d of drafts) if (d.text === body) dropSlot(d.slot!);
   const left = drafts.filter((d) => d.text !== body && !open.has(d.slot!.slice(prefix.length)) && !held(d));
-  return left.sort((a, b) => (b.at ?? 0) - (a.at ?? 0))[0] ?? null;
+  left.sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
+  return left[0] ?? null;
 }
 
 /** Stores this window's unsent text. */
