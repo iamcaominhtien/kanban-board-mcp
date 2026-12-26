@@ -648,7 +648,14 @@ interface RowActions {
 }
 
 /** A folder's name: the chevron that opens it and the button that makes it the target of Upload. */
-function DirName({ file, idea, collapsed, selectedDir, onToggle, onSelectDir }: RowActions & { file: WorkspaceFile }) {
+function DirName({
+  file,
+  idea,
+  collapsed,
+  selectedDir,
+  onToggle,
+  onSelectDir,
+}: Pick<RowActions, 'idea' | 'collapsed' | 'selectedDir' | 'onToggle' | 'onSelectDir'> & { file: WorkspaceFile }) {
   const closed = collapsed.has(file.name);
   return (
     <>
@@ -687,7 +694,7 @@ function NameIcon({ file, idea }: { file: WorkspaceFile; idea: boolean }) {
 }
 
 /** A file's name, which opens the preview, and who saved it. */
-function FileName({ file, idea, onOpenFile }: RowActions & { file: WorkspaceFile }) {
+function FileName({ file, idea, onOpenFile }: Pick<RowActions, 'idea' | 'onOpenFile'> & { file: WorkspaceFile }) {
   const by = savedBy(idea, file);
   return (
     <button

@@ -4,6 +4,7 @@
  * pasted or imported.
  */
 import { Tokenizer } from 'marked';
+import { withoutEnd } from '../utils/trimChars';
 
 const QUOTED = /^ {0,3}>/;
 
@@ -27,7 +28,7 @@ export const lazyLineAfterQuotedList = {
       try {
         return Tokenizer.prototype.blockquote.call(this, src);
       } catch (error) {
-        const quote = this.rules.block.blockquote.exec(src)?.[0].replace(/\n+$/, '');
+        const quote = withoutEnd(this.rules.block.blockquote.exec(src)?.[0] ?? '', '\n');
         if (!quote || !(error instanceof TypeError)) throw error;
         const token = Tokenizer.prototype.blockquote.call(this, quoteEveryLine(quote.split('\n')));
         // what was taken from the page is its own lines, not the ones read in their place

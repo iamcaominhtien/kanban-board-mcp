@@ -241,7 +241,7 @@ function showWordsAfterComments(node: PlacedNode, source: string, parse: (part: 
     const above = value.slice(0, value.indexOf(words, comments!.length)).split('\n').length - 1;
     // and by where they stand in the text: past the ends of the comments before them
     let at = child.position?.start.offset ?? 0;
-    for (const _end of comments!.matchAll(/-->/g)) at = source.indexOf('-->', at) + 3;
+    for (let ends = comments!.split('-->').length - 1; ends > 0; ends -= 1) at = source.indexOf('-->', at) + 3;
     at = source.indexOf(words.split('\n')[0], at);
     for (const part of read) moveDown(part, (child.position?.start.line ?? 1) - 1 + above, at);
     return read;

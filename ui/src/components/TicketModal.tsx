@@ -1046,11 +1046,16 @@ function TicketModalInner({
   // ══════════════════════════════════════════════════════════════
   if (localMode === 'create' || !ticket) {
     return (
-      <div
-        role="presentation"
-        className={`${styles.overlay} ${visible ? styles.overlayVisible : ''}`}
-        onClick={closeBySlip}
-      >
+      <div className={`${styles.overlay} ${visible ? styles.overlayVisible : ''}`}>
+        {/* the page round the dialog: a click on it is easily a slip; the focus stays where the person was typing */}
+        <button
+          type="button"
+          className={styles.backdrop}
+          tabIndex={-1}
+          aria-hidden="true"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={closeBySlip}
+        />
         <div
           role="dialog"
           aria-modal="true"
