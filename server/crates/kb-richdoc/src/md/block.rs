@@ -856,11 +856,11 @@ impl Lexer {
         let mut sub = Lexer { top: self.top, links: HashMap::new(), depth: self.depth, numbers: self.numbers };
         let mut toks = Vec::new();
         sub.block_tokens(&pre, &mut toks, false);
-        // the editor runs this on the same lexer, whose blockTokens leaves `top` set
-        self.top = true;
         let Some(Block::Table { raw, align, header, rows }) = toks.into_iter().next() else {
             return None;
         };
+        // the editor runs a table found here on the same lexer, whose blockTokens leaves `top` set
+        self.top = true;
         if raw.is_empty() {
             return None;
         }
@@ -2157,7 +2157,7 @@ fn start_block(src: &str) -> Option<usize> {
             || drawing_head(l, "canvas:cv_", false)
     }));
     // table: second line is a separator with a pipe and a table begins right after the first character. Any other cut
-    // would read the words of a line that is no table header one character at a time
+    // would read the words of a line that is no table header one character at a time. Longer lines are left whole
     {
         let le0 = line_end(temp, 0);
         if le0 <= MAX_CLIP_LINE && le0 < temp.len() {

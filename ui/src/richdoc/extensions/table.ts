@@ -85,6 +85,16 @@ export class RichTableView extends TableView {
 const tableTokenizer = Table.config.markdownTokenizer!;
 const usualStart = tableTokenizer.start as (src: string) => number;
 const lexBlocks = (src: string) => Lexer.lex(src, { gfm: true });
+const usualTokenize = tableTokenizer.tokenize;
+const lexedApart = { blockTokens: lexBlocks } as unknown as Parameters<typeof usualTokenize>[2];
+
+/**
+ * TipTap's table tokenizer reads a candidate with the page's own lexer, which loses the line when that is no table
+ * after all (a line cut at `$$`, with a pipe in a code span). So it is asked apart first.
+ */
+const tokenize: typeof usualTokenize = function (this: ThisParameterType<typeof usualTokenize>, src, tokens, helper) {
+  return usualTokenize.call(this, src, [], lexedApart) ? usualTokenize.call(this, src, tokens, helper) : undefined;
+};
 
 function tableStart(src: string): number {
   const at = heldTail(src);
@@ -93,14 +103,13 @@ function tableStart(src: string): number {
   if (usualStart(src) !== 0 || !/^ {0,3}\|/.test(head)) return -1;
   const two = `${head}\n${rule}`;
   // marked's own rule, or the tokenizer's, which also takes pipes in code spans
-  const begins =
-    lexBlocks(two)[0]?.type === 'table' || !!tableTokenizer.tokenize(two, [], { blockTokens: lexBlocks } as never);
+  const begins = lexBlocks(two)[0]?.type === 'table' || !!usualTokenize.call(tableTokenizer, two, [], lexedApart);
   return begins ? at : -1;
 }
 
 /** `Table` whose Markdown is a placeholder line when a cell is merged, GFM otherwise (as before). */
 export const RichTable = Table.extend({
-  markdownTokenizer: { ...tableTokenizer, start: tableStart },
+  markdownTokenizer: { ...tableTokenizer, start: tableStart, tokenize },
   addOptions() {
     return { ...(this.parent?.() ?? {}), View: RichTableView } as ReturnType<NonNullable<typeof this.parent>>;
   },

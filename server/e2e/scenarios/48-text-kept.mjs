@@ -1,4 +1,4 @@
-import { ensureProject, openDocs } from '../lib/ui.mjs';
+import { ensureProject, openDocs, newDocPage, publishDoc } from '../lib/ui.mjs';
 
 // What a person wrote is still there: a word typed just before a reload (ticket description, unsent comment, Docs
 // page) is kept or offered back, HTML comments in a page made from Markdown stay, numbered tasks are boxes, a comment
@@ -164,6 +164,49 @@ export default {
       await p.getByRole('textbox', { name: 'Idea title' }).waitFor();
       await typeAtEnd((r) => r.request().method() === 'PATCH' && r.url().endsWith('/page'));
       stillThere((await api('GET', `/api/idea-tickets/${made.id}`)).body);
+    });
+
+    await s.step('a totals line over a row of dashes stays whole: pasted into a Docs page and on an idea page', async () => {
+      const md = 'Before words.\n\nTổng cộng tháng này | Đã chi | Còn lại |\n| - | - |\n\nTotals | a | b |\n| - | - |\n\nend words';
+      const whole = (raw) => {
+        // an idea page keeps such a block's exact form in a hidden comment above it, which is not text
+        const text = raw.replace(/<!--[\s\S]*?-->/g, '');
+        for (const w of ['Before words.', 'Tổng cộng tháng này', 'Đã chi', 'Còn lại', 'Totals | a | b |', 'end words'])
+          if (text.split(w).length !== 2) throw new Error(`not there once and whole: ${w} in ${JSON.stringify(raw)}`);
+      };
+      await p.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+      await p.reload();
+      await openDocs(s);
+      await newDocPage(s, 'Month end');
+      const box = p.getByRole('textbox', { name: 'Page content' });
+      await box.click();
+      await p.evaluate((t) => navigator.clipboard.writeText(t), md);
+      const saved = p.waitForResponse((r) => r.request().method() === 'PUT' && r.url().endsWith('/draft'));
+      await p.keyboard.press('Control+v');
+      await saved;
+      await s.settle(1500);
+      whole(await box.innerText());
+      await publishDoc(s);
+      await p.reload();
+      await openDocs(s);
+      await p.getByRole('tree').getByRole('treeitem', { name: /Month end/ }).first().click();
+      await p.getByText('end words').first().waitFor();
+      whole(await p.locator('body').innerText());
+
+      // the same words through the API, which the server reads itself
+      const sent = await api('POST', `/projects/${ids.project}/docs/pages`, { title: 'Month sent', markdown: md });
+      whole((await api('GET', `/docs/pages/${sent.id}`)).draft.markdown);
+
+      const made = await api('POST', '/api/idea-tickets', { title: 'Month idea', project_id: ids.project });
+      await api('POST', `/api/idea-tickets/${made.id}/stage`, { to: 'exploring' });
+      await api('PATCH', `/api/idea-tickets/${made.id}/page`, { body: md });
+      await p.reload();
+      await p.getByRole('button', { name: 'Idea Space' }).click();
+      await p.getByText('Month idea', { exact: true }).first().click();
+      await p.getByText('end words').first().waitFor();
+      whole(await p.locator('body').innerText());
+      await typeAtEnd((r) => r.request().method() === 'PATCH' && r.url().endsWith('/page'));
+      whole((await api('GET', `/api/idea-tickets/${made.id}`)).body);
     });
   },
 };

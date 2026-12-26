@@ -15,6 +15,9 @@ describe('a table rule under a line that is no header', () => {
     'Totals | `a|b` | c |\n| - |',
     'Totals | a | b |\r\n| - | - |',
     '🙂 Totals | a | b |\n| - | - |',
+    'Totals | $$xy$$ | `cd|ef` |\n| - |\n\nafter words',
+    'intro\n$$xy$$ | `cd|ef` |\n| - |',
+    '$$xy$$ | `cd|ef` | gh |\n| - |',
   ])('keeps every word of %j whole', (md) => {
     const out = again(md);
     for (const word of md.match(/[\p{L}\p{N}]{2,}|🙂/gu)!) expect(out).toContain(word);
