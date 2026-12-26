@@ -8,7 +8,8 @@
  * backslash escape (CommonMark 2.4: a backslash before ASCII punctuation), or the `&amp;` that keeps a typed `&lt;`
  * from being read as `<`.
  */
-const CODE_OR_ESCAPE = /(`+)(?:(?!\1)[\s\S])+?\1|(\[\[(?:[^\n[\]]|\](?!\]))*\]\])|\\([!-/:-@[-`{-~])|&amp;(?=(?:#\d{1,7}|#[xX][0-9a-fA-F]{1,6}|lt|gt|quot|amp);)/g;
+const CODE_OR_ESCAPE =
+  /(`+)(?:(?!\1)[\s\S])+?\1|(\[\[(?:[^\n[\]]|\](?!\]))*\]\])|\\([!-/:-@[-`{-~])|&amp;(?=(?:#\d{1,7}|#[xX][0-9a-fA-F]{1,6}|lt|gt|quot|amp);)/g;
 
 /**
  * The first place in the private use area that holds nothing of the text: where an escaped character waits while the
