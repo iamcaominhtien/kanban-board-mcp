@@ -50,6 +50,8 @@ Migration `f4a6b8c0d2e4` converts the old ideas once, after saving a copy of the
 - A promoted idea is an ordinary ticket with a small lightbulb. An idea that is Building cannot be archived; ticket Done moves it to Shipped; "Won't do" returns it to Exploring (link cleared, promote again later); deleting the ticket returns it to Ready.
 - Parking needs a date; a parked idea whose date has come returns to the Inbox once. Archiving needs a reason from a short list. Merge can be undone for 10 minutes. Every stage move can be undone (Z in triage).
 - Viewers can add ideas, vote and comment; only members and admins move or edit ideas (`can_edit` on every idea).
+- A comment or log entry is changed by its author, the idea's Owner or a project admin. So only a project admin or the current Owner changes the Owner (`403 owner_only`; `owner_locked` on the idea of someone who may edit it but not this). In a project with no admin who is a person, and for an idea with no project, anyone who may edit the idea changes it.
+- A change of project (the picker, Keep, "No project", undo of a move) is refused (`403 would_take_over`) when somebody else has written on the idea, the person moving it may not set its Owner where it is, and could in the new place (as its admin, or because it has none). From no project, or from a project with no admin, every move stays open. Undoing a move leaves the idea where it is when the project it came from has been deleted.
 - Everything works with AI off.
 
 ## REST API

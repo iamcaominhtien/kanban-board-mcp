@@ -1,12 +1,20 @@
-//! Who may change an idea: the one rule the Idea Space routes and the idea's workspace routes share.
+//! Who may change an idea, its Owner and what others wrote on it: the rules the Idea Space routes and the idea's
+//! workspace routes share.
 
 use kb_db::Session;
-use kb_db::entities::{idea_ticket, member};
+use kb_db::entities::{idea_comment, idea_log_entry, idea_ticket, member, project};
 use kb_db::sea_orm::{ColumnTrait, DbErr, EntityTrait, QueryFilter};
 use kb_doctext::docs_access::{has_access, role_in};
 
 /// What someone who may not change an idea is told.
 pub const IDEA_READ_ONLY: &str = "Only owners and members can change ideas. You can still vote and comment.";
+
+/// What someone who may not change an idea's Owner is told.
+pub const IDEA_OWNER_ONLY: &str = "Only a project admin or the idea's Owner can change the Owner.";
+
+/// What someone is told whose move of an idea would let them change what others wrote on it.
+pub const IDEA_WOULD_TAKE_OVER: &str = "This move would let you change comments or log entries that others wrote. \
+    Ask the idea's Owner or an admin of its project to move it.";
 
 /// The members of a project.
 async fn members_of(session: &Session, project_id: &str) -> Result<Vec<member::Model>, DbErr> {
@@ -32,6 +40,72 @@ pub async fn is_in_project(session: &Session, project_id: &str, actor: &str) -> 
     Ok(members.is_empty() || has_access(&members, actor))
 }
 
+/// Whether `name` is `actor`, without regard to case.
+fn is_same_name(name: Option<&str>, actor: &str) -> bool {
+    name.is_some_and(|name| name.to_lowercase() == actor.to_lowercase())
+}
+
+/// Whether `actor` is the Owner of the idea. Who added it does not count.
+pub fn is_owner(idea: &idea_ticket::Model, actor: &str) -> bool {
+    is_same_name(idea.owner.as_deref(), actor)
+}
+
+/// Whether `actor` may change the Owner of the ideas of a project that somebody else owns, or nobody: its admins. In a
+/// project with no admin who is a person, and for ideas with no project (`None`), anyone may.
+pub async fn may_change_any_owner(session: &Session, project_id: Option<&str>, actor: &str) -> Result<bool, DbErr> {
+    let Some(project_id) = project_id else { return Ok(true) };
+    let members = members_of(session, project_id).await?;
+    let has_admin = members.iter().any(|m| m.role == "admin" && m.kind != "ai");
+    Ok(!has_admin || role_in(&members, actor) == "admin")
+}
+
+/// Whether `actor` may change the Owner of the idea: someone who may edit it and is its Owner or passes
+/// [`may_change_any_owner`].
+pub async fn may_set_owner(session: &Session, idea: &idea_ticket::Model, actor: &str) -> Result<bool, DbErr> {
+    if !may_edit_idea(session, idea, actor).await? {
+        return Ok(false);
+    }
+    Ok(is_owner(idea, actor) || may_change_any_owner(session, idea.project_id.as_deref(), actor).await?)
+}
+
+/// Whether the idea holds a comment or a log entry that `actor` did not write.
+async fn holds_others_words(session: &Session, idea_id: &str, actor: &str) -> Result<bool, DbErr> {
+    let comments = idea_comment::Entity::find().filter(idea_comment::Column::IdeaId.eq(idea_id)).all(session).await?;
+    if comments.iter().any(|c| !is_same_name(c.author.as_deref(), actor)) {
+        return Ok(true);
+    }
+    let entries =
+        idea_log_entry::Entity::find().filter(idea_log_entry::Column::IdeaId.eq(idea_id)).all(session).await?;
+    Ok(entries.iter().any(|e| !is_same_name(e.author.as_deref(), actor)))
+}
+
+/// Whether moving the idea to `project_id` (`None`: out of its project) would give `actor` a way to change what others
+/// wrote on it that they do not have now.
+///
+/// The way is the Owner: whoever may set it may make themselves Owner and then change any words ([`may_change_words`]).
+/// So the move takes over when `actor` is not the Owner, may not set it where the idea is, and may in the new place
+/// ([`may_change_any_owner`]). Their role there does not have to let them edit: in a project with no admin anyone can
+/// give themselves one. False while nobody else has written on the idea, and for a project that does not exist (the
+/// move answers that itself).
+pub async fn move_takes_over_words(
+    session: &Session,
+    idea: &idea_ticket::Model,
+    project_id: Option<&str>,
+    actor: &str,
+) -> Result<bool, DbErr> {
+    if idea.project_id.as_deref() == project_id || is_owner(idea, actor) {
+        return Ok(false);
+    }
+    if let Some(id) = project_id
+        && project::Entity::find_by_id(id).one(session).await?.is_none()
+    {
+        return Ok(false);
+    }
+    Ok(!may_change_any_owner(session, idea.project_id.as_deref(), actor).await?
+        && may_change_any_owner(session, project_id, actor).await?
+        && holds_others_words(session, &idea.id, actor).await?)
+}
+
 /// Whether `actor` may change what `author` wrote on the idea: the author, the idea's owner, or a project owner. An
 /// idea with no project has no project owner, only the board's user.
 pub async fn may_change_words(
@@ -40,8 +114,7 @@ pub async fn may_change_words(
     author: Option<&str>,
     actor: &str,
 ) -> Result<bool, DbErr> {
-    let is_actor = |name: Option<&str>| name.is_some_and(|name| name.to_lowercase() == actor.to_lowercase());
-    if is_actor(author) || is_actor(idea.owner.as_deref()) {
+    if is_same_name(author, actor) || is_owner(idea, actor) {
         return Ok(true);
     }
     let members = match idea.project_id.as_deref() {

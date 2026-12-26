@@ -1637,6 +1637,17 @@ button.is-tcard:focus-visible {
   align-items: center;
   min-height: 30px;
 }
+/* a value that says under itself why it cannot be changed */
+.is-dl dd.is-dd-why {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+}
+/* its label stays beside the value, not halfway down to the reason */
+.is-details dt:has(+ .is-dd-why > .is-muted) {
+  align-self: start;
+  padding-top: 5px;
+}
 .is-matrix-side .is-dl {
   gap: 8px 10px;
   grid-template-columns: 98px 1fr;
