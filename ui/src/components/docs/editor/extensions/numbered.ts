@@ -31,6 +31,13 @@ function asNumbered(item: Item): Item {
   return { ...item, task: true, checked: bare[1] !== ' ', numbered: true, tokens: [empty, ...rest] };
 }
 
+/** A `- ` left at the end of a line of markers alone is read as words when more lines follow: the space goes. */
+function trimMarkerLines(out: string): string {
+  const lines = out.split('\n');
+  for (let i = 0; i < lines.length && /^[ \t]*-(?: +-)*[ \t]*$/.test(lines[i]); i++) lines[i] = lines[i].trimEnd();
+  return lines.join('\n');
+}
+
 /**
  * An item that holds a list starting on its own line (`1. 1. a`, then `2. b` under it) is read as that list: the
  * editor's reader makes one paragraph of its source. A list of one item stays words (`1. 2024. The year`).
@@ -122,7 +129,12 @@ export const NumberedItem = ListItem.extend({
       if (/^[-*+] /.test(out) && under.type === 'table') return out.replace(/^(\S+) (?:[ \t]*\n)+[ \t]*/, '$1 ');
       // `1. ` and nothing else on the line starts no list: code goes under the marker alone, and any other block
       // starts on the marker's line, as it was read
-      return under.type === 'codeBlock' ? out.replace(/^(\S+) (?=\n)/, '$1') : out.replace(/^(\S+) \n+ */, '$1 ');
+      if (under.type === 'codeBlock') return out.replace(/^(\S+) (?=\n)/, '$1');
+      const joined = out.replace(/^(\S+) \n+ */, '$1 ');
+      if (under.type !== 'bulletList') return joined;
+      // bullets inside bullets must not add up to a rule (`- - -`): that one keeps the line under its marker
+      const rule = /^-(?: +-){2,} *(?:\n|$)/.test(joined);
+      return trimMarkerLines(rule ? out.replace(/^(\S+ )\n+/, '$1\n') : joined);
     }
     return out.replace(/^(\S+ )/, `$1[${checked ? 'x' : ' '}] `);
   },

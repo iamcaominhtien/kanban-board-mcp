@@ -29,5 +29,7 @@ export function pastedBlocks(md: string): JSONContent[] {
   const blocks = fitEditor(markdownToDoc(md)).content ?? [];
   // the reader ends a page with an empty line to type on; a paste in the middle of a page must not add one
   const last = blocks[blocks.length - 1];
-  return last?.type === 'paragraph' && !last.content?.length ? blocks.slice(0, -1) : blocks;
+  // after a rule, a picture or a drawing it stays: without it the cursor would select that block
+  const typedInto = !!blocks[blocks.length - 2]?.content;
+  return typedInto && last?.type === 'paragraph' && !last.content?.length ? blocks.slice(0, -1) : blocks;
 }

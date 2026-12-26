@@ -13,3 +13,10 @@ describe('words are kept through saves', () => {
     expect(again(again(again(md)))).toBe(out);
   });
 });
+
+it('gives up on a highlight that never closes without trying every reading of its links', () => {
+  const md = `==${'[a](b) '.repeat(40)}end`;
+  const started = performance.now();
+  expect(again(md)).toContain('end');
+  expect(performance.now() - started).toBeLessThan(5000);
+});

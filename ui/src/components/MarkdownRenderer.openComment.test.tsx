@@ -94,5 +94,7 @@ describe('what was typed stays in sight in a read view (gh-390)', () => {
     const one = docs('==left \\== right==');
     expect(one.querySelector('mark')?.textContent).toBe('left == right');
     expect(docs('a ==h== b and \\$x\\$').querySelector('mark')?.textContent).toBe('h');
+    expect(docs('==a\\===').querySelector('mark')?.textContent).toBe('a=');
+    expect(docs('==\\=== x').querySelector('mark')?.textContent).toBe('=');
   });
 });

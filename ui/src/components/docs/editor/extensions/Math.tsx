@@ -113,17 +113,35 @@ const attrs = () => ({ latex: { default: '' } });
 
 const DISPLAY = /^\$\$[ \t]*\n?([\s\S]+?)\n?[ \t]*\$\$[ \t]*(?:\n|$)/;
 
+/** Whether `c` is white space within a line, as the Rust reader counts it (not every Unicode space). */
+const inLine = (c: string | undefined) => c === ' ' || c === '\t';
+
+/** The last `$$` that ends its line, so that it can close a display formula, or -1. */
+function lastClosing(src: string): number {
+  for (let at = src.lastIndexOf('$$'); at >= 0; at = at > 0 ? src.lastIndexOf('$$', at - 1) : -1) {
+    let k = at + 2;
+    while (inLine(src[k])) k++;
+    if (k === src.length || src[k] === '\n') return at;
+  }
+  return -1;
+}
+
 /**
  * Where a display formula cuts a paragraph: `$$` that closes on the same line, or that opens a line of its own. `$$`
  * among words cut the line apart. The Rust reader does the same.
  */
 function mathStart(src: string): number {
+  let close: number | null = null; // looked for once, and only when a line starts with `$$`
   for (let i = src.indexOf('$$'); i >= 0; i = src.indexOf('$$', i + 1)) {
-    const end = src.indexOf('\n', i);
-    const line = src.slice(i, end < 0 ? src.length : end).trimEnd();
-    if (line.length >= 5 && line.endsWith('$$')) return i;
+    const newline = src.indexOf('\n', i);
+    let end = newline < 0 ? src.length : newline;
+    while (inLine(src[end - 1])) end--;
+    if (end - i >= 5 && src.startsWith('$$', end - 2)) return i;
     // `src` begins one character into its line, so a blank start of it counts as the start of a line
-    if (src.slice(src.lastIndexOf('\n', i) + 1, i).trim() === '' && DISPLAY.test(src.slice(i))) return i;
+    let before = i - 1;
+    while (inLine(src[before])) before--;
+    // `DISPLAY` matches here exactly when a closing `$$` stands at least one character further on
+    if ((before < 0 || src[before] === '\n') && (close ??= lastClosing(src)) >= i + 3) return i;
   }
   return -1;
 }

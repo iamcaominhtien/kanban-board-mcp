@@ -34,6 +34,15 @@ fn s(c: &[char]) -> String {
     c.iter().collect()
 }
 
+/// The length of the `](…)` of a link at the start of `c`, with no space, bracket or backslash in its address.
+fn address(c: &[char]) -> Option<usize> {
+    if !c.starts_with(&[']', '(']) {
+        return None;
+    }
+    let end = 2 + c[2..].iter().position(|&x| matches!(x, '(' | ')' | '\\') || is_space(x))?;
+    (c[end] == ')').then_some(end + 1)
+}
+
 /// The inline lexer state of one document.
 pub struct InlineLexer<'a> {
     links: &'a HashMap<String, (String, Option<String>, usize)>,
@@ -402,20 +411,29 @@ impl<'a> InlineLexer<'a> {
                 return Some((len, tok));
             }
         }
-        // highlight: ^==((?:\\==?|\\[^=]|[^=\\])+)==, the UI's `HIGHLIGHT`
+        // highlight: ^==((?:\\==?|\\[^=]|\]\([^()\s\\]*\)|[^=\\])+)==, the UI's `HIGHLIGHT`
         if c[p] == '=' && c.get(p + 1) == Some(&'=') {
             // an escaped `=`, and the one right after it, closes nothing
+            let closes = |at: usize| c.get(at) == Some(&'=') && c.get(at + 1) == Some(&'=');
+            // where the pattern gives that second `=` back: the last `\===`, whose last two signs can close
+            let mut given_back = None;
             let mut j = p + 2;
             while j < c.len() && c[j] != '=' {
                 if c[j] != '\\' {
-                    j += 1;
-                } else if c.get(j + 1) == Some(&'=') {
-                    j += if c.get(j + 2) == Some(&'=') { 3 } else { 2 };
+                    j += address(&c[j..]).unwrap_or(1);
+                } else if c.get(j + 1) != Some(&'=') {
+                    j += 2;
+                } else if c.get(j + 2) == Some(&'=') {
+                    if closes(j + 2) {
+                        given_back = Some(j + 2);
+                    }
+                    j += 3;
                 } else {
                     j += 2;
                 }
             }
-            if j > p + 2 && c.get(j) == Some(&'=') && c.get(j + 1) == Some(&'=') {
+            let end = if j > p + 2 && closes(j) { Some(j) } else { given_back };
+            if let Some(j) = end {
                 let inner: String = s(&c[p + 2..j]);
                 let inner = crate::chars::trim(&inner).to_string();
                 let toks = self.tokens(&inner);

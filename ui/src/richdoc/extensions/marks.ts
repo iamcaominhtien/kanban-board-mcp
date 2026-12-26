@@ -84,8 +84,12 @@ export const TextStyle = Mark.create({
   },
 });
 
-/** `==text==` with no `=` in the text but an escaped one, which closes nothing: the writers put `\=` for a typed `=`. */
-const HIGHLIGHT = /^==((?:\\==?|\\[^=]|[^=\\])+)==/;
+/**
+ * `==text==` with no `=` in the text but an escaped one, which closes nothing (the writers put `\=` for a typed `=`),
+ * or one in the address of a link, `](…)`.
+ */
+// (a `]` can be read one way only, or a line with many links and no closing `==` is tried every way)
+const HIGHLIGHT = /^==((?:\\==?|\\[^=]|\]\([^()\s\\]*\)|\](?!\([^()\s\\]*\))|[^=\\\]])+)==/;
 
 /**
  * The highlight with a colour (format 1): a palette name or `#rrggbb` in `data-color`, `null` for the default yellow.

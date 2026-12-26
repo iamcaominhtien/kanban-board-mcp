@@ -201,7 +201,7 @@ interface PlacedNode {
   type: string;
   value?: string;
   data?: { literal?: boolean };
-  position?: { start: { offset?: number }; end?: { offset?: number } };
+  position?: { start: { line?: number; offset?: number }; end?: { line?: number; offset?: number } };
   children?: PlacedNode[];
 }
 
@@ -235,8 +235,20 @@ function showWordsAfterComments(node: PlacedNode, parse: (part: string) => Place
     const comments = LEADING_COMMENTS.exec(value)?.[0];
     const words = comments ? value.slice(comments.length).trim() : '';
     // another tag after the comment stays HTML, as typed
-    return words && !words.startsWith('<') ? (parse(words).children ?? []) : [child];
+    if (!words || words.startsWith('<')) return [child];
+    const read = parse(words).children ?? [];
+    // the words were read on their own, from line 1: what changed is marked by the line they have on the page
+    const above = value.slice(0, value.indexOf(words, comments!.length)).split('\n').length - 1;
+    for (const part of read) moveDown(part, (child.position?.start.line ?? 1) - 1 + above);
+    return read;
   });
+}
+
+function moveDown(node: PlacedNode, lines: number): void {
+  const { start, end } = node.position ?? {};
+  if (start?.line != null) start.line += lines;
+  if (end?.line != null) end.line += lines;
+  node.children?.forEach((child) => moveDown(child, lines));
 }
 
 /** Sets each `\=` apart as its own literal text, so a highlight is never made of a sign that was escaped. */
@@ -252,7 +264,9 @@ function keepEscapedEquals(node: PlacedNode, source: string): void {
     // `=` of a typed pair, so the one right after an escaped one is words too
     const found = [...raw.matchAll(/(\\*)=/g)];
     const odd = found.map((m) => m[1].length % 2 === 1);
-    const escaped = odd.map((own, i) => own || (odd[i - 1] === true && found[i][1] === ''));
+    // except in `\===`, where the two after the escaped one close a highlight
+    const closes = (at: number) => raw[at + 1] === '=' && raw[at + 2] !== '=';
+    const escaped = odd.map((own, i) => own || (odd[i - 1] === true && found[i][1] === '' && !closes(found[i].index)));
     const parts = (child.value ?? '').split('=');
     if (parts.length - 1 !== escaped.length) return [child];
     const out: PlacedNode[] = [];

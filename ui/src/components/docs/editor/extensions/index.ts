@@ -112,9 +112,13 @@ writer.encodeTextForMarkdown = function (this: unknown, text, node, parent) {
   const block = parent?.content ?? [node];
   const typed = block.map((n) => (isCode(n) ? ' ' : (n.text ?? ''))).join('');
   const has = (n: JSONContent, type: string) => !!n.marks?.some((m) => m.type === type);
-  const last = block.map((n) => has(n, 'highlight')).lastIndexOf(true);
-  const words = block.slice(0, Math.max(last, 0)).filter((n) => !isCode(n) && !has(n, 'highlight'));
-  const around = { linked: has(node, 'link'), beforeHighlight: words.some((n) => n.text?.includes('==')) };
+  // the whole block is looked at for each of its texts, so only when it holds a `==` at all
+  const beforeHighlight = () => {
+    const last = block.map((n) => has(n, 'highlight')).lastIndexOf(true);
+    const words = block.slice(0, Math.max(last, 0)).filter((n) => !isCode(n) && !has(n, 'highlight'));
+    return words.some((n) => n.text?.includes('=='));
+  };
+  const around = { linked: has(node, 'link'), beforeHighlight: typed.includes('==') && beforeHighlight() };
   const kept = keepTypedSigns(out, typed, around);
   return has(node, 'highlight') ? escapeHighlighted(kept) : kept;
 };

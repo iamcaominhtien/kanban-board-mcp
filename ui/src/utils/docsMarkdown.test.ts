@@ -1,4 +1,6 @@
-import { remarkDocs } from './docsMarkdown';
+import remarkParse from 'remark-parse';
+import { unified } from 'unified';
+import { remarkDocs, remarkOpenCommentStaysWords } from './docsMarkdown';
 import { describe, expect, it } from 'vitest';
 import { internalPageLink, isDetectedTicket, linkifyDocs, pageRefKey, parseDocRef, REF_SCHEME } from './docsMarkdown';
 
@@ -93,5 +95,16 @@ describe('a callout title when it is read (gh-428)', () => {
 describe('internalPageLink: files of the board (gh-428)', () => {
   it('does not take a workspace file for a page', () => {
     expect(internalPageLink('/tickets/KAN-1/workspace/file?path=a.md')).toBeNull();
+  });
+});
+
+describe('words on the line of a comment', () => {
+  it('keep their own line of the page', () => {
+    const run = unified().use(remarkParse).use(remarkOpenCommentStaysWords);
+    const source = 'one\n\n<!-- c --> two';
+    const tree = run.runSync(run.parse(source), source) as unknown as {
+      children: { position?: { start: { line: number } } }[];
+    };
+    expect(tree.children.map((node) => node.position?.start.line)).toEqual([1, 3]);
   });
 });

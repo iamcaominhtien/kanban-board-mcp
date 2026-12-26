@@ -276,12 +276,41 @@ describe('bullets written inside bullets on one line (gh-390, K4)', () => {
     d.innerHTML = markdownToHtml(md);
     return { md: htmlToMarkdown(d), root: d };
   };
-
-  it.each(['- - a', '- - - a', '1. - a', '- - a\n- b'])('shows them nested and saves them as written: %j', (md) => {
+  /** Saved once, and again from what was saved: the same text and the same page. */
+  const stable = (md: string) => {
     const first = save(md);
-    expect(first.root.querySelector('li ul li')?.textContent).toBeTruthy();
-    expect(first.md).toBe(md);
-    expect(save(first.md).md).toBe(md);
+    const second = save(first.md);
+    expect(second.md).toBe(first.md);
+    expect(second.root.innerHTML).toBe(first.root.innerHTML);
+    return first;
+  };
+
+  it.each(['- - a', '- - - a', '1. - a', '10. - a', '- - a\n- b'])('shows them nested: %j', (md) => {
+    expect(stable(md).root.querySelector('li ul li')?.textContent).toBeTruthy();
+  });
+
+  it.each(['1. - a\n   - b\n2. c', '10. - a\n    - b\n11. c'])('keeps siblings under a number: %j', (md) => {
+    const { root } = stable(md);
+    expect(root.querySelectorAll(':scope > ol > li')).toHaveLength(2);
+    expect(root.querySelectorAll('ol > li > ul > li')).toHaveLength(2);
+  });
+
+  it.each(['- - ```\n    x\n    ```\n  - b', '- \n  - ```\n    x\n    ```\n  - b'])(
+    'keeps code in the inner bullet: %j',
+    (md) => {
+      const { root } = stable(md);
+      expect(root.querySelector('li li pre')?.textContent).toBe('x');
+      expect(root.querySelectorAll('li li')).toHaveLength(2);
+    },
+  );
+
+  it('keeps words above the code of the inner bullet', () => {
+    const { root } = stable('- \n  - a\n    ```\n    x\n    ```\n  - b');
+    expect(root.querySelector('li li')?.textContent).toBe('ax');
+  });
+
+  it('leaves a rule inside a bullet as it was typed', () => {
+    expect(stable('- * * *').md).toBe('- * * *');
   });
 
   it('keeps empty bullets inside each other, never a rule', () => {

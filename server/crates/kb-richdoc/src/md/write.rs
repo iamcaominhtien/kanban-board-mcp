@@ -784,10 +784,13 @@ impl Writer {
         let block = parent.and_then(|p| p["content"].as_array()).map_or(std::slice::from_ref(node), Vec::as_slice);
         let typed: String =
             block.iter().map(|n| if is_code(n) { " " } else { n["text"].as_str().unwrap_or("") }).collect();
-        let last = block.iter().rposition(|n| has_mark(n, "highlight")).unwrap_or(0);
-        let before_highlight = block[..last]
-            .iter()
-            .any(|n| !is_code(n) && !has_mark(n, "highlight") && n["text"].as_str().is_some_and(|t| t.contains("==")));
+        // the whole block is looked at for each of its texts, so only when it holds a `==` at all
+        let before_highlight = typed.contains("==") && {
+            let last = block.iter().rposition(|n| has_mark(n, "highlight")).unwrap_or(0);
+            block[..last].iter().any(|n| {
+                !is_code(n) && !has_mark(n, "highlight") && n["text"].as_str().is_some_and(|t| t.contains("=="))
+            })
+        };
         let around = TypedAround { linked: has_mark(node, "link"), before_highlight };
         highlighted(keep_typed_signs(escape_markdown_text(&enc), &typed, around))
     }
@@ -1243,7 +1246,9 @@ impl Writer {
         for (k, ch) in rest.iter().enumerate() {
             let body = self.render(ch, Some(node), k + 1, level);
             let indented = body.split('\n').map(|l| format!("{indent}{l}")).collect::<Vec<_>>().join("\n");
-            if k == 0 && on_the_line {
+            // bullets inside bullets must not add up to a rule (`- - -`): that one keeps the line under its marker
+            let rule = ty(ch) == "bulletList" && draws_rule(&out, &indented);
+            if k == 0 && on_the_line && !rule {
                 // the empty bullet of the annotated flavour has no space yet: `-![a](…)` would start no list
                 if !out.ends_with(' ') {
                     out.push(' ');
@@ -1258,7 +1263,7 @@ impl Writer {
             }
             out.push_str(&indented);
         }
-        out
+        if under == Some("bulletList") { trim_marker_lines(&out) } else { out }
     }
 
     /// `renderTableToMarkdown` (the editor's GFM table).
@@ -1602,6 +1607,23 @@ pub fn compact_markdown(md: &str) -> String {
         }
     }
     out.join("\n")
+}
+
+/// Drops the space at the end of the first lines when they hold markers alone: with more lines after them, `- ` is
+/// read as words.
+fn trim_marker_lines(out: &str) -> String {
+    let mut markers = true;
+    let lines = out.split('\n').map(|line| {
+        markers &= line.contains('-') && line.chars().all(|c| c == '-' || is_space(c));
+        if markers { line.trim_end_matches(is_space) } else { line }
+    });
+    lines.collect::<Vec<_>>().join("\n")
+}
+
+/// Whether the marker `out` and the first line of what goes under it would read as a rule, written on one line.
+fn draws_rule(out: &str, under: &str) -> bool {
+    let line = out.chars().chain(under.lines().next().unwrap_or("").chars()).filter(|c| !is_space(*c));
+    line.clone().count() >= 3 && line.clone().all(|c| c == '-')
 }
 
 /// The fence a line may open or close: its character, how many of them, and whether nothing but space follows. A

@@ -39,4 +39,8 @@ describe('pastedBlocks', () => {
     expect(pastedBlocks('- a\n- b').map((block) => block.type)).toEqual(['bulletList']);
     expect(pastedBlocks('```\nx\n```\n').map((block) => block.type)).toEqual(['codeBlock']);
   });
+
+  it('keeps a line to type on after a rule', () => {
+    expect(pastedBlocks('---\n\n').map((block) => block.type)).toEqual(['horizontalRule', 'paragraph']);
+  });
 });

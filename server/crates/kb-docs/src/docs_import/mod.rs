@@ -106,6 +106,7 @@ pub fn first_h1(body: &str) -> (Option<String>, String) {
     // the mark and length of the open fence
     let mut fence: Option<(char, usize)> = None;
     let mut in_comment = false;
+    let last_close = lines.iter().rposition(|line| line.contains("-->"));
     for (i, line) in lines.iter().enumerate() {
         let start = pytext::strip(line);
         if in_comment {
@@ -128,9 +129,9 @@ pub fn first_h1(body: &str) -> (Option<String>, String) {
                 continue;
             }
         }
-        if let Some(open) = start.strip_prefix("<!--") {
-            // a comment that never closes is typed words and hides nothing
-            in_comment = !open.contains("-->") && lines[i + 1..].iter().any(|later| later.contains("-->"));
+        if start.starts_with("<!--") {
+            // `<!-->` is whole; a comment that never closes is typed words and hides nothing
+            in_comment = !start[2..].contains("-->") && last_close.is_some_and(|last| last > i);
             continue;
         }
         if let Some(m) = heading_match(line) {
@@ -304,12 +305,13 @@ mod tests {
         for (before, after) in [
             ("````\n```\n````\n", ""),
             ("<!-- one line -->\n", ""),
+            ("<!-->\n", "<!-- x -->\n"),
             ("<!-- never closed\n", ""),
             ("```inline```\n", ""),
         ] {
             let (title, rest) = first_h1(&format!("{before}# Title\n\n{after}text"));
             assert_eq!(title.as_deref(), Some("Title"), "{before:?}");
-            assert_eq!(rest, format!("{before}text"));
+            assert_eq!(rest, format!("{before}{after}text"));
         }
     }
 }

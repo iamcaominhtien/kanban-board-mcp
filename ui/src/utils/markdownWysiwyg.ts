@@ -533,13 +533,7 @@ function renderListLevel(items: ListItem[], state: { i: number }, indent: number
       liAttr = ' data-task="1"';
       inner = `<input type="checkbox" contenteditable="false"${checked ? ' checked' : ''}> ${formatInlineMarkdown(words)}`;
     } else {
-      // `- - a` is a bullet inside a bullet (CommonMark), written on one line
-      const nested = /^[-*+][ \t]+(.*)$/.exec(item.text);
-      if (nested) {
-        const column = indent + 2;
-        items.splice(state.i, 0, { indent: column, ordered: false, text: nested[1], number: 1, column: column + 2 });
-      }
-      inner = nested ? '' : formatInlineMarkdown(item.text);
+      inner = formatInlineMarkdown(item.text);
     }
     inner += item.code ?? '';
     if (state.i < items.length && items[state.i].indent > indent) {
@@ -764,11 +758,22 @@ export function markdownToHtml(md: string): string {
           column: indentWidth(m[1]) + m[2].length + 1,
         };
         items.push(item);
-        const opened = ITEM_FENCE.exec(m[3]);
-        const block = opened ? itemCode(lines, i, opened[2], item.column) : null;
+        // `- - a` is a bullet inside a bullet (CommonMark); `- * * *` holds a rule and stays words
+        let inner = item;
+        let nested: RegExpExecArray | null;
+        while ((nested = /^[-*+][ \t]+(.*)$/.exec(inner.text)) && !HR_RE.test(inner.text)) {
+          const column = inner.column + inner.text.length - nested[1].length;
+          const child: ListItem = { indent: inner.column, ordered: false, text: nested[1], number: 1, column };
+          inner.text = '';
+          items.push(child);
+          inner = child;
+        }
+        // code that opens on the marker line belongs to the innermost item
+        const opened = ITEM_FENCE.exec(inner.text);
+        const block = opened ? itemCode(lines, i, opened[2], inner.column) : null;
         if (opened && block) {
-          item.text = opened[1] ?? '';
-          item.code = codeHtml(opened[3], block.code);
+          inner.text = opened[1] ?? '';
+          inner.code = codeHtml(opened[3], block.code);
           i = block.end;
         }
         i++;
@@ -963,17 +968,12 @@ export function htmlToMarkdown(root: HTMLElement): string {
       // with no words and no box the block opens on the item's own line
       // and a box needs words to be a box in the read view (GFM), so an invisible one stands for them
       const first = text || (!code.length ? '' : task ? '&nbsp;' : (code.shift() ?? ''));
-      const own = lines.push(`${indent}${prefix}${first}`) - 1;
+      lines.push(`${indent}${prefix}${first}`);
       lines.push(...code.map((line) => (line ? inset + line : line)));
       for (const child of Array.from(li.children)) {
         if (/^(ul|ol)$/i.test(child.tagName)) {
           const nested = serializeList(child as HTMLElement, indent + ' '.repeat(marker.length));
-          if (!nested) continue;
-          // a bullet with no words takes its first nested bullet on its own line, unless that would draw a rule
-          const joined = lines[own] + nested.trimStart();
-          const bare = !first && !task && !code.length && lines.length === own + 1;
-          if (bare && /^\s*[-*+] /.test(nested) && !HR_RE.test(joined.split('\n')[0])) lines[own] = joined;
-          else lines.push(nested);
+          if (nested) lines.push(nested);
         }
       }
     }

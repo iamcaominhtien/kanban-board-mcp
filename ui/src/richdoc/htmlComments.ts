@@ -207,7 +207,8 @@ export function hideComments(md: string): { md: string; restore: (doc: JSONConte
     }
     if (md.startsWith('<!--', i) && i + 4 <= lastClose) {
       const close = md.indexOf('-->', i + 4);
-      if (close >= 0 && !/\n[ \t>]*\n/.test(md.slice(i, close))) {
+      // one comment does not reach over a line that starts another: that line is a block of its own
+      if (close >= 0 && !/\n[ \t>]*\n|\n(?:[ \t]*>)*[ \t]{0,3}<!--/.test(md.slice(i, close))) {
         take(i, close + 3, false);
         i = close + 3;
         continue;
