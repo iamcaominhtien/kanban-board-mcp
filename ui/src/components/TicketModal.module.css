@@ -422,6 +422,27 @@
   box-sizing: border-box;
 }
 
+.unsavedTitle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 13px;
+  color: var(--color-text-pri);
+  overflow-wrap: anywhere;
+}
+
+.unsavedTitle button {
+  border: 1px solid currentcolor;
+  border-radius: 6px;
+  padding: 4px 10px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
 .tagsRow {
   display: flex;
   align-items: center;

@@ -340,6 +340,8 @@ function TicketModalInner({
 
   const [title, setTitle] = useState(ticket?.title ?? '');
   const [isEditingTitle, setIsEditingTitle] = useState(false);
+  // the words of a title that is not saved yet: they stay on screen while the save fails or waits for the network
+  const [unsavedTitle, setUnsavedTitle] = useState<{ ticketId: string; value: string; failed: boolean } | null>(null);
   const titleHeadingRef = useRef<HTMLHeadingElement>(null);
   const titleFocusBack = useRef(false);
   useEffect(() => {
@@ -642,11 +644,36 @@ function TicketModalInner({
     );
   }
 
+  function saveTitle(value: string) {
+    if (!ticket) return;
+    const ticketId = ticket.id;
+    setUnsavedTitle({ ticketId, value, failed: false });
+    // only the latest words are followed: an older save that ends later must not clear or restore them
+    const only = (next: { ticketId: string; value: string; failed: boolean } | null) =>
+      setUnsavedTitle((now) => (now?.ticketId === ticketId && now.value === value ? next : now));
+    updateTicketMutation.mutate(
+      { ticketId, data: { title: value } },
+      {
+        onSuccess: () => only(null),
+        onError: (err) => {
+          toast.error("Couldn't save changes", extractError(err));
+          only({ ticketId, value, failed: true });
+        },
+      },
+    );
+  }
+
+  const unsaved = unsavedTitle && unsavedTitle.ticketId === ticket?.id ? unsavedTitle : null;
+
+  function startTitleEdit() {
+    setTitle(unsaved?.value ?? ticket?.title ?? '');
+    setIsEditingTitle(true);
+  }
+
   function handleTitleBlur() {
     setIsEditingTitle(false);
-    if (title.trim() && title.trim() !== ticket?.title) {
-      autoSaveField('title', title.trim());
-    }
+    if (title.trim() && title.trim() !== ticket?.title) saveTitle(title.trim());
+    else setUnsavedTitle(null); // the saved title was typed back: nothing waits
   }
 
   const [closeConfirmStatus, setCloseConfirmStatus] = useState<'done' | 'wont_do' | null>(null);
@@ -2075,20 +2102,46 @@ function TicketModalInner({
                             <h2
                               ref={titleHeadingRef}
                               className={styles.titleText}
-                              onClick={() => setIsEditingTitle(true)}
+                              onClick={startTitleEdit}
                               // keyboard: Enter or F2 edits the title (focus returns here when the edit ends)
                               tabIndex={0}
                               onKeyDown={(e) => {
                                 if (e.key === 'Enter' || e.key === 'F2') {
                                   e.preventDefault();
                                   titleFocusBack.current = true;
-                                  setIsEditingTitle(true);
+                                  startTitleEdit();
                                 }
                               }}
                               title="Click to edit"
                             >
                               {ticket.title}
                             </h2>
+                          )}
+
+                          {unsaved && !isEditingTitle && (unsaved.failed || !online) && (
+                            <p className={styles.unsavedTitle} role="status">
+                              <span>
+                                {unsaved.failed
+                                  ? `New title not saved: ${unsaved.value}`
+                                  : `New title is saved when you're back online: ${unsaved.value}`}
+                              </span>
+                              {unsaved.failed && (
+                                <>
+                                  <button type="button" onClick={() => saveTitle(unsaved.value)}>
+                                    Save again
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setUnsavedTitle(null);
+                                      setTitle(ticket.title);
+                                    }}
+                                  >
+                                    Discard
+                                  </button>
+                                </>
+                              )}
+                            </p>
                           )}
 
                           <div className={styles.tagsRow}>

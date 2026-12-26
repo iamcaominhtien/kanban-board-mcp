@@ -17,6 +17,18 @@ export default {
       await createTicket(s, { title: 'Tidy the repo', type: 'Chore' });
       for (const k of ['ALP-1', 'ALP-2', 'ALP-3', 'ALP-4']) await card(p, k).waitFor();
     });
+    await s.step('a New Ticket cancelled while offline is never sent', async () => {
+      await p.getByRole('button', { name: 'New Ticket' }).click();
+      await p.getByPlaceholder('Ticket title…').fill('Offline ghost');
+      await p.context().setOffline(true);
+      await p.getByRole('button', { name: 'Create Ticket' }).click();
+      await s.settle(1000);
+      await p.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await p.getByRole('button', { name: 'Create Ticket' }).waitFor({ state: 'detached' });
+      await p.context().setOffline(false);
+      await s.settle(3000);
+      if (await p.getByText('Offline ghost').count()) throw new Error('the cancelled ticket was created');
+    }, { expectConsole: true });
     await s.step('open ticket ALP-1', async () => {
       await openTicket(s, 'ALP-1');
       await dlg().getByRole('heading', { name: 'Plan the release', level: 2 }).waitFor();
@@ -28,6 +40,26 @@ export default {
       await input.press('Enter');
       await dlg().getByRole('heading', { name: 'Plan the 2030 release', level: 2 }).waitFor();
     });
+    await s.step('a title whose save fails stays on screen and can be saved again', async () => {
+      const fail = (route) =>
+        route.request().method() === 'PATCH' || route.request().method() === 'PUT'
+          ? route.fulfill({ status: 500, contentType: 'application/json', body: '{"detail":"boom"}' })
+          : route.continue();
+      await p.route('**/tickets/ALP-1*', fail);
+      await dlg().getByRole('heading', { name: 'Plan the 2030 release', level: 2 }).click();
+      const input = dlg().locator('input[class*="titleInputEdit"]');
+      await input.fill('New words QA');
+      await input.press('Enter');
+      await dlg().getByText('New title not saved: New words QA').waitFor();
+      await p.unroute('**/tickets/ALP-1*', fail);
+      await dlg().getByRole('button', { name: 'Save again' }).click();
+      await dlg().getByRole('heading', { name: 'New words QA', level: 2 }).waitFor();
+      await dlg().getByText('New title not saved').waitFor({ state: 'detached' });
+      await dlg().getByRole('heading', { name: 'New words QA', level: 2 }).click();
+      await input.fill('Plan the 2030 release');
+      await input.press('Enter');
+      await dlg().getByRole('heading', { name: 'Plan the 2030 release', level: 2 }).waitFor();
+    }, { expectConsole: true });
     await s.step('edit the description in Markdown', async () => {
       await dlg().getByRole('button', { name: 'Edit description' }).click();
       const ed = dlg().locator('[contenteditable="true"]').first();
