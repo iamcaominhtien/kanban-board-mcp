@@ -42,6 +42,25 @@ const STARTS_BLOCK =
 /** The line under a table's header. A run of spaces can be read one way only, or a long line takes forever. */
 const TABLE_RULE = /^(?:[ \t]*>)*[ \t]*(?:\|[ \t]*)?:?-+:?[ \t]*(?:\|[ \t]*(?:(?::-*:?|-+:?)[ \t]*)?)*$/;
 
+/** `text` up to its last `-->`: what may hold whole comments. Searching further is quadratic in open ones. */
+const closedPart = (text: string) => {
+  const at = text.lastIndexOf('-->');
+  return at < 0 ? '' : text.slice(0, at + 3);
+};
+/** `<!--` with no `-->` after it, as the reader is given it: words, which `marked` need not search the page for. */
+const OPEN = '<!\uE000--';
+const hideOpen = (md: string) => {
+  const at = closedPart(md).length;
+  return md.slice(0, at) + md.slice(at).split('<!--').join(OPEN);
+};
+
+/** Whether an odd number of backslashes stands before `at`. */
+function escaped(text: string, at: number): boolean {
+  let n = 0;
+  while (text[at - n - 1] === '\\') n += 1;
+  return n % 2 === 1;
+}
+
 /** Whether a comment has words in it; an empty one only separates two lists. */
 const saysSomething = (comment: string) => comment.slice(4, -3).trim() !== '';
 
@@ -129,15 +148,17 @@ export function hideComments(md: string): { md: string; restore: (doc: JSONConte
     const next = md.slice(end + 1, lineEnd(end + 1));
     return !later.some((line) => STARTS_BLOCK.test(line.replace(quoted, ''))) && !TABLE_RULE.test(next);
   };
+  // where the last comment can end: a `<!--` after it is open, known without reading to the end for each
+  const lastClose = md.lastIndexOf('-->');
   /**
    * Holds the comments in what is passed over as code, over several lines too. Real code gets them back as they
    * stand; and what was taken for code wrongly loses nothing.
    */
   const passOver = (from: number, to: number) => {
-    for (const m of md.slice(from, to).matchAll(COMMENT)) {
+    for (const m of closedPart(md.slice(from, to)).matchAll(COMMENT)) {
       const start = from + m.index;
       if (m[0].includes('\n') && !withinParagraph(start, m[0])) continue;
-      if (start >= done && !/(?<!\\)(?:\\\\)*\\$/.test(md.slice(0, start))) take(start, start + m[0].length, false);
+      if (start >= done && !escaped(md, start)) take(start, start + m[0].length, false);
     }
   };
   let i = 0;
@@ -160,7 +181,7 @@ export function hideComments(md: string): { md: string; restore: (doc: JSONConte
       }
       if (rest.startsWith('<!--')) {
         const start = i + line.length - rest.length;
-        const close = md.indexOf('-->', start + 4);
+        const close = start + 4 > lastClose ? -1 : md.indexOf('-->', start + 4);
         if (close >= 0) {
           take(start, close + 3, true);
           i = close + 3;
@@ -184,7 +205,7 @@ export function hideComments(md: string): { md: string; restore: (doc: JSONConte
       i = end;
       continue;
     }
-    if (md.startsWith('<!--', i)) {
+    if (md.startsWith('<!--', i) && i + 4 <= lastClose) {
       const close = md.indexOf('-->', i + 4);
       if (close >= 0 && !/\n[ \t>]*\n/.test(md.slice(i, close))) {
         take(i, close + 3, false);
@@ -197,16 +218,19 @@ export function hideComments(md: string): { md: string; restore: (doc: JSONConte
   const back = (value: unknown, code = false): unknown => {
     // a code span reads its line breaks as spaces, so a comment that is code does too
     if (typeof value === 'string')
-      return value.replace(
-        HIDDEN,
-        (all, n) => (code ? found[Number(n)]?.replace(/\n/g, ' ') : found[Number(n)]) ?? all,
-      );
+      return value
+        .split(OPEN)
+        .join('<!--')
+        .replace(HIDDEN, (all, n) => (code ? found[Number(n)]?.replace(/\n/g, ' ') : found[Number(n)]) ?? all);
     if (Array.isArray(value)) return value.map((v) => back(v, code));
     if (!value || typeof value !== 'object') return value;
     const inCode = !!(value as JSONContent).marks?.some((m) => m.type === 'code');
     return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, back(v, inCode)]));
   };
-  return { md: out + upTo(md.length), restore: (doc) => (found.length ? (back(doc) as JSONContent) : doc) };
+  const read = out + upTo(md.length);
+  const given = hideOpen(read);
+  const changed = () => found.length > 0 || given !== read;
+  return { md: given, restore: (doc) => (changed() ? (back(doc) as JSONContent) : doc) };
 }
 
 /**
@@ -221,10 +245,12 @@ export function holdComments(doc: JSONContent): { doc: JSONContent; restore: (md
     if (node.type === 'codeBlock') return node;
     if (node.text !== undefined) {
       if (node.marks?.some((m) => m.type === 'code')) return node;
-      const text = node.text.replace(COMMENT, (c) =>
-        // in a table a `|` of a cell is written `\|`
-        saysSomething(c) ? hidden(found.push(inCell ? c.split('|').join('\\|') : c) - 1) : c,
-      );
+      const closed = closedPart(node.text);
+      const text =
+        closed.replace(COMMENT, (c) =>
+          // in a table a `|` of a cell is written `\|`
+          saysSomething(c) ? hidden(found.push(inCell ? c.split('|').join('\\|') : c) - 1) : c,
+        ) + node.text.slice(closed.length);
       return text === node.text ? node : { ...node, text };
     }
     if (!node.content) return node;

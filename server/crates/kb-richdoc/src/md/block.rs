@@ -598,6 +598,7 @@ impl Lexer {
         }
         self.depth += 1;
         let mut src = src;
+        let mut starts = Starts::default();
         while !src.is_empty() {
             if let Some(tok) = self.extension_block(src) {
                 let n = tok.raw().len().min(src.len());
@@ -701,7 +702,7 @@ impl Lexer {
                 continue;
             }
             // paragraph, clipped where a block extension could start
-            let cut = start_block(src).map_or(src, |i| &src[..i]);
+            let cut = start_block(src, &mut starts).map_or(src, |i| &src[..i]);
             if self.top {
                 if let Some(n) = paragraph_len(cut, paragraph_interrupt) {
                     let raw = &cut[..n];
@@ -1975,6 +1976,21 @@ fn gfm_table(src: &str) -> Option<Block> {
     let lead = spaces(header_line, usize::MAX);
     let cap1 = &header_line[lead..];
     let cap2 = &src[astart..aend];
+    // settled before the rows are walked: every paragraph of a long run of broken rows asks
+    if !cap2.contains([':', '|']) {
+        return None;
+    }
+    let headers = split_cells(cap1, None);
+    let mut a = cap2;
+    a = a.strip_prefix('|').unwrap_or(a);
+    let a = {
+        let t = a.trim_end_matches(' ');
+        t.strip_suffix('|').unwrap_or(a)
+    };
+    let aligns: Vec<&str> = a.split('|').collect();
+    if headers.len() != aligns.len() {
+        return None;
+    }
     let mut end = aend;
     let mut rows_text = "";
     if end < src.len() {
@@ -1996,20 +2012,6 @@ fn gfm_table(src: &str) -> Option<Block> {
         }
         rows_text = &src[rows_start..p];
         end = p + src[p..].bytes().take_while(|b| *b == b'\n').count();
-    }
-    if !cap2.contains([':', '|']) {
-        return None;
-    }
-    let headers = split_cells(cap1, None);
-    let mut a = cap2;
-    a = a.strip_prefix('|').unwrap_or(a);
-    let a = {
-        let t = a.trim_end_matches(' ');
-        t.strip_suffix('|').unwrap_or(a)
-    };
-    let aligns: Vec<&str> = a.split('|').collect();
-    if headers.len() != aligns.len() {
-        return None;
     }
     let align = aligns
         .iter()
@@ -2121,8 +2123,51 @@ fn lheading_interrupt(s: &str) -> bool {
 
 // ---------------------------------------------------------------- the editor's block tokenizers
 
+/// Where the next block starts were found in the text a block loop reads, as distances from its end: each paragraph
+/// asks, and a search through all that follows every time made a long run of lines quadratic. `None` is not searched
+/// yet; `Some(0)` is nowhere.
+#[derive(Default)]
+struct Starts {
+    math: Option<usize>,
+    head: Option<usize>,
+}
+
+/// The first match `find` gives in `temp`, a suffix of the loop's text, taken from `cached` while it is still ahead.
+fn next_start(cached: &mut Option<usize>, temp: &str, find: impl Fn(&str) -> Option<usize>) -> Option<usize> {
+    let ahead = cached.filter(|from_end| *from_end == 0 || *from_end < temp.len());
+    let from_end = ahead.unwrap_or_else(|| find(temp).map_or(0, |i| temp.len() - i));
+    *cached = Some(from_end);
+    (from_end > 0).then(|| temp.len() - from_end)
+}
+
+/// Whether a display formula may cut a paragraph at byte `i` of `s`, where `$$` stands: it closes on the same line, or
+/// it opens a line of its own. `$$` among words cut the line apart. The UI's `mathStart`.
+fn math_cuts(s: &str, i: usize) -> bool {
+    let rest = &s[i..];
+    let line = rest[..line_end(rest, 0)].trim_end_matches([' ', '\t']);
+    if line.len() >= 5 && line.ends_with("$$") {
+        return true;
+    }
+    let before = &s[..i];
+    before.rfind('\n').is_some_and(|at| before[at + 1..].trim_matches([' ', '\t']).is_empty())
+        && math_block(rest).is_some()
+}
+
+/// The first place in `s` where a display formula cuts a paragraph.
+fn math_start(s: &str) -> Option<usize> {
+    s.match_indices("$$").map(|(i, _)| i).find(|&i| math_cuts(s, i))
+}
+
+/// Whether a callout or a drawing starts at the line beginning `l`.
+fn block_head(l: &str) -> bool {
+    callout_head(l)
+        || drawing_head(l, "diagram:dg_", true)
+        || drawing_head(l, "sketch:sk_", true)
+        || drawing_head(l, "canvas:cv_", false)
+}
+
 /// The start functions of the block extensions on `src.slice(1)`: where to clip a paragraph.
-fn start_block(src: &str) -> Option<usize> {
+fn start_block(src: &str, starts: &mut Starts) -> Option<usize> {
     let first = src.chars().next()?;
     let off = first.len_utf8();
     // `src.slice(1)` drops one UTF-16 unit: after a character outside the BMP, half of it is left
@@ -2140,17 +2185,15 @@ fn start_block(src: &str) -> Option<usize> {
             best = Some(best.map_or(i, |b: usize| b.min(i)));
         }
     };
-    // mathBlock: indexOf('$$')
-    take(temp.find("$$"));
-    // callout: /^ {0,3}>[ \t]?\[!\w+\]/m
-    take(line_starts(temp).find(|&i| callout_head(&temp[i..])));
-    // diagram, sketch: /^!?\[[^\]\n]*\]\(diagram:dg_/m ; canvas: /^!\[[^\]\n]*\]\(canvas:cv_/m
-    take(line_starts(temp).find(|&i| {
-        let l = &temp[i..];
-        drawing_head(l, "diagram:dg_", true)
-            || drawing_head(l, "sketch:sk_", true)
-            || drawing_head(l, "canvas:cv_", false)
-    }));
+    // mathBlock
+    take(next_start(&mut starts.math, temp, math_start));
+    // callout: /^ {0,3}>[ \t]?\[!\w+\]/m ; diagram, sketch: /^!?\[[^\]\n]*\]\(diagram:dg_/m ; canvas:
+    // /^!\[[^\]\n]*\]\(canvas:cv_/m. The slice's own start counts as a line start
+    take(if block_head(temp) {
+        Some(0)
+    } else {
+        next_start(&mut starts.head, temp, |t| line_starts(t).skip(1).find(|&i| block_head(&t[i..])))
+    });
     // table: second line is a separator with a pipe and a table begins right after the first character. Any other cut
     // would read the words of a line that is no table header one character at a time. Longer lines are left whole
     {

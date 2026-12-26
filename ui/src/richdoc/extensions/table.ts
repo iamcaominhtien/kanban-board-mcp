@@ -93,14 +93,28 @@ const lexedApart = { blockTokens: lexBlocks } as unknown as Parameters<typeof us
  * after all (a line cut at `$$`, with a pipe in a code span). So it is asked apart first.
  */
 const tokenize: typeof usualTokenize = function (this: ThisParameterType<typeof usualTokenize>, src, tokens, helper) {
+  // TipTap's answers only for a delimiter row with a code span somewhere before the next blank line. Asked at every
+  // paragraph it split all that follows into lines each time, so a long run of broken rows took minutes
+  const [, rule] = firstLines(src);
+  const tick = src.indexOf('`');
+  const blank = src.indexOf('\n\n');
+  if (!rule?.includes('|') || tick < 0 || (blank >= 0 && tick > blank)) return undefined;
   return usualTokenize.call(this, src, [], lexedApart) ? usualTokenize.call(this, src, tokens, helper) : undefined;
 };
 
+/** The first two lines of `src`, without splitting what follows them. */
+function firstLines(src: string): string[] {
+  const end = src.indexOf('\n');
+  if (end < 0) return [src];
+  const next = src.indexOf('\n', end + 1);
+  return [src.slice(0, end), src.slice(end + 1, next < 0 ? src.length : next)];
+}
+
 function tableStart(src: string): number {
   const at = heldTail(src);
-  const [head, rule] = src.slice(at).split('\n');
+  const [head, rule] = firstLines(src.slice(at));
   // never a cut TipTap would not make; and a table that starts in the middle of a line can only start at a pipe
-  if (usualStart(src) !== 0 || !/^ {0,3}\|/.test(head)) return -1;
+  if (!/^ {0,3}\|/.test(head) || usualStart(firstLines(src).join('\n')) !== 0) return -1;
   const two = `${head}\n${rule}`;
   // marked's own rule, or the tokenizer's, which also takes pipes in code spans
   const begins = lexBlocks(two)[0]?.type === 'table' || !!usualTokenize.call(tableTokenizer, two, [], lexedApart);

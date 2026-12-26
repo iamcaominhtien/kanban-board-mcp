@@ -10,9 +10,11 @@ import {
   type Attribute,
   type JSONContent,
   type MarkdownParseHelpers,
+  type MarkdownRendererHelpers,
   type MarkdownToken,
   type Mark,
   type Node,
+  type RenderContext,
 } from '@tiptap/core';
 import StarterKit, { type StarterKitOptions } from '@tiptap/starter-kit';
 import { keepPipeLines } from './table';
@@ -59,7 +61,9 @@ export function richParagraph(): AnyExtension {
   const base = flattenExtensions([StarterKit]).find((e) => e.name === 'paragraph') as Node | undefined;
   const read = base?.config.parseMarkdown as
     ((token: MarkdownToken, helpers: MarkdownParseHelpers) => JSONContent | JSONContent[]) | undefined;
-  const write = base?.config.renderMarkdown;
+  // the base writer does not use `this`
+  const write = base?.config.renderMarkdown as
+    ((node: JSONContent, helpers: MarkdownRendererHelpers, context: RenderContext) => string) | undefined;
   if (!base || !read || !write) throw new Error('StarterKit has no paragraph extension');
   return base.extend({
     parseMarkdown(token: MarkdownToken, helpers: MarkdownParseHelpers) {

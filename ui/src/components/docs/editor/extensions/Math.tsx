@@ -111,6 +111,23 @@ function MathView({ node, selected, updateAttributes }: NodeViewProps) {
 
 const attrs = () => ({ latex: { default: '' } });
 
+const DISPLAY = /^\$\$[ \t]*\n?([\s\S]+?)\n?[ \t]*\$\$[ \t]*(?:\n|$)/;
+
+/**
+ * Where a display formula cuts a paragraph: `$$` that closes on the same line, or that opens a line of its own. `$$`
+ * among words cut the line apart. The Rust reader does the same.
+ */
+function mathStart(src: string): number {
+  for (let i = src.indexOf('$$'); i >= 0; i = src.indexOf('$$', i + 1)) {
+    const end = src.indexOf('\n', i);
+    const line = src.slice(i, end < 0 ? src.length : end).trimEnd();
+    if (line.length >= 5 && line.endsWith('$$')) return i;
+    const start = src.lastIndexOf('\n', i);
+    if (start >= 0 && src.slice(start + 1, i).trim() === '' && DISPLAY.test(src.slice(i))) return i;
+  }
+  return -1;
+}
+
 /** Inline `$formula$`, rendered with KaTeX and edited in place. */
 export const MathInline = Node.create({
   name: 'mathInline',
@@ -196,9 +213,9 @@ export const MathBlock = Node.create({
   markdownTokenizer: {
     name: 'mathBlock',
     level: 'block',
-    start: (src: string) => src.indexOf('$$'),
+    start: mathStart,
     tokenize(src) {
-      const m = /^\$\$[ \t]*\n?([\s\S]+?)\n?[ \t]*\$\$[ \t]*(?:\n|$)/.exec(src);
+      const m = DISPLAY.exec(src);
       if (!m) return undefined;
       return { type: 'mathBlock', raw: m[0], latex: m[1].trim() };
     },

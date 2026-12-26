@@ -72,6 +72,8 @@ struct Tables {
     next_label_stop: Vec<usize>,
     /// Starts of the maximal backtick runs, by run length.
     tick_runs: HashMap<usize, Vec<usize>>,
+    /// The last `-->`, 0 for none: a `<!--` after it is open, known without reading to the end each time.
+    last_close: usize,
 }
 
 impl Tables {
@@ -137,6 +139,7 @@ impl Tables {
             ticket_at,
             href_end,
             last_paren,
+            last_close: c.windows(3).rposition(|w| w == ['-', '-', '>']).unwrap_or(0),
             next_page_stop,
             next_section_stop,
             next_label_stop,
@@ -236,7 +239,7 @@ impl<'a> InlineLexer<'a> {
                 p += 2;
                 continue;
             }
-            if let Some(len) = inline_tag(c, p) {
+            if let Some(len) = inline_tag(c, p, t.last_close) {
                 let raw = s(&c[p..p + len]);
                 let lower = raw.to_ascii_lowercase();
                 if !self.in_link && lower.starts_with("<a ") {
@@ -1300,7 +1303,7 @@ fn js_slice(s: &str, a: usize, b_neg: isize) -> String {
 }
 
 /// marked's inline `tag` rule: its length.
-fn inline_tag(c: &[char], p: usize) -> Option<usize> {
+fn inline_tag(c: &[char], p: usize, last_close: usize) -> Option<usize> {
     if c[p] != '<' {
         return None;
     }
@@ -1316,6 +1319,9 @@ fn inline_tag(c: &[char], p: usize) -> Option<usize> {
         }
         if starts("<!--->") {
             return Some(6);
+        }
+        if p + 4 > last_close {
+            return None;
         }
         let mut k = 4;
         while k + 2 < rest.len() {
