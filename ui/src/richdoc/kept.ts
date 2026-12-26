@@ -23,6 +23,7 @@ import type { JSONContent, MarkdownToken, MarkdownTokenizer } from '@tiptap/core
 import { Extension, getSchema } from '@tiptap/core';
 import { MarkdownManager } from '@tiptap/markdown';
 import { holdRawComments, holdTaskComments } from './htmlComments';
+import { lazyLineAfterQuotedList } from './quotedList';
 import type { Node as PMNode, Schema } from '@tiptap/pm/model';
 import { Lexer, Marked, type MarkedOptions, type marked } from 'marked';
 import { compactMarkdown } from '../components/docs/editor/compactMarkdown';
@@ -387,7 +388,7 @@ class PageLexer<P = string, R = string> extends Lexer<P, R> {
 /** The Markdown reader and writer of this flavour, with a `marked` of its own so the Docs editor's stays as it is. */
 function md(): MarkdownManager {
   if (!manager) {
-    const own = new Marked();
+    const own = new Marked(lazyLineAfterQuotedList);
     own.Lexer = PageLexer;
     // the lines under a task item are read through this one
     own.lexer = (src, options) => new PageLexer(options ?? own.defaults).lex(src);

@@ -230,6 +230,26 @@ export default {
       whole((await api('GET', `/api/idea-tickets/${made.id}`)).body);
     });
 
+    await s.step('a lettered list in a quote with an unquoted line under it can be pasted into Docs', async () => {
+      await p.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+      await toIdeaList(p);
+      await p.getByTestId('sidebar-idea-space').click();
+      await openDocs(s);
+      await newDocPage(s, 'Quoted letters');
+      const box = p.getByRole('textbox', { name: 'Page content' });
+      await box.click();
+      await p.evaluate((t) => navigator.clipboard.writeText(t), '> a) first point\nand why it matters\n\nafter the quote');
+      const saved = p.waitForResponse((r) => r.request().method() === 'PUT' && r.url().endsWith('/draft'));
+      await p.keyboard.press('Control+v');
+      await saved;
+      await s.settle(1500);
+      const seen = await box.innerText();
+      for (const words of ['first point', 'and why it matters', 'after the quote']) {
+        if (!seen.includes(words)) throw new Error(`not pasted: ${words} in ${JSON.stringify(seen)}`);
+      }
+      if (seen.includes('> a)')) throw new Error(`pasted as raw text: ${JSON.stringify(seen)}`);
+    });
+
     await s.step('a comment over two lines of a task stays a comment: sent to Docs, and on an idea page', async () => {
       const md = '- [ ] ship it <!-- ask Lan\n  before Friday --> today\n- [ ] next one\n\nend words';
       const hidden = (raw) => {

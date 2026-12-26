@@ -107,6 +107,7 @@ Idea Space is rebuilt. Read **Upgrading** first if you already use it or if your
 - A ticket's Attachments show and download pictures and files stored under the address of an earlier run of the desktop app.
 - Page cards and search snippets show a picture's name, and no task boxes or `&lt;`.
 - A comment over two lines in a task item stays a comment, on idea pages and in Markdown sent to Docs, instead of turning into visible `<!--` words.
+- A quoted list numbered with letters or roman numbers, followed by a line with no `>`, can be pasted and imported instead of failing.
 
 
 ## [5.11.0] - 2026-12-24

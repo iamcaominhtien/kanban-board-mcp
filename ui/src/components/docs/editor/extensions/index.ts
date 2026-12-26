@@ -2,6 +2,7 @@ import { InputRule, type AnyExtension, type JSONContent } from '@tiptap/core';
 import { Markdown, MarkdownManager } from '@tiptap/markdown';
 import { marked } from 'marked';
 import { openCommentStaysWords, tableHeadFirst } from '../../../../richdoc/htmlComments';
+import { lazyLineAfterQuotedList } from '../../../../richdoc/quotedList';
 import { escapeHighlighted, keepTypedSigns } from '../../../../richdoc/plain';
 import StarterKit from '@tiptap/starter-kit';
 import { TaskItem, TaskList } from '@tiptap/extension-list';
@@ -184,7 +185,7 @@ serializer.serialize = function (this: unknown, content) {
 };
 
 // the editors read Markdown with the shared `marked`, so this holds for a page read and for text pasted
-marked.use(openCommentStaysWords, tableHeadFirst);
+marked.use(openCommentStaysWords, tableHeadFirst, lazyLineAfterQuotedList);
 
 // TipTap's tokenizer splits all that follows into lines before it looks at the first one, at every paragraph: 80 KB
 // of broken table lines took seconds for this alone. It reads a list only from a first line with a box, so that is asked

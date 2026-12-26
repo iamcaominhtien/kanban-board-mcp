@@ -59,5 +59,9 @@
   {"name": "a backslash before punctuation stays in a link title", "in": "[t](http://a.example \"a\\\\*b*\")", "out": "[t](http://a.example \"a\\\\*b*\")"},
   {"name": "a comment over two lines of a task stays a comment", "in": "- [ ] a <!-- one\n  two --> b", "out": "- [ ] a <!-- one\n      two --> b"},
   {"name": "the same with the later line at the margin", "in": "- [x] a <!-- one\ntwo --> b\n- [ ] next", "out": "- [x] a <!-- one\n      two --> b\n- [ ] next"},
-  {"name": "the same in a quoted task", "in": "> - [ ] a <!-- one\n>   two --> b", "out": "> - [ ] a <!-- one\n>       two --> b"}
+  {"name": "the same in a quoted task", "in": "> - [ ] a <!-- one\n>   two --> b", "out": "> - [ ] a <!-- one\n>       two --> b"},
+  {"name": "a lettered item in a quote with a line at the margin under it", "in": "> a) one\nx", "out": "> a. one\n>\n> x"},
+  {"name": "the same with a roman number", "in": "> iv. one\nx\n\ny", "out": "> iv. one\n>\n> x\n\ny"},
+  {"name": "the same over two items", "in": "> a) one\n> b) two\nx", "out": "> a. one\n> b. two\n>\n> x"},
+  {"name": "an empty number in a quote with a line at the margin under it", "in": "> 2. \nx", "out": "> 2. \n> x"}
 ]
