@@ -247,15 +247,22 @@ export function DocsImage({
   alt,
   title,
   style,
+  crop,
+  sized,
 }: {
   src: string;
   alt: string;
   title?: string;
   style?: CSSProperties;
+  /** The part of the picture to show, as fractions of its size. */
+  crop?: { x: number; y: number; w: number; h: number } | null;
+  /** Whether the picture was given a width: the crop then fills it. */
+  sized?: boolean;
 }) {
   const preview = usePreview();
   const [state, setState] = useState<'loading' | 'loaded' | 'failed'>('loading');
   const [tries, setTries] = useState(0);
+  const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
   const name = alt || src.split('/').pop() || 'image';
   function open(el: HTMLElement) {
     const { items, index } = galleryAround(el);
@@ -288,7 +295,8 @@ export function DocsImage({
         ? { aspectRatio: '16 / 9', background: 'var(--dp-surface, #EEF3EF)', maxWidth: '100%' }
         : { minWidth: 96, minHeight: 96, background: 'var(--dp-surface, #EEF3EF)' }
       : {};
-  return (
+  const cut = crop && crop.w > 0 && crop.h > 0 ? crop : null;
+  const img = (
     <img
       src={url}
       alt={alt}
@@ -300,8 +308,28 @@ export function DocsImage({
       role="button"
       aria-label={`Open ${name}`}
       data-state={state === 'loading' ? 'loading' : undefined}
-      style={{ cursor: 'zoom-in', ...waiting, ...style }}
-      onLoad={() => setState('loaded')}
+      style={
+        cut && natural
+          ? {
+              // the block around it has the crop's shape, and carries the border and the shadow
+              cursor: 'zoom-in',
+              position: 'absolute',
+              maxWidth: 'none',
+              width: `${100 / cut.w}%`,
+              left: `${(-cut.x / cut.w) * 100}%`,
+              top: `${(-cut.y / cut.h) * 100}%`,
+              margin: 0,
+              border: 0,
+              borderRadius: 0,
+              boxShadow: 'none',
+            }
+          : { cursor: 'zoom-in', ...waiting, ...style }
+      }
+      onLoad={(e) => {
+        setState('loaded');
+        const { naturalWidth: w, naturalHeight: h } = e.currentTarget;
+        if (w && h) setNatural({ w, h });
+      }}
       onError={() => setState('failed')}
       onClick={(e) => open(e.currentTarget)}
       onKeyDown={(e) => {
@@ -311,6 +339,29 @@ export function DocsImage({
         }
       }}
     />
+  );
+  if (!cut) return img;
+  return (
+    <span
+      className="dk-img-cut"
+      style={
+        natural
+          ? {
+              display: 'inline-block',
+              verticalAlign: 'top',
+              position: 'relative',
+              overflow: 'hidden',
+              aspectRatio: `${cut.w * natural.w} / ${cut.h * natural.h}`,
+              width: sized ? '100%' : Math.round(cut.w * natural.w),
+              maxWidth: '100%',
+              ...style,
+              ...(sized ? { width: '100%' } : {}),
+            }
+          : undefined
+      }
+    >
+      {img}
+    </span>
   );
 }
 

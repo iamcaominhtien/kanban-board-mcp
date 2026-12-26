@@ -1032,6 +1032,8 @@
 /* crop */
 .dk-crop-stage {
   position: relative;
+  /* the shade round the crop frame is a very wide shadow: it stays on the stage */
+  overflow: hidden;
   background: #1e2a22;
   border-radius: 10px;
   padding: 14px;

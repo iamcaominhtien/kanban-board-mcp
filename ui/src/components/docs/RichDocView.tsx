@@ -498,7 +498,17 @@ function RichImage({ node, attrs, inline: isInline }: { node: Node; attrs?: Bloc
     // border, corners and shadow as the editor draws them
     ...imageLook(a),
   };
-  const img = <DocsImage src={src} alt={str(a.alt)} title={str(a.title)} style={style} />;
+  const crop = a.crop as { x: number; y: number; w: number; h: number } | null | undefined;
+  const img = (
+    <DocsImage
+      src={src}
+      alt={str(a.alt)}
+      title={str(a.title)}
+      style={style}
+      crop={crop}
+      sized={!!(widthPct || width)}
+    />
+  );
   if (isInline) return img;
   const href = str(a.href);
   const placement = str(a.placement) || 'block';
