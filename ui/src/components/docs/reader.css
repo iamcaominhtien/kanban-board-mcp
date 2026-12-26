@@ -1573,13 +1573,13 @@
   color: #5b6b60;
 }
 /* matches are marked, not filled like a highlight; the current one is red */
-[data-testid='docs-page'] ::highlight(docs-find),
-.dk-public ::highlight(docs-find) {
+:where(:root[data-hl~='docs-find']) [data-testid='docs-page'] ::highlight(docs-find),
+:where(:root[data-hl~='docs-find']) .dk-public ::highlight(docs-find) {
   background-color: rgba(201, 138, 27, 0.12);
   text-decoration: underline 1.5px #c98a1b;
 }
-[data-testid='docs-page'] ::highlight(docs-find-current),
-.dk-public ::highlight(docs-find-current) {
+:where(:root[data-hl~='docs-find-current']) [data-testid='docs-page'] ::highlight(docs-find-current),
+:where(:root[data-hl~='docs-find-current']) .dk-public ::highlight(docs-find-current) {
   background-color: rgba(196, 67, 42, 0.12);
   color: inherit;
   text-decoration: underline 2px #c4432a;

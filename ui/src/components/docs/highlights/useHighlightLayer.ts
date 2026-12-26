@@ -12,6 +12,7 @@ import type { HighlightColor } from '../../../api/docsHighlights';
 import { HL_INK, HL_TINTS, colorName, contrast, shapeSvg } from './colors';
 import { locate } from './hlAnchor';
 import type { HlItem } from './useHighlights';
+import { deleteHighlight, setHighlight } from '../../../utils/highlightRegistry';
 
 /** A person as the markers and the list draw them. */
 export interface HlPerson {
@@ -22,9 +23,6 @@ export interface HlPerson {
   color: string;
 }
 
-type Registry = Map<string, unknown> & { set(k: string, v: unknown): unknown; delete(k: string): boolean };
-const registry = (): Registry | null =>
-  typeof CSS !== 'undefined' && 'highlights' in CSS ? (CSS as unknown as { highlights: Registry }).highlights : null;
 type HighlightObj = { priority: number };
 const HighlightCtor = (): (new (...r: Range[]) => HighlightObj) | null =>
   (globalThis as unknown as { Highlight?: new (...r: Range[]) => HighlightObj }).Highlight ?? null;
@@ -126,7 +124,6 @@ export function useHighlightLayer({ root, items, hidden, revision, personOf, onO
   const layoutKey = useRef('');
 
   useEffect(() => {
-    const reg = registry();
     const H = HighlightCtor();
     const map = ranges.current;
     if (!root) return;
@@ -134,7 +131,7 @@ export function useHighlightLayer({ root, items, hidden, revision, personOf, onO
     let placed: HTMLElement[] = [];
     let disposed = false;
     const clearNames = () => {
-      for (const n of NAMES.splice(0)) reg?.delete(n);
+      for (const n of NAMES.splice(0)) deleteHighlight(n);
     };
     const removeMarkers = () => {
       for (const m of placed) m.remove();
@@ -181,12 +178,12 @@ export function useHighlightLayer({ root, items, hidden, revision, personOf, onO
         const name = `dk-hl-${h.color}${h.local === 'failed' ? '-failed' : line ? '-line' : ''}`;
         byName.set(name, [...(byName.get(name) ?? []), range]);
       }
-      if (reg && H) {
+      if (H) {
         let prio = 0;
         for (const [name, rs] of byName) {
           const hl = new H(...rs);
           hl.priority = prio += 1;
-          reg.set(name, hl);
+          setHighlight(name, hl);
           NAMES.push(name);
         }
       }

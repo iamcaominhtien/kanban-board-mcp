@@ -1008,11 +1008,11 @@ input:is([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type
   background: #dce6df;
   border-radius: 8px;
 }
-::highlight(docs-find) {
+:where(:root[data-hl~='docs-find']) ::highlight(docs-find) {
   background-color: #fbe7a6;
   color: inherit;
 }
-::highlight(docs-find-current) {
+:where(:root[data-hl~='docs-find-current']) ::highlight(docs-find-current) {
   background-color: #f2a33a;
   color: #1e2a22;
 }

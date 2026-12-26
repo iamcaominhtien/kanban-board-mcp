@@ -1,19 +1,19 @@
 /* Docs comments: panel, thread cards, composer, highlights (see design/screens/docs-comments.md) */
-::highlight(dk-cmt) {
+:where(:root[data-hl~='dk-cmt']) ::highlight(dk-cmt) {
   background-color: #fff1b8;
   text-decoration: underline;
   text-decoration-color: #e8b93a;
   text-decoration-thickness: 2px;
   text-underline-offset: 3px;
 }
-::highlight(dk-cmt-active) {
+:where(:root[data-hl~='dk-cmt-active']) ::highlight(dk-cmt-active) {
   background-color: #ffe08a;
   text-decoration: underline;
   text-decoration-color: #b8860b;
   text-decoration-thickness: 2px;
   text-underline-offset: 3px;
 }
-::highlight(dk-cmt-pending) {
+:where(:root[data-hl~='dk-cmt-pending']) ::highlight(dk-cmt-pending) {
   background-color: #cfe5d6;
 }
 /* the number sits inline right after the highlighted text, centred on the line (CM-1) */
