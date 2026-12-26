@@ -79,6 +79,27 @@ const SOURCES: [IdeaSource, string][] = [
 /** What the matrix can be narrowed to: every stage but Archived. */
 const MATRIX_STAGES: IdeaStage[] = ['inbox', 'exploring', 'ready', 'building', 'parked', 'shipped'];
 
+/** The stages the ideas are asked for; undefined for every stage. Only the list has a stage filter of its own. */
+function stagesAsked(view: View, stage: StageFilter): IdeaStage[] | undefined {
+  if (view === 'matrix') return MATRIX_STAGES;
+  return view === 'list' && stage !== 'active' ? [stage] : undefined;
+}
+
+/** What stands under the header: one of the three views, or why it has nothing to draw. */
+type Body = 'error' | 'loading' | 'list' | 'no-stage' | 'stages' | 'no-dot' | 'matrix';
+
+/**
+ * @param noneFound - a search is typed and the view has no idea to show for it. The list says so itself; the stages
+ * and the matrix each have their own way back.
+ */
+function bodyOf(list: { isError: boolean; isPending: boolean }, view: View, noneFound: boolean): Body {
+  if (list.isError) return 'error';
+  if (list.isPending) return 'loading';
+  if (view === 'list') return 'list';
+  if (view === 'stages') return noneFound ? 'no-stage' : 'stages';
+  return noneFound ? 'no-dot' : 'matrix';
+}
+
 /**
  * The matrix dot whose test ticket was opened. The ticket opens on its board, so Idea Space is gone by then; the next
  * time it opens on that project, it is where you left it.
@@ -344,7 +365,7 @@ export function IdeaSpace({
   const params: IdeaListParams = {
     scope: scope.scope,
     projectId: scope.projectId,
-    stages: view === 'matrix' ? MATRIX_STAGES : inList && stage !== 'active' ? [stage] : undefined,
+    stages: stagesAsked(view, stage),
     active: inList && stage === 'active' ? true : undefined,
     q: debounced,
     source: (inList && source) || undefined,
@@ -367,6 +388,7 @@ export function IdeaSpace({
     atHome && inboxHere > 0,
   );
   const archivedShown = ideas.filter((r) => r.stage === 'archived').length;
+  const body = bodyOf(list, view, !!debounced && ideas.length === 0);
   // the matrix asks for no archived or Inbox idea, so a search that finds none says what it finds there
   const elsewhere = useIdeaList(
     { scope: scope.scope, projectId: scope.projectId, stages: ['archived', 'inbox'], q: debounced, sort: 'created' },
@@ -639,16 +661,16 @@ export function IdeaSpace({
                 </div>
               </div>
             )}
-            {list.isError ? (
+            {body === 'error' && (
               <div className="is-empty">
                 <h3>Could not load the ideas</h3>
                 <button type="button" className="is-btn" onClick={() => list.refetch()}>
                   Try again
                 </button>
               </div>
-            ) : list.isPending ? (
-              <div className="is-empty">Loading the ideas…</div>
-            ) : inList ? (
+            )}
+            {body === 'loading' && <div className="is-empty">Loading the ideas…</div>}
+            {body === 'list' && (
               <IdeaList
                 ideas={ideas}
                 scope={scope.scope}
@@ -669,34 +691,35 @@ export function IdeaSpace({
                   </button>
                 }
               />
-            ) : view === 'stages' ? (
-              debounced && ideas.length === 0 ? (
-                <NoMatch
-                  onClear={clearFilters}
-                  archived={(list.data ?? []).filter((r) => r.stage === 'archived').length}
-                  onShowArchived={() => setShowArchived(true)}
-                  waiting={(list.data ?? []).filter((r) => r.stage === 'inbox').length}
-                  onTriage={() => setTriage(true)}
+            )}
+            {body === 'no-stage' && (
+              <NoMatch
+                onClear={clearFilters}
+                archived={(list.data ?? []).filter((r) => r.stage === 'archived').length}
+                onShowArchived={() => setShowArchived(true)}
+                waiting={(list.data ?? []).filter((r) => r.stage === 'inbox').length}
+                onTriage={() => setTriage(true)}
+              />
+            )}
+            {body === 'stages' && (
+              <>
+                {ideas.length === 0 && inboxHere > 0 && (
+                  <div className="is-stages-waiting">
+                    {inboxHere === 1 ? '1 idea is' : `${inboxHere} ideas are`} waiting in Triage.{' '}
+                    <button type="button" className="is-link" onClick={() => setTriage(true)}>
+                      Open Triage
+                    </button>
+                  </div>
+                )}
+                <IdeaStages
+                  ideas={ideas}
+                  showArchived={showArchived}
+                  onOpen={setOpenId}
+                  onMove={(i, to) => moves.request(i, to)}
                 />
-              ) : (
-                <>
-                  {ideas.length === 0 && inboxHere > 0 && (
-                    <div className="is-stages-waiting">
-                      {inboxHere === 1 ? '1 idea is' : `${inboxHere} ideas are`} waiting in Triage.{' '}
-                      <button type="button" className="is-link" onClick={() => setTriage(true)}>
-                        Open Triage
-                      </button>
-                    </div>
-                  )}
-                  <IdeaStages
-                    ideas={ideas}
-                    showArchived={showArchived}
-                    onOpen={setOpenId}
-                    onMove={(i, to) => moves.request(i, to)}
-                  />
-                </>
-              )
-            ) : debounced && ideas.length === 0 ? (
+              </>
+            )}
+            {body === 'no-dot' && (
               <NoMatch
                 onClear={clearFilters}
                 archived={(elsewhere.data ?? []).filter((r) => r.stage === 'archived').length}
@@ -709,7 +732,8 @@ export function IdeaSpace({
                 waiting={(elsewhere.data ?? []).filter((r) => r.stage === 'inbox').length}
                 onTriage={() => setTriage(true)}
               />
-            ) : (
+            )}
+            {body === 'matrix' && (
               <IdeaMatrix
                 ideas={ideas}
                 stage={matrixStage || null}

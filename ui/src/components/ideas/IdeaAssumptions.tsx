@@ -255,9 +255,8 @@ export function IdeaAssumptions({ idea, readOnly, onOpenTicket, onOpenTab, ticke
   function remove(a: IdeaAssumption) {
     const proof = evidenceSummary(a.evidence);
     const own = a.evidence.some((e) => ['note', 'link', 'file'].includes(e.kind));
-    const lost = proof
-      ? ` and its list of evidence (${proof})${own ? ', with the notes, links and files in it' : ''}`
-      : '';
+    const files = own ? ', with the notes, links and files in it' : '';
+    const lost = proof ? ` and its list of evidence (${proof})${files}` : '';
     const kept = [
       a.testTicketId && `the ticket ${a.testTicketId}`,
       proof && 'the comments, tickets and drawings it points to',
@@ -564,7 +563,9 @@ function Detail({
               idea={idea}
               assumptions={[a]}
               ticketProject={ticketProject}
-              onAdd={async (v) => void (await evidence.mutateAsync({ id: idea.id, ...v }))}
+              onAdd={async (v) => {
+                await evidence.mutateAsync({ id: idea.id, ...v });
+              }}
             />
           )}
         </div>
@@ -752,6 +753,7 @@ function TestBox({
       {ways && linking && (
         <div
           className="is-ev-form"
+          role="none"
           onKeyDown={(e) => {
             if (e.key !== 'Escape') return;
             e.stopPropagation();

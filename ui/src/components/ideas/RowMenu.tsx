@@ -94,21 +94,15 @@ export function RowMenu({ label, items }: { label: string; items: RowMenuItem[] 
       </button>
       {open &&
         createPortal(
-          <div
-            ref={menu}
-            id={id}
-            role="menu"
-            aria-label={label}
-            className="is-switch-menu is-row-pop"
-            style={place}
-            onKeyDown={onKeyDown}
-          >
+          <div ref={menu} id={id} role="menu" aria-label={label} className="is-switch-menu is-row-pop" style={place}>
             {items.map((i) => (
               <button
                 key={i.label}
                 type="button"
                 role="menuitem"
                 tabIndex={-1}
+                // on the items, which hold the keyboard while the menu is open
+                onKeyDown={onKeyDown}
                 className={`is-switch-item${i.danger ? ' is-danger' : ''}`}
                 onClick={() => {
                   close();

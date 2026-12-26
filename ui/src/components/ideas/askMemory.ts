@@ -86,7 +86,9 @@ export function hearAnswers<T>(
 ): () => void {
   const panel = { key, hear: hear as (turn: { id: number }) => void, made };
   open.add(panel);
-  return () => void open.delete(panel);
+  return () => {
+    open.delete(panel);
+  };
 }
 
 /** A source of an answer was opened: the app offers the way back. */

@@ -165,6 +165,20 @@ describe('Promote dialog', () => {
     await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Sub-ticket 1' })));
   });
 
+  it('moves to the next row once it has its new number, so that is the one read out', async () => {
+    open();
+    fireEvent.click(button('Ticket with sub-tickets'));
+    fireEvent.click(button('+ Add a sub-ticket'));
+    fireEvent.click(button('+ Add a sub-ticket'));
+    const read: (string | null)[] = [];
+    screen.getByTestId('split').addEventListener('focusin', (e) => {
+      const target = e.target as HTMLElement;
+      if (target.tagName === 'INPUT') read.push(target.getAttribute('aria-label'));
+    });
+    fireEvent.click(button('Remove sub-ticket 2'));
+    await vi.waitFor(() => expect(read).toEqual(['Sub-ticket 2']));
+  });
+
   it('does not leave the focus on a button when Create turns off', async () => {
     open();
     tick();

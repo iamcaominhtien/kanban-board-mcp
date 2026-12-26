@@ -33,7 +33,7 @@ interface Dot {
 }
 
 /** The number in an idea's key (`IDEA-14` is 14). */
-const ideaNumber = (id: string) => Number(/\d+$/.exec(id)?.[0] ?? 0);
+const ideaNumber = (id: string) => Number(id.split(/\D/).pop());
 
 /** The plot in px until it is measured: its smallest height, and its width in a laptop window. */
 const PLOT = { width: 880, height: 600 };
@@ -180,7 +180,7 @@ export function IdeaMatrix({ ideas, stage, initialDot, filtered, onClear, onOpen
   const [hovered, setHovered] = useState<string | null>(null);
 
   const [plot, setPlot] = useState(PLOT);
-  const [plotEl, setPlotEl] = useState<HTMLDivElement | null>(null);
+  const [plotEl, setPlotEl] = useState<HTMLFieldSetElement | null>(null);
   useEffect(() => {
     if (!plotEl || typeof ResizeObserver === 'undefined') return undefined;
     const seen = new ResizeObserver(() => setPlot({ width: plotEl.clientWidth, height: plotEl.clientHeight }));
@@ -248,7 +248,7 @@ export function IdeaMatrix({ ideas, stage, initialDot, filtered, onClear, onOpen
 
   return (
     <div className="is-matrix-wrap">
-      <div className="is-matrix" ref={setPlotEl} role="group" aria-label="Assumptions by impact and evidence">
+      <fieldset className="is-group is-matrix" ref={setPlotEl} aria-label="Assumptions by impact and evidence">
         <div className="is-quad is-quad-tl">
           <span>Test these first</span>
         </div>
@@ -297,7 +297,7 @@ export function IdeaMatrix({ ideas, stage, initialDot, filtered, onClear, onOpen
         ))}
         <div className="is-axis-y">IMPACT IF WRONG → higher</div>
         <div className="is-axis-x">EVIDENCE → stronger</div>
-      </div>
+      </fieldset>
       <aside className="is-matrix-side" aria-label="Selected assumption">
         <div className="is-label">Selected assumption</div>
         {current ? (

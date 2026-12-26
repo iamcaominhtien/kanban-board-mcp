@@ -21,6 +21,6 @@ describe('IdeaBulb', () => {
     fireEvent.mouseEnter(bulb);
     fireEvent.mouseEnter(screen.getByRole('tooltip'));
     act(() => vi.advanceTimersByTime(1000));
-    expect(screen.queryByRole('tooltip')).not.toBeNull();
+    expect(screen.getByRole('tooltip')).toBeTruthy();
   });
 });

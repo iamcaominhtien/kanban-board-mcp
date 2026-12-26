@@ -5,7 +5,7 @@
  * refuses it, and the person chooses which text stays. Text that has not reached the server is kept in memory while
  * the app is open (so a tab or page switch cannot lose it) and in localStorage, to be offered after a reload.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { ideaRuleError, useEditIdeaPage, type PagePatch } from '../../api/ideas';
 import type { Idea } from '../../types/idea';
 import { currentActor } from '../notifications/notificationUi';
@@ -99,10 +99,63 @@ export async function appendToPage(
     } catch (e) {
       const error = ideaRuleError(e);
       if (error.code !== 'page_conflict' || attempt === 3) throw e;
-      body = String(error.extra.body ?? '');
+      body = textOf(error.extra.body);
       rev = Number(error.extra.rev);
     }
   }
+}
+
+/** A value the server sent as text; '' for anything else. */
+const textOf = (value: unknown) => (typeof value === 'string' ? value : '');
+
+/**
+ * Deals with a save the server did not take.
+ * @param sent - The text that was sent.
+ * @param store - Where this page's left-over drafts are kept.
+ * @returns whether to go on sending: false when a failure or a clash is now on screen.
+ */
+function goOnAfter(
+  e: unknown,
+  sent: string,
+  session: Session,
+  store: string,
+  set: (change: Partial<Session>) => void,
+  flush: (() => void) | undefined,
+): boolean {
+  const error = ideaRuleError(e);
+  if (error.code !== 'page_conflict') {
+    session.unsure.push(sent);
+    set({ status: 'error', retry: error.status === 0 || error.status >= 500 });
+    return false;
+  }
+  const theirs: PageClash = {
+    rev: Number(error.extra.rev),
+    body: textOf(error.extra.body),
+    by: typeof error.extra.by === 'string' ? error.extra.by : null,
+  };
+  // our own save whose answer was lost, or a write that left the text we started from: nothing to choose
+  const ours = session.unsure.includes(theirs.body);
+  // or the page already says exactly what is on screen
+  const same = theirs.body === session.value;
+  if (ours || same) session.aside = null;
+  if (ours || same || theirs.body === session.saved) {
+    session.saved = theirs.body;
+    session.rev = theirs.rev;
+    return true;
+  }
+  // the page only gained a block this window added: it goes under the typing too, nothing to choose
+  flush?.();
+  const block = session.added.find((b) => theirs.body === under(session.saved, b));
+  if (block !== undefined) {
+    session.added.splice(session.added.indexOf(block), 1);
+    session.saved = theirs.body;
+    session.rev = theirs.rev;
+    set({ value: under(session.value, block) });
+    keepDraft(store, { text: session.value, base: theirs.body });
+    return true;
+  }
+  set({ clash: theirs, aside: null, status: 'clash' });
+  return false;
 }
 
 const fresh = (idea: Idea): Session => ({
@@ -130,8 +183,7 @@ const fresh = (idea: Idea): Session => ({
  */
 export function usePageSave(idea: Idea, flush?: () => void) {
   const { mutateAsync } = useEditIdeaPage();
-  const [, setTick] = useState(0);
-  const redraw = useCallback(() => setTick((t) => t + 1), []);
+  const [, redraw] = useReducer((t: number) => t + 1, 0);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const key = keyOf(idea.id);
   const id = idea.id;
@@ -201,40 +253,7 @@ export function usePageSave(idea: Idea, flush?: () => void) {
           dropDraft(storePrefix(key), text);
           if (session.value !== text) keepDraft(storePrefix(key), { text: session.value, base: text });
         } catch (e) {
-          const error = ideaRuleError(e);
-          if (error.code !== 'page_conflict') {
-            session.unsure.push(text);
-            set({ status: 'error', retry: error.status === 0 || error.status >= 500 });
-            return;
-          }
-          const theirs: PageClash = {
-            rev: Number(error.extra.rev),
-            body: String(error.extra.body ?? ''),
-            by: typeof error.extra.by === 'string' ? error.extra.by : null,
-          };
-          // our own save whose answer was lost, or a write that left the text we started from: nothing to choose
-          const ours = session.unsure.includes(theirs.body);
-          // or the page already says exactly what is on screen
-          const same = theirs.body === session.value;
-          if (ours || same) session.aside = null;
-          if (ours || same || theirs.body === session.saved) {
-            session.saved = theirs.body;
-            session.rev = theirs.rev;
-            continue;
-          }
-          // the page only gained a block this window added: it goes under the typing too, nothing to choose
-          flushRef.current?.();
-          const block = session.added.find((b) => theirs.body === under(session.saved, b));
-          if (block !== undefined) {
-            session.added.splice(session.added.indexOf(block), 1);
-            session.saved = theirs.body;
-            session.rev = theirs.rev;
-            set({ value: under(session.value, block) });
-            keepDraft(storePrefix(key), { text: session.value, base: theirs.body });
-            continue;
-          }
-          set({ clash: theirs, aside: null, status: 'clash' });
-          return;
+          if (!goOnAfter(e, text, session, storePrefix(key), set, flushRef.current)) return;
         }
       }
       dropDraft(storePrefix(key), session.saved);
@@ -280,7 +299,7 @@ export function usePageSave(idea: Idea, flush?: () => void) {
   useEffect(() => lookForDraft(), [lookForDraft]);
 
   useEffect(() => {
-    if (offer && offer.text === idea.body) {
+    if (offer?.text === idea.body) {
       if (offer.slot) dropSlot(offer.slot, offer.text);
       set({ offer: null });
       lookForDraft();
@@ -336,7 +355,7 @@ export function usePageSave(idea: Idea, flush?: () => void) {
       if (text === session.value) return;
       set({ value: text });
       // the two texts are now the same: nothing is left to choose
-      if (session.clash && text === session.clash.body) {
+      if (text === session.clash?.body) {
         set({ saved: text, rev: session.clash.rev, clash: null, status: 'saved' });
       }
       if (text === session.saved && session.aside === null) dropDraft(storePrefix(key));
@@ -382,14 +401,19 @@ export function usePageSave(idea: Idea, flush?: () => void) {
   }, [id, key, mutateAsync, session, set, lookForDraft]);
 
   /** Shows the server's text on a page that can no longer be changed; ours stays as a left-over text to copy. */
-  const showTheirs = useCallback(async () => {
-    const theirs = session.clash;
-    if (!theirs) return;
-    flushRef.current?.();
-    const left = { text: session.value, base: session.saved, slot: ownSlot(storePrefix(key)) };
-    keepDraft(storePrefix(key), left);
-    set({ clash: null, value: theirs.body, saved: theirs.body, rev: theirs.rev, status: 'saved', offer: left });
-  }, [key, session, set]);
+  const showTheirs = useCallback(
+    () =>
+      new Promise<void>((done) => {
+        const theirs = session.clash;
+        if (!theirs) return done();
+        flushRef.current?.();
+        const left = { text: session.value, base: session.saved, slot: ownSlot(storePrefix(key)) };
+        keepDraft(storePrefix(key), left);
+        set({ clash: null, value: theirs.body, saved: theirs.body, rev: theirs.rev, status: 'saved', offer: left });
+        done();
+      }),
+    [key, session, set],
+  );
 
   /** Puts the left-over text back; a page that moved on since asks which to keep. */
   const takeOffer = useCallback(() => {
