@@ -632,6 +632,16 @@ pub fn plain_line(v: &str) -> String {
 /// A link or picture title between quotes that do not end it early: `"…"`, `'…'` when it holds `"`, and `"` behind
 /// a backslash when it holds both. The UI's `quotedTitle`.
 fn quoted_title(title: &str) -> String {
+    // a backslash before punctuation, or at the end, would be read as an escape: write it twice
+    let mut kept = String::with_capacity(title.len());
+    let mut chars = title.chars().peekable();
+    while let Some(ch) = chars.next() {
+        kept.push(ch);
+        if ch == '\\' && chars.peek().is_none_or(char::is_ascii_punctuation) {
+            kept.push(ch);
+        }
+    }
+    let title = kept.as_str();
     match (title.contains('"'), title.contains('\'')) {
         (false, _) => format!("\"{title}\""),
         (true, false) => format!("'{title}'"),

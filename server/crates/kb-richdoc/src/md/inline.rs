@@ -1293,10 +1293,17 @@ fn link_title(c: &[char], i: usize) -> Option<usize> {
         _ => return None,
     };
     let mut j = i + 1;
+    // as the web reader's pattern backtracks: a title that ends in a backslash closes at its last `\"`
+    let mut last_escaped = None;
     while j < c.len() {
         let x = c[j];
         if x == '\\' {
-            j += if c.get(j + 1) == Some(&close) { 2 } else { 1 };
+            if c.get(j + 1) == Some(&close) {
+                last_escaped = Some(j + 2);
+                j += 2;
+            } else {
+                j += 1;
+            }
             continue;
         }
         if x == close {
@@ -1304,7 +1311,7 @@ fn link_title(c: &[char], i: usize) -> Option<usize> {
         }
         j += 1;
     }
-    None
+    last_escaped
 }
 
 /// marked's `findClosingBracket` for `()`.
