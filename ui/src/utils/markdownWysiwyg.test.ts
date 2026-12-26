@@ -269,3 +269,25 @@ describe('text somebody else wrote never becomes markup (gh-428)', () => {
       }
   });
 });
+
+describe('bullets written inside bullets on one line (gh-390, K4)', () => {
+  const save = (md: string) => {
+    const d = document.createElement('div');
+    d.innerHTML = markdownToHtml(md);
+    return { md: htmlToMarkdown(d), root: d };
+  };
+
+  it.each(['- - a', '- - - a', '1. - a', '- - a\n- b'])('shows them nested and saves them as written: %j', (md) => {
+    const first = save(md);
+    expect(first.root.querySelector('li ul li')?.textContent).toBeTruthy();
+    expect(first.md).toBe(md);
+    expect(save(first.md).md).toBe(md);
+  });
+
+  it('keeps empty bullets inside each other, never a rule', () => {
+    const { md, root } = save('- \n  -\n    -\n\n```\ncode\n```\n');
+    expect(root.querySelector('li li li')).not.toBeNull();
+    expect(save(md).root.querySelector('hr')).toBeNull();
+    expect(save(save(md).md).md).toBe(md);
+  });
+});

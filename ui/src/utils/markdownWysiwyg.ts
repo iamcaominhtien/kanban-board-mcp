@@ -533,7 +533,13 @@ function renderListLevel(items: ListItem[], state: { i: number }, indent: number
       liAttr = ' data-task="1"';
       inner = `<input type="checkbox" contenteditable="false"${checked ? ' checked' : ''}> ${formatInlineMarkdown(words)}`;
     } else {
-      inner = formatInlineMarkdown(item.text);
+      // `- - a` is a bullet inside a bullet (CommonMark), written on one line
+      const nested = /^[-*+][ \t]+(.*)$/.exec(item.text);
+      if (nested) {
+        const column = indent + 2;
+        items.splice(state.i, 0, { indent: column, ordered: false, text: nested[1], number: 1, column: column + 2 });
+      }
+      inner = nested ? '' : formatInlineMarkdown(item.text);
     }
     inner += item.code ?? '';
     if (state.i < items.length && items[state.i].indent > indent) {
@@ -713,7 +719,13 @@ export function markdownToHtml(md: string): string {
     if (LIST_RE.test(line)) {
       const items: ListItem[] = [];
       while (i < lines.length) {
-        const m = lines[i].match(LIST_RE);
+        const above = items[items.length - 1];
+        // a marker alone under an item with no words is an empty item inside it, not more of its words
+        const bare =
+          above && !above.text.trim() && !above.code && leading(lines[i]) >= above.column
+            ? /^(\s*)([-*+])()$/.exec(lines[i])
+            : null;
+        const m = lines[i].match(LIST_RE) ?? bare;
         // an indented line of plain words goes on with the item above it
         // (not after a line that ends in a hard break, which joining would take away)
         // (nor after its code block: joined to the words, it would move above the code)
@@ -951,12 +963,17 @@ export function htmlToMarkdown(root: HTMLElement): string {
       // with no words and no box the block opens on the item's own line
       // and a box needs words to be a box in the read view (GFM), so an invisible one stands for them
       const first = text || (!code.length ? '' : task ? '&nbsp;' : (code.shift() ?? ''));
-      lines.push(`${indent}${prefix}${first}`);
+      const own = lines.push(`${indent}${prefix}${first}`) - 1;
       lines.push(...code.map((line) => (line ? inset + line : line)));
       for (const child of Array.from(li.children)) {
         if (/^(ul|ol)$/i.test(child.tagName)) {
           const nested = serializeList(child as HTMLElement, indent + ' '.repeat(marker.length));
-          if (nested) lines.push(nested);
+          if (!nested) continue;
+          // a bullet with no words takes its first nested bullet on its own line, unless that would draw a rule
+          const joined = lines[own] + nested.trimStart();
+          const bare = !first && !task && !code.length && lines.length === own + 1;
+          if (bare && /^\s*[-*+] /.test(nested) && !HR_RE.test(joined.split('\n')[0])) lines[own] = joined;
+          else lines.push(nested);
         }
       }
     }
