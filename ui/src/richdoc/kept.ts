@@ -124,7 +124,11 @@ const KeptTags = Extension.create({
       const mark = TAG_MARK[open[1]];
       const names = Object.entries(MARK_ATTRS[mark] ?? {});
       const attrs: Attrs = {};
-      for (const [, html, value] of open[2].matchAll(/([a-z-]+)="([^"]*)"/g)) {
+      // the pairs `name="value"` that OPEN_TAG matched; no value holds a quote
+      const parts = open[2].split('"');
+      for (let i = 1; i < parts.length; i += 2) {
+        const html = parts[i - 1].trim().slice(0, -1);
+        const value = parts[i];
         const name = names.find(([, h]) => h === html)?.[0];
         if (name === 'fontSize') {
           if (/^\d+(?:\.\d+)?$/.test(value)) attrs[name] = Number(value);
@@ -483,6 +487,60 @@ function pageRef(node: JSONContent): JSONContent {
   return { ...node, attrs: targetBlockId && !names.section ? { ...names, targetBlockId, targetLabel } : names };
 }
 
+/** Words of a text block that have the same marks, or one node that is not words (`marks` is `node`). */
+interface Run {
+  marks: string;
+  text: string;
+}
+
+/** The words a node compares by, or null when it compares as a node. */
+function wordsOf(node: JSONContent): string | null {
+  // a ticket key reads as a chip, and a bare address as a link, whether or not it was one when it was typed
+  if (node.type === 'ticketRef') return String(node.attrs?.key ?? '');
+  return node.type === 'text' ? (node.text ?? '') : null;
+}
+
+/** The marks of `text`, as they compare. */
+function marksOf(node: JSONContent, text: string): string {
+  const marks = (node.marks ?? [])
+    .filter((m) => !(m.type === 'link' && isBareLink(m, text)))
+    // an address as it is written is the same address
+    .map((m) =>
+      m.type === 'link' ? { ...m, attrs: { ...m.attrs, href: markdownAddress(String(m.attrs?.href ?? '')) } } : m,
+    );
+  return JSON.stringify(marks);
+}
+
+/** Adds words to the runs; white space takes no marks. */
+function addWords(runs: Run[], marks: string, text: string): void {
+  for (const piece of text.split(/(\s+)/)) {
+    if (!piece) continue;
+    const white = isWhite(piece);
+    const own = { marks: white ? '' : marks, text: white ? ' ' : piece };
+    const last = runs[runs.length - 1];
+    if (last?.marks === own.marks) last.text += own.text;
+    else runs.push(own);
+  }
+}
+
+const isBreak = (r?: Run) => r?.marks === 'node' && r.text === '{"type":"hardBreak"}';
+
+/** The content of a text block as runs, without the white space at its edges and around its hard breaks. */
+function runsOf(content: JSONContent[]): Run[] {
+  const runs: Run[] = [];
+  for (const c of content) {
+    const text = wordsOf(c);
+    if (text === null) runs.push({ marks: 'node', text: JSON.stringify(c.type === 'docRef' ? pageRef(c) : c) });
+    else addWords(runs, marksOf(c, text), text);
+  }
+  const out = runs
+    .map((r) => (r.marks === '' ? { ...r, text: ' ' } : r))
+    .filter((r, i) => r.marks !== '' || !(isBreak(runs[i - 1]) || isBreak(runs[i + 1])));
+  while (out.length && isWhite(out[0].text)) out.shift();
+  while (out.length && isWhite(out[out.length - 1].text)) out.pop();
+  return out;
+}
+
 /** A block's canonical form for comparing: white space at the edges and the marks on it do not count. */
 function normal(node: JSONContent): unknown {
   const content = node.content ?? [];
@@ -492,36 +550,7 @@ function normal(node: JSONContent): unknown {
   // every space of code counts
   if (node.type === 'codeBlock') return { ...own, content: content.map((c) => c.text ?? '').join('') };
   if (!inline) return { ...own, content: withoutTrailing(content).map(normal) };
-  const runs: { marks: string; text: string }[] = [];
-  const add = (marks: string, text: string) => {
-    const last = runs[runs.length - 1];
-    if (last?.marks === marks) last.text += text;
-    else runs.push({ marks, text });
-  };
-  for (const c of content) {
-    // a ticket key reads as a chip, and a bare address as a link, whether or not it was one when it was typed
-    const text = c.type === 'ticketRef' ? String(c.attrs?.key ?? '') : c.type === 'text' ? (c.text ?? '') : null;
-    if (text === null) runs.push({ marks: 'node', text: JSON.stringify(c.type === 'docRef' ? pageRef(c) : c) });
-    else {
-      const marks = JSON.stringify(
-        (c.marks ?? [])
-          .filter((m) => !(m.type === 'link' && isBareLink(m, text)))
-          // an address as it is written is the same address
-          .map((m) =>
-            m.type === 'link' ? { ...m, attrs: { ...m.attrs, href: markdownAddress(String(m.attrs?.href ?? '')) } } : m,
-          ),
-      );
-      for (const piece of text.split(/(\s+)/))
-        if (piece) add(isWhite(piece) ? '' : marks, isWhite(piece) ? ' ' : piece);
-    }
-  }
-  const isBreak = (r?: { marks: string; text: string }) => r?.marks === 'node' && r.text === '{"type":"hardBreak"}';
-  const out = runs
-    .map((r) => (r.marks === '' ? { ...r, text: ' ' } : r))
-    .filter((r, i) => r.marks !== '' || !(isBreak(runs[i - 1]) || isBreak(runs[i + 1])));
-  while (out.length && isWhite(out[0].text)) out.shift();
-  while (out.length && isWhite(out[out.length - 1].text)) out.pop();
-  return { ...own, content: out };
+  return { ...own, content: runsOf(content) };
 }
 
 /** A picture's link as it is written is the same link (`a b` is stored as `a%20b`). */
@@ -564,7 +593,7 @@ function attrOf(type: string, name: string): string | null {
   return known.find((attr) => !IN_MARKDOWN.has(attr) && nameOf(type, attr) === name) ?? null;
 }
 
-const noCommentEnd = (json: string) => json.replace(/--/g, '-\\u002d');
+const noCommentEnd = (json: string) => json.replace(/--/g, String.raw`-\u002d`);
 
 function writeValue(v: unknown): string {
   if (typeof v !== 'string')
@@ -591,7 +620,7 @@ function marker(type: string | null, node: string, attrs: Attrs): string {
 }
 
 const VALUE = String.raw`(?:"(?:\\.|[^"\\])*"|[^\s"]+)`;
-const PAIR = String.raw`[a-zA-Z-]+=${VALUE}`;
+const PAIR = `[a-zA-Z-]+=${VALUE}`;
 // exactly one space between the pairs, so a long value is read in one way only
 const MARKER = new RegExp(
   String.raw`^<!-- (?:(pullQuote|columns|titled)(?: (${PAIR}(?: ${PAIR})*))?|(${PAIR}(?: ${PAIR})*)) -->\s*$`,
@@ -632,11 +661,23 @@ function attrsFor(type: string, pairs: Marker['pairs']): Attrs | null {
 /** FNV-1a, enough to tell that a block's Markdown was edited. */
 function hash(text: string): string {
   let h = 0x811c9dc5;
-  for (let i = 0; i < text.length; i += 1) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193) >>> 0;
+  // by UTF-16 code unit, as the stored hashes are: what `charAt` gives is one unit, so its code point is that unit
+  for (let i = 0; i < text.length; i += 1) h = Math.imul(h ^ text.charAt(i).codePointAt(0)!, 0x01000193) >>> 0;
   return h.toString(16);
 }
 
 // ── writing ──
+
+/** The words of one inline node without its tags, escaped so that nothing typed is read as a sign. */
+function writtenText(node: JSONContent): string {
+  const code = (node.marks ?? []).filter((m) => m.type === 'code');
+  const text = md().renderNodes([{ ...node, marks: code }]);
+  if (node.type !== 'text' || code.length) return text;
+  // `$` and `==` typed as text would be read as a formula or a highlight
+  const signs = text.replace(/\$|==/g, (m) => (m === '$' ? String.raw`\$` : String.raw`\=\=`));
+  const marked = node.marks?.some((m) => m.type === 'highlight' && m.attrs?.color == null);
+  return marked ? escapeHighlighted(signs) : signs;
+}
 
 /** A text block's content with every mark as a tag, which holds any mix of marks anywhere in a word. */
 function inlineAsTags(content: JSONContent[]): string {
@@ -665,12 +706,7 @@ function inlineAsTags(content: JSONContent[]): string {
       out += start;
       open.push({ key: keys[i], close });
     }
-    const code = (node.marks ?? []).filter((m) => m.type === 'code');
-    const text = md().renderNodes([{ ...node, marks: code }]);
-    // `$` and `==` typed as text would be read as a formula or a highlight
-    const signs = text.replace(/\$|==/g, (m) => (m === '$' ? '\\$' : '\\=\\='));
-    const marked = node.marks?.some((m) => m.type === 'highlight' && m.attrs?.color == null);
-    out += node.type === 'text' && !code.length ? (marked ? escapeHighlighted(signs) : signs) : text;
+    out += writtenText(node);
   }
   closeTo(0);
   // and so would `# `, `- `, `> ` or `1. ` typed at the start of a line
@@ -720,7 +756,7 @@ function unmerged(node: JSONContent): JSONContent {
   };
 }
 
-const trimLines = (text: string) => text.replace(/^(?:[ \t]*\n)+|\s+$/g, '');
+const trimLines = (text: string) => text.replace(/^(?:[ \t]*\n)+/, '').trimEnd();
 
 /** What a written block reads back as, by the reader that opens pages. */
 const reread = (text: string) => readBlocks(fenced(text.split('\n')));
@@ -801,6 +837,10 @@ function withCalloutWords(from: JSONContent, to: JSONContent): JSONContent {
   };
 }
 
+const MARKER_OF_LIST = String.raw`(?:[-*+]|\d+[.)])`;
+/** A list item's marker with its heading or list on the next line. */
+const SPLIT_ITEM = new RegExp(String.raw`^([ >]*${MARKER_OF_LIST} )\n[ >]+(?=(?:#{1,6}|[-*+]|\d+[.)]) )`, 'gm');
+
 /** One block, in the simplest form that reads back the same. `plain`: it needs nothing beyond plain Markdown. */
 function writeBlock(block: JSONContent): { text: string; plain: boolean } {
   if (isEmptyLine(block)) return { text: EMPTY_LINE, plain: false };
@@ -819,7 +859,7 @@ function writeBlock(block: JSONContent): { text: string; plain: boolean } {
   const text = trimLines(plainOf([untitled])) || (block.type === 'paragraph' ? EMPTY_LINE : '');
   const second = block.type === 'codeBlock' ? longFence(block) : trimLines(plainOf([withTags(untitled)]));
   // `1. # h` and `- 1. a` as they are written by hand, where that reads back the same
-  const joined = text.replace(/^([ >]*(?:[-*+]|\d+[.)]) )\n[ >]+(?=(?:#{1,6}|[-*+]|\d+[.)]) )/gm, '$1');
+  const joined = text.replace(SPLIT_ITEM, '$1');
   for (const candidate of new Set([joined, text, second])) {
     const out = writeTitled(block, candidate) ?? withMarker(block, candidate);
     if (out !== null) return { text: out, plain: out === text };
@@ -957,6 +997,64 @@ function blockJson(json: string): JSONContent | null {
   }
 }
 
+/** The blocks of a stretch of lines, with the marker line before them if there is one. */
+function readStretch(pending: Marker | null, lines: string[]): JSONContent[] {
+  const applied = pending ? applyMarker(pending, lines) : null;
+  if (applied) return applied;
+  // a line shaped like a marker that names nothing of the block under it is a comment somebody wrote
+  // (`<!-- todo=fix -->`, `<!-- title=Plan -->`)
+  const under = pending && !pending.type ? parsePlain(trimLines(lines.join('\n')))[0]?.type : undefined;
+  const theirs = pending && !pending.type && !pending.pairs.some(([name]) => hasAttr(under ?? '', name));
+  const text = (pending && theirs ? [pending.line, '', ...lines] : lines).join('\n');
+  return text.trim() ? parsePlain(trimLines(text)) : [];
+}
+
+/** The page from the `block` comment on line `i` to its end. */
+function readFromBlock(lines: string[], i: number, block: RegExpExecArray): JSONContent[] {
+  const last = i + Number(block[1]);
+  const body = lines.slice(i + 1, last + 1);
+  // the JSON counts only when its Markdown is all there is up to the end line
+  const same = hash(body.join('\n')) === block[2] && BLOCK_END.test(lines[last + 1] ?? '');
+  const node = same ? blockJson(block[3]) : null;
+  const end = node ? last + 1 : lines.findIndex((l, n) => n > i && BLOCK_END.test(l));
+  let own: JSONContent[] = [];
+  if (node) own = [node];
+  else if (end > i) own = readBlocks(lines.slice(i + 1, end));
+  // the fences of the skipped lines must not hide the markers after them
+  return [...own, ...readBlocks(lines.slice(end < 0 ? i + 1 : end + 1))];
+}
+
+/** Where the columns opened on line `i` end, over the columns blocks inside them, and where each column starts. */
+function columnLines(lines: string[], free: boolean[], i: number): { starts: number[]; end: number } {
+  const starts: number[] = [];
+  let depth = 1;
+  let end = i + 1;
+  for (; end < lines.length; end += 1) {
+    if (!free[end]) continue;
+    if (/^<!-- columns /.test(lines[end])) depth += 1;
+    else if (COLUMNS_END.test(lines[end])) depth -= 1;
+    else if (depth === 1 && COLUMN.test(lines[end])) starts.push(end);
+    if (depth === 0) break;
+  }
+  return { starts, end };
+}
+
+/** The blocks of the columns marker `m` on line `i`, and their last line. */
+function readColumns(lines: string[], free: boolean[], i: number, m: Marker): { blocks: JSONContent[]; end: number } {
+  const { starts, end } = columnLines(lines, free, i);
+  const columns = starts.map((s, n) => {
+    const content = readBlocks(lines.slice(s + 1, starts[n + 1] ?? end));
+    return { type: 'column', content: content.length ? content : [{ type: 'paragraph' }] };
+  });
+  const attrs = attrsFor('columns', m.pairs);
+  // text put before the first column from outside is kept, above the columns
+  const blocks = readBlocks(lines.slice(i + 1, starts[0] ?? end));
+  if (columns.length >= 2 && columns.length <= 6)
+    blocks.push({ type: 'columns', attrs: attrs ?? {}, content: columns });
+  else blocks.push(...columns.flatMap((c) => c.content));
+  return { blocks, end };
+}
+
 function readBlocks(lines: string[]): JSONContent[] {
   const free = outsideCode(lines);
   const out: JSONContent[] = [];
@@ -964,76 +1062,40 @@ function readBlocks(lines: string[]): JSONContent[] {
   let pending: Marker | null = null;
   let marked = false;
   const flush = () => {
-    const applied: JSONContent[] | null = pending ? applyMarker(pending, buffer) : null;
-    if (applied) out.push(...applied);
-    else {
-      // a line shaped like a marker that names nothing of the block under it is a comment somebody wrote
-      // (`<!-- todo=fix -->`, `<!-- title=Plan -->`)
-      const under = pending && !pending.type ? parsePlain(trimLines(buffer.join('\n')))[0]?.type : undefined;
-      const theirs = pending && !pending.type && !pending.pairs.some(([name]) => hasAttr(under ?? '', name));
-      const text = (pending && theirs ? [pending.line, '', ...buffer] : buffer).join('\n');
-      if (text.trim()) out.push(...parsePlain(trimLines(text)));
-    }
+    out.push(...readStretch(pending, buffer));
     buffer = [];
     pending = null;
     marked = true;
   };
-  for (let i = 0; i < lines.length; i += 1) {
+  /** Takes the comment line at `i`, which starts no `block`; the last line it has read. */
+  const readComment = (i: number): number => {
     const line = lines[i];
-    if (!free[i] || !line.startsWith('<!-- ')) {
-      buffer.push(line);
-      continue;
-    }
-    const block = BLOCK.exec(line);
-    if (block) {
-      flush();
-      const last = i + Number(block[1]);
-      const body = lines.slice(i + 1, last + 1);
-      // the JSON counts only when its Markdown is all there is up to the end line
-      const same = hash(body.join('\n')) === block[2] && BLOCK_END.test(lines[last + 1] ?? '');
-      const node = same ? blockJson(block[3]) : null;
-      const end = node ? last + 1 : lines.findIndex((l, n) => n > i && BLOCK_END.test(l));
-      if (node) out.push(node);
-      else if (end > i) out.push(...readBlocks(lines.slice(i + 1, end)));
-      // the fences of the skipped lines must not hide the markers after them
-      return [...out, ...readBlocks(lines.slice(end < 0 ? i + 1 : end + 1))];
-    }
-    // a column or end line with nothing to end stays, as any other comment somebody typed
-    if (line.trim() === LIST_BREAK) {
-      flush();
-      continue;
-    }
     const m = readMarker(line);
-    if (!m) {
+    // a column or end line with nothing to end stays, as any other comment somebody typed
+    if (!m && line.trim() !== LIST_BREAK) {
       buffer.push(line);
-      continue;
+      return i;
     }
     flush();
-    if (m.type !== 'columns') {
+    if (m?.type !== 'columns') {
       pending = m;
-      continue;
+      return i;
     }
-    // to its own end, over the columns blocks inside it
-    const starts: number[] = [];
-    let depth = 1;
-    let end = i + 1;
-    for (; end < lines.length; end += 1) {
-      if (!free[end]) continue;
-      if (/^<!-- columns[ ]/.test(lines[end])) depth += 1;
-      else if (COLUMNS_END.test(lines[end])) depth -= 1;
-      else if (depth === 1 && COLUMN.test(lines[end])) starts.push(end);
-      if (depth === 0) break;
+    const columns = readColumns(lines, free, i, m);
+    out.push(...columns.blocks);
+    return columns.end;
+  };
+  let i = 0;
+  while (i < lines.length) {
+    const comment = free[i] && lines[i].startsWith('<!-- ');
+    const block = comment ? BLOCK.exec(lines[i]) : null;
+    if (block) {
+      flush();
+      return [...out, ...readFromBlock(lines, i, block)];
     }
-    const columns = starts.map((s, n) => {
-      const content = readBlocks(lines.slice(s + 1, starts[n + 1] ?? end));
-      return { type: 'column', content: content.length ? content : [{ type: 'paragraph' }] };
-    });
-    const attrs = attrsFor('columns', m.pairs);
-    // text put before the first column from outside is kept, above the columns
-    out.push(...readBlocks(lines.slice(i + 1, starts[0] ?? end)));
-    if (columns.length >= 2 && columns.length <= 6) out.push({ type: 'columns', attrs: attrs ?? {}, content: columns });
-    else out.push(...columns.flatMap((c) => c.content));
-    i = end;
+    if (comment) i = readComment(i);
+    else buffer.push(lines[i]);
+    i += 1;
   }
   // no marker at all: read exactly as the Docs editor reads it
   if (!marked) return parsePlain(lines.join('\n'));
@@ -1061,10 +1123,11 @@ export function docToKept(doc: PMNode): string {
   return withoutBoardHost(writeKept(doc));
 }
 
+const THIS_COMPUTER = String.raw`https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?`;
+/** What the board itself names (`name-<12 hex>.ext`, drawings, canvases): another local app's uploads stay. */
+const BOARD_NAMED = String.raw`sketches\/|canvases\/|[^\s"/)]*-[0-9a-f]{12}(?:\.\w+)?[\s")]`;
 /** An upload's address with the host it was added through: the board may answer on another port tomorrow. */
-const BOARD_UPLOAD =
-  // only what the board itself names (`name-<12 hex>.ext`, drawings, canvases): another local app's uploads stay
-  /(\]\(|src=")https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?\/uploads\/(?=sketches\/|canvases\/|[^\s"/)]*-[0-9a-f]{12}(?:\.\w+)?[\s")])/g;
+const BOARD_UPLOAD = new RegExp(String.raw`(\]\(|src=")${THIS_COMPUTER}\/uploads\/(?=${BOARD_NAMED})`, 'g');
 
 /** The page with its uploads named without a host, as it is stored. */
 function withoutBoardHost(text: string): string {
@@ -1107,7 +1170,8 @@ export function keptToDoc(text: string): JSONContent {
   try {
     let content = readBlocks(lines);
     // the first definition of a name counts, as in one piece of Markdown
-    const all: Links = Object.assign(Object.create(null), ...found.reverse());
+    found.reverse();
+    const all: Links = Object.assign(Object.create(null), ...found);
     found = null;
     if (Object.keys(all).length) {
       links = all;

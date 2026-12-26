@@ -36,9 +36,11 @@ function linked(node: JSONContent, attrs: { href: string; title: string | null }
  */
 export function quotedTitle(title: string): string {
   // a backslash before punctuation, or at the end, would be read as an escape: write it twice
-  const t = title.replace(/\\(?=[!-/:-@[-`{-~]|$)/g, '\\\\');
+  const t = title.replace(/\\(?=[!-/:-@[-`{-~]|$)/g, String.raw`\\`);
   if (!t.includes('"')) return `"${t}"`;
-  return t.includes("'") ? `"${t.replace(/"/g, '\\"')}"` : `'${t}'`;
+  if (!t.includes("'")) return `'${t}'`;
+  const escaped = t.replace(/"/g, String.raw`\"`);
+  return `"${escaped}"`;
 }
 
 /**
@@ -64,7 +66,8 @@ export function richLink(options: NonNullable<StarterKitOptions['link']>): AnyEx
     renderMarkdown: (node: JSONContent, h: MarkdownRendererHelpers) => {
       const href = String(node.attrs?.href ?? '');
       const title = node.attrs?.title;
-      return `[${h.renderChildren(node)}](${href}${title ? ` ${quotedTitle(String(title))}` : ''})`;
+      const after = title ? ` ${quotedTitle(String(title))}` : '';
+      return `[${h.renderChildren(node)}](${href}${after})`;
     },
   });
 }

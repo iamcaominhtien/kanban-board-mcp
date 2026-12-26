@@ -89,9 +89,38 @@ export const TextStyle = Mark.create({
  * or one in the address of a link, `](…)`.
  */
 // (a `]` can be read one way only, or a line with many links and no closing `==` is tried every way)
-const HIGHLIGHT = /^==((?:\\==?|\\[^=]|\]\([^()\s\\]*\)|\](?!\([^()\s\\]*\))|[^=\\\]])+)==/;
-/** An escaped character, a code span (a run of backticks up to the next run of as many) or a run that closes nothing. */
-const CODE_SPAN = /\\[\s\S]|(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)|`+/g;
+const ADDRESS_END = String.raw`\([^()\s\\]*\)`;
+const HIGHLIGHT = new RegExp(String.raw`^==((?:\\==?|\\[^=]|\]${ADDRESS_END}|\](?!${ADDRESS_END})|[^=\\\]])+)==`);
+
+/**
+ * `src` with each code span as `x`s: a run of backticks up to the next run of as many. An escaped character opens none.
+ * One pass: a regular expression reads to the end for every run that nothing closes.
+ */
+function blankCode(src: string): string {
+  const runs = new Map<number, number[]>();
+  for (const m of src.matchAll(/`+/g)) {
+    const starts = runs.get(m[0].length);
+    if (starts) starts.push(m.index);
+    else runs.set(m[0].length, [m.index]);
+  }
+  const passed = new Map<number, number>(); // of each length, how many runs stand before here
+  const next = /\\[\s\S]|`+/g;
+  let out = '';
+  let done = 0;
+  for (let m = next.exec(src); m; m = next.exec(src)) {
+    if (!m[0].startsWith('`')) continue;
+    const length = m[0].length;
+    const starts = runs.get(length) ?? [];
+    let n = passed.get(length) ?? 0;
+    while (n < starts.length && starts[n] <= m.index) n += 1;
+    passed.set(length, n);
+    if (n === starts.length) continue;
+    next.lastIndex = starts[n] + length;
+    out += src.slice(done, m.index) + 'x'.repeat(next.lastIndex - m.index);
+    done = next.lastIndex;
+  }
+  return out + src.slice(done);
+}
 
 /**
  * The highlight with a colour (format 1): a palette name or `#rrggbb` in `data-color`, `null` for the default yellow.
@@ -108,7 +137,7 @@ export const RichHighlight = Highlight.extend({
     tokenize(src, _tokens, h) {
       if (!src.startsWith('==')) return undefined;
       // the `=` of code is its own: its spans are blanked before the end is looked for
-      const match = HIGHLIGHT.exec(src.replace(CODE_SPAN, (m, run?: string) => (run ? 'x'.repeat(m.length) : m)));
+      const match = HIGHLIGHT.exec(blankCode(src));
       if (!match) return undefined;
       const raw = src.slice(0, match[0].length);
       const text = raw.slice(2, -2).trim();

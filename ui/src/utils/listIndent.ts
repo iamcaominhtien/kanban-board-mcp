@@ -17,21 +17,27 @@ export function indentListItem(li: HTMLElement, outdent: boolean): boolean {
   const sel = window.getSelection();
   const range = sel?.rangeCount ? sel.getRangeAt(0) : null;
   const caret = range && ([range.startContainer, range.startOffset, range.endContainer, range.endOffset] as const);
-  if (outdent) {
-    // the items after it stay below it, one level down
-    const after: Element[] = [];
-    for (let next = li.nextElementSibling; next; next = next.nextElementSibling) after.push(next);
-    if (after.length) sublist(li, list).append(...after);
-    (bare ?? holder!).after(li);
-  } else {
-    const above = li.previousElementSibling;
-    // the first item has nothing to go under, and nothing goes under what is not an item or a list
-    if (above && LIST.test(above.tagName)) above.append(li);
-    else if (above?.tagName === 'LI') sublist(above, list).append(li);
-    else return true;
-  }
+  if (outdent) moveOut(li, list, bare ?? holder!);
+  else if (!moveIn(li, list)) return true;
   if (!list.children.length) list.remove();
   if (sel && caret) sel.setBaseAndExtent(...caret);
+  return true;
+}
+
+/** Puts `li` of `list` after `after`; the items below it stay below it, one level down. */
+function moveOut(li: Element, list: Element, after: Element): void {
+  const below: Element[] = [];
+  for (let next = li.nextElementSibling; next; next = next.nextElementSibling) below.push(next);
+  if (below.length) sublist(li, list).append(...below);
+  after.after(li);
+}
+
+/** Puts `li` under what is above it; false for the first item, and when that is not an item or a list. */
+function moveIn(li: Element, list: Element): boolean {
+  const above = li.previousElementSibling;
+  if (above && LIST.test(above.tagName)) above.append(li);
+  else if (above?.tagName === 'LI') sublist(above, list).append(li);
+  else return false;
   return true;
 }
 
