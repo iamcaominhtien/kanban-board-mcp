@@ -1,4 +1,5 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { useEffect } from 'react';
 import { client } from './client';
 import { resolveOrigin } from './resolveOrigin';
 import { SEND_NOW } from './sendNow';
@@ -742,6 +743,16 @@ export function useTickets(projectId: string, params?: { status?: string; priori
   });
 }
 
+/**
+ * Puts a ticket the server just answered with into the board's cached lists, unless they hold a newer one: a ticket
+ * opened from a list that has not loaded again yet would fill its editor with old text, and save over the newer one.
+ */
+export function putTicketInLists(queryClient: QueryClient, ticket: Ticket) {
+  queryClient.setQueriesData<Ticket[]>({ queryKey: ticketKeys.all(ticket.projectId) }, (list) =>
+    list?.map((held) => (held.id === ticket.id && held.updatedAt < ticket.updatedAt ? ticket : held)),
+  );
+}
+
 /** Query one ticket. */
 export function useTicket(ticketId: string) {
   return useQuery({
@@ -752,6 +763,15 @@ export function useTicket(ticketId: string) {
     retry: (failures, error) =>
       failures < 3 && ![403, 404].includes((error as { response?: { status?: number } }).response?.status ?? 0),
   });
+}
+
+/** While a ticket is open: reads it from the server once more, so its list is not older than it. */
+export function useFreshTicket(ticketId: string) {
+  const queryClient = useQueryClient();
+  const { data } = useTicket(ticketId);
+  useEffect(() => {
+    if (data) putTicketInLists(queryClient, data);
+  }, [data, queryClient]);
 }
 
 // ---------------------------------------------------------------------------
@@ -786,6 +806,7 @@ export function useUpdateTicket(inTurn?: string) {
       start?: boolean;
     }) => updateTicket(ticketId, data, { start }),
     onSuccess: (ticket) => {
+      putTicketInLists(queryClient, ticket);
       queryClient.invalidateQueries({ queryKey: ticketKeys.all(ticket.projectId) });
       queryClient.invalidateQueries({ queryKey: ['wont_do_tickets', ticket.projectId] });
       queryClient.setQueryData(ticketKeys.detail(ticket.id), ticket);
