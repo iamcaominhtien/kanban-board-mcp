@@ -1032,7 +1032,7 @@ function columnLines(lines: string[], free: boolean[], i: number): { starts: num
   let end = i + 1;
   for (; end < lines.length; end += 1) {
     if (!free[end]) continue;
-    if (/^<!-- columns /.test(lines[end])) depth += 1;
+    if (lines[end].startsWith('<!-- columns ')) depth += 1;
     else if (COLUMNS_END.test(lines[end])) depth -= 1;
     else if (depth === 1 && COLUMN.test(lines[end])) starts.push(end);
     if (depth === 0) break;

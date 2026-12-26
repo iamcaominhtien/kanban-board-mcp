@@ -270,6 +270,15 @@ function withoutTitle(url: string): string {
   return open > 0 && address.length < open ? address : url;
 }
 
+/** A picture's alt text split at its size, `a cat|120x80`: the words and the width; or null. */
+function sizedAlt(rawAlt: string): [words: string, width: string] | null {
+  const bar = rawAlt.lastIndexOf('|');
+  if (bar < 0) return null;
+  const size = /^\s*(?:width=)?(\d+(?:%|px)?)(?:x\d+(?:%|px)?)?$/i.exec(rawAlt.slice(bar + 1));
+  const words = rawAlt.slice(0, bar).trimEnd();
+  return size && !/[\n\r\u2028\u2029]/.test(words) ? [words, size[1]] : null;
+}
+
 /** `text` without the backslashes that keep a punctuation mark from being read as markdown. */
 const unescapeMarks = (text: string) => text.replace(/\\([!-/:-@[-`{-~])/g, '$1');
 
@@ -340,12 +349,12 @@ function formatInlineMarkdown(source: string): string {
     let widthAttr = '';
     let widthStyle = '';
 
-    const sizeMatch = /^(.*?)\s*\|\s*(?:width=)?(\d+(?:%|px)?)(?:x(\d+(?:%|px)?))?$/i.exec(rawAlt);
+    const sizeMatch = sizedAlt(rawAlt);
     const numOnlyMatch = sizeMatch ? null : /^(\d+(?:%|px)?)$/.exec(rawAlt);
 
     if (sizeMatch) {
-      alt = sizeMatch[1].trim();
-      const w = sizeMatch[2];
+      alt = sizeMatch[0].trim();
+      const w = sizeMatch[1];
       const parsedW = /^\d+$/.test(w) ? `${w}px` : w;
       widthAttr = `width="${w.replace(/px$/, '')}"`;
       widthStyle = `style="width: ${parsedW}; max-width: 100%; height: auto;"`;
@@ -643,14 +652,22 @@ function renderTable(header: string[], aligns: string[], rows: string[][]): stri
   return `<table>${head}${body}</table>`;
 }
 
+/** The mark in the box of a task item and the words after it, or null for an item that is no task. */
+function taskParts(text: string): [mark: string, words: string] | null {
+  const box = /^\[([ xX])\]\s/.exec(text);
+  if (!box) return null;
+  const words = text.slice(box[0].length).trimStart();
+  return /[\n\r\u2028\u2029]/.test(words) ? null : [box[1], words];
+}
+
 /** What goes inside the `<li>` of an item, before its nested list, and the attribute of the `<li>`. */
 function itemHtml(item: ListItem): { attr: string; inner: string } {
-  const task = /^\[( |x|X)\]\s+(.*)$/.exec(item.text);
+  const task = taskParts(item.text);
   const code = item.code ?? '';
   if (!task) return { attr: '', inner: formatInlineMarkdown(item.text) + code };
   // what stands for the words of a task that holds only code
-  const words = item.code && task[2] === '&nbsp;' ? '' : task[2];
-  const checked = task[1].toLowerCase() === 'x' ? ' checked' : '';
+  const words = item.code && task[1] === '&nbsp;' ? '' : task[1];
+  const checked = task[0].toLowerCase() === 'x' ? ' checked' : '';
   const inner = `<input type="checkbox" contenteditable="false"${checked}> ${formatInlineMarkdown(words)}`;
   return { attr: ' data-task="1"', inner: inner + code };
 }
@@ -867,6 +884,13 @@ export function markdownToHtml(md: string): string {
   return htmlParts.join('\n');
 }
 
+/** The first line's words: with no words and no box the code block, taken off `code`, opens on the item's own line. */
+function firstWords(text: string, code: string[], task: boolean): string {
+  if (text || !code.length) return text;
+  // a box needs words to be a box in the read view (GFM), so an invisible one stands for them
+  return task ? '&nbsp;' : (code.shift() ?? '');
+}
+
 /**
  * Traverses an HTMLElement and serializes its content into clean, standard Markdown.
  */
@@ -1005,13 +1029,6 @@ export function htmlToMarkdown(root: HTMLElement): string {
       .join('')
       .trim()
       .replace(/\n/g, ' ');
-  }
-
-  /** The first line's words: with no words and no box the code block, taken off `code`, opens on the item's own line. */
-  function firstWords(text: string, code: string[], task: boolean): string {
-    if (text || !code.length) return text;
-    // a box needs words to be a box in the read view (GFM), so an invisible one stands for them
-    return task ? '&nbsp;' : (code.shift() ?? '');
   }
 
   /** `line`, the marker of an item with no words, with the first item of its bullet list on it (`- - a`), or null. */

@@ -636,8 +636,18 @@ export default {
       await d.locator('.is-promote-row select').nth(0).selectOption('bug');
       await d.locator('.is-promote-row select').nth(1).selectOption('high');
       await d.locator('.is-promote-row select').nth(2).selectOption('todo');
-      await d.getByTestId('description-preview').click({ position: { x: 4, y: 4 } });
+      // the box opens the editor from its edge and from its words; the keyboard reaches it too
       const desc = d.getByRole('textbox', { name: 'Ticket description' });
+      // the words let the pointer through to the button under them, so the click is the mouse's, not the element's
+      const words = await d.getByTestId('description-preview').getByText('The picture really is slow').boundingBox();
+      await p.mouse.click(words.x + words.width / 2, words.y + words.height / 2);
+      await desc.waitFor();
+      await d.getByTestId('description-done').click();
+      await d.getByRole('button', { name: 'Ticket description: click to edit' }).press('Enter');
+      await desc.waitFor();
+      await d.getByTestId('description-done').click();
+      await s.shot('promote-preview');
+      await d.getByTestId('description-preview').click({ position: { x: 4, y: 4 } });
       await desc.press('Control+End');
       await desc.pressSequentially('\n\nAcceptance: under two seconds.');
       await d.getByTestId('description-done').click();

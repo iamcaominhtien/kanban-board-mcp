@@ -384,3 +384,37 @@ describe('what is read in one pass', () => {
     expect(performance.now() - start).toBeLessThan(2000);
   });
 });
+
+describe("the size in a picture's alt text", () => {
+  it.each([
+    ['a cat|120', 'a cat', '120'],
+    ['a cat | width=50%', 'a cat', '50%'],
+    ['a|b|120x80', 'a|b', '120'],
+    ['|64px', '', '64'],
+    ['a cat|wide', 'a cat|wide', null],
+    ['a cat|120 ', 'a cat|120 ', null],
+  ])('reads %j', (alt, words, width) => {
+    const box = document.createElement('div');
+    box.innerHTML = markdownToHtml(`![${alt}](/uploads/a.png)`);
+    const picture = box.querySelector('img')!;
+    expect(picture.getAttribute('alt')).toBe(words);
+    expect(picture.getAttribute('width')).toBe(width);
+  });
+});
+
+describe('the box of a task item', () => {
+  it.each([
+    ['- [ ] buy milk', false, 'buy milk'],
+    ['- [X]   spaced  words', true, 'spaced  words'],
+  ])('reads %j', (md, checked, words) => {
+    const box = document.createElement('div');
+    box.innerHTML = markdownToHtml(md);
+    expect(box.querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked).toBe(checked);
+    expect(box.querySelector('li')!.textContent!.trim()).toBe(words);
+  });
+
+  it('is plain words with nothing after it but the bracket', () => {
+    expect(markdownToHtml('- [x]')).not.toContain('checkbox');
+    expect(markdownToHtml('- [x]done')).not.toContain('checkbox');
+  });
+});
