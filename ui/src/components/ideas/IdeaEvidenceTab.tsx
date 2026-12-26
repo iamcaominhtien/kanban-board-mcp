@@ -75,7 +75,7 @@ export function IdeaEvidenceTab({
         </div>
       )}
       {(items.length > 0 || onPage.length > 0) && (
-        <div className="is-ev-list" role="list" aria-label="Evidence">
+        <ul className="is-ev-list" aria-label="Evidence">
           {items.map((e) => (
             <EvidenceCard
               key={`${e.kind}:${e.ref}`}
@@ -88,7 +88,7 @@ export function IdeaEvidenceTab({
             const piece = asEvidence(d);
             const type = EVIDENCE_TYPES[d.kind];
             return (
-              <div key={d.ref} className="is-ev-item" role="listitem" data-testid={`page-drawing-${d.ref}`}>
+              <li key={d.ref} className="is-ev-item" data-testid={`page-drawing-${d.ref}`}>
                 <span className={`is-ev-icon is-ev-icon-${d.kind}`}>
                   <IdeaIcon name={type.icon} size={16} />
                 </span>
@@ -99,10 +99,10 @@ export function IdeaEvidenceTab({
                   <span className="is-hint">{type.name} · on the page, not used by an assumption yet</span>
                 </div>
                 {!readOnly && <UseAsEvidence idea={idea} piece={piece} />}
-              </div>
+              </li>
             );
           })}
-        </div>
+        </ul>
       )}
       {!readOnly && (
         <div className="is-ev-tab-add">
@@ -113,7 +113,9 @@ export function IdeaEvidenceTab({
               idea={idea}
               assumptions={idea.assumptions.map((a) => ({ id: a.id, text: beliefText(a.text), evidence: a.evidence }))}
               ticketProject={ticketProject}
-              onAdd={async (v) => void (await add.mutateAsync({ id: idea.id, ...v }))}
+              onAdd={async (v) => {
+                await add.mutateAsync({ id: idea.id, ...v });
+              }}
             />
           )}
         </div>
@@ -138,9 +140,9 @@ function EvidenceCard({
   const said = type === 'comment' ? commentParts(title) : { quote: title };
   const gone = useGoneTicket(e);
   const n = e.assumptions.length;
-  const by = !e.createdBy ? '' : e.createdBy === 'user' ? 'you' : e.createdBy;
+  const by = e.createdBy === 'user' ? 'you' : (e.createdBy ?? '');
   return (
-    <div className="is-ev-item" role="listitem">
+    <li className="is-ev-item">
       <span className={`is-ev-icon is-ev-icon-${type}`}>
         <IdeaIcon name={EVIDENCE_TYPES[type].icon} size={16} />
       </span>
@@ -180,6 +182,6 @@ function EvidenceCard({
           <IdeaIcon name="close" size={13} />
         </button>
       )}
-    </div>
+    </li>
   );
 }

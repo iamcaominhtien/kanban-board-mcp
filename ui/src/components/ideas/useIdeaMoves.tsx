@@ -44,6 +44,25 @@ export interface UndoResult {
 const canRetry = (status: number) => status < 400 || status >= 500;
 
 /**
+ * Says why some of the ideas of an undo could not be taken back.
+ * @returns what pressing Undo again can still take back: those whose request is worth sending again, or null.
+ */
+function sayRefused(
+  toast: ReturnType<typeof useToast>,
+  done: Undoable,
+  undone: number,
+  refused: { id: string; message: string; status: number }[],
+): Undoable | null {
+  const why = refused[0].message;
+  const which = done.ideas.find((i) => i.id === refused[0].id)?.title ?? refused[0].id;
+  const some = undone ? `${undone} of ${done.ideas.length} are back. ` : '';
+  toast.error(undone ? 'Not all of them could be undone' : 'Could not undo', `${some}“${which}”: ${why}`);
+  const again = new Set(refused.filter((r) => canRetry(r.status)).map((r) => r.id));
+  const left = { ...done, ideas: done.ideas.filter((i) => again.has(i.id)) };
+  return left.ideas.length ? left : null;
+}
+
+/**
  * The one place that turns "move this idea to that stage" into the right dialog or request.
  * Keep, Park, Merge and Archive open their small dialogs; a move that skips the readiness checks asks first; every
  * accepted move shows a toast with Undo, and an undo that fails says so.
@@ -95,13 +114,7 @@ export function useIdeaMoves({ onPromote, onChanged, ownUndo }: Options) {
         toast.info(`${done.did} undone: ${back} ${done.ideas.length === 1 ? 'is' : 'are'} back`);
         return { undone, left: null };
       }
-      const why = refused[0].message;
-      const which = done.ideas.find((i) => i.id === refused[0].id)?.title ?? refused[0].id;
-      const message = `${undone ? `${undone} of ${done.ideas.length} are back. ` : ''}“${which}”: ${why}`;
-      toast.error(undone ? 'Not all of them could be undone' : 'Could not undo', message);
-      const again = refused.filter((r) => canRetry(r.status)).map((r) => r.id);
-      const left = { ...done, ideas: done.ideas.filter((i) => again.includes(i.id)) };
-      return { undone, left: left.ideas.length ? left : null };
+      return { undone, left: sayRefused(toast, done, undone, refused) };
     },
     [toast, undoMerge, undoMoves],
   );

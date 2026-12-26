@@ -94,7 +94,7 @@ function EvidenceForm({ idea, assumptions, ticketProject, onAdd, onClose }: Prop
   const [busy, setBusy] = useState(false);
   const toast = useToast();
   const gone = useRef(false);
-  const root = useRef<HTMLDivElement>(null);
+  const root = useRef<HTMLFieldSetElement>(null);
   const file = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -194,11 +194,8 @@ function EvidenceForm({ idea, assumptions, ticketProject, onAdd, onClose }: Prop
 
   return (
     <div
-      ref={root}
-      className="is-ev-form"
-      data-testid="evidence-form"
-      role="group"
-      aria-label="Add evidence"
+      className="is-contents"
+      role="none"
       onKeyDown={(e) => {
         // the Escape that cancels a Vietnamese or Japanese word is not for the form
         if (e.key !== 'Escape' || e.nativeEvent.isComposing) return;
@@ -206,185 +203,193 @@ function EvidenceForm({ idea, assumptions, ticketProject, onAdd, onClose }: Prop
         leave();
       }}
     >
-      {assumptions.length > 1 && (
-        <div className="is-ev-supports-choice">
-          <span className="is-label">Supports</span>
-          {assumptions.map((a) => (
-            <label key={a.id} className="is-check">
-              <input
-                className="is-checkbox"
-                type="checkbox"
-                checked={chosen.includes(a.id)}
-                onChange={(e) => setChosen(e.target.checked ? [...chosen, a.id] : chosen.filter((x) => x !== a.id))}
-              />
-              <span>{a.text}</span>
-            </label>
+      <fieldset ref={root} className="is-group is-ev-form" data-testid="evidence-form" aria-label="Add evidence">
+        {assumptions.length > 1 && (
+          <div className="is-ev-supports-choice">
+            <span className="is-label">Supports</span>
+            {assumptions.map((a) => (
+              <label key={a.id} className="is-check">
+                <input
+                  className="is-checkbox"
+                  type="checkbox"
+                  checked={chosen.includes(a.id)}
+                  onChange={(e) => setChosen(e.target.checked ? [...chosen, a.id] : chosen.filter((x) => x !== a.id))}
+                />
+                <span>{a.text}</span>
+              </label>
+            ))}
+          </div>
+        )}
+        <fieldset className="is-group is-ev-kinds" aria-label="Kind of evidence">
+          {KINDS.map((k) => (
+            <button
+              key={k}
+              type="button"
+              className="is-ev-kind"
+              aria-pressed={kind === k}
+              onClick={() => {
+                setKind(k);
+                setError(null);
+              }}
+            >
+              <IdeaIcon name={EVIDENCE_TYPES[k].icon} size={12} />
+              {EVIDENCE_TYPES[k].name}
+            </button>
           ))}
-        </div>
-      )}
-      <div className="is-ev-kinds" role="group" aria-label="Kind of evidence">
-        {KINDS.map((k) => (
-          <button
-            key={k}
-            type="button"
-            className="is-ev-kind"
-            aria-pressed={kind === k}
-            onClick={() => {
-              setKind(k);
-              setError(null);
-            }}
-          >
-            <IdeaIcon name={EVIDENCE_TYPES[k].icon} size={12} />
-            {EVIDENCE_TYPES[k].name}
-          </button>
-        ))}
-        <span className="is-grow" />
-        <button type="button" className="is-icon-btn" aria-label="Close without adding" disabled={busy} onClick={leave}>
-          <IdeaIcon name="close" size={13} />
-        </button>
-      </div>
-
-      {none && <div className="is-muted">Choose which assumption it supports first.</div>}
-
-      {kind === 'comment' && (
-        <CommentPicker
-          idea={idea}
-          ticketProject={ticketProject}
-          disabled={off}
-          has={has}
-          onPick={(c) => void add(commentEvidence(c))}
-        />
-      )}
-      {fromPage.length > 0 && (
-        <PickList label="On the page">
-          {fromPage.map((d) => {
-            const piece = asEvidence(d);
-            // the drawing counts as attached however its line was written
-            const used = only.some((e) =>
-              d.kind === 'picture' || d.kind === 'link' ? e.ref === d.ref : e.ref.includes(d.ref),
-            );
-            return (
-              <PickRow key={d.ref} disabled={off || used} note={used ? 'Added' : ''} onPick={() => void add(piece)}>
-                {d.title}
-              </PickRow>
-            );
-          })}
-        </PickList>
-      )}
-      {kind === 'file' && (
-        <div className="is-ev-line">
-          <input
-            ref={file}
-            type="file"
-            hidden
-            data-testid="evidence-file"
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              e.target.value = '';
-              if (f) void upload(f);
-            }}
-          />
-          <button type="button" className="is-btn is-btn-sm" disabled={off} onClick={() => file.current?.click()}>
-            <IdeaIcon name="attach" size={13} />
-            {busy ? 'Uploading…' : 'Choose a file'}
-          </button>
-        </div>
-      )}
-      {kind === 'link' && (
-        <form
-          className="is-ev-line"
-          noValidate
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!off && text.trim()) addLink();
-          }}
-        >
-          <input
-            className="is-input"
-            type="url"
-            value={text}
-            aria-label="Web address"
-            placeholder="https://…"
-            readOnly={busy}
-            onChange={(e) => setText(e.target.value)}
-          />
-          <input
-            className="is-input"
-            value={title}
-            aria-label="Title"
-            placeholder="Title (optional)"
-            readOnly={busy}
-            onChange={(e) => setTitle(e.target.value)}
-          />
-          <button type="submit" className="is-btn is-btn-sm" disabled={off || !text.trim()}>
-            Add
-          </button>
-        </form>
-      )}
-      {kind === 'sketch' && (
-        <div className="is-ev-line">
-          {sketch.available ? (
-            <button type="button" className="is-btn is-btn-sm" disabled={off} onClick={() => void sketch.start()}>
-              <IdeaIcon name="brush" size={13} />
-              Draw a sketch
-            </button>
-          ) : (
-            <span className="is-muted">Sketches cannot be drawn here.</span>
-          )}
-        </div>
-      )}
-      {kind === 'diagram' && (
-        <div className="is-ev-line">
-          {diagram.available ? (
-            <button type="button" className="is-btn is-btn-sm" disabled={off} onClick={diagram.startNew}>
-              <IdeaIcon name="shapes" size={13} />
-              Draw a diagram
-            </button>
-          ) : (
-            <span className="is-muted">Choose a project for the idea to draw a diagram.</span>
-          )}
-        </div>
-      )}
-      {kind === 'ticket' && (
-        <TicketPicker
-          projectId={idea.projectId}
-          ticketProject={ticketProject}
-          disabled={off}
-          taken={(id) => (has(id) ? 'Added' : '')}
-          onPick={(t) => void add({ kind: 'ticket', ref: t.id, title: `${t.id} ${t.title}`.trim() })}
-        />
-      )}
-      {kind === 'note' && (
-        <div className="is-ev-line">
-          <textarea
-            className="is-textarea"
-            rows={2}
-            value={text}
-            aria-label="Note"
-            placeholder="What you saw or heard"
-            readOnly={busy}
-            onChange={(e) => setText(e.target.value)}
-          />
+          <span className="is-grow" />
           <button
             type="button"
-            className="is-btn is-btn-sm"
-            disabled={off || !text.trim() || noteLength > MAX_NOTE}
-            onClick={() => void add({ kind: 'note', ref: text.trim(), title: '' })}
+            className="is-icon-btn"
+            aria-label="Close without adding"
+            disabled={busy}
+            onClick={leave}
           >
-            Add
+            <IdeaIcon name="close" size={13} />
           </button>
-          {noteLength > MAX_NOTE && (
-            <div className="is-ev-error" role="alert">
-              {noteLength} of {MAX_NOTE} characters. Shorten it to add it, or attach it as a file.
-            </div>
-          )}
-        </div>
-      )}
-      {error && (
-        <div className="is-ev-error" role="alert">
-          {error}
-        </div>
-      )}
+        </fieldset>
+
+        {none && <div className="is-muted">Choose which assumption it supports first.</div>}
+
+        {kind === 'comment' && (
+          <CommentPicker
+            idea={idea}
+            ticketProject={ticketProject}
+            disabled={off}
+            has={has}
+            onPick={(c) => void add(commentEvidence(c))}
+          />
+        )}
+        {fromPage.length > 0 && (
+          <PickList label="On the page">
+            {fromPage.map((d) => {
+              const piece = asEvidence(d);
+              // the drawing counts as attached however its line was written
+              const used = only.some((e) =>
+                d.kind === 'picture' || d.kind === 'link' ? e.ref === d.ref : e.ref.includes(d.ref),
+              );
+              return (
+                <PickRow key={d.ref} disabled={off || used} note={used ? 'Added' : ''} onPick={() => void add(piece)}>
+                  {d.title}
+                </PickRow>
+              );
+            })}
+          </PickList>
+        )}
+        {kind === 'file' && (
+          <div className="is-ev-line">
+            <input
+              ref={file}
+              type="file"
+              hidden
+              data-testid="evidence-file"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = '';
+                if (f) void upload(f);
+              }}
+            />
+            <button type="button" className="is-btn is-btn-sm" disabled={off} onClick={() => file.current?.click()}>
+              <IdeaIcon name="attach" size={13} />
+              {busy ? 'Uploading…' : 'Choose a file'}
+            </button>
+          </div>
+        )}
+        {kind === 'link' && (
+          <form
+            className="is-ev-line"
+            noValidate
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!off && text.trim()) addLink();
+            }}
+          >
+            <input
+              className="is-input"
+              type="url"
+              value={text}
+              aria-label="Web address"
+              placeholder="https://…"
+              readOnly={busy}
+              onChange={(e) => setText(e.target.value)}
+            />
+            <input
+              className="is-input"
+              value={title}
+              aria-label="Title"
+              placeholder="Title (optional)"
+              readOnly={busy}
+              onChange={(e) => setTitle(e.target.value)}
+            />
+            <button type="submit" className="is-btn is-btn-sm" disabled={off || !text.trim()}>
+              Add
+            </button>
+          </form>
+        )}
+        {kind === 'sketch' && (
+          <div className="is-ev-line">
+            {sketch.available ? (
+              <button type="button" className="is-btn is-btn-sm" disabled={off} onClick={() => void sketch.start()}>
+                <IdeaIcon name="brush" size={13} />
+                Draw a sketch
+              </button>
+            ) : (
+              <span className="is-muted">Sketches cannot be drawn here.</span>
+            )}
+          </div>
+        )}
+        {kind === 'diagram' && (
+          <div className="is-ev-line">
+            {diagram.available ? (
+              <button type="button" className="is-btn is-btn-sm" disabled={off} onClick={diagram.startNew}>
+                <IdeaIcon name="shapes" size={13} />
+                Draw a diagram
+              </button>
+            ) : (
+              <span className="is-muted">Choose a project for the idea to draw a diagram.</span>
+            )}
+          </div>
+        )}
+        {kind === 'ticket' && (
+          <TicketPicker
+            projectId={idea.projectId}
+            ticketProject={ticketProject}
+            disabled={off}
+            taken={(id) => (has(id) ? 'Added' : '')}
+            onPick={(t) => void add({ kind: 'ticket', ref: t.id, title: `${t.id} ${t.title}`.trim() })}
+          />
+        )}
+        {kind === 'note' && (
+          <div className="is-ev-line">
+            <textarea
+              className="is-textarea"
+              rows={2}
+              value={text}
+              aria-label="Note"
+              placeholder="What you saw or heard"
+              readOnly={busy}
+              onChange={(e) => setText(e.target.value)}
+            />
+            <button
+              type="button"
+              className="is-btn is-btn-sm"
+              disabled={off || !text.trim() || noteLength > MAX_NOTE}
+              onClick={() => void add({ kind: 'note', ref: text.trim(), title: '' })}
+            >
+              Add
+            </button>
+            {noteLength > MAX_NOTE && (
+              <div className="is-ev-error" role="alert">
+                {noteLength} of {MAX_NOTE} characters. Shorten it to add it, or attach it as a file.
+              </div>
+            )}
+          </div>
+        )}
+        {error && (
+          <div className="is-ev-error" role="alert">
+            {error}
+          </div>
+        )}
+      </fieldset>
     </div>
   );
 }
@@ -392,10 +397,10 @@ function EvidenceForm({ idea, assumptions, ticketProject, onAdd, onClose }: Prop
 /** A labelled list of things to pick. */
 function PickList({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="is-choose" role="group" aria-label={label}>
+    <fieldset className="is-group is-choose" aria-label={label}>
       <span className="is-choose-label">{label}</span>
       {children}
-    </div>
+    </fieldset>
   );
 }
 

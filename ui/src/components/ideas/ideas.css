@@ -4085,6 +4085,9 @@ button.is-tcard:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 .is-ev-item {
   display: flex;

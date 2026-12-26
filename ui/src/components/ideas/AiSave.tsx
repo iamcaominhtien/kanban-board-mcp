@@ -6,6 +6,7 @@ import { useAddLogEntry, useSaveToWorkspace } from '../../api/ideas';
 import { linkOutsidePictures } from '../../utils/outsidePictures';
 import type { Idea } from '../../types/idea';
 import { LineIcon } from '../ui/LineIcon';
+import { focusOnMount } from './focusOnMount';
 import { plainText } from './logText';
 
 /** `research/<the first words of the answer>.md`, as the name the save box starts with. */
@@ -134,30 +135,31 @@ export function AiSave({
           <LineIcon name="folder" size={13} /> {saved ? 'Saved to workspace' : 'Save to workspace'}
         </button>
         {choosing ? (
-          <span
-            className="is-ai-save-kinds"
-            role="group"
-            aria-label="Save to the log as"
+          <div
+            className="is-contents"
+            role="none"
             onKeyDown={(e) => {
               if (e.key !== 'Escape') return;
               e.stopPropagation();
               setChoosing(false);
             }}
           >
-            <span className="is-muted">Save as</span>
-            <button
-              type="button"
-              className="is-btn is-btn-sm"
-              autoFocus
-              disabled={busy}
-              onClick={() => void toLog('research')}
-            >
-              Research
-            </button>
-            <button type="button" className="is-btn is-btn-sm" disabled={busy} onClick={() => void toLog('finding')}>
-              Finding
-            </button>
-          </span>
+            <fieldset className="is-group is-ai-save-kinds" aria-label="Save to the log as">
+              <span className="is-muted">Save as</span>
+              <button
+                type="button"
+                className="is-btn is-btn-sm"
+                ref={focusOnMount}
+                disabled={busy}
+                onClick={() => void toLog('research')}
+              >
+                Research
+              </button>
+              <button type="button" className="is-btn is-btn-sm" disabled={busy} onClick={() => void toLog('finding')}>
+                Finding
+              </button>
+            </fieldset>
+          </div>
         ) : (
           <button
             type="button"

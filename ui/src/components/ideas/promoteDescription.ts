@@ -105,7 +105,7 @@ function references(text: string, prefixes: string[]): Map<string, string> {
     .filter((m) => m.words)
     .map((m) => text.slice(m.start, m.end));
   for (const word of wikis) if (!found.has(word)) found.set(word, word);
-  const keys = prefixes.length ? new RegExp(`\\b(?:${prefixes.join('|')})-\\d+\\b`, 'g') : null;
+  const keys = prefixes.length ? new RegExp(String.raw`\b(?:${prefixes.join('|')})-\d+\b`, 'g') : null;
   for (const pattern of [BARE, ...(keys ? [keys] : [])]) {
     for (const [word] of text.matchAll(pattern)) if (!found.has(word)) found.set(word, word);
   }

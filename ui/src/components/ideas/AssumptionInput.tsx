@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ideaRuleError } from '../../api/ideas';
 import { MAX_ASSUMPTION } from './evidence';
+import { keyed } from './keyed';
 import { readDraft, useDraft } from './useDraft';
 
 /** A text the server refused, and why. */
@@ -53,6 +54,7 @@ export function AssumptionInput({
   // counted as the server does: an emoji is one character
   const length = [...text.trim()].length;
   const over = length > MAX_ASSUMPTION;
+  const closing = busy ? 'Saving…' : 'Done';
 
   useEffect(() => {
     const el = field.current;
@@ -125,7 +127,8 @@ export function AssumptionInput({
     if (!adding) return leave();
     const left = [text.trim(), ...refused.map((r) => r.text)].filter(Boolean);
     if (!left.length) return void finish();
-    if (window.confirm(`Discard ${left.map((t) => `“${t}”`).join(' and ')}? It is not saved.`)) leave();
+    const quoted = left.map((t) => `“${t}”`).join(' and ');
+    if (window.confirm(`Discard ${quoted}? It is not saved.`)) leave();
   }
 
   async function save() {
@@ -189,20 +192,20 @@ export function AssumptionInput({
         {saveLabel}
       </button>
       <button type="button" className="is-btn is-btn-sm" disabled={adding && busy} onClick={adding ? finish : leave}>
-        {!adding ? 'Cancel' : busy ? 'Saving…' : 'Done'}
+        {adding ? closing : 'Cancel'}
       </button>
       {(over || error) && (
         <div className="is-ev-error" role="alert">
           {over ? `${length} of ${MAX_ASSUMPTION} characters. Shorten it to save.` : error}
         </div>
       )}
-      {refused.map((r, i) => {
+      {keyed(refused, (r) => r.text).map(([key, r], i) => {
         const rest = () => {
           keep(refused.filter((_, at) => at !== i));
           field.current?.focus();
         };
         return (
-          <div key={i} className="is-ev-error is-a-refused" role="alert">
+          <div key={key} className="is-ev-error is-a-refused" role="alert">
             <span className="is-grow">
               “{r.text}” was not added: {r.reason}
             </span>
