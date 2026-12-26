@@ -112,6 +112,8 @@ pub struct Server {
     port: u16,
     base: String,
     secret: Option<String>,
+    /// What it printed, newest last.
+    tail: Tail,
 }
 
 fn push(tail: &Tail, line: String) {
@@ -231,8 +233,14 @@ impl Server {
             }
         });
 
-        let mut server =
-            Server { tmp: Some(tmp), child: Some(child), port: 0, base: String::new(), secret: opts.secret.clone() };
+        let mut server = Server {
+            tmp: Some(tmp),
+            child: Some(child),
+            port: 0,
+            base: String::new(),
+            secret: opts.secret.clone(),
+            tail: tail.clone(),
+        };
         match tokio::time::timeout(STARTUP_TIMEOUT, rx.recv()).await {
             Ok(Some(port)) => {
                 server.port = port;
@@ -256,6 +264,11 @@ impl Server {
     /// `http://127.0.0.1:PORT`.
     pub fn base_url(&self) -> &str {
         &self.base
+    }
+
+    /// The last lines the server printed, each marked `[stdout]` or `[stderr]`: for the message of a failing test.
+    pub fn output(&self) -> String {
+        tail_text(&self.tail)
     }
 
     /// The port the server listens on.

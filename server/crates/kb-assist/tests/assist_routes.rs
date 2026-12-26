@@ -625,7 +625,8 @@ async fn assist_message_routes() {
         "message: retry a stopped one",
         &c.post(&format!("/ai/assist/messages/{sid}/retry"), json!({"continue": true})).await,
     );
-    f.fake(&[("FAKE_CLAUDE_ASSISTANT_WAIT", "0")]);
+    // the stand-in stays slow: the retried turn must not finish (and add its cost) before the chat is read, and its
+    // CLI may only be starting now
     rec.check("chat: with messages", &c.get(&format!("/ai/assist/chats/{cid}")).await);
     rec.finish();
 }

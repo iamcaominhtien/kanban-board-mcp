@@ -124,6 +124,28 @@ async fn test_rename_without_rewrite_leaves_links_alone() {
 }
 
 #[tokio::test]
+async fn test_a_window_holding_a_draft_from_before_a_rename_cannot_save_over_it() {
+    let (_s, c, pid) = setup!("test_a_window_holding_a_draft_from_before_a_rename");
+    let target = publish(&c, &mk(&c, &pid, "Old", json!({})).await, "x", None).await;
+    let linking = publish(&c, &mk(&c, &pid, "A", json!({})).await, "no link yet", None).await;
+    let url = |page: &Value| format!("/docs/pages/{}/draft", id(page));
+    // both pages have a draft open in some window
+    let own = c.put(&url(&target), json!({"markdown": "x and more", "base_version": 1})).await.json();
+    let other = c.put(&url(&linking), json!({"markdown": "see [[Old]]", "base_version": 1})).await.json();
+    c.patch(&format!("/docs/pages/{}", id(&target)), json!({"title": "New", "rewrite_links": true})).await;
+
+    for (page, held, words, title) in [(&target, &own, "x typed on", "Old"), (&linking, &other, "see [[Old]]!", "A")] {
+        let body = json!({"markdown": words, "title": title, "base_draft_at": held["draft"]["updated_at"]});
+        let refused = c.put(&url(page), body).await;
+        assert_eq!(refused.status, 409, "{}", refused.text());
+        assert_eq!(refused.detail()["code"], "draft_changed", "{}", refused.text());
+    }
+    let now = c.get(&format!("/docs/pages/{}", id(&linking))).await.json();
+    assert_eq!(now["draft"]["markdown"], "see [[New]]");
+    assert_eq!(c.get(&format!("/docs/pages/{}", id(&target))).await.json()["draft"]["title"], "New");
+}
+
+#[tokio::test]
 async fn test_rewrite_keeps_drafts_publishable_and_skips_ambiguous_titles() {
     let (_s, c, pid) = setup!("test_rewrite_keeps_drafts_publishable_and_skips_ambiguous_titles");
     let target = publish(&c, &mk(&c, &pid, "Old", json!({})).await, "x", None).await;

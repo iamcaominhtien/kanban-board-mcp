@@ -8,6 +8,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/). Version
 
 ## [Unreleased]
 
+## [5.12.2] - 2026-12-27
+
+### Fixed
+
+- **"Use the closest section" on the reading view no longer throws your unpublished draft away.** With a draft of the page, the link is mended in the draft and reaches the page when you publish it. It used to publish over the draft and delete it.
+- **Renaming a page is no longer undone by a window that was editing it, or a page linking to it.** That window's next save is told the draft changed, and you choose which text stands.
+
 ## [5.12.1] - 2026-12-26
 
 ### Fixed
