@@ -184,5 +184,5 @@ fn a_picture_standing_between_the_words_of_a_table_cell_is_written() {
         {"type": "tableRow", "content": [cell(json!([para("before"), picture, para("after")]))]}
     ]}]});
     let md = doc_to_markdown(&doc);
-    assert!(md.contains("before<br>![p](/uploads/a.png)<br>after"), "{md}");
+    assert!(md.contains("before ![p](/uploads/a.png) after"), "{md}");
 }

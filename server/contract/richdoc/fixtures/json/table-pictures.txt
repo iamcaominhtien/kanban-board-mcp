@@ -1,0 +1,5 @@
+Picture and words | Kept apart
+before a after | one two
+b after | text  c
+d e | f  under
+g linked | h

@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import type { DocsCommentThread } from '../../../types/docs';
 import { collectBlocks, rangeForThread } from './anchorDom';
+import { deleteHighlight, setHighlight } from '../../../utils/highlightRegistry';
 
 interface Opts {
   /** Element holding the rendered page body (the badges are placed inline in it). */
@@ -14,11 +15,6 @@ interface Opts {
   pending?: Range | null;
 }
 
-type HighlightRegistry = Map<string, unknown> & { set(k: string, v: unknown): unknown };
-const registry = (): HighlightRegistry | null =>
-  typeof CSS !== 'undefined' && 'highlights' in CSS
-    ? (CSS as unknown as { highlights: HighlightRegistry }).highlights
-    : null;
 const HighlightCtor = (): (new (...r: Range[]) => unknown) | null =>
   (globalThis as unknown as { Highlight?: new (...r: Range[]) => unknown }).Highlight ?? null;
 
@@ -54,7 +50,6 @@ function badgePlace(range: Range, root: HTMLElement): { parent: Node; before: No
  */
 export function useCommentHighlights({ root, threads, activeId, revision, onSelect, pending }: Opts): void {
   useEffect(() => {
-    const reg = registry();
     const H = HighlightCtor();
     if (!root) return;
     let entries: { id: string; number: number; range: Range }[] = [];
@@ -77,12 +72,12 @@ export function useCommentHighlights({ root, threads, activeId, revision, onSele
         const range = rangeForThread(blocks, t);
         if (range) entries.push({ id: t.id, number: t.number, range });
       }
-      if (reg && H) {
+      if (H) {
         const all = entries.filter((e) => e.id !== activeId).map((e) => e.range);
         const act = entries.filter((e) => e.id === activeId).map((e) => e.range);
-        reg.set('dk-cmt', new H(...all));
-        reg.set('dk-cmt-active', new H(...act));
-        reg.set('dk-cmt-pending', new H(...(pending ? [pending] : [])));
+        setHighlight('dk-cmt', new H(...all));
+        setHighlight('dk-cmt-active', new H(...act));
+        setHighlight('dk-cmt-pending', new H(...(pending ? [pending] : [])));
       }
       // our own changes to the page must not wake the observer, or the badges would be placed again and again
       mo.disconnect();
@@ -143,9 +138,9 @@ export function useCommentHighlights({ root, threads, activeId, revision, onSele
       window.removeEventListener('resize', schedule);
       root.removeEventListener('click', onClick);
       removeBadges();
-      reg?.delete('dk-cmt');
-      reg?.delete('dk-cmt-active');
-      reg?.delete('dk-cmt-pending');
+      deleteHighlight('dk-cmt');
+      deleteHighlight('dk-cmt-active');
+      deleteHighlight('dk-cmt-pending');
     };
   }, [root, threads, activeId, revision, onSelect, pending]);
 }

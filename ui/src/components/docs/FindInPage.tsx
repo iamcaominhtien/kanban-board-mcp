@@ -3,6 +3,7 @@ import './docs.css';
 import { Icon } from './Icon';
 import { getActiveReplaceAdapter } from './editorReplace';
 import { DOCS_PHONE_BELOW, useKeyboardInset, useNarrowWindow } from '../../hooks/useDocsLayout';
+import { deleteHighlight, setHighlight } from '../../utils/highlightRegistry';
 
 export interface FindReplaceOptions {
   /** true for Replace all; false replaces only the current match (`index`). */
@@ -234,8 +235,8 @@ export function FindInPage({
 
   const clearHighlights = useCallback(() => {
     if (HL) {
-      CSS.highlights.delete('docs-find');
-      CSS.highlights.delete('docs-find-current');
+      deleteHighlight('docs-find');
+      deleteHighlight('docs-find-current');
     }
     if (root && marksRef.current.length) unwrapMarks(root);
     marksRef.current = [];
@@ -289,7 +290,7 @@ export function FindInPage({
       ranges.current = found;
       if (HL && found.length) {
         const H = (window as unknown as { Highlight: new (...r: Range[]) => Highlight }).Highlight;
-        CSS.highlights.set('docs-find', new H(...found));
+        setHighlight('docs-find', new H(...found));
       }
     }
     setCount(ranges.current.length);
@@ -322,7 +323,7 @@ export function FindInPage({
     if (!r) return;
     if (HL) {
       const H = (window as unknown as { Highlight: new (...r: Range[]) => Highlight }).Highlight;
-      CSS.highlights.set('docs-find-current', new H(r));
+      setHighlight('docs-find-current', new H(r));
     }
     marksRef.current.forEach((m, i) => m.classList.toggle('docs-find-cur', i === cur));
     const el = (
