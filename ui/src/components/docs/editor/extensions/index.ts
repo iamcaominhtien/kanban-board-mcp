@@ -110,7 +110,8 @@ writer.encodeTextForMarkdown = function (this: unknown, text, node, parent) {
   const out = usualEncode.call(this, text, node, parent);
   if (isCode(node) || (parent && isCode(parent))) return out;
   const block = parent?.content ?? [node];
-  const kept = keepTypedSigns(out, block.map((n) => (isCode(n) ? ' ' : (n.text ?? ''))).join(''));
+  const typed = block.map((n) => (isCode(n) ? ' ' : (n.text ?? ''))).join('');
+  const kept = keepTypedSigns(out, typed, !!node.marks?.some((m) => m.type === 'link'));
   return node.marks?.some((m) => m.type === 'highlight') ? escapeHighlighted(kept) : kept;
 };
 

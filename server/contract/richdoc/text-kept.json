@@ -17,5 +17,6 @@
   { "name": "open comments are words", "in": "`x -->` w <!-- open\n\nnext <!-- open", "out": "`x -->` w &lt;!-- open\n\nnext &lt;!-- open" },
   { "name": "an indented formula under an indented comment stays a formula", "in": "<!-- a\nb -->\n $$\n x\n $$", "out": "<!-- a\nb -->\n\n$$\nx\n$$" },
   { "name": "an escaped == does not close a highlight", "in": "==left \\== right==", "out": "==left \\=\\= right==" },
-  { "name": "a typed = keeps its highlight", "in": "==a \\= b== and c = d", "out": "==a \\= b== and c = d" }
+  { "name": "a typed = keeps its highlight", "in": "==a \\= b== and c = d", "out": "==a \\= b== and c = d" },
+  {"name": "a linked address beside a typed sign keeps its dollars", "in": "\\\\$q [https://x.io/\\$a\\$](https://x.io/)", "out": "\\\\\\$q [https://x.io/\\$a\\$](https://x.io/)"}
 ]

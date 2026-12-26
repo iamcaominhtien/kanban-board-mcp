@@ -31,7 +31,7 @@ export function escapeMarkdownText(text: string): string {
 }
 
 /** A web address written as plain text (kept as it is), or a `$`, or a `=` of a `==`. */
-const SIGNS = /((?:https?:\/\/|www\.)\S*)|\$|=(?==)|(?<==)=/g;
+const SIGNS = /((?:https?:\/\/|www\.)[\p{L}\p{N}_-]\S*)|\$|=(?==)|(?<==)=/gu;
 
 /**
  * Keeps a typed `\$` or `\==` as text. The writer escapes a backslash but leaves the sign, so the reader would take it
@@ -41,13 +41,16 @@ const SIGNS = /((?:https?:\/\/|www\.)\S*)|\$|=(?==)|(?<==)=/g;
  * @param escaped - One text of the block, already escaped by the writer.
  * @param typed - The words of the whole block as they were typed, code left out.
  */
-export function keepTypedSigns(escaped: string, typed: string): string {
+export function keepTypedSigns(escaped: string, typed: string, linked = false): string {
   const dollars = typed.includes('\\$');
   const equals = typed.includes('\\==');
   if (!dollars && !equals) return escaped;
-  return escaped.replace(SIGNS, (sign: string, address?: string) =>
-    !address && (sign === '$' ? dollars : equals) ? `\\${sign}` : sign,
-  );
+  // in a link's label the reader makes no address of the words, so a sign in one opens like any other
+  const sign = (s: string) => ((s === '$' ? dollars : equals) ? `\\${s}` : s);
+  return escaped.replace(SIGNS, (found: string, address?: string) => {
+    if (!address) return sign(found);
+    return linked ? address.replace(/\$|=(?==)|(?<==)=/g, sign) : address;
+  });
 }
 
 /**

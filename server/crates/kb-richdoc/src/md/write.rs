@@ -191,18 +191,30 @@ fn is_code(node: &Value) -> bool {
 /// chips, and escaping one alone can let another open. A web address written as words is left alone, as is any other
 /// block. `escaped` is one text of the block, already escaped by the writer; `typed` holds the words of the whole
 /// block as they were typed, code left out. The UI's `keepTypedSigns`.
-fn keep_typed_signs(escaped: String, typed: &str) -> String {
+fn keep_typed_signs(escaped: String, typed: &str, linked: bool) -> String {
     static SIGNS: OnceLock<Regex> = OnceLock::new();
     let (dollars, equals) = (typed.contains("\\$"), typed.contains("\\=="));
     if !dollars && !equals {
         return escaped;
     }
-    let signs = SIGNS.get_or_init(|| Regex::new(r"((?:https?://|www\.)\S*)|\$|={2,}").expect("a fixed pattern"));
+    let signs =
+        SIGNS.get_or_init(|| Regex::new(r"((?:https?://|www\.)[\p{L}\p{N}_-]\S*)|\$|={2,}").expect("a fixed pattern"));
+    let sign = |found: &str| -> String {
+        let needed = if found == "$" { dollars } else { equals };
+        if needed { found.chars().flat_map(|c| ['\\', c]).collect() } else { found.to_string() }
+    };
     signs
         .replace_all(&escaped, |found: &regex::Captures<'_>| {
-            let sign = &found[0];
-            let needed = found.get(1).is_none() && if sign == "$" { dollars } else { equals };
-            if needed { sign.chars().flat_map(|c| ['\\', c]).collect() } else { sign.to_string() }
+            if found.get(1).is_none() {
+                return sign(&found[0]);
+            }
+            // in a link's label the reader makes no address of the words, so a sign in one opens like any other
+            if !linked {
+                return found[0].to_string();
+            }
+            static INSIDE: OnceLock<Regex> = OnceLock::new();
+            let inside = INSIDE.get_or_init(|| Regex::new(r"\$|={2,}").expect("a fixed pattern"));
+            inside.replace_all(&found[0], |m: &regex::Captures<'_>| sign(&m[0])).into_owned()
         })
         .into_owned()
 }
@@ -756,7 +768,8 @@ impl Writer {
         let block = parent.and_then(|p| p["content"].as_array()).map_or(std::slice::from_ref(node), Vec::as_slice);
         let typed: String =
             block.iter().map(|n| if is_code(n) { " " } else { n["text"].as_str().unwrap_or("") }).collect();
-        highlighted(keep_typed_signs(escape_markdown_text(&enc), &typed))
+        let linked = node["marks"].as_array().is_some_and(|m| m.iter().any(|m| ty(m) == "link"));
+        highlighted(keep_typed_signs(escape_markdown_text(&enc), &typed, linked))
     }
 
     /// `renderNodes` on an array: mark boundaries tracked across the nodes.
