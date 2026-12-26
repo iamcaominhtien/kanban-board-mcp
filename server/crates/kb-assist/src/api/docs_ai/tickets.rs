@@ -4,11 +4,12 @@ use axum::Json;
 use axum::http::HeaderMap;
 use kb_base::error::{Body, OptionalBody, Path};
 use kb_base::{Routes, events};
+use kb_db::requests::{self, Claim, RequestKey};
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use super::settings::docs;
-use crate::api::{Res, by, docs_ai_failure};
+use crate::api::{Failure, Res, by, coded, docs_ai_failure};
 use crate::assistant::docs as svc;
 use crate::docs_ai::jobs::{self, NewJob};
 use crate::docs_ai::settings as svc_settings;
@@ -90,6 +91,9 @@ struct CreateBody {
     replace_text: bool,
     #[serde(default = "yes")]
     link: bool,
+    /// Names this creation: sent again with the same key and drafts, it answers as the first call did.
+    #[serde(default)]
+    request_key: Option<String>,
 }
 
 fn yes() -> bool {
@@ -115,11 +119,42 @@ async fn create_tickets(
         })
         .collect();
     let keys = if body.replace_text { svc::LineKeys::Put } else { svc::LineKeys::Keep };
-    let out = svc::create_tickets(&session, &page_id, &by(), &drafts, body.link, keys)
-        .await
-        .map_err(|e| docs_ai_failure(&headers, e))?;
+    let content = json!([drafts, body.link, body.replace_text]);
+    let key = RequestKey::new(&format!("page-tickets:{page_id}"), body.request_key.as_deref(), &content);
+    if let Some(key) = &key {
+        match requests::claim(&session, key).await? {
+            // each ticket is committed on its own, so the mark that the creation is under way goes in first
+            Claim::New => session.commit().await?,
+            Claim::Same(made) if !made.is_null() => return Ok(Json(made)),
+            Claim::Same(_) => {
+                let message = "These tickets are still being created. If this does not change, look at the board, then close \
+                               this dialog and open it again to make the rest.";
+                return Err(refused("request_in_progress", message));
+            }
+            Claim::Other(_) => {
+                let message =
+                    "Tickets were already made here, before your last change. Press Create again to make more.";
+                return Err(refused("request_key_used", message));
+            }
+        }
+    }
+    let made = svc::create_tickets(&session, &page_id, &by(), &drafts, body.link, keys).await;
+    if let Some(key) = &key {
+        session.rollback().await?;
+        match &made {
+            Ok(out) => requests::keep(&session, key, &Value::Object(out.clone())).await?,
+            Err(_) => requests::release(&session, key).await?,
+        }
+        session.commit().await?;
+    }
+    let out = made.map_err(|e| docs_ai_failure(&headers, e))?;
     events::publish(events::INVALIDATE, &[]).await;
     Ok(Json(Value::Object(out)))
+}
+
+/// The 409 of a request key that cannot create now.
+fn refused(code: &str, message: &str) -> Failure {
+    coded(409, code, message, &Map::new())
 }
 
 /// The token a creation returned.

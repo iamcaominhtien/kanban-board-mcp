@@ -37,7 +37,8 @@ mod stages;
 pub use crate::error::IdeaRuleError;
 pub use activity::{ACTIVITY_FILTERS, STALE_DAYS, WAITING_DAYS, activity, warnings};
 pub use assumptions::{
-    add_evidence, asks_what_the_test_showed, create_test_ticket, delete_evidence, list_evidence, resolve_assumption,
+    TestTicketRequest, add_evidence, asks_what_the_test_showed, create_test_ticket, delete_evidence, list_evidence,
+    resolve_assumption,
 };
 pub use comments::{add_comment, delete_comment, edit_comment, list_comments};
 pub use listing::{ListFilter, SORTED_DAYS, counts, list_ideas, sorted_this_week};
@@ -47,7 +48,7 @@ pub use log::{
 pub use merge::{MERGE_UNDO_MINUTES, merge, undo_merge, vote};
 pub(crate) use page::record_project;
 pub use page::{PageChanges, Sent, assign_project, record_outcome, update_page};
-pub use stages::{MoveStage, PageBefore, expect_stage, move_stage, park_many, undo_last_move};
+pub use stages::{MoveStage, PageBefore, expect_stage, move_stage, park_many, project_after_undo, undo_last_move};
 pub(crate) use stages::{WITHOUT_CHECKS, follow_readiness};
 
 /// The stages an idea is open in (`OPEN_STAGES`).

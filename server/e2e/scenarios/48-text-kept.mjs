@@ -144,6 +144,25 @@ export default {
       if ((await draft()).trim() !== 'saved by the other window') throw new Error(`written over: ${await draft()}`);
     });
 
+    await s.step('online, a draft saved by another window is not written over', async () => {
+      await p.reload();
+      await openDocs(s);
+      await p.getByRole('tree').getByRole('treeitem', { name: /Open ended/ }).first().click();
+      await p.getByRole('button', { name: /^(Edit|Continue editing)$/ }).first().click();
+      await editor.getByText('saved by the other window').click();
+      await p.keyboard.press('End');
+      // another window saves the same draft while this one stays online
+      await api('PUT', `/docs/pages/${ids.other}/draft`, { markdown: 'saved by a second window' });
+      await p.keyboard.type(' first-window-words');
+      await p.getByTestId('draft-elsewhere-bar').waitFor();
+      if ((await draft()).trim() !== 'saved by a second window') throw new Error(`written over: ${await draft()}`);
+      // the person's choice is what sends it
+      await p.getByTestId('draft-elsewhere-bar').getByRole('button', { name: 'Replace it with mine' }).click();
+      await p.getByTestId('draft-elsewhere-bar').waitFor({ state: 'detached' });
+      await p.getByText(/^Saved/).waitFor();
+      if (!(await draft()).includes('first-window-words')) throw new Error(`not saved: ${await draft()}`);
+    }, { expectConsole: true }); // the refused save answers 409
+
     // gh-390: a linked picture keeps its address, a list with a picture stays plain Markdown and `x<y` stays typed
     const pictures =
       'see [![badge](/logo.svg)](https://example.com/wiki/A_(b)) here\n\n- item ![pic](/logo.svg)\n\n'

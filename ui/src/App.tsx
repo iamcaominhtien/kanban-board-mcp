@@ -853,7 +853,7 @@ export default function App() {
       | 'blockDoneIfTcsIncomplete'
       | 'blockDoneIfTesterIncomplete'
       | 'links'
-    >,
+    > & { requestKey?: string },
   ) {
     if (!currentProjectId) return;
     // the form stays up with what was typed when this fails, and closes itself when it works

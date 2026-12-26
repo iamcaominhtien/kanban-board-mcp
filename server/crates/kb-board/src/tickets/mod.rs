@@ -48,7 +48,8 @@ pub mod work_log;
 
 pub(crate) use self::core::for_edit;
 pub use self::core::{
-    MAX_NEW_CRITERIA, NewTicket, create_ticket, get_ticket, insert_ticket, lane_counts, list_tickets,
+    CreatedOnce, MAX_NEW_CRITERIA, NewTicket, create_ticket, create_ticket_once, get_ticket, insert_ticket,
+    lane_counts, list_tickets,
 };
 pub use activities::{ActivityEventRead, get_project_activities};
 pub use blocks::{link_block, unlink_block};

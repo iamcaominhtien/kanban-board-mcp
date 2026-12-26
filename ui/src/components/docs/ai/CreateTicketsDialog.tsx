@@ -55,12 +55,15 @@ export function CreateTicketsDialog({
   selection,
   onClose,
   onOpenTicket,
+  onDraftChanged,
 }: {
   projectId: string;
   page: DocsPage;
   selection?: string;
   onClose: () => void;
   onOpenTicket?: (ticketId: string) => void;
+  /** The server rewrote your draft of the page: an editor that is open takes the new text. */
+  onDraftChanged?: (deleted?: string[]) => void;
 }) {
   useEscape(onClose);
   const toast = useToast();
@@ -88,6 +91,7 @@ export function CreateTicketsDialog({
     create.mutate(createBody(drafts, replaceText, link), {
       onSuccess: (out) => {
         const column = picked[0]?.column ?? 'backlog';
+        if (out.replaced) onDraftChanged?.();
         toast.success(
           createdToast(out.tickets.length, column),
           out.notReplaced.length ? `Not found in your draft: ${out.notReplaced.join(', ')}` : undefined,
@@ -98,11 +102,13 @@ export function CreateTicketsDialog({
             // mutate callbacks never run, so neither the result nor an error would be shown
             onClick: () =>
               void undo.mutateAsync(out.undoToken).then(
-                (r) =>
+                (r) => {
+                  if (r.draftRestored) onDraftChanged?.(r.removed);
                   toast.info(
                     `${r.deleted} ticket${r.deleted === 1 ? '' : 's'} removed`,
                     r.draftRestored ? undefined : 'Your draft was changed since, so it was left as it is.',
-                  ),
+                  );
+                },
                 (e: unknown) => toast.error("Couldn't undo", docsAiError(e)?.detail),
               ),
           },

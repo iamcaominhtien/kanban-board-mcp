@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Member, Ticket } from '../types';
+import { keyUsed, sendKeyed } from '../api/requestKey';
 import { useCreateTicket, useUpdateTicket } from '../api/tickets';
 import { extractError } from '../api/extractError';
 import { TicketTypeIcon } from './icons';
@@ -285,6 +286,8 @@ export function SubTicketsSection({
   const [search, setSearch] = useState('');
 
   const createTicketMutation = useCreateTicket(projectId);
+  // Enter again after a lost answer is the same create
+  const createKey = useRef<string | null>(null);
   const [createError, setCreateError] = useState<string | null>(null);
   const titleInputRef = useRef<HTMLInputElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -335,20 +338,27 @@ export function SubTicketsSection({
     const trimmed = newTitle.trim();
     if (!trimmed) return;
     setCreateError(null);
-    createTicketMutation.mutate(
-      {
+    sendKeyed(createKey, (requestKey) =>
+      createTicketMutation.mutateAsync({
         title: trimmed,
         type: 'task',
         priority: 'medium',
         status: 'backlog',
         parentId: currentTicketId,
+        requestKey,
+      }),
+    ).then(
+      () => {
+        setNewTitle('');
+        titleInputRef.current?.focus();
       },
-      {
-        onSuccess: () => {
-          setNewTitle('');
-          titleInputRef.current?.focus();
-        },
-        onError: (err) => setCreateError(extractError(err)),
+      (err) => {
+        const used = keyUsed(err);
+        setCreateError(
+          used
+            ? `${used.ticket_id} was already added, before your last change. Press Enter again to add another one.`
+            : extractError(err),
+        );
       },
     );
   }

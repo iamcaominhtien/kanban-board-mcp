@@ -73,14 +73,22 @@ async fn test_creating_a_team_and_running_it_leave_audit_entries() {
     let tid = common::ticket(&pid, "Fix add()", "todo").await.id;
     run_button(&tid).await;
     wait(&tid, &["finished", "failed"], 30.0).await;
-    let rows = {
+    // the entry of the run's end is written after the run's state: wait for it
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    let rows = loop {
         let session = database::session();
-        ai_audit::Entity::find()
+        let rows = ai_audit::Entity::find()
             .filter(ai_audit::Column::ProjectId.eq(pid.as_str()))
             .order_by_asc(ai_audit::Column::Seq)
             .all(&session)
             .await
-            .expect("entries")
+            .expect("entries");
+        let ended = rows.iter().any(|r| matches!(r.action.as_str(), "run_finished" | "run_failed"));
+        if ended || std::time::Instant::now() > until {
+            break rows;
+        }
+        drop(session);
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     };
     let actions: Vec<&str> = rows.iter().map(|r| r.action.as_str()).collect();
     assert_eq!(actions[0], "team_created");

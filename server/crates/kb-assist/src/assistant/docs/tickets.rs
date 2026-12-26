@@ -9,6 +9,7 @@ use kb_board::tickets::{self, NewTicket};
 use kb_db::Session;
 use kb_db::entities::{docs_ai_job, project};
 use kb_db::sea_orm::EntityTrait;
+use kb_docs::docs::{BodyInput, PageBody};
 use kb_doctext::docs_text;
 use serde_json::{Map, Value, json};
 
@@ -23,9 +24,9 @@ struct Created {
     /// The page the tickets came from.
     page_id: String,
     /// The person's draft before the ticket ids were put in it (`None`: they had no draft).
-    draft_before: Option<String>,
-    /// The draft text the creation saved (`None`: the draft was not changed).
-    draft_after: Option<String>,
+    draft_before: Option<PageBody>,
+    /// The draft the creation saved (`None`: the draft was not changed).
+    draft_after: Option<PageBody>,
 }
 
 /// `_UNDO`: what each creation made, by undo token.
@@ -88,6 +89,142 @@ fn chip_lines(base: &str, drafts: &[(String, String)]) -> Chipped {
         }
     }
     Chipped { markdown: lines.join("\n"), replaced, missing }
+}
+
+/// `_chip_lines` for a rich page: appends each ticket key to the line of a block whose text is the draft's text, in
+/// the document itself, so that what Markdown cannot hold (merged cells, colours, block ids) stays as it is.
+///
+/// `drafts` holds `(text, ticket key)`; a line takes one draft, the first that matches it. Code blocks and tables are
+/// left alone. Returns how many lines got a key and the texts that are on no line.
+fn chip_doc(doc: &mut Value, drafts: &[(String, String)]) -> (usize, Vec<String>) {
+    let mut waiting: Vec<Option<(String, &str)>> =
+        drafts.iter().map(|(text, key)| Some((norm(text), key.as_str()))).collect();
+    let mut replaced = 0;
+    chip_block(doc, &mut waiting, &mut replaced);
+    let missing = drafts.iter().zip(&waiting).filter(|(_, left)| left.is_some());
+    (replaced, missing.map(|((text, _), _)| text.clone()).collect())
+}
+
+/// [`chip_doc`] for one node and what stands under it, in reading order.
+fn chip_block(node: &mut Value, waiting: &mut [Option<(String, &str)>], replaced: &mut usize) {
+    let kind = node["type"].as_str().unwrap_or("").to_string();
+    if kind == "codeBlock" || kind == "table" {
+        return;
+    }
+    let Some(children) = node.get_mut("content").and_then(Value::as_array_mut) else {
+        return;
+    };
+    if kind != "paragraph" && kind != "heading" {
+        for child in children {
+            chip_block(child, waiting, replaced);
+        }
+        return;
+    }
+    let split = split_at_newlines(children);
+    let mut start = 0;
+    while start < children.len() {
+        let mut end = start + children[start..].iter().take_while(|n| !ends_line(n)).count();
+        if end > start && chip_line(children, start, &mut end, waiting) {
+            *replaced += 1;
+        }
+        start = end + 1;
+    }
+    if split {
+        join_text(children);
+    }
+}
+
+/// Whether an inline node starts another line of its block: a hard break, or a newline [`split_at_newlines`] cut out.
+fn ends_line(node: &Value) -> bool {
+    node["type"] == "hardBreak" || node["text"] == "\n"
+}
+
+/// Gives every newline inside a text node a node of its own, with the same marks: lines typed with no blank line
+/// between them are one paragraph. Returns whether it cut anything, for [`join_text`].
+fn split_at_newlines(inline: &mut Vec<Value>) -> bool {
+    if !inline.iter().any(|n| n["text"].as_str().is_some_and(|t| t.contains('\n'))) {
+        return false;
+    }
+    for node in std::mem::take(inline) {
+        let Some(text) = node["text"].as_str().filter(|t| t.contains('\n')) else {
+            inline.push(node);
+            continue;
+        };
+        for piece in text.split_inclusive('\n') {
+            let words = piece.strip_suffix('\n');
+            for part in [words.unwrap_or(piece), if words.is_some() { "\n" } else { "" }] {
+                if !part.is_empty() {
+                    let mut cut = node.clone();
+                    cut["text"] = json!(part);
+                    inline.push(cut);
+                }
+            }
+        }
+    }
+    true
+}
+
+/// Joins neighbouring text nodes that carry the same marks.
+fn join_text(inline: &mut Vec<Value>) {
+    for node in std::mem::take(inline) {
+        match inline.last_mut() {
+            Some(last)
+                if last["type"] == "text" && node["type"] == "text" && last.get("marks") == node.get("marks") =>
+            {
+                let joined = [last["text"].as_str(), node["text"].as_str()].map(Option::unwrap_or_default).concat();
+                last["text"] = json!(joined);
+            }
+            _ => inline.push(node),
+        }
+    }
+}
+
+/// Puts the key of the first waiting draft that reads as `inline[start..*end]` at the end of that line, moving `end`
+/// past what it adds. False when no draft is on the line, or the line has its key already.
+fn chip_line(inline: &mut Vec<Value>, start: usize, end: &mut usize, waiting: &mut [Option<(String, &str)>]) -> bool {
+    let paragraph = json!({"type": "doc", "content": [{"type": "paragraph", "content": inline[start..*end]}]});
+    let markdown = kb_richdoc::doc_to_markdown(&paragraph);
+    let line = norm(&line_text(markdown.trim_end()));
+    // the words as they show, too: an item whose text starts like a list marker ("2. Quarter plan") keeps it here
+    let shown = norm(&inline[start..*end].iter().filter_map(|n| n["text"].as_str()).collect::<String>());
+    let found = waiting.iter_mut().find(|w| w.as_ref().is_some_and(|(text, _)| *text == line || *text == shown));
+    let Some((_, key)) = found.and_then(Option::take) else {
+        return false;
+    };
+    if markdown.contains(key) {
+        return false;
+    }
+    // the key as the reader of typed text makes it: a ticket chip
+    let read = kb_richdoc::markdown_to_doc(key, &mut kb_richdoc::SeqIds(0));
+    let chip = read["content"][0]["content"].as_array().cloned().unwrap_or_default();
+    let last = &mut inline[*end - 1];
+    if last["type"] == "text" && last.get("marks").and_then(Value::as_array).is_none_or(Vec::is_empty) {
+        let text = last["text"].as_str().unwrap_or("").trim_end();
+        last["text"] = json!(format!("{text} "));
+    } else {
+        inline.insert(*end, json!({"type": "text", "text": " "}));
+        *end += 1;
+    }
+    let added = chip.len();
+    inline.splice(*end..*end, chip);
+    *end += added;
+    true
+}
+
+/// Saves a page body as the caller's draft, as it is.
+async fn save_body(session: &Session, page_id: &str, body: &PageBody) -> Result<(), Error> {
+    let input = match &body.content {
+        Some(doc) => BodyInput::Content(doc),
+        None => BodyInput::Markdown(&body.markdown),
+    };
+    kb_docs::docs::save_draft(session, page_id, input, None, None).await?;
+    Ok(())
+}
+
+/// The caller's draft of the page, if they have one.
+async fn own_draft(session: &Session, page_id: &str) -> Result<Option<PageBody>, Error> {
+    let draft = kb_docs::docs::draft_for(session, page_id, &activity::current_actor()).await?;
+    Ok(draft.as_ref().map(PageBody::of_draft))
 }
 
 /// Ticket drafts from the open items of a page; nothing is created.
@@ -200,40 +337,38 @@ pub async fn create_tickets(
     let mut replaced = 0;
     let mut not_replaced: Vec<String> = Vec::new();
     if keys == LineKeys::Put && !on_page.is_empty() {
-        let draft = kb_docs::docs::draft_for(session, &page.id, &activity::current_actor()).await?;
-        draft_before = draft.map(|d| d.markdown);
-        let base = match &draft_before {
-            Some(text) => text.clone(),
-            None => kb_docs::docs::latest_version(session, &page).await?.map(|v| v.markdown).unwrap_or_default(),
+        draft_before = own_draft(session, &page.id).await?;
+        let mut body = match &draft_before {
+            Some(body) => body.clone(),
+            None => kb_docs::docs::latest_version(session, &page).await?.map_or_else(
+                || PageBody::from_doc(json!({"type": "doc", "content": []})),
+                |v| PageBody::of_version(&v),
+            ),
         };
-        let chipped = chip_lines(&base, &on_page);
-        replaced = chipped.replaced;
-        not_replaced = chipped.missing;
+        (replaced, not_replaced) = match &mut body.content {
+            Some(doc) => chip_doc(doc, &on_page),
+            None => {
+                let chipped = chip_lines(&body.markdown, &on_page);
+                body.markdown = chipped.markdown;
+                (chipped.replaced, chipped.missing)
+            }
+        };
         if replaced > 0 {
-            kb_docs::docs::save_draft(
-                session,
-                &page.id,
-                kb_docs::docs::BodyInput::Markdown(&chipped.markdown),
-                None,
-                None,
-            )
-            .await?;
-            draft_after = Some(chipped.markdown);
+            save_body(session, &page.id, &body).await?;
+            draft_after = own_draft(session, &page.id).await?;
         }
     }
     let token = time::uuid4_hex();
     let ids: Vec<String> = made.iter().filter_map(|t| t["id"].as_str().map(str::to_string)).collect();
-    undo().insert(
-        token.clone(),
-        Created { ids, page_id: page.id.clone(), draft_before, draft_after: draft_after.clone() },
-    );
+    let saved = draft_after.as_ref().map(|body| body.markdown.clone());
+    undo().insert(token.clone(), Created { ids, page_id: page.id.clone(), draft_before, draft_after });
     let mut out = Map::new();
     out.insert("tickets".into(), Value::Array(made));
     out.insert("undo_token".into(), json!(token));
     out.insert("replaced".into(), json!(replaced));
     out.insert("not_replaced".into(), json!(not_replaced));
     out.insert("linked".into(), json!(linked));
-    out.insert("draft_markdown".into(), json!(draft_after));
+    out.insert("draft_markdown".into(), json!(saved));
     Ok(out)
 }
 
@@ -256,26 +391,15 @@ pub async fn undo_tickets(session: &Session, token: &str, _by: &str) -> Result<M
         }
     }
     let mut restored = false;
-    if let Some(after) = &entry.draft_after {
-        let draft = kb_docs::docs::draft_for(session, &entry.page_id, &activity::current_actor()).await?;
-        if draft.is_some_and(|d| &d.markdown == after) {
-            match &entry.draft_before {
-                None => {
-                    kb_docs::docs::discard_draft(session, &entry.page_id).await?;
-                }
-                Some(before) => {
-                    kb_docs::docs::save_draft(
-                        session,
-                        &entry.page_id,
-                        kb_docs::docs::BodyInput::Markdown(before),
-                        None,
-                        None,
-                    )
-                    .await?;
-                }
+    // only a draft still as the creation left it is put back
+    if entry.draft_after.is_some() && own_draft(session, &entry.page_id).await? == entry.draft_after {
+        match &entry.draft_before {
+            None => {
+                kb_docs::docs::discard_draft(session, &entry.page_id).await?;
             }
-            restored = true;
+            Some(before) => save_body(session, &entry.page_id, before).await?,
         }
+        restored = true;
     }
     let mut out = Map::new();
     out.insert("deleted".into(), json!(removed.len()));

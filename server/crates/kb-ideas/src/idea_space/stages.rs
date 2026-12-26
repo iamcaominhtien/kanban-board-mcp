@@ -373,15 +373,17 @@ pub async fn undo_last_move(
     idea.row.prev_state = "{}".to_string();
     let project = get(&snap, "project");
     if project.is_object() && get(project, "set").as_str() == idea.row.project_id.as_deref() {
-        let old = idea.row.project_id.take();
-        if let Some(was) = get(project, "was").as_str() {
-            idea.row.project_id = Some(was.to_string());
-        }
-        let new = match idea.row.project_id.as_deref() {
+        let was = get(project, "was").as_str();
+        let new = match was {
             Some(id) => project::Entity::find_by_id(id).one(session).await?,
             None => None,
         };
-        super::page::record_project(session, &mut idea.row, old.as_deref(), new.as_ref(), &now, author).await?;
+        // a project deleted since cannot take the idea back: it has no members, and so would be open to everyone
+        if was.is_none() || new.is_some() {
+            let old = idea.row.project_id.take();
+            idea.row.project_id = was.map(str::to_string);
+            super::page::record_project(session, &mut idea.row, old.as_deref(), new.as_ref(), &now, author).await?;
+        }
     }
     let tags = get(&snap, "tags");
     if let (Some(was), true) = (get(tags, "was").as_str(), get(tags, "set").as_str() == Some(idea.row.tags.as_str())) {
@@ -394,6 +396,21 @@ pub async fn undo_last_move(
     let label = format!("Undid the move: {before} → {}", idea.row.stage);
     add_trail(&mut idea.row, &label, &now, author, Some("stage"), Some(meta), false);
     save(session, &mut idea).await
+}
+
+/// The project (`None`: no project) that [`undo_last_move`] with this `at` would put the idea back into; `None` when
+/// it would be refused or would leave the project as it is. A project deleted since is still named: the undo itself
+/// leaves the idea where it is then.
+pub fn project_after_undo(idea: &idea_ticket::Model, at: Option<&str>) -> Option<Option<String>> {
+    let snap = json_or(&idea.prev_state, json!({}));
+    let stage_changed_at = idea.stage_changed_at.as_deref().map_or(Value::Null, |s| json!(s));
+    let project = get(&snap, "project");
+    let undoes = *get(&snap, "after") == stage_changed_at
+        && at.is_none_or(|at| Some(at) == idea.stage_changed_at.as_deref())
+        && idea.stage != "building"
+        && project.is_object()
+        && get(project, "set").as_str() == idea.project_id.as_deref();
+    undoes.then(|| get(project, "was").as_str().map(str::to_string))
 }
 
 /// Park several ideas in one step ("Park all for a month"). When one of them cannot be parked, none is.

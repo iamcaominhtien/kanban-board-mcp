@@ -45,6 +45,7 @@ import { useDescriptionDraft } from './useDescriptionDraft';
 import { untick } from '../utils/taskBoxes';
 import './ideas/ideas.css';
 import { extractError } from '../api/extractError';
+import { keyUsed, sendKeyed } from '../api/requestKey';
 import { resolveOrigin } from '../api/resolveOrigin';
 import { ActivitySection } from './ActivitySection';
 import { CommentsSection } from './CommentsSection';
@@ -215,6 +216,8 @@ type CreateTicketData = {
   wontDoReason?: string | null;
   assignee: string | null;
   createdBy: string | null;
+  /** Names this create, so that a second press of Create after a lost answer makes no second ticket. */
+  requestKey?: string;
 };
 
 type TicketModalProps =
@@ -244,11 +247,21 @@ type TicketModalProps =
       members?: Member[];
     };
 
-/** Why a ticket was not made. With no answer at all it may be there: "try again" alone would make a second one. */
-function createFailure(err: unknown, offline: boolean): string {
+/**
+ * Why a ticket was not made. With no answer at all it may be there: while the form is open, Create sends the same
+ * request key and makes no second one; a form that is closed cannot.
+ */
+function createFailure(err: unknown, offline: boolean, formOpen: boolean): string {
+  const used = keyUsed(err);
+  if (used) {
+    return `${used.ticket_id} was already created from this form, before your last change. Open it to check, or press Create Ticket again to make another one.`;
+  }
   const lost = !!err && typeof err === 'object' && 'request' in err && !('response' in err && err.response);
   if (!lost) return extractError(err) || 'Failed to create ticket. Please try again.';
   if (offline) return 'You are offline. The ticket was not created: try again once you are back.';
+  if (formOpen) {
+    return 'The server did not answer. The ticket may have been created: check that the server is running, then press Create Ticket again. It will not be made twice.';
+  }
   return 'The server did not answer. The ticket may or may not have been created: check that the server is running, and look before trying again.';
 }
 
@@ -943,6 +956,9 @@ function TicketModalInner({
     toast.info('Copied ticket ID', ticket.id);
   }
 
+  // this form's create, until the server answers: a new form is a new ticket
+  const createKey = useRef<string | null>(null);
+
   async function handleCreateSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!title.trim() || creating) return;
@@ -953,7 +969,7 @@ function TicketModalInner({
 
     try {
       if (onSave) {
-        await onSave({
+        const data: CreateTicketData = {
           title: title.trim(),
           description,
           type,
@@ -966,11 +982,12 @@ function TicketModalInner({
           parentId: null,
           assignee,
           createdBy: null,
-        });
+        };
+        await sendKeyed(createKey, async (requestKey) => onSave({ ...data, requestKey }));
       }
       if (shownRef.current) handleClose();
     } catch (err) {
-      const why = createFailure(err, offline);
+      const why = createFailure(err, offline, shownRef.current);
       if (shownRef.current) setSaveError(why);
       else toast.error(`Couldn't create “${title.trim()}”`, why);
     } finally {

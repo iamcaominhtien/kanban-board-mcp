@@ -777,7 +777,7 @@
 }
 
 /* Reply to a passage of an answer (quoteReplies.tsx) */
-::highlight(as-reply) {
+:where(:root[data-hl~='as-reply']) ::highlight(as-reply) {
   background-color: #fbe7a6;
 }
 .as-reply-pop {

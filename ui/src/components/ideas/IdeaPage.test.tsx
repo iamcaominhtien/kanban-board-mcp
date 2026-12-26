@@ -13,6 +13,7 @@ const h = vi.hoisted(() => ({
   editor: vi.fn(),
   resolve: vi.fn(),
   setProject: vi.fn(),
+  edit: vi.fn(),
   refs: vi.fn(),
   editors: [] as string[],
 }));
@@ -25,6 +26,7 @@ vi.mock('../../api/ideas', async (original) => ({
       : { data: h.idea, isLoading: false, isError: false, refetch: vi.fn() },
   useResolveAssumption: () => ({ mutate: h.resolve, isPending: false }),
   useSetIdeaProject: () => ({ mutateAsync: h.setProject, isPending: false }),
+  useEditIdeaPage: () => ({ mutate: h.edit, mutateAsync: h.edit, isPending: false }),
   usePageEditors: (_id: string, _typing: () => boolean, enabled: boolean) => ({
     data: enabled ? h.editors : undefined,
   }),
@@ -562,5 +564,52 @@ describe('small things of the idea page (gh-428)', () => {
   it('starts the keyboard on Back when the control that opened the page is gone', () => {
     show({});
     expect(document.activeElement).toBe(button('Back to Idea Space'));
+  });
+});
+
+describe('the idea page: who may change the Owner', () => {
+  const why = 'Only a project admin or the Owner can change this.';
+  const owner = (name = 'Nobody yet') => button(`Owner: ${name}. Change`) as HTMLButtonElement;
+  const type = (value: string) => {
+    fireEvent.click(owner());
+    const field = screen.getByRole('textbox', { name: 'Owner' });
+    fireEvent.change(field, { target: { value } });
+    fireEvent.blur(field);
+  };
+
+  it('is off with a reason for someone who may not, and the other details stay on', () => {
+    show({ owner: 'An', ownerLocked: true });
+    expect(owner('An').disabled).toBe(true);
+    expect(owner('An').getAttribute('aria-describedby')).toBe(screen.getByText(why).id);
+    fireEvent.click(owner('An'));
+    expect(screen.queryByRole('textbox', { name: 'Owner' })).toBeNull();
+    expect((button(/^Effort guess:/) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('saves the new Owner of someone who may, with nothing said under it', () => {
+    show({});
+    expect(screen.queryByText(why)).toBeNull();
+    type('Mia');
+    expect(h.edit).toHaveBeenCalledWith({ id: 'IDEA-1', owner: 'Mia' }, expect.anything());
+  });
+
+  it('gives a viewer and a closed idea their own notice only', () => {
+    show({ canEdit: false, ownerLocked: true });
+    expect(owner().disabled).toBe(true);
+    expect(screen.queryByText(why)).toBeNull();
+    cleanup();
+    show({ stage: 'archived', ownerLocked: true });
+    expect(screen.queryByText(why)).toBeNull();
+  });
+
+  it('says why the server refused a change of Owner', async () => {
+    const message = "Only a project admin or the idea's Owner can change the Owner.";
+    h.edit.mockImplementationOnce((_change, options: { onError: (e: unknown) => void }) =>
+      options.onError({ response: { status: 403, data: { detail: { code: 'owner_only', message } } } }),
+    );
+    show({});
+    type('Mia');
+    expect(await screen.findByText('Could not change the owner')).toBeTruthy();
+    expect(screen.getByText(message)).toBeTruthy();
   });
 });

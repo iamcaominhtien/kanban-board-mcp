@@ -833,13 +833,14 @@ async fn post_duplicate(
     let session = kb_db::session();
     let parent_given = body.parent_id.is_some();
     let parent_id = body.parent_id.flatten();
-    let copy = docs::duplicate_page(
+    let copy = docs::duplicate_page_once(
         &session,
         &page_id,
         body.title.as_deref(),
         parent_id.as_deref(),
         body.include_children,
         parent_given,
+        body.request_key.as_deref(),
     )
     .await;
     Ok((StatusCode::CREATED, obj(mutate(&headers, copy).await?)))
@@ -870,8 +871,17 @@ async fn put_draft(
         (None, Some(markdown)) => docs::BodyInput::Markdown(markdown),
         (None, None) => return Err(ApiError::validation(&["body", "markdown"], "Field required", "missing")),
     };
-    let saved = docs::save_draft(&session, &page_id, input, body.title.as_deref(), body.base_version).await;
+    let seen = seen_draft(&body.base_draft_at);
+    let saved = docs::save_draft_over(&session, &page_id, input, body.title.as_deref(), body.base_version, seen).await;
     Ok(obj(done(&headers, saved)?))
+}
+
+/// The request's `base_draft_at`: not given, null (the caller knows of no draft) or the draft it holds.
+fn seen_draft(base_draft_at: &Option<Option<String>>) -> docs::SeenDraft<'_> {
+    match base_draft_at {
+        None => docs::SeenDraft::Unsaid,
+        Some(at) => docs::SeenDraft::At(at.as_deref()),
+    }
 }
 
 /// Return who follows the project's Docs space (not counting you).
@@ -919,7 +929,7 @@ async fn post_publish(
     Body(body): Body<PublishBody>,
 ) -> ApiResult<Json<Value>> {
     let session = kb_db::session();
-    let published = docs::publish_page(
+    let published = docs::publish_page_over(
         &session,
         &page_id,
         body.base_version,
@@ -930,6 +940,7 @@ async fn post_publish(
             (None, None) => None,
         },
         body.title.as_deref(),
+        seen_draft(&body.base_draft_at),
     )
     .await;
     let mut page = mutate(&headers, published).await?;

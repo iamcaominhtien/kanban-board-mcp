@@ -1233,8 +1233,10 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
               <div data-testid="editor-panes">
                 <div
                   className="dk-md dk-editor"
-                  // ticking a task box is no keystroke: without this, a tick right after opening would not be saved
-                  onClickCapture={(e) => {
+                  // ticking a task box is no keystroke: without this, a tick right after opening would not be saved.
+                  // Its `input` event, after any switch's onChange (the panels are inside this box): a render between a
+                  // click and that onChange writes the old `checked` back, and the first click does nothing
+                  onInput={(e) => {
                     if (e.target instanceof HTMLInputElement && e.target.type === 'checkbox') onUserInput?.();
                   }}
                 >

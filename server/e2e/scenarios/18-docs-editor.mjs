@@ -1123,5 +1123,20 @@ export default {
         await toolbar().waitFor();
       },
     );
+    await s.step('a task box ticked right after opening a saved page is saved in the draft', async () => {
+      await p.goto(s.server.base);
+      await openDocs(s);
+      await newDocPage(s, 'Ticks');
+      await setMarkdown(s, '- [ ] Ship it\n');
+      await publishDoc(s);
+      await p.getByRole('button', { name: 'Edit', exact: true }).click();
+      const box = p.getByTestId('docs-editor-surface').getByRole('checkbox');
+      const [res] = await Promise.all([
+        p.waitForResponse((r) => r.request().method() === 'PUT' && /\/draft$/.test(r.url())),
+        box.click(),
+      ]);
+      const saved = await res.json();
+      if (!saved.draft.markdown.includes('- [x] Ship it')) throw new Error('the tick was not saved: ' + saved.draft.markdown);
+    });
   },
 };

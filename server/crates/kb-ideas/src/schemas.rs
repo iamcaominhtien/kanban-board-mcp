@@ -449,6 +449,10 @@ pub struct IdeaTicketRead {
     pub ticket: Option<Value>,
     /// Whether the current actor may move and edit it (viewers can only add, vote and comment); API layer.
     pub can_edit: bool,
+    /// The current actor may edit the idea but not change its Owner; API layer. Left out otherwise (someone who may
+    /// not edit it has every control off already).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub owner_locked: bool,
     pub idea_color: String,
     pub idea_emoji: String,
     pub idea_energy: Option<String>,
@@ -511,6 +515,7 @@ impl IdeaTicketRead {
             readiness: idea_readiness(idea.assumptions()),
             ticket: None,
             can_edit: true,
+            owner_locked: false,
             idea_color: row.idea_color.clone(),
             idea_emoji: row.idea_emoji.clone(),
             idea_energy: row.idea_energy.clone(),
@@ -760,6 +765,9 @@ pub struct TestTicketBody {
     /// How to test it, in full: written into the ticket's description, so that a long test is not cut off with the title.
     #[serde(default, deserialize_with = "opt_max_chars::<_, 4000>")]
     pub test: Option<String>,
+    /// Names this create: sent again with the same key and words, it answers with the ticket the first call made.
+    #[serde(default, deserialize_with = "opt_max_chars::<_, 128>")]
+    pub request_key: Option<String>,
 }
 
 /// What the test showed (`ResolveBody`).

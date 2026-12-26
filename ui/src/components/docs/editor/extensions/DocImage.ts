@@ -1,5 +1,5 @@
 import Image from '@tiptap/extension-image';
-import { pictureLinkAddress } from '../../../../utils/linkAddress';
+import { markdownDestination, pictureLinkAddress } from '../../../../utils/linkAddress';
 import { quotedTitle } from '../../../../richdoc/extensions/link';
 
 /** Image whose width round-trips as `![alt|480](url)`, and its link as `[![alt](url)](address)`. */
@@ -38,7 +38,7 @@ export const DocImage = Image.extend({
     const a = node.attrs ?? {};
     const alt = `${a.alt ?? ''}${a.width ? `|${a.width}` : ''}`;
     const title = a.title ? ` ${quotedTitle(String(a.title))}` : '';
-    const picture = `![${alt}](${a.src ?? ''}${title})`;
+    const picture = `![${alt}](${markdownDestination(String(a.src ?? ''))}${title})`;
     return a.href ? `[${picture}](${pictureLinkAddress(String(a.href))})` : picture;
   },
 }).configure({ inline: false, allowBase64: false });

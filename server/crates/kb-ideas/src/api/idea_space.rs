@@ -34,7 +34,10 @@ use crate::schemas::{
     AssumptionCreate, ClosedTest, EditingBody, EvidenceBody, IdeaListRow, IdeaTicketRead, Kind, MergeBody, OutcomeBody,
     PageBody, ParkManyBody, ProjectBody, ResolveBody, Scope, Sort, Stage, StageBody, TestTicketBody, VoteBody,
 };
-use kb_board::idea_access::{IDEA_READ_ONLY, is_in_project, may_change_words, may_edit_idea};
+use kb_board::idea_access::{
+    IDEA_OWNER_ONLY, IDEA_READ_ONLY, IDEA_WOULD_TAKE_OVER, is_in_project, is_owner, may_change_any_owner,
+    may_change_words, may_edit_idea, may_set_owner, move_takes_over_words,
+};
 use kb_board::schemas::TicketRead;
 
 /// The routes of this file, in the order of the Python file.
@@ -178,6 +181,42 @@ pub(super) async fn need_own(
     Ok(())
 }
 
+/// The 403 of a change of the Owner to `owner` by someone who may not make it. Sending the Owner the idea has already
+/// is not a change.
+async fn need_owner_change(session: &Session, idea: &idea_ticket::Model, owner: Option<&str>) -> ApiResult<()> {
+    if owner != idea.owner.as_deref() && !may_set_owner(session, idea, &actor()).await? {
+        return Err(fail(403, "owner_only", IDEA_OWNER_ONLY, &Map::new()));
+    }
+    Ok(())
+}
+
+/// The 403 of a move to `project_id` (`None`: out of its project) that would let the actor change what others wrote on
+/// the idea.
+async fn need_no_take_over(session: &Session, idea: &idea_ticket::Model, project_id: Option<&str>) -> ApiResult<()> {
+    if move_takes_over_words(session, idea, project_id, &actor()).await? {
+        return Err(fail(403, "would_take_over", IDEA_WOULD_TAKE_OVER, &Map::new()));
+    }
+    Ok(())
+}
+
+/// Whether the actor, who may edit the idea, may not change its Owner. `any_owner` keeps, per project, whether they
+/// may change the Owner of any of its ideas.
+async fn owner_is_locked(
+    session: &Session,
+    idea: &idea_ticket::Model,
+    any_owner: &mut HashMap<Option<String>, bool>,
+) -> Result<bool, DbErr> {
+    if is_owner(idea, &actor()) {
+        return Ok(false);
+    }
+    if let Some(may) = any_owner.get(&idea.project_id) {
+        return Ok(!may);
+    }
+    let may = may_change_any_owner(session, idea.project_id.as_deref(), &actor()).await?;
+    any_owner.insert(idea.project_id.clone(), may);
+    Ok(!may)
+}
+
 /// Read models for ideas, with the ticket each became (id, title, status, project), what became of a ticket it lost
 /// and the closed tests that wait for an answer filled in.
 pub async fn reads(session: &Session, ideas: &[Idea]) -> ApiResult<Vec<IdeaTicketRead>> {
@@ -207,6 +246,7 @@ pub async fn reads(session: &Session, ideas: &[Idea]) -> ApiResult<Vec<IdeaTicke
     }
     let mut out = Vec::new();
     let mut editable: HashMap<Option<String>, bool> = HashMap::new();
+    let mut any_owner: HashMap<Option<String>, bool> = HashMap::new();
     let mut inside: HashMap<String, bool> = HashMap::new();
     for idea in ideas {
         let mut item = IdeaTicketRead::from_idea_ticket(idea).map_err(uncaught)?;
@@ -215,6 +255,7 @@ pub async fn reads(session: &Session, ideas: &[Idea]) -> ApiResult<Vec<IdeaTicke
             editable.insert(idea.row.project_id.clone(), can);
         }
         item.can_edit = editable[&idea.row.project_id];
+        item.owner_locked = item.can_edit && owner_is_locked(session, &idea.row, &mut any_owner).await?;
         if let Some(t) = idea.row.promoted_to_ticket_id.as_deref().and_then(|id| tickets.get(id)) {
             if !inside.contains_key(&t.project_id) {
                 let is_in = is_in_project(session, &t.project_id, &actor()).await?;
@@ -560,6 +601,10 @@ async fn post_stage(Path(idea_id): Path<String>, Body(body): Body<StageBody>) ->
     if changes_page && space::CLOSED_STAGES.contains(&body.to.as_str()) {
         need_open(&current)?;
     }
+    // before anything is written: a refused move keeps the idea as it was
+    if body.project_id.is_some() || body.clear_project {
+        need_no_take_over(&session, &current, body.project_id.as_deref()).await?;
+    }
     if let Some(project_id) = body.project_id.as_deref() {
         if !body.accept_view_only {
             may_leave_for(&session, &current, project_id).await?;
@@ -600,7 +645,10 @@ struct UndoQuery {
 /// Take back the last stage move.
 async fn post_undo(Path(idea_id): Path<String>, Query(query): Query<UndoQuery>) -> ApiResult<Json<IdeaTicketRead>> {
     let session = kb_db::session();
-    need_edit(&session, &idea_id).await?;
+    let current = need_edit(&session, &idea_id).await?;
+    if let Some(project_id) = space::project_after_undo(&current, query.at.as_deref()) {
+        need_no_take_over(&session, &current, project_id.as_deref()).await?;
+    }
     let idea = space::undo_last_move(&session, &idea_id, query.at.as_deref(), Some(&actor())).await.map_err(caught)?;
     done(&session, &idea).await
 }
@@ -702,6 +750,9 @@ async fn patch_page(Path(idea_id): Path<String>, Body(body): Body<PageBody>) -> 
     if changes_page {
         need_open(&idea)?;
     }
+    if let Some(owner) = &body.owner {
+        need_owner_change(&session, &idea, owner.as_deref()).await?;
+    }
     if let (Some(base), Some(text)) = (body.base_rev, body.body.as_deref()) {
         // read under the write lock, so of two saves made on one version only one gets through
         if let Some(current) = session.read_for_edit::<idea_ticket::Entity, _>(idea_id.as_str()).await?
@@ -767,6 +818,7 @@ async fn put_project(Path(idea_id): Path<String>, Body(body): Body<ProjectBody>)
     {
         may_leave_for(&session, &current, target).await?;
     }
+    need_no_take_over(&session, &current, body.project_id.as_deref()).await?;
     let idea =
         space::assign_project(&session, &idea_id, body.project_id.as_deref(), Some(&actor())).await.map_err(caught)?;
     done(&session, &idea).await
@@ -833,17 +885,15 @@ async fn post_test_ticket(
 ) -> ApiResult<(StatusCode, Json<Map<String, Value>>)> {
     let session = kb_db::session();
     need_edit(&session, &idea_id).await?;
-    let (idea, ticket) = space::create_test_ticket(
-        &session,
-        &idea_id,
-        &assumption_id,
-        body.title.as_deref(),
-        body.assignee.as_deref(),
-        body.test.as_deref(),
-        Some(&actor()),
-    )
-    .await
-    .map_err(caught)?;
+    let author = actor();
+    let asked = space::TestTicketRequest {
+        title: body.title.as_deref(),
+        assignee: body.assignee.as_deref(),
+        test: body.test.as_deref(),
+        author: Some(&author),
+        request_key: body.request_key.as_deref(),
+    };
+    let (idea, ticket) = space::create_test_ticket(&session, &idea_id, &assumption_id, asked).await.map_err(caught)?;
     events::publish("invalidate", &[]).await;
     let mut out = Map::new();
     out.insert("idea".into(), to_value(&read(&session, &idea).await?)?);

@@ -18,6 +18,7 @@ kb-ai-know = { workspace = true }
 kb-ai-run = { workspace = true }
 kb-dbkit = { workspace = true }
 kb-docs = { workspace = true }
+kb-richdoc = { workspace = true }
 kb-doctext = { workspace = true }
 kb-draw = { workspace = true }
 kb-files = { workspace = true }

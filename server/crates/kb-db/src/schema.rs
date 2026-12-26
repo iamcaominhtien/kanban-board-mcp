@@ -8,7 +8,7 @@ use std::sync::LazyLock;
 
 use sea_orm::{ConnectionTrait, DbBackend, DbErr, Statement};
 
-use crate::{changes, sql};
+use crate::{changes, requests, sql};
 
 const SQLITE_SCHEMA: &str = include_str!("../schema/sqlite.sql");
 const POSTGRES_SCHEMA: &str = include_str!("../schema/postgres.sql");
@@ -109,7 +109,7 @@ pub async fn current_revisions<C: ConnectionTrait>(conn: &C) -> Result<Vec<Strin
 /// What a database holds: `{"state": "empty" | "board" | "foreign", "revision", "tables"}`.
 pub async fn schema_state<C: ConnectionTrait>(conn: &C) -> Result<SchemaState, DbErr> {
     let mut names = table_names(conn).await?;
-    names.retain(|n| n != changes::TABLE);
+    names.retain(|n| n != changes::TABLE && n != requests::TABLE);
     if names.is_empty() {
         return Ok(SchemaState { state: "empty", revision: None, tables: 0 });
     }

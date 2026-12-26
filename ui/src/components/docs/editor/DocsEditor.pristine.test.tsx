@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { createRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const uploads = vi.hoisted(() => ({
@@ -14,7 +16,7 @@ vi.mock('../../../api/tickets', () => ({
 }));
 
 import { ToastProvider } from '../../Toast';
-import { DocsEditor } from './DocsEditor';
+import { DocsEditor, type DocsEditorHandle } from './DocsEditor';
 
 // jsdom has no layout; ProseMirror measures the selection to scroll it into view
 const noRects = () =>
@@ -46,6 +48,23 @@ function renderEditor(onChange = vi.fn(), markdown = 'Intro', onUserInput?: () =
   return onChange;
 }
 
+/** The editor under a screen that re-renders it on the first edit, as the save state of the edit screen does. */
+function SavedScreen({ editor }: { editor: React.Ref<DocsEditorHandle> }) {
+  const [state, setState] = useState('saved');
+  return (
+    <DocsEditor
+      ref={editor}
+      projectId="p1"
+      markdown={'| Env | DB |\n| --- | --- |\n| dev | sqlite |'}
+      onChange={vi.fn()}
+      onUserInput={() => setState('dirty')}
+      nodes={[]}
+      currentPageId="pg1"
+      pageTitle={state}
+    />
+  );
+}
+
 describe('DocsEditor: opening a page is not an edit (ideas IP-15)', () => {
   afterEach(() => {
     cleanup();
@@ -68,6 +87,30 @@ describe('DocsEditor: opening a page is not an edit (ideas IP-15)', () => {
     fireEvent.click(await screen.findByRole('checkbox'));
     expect(onUserInput).toHaveBeenCalled();
     await waitFor(() => expect(onChange).toHaveBeenCalled(), { timeout: 3000 });
+  });
+
+  it('switches the header row off at the first click in Table properties of a saved page', async () => {
+    const ref = createRef<DocsEditorHandle>();
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <ToastProvider>
+          <SavedScreen editor={ref} />
+        </ToastProvider>
+      </QueryClientProvider>,
+    );
+    await screen.findByTestId('docs-editor-surface');
+    const editor = ref.current!.getEditor()!;
+    act(() => {
+      editor.commands.setTextSelection(4);
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Table properties' }));
+    const row = screen.getByRole('switch', { name: 'Header row' });
+    // A person's click lets React render between its capture and bubble listeners; a scripted one does not. A
+    // render that wrote the old `checked` back there would hide the change from the switch.
+    row.addEventListener('click', () => flushSync(() => {}), { once: true });
+    fireEvent.click(row);
+    expect(JSON.stringify(editor.getJSON())).not.toContain('tableHeader');
   });
 
   it('still reports a real edit', async () => {

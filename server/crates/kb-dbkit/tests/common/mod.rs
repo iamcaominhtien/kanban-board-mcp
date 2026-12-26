@@ -423,16 +423,18 @@ pub async fn dump_sqlite(path: &Path) -> Map<String, Value> {
 }
 
 /// The tables of a board in a dump: the app's own, the stamp, and the three search tables (not what SQLite keeps
-/// inside an FTS index, which depends on how it was written).
+/// inside an FTS index, which depends on how it was written). The request keys are left out, as in `dump_server`:
+/// a move does not copy them.
 pub fn board_tables(dump: &Map<String, Value>) -> Map<String, Value> {
     dump.iter()
         .filter(|(name, _)| !FTS_TABLES.iter().any(|f| name.starts_with(&format!("{f}_"))))
+        .filter(|(name, _)| name.as_str() != "kanban_request")
         .map(|(name, rows)| (name.clone(), rows.clone()))
         .collect()
 }
 
 /// Every table of a PostgreSQL or MySQL database -> its rows as JSON text the server itself wrote, in the order of
-/// the primary key. The change log is left out (it is not data).
+/// the primary key. The change log and the request keys are left out (they are not data).
 pub async fn dump_server(url: &str) -> Map<String, Value> {
     let conn = admin(url).await;
     let backend = conn.get_database_backend();
@@ -449,7 +451,7 @@ pub async fn dump_server(url: &str) -> Map<String, Value> {
     }
     let mut out = Map::new();
     for name in names {
-        if name == "kanban_change" {
+        if name == "kanban_change" || name == "kanban_request" {
             continue;
         }
         let (columns, order): (Vec<&str>, Vec<&str>) = match table_meta(&name) {
