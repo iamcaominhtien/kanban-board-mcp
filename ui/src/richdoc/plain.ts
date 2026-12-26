@@ -50,10 +50,13 @@ export interface TypedAround {
  * @param typed - The words of the whole block as they were typed, code left out.
  */
 export function keepTypedSigns(escaped: string, typed: string, around: TypedAround = {}): string {
-  const dollars = typed.includes('\\$');
-  const equals = typed.includes('\\==') || /==[^=]+==/.test(typed) || around.beforeHighlight === true;
+  const dollars = typed.includes(String.raw`\$`);
+  const equals = typed.includes(String.raw`\==`) || /==[^=]+==/.test(typed) || around.beforeHighlight === true;
   if (!dollars && !equals) return escaped;
-  const sign = (s: string) => ((s === '$' ? dollars : equals) ? `\\${s}` : s);
+  const sign = (s: string) => {
+    const escape = s === '$' ? dollars : equals;
+    return escape ? `\\${s}` : s;
+  };
   return escaped.replace(SIGNS, (found: string, address?: string) => {
     if (!address) return sign(found);
     return around.linked ? address.replace(/\$|=(?==)|(?<==)=/g, sign) : address;
@@ -65,11 +68,11 @@ export function keepTypedSigns(escaped: string, typed: string, around: TypedArou
  * the next read. A web address written as words is left alone. `escaped` is Markdown the writer already escaped.
  */
 export function escapeHighlighted(escaped: string): string {
-  return escaped.replace(
-    /((?:https?:\/\/|www\.)\S*)|(\\*)=/g,
-    (found: string, address: string | undefined, slashes: string | undefined) =>
-      address || (slashes ?? '').length % 2 ? found : `${slashes}\\=`,
-  );
+  return escaped.replace(/((?:https?:\/\/|www\.)\S*)|\\+=?|=/g, (found: string, address: string | undefined) => {
+    // a `=` with an even number of backslashes before it, none too, gets one more
+    if (address || !found.endsWith('=') || found.length % 2 === 0) return found;
+    return String.raw`${found.slice(0, -1)}\=`;
+  });
 }
 
 /** Whether a table has a cell spanning more than one column or row. */
