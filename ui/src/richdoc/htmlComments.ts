@@ -105,6 +105,12 @@ function lineEnd(text: string, at: number): number {
   return end < 0 ? text.length : end;
 }
 
+/** Matches the quote marks a line starts with, as far as `prefix` has them. */
+function quotesOf(prefix: string): RegExp {
+  const depth = (prefix.match(/>/g) ?? []).length;
+  return new RegExp(String.raw`^(?:[ \t]*>){0,${depth}}`);
+}
+
 /**
  * Whether the comment over several lines at `start` stands inside one paragraph, as words in a code span do. One
  * that does not is left alone: held, it would pull a heading or a list item into the paragraph.
@@ -114,8 +120,7 @@ function withinParagraph(md: string, start: number, comment: string): boolean {
   const prefix = PREFIX.exec(head)![0];
   // a comment that starts its line is a block of its own
   if (prefix.length === head.length) return false;
-  const depth = (prefix.match(/>/g) ?? []).length;
-  const quoted = new RegExp(String.raw`^(?:[ \t]*>){0,${depth}}`);
+  const quoted = quotesOf(prefix);
   const later = comment.split('\n').slice(1);
   const end = lineEnd(md, start + comment.length);
   const next = md.slice(end + 1, lineEnd(md, end + 1));
@@ -296,6 +301,14 @@ function opensOutsideCode(line: string): boolean {
   return (line.slice(0, at).split('`').length - 1) % 2 === 0 && !escaped(line, at);
 }
 
+/** The fence of the code block that stays open after `line`, or ''; `fence` is the one open before it. */
+function fenceAfter(fence: string, line: string): string {
+  const rest = line.slice(PREFIX.exec(line)![0].length);
+  const run = FENCE.exec(rest)?.[1];
+  if (!fence) return run ?? '';
+  return run?.startsWith(fence) && rest.slice(run.length).trim() === '' ? '' : fence;
+}
+
 /**
  * A comment opened on a task's line and closed on a later line of the same paragraph, set aside whole: the task reader
  * takes the first line alone for the task, and would cut such a comment in two (for the reader of an idea's page).
@@ -307,16 +320,12 @@ export function holdTaskComments(md: string): { md: string; comment: (text: stri
   const lines = md.split('\n');
   const out: string[] = [];
   let fence = '';
+  let next = 0; // the first line that no held comment has taken in
   for (let i = 0; i < lines.length; i += 1) {
-    const rest = lines[i].slice(PREFIX.exec(lines[i])![0].length);
-    const run = FENCE.exec(rest)?.[1];
-    if (fence) {
-      if (run?.startsWith(fence) && rest.slice(run.length).trim() === '') fence = '';
-      out.push(lines[i]);
-      continue;
-    }
-    if (run) fence = run;
-    const head = TASK.exec(lines[i])?.[0];
+    if (i < next) continue;
+    const inCode = fence !== '';
+    fence = fenceAfter(fence, lines[i]);
+    const head = inCode ? undefined : TASK.exec(lines[i])?.[0];
     const whole = head && opensOutsideCode(lines[i]) ? closedLater(lines, i, head) : null;
     if (!whole) {
       out.push(lines[i]);
@@ -325,7 +334,7 @@ export function holdTaskComments(md: string): { md: string; comment: (text: stri
     const at = lines[i].lastIndexOf('<!--');
     const comment = withoutPrefix([lines[i].slice(at), ...whole.between, whole.last].join('\n'), head!);
     out.push(`${lines[i].slice(0, at)}${hidden(found.push(comment) - 1)}${whole.tail}`);
-    i = whole.end;
+    next = whole.end + 1;
   }
   return {
     md: out.join('\n'),
@@ -336,7 +345,7 @@ export function holdTaskComments(md: string): { md: string; comment: (text: stri
 
 /** Where the comment left open on line `i` closes, if it does before its paragraph ends. */
 function closedLater(lines: string[], i: number, head: string) {
-  const quoted = new RegExp(`^(?:[ \\t]*>){0,${(head.match(/>/g) ?? []).length}}`);
+  const quoted = quotesOf(head);
   for (let end = i + 1; end < lines.length; end += 1) {
     const words = lines[end].replace(quoted, '');
     if (!words.trim() || STARTS_BLOCK.test(words)) return null;
