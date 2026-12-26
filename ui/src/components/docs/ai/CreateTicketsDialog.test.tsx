@@ -36,7 +36,7 @@ function open(replaced: number, onDraftChanged: () => void) {
     if (url.endsWith('/ai/tickets/draft')) return Promise.resolve({ data: { id: 'j' } });
     if (url.endsWith('/ai/tickets/create'))
       return Promise.resolve({ data: { tickets: [{ id: 'K-1' }], undoToken: 'u', replaced, notReplaced: [] } });
-    return Promise.resolve({ data: { deleted: 1, draftRestored: replaced > 0 } });
+    return Promise.resolve({ data: { deleted: 1, draftRestored: replaced > 0, removed: ['K-1'] } });
   });
   http.get.mockImplementation(() =>
     Promise.resolve({ data: { id: 'j', state: 'finished', result: DRAFTS, error: {} } }),
@@ -69,6 +69,7 @@ describe('tickets from a page, in the editor', () => {
     await waitFor(() => expect(changed).toHaveBeenCalledTimes(1));
     fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(changed).toHaveBeenCalledTimes(2));
+    expect(changed).toHaveBeenLastCalledWith(['K-1']);
   });
 
   it('says nothing when no line was replaced', async () => {

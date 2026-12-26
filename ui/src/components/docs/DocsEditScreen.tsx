@@ -55,6 +55,7 @@ import { useDocsAiState } from '../../api/docsAi';
 import { aiGate } from '../../utils/docsAiRules';
 import { CreateTicketsDialog } from './ai/CreateTicketsDialog';
 import { AiDraftChip, AiDraftPanel, goToText } from './ai/NeedsInput';
+import { dropTicketChips } from './editor/dropTicketChips';
 import { stripCitations } from '../../utils/writeRules';
 import { consumeAiOnEdit } from './ai/editIntent';
 import type { AiSlashId } from './editor/slashItems';
@@ -943,16 +944,23 @@ export function DocsEditScreen({
 
   /**
    * The server wrote the draft itself (ticket keys put into its lines, or taken out again): the editor shows it and
-   * sends nothing back. With the draft gone (Undo, when there was none before) it shows the published page.
+   * sends nothing back. With the draft gone (Undo, when there was none before) it shows the published page. `gone`
+   * names the tickets that Undo deleted.
    */
-  const takeServerDraft = () =>
+  const takeServerDraft = (gone: string[] = []) =>
     void inTurn(async () => {
-      if (dirty.current || held.current) return;
       const live = (await client.get<DocsPage>(`/docs/pages/${page.id}`)).data;
-      // typed meanwhile (also in the moment the editor has not reported yet): the next save is refused and asks which
-      // draft stands
+      // what was typed in the moment the editor has not reported yet counts too
       editor.current?.flushContent();
-      if (dirty.current) return;
+      if (dirty.current || held.current) {
+        // the text on the screen stays, less the deleted tickets' keys; it goes on top of the draft Undo put back
+        if (gone.length === 0) return;
+        draftAt.current = live.draft?.updatedAt ?? null;
+        userInput.current = true;
+        dropTicketChips(editor.current?.getEditor(), gone);
+        editor.current?.flushContent();
+        return;
+      }
       const shown = editableDoc(live);
       settle(shown);
       savedDoc.current = shown;

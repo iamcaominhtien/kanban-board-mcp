@@ -63,7 +63,7 @@ export function CreateTicketsDialog({
   onClose: () => void;
   onOpenTicket?: (ticketId: string) => void;
   /** The server rewrote your draft of the page: an editor that is open takes the new text. */
-  onDraftChanged?: () => void;
+  onDraftChanged?: (deleted?: string[]) => void;
 }) {
   useEscape(onClose);
   const toast = useToast();
@@ -103,7 +103,7 @@ export function CreateTicketsDialog({
             onClick: () =>
               void undo.mutateAsync(out.undoToken).then(
                 (r) => {
-                  if (r.draftRestored) onDraftChanged?.();
+                  if (r.draftRestored) onDraftChanged?.(r.removed);
                   toast.info(
                     `${r.deleted} ticket${r.deleted === 1 ? '' : 's'} removed`,
                     r.draftRestored ? undefined : 'Your draft was changed since, so it was left as it is.',

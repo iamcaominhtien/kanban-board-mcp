@@ -20,10 +20,15 @@ vi.mock('../assist/DocsAi', async (original) => ({
   ),
 }));
 vi.mock('./ai/CreateTicketsDialog', () => ({
-  CreateTicketsDialog: (props: { onDraftChanged: () => void }) => (
-    <button type="button" onClick={() => props.onDraftChanged()}>
-      Draft written by the server
-    </button>
+  CreateTicketsDialog: (props: { onDraftChanged: (deleted?: string[]) => void }) => (
+    <>
+      <button type="button" onClick={() => props.onDraftChanged()}>
+        Draft written by the server
+      </button>
+      <button type="button" onClick={() => props.onDraftChanged(['K-1'])}>
+        Tickets undone
+      </button>
+    </>
   ),
 }));
 
@@ -144,5 +149,38 @@ describe('a draft the server wrote, then took away again (Undo of tickets made f
     fireEvent.click(await screen.findByRole('button', { name: 'Draft written by the server' }));
     await new Promise((done) => setTimeout(done, 600));
     expect(surface().editor.getText()).toBe('Typed. Call the vendor');
+  });
+
+  it('takes the keys of undone tickets out of words that are not saved yet, and keeps the words', async () => {
+    const surface = () => screen.getByTestId('docs-editor-surface') as unknown as { editor: Editor };
+    const chip = { type: 'ticketRef', attrs: { key: 'K-1' } };
+    const keyed = {
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Call the vendor ' }, chip] }],
+    };
+    let onServer: DocsPage = { ...PAGE, draft: { ...DRAFT, content: keyed } };
+    vi.spyOn(client, 'get').mockImplementation((url: string) =>
+      url === '/docs/pages/p1' ? Promise.resolve({ data: onServer }) : new Promise<never>(() => undefined),
+    );
+    const put = vi.spyOn(client, 'put').mockImplementation(() => new Promise<never>(() => undefined));
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: 'Make tickets' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Draft written by the server' }));
+    await waitFor(() => expect(JSON.stringify(surface().editor.getJSON())).toContain('ticketRef'));
+
+    fireEvent(screen.getByTestId('docs-editor-surface'), new InputEvent('beforeinput', { bubbles: true }));
+    surface().editor.commands.insertContentAt(1, 'Typed. ');
+    onServer = PAGE;
+    fireEvent.click(screen.getByRole('button', { name: 'Tickets undone' }));
+    await waitFor(() => expect(JSON.stringify(surface().editor.getJSON())).not.toContain('ticketRef'));
+    expect(surface().editor.getText()).toBe('Typed. Call the vendor');
+    fireEvent.keyDown(document, { key: 's', ctrlKey: true });
+    await waitFor(() => expect(put).toHaveBeenCalled());
+    const [, sent] = put.mock.calls.find(([url]) => url === '/docs/pages/p1/draft') as [
+      string,
+      { baseDraftAt: unknown },
+    ];
+    expect(JSON.stringify(sent)).not.toContain('K-1');
+    expect(sent.baseDraftAt).toBeNull();
   });
 });

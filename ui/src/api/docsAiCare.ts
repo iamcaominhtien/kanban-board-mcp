@@ -300,7 +300,11 @@ export function useUndoTickets() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (undoToken: string) =>
-      (await client.post<{ deleted: number; draftRestored: boolean }>('/docs/ai/tickets/undo', { undoToken })).data,
+      (
+        await client.post<{ deleted: number; draftRestored: boolean; removed: string[] }>('/docs/ai/tickets/undo', {
+          undoToken,
+        })
+      ).data,
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['docs'] });
       void qc.invalidateQueries({ queryKey: ['tickets'] });
