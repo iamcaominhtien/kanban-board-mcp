@@ -5386,6 +5386,13 @@ ul.is-diff > .is-diff-add {
 pre.is-diff {
   flex-basis: 100%;
 }
+/* Safari stops reading a list without markers as a list; content of its own on each item keeps it one.
+   Out of the flow, so it takes no room and no gap */
+.is-ev-list > li::before,
+ul.is-diff > li::before {
+  content: '\200B';
+  position: absolute;
+}
 .is-overlay {
   position: fixed;
   inset: 0;

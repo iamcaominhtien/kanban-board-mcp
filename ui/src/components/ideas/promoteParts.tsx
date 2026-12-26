@@ -349,10 +349,12 @@ export function SubTickets({
             aria-label={`Remove sub-ticket ${i + 1}`}
             onClick={(e) => {
               const list = e.currentTarget.closest('[data-testid="split"]');
-              // the row the focus was in goes: go to the one that takes its place, which is already on the page
-              const rows = list?.querySelectorAll<HTMLInputElement>('.is-split-row input');
-              (rows?.[i + 1] ?? rows?.[i - 1] ?? rows?.[i])?.focus();
               onSubs(subs.length > 1 ? subs.filter((_, k) => k !== i) : [{ ...s, text: '' }]);
+              // the row the focus was in is gone: go to the one that took its place, once it has its new number
+              setTimeout(() => {
+                const rows = list?.querySelectorAll<HTMLInputElement>('.is-split-row input');
+                rows?.[Math.min(i, rows.length - 1)]?.focus();
+              });
             }}
           >
             <LineIcon name="close" size={12} />
