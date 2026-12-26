@@ -50,6 +50,24 @@ describe('task boxes in a description’s read view', () => {
     expect(document.querySelector('[contenteditable="true"]')).toBeNull();
   });
 
+  // each line: the text, the box pressed (0 the first), and the words of the one line that must change
+  it.each([
+    ['a fence inside a fence', '```\n```js\n- [ ] in code\n```\n- [ ] real', 0, 'real'],
+    ['a task in a comment and a nested one', '<!--\n- [ ] hidden\n-->\n\n- - [ ] nested', 0, 'nested'],
+    ['an empty box line and a task', '- [ ]\n- [ ] real', 0, 'real'],
+    ['numbered, quoted and CRLF tasks', '> 1. [ ] quoted\r\n\r\n1) [ ] second', 1, 'second'],
+  ])('ticks the pressed line beside %s', (_what, text, box, words) => {
+    const { onChange } = editor(text, true);
+    fireEvent.click(screen.getAllByRole('checkbox', { name: 'Task done' })[box]);
+    expect(onChange).toHaveBeenLastCalledWith(text.replace(`[ ] ${words}`, `[x] ${words}`));
+  });
+
+  it('changes nothing when the boxes are drawn out of the order of the text (a footnote)', () => {
+    const { onChange } = editor('note[^1]\n\n[^1]: text\n\n    - [ ] foot\n\n- [ ] real', true);
+    fireEvent.click(screen.getAllByRole('checkbox', { name: 'Task done' })[0]);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it('a box stays disabled where ticking is not asked for', () => {
     editor('- [ ] one', false);
     expect((document.querySelector('input[type="checkbox"]') as HTMLInputElement).disabled).toBe(true);

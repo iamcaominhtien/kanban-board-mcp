@@ -352,6 +352,7 @@ function markedText(node: Node, key: string): ReactNode {
  * browser knows: it would read the address as a path and open a tab on the app itself.
  */
 function opens(href: string): boolean {
+  if (/^[^/?#:]*&(?:#x?[0-9a-f]+|colon);/i.test(href)) return false;
   const scheme = /^([^/?#:]*(?:&#[^/?:]*)?):/.exec(href)?.[1] ?? '';
   return !/[&\s]/.test(scheme);
 }

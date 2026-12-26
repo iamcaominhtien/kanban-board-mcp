@@ -1,4 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import remarkMath from 'remark-math';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { markdownToHtml, htmlToMarkdown, diagramBlockElement, isSafeUrl } from '../utils/markdownWysiwyg';
 import type { EditorSurface } from '../api/editorAi';
@@ -39,29 +42,44 @@ function isForItsOwnTarget(target: Element, view: Element): boolean {
 }
 
 /** The line of a task: what stands before its box's mark, the mark, and the rest. */
-const TASK_LINE = /^([\s>]*(?:[-*+]|\d+[.)])\s+\[)([ xX])(\](?:\s.*)?)$/s;
 /** A line that opens or closes fenced code, also on an item's own line. */
-const FENCE_LINE = /^[\s>]*(?:(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?)?(`{3,}|~{3,})/;
+
+interface ParsedNode {
+  type: string;
+  checked?: boolean | null;
+  position?: { start: { offset?: number } };
+  children?: ParsedNode[];
+}
+
+/** Where each task of `markdown` starts, in the order the read view draws their boxes; null when that is not known. */
+function taskStarts(markdown: string): number[] | null {
+  const starts: number[] = [];
+  let moved = false;
+  const walk = (node: ParsedNode, inNote: boolean) => {
+    if (node.type === 'listItem' && typeof node.checked === 'boolean') {
+      // a footnote's text is drawn at the end of the page, so the boxes are no longer in the order of the text
+      moved ||= inNote;
+      starts.push(node.position?.start.offset ?? -1);
+    }
+    node.children?.forEach((child) => walk(child, inNote || node.type === 'footnoteDefinition'));
+  };
+  // the parser the read view uses: react-markdown is a plain function, run here for its tree alone
+  ReactMarkdown({ children: markdown, remarkPlugins: [remarkGfm, remarkMath, () => (tree) => walk(tree, false)] });
+  return moved ? null : starts;
+}
 
 /**
  * `markdown` with the box of its task number `at` (0 the first) ticked or unticked. Unchanged unless the text holds
- * exactly `drawn` tasks: with another count, which line the pressed box stands for is not known.
+ * exactly `drawn` tasks: otherwise which one the pressed box stands for is not known.
  */
 function toggleTask(markdown: string, at: number, drawn: number): string {
-  const lines = markdown.split('\n');
-  const tasks: number[] = [];
-  let fence = '';
-  lines.forEach((line, i) => {
-    const mark = FENCE_LINE.exec(line)?.[1];
-    if (mark) {
-      if (!fence) fence = mark;
-      else if (mark.startsWith(fence)) fence = '';
-    } else if (!fence && TASK_LINE.test(line)) tasks.push(i);
-  });
-  const task = TASK_LINE.exec(lines[tasks[at]] ?? '');
-  if (!task || tasks.length !== drawn) return markdown;
-  lines[tasks[at]] = `${task[1]}${task[2] === ' ' ? 'x' : ' '}${task[3]}`;
-  return lines.join('\n');
+  const starts = taskStarts(markdown);
+  const from = starts?.[at] ?? -1;
+  if (starts?.length !== drawn || from < 0) return markdown;
+  const mark = /\[([ \t\r\nxX])\]/.exec(markdown.slice(from));
+  if (!mark) return markdown;
+  const inside = from + mark.index + 1;
+  return `${markdown.slice(0, inside)}${/[xX]/.test(mark[1]) ? ' ' : 'x'}${markdown.slice(inside + 1)}`;
 }
 
 /** Normalise a URL (without double-encoding) so it is safe to assign to href/src. */

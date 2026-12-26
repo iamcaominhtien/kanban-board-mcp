@@ -57,7 +57,7 @@ Idea Space is rebuilt. Read **Upgrading** first if you already use it or if your
 - The changed lines in an idea's Activity are set in the app's font, as designed.
 - **Ask about ideas** no longer sticks on "Reading the ideas…": "Stop waiting" gives the question up, and it gives up by itself after five and a half minutes. A test ticket made from an answer still shows after the panel is closed and opened again.
 - **Quick add** and **Promote** say so after two minutes when the server does not answer, instead of staying busy.
-- **Docs drafts**: a failed Discard no longer stops autosave; Publish waits for the save on its way, so the page does not offer "Continue editing" right after; a window that lost the server does not write over a draft saved meanwhile; "Back online. Draft synced" shows only after being offline.
+- **Docs drafts**: a failed Discard no longer stops autosave; a page just published or discarded no longer offers "Continue editing" (two saves sent at once could leave a second draft); the Publish dialog stays until the server answers; a window that lost the server does not write over a draft saved meanwhile; "Back online. Draft synced" shows only after being offline.
 - Task boxes can be ticked in a ticket's description without opening the editor, and a task with no words above its code takes what you type on its line.
 - A reload comes back to the idea that was open.
 - A picture pasted or added to a Docs page is stored without the server's own address; a picture whose file name holds brackets is no longer lost; an uploaded file's extension keeps only letters and digits.

@@ -14,6 +14,7 @@ import { displayName, initialsOf, useEscape } from '../docsShared';
 import { blockKind, blockLabel, changeChips, type ChangeChip } from './blockInfo';
 import { StIcon } from './stIcons';
 import { StateDialog } from './StateDialog';
+import { uploadedSrc } from '../editor/blocks/imageUpload';
 import './states.css';
 
 /** Whether "Keep both" is offered: two text blocks (their paragraph goes after yours). */
@@ -59,7 +60,9 @@ function SideBody({ base, node }: { base: JSONContent | null; node: JSONContent 
           margin: float === 'right' ? '2px 0 6px 12px' : float === 'left' ? '2px 12px 6px 0' : '2px 0 6px',
         }}
       >
-        {typeof a.src === 'string' && a.src ? <img src={a.src} alt={typeof a.alt === 'string' ? a.alt : ''} /> : null}
+        {typeof a.src === 'string' && a.src ? (
+          <img src={uploadedSrc(a.src)} alt={typeof a.alt === 'string' ? a.alt : ''} />
+        ) : null}
         {typeof a.caption === 'string' && a.caption && (
           <div className="dst-side-cap" style={{ textAlign: float ? undefined : 'center' }}>
             {a.caption}

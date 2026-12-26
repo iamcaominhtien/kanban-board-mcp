@@ -214,11 +214,12 @@ export default function App() {
   const [activeAssignee, setActiveAssignee] = useState<string | 'all'>('all');
   const [blockedDragPending, setBlockedDragPending] = useState<{ ticketId: string; newStatus: Status } | null>(null);
   // a reload with an idea open comes back to it
-  const [reopen] = useState(() =>
-    openIdeaBefore(
-      new URLSearchParams(window.location.search).get('proj') ?? localStorage.getItem('activeProjectId') ?? '',
-    ),
-  );
+  const [reopen] = useState(() => {
+    const query = new URLSearchParams(window.location.search);
+    // an address that asks for a page of its own wins
+    if (query.has('docs') || query.has('aiteam') || query.has('settings')) return null;
+    return openIdeaBefore(query.get('proj') ?? localStorage.getItem('activeProjectId') ?? '');
+  });
   const [activeBoard, setActiveBoard] = useState<'main' | 'idea'>(reopen ? 'idea' : 'main');
   // a source of an Ask answer was opened: the way back stays on screen until it is taken or Idea Space is shown
   const [leftAsk, setLeftAsk] = useState(false);

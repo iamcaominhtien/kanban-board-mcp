@@ -114,6 +114,8 @@ interface Props {
 
 type SaveState = 'saved' | 'saving' | 'error' | 'dirty';
 const AUTOSAVE_MS = 3000;
+/** How long Publish waits for a draft save that is on its way. */
+const PUBLISH_WAITS_MS = 10_000;
 /** A failed save is tried again after this long; after three tries the bar says "Not saved" (Docs states, C 13). */
 const RETRY_MS = 3000;
 const RETRY_SLOW_MS = 10000;
@@ -208,6 +210,9 @@ export function DocsEditScreen({
   const [saveState, setSaveState] = useState<SaveState>(localDraft ? 'dirty' : 'saved');
   const [savedAt, setSavedAt] = useState<Date | null>(page.draft ? new Date(page.draft.updatedAt) : null);
   const [publishOpen, setPublishOpen] = useState(false);
+  // from the press of Publish to its answer: nothing else is sent, the dialog stays and a second press does nothing
+  const publishing = useRef(false);
+  const [sending, setSending] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
   const [orphans, setOrphans] = useState<{ id: string; quote: string }[] | null>(null);
   const [compose, setCompose] = useState<Pick | null>(null);
@@ -325,10 +330,6 @@ export function DocsEditScreen({
     return () => window.removeEventListener('offline', down);
   }, []);
 
-  /**
-   * The page as the server has it when its draft was saved by somebody else since this window last saved or read it,
-   * else null. It asks the server only after a lapse, and throws when the server cannot be asked.
-   */
   // a server that went away (a restart) is a lapse too, also for a window that had nothing to send meanwhile
   useEffect(() => {
     const stopHearing = onSSEDrop(() => {
@@ -341,6 +342,10 @@ export function DocsEditScreen({
     };
   }, []);
 
+  /**
+   * The page as the server has it when its draft was saved by somebody else since this window last saved or read it,
+   * else null. It asks the server only after a lapse, and throws when the server cannot be asked.
+   */
   const savedElsewhere = useCallback(async () => {
     if (!lapsed.current) return null;
     const known = draftAt.current;
@@ -380,7 +385,7 @@ export function DocsEditScreen({
   const flush = useCallback(async () => {
     if (timer.current) clearTimeout(timer.current);
     editor.current?.flushContent();
-    if (!dirty.current || discarding.current) return true;
+    if (!dirty.current || discarding.current || publishing.current) return true;
     if (held.current) {
       keepLocal();
       return false;
@@ -391,7 +396,7 @@ export function DocsEditScreen({
       // a discard waits for this too, and nothing is sent after one
       saving.current = Promise.allSettled([saving.current, check]);
       const live = await check;
-      if (discarding.current) return true;
+      if (discarding.current || publishing.current) return true;
       if (live || held.current) {
         if (live) hold(live);
         return false;
@@ -683,7 +688,11 @@ export function DocsEditScreen({
       setError('Give the page a title before publishing.');
       return;
     }
+    if (publishing.current) return;
     const doc = override ?? editor.current?.flushContent() ?? latest.current.content;
+    publishing.current = true;
+    setSending(true);
+    let published = false;
     try {
       // publishing would take the place of a draft saved elsewhere too
       const passed = held.current ?? (await savedElsewhere());
@@ -692,9 +701,10 @@ export function DocsEditScreen({
         hold(passed);
         return;
       }
-      // a draft save that arrived after the publish would leave a draft behind: none is started, the last is waited for
+      // a draft save that arrived after the publish would leave a draft behind: none is started (see flush), and the one
+      // on its way is waited for, though not for ever
       if (timer.current) clearTimeout(timer.current);
-      await saving.current;
+      await Promise.race([saving.current, new Promise((done) => setTimeout(done, PUBLISH_WAITS_MS))]);
       const updated = await publish.mutateAsync({
         pageId: page.id,
         baseVersion: base,
@@ -703,6 +713,7 @@ export function DocsEditScreen({
         title: title.trim(),
         notify,
       });
+      published = true;
       if (timer.current) clearTimeout(timer.current);
       dirty.current = false;
       clearLocalDraft(page.id);
@@ -726,6 +737,11 @@ export function DocsEditScreen({
         setError(d?.message ?? extractError(err));
         if (isNoConnection(err)) setOnline(false);
       }
+    } finally {
+      publishing.current = false;
+      setSending(false);
+      // not published: what is not saved yet goes on being saved
+      if (!published && dirty.current && !held.current) timer.current = setTimeout(() => void flush(), AUTOSAVE_MS);
     }
   }
 
@@ -1248,7 +1264,7 @@ export function DocsEditScreen({
               latestAuthor={conflict.latestAuthor ?? conflict.rec?.theirs.author}
               latestAt={conflict.latestAt ?? conflict.rec?.theirs.at}
               ownLines={ownLines}
-              busy={publish.isPending}
+              busy={sending}
               needChoice={conflict.rec?.merge.conflicts.length}
               onChoose={conflict.rec ? () => setDialog('choose') : undefined}
               onKeepMine={() => (conflict.rec ? setDialog('keep-mine') : keepMineNow())}
@@ -1667,9 +1683,9 @@ export function DocsEditScreen({
           fromVersion={baseVersion}
           baseMarkdown={baseMarkdown}
           draftMarkdown={editor.current?.flush() ?? markdown}
-          publishing={publish.isPending}
+          publishing={sending}
           error={error}
-          onClose={() => setPublishOpen(false)}
+          onClose={() => !publishing.current && setPublishOpen(false)}
           onReview={() => {
             setPublishOpen(false);
             toast.info('Review changes', 'Open Page history to compare your draft with the published version.');

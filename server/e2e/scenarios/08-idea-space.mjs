@@ -1,6 +1,5 @@
 import { ensureProject, toIdeaList } from '../lib/ui.mjs';
 
-/** Shows the Idea Space: its sidebar button closes it when it is already open. */
 export default {
   name: 'Idea Space: capture, triage, stages, assumption, promote',
   async run(s) {
