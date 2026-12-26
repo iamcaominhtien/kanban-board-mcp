@@ -901,6 +901,29 @@ impl Lexer {
             total_raw.push('\n');
             let mut content: Vec<&str> = Vec::new();
             i += 1;
+            let mut text = main.to_string();
+            if opens_comment(main) {
+                // as far into the line as the task's words start: that much of a later line's indentation is the item's
+                let set_in = crate::chars::js_len(line) - crate::chars::js_len(main);
+                let mut taken: Vec<&str> = Vec::new();
+                while let Some(next) = lines.get(i + taken.len()) {
+                    if trim(next).is_empty() || starts_block(next) {
+                        break;
+                    }
+                    taken.push(next);
+                    if next.contains("-->") {
+                        for later in &taken {
+                            total_raw.push_str(later);
+                            total_raw.push('\n');
+                            let spaces = later.len() - later.trim_start_matches(' ').len();
+                            text.push('\n');
+                            text.push_str(&later[spaces.min(set_in)..]);
+                        }
+                        i += taken.len();
+                        break;
+                    }
+                }
+            }
             while let Some(next) = lines.get(i) {
                 if trim(next).is_empty() {
                     let Some(k) = lines.next_non_blank(i + 1) else { break };
@@ -930,7 +953,7 @@ impl Lexer {
                     nested = self.task_nested(&dedented);
                 }
             }
-            items.push(TaskItem { checked, text: main.to_string(), nested, defs: self.links.len() });
+            items.push(TaskItem { checked, text, nested, defs: self.links.len() });
         }
         if items.is_empty() {
             return None;
@@ -2411,6 +2434,30 @@ fn drawing(src: &str) -> Option<Block> {
 }
 
 /// `^(\s*)([-+*])\s+\[([ xX])\]\s+(.*)$` on one line: (indent, checked, text).
+/// Whether a comment is opened on `text` and not closed on it, outside a code span.
+fn opens_comment(text: &str) -> bool {
+    let Some(at) = text.rfind("<!--") else { return false };
+    let before = &text[..at];
+    !text[at + 4..].contains("-->") && before.matches('`').count().is_multiple_of(2) && !before.ends_with('\\')
+}
+
+/// Whether `line` ends the paragraph above it: a heading, a list, a quote, a fence, a tag, a table or a rule.
+fn starts_block(line: &str) -> bool {
+    let r = line.trim_start_matches([' ', '\t']);
+    let ends_word = |rest: &str| rest.is_empty() || rest.starts_with([' ', '\t']);
+    let hashes = r.len() - r.trim_start_matches('#').len();
+    let digits = r.len() - r.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+    let marks = r.chars().filter(|c| !matches!(c, ' ' | '\t')).collect::<Vec<_>>();
+    ((1..=6).contains(&hashes) && ends_word(&r[hashes..]))
+        || r.strip_prefix(['-', '*', '+']).is_some_and(ends_word)
+        || ((1..=9).contains(&digits) && r[digits..].strip_prefix(['.', ')']).is_some_and(ends_word))
+        || r.starts_with("```")
+        || r.starts_with("~~~")
+        || r.starts_with(['<', '>', '|'])
+        || (r.starts_with('=') && r.trim_end_matches([' ', '\t']).chars().all(|c| c == '='))
+        || (marks.len() >= 2 && marks.iter().all(|c| matches!(c, '-' | '*' | '_' | ':' | '|')))
+}
+
 fn task_item_line(line: &str) -> Option<(usize, bool, &str)> {
     let ind = crate::chars::leading_space_count(line);
     let r: &str = {

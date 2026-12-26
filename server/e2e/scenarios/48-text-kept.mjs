@@ -229,5 +229,26 @@ export default {
       await typeAtEnd((r) => r.request().method() === 'PATCH' && r.url().endsWith('/page'));
       whole((await api('GET', `/api/idea-tickets/${made.id}`)).body);
     });
+
+    await s.step('a comment over two lines of a task stays a comment: sent to Docs, and on an idea page', async () => {
+      const md = '- [ ] ship it <!-- ask Lan\n  before Friday --> today\n- [ ] next one\n\nend words';
+      const hidden = (raw) => {
+        const comment = /<!--\s*ask Lan\s+before Friday\s*-->/.test(raw);
+        if (!comment || raw.includes('&lt;') || !raw.includes('end words')) throw new Error(JSON.stringify(raw));
+      };
+      const sent = await api('POST', `/projects/${ids.project}/docs/pages`, { title: 'Task note', markdown: md });
+      hidden((await api('GET', `/docs/pages/${sent.id}`)).draft.markdown);
+
+      const made = await api('POST', '/api/idea-tickets', { title: 'Task idea', project_id: ids.project });
+      await api('POST', `/api/idea-tickets/${made.id}/stage`, { to: 'exploring' });
+      await api('PATCH', `/api/idea-tickets/${made.id}/page`, { body: md });
+      await p.reload();
+      await p.getByRole('button', { name: 'Idea Space' }).click();
+      await toIdeaList(p);
+      await p.getByText('Task idea', { exact: true }).first().click();
+      await p.getByText('end words').first().waitFor();
+      await typeAtEnd((r) => r.request().method() === 'PATCH' && r.url().endsWith('/page'));
+      hidden((await api('GET', `/api/idea-tickets/${made.id}`)).body);
+    });
   },
 };

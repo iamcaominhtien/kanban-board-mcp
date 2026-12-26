@@ -22,7 +22,7 @@
 import type { JSONContent, MarkdownToken, MarkdownTokenizer } from '@tiptap/core';
 import { Extension, getSchema } from '@tiptap/core';
 import { MarkdownManager } from '@tiptap/markdown';
-import { holdRawComments } from './htmlComments';
+import { holdRawComments, holdTaskComments } from './htmlComments';
 import type { Node as PMNode, Schema } from '@tiptap/pm/model';
 import { Lexer, Marked, type MarkedOptions, type marked } from 'marked';
 import { compactMarkdown } from '../components/docs/editor/compactMarkdown';
@@ -441,7 +441,15 @@ function tabsBack(node: JSONContent, code = node.type === 'codeBlock'): JSONCont
 }
 
 function parsePlain(text: string): JSONContent[] {
-  const read = (source: string): JSONContent[] => (md().parse(source).content ?? []).map(ledItems);
+  const read = (source: string): JSONContent[] => {
+    const held = holdTaskComments(source);
+    const back = (node: JSONContent): JSONContent => ({
+      ...node,
+      ...(node.text === undefined ? {} : { text: held.comment(node.text, COMMENT_MARK) }),
+      ...(node.content ? { content: node.content.map(back) } : {}),
+    });
+    return (md().parse(held.md).content ?? []).map(ledItems).map(back);
+  };
   const aside = tabsAside(text);
   if (aside === text) return read(text);
   const blocks = read(aside).map((block) => tabsBack(block));
