@@ -55,6 +55,7 @@ Idea Space is rebuilt. Read **Upgrading** first if you already use it or if your
 - In Docs and on idea pages, a `$` or `==` you type after a backslash (`\$x$`, `\==h==`) stays as typed instead of turning into a formula or a highlight when the page is read back.
 - An HTML comment in a line that looks like a table heading but is not one is no longer lost.
 - The changed lines in an idea's Activity are set in the app's font, as designed.
+- A line above a row of dashes that is not a table header, such as `Totals | a | b |` over `| - | - |`, is no longer stored one letter per line.
 
 ## [5.11.0] - 2026-12-24
 

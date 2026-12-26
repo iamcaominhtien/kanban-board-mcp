@@ -2156,14 +2156,13 @@ fn start_block(src: &str) -> Option<usize> {
             || drawing_head(l, "sketch:sk_", true)
             || drawing_head(l, "canvas:cv_", false)
     }));
-    // table: second line is a separator with a pipe and the first holds a pipe. A failed table clips a paragraph
-    // one character at a time, each step reading the line again: lines longer than this are not considered, so
-    // that stays linear
+    // table: second line is a separator with a pipe and a table begins right after the first character. Any other cut
+    // would read the words of a line that is no table header one character at a time
     {
         let le0 = line_end(temp, 0);
         if le0 <= MAX_CLIP_LINE && le0 < temp.len() {
-            let l1 = &temp[le0 + 1..line_end(temp, le0 + 1)];
-            if is_table_sep(l1) && temp[..le0].contains('|') {
+            let le1 = line_end(temp, le0 + 1);
+            if is_table_sep(&temp[le0 + 1..le1]) && table_begins(&temp[..le1]) {
                 take(Some(0));
             }
         }
@@ -2190,6 +2189,13 @@ fn start_block(src: &str) -> Option<usize> {
         }
     }
     best.filter(|i| first.len_utf16() == 1 || *i >= '\u{fffe}'.len_utf8()).map(shift)
+}
+
+/// Whether the header line and align row in `two`, taken from the middle of a line, are a table: it can only start at
+/// a pipe, after up to three spaces. Pipes in code spans are taken as the table extension takes them.
+fn table_begins(two: &str) -> bool {
+    two[spaces(two, 3)..].starts_with('|')
+        && (gfm_table(two).is_some() || (two.contains('`') && gfm_table(&preprocess_table_pipes(two)).is_some()))
 }
 
 fn line_starts(s: &str) -> impl Iterator<Item = usize> + '_ {

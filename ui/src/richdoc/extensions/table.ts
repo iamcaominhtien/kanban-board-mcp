@@ -6,6 +6,7 @@
 
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { Table, TableView } from '@tiptap/extension-table';
+import { Lexer } from 'marked';
 import { heldTail } from '../htmlComments';
 import { embedLine, hasMergedCells, mergedCellsTitle } from '../plain';
 
@@ -77,21 +78,29 @@ export class RichTableView extends TableView {
 }
 
 /**
- * TipTap's table tokenizer. Its `start` answers 0 for a line that then turns out to be no table header, and the words
- * before it are read one character at a time; a held comment among them stays in one piece.
+ * TipTap's table tokenizer, with a `start` that cuts a paragraph only when a table begins right after its first
+ * character (or its first held comment). TipTap's answers 0 for every line with a pipe over a rule, so when that line
+ * was no table header its words were read one character at a time, each onto its own line.
  */
 const tableTokenizer = Table.config.markdownTokenizer!;
 const usualStart = tableTokenizer.start as (src: string) => number;
+const lexBlocks = (src: string) => Lexer.lex(src, { gfm: true });
+
+function tableStart(src: string): number {
+  const at = heldTail(src);
+  const [head, rule] = src.slice(at).split('\n');
+  // never a cut TipTap would not make; and a table that starts in the middle of a line can only start at a pipe
+  if (usualStart(src) !== 0 || !/^ {0,3}\|/.test(head)) return -1;
+  const two = `${head}\n${rule}`;
+  // marked's own rule, or the tokenizer's, which also takes pipes in code spans
+  const begins =
+    lexBlocks(two)[0]?.type === 'table' || !!tableTokenizer.tokenize(two, [], { blockTokens: lexBlocks } as never);
+  return begins ? at : -1;
+}
 
 /** `Table` whose Markdown is a placeholder line when a cell is merged, GFM otherwise (as before). */
 export const RichTable = Table.extend({
-  markdownTokenizer: {
-    ...tableTokenizer,
-    start: (src: string) => {
-      const at = usualStart(src);
-      return at === 0 ? heldTail(src) : at;
-    },
-  },
+  markdownTokenizer: { ...tableTokenizer, start: tableStart },
   addOptions() {
     return { ...(this.parent?.() ?? {}), View: RichTableView } as ReturnType<NonNullable<typeof this.parent>>;
   },
