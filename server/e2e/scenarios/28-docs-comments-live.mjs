@@ -454,8 +454,8 @@ export default {
       const d = a.getByRole('dialog', { name: 'Publish page' });
       await d.getByRole('button', { name: /^Publish v\d+/ }).click();
       await banner().waitFor();
-      await banner().getByText('Someone else edited this page').waitFor();
-      await banner().getByText(/published v\d+/).waitFor();
+      await banner().getByText('This page was published somewhere else').waitFor();
+      await banner().getByText(/v\d+ was published in another window/).waitFor();
       if (!(await a.getByTestId('publish').isDisabled())) throw new Error('Publish stays enabled in a conflict');
     }, { expectConsole: true });
 
