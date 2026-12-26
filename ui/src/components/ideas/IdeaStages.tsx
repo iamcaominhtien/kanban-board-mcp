@@ -7,13 +7,13 @@ import { WarningChip } from './IdeaList';
 
 /** The dot before each column's name. */
 const STAGE_DOTS: Record<IdeaStage, string> = {
-  inbox: '#B8860B',
-  exploring: '#2F6FB0',
-  ready: '#2E6F40',
-  building: '#E8861A',
-  parked: '#9AA8A0',
-  shipped: '#7C5CD6',
-  archived: '#9AA8A0',
+  inbox: 'var(--stage-dot-inbox, #B8860B)',
+  exploring: 'var(--stage-dot-exploring, #2F6FB0)',
+  ready: 'var(--stage-dot-ready, #2E6F40)',
+  building: 'var(--stage-dot-building, #E8861A)',
+  parked: 'var(--stage-dot-parked, #9AA8A0)',
+  shipped: 'var(--stage-dot-shipped, #7C5CD6)',
+  archived: 'var(--stage-dot-parked, #9AA8A0)',
 };
 /** Columns an idea cannot be dropped into by hand: Building comes from Promote, Shipped from the ticket. */
 const NO_DROP_HINT: IdeaStage[] = ['building', 'shipped'];

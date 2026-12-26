@@ -6,3 +6,11 @@ describe('plainText', () => {
     expect(plainText('see [this](javascript:alert(1)) and ![that](/a_(b).png)')).toBe('see this and that');
   });
 });
+
+describe('the one line of a text that starts with a comment', () => {
+  it('is its words', () => {
+    expect(plainText('<!-- x --> visible words here')).toBe('visible words here');
+    expect(plainText('<!-- x\ny -->\nvisible words here')).toBe('visible words here');
+    expect(plainText('see `<!-- x -->`')).toBe('see <!-- x -->');
+  });
+});

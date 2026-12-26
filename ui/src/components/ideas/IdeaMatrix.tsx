@@ -10,13 +10,13 @@ import { NoMatch } from './IdeaList';
 const IMPACT_Y: Record<AssumptionImpact, number> = { high: 0.82, medium: 0.6, low: 0.22 };
 /** A dot has the colour of its idea's stage, as the matrix board draws it. No red: a red dot always means disproved. */
 const STAGE_DOTS: Record<IdeaStage, string> = {
-  inbox: '#b4791e',
-  exploring: '#2f6fb0',
-  ready: '#2e6f40',
-  building: '#e8861a',
-  parked: '#9aa8a0',
-  shipped: '#6d5dd3',
-  archived: '#9aa8a0',
+  inbox: 'var(--stage-dot-inbox, #b4791e)',
+  exploring: 'var(--stage-dot-exploring, #2f6fb0)',
+  ready: 'var(--stage-dot-ready, #2e6f40)',
+  building: 'var(--stage-dot-building, #e8861a)',
+  parked: 'var(--stage-dot-parked, #9aa8a0)',
+  shipped: 'var(--stage-dot-shipped, #6d5dd3)',
+  archived: 'var(--stage-dot-parked, #9aa8a0)',
 };
 const DISPROVED = '#c4432a';
 
