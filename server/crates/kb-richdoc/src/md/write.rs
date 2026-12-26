@@ -585,6 +585,16 @@ pub fn plain_line(v: &str) -> String {
     trim(&crate::chars::collapse_spaces(&replaced)).to_string()
 }
 
+/// A link or picture title between quotes that do not end it early: `"…"`, `'…'` when it holds `"`, and `"` behind
+/// a backslash when it holds both. The UI's `quotedTitle`.
+fn quoted_title(title: &str) -> String {
+    match (title.contains('"'), title.contains('\'')) {
+        (false, _) => format!("\"{title}\""),
+        (true, false) => format!("'{title}'"),
+        (true, true) => format!("\"{}\"", title.replace('"', "\\\"")),
+    }
+}
+
 /// `embedLine`: `[embed: kind · title]` or `[embed: kind]`.
 pub fn embed_line(kind: &str, title: &str) -> String {
     let t = plain_line(title);
@@ -740,7 +750,7 @@ fn mark_delims(t: &str, mark: &Value, mode: Mode, mark_text: &str) -> (String, S
             let href = a.and_then(|x| x.get("href")).map(js_num).unwrap_or_default();
             let title = a.and_then(|x| x.get("title")).filter(|v| truthy(v)).map(js_num);
             match title {
-                Some(t) => ("[".into(), format!("]({href} \"{t}\")")),
+                Some(t) => ("[".into(), format!("]({href} {})", quoted_title(&t))),
                 None => ("[".into(), format!("]({href})")),
             }
         }
@@ -1120,7 +1130,7 @@ impl Writer {
                 let w = if truthy(width) { format!("|{}", js_num(width)) } else { String::new() };
                 let src = js_num(attr(node, "src"));
                 let title = attr(node, "title");
-                let title = if truthy(title) { format!(" \"{}\"", js_num(title)) } else { String::new() };
+                let title = if truthy(title) { format!(" {}", quoted_title(&js_num(title))) } else { String::new() };
                 let picture = format!("![{alt}{w}]({src}{title})");
                 let href = attr(node, "href");
                 if truthy(href) { format!("[{picture}]({})", picture_link_address(&js_num(href))) } else { picture }

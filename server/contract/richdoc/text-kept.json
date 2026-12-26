@@ -30,5 +30,10 @@
   {"name": "a highlighted link with = in its address", "in": "==see [l](http://a.co/?b=c) now==", "out": "==see [l](http://a.co/?b=c) now=="},
   {"name": "three empty bullets inside each other are no rule", "in": "-\n  -\n    -\n\n```\ncode\n```", "out": "-\n  - -\n\n```\ncode\n```"},
   {"name": "an empty bullet inside a bullet stays one with words after it", "in": "- -\n  - b", "out": "- -\n  - b"},
-  {"name": "a one-character first cell is not cut off its line", "in": "A | Qty | Cost |\n| - | - |\n| 1 | 2 | 3 |", "out": "A | Qty | Cost |\n| --- | --- |\n| 1 | 2 | 3 |"}
+  {"name": "a one-character first cell is not cut off its line", "in": "A | Qty | Cost |\n| - | - |\n| 1 | 2 | 3 |", "out": "A | Qty | Cost |\n| --- | --- |\n| 1 | 2 | 3 |"},
+  {"name": "a picture title with double quotes", "in": "![p](/uploads/x.png 'say \"hi\" now')", "out": "![p](/uploads/x.png 'say \"hi\" now')"},
+  {"name": "a link title with double quotes", "in": "[l](https://e.org 'a \"q\"')", "out": "[l](https://e.org 'a \"q\"')"},
+  {"name": "a title with both kinds of quote", "in": "![p](/uploads/x.png \"it's \\\"both\\\"\")", "out": "![p](/uploads/x.png \"it's \\\"both\\\"\")"},
+  {"name": "a sketch inside a link, on its own line", "in": "[![s](sketch:sk_0a1b2c3d)](https://example.org)", "out": "[![s](sketch:sk_0a1b2c3d)](https://example.org)"},
+  {"name": "a canvas inside a link, on its own line", "in": "[![c](canvas:cv_0a1b2c3d)](https://example.org)", "out": "[![c](canvas:cv_0a1b2c3d)](https://example.org)"}
 ]
