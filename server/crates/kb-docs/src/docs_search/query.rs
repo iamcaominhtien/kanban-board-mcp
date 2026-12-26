@@ -294,8 +294,8 @@ mod tests {
     #[test]
     fn a_snippet_shows_a_bracketed_picture_as_any_other_picture() {
         for (line, words) in [
-            ("a ![shot [v2].png](/uploads/a.png) b", "a !shot [v2].png b"),
-            ("![shot [1]](/u/(1).png) and ![x](y)", "!shot [1] and !x"),
+            ("a ![shot [v2].png](/uploads/a.png) b", "a shot [v2].png b"),
+            ("![shot [1]](/u/(1).png) and ![x](y)", "shot [1] and x"),
             ("in code: `![a [1]](b)` and ![open [ (", "in code: ![a [1]](b) and ![open [ ("),
         ] {
             assert_eq!(plain_line(line), words, "{line}");
@@ -306,6 +306,17 @@ mod tests {
     fn a_typed_private_use_character_is_not_read_as_an_escape() {
         // U+E02A is where a held `*` used to wait
         assert_eq!(plain_line("kept \u{e02a} and \\* here"), "kept \u{e02a} and * here");
+    }
+
+    #[test]
+    fn a_snippet_shows_words_not_task_boxes_or_entities() {
+        for (line, words) in [
+            ("- [ ] mua sữa", "mua sữa"),
+            ("1. [x] done", "done"),
+            ("a &lt;b&gt; &quot;c&quot; `&lt;d`", "a <b> \"c\" &lt;d"),
+        ] {
+            assert_eq!(plain_line(line), words, "{line}");
+        }
     }
 
     #[test]

@@ -286,6 +286,69 @@ export function hideComments(md: string): { md: string; restore: (doc: JSONConte
   return { md: given, restore: (doc) => (changed() ? (putInto(doc, walk.found) as JSONContent) : doc) };
 }
 
+/** The start of a task's line: quote marks, indentation, a bullet and its box. */
+const TASK = /^(?:[ \t]*>)*[ \t]*[-*+][ \t]+\[[ xX]\][ \t]+/;
+
+/** Whether a comment is opened on `line` and not closed on it, outside a code span. */
+function opensOutsideCode(line: string): boolean {
+  if (!opensComment(line)) return false;
+  const at = line.lastIndexOf('<!--');
+  return (line.slice(0, at).split('`').length - 1) % 2 === 0 && !escaped(line, at);
+}
+
+/**
+ * A comment opened on a task's line and closed on a later line of the same paragraph, set aside whole: the task reader
+ * takes the first line alone for the task, and would cut such a comment in two (for the reader of an idea's page).
+ * @param md - Plain Markdown.
+ * @returns The Markdown with a placeholder on the task's line, and what gives each comment back.
+ */
+export function holdTaskComments(md: string): { md: string; comment: (text: string, mark: string) => string } {
+  const found: string[] = [];
+  const lines = md.split('\n');
+  const out: string[] = [];
+  let fence = '';
+  for (let i = 0; i < lines.length; i += 1) {
+    const rest = lines[i].slice(PREFIX.exec(lines[i])![0].length);
+    const run = FENCE.exec(rest)?.[1];
+    if (fence) {
+      if (run?.startsWith(fence) && rest.slice(run.length).trim() === '') fence = '';
+      out.push(lines[i]);
+      continue;
+    }
+    if (run) fence = run;
+    const head = TASK.exec(lines[i])?.[0];
+    const whole = head && opensOutsideCode(lines[i]) ? closedLater(lines, i, head) : null;
+    if (!whole) {
+      out.push(lines[i]);
+      continue;
+    }
+    const at = lines[i].lastIndexOf('<!--');
+    const comment = withoutPrefix([lines[i].slice(at), ...whole.between, whole.last].join('\n'), head!);
+    out.push(`${lines[i].slice(0, at)}${hidden(found.push(comment) - 1)}${whole.tail}`);
+    i = whole.end;
+  }
+  return {
+    md: out.join('\n'),
+    comment: (text, mark) =>
+      text.replace(HIDDEN, (all, n: string) => (found[Number(n)] ? mark + found[Number(n)] : all)),
+  };
+}
+
+/** Where the comment left open on line `i` closes, if it does before its paragraph ends. */
+function closedLater(lines: string[], i: number, head: string) {
+  const quoted = new RegExp(`^(?:[ \\t]*>){0,${(head.match(/>/g) ?? []).length}}`);
+  for (let end = i + 1; end < lines.length; end += 1) {
+    const words = lines[end].replace(quoted, '');
+    if (!words.trim() || STARTS_BLOCK.test(words)) return null;
+    const close = lines[end].indexOf('-->');
+    if (close >= 0) {
+      const last = lines[end].slice(0, close + 3);
+      return { between: lines.slice(i + 1, end), last, tail: lines[end].slice(close + 3), end };
+    }
+  }
+  return null;
+}
+
 /** A line that stays in its paragraph on the next read: a letter or a digit that starts no list, or `-->`. */
 const GOES_ON = /^[ \t]*(?:-->|(?!\d{1,9}[.)](?:[ \t]|$))[\p{L}\p{N}])/u;
 
@@ -381,8 +444,8 @@ const itemStart = (line: string) => {
 
 /**
  * For a page whose comments are already nodes of their own (the writer of an idea's page): sets aside the comments of
- * several lines in the first paragraph of a list item, the one place where the writer leaves their later lines at the
- * margin. A bulleted task is left as it is: its reader takes indented lines for a new paragraph.
+ * several lines in the first paragraph of a list item or a task, the places where the writer leaves their later lines
+ * at the margin.
  * @param doc - A TipTap JSON document with its comments as `keptRaw` nodes; it is not changed.
  * @returns The page with placeholders, and what puts the comments back into the written Markdown.
  */
@@ -398,8 +461,8 @@ export function holdRawComments(doc: JSONContent): { doc: JSONContent; restore: 
   const walk = (node: JSONContent): JSONContent => {
     if (!node.content) return node;
     const [first, ...rest] = node.content;
-    if (node.type !== 'listItem' || first?.type !== 'paragraph' || !first.content)
-      return { ...node, content: node.content.map(walk) };
+    const item = node.type === 'listItem' || node.type === 'taskItem';
+    if (!item || first?.type !== 'paragraph' || !first.content) return { ...node, content: node.content.map(walk) };
     return { ...node, content: [{ ...first, content: first.content.map(hold) }, ...rest.map(walk)] };
   };
   return { doc: walk(doc), restore: (md: string) => putBack(md, found, itemStart) };

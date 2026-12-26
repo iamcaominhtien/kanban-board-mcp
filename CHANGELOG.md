@@ -101,6 +101,13 @@ Idea Space is rebuilt. Read **Upgrading** first if you already use it or if your
 - A picture pasted as HTML from this board is stored without the server's own address.
 - On an idea page, the later lines of a comment in a list item keep their indent.
 - Typing into a description that holds only an empty quote no longer saves a quote.
+- A picture pasted or dropped while another is still uploading is stored as a file too, instead of being written into the text as a `data:` address that no reader shows.
+- A ticket title you are typing is no longer written over when the ticket changes elsewhere.
+- **New Ticket** asks before Escape or a click outside throws away what you typed.
+- A ticket's Attachments show and download pictures and files stored under the address of an earlier run of the desktop app.
+- Page cards and search snippets show a picture's name, and no task boxes or `&lt;`.
+- A comment over two lines in a task item stays a comment, on idea pages and in Markdown sent to Docs, instead of turning into visible `<!--` words.
+
 
 ## [5.11.0] - 2026-12-24
 

@@ -2,6 +2,7 @@ import { diagramSvgUrl } from '../api/diagrams';
 import { canvasRefOf } from '../components/canvas/canvasRefs';
 import { diagramIdOf } from '../components/diagrams/diagramRefs';
 import { sketchIdOf } from '../components/sketch/sketchRefs';
+import { boardUploadPath } from './uploadAddress';
 
 /** A file or picture a text holds, as the ticket lists it under Attachments. */
 export interface TextAttachment {
@@ -29,7 +30,8 @@ function pictures(text: string, origin: string): TextAttachment[] {
     const src = pictureSrc(rawSrc, diagramId);
     if (!src || src.startsWith('uploading:') || src.startsWith('diagram:')) continue;
     const name = diagramId ? `${alt || 'diagram'}.svg` : alt || 'image';
-    out.push({ type: 'image', name, src, origin });
+    // a full address of this board can carry a port it no longer answers on
+    out.push({ type: 'image', name, src: boardUploadPath(src) ?? src, origin });
   }
   return out;
 }
@@ -100,7 +102,7 @@ function files(text: string, origin: string): TextAttachment[] {
   };
   return links(text, targetAt, { oneLine: false, needsLabel: true })
     .filter(({ target }) => target.includes('/uploads/'))
-    .map(({ label, target }) => ({ type: 'file', name: label, src: target, origin }));
+    .map(({ label, target }) => ({ type: 'file', name: label, src: boardUploadPath(target) ?? target, origin }));
 }
 
 /**

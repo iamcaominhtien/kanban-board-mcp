@@ -265,6 +265,7 @@ function plain(md: string): string {
       .replace(/\[\[([^\][|#]+?)(?:#[^\][|]+?)?(?:\|([^\][]+?))?\]\]/g, (_m, t, l) => l || t)
       .replace(PICTURE, '')
       .replace(/\[([^\][]+)\]\([^)]*\)/g, '$1')
+      .replace(/^([ \t]*(?:[-*+]|\d+\.)[ \t]+)\[[ xX]\](?=\s)/gm, '$1') // task boxes
       .replace(/^\s{0,3}(#{1,6}|>|[-*+]|\d+\.)\s+/gm, '')
       .replace(/==(?=\S)([^\n]*?\S)==/g, '$1')
       .replace(/[*_`~|]/g, '')

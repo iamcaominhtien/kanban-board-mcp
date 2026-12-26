@@ -6,13 +6,18 @@
 /**
  * Apart from a code span, what stays as written (a `[[…]]` reference, whose `\|` in a table cell parts page from label),
  * or a backslash escape (CommonMark 2.4: a backslash before ASCII punctuation), or the `&amp;` that keeps a typed `&lt;`
- * from being read as `<`.
+ * from being read as `<`, or the entity a typed `<`, `>` or `"` can be stored as.
  */
 const REFERENCE = /(\[\[(?:[^\n[\]]|\](?!\]))*\]\])/;
 const ESCAPE = /\\([!-/:-@[-`{-~])/;
 const AMPERSAND = /&amp;(?=(?:#\d{1,7}|#[xX][0-9a-fA-F]{1,6}|lt|gt|quot|amp);)(#)?/;
+const ENTITY = /&(lt|gt|quot);/;
+const ENTITY_SIGNS: Record<string, string> = { lt: '<', gt: '>', quot: '"' };
 /** A run of backticks, which may open a code span, or one of the above. */
-const CODE_OR_ESCAPE = new RegExp(['`+', REFERENCE.source, ESCAPE.source, AMPERSAND.source].join('|'), 'g');
+const CODE_OR_ESCAPE = new RegExp(
+  ['`+', REFERENCE.source, ESCAPE.source, AMPERSAND.source, ENTITY.source].join('|'),
+  'g',
+);
 
 /**
  * Where the code spans of a text end, in one pass. A run of backticks is closed by the next run that is as long, and
@@ -44,7 +49,7 @@ function holdEscapes(markdown: string, asHeld: (ch: string) => string): string {
   let out = '';
   let done = 0;
   for (let m = next.exec(markdown); m; m = next.exec(markdown)) {
-    const [all, , ch, hash] = m;
+    const [all, , ch, hash, entity] = m;
     if (all.startsWith('`')) {
       const end = spanEnd(m.index, all.length);
       if (end >= 0) next.lastIndex = end;
@@ -52,8 +57,8 @@ function holdEscapes(markdown: string, asHeld: (ch: string) => string): string {
       // the `#` of `&#65;` is held too, or a flattener would take it for a heading mark
       out += `${markdown.slice(done, m.index)}&${hash ? asHeld(hash) : ''}`;
       done = next.lastIndex;
-    } else if (ch) {
-      out += markdown.slice(done, m.index) + asHeld(ch);
+    } else if (ch || entity) {
+      out += markdown.slice(done, m.index) + asHeld(ch ?? ENTITY_SIGNS[entity]);
       done = next.lastIndex;
     }
   }
