@@ -2,7 +2,7 @@
  * What was typed on this page and never reached the server (a reload came first, or the connection was down): the
  * reading view says so and offers it, or the words would seem gone until the editor is opened.
  */
-import { useState } from 'react';
+import { useReducer } from 'react';
 import { docToMarkdown } from '../../richdoc';
 import type { DocsPage } from '../../types/docs';
 import '../ideas/ideas.css';
@@ -16,7 +16,8 @@ import { clearLocalDraft, editableDoc, isStaleDraft, leftDraftId, readLocalDraft
  * @param props.onOpen - Opens the editor, which starts with the stored text and saves or merges it.
  */
 export function LocalDraftNotice({ page, canEdit, onOpen }: { page: DocsPage; canEdit: boolean; onOpen: () => void }) {
-  const [, setDiscarded] = useState(0);
+  // the draft is read from storage: discarding it has to draw the notice again
+  const [, redraw] = useReducer((n: number) => n + 1, 0);
   // another window that is editing the page keeps its own copy there: nothing is lost
   const openElsewhere = useOpenElsewhere(page.id);
   const current = readLocalDraft(page.id);
@@ -47,7 +48,7 @@ export function LocalDraftNotice({ page, canEdit, onOpen }: { page: DocsPage; ca
       onUse={onOpen}
       onDiscard={() => {
         clearLocalDraft(id);
-        setDiscarded((n) => n + 1);
+        redraw();
       }}
     />
   );

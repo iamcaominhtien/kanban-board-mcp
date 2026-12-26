@@ -32,7 +32,9 @@ function connect() {
 /** Calls `listener` each time the connection to the server drops, while a subscription to the stream is open. */
 export function onSSEDrop(listener: () => void): () => void {
   dropped.add(listener);
-  return () => void dropped.delete(listener);
+  return () => {
+    dropped.delete(listener);
+  };
 }
 
 /** Subscribes to the raw `data:` strings of the SSE stream. Returns the unsubscribe function. */

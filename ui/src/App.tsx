@@ -160,6 +160,21 @@ function BoardProviders({
   );
 }
 
+/** The project the source of an idea is in, and whether the comment it names is gone. */
+async function locateSource(id: string, onDoc: boolean, anchor?: string | null) {
+  if (onDoc) return { project: (await client.get<DocsPage>(`/docs/pages/${id}`)).data.projectId, commentGone: false };
+  const ticket = await getTicket(id);
+  const commentGone = !!anchor && !(ticket.comments ?? []).some((c) => `comment-${c.id}` === anchor);
+  return { project: ticket.projectId, commentGone };
+}
+
+/** Puts `hash` in the address without a step in the history. */
+function setUrlHash(hash: string) {
+  const url = new URL(window.location.href);
+  url.hash = hash;
+  window.history.replaceState({}, '', url.toString());
+}
+
 /** Application shell: project sidebar, board / list / timeline / Docs views and modals. */
 export default function App() {
   useSSEInvalidation();
@@ -596,48 +611,29 @@ export default function App() {
     return () => window.removeEventListener(OPEN_DOC_EVENT, open);
   }, []);
 
-  /** Show the place an idea was made from: its Doc, ticket or comment, at the text that was highlighted. */
-  async function showIdeaSource(ref: IdeaSourceRef) {
-    if (!ref.id) return;
-    const onDoc = ref.kind === 'doc' || ref.place === 'doc';
-    const what = onDoc ? `The Doc “${ref.label ?? ref.id}”` : `The ticket ${ref.id}`;
-    let project: string;
-    let commentGone = false;
-    const ticketOf = (t: Ticket) => {
-      commentGone = !!ref.anchor && !(t.comments ?? []).some((c) => `comment-${c.id}` === ref.anchor);
-      return t.projectId;
-    };
-    try {
-      project = onDoc
-        ? (await client.get<DocsPage>(`/docs/pages/${ref.id}`)).data.projectId
-        : ticketOf(await getTicket(ref.id));
-    } catch (err) {
-      const status = (err as { response?: { status?: number } }).response?.status;
-      if (status === 404 || status === 410)
-        toast.warning(
-          'The source was deleted',
-          `${what} is not there any more. The idea keeps the text you highlighted.`,
-        );
-      else toast.error('Could not open the source', extractError(err));
-      return;
-    }
-    // the ticket's comments and the Doc's comment panel open the comment the address names
-    const wantsHash = !!ref.anchor && (!onDoc || ref.panel) && !commentGone;
-    const setHash = (hash: string) => {
-      const url = new URL(window.location.href);
-      url.hash = hash;
-      window.history.replaceState({}, '', url.toString());
-    };
-    if (wantsHash) setHash(ref.anchor!);
-    if (onDoc) {
-      // as for a test ticket: going to a source is no visit to its project, so "All projects" and Ask stay
-      if (activeBoard === 'idea' && project && project !== currentProjectId) carryScope(currentProjectId, project);
-      switchToProject(project);
-      setActiveBoard('main');
-      openDocsPage(ref.id);
-    } else await openTicketFromIdeas(ref.id);
-    const found = commentGone ? 'none' : await revealSource(ref, 5000);
-    if (wantsHash && window.location.hash === `#${ref.anchor}`) setHash('');
+  /** Say why the source could not be read. */
+  function warnSourceUnread(err: unknown, what: string) {
+    const status = (err as { response?: { status?: number } }).response?.status;
+    if (status === 404 || status === 410)
+      toast.warning(
+        'The source was deleted',
+        `${what} is not there any more. The idea keeps the text you highlighted.`,
+      );
+    else toast.error('Could not open the source', extractError(err));
+  }
+
+  /** Bring up the Doc or the ticket the source is in. */
+  async function openSourcePlace(id: string, onDoc: boolean, project: string) {
+    if (!onDoc) return openTicketFromIdeas(id);
+    // as for a test ticket: going to a source is no visit to its project, so "All projects" and Ask stay
+    if (activeBoard === 'idea' && project && project !== currentProjectId) carryScope(currentProjectId, project);
+    switchToProject(project);
+    setActiveBoard('main');
+    openDocsPage(id);
+  }
+
+  /** Say what is no longer where the idea was made from. */
+  function warnSourceChanged(found: Awaited<ReturnType<typeof revealSource>>, ref: IdeaSourceRef) {
     if (found === 'none' && ref.kind === 'comment')
       toast.warning('That comment was deleted', 'The idea keeps the text you highlighted.');
     else if (found === 'place' && ref.quote)
@@ -647,6 +643,27 @@ export default function App() {
           ? 'This is where it was. The idea keeps the text you highlighted.'
           : 'It is open, but the text you highlighted is no longer in it. The idea keeps that text.',
       );
+  }
+
+  /** Show the place an idea was made from: its Doc, ticket or comment, at the text that was highlighted. */
+  async function showIdeaSource(ref: IdeaSourceRef) {
+    if (!ref.id) return;
+    const onDoc = ref.kind === 'doc' || ref.place === 'doc';
+    let source: Awaited<ReturnType<typeof locateSource>>;
+    try {
+      source = await locateSource(ref.id, onDoc, ref.anchor);
+    } catch (err) {
+      warnSourceUnread(err, onDoc ? `The Doc “${ref.label ?? ref.id}”` : `The ticket ${ref.id}`);
+      return;
+    }
+    const { project, commentGone } = source;
+    // the ticket's comments and the Doc's comment panel open the comment the address names
+    const wantsHash = !!ref.anchor && (!onDoc || ref.panel) && !commentGone;
+    if (wantsHash) setUrlHash(ref.anchor!);
+    await openSourcePlace(ref.id, onDoc, project);
+    const found = commentGone ? 'none' : await revealSource(ref, 5000);
+    if (wantsHash && window.location.hash === `#${ref.anchor}`) setUrlHash('');
+    warnSourceChanged(found, ref);
   }
   const showIdeaSourceRef = useRef(showIdeaSource);
   showIdeaSourceRef.current = showIdeaSource;
@@ -1060,6 +1077,33 @@ export default function App() {
     onRetryProjects: () => void projectsQuery.refetch(),
   };
 
+  /** The first run or the Idea Space, when one of them is the page to show and the AI members page is not. */
+  function startPage() {
+    if (aiPage && currentProjectId && !noProjects) return null;
+    if (noProjects && activeBoard !== 'idea')
+      return (
+        <FirstRun
+          onCreate={async (data) => {
+            const created = await createProjectMutation.mutateAsync(data);
+            setCurrentProjectId(created.id);
+          }}
+        />
+      );
+    if (activeBoard === 'idea' && (!boardLoadState || noProjects))
+      return (
+        <IdeaSpace
+          projects={apiProjects}
+          currentProjectId={currentProjectId ?? ''}
+          requestedIdea={ideaRequest}
+          onRequestHandled={() => setIdeaRequest(null)}
+          onOpenTicket={(id) => void openTicketFromIdeas(id)}
+          onOpenSettings={() => setSettingsTarget({ page: 'ideas' })}
+          onOpenWorkspaceSettings={() => setSettingsTarget({ page: 'storage', setting: 'workspace' })}
+        />
+      );
+    return null;
+  }
+
   return (
     <BoardProviders
       ai={aiState}
@@ -1207,6 +1251,7 @@ export default function App() {
                 {pausedBanner && !boardShown && pausedBanner}
                 <div style={{ flex: 1, minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
                   {overlayPage ??
+                    startPage() ??
                     (aiPage && currentProjectId && !noProjects ? (
                       <AiMembersPage
                         key={aiPage.key}
@@ -1227,23 +1272,6 @@ export default function App() {
                           setAiPage(null);
                           setActiveAssignee(id);
                         }}
-                      />
-                    ) : noProjects && activeBoard !== 'idea' ? (
-                      <FirstRun
-                        onCreate={async (data) => {
-                          const created = await createProjectMutation.mutateAsync(data);
-                          setCurrentProjectId(created.id);
-                        }}
-                      />
-                    ) : activeBoard === 'idea' && (!boardLoadState || noProjects) ? (
-                      <IdeaSpace
-                        projects={apiProjects}
-                        currentProjectId={currentProjectId ?? ''}
-                        requestedIdea={ideaRequest}
-                        onRequestHandled={() => setIdeaRequest(null)}
-                        onOpenTicket={(id) => void openTicketFromIdeas(id)}
-                        onOpenSettings={() => setSettingsTarget({ page: 'ideas' })}
-                        onOpenWorkspaceSettings={() => setSettingsTarget({ page: 'storage', setting: 'workspace' })}
                       />
                     ) : (
                       <>

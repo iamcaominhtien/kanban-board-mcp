@@ -1,5 +1,5 @@
 /** The closed comment box. It shows what was typed there and never sent, which a reload would otherwise hide. */
-import { useState, type CSSProperties } from 'react';
+import { useReducer, useState, type CSSProperties } from 'react';
 import { draftKey, readJson, writeJson } from './commentUtils';
 
 /** A stored draft as its writer reads it: a mention by name, without the member's id. */
@@ -19,7 +19,8 @@ export function CollapsedComposer({
   onOpen: () => void;
   style: CSSProperties;
 }) {
-  const [, setDiscarded] = useState(false);
+  // the draft is read from storage: discarding it has to draw the box again
+  const [, redraw] = useReducer((n: number) => n + 1, 0);
   const [sure, setSure] = useState(false);
   const unsent = readJson<string>(draftKey(ticketId), '');
   return (
@@ -50,7 +51,7 @@ export function CollapsedComposer({
             if (!sure) return setSure(true);
             writeJson(draftKey(ticketId), null);
             setSure(false);
-            setDiscarded((x) => !x);
+            redraw();
           }}
         >
           {sure ? 'Discard for good' : 'Discard'}

@@ -522,7 +522,8 @@ export function FilterBar({
             <span className={styles.ideaChipBulb}>
               <BulbIcon size={13} />
             </span>
-            From an idea <b>{fromIdeaCount}</b>
+            {'From an idea '}
+            <b>{fromIdeaCount}</b>
           </button>
         )}
 
