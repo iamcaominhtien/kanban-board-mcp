@@ -58,7 +58,7 @@ Idea Space is rebuilt. Read **Upgrading** first if you already use it or if your
 - A line above a row of dashes that is not a table header, such as `Totals | a | b |` over `| - | - |`, is no longer stored one letter per line.
 - Saving no longer loses or cuts text in these cases: a `\|` above a row of dashes, words after `<?` or `<!`, a comment over two lines between backticks, `$$` in the middle of a line, and `=` inside a highlight.
 - A ticket's reading view shows a line that starts with a comment, `\==` as you typed it, and text after an unclosed `<?` or `<!`.
-- A page with many unclosed `<!--` or broken table lines no longer takes long to open.
+- A page with many unclosed `<!--` no longer takes long to open.
 - Nested empty bullets, a bullet inside a bullet (`- - a`) and a table inside a list item keep their place, and code that shows fences keeps its empty lines.
 - Pasting Markdown into a Docs page keeps code inside its bullet and keeps comments beside words.
 - Import no longer takes a page title from a `#` line inside code or inside a comment block.

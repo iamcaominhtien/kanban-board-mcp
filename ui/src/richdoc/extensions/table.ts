@@ -114,7 +114,10 @@ function tableStart(src: string): number {
   const at = heldTail(src);
   const [head, rule] = firstLines(src.slice(at));
   // never a cut TipTap would not make; and a table that starts in the middle of a line can only start at a pipe
-  if (!/^ {0,3}\|/.test(head) || usualStart(firstLines(src).join('\n')) !== 0) return -1;
+  // after a single character only a row piped at both ends right there: with a space before the pipe the character
+  // is a cell of its own (`A | Qty | Cost |`), and cutting it off drops the cells the shorter table has no room for
+  const piped = at ? /^ {0,3}\|/.test(head) : head.startsWith('|') && head.trimEnd().endsWith('|');
+  if (!piped || usualStart(firstLines(src).join('\n')) !== 0) return -1;
   const two = `${head}\n${rule}`;
   // marked's own rule, or the tokenizer's, which also takes pipes in code spans
   const begins = lexBlocks(two)[0]?.type === 'table' || !!usualTokenize.call(tableTokenizer, two, [], lexedApart);

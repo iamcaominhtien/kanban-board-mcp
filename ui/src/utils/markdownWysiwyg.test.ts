@@ -285,9 +285,12 @@ describe('bullets written inside bullets on one line (gh-390, K4)', () => {
     return first;
   };
 
-  it.each(['- - a', '- - - a', '1. - a', '10. - a', '- - a\n- b'])('shows them nested: %j', (md) => {
-    expect(stable(md).root.querySelector('li ul li')?.textContent).toBeTruthy();
-  });
+  it.each(['- - a', '- - - a', '1. - a', '10. - a', '- - a\n- b', '1. -\n   $$\n   $$'])(
+    'shows them nested: %j',
+    (md) => {
+      expect(stable(md).root.querySelector('li ul li')?.textContent).toBeTruthy();
+    },
+  );
 
   it.each(['1. - a\n   - b\n2. c', '10. - a\n    - b\n11. c'])('keeps siblings under a number: %j', (md) => {
     const { root } = stable(md);

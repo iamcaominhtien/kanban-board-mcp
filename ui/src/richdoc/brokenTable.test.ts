@@ -18,9 +18,22 @@ describe('a table rule under a line that is no header', () => {
     'Totals | $$xy$$ | `cd|ef` |\n| - |\n\nafter words',
     'intro\n$$xy$$ | `cd|ef` |\n| - |',
     '$$xy$$ | `cd|ef` | gh |\n| - |',
+    'AA | Qty | Cost |\n| - | - |\n| 11 | 22 | 33 |',
   ])('keeps every word of %j whole', (md) => {
     const out = again(md);
     for (const word of md.match(/[\p{L}\p{N}]{2,}|🙂/gu)!) expect(out).toContain(word);
+    expect(again(out)).toBe(out);
+  });
+
+  it.each([
+    'A | Qty | Cost |\n| - | - |\n| 1 | 2 | 3 |',
+    'a|b|c\n-|-\nd|e|f',
+    '税 | b | c |\n| - | - |\n| 1 | 2 | 3 |',
+    'intro\n\n1 | 2 | 3 |\n| - | - |',
+  ])('cuts no one-character cell off %j', (md) => {
+    const out = again(md);
+    for (const sign of md.match(/[\p{L}\p{N}]/gu)!) expect(out).toContain(sign);
+    expect(markdownToDoc(md, seqIds()).content!.map((n) => n.type)).not.toContain('table');
     expect(again(out)).toBe(out);
   });
 

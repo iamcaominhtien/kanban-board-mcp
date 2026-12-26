@@ -234,6 +234,40 @@ export function hideComments(md: string): { md: string; restore: (doc: JSONConte
   return { md: given, restore: (doc) => (changed() ? (back(doc) as JSONContent) : doc) };
 }
 
+/** A line that stays in its paragraph on the next read: a letter or a digit that starts no list, or `-->`. */
+const GOES_ON = /^[ \t]*(?:-->|(?!\d{1,9}[.)](?:[ \t]|$))[\p{L}\p{N}])/u;
+
+const opensComment = (text: string) => {
+  const at = text.lastIndexOf('<!--');
+  return at >= 0 && text.indexOf('-->', at + 4) < 0;
+};
+
+/**
+ * A comment typed over in the editor has a hard break where it had a new line. Makes one text of it again, so
+ * that it is held as a comment. Left as it is when a later line would start a block of its own.
+ */
+function joinSplitComments(content: JSONContent[]): JSONContent[] {
+  const out: JSONContent[] = [];
+  for (let i = 0; i < content.length; i++) {
+    const first = content[i];
+    const marks = JSON.stringify(first.marks ?? []);
+    let joined = first.marks?.some((m) => m.type === 'code') ? '' : (first.text ?? '');
+    let end = i;
+    while (opensComment(joined)) {
+      const [br, next] = [content[end + 1], content[end + 2]];
+      if (br?.type !== 'hardBreak' || next?.text === undefined) break;
+      if (JSON.stringify(next.marks ?? []) !== marks || !GOES_ON.test(next.text)) break;
+      joined += `\n${next.text}`;
+      end += 2;
+    }
+    if (end > i && !opensComment(joined)) {
+      out.push({ ...first, text: joined });
+      i = end;
+    } else out.push(first);
+  }
+  return out;
+}
+
 /**
  * Takes the comments out of a page's words before it is written, so the writer's escapes leave them alone. Only a
  * comment that stands whole in one text outside code is one: words in separate blocks never join into one.
@@ -256,7 +290,8 @@ export function holdComments(doc: JSONContent): { doc: JSONContent; restore: (md
     }
     if (!node.content) return node;
     const cell = inCell || node.type === 'tableCell' || node.type === 'tableHeader';
-    return { ...node, content: node.content.map((child) => walk(child, cell)) };
+    const content = node.type === 'paragraph' && !cell ? joinSplitComments(node.content) : node.content;
+    return { ...node, content: content.map((child) => walk(child, cell)) };
   };
   const held = walk(doc, false);
   const restore = (md: string) =>

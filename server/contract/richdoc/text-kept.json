@@ -29,5 +29,6 @@
   {"name": "a formula line opening nothing stays words", "in": "a $$x$$\u00a0\nb", "out": "a $$x$$\u00a0\nb"},
   {"name": "a highlighted link with = in its address", "in": "==see [l](http://a.co/?b=c) now==", "out": "==see [l](http://a.co/?b=c) now=="},
   {"name": "three empty bullets inside each other are no rule", "in": "-\n  -\n    -\n\n```\ncode\n```", "out": "-\n  - -\n\n```\ncode\n```"},
-  {"name": "an empty bullet inside a bullet stays one with words after it", "in": "- -\n  - b", "out": "- -\n  - b"}
+  {"name": "an empty bullet inside a bullet stays one with words after it", "in": "- -\n  - b", "out": "- -\n  - b"},
+  {"name": "a one-character first cell is not cut off its line", "in": "A | Qty | Cost |\n| - | - |\n| 1 | 2 | 3 |", "out": "A | Qty | Cost |\n| --- | --- |\n| 1 | 2 | 3 |"}
 ]

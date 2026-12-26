@@ -2203,7 +2203,7 @@ fn start_block(src: &str, starts: &mut Starts) -> Option<usize> {
         let le0 = line_end(temp, 0);
         if le0 <= MAX_CLIP_LINE && le0 < temp.len() {
             let le1 = line_end(temp, le0 + 1);
-            if is_table_sep(&temp[le0 + 1..le1]) && table_begins(&temp[..le1]) {
+            if is_table_sep(&temp[le0 + 1..le1]) && table_begins(&temp[..le1], Cut::FirstCharacter) {
                 take(Some(0));
             }
         }
@@ -2232,20 +2232,38 @@ fn start_block(src: &str, starts: &mut Starts) -> Option<usize> {
     best.filter(|i| first.len_utf16() == 1 || *i >= '\u{fffe}'.len_utf8()).map(shift)
 }
 
+/// Where in a line a table is looked for.
+#[derive(Clone, Copy)]
+enum Cut {
+    /// After its first character.
+    FirstCharacter,
+    /// After a comment the writer holds at its start.
+    Comment,
+}
+
 /// Whether the header line and align row in `two`, taken from the middle of a line, are a table: it can only start at
-/// a pipe, after up to three spaces. Pipes in code spans are taken as the table extension takes them.
-fn table_begins(two: &str) -> bool {
-    two[spaces(two, 3)..].starts_with('|')
-        && (gfm_table(two).is_some() || (two.contains('`') && gfm_table(&preprocess_table_pipes(two)).is_some()))
+/// a pipe. After a single character the row has to be piped at both ends right there: with a space before the pipe the
+/// character is a cell of its own (`A | Qty | Cost |`), and cutting it off drops the cells the shorter table has no
+/// room for. Pipes in code spans are taken as the table extension takes them.
+fn table_begins(two: &str, cut: Cut) -> bool {
+    let piped = match cut {
+        Cut::Comment => two[spaces(two, 3)..].starts_with('|'),
+        Cut::FirstCharacter => {
+            two.starts_with('|') && two[..line_end(two, 0)].trim_end_matches([' ', '\t']).ends_with('|')
+        }
+    };
+    piped && (gfm_table(two).is_some() || (two.contains('`') && gfm_table(&preprocess_table_pipes(two)).is_some()))
 }
 
 /// Whether `header` over `rule` is read as a table, from its start or from the character `tail` of the header (a byte
 /// index): the writer escapes the header's pipes when it is.
 pub(super) fn reads_as_table(header: &str, rule: &str, tail: usize) -> bool {
     let two = format!("{header}\n{rule}");
+    let first = header.chars().next().map_or(0, char::len_utf8);
+    let cut = if tail > first { Cut::Comment } else { Cut::FirstCharacter };
     gfm_table(&two).is_some()
         || (two.contains('`') && gfm_table(&preprocess_table_pipes(&two)).is_some())
-        || table_begins(&two[tail..])
+        || table_begins(&two[tail..], cut)
 }
 
 fn line_starts(s: &str) -> impl Iterator<Item = usize> + '_ {

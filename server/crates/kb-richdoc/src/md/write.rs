@@ -55,13 +55,57 @@ fn hold_comments(node: &mut Value, found: &mut Vec<String>, in_cell: bool, keep:
         return;
     }
     let marker = only_child && node["content"][0]["text"].as_str().is_some_and(|t| keep(trim(t)));
+    let joins = ty(node) == "paragraph" && !cell;
     if let Some(children) = node.get_mut("content").and_then(Value::as_array_mut) {
+        if joins {
+            join_split_comments(children);
+        }
         if !marker {
             for child in children {
                 hold_comments(child, found, cell, keep, depth + 1);
             }
         }
     }
+}
+
+/// A comment typed over in the editor has a hard break where it had a new line. Makes one text of it again, so
+/// that it is held as a comment. Left as it is when a later line would start a block of its own.
+fn join_split_comments(children: &mut Vec<Value>) {
+    let code = |n: &Value| n["marks"].as_array().is_some_and(|m| m.iter().any(|m| m["type"] == "code"));
+    let opens = |t: &str| t.rfind("<!--").is_some_and(|at| !t[at + 4..].contains("-->"));
+    let mut i = 0;
+    while i < children.len() {
+        let first = &children[i];
+        let mut joined = first["text"].as_str().filter(|_| !code(first)).unwrap_or_default().to_string();
+        let mut end = i;
+        while opens(&joined) {
+            let (Some(br), Some(next)) = (children.get(end + 1), children.get(end + 2)) else { break };
+            let text = next["text"].as_str().filter(|t| goes_on(t));
+            let Some(text) = text.filter(|_| ty(br) == "hardBreak" && next["marks"] == first["marks"]) else { break };
+            joined.push('\n');
+            joined.push_str(text);
+            end += 2;
+        }
+        if end > i && !opens(&joined) {
+            children[i]["text"] = Value::String(joined);
+            children.drain(i + 1..=end);
+        }
+        i += 1;
+    }
+}
+
+/// A line that stays in its paragraph on the next read: a letter or a digit that starts no list, or `-->`.
+fn goes_on(line: &str) -> bool {
+    let line = line.trim_start_matches([' ', '\t']);
+    if line.starts_with("-->") {
+        return true;
+    }
+    let digits = line.bytes().take_while(u8::is_ascii_digit).count();
+    let mut after = line[digits..].chars();
+    let numbered = (1..=9).contains(&digits)
+        && matches!(after.next(), Some('.' | ')'))
+        && matches!(after.next(), None | Some(' ' | '\t'));
+    !numbered && line.starts_with(char::is_alphanumeric)
 }
 
 /// Puts the held comments back into written Markdown, their later lines inside the quote or item where they start.

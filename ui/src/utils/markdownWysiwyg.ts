@@ -422,6 +422,19 @@ interface ListItem {
   code?: string;
 }
 
+/** `- - a` is a bullet inside a bullet (CommonMark); `- * * *` holds a rule and stays words. */
+function splitNested(items: ListItem[]) {
+  let inner = items[items.length - 1];
+  let nested: RegExpExecArray | null;
+  while ((nested = /^[-*+][ \t]+(.*)$/.exec(inner.text)) && !HR_RE.test(inner.text)) {
+    const column = inner.column + inner.text.length - nested[1].length;
+    const child: ListItem = { indent: inner.column, ordered: false, text: nested[1], number: 1, column };
+    inner.text = '';
+    items.push(child);
+    inner = child;
+  }
+}
+
 /** A line that opens a code block, alone or on an item's line after its task box. */
 const ITEM_FENCE = /^(\[[ xX]\]\s+)?(`{3,}|~{3,})[ \t]*([\w+#.-]*)[ \t]*$/;
 
@@ -726,6 +739,7 @@ export function markdownToHtml(md: string): string {
         const open = items.length && !items[items.length - 1].code;
         if (!m && open && /^\s{2,}[^\s>|#`:![<]/.test(lines[i]) && !/(?: {2}|\\)$/.test(lines[i - 1])) {
           items[items.length - 1].text += ` ${lines[i].trim()}`;
+          splitNested(items);
           i++;
           continue;
         }
@@ -758,17 +772,9 @@ export function markdownToHtml(md: string): string {
           column: indentWidth(m[1]) + m[2].length + 1,
         };
         items.push(item);
-        // `- - a` is a bullet inside a bullet (CommonMark); `- * * *` holds a rule and stays words
-        let inner = item;
-        let nested: RegExpExecArray | null;
-        while ((nested = /^[-*+][ \t]+(.*)$/.exec(inner.text)) && !HR_RE.test(inner.text)) {
-          const column = inner.column + inner.text.length - nested[1].length;
-          const child: ListItem = { indent: inner.column, ordered: false, text: nested[1], number: 1, column };
-          inner.text = '';
-          items.push(child);
-          inner = child;
-        }
+        splitNested(items);
         // code that opens on the marker line belongs to the innermost item
+        const inner = items[items.length - 1];
         const opened = ITEM_FENCE.exec(inner.text);
         const block = opened ? itemCode(lines, i, opened[2], inner.column) : null;
         if (opened && block) {
