@@ -134,6 +134,7 @@ interface ConflictState {
 type SyncState =
   | { kind: 'merging' }
   | { kind: 'synced' }
+  | { kind: 'newer'; version: number; author?: string | null }
   | { kind: 'joined'; rec: Reconciled; doc: RichDoc; reason: 'online' | 'publish' }
   | { kind: 'same'; rec: Reconciled };
 
@@ -656,6 +657,21 @@ export function DocsEditScreen({
         return;
       }
       if (!dirty.current) {
+        // nothing to send, but someone may have published meanwhile: say so and show it, never "no one changed it"
+        const live = (await client.get<DocsPage>(`/docs/pages/${page.id}`).catch(() => null))?.data;
+        if (!live || dirty.current) return;
+        if (live.version > latest.current.baseVersion) {
+          const meta = { latestVersion: live.version, latestAuthor: live.updatedBy, latestAt: live.updatedAt };
+          if (live.draft) return void (await joinNewer(meta, 'online'));
+          settle(live.content as RichDoc);
+          setTitle(live.title);
+          latest.current = { ...latest.current, title: live.title, baseVersion: live.version };
+          savedTitle.current = live.title;
+          savedDoc.current = latest.current.content;
+          setBaseVersion(live.version);
+          setSync({ kind: 'newer', version: live.version, author: live.updatedBy });
+          return;
+        }
         setSync((cur) => (cur && cur.kind !== 'synced' ? cur : { kind: 'synced' }));
         return;
       }
@@ -676,7 +692,7 @@ export function DocsEditScreen({
         setSaveState('error');
       }
     },
-    [page.id, joinNewer, flush, savedElsewhere, hold],
+    [page.id, joinNewer, flush, savedElsewhere, hold, settle],
   );
 
   // reconnect (and opening a page whose changes were kept in this browser): send what is queued
@@ -1378,7 +1394,11 @@ export function DocsEditScreen({
                   ? isOwnAuthor(sync.rec.theirs.author)
                     ? 'You'
                     : authorName(sync.rec.theirs.author)
-                  : undefined
+                  : sync.kind === 'newer'
+                    ? isOwnAuthor(sync.author ?? '')
+                      ? 'You'
+                      : authorName(sync.author ?? '')
+                    : undefined
               }
               count={
                 sync.kind === 'joined'
@@ -1388,7 +1408,13 @@ export function DocsEditScreen({
                     : 0
               }
               publish={sync.kind === 'joined' && sync.reason === 'publish'}
-              version={sync.kind === 'joined' || sync.kind === 'same' ? sync.rec.theirs.version : undefined}
+              version={
+                sync.kind === 'newer'
+                  ? sync.version
+                  : sync.kind === 'joined' || sync.kind === 'same'
+                    ? sync.rec.theirs.version
+                    : undefined
+              }
               onReview={() => setDialog('merged')}
               onChoose={() => setDialog('choose')}
               onDismiss={dismissSync}
