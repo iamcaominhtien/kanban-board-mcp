@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { client } from './client';
 import { resolveOrigin } from './resolveOrigin';
+import { SEND_NOW } from './sendNow';
 import type {
   BranchGraphData,
   DebugAttachment,
@@ -761,6 +762,7 @@ export function useTicket(ticketId: string) {
 export function useCreateTicket(projectId: string) {
   const queryClient = useQueryClient();
   return useMutation({
+    ...SEND_NOW,
     mutationFn: (data: Parameters<typeof createTicket>[1]) => createTicket(projectId, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ticketKeys.all(projectId) });
@@ -769,9 +771,11 @@ export function useCreateTicket(projectId: string) {
 }
 
 /** Mutation: update a ticket. */
-export function useUpdateTicket() {
+export function useUpdateTicket(inTurn?: string) {
   const queryClient = useQueryClient();
   return useMutation({
+    // mutations of one scope are sent one after the other
+    scope: inTurn ? { id: inTurn } : undefined,
     mutationFn: ({
       ticketId,
       data,

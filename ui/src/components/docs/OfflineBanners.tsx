@@ -42,8 +42,11 @@ export function OfflineBanner({
   );
 }
 
-/** How coming back online ended (Docs states D 25): merging, nothing else changed, joined, or a block to choose. */
-export type BackOnlineState = 'merging' | 'synced' | 'joined' | 'same';
+/**
+ * How coming back online ended (Docs states D 25): merging, nothing else changed, a newer text shown (nothing was
+ * typed here), joined, or a block to choose.
+ */
+export type BackOnlineState = 'merging' | 'synced' | 'newer' | 'joined' | 'same';
 
 interface BackOnlineProps {
   state: BackOnlineState;
@@ -139,6 +142,21 @@ export function BackOnlineBanner({
         onClose={onDismiss}
       />
     );
+  if (state === 'newer') {
+    const news = self
+      ? `v${version ?? ''} was published in another window`
+      : `${sentence(who)} published v${version ?? ''}`;
+    return (
+      <StateBar
+        tone="green"
+        icon="online"
+        testId="online-banner"
+        title="Back online"
+        text={`${news} while you were away. You are looking at it now.`}
+        onClose={onDismiss}
+      />
+    );
+  }
   if (state === 'joined')
     return (
       <StateBar

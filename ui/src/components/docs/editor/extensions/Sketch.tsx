@@ -75,7 +75,8 @@ export const Sketch = Node.create({
   markdownTokenizer: {
     name: 'sketch',
     level: 'block',
-    start: (src: string) => src.search(/^!?\[[^\]\n]*\]\(sketch:sk_/m),
+    // not a picture inside a link (`[![…](sketch:sk_…)](…)`), which this would tear apart
+    start: (src: string) => src.search(/^!?\[[^\]\n]*\]\(sketch:sk_(?![^)\n]*\)\]\()/m),
     tokenize(src) {
       const m = /^(!?\[[^\]\n]*\]\(sketch:sk_[0-9a-f]{8}\))[ \t]*(?:\n|$)/.exec(src);
       if (!m) return undefined;

@@ -6,6 +6,7 @@
 import { markdownAddress } from './linkAddress';
 import { keyChipHtml, keyPattern, refChipHtml } from './docRefTokens';
 import { resolveOrigin } from '../api/resolveOrigin';
+import { boardUploadPath, uploadSrc } from './uploadAddress';
 import { DIAGRAM_LINE } from '../components/diagrams/diagramRefs';
 import { SKETCH_LINE } from '../components/sketch/sketchRefs';
 import { CANVAS_LINE, canvasRefOf } from '../components/canvas/canvasRefs';
@@ -322,7 +323,7 @@ function formatInlineMarkdown(source: string): string {
     if (!isSafeUrl(url)) return keep(escapeHtml(match), m);
     // a title is not part of the address the picture loads from; data-md-src keeps all that was written
     const address = url.replace(/\s+"[^"]*"$/, '');
-    const src = address.startsWith('/uploads/') ? `${resolveOrigin()}${address}` : address;
+    const src = uploadSrc(address);
 
     let alt = rawAlt;
     let widthAttr = '';
@@ -906,12 +907,8 @@ export function htmlToMarkdown(root: HTMLElement): string {
         if (written && src === el.getAttribute('data-md-shown')) src = written;
         else
           try {
-            if (src.startsWith('http://') || src.startsWith('https://')) {
-              const urlObj = new URL(src);
-              if (urlObj.pathname.startsWith('/uploads/')) {
-                src = urlObj.pathname;
-              }
-            }
+            // only this board's own address is left out: another site's /uploads/ picture is that site's
+            src = boardUploadPath(src) ?? src;
           } catch {
             // ignore
           }

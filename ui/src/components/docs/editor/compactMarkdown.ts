@@ -11,6 +11,7 @@ const CLOSE = /^\s*(`{3,}|~{3,})\s*$/;
 // the closing pipe of a row is not an escaped one: `\|` at the end of a line is a typed sign
 const ROW = /^\s*\|(?:.*[^\\])?\|\s*$/;
 const DELIM_CELL = /^:?-+:?$/;
+const ITEM_ROW = /^\s*(?:[-*+]|\d{1,9}[.)])\s+(\|.*)$/;
 
 /** Cells of a table row: split on `|` that is not escaped (`\|`), as GFM does. */
 function cells(line: string): string[] {
@@ -31,9 +32,7 @@ function cells(line: string): string[] {
   return out.map((c) => c.trim());
 }
 
-function compactRow(line: string): string {
-  const cs = cells(line);
-  const delim = cs.length > 0 && cs.every((c) => DELIM_CELL.test(c));
+function compactRow(cs: string[], delim: boolean): string {
   const parts = delim ? cs.map((c) => `${c.startsWith(':') ? ':' : ''}---${c.endsWith(':') ? ':' : ''}`) : cs;
   return `| ${parts.join(' | ')} |`;
 }
@@ -46,7 +45,12 @@ export function compactMarkdown(md: string): string {
   const out: string[] = [];
   let open = '';
   let blank = false;
+  // the cells of a row that may head a table; -1 in a table's body; 0 elsewhere. Only the row under a head of as
+  // many cells draws the rule: dashes in a cell or on a line of words stay as typed
+  let head = 0;
   for (const line of md.split('\n')) {
+    const before = head;
+    head = 0;
     if (open) {
       if (CLOSE.exec(line)?.[1].startsWith(open)) {
         open = '';
@@ -70,7 +74,17 @@ export function compactMarkdown(md: string): string {
     }
     blank = false;
     // the indent stays: it is what keeps a table inside its list item
-    out.push(ROW.test(line) && !/^\s{4,}/.test(line) ? /^\s*/.exec(line)![0] + compactRow(line) : line);
+    if (!ROW.test(line) || /^\s{4,}/.test(line)) {
+      // a table may open on the line of a list marker: its head is counted, and the line left as it is
+      const opened = ITEM_ROW.exec(line)?.[1];
+      if (opened && ROW.test(opened)) head = cells(opened).length;
+      out.push(line);
+      continue;
+    }
+    const cs = cells(line);
+    const delim = before === cs.length && cs.every((c) => DELIM_CELL.test(c));
+    head = delim || before < 0 ? -1 : cs.length;
+    out.push(/^\s*/.exec(line)![0] + compactRow(cs, delim));
   }
   return out.join('\n');
 }

@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { ensureProject, openDocs, newDocPage, publishDoc, setMarkdown } from '../lib/ui.mjs';
+import { ensureProject, openDocs, newDocPage, publishDoc, setMarkdown, home } from '../lib/ui.mjs';
 
 // The states of the new Docs (design RichDocsStates 1-4): the save status and its states, editing offline (a queue in
 // the browser, sent when back online), someone publishing meanwhile (joined by block, or chosen block by block), a
@@ -441,5 +441,28 @@ export default {
     });
 
     if (process.env.E2E_STATES_MEASURE) fs.writeFileSync(process.env.E2E_STATES_MEASURE, JSON.stringify(measured, null, 2));
+
+    await s.step('back online after someone published, with nothing typed here: the newer text is shown and said', async () => {
+      await home(s);
+      await openDocs(s);
+      await newDocPage(s, 'Away tour');
+      await setMarkdown(s, 'Only paragraph.\n');
+      await publishDoc(s, 'One paragraph');
+      await p.getByRole('button', { name: 'Edit', exact: true }).click();
+      await content().getByText('Only paragraph.', { exact: true }).waitFor();
+      const tree = await api('GET', `/projects/${ids.project}/docs/tree`);
+      const walk = (ns) => ns.flatMap((n) => [n, ...walk(n.children ?? [])]);
+      const id = walk(tree).find((n) => n.title === 'Away tour').id;
+      await s.context.setOffline(true);
+      await p.getByTestId('offline-banner').waitFor();
+      const pg = await api('GET', `/docs/pages/${id}`);
+      const doc = JSON.parse(JSON.stringify(pg.content));
+      doc.content[0].content = [{ type: 'text', text: 'Only paragraph, by Hoa.' }];
+      await api('POST', `/docs/pages/${id}/publish`, { base_version: 1, content: doc, title: pg.title, note: 'away' }, 'Hoa Mai');
+      await s.context.setOffline(false);
+      await p.getByTestId('online-banner').getByText('Hoa Mai published v2 while you were away. You are looking at it now.').waitFor({ timeout: 20000 });
+      await content().getByText('Only paragraph, by Hoa.', { exact: true }).waitFor();
+      if ((await api('GET', `/docs/pages/${id}`)).version !== 2) throw new Error('the window published by itself');
+    }, { expectConsole: true });
   },
 };

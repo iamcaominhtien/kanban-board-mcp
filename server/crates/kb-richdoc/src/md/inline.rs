@@ -34,6 +34,22 @@ fn s(c: &[char]) -> String {
     c.iter().collect()
 }
 
+/// Where to go on after the run of backticks at `at`: past the code span it opens, which closes on the next run of
+/// as many, or past the run alone when no such run follows.
+fn past_code(c: &[char], at: usize) -> usize {
+    let run = |from: usize| c[from..].iter().take_while(|x| **x == '`').count();
+    let n = run(at);
+    let mut i = at + n;
+    while i < c.len() {
+        let m = run(i);
+        if m == n {
+            return i + n;
+        }
+        i += m.max(1);
+    }
+    at + n
+}
+
 /// The length of the `](…)` of a link at the start of `c`, with no space, bracket or backslash in its address.
 fn address(c: &[char]) -> Option<usize> {
     if !c.starts_with(&[']', '(']) {
@@ -411,7 +427,7 @@ impl<'a> InlineLexer<'a> {
                 return Some((len, tok));
             }
         }
-        // highlight: ^==((?:\\==?|\\[^=]|\]\([^()\s\\]*\)|[^=\\])+)==, the UI's `HIGHLIGHT`
+        // highlight: `==words==`, a `=` in them escaped or inside code or a link's address; the UI's `HIGHLIGHT`
         if c[p] == '=' && c.get(p + 1) == Some(&'=') {
             // an escaped `=`, and the one right after it, closes nothing
             let closes = |at: usize| c.get(at) == Some(&'=') && c.get(at + 1) == Some(&'=');
@@ -419,7 +435,10 @@ impl<'a> InlineLexer<'a> {
             let mut given_back = None;
             let mut j = p + 2;
             while j < c.len() && c[j] != '=' {
-                if c[j] != '\\' {
+                if c[j] == '`' {
+                    // the `=` of code is its own
+                    j = past_code(c, j);
+                } else if c[j] != '\\' {
                     j += address(&c[j..]).unwrap_or(1);
                 } else if c.get(j + 1) != Some(&'=') {
                     j += 2;

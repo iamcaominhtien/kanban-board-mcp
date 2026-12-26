@@ -257,11 +257,23 @@ function moveDown(node: PlacedNode, lines: number, chars: number): void {
   node.children?.forEach((child) => moveDown(child, lines, chars));
 }
 
+/** How many of `sorted` are below `limit`. */
+function countBelow(sorted: number[], limit: number): number {
+  let low = 0;
+  let high = sorted.length;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if (sorted[mid] < limit) low = mid + 1;
+    else high = mid;
+  }
+  return low;
+}
+
 /** Takes the stand-ins out of the offsets too: every node then points into the text as it was typed. */
 function placeInSource(node: PlacedNode, standIns: number[]): void {
   for (const point of [node.position?.start, node.position?.end]) {
     const offset = point?.offset;
-    if (point && offset != null) point.offset = offset - standIns.filter((at) => at < offset).length;
+    if (point && offset != null) point.offset = offset - countBelow(standIns, offset);
   }
   node.children?.forEach((child) => placeInSource(child, standIns));
 }
@@ -321,7 +333,11 @@ export function remarkOpenCommentStaysWords(this: unknown) {
   const processor = this as { parser: (source: string, file: unknown) => PlacedNode };
   const parse = processor.parser;
   processor.parser = (source, file) => {
-    let text = source;
+    // after the last `-->` no comment is closed, so each is words: said before the first read, which otherwise looks
+    // for the end of every one of them to the end of the text (20 000 of them held the page for two minutes)
+    const closed = source.lastIndexOf('-->') + 3;
+    const last = closed > 2 ? closed : 0;
+    let text = source.slice(0, last) + source.slice(last).replace(/<!--/g, `<!${STAND_IN}--`);
     let tree = parse(text, file);
     for (let pass = 0, at = openCommentAt(tree, text); at >= 0; pass++, at = openCommentAt(tree, text)) {
       // after the last `-->` every `<!--` is open: all are read as words at once (one pass each froze the page on a
@@ -525,6 +541,9 @@ export function remarkDocs(options?: RemarkDocsOptions) {
 /** A line so far holding only the markers of quotes, list items, tasks or headings: HTML can start a block there. */
 const ONLY_MARKERS = /^(?:[\s>]|(?:[-*+]|\d+[.)]|#{1,6}|\[[ xX]\])\s)*$/;
 
+// an `&amp;` that may be written `&`: not before what a reader decodes, which would change the typed `&lt;` to `<`
+const TYPED_AMP = /&amp;(?!(?:#\d{1,7}|#[xX][0-9a-fA-F]{1,6}|lt|gt|quot|amp);)/g;
+
 /**
  * Undo the HTML escaping the editor's Markdown serializer applies to text: `&` comes out as `&amp;` (and `<`, `>`
  * as `&lt;`, `&gt;`), which would end up in the stored page and change heading slugs. Code spans and fenced code
@@ -551,7 +570,7 @@ export function cleanEditorMarkdown(md: string): string {
         return later || lastGt > lt || ONLY_MARKERS.test(line.slice(0, lt)) ? entity : '<';
       })
       .replace(/&gt;/g, '>')
-      .replace(/&amp;/g, '&');
+      .replace(TYPED_AMP, '&');
   const out: string[] = [];
   let fenced = false;
   for (const [n, line] of lines.entries()) {

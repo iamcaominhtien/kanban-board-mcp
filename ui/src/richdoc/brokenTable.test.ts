@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 /** A line over a table rule that is no header of it keeps its words: none read one letter per line. */
-import { describe, expect, it } from 'vitest';
+import { Marked, Tokenizer } from 'marked';
+import { describe, expect, it, vi } from 'vitest';
 import { docToMarkdown, markdownToDoc, seqIds } from '.';
+import { tableHeadFirst } from './htmlComments';
 
 const again = (md: string) => docToMarkdown(markdownToDoc(md, seqIds()));
 
@@ -43,4 +45,24 @@ describe('a table rule under a line that is no header', () => {
       expect(markdownToDoc(md, seqIds()).content!.map((n) => n.type)).toContain('table');
     },
   );
+});
+
+describe('a long run of broken table lines', () => {
+  it('is read in seconds when the lines hold code spans', () => {
+    // 20 KB of this took 14 s: every paragraph read all that followed it again
+    const md = 'Totals | `a|b` | c |\n| - |\n'.repeat(800);
+    const at = performance.now();
+    markdownToDoc(md, seqIds());
+    expect(performance.now() - at).toBeLessThan(6000);
+  }, 60_000);
+
+  it('asks for a table with the header and its rule alone when they make none', () => {
+    const asked = vi.spyOn(Tokenizer.prototype, 'table');
+    // three rules under two cells: no table, whatever follows
+    new Marked(tableHeadFirst).lexer('a|b\n-|-|-\n'.repeat(20));
+    const lines = asked.mock.calls.map(([src]) => src.split('\n').filter(Boolean).length);
+    asked.mockRestore();
+    expect(lines.length).toBeGreaterThan(0);
+    expect(Math.max(...lines)).toBeLessThanOrEqual(2);
+  });
 });

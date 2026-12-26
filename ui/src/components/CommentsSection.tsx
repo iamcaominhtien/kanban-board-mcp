@@ -35,6 +35,7 @@ import {
 import { CollapsedComposer } from './comments/CollapsedComposer';
 import { LineIcon } from './ui/LineIcon';
 import { ideaPlace } from './ideas/ideaSource';
+import { extractError } from '../api/extractError';
 
 interface CommentsSectionProps {
   ticketId: string;
@@ -71,6 +72,15 @@ interface Failed {
   known?: string[];
   /** Another unsent comment has had the same words: a comment with them in the thread may be either one. */
   twin?: boolean;
+  /** What the server answered; unset when nothing came back. */
+  why?: string;
+}
+
+/** The line under a comment that was not sent: the server's own words when it answered, else that it did not. */
+function whyNotSent(why?: string): string {
+  return why
+    ? `Not saved: ${why.replace(/[.\s]*$/, '')}. Your text is kept; nothing was lost.`
+    : "Couldn't reach the server. Your text is kept; nothing was lost.";
 }
 
 const COLLAPSE_CHARS = 1200;
@@ -356,9 +366,13 @@ export function CommentsSection({
       await onAdd(text, opts);
       dropFailed(item.id);
       closeSentBox();
-    } catch {
+    } catch (err) {
       closeSentBox();
-      setFailed((f) => [...f.filter((x) => x.id !== item.id), item]);
+      // an answer from the server says why: only a send that got none may say the server could not be reached
+      const answered = !!(err as { response?: unknown } | null)?.response;
+      const kept = answered ? { ...item, why: extractError(err) } : item;
+      storeUnsent((f) => [...f.filter((x) => x.id !== kept.id), kept]);
+      setFailed((f) => [...f.filter((x) => x.id !== kept.id), kept]);
     }
   }
   function storeUnsent(change: (stored: Failed[]) => Failed[]) {
@@ -997,9 +1011,7 @@ export function CommentsSection({
                     <div style={{ fontSize: 14, lineHeight: 1.65, color: '#3A4A3E' }}>
                       <MarkdownRenderer>{f.text}</MarkdownRenderer>
                     </div>
-                    <div style={{ fontSize: 12.5, color: '#A5321E' }}>
-                      Couldn't reach the server. Your text is kept; nothing was lost.
-                    </div>
+                    <div style={{ fontSize: 12.5, color: '#A5321E' }}>{whyNotSent(f.why)}</div>
                     <div style={{ display: 'flex', gap: 8 }}>
                       <button
                         type="button"
@@ -1133,9 +1145,7 @@ export function CommentsSection({
                       <div style={{ fontSize: 14, lineHeight: 1.65, color: '#3A4A3E' }}>
                         <MarkdownRenderer>{f.text}</MarkdownRenderer>
                       </div>
-                      <div style={{ fontSize: 12.5, color: '#A5321E' }}>
-                        Couldn't reach the server. Your text is kept; nothing was lost.
-                      </div>
+                      <div style={{ fontSize: 12.5, color: '#A5321E' }}>{whyNotSent(f.why)}</div>
                       <div style={{ display: 'flex', gap: 8 }}>
                         <button
                           type="button"

@@ -8,7 +8,7 @@ import type { Editor } from '@tiptap/core';
 import { useEffect, useRef, useState } from 'react';
 import { normalizeCrop, setNodeAttrs, type Crop } from './commands';
 import { Dialog, Seg } from './ui';
-import { uploadedSrc } from './imageUpload';
+import { pictureSrc } from '../../../../utils/uploadAddress';
 
 const SHAPES = [
   { value: 'free', label: 'Free' },
@@ -51,7 +51,7 @@ export function frameFor(shape: Shape, w: number, h: number, c: Crop, zoom = 1):
 /** The crop dialog for the image at `pos`. */
 export function CropDialog({ editor, pos, onClose }: { editor: Editor; pos: number; onClose: () => void }) {
   const node = editor.state.doc.nodeAt(pos);
-  const src = typeof node?.attrs.src === 'string' ? uploadedSrc(node.attrs.src) : '';
+  const src = typeof node?.attrs.src === 'string' ? pictureSrc(node.attrs.src) : '';
   const [frame, setFrame] = useState<Crop>(() => (node?.attrs.crop as Crop | null) ?? { x: 0, y: 0, w: 1, h: 1 });
   const [shape, setShape] = useState<Shape>('free');
   const [zoom, setZoom] = useState(1);

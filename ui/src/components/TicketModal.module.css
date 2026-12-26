@@ -90,6 +90,13 @@
   max-width: 100%;
 }
 
+/* a short window: the fields scroll and the buttons under them stay whole, also with a message above the fields */
+.panelNew form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
 /* ══════════════════════════════════════════════════════════════
    DETAIL MODAL HEADER
    ══════════════════════════════════════════════════════════════ */
@@ -420,6 +427,27 @@
   outline: none;
   font-family: inherit;
   box-sizing: border-box;
+}
+
+.unsavedTitle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 13px;
+  color: var(--color-text-pri);
+  overflow-wrap: anywhere;
+}
+
+.unsavedTitle button {
+  border: 1px solid currentcolor;
+  border-radius: 6px;
+  padding: 4px 10px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
 }
 
 .tagsRow {
@@ -1193,6 +1221,7 @@
   /* 20 px between fields (New Ticket 1) */
   gap: 20px;
   max-height: 640px;
+  min-height: 0;
   overflow-y: auto;
 }
 
@@ -2031,4 +2060,30 @@
    Sidebar) */
 .sidebarValuePlain {
   font-weight: 400;
+}
+
+/*
+ * A phone-width window: one column, so the comments have the whole dialog; the fields follow below them. Desktop windows
+ * are at least 720 px and keep the two columns.
+ */
+@media (max-width: 719px) {
+  .overlay {
+    padding: 8px;
+  }
+
+  .detailBody {
+    flex-direction: column;
+    gap: 24px;
+    padding: 16px 12px 0;
+  }
+
+  /* the body scrolls as one: neither column shrinks to share the height */
+  .mainCol {
+    flex: none;
+  }
+
+  .sidebarCol,
+  .sidebarColIdea {
+    width: 100%;
+  }
 }

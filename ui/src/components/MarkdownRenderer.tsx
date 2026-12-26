@@ -32,6 +32,7 @@ import {
 import type { DocsRefRequest } from '../types/docs';
 import { splitAlignBlocks, stripAlignMarkers } from '../utils/markdownAlign';
 import styles from './MarkdownRenderer.module.css';
+import { boardUploadPath, uploadSrc } from '../utils/uploadAddress';
 
 const MARKDOWN_SCHEMA = {
   ...defaultSchema,
@@ -99,7 +100,7 @@ interface MarkdownRendererProps {
 function MarkdownImage({ src, alt, ...props }: React.ImgHTMLAttributes<HTMLImageElement>) {
   const preview = usePreview();
   if (!src || src.startsWith('uploading:')) return null;
-  const resolvedSrc = src.startsWith('/uploads/') ? `${resolveOrigin()}${src}` : src;
+  const resolvedSrc = uploadSrc(src);
 
   let cleanAlt = alt || '';
   let imageWidth: string | undefined = undefined;
@@ -129,7 +130,7 @@ function MarkdownImage({ src, alt, ...props }: React.ImgHTMLAttributes<HTMLImage
       src={resolvedSrc}
       alt={cleanAlt}
       loading="lazy"
-      {...previewAttrs(src, name)}
+      {...previewAttrs(boardUploadPath(src) ?? src, name)}
       tabIndex={0}
       role="button"
       aria-label={`Open ${name}`}

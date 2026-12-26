@@ -53,6 +53,25 @@ export default {
       if (!d.includes('2. [x] beta')) throw new Error(`not ticked: ${d}`);
     });
 
+    await s.step('a tick that could not be saved leaves no error once the retry works', async () => {
+      const url = `**/tickets/${ids.ticket}`;
+      const fail = (route) =>
+        route.request().method() === 'PATCH'
+          ? route.fulfill({ status: 500, contentType: 'application/json', body: '{"detail":"boom"}' })
+          : route.continue();
+      await p.route(url, fail);
+      const box = ticket().locator('ol > li input[type="checkbox"]').first();
+      const told = p.getByText("Couldn't save changes");
+      await box.click();
+      await told.first().waitFor();
+      await p.waitForFunction(() => !document.querySelector('ol > li input[type="checkbox"]')?.checked);
+      await p.unroute(url, fail);
+      await box.click();
+      await told.first().waitFor({ state: 'detached', timeout: 2000 });
+      const d = (await api('GET', `/tickets/${ids.ticket}`)).description;
+      if (!d.includes('1. [x] alpha')) throw new Error(`not ticked: ${d}`);
+    }, { expectConsole: true });
+
     await s.step('a word typed in the description just before a reload is offered back', async () => {
       await ticket().getByText('saved words').click();
       await typing();

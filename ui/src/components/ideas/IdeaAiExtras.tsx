@@ -706,11 +706,11 @@ export function useAcceptAdvice() {
 const ASK_STARTERS = ['What should we test next?', 'Which ideas are stale?', 'What is ready to promote?'];
 
 const STAGE_DOT: Partial<Record<IdeaStage, string>> = {
-  inbox: '#B07A0E',
-  exploring: '#2F6FB0',
-  ready: '#2E6F40',
-  building: '#B4571F',
-  shipped: '#6D5DD3',
+  inbox: 'var(--stage-dot-inbox, #B07A0E)',
+  exploring: 'var(--stage-dot-exploring, #2F6FB0)',
+  ready: 'var(--stage-dot-ready, #2E6F40)',
+  building: 'var(--stage-dot-building, #B4571F)',
+  shipped: 'var(--stage-dot-shipped, #6D5DD3)',
 };
 
 function sourceDot(source: AskSource): string {

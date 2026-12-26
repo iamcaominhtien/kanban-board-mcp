@@ -104,6 +104,7 @@ import { ResumeDialog } from './ResumeDialog';
 import styles from './TicketModal.module.css';
 import { LineIcon } from './ui/LineIcon';
 import { StoryPage } from './StoryPage';
+import { useUnsavedTitle } from './unsavedTitles';
 
 const ESTIMATE_NUMBERS = [1, 2, 3, 5, 8, 13] as const;
 
@@ -340,6 +341,8 @@ function TicketModalInner({
 
   const [title, setTitle] = useState(ticket?.title ?? '');
   const [isEditingTitle, setIsEditingTitle] = useState(false);
+  // the words of a title that is not saved yet: they stay on screen while the save fails or waits for the network
+  const [unsaved, holdTitle] = useUnsavedTitle(ticket?.id);
   const titleHeadingRef = useRef<HTMLHeadingElement>(null);
   const titleFocusBack = useRef(false);
   useEffect(() => {
@@ -410,6 +413,8 @@ function TicketModalInner({
 
   const toast = useToast();
   const updateTicketMutation = useUpdateTicket();
+  // title saves of their own: sent one after the other, so the words typed last are the ones kept
+  const updateTitleMutation = useUpdateTicket('ticket-title');
   // a viewer of the board ticks nothing
   const viewer = useIsViewer(ticket?.projectId ?? null);
   const addCommentMutation = useAddComment();
@@ -590,11 +595,21 @@ function TicketModalInner({
       .track(pending.ticketId, pending.value, () =>
         updateTicketMutation.mutateAsync({ ticketId: pending.ticketId, data: { description: pending.value } }),
       )
+      .then(() => {
+        // saved after all: the message about the save that failed goes
+        const told = descFailedToast.current;
+        if (told?.ticketId !== pending.ticketId) return;
+        toast.removeToast(told.id);
+        descFailedToast.current = null;
+      })
       .catch((err) => {
-        toast.error("Couldn't save changes", extractError(err));
+        if (descFailedToast.current) toast.removeToast(descFailedToast.current.id);
+        const id = toast.error("Couldn't save changes", extractError(err));
+        descFailedToast.current = { ticketId: pending.ticketId, id };
         failed?.();
       });
   };
+  const descFailedToast = useRef<{ ticketId: string; id: string } | null>(null);
   // what the server holds now, for a save that answers long after it was sent
   const savedDescRef = useRef('');
   savedDescRef.current = ticket?.description ?? '';
@@ -642,11 +657,37 @@ function TicketModalInner({
     );
   }
 
+  function saveTitle(value: string) {
+    if (!ticket) return;
+    const ticketId = ticket.id;
+    holdTitle(ticketId, { value, failed: false });
+    // awaited, not callbacks of `mutate`: a save of another field sent meanwhile would silence those
+    updateTitleMutation
+      .mutateAsync({ ticketId, data: { title: value } })
+      // only the latest words are followed: an older save that ends later must not clear or restore them
+      .then(() => holdTitle(ticketId, null, value))
+      .catch((err) => {
+        toast.error("Couldn't save changes", extractError(err));
+        holdTitle(ticketId, { value, failed: true }, value);
+      });
+  }
+
+  const titleOpenedRef = useRef('');
+  function startTitleEdit() {
+    titleOpenedRef.current = unsaved?.value ?? ticket?.title ?? '';
+    setTitle(titleOpenedRef.current);
+    setIsEditingTitle(true);
+  }
+
   function handleTitleBlur() {
     setIsEditingTitle(false);
-    if (title.trim() && title.trim() !== ticket?.title) {
-      autoSaveField('title', title.trim());
-    }
+    const words = title.trim();
+    const waiting = !!unsaved && !unsaved.failed;
+    // nothing typed sends nothing; words that failed to save are sent again
+    if (!words || (words === titleOpenedRef.current && !unsaved?.failed)) return;
+    // the saved title typed back is sent too while another is on its way, or that one would land on top of it
+    if (words !== ticket?.title || waiting) saveTitle(words);
+    else if (ticket) holdTitle(ticket.id, null);
   }
 
   const [closeConfirmStatus, setCloseConfirmStatus] = useState<'done' | 'wont_do' | null>(null);
@@ -864,6 +905,8 @@ function TicketModalInner({
     if (!title.trim() || creating) return;
     setSaveError(null);
     setCreating(true);
+    // asked before sending: a network that drops with the request on its way says nothing about what arrived
+    const offline = !navigator.onLine;
 
     try {
       if (onSave) {
@@ -884,7 +927,13 @@ function TicketModalInner({
       }
       if (shownRef.current) handleClose();
     } catch (err) {
-      const why = extractError(err) || 'Failed to create ticket. Please try again.';
+      // with no answer at all the ticket may be there: "try again" alone would make a second one
+      const lost = !!err && typeof err === 'object' && 'request' in err && !('response' in err && err.response);
+      const why = lost
+        ? offline
+          ? 'You are offline. The ticket was not created: try again once you are back.'
+          : 'The server did not answer. The ticket may or may not have been created: check that the server is running, and look before trying again.'
+        : extractError(err) || 'Failed to create ticket. Please try again.';
       if (shownRef.current) setSaveError(why);
       else toast.error(`Couldn't create “${title.trim()}”`, why);
     } finally {
@@ -2075,20 +2124,46 @@ function TicketModalInner({
                             <h2
                               ref={titleHeadingRef}
                               className={styles.titleText}
-                              onClick={() => setIsEditingTitle(true)}
+                              onClick={startTitleEdit}
                               // keyboard: Enter or F2 edits the title (focus returns here when the edit ends)
                               tabIndex={0}
                               onKeyDown={(e) => {
                                 if (e.key === 'Enter' || e.key === 'F2') {
                                   e.preventDefault();
                                   titleFocusBack.current = true;
-                                  setIsEditingTitle(true);
+                                  startTitleEdit();
                                 }
                               }}
                               title="Click to edit"
                             >
                               {ticket.title}
                             </h2>
+                          )}
+
+                          {unsaved && !isEditingTitle && (unsaved.failed || !online) && (
+                            <p className={styles.unsavedTitle} role="status">
+                              <span>
+                                {unsaved.failed
+                                  ? `New title not saved: ${unsaved.value}`
+                                  : `New title is saved when you're back online: ${unsaved.value}`}
+                              </span>
+                              {unsaved.failed && (
+                                <>
+                                  <button type="button" onClick={() => saveTitle(unsaved.value)}>
+                                    Save again
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      holdTitle(ticket.id, null);
+                                      setTitle(ticket.title);
+                                    }}
+                                  >
+                                    Discard
+                                  </button>
+                                </>
+                              )}
+                            </p>
                           )}
 
                           <div className={styles.tagsRow}>

@@ -31,6 +31,15 @@ function linked(node: JSONContent, attrs: { href: string; title: string | null }
 }
 
 /**
+ * A link or picture title between quotes that do not end it early: `"…"`, `'…'` when it holds `"`, and `"` behind a
+ * backslash when it holds both. The server's writer does the same.
+ */
+export function quotedTitle(title: string): string {
+  if (!title.includes('"')) return `"${title}"`;
+  return title.includes("'") ? `"${title.replace(/"/g, '\\"')}"` : `'${title}'`;
+}
+
+/**
  * The `link` mark configured with `options`, keeping only `href` (default `''`) and `title`.
  * @param options - The StarterKit `link` options.
  */
@@ -49,6 +58,11 @@ export function richLink(options: NonNullable<StarterKitOptions['link']>): AnyEx
       const content = helpers.parseInline(token.tokens ?? []);
       if (!content.some((n) => n.type === 'image')) return helpers.applyMark('link', content, attrs);
       return content.map((n) => linked(n, attrs));
+    },
+    renderMarkdown: (node: JSONContent, h: MarkdownRendererHelpers) => {
+      const href = String(node.attrs?.href ?? '');
+      const title = node.attrs?.title;
+      return `[${h.renderChildren(node)}](${href}${title ? ` ${quotedTitle(String(title))}` : ''})`;
     },
   });
 }

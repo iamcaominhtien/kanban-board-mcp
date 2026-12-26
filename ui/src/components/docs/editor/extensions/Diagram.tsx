@@ -61,7 +61,8 @@ export const Diagram = Node.create({
   markdownTokenizer: {
     name: 'diagram',
     level: 'block',
-    start: (src: string) => src.search(/^!?\[[^\]\n]*\]\(diagram:dg_/m),
+    // not a picture inside a link (`[![…](diagram:dg_…)](…)`), which this would tear apart
+    start: (src: string) => src.search(/^!?\[[^\]\n]*\]\(diagram:dg_(?![^)\n]*\)\]\()/m),
     tokenize(src) {
       const m = /^(!?\[[^\]\n]*\]\(diagram:dg_[0-9a-f]{8}\))[ \t]*(?:\n|$)/.exec(src);
       if (!m) return undefined;

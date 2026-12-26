@@ -6010,3 +6010,10 @@ html[data-theme='bw'] .is-draft-card {
     gap: 0;
   }
 }
+
+/* narrower still, the header takes a second row: the divider would be left dangling at the end of the first */
+@media (max-width: 640px) {
+  .is-head-sep {
+    display: none;
+  }
+}

@@ -484,3 +484,41 @@ describe('a picture link with an address that cannot open', () => {
     expect(show(picture('https://example.com/p')).container.querySelector('figure a')).toBeTruthy();
   });
 });
+
+describe('pictures whose stored address is not the one to load', () => {
+  it('shows a linked sketch from its PNG, an old board address from this board, and the title', () => {
+    const old = 'http://127.0.0.1:1234/uploads/shot-0123456789ab.png';
+    const doc: RichDoc = {
+      type: 'doc',
+      content: [
+        { type: 'image', attrs: { src: 'sketch:sk_0123abcd', alt: 's', href: 'https://example.org' } },
+        { type: 'image', attrs: { src: old, alt: 'o', title: 'say "hi" now' } },
+      ],
+    };
+    const { container } = show(doc);
+    const [sketch, moved] = Array.from(container.querySelectorAll('figure img'));
+    expect(sketch.getAttribute('src')).toMatch(/\/sketches\/sk_0123abcd\/png$/);
+    expect(sketch.closest('a')?.getAttribute('href')).toBe('https://example.org');
+    expect(moved.getAttribute('src')).not.toContain(':1234');
+    expect(moved.getAttribute('src')).toMatch(/\/uploads\/shot-0123456789ab\.png$/);
+    expect(moved.getAttribute('title')).toBe('say "hi" now');
+  });
+});
+
+describe('a very long page drawn in steps', () => {
+  it('is all there after a dozen steps, not one per forty blocks', async () => {
+    const frames = vi.spyOn(window, 'requestAnimationFrame');
+    const content = Array.from({ length: 4000 }, (_, i) => para(`b-${i}`, [t(`line ${i}`)]));
+    const done = vi.fn();
+    const { container } = show({ type: 'doc', content }, { progressive: true, onRendered: done });
+    for (let i = 0; i < 40 && !done.mock.calls.length; i++) {
+      await act(async () => {
+        await new Promise((res) => setTimeout(res, 40));
+      });
+    }
+    expect(done).toHaveBeenCalled();
+    expect(container.textContent).toContain('line 3999');
+    expect(frames.mock.calls.length).toBeLessThan(20);
+    frames.mockRestore();
+  }, 20000);
+});

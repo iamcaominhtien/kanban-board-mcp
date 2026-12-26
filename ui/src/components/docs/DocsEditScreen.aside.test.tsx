@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DocsLayout } from '../../hooks/useDocsLayout';
@@ -204,4 +204,39 @@ describe('a publish the server refused (gh-428)', () => {
     await new Promise((done) => setTimeout(done, 50));
     expect(screen.getByText('The page could not be published.')).toBeTruthy();
   }, 15000);
+});
+
+describe('coming back online while someone types (gh-390)', () => {
+  it('keeps the words typed while the published page is asked for', async () => {
+    const theirs = {
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [{ type: 'text', text: 'published by someone else' }] }],
+    };
+    const newer: DocsPage = { ...PAGE, version: 3, content: theirs };
+    let reads = 0;
+    let answer: (page: { data: DocsPage }) => void = () => undefined;
+    vi.spyOn(client, 'get').mockImplementation((url: string) => {
+      if (url !== '/docs/pages/p1') return new Promise<never>(() => undefined);
+      reads += 1;
+      if (reads === 1) return Promise.resolve({ data: PAGE });
+      if (reads === 2) return new Promise((done) => (answer = done));
+      return Promise.resolve({ data: newer });
+    });
+    show('desktop');
+    act(() => void window.dispatchEvent(new Event('offline')));
+    act(() => void window.dispatchEvent(new Event('online')));
+    await waitFor(() => expect(reads).toBe(2));
+    const surface = screen.getByTestId('docs-editor-surface');
+    const { editor } = document.querySelector('.ProseMirror') as unknown as {
+      editor: { commands: { insertContentAt: (at: number, text: string) => void } };
+    };
+    // the answer comes before the editor has passed the keys on
+    await act(async () => {
+      fireEvent(document.querySelector('.ProseMirror')!, new InputEvent('beforeinput', { bubbles: true }));
+      editor.commands.insertContentAt(1, 'typed just now ');
+      answer({ data: newer });
+    });
+    await new Promise((done) => setTimeout(done, 500));
+    expect(surface.textContent).toContain('typed just now');
+  });
 });

@@ -78,6 +78,18 @@ Idea Space is rebuilt. Read **Upgrading** first if you already use it or if your
 - Leaving the page while typing a Park or Archive note asks first.
 - **Reload** on a publish conflict no longer deletes a draft saved since in another window, and the conflict screens no longer call that other window "You".
 - With no tickets on the board, the Docs editor stays open when the server goes away. A deleted idea says that it is gone.
+- A **New Ticket**, a copy or a test ticket sent while offline is no longer kept and sent later, after you pressed Cancel. The dialog says whether the ticket was not created or may have been, and its buttons stay whole in a short window.
+- Below 720 px the ticket dialog is one column, so comments are readable.
+- A ticket title whose save fails stays on screen, also after closing and reopening the ticket, with **Save again** and **Discard**. A task box saved on the second try leaves no error message.
+- Coming back online shows what someone else published, and keeps what you typed meanwhile.
+- A picture from another site keeps its address. A picture stored with an older full address of this board, or a linked sketch, loads on a Docs page, and a picture's title shows there.
+- A picture in a table cell with words around it is no longer dropped from the page's Markdown.
+- `&lt;`, `&gt;`, `&amp;`, `&quot;` and `&#65;` typed as text stay as typed instead of turning into the character.
+- Italic, strikethrough and highlight on code, a highlight holding code with `=` or ending in `=`, a picture title with quotes, a linked sketch, and a row of dashes that heads no table survive a save.
+- Updating a page with its published text makes no new version.
+- A tree card shows a link's alias, a research log line shows its words, and search snippets show a picture whose name holds brackets as any other picture.
+- Long pages open much faster: long reading views, broken table lines, and many unclosed comments or `[`.
+- Stage dots differ in Black & white, and the idea page header leaves no divider dangling on a phone-width window.
 - A diagram's menu in the Docs read view is shown whole, and its **Copy link** can be pressed.
 - Page cards and search snippets show words without the stored backslashes (`==`, not `\=\=`), and no leftover of a picture whose name has brackets.
 - After joining another window's publish, the bar no longer counts "0 blocks changed"; acting as a member, you see "the board owner", not "another window".

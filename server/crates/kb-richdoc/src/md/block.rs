@@ -2292,7 +2292,11 @@ fn drawing_head(s: &str, scheme: &str, bang_optional: bool) -> bool {
     if r.as_bytes()[k] != b']' {
         return false;
     }
-    r[k + 1..].strip_prefix('(').is_some_and(|t| t.starts_with(scheme))
+    r[k + 1..].strip_prefix('(').is_some_and(|t| {
+        // `[![…](sketch:…)](…)` is a picture inside a link, not a drawing on its own line
+        let line = &t[..t.find('\n').unwrap_or(t.len())];
+        t.starts_with(scheme) && !line.find(')').is_some_and(|at| line[at + 1..].starts_with("]("))
+    })
 }
 
 /// `/^[ \t|:]*-[ \t|:-]*$/` and contains a pipe.

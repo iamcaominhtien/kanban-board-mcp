@@ -22,8 +22,8 @@ import {
   uploadFor,
   uploadsVersion,
   previewSrc,
-  uploadedSrc,
 } from './imageUpload';
+import { pictureSrc } from '../../../../utils/uploadAddress';
 import { formatBytes, useBlockLayout } from './ui';
 
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
@@ -436,7 +436,7 @@ function Cropped({
  */
 export function ImageView({ node, selected, editor, getPos, updateAttributes, deleteNode }: NodeViewProps) {
   const attrs = node.attrs as Record<string, unknown>;
-  const src = uploadedSrc(str(attrs.src));
+  const src = pictureSrc(str(attrs.src));
   useSyncExternalStore(subscribeUploads, uploadsVersion);
   const pendingUp = uploadFor(src);
   const layout = useBlockLayout();

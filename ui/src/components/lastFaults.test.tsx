@@ -4,10 +4,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PICTURE, withEscapesRead } from '../utils/cardWords';
+import { firstLines } from './docs/tree/treeParts';
 import { untick } from '../utils/taskBoxes';
 import { BackOnlineBanner } from './docs/OfflineBanners';
 import { authorName, isOwnAuthor } from './docs/docsShared';
-import { firstLines } from './docs/tree/treeParts';
 import { MarkdownEditor } from './MarkdownEditor';
 import { ToastProvider } from './Toast';
 
@@ -96,8 +96,8 @@ describe('the words of a page card', () => {
     expect(withEscapesRead(cell, (t) => t)).toBe('| [[Page\\|nhãn đẹp]] = x |');
     // an escaped backslash before a reference leaves it a reference
     expect(withEscapesRead('\\\\[[P\\|l]]', (t) => t)).toBe('\\[[P\\|l]]');
-    // this card names the page: without the cell's backslash
-    expect(firstLines(cell)).toBe('Page = x');
+    // this card shows the alias, as the reading view does, without the cell's backslash
+    expect(firstLines(cell)).toBe('nhãn đẹp = x');
     // any other backslash in a page's name is part of the name
     expect(firstLines('[[C:\\temp]] x')).toBe('C:\\temp x');
   });
@@ -142,5 +142,46 @@ describe('the bar after joining another window', () => {
     expect(isOwnAuthor('Lan')).toBe(true);
     localStorage.removeItem('kanbanActor');
     expect(isOwnAuthor('user')).toBe(true);
+  });
+});
+
+describe('a long run of open brackets in stored words', () => {
+  it('is read at once, a real reference still held whole', () => {
+    const md = `[[Page\\|label]] \\* ${'['.repeat(80_000)} end`;
+    const at = performance.now();
+    const out = withEscapesRead(md, (held) => held);
+    expect(performance.now() - at).toBeLessThan(2000);
+    expect(out.startsWith('[[Page\\|label]] * [[[')).toBe(true);
+  });
+});
+
+describe('a private use character typed before a backslash escape', () => {
+  it('stays as typed', () => {
+    expect(withEscapesRead('kept \ue02a and \\* here', (held) => held)).toBe('kept \ue02a and * here');
+  });
+});
+
+describe('a typed entity in stored words', () => {
+  it('is shown as typed, and any other ampersand as stored', () => {
+    const shown = withEscapesRead('a &amp;lt; b AT&amp;T `&amp;lt;`', (held) => held);
+    expect(shown).toBe('a &lt; b AT&amp;T `&amp;lt;`');
+    expect(firstLines('typed &amp;#65; and &amp;lt;')).toBe('typed &#65; and &lt;');
+  });
+});
+
+describe('the first lines on a tree hover card', () => {
+  it.each([
+    ['see [[Release notes|the notes]] now', 'see the notes now'],
+    ['see [[Release notes#Fixed|the fixes]]', 'see the fixes'],
+    ['| [[Page\\|label]] |', 'label'],
+    ['see [[Release notes]] and [text](/a)', 'see Release notes and text'],
+  ])('shows a link by its alias: %j', (md, words) => {
+    expect(firstLines(md)).toBe(words);
+  });
+
+  it('reads a long run of open brackets at once', () => {
+    const at = performance.now();
+    firstLines('['.repeat(80_000));
+    expect(performance.now() - at).toBeLessThan(2000);
   });
 });

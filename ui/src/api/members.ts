@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { client } from './client';
+import { SEND_NOW } from './sendNow';
 import type { Member } from '../types/ticket';
 
 /** Fetch a project's members. */
@@ -59,6 +60,7 @@ export function useMembers(projectId: string) {
 export function useAddMember(projectId: string) {
   const queryClient = useQueryClient();
   return useMutation({
+    ...SEND_NOW,
     mutationFn: (data: { name: string; color?: string }) => addMember(projectId, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: memberKeys.all(projectId) });
